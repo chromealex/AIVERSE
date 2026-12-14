@@ -198,18 +198,11 @@ sticks and keys stay screen-relative). `"projection": "ortho"` draws orthographi
 (`"perspective"` forces perspective; absent: whatever the game's camera has). Test:
 `topdown_camera_fov_far_yaw_ortho_and_map_override`.
 
-**Behind the hero** (`heading`, `headingSmoothing`, `orbit`, `focusHeight`, `focusLift`). `"heading": "behind"` turns
-the follow camera behind the hero's facing every frame (the presentation facing of the hero's scene object); `yaw`
-then adds to it (0: straight behind). `headingSmoothing` (1/s) eases the turn on its own (0: with `smoothing`).
-`"orbit": {"sensitivity": 0.35, "returnDelay": 2.5, "returnSmoothing": 4.2}` lets the player swing the camera
-around the hero: the InputFlow action `TopDownOrbit` (mouse x, degrees per pixel, while `TopDownOrbitHold` is held:
-middle button by default, a project rebinds it in `input/actions.json`); after `returnDelay` seconds without
-orbiting, moving eases the orbit back to 0. `"focusHeight": true` aims at the hero's Transform height plus
-`focusLift` metres instead of the ground plane y 0 (close cameras over high terrain, climbing, jumps). With a turning
-camera a world-relative stick would change meaning as the camera turns, so such games set `topDown.stick` to
-`"screen"`: the sim then gets the stick in screen axes (as if the camera yaw were 0; up = `moveAngle` 32768) and a
-native module reads it as forward / turn (tank steering) and moves the hero itself. Test: `camera_behavior`
-(heading, orbit, focus height).
+**Third-person view.** A hero steered like a character (forward / turn) with the camera behind it does not use
+`topDown.camera`: the main view comes from an ECS camera entity with a Shoulder rig and `CameraShoulderComponent`
+(game.json `"lens": {"screen": true}` + `cameras.json`, see [camera-behaviors.md](camera-behaviors.md#ecs-screen-camera)).
+Such games set `topDown.stick` to `"screen"`: the sim then gets the stick in screen axes (as if the camera yaw were 0;
+up = `moveAngle` 32768) and a native module reads it as forward / turn and moves the hero itself.
 
 **Keys for native modules** (`topDown.moduleActions`). A game whose actions a native module implements (interact,
 build, open a journal) binds them as project InputFlow actions in `input/actions.json` (context

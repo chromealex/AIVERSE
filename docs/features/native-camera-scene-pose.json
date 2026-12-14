@@ -7,8 +7,6 @@
     "engine/game/Native.cpp",
     "engine/game/NativeLua.cpp",
     "engine/view/game/GameView.cpp",
-    "apps/client/ClientDirectControl.cpp",
-    "apps/client/GameClient.h",
     "docs/native-modules.md"
   ],
   "traits": {
@@ -20,10 +18,10 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "NativeModule::Body gains posed / hasY / rotX / rotZ / scale (drawn like AuthoredPose); new presentation hook kHookCamera: NativeModule::camera(CameraView) may shorten the follow camera distance; the client restores the unshortened distance before the next follow update.",
+      "note": "NativeModule::Body (kHookScene) gains posed / hasY / rotX / rotZ / scale (drawn like AuthoredPose). (The kHookCamera hook of the first version was removed: the third-person view is the ECS screen camera, feature lens-screen-camera.)",
       "evidence": [
         "engine/game/Native.h",
-        "apps/client/ClientDirectControl.cpp"
+        "engine/view/game/GameView.cpp"
       ]
     },
     "architecture": {
@@ -35,7 +33,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "kHookCamera, NativeModule::CameraView, NativeModule::camera, Body pose fields.",
+      "note": "NativeModule::Body pose fields.",
       "evidence": [
         "engine/game/Native.h"
       ]

@@ -3885,6 +3885,7 @@ foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
         target_sources(${t} PRIVATE apps/client/ClientRegionInput.cpp)
         target_sources(${t} PRIVATE apps/client/ClientDirectControl.cpp)   # top-down heroes (agent-topdown-control)
+        target_sources(${t} PRIVATE apps/client/ClientViewCamera.cpp)   # ECS screen camera (lens.screen)
         target_sources(${t} PRIVATE apps/client/ClientCommerce.cpp)   # city economy (agent-gta2)
         if(AIVERSE_CLIENT_WITH_CITY)
             target_sources(${t} PRIVATE apps/client/ClientCity.cpp)   # a seat in a city on a server
@@ -4113,7 +4114,7 @@ set(AIVERSE_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp ${AIVERSE_GAME_CLI
     apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientFx.cpp
     apps/client/ClientPlanet.cpp apps/client/MinimapPlanet.cpp apps/client/ClientRegionInput.cpp
     apps/client/ClientBaked.cpp   # ClientBaked: the map's baked lighting (agent-lightbake)
-    apps/client/ClientDirectControl.cpp apps/client/ClientCommerce.cpp apps/client/ClientCity.cpp
+    apps/client/ClientDirectControl.cpp apps/client/ClientViewCamera.cpp apps/client/ClientCommerce.cpp apps/client/ClientCity.cpp
     apps/client/ClientGameActionsLua.cpp)   # shared sendPercent/useAbility UI Lua; independent of gamepad
 foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
     if(TARGET ${t})

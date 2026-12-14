@@ -363,11 +363,7 @@ void GameClient::directControlCamera(double dt) {
     Entity follow = hero;
     const Entity car = mod().driving() && mod().driving()->active() && hero.valid() ? mod().driving()->vehicleOf(*sim_, hero) : kNullEntity;
     if (car.valid()) follow = car;
-    bool haveHeading = false;
-    float hx = 0, hz = 0;
-    for (auto& o : scene_->objects) if (o.entity == follow && follow.valid()) {   // interpolated + predicted
-        pos = o.pos; have = true; haveHeading = true; hx = o.facing.x; hz = o.facing.z; break;
-    }
+    for (auto& o : scene_->objects) if (o.entity == follow && follow.valid()) { pos = o.pos; have = true; break; }   // interpolated + predicted
     if (!have && follow.valid() && sim_->world().alive(follow)) {   // not drawn this frame: the simulation position
         const Vec3 p = sim_->world().get<Transform>(follow).pos;
         pos = {float(p.x.toDouble()), 0, float(p.z.toDouble())}; have = true;
@@ -376,23 +372,7 @@ void GameClient::directControlCamera(double dt) {
     auto& g = mod().state(*sim_).grid;
     // the stick is pedals + steering there, not a direction: only the velocity look-ahead applies
     directControl_.setStickLookAhead(!car.valid());
-    directControl_.setHeading(haveHeading, hx, hz);   // camera heading "behind"
-    if (tdCameraBoomed_) { cam_.distance = tdCameraDistance_; tdCameraBoomed_ = false; }   // the player's own zoom
     directControl_.updateCamera(cam_, pos, have, float(dt), float(g.w), float(g.h));
-    // native modules may pull the eye in front of their obstacles (kHookCamera)
-    if (mod().native().has(game::kHookCamera)) {
-        game::NativeModule::CameraView v;
-        const float cp = std::cos(cam_.pitch);
-        const float3 eye{cam_.target.x + cam_.distance * cp * std::sin(cam_.yaw), cam_.target.y + cam_.distance * std::sin(cam_.pitch),
-                         cam_.target.z + cam_.distance * cp * std::cos(cam_.yaw)};
-        v.target[0] = cam_.target.x; v.target[1] = cam_.target.y; v.target[2] = cam_.target.z;
-        v.eye[0] = eye.x; v.eye[1] = eye.y; v.eye[2] = eye.z; v.distance = cam_.distance;
-        mod().native().camera(mod(), *sim_, v);
-        if (std::isfinite(v.distance) && v.distance > 0 && float(v.distance) < cam_.distance) {
-            tdCameraDistance_ = cam_.distance; tdCameraBoomed_ = true;
-            cam_.distance = float(v.distance);
-        }
-    }
 }
 
 void GameClient::directControlDraw() {

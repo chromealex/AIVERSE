@@ -139,8 +139,9 @@ inline ecfg::Asset unitsReference() {
     for(int slot=1;slot<=9;++slot)
         result.actions.push_back({"TopDownWeapon"+std::to_string(slot),ei::ValueType::Boolean});
     // camera orbit around the hero (game.json topDown.camera.orbit): mouse x while the hold button is down
-    result.actions.push_back({"TopDownOrbitHold",ei::ValueType::Boolean});
-    result.actions.push_back({"TopDownOrbit",ei::ValueType::Axis1D});
+    result.actions.push_back({"CameraOrbitHold",ei::ValueType::Boolean});
+    result.actions.push_back({"CameraOrbit",ei::ValueType::Axis1D});
+    result.actions.push_back({"CameraTilt",ei::ValueType::Axis1D});
     ei::MappingContext topdown{"Units.DirectControl"};
     const auto move=[&](Key key,std::vector<ei::Modifier> mods) {
         topdown.bind("TopDownMove",{ei::Device::Keyboard,int(key)},std::move(mods),{},false);
@@ -165,8 +166,9 @@ inline ecfg::Asset unitsReference() {
                      {ei::Device::Keyboard,int(Key::Num1)+slot-1},{},
                      {ei::Trigger::pressed()},false);
     // appended after the existing mappings: their ids stay stable for saved rebinding profiles
-    topdown.bind("TopDownOrbitHold",{ei::Device::MouseButton,2},{},{},false);
-    topdown.bind("TopDownOrbit",{ei::Device::MouseAxis,0},{},{ei::Trigger::chord("TopDownOrbitHold")},false);
+    topdown.bind("CameraOrbitHold",{ei::Device::MouseButton,2},{},{},false);
+    topdown.bind("CameraOrbit",{ei::Device::MouseAxis,0},{},{ei::Trigger::chord("CameraOrbitHold")},false);
+    topdown.bind("CameraTilt",{ei::Device::MouseAxis,1},{},{ei::Trigger::chord("CameraOrbitHold")},false);
     id=1;
     for(auto& mapping:topdown.mappings) mapping.id=id++;
     result.contexts.push_back({std::move(topdown),100,false});

@@ -231,9 +231,8 @@ only the declared hooks, for the listed modules in rules.json order, so a game w
 | `kHookAssault` | `assault(game, sim, state, structure, attacker, defender, attackerLost, defenderLost)` | a unit hit an enemy garrison: units lost on both sides |
 | `kHookDefeat` | `allowDefeat(game, sim, state, player)` | match modes and the Lua `defeat` call: `false` keeps the player in the match |
 | `kHookScene` | `sceneBodies(game, sim, state, out)` | when the view builds the scene: extra bodies drawn as unit types (`type`, `pos`, `facing`, `moving`; with `posed`: absolute height `pos.y` when `hasY`, tilt `rotX` / `rotZ` in degrees, `scale`, like a map entity's Transform). Presentation only: it must not change anything |
-| `kHookCamera` | `camera(game, sim, state, view)` | every frame after the top-down follow camera moved: `view.target`, `view.eye`, `view.distance` in map units; a lower `distance` pulls the eye in for this frame (a boom against the module's own obstacles), the player's zoom is kept. Presentation only |
 
-The hooks run inside the deterministic step (except `kHookScene` and `kHookCamera`), so the rules of `tick` apply: fixed point, `sim.rng()`,
+The hooks run inside the deterministic step (except `kHookScene`), so the rules of `tick` apply: fixed point, `sim.rng()`,
 no hidden state. `unitSpeed`, `allowSend` and `allowDefeat` get the state read-only: they are queries and may be called
 any number of times. For presentation a module emits `kEvNative` (`sim.emit`): `value`, `a`, `b`, `pos` are the
 module's own; view scripts and the client read them like any other event.

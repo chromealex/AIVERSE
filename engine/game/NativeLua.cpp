@@ -270,7 +270,6 @@ public:
     void sceneBodies(GameCore& g, Simulation& s, const NativeState& st, std::vector<Body>& out) const override {
         base_->sceneBodies(g, s, st, out);
     }
-    void camera(GameCore& g, Simulation& s, const NativeState& st, CameraView& v) const override { base_->camera(g, s, st, v); }
     Json viewSnapshot(GameCore& g, Simulation& s, uint8_t viewer) const override { return base_->viewSnapshot(g, s, viewer); }
 
     // ---- logic: the twin's function when defined, otherwise the C++ hook

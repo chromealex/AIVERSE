@@ -360,9 +360,6 @@ bool NativeModules::allowDefeat(GameCore& rts, Simulation& sim, uint8_t player) 
 void NativeModules::sceneBodies(GameCore& rts, Simulation& sim, std::vector<NativeModule::Body>& out) const {
     AIVERSE_NATIVE_EACH(kHookScene) entries_[i].instance->sceneBodies(rts, sim, store->modules[i], out);
 }
-void NativeModules::camera(GameCore& rts, Simulation& sim, NativeModule::CameraView& view) const {
-    AIVERSE_NATIVE_EACH(kHookCamera) entries_[i].instance->camera(rts, sim, store->modules[i], view);
-}
 #undef AIVERSE_NATIVE_EACH
 
 namespace {

@@ -133,11 +133,6 @@ public:
         bool posed = false; bool hasY = false; float rotX = 0, rotZ = 0; float scale[3] = {1, 1, 1};
     };
     virtual void sceneBodies(GameCore&, Simulation&, const NativeState&, std::vector<Body>&) const {}
-    // kHookCamera: the local player's game camera this frame, after the follow body moved it (presentation: must not
-    // change anything; map units). A module may pull the eye toward the target (`distance` lower, e.g. a boom against
-    // its own obstacles); the next frame starts again from the unshortened camera, so the player's zoom is kept.
-    struct CameraView { double target[3] = {0, 0, 0}, eye[3] = {0, 0, 0}; double distance = 0; };
-    virtual void camera(GameCore&, Simulation&, const NativeState&, CameraView&) const {}
     // Optional client-view read model, separate from privileged editor inspection.
     // Return only bounded, viewer-authorized presentation data. Never mutate
     // world, emit commands/events, disclose hidden state, or call providers.
@@ -147,7 +142,7 @@ public:
 // hook bits: one mask for every hook (values are part of no file format: modules use the names)
 enum NativeHook : uint32_t { kNativeHookCommand = 1, kNativeHookGarrison = 2, kNativeHookUpgrade = 4,
                              kHookSpeed = 8, kHookSend = 16, kHookDamage = 32, kHookDeath = 64, kHookAssault = 128,
-                             kHookDefeat = 256, kHookScene = 512, kHookCamera = 1024 };
+                             kHookDefeat = 256, kHookScene = 512 };
 using NativeFactory = std::unique_ptr<NativeModule> (*)();
 struct NativeDefinition {
     std::string id;
@@ -214,7 +209,6 @@ public:
     void assault(GameCore&, Simulation&, Entity structure, uint8_t attacker, uint8_t defender, int attackerLost, int defenderLost) const;
     bool allowDefeat(GameCore&, Simulation&, uint8_t player) const;
     void sceneBodies(GameCore&, Simulation&, std::vector<NativeModule::Body>&) const;
-    void camera(GameCore&, Simulation&, NativeModule::CameraView&) const;
     Json viewSnapshot(GameCore&, Simulation&, uint8_t viewer, const std::string& moduleId) const;
     void inspectComponents(Simulation&, Entity, Json& components, Json& schemas) const;
     bool inspectWriteback(const std::string& componentId,

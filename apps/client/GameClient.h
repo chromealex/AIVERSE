@@ -543,6 +543,14 @@ private:
                       const std::vector<std::string>& actions);   // true: consumed
     void directControlFrame(double dt);    // input -> kCmdDirectControl / kCmdDirectControlAbility
     void directControlCamera(double dt);   // after the scene is built (interpolated hero position)
+    // ECS view camera (game.json "lens": {"screen": true}, cameras.json): a camera entity with an output to the
+    // screen drives the main view through its rig (e.g. Shoulder + CameraShoulderComponent = third-person view).
+    // The client binds a rig without a target to the local hero. ClientViewCamera.cpp.
+    struct ViewCameraState;
+    std::shared_ptr<ViewCameraState> viewCamera_;
+    void viewCameraLoad();
+    bool viewCameraFrame(double dt);   // true: cam_ comes from the ECS camera this frame
+    void viewCameraLook(float dx, float dy);   // InputFlow camera orbit (pixels) for the camera rig
     void directControlDraw();              // screen canvas: sticks and buttons
     void directControlPresent(double dt, float alpha);   // after sceneFromSim: local hero prediction + rollback smoothing
     bool directControlPaused() const;      // single player: the escape preview pauses the match (rules directControl.escape.pause)
@@ -563,8 +571,6 @@ private:
     void commerceTop(std::vector<UiItem>& top);
     bool comMenu_ = false;
     float tdClock_ = 0;                                  // seconds of top-down frames (aim-assist taps, lock marker)
-    bool tdCameraBoomed_ = false;                         // kHookCamera shortened cam_.distance last frame ...
-    float tdCameraDistance_ = 0;                         // ... from this (restored before the follow update)
     std::vector<game::DirectControl::AimCandidate> tdTargets_; // aim assist: what the hero could shoot this frame
     void drawToolPreview();
     // localization (presentation only: rules_ is the display copy, the sim loads its own rules)
