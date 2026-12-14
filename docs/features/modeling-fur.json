@@ -4,6 +4,7 @@
   "owner": "studio",
   "changed_paths": [
     ".gitattributes",
+    ".github/workflows/web-terrain-shader-storage.yml",
     "CMakeLists.txt",
     "apps/modelview/main.cpp",
     "apps/studio-web/src/panels/ModelingFur.tsx",
