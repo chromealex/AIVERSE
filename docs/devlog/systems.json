@@ -4441,6 +4441,16 @@
           "displaySystem": "localization"
         },
         {
+          "id": "rmlui-scroll-destruction",
+          "status": "in-progress",
+          "date": "2026-12-13",
+          "target": "4.2.0",
+          "title": "Уничтожение прокручиваемого элемента интерфейса без неопределённого поведения",
+          "titleEn": "Destroying a scrolling UI element without undefined behavior",
+          "text": "Деструктор Element в RmlUi сначала уничтожал дочерние элементы, а затем ElementScroll; деструктор WidgetScroll снимал обработчики с уже уничтоженных элементов полосы прокрутки, и UBSan сообщал об ошибке vptr в тестах viewport. Перенесено исправление из RmlUi (72437a0763): ElementScroll уничтожается раньше дочерних элементов.",
+          "textEn": "RmlUi's ~Element destroyed its children before its ElementScroll; ~WidgetScroll then removed listeners from scrollbar elements that were already destroyed, and UBSan reported a vptr error in the viewport tests. Backported the RmlUi fix (72437a0763): ElementScroll is destroyed before the children."
+        },
+        {
           "id": "rmlui-document-destruction",
           "status": "in-progress",
           "date": "2026-12-09",
@@ -5112,6 +5122,16 @@
           "textEn": "Closing the Studio window on Windows before WebView2 was ready logged a WebView2 creation error and exited with code 1. Such a close now counts as a normal close: no error in the log, exit code 0."
         },
         {
+          "id": "studio-win-webview-controller-hresult",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.2.0",
+          "title": "Studio на Windows сообщает о сбое создания WebView2 вместо пустого окна",
+          "titleEn": "Studio on Windows reports a failed WebView2 control instead of an empty window",
+          "text": "Если создание элемента WebView2 сразу возвращало ошибку, окно Studio на Windows могло остаться пустым без завершения процесса, а плавающая панель — пустым окном. Теперь Studio один раз показывает ошибку и завершается с кодом 1, а плавающая панель закрывается и сообщает, что не открылась.",
+          "textEn": "Studio on Windows ignored the result of CreateCoreWebView2Controller for the main window and for floating panes. When the call failed at once, WebView2 might never run the completion handler, so Studio could stay an empty window without exiting, and a floating pane could stay empty. The result is now checked: Studio shows the existing error once and exits with code 1; a floating pane closes and reports that it did not open."
+        },
+        {
           "status": "in-progress",
           "target": null,
           "title": "Studio на Windows",
@@ -5471,6 +5491,16 @@
           "titleEn": "Rules edits report the loader error instead of every later key as unread",
           "text": "Если полная загрузка останавливается на открытой карте, rules_set и rules_merge возвращают ошибку загрузчика, а не список «непрочитанных» ключей.",
           "textEn": "When the full load stopped early on the open map (for example, the map still places a unit type the rules no longer have), rules_set and rules_merge reported every block after that point as an unknown key the loader never reads. They now return loadError with the loader message and no unknownKeys; map_validate already lists the loader error itself."
+        },
+        {
+          "id": "modeling-asset-pack-warnings-dangling",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.2.0",
+          "title": "Пакет моделей: предупреждения describeModel без чтения освобождённой памяти",
+          "titleEn": "Modeling asset pack: copy describeModel warnings without reading freed memory",
+          "text": "buildAssetPack читал предупреждения describeModel из уже уничтоженного временного объекта. Результат теперь хранится в локальной переменной, а тест проверяет, что предупреждения попадают в отчёт пакета.",
+          "textEn": "buildAssetPack iterated the warnings of a describeModel result that was already destroyed, a heap use-after-free that AddressSanitizer reports in the modeling_asset_pack test. The result is now kept in a local variable, and the test checks that a model warning reaches the pack report as \"<name>: <warning>\"."
         }
       ],
       "enablesEn": [
@@ -5871,6 +5901,16 @@
           "titleEn": "Windows: aiversebuild links again (bcrypt for aiverse_pack)",
           "text": "Windows: aiversebuild снова линкуется (bcrypt для aiverse_pack).",
           "textEn": "PackCrypto.cpp calls BCryptGenRandom on Windows since protected build Stage 2, but only aiverse_net linked bcrypt. Targets with aiverse_pack and without aiverse_net, such as aiversebuild, failed with an unresolved external symbol. aiverse_pack now links bcrypt itself on Windows."
+        },
+        {
+          "id": "tests-clean-under-asan",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.2.0",
+          "title": "Тесты device_telemetry и voice_core проходят под AddressSanitizer и ThreadSanitizer",
+          "titleEn": "device_telemetry and voice_core tests run clean under AddressSanitizer and ThreadSanitizer",
+          "text": "Два теста падали только под санитайзерами. device_telemetry отдавал SIGSEGV дочернего процесса обработчику санитайзера, и тот завершал процесс вместо сигнала; теперь дочерний процесс сначала возвращает SIGSEGV действие по умолчанию, и это работает под ASan и TSan. voice_core под ASan освобождал через free память из nothrow operator new ASan, а под TSan не линковался из-за своей замены operator new; теперь nothrow-формы тоже заменены, а под TSan замена и проверки аллокаций и времени отключены. Исправлены только тесты, движок не менялся.",
+          "textEn": "Two tests failed only under sanitizers. device_telemetry's crashing child process handed its SIGSEGV on to the sanitizer's handler, which reported and exited instead of letting the signal kill the child; the child now resets SIGSEGV to the default action before installing the crash capture, so this works under ASan and TSan alike. voice_core replaced operator new/delete with malloc/free but not the nothrow new that std::stable_sort uses, so ASan saw an alloc-dealloc mismatch; the nothrow forms are replaced too. Under TSan, whose runtime defines operator new itself, the test keeps the runtime's operator new and skips its allocation and time bounds. Only the tests change."
         },
         {
           "id": "protected-build",
@@ -6966,6 +7006,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "webgpu-tools-relative-dir",
+          "status": "in-progress",
+          "date": "2026-12-14",
+          "target": "4.2.0",
+          "title": "Запись WGSL-пакета и WebGPU smoke работают с относительной папкой сборки",
+          "titleEn": "WGSL pack recording and the WebGPU smoke test work with a relative build folder",
+          "text": "Запись WGSL-пакета и WebGPU smoke работают с относительной папкой сборки.",
+          "textEn": "record_misses.mjs and smoke.mjs served every file as 404 when --dir was a relative path, so a pack recording printed 'misses 0' while the page never loaded."
+        },
+        {
           "id": "a05s-30fps",
           "status": "in-progress",
           "target": null,
@@ -7422,6 +7472,16 @@
           "displaySystem": "reel"
         },
         {
+          "id": "reel-capture-game-clock",
+          "status": "done",
+          "date": "2026-12-13",
+          "target": "4.2.0",
+          "title": "REEL: в прогонах захвата кадр видео идёт по игровому времени",
+          "titleEn": "REEL: video pictures follow game time in capture runs",
+          "text": "В прогонах захвата (AIVERSE_EXIT_AFTER_FRAMES) кадры идут с шагом 1/60 с, а звуковое устройство играет в реальном времени. Видео со звуком брало время голоса как часы, и кадр N показывал разную картинку на быстрой и медленной машине. Теперь в таких прогонах картинка идёт по игровому времени и декодируется в кадре; звук по-прежнему играет. Тест video_demo_frames больше не мигает.",
+          "textEn": "Capture runs (AIVERSE_EXIT_AFTER_FRAMES) step frames by a fixed 1/60 s while the audio device plays in real time. A video with sound used its voice time as the clock, so frame N showed a different picture on a fast and a slow machine. In such runs the picture now follows game time and decodes in the frame; the sound still plays. The video_demo_frames test no longer flakes."
+        },
+        {
           "id": "webgpu-web",
           "status": "done",
           "date": "2026-12-13",
@@ -7871,6 +7931,16 @@
           "titleEn": "Rules: a module block that is not an object is a loader error, not silently off",
           "text": "Блоки encounters, topDown, arsenal, careers и commerce, которые не объект и не null, теперь дают ошибку загрузки правил.",
           "textEn": "The parsers of the rules blocks encounters, topDown, arsenal, careers and commerce treated a value that is not an object as no block, so a block that rules_set stored as a JSON string switched the whole module off without an error. game::loadRules now throws \"<block>: expected an object\" for such a value; null still means no block. rules_set rolls back and reports the error, and match start fails with the same message."
+        },
+        {
+          "id": "fog-of-war-memory",
+          "status": "done",
+          "target": "4.2.0",
+          "title": "Туман войны с памятью, шестью стилями и 3D-туманом",
+          "titleEn": "Fog of war with memory, six looks and 3D fog",
+          "text": "По желанию проекта игрок помнит последнее, что видел: здания и объекты остаются призраками на разведанной земле, а атака по призраку ведёт юнитов туда, где его видели, и переходит на настоящую цель, когда она снова видна. Шесть пресетов вида (классика, серая память, облака, бумажная карта, тактический экран, пиксели) с настройкой каждого параметра в Studio и через MCP.",
+          "textEn": "Optionally a player remembers the last state it saw: buildings and objects stay as ghosts on explored ground, and an attack on a ghost sends units to where it was seen and turns into a real attack once the target is in sight again. Six looks (classic, grey memory, clouds, paper map, tactical, pixel cells), every value adjustable in Studio and over MCP.",
+          "date": "2026-12-14"
         }
       ],
       "group": "simulation"
