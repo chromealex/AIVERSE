@@ -48,6 +48,8 @@
     "docs/evidence/modeling-fur-lod-android.log.txt",
     "docs/evidence/modeling-fur-lod-mac.json",
     "docs/evidence/modeling-fur-lod-mac.log.txt",
+    "docs/evidence/modeling-fur-mac-nav-studio.json",
+    "docs/evidence/modeling-fur-mac-nav-studio.log.txt",
     "docs/evidence/modeling-fur-mac.json",
     "docs/evidence/modeling-fur-mac.log.txt",
     "docs/evidence/modeling-fur-muzzle-locks-mac.json",
@@ -80,6 +82,7 @@
     "docs/handoff/studio-html5/modeling-fur.md",
     "docs/handoffs/prisma-stage-modelview-fur.md",
     "docs/modeling.md",
+    "docs/runtime-flags.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/render/HeadlessModelFrame.cpp",
     "engine/render/HeadlessModelFrame.h",
@@ -155,18 +158,20 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Merged panel builds with Joints. Web tests passed with five skips and Studio Python checks passed with one skip. Native panel walkthrough pending.",
+      "status": "pass",
+      "note": "Mac WKWebView loaded the workbench and a native preview through studio.op. Verified editing with two nodes. Web suite 504 passed, five skipped. Studio Python 76 passed, one skipped.",
       "evidence": [
+        "docs/evidence/modeling-fur-mac-nav-studio.json",
         "apps/studio-web/src/panels/ModelingWorkbench.tsx",
         "docs/handoff/studio-html5/modeling-fur.md",
         "docs/evidence/modeling-fur-integration-mac.json"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Web controls use existing node edits. Interactive inspection pending.",
+      "status": "pass",
+      "note": "Edited split tips, checked 288 triangles, switched nodes, remounted after undo and redo, and removed the coat through the real node inspector.",
       "evidence": [
+        "docs/evidence/modeling-fur-mac-nav-studio.json",
         "apps/studio-web/src/panels/ModelingFur.tsx"
       ]
     },
@@ -236,8 +241,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "After integrating numeric mode and mobile WebGPU, FUR, mesh edits, MCP, catalog, compute_profile and compute_policy passed on Mac. See the handoff for both full runs and isolated retries.",
+      "note": "Focused 6/6 and five sparse navigation fixtures passed. Native Studio and shader shadow controls verified. Full gate tracked separately in the handoff.",
       "evidence": [
+        "docs/evidence/modeling-fur-mac-nav-studio.json",
         "docs/evidence/modeling-fur-numeric-mac.json",
         "docs/evidence/modeling-fur-sync-mac.json",
         "docs/evidence/modeling-fur-integration-mac.json",
@@ -292,6 +298,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/modeling-fur-numeric-mac.json"
+    "docs/evidence/modeling-fur-mac-nav-studio.json"
   ]
 }

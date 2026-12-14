@@ -94,3 +94,24 @@ section in `docs/agent-handoffs/modeling-fur-initial.md`.
 Next check the controls on a selected node in the native dock, including
 changing split tips, switching nodes, undo and reopening the document.
 Native interaction and visual acceptance remain unverified.
+
+### 2026-12-14 · Native WKWebView inspector check
+
+Tested `38b435b805d7b6c16fe3cc139efd314033e3c379` on
+`feature/aiv20261213_fur_integrate`. Built aiverse_studio and mounted
+`apps/studio-web/src/panels/ModelingWorkbench.tsx` with its real ModelingFur
+component and bridge in the Studio Mac dev WebView. A temporary page and
+project exercised the controls. Confirmed nativeConnected before calling
+studio.op. No bridge mock. This checks editing within the workbench, not
+floating windows, docking or visual layout.
+
+To repeat, use a temporary project and create two rigid box nodes. Give the
+first a wavy coat with size 64, 64 tufts, lockWidth 0.006 and splitTips false.
+Wait for the native preview image. Enable three tips, verify 288 extra triangles,
+update, read revision 2 and verify splitTips. Select the second node and check
+Add coat, then return to the first and check the saved value. Undo via
+modeling_undo, remount the workbench and verify the toggle cleared. Redo via
+modeling_redo, remount, and check revision 4 and the toggle. Remove the coat
+and confirm the node no longer has fur. All passed. Results are in
+`docs/evidence/modeling-fur-mac-nav-studio.log.txt`. Web tests 504 passed
+and five skipped. Studio Python tests 76 passed and one skipped.

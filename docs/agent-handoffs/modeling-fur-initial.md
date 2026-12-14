@@ -995,3 +995,29 @@ and low-angle views. Preserve ears, body and mobile export.
 Roadmap modeling-fur stays in progress. Verify the merged tree with the independent
 sparse navigation fixture groups exposed to CTest. Preserve every case and the
 existing 240 s per-test limit. Keep the executable's default full-suite behavior.
+
+### 2026-12-14 · Navigation and Studio verification
+
+Branch `feature/aiv20261213_fur_integrate`, implementation
+`38b435b805d7b6c16fe3cc139efd314033e3c379` on
+`892859d90d4e5d63d570f61efc030d5b49f027f4`. [Draft PR 575](https://github.com/chromealex/AIVERSE/pull/575).
+
+- In `CMakeLists.txt` and `tests/libraries/nav_sparse_anyangle.cpp`, the five
+  independently seeded fixture groups run separately under the same 240 s
+  timeout. No arguments still executes every check. An unknown group exits 2.
+  No engine algorithms, seeds, sample counts, save formats or APIs changed.
+- CMake on this Mac selected x86_64. The original executable outside CTest
+  completed in 383.6 s. CTest with the new groups passed 5/5, max 223.58 s.
+  A separate Debug cache configured with `-DCMAKE_OSX_ARCHITECTURES=arm64`
+  completed the entire executable in 130.11 s. Compared all ten printed
+  summaries after removing timings. Original, grouped and native runs matched.
+- See `docs/evidence/modeling-fur-mac-nav-studio.json` and its log for the
+  focused 6/6 CTests, MCP audit, WebView run, site, skills and UI checks.
+  The recorded command reruns the focused checks and reads the earlier navigation
+  and WebView logs. The full arm64 quick gate was launched on this source.
+- CI caught a second reader of AIVERSE_MACRO_SSAA in Model Viewer.
+  `python3 tools/flags/runtime_flags.py --update` regenerated one row in
+  `docs/runtime-flags.md`. The catalog check then passed with 362 flags.
+  Terrain native output is identical on the base and candidate but both differ
+  from stage 23 at byte 1707. Next test parity on both pinned lighting revisions.
+  Feature audit, platform, performance and publication remain open.
