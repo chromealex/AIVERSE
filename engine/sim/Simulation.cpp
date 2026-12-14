@@ -357,7 +357,8 @@ void Simulation::runSystem(System& s) {
     for (AccessId id : accessAuditScratch_.components)
         if (!s.access.mayWrite(id)) report(id, false);
     for (AccessId id : accessAuditScratch_.resources)
-        if (!s.access.mayWriteResource(id)) report(id, true);
+        // resource<T>() cannot tell a read from a write: a declared read or write covers it.
+        if (!s.access.mayWriteResource(id) && !SystemAccess::contains(s.access.resourceReads, id)) report(id, true);
 }
 
 std::vector<std::vector<size_t>> Simulation::dependencyWaves() const {
