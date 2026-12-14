@@ -11,6 +11,7 @@
     "docs/agent-handoffs/shatter-destruction-D2-D3-2026-12-13.md",
     "docs/agent-handoffs/shatter-destruction-D4-2026-12-13.md",
     "docs/agent-handoffs/shatter-destruction-D5-2026-12-14.md",
+    "docs/agent-handoffs/shatter-destruction-D7-2026-12-14.md",
     "docs/agents/destruction.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
@@ -36,9 +37,12 @@
     "docs/evidence/shatter-destruction-d5-gpu-vulkan-2026-12-14.log.txt",
     "docs/evidence/shatter-destruction-d5-tests-2026-12-14.json",
     "docs/evidence/shatter-destruction-d5-tests-2026-12-14.log.txt",
+    "docs/evidence/shatter-destruction-d7-tests-2026-12-14.json",
+    "docs/evidence/shatter-destruction-d7-tests-2026-12-14.log.txt",
     "docs/features/shatter-destruction.json",
     "docs/modeling.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "engine/destruction/Adapters.h",
     "engine/destruction/Asset.h",
     "engine/destruction/Debris.h",
     "engine/destruction/Destruction.h",
@@ -48,9 +52,11 @@
     "engine/destruction/Load.h",
     "engine/destruction/Split.h",
     "engine/physics/DestructionDebris.h",
+    "libraries/include/aiverselib/mechanics/BreakablesShatter.h",
     "libraries/include/aiverselib/modeling/Modeling.h",
     "libraries/modeling/Destruction.cpp",
     "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/destruction_adapters_test.cpp",
     "tests/destruction_bake.py",
     "tests/destruction_box3d_test.cpp",
     "tests/destruction_core_test.cpp",
@@ -70,8 +76,9 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "D1-D5 done: core ECS, assets, area damage and load paths, debris (islands, deterministic integrator, Box3D bridge), runtime Voronoi split, all with GPU twins. D6-D9 (interior faces, adapters, tools/network, demo) pending.",
+      "note": "D1-D5 and D7 done: core ECS, assets, area damage and load paths, debris (deterministic integrator, Box3D bridge), runtime Voronoi split, adapters (PHYSIS, StructureDestruction/buildings, breakables). D6 (interior faces, waits for PR #565), D8 (Studio/MCP/network), D9 (demo) pending.",
       "evidence": [
+        "engine/destruction/Adapters.h",
         "engine/destruction/Asset.h",
         "engine/destruction/Debris.h",
         "engine/destruction/Destruction.h",
@@ -172,13 +179,14 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage handoffs D0, D1, D2-D3, D4, D5.",
+      "note": "Stage handoffs D0, D1, D2-D3, D4, D5, D7.",
       "evidence": [
         "docs/agent-handoffs/shatter-destruction-D0-2026-12-13.md",
         "docs/agent-handoffs/shatter-destruction-D1-2026-12-13.md",
         "docs/agent-handoffs/shatter-destruction-D2-D3-2026-12-13.md",
         "docs/agent-handoffs/shatter-destruction-D4-2026-12-13.md",
-        "docs/agent-handoffs/shatter-destruction-D5-2026-12-14.md"
+        "docs/agent-handoffs/shatter-destruction-D5-2026-12-14.md",
+        "docs/agent-handoffs/shatter-destruction-D7-2026-12-14.md"
       ]
     },
     "documentation": {
@@ -203,6 +211,7 @@
     "studio_methods": []
   },
   "test_reports": [
+    "docs/evidence/shatter-destruction-d7-tests-2026-12-14.json",
     "docs/evidence/shatter-destruction-d5-tests-2026-12-14.json",
     "docs/evidence/shatter-destruction-d5-gpu-vulkan-2026-12-14.json",
     "docs/evidence/shatter-destruction-d5-gpu-gles-2026-12-14.json",
