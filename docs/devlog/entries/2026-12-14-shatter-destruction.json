@@ -2,39 +2,42 @@
   "id": "2026-12-14-shatter-destruction",
   "date": "2026-12-14",
   "system": "physics",
-  "title": "SHATTER: полная разрушаемость, от удара до обломков на земле",
-  "summary": "Новая система разрушения SHATTER собрана целиком, кроме внутренних граней сколов: урон, расчёт нагрузки по связям, разлом на куски прямо в игре, потеря опоры и обломки. Демо: кирпичные ворота, у которых взрыв выбивает основание колонны, и пролёт падает.",
+  "title": "SHATTER: полная разрушаемость, от удара до неровных обломков на земле",
+  "summary": "Новая система разрушения SHATTER собрана целиком: урон, расчёт нагрузки по связям, разлом на неровные осколки прямо в игре, потеря опоры и обломки, которые вращаются и сталкиваются даже в детерминированном режиме. Демо: каменные ворота, нарезанные в Моделировании, после взрыва у основания колонны.",
   "body": [
-    "Любой разрушаемый объект в движке теперь проходит один путь. Урон приходит точечным ударом, взрывом по площади, от погоды и огня PHYSIS или из старых систем зданий и ломаемых предметов (для них есть переходники). Затем считается, какой вес несёт каждая связь между кусками: если опору выбили, нагрузка уходит в обход, а перегруженная связь рвётся. Кусок без заранее нарезанных частей раскалывается прямо в игре на ячейки Вороного; разлом зависит только от события удара, поэтому у всех игроков он одинаковый. Всё, что потеряло опору, падает обломками.",
-    "Расчёт нагрузки, урон по площади, обломки и разлом есть на CPU и на GPU (Vulkan, GLES, Metal из одного текста ядра), на Vulkan и GLES результат совпадает с CPU бит в бит. В детерминированном режиме удары идут командами lockstep; для игры с сервером есть снимки состояния и разница между ними. Объект можно нарезать и проверить в Моделировании: MCP-операции destruction_bake, destruction_inspect, destruction_preview и раздел «Разрушение» в Studio."
+    "Любой разрушаемый объект в движке теперь проходит один путь. Урон приходит точечным ударом, взрывом по площади, от погоды и огня PHYSIS или из старых систем зданий и ломаемых предметов (для них есть переходники). Затем считается, какой вес несёт каждая связь между кусками: если опору выбили, нагрузка уходит в обход, а перегруженная связь рвётся. Кусок без заранее нарезанных частей раскалывается прямо в игре на ячейки Вороного; разлом зависит только от события удара, поэтому у всех игроков он одинаковый. Каждый осколок получает точную выпуклую форму, а свежие сколы отдельные грани с UV, чтобы их можно было покрасить другим материалом.",
+    "Обломки в детерминированном режиме больше не падают коробками: они вращаются, ударяются о землю, друг о друга и об уцелевшие куски и ложатся грудой. Всё это целочисленная арифметика, поэтому на CPU и на GPU (Vulkan, GLES, Metal из одного текста ядра) результат совпадает бит в бит, как и у нагрузки, урона и разлома. В lockstep удары идут командами; для игры с сервером есть снимки состояния и разница между ними. Объект можно нарезать и проверить в Моделировании: MCP-операции destruction_bake, destruction_inspect, destruction_preview и раздел «Разрушение» в Studio."
   ],
   "status": "in-progress",
-  "verified": "Linux: тесты destruction_core, load, debris, split, adapters, net, box3d, destruction_bake и destruction_demo; GPU-двойники нагрузки, обломков и разлома на Vulkan (lavapipe) и GLES (llvmpipe) совпали с CPU бит в бит. Кадры сняты из демо aiverse_shatter_wall_demo через CPU-рендер.",
-  "limits": "Внутренние грани сколов с UV ещё не сделаны: куски рисуются коробками. В детерминированном режиме обломки падают без вращения и не сталкиваются друг с другом; кувыркание даёт Box3D во float-режиме. Metal, Windows и Mac ещё не запускались.",
+  "verified": "Linux: тесты destruction_core, load, debris, split, shards, adapters, net, box3d, destruction_bake и destruction_demo; GPU-двойники нагрузки, обломков (с вращением и столкновениями) и разлома на Vulkan (lavapipe) и GLES (llvmpipe) совпали с CPU бит в бит. Кадры сняты из демо aiverse_shatter_gate_demo через CPU-рендер.",
+  "limits": "Столкновения в детерминированном режиме упрощённые: по габаритным коробкам, без крутящего момента от ударов, лёгшие обломки не просыпаются; неровные куски местами заходят друг в друга. Полную физику даёт Box3D во float-режиме. Metal, Windows и Mac ещё не запускались.",
   "branch": "claude/project-thread-d75g8s",
   "commit": "",
   "author": "physics",
   "media": [
     {
-      "src": "docs/devlog/media/2026-12-14-shatter-destruction/gate-collapse.mp4",
-      "caption": "Взрыв у основания правой колонны: кирпичи раскалываются, второй взрыв их выносит, нагрузка уходит на левую колонну, перемычка рвётся, и пролёт падает",
-      "captionEn": "A blast at the foot of the right pillar: the bricks split, a second blast clears them, the load moves to the left pillar, the lintel joint gives way and the span falls"
+      "src": "docs/devlog/media/2026-12-14-shatter-destruction/stone-gate-collapse.mp4",
+      "caption": "Ворота из 38 неровных кусков (нарезка Моделирования). Два взрыва у основания правой колонны: куски раскалываются на осколки, осколки вылетают, колонна и перемычка рушатся, обломки кувыркаются и ложатся грудой",
+      "captionEn": "A gate of 38 irregular pieces (cut in Modeling). Two blasts at the foot of the right pillar: pieces split into shards, the shards blow out, the pillar and the lintel come down, the debris tumbles and piles up"
     },
     {
-      "src": "docs/devlog/media/2026-12-14-shatter-destruction/gate-collapse.jpg",
-      "caption": "Ворота целиком, кирпичи после раскола, обрыв перемычки, пролёт на земле",
-      "captionEn": "The intact gate, the split bricks, the lintel snapping, the span on the ground"
+      "src": "docs/devlog/media/2026-12-14-shatter-destruction/stone-gate-collapse.jpg",
+      "caption": "Целые ворота, осколки и обрушение, кувыркающиеся куски, груда обломков; светлые грани это свежие сколы",
+      "captionEn": "The intact gate, shards and collapse, tumbling pieces, the rubble pile; light faces are fresh break surfaces"
     }
   ],
   "links": [
-    {"title": "Моделирование: разрушаемые объекты", "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/modeling.md"}
+    {
+      "title": "Моделирование: разрушаемые объекты",
+      "href": "https://github.com/chromealex/AIVERSE/blob/main/docs/modeling.md"
+    }
   ],
-  "titleEn": "SHATTER: full destructibility, from the hit to the debris on the ground",
-  "summaryEn": "The new SHATTER destruction system is complete apart from the interior faces of breaks: damage, load through the bonds, fracture into pieces at runtime, loss of support and debris. Demo: a brick gate where a blast knocks out the foot of a pillar and the span falls.",
+  "titleEn": "SHATTER: full destructibility, from the hit to irregular debris on the ground",
+  "summaryEn": "The new SHATTER destruction system is complete: damage, load through the bonds, fracture into irregular shards at runtime, loss of support, and debris that spins and collides even in deterministic mode. Demo: a stone gate cut in Modeling, after a blast at the foot of a pillar.",
   "bodyEn": [
-    "Every destructible object in the engine now follows one path. Damage comes from a direct hit, an area blast, PHYSIS weather and fire, or the older building and breakable systems (through adapters). Then each bond between pieces gets the weight it carries: when a support is knocked out the load goes around it, and an overloaded bond snaps. A piece with no pre-cut parts splits at runtime into Voronoi cells; the split depends only on the hit event, so every player gets the same one. Whatever loses support falls as debris.",
-    "Load, area damage, debris and the split run on the CPU and on the GPU (Vulkan, GLES and Metal from one kernel text); on Vulkan and GLES the result matches the CPU bit for bit. In deterministic mode hits travel as lockstep commands; server games get state views and diffs between them. Objects are cut and checked in Modeling: MCP ops destruction_bake, destruction_inspect, destruction_preview and the Destruction section in Studio."
+    "Every destructible object in the engine now follows one path. Damage comes from a direct hit, an area blast, PHYSIS weather and fire, or the older building and breakable systems (through adapters). Then each bond between pieces gets the weight it carries: when a support is knocked out the load goes around it, and an overloaded bond snaps. A piece with no pre-cut parts splits at runtime into Voronoi cells; the split depends only on the hit event, so every player gets the same one. Each shard gets its exact convex shape, and fresh break surfaces are separate faces with UVs so they can take their own material.",
+    "Debris in deterministic mode no longer drops as boxes: it spins, hits the ground, other debris and the pieces still standing, and settles into a pile. It is all integer arithmetic, so the CPU and the GPU (Vulkan, GLES and Metal from one kernel text) agree bit for bit, as they do for load, damage and the split. In lockstep hits travel as commands; server games get state views and diffs between them. Objects are cut and checked in Modeling: MCP ops destruction_bake, destruction_inspect, destruction_preview and the Destruction section in Studio."
   ],
-  "verifiedEn": "Linux: destruction_core, load, debris, split, adapters, net, box3d, destruction_bake and destruction_demo tests; the load, debris and split GPU twins matched the CPU bit for bit on Vulkan (lavapipe) and GLES (llvmpipe). Frames come from the aiverse_shatter_wall_demo demo through the CPU renderer.",
-  "limitsEn": "Interior faces of breaks with UVs are not done yet: pieces draw as boxes. In deterministic mode debris falls without rotation and bodies do not collide with each other; Box3D tumbles them in float mode. Metal, Windows and Mac have not run yet."
+  "verifiedEn": "Linux: destruction_core, load, debris, split, shards, adapters, net, box3d, destruction_bake and destruction_demo tests; the load, debris (with rotation and contacts) and split GPU twins matched the CPU bit for bit on Vulkan (lavapipe) and GLES (llvmpipe). Frames come from the aiverse_shatter_gate_demo demo through the CPU renderer.",
+  "limitsEn": "Deterministic contacts are simplified: box against box, no torque from impacts, settled debris never wakes up; irregular pieces can overlap a little. Full physics is Box3D in float mode. Metal, Windows and Mac have not run yet."
 }

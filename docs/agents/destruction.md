@@ -36,7 +36,7 @@ cosmetic debris never enters the hash.
 | Support graph cascade (`FractureEcs.h`, `GraphSupportCache`), unchanged | existing | supported set = `level != kNone` of the load-paths twin | bit for bit |
 | Area damage falloff (`Load.h` `areaDamageReference`) | D3 | `GpuDestructionLoad.h`, catalog `destruction.area_damage` | bit for bit in both modes (Q8 integer kernel) |
 | Load paths + island labelling (`Load.h` `loadPathsReference`) | D3 | `GpuDestructionLoad.h`, catalog `destruction.load_paths` | bit for bit in both modes (integer BFS + atomic sums) |
-| Deterministic debris integrator (`Debris.h` `debrisStepReference`) | D4 | `GpuDestructionDebris.h`, catalog `destruction.debris` | bit for bit in both modes (int32 kinematics, truncating division) |
+| Deterministic debris tick (`Debris.h` `debrisTickReference`: integrate with rotation, contacts, apply) | D4, contacts 2026-12-14 | `GpuDestructionDebris.h` (three kernels), catalog `destruction.debris` | bit for bit in both modes (int32 kinematics, Q14 quaternions, bitwise isqrt) |
 | Debris islands, spawn/expiry (`Destruction.h` `debrisStage`) | D4 | exempt: bookkeeping, part of `destruction.core` | — |
 | Adapters: PHYSIS outbox delivery, StructureDestruction/BuildingDestruction import, breakables (`Adapters.h`, `aiverselib/mechanics/BreakablesShatter.h`) | D7 | exempt: I/O and control glue, once per event / import | — |
 | Headless asset preview (`Preview.h`), MCP `destruction_inspect` / `destruction_preview` | D8 | exempt: tool glue around the twinned tick | — |
@@ -44,7 +44,7 @@ cosmetic debris never enters the hash.
 | Box3D debris bridge, float mode (`engine/physics/DestructionDebris.h`) | D4 | exempt: I/O glue between owners; motion is Box3D's | — |
 | Runtime Voronoi split (`Split.h` `splitReference`: sample labelling + cell stats) | D5 | `GpuDestructionSplit.h`, catalog `destruction.runtime_split` | bit for bit in both modes (int32 distances, integer atomics) |
 | Split pieces from cells, inherited bonds (`Destruction.h` `runtimeSplit`) | D5 | exempt: bookkeeping, part of `destruction.core`, once per break | — |
-| Interior faces / UV generation (mesh layer: `engine/geometry/fracture` from PR #565 once merged) | D6 | planned | tolerance |
+| Shard geometry: exact convex pieces, interior faces, UV (`Shards.h`) | D6 | exempt: presentation, built once per split event, catalog `destruction.shards` | — |
 
 ## Stage log
 
@@ -97,4 +97,24 @@ cosmetic debris never enters the hash.
   `destruction_demo`): a brick gate built as an `Asset` (running bond, face bonds, weak lintel joints, `runtimeFracture`),
   two blasts at the foot of one pillar, frames from the CPU capture backend with fixed framing. The run checks that the
   lintel snapped and fell. Frames/video: `docs/devlog/media/2026-12-14-shatter-destruction/`. The deterministic
-  integrator moves bodies without rotation and bodies do not collide with each other: tumbling is the float/Box3D path.
+  integrator moves bodies without rotation and bodies do not collide with each other: tumbling is the float/Box3D path (superseded the same day, see below).
+- **Debris rotation and contacts (2026-12-14, user feedback: "кубиками, а не обломками")**: the deterministic tick now has
+  three phases (`Debris.h`): integrate (linear step, Q14 quaternion spin with bitwise isqrt renormalization, rotated
+  extents, ground uses them), contact (Jacobi against every other body and every standing chunk box: least-penetration
+  axis push, mean velocity with moving partners, bounce off resting ones and boxes, spin damping) and apply (push, rest
+  when supported and slow). Spin is seeded at spawn from the event key (none when born supported). Bodies born inside
+  another box (irregular pieces have overlapping boxes) are ghosts until free. `DebrisBody::spin` is saved; `chunkBox`
+  and `debrisBox` follow the rotation. Limits: box contacts (irregular pieces can visibly overlap), no torque from
+  contacts, resting bodies are never woken. GPU twin bit for bit on Vulkan and GLES.
+- **D6 (2026-12-14, without PR #565)**: `Shards.h`. `voronoiShards` clips the parent's convex shape with the bisector
+  planes of the split sites mapped to metres (`splitSitesWorld`, same sites as D5), `ShardShapes` caches shapes per
+  chunk (recursive through `SplitPiece`, authored shapes by callback, else the box), `shapeFromMesh` and `markCutFaces`
+  turn a modeling fracture piece into a convex shape with its cut faces interior, `shardMesh` emits exterior and
+  interior triangles with flat normals and planar UVs, `chunkPose` gives the debris pose. Float, presentation only.
+  PR #565's mesh slicer can still replace the clipper later; the interface stays.
+- **Demo v2 (2026-12-14)**: `examples/destruction/gate_demo.cpp` (target `aiverse_shatter_gate_demo`, ctest
+  `destruction_demo`) replaces the brick wall: a stone gate cut by `fractureDocument` (38 irregular pieces), two blasts
+  at one pillar foot, runtime shards, collapse with tumbling debris; frames in
+  `docs/devlog/media/2026-12-14-shatter-destruction/`. Tuning notes: lintel joints 60 per m², pillar joints 250 per m²,
+  mass 40 per m³; the D3 tree load model is sensitive to where shards appear (blasting the other pillar does nothing).
+
