@@ -97,6 +97,7 @@
     "libraries/modeling/TextureBake.cpp",
     "skills/catalog.json",
     "skills/visuals/aiverse-modeling/SKILL.md",
+    "tests/libraries/nav_sparse_anyangle.cpp",
     "tests/modeling/fur.inc",
     "tests/modeling/fur_frame.cpp",
     "tests/modeling/fur_mcp.py",

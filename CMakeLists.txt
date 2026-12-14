@@ -2458,10 +2458,12 @@ if(AIVERSE_VULKAN)
         set_tests_properties(rt_terrain_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render;RT;Prisma")
         set_tests_properties(rt_reflections_params rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan rt_hit_lighting_vulkan rt_shading_complete_vulkan rt_quality_governor PROPERTIES LABELS "Render;RT;Prisma")
         # On lavapipe these frames take minutes of CPU each; run in parallel they starved each other until a frame
-        # fence passed its 120 s bound (rt_denoise / rt_hit_lighting aborted in main CI). One at a time, longer bound.
+        # fence passed its 120 s bound (rt_denoise / rt_hit_lighting aborted in main CI). Even with only the RT tests
+        # serialised, the rest of the -j4 suite starved rt_reflections_vulkan past 300 s, so they run alone
+        # (RUN_SERIAL) with a 900 s fence bound.
         set_tests_properties(rt_gbuffer_vulkan rt_reflections_vulkan rt_reflection_chain_vulkan rt_denoise_vulkan
             rt_hit_lighting_vulkan rt_shading_complete_vulkan rt_dynamic_geometry_vulkan rt_terrain_vulkan
-            PROPERTIES RESOURCE_LOCK lavapipe_rt ENVIRONMENT "AIVERSE_VK_GPU_WAIT_SECONDS=300")
+            PROPERTIES RUN_SERIAL TRUE ENVIRONMENT "AIVERSE_VK_GPU_WAIT_SECONDS=900" TIMEOUT 3600)
         add_executable(aiverse_lighting_vulkan_compute_shader tests/render/lighting_vulkan_compute_shader.cpp)
         target_link_libraries(aiverse_lighting_vulkan_compute_shader PRIVATE aiverse_gfx_vulkan)
         add_test(NAME lighting_vulkan_compute_shader COMMAND aiverse_lighting_vulkan_compute_shader)
@@ -5189,6 +5191,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
     if(TARGET aiversemcp AND Python3_Interpreter_FOUND)
         add_test(NAME studio_plugin_manager COMMAND ${Python3_EXECUTABLE} -B
             ${CMAKE_SOURCE_DIR}/tests/studio_plugin_manager.py)
+        # The Python files the packaged Studio stages (apps/studio-native AIVERSE_STUDIO_PKG_TOOLS) import and run alone.
+        add_test(NAME studio_bundle_tools COMMAND ${Python3_EXECUTABLE} -B
+            ${CMAKE_SOURCE_DIR}/tests/studio_plugins/bundle_tools.py)
         if(TARGET aiverse_medical_sdk AND EXISTS "${AIVERSE_MEDICAL_WEB_DIST}/panel.js")
             add_test(NAME medical_plugin_lifecycle COMMAND ${Python3_EXECUTABLE} -B
                 ${CMAKE_SOURCE_DIR}/tests/medical_plugin.py $<TARGET_FILE:aiversemcp>
@@ -8362,8 +8367,16 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_nav_sparse_anyangle_tests tests/libraries/nav_sparse_anyangle.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
     target_include_directories(aiverse_nav_sparse_anyangle_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_nav_sparse_anyangle_tests PRIVATE cxx_std_20)
-    add_test(NAME nav_sparse_anyangle COMMAND aiverse_nav_sparse_anyangle_tests)
-    set_tests_properties(nav_sparse_anyangle PROPERTIES LABELS "NAV" TIMEOUT 240)
+    # Independent seeded fixtures. Keep the historical name for the search comparisons.
+    foreach(group IN ITEMS searches lines links budget big)
+        set(test_name nav_sparse_anyangle)
+        if(NOT group STREQUAL "searches")
+            string(APPEND test_name "_${group}")
+        endif()
+        add_test(NAME ${test_name} COMMAND aiverse_nav_sparse_anyangle_tests ${group})
+        set_tests_properties(${test_name} PROPERTIES LABELS "NAV" TIMEOUT 240)
+    endforeach()
+    unset(test_name)
     add_executable(aiverse_nav_sphere_tests tests/libraries/nav_sphere.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp engine/spatial/CubeSphere.cpp)
     target_include_directories(aiverse_nav_sphere_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_nav_sphere_tests PRIVATE cxx_std_20)

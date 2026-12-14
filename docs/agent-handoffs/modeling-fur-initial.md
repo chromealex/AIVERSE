@@ -989,3 +989,9 @@ and low-angle views. Preserve ears, body and mobile export.
   publication claimed. Next close the FUR inspector and native Studio checks,
   collect platform and performance evidence, and coordinate the modeling
   and compute dependency reviews before rerunning strict audit and Mac quick.
+
+### 2026-12-14 · Mac gate follow-up
+
+Roadmap modeling-fur stays in progress. Verify the merged tree with the independent
+sparse navigation fixture groups exposed to CTest. Preserve every case and the
+existing 240 s per-test limit. Keep the executable's default full-suite behavior.
