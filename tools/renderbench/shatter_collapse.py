@@ -697,14 +697,18 @@ def write_car(ex, cars, vis, pose, src_js, src_bin):
 
 
 def write_tour(ex):
-    """First-person camera from the simulation: one shot per tick."""
-    shots = []
+    """First-person camera from the simulation (renderbench tour: 0.1 s shots joined into continuous motion)."""
+    poses = []
     for fr in ex["frames"]:
         e = np.array(fr["eye"], float)
         yaw, pitch = fr["yaw"], fr["pitch"]
         fwd = np.array([-math.sin(yaw) * math.cos(pitch), math.sin(pitch), -math.cos(yaw) * math.cos(pitch)])
-        shots.append({"eye": e.tolist(), "target": (e + fwd * 10).tolist(), "fovYDegrees": 62, "seconds": 1.0 / ex["tickRate"]})
-    (DIR / "tour.json").write_text(json.dumps({"shots": shots}))
+        poses.append({"eye": [round(v, 5) for v in e.tolist()], "target": [round(v, 5) for v in (e + fwd * 10).tolist()],
+                      "fovYDegrees": 60})
+    step = max(1, round(0.1 * ex["tickRate"]))
+    shots = [{"from": poses[i], "to": poses[min(i + step, len(poses) - 1)], "duration": step / ex["tickRate"]}
+             for i in range(0, len(poses) - 1, step)]
+    (DIR / "tour.json").write_text(json.dumps({"continuousMotion": True, "shots": shots}))
 
 
 def main():

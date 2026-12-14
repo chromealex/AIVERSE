@@ -792,6 +792,8 @@ LAYOUT = {"building": {"x0": -9, "x1": 9, "z0": -12, "z1": 0, "plinth": 0.45, "g
           "carModel": {"path": "car.glb", "translation": CAR_AT, "yawDegrees": 90}}
 if FRAME:
     LAYOUT["frame"] = {"columns": frame_columns(-9, 9, -12, 0, 6), "slabX": [-3, 3], "slabZ": [-6], "openGround": True}
+    # Coherent fall: little scatter and spin, so the frame pancakes floor by floor instead of bursting into panels.
+    LAYOUT["debris"] = {"scatter": 0.5, "tumble": 128}
 
 CAMERAS = [
     {"name": "Street", "eye": [-7.0, 1.7, 15.8], "target": [0.5, 10.5, -3.0], "fovYDegrees": 72},

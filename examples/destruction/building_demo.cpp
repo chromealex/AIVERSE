@@ -299,7 +299,7 @@ void finishTower(Built& b) {
 
 // ---- a frame building (--layout "frame"): reinforced-concrete columns per floor carry the slabs; the walls are
 // non-bearing infill between the columns; the front of the ground floor can be open (columns only).
-Json kFrame;
+Json kFrame, kDebris;
 Built buildFrameBuilding() {
     Built b;
     auto& R = b.regions;
@@ -737,6 +737,7 @@ int main(int argc, char** argv) {
         kCarX = c["x"].toDouble(kCarX), kCarZ = c["z"].toDouble(kCarZ);
         kCarScale = {c["length"].toDouble(4.6) / 4.6, c["height"].toDouble(1.5) / 1.5, c["width"].toDouble(1.8) / 1.8};
         if (l.has("frame")) kFrame = l["frame"];
+        if (l.has("debris")) kDebris = l["debris"];
     }
     const std::filesystem::path out = argv[1];
     const int frames = argc > 2 ? std::atoi(argv[2]) : 450, width = argc > 3 ? std::atoi(argv[3]) : 960,
@@ -758,6 +759,12 @@ int main(int argc, char** argv) {
         d.scatter = Real::fromInt(3);
         d.tumble = 768;
         d.topple = 1024;
+        if (kDebris.isObject()) {  // --layout "debris": {"scatter": m/s, "tumble": Q8, "topple": Q14, "brittle": bool}
+            if (kDebris.has("scatter")) d.scatter = Real::fromRatio(std::llround(kDebris["scatter"].toDouble() * 256), 256);
+            if (kDebris.has("tumble")) d.tumble = std::int32_t(kDebris["tumble"].toDouble());
+            if (kDebris.has("topple")) d.topple = std::int32_t(kDebris["topple"].toDouble());
+            if (kDebris.has("brittle")) d.brittle = kDebris["brittle"].boolean(true);
+        }
     }
     Scene scene;
     std::vector<Entity> towerChunks, carChunks;
