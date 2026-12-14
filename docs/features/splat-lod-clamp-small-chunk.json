@@ -73,7 +73,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Built and run on Windows (MSVC, Debug). Linux CI (gcc, GPU tests on lavapipe/Mesa) pending; macOS, iOS, Android and web not run; Mac quick gate not run.",
+      "note": "Built and run on Windows (MSVC, Debug). Linux CI (gcc, GPU tests on lavapipe/Mesa): splat_project, splat_gpu_gles and splat_gpu_vulkan passed; macOS, iOS, Android and web not run; Mac quick gate not run.",
       "evidence": []
     },
     "dependencies": {
@@ -95,7 +95,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "tests/render/splat_project.cpp gains a case with a 10-splat cloud (one chunk) under LOD 0.002 that must keep all 10 splats. A local Windows MSVC Debug run asserts on the unfixed code (invalid bounds passed to std::clamp) and passes with the fix (output in the handoff); no recorded test report under docs/evidence yet, Linux CI including the GPU twin tests pending.",
+      "note": "tests/render/splat_project.cpp gains a case with a 10-splat cloud (one chunk) under LOD 0.002 that must keep all 10 splats. A local Windows MSVC Debug run asserts on the unfixed code (invalid bounds passed to std::clamp) and passes with the fix (output in the handoff); no recorded test report under docs/evidence yet, Linux CI including the GPU twin tests passed.",
       "evidence": [
         "tests/render/splat_project.cpp",
         "docs/agent-handoffs/splat-lod-clamp-small-chunk-initial.md"

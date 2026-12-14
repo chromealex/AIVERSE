@@ -43,7 +43,8 @@ splat_project chunks: visible 3536, culled-by-chunk 1 of 20 chunks, LOD 0.002 ke
 splat_project: ok
 ```
 
-Linux CI (gcc, with the GPU tests on lavapipe/Mesa: `splat_project`, `splat_gpu_vulkan`, `splat_gpu_gles`): pending.
+Linux CI on the fork (gcc, GPU tests on lavapipe/Mesa): `splat_project` passed (0.01 s), `splat_gpu_gles` passed (4.21 s),
+`splat_gpu_vulkan` passed (7.08 s); the GPU runs compare the GLSL twin with the CPU reference, LOD cases included.
 
 ## Not run
 
@@ -52,4 +53,4 @@ Linux CI (gcc, with the GPU tests on lavapipe/Mesa: `splat_project`, `splat_gpu_
 
 ## Next step
 
-Linux CI result; review; squash into main.
+Review; squash into main.
