@@ -3,7 +3,7 @@
 //
 // One file per platform, compiled only there (CMake): engine/video/apple/VideoCodecApple.cpp (VideoToolbox +
 // AudioToolbox), engine/video/android/VideoCodecAndroid.cpp (NDK AMediaCodec), engine/video/windows/
-// VideoCodecWindows.cpp (Media Foundation). VideoCodec.cpp lists the backends of the build in priority order.
+// VideoCodecWindows.cpp (Media Foundation), engine/video/web/VideoCodecWeb.cpp (WebCodecs). VideoCodec.cpp lists the backends of the build in priority order.
 //
 // GPU-TWIN: exempt — plane copies between system buffers and frames (I/O); the per-pixel colour conversion that
 // follows runs in VideoColor.h / GpuVideoColor.h.
@@ -95,6 +95,9 @@ std::unique_ptr<AudioDecoder> appleAudioDecoder(const Track& track);
 #if defined(__ANDROID__) && defined(AIVERSE_VIDEO_ANDROID)
 std::unique_ptr<VideoDecoder> androidVideoDecoder(const Track& track);
 std::unique_ptr<AudioDecoder> androidAudioDecoder(const Track& track);
+#endif
+#if defined(__EMSCRIPTEN__) && defined(AIVERSE_VIDEO_WEB)
+std::unique_ptr<VideoDecoder> webVideoDecoder(const Track& track);   // asynchronous (VideoDecoder::collect)
 #endif
 #if defined(_WIN32) && defined(AIVERSE_VIDEO_WINDOWS)
 std::unique_ptr<VideoDecoder> windowsVideoDecoder(const Track& track);

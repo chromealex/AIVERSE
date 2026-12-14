@@ -78,6 +78,12 @@ void testUnits() {
     // HE-AAC v1 (explicit SBR): object 5, 24 kHz core, 48 kHz output, then AAC-LC.
     CHECK(parseAudioSpecificConfig(std::vector<uint8_t>{0x2b, 0x11, 0x88, 0x00}, aac) && aac.sampleRate == 48000 && aac.objectType == 2);
     CHECK(!parseAudioSpecificConfig(std::vector<uint8_t>{0x11}, aac));
+    // RFC 6381 codec strings.
+    CHECK(codecString(Codec::H264, kAvcC) == "avc1.64000a");
+    // hvcC head of an x265 Main stream, level 3.0 (90), progressive-source constraint 0x90 then zeros.
+    const std::vector<uint8_t> hvcHead = {0x01, 0x01, 0x60, 0x00, 0x00, 0x00, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x5a};
+    CHECK(codecString(Codec::Hevc, hvcHead) == "hvc1.1.6.L90.90");
+    CHECK(codecString(Codec::H264, std::vector<uint8_t>{1, 2}).empty() && codecString(Codec::Mjpeg, kAvcC).empty());
     // esds cookie: 03 <len> 00 00 00, 04 <len> 40 15 ..., 05 <len> ASC.
     const std::vector<uint8_t> asc = {0x11, 0x90};
     const auto esds = esdsDescriptor(asc);

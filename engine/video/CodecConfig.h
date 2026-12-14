@@ -13,6 +13,7 @@
 //
 // GPU-TWIN: exempt — header/bitstream parsing of a few hundred bytes per stream (control and I/O), no bulk work.
 #pragma once
+#include "Mp4.h"   // Codec
 #include "VideoColor.h"
 #include <cstdint>
 #include <span>
@@ -81,6 +82,10 @@ struct AacConfig {
 bool parseAudioSpecificConfig(std::span<const uint8_t> asc, AacConfig& out);
 // A two-byte AudioSpecificConfig (AAC-LC) for the encoder side and tests.
 std::vector<uint8_t> makeAudioSpecificConfig(int objectType, int sampleRate, int channels);
+// RFC 6381 codec string for WebCodecs / MediaSource from an avcC ("avc1.64001f") or hvcC ("hvc1.1.6.L93.B0");
+// empty when the record is too short.
+std::string codecString(Codec codec, std::span<const uint8_t> config);
+
 // MPEG-4 ES descriptor (tags 03/04/05, as in an esds box without its version/flags) around an AudioSpecificConfig:
 // the AAC magic cookie AudioToolbox expects (kAudioConverterDecompressionMagicCookie).
 std::vector<uint8_t> esdsDescriptor(std::span<const uint8_t> audioSpecificConfig);

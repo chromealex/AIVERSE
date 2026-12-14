@@ -2,6 +2,8 @@
 // GPU-TWIN: exempt — header/bitstream parsing (control and I/O), see CodecConfig.h.
 #include "CodecConfig.h"
 
+#include <cstdio>
+
 #include <algorithm>
 
 namespace aiverse::video {
@@ -331,6 +333,30 @@ std::vector<uint8_t> makeAudioSpecificConfig(int objectType, int sampleRate, int
     if (index == 15) return {};   // explicit rates are not needed by any encoder we drive
     const uint32_t v = uint32_t(objectType & 31) << 11 | uint32_t(index) << 7 | uint32_t(channels & 15) << 3;
     return {uint8_t(v >> 8), uint8_t(v)};
+}
+
+std::string codecString(Codec codec, std::span<const uint8_t> c) {
+    char buf[96];
+    if (codec == Codec::H264) {
+        if (c.size() < 4) return {};
+        std::snprintf(buf, sizeof(buf), "avc1.%02x%02x%02x", c[1], c[2], c[3]);
+        return buf;
+    }
+    if (codec == Codec::Hevc) {
+        if (c.size() < 13) return {};
+        const int space = c[1] >> 6, tier = (c[1] >> 5) & 1, profile = c[1] & 31;
+        uint32_t compat = uint32_t(c[2]) << 24 | uint32_t(c[3]) << 16 | uint32_t(c[4]) << 8 | c[5], reversed = 0;
+        for (int i = 0; i < 32; ++i) if (compat & (1u << i)) reversed |= 1u << (31 - i);
+        std::string s = "hvc1.";
+        if (space) s += char('A' + space - 1);
+        std::snprintf(buf, sizeof(buf), "%d.%x.%c%d", profile, reversed, tier ? 'H' : 'L', c[12]);
+        s += buf;
+        int last = 5;   // constraint bytes 6..11, trailing zero bytes left out
+        while (last >= 0 && c[size_t(6 + last)] == 0) --last;
+        for (int i = 0; i <= last; ++i) { std::snprintf(buf, sizeof(buf), ".%x", c[size_t(6 + i)]); s += buf; }
+        return s;
+    }
+    return {};
 }
 
 std::vector<uint8_t> esdsDescriptor(std::span<const uint8_t> asc) {
