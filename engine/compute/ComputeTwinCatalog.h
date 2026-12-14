@@ -92,15 +92,21 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("bake.lightmap", "bake", "engine/bake/BakeScene.h", "engine/bake/GpuBaker.h", Tolerance) \
     X("video.yuv_to_rgb", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
     X("video.rgb_to_nv12", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
+    X("video.rgba_halve", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
     X("video.container", "video", "engine/video/Mp4.h", "", Exempt) \
     X("mods.signature", "mods", "engine/mods/Ed25519.h", "", Exempt) \
     X("mods.resolve", "mods", "engine/mods/Mods.h", "", Exempt) \
+    X("game.fog_memory", "game", "engine/game/FogMemory.cpp", "", Exempt) \
     X("collab.document", "collab", "engine/collab/Document.h", "", Exempt) \
     X("collab.session", "collab", "engine/collab/Session.h", "", Exempt) \
     X("collab.link", "collab", "engine/collab/Link.h", "", Exempt) \
     X("collab.relay", "collab", "engine/collab/Relay.h", "", Exempt) \
     X("video.builtin_codec", "video", "engine/video/VideoCodec.h", "", Exempt) \
     X("video.media_clock", "video", "engine/video/VideoClock.h", "", Exempt) \
+    X("video.codec_config", "video", "engine/video/CodecConfig.h", "", Exempt) \
+    X("video.platform_codecs", "video", "engine/video/VideoCodecPlatform.h", "", Exempt) \
+    X("video.camera_capture", "video", "engine/video/CameraCapture.h", "", Exempt) \
+    X("video.clip_recorder", "video", "engine/video/ClipRecorder.h", "", Exempt) \
     X("animation.landmark_json", "animation", "engine/animation/capture/LandmarkJson.h", "", Exempt) \
     X("animation.face_json", "animation", "engine/animation/capture/FaceJson.h", "", Exempt) \
     X("animation.capture_loess", "animation", "engine/animation/capture/TrackCleanup.h", "engine/animation/capture/GpuCapture.h", Tolerance) \
@@ -114,6 +120,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("animation.capture_one_euro", "animation", "engine/animation/capture/TrackCleanup.h", "", Exempt) \
     X("animation.capture_lift_search", "animation", "engine/animation/capture/Lifting.h", "", Exempt) \
     X("animation.capture_contacts", "animation", "engine/animation/capture/FootContacts.h", "", Exempt) \
+    X("animation.capture_live", "animation", "engine/animation/capture/LiveCapture.h", "", Exempt) \
     X("animation.capture_crop_tensor", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
     X("animation.capture_heatmap_decode", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
     X("animation.capture_simcc_decode", "animation", "engine/animation/capture/PoseImage.h", "engine/animation/capture/GpuPoseImage.h", Tolerance) \
@@ -175,6 +182,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("voice.opus_codec", "voice", "engine/voice/VoiceCodec.h", "", Exempt) \
     X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt) \
     X("render.splat_project", "render", "engine/render/splat/SplatProject.h", "engine/render/splat/GpuSplatProject.h", Tolerance) \
+    X("render.splat_chunk_order", "render", "engine/render/splat/SplatChunks.h", "", Exempt) \
+    X("render.splat_proxy", "render", "engine/render/splat/SplatProxy.h", "engine/render/splat/GpuSplatProxy.h", Tolerance) \
+    X("render.splat_light", "render", "engine/render/splat/SplatLight.h", "engine/render/splat/GpuSplatLight.h", Tolerance) \
     X("render.texture_budget", "render", "engine/render/ModelTextureBudget.h", "", Exempt) \
     X("modeling.asset_pack", "modeling", "libraries/modeling/AssetPack.cpp", "", Exempt) \
     X("destruction.area_damage", "destruction", "engine/destruction/Load.h", "engine/destruction/GpuDestructionLoad.h", BitExact) \
@@ -207,6 +217,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("xr.arcore_backend", "xr", "engine/xr/ArCoreBackend.cpp", "", Exempt) \
     X("xr.arkit_backend", "xr", "engine/xr/ArKitBackend.mm", "", Exempt) \
     X("xr.ar_probe", "xr", "engine/xr/ArProbe.h", "", Exempt) \
+    X("xr.ar_camera_background", "xr", "engine/xr/ArCameraBackground.h", "", Exempt) \
     X("xr.webxr_protocol", "xr", "engine/xr/WebXrProtocol.h", "", Exempt) \
     X("xr.tools", "xr", "engine/xr/XrTools.h", "", Exempt) \
     X("audio.speech_render", "audio", "engine/audio/speech/Speech.h", "engine/audio/speech/GpuSpeechRender.h", Tolerance) \
