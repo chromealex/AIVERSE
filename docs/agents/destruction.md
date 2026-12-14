@@ -93,3 +93,8 @@ cosmetic debris never enters the hash.
   preview with a chunk hit or a blast, optional runtime split; ordinary widgets, no pointer actions. `Net.h`: lockstep
   damage commands (`damageCommand`, `areaDamageCommand`, `registerDamageCommands` on a reserved command type; keys from
   `allocateDamageKey` in command order) and the authoritative-server view (`makeView`, `diffView`, Archive io).
+- **D9 demo (2026-12-14)**: `examples/destruction/wall_demo.cpp` (target `aiverse_shatter_wall_demo`, ctest
+  `destruction_demo`): a brick gate built as an `Asset` (running bond, face bonds, weak lintel joints, `runtimeFracture`),
+  two blasts at the foot of one pillar, frames from the CPU capture backend with fixed framing. The run checks that the
+  lintel snapped and fell. Frames/video: `docs/devlog/media/2026-12-14-shatter-destruction/`. The deterministic
+  integrator moves bodies without rotation and bodies do not collide with each other: tumbling is the float/Box3D path.
