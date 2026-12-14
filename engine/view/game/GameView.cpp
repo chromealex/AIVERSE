@@ -1,3 +1,5 @@
+#include "engine/physis/Physis.h"
+#include "engine/world/nereid/NereidMapWaterLevel.h"
 #include "engine/view/MaterialLibraryFiles.h"
 #include "engine/view/game/GameLiquids.h"
 #include "engine/fluid/LiquaEcs.h"
@@ -711,6 +713,14 @@ size_t GameView::genericRetargetScratchCapacityBytes() const noexcept {
 // Map water cells converted to NEREID (terrain.water.renderer "nereid",
 // GameWaterNereid.h). The parsed scene is replaced only when the converted
 // manifest changes; uploads happen here, before Renderer3D encodes the frame.
+// Season presentation of this frame (terrain.cover, terrain.water.floodMax): PHYSIS snow/ice and the NEREID
+// map water rise copied by sceneFromSim, handed to the terrain before it prepares or draws.
+void GameView::applySeasonPresentation(const GameScene& s,const MapGrid& grid) {
+    terrain_->setSeasonCover(grid,s.fieldDefs,s.fields,s.seasonSurface);
+    terrain_->setWaterLift(s.waterRise);
+    nereidLegacy_->setPresentationLift(terrain_->waterLift());
+}
+
 void GameView::drawNereidLegacyWater(Renderer3D& r,bool terrainReady) {
     auto manifest=terrainReady&&terrain_->look().render&&terrain_->mapSurfaceEnabled()
         ?terrain_->nereidWaterManifest():nullptr;
@@ -920,6 +930,7 @@ bool GameView::prepareTerrainAtomicFrame(
         throw std::logic_error(
             "GameView: topology prewarm during active publication");
     discardPendingSurfaceLease();
+    applySeasonPresentation(scene,grid);
     framePublication_.invalidate(); // no stale secondary capture after prewarm
     ++terrainGeneration_; // editor grid changes may retain their address
     auto lease=std::make_unique<PreparedSurfaceLease>();
@@ -1537,6 +1548,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     r.setShadowLodScale(shadowLodScale_);
     r.setReflectionCullPixels(reflectionCullPixels_);
     if(lodFadeWidth_>=0.f) r.setModelLodFadeWidth(lodFadeWidth_);
+    applySeasonPresentation(input,grid);
     // A matching topology prewarm MUST publish before even the first
     // hierarchy/animation height query or FramePublicationEpoch::begin().
     std::unique_ptr<PreparedSurfaceLease> surfaceLease;
@@ -2441,6 +2453,36 @@ void projectProductionAppearance(SceneObject& object, const Rules& rules, const 
     }
 }
 
+// PHYSIS snow/ice and the NEREID map water rise for the frame (terrain.cover "level": "physis",
+// terrain.water.floodMax). Read only; grids over 256 cells a side are sampled every n-th cell.
+static void seasonFromSim(const World& w, GameScene& out) {
+    out.waterRise = float(lib::nereid::mapWaterRise(w).toDouble());
+    SeasonSurface& S = out.seasonSurface;
+    S.width = S.height = 0;
+    S.snowpack.clear(); S.ice.clear();
+    const auto* state = w.resourceConst<physis::State>();
+    if (!state || state->settings.width <= 0 || state->settings.height <= 0 ||
+        state->cells.size() != size_t(state->settings.width) * size_t(state->settings.height)) return;
+    const auto& set = state->settings;
+    const int stride = std::max(1, (std::max(set.width, set.height) + 255) / 256);
+    S.width = (set.width + stride - 1) / stride;
+    S.height = (set.height + stride - 1) / stride;
+    S.cellSize = float(set.cellSizeMeters) * float(stride);
+    S.x0 = float(set.originX) * float(set.cellSizeMeters);
+    S.z0 = float(set.originZ) * float(set.cellSizeMeters);
+    S.snowpack.assign(size_t(S.width) * size_t(S.height), 0.0f);
+    S.ice.assign(S.snowpack.size(), 0.0f);
+    for (int j = 0; j < S.height; ++j)
+        for (int i = 0; i < S.width; ++i) {
+            const Entity e = state->cells[size_t(j * stride) * size_t(set.width) + size_t(i * stride)];
+            const auto* surface = w.alive(e) ? w.tryGetConst<physis::Surface>(e) : nullptr;
+            if (!surface) continue;
+            const size_t k = size_t(j) * size_t(S.width) + size_t(i);
+            S.snowpack[k] = float(surface->snowpack.toDouble());
+            S.ice[k] = float(surface->ice.toDouble());
+        }
+}
+
 void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) {
     World& w = sim.world();
     auto* m = dynamic_cast<GameCore*>(&sim.module());
@@ -2466,6 +2508,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
     out.seconds = double(sim.tick()) / double(std::max(sim.tickRate(), 1u));
     out.fields.clear();
     out.fieldDefs = nullptr;
+    seasonFromSim(sim.world(), out);
     if (GridFields* gf = m->gridFields(); gf && gf->active())
         if (const GridFieldStore* fs = sim.world().resource<GridFieldStore>()) {
             out.fieldDefs = &gf->defs();
