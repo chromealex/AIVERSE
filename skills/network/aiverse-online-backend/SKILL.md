@@ -1,6 +1,6 @@
 ---
 name: aiverse-online-backend
-description: Give an AIVERSE game a ready online backend - player accounts, cloud saves with the numeric-mode mark, leaderboards and matchmaking that hands out battle tickets - using the reference server, the engine client and the Lua online table.
+description: Give an AIVERSE game a ready online backend - player accounts, cloud saves with the numeric-mode mark, leaderboards, matchmaking that hands out battle tickets and parties with their own voice room - using the reference server, the engine client and the Lua online table.
 ---
 
 # Online backend
@@ -14,6 +14,7 @@ References: `docs/online-backend.md` (guide and HTTP protocol), `engine/net/onli
 5. Game UI (Lua): `online.signIn()` (guest bound to the device), `online.register(name, password)` links the guest; `online.save(slot, data)` / `online.load(slot, fn)` with automatic revision tracking (a `conflict` code means another device saved first: load, merge, save again); `online.uploadMatch(slot)` / `online.downloadMatch(slot)` move `match_files` saves; `online.leaderboard(board, fn)`; `online.queue(queue, {map=})` then the `matched` event, and the client joins the battle by ticket. Results come as `game.on("online", fn)` events and callback tables with `ok`, `code`, `detail`.
 6. Native code: link `AIVERSE::online`; `OnlineClient` completions run in `pump()` on the UI thread, never in simulation ticks. Persist `Session` through `onSession` in secure storage; the token is a secret. `saveReadable` is the save rule: a float build reads deterministic saves, a deterministic build refuses float ones (`loadSave` answers code `numeric_mode`).
 7. Trust: player clients never submit match results or rated scores. Game or battle servers report results with an authority credential (`POST /v1/match/<id>/result`), or the battle server's own reports are collected. Only boards with `clientScores` accept scores from players; say so to the user when enabling it.
-8. Verify with CTest `online_backend` (real battle server allocation, tickets, Elo, leaderboard, Lua) and `online_mcp`; report what ran against the reference server versus a production deployment.
+8. Parties: `online_server_config_set {parties: {maxSize}, voice: {relays: ["host:port"]}}`; run `aiverse_voicerelay serve --key-file relay.key` and the online server with `--voice-tool aiverse_voicerelay --voice-key-file relay.key`. Lua: `online.createParty()` (show `online.party().code`), `online.joinParty(code)`, the leader's `online.queue(q)` queues everyone onto one team (all members need the same build: `party_not_ready`; party must fit a team: `party_too_large`); `party` events carry members. With game.json `voice` the client joins the party voice room by itself outside matches (`online.partyVoice=false` turns that off). Web clients have no party voice (no UDP).
+9. Verify with CTest `online_backend` (real battle server allocation, tickets, Elo, leaderboard, Lua) and `online_mcp`; report what ran against the reference server versus a production deployment.
 
 Runtime: `AIVERSE::online`, `aiverse_online_lua` (game clients). Studio: Online backend panel (gameplay group). MCP: `online_project_get`, `online_project_set`, `online_server_config_set`, `online_server_config_get`.

@@ -5,6 +5,7 @@ extern "C" {
 #include <lua.h>
 }
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <new>
@@ -37,6 +38,7 @@ std::optional<OnlineHostConfig> onlineConfigFromManifest(const Json& game, const
     c.protocol = uint32_t(o.getInt("protocol", 1));
     c.map = o.getStr("map");
     c.autoJoin = o.getBool("autoJoin", true);
+    c.partyVoice = o.getBool("partyVoice", true);
     c.storageDir = storageDir;
     return c;
 }
@@ -82,6 +84,8 @@ OnlineHost::OnlineHost(OnlineHostConfig cfg, Transport transport) : cfg_(std::mo
     }
     client_.onSession = [this](const Session& s) {
         saveSession(s);
+        partyChecked_ = false;
+        if (!s.valid()) partyChanged();   // signed out: party voice ends
         if (emit) {
             Json e = Json::object();
             e.set("event", Json::string("session"));
@@ -124,8 +128,90 @@ int64_t OnlineHost::knownRevision(const std::string& slot) const {
 
 void OnlineHost::noteRevision(const std::string& slot, int64_t revision) { revisions_[slot] = revision; }
 
+static Json partyJson(const PartyStatus& p) {
+    if (!p.inParty()) return Json();
+    Json j = Json::object();
+    j.set("party", Json::string(p.party));
+    j.set("leader", Json::string(p.leader));
+    j.set("code", Json::string(p.code));
+    j.set("maxSize", Json::number(int64_t(p.maxSize)));
+    j.set("voice", Json::fromBool(p.voice));
+    Json ms = Json::array();
+    for (const auto& m : p.members) {
+        Json e = Json::object();
+        e.set("account", Json::string(m.account));
+        e.set("display", Json::string(m.display));
+        e.set("leader", Json::fromBool(m.leader));
+        e.set("ready", Json::fromBool(m.ready));
+        ms.push(std::move(e));
+    }
+    j.set("members", std::move(ms));
+    if (!p.request.empty()) {
+        Json r = Json::object();
+        r.set("request", Json::string(p.request));
+        r.set("queue", Json::string(p.requestQueue));
+        r.set("state", Json::string(p.requestState));
+        j.set("request", std::move(r));
+    }
+    return j;
+}
+
+void OnlineHost::partyChanged() {
+    const auto& p = client_.party();
+    // A member whose leader queued the party follows the request like its own (same auto-join, its own build key).
+    if (!p.request.empty() && client_.match().request == p.request && client_.match().state == "waiting" && !partyCompat_.empty())
+        queueCompat_ = partyCompat_;
+    Json j = partyJson(p);
+    const std::string dump = j.isNull() ? std::string() : j.dump(-1);
+    if (dump != partySeen_) {
+        partySeen_ = dump;
+        if (emit) {
+            Json e = j.isNull() ? Json::object() : j;
+            e.set("event", Json::string("party"));
+            emit("online", e);
+        }
+    }
+    // Party voice: a ticket for this party once (renewed before it expires); none once the party is gone.
+    if (!partyVoice || !cfg_.partyVoice) return;
+    if (!p.inParty() || !p.voice) {
+        if (!voiceParty_.empty()) { voiceParty_.clear(); partyVoice(nullptr); }
+        return;
+    }
+    if (voiceParty_ != p.party) voiceRenewIn_ = 0;
+}
+
+void OnlineHost::updateParty(double dt) {
+    const auto& p = client_.party();
+    if (!partyChecked_ && client_.signedIn() && !partyPolling_) {   // after start / sign-in: is this account in a party?
+        partyChecked_ = partyPolling_ = true;
+        client_.refreshParty([this](const Reply& r) {
+            partyPolling_ = false;
+            if (r.code == "disabled") return;   // the server has no parties
+            partyChanged();
+        });
+        return;
+    }
+    if (p.inParty() && !partyPolling_ && (partyIn_ -= dt) <= 0) {
+        partyIn_ = 3.0;
+        partyPolling_ = true;
+        client_.refreshParty([this](const Reply&) { partyPolling_ = false; partyChanged(); });
+    }
+    if (!partyVoice || !cfg_.partyVoice || !p.inParty() || !p.voice || voiceFetching_) return;
+    if (voiceParty_ == p.party && (voiceRenewIn_ -= dt) > 0) return;
+    voiceFetching_ = true;
+    voiceRenewIn_ = 30.0;   // retry pace after a failure; a ticket sets it from its lifetime
+    client_.partyVoiceTicket([this](const Reply& r, const VoiceTicket& t) {
+        voiceFetching_ = false;
+        if (!r.ok() || t.party != client_.party().party) return;
+        voiceParty_ = t.party;
+        voiceRenewIn_ = std::max(60.0, double(t.expiresInSec) - 300.0);
+        if (partyVoice) partyVoice(&t);
+    });
+}
+
 void OnlineHost::update(double dt) {
     client_.pump();
+    updateParty(dt);
     if (client_.match().state != "waiting" || polling_) return;
     pollIn_ -= dt;
     if (pollIn_ > 0) return;
@@ -370,6 +456,55 @@ struct OnlineLuaApi {
     static int cancel(lua_State* L) { ctx(L).host->client().cancelMatch(done(L, 1)); return 0; }
     static int rating(lua_State* L) { ctx(L).host->client().rating(luaL_checkstring(L, 1), done(L, 2)); return 0; }
     static int compatKey(lua_State* L) { lua_pushstring(L, ctx(L).host->compatKey(luaL_optstring(L, 1, "")).c_str()); return 1; }
+
+    // --- parties
+    static std::string mapOption(lua_State* L, int idx) {
+        std::string map;
+        if (lua_istable(L, idx)) {
+            lua_getfield(L, idx, "map");
+            if (lua_isstring(L, -1)) map = lua_tostring(L, -1);
+            lua_pop(L, 1);
+        }
+        return map;
+    }
+    static Done partyDone(lua_State* L, OnlineHost* h, int idx) {
+        auto cb = done(L, idx);
+        return [h, cb](const Reply& r) { h->partyIn_ = 3.0; h->partyChanged(); if (cb) cb(r); };
+    }
+    static int party(lua_State* L) { pushJson(L, partyJson(ctx(L).host->client().party())); return 1; }
+    static int createParty(lua_State* L) {
+        auto* h = ctx(L).host;
+        h->partyCompat_ = h->compatKey(mapOption(L, 1));
+        h->client().createParty(h->partyCompat_, partyDone(L, h, lastFn(L)));
+        return 0;
+    }
+    static int joinParty(lua_State* L) {
+        auto* h = ctx(L).host;
+        const std::string code = luaL_checkstring(L, 1);
+        h->partyCompat_ = h->compatKey(mapOption(L, 2));
+        h->client().joinParty(code, h->partyCompat_, partyDone(L, h, lastFn(L)));
+        return 0;
+    }
+    static int leaveParty(lua_State* L) { auto* h = ctx(L).host; h->client().leaveParty(partyDone(L, h, 1)); return 0; }
+    static int kick(lua_State* L) { auto* h = ctx(L).host; h->client().kickFromParty(luaL_checkstring(L, 1), partyDone(L, h, 2)); return 0; }
+    static int promote(lua_State* L) { auto* h = ctx(L).host; h->client().promoteInParty(luaL_checkstring(L, 1), partyDone(L, h, 2)); return 0; }
+    static int newPartyCode(lua_State* L) { auto* h = ctx(L).host; h->client().newPartyCode(partyDone(L, h, 1)); return 0; }
+    static int partyVoice(lua_State* L) {
+        auto cb = keep(L, 1);
+        ctx(L).host->client().partyVoiceTicket([cb](const Reply& r, const VoiceTicket& t) {
+            if (!cb) return;
+            Reply out = r;
+            out.data = Json::object();   // the ticket holds this account's session keys: scripts get where, not the secret
+            if (r.ok()) {
+                out.data.set("party", Json::string(t.party));
+                out.data.set("relay", Json::string(t.relay));
+                out.data.set("room", Json::string(t.room));
+                out.data.set("expiresInSec", Json::number(int64_t(t.expiresInSec)));
+            }
+            cb(out, Json::object());
+        });
+        return 0;
+    }
 };
 
 void openOnlineLua(lua_State* L, OnlineHost& host, std::shared_ptr<bool> alive) {
@@ -386,7 +521,9 @@ void openOnlineLua(lua_State* L, OnlineHost& host, std::shared_ptr<bool> alive) 
         {"login", A::login}, {"logout", A::logout}, {"saves", A::saves}, {"save", A::save}, {"load", A::load},
         {"uploadMatch", A::uploadMatch}, {"downloadMatch", A::downloadMatch}, {"leaderboard", A::leaderboard},
         {"submitScore", A::submitScore}, {"queue", A::queue}, {"match", A::match}, {"cancel", A::cancel},
-        {"rating", A::rating}, {"compatKey", A::compatKey}};
+        {"rating", A::rating}, {"compatKey", A::compatKey}, {"party", A::party}, {"createParty", A::createParty},
+        {"joinParty", A::joinParty}, {"leaveParty", A::leaveParty}, {"kick", A::kick}, {"promote", A::promote},
+        {"newPartyCode", A::newPartyCode}, {"partyVoice", A::partyVoice}};
     lua_newtable(L);
     for (auto& f : fns) {
         lua_pushlightuserdata(L, c);

@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "engine/core/NumericMode.h"
 #include "engine/data/Json.h"
@@ -85,6 +86,27 @@ struct MatchStatus {
     Json players = Json::array();                // [{slot, team, display}]
 };
 
+// A party: players who queue together (the leader queues, all are seated on one team) and share a voice room.
+struct PartyMember {
+    std::string account, display;
+    bool leader = false, ready = false;          // ready: the member's build sent its compatibility key
+};
+struct PartyStatus {
+    std::string party, leader, code;             // code: what the leader shares so friends can join
+    int maxSize = 0;
+    bool voice = false;                          // the server issues party voice tickets
+    std::vector<PartyMember> members;
+    std::string request, requestQueue, requestState;   // the party's matchmaking request for this member
+    bool inParty() const { return !party.empty(); }
+};
+// Voice ticket for the party's room on the standalone voice relay (engine/voice/VoiceRelayServer.h): pass decode() to
+// voice::VoiceRelayClient(net::connectSecure(ticket)). The ticket is a secret of this account.
+struct VoiceTicket {
+    std::string party, room, relay, ticket;
+    int expiresInSec = 0;
+    std::optional<net::ClientTicket> decode() const { return net::ClientTicket::decode(ticket); }
+};
+
 class OnlineClient {
 public:
     explicit OnlineClient(std::string baseUrl, Transport transport = platformTransport());
@@ -132,6 +154,22 @@ public:
     const MatchStatus& match() const { return match_; }
     std::optional<net::ClientTicket> matchTicket() const;
 
+    // --- parties (online.json "parties"). compatibilityKey as for joinQueue: the leader can queue the party only
+    // when every member's build has the leader's key (code "party_not_ready" lists the others).
+    void createParty(const std::string& compatibilityKey, Done done = {});
+    void joinParty(const std::string& code, const std::string& compatibilityKey, Done done = {});
+    void setPartyReady(const std::string& compatibilityKey, Done done = {});
+    void leaveParty(Done done = {});
+    void kickFromParty(const std::string& account, Done done = {});      // leader only
+    void promoteInParty(const std::string& account, Done done = {});     // leader only: hand the lead over
+    void newPartyCode(Done done = {});                                   // leader only: the old code stops working
+    // Re-reads the party (members, leader). When the leader has queued the party it also adopts this member's
+    // request, so pollMatch() / match() / matchTicket() work for every member. Call every 2-5 s while in a party.
+    void refreshParty(Done done = {});
+    const PartyStatus& party() const { return party_; }
+    // A ticket for the party's voice room (code "disabled" when the server has no voice relays).
+    void partyVoiceTicket(std::function<void(const Reply&, const VoiceTicket&)> done);
+
     // The meta service's /rpc with this session, for meta::RemoteBackend / meta::Client (profiles, economy, chat ...).
     meta::RemoteBackend::Transport metaTransport();
 
@@ -143,10 +181,13 @@ private:
     void call(const std::string& method, const std::string& path, const Json* body, std::function<void(Reply)> done);
     void authCall(const std::string& path, Json body, Done done);
     void applyMatch(const Json& data);
+    void applyParty(const Json& data);
+    void partyCall(const std::string& path, Json body, Done done);
     std::string base_;
     Transport transport_;
     Session session_;
     MatchStatus match_;
+    PartyStatus party_;
     std::shared_ptr<Queue> queue_;
 };
 

@@ -1,13 +1,13 @@
-# Online backend: accounts, cloud saves, leaderboards and matchmaking
+# Online backend: accounts, cloud saves, leaderboards, matchmaking and parties
 
-A game gets a working online backend without writing a server: player accounts, cloud saves, leaderboards and
-matchmaking that puts players into battles. The reference server ships with the engine, like the key server of the
+A game gets a working online backend without writing a server: player accounts, cloud saves, leaderboards,
+matchmaking that puts players into battles, and parties of friends who queue together and talk in their own voice room. The reference server ships with the engine, like the key server of the
 protected build (`tools/protected_build/key_server.py`). Use it for development and small projects, and as the protocol
 reference for a production backend.
 
 | Piece | Where | What |
 |---|---|---|
-| Reference server | `tools/online/server.py`, `tools/online/db/001_online.sql` | HTTP/JSON over SQLite: accounts, saves, leaderboards, matchmaking |
+| Reference server | `tools/online/server.py`, `tools/online/db/*.sql` (schema migrations, applied in order) | HTTP/JSON over SQLite: accounts, saves, leaderboards, matchmaking, parties |
 | C++ client | `engine/net/online/Online.h` (`AIVERSE::online`) | `OnlineClient` on the platform HTTP stack, completions on `pump()` |
 | Lua | `engine/net/online/OnlineLua.h` | the `online` table of the game client's UI Lua |
 | MCP / Studio | `online_project_get/set`, `online_server_config_set/get`; Online backend panel | project settings and server configuration |
@@ -23,10 +23,12 @@ The online server composes engine pieces that already exist and adds only what w
 - **Match tickets**: `engine/net/MatchTicket.h`, issued with `aiverse_battle ticket` and sealed for the battle servers' key.
 - **Battles**: `aiverse_server --battle-port ... --control-port ...` (`docs/battle-net.md`). The matchmaker allocates
   matches over the signed control channel (`BattleControl.h`) and collects their reports.
+- **Party voice**: the standalone voice relay (`aiverse_voicerelay`, `engine/voice/VoiceRelayServer.h`,
+  `docs/voice-chat.md`). The server issues voice tickets with `aiverse_voicerelay ticket` for the party's room.
 - **Lockstep guard**: a float build's compatibility key ends in `|numeric:float` (`engine/net/LockstepMode.h`);
   lockstep queues refuse it, so float and deterministic builds never meet.
 
-New: accounts, cloud saves and the HTTP matchmaker.
+New: accounts, cloud saves, the HTTP matchmaker and parties.
 
 ## Quick start
 
@@ -72,9 +74,15 @@ the `version` of game.json they form the compatibility key `"<version>|protocol:
     "servers": [{ "address": "play.example.com:27017", "control": "10.0.0.5:27018" }],
     "allocate": { "gameId": "com.example.game", "mapId": "duel", "map": "maps/duel.json", "tickRate": 20,
                   "joinTimeoutMs": 30000, "maxDurationSec": 1800 }
-  }]
+  }],
+  "parties": { "maxSize": 4 },
+  "voice": { "relays": ["voice.example.com:27030"], "ticketMinutes": 240 }
 }
 ```
+
+`parties` turns parties on (2..64 players). `voice` (needs `parties`) lists the voice relays; start the server with
+`--voice-tool aiverse_voicerelay --voice-key-file relay.key` (the key from `aiverse_voicerelay keygen`, shared with the
+relays).
 
 `allocate` holds the battle-allocation fields of `BattleControl.h` (map, tick rate, game data, allowed commands);
 the matchmaker adds the match id, compatibility key, seed and players. A server without `control` is one that seats
@@ -144,6 +152,37 @@ player's meta profile on first use. Everything else of the meta service (economy
 
 The battle server's `reports` op hands each report out once, so give a battle server to one matchmaker only.
 
+## Parties
+
+A party is a group of players who play and talk together. It lives on the server, so it survives restarts and works
+across devices; one account is in at most one party.
+
+| Request | What |
+|---|---|
+| `POST /v1/party {compatibilityKey}` | create a party (leaves the current one); the caller leads it |
+| `POST /v1/party/join {code, compatibilityKey}` | join by the 8-character code the leader shares (case-insensitive); 409 `party_full`, 409 `party_busy` while the party is queued, 404 for an unknown or changed code |
+| `GET /v1/party` | the party: `party, leader, code, maxSize, voice, members [{account, display, leader, ready}]`, and `request {request, queue, state}` once the leader queued it |
+| `POST /v1/party/ready {compatibilityKey}` | update this member's build key (after an update or another map) |
+| `POST /v1/party/leave` | leave; the oldest member leads next; the last one out closes the party |
+| `POST /v1/party/kick {account}`, `/promote {account}`, `/code` | leader only: remove a member, hand over the lead, new code (the old one stops working) |
+| `POST /v1/party/voice` | a voice ticket for the party's room: `{party, room, relay, ticket, expiresInSec}` |
+
+**Queueing together.** The leader's `POST /v1/match/queue` queues the whole party; a member gets 403 `denied`. Every
+member's compatibility key must equal the leader's (409 `party_not_ready` lists the others), and the party must fit one
+team (422 `party_too_large`). Each member gets its own request (the same batch), finds it through `GET /v1/party` and
+polls it like a solo request; each receives its own ticket. The matchmaker treats the party as one unit: it is seated on
+one team, its rating is the members' average, and teams are filled biggest unit first onto the weakest team that has
+room (solo-only matches keep the snake order). One member cancelling or not polling for 30 s takes the whole party out of
+the queue, and nobody can join a queued party.
+
+**Voice.** All members get tickets for the same room on the same relay (the room picks the relay), so they hear each
+other outside matches; inside a match the match server's voice takes over (lobby and team voice, `docs/voice-chat.md`).
+Tickets are match tickets sealed for the relay's key with `voiceCompatHash()`: a battle server never accepts them, and
+the relay never accepts a battle ticket. The game client joins the room by itself when game.json has `voice` and
+`online.partyVoice` is not false: `OnlineHost` fetches the ticket (and a new one before it expires) and hands it to the
+client's voice (`ClientVoice::setPartyTicket`), which connects over secure UDP and reconnects with the latest ticket.
+Browsers have no UDP, so web clients have party voice only through a match server.
+
 ## Lua
 
 The game client opens the `online` table when its UI Lua starts (`engine/net/online/OnlineLua.h` lists every function).
@@ -160,8 +199,18 @@ online.queue("duel", {map = "duel"})
 game.on("online", function(e) if e.event == "matched" then showVersus(e.players) end end)
 ```
 
+```lua
+online.createParty(function(r) if r.ok then showCode(online.party().code) end end)   -- leader
+online.joinParty(codeFromFriend, function(r) if r.code == "party_full" then game.notice("full") end end)
+online.queue("squad")            -- the leader queues everyone; members get the same "matched" event
+game.on("online", function(e) if e.event == "party" then showMembers(e.members, e.leader) end end)
+```
+
 Callbacks get one table: `ok`, `status`, `code`, `detail` plus the reply fields. Events: `session` (signed in or out),
-`matched` / `queue` (match state changed), `joinFailed` (the ticket was refused: `reason`).
+`matched` / `queue` (match state changed), `joinFailed` (the ticket was refused: `reason`), `party` (members, leader,
+code or the party's queue request changed; no `party` field once the player is out of a party). The host re-reads the
+party every 3 s while the player is in one. `online.partyVoice(fn)` tells where the voice room is (relay, room); the
+ticket itself stays in C++.
 
 ## C++
 
@@ -176,6 +225,10 @@ online.joinQueue("duel", net::compatibilityKey(version, protocol, "duel"));
 online.pump();
 if (auto ticket = online.matchTicket()) net::joinBattle(ticket->encode(), options, &why);
 meta::RemoteBackend metaBackend(online.metaTransport());   // the meta service with the same session
+online.createParty(compatKey);  online.joinParty(code, compatKey);  online.refreshParty();   // party(), every 2-5 s
+online.partyVoiceTicket([](const online::Reply& r, const online::VoiceTicket& t) {
+    if (r.ok()) relay = std::make_unique<voice::VoiceRelayClient>(net::connectSecure(*t.decode()));
+});
 ```
 
 `OnlineClient` never runs in simulation ticks and touches no ECS state. Redirects are refused so the bearer token cannot
@@ -196,4 +249,9 @@ contract; a production backend can implement it on other storage and keep the en
   accounts and linking, throttle, saves with conflicts and the numeric-mode rule, lockstep queue refusing a float key,
   real allocation and tickets opened with the server key, results to ratings and the leaderboard, client score policy,
   the meta service through the same session, the Lua table, and battle reports through a signed control channel.
+  Parties: codes, leader-only queueing, readiness and size checks, members adopting the party request, cancel by any
+  member, leader tools, voice tickets for one room that a real `VoiceRelayServer` admits (both members get a member id
+  in the same room), the `OnlineHost` party voice hook and Lua table; in process with a fake clock: party seating on one
+  team where snake order would split it, a silent member expiring the party, leadership hand-over, size limit, schema
+  migration 1 -> 2.
 - `tests/online_mcp.py` (CTest `online_mcp`): the MCP operations on a copied project.

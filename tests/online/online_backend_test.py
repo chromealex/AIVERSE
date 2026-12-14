@@ -4,7 +4,11 @@
 Also checks the server's HTTP surface directly: config validation, body limits, auth throttle, battle report collection
 through a signed control channel, and authority-only endpoints.
 
+Parties: join codes, leader-only queueing, party seating on one team, a member dropping out takes the party out of the
+queue, voice tickets from aiverse_voicerelay, schema migration 1 -> 2.
+
 Usage: online_backend_test.py --client aiverse_online_tests --battle aiverse_battle --server aiverse_server --meta aiverse_meta_service
+       --voice aiverse_voicerelay
 """
 import argparse
 import base64
@@ -67,7 +71,9 @@ def config_checks():
     online.parse_config({'schema': 1, 'queues': [{'id': 'q', 'mode': 'lockstep'}]})
     for bad in ({'schema': 2}, {'nope': 1}, {'queues': [{'id': 'q', 'mode': 'peer'}]},
                 {'queues': [{'id': 'q', 'board': 'missing'}]}, {'queues': [{'id': 'q', 'teams': 0}]},
-                {'saves': {'maxBytes': 1 << 30}}, {'queues': [{'id': 'q'}, {'id': 'q'}]}):
+                {'saves': {'maxBytes': 1 << 30}}, {'queues': [{'id': 'q'}, {'id': 'q'}]},
+                {'parties': {'maxSize': 1}}, {'parties': {'size': 4}}, {'voice': {'relays': ['127.0.0.1:1']}},
+                {'parties': {}, 'voice': {'relays': []}}, {'parties': {}, 'voice': {'relays': ['nohost']}}):
         try:
             online.parse_config(bad)
         except online.ConfigError:
@@ -113,12 +119,92 @@ class FakeControl(threading.Thread):
                 conn.sendall((mac + ' ' + answer + '\n').encode())
 
 
+def party_checks(tmp, cfg, voice_tool):
+    """Party matchmaking in process with a controllable clock: seating, member drop-out, leadership, voice tickets."""
+    clock = [1_000_000]
+    svc = online.Online(online.database(tmp / 'parties.sqlite'), online.parse_config(cfg), clock=lambda: clock[0],
+                        voice_tool=voice_tool, voice_key_file=tmp / 'relay.key')
+    compat = '1.0|protocol:3|map:squad'
+    t = [svc.guest({'device': 'p%031d' % i}, None)[1] for i in range(6)]
+    acc = [x['account'] for x in t]
+    # Ratings where snake seating (1, 2, 2, 1) would split the party; party seating must keep it together.
+    for i, value in enumerate([1600, 1590, 1500, 1490, 1500, 1500]):
+        svc.db.execute('INSERT INTO ratings VALUES(?,?,?,?)', ('squad', acc[i], value, 10))
+    party = svc.party_create({'compatibilityKey': compat}, t[0]['token'])[1]
+    svc.party_join({'code': party['code'], 'compatibilityKey': compat}, t[1]['token'])
+    lead = svc.queue_join({'queue': 'squad', 'compatibilityKey': compat}, t[0]['token'])[1]
+    check(lead['state'] == 'waiting', 'party waits for opponents')
+    member = svc.party_state(acc[1])[1]['request']
+    check(member['state'] == 'waiting' and member['queue'] == 'squad', 'member sees the party request')
+    solos = [svc.queue_join({'queue': 'squad', 'compatibilityKey': compat}, t[i]['token'])[1] for i in (2, 3)]
+    check(solos[-1]['state'] == 'matched', 'party + 2 solos make a 2v2: %r' % solos[-1])
+    seats = {a: svc.request_state(a, svc.db.execute("SELECT id FROM match_requests WHERE account=? ORDER BY queued DESC LIMIT 1",
+                                                     (a,)).fetchone()[0])[1]['team'] for a in acc[:4]}
+    check(seats[acc[0]] == seats[acc[1]] and seats[acc[2]] == seats[acc[3]] and seats[acc[0]] != seats[acc[2]],
+          'party on one team %r' % seats)
+    # A member who stops polling takes the party out of the queue (the leader keeps polling).
+    clock[0] += 1000
+    svc.queue_join({'queue': 'squad', 'compatibilityKey': compat}, t[0]['token'])
+    rid = svc.party_state(acc[0])[1]['request']['request']
+    for _ in range(4):
+        clock[0] += 10_000
+        state = svc.queue_poll(t[0]['token'], rid)[1]['state']
+    check(state == 'expired', 'party expires with its silent member: %s' % state)
+    # Leadership passes to the oldest member; the last one out closes the party.
+    clock[0] += 1000
+    svc.party_join({'code': party['code'], 'compatibilityKey': compat}, t[4]['token'])
+    svc.party_leave({}, t[0]['token'])
+    check(svc.party_state(acc[1])[1]['leader'] == acc[1], 'leadership passes on')
+    try:
+        svc.party_kick({'account': acc[1]}, t[4]['token'])
+        raise SystemExit('FAIL: a member kicked the leader')
+    except online.ApiError as e:
+        check(e.status == 403, 'kick is leader-only')
+    full = svc.party_join({'code': party['code']}, t[5]['token'])[1]
+    check(len(full['members']) == 3, 'third member')
+    try:
+        svc.party_join({'code': party['code']}, t[0]['token'])
+        raise SystemExit('FAIL: a full party accepted a member')
+    except online.ApiError as e:
+        check(e.code == 'party_full', 'party size limit')
+    v1 = svc.party_voice({}, t[1]['token'])[1]
+    v2 = svc.party_voice({}, t[5]['token'])[1]
+    check(v1['room'] == v2['room'] and v1['relay'] == v2['relay'] and v1['ticket'] != v2['ticket'], 'voice tickets for one room')
+    for x in (1, 4, 5):
+        svc.party_leave({}, t[x]['token'])
+    check(svc.db.execute('SELECT COUNT(*) FROM parties').fetchone()[0] == 0, 'empty party closed')
+    # Without "voice" (or without the relay key) the server says why.
+    quiet = {k: v for k, v in cfg.items() if k != 'voice'}
+    svc2 = online.Online(online.database(tmp / 'quiet.sqlite'), online.parse_config(quiet))
+    g = svc2.guest({'device': 'q' * 32}, None)[1]
+    svc2.party_create({}, g['token'])
+    try:
+        svc2.party_voice({}, g['token'])
+        raise SystemExit('FAIL: voice ticket without voice config')
+    except online.ApiError as e:
+        check(e.code == 'disabled', 'voice off')
+    # Schema 1 databases migrate to 2 (parties) in place.
+    import sqlite3
+    old = tmp / 'schema1.sqlite'
+    db = online.meta_server.database(old)
+    db.execute('CREATE TABLE online_schema (version INTEGER PRIMARY KEY)')
+    db.executescript((online.ROOT / 'tools/online/db/001_online.sql').read_text())
+    db.execute('INSERT INTO online_schema VALUES(1)')
+    db.commit()
+    db.close()
+    db = online.database(old)
+    check(db.execute('SELECT MAX(version) FROM online_schema').fetchone()[0] == 2 and
+          'party' in [r[1] for r in db.execute('PRAGMA table_info(match_requests)')], 'migration 1 -> 2')
+    print('online parties (in process): ok')
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--client', required=True)
     p.add_argument('--battle', required=True)
     p.add_argument('--server', required=True)
     p.add_argument('--meta', required=True)
+    p.add_argument('--voice', required=True)
     a = p.parse_args()
     config_checks()
     procs = []
@@ -127,6 +213,9 @@ def main():
         for name in ('server.key', 'control.key'):
             (tmp / name).write_text(subprocess.run([a.battle, 'keygen'], capture_output=True, text=True, check=True).stdout)
             os.chmod(tmp / name, 0o600)
+        (tmp / 'relay.key').write_text(subprocess.run([a.voice, 'keygen'], capture_output=True, text=True, check=True).stdout)
+        os.chmod(tmp / 'relay.key', 0o600)
+        relay_port = free_port(socket.SOCK_DGRAM)
         battle_port, control_port, http_port = free_port(socket.SOCK_DGRAM), free_port(), free_port()
         meta_cfg = tmp / 'service.json'
         meta_cfg.write_text(json.dumps({'version': 1, 'economy': {}, 'boards': {'rating': {'update': 'latest'}, 'arcade': {'update': 'best'}}}))
@@ -137,7 +226,10 @@ def main():
             'queues': [{'id': 'duel', 'mode': 'lockstep', 'teams': 2, 'teamSize': 1, 'board': 'rating',
                         'servers': [{'address': '127.0.0.1:%d' % battle_port, 'control': '127.0.0.1:%d' % control_port}],
                         'allocate': {'gameId': 'org.aiverse.online-test', 'mapId': 'duel', 'tickRate': 20, 'joinTimeoutMs': 30000,
-                                     'map': {'file': 'maps/duel.json', 'dataHash': '1f', 'slotTeams': [1, 2]}}}],
+                                     'map': {'file': 'maps/duel.json', 'dataHash': '1f', 'slotTeams': [1, 2]}}},
+                       {'id': 'squad', 'mode': 'authoritative', 'teams': 2, 'teamSize': 2}],
+            'parties': {'maxSize': 3},
+            'voice': {'relays': ['127.0.0.1:%d' % relay_port], 'ticketMinutes': 60},
         }
         (tmp / 'online.json').write_text(json.dumps(cfg))
         (tmp / 'player').mkdir()
@@ -156,7 +248,8 @@ def main():
             srv = subprocess.Popen(tool + ['serve', '--config', str(tmp / 'online.json'), '--port', str(http_port),
                                            '--meta-binary', a.meta, '--meta-config', str(meta_cfg),
                                            '--battle-tool', a.battle, '--server-key-file', str(tmp / 'server.key'),
-                                           '--control-key-file', str(tmp / 'control.key')],
+                                           '--control-key-file', str(tmp / 'control.key'),
+                                           '--voice-tool', a.voice, '--voice-key-file', str(tmp / 'relay.key')],
                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             procs.append(srv)
             wait_port(http_port, srv, 'online server')
@@ -164,7 +257,7 @@ def main():
 
             # HTTP surface
             st, health = http(url + '/v1/health')
-            check(st == 200 and health['leaderboards'] and health['battles'], 'health %r' % health)
+            check(st == 200 and health['leaderboards'] and health['battles'] and health['parties'] and health['voice'], 'health %r' % health)
             st, pub = http(url + '/v1/config')
             check(st == 200 and pub['queues'][0] == {'id': 'duel', 'mode': 'lockstep', 'teams': 2, 'teamSize': 1} and
                   'servers' not in json.dumps(pub), 'public config hides servers')
@@ -196,7 +289,8 @@ def main():
 
             # C++ client end to end (accounts, saves, real battle allocation + tickets, results, leaderboard, meta)
             out = subprocess.run([a.client, '--url', url, '--authority', authority, '--server-key-file', str(tmp / 'server.key'),
-                                  '--queue', 'duel', '--storage', str(tmp / 'player')], capture_output=True, text=True, timeout=180)
+                                  '--queue', 'duel', '--storage', str(tmp / 'player'), '--voice-key-file', str(tmp / 'relay.key')],
+                                 capture_output=True, text=True, timeout=180)
             sys.stdout.write(out.stdout)
             sys.stderr.write(out.stderr)
             check(out.returncode == 0, 'C++ client end to end')
@@ -234,6 +328,7 @@ def main():
         fake.reports = [{'matchId': reqs[1]['match'], 'result': 1, 'consensus': True, 'desync': True, 'aborted': False}]
         svc.collect_reports()
         check(db2.execute('SELECT state FROM matches WHERE id=?', (reqs[1]['match'],)).fetchone()[0] == 'void', 'desync voids')
+        party_checks(tmp, cfg, a.voice)
     print('online_backend: ok')
 
 

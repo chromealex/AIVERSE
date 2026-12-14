@@ -77,10 +77,11 @@ void registerOnlineOps(Workspace& ws) {
     ws.registerOp({"online_project_set",
         "Set game.json online (what the game client's online.* Lua table connects to): url (https://, or http:// on "
         "localhost for local tests), protocol (the game's own network protocol number in the compatibility key), map "
-        "(default map id of the key), autoJoin (join the battle as soon as matchmaking finds a match). Validated, then "
+        "(default map id of the key), autoJoin (join the battle as soon as matchmaking finds a match), partyVoice (join the "
+        "party's voice room when game.json voice is on; default true). Validated, then "
         "saved through set_manifest (undoable). An empty url removes the block.",
         Json::parse(R"({"type":"object","properties":{"url":{"type":"string"},"protocol":{"type":"integer","minimum":0},
-            "map":{"type":"string"},"autoJoin":{"type":"boolean"}},"required":["url"]})"),
+            "map":{"type":"string"},"autoJoin":{"type":"boolean"},"partyVoice":{"type":"boolean"}},"required":["url"]})"),
         [&ws](const Json& p) {
             Json next = ws.project.manifest;
             Json q = Json::object();
@@ -93,6 +94,7 @@ void registerOnlineOps(Workspace& ws) {
                 if (p.has("protocol")) o.set("protocol", Json::number(p.getInt("protocol")));
                 if (p.has("map")) o.set("map", Json::string(p.getStr("map")));
                 if (p.has("autoJoin")) o.set("autoJoin", Json::fromBool(p.getBool("autoJoin")));
+                if (p.has("partyVoice")) o.set("partyVoice", Json::fromBool(p.getBool("partyVoice", true)));
                 next.set("online", o);
                 try { online::onlineConfigFromManifest(next, ""); }
                 catch (const std::exception& e) { Json r = Json::object(); r.set("ok", Json::fromBool(false)); r.set("error", Json::string(e.what())); return r; }
@@ -107,11 +109,13 @@ void registerOnlineOps(Workspace& ws) {
         "Write the reference online server's configuration for this project (tools/online/server.py serve --config): "
         "queues [{id, mode lockstep|authoritative, teams, teamSize, board, servers [{address, control}], map {file, "
         "dataHash, slotTeams} or a map file name, ratingRange, botFillSec}], leaderboards [{id, update best|latest|sum, "
-        "clientScores}], saves {slots, maxBytes}. Also writes the meta service definition with the boards "
+        "clientScores}], saves {slots, maxBytes}, parties {maxSize} (players who queue together on one team and share a voice "
+        "room), voice {relays [host:port of aiverse_voicerelay], ticketMinutes} (party voice; needs parties). Also writes the meta service definition with the boards "
         "(serve --meta-config). Lockstep queues are refused unless the project's numeric mode is explicitly deterministic. "
         "dir: project-relative folder (default 'online'). Returns the files and the serve command.",
         Json::parse(R"({"type":"object","properties":{"queues":{"type":"array","items":{"type":"object"}},
-            "leaderboards":{"type":"array","items":{"type":"object"}},"saves":{"type":"object"},"dir":{"type":"string"}}})"),
+            "leaderboards":{"type":"array","items":{"type":"object"}},"saves":{"type":"object"},"parties":{"type":"object"},
+            "voice":{"type":"object"},"dir":{"type":"string"}}})"),
         [&ws](const Json& p) {
             const Json& m = ws.project.manifest;
             const auto mp = checkProjectMultiplayer(m);
@@ -181,6 +185,29 @@ void registerOnlineOps(Workspace& ws) {
             }
             cfg.set("leaderboards", std::move(boards));
             cfg.set("queues", std::move(queues));
+            if (p["parties"].isObject()) {
+                const int64_t size = p["parties"].getInt("maxSize", 4);
+                if (size < 2 || size > 64) throw std::runtime_error("parties.maxSize: 2..64");
+                Json pt = Json::object();
+                pt.set("maxSize", Json::number(size));
+                cfg.set("parties", std::move(pt));
+            }
+            const bool voice = p["voice"].isObject();
+            if (voice) {
+                if (!cfg.has("parties")) throw std::runtime_error("voice needs parties (party voice rooms)");
+                Json relays = Json::array();
+                for (const auto& r : p["voice"]["relays"].items()) {
+                    if (r.str().find(':') == std::string::npos) throw std::runtime_error("voice.relays: host:port of aiverse_voicerelay");
+                    relays.push(Json::string(r.str()));
+                }
+                if (relays.size() == 0) throw std::runtime_error("voice.relays: one or more host:port of aiverse_voicerelay");
+                const int64_t minutes = p["voice"].getInt("ticketMinutes", 240);
+                if (minutes < 1 || minutes > 1440) throw std::runtime_error("voice.ticketMinutes: 1..1440");
+                Json v = Json::object();
+                v.set("relays", std::move(relays));
+                v.set("ticketMinutes", Json::number(minutes));
+                cfg.set("voice", std::move(v));
+            }
             Json metaCfg = Json::object();
             metaCfg.set("version", Json::number(int64_t(1)));
             metaCfg.set("economy", Json::object());
@@ -195,7 +222,8 @@ void registerOnlineOps(Workspace& ws) {
             r.set("metaConfig", Json::string(dir + "/meta-service.json"));
             r.set("serve", Json::string("python3 tools/online/server.py --db online.sqlite serve --config " + dir + "/online.json --meta-binary "
                                         "aiverse_meta_service --meta-config " + dir + "/meta-service.json --battle-tool aiverse_battle "
-                                        "--server-key-file server.key --control-key-file control.key"));
+                                        "--server-key-file server.key --control-key-file control.key" +
+                                        std::string(voice ? " --voice-tool aiverse_voicerelay --voice-key-file relay.key" : "")));
             r.set("queues", Json::number(int64_t(cfg["queues"].size())));
             r.set("leaderboards", Json::number(int64_t(cfg["leaderboards"].size())));
             return r;

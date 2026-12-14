@@ -242,6 +242,7 @@ void OnlineClient::logout(Done done) {
     call("POST", "/v1/auth/logout", &b, [this, done = std::move(done)](Reply r) {
         session_ = {};
         match_ = {};
+        party_ = {};
         if (onSession) onSession(session_);
         if (done) done(r);
     });
@@ -349,6 +350,89 @@ void OnlineClient::cancelMatch(Done done) {
 
 void OnlineClient::rating(const std::string& queue, Done done) {
     call("GET", "/v1/ratings/" + segment(queue), nullptr, [done = std::move(done)](Reply r) { if (done) done(r); });
+}
+
+void OnlineClient::applyParty(const Json& d) {
+    PartyStatus p;
+    p.party = d["party"].str();
+    if (!p.party.empty()) {
+        p.leader = d.getStr("leader");
+        p.code = d.getStr("code");
+        p.maxSize = int(d.getInt("maxSize"));
+        p.voice = d.getBool("voice");
+        const Json& ms = d["members"];
+        for (size_t i = 0; i < ms.size(); ++i)
+            p.members.push_back({ms[i].getStr("account"), ms[i].getStr("display"), ms[i].getBool("leader"), ms[i].getBool("ready")});
+        const Json& rq = d["request"];
+        if (rq.isObject()) {
+            p.request = rq.getStr("request");
+            p.requestQueue = rq.getStr("queue");
+            p.requestState = rq.getStr("state");
+            // The leader queued the party: adopt the request so pollMatch() follows it on this member too.
+            if (!p.request.empty() && p.request != match_.request) {
+                MatchStatus m;
+                m.request = p.request;
+                m.queue = p.requestQueue;
+                m.state = p.requestState;
+                match_ = std::move(m);
+            }
+        }
+    }
+    party_ = std::move(p);
+}
+
+void OnlineClient::partyCall(const std::string& path, Json body, Done done) {
+    call("POST", path, &body, [this, done = std::move(done)](Reply r) {
+        if (r.ok()) applyParty(r.data);
+        if (done) done(r);
+    });
+}
+
+namespace {
+Json compatBody(const std::string& compatibilityKey) {
+    Json b = Json::object();
+    if (!compatibilityKey.empty()) b.set("compatibilityKey", Json::string(compatibilityKey));
+    return b;
+}
+Json accountBody(const std::string& account) {
+    Json b = Json::object();
+    b.set("account", Json::string(account));
+    return b;
+}
+} // namespace
+
+void OnlineClient::createParty(const std::string& compatibilityKey, Done done) { partyCall("/v1/party", compatBody(compatibilityKey), std::move(done)); }
+void OnlineClient::joinParty(const std::string& code, const std::string& compatibilityKey, Done done) {
+    Json b = compatBody(compatibilityKey);
+    b.set("code", Json::string(code));
+    partyCall("/v1/party/join", std::move(b), std::move(done));
+}
+void OnlineClient::setPartyReady(const std::string& compatibilityKey, Done done) { partyCall("/v1/party/ready", compatBody(compatibilityKey), std::move(done)); }
+void OnlineClient::leaveParty(Done done) { partyCall("/v1/party/leave", Json::object(), std::move(done)); }
+void OnlineClient::kickFromParty(const std::string& account, Done done) { partyCall("/v1/party/kick", accountBody(account), std::move(done)); }
+void OnlineClient::promoteInParty(const std::string& account, Done done) { partyCall("/v1/party/promote", accountBody(account), std::move(done)); }
+void OnlineClient::newPartyCode(Done done) { partyCall("/v1/party/code", Json::object(), std::move(done)); }
+void OnlineClient::refreshParty(Done done) {
+    call("GET", "/v1/party", nullptr, [this, done = std::move(done)](Reply r) {
+        if (r.ok()) applyParty(r.data);
+        if (done) done(r);
+    });
+}
+
+void OnlineClient::partyVoiceTicket(std::function<void(const Reply&, const VoiceTicket&)> done) {
+    Json b = Json::object();
+    call("POST", "/v1/party/voice", &b, [done = std::move(done)](Reply r) {
+        VoiceTicket t;
+        if (r.ok()) {
+            t.party = r.data.getStr("party");
+            t.room = r.data.getStr("room");
+            t.relay = r.data.getStr("relay");
+            t.ticket = r.data.getStr("ticket");
+            t.expiresInSec = int(r.data.getInt("expiresInSec"));
+            if (!t.decode()) { r.status = 502; r.code = "invalid"; r.detail = "the online server sent an unreadable voice ticket"; }
+        }
+        if (done) done(r, t);
+    });
 }
 
 std::optional<net::ClientTicket> OnlineClient::matchTicket() const {

@@ -59,12 +59,14 @@ with tempfile.TemporaryDirectory() as tmp:
         call("online_server_config_set", queues=[queue], leaderboards=boards),
         call("lockstep_project_set", mode="lockstep", setDeterministic=True),
         call("online_server_config_set", queues=[queue, dict(queue, id="coop", mode="authoritative", board="")],
-             leaderboards=boards, saves={"slots": 4, "maxBytes": 65536}),
+             leaderboards=boards, saves={"slots": 4, "maxBytes": 65536}, parties={"maxSize": 4},
+             voice={"relays": ["voice.example.com:27030"], "ticketMinutes": 120}),
         call("online_server_config_get"),
         call("online_server_config_set", queues=[dict(queue, board="missing")], leaderboards=boards),
         call("online_server_config_set", queues=[], leaderboards=[], dir="../outside"),
         call("online_project_set", url=""),
         call("online_project_get"),
+        call("online_server_config_set", queues=[], leaderboards=[], voice={"relays": ["voice.example.com:27030"]}),
     ])
     first = payload(r[0])
     assert first["ok"] and not first["configured"], first
@@ -80,9 +82,12 @@ with tempfile.TemporaryDirectory() as tmp:
     assert cfg["game"] == json.load(open(project / "game.json"))["id"] and cfg["saves"] == {"slots": 4, "maxBytes": 65536}
     assert cfg["queues"][0]["allocate"]["map"]["slotTeams"] == [1, 2] and cfg["queues"][1]["mode"] == "authoritative"
     assert got["metaConfig"]["boards"] == {"rating": {"update": "latest"}, "arcade": {"update": "best"}}, got["metaConfig"]
+    assert cfg["parties"] == {"maxSize": 4} and cfg["voice"] == {"relays": ["voice.example.com:27030"], "ticketMinutes": 120}, cfg
+    assert "--voice-tool aiverse_voicerelay" in written["serve"], written
     online_server.parse_config(cfg)                                                  # the reference server accepts it
     assert "board missing" in error(r[8])
     assert "escapes" in error(r[9]) or "project-relative" in error(r[9])
     assert payload(r[11])["configured"] is False
     assert json.load(open(project / "game.json")).get("online", {}) == {}
-    print("online_mcp: ok (project block, https rule, lockstep refusal, config written and accepted by server.py)")
+    assert "voice needs parties" in error(r[12])
+    print("online_mcp: ok (project block, https rule, lockstep refusal, parties and voice, config written and accepted by server.py)")

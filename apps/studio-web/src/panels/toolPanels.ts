@@ -49,7 +49,7 @@ export const TOOL_PANELS: Record<ToolPanelId, ToolPanelSpec> = {
   lockstep: { prefix: 'lockstep', state: ['lockstep_project_get'], open: ['lockstep_project_set', 'lockstep_desync_diff'],
     intro: 'Lockstep multiplayer: the project\'s network mode (lockstep needs the deterministic numeric mode), replay verification and desync reports that name the part of the world that diverged.' },
   online: { prefix: 'online', state: ['online_project_get'], open: ['online_project_set', 'online_server_config_set'],
-    intro: 'Online backend: the server the game connects to (accounts, cloud saves, leaderboards, matchmaking) and the reference server configuration with queues and boards. Lockstep queues need the deterministic numeric mode.' },
+    intro: 'Online backend: the server the game connects to (accounts, cloud saves, leaderboards, matchmaking, parties) and the reference server configuration with queues, boards, parties and party voice relays. Lockstep queues need the deterministic numeric mode.' },
   mods: { prefix: 'mods', state: ['mods_policy_get'], open: ['mods_policy_set', 'mods_resolve'],
     intro: 'Player mods: whether the shipped game accepts mods and what signed (trusted) and unsigned (sandboxed) mods may change; test mods from the project\'s mods/ folder with their load order, conflicts and the files as the game would read them.' },
   playtest: { prefix: 'playtest', state: ['playtest_report_get'], open: ['playtest_run'],

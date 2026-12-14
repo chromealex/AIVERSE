@@ -1,7 +1,9 @@
 // The online backend client (engine/net/online/Online.h) against a running reference server (tools/online/server.py),
 // started by tests/online/online_backend_test.py with a real battle server behind its matchmaker.
-//   aiverse_online_tests --url http://127.0.0.1:PORT --authority TOKEN --server-key-file F --queue duel
+//   aiverse_online_tests --url http://127.0.0.1:PORT --authority TOKEN --server-key-file F --queue duel [--voice-key-file K]
 //   aiverse_online_tests --unit       (no server: save header and mode rules only)
+#include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -16,6 +18,8 @@
 #include "engine/net/PlainHttp.h"
 #include "engine/net/online/Online.h"
 #include "engine/net/online/OnlineLua.h"
+#include "engine/net/Crypto.h"
+#include "engine/voice/VoiceRelayServer.h"
 
 extern "C" {
 #include <lauxlib.h>
@@ -311,6 +315,155 @@ void luaScenario(const std::string& url, const std::string& storage) {
     std::printf("online lua: %s\n", failures ? "FAILED" : "ok");
 }
 
+// Parties: join codes, the leader queues the whole party, members follow its request, party voice tickets that a real
+// voice relay (engine/voice/VoiceRelayServer.h) admits into one room, and the OnlineHost party voice hook.
+void partyScenario(const std::string& url, const std::string& voiceKeyFile) {
+    Http http;
+    online::OnlineClient a(url, http.transport()), b(url, http.transport()), c(url, http.transport());
+    for (auto* cl : {&a, &b, &c}) {
+        auto r = wait(http, *cl, [&](online::Done d) { cl->signInGuest(online::OnlineClient::newDeviceSecret(), d); });
+        CHECK(r.ok());
+    }
+    const std::string compat = "1.0.0|protocol:3|map:squad", other = "0.9.0|protocol:3|map:squad";
+    auto r = wait(http, a, [&](online::Done d) { a.createParty(compat, d); });
+    CHECK(r.ok() && a.party().inParty() && a.party().leader == a.session().account && a.party().code.size() == 8);
+    std::string lower = a.party().code;
+    for (char& ch : lower) ch = char(std::tolower(uint8_t(ch)));
+    r = wait(http, b, [&](online::Done d) { b.joinParty(lower, compat, d); });   // codes are case-insensitive
+    CHECK(r.ok() && b.party().party == a.party().party && b.party().members.size() == 2);
+    r = wait(http, c, [&](online::Done d) { c.joinParty(a.party().code, other, d); });
+    CHECK(r.ok() && c.party().members.size() == 3);
+    r = wait(http, b, [&](online::Done d) { b.joinQueue("squad", compat, d); });
+    CHECK(r.status == 403 && r.code == "denied");                         // only the leader queues the party
+    r = wait(http, a, [&](online::Done d) { a.joinQueue("squad", compat, d); });
+    CHECK(r.status == 422 && r.code == "party_too_large");                // squad seats 2 per team
+    r = wait(http, c, [&](online::Done d) { c.leaveParty(d); });
+    CHECK(r.ok() && !c.party().inParty());
+    r = wait(http, b, [&](online::Done d) { b.setPartyReady(other, d); });   // b switched to another build
+    CHECK(r.ok());
+    r = wait(http, a, [&](online::Done d) { a.joinQueue("squad", compat, d); });
+    CHECK(r.status == 409 && r.code == "party_not_ready" && r.data["members"].size() == 1);
+    r = wait(http, b, [&](online::Done d) { b.setPartyReady(compat, d); });
+    CHECK(r.ok());
+    r = wait(http, a, [&](online::Done d) { a.joinQueue("squad", compat, d); });
+    CHECK(r.ok() && a.match().state == "waiting");
+    r = wait(http, b, [&](online::Done d) { b.refreshParty(d); });
+    CHECK(r.ok() && !b.party().request.empty() && b.match().request == b.party().request && b.party().requestQueue == "squad");
+    r = wait(http, b, [&](online::Done d) { b.pollMatch(d); });
+    CHECK(r.ok() && b.match().state == "waiting");
+    r = wait(http, c, [&](online::Done d) { c.joinParty(a.party().code, compat, d); });
+    CHECK(r.status == 409 && r.code == "party_busy");                     // no joining a queued party
+    r = wait(http, b, [&](online::Done d) { b.cancelMatch(d); });         // one member out: the party leaves the queue
+    r = wait(http, a, [&](online::Done d) { a.pollMatch(d); });
+    CHECK(r.ok() && a.match().state == "cancelled");
+
+    // --- party voice: both members get tickets for one room on one relay; the relay admits them together
+    online::VoiceTicket ta, tb;
+    r = {};
+    a.partyVoiceTicket([&](const online::Reply& rr, const online::VoiceTicket& t) { r = rr; ta = t; });
+    CHECK(pumpUntil(http, {&a}, [&] { return !ta.ticket.empty() || r.status; }));
+    r = {};
+    b.partyVoiceTicket([&](const online::Reply& rr, const online::VoiceTicket& t) { r = rr; tb = t; });
+    CHECK(pumpUntil(http, {&b}, [&] { return !tb.ticket.empty() || r.status; }));
+    if (!r.ok()) std::fprintf(stderr, "party voice ticket: %d %s %s\n", r.status, r.code.c_str(), r.detail.c_str());
+    CHECK(r.ok() && ta.room == tb.room && ta.relay == tb.relay && !ta.room.empty() && ta.expiresInSec > 0);
+    const auto da = ta.decode(), db = tb.decode();
+    CHECK(da && db && da->claims.compatHash == voice::voiceCompatHash() && da->claims.playerId == a.session().account &&
+          da->claims.matchId == db->claims.matchId && std::to_string(da->claims.matchId) == ta.room);
+    bool got = false;
+    c.partyVoiceTicket([&](const online::Reply& rr, const online::VoiceTicket&) { r = rr; got = true; });
+    CHECK(pumpUntil(http, {&c}, [&] { return got; }) && r.status == 404);   // not in a party
+    if (!voiceKeyFile.empty() && da && db) {
+        const auto key = net::keyFromHex(readFile(voiceKeyFile));
+        CHECK(key.has_value());
+        {
+            const auto opened = net::openTicket(key ? *key : net::Key{}, da->sealed, net::unixMs());
+            if (!opened) std::fprintf(stderr, "voice ticket does not open with the relay key (key %s, expires %llu, now %llu)\n",
+                                      key ? "read" : "unreadable", (unsigned long long)da->claims.expiresAtMs, (unsigned long long)net::unixMs());
+            else if (opened->compatHash != voice::voiceCompatHash()) std::fprintf(stderr, "voice ticket compat hash differs\n");
+        }
+        voice::VoiceRelayServerConfig rc;
+        rc.serverKey = key ? *key : net::Key{};
+        voice::VoiceRelayServer relay(rc);
+        const uint16_t port = uint16_t(std::atoi(ta.relay.substr(ta.relay.rfind(':') + 1).c_str()));
+        CHECK(relay.open(port, true));
+        voice::VoiceRelayClient va(net::connectSecure(*da)), vb(net::connectSecure(*db));
+        const uint64_t end = nowMs() + 10000;
+        while (nowMs() < end && (!va.localId() || !vb.localId())) {
+            relay.update(nowMs()); va.update(nowMs()); vb.update(nowMs());
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        const auto members = relay.members();
+        const auto& ts = relay.transportStats();
+        if (members.size() != 2)
+            std::fprintf(stderr, "relay: handshakes %llu rejected %llu bad %llu in %llu; a %d b %d\n", (unsigned long long)ts.handshakes,
+                         (unsigned long long)ts.rejectedTickets, (unsigned long long)ts.badPackets, (unsigned long long)ts.packetsIn,
+                         int(va.connected()), int(vb.connected()));
+        CHECK(va.localId() && vb.localId() && va.localId() != vb.localId());
+        CHECK(members.size() == 2 && members[0].room == members[1].room && members[0].room == da->claims.matchId);
+        std::printf("party voice: relay admitted %zu members into room %s\n", members.size(), ta.room.c_str());
+    }
+
+    // --- leader tools: kick, promote, new code; the last member out closes the party
+    r = wait(http, a, [&](online::Done d) { a.promoteInParty(b.session().account, d); });
+    CHECK(r.ok() && a.party().leader == b.session().account);
+    r = wait(http, a, [&](online::Done d) { a.newPartyCode(d); });
+    CHECK(r.status == 403);                                                // a is no longer the leader
+    const std::string oldCode = a.party().code;
+    r = wait(http, b, [&](online::Done d) { b.newPartyCode(d); });
+    CHECK(r.ok() && b.party().code != oldCode);
+    r = wait(http, c, [&](online::Done d) { c.joinParty(oldCode, compat, d); });
+    CHECK(r.status == 404);                                                // the old code stopped working
+    r = wait(http, b, [&](online::Done d) { b.kickFromParty(a.session().account, d); });
+    CHECK(r.ok() && b.party().members.size() == 1);
+    r = wait(http, a, [&](online::Done d) { a.refreshParty(d); });
+    CHECK(r.ok() && !a.party().inParty());
+    r = wait(http, b, [&](online::Done d) { b.leaveParty(d); });
+    CHECK(r.ok() && !b.party().inParty());
+
+    // --- OnlineHost: Lua party table and the party voice hook the game client uses
+    online::OnlineHostConfig cfg;
+    cfg.url = url; cfg.appVersion = "1.0.0"; cfg.protocol = 3; cfg.map = "squad";
+    auto alive = std::make_shared<bool>(true);
+    lua_State* L = luaL_newstate();
+    luaL_openlibs(L);
+    {
+        online::OnlineHost host(cfg, http.transport());
+        std::vector<std::string> tickets;   // "" = left
+        std::vector<std::string> events;
+        host.emit = [&](const char*, const Json& e) { events.push_back(e.getStr("event")); };
+        host.partyVoice = [&](const online::VoiceTicket* t) { tickets.push_back(t ? t->ticket : std::string()); };
+        online::openOnlineLua(L, host, alive);
+        const char* script = R"LUA(
+            step = "start"
+            online.signIn(function(r)
+                assert(r.ok)
+                online.createParty(function(p)
+                    local party = online.party()
+                    created = p.ok and party and #party.code == 8 and party.members[1].leader and party.voice
+                    online.partyVoice(function(v) voiceInfo = v.ok and v.relay ~= nil and v.ticket == nil; step = "voice" end)
+                end)
+            end)
+        )LUA";
+        if (luaL_dostring(L, script) != LUA_OK) { std::fprintf(stderr, "lua: %s\n", lua_tostring(L, -1)); ++failures; }
+        auto global = [&](const char* name) { lua_getglobal(L, name); const bool v = lua_toboolean(L, -1); lua_pop(L, 1); return v; };
+        const uint64_t end = nowMs() + 20000;
+        while (nowMs() < end && (tickets.empty() || !global("voiceInfo"))) {
+            http.client.update(nowMs()); host.update(0.05); std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        CHECK(global("created") && global("voiceInfo"));
+        CHECK(tickets.size() == 1 && !tickets[0].empty());                 // the host fetched the party's voice ticket
+        CHECK(std::find(events.begin(), events.end(), "party") != events.end());
+        luaL_dostring(L, "online.leaveParty(function(r) left = r.ok and online.party() == nil end)");
+        const uint64_t end2 = nowMs() + 10000;
+        while (nowMs() < end2 && !global("left")) { http.client.update(nowMs()); host.update(0.05); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+        CHECK(global("left") && tickets.size() == 2 && tickets[1].empty());   // left: the game drops party voice
+        *alive = false;
+    }
+    lua_close(L);
+    std::printf("online parties: %s\n", failures ? "FAILED" : "ok");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -321,5 +474,6 @@ int main(int argc, char** argv) {
     }
     endToEnd(arg(argc, argv, "--url"), arg(argc, argv, "--authority"), arg(argc, argv, "--server-key-file"), arg(argc, argv, "--queue", "duel"));
     if (!arg(argc, argv, "--storage").empty()) luaScenario(arg(argc, argv, "--url"), arg(argc, argv, "--storage"));
+    partyScenario(arg(argc, argv, "--url"), arg(argc, argv, "--voice-key-file"));
     return failures ? 1 : 0;
 }

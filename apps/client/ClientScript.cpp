@@ -636,6 +636,8 @@ void GameClient::openOnline() {
         if (!MatchFiles::validName(slot)) return std::string();
         return (std::filesystem::path(saveDir()) / "matches" / (slot + MatchFiles::fileSuffix(false))).string();
     };
+    // Party voice (docs/online-backend.md#parties): the party's room on the voice relay while no match runs.
+    online_->partyVoice = [this](const online::VoiceTicket* t) { voice_.setPartyTicket(t ? t->ticket : std::string()); };
     online::openOnlineLua(lua_, *online_, luaAlive_);
 }
 

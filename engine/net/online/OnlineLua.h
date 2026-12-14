@@ -16,9 +16,17 @@
 //   online.submitScore(board, score [, fn])    only boards with clientScores; game servers report results instead
 //   online.queue(queue [, {map=, autoJoin=}] [, fn])   matchmaking; "matched" event, then game.joinBattle(ticket)
 //   online.match()  online.cancel([fn])  online.rating(queue, fn)  online.compatKey([map])
+//   online.party()                             {party, leader, code, maxSize, voice, members = {{account, display,
+//                                              leader, ready}, ...}, request = {request, queue, state}} or nil
+//   online.createParty([{map=}] [, fn])  online.joinParty(code [, {map=}] [, fn])  online.leaveParty([fn])
+//   online.kick(account [, fn])  online.promote(account [, fn])  online.newPartyCode([fn])   (leader only)
+//   online.partyVoice(fn)                      {relay, room, expiresInSec}: the party's voice room (the client joins
+//                                              it by itself when game.json voice is on; this is for custom UI)
+//   The leader's online.queue() queues the whole party; members get the same "queue" / "matched" events.
 //
 // Every callback gets one table: ok, status, code, detail and the reply fields. The host also emits game.on("online",
-// fn) events: {event = "session" | "queue" | "matched" | "joinFailed", ...}. Host / UI thread only, never the sim.
+// fn) events: {event = "session" | "queue" | "matched" | "joinFailed" | "party", ...}. Host / UI thread only, never
+// the sim.
 #pragma once
 #include <functional>
 #include <map>
@@ -38,6 +46,7 @@ struct OnlineHostConfig {
     uint32_t protocol = 1;           // game.json online.protocol: the game's own network protocol number
     std::string map;                 // game.json online.map: default map id of the compatibility key
     bool autoJoin = true;            // join the battle as soon as a match is found
+    bool partyVoice = true;          // game.json online.partyVoice: join the party's voice room (needs game.json voice)
     std::string storageDir;          // player data folder for the session and device secret
 };
 // The "online" block of game.json; nullopt without online.url. Throws std::runtime_error with a readable message
@@ -56,6 +65,9 @@ public:
     std::function<void(const char* name, const Json& event)> emit;                     // game.on(name, fn)
     std::function<bool(const std::string& ticket, const std::string& compatKey, std::string* why)> joinBattle;
     std::function<std::string(const std::string& slot)> matchSavePath;                 // match_files save path
+    // Party voice: called with the party's voice ticket when the player is in a party on a server with voice (again
+    // before it expires), and with nullptr when the party is gone. The game client connects its voice relay client.
+    std::function<void(const VoiceTicket* ticket)> partyVoice;
 
     void update(double dt);                      // pump + matchmaking poll; call every frame on the UI thread
     // Last revision this client saw per slot (online.save without an explicit revision).
@@ -64,6 +76,8 @@ public:
 
 private:
     void saveSession(const Session& s);
+    void updateParty(double dt);
+    void partyChanged();
     OnlineHostConfig cfg_;
     OnlineClient client_;
     std::map<std::string, int64_t> revisions_;
@@ -71,6 +85,11 @@ private:
     bool polling_ = false;
     bool joinOnMatch_ = true;
     std::string queueCompat_;
+    std::string partyCompat_;            // compatibility key this member sent with createParty / joinParty
+    double partyIn_ = 0, voiceRenewIn_ = 0;
+    bool partyPolling_ = false, voiceFetching_ = false, partyChecked_ = false;
+    std::string partySeen_;              // last emitted party state (change detection)
+    std::string voiceParty_;             // party whose voice ticket the game holds
     friend struct OnlineLuaApi;
 };
 

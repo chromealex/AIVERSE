@@ -10,18 +10,22 @@ use it for local work and small projects, and as the protocol reference for a pr
   - match tickets: `aiverse_battle ticket` (engine/net/MatchTicket.h, XChaCha20-Poly1305 sealed for the
     battle servers' key);
   - hosted battles: the battle servers' signed control port (engine/net/server/BattleControl.h:
-    allocate / reports), so matches run on `aiverse_server --battle-port ... --control-port ...`.
+    allocate / reports), so matches run on `aiverse_server --battle-port ... --control-port ...`;
+  - party voice: `aiverse_voicerelay ticket` (engine/voice/VoiceRelayServer.h issueVoiceTicket), tickets for the
+    party's room on the standalone voice relay.
 
 What it adds: accounts (guest by device secret, name + password with scrypt, guest -> name linking),
 cloud saves (slots, revision compare-and-swap, the numeric-mode mark of the build that wrote the save) and
 an HTTP matchmaker (queues by compatibility key and rating, lockstep queues refuse float builds, battle
-allocation, tickets, result reports -> Elo ratings -> meta leaderboard).
+allocation, tickets, result reports -> Elo ratings -> meta leaderboard), and parties: join codes, the leader queues
+the whole party (seated on one team, one build for all), a voice room per party.
 
     python3 tools/online/server.py --db online.sqlite init --config online.json
     python3 tools/online/server.py --db online.sqlite authority battle-eu1        # trusted credential
     python3 tools/online/server.py --db online.sqlite serve --config online.json \
         [--meta-binary aiverse_meta_service --meta-config service.json] \
-        [--battle-tool aiverse_battle --server-key-file server.key --control-key-file control.key]
+        [--battle-tool aiverse_battle --server-key-file server.key --control-key-file control.key] \
+        [--voice-tool aiverse_voicerelay --voice-key-file relay.key]
 
 It binds 127.0.0.1. Internet deployment needs TLS in front (reverse proxy), rate limits per address,
 backups and monitoring; see docs/online-backend.md. Request bodies, tokens and tickets are never logged.
@@ -44,7 +48,9 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA = 1
+SCHEMA = 2
+MIGRATIONS = ('001_online.sql', '002_parties.sql')   # tools/online/db, applied in order
+CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'   # party join codes: no 0/O or 1/I
 NAME = re.compile(r'^[A-Za-z0-9_.-]{3,32}$')
 SLOT = re.compile(r'^[A-Za-z0-9_.-]{1,64}$')
 ID = re.compile(r'^[A-Za-z0-9_.:-]{1,64}$')
@@ -77,14 +83,16 @@ def database(path):
         version = db.execute('SELECT COALESCE(MAX(version),0) FROM online_schema').fetchone()[0]
         if version > SCHEMA:
             raise ValueError('online database schema is newer than this server')
-        if version < 1:
+        for number, name in enumerate(MIGRATIONS, 1):
+            if version >= number:
+                continue
             statement = ''
-            for line in (ROOT / 'tools/online/db/001_online.sql').read_text().splitlines():
+            for line in (ROOT / 'tools/online/db' / name).read_text().splitlines():
                 statement += line + '\n'
                 if sqlite3.complete_statement(statement):
                     db.execute(statement)
                     statement = ''
-            db.execute('INSERT INTO online_schema VALUES(1)')
+            db.execute('INSERT INTO online_schema VALUES(?)', (number,))
         db.commit()
     except Exception:
         db.rollback()
@@ -105,7 +113,7 @@ def parse_config(data):
     """Validates online.json (docs/online-backend.md#server-configuration). Returns a normalized dict."""
     if not isinstance(data, dict) or data.get('schema', 1) != 1:
         raise ConfigError('online config: expected an object with "schema": 1')
-    known = {'schema', 'game', 'sessions', 'accounts', 'saves', 'leaderboards', 'queues'}
+    known = {'schema', 'game', 'sessions', 'accounts', 'saves', 'leaderboards', 'queues', 'parties', 'voice'}
     extra = set(data) - known
     if extra:
         raise ConfigError('online config: unknown keys ' + ', '.join(sorted(extra)))
@@ -118,7 +126,30 @@ def parse_config(data):
         'maxSaveBytes': int(data.get('saves', {}).get('maxBytes', 1 << 20)),
         'leaderboards': {},
         'queues': {},
+        'partySize': 0,       # 0: parties off
+        'voiceRelays': [],    # "host:port" of aiverse_voicerelay instances (party voice)
+        'voiceMinutes': 240,
     }
+    parties = data.get('parties')
+    if parties is not None:
+        if not isinstance(parties, dict) or set(parties) - {'maxSize'}:
+            raise ConfigError('parties: {"maxSize": 4}')
+        cfg['partySize'] = int(parties.get('maxSize', 4))
+        if not 2 <= cfg['partySize'] <= 64:
+            raise ConfigError('parties.maxSize must be 2..64')
+    voice = data.get('voice')
+    if voice is not None:
+        if not isinstance(voice, dict) or set(voice) - {'relays', 'ticketMinutes'}:
+            raise ConfigError('voice: {"relays": ["host:port"], "ticketMinutes": 240}')
+        relays = voice.get('relays') or []
+        if not isinstance(relays, list) or not relays or not all(isinstance(r, str) and ':' in r for r in relays):
+            raise ConfigError('voice.relays: one or more "host:port" of aiverse_voicerelay')
+        cfg['voiceRelays'] = list(relays)
+        cfg['voiceMinutes'] = int(voice.get('ticketMinutes', 240))
+        if not 1 <= cfg['voiceMinutes'] <= 24 * 60:
+            raise ConfigError('voice.ticketMinutes must be 1..1440')
+        if not cfg['partySize']:
+            raise ConfigError('voice needs "parties" (party voice rooms)')
     if not 1 <= cfg['sessionDays'] <= 365:
         raise ConfigError('sessions.days must be 1..365')
     if not 1 <= cfg['slots'] <= 256 or not 1 <= cfg['maxSaveBytes'] <= (MAX_BODY * 3) // 4 - 4096:
@@ -172,6 +203,8 @@ def public_config(cfg):
         'leaderboards': sorted(cfg['leaderboards']),
         'queues': [{'id': q['id'], 'mode': q['mode'], 'teams': q['teams'], 'teamSize': q['teamSize']}
                    for q in cfg['queues'].values()],
+        'parties': {'maxSize': cfg['partySize']} if cfg['partySize'] else None,
+        'voice': bool(cfg['voiceRelays']),
     }
 
 
@@ -251,8 +284,11 @@ class ApiError(Exception):
 
 
 class Online:
-    def __init__(self, db, cfg, meta=None, battle_tool=None, server_key_file=None, control_key=None, clock=None):
+    def __init__(self, db, cfg, meta=None, battle_tool=None, server_key_file=None, control_key=None, clock=None,
+                 voice_tool=None, voice_key_file=None):
         self.db, self.cfg, self.meta = db, cfg, meta
+        self.voice_tool = str(voice_tool) if voice_tool else None
+        self.voice_key_file = str(voice_key_file) if voice_key_file else None
         self.battle_tool = str(battle_tool) if battle_tool else None
         self.server_key_file = str(server_key_file) if server_key_file else None
         self.control_key = control_key
@@ -528,6 +564,179 @@ class Online:
             self.ensure_profile(p['account'])
         return self.meta.dispatch(p['account'], p['authority'], request)
 
+    # -- parties ------------------------------------------------------------------------------------------------
+    # A party is a group of players who queue together (seated on one team) and share a voice room on the
+    # standalone voice relay (engine/voice/VoiceRelayServer.h). Members join with a code the leader shares.
+
+    def need_parties(self):
+        if not self.cfg['partySize']:
+            raise ApiError(403, 'disabled', 'parties are off on this server (online.json "parties")')
+
+    def party_of(self, account):
+        row = self.db.execute('SELECT party FROM party_members WHERE account=?', (account,)).fetchone()
+        return row[0] if row else None
+
+    def party_state(self, account):
+        pid = self.party_of(account)
+        if not pid:
+            return 200, {'party': None}
+        leader, code, created = self.db.execute('SELECT leader,code,created FROM parties WHERE id=?', (pid,)).fetchone()
+        members = [{'account': r[0], 'display': r[1], 'leader': r[0] == leader, 'ready': r[2] is not None}
+                   for r in self.db.execute('SELECT m.account,a.display,m.compat FROM party_members m JOIN accounts a ON a.id=m.account '
+                                            'WHERE m.party=? ORDER BY m.joined,m.account', (pid,))]
+        out = {'party': pid, 'leader': leader, 'code': code, 'created': created, 'maxSize': self.cfg['partySize'],
+               'members': members, 'voice': bool(self.cfg['voiceRelays'])}
+        row = self.db.execute("SELECT id,queue,state,match FROM match_requests WHERE account=? AND party LIKE ? "
+                              "ORDER BY queued DESC, rowid DESC LIMIT 1", (account, pid + '/%')).fetchone()
+        if row and row[2] in ('waiting', 'matched'):
+            fresh = True
+            if row[2] == 'matched':
+                m = self.db.execute('SELECT created FROM matches WHERE id=?', (row[3],)).fetchone()
+                queue = self.cfg['queues'].get(row[1])
+                fresh = bool(m and queue and self.clock() - m[0] < queue['ticketSeconds'] * 1000)
+            if fresh:
+                out['request'] = {'request': row[0], 'queue': row[1], 'state': row[2]}
+        return 200, out
+
+    def _compat(self, body):
+        compat = body.get('compatibilityKey')
+        if compat is not None and (not isinstance(compat, str) or not 1 <= len(compat) <= 256):
+            raise ApiError(400, 'invalid', 'compatibilityKey: engine/net/MatchTicket.h compatibilityKey() of this build')
+        return compat
+
+    def _cancel_party_requests(self, pid):
+        self.db.execute("UPDATE match_requests SET state='cancelled' WHERE party LIKE ? AND state='waiting'", (pid + '/%',))
+
+    def _leave_party(self, account):
+        pid = self.party_of(account)
+        if not pid:
+            return
+        self._cancel_party_requests(pid)   # a queued party cannot play without one of its members
+        self.db.execute('DELETE FROM party_members WHERE account=?', (account,))
+        rest = self.db.execute('SELECT account FROM party_members WHERE party=? ORDER BY joined,account', (pid,)).fetchall()
+        if not rest:
+            self.db.execute('DELETE FROM parties WHERE id=?', (pid,))
+        elif self.db.execute('SELECT leader FROM parties WHERE id=?', (pid,)).fetchone()[0] == account:
+            self.db.execute('UPDATE parties SET leader=? WHERE id=?', (rest[0][0], pid))
+
+    def _new_code(self):
+        rng = random.SystemRandom()
+        while True:
+            code = ''.join(rng.choice(CODE_ALPHABET) for _ in range(8))
+            if not self.db.execute('SELECT 1 FROM parties WHERE code=?', (code,)).fetchone():
+                return code
+
+    def party_create(self, body, token):
+        self.need_parties()
+        account = self.player(token)
+        compat = self._compat(body)
+        self._leave_party(account)
+        self.db.execute("UPDATE match_requests SET state='cancelled' WHERE account=? AND state='waiting'", (account,))
+        pid = 'p_' + secrets.token_hex(8)
+        t = self.clock()
+        self.db.execute('INSERT INTO parties VALUES(?,?,?,?,?)',
+                        (pid, account, self._new_code(), random.SystemRandom().randrange(1, 1 << 53), t))
+        self.db.execute('INSERT INTO party_members VALUES(?,?,?,?)', (account, pid, t, compat))
+        self.db.commit()
+        return self.party_state(account)
+
+    def party_join(self, body, token):
+        self.need_parties()
+        account = self.player(token)
+        code = body.get('code')
+        if not isinstance(code, str) or not 4 <= len(code) <= 16:
+            raise ApiError(400, 'invalid', 'code: the party code its leader shares')
+        compat = self._compat(body)
+        row = self.db.execute('SELECT id FROM parties WHERE code=?', (code.strip().upper(),)).fetchone()
+        if not row:
+            raise ApiError(404, 'missing', 'no party with this code (it may have been changed or the party closed)')
+        pid = row[0]
+        if self.party_of(account) == pid:
+            self.db.execute('UPDATE party_members SET compat=? WHERE account=?', (compat, account))
+            self.db.commit()
+            return self.party_state(account)
+        size = self.db.execute('SELECT COUNT(*) FROM party_members WHERE party=?', (pid,)).fetchone()[0]
+        if size >= self.cfg['partySize']:
+            raise ApiError(409, 'party_full', 'the party is full (%d players)' % self.cfg['partySize'])
+        if self.db.execute("SELECT 1 FROM match_requests WHERE party LIKE ? AND state='waiting'", (pid + '/%',)).fetchone():
+            raise ApiError(409, 'party_busy', 'the party is in a matchmaking queue; join after it leaves the queue')
+        self._leave_party(account)
+        self.db.execute("UPDATE match_requests SET state='cancelled' WHERE account=? AND state='waiting'", (account,))
+        self.db.execute('INSERT INTO party_members VALUES(?,?,?,?)', (account, pid, self.clock(), compat))
+        self.db.commit()
+        return self.party_state(account)
+
+    def party_ready(self, body, token):
+        self.need_parties()
+        account = self.player(token)
+        if not self.party_of(account):
+            raise ApiError(404, 'missing', 'not in a party')
+        self.db.execute('UPDATE party_members SET compat=? WHERE account=?', (self._compat(body), account))
+        self.db.commit()
+        return self.party_state(account)
+
+    def party_leave(self, _, token):
+        account = self.player(token)
+        self._leave_party(account)
+        self.db.commit()
+        return 200, {'party': None}
+
+    def _leader(self, token):
+        self.need_parties()
+        account = self.player(token)
+        pid = self.party_of(account)
+        if not pid:
+            raise ApiError(404, 'missing', 'not in a party')
+        if self.db.execute('SELECT leader FROM parties WHERE id=?', (pid,)).fetchone()[0] != account:
+            raise ApiError(403, 'denied', 'only the party leader can do this')
+        return account, pid
+
+    def party_kick(self, body, token):
+        account, pid = self._leader(token)
+        target = body.get('account')
+        if not isinstance(target, str) or target == account or self.party_of(target) != pid:
+            raise ApiError(404, 'missing', 'account: another member of your party')
+        self._leave_party(target)
+        self.db.commit()
+        return self.party_state(account)
+
+    def party_promote(self, body, token):
+        account, pid = self._leader(token)
+        target = body.get('account')
+        if not isinstance(target, str) or self.party_of(target) != pid:
+            raise ApiError(404, 'missing', 'account: a member of your party')
+        self.db.execute('UPDATE parties SET leader=? WHERE id=?', (target, pid))
+        self.db.commit()
+        return self.party_state(account)
+
+    def party_code(self, _, token):
+        account, pid = self._leader(token)
+        self.db.execute('UPDATE parties SET code=? WHERE id=?', (self._new_code(), pid))
+        self.db.commit()
+        return self.party_state(account)
+
+    def party_voice(self, _, token):
+        """A voice ticket for the party's room on the voice relay (aiverse_voicerelay ticket: a match ticket sealed for
+        the relay's key with voiceCompatHash(), so a battle server never accepts it and vice versa)."""
+        self.need_parties()
+        account = self.player(token)
+        pid = self.party_of(account)
+        if not pid:
+            raise ApiError(404, 'missing', 'not in a party')
+        if not self.cfg['voiceRelays']:
+            raise ApiError(403, 'disabled', 'voice is off on this server (online.json "voice")')
+        if not (self.voice_tool and self.voice_key_file):
+            raise ApiError(503, 'unavailable', 'voice tickets need serve --voice-tool aiverse_voicerelay --voice-key-file K')
+        room = self.db.execute('SELECT voice_room FROM parties WHERE id=?', (pid,)).fetchone()[0]
+        relay = self.cfg['voiceRelays'][room % len(self.cfg['voiceRelays'])]   # every member lands on the same relay
+        out = subprocess.run([self.voice_tool, 'ticket', '--key-file', self.voice_key_file, '--room', str(room),
+                              '--player', account, '--team', '1', '--address', relay,
+                              '--ttl-min', str(self.cfg['voiceMinutes'])], capture_output=True, text=True, timeout=10)
+        if out.returncode != 0 or not out.stdout.strip():
+            raise ApiError(503, 'unavailable', 'aiverse_voicerelay ticket failed')
+        return 200, {'party': pid, 'room': str(room), 'relay': relay, 'ticket': out.stdout.strip(),
+                     'expiresInSec': self.cfg['voiceMinutes'] * 60}
+
     # -- matchmaking --------------------------------------------------------------------------------------------
 
     def rating(self, queue, account):
@@ -546,14 +755,38 @@ class Online:
             # engine/net/LockstepMode.h: lockstep re-runs the simulation on every machine; float results differ.
             raise ApiError(422, 'numeric_mode', 'queue %s is lockstep and needs a deterministic (fixed point) build; '
                                                 'this build is float' % qid)
-        self.db.execute("UPDATE match_requests SET state='cancelled' WHERE account=? AND state='waiting'", (account,))
-        rid = 'mq_' + secrets.token_hex(10)
+        pid = self.party_of(account) if self.cfg['partySize'] else None
+        members = [account]
+        if pid:
+            # The leader queues the whole party; every member's build must have the leader's compatibility key.
+            leader = self.db.execute('SELECT leader FROM parties WHERE id=?', (pid,)).fetchone()[0]
+            if leader != account:
+                raise ApiError(403, 'denied', 'only the party leader queues the party (or leave the party to queue alone)')
+            rows = self.db.execute('SELECT m.account,m.compat,a.display FROM party_members m JOIN accounts a ON a.id=m.account '
+                                   'WHERE m.party=? ORDER BY m.joined,m.account', (pid,)).fetchall()
+            if len(rows) > queue['teamSize']:
+                raise ApiError(422, 'party_too_large', 'queue %s seats %d per team; the party has %d players'
+                               % (qid, queue['teamSize'], len(rows)))
+            self.db.execute('UPDATE party_members SET compat=? WHERE account=?', (compat, account))
+            behind = [{'account': r[0], 'display': r[2]} for r in rows if r[0] != account and r[1] != compat]
+            if behind:
+                raise ApiError(409, 'party_not_ready', 'every member needs the same build, map and numeric mode as the leader',
+                               {'members': behind})
+            members = [r[0] for r in rows]
+            self._cancel_party_requests(pid)
+        batch = pid + '/' + secrets.token_hex(6) if pid else None
         t = self.clock()
-        self.db.execute('INSERT INTO match_requests(id,account,queue,compat,state,queued,polled) VALUES(?,?,?,?,?,?,?)',
-                        (rid, account, qid, compat, 'waiting', t, t))
+        mine = None
+        for member in members:
+            self.db.execute("UPDATE match_requests SET state='cancelled' WHERE account=? AND state='waiting'", (member,))
+            rid = 'mq_' + secrets.token_hex(10)
+            if member == account:
+                mine = rid
+            self.db.execute('INSERT INTO match_requests(id,account,queue,compat,state,queued,polled,party) VALUES(?,?,?,?,?,?,?,?)',
+                            (rid, member, qid, compat, 'waiting', t, t, batch))
         self.db.commit()
         self.matchmake()
-        return self.request_state(account, rid)
+        return self.request_state(account, mine)
 
     def request_state(self, account, rid):
         row = self.db.execute('SELECT id,queue,state,queued,match,slot,team,ticket FROM match_requests WHERE id=? AND account=?',
@@ -580,7 +813,10 @@ class Online:
 
     def queue_cancel(self, token, rid):
         account = self.player(token)
+        row = self.db.execute("SELECT party FROM match_requests WHERE id=? AND account=?", (rid, account)).fetchone()
         cur = self.db.execute("UPDATE match_requests SET state='cancelled' WHERE id=? AND account=? AND state='waiting'", (rid, account))
+        if cur.rowcount and row and row[0]:   # any member leaving the queue takes the party out of it
+            self.db.execute("UPDATE match_requests SET state='cancelled' WHERE party=? AND state='waiting'", (row[0],))
         self.db.commit()
         if not cur.rowcount:
             return self.request_state(account, rid)
@@ -593,53 +829,101 @@ class Online:
         value, games = self.rating(qid, account)
         return 200, {'queue': qid, 'rating': round(value), 'games': games}
 
+    @staticmethod
+    def pack(sizes, teams, team_size):
+        """Seats units (a party or a solo player) on teams, biggest first; None when they do not fit."""
+        free = [team_size] * teams
+        for size in sorted(sizes, reverse=True):
+            best = max(range(teams), key=lambda i: (free[i], -i))
+            if free[best] < size:
+                return None
+            free[best] -= size
+        return free
+
     def matchmake(self):
         t = self.clock()
         for queue in self.cfg['queues'].values():
             # Expire requests whose client stopped polling (30 s) or that waited past the queue timeout.
             self.db.execute("UPDATE match_requests SET state='expired' WHERE queue=? AND state='waiting' AND (polled<? OR queued<?)",
                             (queue['id'], t - 30000, t - queue['queueTimeoutSec'] * 1000))
-            rows = self.db.execute("SELECT id,account,compat,queued FROM match_requests WHERE queue=? AND state='waiting' ORDER BY queued",
-                                   (queue['id'],)).fetchall()
+            # A party whose member dropped out (expired / cancelled) leaves the queue as a whole.
+            self.db.execute("UPDATE match_requests SET state='expired' WHERE queue=? AND state='waiting' AND party IS NOT NULL AND party IN "
+                            "(SELECT party FROM match_requests WHERE queue=? AND party IS NOT NULL AND state IN ('expired','cancelled'))",
+                            (queue['id'], queue['id']))
+            rows = self.db.execute("SELECT id,account,compat,queued,party FROM match_requests WHERE queue=? AND state='waiting' "
+                                   "ORDER BY queued,id", (queue['id'],)).fetchall()
+            units, index = [], {}
+            for r in rows:   # a unit is one solo request or every request of one party batch
+                key = r[4] or r[0]
+                if key not in index:
+                    index[key] = len(units)
+                    units.append([])
+                units[index[key]].append(r)
             need = queue['teams'] * queue['teamSize']
             used = set()
-            for anchor in rows:
-                if anchor[0] in used:
+
+            def strength(unit):
+                return sum(self.rating(queue['id'], r[1])[0] for r in unit) / len(unit)
+
+            for ai, anchor in enumerate(units):
+                if ai in used:
                     continue
-                waited = (t - anchor[3]) / 1000.0
+                waited = (t - anchor[0][3]) / 1000.0
                 window = queue['ratingRange'] + queue['ratingWidenPerSec'] * waited
-                base = self.rating(queue['id'], anchor[1])[0]
-                group = [anchor]
-                for other in rows:
-                    if len(group) == need:
-                        break
-                    if other is anchor or other[0] in used or other[2] != anchor[2] or any(g[1] == other[1] for g in group):
-                        continue   # same compatibility key only: identical build, protocol, map and numeric mode
-                    if abs(self.rating(queue['id'], other[1])[0] - base) > window:
-                        continue
-                    group.append(other)
-                if len(group) < need and not (queue['botFillSec'] and waited >= queue['botFillSec']):
+                base = strength(anchor)
+                chosen = [ai]
+                if self.pack([len(anchor)], queue['teams'], queue['teamSize']) is None:
                     continue
-                if self.start_match(queue, group):
-                    used.update(g[0] for g in group)
+                size = len(anchor)
+                for oi, other in enumerate(units):
+                    if size == need:
+                        break
+                    if oi in used or oi in chosen or other[0][2] != anchor[0][2]:
+                        continue   # same compatibility key only: identical build, protocol, map and numeric mode
+                    if abs(strength(other) - base) > window:
+                        continue
+                    if self.pack([len(units[i]) for i in chosen] + [len(other)], queue['teams'], queue['teamSize']) is None:
+                        continue
+                    chosen.append(oi)
+                    size += len(other)
+                if size < need and not (queue['botFillSec'] and waited >= queue['botFillSec']):
+                    continue
+                if self.start_match(queue, [units[i] for i in chosen]):
+                    used.update(chosen)
         self.db.commit()
 
-    def start_match(self, queue, group):
+    def start_match(self, queue, units):
         match_id = str(random.SystemRandom().randrange(1, 1 << 53))
+        group = [r for unit in units for r in unit]
         compat = group[0][2]
-        rated = sorted(group, key=lambda g: -self.rating(queue['id'], g[1])[0])
+        rating = {g[1]: self.rating(queue['id'], g[1])[0] for g in group}
+        seats = {}
+        if all(len(u) == 1 for u in units):
+            rated = sorted(group, key=lambda g: -rating[g[1]])
+            for i, g in enumerate(rated):   # strongest first, snake order over teams (1,2,2,1,...) like Matchmaker.cpp
+                rnd, pos = divmod(i, queue['teams'])
+                seats[g[0]] = (pos if rnd % 2 == 0 else queue['teams'] - 1 - pos) + 1
+        else:
+            # Parties stay together: biggest and strongest units first, each to the weakest team it fits on.
+            free, total = [queue['teamSize']] * queue['teams'], [0.0] * queue['teams']
+            for unit in sorted(units, key=lambda u: (-len(u), -sum(rating[r[1]] for r in u))):
+                team = min((i for i in range(queue['teams']) if free[i] >= len(unit)), key=lambda i: (total[i], i))
+                free[team] -= len(unit)
+                total[team] += sum(rating[r[1]] for r in unit)
+                for r in unit:
+                    seats[r[0]] = team + 1
         players, slot = [], 0
-        for i, g in enumerate(rated):   # strongest first, snake order over teams (1,2,2,1,...) like Matchmaker.cpp
-            rnd, pos = divmod(i, queue['teams'])
-            team = (pos if rnd % 2 == 0 else queue['teams'] - 1 - pos) + 1
+        for g in group:
             display = self.db.execute('SELECT display FROM accounts WHERE id=?', (g[1],)).fetchone()[0]
-            players.append({'request': g[0], 'account': g[1], 'team': team, 'display': display})
+            players.append({'request': g[0], 'account': g[1], 'team': seats[g[0]], 'display': display})
         players.sort(key=lambda p: (p['team'], p['account']))
         for p in players:
             slot += 1
             p['slot'] = slot
-        bots = [{'slot': slot + 1 + i, 'team': (len(players) + i) % queue['teams'] + 1, 'bot': True}
-                for i in range(queue['teams'] * queue['teamSize'] - len(players))]
+        bots = []
+        for team in range(1, queue['teams'] + 1):   # bots fill each team up to its size
+            for _ in range(queue['teamSize'] - sum(1 for p in players if p['team'] == team)):
+                bots.append({'slot': slot + 1 + len(bots), 'team': team, 'bot': True})
         server, control = '', ''
         if queue['servers']:
             allocation = dict(queue['allocate'])
@@ -757,7 +1041,9 @@ def route(online, method, path, body, token):
     query = parse_qs(url.query)
     if method == 'GET' and parts == ['v1', 'health']:
         return 200, {'ok': True, 'game': online.cfg['game'], 'leaderboards': online.meta is not None,
-                     'battles': bool(online.battle_tool and online.server_key_file)}
+                     'battles': bool(online.battle_tool and online.server_key_file),
+                     'parties': bool(online.cfg['partySize']),
+                     'voice': bool(online.cfg['voiceRelays'] and online.voice_tool and online.voice_key_file)}
     if method == 'GET' and parts == ['v1', 'config']:
         return 200, public_config(online.cfg)
     if method == 'POST' and parts == ['rpc']:
@@ -798,6 +1084,17 @@ def route(online, method, path, body, token):
         return online.queue_cancel(token, p[2])
     if len(p) == 3 and p[0] == 'match' and p[2] == 'result' and method == 'POST':
         return online.match_result(body, token, p[1])
+    if p == ['party'] and method == 'GET':
+        online.need_parties()
+        return online.party_state(online.player(token))
+    if p == ['party'] and method == 'POST':
+        return online.party_create(body, token)
+    if len(p) == 2 and p[0] == 'party' and method == 'POST':
+        action = {'join': online.party_join, 'ready': online.party_ready, 'leave': online.party_leave,
+                  'kick': online.party_kick, 'promote': online.party_promote, 'code': online.party_code,
+                  'voice': online.party_voice}.get(p[1])
+        if action:
+            return action(body, token)
     if len(p) == 2 and p[0] == 'ratings' and method == 'GET':
         return online.my_rating(token, p[1])
     raise ApiError(404, 'missing', 'not found')
@@ -904,6 +1201,8 @@ def main():
     serve.add_argument('--battle-tool', type=Path, help='aiverse_battle (match tickets)')
     serve.add_argument('--server-key-file', type=Path, help='key shared with the battle servers (aiverse_battle keygen)')
     serve.add_argument('--control-key-file', type=Path, help='battle servers\' control key')
+    serve.add_argument('--voice-tool', type=Path, help='aiverse_voicerelay (party voice tickets)')
+    serve.add_argument('--voice-key-file', type=Path, help='key shared with the voice relays (aiverse_voicerelay keygen)')
     args = p.parse_args()
     db = database(args.db)
     if args.command == 'init':
@@ -928,7 +1227,8 @@ def main():
                 p.error('--meta-binary needs --meta-config')
             meta = meta_server.Host(db, args.meta_binary.resolve(), args.meta_config.resolve())
         online = Online(db, cfg, meta, args.battle_tool and args.battle_tool.resolve(), args.server_key_file,
-                        read_key(args.control_key_file) if args.control_key_file else None)
+                        read_key(args.control_key_file) if args.control_key_file else None,
+                        voice_tool=args.voice_tool and args.voice_tool.resolve(), voice_key_file=args.voice_key_file)
         server = OnlineHTTPServer(('127.0.0.1', args.port), handler(online, args.public_origin))
         server.online = online
         print('Online backend: http://127.0.0.1:%d' % server.server_port, flush=True)
