@@ -13,8 +13,9 @@ Base: main at ce41a1817b. Branch `fix/webgpu-record-pack-python`, code commit 12
 
 ## Verification
 
-- `tests/web/webgpu_record_pack_python_test.py` run directly on Windows 11 with Git Bash: on main both cases fail (exit 9009 from the stub, no clear message); on this branch it prints `webgpu record_pack python: ok`.
+- `tests/web/webgpu_record_pack_python_test.py` run directly on Windows 11 with Git Bash: on main both cases fail (non-zero exit from the stub, 49 in Git Bash; no clear message); on this branch it prints `webgpu record_pack python: ok`.
 - `bash -n tools/webgpu/record_pack.sh`: ok.
+- The fixed script in Git Bash with only `node` stubbed (0 misses) and real interpreters: with a working `python` it picks `python`; with `python3` and `python` hidden behind 9009 stubs it picks `py -3`. In both runs `wgsl_corpus.py` and `wgsl_pack.py` start and fail only on the empty corpus (`no programs in corpus`, no `report.json`), so the paths reach the Windows interpreter correctly.
 
 ## Not run
 

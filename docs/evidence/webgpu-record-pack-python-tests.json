@@ -1,7 +1,8 @@
 {
   "sha": "12a6722782623ad1b373153f956aa5919b7e4a64",
   "argv": [
-    "python3",
+    "py",
+    "-3",
     "tests/web/webgpu_record_pack_python_test.py"
   ],
   "exit_code": 0,
