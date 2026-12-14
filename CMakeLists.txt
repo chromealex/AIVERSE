@@ -6342,6 +6342,15 @@ if(AIVERSE_PLATFORM STREQUAL "web")   # without AIVERSE_WEBGPU it exercises the 
         target_link_options(aiverse_webgpu_smoke PRIVATE "--preload-file=${AIVERSE_WEBGPU_SMOKE_PACK}@/shaders.wgslpack")
         set_property(TARGET aiverse_webgpu_smoke APPEND PROPERTY LINK_DEPENDS "${AIVERSE_WEBGPU_SMOKE_PACK}")
     endif()
+    # Compute GI in the browser (W6): Renderer3D room with the GPU GI bridge, no ASYNCIFY (game-build conditions).
+    # The page fetches shaders.wgslpack next to it (graphics programs + the GI kernel; tools/webgpu/gi_web.mjs).
+    if(AIVERSE_WEBGPU)
+        add_executable(aiverse_webgpu_gi EXCLUDE_FROM_ALL tests/webgpu/webgpu_gi_app.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+        target_link_libraries(aiverse_webgpu_gi PRIVATE aiverse_runtime)
+        target_include_directories(aiverse_webgpu_gi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        set_target_properties(aiverse_webgpu_gi PROPERTIES OUTPUT_NAME "webgpu-gi" SUFFIX ".html")
+        target_link_options(aiverse_webgpu_gi PRIVATE "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/platform/web/shell.html")
+    endif()
     # GPU twins in the browser (W4): the native compute twin fixtures on WebGPU against their CPU references.
     # Test-only flags: -sASYNCIFY (blocking readbacks yield to the browser) and C++ exceptions (fixture checks).
     # The page fetches shaders.wgslpack next to it (tools/webgpu/compute_web.mjs records and packs it).

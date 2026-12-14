@@ -301,8 +301,24 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   4.3e-4 (0.065 % of peak 0.66); headless Chromium WebGPU (SwiftShader), pack of 104 compute kernels recorded from
   that run: `gi` PASS, max error 1.7e-4 (0.026 % of peak), `noise` and `destruction` PASS. Linux Debug
   `aiverse_client` builds.
-- **Open (W6b/W6c):** a web host that draws the GI overlay on WebGPU (renderbench/Studio web), in-game twins on
-  the asynchronous path, shadows and GPU culling tiers; Mac/Chrome-Metal run of the `gi` family.
+- **Open:** in-game twins on the asynchronous path, shadows and GPU culling tiers (W6c); Mac/Chrome-Metal run of
+  the `gi` family.
+
+## W6b result (2026-12-14): compute GI drawn in the browser
+
+- **Page.** CMake target `aiverse_webgpu_gi` (AIVERSE_WEBGPU=ON, EXCLUDE_FROM_ALL) builds `webgpu-gi.html` from
+  `tests/webgpu/webgpu_gi_app.cpp`: a Renderer3D room open to the sky (white floor, red and green walls, a box),
+  direct sun from the renderer, one-bounce indirect light from `GiMainGpuBridge` (the GI compute kernel) sampled by
+  the model shader. Built like the game: no ASYNCIFY, the page never blocks; GI jobs finish through the WebGPU
+  fences while frames keep running. `?gi=gpu` (default) | `cpu` (`GiMainCpuBridge`, reference transport) | `off`.
+  GI sources are published inside a GPU frame (the bridge stamps them with the frame fence).
+- **Pack.** 16 graphics programs recorded from the page (`record_misses.mjs --page webgpu-gi.html --query '&gi=gpu'`)
+  plus the 104 compute kernels of the native corpus: 905 KB.
+- **Checked** (headless Chromium, WebGPU on SwiftShader, 960x600): converged after 25 frames (~64 s on the
+  software adapter, 2.5 s a frame). Mean RGB of the green wall, which the sun does not reach, so only bounce
+  light shows: off 17/46/30, GPU 24/123.9/36, CPU reference 24/124/36. Whole frame GPU against CPU: max
+  difference 1/255, PSNR 84 dB; GI against off: max 90/255. Captures `docs/evidence/webgpu-render-tier/gi-{off,gpu,cpu}.jpg`.
+- **Not checked:** Chrome on a real GPU (Mac/Windows/Android), Safari, Firefox.
 
 ## W7 result (2026-12-13): Studio, MCP, skill, devlog
 
@@ -368,5 +384,5 @@ vendor/architecture/description names a Qualcomm Adreno of generation 6 or older
 ## Stages
 
 W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing (done) · W3 WGSL pack (done) · W4 compute and twins in
-the browser (done) · W5 GPU timers, WebGPU by default, device checks (done) · W6 compute GI / shadows / GPU culling (4.2: W6a resident compute + GI done) ·
+the browser (done) · W5 GPU timers, WebGPU by default, device checks (done) · W6 compute GI / shadows / GPU culling (4.2: W6a resident compute + GI, W6b GI page done) ·
 W7 Studio, MCP, skill, devlog (done).
