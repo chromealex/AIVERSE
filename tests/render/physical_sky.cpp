@@ -12,7 +12,7 @@ struct DeviceProbe final:Device {
     DeviceInfo deviceInfo;std::string error="injected failure",vs,fs,msl;
     float weatherX=0,weatherZ=0;
     mat4 skyInverse;float3 skyOrigin;
-    float globe[4]={},aero[4]={};
+    float globe[4]={},aero[4]={},albedo[4]={};
     int draws=0,shaders=0,destroyed=0;bool fail=false,open=false;
     TextureHandle attachment,depthAttachment;
     bool targets=false,failTextures=false;
@@ -41,13 +41,13 @@ struct DeviceProbe final:Device {
     void setIndexBuffer(BufferHandle,size_t)override{}
     void setTexture(int,TextureHandle t)override{CHECK(t.valid()&&t!=attachment&&t!=depthAttachment);}
     void setUniforms(int,const void* ptr,size_t bytes)override{
-        CHECK(bytes==432);
+        CHECK(bytes==448);
         const auto* f=static_cast<const float*>(ptr);
         for(size_t i=0;i<bytes/4;++i)CHECK(std::isfinite(f[i]));
         weatherX=f[56];weatherZ=f[57];
         std::copy_n(f,16,skyInverse.m);
         skyOrigin={f[71],f[75],f[79]};
-        std::copy_n(f+100,4,globe);std::copy_n(f+104,4,aero);
+        std::copy_n(f+100,4,globe);std::copy_n(f+104,4,aero);std::copy_n(f+108,4,albedo);
     }
     void draw(uint32_t count,uint32_t)override{CHECK(count==3&&open);++draws;}
     void drawIndexed(uint32_t,uint32_t,int32_t,uint32_t)override{}
@@ -128,6 +128,13 @@ int main(int argc,char** argv){
         // A taller gas column (low gravity) brightens the sky at the same surface density.
         PhysicalSkySettings tall=earth;tall.rayleighHeight=20000;tall=sanitizePhysicalSky(tall);
         CHECK(physicalSkyRadiance(tall,sun,{0,1,0}).z>zenith.z);
+        // Ground albedo lights rays below the horizon (land beyond the scene) and leaves the sky alone.
+        PhysicalSkySettings land=earth;land.groundAlbedo={.2f,.25f,.1f};
+        const float3 below=physicalSkyRadiance(land,sun,{0,-.05f,-1}),bare=physicalSkyRadiance(earth,sun,{0,-.05f,-1});
+        CHECK(below.y>bare.y*1.5f);
+        CHECK(physicalSkyRadiance(land,sun,{0,1,0}).z==zenith.z);
+        auto g=parsePhysicalSky(Json::parse(R"({"physicalSky":{"groundAlbedo":[0.2,0.3,9]}})"),{},&planetErrors);
+        CHECK(g.groundAlbedo[1]==.3f&&g.groundAlbedo[2]==1);
         // The sun below the horizon of a small planet still lights the sky later than on a big one.
         CHECK(physicalSkyRadiance(earth,normalize(float3{0,-.3f,1}),{0,1,0}).z<zenith.z*.05f);
     }
@@ -141,9 +148,10 @@ int main(int argc,char** argv){
     CHECK(device.globe[0]==6360000&&device.globe[1]==6460000&&device.globe[2]==8000&&device.globe[3]==1200);
     CHECK(device.aero[0]==1&&device.aero[1]==1&&device.aero[2]==1);
     {
-        auto red=s;red.planetRadius=3390000;red.rayleighHeight=11100;red.mieTint={1,.7f,.5f};
+        CHECK(device.albedo[0]==0&&device.albedo[2]==0);
+        auto red=s;red.planetRadius=3390000;red.rayleighHeight=11100;red.mieTint={1,.7f,.5f};red.groundAlbedo={.3f,.2f,.1f};
         CHECK(sky.draw(device,frame,red,3,12,{1},{2},{3},{4},{1}));
-        CHECK(device.globe[0]==3390000&&device.globe[1]==3490000&&device.globe[2]==11100&&device.aero[2]==.5f);
+        CHECK(device.globe[0]==3390000&&device.globe[1]==3490000&&device.globe[2]==11100&&device.aero[2]==.5f&&device.albedo[0]==.3f&&device.albedo[2]==.1f);
         CHECK(device.fs.find("globe.zw")!=std::string::npos&&device.msl.find("globe=u.globe")!=std::string::npos);
         CHECK(device.fs.find("6360000")==std::string::npos);
     }

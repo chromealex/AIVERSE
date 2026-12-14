@@ -6,7 +6,8 @@ Branch `claude/physical-sky-planets`, from `main` f707a82f1.
 
 - `engine/render/PhysicalSky.h`: `PhysicalSkySettings` gains `planetRadius`,
   `atmosphereHeight`, `rayleighHeight`, `mieHeight` (metres) and `mieTint`
-  (aerosol albedo, `[r, g, b]`); parsed from `postfx.physicalSky`, sanitized
+  (aerosol albedo, `[r, g, b]`) and `groundAlbedo` (land below the horizon
+  beyond the drawn scene, default off); parsed from `postfx.physicalSky`, sanitized
   (shell never thinner than 6 scale heights). Defaults are the former hard-coded
   Earth constants, so existing scenes render the same.
 - `render::physicalSkyRadiance(settings, sunDir, dir, altitude)`: CPU twin of the

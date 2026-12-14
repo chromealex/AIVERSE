@@ -29,6 +29,9 @@ struct PhysicalSkySettings {
     // (1,1,1 grey water haze; orange dust scatters less blue than it absorbs). Earth by default.
     float planetRadius=6360000, atmosphereHeight=100000, rayleighHeight=8000, mieHeight=1200;
     std::array<float,3> mieTint{1,1,1};
+    // Albedo of the planet's ground where view rays end below the horizon (land beyond the drawn
+    // scene), linear 0..1. {0,0,0}: no ground radiance (the former look, a dark band below the horizon).
+    std::array<float,3> groundAlbedo{0,0,0};
 };
 // CPU evaluation shared by the shader uniforms, hosts (moon as a night key light) and tests.
 struct PhysicalSkyCelestial {
@@ -120,7 +123,21 @@ inline float3 physicalSkyRadiance(const PhysicalSkySettings& s,float3 sunDir,flo
     }
     const float mu=dot(d,sun),g=.76f;
     const float phaseM=(1-g*g)/(12.566371f*std::pow(std::max(1+g*g-2*g*mu,.001f),1.5f));
-    const float3 col=mul(sumR,betaR)*(.0596831f*(1+mu*mu))+mul(sumM,scatterM)*phaseM;
+    float3 col=mul(sumR,betaR)*(.0596831f*(1+mu*mu))+mul(sumM,scatterM)*phaseM;
+    if(g0>0&&(s.groundAlbedo[0]>0||s.groundAlbedo[1]>0||s.groundAlbedo[2]>0)){
+        // The ground below the horizon: Lambertian albedo under the transmitted sun.
+        const float3 hit=o+d*g0,up=unit(hit);
+        const float lit=std::max(dot(up,sun),0.f);
+        if(lit>0){
+            float l0,l1;sphere(float3{0,r0+1,0},sun,r1,l0,l1);
+            const float ls=std::max(l1,0.f)/8.f;float lr=0,lm=0;
+            for(int j=0;j<8;++j){const float hj=std::max(length(float3{0,r0+1,0}+sun*((float(j)+.5f)*ls))-r0,0.f);
+                lr+=std::exp(-hj/hr)*ls;lm+=std::exp(-hj/hm)*ls;}
+            const float3 sunTau=betaR*lr+float3{1,1,1}*(betaM*1.1f*lm),viewTau=betaR*odR+float3{1,1,1}*(betaM*1.1f*odM);
+            const float3 t{std::exp(-sunTau.x-viewTau.x),std::exp(-sunTau.y-viewTau.y),std::exp(-sunTau.z-viewTau.z)};
+            col+=mul(float3{s.groundAlbedo[0],s.groundAlbedo[1],s.groundAlbedo[2]},t)*(.31830989f*lit);
+        }
+    }
     return col*s.sunRadiance;
 }
 struct PhysicalSkyBudget { int atmosphereSteps, cloudSteps, lightSteps, raySteps; };
@@ -154,6 +171,7 @@ inline PhysicalSkySettings sanitizePhysicalSky(PhysicalSkySettings s) {
     s.atmosphereHeight=finite(s.atmosphereHeight,d.atmosphereHeight,1000.f,2000000.f);
     s.atmosphereHeight=std::max(s.atmosphereHeight,6*std::max(s.rayleighHeight,s.mieHeight));
     for(auto& c:s.mieTint)c=finite(c,1.f,0.f,1.f);
+    for(auto& c:s.groundAlbedo)c=finite(c,0.f,0.f,1.f);
 #undef SKY_LIMIT
     return s;
 }
@@ -181,12 +199,13 @@ inline PhysicalSkySettings parsePhysicalSky(const Json& game,const Json& map,
             SKY_FLOAT(moonPhase) SKY_FLOAT(moonSize) SKY_FLOAT(moonBrightness) SKY_FLOAT(moonTilt)
             SKY_FLOAT(planetRadius) SKY_FLOAT(atmosphereHeight) SKY_FLOAT(rayleighHeight) SKY_FLOAT(mieHeight)
 #undef SKY_FLOAT
-            if(key=="mieTint"){
-                known=true;
-                if(value.isArray()&&value.size()==3&&value[0].isNumber()&&value[1].isNumber()&&value[2].isNumber())
-                    for(int i=0;i<3;++i)s.mieTint[i]=float(value[i].toDouble());
-                else if(issues)issues->push_back("physicalSky.mieTint: expected [r, g, b]");
-            }
+            for(auto [name,rgb]:{std::pair<const char*,std::array<float,3>*>{"mieTint",&s.mieTint},{"groundAlbedo",&s.groundAlbedo}})
+                if(key==name){
+                    known=true;
+                    if(value.isArray()&&value.size()==3&&value[0].isNumber()&&value[1].isNumber()&&value[2].isNumber())
+                        for(int i=0;i<3;++i)(*rgb)[i]=float(value[i].toDouble());
+                    else if(issues)issues->push_back("physicalSky."+key+": expected [r, g, b]");
+                }
             if(!known&&issues)issues->push_back("physicalSky: unknown key '"+key+"'");
         }
     }

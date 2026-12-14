@@ -48,6 +48,7 @@ one. No FPS/RTS gameplay or ECS save format is changed.
 | planetRadius / atmosphereHeight | Ground radius (6 360 000 m) and air shell thickness (100 000 m, never below 6 scale heights) |
 | rayleighHeight / mieHeight | Exponential scale heights of the gas (8000 m) and of the aerosols (1200 m) |
 | mieTint | Aerosol single-scattering albedo per channel, `[r, g, b]` 0..1 (`[1, 1, 1]` grey water haze); orange dust such as `[1, 0.75, 0.5]` scatters less blue than it absorbs, which also tints the god-ray haze |
+| groundAlbedo | Albedo of the planet's ground where view rays end below the horizon (land beyond the drawn scene), `[r, g, b]` 0..1, lit by the transmitted sun; `[0, 0, 0]` (default) keeps the former dark band |
 
 ### Other planets
 

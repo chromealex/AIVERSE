@@ -57,7 +57,7 @@ vec3 skySunTransmission(float altitude,vec3 sun,vec4 air,vec4 globe,vec4 aero){
     return exp(-vec3(.000005802,.000013558,.000033100)*air.x*optical.x-vec3(.000003996)*air.y*1.1*optical.y);
 }
 // Single scattering in an exponential spherical Earth atmosphere (Rayleigh + Mie).
-vec3 skyAtmosphere(vec3 eye,vec3 dir,vec3 sun,vec4 air,vec4 globe,vec4 aero,float steps){
+vec3 skyAtmosphere(vec3 eye,vec3 dir,vec3 sun,vec4 air,vec4 globe,vec4 aero,vec4 albedo,float steps){
     vec3 o=vec3(0,globe.x+max(eye.y,1.0),0);
     vec2 hit=skySphere(o,dir,globe.y);
     if(hit.y<=0.0)return vec3(0);
@@ -86,6 +86,13 @@ vec3 skyAtmosphere(vec3 eye,vec3 dir,vec3 sun,vec4 air,vec4 globe,vec4 aero,floa
     if(ground.x<=0.0){
         float disk=smoothstep(cos(.0049),cos(.0044),mu);
         col+=air.z*disk*exp(-betaR*optical.x-betaM*1.1*optical.y);
+    }else if(dot(albedo.rgb,albedo.rgb)>0.0){
+        // Rays below the horizon end on the planet's ground: Lambertian albedo lit by the
+        // transmitted sun (the far land beyond the drawn scene), seen through the air in front.
+        vec3 hitPoint=o+dir*ground.x;vec3 up=normalize(hitPoint);
+        float lit=max(dot(up,sun),0.0);
+        vec3 sunAtGround=lit>0.0?skySunTransmission(0.0,sun,air,globe,aero):vec3(0);
+        col+=air.z*albedo.rgb*(.31830989*lit)*sunAtGround*exp(-betaR*optical.x-betaM*1.1*optical.y);
     }
     return col;
 }
@@ -271,7 +278,7 @@ AIVERSE_WEB_SHADER_SOURCE(body,
         vec4 fh2=invVP*vec4((s+vec2(px.x,0.0))*2.0-1.0,.99999*px.w+1.0-px.w,1.0);
         vec3 neighbour=normalize(fh2.xyz/fh2.w-nh2.xyz/nh2.w);
         float pix=length(cross(direction,neighbour));
-        vec3 atmo=skyAtmosphere(o,direction,sd,air,globe,aero,budget.x)*sunColor.rgb;
+        vec3 atmo=skyAtmosphere(o,direction,sd,air,globe,aero,albedo,budget.x)*sunColor.rgb;
         // Only smooth daytime light enters the angular field. The moon,
         // stars and their angular footprint remain native, including in daylight.
         vec3 celestial=(cloudPass&&dayField)?vec3(0):skyNight(direction,max(o.y,1.0),atmo,air,globe,aero,sd,sunColor.rgb,celX,celY,celZ,moon,moonLight,night,night2,pix,lunar);
