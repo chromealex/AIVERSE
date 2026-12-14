@@ -125,6 +125,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/webgpu-tools-windows-flags-tests.json"
+    "docs/evidence/webgpu-tools-windows-flags-tests-main2.json"
   ]
 }
