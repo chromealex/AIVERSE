@@ -339,7 +339,7 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
 ## W6d result (2026-12-14): asynchronous GPU twins in the game (pipelined ORCA)
 
 - **Rule.** `movement.avoidanceTiming: "pipelined"` (default `"sync"`, docs/game-format.md): the ORCA batch recorded
-  on tick N is applied on tick N + 1 (`Mobile::plan`, save version 16 only with the rule), so it can be solved
+  on tick N is applied on tick N + 1 (`Mobile::plan`, save version 17 only with the rule), so it can be solved
   between ticks. Without the rule nothing changes (same checksums as before).
 - **Engine.** `GameCore::setAsyncCompute(device)` + `submitAsyncCompute(device)` (once per frame, inside the frame,
   outside passes; `GameClient::computeFrame` does it with `AIVERSE_ASYNC_COMPUTE=1`). `OrcaGpuBatch::submit` records
