@@ -178,6 +178,7 @@ WORKFLOWS=[
  ('aiverse-capability-request','Prepare and submit consented, minimal missing-capability requests to AIVERSE GitHub Issues','tools/feedback/capability_request.py'),
  ('aiverse-terrain','Terrain levels, heightfield, sub-cell detail, materials and heightmaps through MCP','docs/terrain.md'),
  ('aiverse-terra-first','TerraWeave-first world capability selection for every new game; custom only for verified gaps','skills/workflow/aiverse-terra-first/SKILL.md'),
+ ('aiverse-genesis-world','GENESIS Studio plugin: populate a planet with evolved trees, grazers and predators from a designer brief via the genesis_world MCP tool, then bake GLB','skills/world/aiverse-genesis-world/SKILL.md'),
  ('aiverse-terra-vegetation','Native Arbor trees, dense grass patches, rocks, PBR and LOD authoring','skills/world/aiverse-terra-vegetation/SKILL.md'),
  ('aiverse-terraweave-caverns','Deterministic underground chambers, tunnels, cave meshes and planetary portals','engine/world/TerraWeaveCaverns.h'),
  ('aiverse-bridge-engineering','16 ARCHON constructive bridge schemes x 5 material systems, unified LOD0-3 / STRATA GLB, RoadView spline bridges and NEREID pier/pontoon water integration','engine/systems/BridgeGenerator.h'),
@@ -268,6 +269,7 @@ WORKFLOW_ALIASES={
  'aiverse-capability-request':'feature request missing capability feedback report engine gap github issue запрос фичи не хватает движок отправить пожелание',
  'aiverse-terrain':'terrain relief heightfield heightmap sculpt cliff detail splat рельеф высот скульпт обрыв ландшафт',
  'aiverse-terra-first':'new game create game world environment terra terraweave новый проект игра создать мир окружение терра',
+ 'aiverse-genesis-world':'genesis creature creatures fauna flora animal animals species predator grazer herbivore carnivore populate ecosystem evolution evolve planet alien wildlife monster beast существо существа фауна флора животное животные вид виды хищник травоядное заселить заселение экосистема эволюция планета инопланетный зверь',
  'aiverse-terra-vegetation':'terra trees grass rocks vegetation foliage arbor density lod pbr терра деревья трава камни валуны растительность лес',
  'aiverse-terraweave':'terraweave terra weave terrain foliage forest arbor flora horizon hlod canopy biome tree generation seam near far генерация лес деревья биомы ландшафт',
  'aiverse-water':'water river strait sea shore beach cliff embankment вода река пролив море берег пляж набережн',
@@ -497,10 +499,16 @@ def validate_intents(intents,by_id):
         if not i['phrases']:raise ValueError(f"intent {i['id']}: no phrases")
 
 def match_intents(query,intents=None):
-    """Intents whose phrase stems all start some word of the query (stems under 3 letters match whole words)."""
+    """Intents whose phrase stems all start some word of the query (stems under 3 letters match whole words); an
+    intent is skipped when one of its optional "exclude" phrases matches the same way."""
     words=re.findall(r'\w+',query.lower().replace('ё','е'))
     hits=[]
+    def has(phrase):
+        stems=phrase.lower().replace('ё','е').split()
+        return stems and all(any(w==t or (len(t)>=3 and w.startswith(t)) for w in words) for t in stems)
     for i in (load_intents() if intents is None else intents):
+        # "exclude": wordings that name something outside the engine (a stock exchange, a Discord bot), #443
+        if any(has(x) for x in i.get('exclude',[])):continue
         for phrase in i['phrases']:
             stems=phrase.lower().replace('ё','е').split()
             if stems and all(any(w==t or (len(t)>=3 and w.startswith(t)) for w in words) for t in stems):
