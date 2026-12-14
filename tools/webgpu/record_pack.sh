@@ -19,11 +19,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$corpus"
-# First Python that runs: on Windows python3 is often missing or the Microsoft Store stub (exits 9009).
-if [ -n "${PYTHON:-}" ] && "$PYTHON" -c '' >/dev/null 2>&1; then py=("$PYTHON")
-elif python3 -c '' >/dev/null 2>&1; then py=(python3)
-elif python -c '' >/dev/null 2>&1; then py=(python)
-elif py -3 -c '' >/dev/null 2>&1; then py=(py -3)
+# First Python 3 that runs: on Windows python3 is often missing or the Microsoft Store stub (exits 9009).
+py3='import sys; sys.exit(sys.version_info[0] < 3)'
+if [ -n "${PYTHON:-}" ] && "$PYTHON" -c "$py3" >/dev/null 2>&1; then py=("$PYTHON")
+elif python3 -c "$py3" >/dev/null 2>&1; then py=(python3)
+elif python -c "$py3" >/dev/null 2>&1; then py=(python)
+elif py -3 -c "$py3" >/dev/null 2>&1; then py=(py -3)
 else echo "record_pack.sh: no working Python 3 (tried \$PYTHON, python3, python, py -3); set PYTHON" >&2; exit 1
 fi
 pack() {
