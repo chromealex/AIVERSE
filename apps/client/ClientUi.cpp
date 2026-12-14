@@ -10,7 +10,9 @@
 #include <cstdio>
 
 #include "GameClient.h"
+#include "engine/platform/SystemSpeech.h"
 #include "engine/ui/UiLua.h"
+#include "engine/ui/UiScreenReader.h"
 #include "engine/ui/UiLanguage.h"
 #include "ClientMinimap.h"
 #include "engine/render/Renderer3D.h"
@@ -122,7 +124,9 @@ void GameClient::initUi() {
     c.Bind("sfx", &sfxVolume_);          // sound effects (every bus but music), percent
     c.Bind("musicOn", &musicOn_);        // music on / off (1 / 0), keeps the volume
     c.Bind("sfxOn", &sfxOn_);
-    c.Bind("screenReader", &screenReader_);   // screen reader on / off (VOCE S5); Ctrl+Alt+R does the same
+    c.Bind("screenReader", &screenReader_);
+    c.Bind("screenReaderVoice", &screenReaderVoice_);   // 1 = the OS voice, 0 = the game's VOCE voice
+    c.Bind("screenReaderHover", &screenReaderHover_);   // screen reader on / off (VOCE S5); Ctrl+Alt+R does the same
     c.Bind("netAddress", &netAddress_);
     c.Bind("netName", &netName_);
     c.Bind("chatInput", &chatInput_);
@@ -568,6 +572,16 @@ void GameClient::updateUi() {
         }
     }
     if (screenReader_ != boundScreenReader_) setScreenReader(screenReader_ != 0, true);   // pause menu row
+    if (screenReaderVoice_ != boundScreenReaderVoice_ || screenReaderHover_ != boundScreenReaderHover_) {   // main menu
+        auto rs = ui_.screenReader().settings();
+        rs.systemVoice = screenReaderVoice_ != 0;
+        rs.hover = screenReaderHover_ != 0;
+        ui_.screenReader().setSettings(rs);
+        boundScreenReaderVoice_ = screenReaderVoice_;
+        boundScreenReaderHover_ = screenReaderHover_;
+        if (!rs.systemVoice) platform::systemSpeechStop();
+        saveScreenReader();
+    }
     ui_.update();
     {   // localization fit check (AIVERSE_UI_TEXT_REPORT, used by i18n_fit_check)
         static long uiFrames = 0;
@@ -593,7 +607,7 @@ void GameClient::beginBuildPlacement(uint16_t type) {
 
 void GameClient::buildTopBar(UiState& s) {
     auto& gs = mod().state(*sim_);
-    const auto& eco = gs.players[spectator_ ? 1 : human_];
+    const auto& eco = sideEconomy(sim_->world(), spectator_ ? 1 : human_);
     for (size_t r = 0; r < rules_.resources.size(); ++r) {
         const auto& rd = rules_.resources[r];
         UiItem it;
@@ -923,7 +937,7 @@ void GameClient::buildCommandCard(UiState& s) {
             bindCardKey(a, rules_.types[p].hotkey);
             sec.actions.push_back(a);
         }
-        const auto& eco = mod().state(*sim_).players[human_];
+        const auto& eco = sideEconomy(sim_->world(), human_);
         for (uint16_t k : t0.researches) {
             const TechDef& tech = rules_.techs[k];
             if (eco.researched[k]) continue;

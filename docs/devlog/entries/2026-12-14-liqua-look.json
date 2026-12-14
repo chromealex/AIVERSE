@@ -22,7 +22,7 @@
   "limits": "Metal-версия шейдеров на этой правке ещё не запускалась. Силуэт отдельных капель в воздухе по-прежнему круглый: это размер частиц демо.",
   "limitsEn": "The Metal shaders of this change have not run yet. Single droplets in the air still have round outlines: that is the demo's particle size.",
   "branch": "claude/project-thread-tf8bqe",
-  "commit": "",
+  "commit": "f1667118",
   "author": "liqua",
   "media": [
     {
