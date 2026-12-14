@@ -155,6 +155,10 @@ def summarize_jobs(jobs: list, requested=None) -> dict:
         tail = name.rsplit('/', 1)[-1].strip()
         started, done = _parse_time(job.get('started_at')), _parse_time(job.get('completed_at'))
         seconds = int((done - started).total_seconds()) if started and done else 0
+        if started and not done:   # running job: elapsed time so far (not counted as billed minutes yet)
+            elapsed = int((_dt.datetime.now(_dt.timezone.utc) - started).total_seconds())
+        else:
+            elapsed = seconds
         if seconds > 0 and not job.get('labels', [None]) == ['self-hosted'] and 'self-hosted' not in (job.get('labels') or []):
             minutes[runner_os(job.get('labels'))] += seconds / 60.0
         if tail == 'plan':
@@ -179,7 +183,7 @@ def summarize_jobs(jobs: list, requested=None) -> dict:
                         state = 'success'
             out[plat].update({'state': state, 'step': current or (steps[-1].get('name', '') if steps and job.get('status') == 'completed' else ''),
                               'progress': round(finished / len(steps), 3) if steps else 0.0,
-                              'url': job.get('html_url', ''), 'seconds': seconds, 'jobId': job.get('id')})
+                              'url': job.get('html_url', ''), 'seconds': max(elapsed, 0), 'jobId': job.get('id')})
     if plan and plan.get('conclusion') == 'failure':
         for p in out.values():
             if p['state'] == 'queued':
