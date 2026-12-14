@@ -149,6 +149,8 @@ struct SplitPiece {
 struct SplitRecord {
     std::uint64_t key = 0;
     std::uint32_t grid = 0, pieces = 0;
+    std::array<std::int32_t, 3> focus{};  // grid units: half the sites crowd around the impact (focusRadius > 0)
+    std::int32_t focusRadius = 0;
 };
 inline void io(Archive& a, RuntimeFracture& v) {
     a(v.pieces, v.grid, v.maxLevel, v.minSize, v.bondPerFace);
@@ -157,7 +159,9 @@ inline void io(Archive& a, RuntimeFracture& v) {
         a.fail();
 }
 inline void io(Archive& a, SplitPiece& v) { a(v.parent, v.cell); }
-inline void io(Archive& a, SplitRecord& v) { a(v.key, v.grid, v.pieces); }
+inline void io(Archive& a, SplitRecord& v) {
+    a(v.key, v.grid, v.pieces, v.focus[0], v.focus[1], v.focus[2], v.focusRadius);
+}
 
 struct DebrisSettings {
     Real gravity = Real::fromRatio(98, 10);  // m/s^2, down -Y
@@ -367,8 +371,16 @@ inline void grow(DirtyRegion& d, const world::Bounds& b) {
 }
 
 // The split of `chunk` (Split.h input) from its box and the destructible's RuntimeFracture; false if it must not split.
+// Impact of the hit that broke a chunk (Q8 metres): the split crowds half of its sites around it, so pieces are small
+// where the chunk was hit and large away from it.
+struct SplitImpact {
+    std::array<std::int64_t, 3> point{};
+    std::int64_t radius = 0;
+};
 inline bool runtimeSplitInput(const Chunk& c, const RuntimeFracture& f, std::uint64_t key, SplitInput& out,
-                              std::array<std::int64_t, 3>& lo, std::array<std::int64_t, 3>& ext) {
+                              std::array<std::int64_t, 3>& lo, std::array<std::int64_t, 3>& ext,
+                              const SplitImpact* impact = nullptr, std::array<std::int32_t, 3>* focusOut = nullptr,
+                              std::int32_t* focusRadiusOut = nullptr) {
     if (f.pieces < kMinSplitSites || f.pieces > kMaxSplitSites || f.grid < kMinSplitGrid || f.grid > kMaxSplitGrid ||
         c.level >= f.maxLevel || c.level + 1 >= kMaxLevels)
         return false;
@@ -386,7 +398,20 @@ inline bool runtimeSplitInput(const Chunk& c, const RuntimeFracture& f, std::uin
     SplitInput in;
     in.grid = f.grid;
     for (int a = 0; a < 3; ++a) in.weight[a] = static_cast<std::int32_t>(std::max<std::int64_t>(1, ext[a] * 256 / maxExt));
-    in.sites = splitSites(key, f.grid, f.pieces);
+    std::array<std::int32_t, 3> focus{};
+    std::int32_t focusRadius = 0;
+    if (impact && impact->radius > 0) {
+        const std::int64_t span = std::int64_t(f.grid) * 32;
+        for (int a = 0; a < 3; ++a) {
+            const std::int64_t e = std::max<std::int64_t>(1, ext[a]);
+            const std::int64_t u = (std::clamp(impact->point[a], lo[a], lo[a] + ext[a]) - lo[a]) * span / e;
+            focus[std::size_t(a)] = static_cast<std::int32_t>(std::clamp<std::int64_t>(u, 0, span - 1));
+        }
+        focusRadius = static_cast<std::int32_t>(std::clamp<std::int64_t>(impact->radius * span / std::max<std::int64_t>(1, maxExt), 32, span / 2));
+    }
+    in.sites = splitSites(key, f.grid, f.pieces, focusRadius ? &focus : nullptr, focusRadius);
+    if (focusOut) *focusOut = focus;
+    if (focusRadiusOut) *focusRadiusOut = focusRadius;
     if (!validSplitInput(in)) return false;
     out = std::move(in);
     return true;
@@ -401,14 +426,16 @@ inline Real boxGap(const world::Bounds& a, const world::Bounds& b) {
            gap(a.min.z, a.max.z, b.min.z, b.max.z);
 }
 // Split a breaking leaf chunk into active pieces (D5). Returns the new pieces in creation order.
-inline std::vector<Entity> runtimeSplit(World& world, Entity e, std::uint64_t key) {
+inline std::vector<Entity> runtimeSplit(World& world, Entity e, std::uint64_t key, const SplitImpact* impact = nullptr) {
     const World& read = world;
     const Chunk parent = *read.tryGetConst<Chunk>(e);
     const auto* f = read.alive(parent.owner) ? read.tryGetConst<RuntimeFracture>(parent.owner) : nullptr;
     const Entity r = root(read);
     SplitInput in;
     std::array<std::int64_t, 3> lo{}, ext{};
-    if (!f || !r.valid() || !runtimeSplitInput(parent, *f, key, in, lo, ext)) return {};
+    std::array<std::int32_t, 3> focus{};
+    std::int32_t focusRadius = 0;
+    if (!f || !r.valid() || !runtimeSplitInput(parent, *f, key, in, lo, ext, impact, &focus, &focusRadius)) return {};
     const auto result = splitReference(in);
     const std::uint32_t sc = static_cast<std::uint32_t>(in.sites.size()), g = in.grid, total = g * g * g;
     std::vector<std::uint32_t> used;
@@ -471,7 +498,7 @@ inline std::vector<Entity> runtimeSplit(World& world, Entity e, std::uint64_t ke
             if (boxGap(boxes[i], ob) < boxGap(boxes[best], ob)) best = i;
         world.add<fracture::Bond>(world.create(), fracture::Bond{pieces[best], o, std::max<std::int64_t>(1, strength), 0, true});
     }
-    world.add<SplitRecord>(e, SplitRecord{key, g, sc});
+    world.add<SplitRecord>(e, SplitRecord{key, g, sc, focus, focusRadius});
     world.get<Settings>(r).loadPending = true;
     return pieces;
 }
@@ -513,6 +540,7 @@ inline void applyStage(World& world, std::uint32_t tick) {
         t.first = q.target;
         t.second = std::min<std::int64_t>(kMaxHealth, t.second + hit);
     }
+    std::vector<AreaRequest> impactAreas;
     if (!areas.empty()) {
         std::vector<Entity> ids;
         std::vector<AreaChunk> chunks;
@@ -528,6 +556,7 @@ inline void applyStage(World& world, std::uint32_t tick) {
             AreaRequest a;
             if (quantizeArea(q, a)) quantized.push_back(a);
         }
+        impactAreas = quantized;
         const auto hits = areaDamageReference(chunks, quantized);
         for (std::size_t i = 0; i < ids.size(); ++i) {
             if (!hits[i]) continue;
@@ -561,7 +590,25 @@ inline void applyStage(World& world, std::uint32_t tick) {
         grow(dirty, read.tryGetConst<Chunk>(e)->box);
         auto it = children.find(e.packed());
         if (it == children.end()) {
-            for (const Entity p : runtimeSplit(world, e, read.tryGetConst<Breakage>(e)->eventKey)) {
+            // The first blast of this tick that reaches the chunk is its impact (direct hits split uniformly).
+            std::optional<SplitImpact> impact;
+            AreaChunk box;
+            if (!impactAreas.empty() && quantizeBox(read.tryGetConst<Chunk>(e)->box, 0, box))
+                for (const auto& q : impactAreas) {
+                    std::int64_t d2 = 0;
+                    SplitImpact i;
+                    for (int a = 0; a < 3; ++a) {
+                        i.point[std::size_t(a)] = q.centre[std::size_t(a)];
+                        const std::int64_t c = std::clamp<std::int64_t>(q.centre[std::size_t(a)], box.lo[std::size_t(a)], box.hi[std::size_t(a)]);
+                        d2 += (c - q.centre[std::size_t(a)]) * (c - q.centre[std::size_t(a)]);
+                    }
+                    i.radius = q.centre[3];
+                    if (d2 < i.radius * i.radius) {
+                        impact = i;
+                        break;
+                    }
+                }
+            for (const Entity p : runtimeSplit(world, e, read.tryGetConst<Breakage>(e)->eventKey, impact ? &*impact : nullptr)) {
                 grow(world.get<DirtyRegion>(r), read.tryGetConst<Chunk>(p)->box);
                 activated.push_back(p);
             }

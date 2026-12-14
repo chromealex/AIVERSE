@@ -209,7 +209,7 @@ inline std::vector<ShardVec> splitSitesWorld(const SplitRecord& r, const world::
     const double ext[3] = {toMetres(box.max.x) - lo[0], toMetres(box.max.y) - lo[1], toMetres(box.max.z) - lo[2]};
     const double span = double(r.grid) * 32;
     std::vector<ShardVec> out;
-    for (const auto& s : splitSites(r.key, r.grid, r.pieces))
+    for (const auto& s : splitSites(r.key, r.grid, r.pieces, r.focusRadius ? &r.focus : nullptr, r.focusRadius))
         out.push_back({lo[0] + s[0] / span * ext[0], lo[1] + s[1] / span * ext[1], lo[2] + s[2] / span * ext[2]});
     return out;
 }

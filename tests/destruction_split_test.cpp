@@ -193,6 +193,41 @@ static void ticks() {
     AIVERSE_TEST_CHECK(piecesOf(pw, pwall).empty());
 }
 
+// Runtime fracture at the hit point: a blast that breaks the wall gives the split its focus (saved in SplitRecord), so
+// the pieces near the impact come out smaller than the far ones; a direct hit splits uniformly.
+static void focused() {
+    auto sim = make();
+    auto& w = sim->world();
+    const Entity wall = static_cast<SplitHost&>(sim->module()).wall;
+    const Vec3 at{Real::fromRatio(3, 10), Real::fromRatio(13, 10), Real::fromRatio(1, 4)};
+    AIVERSE_TEST_CHECK(ds::applyAreaDamage(w, {1, at, Real::fromRatio(6, 10), 500}));
+    sim->step();
+    const auto* r = w.tryGetConst<ds::SplitRecord>(wall);
+    AIVERSE_TEST_CHECK(r && r->focusRadius > 0 && r->focus[0] < std::int32_t(r->grid) * 32 / 4);  // site units: grid * 32 per box
+    double nearVol = 0, farVol = 0;
+    int nearCount = 0, farCount = 0;
+    for (const Entity p : piecesOf(w, wall)) {
+        const auto& b = w.tryGetConst<ds::Chunk>(p)->box;
+        const double cx = (b.min.x + b.max.x).toDouble() / 2, cy = (b.min.y + b.max.y).toDouble() / 2;
+        const double v = (b.max.x - b.min.x).toDouble() * (b.max.y - b.min.y).toDouble();
+        if ((cx - 0.3) * (cx - 0.3) + (cy - 1.3) * (cy - 1.3) < 1.0) nearVol += v, ++nearCount;
+        else farVol += v, ++farCount;
+    }
+    AIVERSE_TEST_CHECK(nearCount >= 2 && farCount >= 1 && nearVol / nearCount < farVol / farCount);
+    // The focus is simulation state: a save restores it and the twin run matches.
+    auto copy = make();
+    std::string why;
+    AIVERSE_TEST_CHECK(copy->deserialize(sim->serialize(), &why));
+    const auto* rc = copy->world().tryGetConst<ds::SplitRecord>(wall);
+    AIVERSE_TEST_CHECK(rc && rc->focus == r->focus && rc->focusRadius == r->focusRadius);
+    // A direct hit has no point: uniform sites.
+    auto plain = make();
+    const Entity pw = static_cast<SplitHost&>(plain->module()).wall;
+    AIVERSE_TEST_CHECK(ds::applyDamage(plain->world(), {1, pw, 500}));
+    plain->step();
+    AIVERSE_TEST_CHECK(plain->world().tryGetConst<ds::SplitRecord>(pw)->focusRadius == 0);
+}
+
 // D8: runtimeFracture in the asset format, instantiate and the headless preview.
 static void assetAndPreview() {
     const char* text = R"({"format":"aiverse.destruction","version":1,"id":"wall",
@@ -231,7 +266,8 @@ static void assetAndPreview() {
 int main() {
     reference();
     ticks();
+    focused();
     assetAndPreview();
-    std::cout << "PASS SHATTER D5: Voronoi split reference, seeded sites, split pieces in the tick, inherited bonds, levels, save; D8 asset field + preview\n";
+    std::cout << "PASS SHATTER D5: Voronoi split reference, seeded sites, split pieces in the tick, focus at the hit point, inherited bonds, levels, save; D8 asset field + preview\n";
     return 0;
 }
