@@ -1190,7 +1190,13 @@ bool GameClient::canRenderPausedPresentation() const {
         scene_->tick==sim_->tick()&&!std::getenv("AIVERSE_CAM_FLY");
 }
 bool GameClient::renderPausedPresentation(gfx::Device& dev) {
-    if(!canRenderPausedPresentation()||!dev.gpuHealthy())return false;
+    if(!canRenderPausedPresentation()||!dev.gpuHealthy()) {
+        std::fprintf(stderr,"[livepatch] paused refresh refused: presenting=%d fault=%d paused=%d playback=%d mapLoaded=%d "
+                     "hostColor=%d steps=%d sceneTick=%d gpu=%d\n",int(pausedPresentation_),int(pausedPresentationFault_),
+                     int(hostPaused()),int(bool(playback_)),int(mapJustLoaded_),int(hostColor_.valid()),int(pendingHostSteps_),
+                     int(sim_&&scene_->tick==sim_->tick()),int(dev.gpuHealthy()));
+        return false;
+    }
     auto* const owner=sim_.get();
     const auto tick=owner->tick();
     constexpr std::size_t MaxCheckpointBytes=64u*1024u*1024u;
@@ -1214,7 +1220,12 @@ bool GameClient::renderPausedPresentation(gfx::Device& dev) {
         // well as tick/world. A mismatch is a recovery fault, not a result.
         if(sim_.get()==owner&&hostPaused()&&owner->tick()==tick&&
            owner->serialize()==before&&dev.gpuHealthy())
-            return fx_->gpuLiveAppearanceFrameReady()&&prisma_->liveTuning().ready(); // retryable presentation failure, rollback still allowed
+        {
+            const bool fxReady=fx_->gpuLiveAppearanceFrameReady(),prismaReady=prisma_->liveTuning().ready();
+            if(!fxReady||!prismaReady)
+                std::fprintf(stderr,"[livepatch] paused refresh not ready: fx=%d prisma=%d\n",int(fxReady),int(prismaReady));
+            return fxReady&&prismaReady; // retryable presentation failure, rollback still allowed
+        }
     } catch(...) {
         // A caller may not resume or capture a partially executed preview.
     }

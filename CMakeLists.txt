@@ -121,6 +121,18 @@ if(EMSCRIPTEN)
     if(AIVERSE_WEB_KEEP_SHADER_COMMENTS)
         add_compile_definitions(AIVERSE_WEB_KEEP_SHADER_COMMENTS=1)
     endif()
+    # livepatch-web-code (4.2.0, docs/livepatch.md "Web: code:<id> through side modules"): the opt-in dynamic Debug
+    # flavour. Every object is position independent and the game client is linked with -sMAIN_MODULE=1 so dlopen can
+    # load a project module rebuilt as a WebAssembly side module (<build>/livepatch-modules/<id>.wasm). Set before
+    # any target. Debug only: Release web exports keep -Oz/LTO and never load code.
+    option(AIVERSE_NATIVE_HOT_RELOAD "Debug: also build project native modules as hot-loadable shared libraries" OFF)
+    if(AIVERSE_NATIVE_HOT_RELOAD)
+        if(CMAKE_BUILD_TYPE AND NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+            message(FATAL_ERROR "AIVERSE_NATIVE_HOT_RELOAD on the web is a Debug-only flavour (CMAKE_BUILD_TYPE=Debug)")
+        endif()
+        add_compile_options(-fPIC)
+        add_compile_definitions(AIVERSE_NATIVE_HOT_WEB=1)
+    endif()
     if(AIVERSE_WEB_OPTIMIZE_SIZE)
         add_compile_options("$<$<CONFIG:Release,MinSizeRel>:-Oz>" "$<$<CONFIG:Release,MinSizeRel>:-flto>")
         add_link_options("$<$<CONFIG:Release,MinSizeRel>:-Oz>" "$<$<CONFIG:Release,MinSizeRel>:-flto>")
@@ -717,8 +729,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/behavior/shared-planning.json)
 endif()
 include(engine/game/native/Build.cmake)
-# LivePatch Stage 35: loader of hot-reloadable native module libraries (desktop only; tests and opt-in Debug hosts).
-if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND (AIVERSE_BUILD_TESTS OR AIVERSE_NATIVE_HOT_RELOAD))
+# LivePatch Stage 35: loader of hot-reloadable native module libraries (desktop: tests and opt-in Debug hosts;
+# web: the opt-in dynamic Debug flavour, livepatch-web-code).
+if((NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND (AIVERSE_BUILD_TESTS OR AIVERSE_NATIVE_HOT_RELOAD)) OR
+   (EMSCRIPTEN AND AIVERSE_NATIVE_HOT_RELOAD))
     add_library(aiverse_native_hot STATIC engine/game/NativeHotReload.cpp)
     target_include_directories(aiverse_native_hot PUBLIC "${PROJECT_SOURCE_DIR}")
     target_compile_features(aiverse_native_hot PUBLIC cxx_std_20)
@@ -4122,6 +4136,13 @@ if(AIVERSE_NATIVE_HOT_RELOAD AND TARGET aiverse_client AND TARGET aiverse_native
     target_link_libraries(aiverse_client PRIVATE aiverse_native_hot)
     target_compile_definitions(aiverse_client PRIVATE AIVERSE_NATIVE_HOT_RELOAD=1)
     set_target_properties(aiverse_client PROPERTIES ENABLE_EXPORTS ON)
+    if(EMSCRIPTEN)
+        # Keeps and exports every symbol, so a side module resolves engine C++ (GameCore, Json, libc++) from the game.
+        # Archives are linked whole: aiverse_link_archives_once (platform/cmake/link_archives_once.py) drops the repeats CMake adds for
+        # ordering (they would define the same symbols twice).
+        target_link_options(aiverse_client PRIVATE -sMAIN_MODULE=1)
+        aiverse_link_archives_once(aiverse_client)
+    endif()
 endif()
 # Editor: play the project as in the game client, hosted in the Game window or in AiverseGame (apps/editor/EditorClientPlay.cpp)
 set(_aiverse_test_hosted_view OFF)
