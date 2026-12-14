@@ -1,0 +1,10 @@
+{
+  "sha": "1489cff9cda73d6b915c2875ef27030b847bfddf",
+  "argv": [
+    "node",
+    "tests/web/webgpu_chrome_flags_test.mjs"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/webgpu-tools-windows-flags-tests.log.txt",
+  "sha256": "c38d3e1d4e1b64c33fb54b2477bc3777bcd6c2c49d526598c3b8644ded213fc6"
+}
