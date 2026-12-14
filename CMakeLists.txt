@@ -277,9 +277,15 @@ option(AIVERSE_BUILD_EDITOR "Build the legacy ImGui map editor for migration che
 # Motion Director guided animation (sequencer, target points, root paths, motion providers). Ships in 4.1.0; OFF keeps
 # the editor operations and the Studio panel out of the build, so 4.0.0 behaviour is unchanged.
 option(AIVERSE_MOTION_DIRECTOR "Motion Director guided-animation editor surfaces (on by default since 4.1.0; OFF builds drop motion_* ops and the Studio panel)" ON)
-# MIMIC mocap from ordinary video (mocap_* editor operations, Studio panel). Ships in 4.2.0; OFF keeps the editor
-# surfaces out of the build, the engine/animation/capture headers and their tests are always built.
-option(AIVERSE_VIDEO_MOCAP "Enable the MIMIC video mocap editor surfaces (4.2.0 preview)" OFF)
+# MIMIC mocap from ordinary video (mocap_* editor operations, Studio panel). Ships in 4.2.0: the default turns ON by
+# itself once the integrator bumps project(AIVERSE VERSION) to 4.2.0, so 4.1.x builds stay unchanged. OFF keeps the
+# editor surfaces out of the build; the engine/animation/capture headers and their tests are always built.
+if(PROJECT_VERSION VERSION_GREATER_EQUAL 4.2.0)
+    set(AIVERSE_VIDEO_MOCAP_DEFAULT ON)
+else()
+    set(AIVERSE_VIDEO_MOCAP_DEFAULT OFF)
+endif()
+option(AIVERSE_VIDEO_MOCAP "MIMIC video mocap editor surfaces (on by default from 4.2.0; OFF builds drop mocap_* ops and the Studio panel)" ${AIVERSE_VIDEO_MOCAP_DEFAULT})
 if(APPLE AND AIVERSE_BUILD_STUDIO_HTML5)
     enable_language(OBJCXX)
 endif()
@@ -585,6 +591,7 @@ add_library(aiverse_game STATIC
     engine/game/Combat.cpp
     engine/game/World.cpp
     engine/game/Vision.cpp
+    engine/game/FogMemory.cpp
     engine/game/Triggers.cpp
     engine/game/Dungeon.cpp
     engine/game/Settlers.cpp
@@ -1356,12 +1363,43 @@ target_link_libraries(aiverse_game_audio PUBLIC aiverse_game aiverse_audio)
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
 # frame reader. No engine dependencies; platform codec backends join in later stages.
 add_library(aiverse_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
-    engine/video/VideoPlayer.cpp)
+    engine/video/VideoPlayer.cpp engine/video/CodecConfig.cpp engine/video/CameraCapture.cpp)
 target_include_directories(aiverse_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_video PUBLIC cxx_std_20)
 if(NOT EMSCRIPTEN)   # web: the player decodes on the caller's thread (Options::threaded = false), no -pthread
     find_package(Threads REQUIRED)
     target_link_libraries(aiverse_video PUBLIC Threads::Threads)
+endif()
+# Platform codec backends (stage V3): VideoToolbox/AudioToolbox on macOS/iOS, AMediaCodec on Android, Media
+# Foundation on Windows (off by default until its device check), WebCodecs on the web (site/web JS side).
+option(AIVERSE_VIDEO_PLATFORM_CODECS "REEL: use the system H.264/HEVC/AAC codecs where the platform has them" ON)
+option(AIVERSE_VIDEO_MEDIA_FOUNDATION "REEL: Media Foundation backend on Windows (not verified on a device yet)" OFF)
+if(AIVERSE_VIDEO_PLATFORM_CODECS)
+    if(APPLE)
+        target_sources(aiverse_video PRIVATE engine/video/apple/VideoCodecApple.cpp engine/video/apple/CameraApple.mm)
+        set_source_files_properties(engine/video/apple/CameraApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_compile_definitions(aiverse_video PUBLIC AIVERSE_VIDEO_APPLE=1)
+        target_link_libraries(aiverse_video PUBLIC "-framework CoreFoundation" "-framework CoreMedia" "-framework CoreVideo"
+            "-framework VideoToolbox" "-framework AudioToolbox" "-framework AVFoundation" "-framework Foundation")
+    elseif(ANDROID)
+        target_sources(aiverse_video PRIVATE engine/video/android/VideoCodecAndroid.cpp engine/video/android/CameraAndroid.cpp)
+        target_compile_definitions(aiverse_video PUBLIC AIVERSE_VIDEO_ANDROID=1)
+        target_link_libraries(aiverse_video PUBLIC mediandk camera2ndk)
+    elseif(EMSCRIPTEN)
+        target_sources(aiverse_video PRIVATE engine/video/web/VideoCodecWeb.cpp)
+        target_compile_definitions(aiverse_video PUBLIC AIVERSE_VIDEO_WEB=1)
+    elseif(WIN32 AND AIVERSE_VIDEO_MEDIA_FOUNDATION)
+        target_sources(aiverse_video PRIVATE engine/video/windows/VideoCodecWindows.cpp)
+        target_compile_definitions(aiverse_video PUBLIC AIVERSE_VIDEO_WINDOWS=1)
+        target_link_libraries(aiverse_video PUBLIC mfplat mfuuid ole32)
+    endif()
+endif()
+# Cameras without a platform SDK: V4L2 on Linux desktops, getUserMedia on the web (CameraCapture.h).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+    target_sources(aiverse_video PRIVATE engine/video/linux/CameraV4l2.cpp)
+    target_compile_definitions(aiverse_video PRIVATE AIVERSE_CAMERA_V4L2=1)
+elseif(EMSCRIPTEN)
+    target_sources(aiverse_video PRIVATE engine/video/web/CameraWeb.cpp)
 endif()
 # REEL presentation system over ECS: player + texture + sound voice per entity (stage V2).
 add_library(aiverse_video_runtime STATIC engine/video/VideoSystem.cpp)
@@ -3645,6 +3683,7 @@ if(TARGET aiverse_editor_core)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/RaidOps.cpp)   # extraction raids (agent-extraction)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/RouteOps.cpp)   # Bunker Wars routes / screen
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/RoadOps.cpp)    # spline roads (docs/roads.md)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/FogOps.cpp)     # fog presets / memory (docs/fog-of-war.md)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/WaterOps.cpp)   # water from splines (docs/water.md)
 endif()
 
@@ -6019,6 +6058,19 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     target_link_libraries(aiverse_video_core_test PRIVATE aiverse_video)
     add_test(NAME video_core COMMAND aiverse_video_core_test)
     set_tests_properties(video_core PROPERTIES LABELS "VIDEO" TIMEOUT 300)   # Debug under Rosetta is ~30x slower
+    add_executable(aiverse_video_codec_config_test tests/video/video_codec_config_test.cpp)
+    target_link_libraries(aiverse_video_codec_config_test PRIVATE aiverse_video)
+    add_test(NAME video_codec_config COMMAND aiverse_video_codec_config_test)
+    set_tests_properties(video_codec_config PROPERTIES LABELS "VIDEO" TIMEOUT 120)
+    if(Python3_EXECUTABLE)
+        # H.264/HEVC parameter sets, keyframes and Annex B output against ffprobe/ffmpeg (skipped without ffmpeg).
+        add_test(NAME video_codec_interop COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/video/video_codec_interop.py $<TARGET_FILE:aiverse_video_codec_config_test>)
+        set_tests_properties(video_codec_interop PROPERTIES LABELS "VIDEO" TIMEOUT 300 SKIP_RETURN_CODE 77)
+    endif()
+    add_executable(aiverse_video_camera_test tests/video/video_camera_test.cpp)
+    target_link_libraries(aiverse_video_camera_test PRIVATE aiverse_video)
+    add_test(NAME video_camera COMMAND aiverse_video_camera_test)
+    set_tests_properties(video_camera PROPERTIES LABELS "VIDEO" TIMEOUT 120)
     add_executable(aiverse_video_player_test tests/video/video_player_test.cpp)
     target_link_libraries(aiverse_video_player_test PRIVATE aiverse_video_runtime)
     add_test(NAME video_player COMMAND aiverse_video_player_test WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
@@ -6139,6 +6191,17 @@ if(TARGET aiverse_runtime)
         target_sources(aiverse_runtime PRIVATE engine/platform/microphone/MicrophoneAndroid.cpp)
     else()
         target_sources(aiverse_runtime PRIVATE engine/platform/microphone/MicrophoneNone.cpp)
+    endif()
+endif()
+# Camera permission for REEL CameraCapture (engine/platform/CameraPermission.h): one backend per platform.
+if(TARGET aiverse_runtime)
+    if(AIVERSE_PLATFORM STREQUAL "macos" OR AIVERSE_PLATFORM STREQUAL "ios")
+        target_sources(aiverse_runtime PRIVATE engine/platform/camera/CameraPermissionApple.mm)
+        set_source_files_properties(engine/platform/camera/CameraPermissionApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    elseif(AIVERSE_PLATFORM STREQUAL "android")
+        target_sources(aiverse_runtime PRIVATE engine/platform/camera/CameraPermissionAndroid.cpp)
+    else()
+        target_sources(aiverse_runtime PRIVATE engine/platform/camera/CameraPermissionNone.cpp)
     endif()
 endif()
 # Haptic feedback (engine/platform/Haptics.h): shared system + one backend per platform (presentation only).
