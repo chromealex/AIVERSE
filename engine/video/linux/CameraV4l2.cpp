@@ -3,7 +3,7 @@
 // among NV12, YUYV and Motion-JPEG (MJPEG frames get the standard Huffman tables when the webcam leaves them out,
 // then go through the built-in decoder), and runs one capture thread that keeps only the newest frame.
 //
-// GPU-TWIN: exempt — device I/O and plane copies; colour conversion runs in VideoColor.h / GpuVideoColor.h.
+// No GPU twin: device / system codec I/O and plane copies, under the exemption video.camera_capture (CameraCapture.h).
 #include "../CameraCapture.h"
 #include "../VideoCodecPlatform.h"
 

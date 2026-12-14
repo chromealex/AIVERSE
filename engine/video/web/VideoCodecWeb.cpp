@@ -5,7 +5,7 @@
 // browser's (not bit-exact with VideoColor.h; tolerance only). Secure contexts only. AAC stays with the built-in
 // path (web clips use PCM sound; AAC sound on the web is a later step).
 //
-// GPU-TWIN: exempt — browser codec calls and a pixel read-back (I/O).
+// No GPU twin: device / system codec I/O and plane copies, under the exemption video.platform_codecs (VideoCodecPlatform.h).
 #include "../CodecConfig.h"
 #include "../VideoCodecPlatform.h"
 

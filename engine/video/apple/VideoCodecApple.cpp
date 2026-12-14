@@ -9,8 +9,7 @@
 //
 // Audio: AudioConverter with the AudioSpecificConfig wrapped as an esds magic cookie, output float32 interleaved.
 //
-// GPU-TWIN: exempt — system codec calls and plane copies (I/O); colour conversion runs in VideoColor.h /
-// GpuVideoColor.h.
+// No GPU twin: device / system codec I/O and plane copies, under the exemption video.platform_codecs (VideoCodecPlatform.h).
 #include "../CodecConfig.h"
 #include "../VideoCodecPlatform.h"
 

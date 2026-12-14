@@ -3,7 +3,7 @@
 // both the semi-planar and the planar layouts vendors deliver). The CAMERA permission must be granted first
 // (engine/platform/CameraPermission.h; manifest entry from game.json "camera"); otherwise opening fails.
 //
-// GPU-TWIN: exempt — device I/O and plane copies; colour conversion runs in VideoColor.h / GpuVideoColor.h.
+// No GPU twin: device / system codec I/O and plane copies, under the exemption video.camera_capture (CameraCapture.h).
 #include "../CameraCapture.h"
 
 #include <camera/NdkCameraDevice.h>

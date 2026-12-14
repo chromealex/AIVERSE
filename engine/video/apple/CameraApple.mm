@@ -3,7 +3,7 @@
 // the sink. Ask for permission first (engine/platform/CameraPermission.h); without it open() fails with
 // "camera permission not granted". Built with ARC.
 //
-// GPU-TWIN: exempt — device I/O and plane copies; colour conversion runs in VideoColor.h / GpuVideoColor.h.
+// No GPU twin: device / system codec I/O and plane copies, under the exemption video.camera_capture (CameraCapture.h).
 #include "../CameraCapture.h"
 #include "../VideoCodecPlatform.h"
 

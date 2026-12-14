@@ -1,5 +1,5 @@
 // REEL codec configuration helpers. See CodecConfig.h.
-// GPU-TWIN: exempt — header/bitstream parsing (control and I/O), see CodecConfig.h.
+// No GPU twin: header and bitstream parsing (control, I/O), under the exemption video.codec_config (CodecConfig.h).
 #include "CodecConfig.h"
 
 #include <cstdio>

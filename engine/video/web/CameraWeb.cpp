@@ -5,7 +5,7 @@
 // up as error(). Secure contexts only (https or localhost). The device list fills after the first
 // enumerateDevices answer (labels only after permission).
 //
-// GPU-TWIN: exempt — browser I/O and a pixel read-back; colour work runs in VideoColor.h / GpuVideoColor.h.
+// No GPU twin: device / system codec I/O and plane copies, under the exemption video.camera_capture (CameraCapture.h).
 #include "../CameraCapture.h"
 
 #include <emscripten/emscripten.h>

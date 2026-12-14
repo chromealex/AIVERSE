@@ -7,8 +7,7 @@
 // stride and display aperture the transform reports (it changes the format after the first sample).
 // Audio: AAC raw payload (MF_MT_USER_DATA = HEAACWAVEINFO tail + AudioSpecificConfig), float32 output.
 //
-// GPU-TWIN: exempt — system codec calls and plane copies (I/O); colour conversion runs in VideoColor.h /
-// GpuVideoColor.h.
+// No GPU twin: device / system codec I/O and plane copies, under the exemption video.platform_codecs (VideoCodecPlatform.h).
 #include "../CodecConfig.h"
 #include "../VideoCodecPlatform.h"
 

@@ -9,8 +9,7 @@
 //
 // Audio: "audio/mp4a-latm" with the AudioSpecificConfig in csd-0, 16-bit PCM output turned into float.
 //
-// GPU-TWIN: exempt — system codec calls and plane copies (I/O); colour conversion runs in VideoColor.h /
-// GpuVideoColor.h.
+// No GPU twin: device / system codec I/O and plane copies, under the exemption video.platform_codecs (VideoCodecPlatform.h).
 #include "../CodecConfig.h"
 #include "../VideoCodecPlatform.h"
 
