@@ -38,6 +38,7 @@ cosmetic debris never enters the hash.
 | Load paths + island labelling (`Load.h` `loadPathsReference`) | D3 | `GpuDestructionLoad.h`, catalog `destruction.load_paths` | bit for bit in both modes (integer BFS + atomic sums) |
 | Deterministic debris integrator (`Debris.h` `debrisStepReference`) | D4 | `GpuDestructionDebris.h`, catalog `destruction.debris` | bit for bit in both modes (int32 kinematics, truncating division) |
 | Debris islands, spawn/expiry (`Destruction.h` `debrisStage`) | D4 | exempt: bookkeeping, part of `destruction.core` | — |
+| Adapters: PHYSIS outbox delivery, StructureDestruction/BuildingDestruction import, breakables (`Adapters.h`, `aiverselib/mechanics/BreakablesShatter.h`) | D7 | exempt: I/O and control glue, once per event / import | — |
 | Box3D debris bridge, float mode (`engine/physics/DestructionDebris.h`) | D4 | exempt: I/O glue between owners; motion is Box3D's | — |
 | Runtime Voronoi split (`Split.h` `splitReference`: sample labelling + cell stats) | D5 | `GpuDestructionSplit.h`, catalog `destruction.runtime_split` | bit for bit in both modes (int32 distances, integer atomics) |
 | Split pieces from cells, inherited bonds (`Destruction.h` `runtimeSplit`) | D5 | exempt: bookkeeping, part of `destruction.core`, once per break | — |
@@ -75,3 +76,9 @@ cosmetic debris never enters the hash.
   glass sites, shard properties) as the SHATTER mesh layer for D6 and float-mode visual shards; deterministic chunks stay
   integer (D5). Its demo-side destructible props, shard pool and collider sync are not taken: they would duplicate
   SHATTER and `engine/physics/DestructionDebris.h`.
+- **D7 (2026-12-14)**: adapters. `deliverPhysisFractures` turns pending PHYSIS fracture events on SHATTER chunks (or
+  the top chunks of a destructible) into break damage and acknowledges them; other entities' events stay pending.
+  `importStructure` converts a `StructureState` (also what BuildingDestruction builds) into a destructible: touching
+  pieces bonded, fracture grids as dormant children; `applyStructureDamage` maps legacy damage spheres to area damage.
+  `aiverselib/mechanics/BreakablesShatter.h` maps breakables (scale, threshold, stages read from health). Keys come
+  from `allocateDamageKey`. Legacy step functions are unchanged; whether to deprecate them in 4.3 is the user's call.
