@@ -13,6 +13,7 @@
 #include "PlanetSeaGrid.h"
 #include "engine/world/TerraWeaveCavernsPlanetRegionSet.h"
 #include "engine/video/VideoSourceDocument.h"
+#include "engine/render/splat/SplatSceneDocument.h"
 #include "engine/fluid/LiquaData.h"
 #include "engine/fluid/LiquaInstall.h"
 #include "engine/fluid/LiquaGpuStep.h"
@@ -533,6 +534,10 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
         sim.registerPersistentComponent<video::VideoPlayback>(video::kVideoPlaybackSchema, 1);
         sim.registerPersistentComponent<video::VideoFullscreen>(video::kVideoFullscreenSchema, 1);
     }
+    // Splat scans: components.SplatScene places a scanned scene on the entity (drawn by the client, docs/splats.md).
+    bool anySplat = false;
+    for (auto& ej : map["entities"].items()) anySplat = anySplat || ej["components"].has(render::splat::kSplatSceneDocumentKey);
+    if (anySplat) sim.registerPersistentComponent<render::splat::SplatScene>(render::splat::kSplatSceneSchema, 1);
     for (auto& ej : map["entities"].items()) {
         int t = rules_.findType(ej.getStr("type"));
         if (t < 0) throw std::runtime_error("map entity: unknown type '" + ej.getStr("type") + "'");
@@ -565,6 +570,10 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
                 try { w.add<video::VideoFullscreen>(e) = video::readVideoFullscreenDocument(ej["components"][video::kVideoFullscreenDocumentKey]); }
                 catch (const std::exception& ex) { throw std::runtime_error("map entity '" + ej.getStr("type") + "': " + ex.what()); }
             }
+        }
+        if (anySplat && ej["components"].has(render::splat::kSplatSceneDocumentKey)) {
+            try { w.add<render::splat::SplatScene>(e) = render::splat::readSplatSceneDocument(ej["components"][render::splat::kSplatSceneDocumentKey]); }
+            catch (const std::exception& ex) { throw std::runtime_error("map entity '" + ej.getStr("type") + "': " + ex.what()); }
         }
         if (auto* gg = w.tryGet<Garrison>(e)) gg->count = int(ej.getInt("garrison", 0));
         if (auto* rs = w.tryGet<ResourceStock>(e); rs && ej.has("amount")) rs->amount = ej.getFx("amount");
