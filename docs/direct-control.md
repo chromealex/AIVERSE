@@ -211,6 +211,15 @@ camera a world-relative stick would change meaning as the camera turns, so such 
 native module reads it as forward / turn (tank steering) and moves the hero itself. Test: `camera_behavior`
 (heading, orbit, focus height).
 
+**Keys for native modules** (`topDown.moduleActions`). A game whose actions a native module implements (interact,
+build, open a journal) binds them as project InputFlow actions in `input/actions.json` (context
+`Units.DirectControl`, trigger `pressed`) and maps each to a module command:
+`"moduleActions": [{"action": "TaigaInteract", "command": 32768, "param": 1}]`. When the action triggers (and no UI
+widget or text field has the input) the client sends `Command{type = command, param}` for the player;
+`NativeModule::command` receives it on its tick like any other command, so it is recorded, replayed and identical on
+every peer. `command` must be in the module range 32768..65535 (other entries are ignored) and match the module's
+`rules.json` `command`. Test: `direct_control_module_actions_parse_and_reject_out_of_range`.
+
 : `{"preset": "follow-speed", "margin": 4}`
 (list: [camera-behaviors.md](camera-behaviors.md)).
 

@@ -82,6 +82,13 @@ DirectControlControlConfig parseDirectControls(const Json& g, const std::vector<
     const std::string touch = j.getStr("touchControls", "auto");
     c.touch = touch == "always" ? DirectControlControlConfig::Touch::Always : touch == "never" ? DirectControlControlConfig::Touch::Never : DirectControlControlConfig::Touch::Auto;
     c.screenStick = j.getStr("stick", "world") == "screen";
+    if (const Json& ma = j["moduleActions"]; ma.isArray())
+        for (size_t i = 0; i < ma.size(); ++i) {
+            const Json& a = ma[i];
+            const int64_t command = a.getInt("command", 0);
+            if (!a.isObject() || a.getStr("action").empty() || command < 32768 || command > 65535) continue;   // module command range
+            c.moduleActions.push_back({a.getStr("action"), uint16_t(command), a.getInt("param", 0)});
+        }
     const std::string ma = j.getStr("mouseAim", "hold");
     c.mouseAim = ma == "always" ? DirectControlControlConfig::MouseAim::Always : ma == "off" ? DirectControlControlConfig::MouseAim::Off : DirectControlControlConfig::MouseAim::Hold;
     c.move = readStick(j["joystick"], c.move);

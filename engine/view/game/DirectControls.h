@@ -73,6 +73,11 @@ struct DirectControlControlConfig {
     // "screen": the sim gets the stick in screen axes (up = +z ... as if the camera yaw were 0), for games that read
     // it as forward / turn (tank steering) in a native module while the camera turns behind the hero
     bool screenStick = false;
+    // "moduleActions": [{"action": "<InputFlow action>", "command": 32768..65535, "param": n}]: when the project action
+    // triggers (input/actions.json, e.g. in Units.DirectControl) the client sends that native module command with
+    // `param` (NativeModule::command). Keys of a game whose actions a native module implements.
+    struct ModuleAction { std::string action; uint16_t command = 0; int64_t param = 0; };
+    std::vector<ModuleAction> moduleActions;
 };
 
 // game.json "topDown" (absent: enabled = false). Ability ids resolve against `heroAbilities` (missing ids: -1).
