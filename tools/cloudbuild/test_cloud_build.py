@@ -115,6 +115,15 @@ class PureTests(unittest.TestCase):
         p = cb.summarize_jobs(jobs, ['web'])['platforms']
         self.assertEqual(p['web']['state'], 'failure')
 
+    def test_running_job_reports_elapsed_but_no_minutes(self):
+        start = (cb._dt.datetime.now(cb._dt.timezone.utc) - cb._dt.timedelta(seconds=120)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        jobs = [{'name': 'build / build web', 'status': 'in_progress', 'conclusion': None, 'labels': ['ubuntu-latest'],
+                 'started_at': start, 'completed_at': None, 'steps': [{'name': 'Package', 'status': 'in_progress'}]}]
+        r = cb.summarize_jobs(jobs, ['web'])
+        self.assertGreaterEqual(r['platforms']['web']['seconds'], 119)
+        self.assertEqual(r['platforms']['web']['step'], 'Package')
+        self.assertEqual(r['minutes']['linux'], 0.0)
+
     def test_title(self):
         self.assertEqual(cb.requested_from_title('AIVERSE build android,web studio-1'), ['android', 'web'])
         self.assertIsNone(cb.requested_from_title('Something else'))
