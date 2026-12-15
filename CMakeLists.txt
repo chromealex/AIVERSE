@@ -3284,9 +3284,12 @@ endif()
 
 # build/project-migrate-5 (docs/api-versioning.md): project migration to the current API major, shared by
 # aiversebuild --migrate and the MCP / Studio operation project_migrate.
-add_library(aiverse_project_migrate STATIC tools/migrate/ProjectMigrate.cpp)
-target_link_libraries(aiverse_project_migrate PUBLIC aiverse_engine)
-target_compile_features(aiverse_project_migrate PUBLIC cxx_std_20)
+# Game-only source exports omit host tools, including tools/migrate.
+if(AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS OR TARGET aiverse_editor_core)
+    add_library(aiverse_project_migrate STATIC tools/migrate/ProjectMigrate.cpp)
+    target_link_libraries(aiverse_project_migrate PUBLIC aiverse_engine)
+    target_compile_features(aiverse_project_migrate PUBLIC cxx_std_20)
+endif()
 
 if(AIVERSE_BUILD_TOOLS)
     add_executable(aiversebuild tools/aiversebuild/main.cpp tools/aiversebuild/FileRules.cpp tools/aiversebuild/Plugins.cpp)
