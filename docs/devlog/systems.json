@@ -6115,7 +6115,8 @@
         },
         {
           "id": "site-dark-theme",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-15",
           "target": null,
           "title": "Тёмная тема сайта",
           "titleEn": "Dark theme for the website",
@@ -6931,6 +6932,14 @@
           "date": "2026-12-14",
           "title": "Версия 4.1.0 в системе сборки",
           "titleEn": "Version 4.1.0 in the build system"
+        },
+        {
+          "id": "engine-release-420",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "Версия 4.2.0 в системе сборки",
+          "titleEn": "Version 4.2.0 in the build system"
         },
         {
           "id": "engine-release-400",
