@@ -31,34 +31,51 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "status": "pass",
+      "note": "Studio plugin API slice only. The loader checks declared minima and publishes the version to trusted and sandboxed plugins.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md",
+        "docs/evidence/api-version-policy-plugins.json"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "status": "pass",
+      "note": "Reuses engine/core/ApiVersion.h and apiCompatible. No change to the ABI, grants, or project authority.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md",
+        "docs/evidence/api-version-policy-plugins.json"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "status": "pass",
+      "note": "studioPluginRuntime and studioPluginModule use the native package admission check and identical revision.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md",
+        "docs/evidence/api-version-policy-plugins.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse-editor-extension documents manifest opt-in, runtime output, legacy behavior and validation.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md",
+        "docs/evidence/api-version-policy-plugins.json",
+        "skills/workflow/aiverse-editor-extension/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "note": "Baseline registry audit found studio_plugin_runtime. Linked host invocation pending.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "note": "Trusted API, frame initialization and native admission tested separately. Desktop WebView plugin activation pending.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md"
+      ]
     },
     "inspector": {
       "status": "not_applicable",
@@ -66,9 +83,12 @@
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "status": "pass",
+      "note": "The optional minApiVersion value is preserved by existing package staging and digest workflows.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md",
+        "docs/evidence/api-version-policy-plugins.json"
+      ]
     },
     "graphs": {
       "status": "not_applicable",
@@ -82,38 +102,59 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "note": "Focused Mac checks passed. Full merged-tree and other platform checks pending.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing loader, manifest parser and TypeScript runtime. No new dependencies.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md",
+        "docs/evidence/api-version-policy-plugins.json"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "status": "pass",
+      "note": "Standalone Mac loader, op calls and Python package tests use isolated fixtures.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md",
+        "docs/evidence/api-version-policy-plugins.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "status": "pass",
+      "note": "Version examples in docs/api-versioning.md and native fixtures in tests/studio_plugins/loader_test.cpp.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md",
+        "docs/evidence/api-version-policy-plugins.json"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac standalone loader, manager, frame policy, op calls, bundled tools, skills, tsc, 108 dock and 22 bridge tests.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md",
+        "docs/evidence/api-version-policy-plugins.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "status": "pass",
+      "note": "Plan and verified stage recorded with SHA, paths and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md",
+        "docs/evidence/api-version-policy-plugins.json"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared API and legacy behavior documented for plugin authors.",
+      "evidence": [
+        "docs/agent-handoffs/api-version-policy-plugins.md",
+        "docs/evidence/api-version-policy-plugins.json",
+        "docs/api-versioning.md"
+      ]
     },
     "publishing": {
       "status": "not_applicable",
@@ -136,5 +177,7 @@
       "studio.pluginModule"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/api-version-policy-plugins.json"
+  ]
 }

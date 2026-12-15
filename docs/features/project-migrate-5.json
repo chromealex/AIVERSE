@@ -147,7 +147,8 @@
       "note": "Focused Mac native migration, StudioSession migration, Web bridge, TypeScript and Studio tools. See handoff for one skipped test and scope.",
       "evidence": [
         "docs/agent-handoffs/project-migrate-5-studio.md",
-        "docs/evidence/project-migrate-5-studio.json"
+        "docs/evidence/project-migrate-5-studio.json",
+        "docs/evidence/api-version-policy-plugins.json"
       ]
     },
     "handoff": {
@@ -187,6 +188,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/project-migrate-5-studio.json"
+    "docs/evidence/api-version-policy-plugins.json"
   ]
 }
