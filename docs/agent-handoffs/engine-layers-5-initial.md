@@ -173,3 +173,14 @@ and the adjacent log for the combined checks including 204 GPU entries,
 ECS, numeric mode, skills and site. This report covers static checks and
 the layer tests only. The Mac quick run and external platform checks are
 still required before merging. Next verify CI on the revised candidate.
+
+### 2026-12-15 · platform compile blocker
+
+CI 49609475032 on d906640d908bbe36031624a15ad3710fd219294d passed Layer
+dependencies. Android NDK and Linux GCC on both CPU architectures reject
+the unused internal slotOfUnit declaration and definition in
+engine/game/Progression.cpp. No calls in the game sources. Remove both
+without changing diagnostics, progression lookup behavior or persistence.
+PULSE aee60945ea adds the interrupted Mac run note. The build volume
+returned with logs through 97 percent. Stopped the subsequent incremental
+build before tests to sync main f60abfa90b (ECS E3.6 through E3.8).

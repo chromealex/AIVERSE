@@ -314,3 +314,23 @@ passed individually in 1.24 s and 139.92 s without timeout changes. This mixed
 result alone cannot certify the full gate. The first idle measurement window
 saw 26 to 33 compilers and was not used as a baseline. Next record the final
 full-suite result and the measurement conditions.
+
+### Interrupted final check
+
+On 4c560e0f49e74abf91d82dbea3524cf770871336 a further full --quick --no-build
+run exited nonzero. The build volume went offline during the run, so its
+final report could not be read. The last observation was 18 of 986 completed.
+No clean full gate is claimed. The previous complete Debug run had 977 passes,
+seven skips and two timeouts, both passing in isolation. Release and portable
+reports are committed. The trusted idle survey pair and overhead refresh did
+not run. No reference was installed and the CI regression switch was untouched.
+
+Once the configured external build volume is available, check the last report,
+repeat the quick gate in a quiet window and rerun the documented skirmish
+surveys and overhead series. The linked Debug test programs were retained,
+but some intermediate objects have to be rebuilt for a new build.
+Run the mandatory combined-tree gate again before any main integration.
+Remaining device checks include physical Android and hardware Vulkan.
+For 5.0.0 release notes mention map-linked diagnostics, source attribution,
+verified replay, optional recovery and bounded HTML5 trace export. No new
+save format. The 5.0.0 devlog stays on the branch until integration.
