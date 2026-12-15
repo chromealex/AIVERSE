@@ -48,6 +48,8 @@
     "docs/evidence/engine-layers-5-integration.log.txt",
     "docs/evidence/engine-layers-5-mac.json",
     "docs/evidence/engine-layers-5-mac.log.txt",
+    "docs/evidence/engine-layers-5-ndk.json",
+    "docs/evidence/engine-layers-5-ndk.log.txt",
     "docs/evidence/engine-layers-5-sync-mac.json",
     "docs/evidence/engine-layers-5-sync-mac.log.txt",
     "docs/evidence/engine-layers-5-zero-mac.json",
@@ -501,9 +503,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac Debug focused tests passed. Other platforms have not been verified against the migrated headers.",
+      "note": "Mac focused tests passed. Android encoder compiled on ARM64 API 24, 26, 28 and 35. Full platform verification pending.",
       "evidence": [
-        "docs/evidence/engine-layers-5-zero-mac.json"
+        "docs/evidence/engine-layers-5-zero-mac.json",
+        "docs/evidence/engine-layers-5-ndk.json"
       ]
     },
     "dependencies": {

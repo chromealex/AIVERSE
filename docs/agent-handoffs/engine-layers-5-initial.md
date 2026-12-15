@@ -202,3 +202,16 @@ the unavailable AMediaCodec_getInputFormat call with the real NDK targeting
 arm64 API 26. The API was introduced in 28. Keep the existing minimum SDK
 and packed NV12 fallback. Resolve the optional query on older targets and
 check the undefined symbols in both builds. A device run is still required.
+
+### 2026-12-15 · MediaCodec availability fix
+
+2f0af3da23fadeece88fb5d50433d9100e7a524f updates CMakeLists.txt and
+engine/video/android/VideoEncoderAndroid.cpp. Android targets below 28
+resolve the optional input format query through libdl and use packed
+NV12 when unavailable. API 28 and newer still call the API directly.
+docs/evidence/engine-layers-5-ndk.json and its log record real NDK
+compilation with warnings as errors for ARM64 APIs 24, 26, 28 and 35.
+llvm-nm confirmed no required query symbol below API 28 and a direct
+reference on newer targets. Layer, flag and GPU catalog checks passed.
+Next verify both Android builds and the emulator in GitHub CI. Device
+encoding and the full merged Mac gate remain unverified on this commit.
