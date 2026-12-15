@@ -7618,6 +7618,16 @@
           "titleEn": "GPU twins also checked on WebGPU",
           "text": "Тесты GPU-двойников запускаются на Vulkan, GLES, Metal и WebGPU из одного тела шейдера. Алгоритмы, перенесённые при переходе на ECS, получают двойников.",
           "textEn": "GPU twin tests run on Vulkan, GLES, Metal and WebGPU from one shader body. Algorithms moved during the ECS migration get twins."
+        },
+        {
+          "id": "texture-graph-catalog-exit-lifetime",
+          "status": "in-progress",
+          "date": "2026-12-15",
+          "target": null,
+          "title": "Граф текстур: каталог операций не уничтожается при выходе, отменённая фоновая выпечка больше не читает освобождённую память",
+          "titleEn": "Texture graph: the op catalog survives exit, so a cancelled background bake no longer reads freed memory",
+          "text": "Фоновая выпечка текстур LivePatch (CpuTextureJob) после отмены продолжает работать в отсоединённом потоке. Если процесс в это время завершался, статический каталог операций графа уже был уничтожен, и поток читал освобождённую память (ThreadSanitizer: heap-use-after-free). Каталог теперь живёт до конца процесса.",
+          "textEn": "A cancelled LivePatch background texture bake (CpuTextureJob) keeps running on a detached thread. When the process exited meanwhile, the static texture graph op catalog was already destroyed and the thread read freed memory (ThreadSanitizer: heap-use-after-free). The catalog now lives until the process ends."
         }
       ],
       "core": true,
