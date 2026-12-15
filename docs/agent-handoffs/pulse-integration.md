@@ -210,3 +210,11 @@ Updated docs/features/pulse.json, the two evidence files and this handoff. No ne
 Next exercise native window and history, bound recorder cost and allocations, test further target platforms
 and complete the main readiness and merged-tree gates. CI, public deployment of PULSE and Mac quick gate
 NOT RUN. No release tag.
+
+Verification of 65b07023f9 (docs/features/pulse.json, docs/evidence/pulse-5-investigation.json and
+.log.txt, this handoff). Structural feature check, audit_compliance.py --base origin/main --allow-partial,
+skills catalog check, git diff --check and site check passed. Strict check_feature.py --ready refused
+performance, platforms and publishing as expected. Strict audit_compliance.py --base origin/main
+reported 205 findings including PULSE pending checks, unrelated pending roadmap items and duplicate
+inputflow/xr-ar and render/rt-shading-complete mappings. Do not integrate into main until resolved.
+Keep this branch and the staged history. No change to public site until main.
