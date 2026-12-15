@@ -756,6 +756,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_strategic_ai_diplomacy_test tests/strategic_ai_diplomacy_test.cpp)
     target_link_libraries(aiverse_strategic_ai_diplomacy_test PRIVATE aiverse_game)
     add_test(NAME strategic_ai_diplomacy COMMAND aiverse_strategic_ai_diplomacy_test)
+    add_executable(aiverse_collider_shape_tests tests/game/collider_shape.cpp)
+    target_include_directories(aiverse_collider_shape_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_collider_shape_tests PRIVATE aiverse_game)
+    add_test(NAME collider_shape COMMAND aiverse_collider_shape_tests)
 endif()
 # Optional simulation systems of packaged clients (packaging.engineModules, tools/aiversebuild).
 # A system that runs only when its rules block is present can be left out: OFF compiles the adapter
@@ -1362,7 +1366,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # VOCE speech synthesis (presentation only): text -> phonemes -> prosody -> closed-form harmonic + noise renderer.
-add_library(aiverse_speech STATIC engine/audio/speech/SpeechText.cpp engine/audio/speech/SpeechRender.cpp)
+add_library(aiverse_speech STATIC engine/audio/speech/SpeechText.cpp engine/audio/speech/SpeechRender.cpp engine/audio/speech/SpeechIpa.cpp)
 target_include_directories(aiverse_speech PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_speech PUBLIC cxx_std_20)
 target_link_libraries(aiverse_audio PUBLIC aiverse_speech)
@@ -1393,6 +1397,20 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_include_directories(aiverse_system_speech_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME system_speech COMMAND aiverse_system_speech_tests)
     endif()
+endif()
+
+# VOCE neural voices (S6b): Piper / VITS models on the device through SYNAPSE, rendered off the game thread for
+# SpeechPlayer ("neural" voices). A separate library so aiverse_audio does not link SYNAPSE.
+option(AIVERSE_NEURAL_VOICES "Game client renders \"neural\" speech voices on the device (SYNAPSE)" ON)
+add_library(aiverse_speech_neural STATIC engine/audio/speech/NeuralVoice.cpp engine/audio/NeuralSpeechBackend.cpp)
+target_link_libraries(aiverse_speech_neural PUBLIC aiverse_audio aiverse_neural)
+if(EMSCRIPTEN AND NOT AIVERSE_WEB_EXCEPTIONS STREQUAL "wasm")
+    target_compile_options(aiverse_speech_neural PRIVATE -fexceptions)   # Json::parse of the voice config
+endif()
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_speech_neural_tests tests/speech/speech_neural_test.cpp)
+    target_link_libraries(aiverse_speech_neural_tests PRIVATE aiverse_speech_neural)
+    add_test(NAME speech_neural COMMAND aiverse_speech_neural_tests)
 endif()
 
 add_library(aiverse_game_audio STATIC engine/audio/GameAudio.cpp engine/audio/AudioScriptSound.cpp)
@@ -3162,6 +3180,7 @@ if(AIVERSE_BUILD_EDITOR OR AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_link_libraries(aiverse_editor_core PRIVATE aiverse_mods)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/SoundGenOps.cpp)       # audio_generate_* (engine/audio/gen)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/SpeechOps.cpp)         # speech_* (VOCE, docs/speech.md)
+    target_link_libraries(aiverse_editor_core PRIVATE aiverse_speech_neural)          # speech_preview of "neural" voices
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/VoiceOps.cpp)          # voice_* (docs/voice-chat.md)
     target_link_libraries(aiverse_editor_core PRIVATE aiverse_voice)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_audio)
@@ -3990,6 +4009,7 @@ foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
         target_sources(${t} PRIVATE apps/client/ClientRegionInput.cpp)
         target_sources(${t} PRIVATE apps/client/ClientDirectControl.cpp)   # top-down heroes (agent-topdown-control)
+        target_sources(${t} PRIVATE apps/client/ClientViewCamera.cpp)   # ECS screen camera (lens.screen)
         target_sources(${t} PRIVATE apps/client/ClientCommerce.cpp)   # city economy (agent-gta2)
         if(AIVERSE_CLIENT_WITH_CITY)
             target_sources(${t} PRIVATE apps/client/ClientCity.cpp)   # a seat in a city on a server
@@ -4222,13 +4242,17 @@ set(AIVERSE_CLIENT_CORE_SOURCES apps/client/ClientLoading.cpp ${AIVERSE_GAME_CLI
     apps/client/ClientScriptCmd.cpp apps/client/ClientScriptUi.cpp apps/client/Minimap.cpp apps/client/Lobby.cpp apps/client/ClientFx.cpp
     apps/client/ClientPlanet.cpp apps/client/MinimapPlanet.cpp apps/client/ClientRegionInput.cpp
     apps/client/ClientBaked.cpp   # ClientBaked: the map's baked lighting (agent-lightbake)
-    apps/client/ClientDirectControl.cpp apps/client/ClientCommerce.cpp apps/client/ClientCity.cpp
+    apps/client/ClientDirectControl.cpp apps/client/ClientViewCamera.cpp apps/client/ClientCommerce.cpp apps/client/ClientCity.cpp
     apps/client/ClientGameActionsLua.cpp)   # shared sendPercent/useAbility UI Lua; independent of gamepad
 foreach(t ${AIVERSE_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
         target_link_libraries(${t} PRIVATE aiverse_content_reader)   # streamed world: worker-thread project reader
         target_link_libraries(${t} PRIVATE aiverse_video_runtime)    # REEL video (ClientVideo.cpp)
         target_link_libraries(${t} PRIVATE aiverse_splat)            # splat scans (ClientSplats.cpp)
+        if(AIVERSE_NEURAL_VOICES)
+            target_link_libraries(${t} PRIVATE aiverse_speech_neural)   # VOCE "neural" voices (GameClient.cpp)
+            target_compile_definitions(${t} PRIVATE AIVERSE_NEURAL_VOICES=1)
+        endif()
         # GameClient uses Caverns payload types even with optional physics disabled.
         target_include_directories(${t} PRIVATE "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
         target_sources(${t} PRIVATE ${AIVERSE_GAME_CLIENT_SOURCES})
@@ -8578,7 +8602,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(aiverse_nav_sparse_anyangle_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_nav_sparse_anyangle_tests PRIVATE cxx_std_20)
     add_test(NAME nav_sparse_anyangle COMMAND aiverse_nav_sparse_anyangle_tests)
-    set_tests_properties(nav_sparse_anyangle PROPERTIES LABELS "NAV" TIMEOUT 240)
+    set_tests_properties(nav_sparse_anyangle PROPERTIES LABELS "NAV" TIMEOUT 480)   # ~200 s alone; timed out at 240 s on a loaded shared Mac
     add_executable(aiverse_nav_sphere_tests tests/libraries/nav_sphere.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp engine/spatial/CubeSphere.cpp)
     target_include_directories(aiverse_nav_sphere_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_nav_sphere_tests PRIVATE cxx_std_20)

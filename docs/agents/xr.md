@@ -222,8 +222,8 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   `UiLayer` into an RGBA8 + Depth target sized by `XrWorldPanel` (`setViewport` + `setTarget`, own pass) and draws it on
   a quad through Renderer3D (borrowed texture as emissive, v flipped where `renderTargetFlipY`), plus laser/cursor
   boxes (pressed colour while select is held). `deliver()` forwards `XrWorldUiDriver` events of the attached panel.
-- RmlUi is process-global (one `Rml::Initialise`, one UiLayer): ONE live panel. Several live panels need several
-  RmlUi contexts inside UiLayer (ui owner change, follow-up).
+- RmlUi is process-global (one `Rml::Initialise`). Since X6c a further UiLayer gets its own context and renderer, so
+  several live panels work (see X6c below).
 - GPU-TWIN: exempt (presentation glue), catalog row `xr.panel_view`.
 - Demo: `demos/xr-room` panel with a Reset cubes button; build.sh packs engine/assets/fonts/ui.ttf and
   engine/assets/ui (UiKeyboard loads keyboard.rml at init) under /xr and strips the output path from the loader.
@@ -356,3 +356,46 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   `devicectl device install app` + `device process launch <game id>`. Without `--install` nothing changes (CI passes
   `--team` with no Apple ID signed in to Xcode).
 - Checks: aiversebuild compiles on Linux (gcc, -Wall -Wextra). Device path NOT run here (no Mac): needs the Mac thread.
+
+### X8f — depth occlusion: real objects hide virtual ones (2026-12-15)
+
+- `ArDepthImage` (metres along the view axis, optional confidence, `viewToDepth`) + `ArBackend::depthImage` /
+  `ArSession::depthImage`; `ArFov` in `ArFrame` (+ `ArSession::fov()`, optional `"fov"` in recordings).
+- ARKit: `smoothedSceneDepth` (else `sceneDepth`) with `confidenceMap`; same view -> image map as `capturedImage`;
+  fov from `projectionMatrixForOrientation:viewportSize:zNear:zFar:`. ARCore: `ArFrame_acquireDepthImage16Bits`
+  (DEPTH16 mm), view -> depth through `AR_COORDINATES_2D_TEXTURE_NORMALIZED`; fov from `ArCamera_getProjectionMatrix`.
+- `ArNativeMapping.h`: `arFovFromProjection`, `arDepthToWindow` (render::mat4 depth rows, GL and zero-to-one),
+  `arDepthFromMillimetres`, `arDepthFilter` (confidence), `arDepthAt` / `arOccludes` = CPU reference of the shader.
+- `ArCameraBackground`: `uploadDepth` (R32F nearest), `setOcclusion(on, zNear, zFar, zeroToOne)`; a second pipeline
+  with depth writes; the shader writes `gl_FragDepth` / Metal `[[depth(any)]]` (unknown = 1, far). `arCameraView`
+  sets a render::Camera from the AR pose + fov. GPU-TWIN exempt (rendering), reference functions tested.
+- ArProbe asks for depth and logs `fov=(...)` and `depth=WxH known=N% nearest=X m` (`depth=none` without).
+- aiversebuild ios `--install --ar-probe` prints the `devicectl ... --console` command for the probe log (Mac
+  report: launch without --console shows no AR probe lines).
+- Checks: `xr_ar_native_mapping` (fov from mat4::frustum/perspective, window depth vs mat4::perspective both
+  conventions, DEPTH16 with row padding, confidence filter, sampling, occlusion, fov recording round trip),
+  `xr_ar_probe` (fov + depth summary, depth requested); ArCoreBackend.cpp clang/gcc -fsyntax-only -Werror against
+  the real header. XR room `?ar-preview&ar-occlusion` in Chromium (WebGL 2): camera share left half 0.70 -> 1.00,
+  right half unchanged 0.82 (demos/xr-room/check.cjs).
+- iPhone 15 Pro (Mac, main 23ade9dc, 2026-12-14 23:10 UTC): every probe line `depth=256x192 known=100% nearest=0.33-1.78 m`,
+  stable `fov=(-0.71,0.72,-0.33,0.34)`, no `[xr] AR background shader` error (Metal shader with the depth output
+  compiles). The probe does not draw occlusion (the game camera is not the AR camera), so occlusion on screen is
+  seen only in a game that uses arCameraView. NOT run: ARCore Depth on a phone (A05s has no ARCore).
+
+### X6c — several live in-world panels (2026-12-15)
+
+- `engine/ui/UiLayer.cpp`: the first live UiLayer initialises RmlUi (system, file, font interfaces, "main" context,
+  debugger, Lua); a further `init()` creates its own context (`layerN`) with its own `UiRenderer` through
+  `Rml::CreateContext(name, size, renderInterface)`, shares fonts and files of the first, keeps on-screen keyboard
+  off, and its `shutdown()` removes only that context. When the first layer shuts RmlUi down, further layers still
+  alive become inert (context null, shutdown safe). `attachLua` initialises the RmlUi Lua plugin only on the first.
+- XR side needed no change: one `XrPanelView` per panel, `deliver()` the driver's events to each.
+- Demo: XR room second panel right of the table ("Ping" button + live "Held cubes: N"); the scripted left laser
+  presses it at frames 112-122 (`xr_room_pings`, check.cjs).
+- Checks: `aiverse_ui_viewport_tests` (second and third layer: own context, sizes, documents through the shared
+  files, input isolation, render size; further shutdown leaves the others; first shutdown makes further layers inert;
+  texture cleanup; re-init) PASS; ctest `ui|xr_|markup`: only env failures (ui_sprites tool not built).
+- ECS-only fix (2026-12-15): `ArBackend::cameraImage` + `depthImage` virtuals became one `images(camera*, depth*)`
+  (ArSession.h back to its recorded 9 virtual hits, `ecs_only_engine` PASS); `ArSession::cameraImage/depthImage`
+  unchanged for callers. Backends keep non-virtual helpers. Checks: ctest `^xr_|ecs_only` 14/14, ArCoreBackend.cpp
+  clang/gcc syntax -Werror; ArKitBackend.mm needs the Mac syntax check.

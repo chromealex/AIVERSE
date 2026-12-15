@@ -145,7 +145,7 @@ TEST(progression_kills_orbs_offer_recruit_and_summon_restore) {
     }
     CHECK(countUnits(*sim, "mob", 2) == 0 && orbs == 2 && collected == 2 && offers == 1);
     CHECK(pp(*sim, 1).xp == 4 && pp(*sim, 1).offer.open && pp(*sim, 1).offer.items.size() == 1);
-    CHECK(prog(*sim).store(*sim)->kills[1] == 2);
+    CHECK(game::sideOf<game::SideProgression>(sim->world(), 1).kills == 2);
     // level 1 offers only the recruit card; a stale revision is ignored, the right one spawns the ally
     const uint32_t rev = pp(*sim, 1).offer.revision;
     progCmd(*sim, 1, game::kProgChoose, 0, rev + 7);
@@ -160,7 +160,7 @@ TEST(progression_kills_orbs_offer_recruit_and_summon_restore) {
     CHECK(recruited && countUnits(*sim, "gunbot", 1) == 1 && pp(*sim, 1).level == 1 && pp(*sim, 1).xp == 1 && !pp(*sim, 1).offer.open);
     Entity ally = findType(*sim, "gunbot", 1);
     if (!ally.valid()) return;
-    const game::ProgUnit* pu = prog(*sim).store(*sim)->find(ally);
+    const game::ProgUnit* pu = sim->world().tryGet<game::ProgUnit>(ally);
     CHECK(pu && pu->slot == 1 && pu->bearer == game::kProgBearerAlly);
     // the ally dies; the hero stands in the summon circle (20, 8) for 20 ticks and gets it back there
     sim->world().get<game::Unit>(ally).hp = Real{};
@@ -175,7 +175,7 @@ TEST(progression_kills_orbs_offer_recruit_and_summon_restore) {
     CHECK(restored && countUnits(*sim, "gunbot", 1) == 1);
     Entity back = findType(*sim, "gunbot", 1);
     CHECK(back.valid() && (sim->world().get<Transform>(back).pos - Vec3{Real::fromInt(20), Real{}, Real::fromInt(8)}).xz().length() < Real::fromInt(2));
-    CHECK(prog(*sim).store(*sim)->find(back) && prog(*sim).store(*sim)->find(back)->slot == 1);
+    CHECK(sim->world().tryGet<game::ProgUnit>(back) && sim->world().tryGet<game::ProgUnit>(back)->slot == 1);
 }
 
 TEST(progression_perk_stats_on_real_units) {

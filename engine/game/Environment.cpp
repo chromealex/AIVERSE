@@ -96,7 +96,7 @@ void Environment::setup(Simulation& sim, GameHost& m, const Json& rules, const J
     st.puddles = def_.weather.rain ? Real{} : Real::fromInt(1);
     st.blizzardState = def_.weather.blizzard ? 0 : 1;
     if (def_.wind.enabled) { st.windIdle = range(sim, def_.wind.idleMin, def_.wind.idleMax); st.windVisual = -1; }
-    st.fogSeen.assign(sideEconomySlots(sim.world()), {});
+    assignSides<SideFogSeen>(sim.world(), SideFogSeen{});
     st.autos.assign(def_.splines.size(), {});
     for (size_t i = 0; i < def_.splines.size(); ++i) {
         const EnvSpline& sp = def_.splines[i];
@@ -302,9 +302,9 @@ void Environment::units(Simulation& sim, EnvState& st) {
     World& w = sim.world();
     const Real delta = (st.blizzardState == 0 ? sim.dt() : Real{}) / W.blizzardKillSpeed;
     for (Entity e : units_(sim)) {
-        if (st.units.size() <= e.index) st.units.resize(e.index + 1);
-        EnvUnit& eu = st.units[e.index];
-        if (!eu.init || eu.gen != e.gen) { eu = EnvUnit{}; eu.gen = e.gen; eu.init = true; eu.resist = range(sim, W.blizzardResistMin, W.blizzardResistMax); }
+        EnvBlizzard* found = w.tryGet<EnvBlizzard>(e);
+        if (!found) { found = &w.add<EnvBlizzard>(e); found->resist = range(sim, W.blizzardResistMin, W.blizzardResistMax); }
+        EnvBlizzard& eu = *found;
         if (delta <= Real{} || !w.has<LaneWalker>(e)) continue;   // only units on the way between buildings freeze
         eu.blizzard -= delta / fxMax(eu.resist, Real::fromRatio(1, 100));
         if (eu.blizzard <= Real{}) kill(sim, st, e, true);
@@ -387,8 +387,9 @@ void Environment::speed(Simulation& sim, Entity e, Real& add, Real& mul) const {
     const bool air = t.layer & kLayerAir;
     const Real one = Real::fromInt(1);
     // blizzard health: lerp(blizzardSpeed * speed, speed, health)
-    if (def_.weather.blizzard && e.index < st->units.size() && st->units[e.index].init && st->units[e.index].gen == e.gen) {
-        const Real hb = fxClamp(st->units[e.index].blizzard, Real{}, one);
+    const EnvBlizzard* bz = def_.weather.blizzard ? w.tryGetConst<EnvBlizzard>(e) : nullptr;
+    if (bz) {
+        const Real hb = fxClamp(bz->blizzard, Real{}, one);
         mul *= def_.weather.blizzardSpeed + (one - def_.weather.blizzardSpeed) * hb;
     }
     // zones (ground only): speed / slowdown; water zones dry out with the puddles (summer rain)
@@ -430,19 +431,24 @@ void Environment::hash(Simulation& sim, Hasher& h) const {
     h.fx(st->puddles); h.fx(st->rainTimer); h.fx(st->snowTimer); h.fx(st->blizzardTimer); h.fx(st->lightningTimer); h.fx(st->lightningKill);
     h.v3(st->windForce); h.fx(st->windBlow); h.fx(st->windIdle); h.i32(st->windDir);
     for (auto& a : st->autos) { h.fx(a.timer); h.u32(uint32_t(a.moving.size())); for (auto& mv : a.moving) h.fx(mv.dist); }
-    for (auto& u : st->units) h.fx(u.blizzard);
+    const World& cw = sim.world();
+    for (Entity e : entitiesByIndex<EnvBlizzard>(cw)) { const EnvBlizzard& u = *cw.tryGetConst<EnvBlizzard>(e); h.u32(e.index); h.fx(u.blizzard); }
 }
 
 // save io of the environment state (found by ADL from Archive)
 static void io(Archive& a, EnvAuto::Moving& x) { a(x.area, x.dist); }
 static void io(Archive& a, EnvAuto& x) { a(x.timer, x.late, x.moving); }
-static void io(Archive& a, EnvUnit& x) { a(x.gen, x.blizzard, x.resist, x.init); }
 void Environment::io(Simulation& sim, Archive& a) {
     EnvState* st = state(sim);
     if (!st) return;
     a(st->puddlesState, st->snowState, st->blizzardState, st->lightningState, st->puddles, st->rainTimer, st->snowTimer, st->snowFill, st->blizzardTimer,
       st->lightningTimer, st->lightningKill, st->lightningPos, st->windForce, st->windBlow, st->windIdle, st->windDir, st->windVisual);
-    a(st->autos, st->units, st->weatherKilled, st->fogSeen);
+    // fog-seen cells are SideFogSeen components (ECS-only E1.5); the stream keeps the former slot-ordered list
+    auto fogSeen = gatherSides(sim.world(), &SideFogSeen::cells);
+    a(st->autos, st->weatherKilled, fogSeen);
+    if (!a.writing() && a.ok() && !scatterSides(sim.world(), std::move(fogSeen), &SideFogSeen::cells)) a.fail();
+    // blizzard health: EnvBlizzard components (ECS-only E2.3), ascending entity index
+    if (a.ok()) ioByIndex<EnvBlizzard>(a, sim.world(), [&](EnvBlizzard& b) { a(b.blizzard, b.resist); });
 }
 
 // ================================================================= fog of war
@@ -455,8 +461,8 @@ void Environment::fogTick(Simulation& sim) {
     if (!st || sim.tick() % 5 != 0) return;   // the vision system runs every 5 ticks
     GameState& gs = m_->state(sim);
     if (gs.fogMode == uint8_t(FogMode::None)) return;
-    const size_t np = std::min(gs.vision.size(), gs.visibleCells.size());
-    if (st->fogSeen.size() < np) st->fogSeen.resize(np);
+    const size_t np = std::min(game::sideCount<game::SideVision>(sim.world()), game::sideCount<game::SideVisibleCells>(sim.world()));
+    if (sideCount<SideFogSeen>(sim.world()) < np) return;   // set up with the side seats (Environment::setup)
     const Real t = Real::fromInt(int64_t(sim.tick())) / int64_t(std::max<uint32_t>(sim.tickRate(), 1));
     if (def_.fog.startTime > Real{} && t < def_.fog.startTime) {
         World& w = sim.world();
@@ -473,14 +479,15 @@ void Environment::fogTick(Simulation& sim) {
                     const int dx = x - cx, dy = (y - cy) * e;
                     if (dx * dx + dy * dy > ri * ri) continue;
                     const size_t i = size_t(g.index(x, y));
-                    if (gs.vision[p][i] != 2) { gs.vision[p][i] = 2; gs.visibleCells[p].push_back(int32_t(i)); }
+                    if (game::sideOf<game::SideVision>(w, p).cells[i] != 2) { game::sideOf<game::SideVision>(w, p).cells[i] = 2; game::sideOf<game::SideVisibleCells>(w, p).cells.push_back(int32_t(i)); }
                 }
         }
     }
     if (!def_.fog.memory)
         for (size_t p = 1; p < np; ++p) {
-            for (int32_t i : st->fogSeen[p]) if (gs.vision[p][size_t(i)] == 1) gs.vision[p][size_t(i)] = 0;
-            st->fogSeen[p] = gs.visibleCells[p];
+            auto& seen = sideOf<SideFogSeen>(sim.world(), p).cells;
+            for (int32_t i : seen) if (game::sideOf<game::SideVision>(sim.world(), p).cells[size_t(i)] == 1) game::sideOf<game::SideVision>(sim.world(), p).cells[size_t(i)] = 0;
+            seen = game::sideOf<game::SideVisibleCells>(sim.world(), p).cells;
         }
 }
 

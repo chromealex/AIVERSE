@@ -710,9 +710,9 @@ static int play(const Args& a) {
                 ev[game::kEvSpawned], ev[game::kEvDied], ev[game::kEvAttack], ev[game::kEvTrainDone], ev[game::kEvBuildDone],
                 ev[game::kEvGathered], ev[game::kEvCaptured]);
     if (auto* rm = dynamic_cast<game::GameCore*>(&sim.module()); rm && rm->raid() && rm->raid()->active())   // extraction raids
-        if (auto* rs = rm->raid()->store(sim))
-            for (size_t i = 0; i < rs->players.size(); ++i)
-                std::printf("Raid receipt: %s\n", rs->receipts[i].empty() ? rm->raid()->receiptJson(sim, rs->players[i]).c_str() : rs->receipts[i].c_str());
+        if (rm->raid()->store(sim))
+            for (const auto& p : game::sidesWith<game::RaidPlayer>(static_cast<const World&>(sim.world())))
+                std::printf("Raid receipt: %s\n", p.receipt.empty() ? rm->raid()->receiptJson(sim, p).c_str() : p.receipt.c_str());
     if (auto* rm = dynamic_cast<game::GameCore*>(&sim.module()); rm && rm->progression() && rm->progression()->active())   // in-match progression
         if (auto* ps = rm->progression()->store(sim))
             for (auto& [player, p] : ps->perks.players) {
@@ -724,7 +724,7 @@ static int play(const Args& a) {
                 uint32_t recruits = 0;
                 for (auto [slot, n] : p.recruits) if (slot > 0) recruits += n;
                 std::printf("Progression: player=%lld level=%u xp=%lld kills=%lld perks=[%s] recruits=%u orbs=%zu\n", (long long)player, p.level, (long long)p.xp,
-                            (long long)(size_t(player) < ps->kills.size() ? ps->kills[size_t(player)] : 0), perks.c_str(), recruits, ps->pickups.orbs.size());
+                            (long long)(size_t(player) < game::sideCount<game::SideProgression>(sim.world()) ? game::sideOf<game::SideProgression>(static_cast<const World&>(sim.world()), size_t(player)).kills : 0), perks.c_str(), recruits, ps->pickups.orbs.size());
             }
     if (a.dump) dumpTypes(sim);
     if (a.profile) printProfile(sim);

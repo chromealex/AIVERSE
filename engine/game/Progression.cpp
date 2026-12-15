@@ -33,11 +33,6 @@ int64_t libStat(Stat s) {
 }
 } // namespace
 
-const ProgUnit* ProgressionStore::find(Entity e) const {
-    const uint64_t k = e.packed();
-    auto it = std::lower_bound(units.begin(), units.end(), k, [](const ProgUnit& u, uint64_t key) { return u.entity < key; });
-    return it != units.end() && it->entity == k ? &*it : nullptr;
-}
 
 ProgressionStore* Progression::store(Simulation& sim) const { return R_ ? sim.world().resource<ProgressionStore>() : nullptr; }
 
@@ -113,9 +108,7 @@ void Progression::setup(Simulation& sim, GameHost& m, const Json& map) {
         std::sort(points_.begin(), points_.end(), [](const lg::SummonPointDef& a, const lg::SummonPointDef& b) { return a.id < b.id; });
     }
     ProgressionStore& st = sim.world().setResource<ProgressionStore>();
-    const size_t slots = sim.players().size() + 1;
-    st.magnet.assign(slots, 0);
-    st.kills.assign(slots, 0);
+    assignSides<SideProgression>(sim.world(), SideProgression{});
     lg::seedPerks(st.perks, sim.config().seed ^ 0x50524f47ull);
     for (const auto& pi : sim.players()) {
         const uint8_t p = pi.slot;
@@ -132,12 +125,11 @@ void Progression::setup(Simulation& sim, GameHost& m, const Json& map) {
 // ================================================================= unit table
 
 void Progression::registerUnit(Simulation& sim, ProgressionStore& st, Entity e, uint8_t player, int slot, uint8_t bearer) {
-    const uint64_t k = e.packed();
-    auto it = std::lower_bound(st.units.begin(), st.units.end(), k, [](const ProgUnit& u, uint64_t key) { return u.entity < key; });
-    if (it != st.units.end() && it->entity == k) return;
-    st.units.insert(it, ProgUnit{k, player, int8_t(slot), bearer});
-    // a fresh unit at its type's health gets the perked maximum
+    (void)st;
     World& w = sim.world();
+    if (w.has<ProgUnit>(e)) return;
+    w.add<ProgUnit>(e, ProgUnit{player, int8_t(slot), bearer});
+    // a fresh unit at its type's health gets the perked maximum
     if (auto* u = w.tryGet<Unit>(e)) {
         const Real base = m_->rules().types[u->type].maxHp;
         if (u->hp == base) u->hp = m_->stat(sim, e, Stat::MaxHp);
@@ -148,18 +140,16 @@ Entity Progression::heroOf(Simulation& sim, uint8_t player) const {
     const ProgressionStore* st = store(sim);
     if (!st) return kNullEntity;
     World& w = sim.world();
-    for (auto& u : st->units)
-        if (u.player == player && u.bearer == kProgBearerHero) {
-            Entity e = Entity::fromPacked(u.entity);
-            if (w.alive(e) && w.has<Unit>(e) && w.get<Unit>(e).hp > Real{}) return e;
-        }
+    for (Entity e : entitiesByPacked<ProgUnit>(w)) {
+        const ProgUnit& u = *w.tryGetConst<ProgUnit>(e);
+        if (u.player == player && u.bearer == kProgBearerHero && w.has<Unit>(e) && w.get<Unit>(e).hp > Real{}) return e;
+    }
     return kNullEntity;
 }
 
 void Progression::adoptHeroes(Simulation& sim, ProgressionStore& st) {
     World& w = sim.world();
-    // forget removed entities (ECS ids are reused with a new generation, so a dead handle never matches again)
-    std::erase_if(st.units, [&](const ProgUnit& u) { return !w.alive(Entity::fromPacked(u.entity)); });
+    // removed entities took their ProgUnit with them (ECS-only E2.3)
     DirectControl* td = m_->directControl();
     for (auto& [player, p] : st.perks.players) {
         const uint8_t slot = uint8_t(player);
@@ -169,7 +159,7 @@ void Progression::adoptHeroes(Simulation& sim, ProgressionStore& st) {
             auto ut = R_->unitType.find(p.deck.slots[0].unit);
             if (ut != R_->unitType.end())
                 w.each<Unit, Owner>([&](Entity e, Unit& u, Owner& o) {
-                    if (!hero.valid() && o.player == slot && u.type == ut->second && u.hp > Real{} && !st.find(e)) hero = e;
+                    if (!hero.valid() && o.player == slot && u.type == ut->second && u.hp > Real{} && !w.has<ProgUnit>(e)) hero = e;
                 });
         }
         if (hero.valid()) registerUnit(sim, st, hero, slot, 0, uint8_t(kProgBearerHero));
@@ -247,8 +237,8 @@ void Progression::dispatch(Simulation& sim, uint8_t player, const std::vector<lg
             if (e.kind == lg::PerkEventKind::PerkReplaced) break;   // reported with the selection below
             Entity unit = hero;
             if (e.slot >= 0)
-                for (auto& u : st.units)
-                    if (u.player == player && u.slot == e.slot && w.alive(Entity::fromPacked(u.entity))) { unit = Entity::fromPacked(u.entity); break; }
+                for (Entity ue : entitiesByPacked<ProgUnit>(w))
+                    if (const ProgUnit& u = *w.tryGetConst<ProgUnit>(ue); u.player == player && u.slot == e.slot) { unit = ue; break; }
             bool replaced = false;
             for (const auto& x : ev) if (x.kind == lg::PerkEventKind::PerkReplaced && x.slot == e.slot) replaced = true;
             sim.emit({kEvProgPerk, player, unit, kNullEntity, e.perk | int64_t(e.slot + 1) << 32 | (replaced ? int64_t(1) << 48 : 0), hp});
@@ -281,10 +271,8 @@ void Progression::dispatch(Simulation& sim, uint8_t player, const std::vector<lg
 // Max health follows perks: growth keeps the health fraction, shrink clamps (library rescaleHealth).
 void Progression::maxHpBefore(Simulation& sim, uint8_t player, std::vector<std::pair<Entity, Real>>& out) const {
     World& w = sim.world();
-    for (auto& u : store(sim)->units) {
-        Entity e = Entity::fromPacked(u.entity);
-        if (u.player == player && w.alive(e) && w.has<Unit>(e)) out.push_back({e, m_->stat(sim, e, Stat::MaxHp)});
-    }
+    for (Entity e : entitiesByPacked<ProgUnit>(w))
+        if (w.tryGetConst<ProgUnit>(e)->player == player && w.has<Unit>(e)) out.push_back({e, m_->stat(sim, e, Stat::MaxHp)});
 }
 void Progression::maxHpAfter(Simulation& sim, const std::vector<std::pair<Entity, Real>>& before) const {
     World& w = sim.world();
@@ -409,10 +397,10 @@ void Progression::collectDeaths(Simulation& sim, ProgressionStore& st, std::vect
         if (u.hp > Real{}) return;
         const UnitType& ut = rules.types[u.type];
         if ((ut.invulnerable && ut.resourceNode < 0) || (u.flags & kUnitSilent)) return;   // sysDeath restores / removes them silently
-        if (const ProgUnit* pu = st.find(e); pu && pu->bearer == kProgBearerAlly) alliesDied.push_back(allyId(e));
+        if (const ProgUnit* pu = sim.world().tryGet<ProgUnit>(e); pu && pu->bearer == kProgBearerAlly) alliesDied.push_back(allyId(e));
         const uint8_t killer = u.lastAttacker;
         if (killer == 0 || killer == kHostileNeutral || !m_->hostile(sim, killer, o.player)) return;
-        if (killer < st.kills.size() && lg::progressOf(st.perks, killer)) ++st.kills[killer];
+        if (killer < sideCount<SideProgression>(w) && lg::progressOf(st.perks, killer)) ++sideOf<SideProgression>(w, killer).kills;
         const int64_t xp = u.type < R_->killXp.size() ? R_->killXp[u.type] : 0;
         if (xp <= 0) return;
         if (!R_->orbs) { if (lg::progressOf(st.perks, killer)) direct.push_back({killer, xp}); return; }
@@ -436,10 +424,10 @@ void Progression::stepPickups(Simulation& sim, ProgressionStore& st) {
         c.position = flat(w.get<Transform>(h).pos);
         c.radius = fromMilli(statOf(sim, h, lg::perk_stat::PickupRadius, toMilli(pickup_.collectRadius)));
         if (c.radius < Real{}) c.radius = Real{};
-        c.magnet = size_t(player) < st.magnet.size() && st.magnet[size_t(player)];
+        c.magnet = size_t(player) < sideCount<SideProgression>(w) && sideOf<SideProgression>(w, size_t(player)).magnet;
         in.collectors.push_back(c);
     }
-    for (auto& m : st.magnet) m = 0;
+    for (size_t s = 0; s < sideCount<SideProgression>(w); ++s) sideOf<SideProgression>(w, s).magnet = 0;
     if (in.spawns.empty() && st.pickups.orbs.empty()) return;
     auto rep = lg::stepPickups(pickup_, st.pickups, sim.tick() + 1, in);
     if (!rep) return;   // a malformed input (impossible from here) leaves the state untouched
@@ -509,9 +497,11 @@ void Progression::stepSummons(Simulation& sim, ProgressionStore& st, const std::
 void Progression::stepUnits(Simulation& sim, ProgressionStore& st) {
     World& w = sim.world();
     const Real dt = sim.dt();
-    for (auto& pu : st.units) {
-        Entity e = Entity::fromPacked(pu.entity);
-        if (!w.alive(e) || !w.has<Unit>(e)) continue;
+    (void)st;
+    for (Entity e : entitiesByPacked<ProgUnit>(w)) {
+        if (!w.has<Unit>(e) || !w.has<ProgUnit>(e)) continue;
+        ProgUnit& pu = w.get<ProgUnit>(e);
+        (void)pu;
         Unit& u = w.get<Unit>(e);
         if (u.hp <= Real{}) continue;
         // regeneration: healthRegen (milli hp per second)
@@ -611,7 +601,7 @@ void Progression::tick(Simulation& sim) {
 
 int64_t Progression::statOf(Simulation& sim, Entity e, int64_t stat, int64_t base) const {
     const ProgressionStore* st = store(sim);
-    const ProgUnit* pu = st ? st->find(e) : nullptr;
+    const ProgUnit* pu = st ? sim.world().tryGet<ProgUnit>(e) : nullptr;
     const lg::PlayerProgress* p = pu ? lg::progressOf(st->perks, pu->player) : nullptr;
     if (!p) return base;
     return lg::evaluateStat(R_->defs, *p, stat, base, pu->slot, pu->bearer);
@@ -621,7 +611,7 @@ void Progression::modStat(Simulation& sim, Entity e, Stat s, Real& value) const 
     const int64_t id = libStat(s);
     if (!id) return;
     const ProgressionStore* st = store(sim);
-    const ProgUnit* pu = st ? st->find(e) : nullptr;
+    const ProgUnit* pu = st ? sim.world().tryGet<ProgUnit>(e) : nullptr;
     const lg::PlayerProgress* p = pu ? lg::progressOf(st->perks, pu->player) : nullptr;
     if (!p || p->mods.empty()) return;
     const UnitType& t = m_->rules().types[sim.world().get<Unit>(e).type];
@@ -653,14 +643,14 @@ Real Progression::damage(Simulation& sim, Entity target, Entity source, Real amo
     if (critical) *critical = false;
     const ProgressionStore* st = store(sim);
     if (!st || amount <= Real{}) return amount;
-    if (st->find(source)) {   // crits of the attacker
+    if (sim.world().tryGet<ProgUnit>(source)) {   // crits of the attacker
         const int64_t chance = statOf(sim, source, lg::perk_stat::CritChance, 0);
         if (chance > 0 && int64_t(sim.rng().below(1000)) < chance) {
             if (critical) *critical = true;
             amount = amount * statOf(sim, source, lg::perk_stat::CritDamage, R_->critDamageMilli) / 1000;
         }
     }
-    if (st->find(target)) {
+    if (sim.world().tryGet<ProgUnit>(target)) {
         const int64_t mul = statOf(sim, target, lg::perk_stat::IncomingDamage, 1000);
         if (mul != 1000) amount = mul <= 0 ? Real{} : amount * mul / 1000;
     }
@@ -669,7 +659,7 @@ Real Progression::damage(Simulation& sim, Entity target, Entity source, Real amo
 
 int16_t Progression::hitPayload(Simulation& sim, Entity source) const {
     const ProgressionStore* st = store(sim);
-    const ProgUnit* pu = st ? st->find(source) : nullptr;
+    const ProgUnit* pu = st ? sim.world().tryGet<ProgUnit>(source) : nullptr;
     const lg::PlayerProgress* p = pu ? lg::progressOf(st->perks, pu->player) : nullptr;
     if (!p) return -1;
     // the first owned perk (occurrence order) with an on-hit payload that reaches this unit (everyNth: on that shot)
@@ -693,7 +683,7 @@ const projectile::ProjectileFlight* Progression::variantFlight(int weapon) const
 
 void Progression::beforeShot(Simulation& sim, Projectile& pr) const {
     const ProgressionStore* st = store(sim);
-    const ProgUnit* pu = st ? st->find(pr.source) : nullptr;
+    const ProgUnit* pu = st ? sim.world().tryGet<ProgUnit>(pr.source) : nullptr;
     const lg::PlayerProgress* p = pu ? lg::progressOf(st->perks, pu->player) : nullptr;
     if (!p || p->mods.empty() || pr.weapon < 0) return;
     std::vector<lg::StatStep> steps;
@@ -718,7 +708,7 @@ void Progression::afterShot(Simulation& sim, Projectile& pr) const {
     if (v < 0 || size_t(v) >= R_->variants.size() || !pr.program.enabled) return;
     const ProgFlightVariant& fv = R_->variants[size_t(v)];
     const ProgressionStore* st = store(sim);
-    const ProgUnit* pu = st ? st->find(pr.source) : nullptr;
+    const ProgUnit* pu = st ? sim.world().tryGet<ProgUnit>(pr.source) : nullptr;
     const lg::PlayerProgress* p = pu ? lg::progressOf(st->perks, pu->player) : nullptr;
     if (!p || pr.program.remaining.size() != fv.flight.modifiers.size()) return;
     // ricochet / fly-through counts grow with the number of times the perk was taken
@@ -736,12 +726,12 @@ void Progression::afterShot(Simulation& sim, Projectile& pr) const {
 void Progression::onShot(Simulation& sim, Entity firer) {
     if (!R_->anyNth) return;
     ProgressionStore* st = store(sim);
-    if (ProgUnit* pu = st ? st->find(firer) : nullptr) ++pu->shots;
+    if (ProgUnit* pu = st ? sim.world().tryGet<ProgUnit>(firer) : nullptr) ++pu->shots;
 }
 
 int Progression::fireCount(Simulation& sim, Entity firer) const {
     const ProgressionStore* st = store(sim);
-    if (!st || !st->find(firer)) return 1;
+    if (!st || !sim.world().tryGet<ProgUnit>(firer)) return 1;
     const int64_t n = statOf(sim, firer, lg::perk_stat::FireCount, 1000);   // milli bullets, like every stat
     return int(std::clamp<int64_t>(n / 1000, 1, 8));
 }
@@ -763,30 +753,49 @@ void Progression::hash(Simulation& sim, Hasher& h) const {
     h.u64(lg::progressionHash(st->perks));
     h.u64(lg::progressionHash(st->pickups));
     h.u64(lg::progressionHash(st->summons));
-    h.u32(uint32_t(st->units.size()));
-    for (auto& u : st->units) { h.u64(u.entity); h.u32(u.player); h.i32(u.slot); h.u32(u.bearer); if (R_->anyNth) h.u32(u.shots); }
-    for (auto m : st->magnet) h.u32(m);
-    for (auto k : st->kills) h.i64(k);
+    const World& cw = sim.world();
+    const auto pus = entitiesByPacked<ProgUnit>(cw);
+    h.u32(uint32_t(pus.size()));
+    for (Entity e : pus) { const ProgUnit& u = *cw.tryGetConst<ProgUnit>(e); h.u64(e.packed()); h.u32(u.player); h.i32(u.slot); h.u32(u.bearer); if (R_->anyNth) h.u32(u.shots); }
+    for (size_t s = 0; s < sideCount<SideProgression>(cw); ++s) h.u32(sideOf<SideProgression>(cw, s).magnet);
+    for (size_t s = 0; s < sideCount<SideProgression>(cw); ++s) h.i64(sideOf<SideProgression>(cw, s).kills);
     h.u32(uint32_t(st->orbQueue.size()));
     for (auto& o : st->orbQueue) { h.i64(o.owner); h.i64(o.value); h.v3(o.position); }
 }
 
-void io(Archive& a, ProgUnit& u) { a(u.entity, u.player, u.slot, u.bearer); }
+namespace {
+struct ProgUnitRow { uint64_t entity = 0; ProgUnit unit; };   // save stream row: packed handle + component
+void io(Archive& a, ProgUnitRow& r) { a(r.entity, r.unit.player, r.unit.slot, r.unit.bearer); }
+} // namespace
 
 void Progression::io(Simulation& sim, Archive& a) {
     ProgressionStore* st = store(sim);
     if (!st) { a.fail(); return; }
-    a(st->perks, st->pickups, st->summons, st->units, st->magnet, st->kills);
+    World& w = sim.world();
+    // magnet / kills are SideProgression components (ECS-only E1.5); the stream keeps the former slot-ordered lists
+    auto magnet = gatherSides(w, &SideProgression::magnet);
+    auto kills = gatherSides(w, &SideProgression::kills);
+    // progression units are ProgUnit components (ECS-only E2.3); the stream keeps the packed-sorted list
+    std::vector<ProgUnitRow> units;
+    if (a.writing()) for (Entity e : entitiesByPacked<ProgUnit>(w)) units.push_back({e.packed(), w.get<ProgUnit>(e)});
+    a(st->perks, st->pickups, st->summons, units, magnet, kills);
     uint32_t n = uint32_t(st->orbQueue.size());
     a(n);
     if (!a.writing()) { if (n > lg::kPickupMaxSpawns) { a.fail(); return; } st->orbQueue.resize(n); }
     for (auto& o : st->orbQueue) a(o.owner, o.value, o.position);
-    if (R_->anyNth) for (auto& u : st->units) a(u.shots);   // everyNth counters (games without such perks: not saved)
+    if (R_->anyNth) for (auto& u : units) a(u.unit.shots);   // everyNth counters (games without such perks: not saved)
     if (!a.writing()) {
         const size_t slots = sim.players().size() + 1;
-        bool sorted = std::is_sorted(st->units.begin(), st->units.end(), [](const ProgUnit& x, const ProgUnit& y) { return x.entity < y.entity; });
+        bool sorted = std::is_sorted(units.begin(), units.end(), [](const ProgUnitRow& x, const ProgUnitRow& y) { return x.entity < y.entity; });
+        for (Entity e : entitiesByPacked<ProgUnit>(w)) w.remove<ProgUnit>(e);
+        for (auto& r : units) {
+            const Entity e = Entity::fromPacked(r.entity);
+            if (!w.alive(e) || w.has<ProgUnit>(e)) { sorted = false; break; }
+            w.add<ProgUnit>(e, r.unit);
+        }
         if (!lg::valid(st->perks) || !lg::valid(st->pickups) || !lg::valid(st->summons) || !sorted ||
-            st->magnet.size() != slots || st->kills.size() != slots) a.fail();
+            magnet.size() != slots || kills.size() != slots || !scatterSides(w, std::move(magnet), &SideProgression::magnet) ||
+            !scatterSides(w, std::move(kills), &SideProgression::kills)) a.fail();
     }
 }
 
