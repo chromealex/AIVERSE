@@ -73,3 +73,17 @@ froze frame 31 plus exactly 300 subsequent frames with 301/301 GPU samples.
 Next: validate a moving multi-cell route and repeat the first-view investigation under controlled startup
 conditions. Measure overhead on target devices. Complete the planned Studio, replay, experiment and device
 stages. CI, merged-tree Mac quick gate, hosted preview, non-Metal and non-Mac targets NOT RUN. No main merge.
+
+### Repeatable multi-cell route
+
+Follow-up on f460f7297e (same runtime and tools as c5afe4f0f929516634085b1d3c680c921b2e4e39).
+Two standalone client runs on the same template, settings above, separate fresh trace files,
+AIVERSE_EXIT_AFTER_FRAMES=390, AIVERSE_PULSE_THRESHOLD_MS=0, AIVERSE_PULSE_GPU=1 and
+AIVERSE_CAM_FLY='9,9,24,45,0>44,40,15,28,270@310'. This uses the existing programmatic client camera tour.
+Called tools.pulse.analyze.analyze with cell_size=8. Both runs had 361 measured intervals with 361 poses
+and 361 matched Metal samples. Ten distinct cells, six heading sectors and 17 observed cell/direction
+groups per run. p95 was 8.780375 and 9.073667 ms, peaks 24.639125 and 15.612083 ms.
+With limit 20 and cellSize 8, pulse_hotspots, pulse_situations and pulse_compare via standalone aiversemcp
+matched the offline arrays and comparison object. sameObservedMix was true. The slowest frame differed
+between passes. No stable location-specific regression inferred. Next investigate cold start independently
+and complete the pending workspace, overhead and device checks.
