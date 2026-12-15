@@ -217,6 +217,14 @@ made the click 44 ms late on the first Mac run); `AudioEncoder::primingFrames()`
 audio edit list (`elst`, media time = priming) that players, ffmpeg and `VideoFrameReader` honour. Mac run (main
 88a54743, before the edit list): videotoolbox/h264 + audiotoolbox/aac, 60 pictures, .mp4, min PSNR 34.2 dB.
 
+Android recording reads the encoder delay if the codec reports one. On Android API 35,
+`c2.android.aac.encoder` reported no delay and the recorded click arrived 2048 samples late.
+The fallback is limited to this encoder. Other unidentified encoders keep their previous behavior.
+The mixer trims the track edit across decoded blocks before delivering PCM to a voice. An instant
+replay retains the AAC packet containing the cut and uses an edit to start at the first picture.
+The platform regression compares the decoded click and flash in both the file and the mixer,
+including a saved replay starting on a click.
+
 ## Platform decoders and cameras (stage V3)
 
 `createVideoDecoder(track)` now tries the system codec first: `videotoolbox` (macOS/iOS, also AAC through

@@ -11,6 +11,7 @@
 #include "engine/video/ClipRecorder.h"
 #include "engine/video/Mp4.h"
 #include "engine/video/VideoFrameReader.h"
+#include "engine/video/VideoPlayer.h"
 
 #include <chrono>
 #include <cmath>
@@ -422,6 +423,57 @@ void testReplay(const fs::path& dir) {
     }
 }
 
+double firstMixedClick(const std::string& path) {
+    VideoPlayer player;
+    VideoPlayer::Options options;
+    options.threaded = false;
+    AudioBlock mix;
+    if (!player.open(path, options) || !player.readAllAudio(mix) || !mix.sampleRate) return -1;
+    for (size_t i = 0; i < mix.frames(); ++i)
+        if (mix.samples[i * mix.channels] > 0.5f) return double(i) / mix.sampleRate;
+    return -1;
+}
+
+// Save after the first keyframe has left the ring. At 48 kHz, one second
+// cuts an AAC packet between samples. A click on that boundary must survive.
+void testPlatformReplay(const fs::path& dir) {
+    ClipConfig c;
+    c.replaySeconds = 2;
+    c.sampleRate = 48000;
+    c.channels = 2;
+    c.fps = 30;
+    c.threaded = false;
+    c.maxQueuedFrames = 1000;
+    ClipRecorder r;
+    CHECK(r.start(c));
+    std::vector<float> pcm;
+    for (int i = 0; i < 210; ++i) {
+        const auto t = int64_t(i) * 1000000 / 60;
+        sound(pcm, uint64_t(i) * 800, 800, 48000);
+        r.pushSound(pcm);
+        if (r.frameDue(t)) CHECK(r.pushFrame(320, 180, picture(320, 180, t, 30), t));
+        r.pump();
+    }
+    CHECK(r.saveReplay((dir / "replay").string()));
+    r.pump();
+    const auto rs = r.replayStatus();
+    r.stop();
+    CHECK(rs.ok && rs.saved == 1 && rs.frames > 0);
+    if (!rs.ok || !rs.frames) return;
+    double flash = -1;
+    {
+        VideoFrameReader rd;
+        CHECK(rd.open(rs.path));
+        VideoFrame f;
+        while (rd.next(f))
+            if (brightness(f) > 240) { flash = double(f.ptsUs) / 1e6; break; }
+    }
+    const double click = firstMixedClick(rs.path);
+    std::printf("  replay platform: %llu pictures, first flash %.3f s, first click %.3f s\n",
+                (unsigned long long)rs.frames, flash, click);
+    CHECK(flash >= 0 && click >= 0 && std::fabs(flash - click) <= 0.010);
+}
+
 // The platform encoders (VideoToolbox / MediaCodec / Media Foundation / WebCodecs) when this build has them: H.264 +
 // AAC in MP4, decoded back with the same platform's decoders; pictures close to what was handed over, flash and
 // click within 10 ms (the audio edit list hides the AAC encoder's priming). Skipped where only the built-in codecs exist.
@@ -491,6 +543,11 @@ void testPlatform(const fs::path& dir) {
     std::printf("  platform: min PSNR %.1f dB, flash at %.3f s, click at %.3f s\n", worstPsnr, flashSec, clickSec);
     CHECK(worstPsnr >= 30);
     CHECK(std::fabs(flashSec - 1.0) < 0.02);
+    // Verify the actual PCM for the game voice as well as the raw packet timestamps.
+    rd = VideoFrameReader{};
+    const double mixedClick = firstMixedClick(r.path);
+    std::printf("  platform: mixer click at %.3f s\n", mixedClick);
+    CHECK(mixedClick >= 0 && std::fabs(mixedClick - flashSec) <= 0.010);
     CHECK(clickSec >= 0 && std::fabs(clickSec - flashSec) <= 0.010);   // the edit list hides the encoder's priming
 }
 
@@ -556,6 +613,7 @@ int main(int argc, char** argv) {
     testDrops(dir);
     testSlowGame(dir);
     testPlatform(dir);
+    testPlatformReplay(dir);
     testReplay(dir);
     testReplaySoundBehind(dir);
     testErrors(dir);
