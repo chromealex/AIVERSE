@@ -322,6 +322,22 @@ It runs two fresh surveys. The pose job's update option cannot approve PULSE dat
 [Portable tests](../.github/workflows/pulse-portable.yml) cover Linux, Windows, the Android emulator and WebAssembly
 subsets. Performance and timer availability still require device measurements.
 
+### Check that GPU times belong to the right frames
+
+For a focused check on macOS or Linux, enable `AIVERSE_BUILD_TESTS` and
+`AIVERSE_PULSE_GPU_TESTS` in a dedicated CMake build. Build `aiverse_pulse_gl_device`
+and, on Linux with Vulkan enabled, `aiverse_pulse_vulkan_device`. Run
+`ctest --test-dir "$BUILD_ROOT" -V -R '^pulse_(gl|vulkan)_device$' --no-tests=error`.
+Each check reads a rendered pixel and verifies the identifiers of timed frames.
+GL queries may leave gaps. The Linux workflow requires software rendering, so its
+timings cannot serve as a hardware performance reference.
+
+On Apple Silicon with Xcode and a stopped iPhone simulator, run
+`AIVERSE_PULSE_IOS_METAL=1 python3 -I -B tests/pulse/ios_metal.py`. It compares
+Metal results with an independent subscriber, repeats with PULSE GPU timing off
+and shuts down the simulator it started. This command never installs an app on a
+physical device. The workload is an offscreen clear and copy, separate from gameplay.
+
 ### Measure callback overhead
 
 On macOS, [overhead.py](../tools/pulse/overhead.py) runs 1–12 blocks of off/on/on/off on one

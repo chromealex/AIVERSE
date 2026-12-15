@@ -354,6 +354,22 @@ python3 -I -B tools/pulse/baseline.py --verify "$BASE" \
 проверяют части системы на Linux, Windows, эмуляторе Android и в WebAssembly. Для оценки производительности и доступности
 таймеров нужны замеры на устройствах.
 
+### Как проверить привязку времени GPU к кадру
+
+Для отдельной сборки CMake на macOS или Linux включите `AIVERSE_BUILD_TESTS` и
+`AIVERSE_PULSE_GPU_TESTS`. Соберите `aiverse_pulse_gl_device`, а на Linux с Vulkan
+также `aiverse_pulse_vulkan_device`. Запустите
+`ctest --test-dir "$BUILD_ROOT" -V -R '^pulse_(gl|vulkan)_device$' --no-tests=error`.
+Каждый тест читает пиксель готового изображения и сверяет номера кадров с замерами.
+У GL бывают пропуски. В Linux CI используется программный рендеринг, поэтому
+результаты непригодны для оценки скорости видеокарты.
+
+На Mac с Apple Silicon, Xcode и остановленным симулятором iPhone выполните
+`AIVERSE_PULSE_IOS_METAL=1 python3 -I -B tests/pulse/ios_metal.py`. Тест сверит
+время Metal с независимым подписчиком, повторит опыт с отключёнными замерами GPU
+в PULSE и остановит запущенный им симулятор. На телефон ничего не устанавливается.
+Тест очищает и копирует текстуру вне экрана. Для оценки FPS нужен прогон игры.
+
 ### Измерение расходов на сбор данных
 
 На macOS [overhead.py](../../tools/pulse/overhead.py) выполняет от 1 до 12 блоков на одном
