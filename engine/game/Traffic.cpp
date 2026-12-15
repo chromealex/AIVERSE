@@ -129,7 +129,7 @@ template <class T> void insertSorted(std::vector<T>& v, T x) {
     v.insert(it, std::move(x));
 }
 // A type change for light props: no kEvUpgraded (the view swaps the look; nothing was upgraded)
-void showType(GameHost& m, Simulation& sim, Entity e, uint16_t type) {
+void showType(Simulation& sim, Entity e, uint16_t type) {
     World& w = sim.world();
     Unit& u = w.get<Unit>(e);
     if (u.type == type) return;
@@ -909,7 +909,7 @@ void Traffic::updateLights(Simulation& sim, TrafficStore& st) {
         const uint8_t s = uint8_t(light(sim, l.junction, tl::TrafficAxis(l.axis)));
         if (s == l.shown) continue;
         l.shown = s;
-        if (rules_.light[s] != UINT16_MAX) showType(*m_, sim, l.e, rules_.light[s]);
+        if (rules_.light[s] != UINT16_MAX) showType(sim, l.e, rules_.light[s]);
     }
 }
 
