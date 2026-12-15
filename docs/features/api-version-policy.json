@@ -1,0 +1,140 @@
+{
+  "schema": 1,
+  "id": "api-version-policy",
+  "owner": "build",
+  "changed_paths": [
+    "apps/editor/core/StudioPlugin.cpp",
+    "apps/studio-web/src/pluginHost.ts",
+    "apps/studio-web/src/pluginRuntime.ts",
+    "apps/studio-web/src/pluginSandbox.ts",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/tests/pluginRuntime.test.mjs",
+    "apps/studio-web/tests/pluginSandbox.test.mjs",
+    "tools/studio-plugins/manager.py",
+    "tests/studio_plugin_manager.py",
+    "tests/studio_plugins/loader_test.cpp",
+    "skills/workflow/aiverse-editor-extension/SKILL.md",
+    "docs/api-versioning.md",
+    "docs/handoff/studio-html5/plugin-extensions.md",
+    "docs/devlog/systems.json",
+    "docs/devlog/live/site.json",
+    "docs/agent-handoffs/api-version-policy-plugins.md",
+    "docs/features/api-version-policy.json",
+    "docs/evidence/api-version-policy-plugins.json",
+    "docs/evidence/api-version-policy-plugins.log.txt"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No entity or component property.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No authoring graph.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Manifest validation at load only.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Studio plugin compatibility and focused verification pending. Native game and Lua APIs are tracked by E4.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Internal plugin API change with no new visual surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-editor-extension"
+    ],
+    "mcp_tools": [
+      "studio_plugin_runtime"
+    ],
+    "studio_panels": [
+      "plugin_manager"
+    ],
+    "studio_methods": [
+      "studio.pluginRuntime",
+      "studio.pluginModule"
+    ]
+  },
+  "test_reports": []
+}

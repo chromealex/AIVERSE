@@ -7280,8 +7280,8 @@
           "target": "5.0.0",
           "title": "Одна версия API и правила устаревания",
           "titleEn": "One API version and deprecation rules",
-          "text": "Нативный API, Lua, операции MCP и плагины Studio получают общий номер версии. После 5.0 API меняется несовместимо только в мажорных версиях, а устаревшее сначала помечается предупреждением.",
-          "textEn": "The native API, Lua, MCP operations and Studio plugins share one version number. After 5.0 the API breaks only in major versions, and anything deprecated first shows a warning.",
+          "text": "Нативный API, Lua, операции MCP и плагины Studio получают общий номер версии. Плагины смогут указать минимальную версию API в манифесте. После 5.0 API меняется несовместимо только в мажорных версиях, а устаревшее сначала помечается предупреждением.",
+          "textEn": "The native API, Lua, MCP operations and Studio plugins share one version number. Plugins can declare a minimum API in their manifest. After 5.0 the API breaks only in major versions, and anything deprecated first shows a warning.",
           "date": "2026-12-15"
         },
         {
