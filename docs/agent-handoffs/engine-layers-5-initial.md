@@ -144,3 +144,20 @@ reported 123 warnings, zero errors. Partial feature audit passed 14 manifests.
 Next run the full merged quick suite and strict readiness checks. Other
 platforms are unverified on this branch. Do not mark the roadmap delivered
 until integration passes.
+
+### 2026-12-15 · combined candidate
+
+Integration commit a1d0b9127417ba198a21b91bf431396cf8435180 combined PULSE
+6059577f54 and layers fd7e8d3241. The Mac Debug quick build last reported
+96 percent before the build volume became unavailable. No CTest result
+from that build. The combined layer graph is empty and the compute catalog
+passed 204 entries. The partial audit passed 15 manifests. Strict readiness
+remains blocked by pending checks, roadmap inconsistencies and stale reports.
+GitHub Actions 49608276438 found 20 unlisted environment flags and stale
+docs/runtime-flags.md. Update tools/flags/runtime_flags.json and regenerate
+the reference. No runtime behavior or public operations change.
+
+bec94cae20 incorporates main through d9ffc3519f. Commit
+246c3f49202c0176f6408c229d0c69c9d9a7f988 incorporates the evidence and
+handoff from PULSE 4c560e0f49. Site validation passed 290 entries.
+Rerun the Mac gate on the synchronized candidate when the build volume returns.
