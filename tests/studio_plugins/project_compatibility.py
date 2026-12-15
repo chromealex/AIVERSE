@@ -93,6 +93,12 @@ def run(args, work, stack):
     cmake = project / 'CMakeLists.txt'
     original_links = 'target_link_libraries(harbor aiverse_fps AIVERSE::fps_bots AIVERSE::lib_battle_royale)'
     cmake.write_text(original_links)
+    inputs = project / 'input'
+    inputs.mkdir()
+    actions = inputs / 'actions.json'
+    bindings = inputs / 'player.json'
+    actions.write_text('{"version":1,"actions":[],"contexts":[{"name":"FPS","mappings":[]}]}')
+    bindings.write_text('{"version":1,"rebindings":[{"context":"FPS","id":3,"control":{"device":"keyboard","code":"A"}}]}')
     conflict = project / 'district.json'
     package(plugins, 'reviewer', 'trusted', '5.0')
     package(plugins, 'legacy', 'trusted', None)
@@ -181,7 +187,8 @@ def run(args, work, stack):
         until(lambda: controls()['checkbox'], 'reopen from Project panel')
 
     preview = call('project_migrate')
-    assert preview['dryRun'] and not preview['applied'] and len(preview['changes']) == 4
+    assert preview['dryRun'] and not preview['applied'] and len(preview['changes']) == 6
+    assert {c['file'] for c in preview['changes'] if c['step'] == 'input-context'} == {'input/actions.json', 'input/player.json'}
     assert json.loads(file.read_text())['format'] == 1
     conflict.write_text('{"royale":{},"lastStanding":{}}')
     if args.studio:
@@ -196,6 +203,8 @@ def run(args, work, stack):
         failed = call('project_migrate', dryRun=False)
         assert failed['errors'] and not failed['applied']
     assert cmake.read_text() == original_links and json.loads(file.read_text())['format'] == 1
+    assert json.loads(actions.read_text())['contexts'][0]['name'] == 'FPS'
+    assert json.loads(bindings.read_text())['rebindings'][0]['context'] == 'FPS'
     conflict.unlink()
     if args.studio:
         controls('review')
@@ -212,6 +221,8 @@ def run(args, work, stack):
         assert call('project_migrate', dryRun=False)['applied']
     assert json.loads(file.read_text())['format'] == 5
     assert cmake.read_text() == 'target_link_libraries(harbor aiverse_actor AIVERSE::combatant_bots AIVERSE::lib_last_standing)'
+    assert json.loads(actions.read_text())['contexts'][0]['name'] == 'Character'
+    assert json.loads(bindings.read_text())['rebindings'][0]['context'] == 'Character'
     assert call('project_migrate')['changes'] == []
     print('PASS migration preview, conflict without writes, confirmed update and idempotence')
 

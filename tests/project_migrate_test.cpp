@@ -178,6 +178,51 @@ aiverse_native_use_libraries(game last-standing)
 )cmake");
     CHECK(migrate::reviewProject(aliases, "5.0.0").edits.empty());
 
+    // InputFlow v1 assets and project-local profiles, with the original layout intact.
+    const auto input = root / "legacy-input";
+    const auto actions = input / "input/actions.json";
+    const auto profile = input / "input/profiles/player.json";
+    put(input / "game.json", R"({"name":"Controller"})");
+    put(input / "Controller.aiverse", R"({"format":1})");
+    const std::string before = R"json({"version":1,"actions":[{"name":"FPS","type":"bool"}],
+ "contexts":[ // "name":"FPS" }
+  {"name" : "FPS","mappings":[]},
+  {"mappings":[],"name":"RTS.Gameplay"},
+  {"name":"RTS.TopDown","mappings":[]},
+  {"name":"RTS.TopDownAbilities","mappings":[]},
+  {"name":"MyRTS.Gameplay","mappings":[]}]})json";
+    const std::string after = R"json({"version":1,"actions":[{"name":"FPS","type":"bool"}],
+ "contexts":[ // "name":"FPS" }
+  {"name" : "Character","mappings":[]},
+  {"mappings":[],"name":"Units.Gameplay"},
+  {"name":"Units.DirectControl","mappings":[]},
+  {"name":"Units.DirectControlAbilities","mappings":[]},
+  {"name":"MyRTS.Gameplay","mappings":[]}]})json";
+    const std::string binds = R"({"version":1,"rebindings":[{"context":"RTS.TopDown","id":3,"control":{"device":"keyboard","code":"A"}}],"haptics":{"strength":0.50}})";
+    put(input / "unrelated.json", before);
+    put(input / "input/future.json", R"({"version":9,"actions":[],"contexts":[{"name":"FPS"}]})");
+    put(actions, before);
+    put(profile, binds);
+    const auto review = migrate::reviewProject(input, "5.0.0");
+    CHECK(review.report.errors.empty() && review.edits.size() == 3 && review.report.changes.size() == 3);
+    CHECK(slurp(actions) == before && slurp(profile) == binds);
+    put(actions, R"({"version":1,"actions":[],"contexts":[{"name":"Character","mappings":[]},{"name":"FPS","mappings":[]}]})");
+    const auto names = migrate::migrateProject(input, false, "5.0.0");
+    CHECK(!names.applied && !names.errors.empty() && names.errors.front().find("duplicate context") != std::string::npos);
+    CHECK(migrate::projectFormat(input) == 4 && slurp(profile) == binds);
+    put(actions, before);
+    put(profile, R"({"version":1,"rebindings":[{"context":"RTS.TopDown","id":3,"control":{"device":"keyboard","code":"A"}},
+        {"context":"Units.DirectControl","id":3,"control":{"device":"keyboard","code":"B"}}]})");
+    const auto ids = migrate::migrateProject(input, false, "5.0.0");
+    CHECK(!ids.applied && !ids.errors.empty() && ids.errors.front().find("duplicate rebinding") != std::string::npos);
+    CHECK(slurp(actions) == before && migrate::projectFormat(input) == 4);
+    put(profile, binds);
+    CHECK(migrate::migrateProject(input, false, "5.0.0").applied);
+    CHECK(slurp(actions) == after && slurp(input / "unrelated.json") == before);
+    CHECK(slurp(profile) == R"({"version":1,"rebindings":[{"context":"Units.DirectControl","id":3,"control":{"device":"keyboard","code":"A"}}],"haptics":{"strength":0.50}})");
+    CHECK(slurp(input / "input/future.json") == R"({"version":9,"actions":[],"contexts":[{"name":"FPS"}]})");
+    CHECK(migrate::reviewProject(input, "5.0.0").edits.empty());
+
     // ---- a project without a project file gets one
     const fs::path bare = root / "bare";
     put(bare / "game.json", R"({"name": "Bare: Game"})");

@@ -71,6 +71,7 @@ Studio reloads the project on success. Use a project copy for installed template
 | `map-royale` | top-level map or rules key `"royale"` → `"lastStanding"` |
 | `actor-royale` | rules block `actor.royale` → `actor.lastStanding` |
 | `actor-mode` | value `battleRoyale` → `lastStanding` in `actor.mode` |
+| `input-context` | version 1 InputFlow asset context names and profile rebinding contexts in the project’s `input/` directory |
 | `native-target` | retired CMake link names and package IDs in `CMakeLists.txt` and `*.cmake`, listed below |
 | `project-file` | project file `"format"` -> 5 and `"engine"` -> the engine version; creates `<name>.aiverse` when missing |
 
@@ -78,6 +79,14 @@ If a project already carries format 5 from an earlier development build, rerun
 `aiversebuild --project <dir> --migrate --dry-run` to check for additional renames.
 Generate another preview after resolving conflicting map or rules keys, including
 a block defined both at the top level and under `actor`.
+
+InputFlow uses its existing context names. `FPS` becomes `Character`, `RTS.TopDown`
+becomes `Units.DirectControl`, `RTS.TopDownAbilities` becomes `Units.DirectControlAbilities`,
+and other `RTS.` prefixes become `Units.`. Only `contexts[].name` and `rebindings[].context`
+are updated. Action names, mapping IDs, controls, haptics and external player profiles
+stay unchanged. Resolve duplicate contexts or duplicate binding IDs in the same
+context before applying the migration. The existing InputFlow loader checks the
+converted names during preview.
 
 | Previous link name | Current link name |
 |---|---|

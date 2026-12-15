@@ -2,6 +2,7 @@
 
 #include "engine/core/ApiVersion.h"
 #include "engine/data/Json.h"
+#include "engine/platform/EnhancedInputConfig.h"
 
 #include <algorithm>
 #include <cctype>
@@ -305,9 +306,8 @@ size_t memberValue(const std::string& text, const std::string& name) {
     return std::string::npos;
 }
 
-void migrateActor(std::string& text, const std::string& file, MigrationReport& rep) {
-    const auto at = memberValue(text, "actor");
-    if (at == std::string::npos || at >= text.size() || text[at] != '{') return;
+size_t objectEnd(const std::string& text, size_t at) {
+    if (at >= text.size() || text[at] != '{') return std::string::npos;
     size_t end = at;
     int depth = 0;
     do {
@@ -320,7 +320,72 @@ void migrateActor(std::string& text, const std::string& file, MigrationReport& r
         if (!depth) break;
         end = skipBlank(text, end);
     } while (end < text.size());
-    if (depth) { rep.errors.push_back(file + ": unterminated actor block"); return; }
+    return depth ? std::string::npos : end;
+}
+
+// Share InputFlow's version checks, canonical names and conflict detection.
+// Only splice the affected string literals to preserve comments and controls.
+void migrateInput(std::string& text, const std::string& file, MigrationReport& rep) {
+    namespace input = platform::enhanced_config;
+    Json doc;
+    try { doc = Json::parse(text); }
+    catch (const std::exception&) {
+        rep.errors.push_back(file + ": cannot parse input data");
+        return;
+    }
+    const bool asset = doc.has("contexts") && doc.has("actions");
+    if (doc.getInt("version") != 1 || (!asset && !doc.has("rebindings"))) return;
+    const std::string array = asset ? "contexts" : "rebindings";
+    const std::string key = asset ? "name" : "context";
+    const auto& entries = doc[array].items();
+    if (std::none_of(entries.begin(), entries.end(), [&](const Json& item) {
+            const auto name = item.getStr(key);
+            return name != input::canonicalContextName(name);
+        })) return;
+
+    std::string error;
+    input::Asset actions;
+    input::Profile profile;
+    if (!(asset ? input::readAsset(doc, actions, &error) : input::readProfile(doc, profile, &error))) {
+        rep.errors.push_back(file + ": " + error);
+        return;
+    }
+    auto unique = [](const Json& obj, const std::string& field) {
+        return std::count_if(obj.members().begin(), obj.members().end(),
+            [&](const auto& member) { return member.first == field; }) == 1;
+    };
+    auto ambiguous = [&]() { rep.errors.push_back(file + ": ambiguous input field in " + array); };
+    size_t at = memberValue(text, array);
+    if (!unique(doc, array) || at >= text.size() || text[at] != '[') return ambiguous();
+    size_t cursor = 0, count = 0;
+    std::string updated;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        if (at >= text.size() || text[at] != (i ? ',' : '[')) return ambiguous();
+        at = skipBlank(text, at+1);
+        const auto end = objectEnd(text, at);
+        if (end == std::string::npos || !unique(entries[i], key)) return ambiguous();
+        const auto& canonical = asset ? actions.contexts[i].context.name : profile.rebindings[i].context;
+        if (canonical != entries[i].getStr(key)) {
+            const auto offset = memberValue(text.substr(at, end-at), key);
+            if (offset >= end-at || text[at+offset] != '"') return ambiguous();
+            updated.append(text, cursor, at+offset-cursor);
+            updated += Json::string(canonical).dump();
+            cursor = stringEnd(text, at+offset);
+            ++count;
+        }
+        at = skipBlank(text, end);
+    }
+    updated.append(text, cursor);
+    text.swap(updated);
+    rep.changes.push_back({"input-context", file, "InputFlow " + array + ": update " +
+                           std::to_string(count) + " legacy context name(s)"});
+}
+
+void migrateActor(std::string& text, const std::string& file, MigrationReport& rep) {
+    const auto at = memberValue(text, "actor");
+    if (at >= text.size() || text[at] != '{') return;
+    const auto end = objectEnd(text, at);
+    if (end == std::string::npos) { rep.errors.push_back(file + ": unterminated actor block"); return; }
     std::string actor = text.substr(at, end-at);
     const bool old = memberValue(actor, "royale") != std::string::npos;
     const bool current = memberValue(actor, "lastStanding") != std::string::npos;
@@ -407,6 +472,17 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
         std::string text;
         if (!readText(p, text)) {
             rep.errors.push_back("Cannot read " + rel(root, p));
+            continue;
+        }
+        if (json && *p.lexically_relative(root).begin() == "input") {
+            if (text.find("\"contexts\"") != std::string::npos || text.find("\"rebindings\"") != std::string::npos) {
+                std::string next = text;
+                migrateInput(next, rel(root, p), rep);
+                if (next != text) {
+                    originals.emplace(p, std::move(text));
+                    edits.emplace(p, std::move(next));
+                }
+            }
             continue;
         }
         if (json && !topDownSeen && text.find("\"topDown\"") != std::string::npos) topDownSeen = true;
