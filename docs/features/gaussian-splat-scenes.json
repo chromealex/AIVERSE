@@ -3,6 +3,9 @@
   "id": "gaussian-splat-scenes",
   "owner": "render",
   "changed_paths": [
+    "docs/agent-handoffs/gaussian-splat-scenes-g6e-placement-first-run.md",
+    "docs/evidence/gaussian-splat-scenes-g6e-placement.json",
+    "docs/evidence/gaussian-splat-scenes-g6e-placement.log.txt",
     "docs/evidence/gaussian-splat-scenes-g8-metal.json",
     "docs/evidence/gaussian-splat-scenes-g8-metal.log.txt",
     "docs/evidence/gaussian-splat-scenes-g8-metal.png",
@@ -206,7 +209,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "G6e local and world proxy output for Box3D and NAV, invalidation of stale selection, filtering mobile objects and comparing every garden vertex against expected map coordinates. Earlier reports are historical.",
+      "note": "Initial G6e combined run failed the compute catalog check. Register the per-placement control exemption and repeat verification.",
       "evidence": [
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
         "docs/evidence/gaussian-splat-scenes-g6d-light.json",
