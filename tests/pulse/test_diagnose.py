@@ -146,9 +146,11 @@ class Diagnosis(unittest.TestCase):
         def run(*extra):
             return subprocess.run([sys.executable, "-I", "-B", str(TOOL), "--capture", str(self.capture),
                                    "--project", str(self.project), *extra], text=True, capture_output=True)
-        success = run("--frame", "4", "--fps", "60")
+        success = run("--frame", "4", "--fps", "60", "--cell-size", "4")
         self.assertEqual(success.returncode, 0)
         self.assertEqual(json.loads(success.stdout)["frame"], 4)
+        self.assertEqual(json.loads(success.stdout)["location"]["cell"], [1, 1, -1])
+        self.assertEqual(run("--cell-size", "0").returncode, 2)
         self.assertNotIn(str(self.root), success.stdout)
         self.assertNotIn("hidden", success.stdout)
         fail = run("--frame", str(self.root))

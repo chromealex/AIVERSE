@@ -42,7 +42,7 @@ per-tick detail or compute twin selection. A 4.2 capture may lack these observat
    corresponding lane-NN.jsonl and confirm captureSha256 before quoting the worst frame. Compare two
    matching device surveys with regression.py. Treat exit 2 as incomparable, never a pass.
 9. Run `python3 -I -B tools/pulse/diagnose.py --capture "$AIVERSE_PULSE_CAPTURE" --project "$PROJECT" --engine .`
-   for a trusted local project. Add --frame ID and --fps N to investigate a particular incident.
+   for a trusted local project. Match --frame ID, --fps N and --cell-size N to Studio or the MCP query.
    Check identity.status, inBudgetPeers, sourceIncreases, sourceMs and sourceHints. Match the source revision
    separately. Report unresolved labels. Inspect waits.platformMs alongside threadOffCpuMs, which includes
    preemption and sleep. A missing clock is unknown. All nested timings can overlap.

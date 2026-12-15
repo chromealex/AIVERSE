@@ -97,8 +97,9 @@ def _capture(path):
 
 
 # GPU-TWIN: exempt — bounded offline trace and local source inspection.
-def diagnose(capture, project, *, engine=None, frame=None, fps=60):
-    if type(fps) is not int or not 1 <= fps <= 1000:
+def diagnose(capture, project, *, engine=None, frame=None, fps=60, cell_size=16):
+    if (type(fps) is not int or not 1 <= fps <= 1000
+            or type(cell_size) is not int or not 1 <= cell_size <= 100000):
         raise ValueError
     raw = _capture(capture)
     budget = 1000 / fps
@@ -109,7 +110,7 @@ def diagnose(capture, project, *, engine=None, frame=None, fps=60):
         samples, _ = analyze._read(io.BytesIO(raw))
         frame = analyze._metrics(samples, budget)["worstFrame"]
         del samples
-    report = analyze.analyze(io.BytesIO(raw), view="frame", frame=frame, budget_ms=budget, limit=64)
+    report = analyze.analyze(io.BytesIO(raw), view="frame", frame=frame, budget_ms=budget, cell_size=cell_size, limit=64)
     sample, peers = report["frame"], report["contrast"]
     ctx, gpu = sample["ctx"], sample["gpu"]
     probes = sample.get("diagnostics", {})
@@ -160,11 +161,12 @@ def main():
     parser.add_argument("--engine", type=Path)
     parser.add_argument("--frame", type=int)
     parser.add_argument("--fps", type=int, default=60)
+    parser.add_argument("--cell-size", type=int, default=16, help="match Studio and MCP camera buckets")
     try:
         print(json.dumps(diagnose(**vars(parser.parse_args())), allow_nan=False, separators=(",", ":")))
         return 0
     except (OSError, ValueError, RuntimeError, ArithmeticError, KeyError, TypeError):
-        print("PULSE diagnosis unavailable. Check capture, frame, FPS and selected roots.", file=sys.stderr)
+        print("PULSE diagnosis unavailable. Check capture, frame, FPS, cell size and selected roots.", file=sys.stderr)
         return 2
 
 

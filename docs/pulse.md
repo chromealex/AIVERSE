@@ -42,7 +42,7 @@ Diagnosis uses this default and accepts files of up to 16 MiB and 32,768 lines.
 python3 -I -B tools/pulse/analyze.py "$TRACE" --view hotspots --cell-size 8
 python3 -I -B tools/pulse/analyze.py "$TRACE" --view situations
 python3 -I -B tools/pulse/analyze.py "$TRACE" --frame "$FRAME_ID" --cell-size 8 --limit 20
-python3 -I -B tools/pulse/diagnose.py --capture "$TRACE" --project "$PROJECT" --frame "$FRAME_ID" --engine .
+python3 -I -B tools/pulse/diagnose.py --capture "$TRACE" --project "$PROJECT" --frame "$FRAME_ID" --engine . --cell-size 8
 ```
 
 ### Capture window and recovery
