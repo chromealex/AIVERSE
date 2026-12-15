@@ -10,6 +10,7 @@
 #include "GraphOps.h"
 #include "AiGraphOps.h"
 #include "FeatureGateOps.h"
+#include "PulseOps.h"
 #include "AnimationOps.h"
 #if AIVERSE_MOTION_DIRECTOR
 #include "MotionDirectorOps.h"
@@ -77,6 +78,7 @@ namespace aiverse::editor { void registerPhysisOps(Workspace&); }
 #include "NativeBuildOps.h"
 #include "Projects.h"
 #include "ProjectFile.h"
+#include "tools/migrate/ProjectMigrate.h"
 #include "ProjectFileEdits.h"
 #include "ProjectHistoryPersistence.h"
 #include <algorithm>
@@ -846,6 +848,7 @@ bool Workspace::openGame(const std::string& idOrDir, std::string* err) {
 
 void Workspace::registerCoreOps() {
     registerStudioPlayTools(*this);
+    registerPulseOps(*this, shellQuote);
     auto add = [this](const char* name, const char* desc, const char* sch, OpFn fn) {
         registerOp({name, desc, schema(sch), std::move(fn)});
     };
@@ -2138,7 +2141,6 @@ void Workspace::registerCoreOps() {
                     Json snap = Json::object();
                     snap.set("t", Json::number(int64_t(sim.tick() / sim.tickRate())));
                     Json ps_ = Json::array();
-                    auto& gs = mod.state(sim);
                     for (auto& pl : sim.players()) {
                         Json pj = Json::object();
                         int units = 0, structs = 0;
@@ -2205,6 +2207,23 @@ void Workspace::registerCoreOps() {
             }
             Json r = Json::object();
             r.set("files", arr);
+            return r;
+        });
+
+    // ---------------------------------------------------------------- project migration (build/project-migrate-5)
+    static_assert(kApiVersionMajor == 5, "project_migrate description names format 5: update it with the API major");
+    add("project_migrate", "Bring the open project to project format 5 (API 5.0, engine/core/ApiVersion.h): renames legacy names that 5.0 "
+        "removes (map \"royale\" -> \"lastStanding\", CMake target aiverse_fps -> aiverse_actor) and writes format 5 into "
+        "the project file. dryRun (default true) only reports the changes, file by file; notices list what cannot be converted "
+        "(4.x saves and replays). Same steps as `aiversebuild --migrate`. Reopen the project after applying.",
+        R"({"properties": {"dryRun": {"type": "boolean", "description": "report only, write nothing; default true"}}})",
+        [this, needProject](const Json& p) {
+            needProject();
+            const bool dry = p.has("dryRun") ? p.getBool("dryRun") : true;
+            const migrate::MigrationReport rep = migrate::migrateProject(project.dir, dry, engineVersion());
+            Json r = rep.toJson();
+            r.set("ok", Json::fromBool(rep.errors.empty()));
+            r.set("summary", str(rep.text()));
             return r;
         });
 
