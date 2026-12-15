@@ -161,3 +161,15 @@ bec94cae20 incorporates main through d9ffc3519f. Commit
 246c3f49202c0176f6408c229d0c69c9d9a7f988 incorporates the evidence and
 handoff from PULSE 4c560e0f49. Site validation passed 290 entries.
 Rerun the Mac gate on the synchronized candidate when the build volume returns.
+
+### 2026-12-15 · CI flag catalog repair
+
+9234f08c2facc496b37239988142bbf678b8f12f registers 12 PULSE flags and
+eight existing client flags in tools/flags/runtime_flags.json. Regenerated
+docs/runtime-flags.md. No reader or default changed. All three Layer
+dependencies commands passed locally with 383 flags and 0 problems, 0
+tier edges and 9 passing tests. See docs/evidence/engine-layers-5-integration.json
+and the adjacent log for the combined checks including 204 GPU entries,
+ECS, numeric mode, skills and site. This report covers static checks and
+the layer tests only. The Mac quick run and external platform checks are
+still required before merging. Next verify CI on the revised candidate.
