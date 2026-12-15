@@ -15,6 +15,8 @@
     "docs/editor-unification-handoff.md",
     "docs/evidence/liqua-lattice-f13-mac.json",
     "docs/evidence/liqua-lattice-f13-mac.log.txt",
+    "docs/evidence/liqua-smoke-f16-mac.json",
+    "docs/evidence/liqua-smoke-f16-mac.log.txt",
     "docs/evidence/liqua-studio-f15-mac.json",
     "docs/evidence/liqua-studio-f15-mac.log.txt",
     "docs/features/liqua-lattice-boltzmann.json",
@@ -38,22 +40,24 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "F16 conservative passive smoke on D3Q19 under verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bounded D3Q19 and passive smoke with no wall leakage, full Fixed mass conservation.",
+      "evidence": [
+        "docs/evidence/liqua-smoke-f16-mac.json"
+      ]
     },
     "architecture": {
       "status": "pass",
       "note": "No new ECS or numeric mode debt. Layer check found zero inversions.",
       "evidence": [
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "native_api": {
       "status": "pass",
       "note": "Both scalar modes and entity installation exercised in liqua_lattice.",
       "evidence": [
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "skill": {
@@ -61,14 +65,14 @@
       "note": "Updated aiverse-liqua. Catalog and strict audit passed.",
       "evidence": [
         "skills/world/aiverse-liqua/SKILL.md",
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "Standalone liqua_preview through a rebuilt MCP binary. Repeatable probe and rejected invalid input confirmed.",
+      "note": "Read-only pressure and smoke probes, conserved marker mass and rejected invalid seeds.",
       "evidence": [
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "studio": {
@@ -76,7 +80,7 @@
       "note": "Native StudioSession dispatch through the existing Liquids panel. Schema, read-only D3Q19 probe, FLIP set/get, undo, redo, save and reopen passed. No GUI capture.",
       "evidence": [
         "apps/studio-native/tests/StudioLiquaTests.cpp",
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "inspector": {
@@ -86,9 +90,9 @@
     },
     "persistence": {
       "status": "pass",
-      "note": "v1 continuation, access audit, rollback and truncated archive rejection passed.",
+      "note": "v1 migration, v2 smoke continuation, save/load, rollback and truncation checks passed.",
       "evidence": [
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "graphs": {
@@ -100,28 +104,28 @@
       "status": "pass",
       "note": "Recorded time and peak RSS for the narrow lattice fixture in the combined report. No full-game benchmark.",
       "evidence": [
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "platforms": {
       "status": "pass",
       "note": "Mac CPU and Metal passed. Vulkan and GLES compile only. Device coverage pending.",
       "evidence": [
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "dependencies": {
       "status": "pass",
       "note": "Shared compute twin catalog and layer checks passed with no new dependencies.",
       "evidence": [
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "headless": {
       "status": "pass",
       "note": "CPU and standalone MCP preview worked without a map edit or renderer.",
       "evidence": [
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "examples": {
@@ -130,14 +134,14 @@
       "evidence": [
         "docs/liqua.md",
         "tests/liqua_mcp.py",
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "tests": {
       "status": "pass",
       "note": "Five focused CTests, native StudioSession, standalone MCP, Metal in both modes, GLSL compilation and static audits.",
       "evidence": [
-        "docs/evidence/liqua-studio-f15-mac.json"
+        "docs/evidence/liqua-smoke-f16-mac.json"
       ]
     },
     "handoff": {
@@ -176,6 +180,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/liqua-studio-f15-mac.json"
+    "docs/evidence/liqua-smoke-f16-mac.json"
   ]
 }

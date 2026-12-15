@@ -202,3 +202,9 @@ from rejection in the second substep. See `docs/evidence/liqua-flip-f14-mac.json
 `engine/fluid/LiquaInstall.h` registers v4 and explicit v1–3 migrations.
 `liqua_flip` confirmed legacy PBF migration, selected FLIP continuation,
 rollback on refusal and recovery. No scratch in the archive. See `docs/evidence/liqua-studio-f15-mac.json`.
+
+### 2026-12-16 · LIQUA F16 · 5bf8b208d437c2a16ea4ea7763dda8eb431c4d25
+
+`engine/fluid/LiquaLatticeEcs.h` saves optional tracer mass in v2, reads v1
+as marker-free. Migration, replay continuation, truncated tail and rollback
+passed in the lattice test. See `docs/evidence/liqua-smoke-f16-mac.json`.

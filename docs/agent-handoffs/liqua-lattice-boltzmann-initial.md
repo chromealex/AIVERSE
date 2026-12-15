@@ -54,3 +54,21 @@ Strict readiness still reports existing roadmap mismatches and incomplete
 compute-gpu-twins checks. Add an optional passive smoke scalar transported by
 the D3Q19 velocity, wall containment, conserved mass, persistence and device
 parity. Leave AETHER gas ownership unchanged. No rendering. Tests pending.
+
+### 2026-12-16 · F16 · claude/project-thread-tf8bqe
+
+Plan 9aa4ccb2c7ac627fbb7a327fb1f3542ed59e4ba4. Implementation 5bf8b208d437c2a16ea4ea7763dda8eb431c4d25.
+The paths are recorded in `docs/features/liqua-lattice-boltzmann.json`.
+`engine/fluid/LiquaLattice.h` optionally advects and diffuses passive smoke with
+directed face fluxes. No gas chemistry or rendering. `GpuLiquaLattice.h` has the
+four-buffer tracer twin. The ECS v2 archive migrates v1 grids without a marker.
+
+An initial compile hit a duplicate local test variable. Renaming the archive
+writer fixed it. CPU checks verified smoke mass and a sealed partition for 97
+steps, save/load, rewind and truncated input. The Metal fixture compared every
+population and tracer value, bit-exact for 24 Fixed steps and below 2e-5 for
+six float steps. Real StudioSession and MCP probes reported preserved mass.
+The same narrow harnesses as F15 were rebuilt for the touched code. Commands
+and results in `docs/evidence/liqua-smoke-f16-mac.json` and `docs/evidence/liqua-smoke-f16-mac.log.txt`. Five CTests passed. Vulkan and GLES shaders
+compiled. The device suites, full GUI, CI and full Mac run were not run here.
+Next validate non-Metal compute backends and platform budgets.
