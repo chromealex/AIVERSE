@@ -357,3 +357,15 @@ four matching captures. Compute catalog, layers, skills and partial compliance
 passed. Before the builds finished, main 0d03acf662 added the format 5
 migration library and project_migrate. Stopped the old runs and synchronized
 again to build against the current MCP and project reader.
+
+996efd4e4b7665e45dd2c5424911a25d7a79cae7 synchronized with the format 5
+reader. d6105d62df1aac6998a25ac8a051030a4f33af97 incorporated the site theme
+from ff137d8b2f while rebuilding. Release 19/19, static checks and site (291)
+passed in docs/evidence/pulse-5-main.json. Both guides, releases, roadmap
+and system pages and the four screenshots verified against the preview.
+The Mac quick run finished in 1142.98 seconds with only export_configure
+failing out of 987. Its game-only tree cannot include tools/migrate.
+The newly updated upstream 05b3d99f36 reproduces the error with both
+tools/migrate/ProjectMigrate.cpp and tools/speech/say.cpp in the upstream
+CMake configuration. Next guard those targets without changing editor
+or CLI behavior and rerun the full suite.
