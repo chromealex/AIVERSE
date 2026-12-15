@@ -47,3 +47,23 @@ The ordinary clip test permits built-in codecs on machines without a native
 encoder. Add an explicit mode requiring H.264 and AAC for clip and replay,
 exercise success and fallback, and check Windows x64 Media Foundation linkage.
 Keep native Windows playback unverified until the test runs on Windows.
+
+## Strict platform checks cb682bece8efe007c27d30c08642478a6a9f18a2
+
+tests/video/video_clip_test.cpp and docs/video.md add --require-mp4.
+The standard portable test still passes with a built-in encoder. The
+strict test rejects that fallback and inspects actual tracks and samples
+of both the clip and its rolling replay. docs/evidence/reel-strict-mp4.json
+records the three macOS runs, Windows linkage and the site check.
+
+The Mac test translation unit was compiled against the integration build's
+libraries with the same REEL sources. The negative control links a built-in
+only VideoCodec.cpp ahead of the archive. Native VideoToolbox/AudioToolbox
+passed 60 pictures, mixer click 1.000 s and 74 replay pictures with first
+flash and click at 0.000 s. The control passed normally and failed in strict
+mode as intended. No camera, microphone or personal media used.
+
+MinGW x64 GCC 16.2 compiled and linked the seven common video sources
+and both Windows codec files with -Wall -Wextra -Werror, MFPlat and ole32.
+Next run the strict test on Windows with Media Foundation enabled and
+repeat it on the target Android devices. No Windows execution claimed.
