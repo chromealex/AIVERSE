@@ -184,3 +184,12 @@ without changing diagnostics, progression lookup behavior or persistence.
 PULSE aee60945ea adds the interrupted Mac run note. The build volume
 returned with logs through 97 percent. Stopped the subsequent incremental
 build before tests to sync main f60abfa90b (ECS E3.6 through E3.8).
+
+### 2026-12-15 · unused progression helper
+
+277c4614242d088ce68a137f5d6c83c5b45c18e6 incorporates ECS E3.8.
+6b7532d564c0b9bc9d1d561528a51b6d5bcae86f removes six lines in
+engine/game/Progression.cpp. The standalone Clang syntax check using
+the aiverse_game compile flags with -Werror=unused-function passed.
+No changes to compiler diagnostics. The layer and runtime flag checks
+and partial compliance audit passed. Next rerun CI and the Mac quick suite.
