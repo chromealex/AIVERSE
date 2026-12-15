@@ -262,3 +262,105 @@ The builder enables the pressure-grid batch automatically. New particles receive
 zero gradients. Removal moves a particle and its matrix together. The GPU layout
 appends nine row-major coefficients after position and velocity. Scratch buffers
 are reused across ticks and remain outside save files.
+
+## F18 · shallow water via NEREID flood ports (5.0, native preview)
+
+The [NEREID flood grid](../engine/world/nereid/NereidFloodRouting.h) owns the
+ground heights, centimetre columns, signed velocities, obstructions, finite
+external reservoir and routing. A LIQUA volume supplies or draws from that
+same reservoir. Reuse the host's water bodies and flood ports. Do not run
+a separate PHYSIS flood model over those cells.
+
+During setup register the water, flood and LIQUA owners once, then add
+the bridge between the particle step and the existing routing step.
+
+```cpp
+namespace nw = aiverse::lib::nereid;
+nw::registerNereidWaterPersistence(sim);
+nw::registerNereidFloodPersistence(sim);
+aiverse::fluid::install(sim);
+aiverse::fluid::installLiquaFlood(sim);
+nw::addNereidFloodRoutingSystem(sim, "nereid.route", 50);
+aiverse::fluid::LiquaFloodLink inlet;
+inlet.volume = particles;
+inlet.x = 0;
+inlet.z = 0;
+inlet.lipCm = 50;
+sim.world().add<aiverse::fluid::LiquaFloodLink>(sim.world().create(), inlet);
+```
+
+See [the two-cell setup](../tests/fluid/liqua_nereid_test.cpp) for the matching
+inflow and outflow ports, terrain step, direction switch and replay. Configure
+the routing step duration to match the host tick. An inlet takes at most
+`maxIntake` liquid particles of material zero below the higher of the level
+and the inlet lip. Shared edges belong to the positive-side cell. Disabled
+or zoned volumes do not exchange. Avoid overlapping legacy sink links.
+For a nozzle set `release=true` and choose an outflow port. It emits at
+most one particle per tick above the cell centre using the last NEREID XZ
+velocity and `jetCmPerSec`. Keep that point in a clear region of the box.
+
+All flood ports draw from the same external store. Do not expect dedicated
+pairing, momentum or heat conservation. The exchange volume per particle
+is the cube of rest spacing rounded to the nearest millimetre (1–1000 mm).
+A whole column is `gridCm * gridCm * 1000` cubic millimetres. Smaller
+balances persist in `carryMm3` on each link. Keep the link alive and the
+spacing and grid size unchanged until its balance is settled. Particle
+birth and removal are committed in stable order on CPU. For GPU selection,
+pass a callback to `installLiquaFlood` that packs solver world positions
+as xyz triples, encodes `GpuLiquaFlood<Real>::classify` and reads uint
+flags before mutation. Returning false requests the CPU path. No default
+GPU scheduling, automatic maps, port authoring in Studio or MCP yet.
+
+## F19 · bounded marching cubes (5.0, native preview)
+
+Use `engine/fluid/LiquaMesh.h` with the existing particle solver and
+`render::MeshBuilder`. The output is a render snapshot. Build a fresh
+builder each frame and let the view own the uploaded mesh.
+
+```cpp
+using namespace aiverse::fluid;
+LiquaMeshGrid g{25,25,25,{-0.1f,-0.1f,-0.1f},0.05f,0.3f};
+const auto points = liquaMeshParticles(solver,0.12f,0.45f,0);
+LiquaMesh surface;
+aiverse::render::MeshBuilder builder;
+if (buildLiquaMesh(g,points,surface) && surface.append(builder,0xffeeeeffu) &&
+    !builder.empty()) {
+    // builder.upload(device) produces the standard render::Mesh.
+}
+```
+
+Grid dimensions count samples. Leave a ring below the isovalue around
+the liquid to close the surface. The particle adapter filters one material,
+with positions and radius in metres and velocity in metres per second.
+Stretch is measured in seconds per metre. Zero gives an isotropic compact
+cubic kernel. Motion lengthens its support along velocity by at most 2×.
+The weight is divided by that factor to preserve the integral. The normal
+follows the negative gradient. Neighbouring cells share one vertex per
+crossed grid edge. Alternating saddle faces always connect around each
+high corner, with no imported lookup tables.
+
+For the opt-in GPU path, initialize `GpuLiquaMesh` once. Upload
+`liquaMeshCases()` to a storage buffer once, then upload validated particles
+each frame. `liquaMeshNodes(g,count)` returns the required node count n,
+or zero on an invalid grid or excessive work. Bind five distinct buffers
+to `encode` during the frame, outside render passes.
+
+| Buffer | Elements |
+|---|---|
+| points | count × LiquaMeshParticle, minimum 16 bytes |
+| table | sizeof(liquaMeshCases()) bytes |
+| field | n × LiquaMeshSample |
+| vertices | 3n × LiquaMeshVertex |
+| triangles | n × LiquaMeshTriangles |
+
+Both density and extraction run on the device. Read vertices and triangles
+into `LiquaMesh::vertices` and `LiquaMesh::cells` after completion to use
+the same `append` path. Each cell starts with a triangle count followed by
+global index triples. See `tests/render/compute_gpu_liqua_mesh_fixture.h`
+for the actual dispatch. Never feed this float result back to simulation.
+
+This baseline examines every particle at every sample. Limits are 2–64
+samples per axis, 65536 particles and 2²⁵ sample-particle pairs. A view
+must handle refusal, for example by retaining the current splat renderer.
+Production binning, resident draws without readback, material routing,
+shadows, reflection and refraction integration and frame captures are open.

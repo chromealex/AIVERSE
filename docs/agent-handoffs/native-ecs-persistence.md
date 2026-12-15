@@ -215,3 +215,12 @@ passed in the lattice test. See `docs/evidence/liqua-smoke-f16-mac.json`.
 PBF, v4 retains FLIP and v5 serializes the affine flag and nine gradient values
 per APIC particle. The test in `tests/fluid/liqua_flip_test.cpp` confirms v3/v4
 migration and continuation from a mid-flight APIC save. See `docs/evidence/liqua-apic-f17-mac.json`.
+
+## LIQUA F18 · finite flood ports
+
+Optional `liqua.flood` v1 stores the volume entity, intake or return port
+coordinates, direction, enable flag, intake limits, nozzle velocity and
+residual cubic millimetres. The NEREID grid remains `nereid.flood` v2.
+`tests/fluid/liqua_nereid_test.cpp` resumes a partial transfer and compares
+checksums through the return path. Hosts without installLiquaFlood keep
+their existing component catalog.

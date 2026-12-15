@@ -17,6 +17,8 @@
     "docs/evidence/liqua-apic-f17-mac.log.txt",
     "docs/evidence/liqua-lattice-f13-mac.json",
     "docs/evidence/liqua-lattice-f13-mac.log.txt",
+    "docs/evidence/liqua-mesh-f19-mac.json",
+    "docs/evidence/liqua-mesh-f19-mac.log.txt",
     "docs/evidence/liqua-smoke-f16-mac.json",
     "docs/evidence/liqua-smoke-f16-mac.log.txt",
     "docs/evidence/liqua-studio-f15-mac.json",
@@ -143,7 +145,8 @@
       "status": "pass",
       "note": "Six focused CTests, native StudioSession, standalone MCP, Metal in both modes, GLSL compilation and static audits.",
       "evidence": [
-        "docs/evidence/liqua-apic-f17-mac.json"
+        "docs/evidence/liqua-apic-f17-mac.json",
+        "docs/evidence/liqua-mesh-f19-mac.json"
       ]
     },
     "handoff": {
@@ -182,6 +185,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/liqua-apic-f17-mac.json"
+    "docs/evidence/liqua-mesh-f19-mac.json"
   ]
 }

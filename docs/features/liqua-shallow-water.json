@@ -1,0 +1,157 @@
+{
+  "schema": 1,
+  "id": "liqua-shallow-water",
+  "owner": "liqua",
+  "changed_paths": [
+    "docs/agent-handoffs/liqua-shallow-water.md",
+    "docs/agent-handoffs/native-ecs-persistence.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/liqua.md",
+    "docs/devlog/systems.json",
+    "docs/evidence/liqua-mesh-f19-mac.json",
+    "docs/evidence/liqua-mesh-f19-mac.log.txt",
+    "docs/evidence/liqua-shallow-f18-mac.json",
+    "docs/evidence/liqua-shallow-f18-mac.log.txt",
+    "docs/features/liqua-shallow-water.json",
+    "docs/liqua.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/fluid/GpuLiquaFlood.h",
+    "engine/fluid/LiquaFlood.h",
+    "skills/world/aiverse-liqua/SKILL.md",
+    "tests/fluid/liqua_nereid_test.cpp",
+    "tests/render/compute_gpu_liqua_fixture.h",
+    "tests/render/compute_gpu_liqua_flood_fixture.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Bounded two-way port transfer with conserved cubic-millimetre ledger and GPU classification.",
+      "evidence": [
+        "tests/fluid/liqua_nereid_test.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "NEREID retains exclusive ownership of dynamic flood cell routing, ports and velocities.",
+      "evidence": [
+        "engine/fluid/LiquaFlood.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "installLiquaFlood, exchangeLiquaFlood and GpuLiquaFlood exercise the existing owners.",
+      "evidence": [
+        "tests/fluid/liqua_nereid_test.cpp"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-liqua native setup and exclusions.",
+      "evidence": [
+        "skills/world/aiverse-liqua/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "F18 is the native exchange stage. Authoring, device coverage and full-map timing remain open.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "F18 is the native exchange stage. Authoring, device coverage and full-map timing remain open.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "F18 is the native exchange stage. Authoring, device coverage and full-map timing remain open.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "liqua.flood v1, sub-column resume and continued checksum equality.",
+      "evidence": [
+        "tests/fluid/liqua_nereid_test.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "F18 is the native exchange stage. Authoring, device coverage and full-map timing remain open.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "F18 is the native exchange stage. Authoring, device coverage and full-map timing remain open.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "F18 is the native exchange stage. Authoring, device coverage and full-map timing remain open.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Reuses NEREID WaterFloodResource and the common RHI. Layer and twin audits passed.",
+      "evidence": [
+        "docs/evidence/liqua-shallow-f18-mac.log.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "A two-cell transfer and replay run via Simulation.",
+      "evidence": [
+        "tests/fluid/liqua_nereid_test.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Native setup and executable two-cell example.",
+      "evidence": [
+        "docs/liqua.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "CPU and Metal selection plus SPIR-V and GLES syntax. Actual non-Metal GPU tests pending.",
+      "evidence": [
+        "docs/evidence/liqua-shallow-f18-mac.json",
+        "docs/evidence/liqua-mesh-f19-mac.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "F18 implementation, evidence and remaining work.",
+      "evidence": [
+        "docs/agent-handoffs/liqua-shallow-water.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "API, units, lifecycle and limits.",
+      "evidence": [
+        "docs/liqua.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "This stage is a nonvisual adapter.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-liqua"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/liqua-mesh-f19-mac.json"
+  ]
+}
