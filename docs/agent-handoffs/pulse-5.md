@@ -40,3 +40,15 @@ from four bounded measurements. Existing MCP seven-tool registry audit passed be
 the change. Four reproduction harness tests passed. MinGW cross-compiler syntax checks
 passed for recorder, client and recovery. No Windows runtime result from that check.
 Next run the linked MCP pipeline, native Studio and hosted portable jobs on the branch.
+
+### Owner-thread accounting and repeatability
+
+9ac56300a5419fc5c6edf84f52b7e081ff560a5e adds engine/platform/ThreadCpuClock.h
+and instruments apps/client/ClientPulse.h. tools/pulse/analyze.py and tests/pulse/test_analysis.py
+distinguish off-CPU wall time from measured execution. It includes both sleeping and preemption.
+CMakeLists.txt registers additional suites. StudioSessionTests.cpp tracks the eighth operation.
+Passed the three standalone native checks and the MinGW recovery syntax check. The Python
+analysis, regression, survey, experiment, reproduction, baseline, source lookup and overhead
+suites passed 53 checks combined. Run 49553866757 passed hosted Linux, Windows and WASM
+subset checks on 4cd2cc5713. See docs/agent-handoffs/pulse-mobile-checks.md for mobile limits.
+Next validate the replay reader in the integrated client and execute cross-build comparisons.
