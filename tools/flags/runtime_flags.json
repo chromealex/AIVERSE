@@ -29,6 +29,10 @@
    "area": "engine/render",
    "summary": ""
   },
+  "AIVERSE_ASYNC_COMPUTE": {
+   "area": "apps/client",
+   "summary": ""
+  },
   "AIVERSE_AUDIO": {
    "area": "apps/actor",
    "summary": "off | null (audio thread without hardware, CI)"
@@ -185,6 +189,30 @@
    "area": "apps/client",
    "summary": ""
   },
+  "AIVERSE_CLIP": {
+   "area": "apps/client",
+   "summary": ""
+  },
+  "AIVERSE_CLIP_FPS": {
+   "area": "apps/client",
+   "summary": ""
+  },
+  "AIVERSE_CLIP_QUIT": {
+   "area": "apps/client",
+   "summary": ""
+  },
+  "AIVERSE_CLIP_REPLAY": {
+   "area": "apps/client",
+   "summary": ""
+  },
+  "AIVERSE_CLIP_SECONDS": {
+   "area": "apps/client",
+   "summary": ""
+  },
+  "AIVERSE_CLIP_WAIT_MATCH": {
+   "area": "apps/client",
+   "summary": ""
+  },
   "AIVERSE_CLOUDS": {
    "area": "engine/view",
    "summary": ""
@@ -232,6 +260,10 @@
   "AIVERSE_EAGER_SHADERS": {
    "area": "apps/client",
    "summary": ""
+  },
+  "AIVERSE_ECS_ACCESS_DISCOVERY": {
+   "area": "engine/sim",
+   "summary": "tools: file to append each system's real ECS reads/writes to (tools/ecs/declare_access.py)"
   },
   "AIVERSE_EDITOR_EAGER_MODELS": {
    "area": "apps/editor",
@@ -459,6 +491,10 @@
   },
   "AIVERSE_ICB_TRACE": {
    "area": "engine/gfx",
+   "summary": ""
+  },
+  "AIVERSE_INTRO": {
+   "area": "apps/client",
    "summary": ""
   },
   "AIVERSE_LANG": {
@@ -995,6 +1031,38 @@
   },
   "AIVERSE_PRISMA_VIEWPORT_GPU_TIMING": {
    "area": "apps/editor",
+   "summary": ""
+  },
+  "AIVERSE_PULSE_BASELINE": {
+   "area": "apps/editor",
+   "summary": ""
+  },
+  "AIVERSE_PULSE_CAPTURE": {
+   "area": "apps/client",
+   "summary": ""
+  },
+  "AIVERSE_PULSE_EXPERIMENT": {
+   "area": "apps/editor",
+   "summary": ""
+  },
+  "AIVERSE_PULSE_GPU": {
+   "area": "apps/client",
+   "summary": ""
+  },
+  "AIVERSE_PULSE_ROUTE": {
+   "area": "apps/client",
+   "summary": ""
+  },
+  "AIVERSE_PULSE_SURVEY": {
+   "area": "apps/editor",
+   "summary": ""
+  },
+  "AIVERSE_PULSE_TEST_CAPTURE": {
+   "area": "apps/studio-native",
+   "summary": ""
+  },
+  "AIVERSE_PULSE_THRESHOLD_MS": {
+   "area": "apps/client",
    "summary": ""
   },
   "AIVERSE_PYTHON": {
