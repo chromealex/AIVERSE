@@ -68,3 +68,14 @@ and pinned demos, all 1377 UI pages contain one theme control and one bootstrap
 before stylesheets. No private local paths found in 2967 scanned inputs including
 148 ZIP members. Real Chromium frames reviewed. No engine feature or format changes.
 Mac quick in progress. Next check exact registry differences and the squash gate.
+
+## 2026-12-15 readiness
+
+9ae856f41ff2c1fa1e10754869d23cc3ab321768 records site evidence and the final feature scope.
+`python3 tools/agents/check_feature.py docs/features/site-dark-theme.json --ready` and
+`python3 tools/agents/audit_compliance.py --base 5d29655ded --format json` each report
+203 errors. Standalone strict feature validation including Git provenance and exact
+changed path coverage passed. Compared diagnostics against the 202 roadmap errors from
+545f42b407 plus the engine-release-420 pending tests on 5d29655ded. Zero unapproved
+errors. No policy checks changed. Next finish unfiltered Mac quick on the exact squash
+and confirm Site deployment. Do not publish if quick fails or any new policy error appears.
