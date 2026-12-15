@@ -20,7 +20,7 @@ float in both numeric modes, and GPU twins are checked against the CPU reference
 | G5 | `SplatScene` component, map document, game client draw, MCP `splat_*`, Studio **Scans** window, skill `aiverse-splats`, demo `demos/splat-scene` | done (Linux client frame on Vulkan; Studio window typechecked, not captured) |
 | G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | depth, proxy, light done (Vulkan, GLES; Metal fixture passed) |
 | G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | static glTF/GLB import and guide implemented, crop by centre bounds, opacity cleanup, base alignment and scale implemented |
-| G8 | Example scene, web demo, Mac/Android measurements, devlog | planned |
+| G8 | Example scene, web demo, Mac/Android measurements, devlog | synthetic garden, offscreen Metal frame and measurement available. Android and web demo pending |
 
 ## Data model
 
@@ -365,6 +365,27 @@ The estimator keeps its existing CPU reference and GPU twin.
 
 Still open in G6: shadows of meshes on the scan, automatically aligning proxy
 instances with placed scans and verifying the ambient contribution in a game frame.
+
+## Timing the garden on Metal
+
+Use the Mac test configuration with `-DAIVERSE_SPATIUM_METAL_GPU_TESTS=ON`.
+From the repository root, point `BUILD_ROOT` to the configured build directory.
+
+```sh
+cmake --build "$BUILD_ROOT" --target aiverse_splat_gpu_metal
+mkdir -p "$BUILD_ROOT/captures"
+AIVERSE_SPLAT_GARDEN=demos/splat-scene/scans/garden.aspl \
+AIVERSE_SPLAT_CAPTURE="$BUILD_ROOT/captures" \
+"$BUILD_ROOT/aiverse_splat_gpu_metal"
+```
+
+The optional garden workload renders just the scan from a fixed camera at
+960×540. Each frame includes preparation, command encoding, submission and
+waiting for GPU completion. The fixture discards 10 warmup frames and reports
+the median and 95th percentile of 60 wall-clock samples. Loading, upload,
+readback and PNG encoding are outside the timer. The separate capture checks
+GPU usage and coverage before writing `splat-garden.png`. Use the workload to
+compare like builds and hardware. It does not measure game FPS or GPU time alone.
 
 ## Tests
 
