@@ -310,3 +310,57 @@ pass a callback to `installLiquaFlood` that packs solver world positions
 as xyz triples, encodes `GpuLiquaFlood<Real>::classify` and reads uint
 flags before mutation. Returning false requests the CPU path. No default
 GPU scheduling, automatic maps, port authoring in Studio or MCP yet.
+
+## F19 · bounded marching cubes (5.0, native preview)
+
+Use `engine/fluid/LiquaMesh.h` with the existing particle solver and
+`render::MeshBuilder`. The output is a render snapshot. Build a fresh
+builder each frame and let the view own the uploaded mesh.
+
+```cpp
+using namespace aiverse::fluid;
+LiquaMeshGrid g{25,25,25,{-0.1f,-0.1f,-0.1f},0.05f,0.3f};
+const auto points = liquaMeshParticles(solver,0.12f,0.45f,0);
+LiquaMesh surface;
+aiverse::render::MeshBuilder builder;
+if (buildLiquaMesh(g,points,surface) && surface.append(builder,0xffeeeeffu) &&
+    !builder.empty()) {
+    // builder.upload(device) produces the standard render::Mesh.
+}
+```
+
+Grid dimensions count samples. Leave a ring below the isovalue around
+the liquid to close the surface. The particle adapter filters one material,
+with positions and radius in metres and velocity in metres per second.
+Stretch is measured in seconds per metre. Zero gives an isotropic compact
+cubic kernel. Motion lengthens its support along velocity by at most 2×.
+The weight is divided by that factor to preserve the integral. The normal
+follows the negative gradient. Neighbouring cells share one vertex per
+crossed grid edge. Alternating saddle faces always connect around each
+high corner, with no imported lookup tables.
+
+For the opt-in GPU path, initialize `GpuLiquaMesh` once. Upload
+`liquaMeshCases()` to a storage buffer once, then upload validated particles
+each frame. `liquaMeshNodes(g,count)` returns the required node count n,
+or zero on an invalid grid or excessive work. Bind five distinct buffers
+to `encode` during the frame, outside render passes.
+
+| Buffer | Elements |
+|---|---|
+| points | count × LiquaMeshParticle, minimum 16 bytes |
+| table | sizeof(liquaMeshCases()) bytes |
+| field | n × LiquaMeshSample |
+| vertices | 3n × LiquaMeshVertex |
+| triangles | n × LiquaMeshTriangles |
+
+Both density and extraction run on the device. Read vertices and triangles
+into `LiquaMesh::vertices` and `LiquaMesh::cells` after completion to use
+the same `append` path. Each cell starts with a triangle count followed by
+global index triples. See `tests/render/compute_gpu_liqua_mesh_fixture.h`
+for the actual dispatch. Never feed this float result back to simulation.
+
+This baseline examines every particle at every sample. Limits are 2–64
+samples per axis, 65536 particles and 2²⁵ sample-particle pairs. A view
+must handle refusal, for example by retaining the current splat renderer.
+Production binning, resident draws without readback, material routing,
+shadows, reflection and refraction integration and frame captures are open.

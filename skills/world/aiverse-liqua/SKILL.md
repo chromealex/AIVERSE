@@ -127,3 +127,12 @@ setup, volume units and limitations in `docs/liqua.md`. A static
 `LiquaNereidLink` counts removal only. Avoid simultaneous links over
 the same water. The dynamic adapter is native-only. Neither map preview
 nor Studio authoring creates a flood grid.
+
+## Build an opt-in liquid mesh
+
+For native mesh previews use `liquaMeshParticles` for one material,
+`buildLiquaMesh` or `GpuLiquaMesh::encode`, then `LiquaMesh::append` with
+a fresh render::MeshBuilder. Bound particle count and sample dimensions
+with `liquaMeshNodes`. Keep a padding ring. See `docs/liqua.md` for units,
+buffers, error limits and integration gaps. The normal view still uses
+splats. There is no mesh switch in the Studio or MCP scene schema yet.

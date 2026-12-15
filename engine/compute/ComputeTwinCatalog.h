@@ -141,6 +141,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("fluid.liqua_flip", "fluid", "engine/fluid/LiquaFlip.h", "engine/fluid/GpuLiquaFlip.h", BitExact) \
     X("fluid.liqua_apic", "fluid", "engine/fluid/LiquaFlip.h", "engine/fluid/GpuLiquaFlip.h", BitExact) \
     X("fluid.liqua_flood", "fluid", "engine/fluid/LiquaFlood.h", "engine/fluid/GpuLiquaFlood.h", BitExact) \
+    X("fluid.liqua_mesh", "fluid", "engine/fluid/LiquaMesh.h", "engine/fluid/GpuLiquaMesh.h", Tolerance) \
     X("fx.particles", "fx", "engine/fx/ParticleSystem.h", "engine/fx/SpectraGpuParticles.h", Tolerance) \
     X("fx.particle_evolution", "fx", "engine/fx/SpectraFxEvolutionKernel.h", "engine/fx/SpectraFxGpuEvolution.h", Tolerance) \
     X("vivid.sparse_morph", "vivid", "engine/character/vivid/SparseMorph.h", "engine/character/vivid/GpuMorph.h", Tolerance) \

@@ -3,6 +3,7 @@
 #include "compute_gpu_liqua_lattice_fixture.h"
 #include "compute_gpu_liqua_flip_fixture.h"
 #include "compute_gpu_liqua_flood_fixture.h"
+#include "compute_gpu_liqua_mesh_fixture.h"
 #include "engine/fluid/GpuLiqua.h"
 #include "engine/fluid/LiquaGpuStep.h"
 #include "engine/fluid/LiquaZone.h"
@@ -371,6 +372,7 @@ inline void runLiqua(gfx::Device& d) {
         runLiquaLattice<FloatReal>(d);
     }
     if (spatial::gpuKernelSupported(d,4)) {
+        runLiquaMesh(d);
         runLiquaFlip<Fixed>(d);
         runLiquaFlip<FloatReal>(d);
     }
