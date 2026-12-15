@@ -31,3 +31,20 @@ had no pose for strict comparison and correctly showed an unknown route in the u
 The isolated fixture refused unrelated shell calls. It and its screenshots stay outside the repository.
 Native WKWebView and its allowlist, CI, Windows, Linux and merged-tree quick gate NOT RUN in this branch.
 Next verify the native host and add an explicit outside-body interval where measured.
+
+## Outside-body diagnostics · 2026-12-15
+
+Owner agents, feature/aiv20261215_pulse_recorder, 1d204c6dc24a2d70eb585c77ca8f459e40d6970a.
+Updated apps/studio-web/src/locale.ts, types.ts and panels/generated/PulseProfilerPanel.tsx.
+The frame view shows the optional outsideBodyMs and, when available, the outsideBody
+median and difference supplied by the analyzer. An absent value stays hidden. This is
+unattributed time. No simulation, export format or project state changes.
+
+Ran npm run build -- --outDir "$BUILD_ROOT/dist" (includes TypeScript, chunk size warning),
+npm run test:web (514 passed) and python3 -B -m unittest discover -s tools/studio
+-p 'test_*.py' (76 passed, one skipped) on the final sources before commit.
+Headless Playwright Chromium with a transport fixture and actual query.py output at
+4500adba233e86ed1553f5cd744a9d4e23e2b95a showed frame 325, 21.03 ms outside the
+callback, 6.90 ms p50 over 77 peers and +14.14 ms. Inspected both English and Russian
+980×850 captures, narrow frame view had no horizontal overflow at 240px.
+Native Studio and CI NOT RUN here. Next verify native bridge and repeat on the integrated branch.
