@@ -64,7 +64,8 @@ a copy of it. Simulation state and results do not change: nothing read the refer
 The build itself (clang, `-Werror`), plus `aiverse_tests` and the ECS guarded, wave, replay and parallel tests on the
 change.
 
-Linux CI (linux-clang, full build): pending.
+Linux CI on the fork (full build, x64 clang and x64 gcc, `-Werror`): builds; `aiverse_tests` and the nine ECS guarded,
+wave, replay, parallel, bridge and experiments tests pass on both (10/10 each).
 
 ## Not run
 
@@ -72,4 +73,4 @@ Linux CI (linux-clang, full build): pending.
 
 ## Next step
 
-Linux CI result; review; squash into main.
+Review; squash into main. Later ECS-only migration commits may leave new unused locals: the same fix applies.

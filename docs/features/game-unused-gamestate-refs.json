@@ -81,7 +81,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux CI clang (full build) pending; Windows, macOS, iOS, Android and web not run; Mac quick gate not run.",
+      "note": "Linux CI x64 clang and x64 gcc (full build, -Werror): builds, aiverse_tests and nine ECS tests pass; Windows, macOS, iOS, Android and web not run; Mac quick gate not run.",
       "evidence": []
     },
     "dependencies": {
@@ -103,7 +103,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "The build is the test (clang -Werror). aiverse_tests and the ECS guarded, wave, replay and parallel tests run on the change in Linux CI: pending.",
+      "note": "The build is the test (clang -Werror). aiverse_tests and the ECS guarded, wave, replay and parallel tests pass on the change in Linux CI with clang and gcc (10/10 each).",
       "evidence": [
         "docs/agent-handoffs/game-unused-gamestate-refs-initial.md"
       ]
