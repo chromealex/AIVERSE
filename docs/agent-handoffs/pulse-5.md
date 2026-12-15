@@ -182,3 +182,13 @@ portable jobs passed in 49560615119 before the new assertion. Next run the game 
 5a4ef35bec9bb8d74cb10b35693e8d6b136fdcf0 registers tests/pulse/web.mjs and tests/pulse/web-pre.js in
 .github/workflows/pulse-portable.yml and docs/features/pulse.json. Both Node syntax
 checks and workflow YAML parsing passed. Browser execution pending the linked build.
+
+### Isolated desktop GL resolution
+
+3341e5372b037c372f8eeeb77b1799d8cbde9d82 updates apps/client/ClientPulse.h and
+tests/pulse/recovery.cpp. On CGL the previous client emitted 31 timing rows in
+each drawing run but only 12, 11 and 12 were positive. Zero elapsed GL queries
+cannot establish the duration. They now leave gaps in isolated capture only.
+The C++20 standalone recovery and client tests passed under -Wall -Wextra -Werror.
+The focused recovery check places a zero between two positive timings and verifies
+the matching serial is missing. Next compare against hardware and Mesa backends.
