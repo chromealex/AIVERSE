@@ -1178,8 +1178,8 @@
           "target": "5.0.0",
           "title": "Запись геймплея в MP4 одной кнопкой",
           "titleEn": "One-button gameplay recording to MP4",
-          "text": "Одна кнопка в игре или в Studio пишет кадр и звук игры в MP4 через системный кодер. При сохранении повтора на Android звук AAC начинается вместе с первым кадром. Можно сохранить последние секунды игры задним числом.",
-          "textEn": "One button in the game or in Studio records the picture and game sound to MP4 using the system encoder. Saved replays on Android align AAC audio with the first picture. The last seconds of play can also be saved after the fact.",
+          "text": "Одна кнопка в игре или в Studio пишет кадр и звук игры в MP4 через системный кодер. При сохранении повтора на Android звук AAC начинается вместе с первым кадром. Тест устройства должен подтвердить запись H.264 и AAC и для обычного клипа, и для повтора.",
+          "textEn": "One button in the game or in Studio records the picture and game sound to MP4 using the system encoder. Saved replays on Android align AAC audio with the first picture. Device checks must confirm H.264 and AAC for both clips and replays.",
           "date": "2026-12-12",
           "displaySystem": "reel"
         },

@@ -237,9 +237,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Physical ARM64 Android API 35 and macOS passed H.264 + AAC recording, replay and playback sync tests. Android platform probe uses API 26 linkage. Windows Media Foundation and full game device runs are still pending. See the device report for the exact scope.",
+      "note": "Physical ARM64 Android API 35 and macOS passed H.264 + AAC recording, replay and playback sync tests. Android platform probe uses API 26 linkage. Windows Media Foundation and full game device runs are still pending. See the device report for the exact scope. Windows x64 cross-link passed. Device run still pending. Mac required MP4 mode passed and rejected the built-in fallback.",
       "evidence": [
-        "docs/evidence/reel-android-sync.json"
+        "docs/evidence/reel-android-sync.json",
+        "docs/evidence/reel-strict-mp4.json"
       ]
     },
     "dependencies": {
@@ -270,11 +271,13 @@
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Stage handoffs: initial, V1, V2a, V2b.",
+      "status": "pass",
+      "note": "Stage records V1-V5, Android sync and strict device follow-up.",
       "evidence": [
         "docs/agent-handoffs/reel-video-v1.md",
-        "docs/agent-handoffs/reel-video-v2a.md"
+        "docs/agent-handoffs/reel-video-v2a.md",
+        "docs/agent-handoffs/reel-android-sync.md",
+        "docs/agent-handoffs/reel-video-v5.md"
       ]
     },
     "documentation": {
@@ -321,6 +324,7 @@
     "docs/evidence/reel-video-v4a-linux.json",
     "docs/evidence/reel-video-v4b-linux.json",
     "docs/evidence/reel-video-v5-merged-linux.json",
-    "docs/evidence/reel-android-sync.json"
+    "docs/evidence/reel-android-sync.json",
+    "docs/evidence/reel-strict-mp4.json"
   ]
 }

@@ -312,3 +312,14 @@ PNG, no file), `video_list` (video files of the game), `camera_list`, `camera_gr
 Studio: the **Video** window (Window menu, Look workspace; `apps/studio-web/src/panels/VideoPanel.tsx`) lists the
 game's videos, shows what is inside (codecs, size, fps, rotation, sound) and whether this build plays them,
 scrubs and previews the pictures, and saves a frame as PNG under `captures/`.
+
+### Required device check for one-button MP4 recording
+
+Run the test executable with `--require-mp4` on the target device. The
+ordinary test still permits the built-in Motion-JPEG fallback. In strict
+mode the clip and rolling replay must each contain H.264 video samples
+and AAC audio samples in MP4. The test decodes synthetic pictures and
+sound, checks flash and click timing, and rejects a fallback even if the
+recorder finished successfully. No capture device is needed. On Windows,
+configure with `-DAIVERSE_VIDEO_MEDIA_FOUNDATION=ON` before building
+`aiverse_video_clip_test`. Cross-compilation covers linkage only.
