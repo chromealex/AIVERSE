@@ -263,3 +263,20 @@ the build volume. CTest did not start. Removed only two generated PULSE site
 previews. Retrying the quick suite and Release consumers with the same caches
 and the 4.2 default AIVERSE_VIDEO_MOCAP enabled. Next record the results and
 run idle Mac Metal checks after the build load clears.
+
+### Post-sync verification
+
+32855840439933a4ec0d6d83749c946c8ef442ad records docs/features/pulse.json and
+docs/evidence/pulse-5-platform.{json,log.txt}. The tested tree is
+f8a39d7db8fea0d2078417b4767f69e16c1f94a5. Release targets aiverse_client,
+aiversemcp, aiverse_headless, aiverse_studio and the focused tests built with
+the 4.2 defaults including AIVERSE_VIDEO_MOCAP. The evidence command checks
+the skill catalog, layers, MCP registrations and ctest -R '^pulse_'.
+All 19 passed. The strict gate now reports only platforms and publishing.
+
+The first post-sync quick attempt and Release rebuild hit low disk space
+during compilation. Removed only locally generated Debug executable products
+of this branch. Retained the object files. Two Debug targets relinked with
+-Wl,-dead_strip,-x shrank from 100 and 69 MiB to 6 and 37 MiB.
+Release retry succeeded using its normal linker settings. Next check the
+compact Debug suite and the independent Release surveys.
