@@ -183,3 +183,30 @@ Added docs/devlog/entries/2026-12-15-agents-pulse-route.json, matching media 01.
 docs/devlog/live/{entries/2026-12-15,site}.json and docs/features/pulse.json. Site check 285 entries,
 zero errors. Next verify native Studio staging, generated pages, real reports over MCP and clean evidence.
 CI, merged-tree Mac quick gate and other platforms NOT RUN. No main merge or release.
+
+### Final focused checks · 2026-12-15
+
+Tested ef7aec57f5e1f396902b6cb6c2b3c372758c5550 on feature/aiv20261215_pulse, includes source
+3303d716e83ad0392e80ac099bbca07179d0bf9b and desktop fix 06d138827d. Reconfigured the external
+Release tree with AIVERSE_BUILD_STUDIO_HTML5=ON, AIVERSE_STUDIO_WEB_BUILD=OFF and
+AIVERSE_STUDIO_WEB_DIST pointing to the agent's final production bundle. Rebuilt aiverse_studio,
+including the corrected game surface. Link, binary presence, staged index comparison and
+pulse_profiler asset check passed. The full window on macOS and live resource history were not
+visually tested. The browser screenshots and native session checks are independent.
+
+Reran Release 8/8 and Debug 6/6 as above. Ran tools/agents/evidence.py --id pulse-5-investigation
+on the clean revision above in the same Studio session environment. See docs/evidence/pulse-5-investigation.json
+and .log.txt for commands. 11 analysis, 8 experiment and 3 pipeline tests passed along with recorder,
+client, route and native Studio session. Two invalid threshold diagnostics are expected rejection tests.
+Used aiversemcp --no-editor --port 0 with each real report selected, first A baseline and first B candidate.
+Verified four capture digests for each series, pulse_experiment_report digest, pair and control equality,
+pulse_compare.sameObservedRoute true, pulse_frame 119 callback remainder equal to CLI and replay link 119.
+No raw trace files or experiment directories included.
+
+python3.12 -B tools/site/build.py build --out "$BUILD_ROOT/site" passed with the refreshed published
+demo assets (9 languages, 1386 pages, 285 entries, 571 media). Inspected generated English and Russian
+devblog-agents, roadmap and docs-pulse plus devlog shells. The latter read entries from the feed.
+Updated docs/features/pulse.json, the two evidence files and this handoff. No new runtime changes.
+Next exercise native window and history, bound recorder cost and allocations, test further target platforms
+and complete the main readiness and merged-tree gates. CI, public deployment of PULSE and Mac quick gate
+NOT RUN. No release tag.

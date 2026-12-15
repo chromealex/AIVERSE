@@ -56,6 +56,8 @@
     "docs/devlog/media/2026-12-15-agents-pulse-studio/02.png",
     "docs/devlog/media/2026-12-15-agents-pulse/01.jpg",
     "docs/devlog/systems.json",
+    "docs/evidence/pulse-5-investigation.json",
+    "docs/evidence/pulse-5-investigation.log.txt",
     "docs/evidence/pulse-capture-analysis.json",
     "docs/evidence/pulse-capture-analysis.log.txt",
     "docs/evidence/pulse-metal-host.json",
@@ -89,11 +91,11 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
+      "status": "pass",
+      "note": "Mac client captured and replayed a 361-frame flight. Completed two ABBA series with route, tick, event and setting checks.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md",
-        "docs/evidence/pulse-metal-host.json"
+        "docs/evidence/pulse-5-investigation.json"
       ]
     },
     "architecture": {
@@ -105,33 +107,37 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
+      "status": "pass",
+      "note": "C++20 recorder, client adapter, camera pose and replay refusal checks passed in Debug and Release.",
       "evidence": [
-        "tests/pulse/recorder.cpp",
-        "docs/agent-handoffs/pulse-recorder.md"
+        "docs/evidence/pulse-5-investigation.json",
+        "tests/pulse/route.cpp"
       ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
+      "status": "pass",
+      "note": "Validated catalog and strict skill checks. Guide includes measured callback gap and ABBA controls.",
       "evidence": [
         "skills/verification/aiverse-pulse/SKILL.md",
-        "skills/catalog.json"
+        "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
+      "status": "pass",
+      "note": "All six PULSE operations among 705 registered. Verified real frames, route and experiment summary through tools/call.",
       "evidence": [
-        "docs/agent-handoffs/pulse-integration.md",
-        "docs/evidence/pulse-metal-host.json"
+        "docs/evidence/pulse-5-investigation.json",
+        "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Studio session passed. Restore game surface resource inspection via existing ECS owner to unblock desktop Studio.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native Studio build and read-only session with real capture passed. Browser exercises used recorded responses. Native visual QA still pending.",
+      "evidence": [
+        "docs/agent-handoffs/pulse-studio.md",
+        "docs/agent-handoffs/pulse-integration.md",
+        "docs/evidence/pulse-5-investigation.json"
+      ]
     },
     "inspector": {
       "status": "not_applicable",
@@ -139,11 +145,11 @@
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
+      "status": "pass",
+      "note": "Versioned camera pose round-trip and refusal on different render size. Older traces still readable. No game save changes.",
       "evidence": [
-        "tests/pulse/pipeline.py",
-        "tests/pulse/client.cpp"
+        "docs/evidence/pulse-5-investigation.json",
+        "docs/agent-handoffs/pulse-route.md"
       ]
     },
     "graphs": {
@@ -153,14 +159,14 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "ABBA Mac host callback median of window means 1.627 vs 1.6685 ms. Whole-game budget unverified.",
+      "note": "Two Mac ABBA quality trials and earlier recorder overhead samples. Concurrent build, no whole-game overhead or allocation budget established.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac arm64 Metal 331/331 camera and GPU samples, threshold stopped after 300 later frames. Other platforms outstanding.",
+      "note": "macOS arm64 Metal only. Other desktop backends, mobile and web untested. GPU capture in GameClient currently Metal only.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md"
       ]
@@ -181,19 +187,19 @@
       ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
+      "status": "pass",
+      "note": "Ran both ABBA examples on Mac with matching camera and events, including manual before/after image checks.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md",
-        "docs/evidence/pulse-metal-host.json"
+        "docs/pulse.md"
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
+      "status": "pass",
+      "note": "Release 8/8 and Debug 6/6 focused CTests. Reran native and Python cases on the clean integrated checkout.",
       "evidence": [
-        "docs/agent-handoffs/pulse-integration.md",
-        "docs/evidence/pulse-metal-host.json"
+        "docs/evidence/pulse-5-investigation.json",
+        "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "handoff": {
@@ -205,16 +211,22 @@
       ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
+      "status": "pass",
+      "note": "English and Russian guides rendered and verified in local site build.",
       "evidence": [
-        "docs/pulse.md"
+        "docs/pulse.md",
+        "docs/ru/pulse.md",
+        "site/docs.json"
       ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Real game and Studio frames required for the devlog. Editor work has no web demo.",
-      "evidence": []
+      "note": "Three bilingual entries and five real frames in branch. Local build passed. Public site follows main only. Desktop diagnostic panel has no standalone game demo.",
+      "evidence": [
+        "docs/agent-handoffs/pulse-integration.md",
+        "docs/devlog/entries/2026-12-15-agents-pulse-studio.json",
+        "docs/devlog/entries/2026-12-15-agents-pulse-route.json"
+      ]
     }
   },
   "integrations": {
@@ -237,5 +249,7 @@
       "studio.ops"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/pulse-5-investigation.json"
+  ]
 }
