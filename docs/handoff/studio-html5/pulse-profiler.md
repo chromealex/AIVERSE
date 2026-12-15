@@ -26,3 +26,10 @@ Checks deferred until main integration per user request.
 Branch codex/pulse-map-420, 105c8d978de16efdffa7484a18e94ddc67522312.
 The native Studio report can now include a verified project plan.
 [Scope and pending native checks](../../agent-handoffs/pulse-studio.md#project-plan-binding--500-development).
+
+## Project heat map and scope filters · 5.0.0 development
+
+Branch codex/pulse-map-420, a38b3e14b01994d18fdd41a5d8a4587c97cecf86.
+The Map tab selects a measured peak over the current saved planar scene. Frame adds
+source group tabs for available host measurements. Existing captures still open with the grid.
+[Web checks and pending native validation](../../agent-handoffs/pulse-studio.md#scene-heat-map-and-scope-filters--500-development).

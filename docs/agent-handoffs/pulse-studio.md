@@ -100,3 +100,25 @@ opt-in --pulse-map diagnostic for trusted local projects. git diff --cached --ch
 passed before commit. No native build or fixture result yet. Integration owns the
 shared build tree. Next run pulse_studio and verify the actual returned map
 in Studio with a fresh recording, plus mismatch and missing-identity fallback.
+
+## Scene heat map and scope filters · 5.0.0 development
+
+Branch codex/pulse-map-420, a38b3e14b01994d18fdd41a5d8a4587c97cecf86.
+Within apps/studio-web the stage updates src/locale.ts, src/types.ts,
+src/panels/pulseMap.ts, src/panels/PulseProjectPlan.tsx, src/panels/generated/PulseProfilerPanel.tsx
+and .css, and tests/pulse.test.mjs. The verified plan keeps true world distances, with X to
+the right and Z down. Select a colored cell to inspect the camera position at the peak of
+the displayed group. Invalid and off-map positions are counted separately. Select Capture
+grid for the compressed chart. Dirty, unsupported or unverified maps keep the grid. Host
+groups retain individual ECS, Lua, resource and platform diagnostics beyond the ranked list.
+The UI uses ordinary Studio widgets and introduces no raw device actions, simulation or save changes.
+
+The first typecheck exposed a name collision between the project and report snapshots. Renamed
+the local project argument. Reran npm run typecheck and npm run build -- --outDir "$BUILD_ROOT/dist-5"
+successfully (Vite chunk size warning). The focused pulse.test.mjs passed all eight tests.
+npm run test:web passed 520. Python tools/studio discovery passed 76 with one skip.
+git diff --cached --check passed. Chromium with a local transport fixture using actual
+results from the older repeat recording showed the unverified capture grid in English and
+Russian, five displayed cells and frame 228. The selected engine and map fingerprints
+are only present on fresh captures. Next run the native Studio test and verify the
+matching map and scope tabs with those captures. No main integration or release in this stage.
