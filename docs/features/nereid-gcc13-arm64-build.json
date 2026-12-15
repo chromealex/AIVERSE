@@ -29,7 +29,7 @@
       "note": "Direct map-slot construction and named camera JSON lifetime remove the original GCC warning without changing accepted values; later diagnostics are addressed in the same branch.",
       "evidence": [
         "engine/world/NereidCascadeScene.h",
-        "apps/fps/client.cpp",
+        "apps/actor/client.cpp",
         "docs/agent-handoffs/nereid-gcc13-arm64-2026-11-24.md"
       ]
     },

@@ -328,3 +328,15 @@ compilation of apps/client/ClientLoading.cpp and tests/pulse/client.cpp
 passed with warnings as errors, including the new macro regression.
 See docs/evidence/engine-layers-5-mingw.json. Run the final quick suite
 after syncing the PULSE landing and repeat the Windows job in CI.
+
+### 2026-12-15 · tracked owner review
+
+ee561c8c0dc7e43de29ba8fa896806cd3eeb6663 documents header dependency
+changes in the studio-runtime-debugger, compute-profiler, gameplay-lua-to-cpp,
+structure-upgrade-appearance and nereid-gcc13-arm64-build manifests.
+The old NEREID evidence path referenced the pre-e9e778bb16 client location.
+Use apps/actor/client.cpp for the evidence and keep the original historical
+path in changed_paths. Existing owner statuses and reports are unchanged.
+Recheck all manifests against the PULSE landing. The owner authorized
+the squash with the existing roadmap conflicts, pending owner checks and
+stale path reports disclosed. No checker or baseline was relaxed.
