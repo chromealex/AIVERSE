@@ -90,16 +90,18 @@
     },
     "mcp": {
       "status": "pass",
-      "note": "project_migrate {dryRun} (default dry run) on the open project; initialize serverInfo.version = engine version, serverInfo.apiVersion.",
+      "note": "Native tools/call project_migrate dry run, conflict, apply and idempotence in an isolated profile. Linked Studio rechecked the opened project.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/evidence/studio-5-acceptance.json"
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Studio preview and confirmed migration on an unchanged, open legacy project. Real macOS WebView capture remains pending.",
+      "status": "pass",
+      "note": "Mac WebView: deferred, reopened from Project, rejected changed files, confirmed and reopened format 5.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-studio.md"
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/evidence/studio-5-acceptance.json"
       ]
     },
     "inspector": {
@@ -127,8 +129,11 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Focused Mac native tests passed. Full merged-tree Mac and other platforms pending.",
-      "evidence": []
+      "note": "Mac native and linked Studio passed. MinGW cross-compiled both test executables and checked Studio C++ syntax. Windows and Linux execution pending.",
+      "evidence": [
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/evidence/studio-5-acceptance.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -154,11 +159,12 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused Mac native migration, StudioSession migration, Web bridge, TypeScript and Studio tools. See handoff for one skipped test and scope.",
+      "note": "Focused Mac native migration, StudioSession migration, Web bridge, TypeScript and Studio tools. See handoff for one skipped test and scope. Clean Mac MCP, WebView and panel regression run on 8fde4a8bad.",
       "evidence": [
         "docs/agent-handoffs/project-migrate-5-studio.md",
         "docs/evidence/project-migrate-5-studio.json",
-        "docs/evidence/api-version-policy-plugins.json"
+        "docs/evidence/api-version-policy-plugins.json",
+        "docs/evidence/studio-5-acceptance.json"
       ]
     },
     "handoff": {
@@ -166,7 +172,8 @@
       "note": "Stage handoff.",
       "evidence": [
         "docs/agent-handoffs/project-migrate-5-initial.md",
-        "docs/agent-handoffs/project-migrate-5-studio.md"
+        "docs/agent-handoffs/project-migrate-5-studio.md",
+        "docs/agent-handoffs/studio-5-acceptance.md"
       ]
     },
     "documentation": {
@@ -179,9 +186,13 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Native Studio dialog. macOS capture and devlog pending. No web game demo for a desktop file operation.",
-      "evidence": []
+      "status": "pass",
+      "note": "Desktop editor operation. Three native Studio captures, bilingual devlog, regenerated feed and local site validation passed. External publication follows main.",
+      "evidence": [
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/devlog/entries/2026-12-16-studio-project-migration.json",
+        "docs/devlog/media/2026-12-16-studio-project-migration/review.png"
+      ]
     }
   },
   "integrations": {
@@ -200,6 +211,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/api-version-policy-plugins.json"
+    "docs/evidence/studio-5-acceptance.json"
   ]
 }

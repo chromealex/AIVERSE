@@ -73,17 +73,19 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Baseline registry audit found studio_plugin_runtime. Linked host invocation pending.",
+      "status": "pass",
+      "note": "Native and linked tools/call studio_plugin_runtime checked negotiated API, startup state and rejection of incompatible packages.",
       "evidence": [
-        "docs/agent-handoffs/api-version-policy-plugins.md"
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/evidence/studio-5-acceptance.json"
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Trusted API, frame initialization and native admission tested separately. Desktop WebView plugin activation pending.",
+      "status": "pass",
+      "note": "Mac WebView: actual trusted and sandboxed API calls, legacy numeric contract, future minimum rejected.",
       "evidence": [
-        "docs/agent-handoffs/api-version-policy-plugins.md"
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/evidence/studio-5-acceptance.json"
       ]
     },
     "inspector": {
@@ -111,9 +113,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Focused Mac checks passed. Full merged-tree and other platform checks pending.",
+      "note": "Mac native and linked Studio passed. MinGW cross-compiled both test executables and checked Studio C++ syntax. Windows and Linux execution pending.",
       "evidence": [
-        "docs/agent-handoffs/api-version-policy-plugins.md"
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/evidence/studio-5-acceptance.json"
       ]
     },
     "dependencies": {
@@ -142,10 +145,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac standalone loader, manager, frame policy, op calls, bundled tools, skills, tsc, 108 dock and 22 bridge tests.",
+      "note": "Mac standalone loader, manager, frame policy, op calls, bundled tools, skills, tsc, 108 dock and 22 bridge tests. Clean Mac MCP, WebView and panel regression run on 8fde4a8bad.",
       "evidence": [
         "docs/agent-handoffs/api-version-policy-plugins.md",
-        "docs/evidence/api-version-policy-plugins.json"
+        "docs/evidence/api-version-policy-plugins.json",
+        "docs/evidence/studio-5-acceptance.json"
       ]
     },
     "handoff": {
@@ -153,7 +157,8 @@
       "note": "Plan and verified stage recorded with SHA, paths and next steps.",
       "evidence": [
         "docs/agent-handoffs/api-version-policy-plugins.md",
-        "docs/evidence/api-version-policy-plugins.json"
+        "docs/evidence/api-version-policy-plugins.json",
+        "docs/agent-handoffs/studio-5-acceptance.md"
       ]
     },
     "documentation": {
@@ -187,6 +192,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/api-version-policy-plugins.json"
+    "docs/evidence/studio-5-acceptance.json"
   ]
 }
