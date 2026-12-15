@@ -52,3 +52,19 @@ using the same Playwright cases with the WebKit launcher. Safari and Firefox not
 The user also allowed the engine-release-420 pending-check error in addition to the prior
 202 roadmap policy errors, with publication conditional on a successful Mac quick.
 Next verify the refreshed build, record the reports and check the exact combined tree.
+
+## 2026-12-15 verification on the release tree
+
+be4c366a5dcb21f8e9a2bc7fa5f31affb22e8e84, same site inputs as ab0ffeb11f.
+Ran `python3 tools/site/build.py build --out "$BUILD_ROOT/merged"`, 9 languages,
+1386 generated pages, 288 entries and 593 media files. Recorded the exact commands
+in docs/evidence/site-theme-1215.json. Site check zero errors, Python 9/9 and
+Chromium 42/42, including live data parity. Both theme tests also passed via
+Playwright WebKit 27.2. Chromium header geometry passed across all languages at
+320, 360, 375, 390, 428, 768, 1024 and 1440 CSS pixels. External font requests
+were blocked in the browser fixture. No physical device or Firefox run.
+The first page counter included old English redirects. Excluding redirect stubs
+and pinned demos, all 1377 UI pages contain one theme control and one bootstrap
+before stylesheets. No private local paths found in 2967 scanned inputs including
+148 ZIP members. Real Chromium frames reviewed. No engine feature or format changes.
+Mac quick in progress. Next check exact registry differences and the squash gate.

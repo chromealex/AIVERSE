@@ -7,8 +7,14 @@
     "docs/agents/contracts/workflow-parallel.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/README.md",
+    "docs/devlog/entries/2026-12-15-build-site-theme.json",
+    "docs/devlog/live/entries/2026-12-15.json",
     "docs/devlog/live/site.json",
+    "docs/devlog/media/2026-12-15-build-site-theme/dark.jpg",
+    "docs/devlog/media/2026-12-15-build-site-theme/light.jpg",
     "docs/devlog/systems.json",
+    "docs/evidence/site-theme-1215.json",
+    "docs/evidence/site-theme-1215.log.txt",
     "docs/features/site-dark-theme.json",
     "site/_layout.html",
     "site/i18n/de.json",
@@ -100,9 +106,12 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Chromium desktop and mobile layouts, plus Playwright WebKit on macOS. Firefox and physical mobile devices not tested.",
+      "evidence": [
+        "docs/agent-handoffs/site-dark-theme-initial.md",
+        "docs/evidence/site-theme-1215.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -118,19 +127,28 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The documentation index in both appearances, with the control next to language selection.",
+      "evidence": [
+        "docs/devlog/media/2026-12-15-build-site-theme/dark.jpg",
+        "docs/devlog/media/2026-12-15-build-site-theme/light.jpg"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Nine Python tests and 42 Chromium checks passed on the generated site including system changes, tab sync and blocked storage.",
+      "evidence": [
+        "docs/evidence/site-theme-1215.json",
+        "tests/site_web_demos.py",
+        "tests/site_live_parity.mjs"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Source commits, test results and publication conditions are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/site-dark-theme-initial.md"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -140,9 +158,13 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Built and checked the Pages payload with bilingual diary and real captures. The theme is interactive on the website itself. Deployment follows the merged Mac gate.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-15-build-site-theme.json",
+        "docs/evidence/site-theme-1215.json",
+        "docs/agent-handoffs/site-dark-theme-initial.md"
+      ]
     }
   },
   "integrations": {
@@ -154,5 +176,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/site-theme-1215.json"
+  ]
 }
