@@ -1564,7 +1564,14 @@ export interface PulseMetrics {
   p50Ms: number; p95Ms: number; p99Ms: number; peakMs: number;
   gpuSamples: number; gpuP95Ms: number | null;
 }
+export interface PulseProjectMap {
+  status:'ready'; epoch:string; revision:string; captureSha256:string;
+  mapIdentity:string; projectIdentity:string; mapRegion:string;
+  width:number; height:number; stride:number; terrain:number[];
+  objects:[number,number][]; roads:[number,number][]; partial:boolean;
+}
 export interface PulseLocation extends PulseMetrics {
+  worstEye?:[number,number,number]|null;
   region: string | null; cell: [number, number, number] | null; yawDeg: number | null;
 }
 export interface PulseSituation extends PulseMetrics { events: string[]; match: 'exact' | 'contains' }
@@ -1586,7 +1593,7 @@ export interface PulseFrame {
     streaming?: Record<string,number>; memory?: Record<string,number>;
     resources?: {kind:string; id:string; count?:number; ms?:number}[];
   };
-  s: Record<string, number>; scopeCount: number;
+  s: Record<string, number>; scopeCount: number; diagnostics?:Record<string,number>;
   gpu: {ms: number; p: Record<string, number>; passCount: number} | null;
 }
 export interface PulseContrast {
@@ -1599,6 +1606,8 @@ interface PulseReport {
   coverage: { positionedFrames: number; eventContextFrames: number; triggerFrames: number[] };
 }
 export interface PulseSummary extends PulseReport {
+  mapIdentity?:string|null; projectIdentity?:string|null; mapRegion?:string|null;
+  projectMap?:PulseProjectMap|{status:'unverified'|'mismatch'|'dirty'|'unsupported'};
   view: 'summary'; hotspots: PulseLocation[]; situations: PulseSituation[];
   coverage: PulseReport['coverage'] & { locationGroups: number; situationGroups: number; resourceGroups?:number };
   worst: PulseFrame; contrast: PulseContrast;

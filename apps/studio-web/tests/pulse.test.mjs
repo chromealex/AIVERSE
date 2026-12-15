@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {verifiedPlan, mapPeaks, frameSources} from '../src/panels/pulseMap.ts';
 import assert from 'node:assert/strict';
 import {projectCells, readPulse, frameId, laneFrame, readSnapshot, bytes} from '../src/panels/pulse.ts';
 
@@ -88,4 +89,50 @@ test('PULSE experiments retain both ABBA pairs, null GPU coverage and control de
   assert.throws(()=>read({runs:[runs[0],runs[3],runs[1],runs[2]]}),/incompatible/);
   assert.throws(()=>read({summary:{...summary,sameObservedRoute:false}}),/incompatible/);
   assert.throws(()=>read({summary:{...summary,pairs:pairs.slice().reverse()}}),/incompatible/);
+});
+
+test('PULSE displays a native scene only for this exact capture, project and saved map revision', () => {
+  const snapshot={project:{path:'current',dirty:false},graphDocument:{epoch:'2',revision:'7',mapPath:'open',projectPath:'current'}};
+  const identity={mapIdentity:'f'.repeat(16),projectIdentity:'a'.repeat(16),captureSha256:'c'.repeat(64),mapRegion:'map.0'};
+  const projectMap={status:'ready',epoch:'2',revision:'7',...identity,width:3,height:2,stride:1,
+    terrain:[1,2,3,4,5,6],objects:[[1,0],[2,1]],roads:[[0,1]],partial:false};
+  const data={...identity,cellSize:8,projectMap,hotspots:[{region:'map.0'}]};
+  const plan=overrides=>verifiedPlan({...data,projectMap:{...projectMap,...overrides}},snapshot);
+  assert.equal(plan().status,'ready');
+  assert.equal(plan({epoch:'3'}).status,'stale');
+  assert.equal(plan({revision:'8'}).status,'stale');
+  assert.equal(verifiedPlan(data,{...snapshot,project:{...snapshot.project,dirty:true}}).status,'dirty');
+  assert.equal(verifiedPlan(data,{...snapshot,project:{path:'elsewhere'}}).status,'stale');
+  for (const key of Object.keys(identity)) assert.equal(plan({[key]:'bad'}).status,'mismatch');
+  assert.equal(verifiedPlan({...data,hotspots:[{region:'map.1'}]},snapshot).status,'mismatch');
+  assert.equal(verifiedPlan({...data,projectMap:undefined},snapshot).status,'unverified');
+  for (const bad of [{terrain:[1]},{width:0},{stride:2},{objects:[[0,Infinity]]},{roads:[[0,2]]}])
+    assert.equal(plan(bad).status,'unverified');
+});
+
+test('PULSE maps world XZ without compressing gaps, clips the last cell and never clamps off-map samples', () => {
+  const map={mapRegion:'map.0',width:101,height:17,stride:2};
+  const loc=(cell,worstEye,peakMs)=>({region:'map.0',cell,worstEye,peakMs});
+  const data={cellSize:8,hotspots:[
+    loc([0,1,1],[4,9,10],9),loc([12,1,2],[100,8,16.75],42),
+    loc([12,2,2],[99,16,16.5],44),loc([12,2,2],[101,16,16],50),
+    loc([-1,1,0],[-1,8,1],53),loc([0,1,0],null,50),
+    loc([0,1,1],[85,8,9],50),loc([0,1,2],[0,8,17],50),
+  ]};
+  const {points,omitted}=mapPeaks(data,map,null);
+  assert.equal(omitted,5);
+  assert.equal(points.length,2);
+  assert.deepEqual(points[1],{index:2,x:96,z:16,width:5,height:1,eyeX:99,eyeZ:16.5});
+  assert.equal(mapPeaks(data,map,1).points[1].index,1);
+});
+
+test('PULSE host scope filters preserve diagnostics outside the top list and never double count a label', () => {
+  const frame={s:{render:4,'ecs.tick':1.4,'lua.script':0.5}, diagnostics:{
+    'ecs.tick':1.4,'resource.upload':2.1,'platform.present':0,'other.invalid':5,'lua.invalid':NaN}};
+  const {all,sources}=frameSources(frame);
+  assert.equal(Object.keys(all).length,5);
+  assert.deepEqual(sources.map(s=>[s.id,Object.keys(s.values)]),[
+    ['ecs',['ecs.tick']],['lua',['lua.script']],['resource',['resource.upload']],['platform',['platform.present']]]);
+  assert.equal(all['platform.present'],0);
+  assert.deepEqual(frameSources({s:{render:1}}).all,{render:1});
 });

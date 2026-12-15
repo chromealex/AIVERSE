@@ -2,10 +2,12 @@ import {useEffect, useRef, useState} from 'react';
 import {ArrowRight, RefreshCw} from 'lucide-react';
 import {invoke, nativeConnected} from '../../bridge';
 import {tr, useLocale} from '../../locale';
-import type {StudioSnapshot, PulseOp, PulseSnapshotOp, PulseSummary, PulseLocation, PulseMetrics, PulseComparison, PulseDetail, PulseSurvey, PulseExperiment} from '../../types';
+import type {StudioSnapshot, PulseFrame, PulseOp, PulseSnapshotOp, PulseSummary, PulseLocation, PulseMetrics, PulseComparison, PulseDetail, PulseSurvey, PulseExperiment} from '../../types';
 import {StudioAlert, StudioBadge, StudioButton, StudioEmptyState, StudioField, StudioIconButton, StudioInput,
   StudioListRow, StudioPanel, StudioProgress, StudioSection, StudioSelect, StudioSkeleton, StudioTabs} from '../../ui';
 import {projectCells, frameId, readPulse, readSnapshot, ms, delta, heat} from '../pulse';
+import PulseProjectPlan from '../PulseProjectPlan';
+import {verifiedPlan,frameSources,sourceLabels,type SourceGroup} from '../pulseMap';
 import {Timeline, Resources, FrameContext, Survey, Experiment} from '../PulseDiagnostics';
 import './PulseProfilerPanel.css';
 
@@ -25,8 +27,20 @@ function Metrics({m,t}:{m:PulseMetrics;t:Text}) {
   </dl>;
 }
 
-function MapView({data,selected,select,t}:{data:PulseSummary;selected:number;select:(index:number)=>void;t:Text}) {
+const fallback={
+  dirty:'The open project has unsaved changes. Showing the capture grid.',
+  mismatch:'The project or map differs from the recording. Showing the capture grid.',
+  stale:'The open map changed. Reload the capture for a new plan.',
+  unsupported:'This scene has no planar terrain. Showing the capture grid.',
+  unverified:'Map identity unavailable. Showing the capture grid.',
+};
+function MapView({data,selected,select,t,snapshot,pending,inspect}:{
+  data:PulseSummary;selected:number;select:(index:number)=>void;t:Text;
+  snapshot:StudioSnapshot|null;pending:boolean;inspect:(frame:number)=>void;
+}) {
   const [layer,setLayer] = useState<number|null>(null);
+  const [grid,setGrid]=useState(false);
+  const plan=verifiedPlan(data,snapshot);
   const groups = data.hotspots;
   const {xs,zs,cells,layers} = projectCells(groups,layer);
   const chosen = groups[selected];
@@ -41,6 +55,13 @@ function MapView({data,selected,select,t}:{data:PulseSummary;selected:number;sel
         {layers.map(y=><option key={y} value={y}>Y = {y}</option>)}
       </StudioSelect>:undefined}>
       {cells.size ? <>
+        {plan.status==='ready' ?
+          <StudioTabs label={t('Map view')} selected={grid?'grid':'plan'}
+            items={[{id:'plan',label:t('Project map')},{id:'grid',label:t('Capture grid')}]}
+            onChange={v=>setGrid(v==='grid')}/> : <small>{t(fallback[plan.status])}</small>}
+        {plan.status==='ready' && !grid ?
+          <PulseProjectPlan data={data} map={plan.map} layer={layer} selected={selected} t={t} pending={pending}
+            inspect={(frame,index)=>{select(index);inspect(frame);}}/> :
         <div className="pulse-scroll">
           <div className="pulse-map" style={{gridTemplateColumns:'max-content repeat('+xs.length+', minmax(var(--pulse-width),1fr))'}}>
             <span>Z ↓ X →</span>{xs.map(x=><span key={x}>{x}</span>)}
@@ -58,7 +79,7 @@ function MapView({data,selected,select,t}:{data:PulseSummary;selected:number;sel
               })}
             </div>)}
           </div>
-        </div>
+        </div>}
         <div className="pulse-key">
           <span className="pulse-success">≤ {ms(data.budgetMs)}</span>
           <span className="pulse-warning">&gt; {ms(data.budgetMs)}</span>
@@ -87,6 +108,22 @@ function Timings({title,values,count}:{title:string;values:Record<string,number>
   </StudioSection>;
 }
 
+function HostTimings({frame,t}:{frame:PulseFrame;t:Text}) {
+  const [group,select]=useState<'all'|SourceGroup>('all');
+  const {all,sources}=frameSources(frame);
+  const options=sources.map(({id,values})=>{
+    const count=Object.keys(values).length;
+    return {id,label:t(sourceLabels[id])+' · '+count,disabled:!count};
+  });
+  const selected=sources.find(s=>s.id===group);
+  const count=selected?Object.keys(selected.values).length:frame.scopeCount;
+  return <>
+    {options.some(o=>!o.disabled) && <StudioTabs<'all'|SourceGroup> label={t('Host scope groups')} selected={group}
+      items={[{id:'all',label:t('All')},...options]} onChange={select}/>}
+    <Timings title={selected?t(sourceLabels[selected.id]):t('Host scopes')} values={selected?.values??all} count={count}/>
+  </>;
+}
+
 function FrameView({data,t}:{data:PulseSummary|PulseDetail;t:Text}) {
   const f = data.view==='summary' ? data.worst : data.frame;
   const contrast = data.contrast, outside = contrast.outsideBody;
@@ -105,7 +142,7 @@ function FrameView({data,t}:{data:PulseSummary|PulseDetail;t:Text}) {
     </div>
     <div className="pulse-columns">
       <div className="au-stack">
-        <Timings title={t('Host scopes')} values={f.s} count={f.scopeCount}/>
+        <HostTimings key={f.f} frame={f} t={t}/>
         <FrameContext ctx={f.ctx} t={t}/>
       </div>
       <div className="au-stack">
@@ -150,7 +187,7 @@ function Comparison({data,t}:{data:PulseComparison;t:Text}) {
   </>;
 }
 
-function Profiler({project}:{project:string}) {
+function Profiler({project,snapshot:studio}:{project:string;snapshot:StudioSnapshot|null}) {
   const locale=useLocale(), t=(key:string)=>tr(locale,key);
   const connected=nativeConnected();
   const [source,setSource]=useState<Source>('capture');
@@ -175,7 +212,10 @@ function Profiler({project}:{project:string}) {
         if(token===generation.current)setSnapshot(readSnapshot(op,response.result));
         return;
       }
-      const response=await invoke('studio.op',{expectedProject:project,op,params:{fps,cellSize:size,limit:20,...(frame==null?{}:{frame})}});
+      const document=studio?.graphDocument;
+      const response=await invoke('studio.op',{expectedProject:project,op,
+        ...(op==='pulse_summary' && document?{expectedDocumentEpoch:document.epoch,expectedDocumentRevision:document.revision}:{}),
+        params:{fps,cellSize:size,limit:20,...(frame==null?{}:{frame})}});
       if(token!==generation.current)return;
       const result=readPulse(op,response.result,op==='pulse_summary'?undefined:data?.captureSha256,frame);
       if(result.view==='summary'){ setData(result); setId(String(result.summary.worstFrame)); }
@@ -250,7 +290,7 @@ function Profiler({project}:{project:string}) {
             {t('Worst frame')} #{data.summary.worstFrame}<ArrowRight size={13}/>
           </StudioButton>
         </div>
-        {tab==='map' && <MapView data={data} t={t} selected={group} select={setGroup}/>}
+        {tab==='map' && <MapView data={data} t={t} selected={group} select={setGroup} snapshot={studio} pending={pending} inspect={inspect}/>}
         {tab==='situations' && <StudioSection title={t('Event associations')} actions={<StudioBadge>{data.situations.length} / {data.coverage.situationGroups}</StudioBadge>}>
           <div className="pulse-list">
             {data.situations.map((g,i)=><StudioListRow key={i} label={g.events.join(' + ')} selected={event===i} onClick={()=>setEvent(i)}
@@ -281,5 +321,5 @@ function Profiler({project}:{project:string}) {
 
 export default function PulseProfilerPanel({snapshot}:{snapshot:StudioSnapshot|null}) {
   const project=snapshot?.project.path??'';
-  return <Profiler key={project} project={project}/>;
+  return <Profiler key={JSON.stringify([project,snapshot?.graphDocument?.epoch])} project={project} snapshot={snapshot}/>;
 }
