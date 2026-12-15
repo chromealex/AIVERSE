@@ -78,3 +78,25 @@ main integration, run npm run typecheck, npm run test:web and npm run build with
 external output, check both panel widths, actual CLI reports, changed captures,
 native Studio and the integrated quick gate. Earlier validation covers earlier
 stages only.
+
+## Project plan binding · 5.0.0 development
+
+Branch codex/pulse-map-420, stage 105c8d978de16efdffa7484a18e94ddc67522312 based
+on 4526cf35cc7f4650c634df3e06c1ae4bd5ad7f83. The branch predates the 5.0.0
+target clarification. Keep this work off the 4.2 release line.
+
+apps/editor/core/MapDoc.h and .cpp expose a read-only comparison with the saved
+main document SHA-256. apps/studio-native/StudioSession.cpp and StudioPulseMap.h
+add projectMap to a local Studio pulse_summary only. Match game.json, map file,
+manifest index, current clean document, epoch and revision. Use the existing
+PreviewMapReadScope reader. No file names in the response. The raster uses the
+existing editor terrain color projection on a positive X and Z grid and samples
+at most 96×96 cells plus up to 512 entity points and 512 connecting roads.
+GPU-TWIN exemption covers occasional bounded extraction of existing editor data
+for display only. There are no simulation, gameplay, input or save changes.
+
+Added apps/studio-native/tests/StudioSessionTests.cpp fixture coverage and an
+opt-in --pulse-map diagnostic for trusted local projects. git diff --cached --check
+passed before commit. No native build or fixture result yet. Integration owns the
+shared build tree. Next run pulse_studio and verify the actual returned map
+in Studio with a fresh recording, plus mismatch and missing-identity fallback.

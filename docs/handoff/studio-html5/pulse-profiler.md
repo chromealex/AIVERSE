@@ -20,3 +20,9 @@ PULSE adds Timeline, Resources and frame pacing, independent Map survey and
 Experiment snapshots. No new controls outside Studio widgets or persistence changes.
 Checks deferred until main integration per user request.
 [Scope, snapshot identities and pending checks](../../agent-handoffs/pulse-studio.md#timeline-and-operator-reports--2026-12-15).
+
+## Native plan binding · 5.0.0 development
+
+Branch codex/pulse-map-420, 105c8d978de16efdffa7484a18e94ddc67522312.
+The native Studio report can now include a verified project plan.
+[Scope and pending native checks](../../agent-handoffs/pulse-studio.md#project-plan-binding--500-development).
