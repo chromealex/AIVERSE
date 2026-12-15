@@ -5,6 +5,7 @@
   "changed_paths": [
     "CMakeLists.txt",
     "engine/render/GltfRead.h",
+    "docs/handoff/studio-html5/gaussian-splat-gltf-2026-12-16.md",
     "engine/render/ModelGltf.cpp",
     "engine/render/splat/SplatGltf.cpp",
     "docs/agent-handoffs/gaussian-splat-scenes-g7.md",
@@ -77,7 +78,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "G7 glTF/GLB import in progress. G1-G6(depth, proxy) of G0-G8 done: importers; projection + sort twin; draw (GPU + CPU path); chunks/LOD; .aspl; SplatScene, client draw, MCP, Studio Scans; depth from alpha; proxy surface and light probe with GPU twins. Open: mesh shadows on scans, wiring proxy/probe into physics/nav/ambient, proxy into physics/nav, chunk streaming, G7-G8 (docs/splats.md).",
+      "note": "G7 static glTF/GLB import and capture guide implemented. G1-G6(depth, proxy) of G0-G8 done: importers; projection + sort twin; draw (GPU + CPU path); chunks/LOD; .aspl; SplatScene, client draw, MCP, Studio Scans; depth from alpha; proxy surface and light probe with GPU twins. Open: mesh shadows on scans, wiring proxy/probe into physics/nav/ambient, proxy into physics/nav, chunk streaming, G7 cleanup/alignment tools and G8 (docs/splats.md).",
       "evidence": []
     },
     "architecture": {
@@ -87,7 +88,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Public API: SplatCloud.h, SplatImport.h, SplatAspl.h, SplatChunks.h, SplatRenderer.h, SplatRenderer3D.h (drawSplats), SplatComponents.h (SplatScene ECS component), SplatSceneDocument.h, SplatPreview.h. G6: SplatRenderer::setDepthAlphaCut, SplatProxy.h (buildSplatProxy, SplatProxyGrid::heightAt, splatProxyMesh), GpuSplatProxy.h. SplatLight.h (splatLightProbeCpu, splatLightIrradiance), GpuSplatLight.h.",
+      "note": "Public API: SplatCloud.h, SplatImport.h, SplatAspl.h, SplatChunks.h, SplatRenderer.h, SplatRenderer3D.h (drawSplats), SplatComponents.h (SplatScene ECS component), SplatSceneDocument.h, SplatPreview.h. G7 adds SplatFormat::Gltf and SplatImportOptions::readBuffer. G6: SplatRenderer::setDepthAlphaCut, SplatProxy.h (buildSplatProxy, SplatProxyGrid::heightAt, splatProxyMesh), GpuSplatProxy.h. SplatLight.h (splatLightProbeCpu, splatLightIrradiance), GpuSplatLight.h.",
       "evidence": []
     },
     "skill": {

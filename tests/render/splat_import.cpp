@@ -4,6 +4,8 @@
 #include "engine/render/splat/SplatAspl.h"
 #include "engine/render/splat/SplatImport.h"
 #include "../TestCheck.h"
+#include "engine/data/Json.h"
+#include "engine/data/Base64.h"
 
 #include <algorithm>
 #include <array>
@@ -444,7 +446,139 @@ void testAspl() {
     AIVERSE_TEST_CHECK(r.ok && r.cloud.shDegree == 1 && r.chunks.size() == order.chunks.size());
 }
 
+
+// Generated glTF/GLB pair. Two interleaved records, normalized byte quaternion and opacity,
+// integer scales, optional SH bands and an embedded buffer, also reused as a sidecar.
+void testGltf() {
+    using aiverse::Json;
+    std::vector<uint8_t> data;
+    for (int i = 0; i < 2; ++i) {
+        putF(data, float(i+1)); putF(data, 0); putF(data, -2);
+        data.insert(data.end(), {0,0,0,129, 1,2,3,0, uint8_t(100+i),0,0,0});
+        for (int k = 0; k < 48; ++k) putF(data, float(k + i) * 0.015f);
+    }
+    const size_t stride = data.size()/2;
+    AIVERSE_TEST_CHECK(stride == 216);
+    Json root = Json::parse(R"({"asset":{"version":"2.0"},"extensionsUsed":["KHR_gaussian_splatting"],
+        "buffers":[{"byteLength":432}],"bufferViews":[{"buffer":0,"byteLength":432,"byteStride":216}],
+        "accessors":[],"meshes":[{"primitives":[{"mode":4},{"mode":0,"extensions":{"KHR_gaussian_splatting":{
+        "kernel":"ellipse","colorSpace":"lin_rec709_display"}},"attributes":{}}]}],
+        "nodes":[{"translation":[4,0,0],"children":[1]},{"mesh":0,"scale":[2,2,2],"rotation":[0,0,0.70710678,0.70710678]},
+                 {"mesh":0,"matrix":[1,0,0,0,0,3,0,0,0,0,1,0,0,0,0,1]}],
+        "scene":1,"scenes":[{"nodes":[]},{"nodes":[0,2]}]})");
+    const auto number = [](size_t v) { return Json::number(int64_t(v)); };
+    Json& primitive = root.member("meshes").at(0).member("primitives").at(1);
+    auto field = [&](const std::string& name, const char* type, int component, bool norm, size_t off) {
+        Json a = Json::object();
+        a.set("count",number(2)); a.set("bufferView",number(0)); a.set("byteOffset",number(off));
+        a.set("type",Json::string(type)); a.set("componentType",number(component)); a.set("normalized",Json::fromBool(norm));
+        primitive.member("attributes").set(name, number(root["accessors"].size()));
+        root.member("accessors").push(a);
+    };
+    field("POSITION","VEC3",5126,false,0);
+    field("KHR_gaussian_splatting:ROTATION","VEC4",5120,true,12);
+    field("KHR_gaussian_splatting:SCALE","VEC3",5121,false,16);
+    field("KHR_gaussian_splatting:OPACITY","SCALAR",5121,true,20);
+    for (int l = 0; l <= 3; ++l)
+        for (int k = 0; k <= 2*l; ++k)
+            field("KHR_gaussian_splatting:SH_DEGREE_" + std::to_string(l) + "_COEF_" + std::to_string(k),
+                  "VEC3",5126,false,24 + size_t(l*l+k)*12);
+    auto glb = [&](const Json& doc) {
+        auto json = doc.dump(-1);
+        while (json.size()%4) json += ' ';
+        std::vector<uint8_t> bytes;
+        putText(bytes,"glTF"); put32(bytes,2); put32(bytes,uint32_t(28 + data.size() + json.size()));
+        put32(bytes,uint32_t(json.size())); put32(bytes,0x4e4f534a); putText(bytes,json);
+        put32(bytes,uint32_t(data.size())); put32(bytes,0x004e4942);
+        bytes.insert(bytes.end(),data.begin(),data.end());
+        return bytes;
+    };
+    auto jsonBytes = [](const Json& doc) {
+        const auto text = doc.dump(-1);
+        return std::vector<uint8_t>(text.begin(), text.end());
+    };
+    const auto binary = glb(root);
+    AIVERSE_TEST_CHECK(detectSplatFormat("model.glb",binary) == SplatFormat::Gltf);
+    AIVERSE_TEST_CHECK(detectSplatFormat("model.gltf",jsonBytes(Json::parse(R"({"asset":{"version":"2.0"}})"))) == SplatFormat::Unknown);
+    auto r = importSplats("scan.glb",binary);
+    AIVERSE_TEST_CHECK(r.ok && r.cloud.sizesConsistent() && r.cloud.count == 4 && r.sourceShDegree == 3);
+    const auto& c = r.cloud;
+    AIVERSE_TEST_CHECK(std::abs(c.position[0]-4) < 1e-5f && std::abs(c.position[1]-2) < 1e-5f && c.position[2] == -4);
+    AIVERSE_TEST_CHECK(std::abs(c.scale[1]-4) < 1e-5f && c.scale[7] == 6);
+    AIVERSE_TEST_CHECK(std::abs(c.rotation[2]-0.7071068f) < 1e-5f && c.rotation[3] > 0);
+    AIVERSE_TEST_CHECK(std::abs(c.opacity[1]-101.0f/255) < 1e-6f);
+    AIVERSE_TEST_CHECK(std::abs(c.shRest[2*45+44]-47*0.015f) < 1e-5f);
+    const auto a = evalSplatSh(c,0,{-0.8f,0.6f,0}), b = evalSplatSh(c,2,{0.6f,0.8f,0});
+    for (int i=0; i<3; ++i) AIVERSE_TEST_CHECK(std::abs(a[i]-b[i]) < 3e-6f);
+    std::vector<uint8_t> aspl;
+    AIVERSE_TEST_CHECK(writeSplatAspl(c,aspl) && importSplats("roundtrip.aspl",aspl).cloud.count == 4);
+    SplatImportOptions opts;
+    opts.maxSplats = 3;
+    AIVERSE_TEST_CHECK(!importSplats("limit.glb",binary,opts).ok);
+    opts.maxSplats = 4;
+    opts.maxShDegree = 1;
+    auto bad = binary;
+    bad.pop_back();
+    AIVERSE_TEST_CHECK(!importSplats("bad.glb",bad).ok);
+    auto reject = [&](Json d) {
+        auto result = importSplats("bad.glb",glb(d));
+        AIVERSE_TEST_CHECK(!result.ok && !result.error.empty() && result.cloud.count==0);
+    };
+    Json wrong = root;
+    wrong.member("meshes").at(0).member("primitives").at(1).member("attributes").erase("KHR_gaussian_splatting:SH_DEGREE_1_COEF_1");
+    reject(wrong);
+    wrong = root; wrong.member("nodes").at(1).set("children",Json::parse("[0]")); reject(wrong);
+    wrong = root; wrong.member("accessors").at(3).set("normalized",Json::fromBool(false)); reject(wrong);
+    wrong = root; wrong.member("accessors").at(3).set("byteOffset",number(UINT32_MAX)); reject(wrong);
+    wrong = root; wrong.member("accessors").at(1).set("count",number(1)); reject(wrong);
+    wrong = root; wrong.set("scene",number(0)); reject(wrong);
+    wrong = root; wrong.member("bufferViews").at(0).set("byteStride",number(1)); reject(wrong);
+    wrong = root; wrong.member("meshes").at(0).member("primitives").at(1).set("mode",number(4)); reject(wrong);
+
+    // Rotated axes with anisotropic node scale must preserve A*Sigma*A^T.
+    data[14]=49; data[15]=117;
+    auto stretch = importSplats("scan.glb",glb(root));
+    AIVERSE_TEST_CHECK(stretch.ok);
+    const auto cov = covariance(stretch.cloud.rotation.data()+8,stretch.cloud.scale.data()+6);
+    const float len = std::sqrt(49.f*49.f+117.f*117.f);
+    const float q[] = {0,0,49.f/len,117.f/len}, radii[] = {1,2,3}, factors[] = {1,3,1};
+    const auto source = covariance(q,radii);
+    for (size_t j=0; j<9; ++j)
+        AIVERSE_TEST_CHECK(near(cov[j], source[j]*factors[j/3]*factors[j%3], 2e-5f));
+    data[14]=0; data[15]=129;
+
+    // Override the second vertex's alpha sparsely, draw in reverse order.
+    data.insert(data.end(),{1,0,0,0, 204,0,0,0});
+    root.member("buffers").at(0).set("byteLength", number(data.size()));
+    root.member("bufferViews").push(Json::parse(R"({"buffer":0,"byteOffset":432,"byteLength":2})"));
+    root.member("bufferViews").push(Json::parse(R"({"buffer":0,"byteOffset":436,"byteLength":1})"));
+    root.member("accessors").at(3).set("sparse",Json::parse(R"({"count":1,"indices":{"componentType":5121,
+                "bufferView":1},"values":{"bufferView":2}})"));
+    primitive.set("indices", number(root["accessors"].size()));
+    root.member("accessors").push(Json::parse(R"({"componentType":5121,"bufferView":1,"count":2,"type":"SCALAR"})"));
+    auto uri = [&](std::string value) {
+        root.member("buffers").at(0).set("uri", Json::string(std::move(value)));
+        return importSplats("scan.gltf",jsonBytes(root),opts);
+    };
+    auto embedded = uri("data:application/octet-stream;base64," + aiverse::data::base64Encode(data.data(),data.size()));
+    AIVERSE_TEST_CHECK(embedded.ok && embedded.cloud.shDegree == 1 && embedded.sourceShDegree == 3);
+    AIVERSE_TEST_CHECK(embedded.cloud.position[6] == 2 && std::abs(embedded.cloud.opacity[0]-0.8f) < 1e-6f);
+    int reads = 0;
+    opts.readBuffer = [&](const std::string& file, std::string& out) {
+        ++reads;
+        out.assign(reinterpret_cast<const char*>(data.data()), data.size());
+        return file == "room data.bin";
+    };
+    AIVERSE_TEST_CHECK(!uri("%2e%2e/outside.bin").ok && !uri("file:///outside.bin").ok && !uri("invalid%00.bin").ok && !reads);
+    const auto external = uri("room%20data.bin");
+    AIVERSE_TEST_CHECK(external.ok && reads==1 && external.cloud.shRest==embedded.cloud.shRest);
+    data[432]=3;
+    AIVERSE_TEST_CHECK(!uri("room%20data.bin").ok);
+}
+
+
 int main() {
+    testGltf();
     testAspl();
     testPly();
     testDotSplat();

@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -49,6 +50,18 @@ sp::SplatImportResult load(const Workspace& ws, const std::string& rel, int maxS
     const auto bytes = readAll(resolveIn(ws, rel), rel);
     sp::SplatImportOptions o;
     o.maxShDegree = std::clamp(maxSh, 0, int(sp::kMaxShDegree));
+    o.readBuffer = [&](const std::string& name, std::string& data) {
+        std::error_code ec;
+        const auto root = resolveIn(ws, rel).parent_path();
+        const auto file = root / name;
+        const auto local = fs::relative(file, root, ec);
+        if (ec || local.empty() || local.is_absolute() || *local.begin() == ".." ||
+            !fs::is_regular_file(file, ec)) return false;
+        std::ifstream sidecar(file, std::ios::binary);
+        if (!sidecar) return false;
+        data.assign(std::istreambuf_iterator<char>(sidecar), {});
+        return !sidecar.bad();
+    };
     auto r = sp::importSplats(rel, bytes, o);
     if (!r.ok) throw std::runtime_error(rel + ": " + r.error);
     return r;
@@ -70,8 +83,8 @@ Json floats3(const std::array<float, 3>& v) {
 
 void registerSplatOps(Workspace& ws) {
     ws.registerOp({"splat_list",
-        "Gaussian splat scans in the open game (.ply with splat properties, .splat, .spz, .aspl), relative paths with "
-        "sizes and formats: the Studio Scans window's file list. Mesh .ply files are left out.",
+        "Gaussian splat scans in the open game (.ply with splat properties, .splat, .spz, .aspl, glTF/GLB scans), relative paths with "
+        "sizes and formats: the Studio Scans window's file list. Ordinary mesh files are left out.",
         Json::parse(R"({"properties": {}})"),
         [&ws](const Json&) {
             if (ws.project.dir.empty()) throw std::runtime_error("no game is open: call open_game first");
@@ -84,13 +97,30 @@ void registerSplatOps(Workspace& ws) {
                 if (it->is_directory() && it->path().filename().string().rfind('.', 0) == 0) { it.disable_recursion_pending(); continue; }
                 if (!it->is_regular_file()) continue;
                 const std::string ext = lowerExt(it->path());
-                if (ext != ".ply" && ext != ".splat" && ext != ".spz" && ext != ".aspl") continue;
+                const bool gltf = ext == ".gltf" || ext == ".glb";
+                if (!gltf && ext != ".ply" && ext != ".splat" && ext != ".spz" && ext != ".aspl") continue;
                 std::vector<uint8_t> head;
                 {   // format from the first bytes (a PLY header fits in 4 KB)
                     std::ifstream in(it->path(), std::ios::binary);
                     head.resize(4096);
                     in.read(reinterpret_cast<char*>(head.data()), std::streamsize(head.size()));
                     head.resize(size_t(in.gcount()));
+                    // A long embedded buffer can precede the extension in a .gltf. Scan the JSON
+                    // with overlap, without buffering entire models or reading the GLB binary chunk.
+                    if (gltf && head.size() == 4096) {
+                        size_t left = size_t(-1);
+                        if (std::memcmp(head.data(), "glTF", 4) == 0) {
+                            uint32_t length;
+                            std::memcpy(&length, head.data() + 12, 4);
+                            left = length > 4076 ? length - 4076 : 0;
+                        }
+                        while (in && left && sp::detectSplatFormat(ext, head) != sp::SplatFormat::Gltf) {
+                            std::copy_n(head.end()-32, 32, head.begin());
+                            in.read(reinterpret_cast<char*>(head.data()+32), std::streamsize(std::min<size_t>(4064, left)));
+                            left -= size_t(in.gcount());
+                            head.resize(32 + size_t(in.gcount()));
+                        }
+                    }
                 }
                 const std::string rel = fs::relative(it->path(), root).generic_string();
                 const sp::SplatFormat f = sp::detectSplatFormat(rel, head);
@@ -136,7 +166,7 @@ void registerSplatOps(Workspace& ws) {
         }});
 
     ws.registerOp({"splat_convert",
-        "Convert a splat scan (.ply/.splat/.spz/.aspl) to the engine's own .aspl (chunked draw order, quantized, zstd "
+        "Convert a splat scan (.ply/.splat/.spz/.aspl/.gltf/.glb) to the engine's own .aspl (chunked draw order, quantized, zstd "
         "when this build has it): smaller files and chunk culling/LOD without a load-time sort. max_sh drops SH bands.",
         Json::parse(R"({"properties": {"path": {"type": "string"}, "out": {"type": "string", "description": "e.g. scans/room.aspl"},
             "max_sh": {"type": "integer", "minimum": 0, "maximum": 3}, "compress": {"type": "boolean"}}, "required": ["path", "out"]})"),
