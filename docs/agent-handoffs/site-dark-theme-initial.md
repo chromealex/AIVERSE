@@ -79,3 +79,16 @@ changed path coverage passed. Compared diagnostics against the 202 roadmap error
 545f42b407 plus the engine-release-420 pending tests on 5d29655ded. Zero unapproved
 errors. No policy checks changed. Next finish unfiltered Mac quick on the exact squash
 and confirm Site deployment. Do not publish if quick fails or any new policy error appears.
+
+## VOCE sync
+
+Mac quick started on ab0ffeb11f63ef33b72d7d7218dc5ab8a2d9c993 with
+`./run-tests.sh --quick --jobs 16 --ctest-jobs 3 --debug-info none --build-dir "$BUILD_ROOT/all-tests"`.
+Only report, manifest and handoff records changed before CTest, on the local squash
+950f9bf5c50aa46b16433f81ad6c89810520bb1e. Configure and build passed. Interrupted
+CTest (exit 130) after 249 of 978 results, one skip, when main advanced. Not a pass.
+Source merge cf440dd990621fed409330851e9700ede6a03fd4 incorporates b043f82304d744debfd36685035dafb44199b085.
+The VOCE demo and site/manifest.json come from main. Regenerated the live lists with
+both diary entries and the new demo pin. Site check passed, 289 entries. No C++ diff.
+The earlier Site run failed on a demo digest, but origin/gh-pages now carries the
+newly verified VOCE assets. Next rerun site tests, strict checks and the full quick gate.
