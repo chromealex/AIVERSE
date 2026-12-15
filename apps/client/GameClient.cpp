@@ -56,6 +56,7 @@
 #include "engine/render/TextureCache.h"
 #include "engine/render/GlobalGeometryPool.h"
 #include "ClientSplash.h"
+#include "ClientPulse.h"
 #include "NoticeEvents.h"
 #include "GameClientMembers.h"
 #if AIVERSE_NATIVE_HOT_RELOAD
@@ -166,6 +167,13 @@ void GameClient::initStep(gfx::Device& dev, int step) {
             gpuDeviceLease_=ownedGpuLifetime_->lease();
         }
         dev_ = &dev;
+        if (const char* path = std::getenv("AIVERSE_PULSE_CAPTURE"); path && *path && !platform::hostedView()) {
+            const char* gpu = std::getenv("AIVERSE_PULSE_GPU");
+            // Metal admits multiple tagged clients for one command buffer. Leave single-query
+            // backends to their existing adaptive-quality and per-view timing owners.
+            pulse_ = ClientPulse::start(dev, path, std::getenv("AIVERSE_PULSE_THRESHOLD_MS"),
+                gpu && std::strcmp(gpu, "1") == 0 && dev.info().backend == gfx::Backend::Metal);
+        }
         telemetry_.prepare();   // consent storage before UI Lua can ask for it
         { // settings (language, online name) are saved here; platforms do not create it
             std::error_code ec;
@@ -733,6 +741,11 @@ void GameClient::shutdown() {
     fx_->shutdown();
     sound_.detach();
     audio_.shutdown();
+    if (pulse_) {
+        if (!pulse_->shutdown(*dev_))
+            std::fprintf(stderr, "[pulse] no complete frames or unable to create capture; use a new file\n");
+        pulse_.reset();
+    }
     horizonFrameTiming_->detach(*dev_);
     if (cavernsVisual_) {
         // Shutdown of a GPU owner requires genuine device-idle proof.
@@ -1139,19 +1152,21 @@ struct ClientStageProfile {
     int frames = 0;
     bool on = false, checked = false;   // read on the first frame: Android sets the env from adb after load
     std::chrono::steady_clock::time_point last;
-    void start() {
+    void start(bool capture) {
         if (!checked) { checked = true; const char* e = std::getenv("AIVERSE_CLIENT_PROFILE"); on = e && *e == '1'; }
-        if (on) last = std::chrono::steady_clock::now();
+        if (on || capture) last = std::chrono::steady_clock::now();
     }
-    void lap(int stage) {
-        if (!on) return;
+    void lap(int stage, pulse::Frame* sample) {
+        if (!on && !sample) return;
         const auto now = std::chrono::steady_clock::now();
-        total[stage] += std::chrono::duration<double, std::milli>(now - last).count();
+        const auto ms = std::chrono::duration<double, std::milli>(now - last).count();
+        if (on) total[stage] += ms;
+        if (sample) sample->addScope(names[stage], ms);
         last = now;
     }
-    void endFrame() {
+    void endFrame(pulse::Frame* sample) {
+        lap(kStages - 1, sample);
         if (!on) return;
-        lap(kStages - 1);
         if (++frames < 120) return;
         char line[512]; int n = std::snprintf(line, sizeof line, "[client-stages] avg/%d", frames);
         double sum = 0;
@@ -1312,8 +1327,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         GameClient& c; gfx::Device& d; std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
         ~ComputeFrameGuard() {
             try { c.computeFrame(d, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); } catch (...) {}
+            if (c.pulse_) c.pulse_->finish(std::chrono::steady_clock::now());
         }
     } computeFrameGuard{*this, dev};
+    auto* pulseFrame = pulse_ ? pulse_->begin(dev, computeFrameGuard.t0, !inMatch() || mapJustLoaded_) : nullptr;
+    const auto pulseTickBefore = pulseFrame && sim_ ? sim_->tick() : 0u;
     if (online_) online_->update(dt);   // online backend: replies to UI Lua, matchmaking poll (docs/online-backend.md)
     try { telemetry_.frame(dev, dt); } catch (...) {}   // diagnostics never stop a frame
     try { clip_.frame(dev, audio_, dt, inMatch(), clipNotice()); } catch (const std::exception& e) {   // asks for this presented frame
@@ -1356,7 +1374,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         platform::setPointerLock(false);
     }
     cursorEdge_ = {};
-    g_stages.start();
+    g_stages.start(pulseFrame != nullptr);
     lensCameras_->collectRetiredTargets();
     const bool hostFrozen = presentationOnly || (hostCanControl() && hostPaused_);
     const bool singleStep = !presentationOnly && hostFrozen && hostCanStep() && pendingHostSteps_ > 0;
@@ -1548,7 +1566,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
     }
     }
-    g_stages.lap(0);   // sim (and everything before it)
+    g_stages.lap(0, pulseFrame);   // sim (and everything before it)
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     if (presentationOnly && sim_ && livePatchObjectSceneDirty_) {
         // Stage 31: re-extract the scene read model once after an object edit; derived view inputs are kept.
@@ -1582,7 +1600,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         if (screen_ == Screen::Playing) { directControlPresent(dt, alpha); directControlCamera(dt); viewCameraFrame(dt); }
     }
 
-    g_stages.lap(1);   // scene
+    g_stages.lap(1, pulseFrame);   // scene
     if (!presentationOnly && sim_ && ensureLocalAssets()) {
         // Asset-loading output has no active 3D presentation camera.
         prisma_->retireUnregisteredViews({});
@@ -1610,7 +1628,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     renderSelectionPortrait();
     spine_.render(float(dt));   // Spine views into their textures (outside the main pass)
     }
-    g_stages.lap(2);   // ui update
+    g_stages.lap(2, pulseFrame);   // ui update
     gfx::PassDesc pass;
     pass.colorTarget = hostColor_;
     pass.depthTarget = hostDepth_;
@@ -1691,6 +1709,26 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             }
         }
         const auto shakenCam = cameraShake_.sample(cam_, screen_ == Screen::Playing || screen_ == Screen::Over ? dt : 0.);
+        if (pulseFrame) {
+            ClientPulse::camera(*pulseFrame, shakenCam);
+            char region[32];
+            std::snprintf(region, sizeof region, "map.%zu", mapIndex_);
+            pulseFrame->region = region;
+            pulseFrame->tick = sim_->tick();
+            if (playback_) pulseFrame->addEvent("playback");
+            if (hostFrozen || screen_ == Screen::Paused) pulseFrame->addEvent("paused");
+            if (!backgroundTypes_.empty()) pulseFrame->addEvent("stream_pending");
+            // events() describes only the last stepped tick; do not repeat it at display rate,
+            // or inspect unconfirmed network events. Never copy payloads, names or chat text.
+            if (!netMatch_ && !city_ && sim_->tick() > pulseTickBefore) {
+                if (sim_->tick() - pulseTickBefore > 1) pulseFrame->addEvent("multi_tick");
+                const auto& events = sim_->events();
+                for (size_t i = 0; i < events.size() && i < 64; ++i) {
+                    const char* name = game::script::simEventName(events[i].type);
+                    if (name && !pulseFrame->addEvent(name)) break;
+                }
+            }
+        }
         const render::Camera renderCam = prisma_->jitteredCamera(shakenCam,renderW,renderH);
         // SpectraFX GPU simulation is encoded before the scene pass.
         fx_->setPlanetView(planet() ? view_.get() : nullptr);
@@ -1934,7 +1972,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             lensCaptureGuard.begin(*lensModelSnapshot_,*r3d_);
             view_->setCameraPreparedCapture(lensModelSnapshot_.get());
         }
-        g_stages.lap(7);
+        g_stages.lap(7, pulseFrame);
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         const bool markupOpaqueRequested=markupOpaqueEpoch&&hostPaused()&&sim_;
         if(markupOpaqueRequested)r3d_->requestMarkupOpaqueCapture(markupOpaqueEpoch,1,fbW(),fbH());
@@ -1962,7 +2000,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             captureMarkupContext(renderCam,dev.frameSerial(),float(renderW),float(renderH));
 #endif
         if(!presentationOnly){pendingPings_.clear();pendingOrders_.clear();}
-        g_stages.lap(3);   // view
+        g_stages.lap(3, pulseFrame);   // view
         if(!presentationOnly) {
         for (auto& fe : view_->fieldView().takeEffects()) fx_->playEffect(fe.name, fe.pos.x, fe.pos.y + 0.2f, fe.pos.z);   // grid field particles
         if(!earlyNature)natureUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
@@ -1996,7 +2034,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         if (screen_ == Screen::Playing || screen_ == Screen::Paused || screen_ == Screen::Over)
             if (directControlActive()) r3d_->lighting.fogDensity = fogBase * directControl_.fogScale();
         if(lensCamerasActive_) lensLightingSnapshot=r3d_->lights.capturePrepared();
-        g_stages.lap(4);   // fx, scripts, ground, ghosts
+        g_stages.lap(4, pulseFrame);   // fx, scripts, ground, ghosts
         if (geometryOnly) {
             r3d_->lighting.skyColor = r3d_->lighting.fogColor = {0.18f, 0.19f, 0.21f};
             r3d_->lighting.fogDensity = 0;
@@ -2079,7 +2117,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
 #endif
         finishHybridAo();
-        g_stages.lap(5);   // render
+        g_stages.lap(5, pulseFrame);   // render
         prisma_->clearCameraVolumes();
         if (!geometryOnly) {
             view_->drawOverlays(shakenCam, *scene_, platform::windowWidth(), platform::windowHeight());
@@ -2110,8 +2148,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         cursors_.show(platform::pointerLocked() ? std::string{} : cursorState(), time_);
     dev.endPass();
     cutscene_.draw(dev);   // a full-screen video covers the game and its UI
-    g_stages.lap(6);   // hud
-    g_stages.endFrame();
+    g_stages.lap(6, pulseFrame);   // hud
+    g_stages.endFrame(pulseFrame);
     // A separate offscreen path after the already presented scene/UI pass.
     // Never replay GameView::draw: its animation, event and appearance updates
     // are stateful, even with MotionWeave's universal View adapter.
