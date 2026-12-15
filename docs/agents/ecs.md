@@ -464,3 +464,9 @@ reads/writes and `structural` (create/destroy/add/remove). `WorldAccessAudit` no
 file and prints the `SystemAccess` builder per system; review it against the code (rare branches the runs missed) and
 keep the access audit on in a test. A mutable call that only reads (`resource<T>()`, `get<T>()`, `each<T>()`) counts
 as a write: switch it to the const API to declare it as a read. CTest `ecs_system_access` covers discovery.
+
+## ECS-only migration E3.10: triggers, modes, AI seat rules, vision cache leave GameCore (2026-12-15)
+World resources: `TriggersConfig` (`triggerSet(w)`), `ModesConfig` (`modesRules(w)`), `AIPlayersConfig`
+(`aiPlayerRules(sim, slot)`), `VisionScratch` (derived, never hashed or saved). Read-only config is shared with
+GameCore's Lua bridge through one `shared_ptr`. New per-seat data that is not saved goes in a resource: every
+component pool must be listed in the save's pool lists (`Save.cpp`). Handoff `docs/agent-handoffs/ecs-only-migration-e3-10.md`.

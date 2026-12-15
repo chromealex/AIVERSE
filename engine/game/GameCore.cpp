@@ -25,6 +25,21 @@
 
 namespace aiverse::game {
 
+const TriggerSet& triggerSet(const World& w) {
+    static const TriggerSet kNone;
+    const auto* c = w.resourceConst<TriggersConfig>();
+    return c && c->set ? *c->set : kNone;
+}
+const ModesRules& modesRules(const World& w) {
+    static const ModesRules kNone;
+    const auto* c = w.resourceConst<ModesConfig>();
+    return c && c->rules ? *c->rules : kNone;
+}
+const AIPlayerRules* aiPlayerRules(const Simulation& sim, uint8_t slot) {
+    const auto* c = sim.world().resourceConst<AIPlayersConfig>();
+    return c && slot < c->bySlot.size() ? &c->bySlot[slot] : nullptr;
+}
+
 using namespace detail;
 
 // ================================================================= setup
@@ -59,7 +74,12 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     // Planetary regions are opt-in native ECS state, not Studio preview data.
     terraweave::caverns::registerPlanetCaveMap(sim,
         mapIn[terraweave::caverns::kPlanetCaveMapKey],state(sim).surface);
-    loadTriggers(*rules_, rulesJson, mapIn, triggers_);
+    {
+        auto ts = std::make_shared<TriggerSet>();
+        loadTriggers(*rules_, rulesJson, mapIn, *ts);
+        triggers_ = ts;
+        sim.world().setResource<TriggersConfig>(TriggersConfig{triggers_});
+    }
     mechSetup(sim, mapIn);   // agent-mech
     setupRaid(sim, *this, mapIn);   // extraction raids (rules "raid"); nothing without them
     modesSetup(sim, rulesJson, mapIn);   // match modes (Modes.cpp; before the scripts read the victory rules)
@@ -147,13 +167,13 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     if (gridFieldsData(sim.world())) sim.addSystem(coreSystemAccess("gridfields"), [this](Simulation& s) { tickGridFields(s, *this); });   // GridFields.cpp
     sim.addSystem(coreSystemAccess("vision"), [this](Simulation& s) { sysVision(s); });
     if (const EnvDef* ed = environmentDef(sim.world()); ed && envHasFog(*ed)) sim.addSystem(coreSystemAccess("environment3"), [this](Simulation& s) { tickEnvironmentFog(s, *this); });   // fog without memory / start reveal (Environment.cpp)
-    if (modes_.any) sim.addSystem(coreSystemAccess("modes"), [this](Simulation& s) { sysModes(s); });   // Modes.cpp: match modes decide before victory
+    if (modes_->any) sim.addSystem(coreSystemAccess("modes"), [this](Simulation& s) { sysModes(s); });   // Modes.cpp: match modes decide before victory
     sim.addSystem(coreSystemAccess("victory"), [this](Simulation& s) { script_->callStd(s, StdFn::Victory); });   // lua/victory.lua
     sim.addSystem(coreSystemAccess("triggers"), [this](Simulation& s) {   // last: sees every event of the tick (lua/triggers.lua)
-        if (!triggers_.defs.empty()) script_->callStd(s, StdFn::Triggers);
+        if (!triggers_->defs.empty()) script_->callStd(s, StdFn::Triggers);
     });
     if (script_->hasUserScripts()) sim.addSystem(coreSystemAccess("scripts"), [this](Simulation& s) { script_->tick(s); }); // after triggers: same events
-    if (modes_.any && modes_.stats) sim.addSystem(coreSystemAccess("matchstats"), [this](Simulation& s) { sysMatchStats(s); });   // last: every event of the tick
+    if (modes_->any && modes_->stats) sim.addSystem(coreSystemAccess("matchstats"), [this](Simulation& s) { sysMatchStats(s); });   // last: every event of the tick
     if (trafficData(sim.world())) sim.addSystem(coreSystemAccess("traffic"), [](Simulation& s) { tickTrafficCollect(s); });   // last: keeps the tick's shots / hits / deaths (scripts' too) for its next tick
     sim.world().setResource<MatchOutcome>();
     sim.addSystem(coreSystemAccess("outcome"), [this](Simulation& s) { freezeOutcome(s); });   // last: the result of the whole tick
@@ -445,7 +465,8 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
         }
         w.setResource<SideRoster>(std::move(sides));
     }
-    aiPlayers_.assign(np + 1, {});   // map players[i].ai (immutable; not simulation state)
+    AIPlayersConfig& ai = w.setResource<AIPlayersConfig>();   // map players[i].ai (immutable; not simulation state)
+    ai.bySlot.assign(np + 1, {});
     for (size_t p = 0; p <= np; ++p) {
         auto& e = sideEconomy(w, p);
         const size_t nr = rules_->resources.size();
@@ -465,7 +486,7 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
             }
             e.faction = pj.getStr("faction", rules_->factions.empty() ? "" : rules_->factions[0].id);
             if (pj.getBool("waves", false)) gs.wavePlayers.push_back(uint8_t(p));
-            if (pj.has("ai")) aiPlayers_[p] = parseAIPlayerRules(pj["ai"], "map players[" + std::to_string(p - 1) + "].ai");
+            if (pj.has("ai")) ai.bySlot[p] = parseAIPlayerRules(pj["ai"], "map players[" + std::to_string(p - 1) + "].ai");
         }
         recomputeMods(sim, uint8_t(p));
     }
@@ -1884,7 +1905,7 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     h.section("game.fidelity");
     if (rules_->fidelity) hashFidelity(sim, h);
     h.section("game.modes");
-    if (modes_.any) hashModes(sim, h);   // match modes only (Modes.cpp)
+    if (modes_->any) hashModes(sim, h);   // match modes only (Modes.cpp)
     h.section("game.lanes");
     if (rules_->lanes.enabled) {
         h.u32(gs.laneSignature); h.u32(uint32_t(gs.lanes.size()));
