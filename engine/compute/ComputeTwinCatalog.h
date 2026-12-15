@@ -100,6 +100,10 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("game.collider_gap", "game", "engine/game/ColliderShape.h", "", Exempt) \
     X("diagnostics.pulse_recorder", "diagnostics", "engine/pulse/Recorder.h", "", Exempt) \
     X("diagnostics.pulse_observations", "diagnostics", "engine/pulse/Observations.h", "", Exempt) \
+    X("diagnostics.pulse_identity", "diagnostics", "engine/pulse/Identity.h", "", Exempt) \
+    X("diagnostics.pulse_platform_timing", "diagnostics", "engine/pulse/PlatformTiming.h", "", Exempt) \
+    X("diagnostics.pulse_source_scopes", "diagnostics", "engine/pulse/SourceScopes.h", "", Exempt) \
+    X("diagnostics.thread_cpu_clock", "diagnostics", "engine/platform/ThreadCpuClock.h", "", Exempt) \
     X("collab.document", "collab", "engine/collab/Document.h", "", Exempt) \
     X("collab.session", "collab", "engine/collab/Session.h", "", Exempt) \
     X("collab.link", "collab", "engine/collab/Link.h", "", Exempt) \
@@ -179,6 +183,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("i18n.text_direction", "i18n", "engine/i18n/TextDirection.h", "", Exempt) \
     X("i18n.font_set", "i18n", "engine/i18n/FontSet.h", "", Exempt) \
     X("i18n.project_tables", "i18n", "engine/i18n/ProjectLocalization.h", "", Exempt) \
+    X("i18n.source_strings", "i18n", "engine/i18n/SourceStrings.cpp", "", Exempt) \
     X("ui.patch_layout", "ui", "engine/ui/UiPatch.h", "", Exempt) \
     X("ui.text_fit", "ui", "engine/ui/UiTextFit.cpp", "", Exempt) \
     X("ui.touch_scroll", "ui", "engine/ui/UiTouchScroll.h", "", Exempt) \
@@ -198,7 +203,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("destruction.core", "destruction", "engine/destruction/Destruction.h", "", Exempt) \
     X("destruction.asset", "destruction", "engine/destruction/Asset.h", "", Exempt) \
     X("destruction.asset_export", "destruction", "libraries/modeling/Destruction.cpp", "", Exempt) \
-    X("destruction.debris_box3d", "destruction", "engine/physics/DestructionDebris.h", "", Exempt) \
+    X("destruction.debris_box3d", "destruction", "engine/destruction/DestructionDebris.h", "", Exempt) \
     X("destruction.adapters", "destruction", "engine/destruction/Adapters.h", "", Exempt) \
     X("destruction.shards", "destruction", "engine/destruction/Shards.h", "", Exempt) \
     X("destruction.breakables_adapter", "destruction", "libraries/include/aiverselib/mechanics/BreakablesShatter.h", "", Exempt) \
