@@ -98,11 +98,12 @@
     },
     "performance": {
       "status": "fail",
-      "note": "Installed 0.1.0 comparison: castle regular and skirmish reached fps30 on GLES and Vulkan. November 22 spheres missed the target on both APIs. One diagnostic run also stalled. Current revision unmeasured, full acceptance pending.",
+      "note": "Installed 0.1.0 spheres miss the target on defaults. Controlled 100k and 800x360 reached 34.2 minimum GLES, 33.2 minimum Vulkan. No automatic-policy acceptance yet.",
       "evidence": [
         "docs/evidence/a05s-fps30-baseline.json",
         "docs/a05s-fps30.md",
-        "docs/agent-handoffs/a05s-30fps-stage4.md"
+        "docs/agent-handoffs/a05s-30fps-stage4.md",
+        "docs/evidence/a05s-fps30-stage6-device.json"
       ]
     },
     "platforms": {
@@ -134,22 +135,23 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Stage 5 Python regression suite passed 12/12 on the recorded commit, including replay of all 11 installed measurements. No full Mac gate in this stage.",
+      "note": "18 tests passed, including score replay on 20 comparisons across stages 5 and 6. No full Mac suite here.",
       "evidence": [
         "tests/perf/a05s_fps30_test.py",
-        "docs/evidence/a05s-fps30-stage5.json"
+        "docs/evidence/a05s-fps30-stage6.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 5 follows the synced stage 4 branch. See the commit, installed APK versions and open checks.",
+      "note": "Stage 6 diagnoses the November 22 installed sphere scene. Current build results pending.",
       "evidence": [
-        "docs/agent-handoffs/a05s-30fps-stage5.md"
+        "docs/agent-handoffs/a05s-30fps-stage5.md",
+        "docs/agent-handoffs/a05s-30fps-stage6.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "Stage 5 documents the device protocol, failure modes, measurements and limitations.",
+      "note": "Stage 6 adds STRATA counters and explicit diagnostic and candidate modes.",
       "evidence": [
         "docs/a05s-fps30.md"
       ]
@@ -167,6 +169,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/a05s-fps30-stage5.json"
+    "docs/evidence/a05s-fps30-stage6.json"
   ]
 }
