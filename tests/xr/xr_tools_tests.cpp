@@ -3,6 +3,7 @@
 #include "engine/xr/XrTools.h"
 #include "engine/platform/InputFlow.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -28,6 +29,10 @@ int main() {
     f.light.valid = true;
     rec.add(f);
     const std::string text = rec.json();
+    auto reversed = aiverse::Json::parse(text);
+    auto& frames = reversed.member("frames").itemsMut();
+    std::reverse(frames.begin(), frames.end());
+    CHECK(ax::arRecordingInfo(reversed.dump()) == ax::arRecordingInfo(text));
 
     const auto info = ax::arRecordingInfo(text);
     CHECK(info.getInt("frames") == 3 && near(info["seconds"].toDouble(), 3) && near(info["trackedSeconds"].toDouble(), 2));

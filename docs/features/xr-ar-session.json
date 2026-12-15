@@ -8,7 +8,10 @@
     "docs/enhanced-input.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/xr/ArSession.h",
-    "tests/xr/ar_session_tests.cpp"
+    "tests/xr/ar_session_tests.cpp",
+    "docs/agent-handoffs/xr-5-native.md",
+    "docs/evidence/xr-5-native.json",
+    "docs/evidence/xr-5-native.log.txt"
   ],
   "traits": {
     "editable": false,

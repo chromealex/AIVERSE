@@ -32,12 +32,10 @@ inline const char* arPlaneKindName(ArPlaneKind k) {
 inline Json arRecordingInfo(const std::string& text) {
     ArRecordedBackend playback(text);
     if (playback.frameCount() == 0) throw std::runtime_error("not an AIVERSE AR recording (format aiverse-ar-recording v1) or no frames");
-    const Json root = Json::parse(text);
     std::map<std::uint64_t, std::pair<ArPlaneKind, float>> planes;
     double trackedSeconds = 0, prevT = 0;
     bool prevTracked = false, light = false;
-    for (const auto& fj : root["frames"].items()) {
-        const ArFrame f = arFrameFromJson(fj);
+    for (const auto& f : playback.frames()) {
         if (prevTracked) trackedSeconds += f.time - prevT;
         prevTracked = f.tracking == ArTracking::Tracking;
         prevT = f.time;

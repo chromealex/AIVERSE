@@ -123,6 +123,7 @@ inline bool studioToolReadOnly(const std::string& op) {
     if(op=="editor_select"||op=="ai_policy_train")return true;
     if(op=="motion_providers")return true;
     if(op=="mocap_estimators"||op=="mocap_frame"||op=="mocap_estimate_picture")return true; // video mocap: reads, nothing in undo history
+    if (op == "xr_bindings" || op == "xr_ar_recording_info" || op == "xr_ar_recording_hit") return true;
     if(op=="i18n_pending"||op=="i18n_fonts")return true; // localization reads (i18n_status/_estimate/_check match the suffixes)
     if(op=="building_graph_diagnostics" || op=="view_postfx")return true;
     if(op=="building_module_simulate")return true; // headless sandbox, writes nothing
