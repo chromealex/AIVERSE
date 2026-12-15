@@ -294,3 +294,20 @@ Mac quick on 197db15c1c ran 987 tests in 2368.86 seconds with 979 passes,
 Supersede the cc7a825806 rebuild before running the final Mac gate with
 the corrected export configuration. Linux GCC also needs a retry following
 a third-party package index HTTP 403 during runner provisioning.
+
+### 2026-12-15 · Windows client header isolation
+
+CI 49630423497 failed the MinGW client build. Reproduced on the local
+cross-compiler. Its include trace reaches windows.h via ClientPulse.h
+and engine/platform/ThreadCpuClock.h. Legacy near and far macros break
+the shadow pass, model pose compatibility and ClientLoading.cpp.
+Preserve caller macros across the platform include and compile both the
+production client and a regression in tests/pulse/client.cpp.
+
+c7ea4cb1cb preserves the Android codec fix from main f369ac6cef and its
+explicit libmediandk symbol lookup. All four ARM64 NDK builds passed with
+dlopen and dlsym references and no hard API 28 import, superseding the
+previous symbol expectations on API 28 and 35. d9d539ba24 restored PULSE
+verification from 2d4ecc0572. a9b0dac6b496893894e8847cca8de7e4f10421b9
+aligns with the actual PULSE squash ddc49fadb6 on main. Site 49634959970
+succeeded on that squash. Do not duplicate its implementation or media.
