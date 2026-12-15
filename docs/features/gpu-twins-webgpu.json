@@ -89,9 +89,11 @@
       ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending WebGPU test runner checks, fixture counts and comparison on hardware.",
-      "evidence": []
+      "status": "pass",
+      "note": "Headless Chrome selected Apple Metal and checked the noise fixture.",
+      "evidence": [
+        "docs/evidence/webgpu-twin-checks.json"
+      ]
     },
     "examples": {
       "status": "not_applicable",
@@ -99,14 +101,18 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending WebGPU test runner checks, fixture counts and comparison on hardware.",
-      "evidence": []
+      "status": "pass",
+      "note": "Runner regressions and positive and negative Chrome cases passed. Full pack verification is separate.",
+      "evidence": [
+        "docs/evidence/webgpu-twin-checks.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending WebGPU test runner checks, fixture counts and comparison on hardware.",
-      "evidence": []
+      "status": "pass",
+      "note": "Initial checks, first full verdict and remaining precision work.",
+      "evidence": [
+        "docs/agent-handoffs/gpu-twins-webgpu-initial.md"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -127,5 +133,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/webgpu-twin-checks.json"
+  ]
 }
