@@ -2,16 +2,16 @@ import {useEffect, useRef, useState} from 'react';
 import {ArrowRight, RefreshCw} from 'lucide-react';
 import {invoke, nativeConnected} from '../../bridge';
 import {tr, useLocale} from '../../locale';
-import type {StudioSnapshot, PulseFrame, PulseOp, PulseSnapshotOp, PulseSummary, PulseLocation, PulseMetrics, PulseComparison, PulseDetail, PulseSurvey, PulseExperiment} from '../../types';
+import type {StudioSnapshot, PulseFrame, PulseOp, PulseSnapshotOp, PulseSummary, PulseLocation, PulseMetrics, PulseComparison, PulseDetail} from '../../types';
 import {StudioAlert, StudioBadge, StudioButton, StudioEmptyState, StudioField, StudioIconButton, StudioInput,
   StudioListRow, StudioPanel, StudioProgress, StudioSection, StudioSelect, StudioSkeleton, StudioTabs} from '../../ui';
-import {projectCells, frameId, readPulse, readSnapshot, ms, delta, heat} from '../pulse';
+import {projectCells, frameId, readPulse, readSnapshot, type SnapshotResult, ms, delta, heat} from '../pulse';
 import PulseProjectPlan from '../PulseProjectPlan';
 import {verifiedPlan,frameSources,sourceLabels,type SourceGroup} from '../pulseMap';
-import {Timeline, Resources, FrameContext, Survey, Experiment} from '../PulseDiagnostics';
+import {Timeline, Resources, FrameContext, Survey, Experiment, Reproduction} from '../PulseDiagnostics';
 import './PulseProfilerPanel.css';
 
-type Source = 'capture' | 'survey' | 'experiment';
+type Source = 'capture' | 'survey' | 'experiment' | 'reproduction';
 type Tab = 'map' | 'situations' | 'timeline' | 'resources' | 'frame' | 'compare';
 type Text = (key:string)=>string;
 const location = (row:PulseLocation) => [row.region, row.cell?.join(', '),
@@ -191,7 +191,7 @@ function Profiler({project,snapshot:studio}:{project:string;snapshot:StudioSnaps
   const locale=useLocale(), t=(key:string)=>tr(locale,key);
   const connected=nativeConnected();
   const [source,setSource]=useState<Source>('capture');
-  const [snapshot,setSnapshot]=useState<PulseSurvey|PulseExperiment>();
+  const [snapshot,setSnapshot]=useState<SnapshotResult>();
   const [fps,setFps]=useState(60), [size,setSize]=useState(8);
   const [data,setData]=useState<PulseSummary>(), [detail,setDetail]=useState<PulseDetail>(), [compare,setCompare]=useState<PulseComparison>();
   const [tab,setTab]=useState<Tab>('map'), [group,setGroup]=useState(0), [event,setEvent]=useState(0);
@@ -206,7 +206,7 @@ function Profiler({project,snapshot:studio}:{project:string;snapshot:StudioSnaps
       setData(undefined); setDetail(undefined); setCompare(undefined); setTab('map'); setGroup(0); setEvent(0);
     }
     try {
-      if (op==='pulse_survey_report' || op==='pulse_experiment_report') {
+      if (op==='pulse_survey_report' || op==='pulse_experiment_report' || op==='pulse_reproduction_report') {
         setSnapshot(undefined);
         const response=await invoke('studio.op',{expectedProject:project,op,params:{}});
         if(token===generation.current)setSnapshot(readSnapshot(op,response.result));
@@ -226,6 +226,7 @@ function Profiler({project,snapshot:studio}:{project:string;snapshot:StudioSnaps
       if(e instanceof Error && e.message==='changed') {
         setData(undefined); setError('Capture changed. Reload the overview.');
       } else if (op==='pulse_survey_report') setError('Check AIVERSE_PULSE_SURVEY and reload the report.');
+      else if (op==='pulse_reproduction_report') setError('Check AIVERSE_PULSE_REPRODUCTION and reload the report.');
       else if (op==='pulse_experiment_report') setError('Check AIVERSE_PULSE_EXPERIMENT and reload the report.');
       else setError(op==='pulse_compare'?'Check AIVERSE_PULSE_BASELINE and retry.':op==='pulse_frame'?
         'Could not load this frame. Check the ID and reload.':'Set AIVERSE_PULSE_CAPTURE before launching Studio, then open a valid recording.');
@@ -246,7 +247,7 @@ function Profiler({project,snapshot:studio}:{project:string;snapshot:StudioSnaps
     setSource(next); setError('');
     if (next==='capture') {
       if (!data || capture)void load('pulse_summary');
-    } else void load(next==='survey'?'pulse_survey_report':'pulse_experiment_report');
+    } else void load(`pulse_${next}_report`);
   }
   const reload=t(capture?'Reload capture':'Reload report');
   return <StudioPanel title="PULSE" className="pulse-profiler"
@@ -269,13 +270,14 @@ function Profiler({project,snapshot:studio}:{project:string;snapshot:StudioSnaps
     <div ref={panel} className="au-stack">
       {!project?<StudioEmptyState title={t('Open a project')}/>:!connected?<StudioEmptyState title={t('Native Studio required')}/>:null}
       {canRead && <StudioTabs<Source> label={t('Data source')} selected={source} onChange={next=>{if(next!==source)open(next);}}
-        items={(['capture','survey','experiment'] as const).map((id,i)=>({
-          id,label:t(['Capture','Map survey','Experiment'][i]),disabled:pending
+        items={(['capture','survey','experiment','reproduction'] as const).map((id,i)=>({
+          id,label:t(['Capture','Map survey','Experiment','Reproduction'][i]),disabled:pending
         }))}/>}
       {pending && <StudioSkeleton aria-label={t(capture?'Reading capture':'Reading report')}/>}
       {error && <StudioAlert tone="danger">{t(error)}</StudioAlert>}
       {source==='survey' && snapshot?.view==='survey' && <Survey {...nav} data={snapshot} capture={data?.captureSha256}/>}
       {source==='experiment' && snapshot?.view==='experiment' && <Experiment data={snapshot} t={t}/>}
+      {source==='reproduction' && snapshot?.view==='reproduction' && <Reproduction {...nav} data={snapshot} capture={data?.captureSha256}/>}
       {capture && data && <>
         <Metrics m={data.summary} t={t}/>
         <div className="pulse-pair">

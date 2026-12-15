@@ -1625,7 +1625,7 @@ export interface PulseComparison extends PulseReport {
   compare: {baseline: PulseMetrics; deltaP95Ms: number; deltaPeakMs: number; deltaGpuP95Ms: number | null;
     sameObservedMix: boolean; sameObservedRoute?: boolean | null};
 }
-export type PulseSnapshotOp = 'pulse_survey_report' | 'pulse_experiment_report';
+export type PulseSnapshotOp = 'pulse_survey_report' | 'pulse_experiment_report' | 'pulse_reproduction_report';
 interface PulseSnapshot {
   schema:1; snapshotOnly:true; reportSha256:string;
 }
@@ -1640,4 +1640,13 @@ export interface PulseExperiment extends PulseSnapshot {
     pairs:{baseline:number; candidate:number; deltaP95Ms:number; deltaGpuP95Ms:number|null}[];
     control:{aDeltaP95Ms:number; bDeltaP95Ms:number}};
   runs:{variant:'A'|'B'; summary:Pick<PulseMetrics,'frames'|'p95Ms'|'gpuSamples'|'gpuP95Ms'>}[];
+}
+
+export interface PulseReproduction extends PulseSnapshot {
+  view:'reproduction'; clientSha256:string; candidateSha256:string; captureSha256:string; replaySha256:string|null;
+  summary:{row:number; frame:number; tick:number; ms:number; frames:number; budgetMs:number; sameBuild:boolean;
+    sameObservedRoute:true; mode:'matchAndCamera'|'camera'; confidence:'descriptive'; maxControlDeltaMs:number;
+    status:'withinBudget'|'notReproduced'|'unstable'|'reproduced'|'improved'|'regressed'|'unchanged'};
+  runs:{variant:'A'|'B'; frame:number; captureSha256:string; ms:number; p95Ms:number; peakMs:number}[];
+  pairs:{baseline:number; candidate:number; deltaMs:number; deltaP95Ms:number}[];
 }

@@ -136,3 +136,18 @@ test('PULSE host scope filters preserve diagnostics outside the top list and nev
   assert.equal(all['platform.present'],0);
   assert.deepEqual(frameSources({s:{render:1}}).all,{render:1});
 });
+
+test('PULSE reproduction accepts the verified ABBA result and rejects inconsistent order, builds and replay', () => {
+  const sha='a'.repeat(64), candidateSha256='b'.repeat(64);
+  const summary={row:2,frame:228,tick:66,ms:28,frames:300,sameBuild:false,budgetMs:16.67,sameObservedRoute:true,
+    mode:'camera',confidence:'descriptive',status:'improved',maxControlDeltaMs:1};
+  const runs=Array.from('ABBA',(variant,i)=>({variant,frame:201,ms:[26,10,9,25][i],p95Ms:8,peakMs:28,captureSha256:sha}));
+  const pairs=[{baseline:1,candidate:2,deltaMs:-16,deltaP95Ms:0},{baseline:4,candidate:3,deltaMs:-16,deltaP95Ms:0}];
+  const read=overrides=>readSnapshot('pulse_reproduction_report',{schema:1,view:'reproduction',snapshotOnly:true,
+    reportSha256:sha,captureSha256:sha,clientSha256:sha,candidateSha256,replaySha256:null,summary,runs,pairs,...overrides});
+  assert.equal(read().summary.status,'improved');
+  assert.equal(read({replaySha256:sha,summary:{...summary,mode:'matchAndCamera'}}).summary.frame,228);
+  for (const bad of [{candidateSha256:sha},{replaySha256:sha},{summary:{...summary,status:'confirmed'}},
+    {runs:[runs[0],runs[3],runs[1],runs[2]]},{pairs:pairs.slice().reverse()},{runs:[...runs.slice(0,3),{...runs[3],peakMs:1}]}])
+    assert.throws(()=>read(bad),/incompatible/);
+});
