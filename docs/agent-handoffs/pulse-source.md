@@ -156,3 +156,62 @@ source and wait growth, missing comparisons, project and map edits, mixed identi
 unsafe files, entry limits and path-free output. Staged whitespace and privacy review
 clean. No game code was launched. Next run the CLI on a real integration recording
 and register the Python suite in CTest. No merge to main or publication.
+
+## 2026-12-15 · PULSE 5.0.0 · Offscreen GL / Vulkan timing
+
+Test stage `8b6546f2f898c017f7894f62579b5bf1048504ea` for integration revision
+`3341e5372b037c372f8eeeb77b1799d8cbde9d82`. Apply to that integration tree.
+The development branch alone predates the isolated-timer argument.
+
+- `tests/pulse/device_timing.h` submits 33 frames, checks a pixel from the
+  first 512 × 512 shader draw and reads the real ClientPulse JSONL. Requires 32
+  complete intervals, at least four positive GPU observations, matching serials,
+  no exported zeros and a clean timing router. Missing measurements are allowed.
+  The first GL frame has a competing subscriber, so it must have no GPU row.
+  Vulkan uses two subscribers and checks each exported time against its peer.
+- `tests/pulse/gl_device.cpp` uses accelerated CGL or surfaceless EGL/GLES3.
+  `tests/pulse/vulkan_device.cpp` requests the production device without WSI.
+  Both accept `--require-software` and fail closed for an unknown renderer.
+  GPU-TWIN: exempt — bounded diagnostic control and trace I/O only.
+
+### Observations
+
+The initial local CGL probe used an unavailable profile constant. Using
+`kCGLOGLPVersion_GL4_Core` confirmed accelerated OpenGL 4.1 via Metal, 32 elapsed
+bits and zero timestamp bits. At `c3c6c1da20` fast clears yielded 31 zero rows.
+Three 512 × 512 draw trials gave 12, 11 and 12 positive values out of 31, with
+zeros elsewhere. After the integration fix at `3341e5372b`, three hardware
+runs passed with 10, 15 and 11 positive rows respectively and zero exported
+zeros. Software-only mode correctly rejected this accelerated renderer.
+
+Mac C++20 syntax checks passed for the Vulkan test and GfxVulkan.cpp. The
+existing Android arm64 API 28 toolchain linked the EGL/GLES3 test and syntax
+checked the Vulkan test. No Android execution. No local Vulkan loader or Linux
+runtime was available. No software or Vulkan runtime result claimed. Build
+footprint was below 1 MiB on the configured build volume. No baseline assigned.
+
+### Reproduce
+
+From the integration tree with the test applied, use an existing writable
+`$BUILD_ROOT` on the configured build volume. Mac hardware check
+
+```sh
+c++ -std=c++20 -O1 -DNDEBUG -I. tests/pulse/gl_device.cpp \
+  engine/gfx/gl/GfxGL.cpp engine/platform/PluginJson.cpp \
+  -framework OpenGL -o "$BUILD_ROOT/gl-smoke"
+(cd "$BUILD_ROOT" && ./gl-smoke)
+```
+
+Next run both Linux Mesa checks after the integrator registers the targets.
+Use a Linux tree configured with `-DAIVERSE_VULKAN=ON -DAIVERSE_SPIRV_OPT=OFF`,
+EGL and GLES headers, Mesa software drivers and a Vulkan loader. Set
+`$LVP_ICD` to Mesa's installed lavapipe ICD manifest.
+
+```sh
+cmake --build "$BUILD_ROOT" --parallel 2 --target aiverse_pulse_gl_device aiverse_pulse_vulkan_device
+(cd "$BUILD_ROOT" && EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 \
+  GALLIUM_DRIVER=llvmpipe AIVERSE_GLES_GPU_TIMING=1 ./aiverse_pulse_gl_device --require-software)
+(cd "$BUILD_ROOT" && VK_ICD_FILENAMES="$LVP_ICD" ./aiverse_pulse_vulkan_device --require-software)
+```
+
+No CI or production edits in this stage. No push or merge to main.
