@@ -1,11 +1,11 @@
 {
   "target": "web",
   "artifact": "web",
-  "artifactBytes": 12360253,
+  "artifactBytes": 12388934,
   "pack": {
-    "rawBytes": 1222220,
-    "packBytes": 461752,
-    "entries": 58,
+    "rawBytes": 1226899,
+    "packBytes": 462523,
+    "entries": 59,
     "duplicates": 0,
     "top": [
       {"path": "engine/fonts/ui.ttf", "rawBytes": 512672, "storedBytes": 220575},
