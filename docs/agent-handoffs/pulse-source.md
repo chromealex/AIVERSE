@@ -1,0 +1,53 @@
+# PULSE 5.0.0 source attribution
+
+2026-12-15 · implementation `cda70cac79d936c4c6e1fd806904d0edc2279ff3`
+on `codex/pulse-source-420` from `cfd89a69d9`. Branch name predates the 5.0.0
+target correction. Integrate with the 5.0.0 development branch only.
+
+## Measurements
+
+- `engine/pulse/SourceScopes.h`, `apps/client/GameClient.cpp` and
+  `apps/client/ClientPulse.h` bind one owner-thread observer only during an active
+  standalone PULSE frame. No clocks are read by this observer outside capture.
+  Inclusive elapsed milliseconds aggregate repeated calls per frame and overlap
+  host scopes and each other. Do not sum parent and child scopes.
+- `engine/sim/Simulation.cpp` measures runSystem including optional access audit.
+  Subsequent world flush belongs to the existing simulation profiler. Four largest
+  totals from at most 96 distinct registrations by name. Public engine names become
+  `ecs.NAME`. Other names of 1–256 bytes become `ecs.id.HEX`.
+- `engine/pulse/LuaScopes.h`, `engine/game/Script.cpp`, `engine/game/ScriptEngine.cpp`,
+  `engine/ui/UiLua.cpp`, `apps/client/ClientScript.cpp` and `engine/assets/ui/lib/meta.lua`
+  observe protected sim and view calls, standard Lua mechanics, UI cross-state calls,
+  asynchronous client callbacks and ordinary non-yieldable game.on events. Preserve the
+  instruction hook. Ignore inline chunks, C functions, top-level loads, calls lacking a
+  spare VM stack slot and calls outside the observed frame. Three largest totals from
+  64 distinct functions. A label `lua.VM.HEX.LN` uses VM sim, view or ui and the positive
+  declaration line N. The line locates an entry point, not the slowest instruction.
+  Nested pure Lua calls contribute to the observed outer callback.
+- HEX is lowercase, zero-padded 16-digit FNV-1a 64 from engine/core/HashPrimitives.h,
+  over the exact registered name or the file-backed chunk name after @. Only relative
+  Lua names up to 256 bytes with forward slashes are considered. Game chunks are
+  project-relative, engine/game/lua files use std and engine/assets/ui uses engine/ui.
+  Matching file and line pairs within a VM merge. IDs can collide and are hints only.
+- Existing host loader timings aggregate per type as `resource.type.N` across preparation,
+  loading and transitions. Two largest totals among 32 types. Resolve N from the same
+  build's rules. The shared budget is 2048 observations per frame. Saturation adds
+  `source_limit` if an event slot is free. The integrator owns the larger frame scope
+  capacity and CTest registration.
+- GPU-TWIN: exempt — bounded host timing and trace formatting. No ECS state,
+  scheduler, persistence or InputFlow changes.
+
+## Checks
+
+On Mac with temporary outputs and modules on the configured build volume, reused
+the compatible PULSE build's Simulation.cpp compile options, newly compiled that object,
+and linked with cached aiverse_engine and aiverse_lua. Ran `tests/pulse/source.cpp`,
+`tests/simulation_profile_test.cpp` and `tests/pulse/client.cpp` successfully. The client
+fixture emitted two expected invalid-threshold notices. The source fixture ran from
+the source root with real simulation and Lua, including the shipped UI event dispatcher.
+It checks checksum neutrality, independent profile windows, unmodified Lua count hooks,
+resource aggregation, privacy and bounded output. All six modified C++ translation units
+passed separate syntax-only checks with their own cached compilation flags. Staged
+diff whitespace and private-path review clean. No full client link, hardware capture,
+merged-tree gate or push. Next integrate the recorder capacity change, run the focused
+CTests and inspect an actual capture. Add a local source hint resolver for agent use.
