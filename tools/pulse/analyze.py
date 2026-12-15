@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""Rank PULSE / renderbench JSONL traces by time lost beyond a frame budget.
+
+    python3 tools/pulse/analyze.py walk.jsonl --view hotspots
+    python3 tools/pulse/analyze.py - --frame 42
+    python3 tools/pulse/analyze.py after.jsonl --baseline before.jsonl
+
+Frame intervals include waits. Owner-thread scopes and delayed GPU spans are
+separate observations; neither is added to the interval. Rankings describe
+associations only. Compare like hardware, workloads, settings and cache state.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+from collections import Counter, defaultdict
+from contextlib import nullcontext
+
+VIEWS = ("summary", "hotspots", "situations", "frame", "compare")
+DEFAULT_BUDGET = 1000 / 60
+
+
+def _number(value, low=0, high=1e12):
+    if type(value) not in (int, float) or not low <= value <= high:
+        raise ValueError("invalid measurement or option")
+    return value
+
+
+def _id(value):
+    if type(value) is not int or not 0 <= value < 2**64:
+        raise ValueError("invalid identifier")
+    return value
+
+
+def _label(value):
+    # Keep nested scope names (scene.submit/terrain), never echo paths or control text.
+    if (not isinstance(value, str) or not 1 <= len(value) <= 128 or
+            not value.isprintable() or not value.strip() or "\\" in value or
+            any(i == 0 or not (value[i-1].isalnum() or value[i-1] in "_-")
+                for i, c in enumerate(value) if c == "/")):
+        raise ValueError("invalid diagnostic label")
+    return value
+
+
+def _scopes(values):
+    if not isinstance(values, dict) or len(values) > 1024:
+        raise ValueError("invalid timing map")
+    return {_label(k): _number(v) for k, v in values.items()}
+
+
+def _context(ctx):
+    if not isinstance(ctx, dict):
+        raise ValueError("invalid context")
+    result = {}
+    if "eye" in ctx:
+        eye = ctx["eye"]
+        if not isinstance(eye, list) or len(eye) != 3:
+            raise ValueError("invalid camera")
+        result["eye"] = [_number(v, -1e12) for v in eye]
+    for key in ("yaw", "pitch"):
+        if key in ctx:
+            result[key] = _number(ctx[key], -1e12)
+    if "region" in ctx:
+        result["region"] = _label(ctx["region"])
+    if "tick" in ctx:
+        result["tick"] = _id(ctx["tick"])
+    if "events" in ctx:
+        events = ctx["events"]
+        if not isinstance(events, list) or len(events) > 32:
+            raise ValueError("invalid events")
+        result["events"] = sorted(set(map(_label, events)))
+    return result
+
+
+def _frame(row):
+    startup = row.get("startup", False)
+    if type(startup) is not bool:
+        raise ValueError("invalid startup flag")
+    frame = {"f": _id(row["f"]), "ms": _number(row["ms"]), "startup": startup,
+             "s": _scopes(row.get("s", {})), "ctx": _context(row.get("ctx", {}))}
+    for key, parse in (("t", _number), ("body", _number), ("trigger", _label), ("serial", _id)):
+        if key in row:
+            frame[key] = parse(row[key])
+    return frame
+
+
+def _unique(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate key")
+    return result
+
+
+def _read(source):
+    frames, gpu = {}, {}
+    serials, gpu_counts = Counter(), Counter()
+    stream = open(source, "rb") if isinstance(source, (str, os.PathLike)) else nullcontext(source)
+    with stream as lines:
+        for index, line in enumerate(lines, 1):
+            try:
+                if not isinstance(line, (bytes, str)) or len(line) > 1024 * 1024:
+                    raise ValueError("invalid line")
+                if not line.strip():
+                    continue
+                row = json.loads(line, object_pairs_hook=_unique)
+                if not isinstance(row, dict) or ("f" in row) == ("gpu" in row):
+                    raise ValueError("expected a frame or GPU row")
+                if "gpu" in row:
+                    serial = _id(row["gpu"])
+                    gpu_counts[serial] += 1
+                    gpu[serial] = {"ms": _number(row["ms"]), "p": _scopes(row.get("p", {}))}
+                else:
+                    frame = _frame(row)
+                    if frame["f"] in frames:
+                        raise ValueError("duplicate frame")
+                    frames[frame["f"]] = frame
+                    if frame.get("serial"):
+                        serials[frame["serial"]] += 1
+            except (KeyError, ValueError, RecursionError, OverflowError):
+                raise ValueError(f"invalid PULSE row at line {index}") from None
+    samples = [f for f in frames.values() if not f["startup"]]
+    if not samples:
+        raise ValueError("trace has no measured frames after startup")
+
+    # Serial zero is unsupported per gfx::Device. A duplicate on either side
+    # makes the match ambiguous, even if one of the frames is a warm-up.
+    ambiguous = 0
+    for f in samples:
+        serial = f.get("serial")
+        f["gpu"] = None
+        if serial and serial in gpu:
+            if serials[serial] == gpu_counts[serial] == 1:
+                f["gpu"] = gpu[serial]
+            else:
+                ambiguous += 1
+    coverage = {
+        "startupFrames": len(frames) - len(samples),
+        "gpuMissing": sum(f["gpu"] is None for f in samples),
+        "gpuAmbiguous": ambiguous,
+        "gpuOrphans": sum(n for s, n in gpu_counts.items() if s not in serials),
+        "positionedFrames": sum("eye" in f["ctx"] for f in samples),
+        "eventFrames": sum(bool(f["ctx"].get("events")) for f in samples),
+        "eventContextFrames": sum("events" in f["ctx"] for f in samples),
+        "triggerFrames": [f["f"] for f in samples if "trigger" in f][:10],
+    }
+    return samples, coverage
+
+
+def _metrics(frames, budget):
+    # Nearest rank, same convention as app/Performance.h.
+    intervals = sorted(f["ms"] for f in frames)
+    gpu = sorted(f["gpu"]["ms"] for f in frames if f["gpu"] is not None)
+    body = sorted(f["body"] for f in frames if "body" in f)
+    worst = max(frames, key=lambda f: (f["ms"], -f["f"]))
+    return {
+        "frames": len(frames),
+        "p50Ms": intervals[(len(intervals) - 1) // 2],
+        "p95Ms": intervals[-1 - len(intervals) // 20],
+        "p99Ms": intervals[-1 - len(intervals) // 100],
+        "peakMs": worst["ms"],
+        "worstFrame": worst["f"],
+        "overBudget": sum(ms > budget for ms in intervals),
+        "lostMs": round(math.fsum(ms - budget for ms in intervals if ms > budget), 6),
+        "bodySamples": len(body),
+        "bodyP95Ms": body[-1 - len(body) // 20] if body else None,
+        "gpuSamples": len(gpu),
+        "gpuP95Ms": gpu[-1 - len(gpu) // 20] if gpu else None,
+    }
+
+
+def _location(ctx, size):
+    if "eye" not in ctx and "region" not in ctx:
+        return None
+    cell = tuple(math.floor(x / size) for x in ctx["eye"]) if "eye" in ctx else None
+    yaw = (math.floor(math.degrees(ctx["yaw"]) / 45) % 8) * 45 if "yaw" in ctx else None
+    return ctx.get("region"), cell, yaw
+
+
+def _buckets(frames, size):
+    locations, situations = defaultdict(list), defaultdict(list)
+    for f in frames:
+        ctx = f["ctx"]
+        location = _location(ctx, size)
+        if location is not None:
+            locations[location].append(f)
+        events = ctx.get("events", [])
+        for event in events:
+            situations[(event,)].append(f)
+        # Exact combinations only, never expand a frame into all 2^N subsets.
+        if len(events) > 1:
+            situations[tuple(events)].append(f)
+    return locations, situations
+
+
+def _rank(groups, budget, limit, *, spatial):
+    def priority(item):
+        _, frames = item
+        loss = math.fsum(f["ms"] - budget for f in frames if f["ms"] > budget)
+        worst = max(f["ms"] for f in frames)
+        # At equal total impact prioritize concentrated stalls, then specific combinations.
+        return -loss, -worst, len(frames), -len(item[0]), repr(item[0])
+
+    ranked = []
+    for key, frames in sorted(groups.items(), key=priority)[:limit]:
+        if spatial:
+            region, cell, yaw = key
+            group = {"region": region, "cell": list(cell) if cell else None, "yawDeg": yaw}
+        else:
+            group = {"events": list(key), "match": "contains" if len(key) == 1 else "exact"}
+        ranked.append({**group, **_metrics(frames, budget), "confidence": "association"})
+    return ranked
+
+
+def _top(scopes, limit):
+    return dict(sorted(scopes.items(), key=lambda pair: (-pair[1], pair[0]))[:limit])
+
+
+def _detail(frame, limit):
+    result = {**frame, "s": _top(frame["s"], limit), "scopeCount": len(frame["s"])}
+    gpu = frame["gpu"]
+    if gpu is not None:
+        result["gpu"] = {**gpu, "p": _top(gpu["p"], limit), "passCount": len(gpu["p"])}
+    return result
+
+
+def _compare(samples, summary, baseline, budget, size):
+    previous, coverage = _read(baseline)
+    before = _metrics(previous, budget)
+
+    def mix(frames):
+        return Counter((_location(f["ctx"], size), "events" in f["ctx"],
+                        tuple(f["ctx"].get("events", ()))) for f in frames)
+
+    # Report composition drift. Matching observed buckets alone cannot certify
+    # identical hardware, hidden state, or an improvement caused by a change.
+    return {
+        "baseline": before, "baselineCoverage": coverage,
+        "deltaP95Ms": round(summary["p95Ms"] - before["p95Ms"], 6),
+        "deltaPeakMs": round(summary["peakMs"] - before["peakMs"], 6),
+        "deltaGpuP95Ms": round(summary["gpuP95Ms"] - before["gpuP95Ms"], 6)
+        if before["gpuSamples"] == before["frames"] and summary["gpuSamples"] == summary["frames"] else None,
+        "sameObservedMix": mix(previous) == mix(samples),
+        "confidence": "descriptive",
+    }
+
+
+# GPU-TWIN: exempt — offline diagnostic tool for existing JSONL captures.
+def analyze(trace, *, view="summary", frame=None, baseline=None, budget_ms=DEFAULT_BUDGET,
+            cell_size=16.0, limit=10):
+    """Read paths or iterables of JSONL str/bytes; caller-owned streams stay open."""
+    if view not in VIEWS or type(limit) is not int or not 1 <= limit <= 100:
+        raise ValueError("invalid view or limit (1..100)")
+    if (view == "frame") != (frame is not None) or (view == "compare") != (baseline is not None):
+        raise ValueError("frame view requires a frame id, compare view requires a baseline")
+    if frame is not None:
+        _id(frame)
+    _number(budget_ms, 1e-6)
+    _number(cell_size, 1e-6)
+    samples, coverage = _read(trace)
+    summary = _metrics(samples, budget_ms)
+    result = {"schema": 1, "view": view, "budgetMs": budget_ms, "cellSize": cell_size,
+              "coverage": coverage, "summary": summary}
+    if view == "frame":
+        match = next((f for f in samples if f["f"] == frame), None)
+        if match is None:
+            raise ValueError("frame not found among measured frames")
+        result["frame"] = _detail(match, limit)
+    elif view == "compare":
+        result["compare"] = _compare(samples, summary, baseline, budget_ms, cell_size)
+    else:
+        locations, situations = _buckets(samples, cell_size)
+        coverage.update(locationGroups=len(locations), situationGroups=len(situations))
+        if view in ("summary", "hotspots"):
+            result["hotspots"] = _rank(locations, budget_ms, limit, spatial=True)
+        if view in ("summary", "situations"):
+            result["situations"] = _rank(situations, budget_ms, limit, spatial=False)
+        if view == "summary":
+            worst = next(f for f in samples if f["f"] == summary["worstFrame"])
+            result["worst"] = _detail(worst, min(limit, 5))
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("trace", help="candidate trace path or - for stdin")
+    parser.add_argument("--view", choices=VIEWS)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--frame", type=int)
+    selection.add_argument("--baseline")
+    parser.add_argument("--budget-ms", type=float, default=DEFAULT_BUDGET)
+    parser.add_argument("--cell-size", type=float, default=16.0)
+    parser.add_argument("--limit", type=int, default=10)
+    args = parser.parse_args()
+    view = args.view or ("frame" if args.frame is not None else "compare" if args.baseline else "summary")
+    try:
+        result = analyze(sys.stdin.buffer if args.trace == "-" else args.trace, view=view, frame=args.frame,
+                         baseline=args.baseline, budget_ms=args.budget_ms, cell_size=args.cell_size, limit=args.limit)
+    except OSError:
+        parser.error("could not read trace or baseline")
+    except ValueError as err:
+        parser.error(str(err))
+    print(json.dumps(result, allow_nan=False, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    main()
