@@ -51,7 +51,10 @@ int main() {
     AIVERSE_TEST_CHECK(sample);
     aiverse::render::Camera camera;
     camera.setPose({1, 2, 3}, {});
-    capture->camera(*sample, camera);
+    capture->camera(*sample, camera, 960, 540);
+    AIVERSE_TEST_CHECK(!sample->pose);
+    sample->shadows = 0;
+    sample->postfx = 3;
     int calls = 0;
     ClientPulse::measure(nullptr, "render.fx", [&] { ++calls; });
     ClientPulse::measure(sample, "render.scene", [&] { ++calls; });
@@ -65,7 +68,7 @@ int main() {
     device.serial = 21;
     auto* next = capture->begin(device, start + 68ms, false);
     AIVERSE_TEST_CHECK(next && !next->hasCamera && !next->tick);
-    capture->camera(*next, camera);
+    capture->camera(*next, camera, 960, 540);
     capture->finish(start + 73ms);
     AIVERSE_TEST_CHECK(device.issued.size() == 3);
     // Reverse GPU completion order and an independent subscriber with the same client tag.
@@ -82,6 +85,7 @@ int main() {
     AIVERSE_TEST_CHECK(bytes.find(R"("gpu":17,"ms":13)") != std::string::npos);
     AIVERSE_TEST_CHECK(bytes.find(R"("gpu":21)") == std::string::npos);
     AIVERSE_TEST_CHECK(bytes.find(R"("serial":24)") == std::string::npos);
+    AIVERSE_TEST_CHECK(bytes.find(R"("shadows":0,"postfx":3)") != std::string::npos);
     AIVERSE_TEST_CHECK(bytes.find(R"("tick":71)") != std::string::npos);
     AIVERSE_TEST_CHECK(bytes.find(R"("region":"map.4")") != std::string::npos);
     AIVERSE_TEST_CHECK(bytes.find(R"("events":["first_view","ready"])") != std::string::npos);

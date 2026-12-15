@@ -167,12 +167,19 @@ void GameClient::initStep(gfx::Device& dev, int step) {
             gpuDeviceLease_=ownedGpuLifetime_->lease();
         }
         dev_ = &dev;
+        const char* route = std::getenv("AIVERSE_PULSE_ROUTE");
+        const bool replayRoute = route && *route;
         if (const char* path = std::getenv("AIVERSE_PULSE_CAPTURE"); path && *path && !platform::hostedView()) {
             const char* gpu = std::getenv("AIVERSE_PULSE_GPU");
             // Metal admits multiple tagged clients for one command buffer. Leave single-query
             // backends to their existing adaptive-quality and per-view timing owners.
-            pulse_ = ClientPulse::start(dev, path, std::getenv("AIVERSE_PULSE_THRESHOLD_MS"),
+            pulse_ = ClientPulse::start(dev, path, replayRoute ? "0" : std::getenv("AIVERSE_PULSE_THRESHOLD_MS"),
                 gpu && std::strcmp(gpu, "1") == 0 && dev.info().backend == gfx::Backend::Metal);
+        }
+        if (replayRoute && !platform::hostedView() &&
+            (!pulse_ || !pulse_->route.load(route, std::getenv("AIVERSE_CAM_FLY")))) {
+            std::fprintf(stderr, "[pulse] route refused; use a compatible trace, fresh capture and no camera fly-through\n");
+            platform::requestQuit();
         }
         telemetry_.prepare();   // consent storage before UI Lua can ask for it
         { // settings (language, online name) are saved here; platforms do not create it
@@ -743,7 +750,7 @@ void GameClient::shutdown() {
     audio_.shutdown();
     if (pulse_) {
         if (!pulse_->shutdown(*dev_))
-            std::fprintf(stderr, "[pulse] no complete frames or unable to create capture; use a new file\n");
+            std::fprintf(stderr, "[pulse] incomplete session or unable to create capture; use a new file\n");
         pulse_.reset();
     }
     horizonFrameTiming_->detach(*dev_);
@@ -1331,6 +1338,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
     } computeFrameGuard{*this, dev};
     auto* pulseFrame = pulse_ ? pulse_->begin(dev, computeFrameGuard.t0, !inMatch() || mapJustLoaded_) : nullptr;
+    if (pulse_ && (pulse_->route.complete() || pulse_->route.failed())) platform::requestQuit();
     const auto pulseTickBefore = pulseFrame && sim_ ? sim_->tick() : 0u;
     if (online_) online_->update(dt);   // online backend: replies to UI Lua, matchmaking poll (docs/online-backend.md)
     try { telemetry_.frame(dev, dt); } catch (...) {}   // diagnostics never stop a frame
@@ -1708,12 +1716,13 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 cam_.yaw = v[4] / 57.2958f;
             }
         }
-        const auto shakenCam = cameraShake_.sample(cam_, screen_ == Screen::Playing || screen_ == Screen::Over ? dt : 0.);
+        auto shakenCam = cameraShake_.sample(cam_, screen_ == Screen::Playing || screen_ == Screen::Over ? dt : 0.);
         if (pulseFrame) {
-            pulse_->camera(*pulseFrame, shakenCam);
             char region[32];
             std::snprintf(region, sizeof region, "map.%zu", mapIndex_);
             pulseFrame->region = region;
+            pulse_->route.apply(*pulseFrame, shakenCam, renderW, renderH);
+            pulse_->camera(*pulseFrame, shakenCam, renderW, renderH);
             pulseFrame->tick = sim_->tick();
             if (playback_) pulseFrame->addEvent("playback");
             if (hostFrozen || screen_ == Screen::Paused) pulseFrame->addEvent("paused");
@@ -2049,6 +2058,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         if(sunVsmSubmitted&&(view_->sunVsmGeometryRevision()!=sunVsmViewRevision_||
            (worldScene_?worldScene_->lumaAuthoredGeometryRevision():0)!=sunVsmRigidWorldRevision_))
             r3d_->rejectSunVsmCasterSource();
+        if (pulseFrame) {
+            pulseFrame->shadows = unsigned(r3d_->shadowQuality());
+            pulseFrame->postfx = unsigned(prisma_->quality());
+        }
         ClientPulse::measure(pulseFrame, "render.scene", [&] { r3d_->render(pass, mainPost); });
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         // Retain the primary result before secondary views can alter renderer state.
