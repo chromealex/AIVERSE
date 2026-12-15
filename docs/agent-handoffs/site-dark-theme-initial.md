@@ -149,3 +149,5 @@ New main adds rmlui-6-3 and rmlui-scroll-destruction pending checks to the previ
 on RmlUi 6.3. Next check registry delta and Site deployment.
 
 Roadmap refresh 2d3d2aa74cc76450dac5113fbe6c1a8c4e10a962 includes main d9ffc3519f094757fc2c117f57b02f3d025f00a0. Regenerated the live feed. Site check passed, 290 entries. UI and tests unchanged. Mac quick has no verified result. Next verify deployment.
+
+Source 9f92f6395f21496f4c5b3fdfff63d1d69f410918 synchronized with f60abfa90bb2b041317cee841d5c96bbc7b51dd8. Unchanged website sources. Full site rebuilt with 290 entries and zero errors, 42 Chromium cases, 72 header dimensions and two WebKit cases passed. Privacy scan passed across 2976 inputs including 148 archive members. Last Mac quick log on the prior base ended after 116 tests when the build volume disconnected. No Mac success claim. Next check push and Pages.
