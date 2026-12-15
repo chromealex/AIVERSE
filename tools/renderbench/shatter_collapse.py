@@ -28,8 +28,8 @@ import numpy as np
 
 DIR = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 RNG = np.random.default_rng(42)
-CONCRETE_KEYS = {"plaster", "plaster_trim", "rustic", "concrete", "roof", "granite", "wallpaper"}  # break as concrete
-REBAR_KEYS = {"plaster", "plaster_trim", "rustic", "concrete", "roof"}
+CONCRETE_KEYS = {"column", "plaster", "plaster_trim", "rustic", "concrete", "roof", "granite", "wallpaper"}  # break as concrete
+REBAR_KEYS = {"column", "plaster", "plaster_trim", "rustic", "concrete", "roof"}
 EPS = 1e-6
 
 # ----------------------------------------------------------------------------------- convex polyhedra
