@@ -44,7 +44,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Existing native cascade and Combat APIs retain their signatures; focused NEREID and game regression tests exercise them.",
+      "note": "Existing native cascade and Combat APIs retain their signatures; focused NEREID and game regression tests exercise them. 5.0 layer review. NereidCascadeScene.h imports WorldAssets from engine/mechanics/world. Cascade signatures and arithmetic are unchanged.",
       "evidence": [
         "engine/world/NereidCascadeScene.h",
         "tests/ecs_nereid_review_fixes_test.cpp",
