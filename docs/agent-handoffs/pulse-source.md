@@ -84,3 +84,40 @@ engine/game/GameCore.cpp line 141, engine/game/lua/waves.lua line 26 and rules.j
 line 9 relative to the demo. No truncation. Staged whitespace and path checks clean.
 Next register the Python test in CMake, document the local command and run integration
 on the 5.0.0 development branch. No merge to main or publication.
+
+## Repeated callback measurements
+
+Stage `ad2198309b66d2d38e223df356fe4fa3c1320293` updates `tools/pulse/overhead.py`
+and adds `tests/pulse/test_overhead.py` for the same 5.0.0 branch.
+
+```sh
+python3 -I -B tools/pulse/overhead.py --client "$CLIENT" --project "$PROJECT" \
+  --bounds 9 9 44 40 --duration 300 --series 3 --out "$BUILD_ROOT/overhead-repeats"
+```
+
+Select a trusted standalone client, game, suitable bounds and fresh directory. On Mac,
+`--series` accepts 1–12 ABBA blocks, default 1. The schema-1 report keeps the flat runs,
+paired B−A and same-setting repeat arrays in block order. Each run uses the median of
+120-frame macOS callback means after the first window. The fixed route can end with
+stationary frames. These are elapsed callback intervals, excluding platform work,
+late GPU completion and shutdown export. No inference about total game cost.
+
+Use summary.medianPairedDeltaMs with pairedMadMs, paired min/max and medianAbsRepeatDeltaMs.
+The descriptive heuristic flags fewer than three complete blocks as insufficient_repeats.
+To report consistent_direction, all pairs must share a nonzero sign and the absolute
+median must exceed the median absolute deviation, median absolute repeat difference
+and trace precision of 0.001 ms. Otherwise status is noisy. Even consistent direction
+does not establish causality. Both settings receive the same seed and flight. Only the
+B runs expose an actual recording. Validate their frame sequence, recorded poses,
+ticks, events and quality against the first B run. Check the client, game.json and
+capture digests again before publication. A runs remain requestedOnly. A failed
+client, missing windows, broken capture, route mismatch or digest mismatch yields an
+incomplete.json progress marker without an overhead.json or partial summary.
+
+Mac, isolated Python, output and scratch on the configured build volume. Initial
+test invocation could not import the sibling test fixture with -I. After explicitly
+adding the fixture directory, `python3 -I -B tests/pulse/test_overhead.py -v`
+passed all four tests with simulated child launches and real capture validation.
+Staged whitespace and privacy review clean. No actual callback cost measured by this
+agent. Next run the command above on the integrated Mac client and record status and
+spread in integration evidence. No main update or push.
