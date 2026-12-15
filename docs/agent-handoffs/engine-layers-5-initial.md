@@ -279,3 +279,18 @@ NDK toolchain, generation passed, TargetDirectories.txt contains no
 migration target and aiverse_video/fast compiled the Android codecs and
 linked libaiverse_video.a. This is not a full APK or device test.
 Next check the API 5 host migration tests and both Android CI jobs.
+
+### 2026-12-15 · speech tool in desktop game exports
+
+CI 49626245928 on cc7a825806ada4722b00fd4c319e5000c3c8a4cf reported
+missing tools/speech/say.cpp in the relocated game. 7b1e0d12cc incorporates
+the PULSE Release evidence from eb7c107e8a. Commit
+ebb8b6e5e82a793aba4ec95f7959c45e8f31bf2c applies the speech provider
+guard from 59a3b363aa in CMakeLists.txt. python3 tests/build/export_configure_test.py
+passed on all 9 export paths. Partial compliance passed for 15 manifests.
+The external native library relocation run is pending. The earlier completed
+Mac quick on 197db15c1c ran 987 tests in 2368.86 seconds with 979 passes,
+7 skips and one failure, view_genre_boundary, addressed by 0807d2a8b1.
+Supersede the cc7a825806 rebuild before running the final Mac gate with
+the corrected export configuration. Linux GCC also needs a retry following
+a third-party package index HTTP 403 during runner provisioning.
