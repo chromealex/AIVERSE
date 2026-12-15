@@ -85,6 +85,8 @@
 #include "ClientGamepad.h"
 #include "ClientInputRouting.h"
 #include "ScreenReaderInput.h"
+#include "ClientClip.h"
+#include "ClientCutscene.h"
 #include "ClientVoice.h"
 #include "engine/view/game/GameViewScript.h"
 #include "engine/compute/ComputeRuntime.h"
@@ -103,7 +105,9 @@ namespace aiverse::view { class ModelPreview; }
 namespace aiverse::game { class GameView; struct GameScene; struct SceneObject; class Portrait; class RegionSwipe;
     class EntityActionControls; struct OverlayPing; }
 namespace aiverse::client { class ClientFx; class Minimap; }
+namespace aiverse::online { class OnlineHost; }
 namespace aiverse::video { class VideoSystem; }
+namespace aiverse::client { class ClientSplats; }
 namespace Rml { class ElementDocument; class Element; }
 typedef struct lua_State lua_State;
 
@@ -515,6 +519,7 @@ private:
     bool reloadUiForPatch();   // LivePatch Kind::Ui (ClientUi.cpp)
     // ClientScript.cpp: Lua for UI documents and the game's ui/*.lua
     void initLua();
+    void openOnline();   // online.* (ClientScript.cpp)
     void runGameScript();
     void shutdownLua();
     void luaEmit(const char* name, const Json& data);   // game.on(name, fn) handlers
@@ -633,6 +638,7 @@ private:
     Rml::ElementDocument* howtoDoc_ = nullptr;
     lua_State* lua_ = nullptr;     // UI scripts (ClientScript.cpp); closed after the UI
     std::shared_ptr<bool> luaAlive_;             // async callbacks (store, ads) check it before calling Lua
+    std::unique_ptr<online::OnlineHost> online_;  // online.* for UI Lua; game.json "online" (ClientScript.cpp)
     std::map<std::string, store::Purchase> purchases_;   // by token, until the script finishes them
     Json lastResult_;                            // last match: game.lastResult(), "matchEnd" event
     bool engineMenu_ = true;                     // false: the game's screens replace menu.rml
@@ -728,7 +734,9 @@ private:
     Indirect<video::VideoSystem> video_;      // REEL: VideoSource entities, sound and in-world screens (ClientVideo.cpp)
     void videoUpdate(float dt);               // once per frame after the view drew the scene objects
     void videoShutdown();                     // voices and textures go before audio_ and the device
+    ClientClip::Notice clipNotice();          // clip messages on screen (the "clip" table of the language files)
     std::vector<uint64_t> videoScreens_;      // entities whose screen is bound in view_ (sorted)
+    Indirect<ClientSplats> splats_;           // splat scans: SplatScene entities (ClientSplats.cpp, docs/splats.md)
     // fx_ through GameClient.cpp, so units that only start / stop / tune effects do not compile ClientFx.h
     int fxQuality() const;
     void setFxQuality(int quality);
@@ -742,6 +750,7 @@ private:
     void runViewScripts(float dt);
     audio::AudioEngine audio_;
     GameAudio sound_;
+    size_t speechWarned_ = 0;   // speech warnings already printed
     game::AudioScriptSound scriptSoundImpl_{audio_};   // the Lua `sound` table of view scripts and the UI Lua
     game::ScriptSound* scriptSound_ = nullptr;          // set once the audio engine is up
     std::vector<Entity> heardSelection_;  // selection when the last select sound played
@@ -789,6 +798,8 @@ private:
     void computeFrame(gfx::Device& dev, double cpuFrameMs);   // GameClient.cpp: attach to the match, re-decide paths
     std::unique_ptr<Simulation> sim_;
     std::unique_ptr<net::NetClient> net_;     // after sim_: destroyed first, so it never outlives the sim it drives
+    ClientCutscene cutscene_;                 // full-screen intro / cutscene videos, Video.Skip (ClientCutscene.h)
+    ClientClip clip_;                         // one-button clip recording (ClientClip.h); stops before audio_ goes
     ClientVoice voice_;                       // after net_: destroyed first (its session talks through net_); ClientVoice.h
     struct CityLink;                          // a persistent city on a server (ClientCity.cpp, docs/city-server.md)
     std::shared_ptr<CityLink> city_;          // after sim_ too; reset before the simulation it shows the city in
@@ -812,6 +823,8 @@ private:
     void setupScreenReader();            // narrator -> VOCE, saved setting, UI language
     void setScreenReader(bool on, bool save);
     int screenReader_ = 0, boundScreenReader_ = 0;   // pause menu "Screen reader" row (0 / 1)
+    int screenReaderVoice_ = 1, boundScreenReaderVoice_ = 1, screenReaderHover_ = 1, boundScreenReaderHover_ = 1;   // main menu Accessibility
+    void saveScreenReader();
     ClientInputRouting inputShortcuts_;  // presentation-only semantic Actions -> validated Commands
     std::vector<Entity> selection_;
     std::array<std::vector<Entity>, 10> groups_;

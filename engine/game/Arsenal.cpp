@@ -203,7 +203,7 @@ void Arsenal::loadout(Simulation& sim, ArsenalHand& h, Entity hero, uint8_t play
         for (size_t i = rules_.weapons.size(); i-- > 0;) if (selectable(h, i)) { h.current = int16_t(i); break; }   // best weapon held
     }
     if (died && rules_.deathFine > Real{} && rules_.money >= 0) {
-        auto& eco = m_->state(sim).players[player];
+        auto& eco = sideEconomy(sim.world(), player);
         const Real fine = fxMin(rules_.deathFine, fxMax(Real{}, eco.stock[size_t(rules_.money)]));
         if (fine > Real{}) m_->addResource(sim, player, uint16_t(rules_.money), -fine);
     }
@@ -258,7 +258,7 @@ bool Arsenal::take(Simulation& sim, ArsenalHand& h, Entity hero, uint8_t player,
     }
     if (!useful) return false;   // full: the crate stays for later
     if (p.price > Real{}) {
-        auto& eco = m_->state(sim).players[player];
+        auto& eco = sideEconomy(w, player);
         if (eco.stock[size_t(rules_.money)] < p.price) {
             if (sim.tick() % std::max<uint32_t>(1, sim.tickRate()) == 0) sim.emit({kEvNotEnough, player, hero, kNullEntity, rules_.money, w.get<Transform>(hero).pos});
             return false;
@@ -377,7 +377,7 @@ void Arsenal::hitscan(Simulation& sim, Entity hero, uint8_t player, size_t weapo
 void Arsenal::fire(Simulation& sim, ArsenalHand& h, Entity hero, uint8_t player) {
     World& w = sim.world();
     DirectControl* td = m_->directControl();
-    const DirectControlPilot& pilot = td->store(sim)->pilots[player];
+    const DirectControlPilot& pilot = sideOf<DirectControlPilot>(sim.world(), player);
     bool trigger = pilot.input.fire || (pilot.input.aim && td->rules().aimFires);
     if (rules_.aimWindup) {   // rule arsenal.aimWindup: a quarter second with the weapon raised before the first shot
     // Saved first-shot windup: a tap is queued, sustained fire keeps its normal cadence.

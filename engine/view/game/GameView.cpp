@@ -905,11 +905,11 @@ void GameView::drawPreparedTerrainFog(Renderer3D& r,const MapGrid& grid,
         terrain_->drawPrepared(r,grid,vision);
     // Terrain water is in the shared simple mesh packet snapshot. In 2D
     // tile mode we intentionally omit the legacy water draw here as well.
-    if(vision && !vision->empty() &&
-       !(hasTerrain_ && !tiles && terrain_->shaderFog())) {
+    if(vision && !vision->empty()) {
         const bool low=r.shadowQuality()==ShadowQuality::Off ||
                        r.shadowQuality()==ShadowQuality::Low;
-        fog_->draw(r,seconds,low);
+        // heightfield maps grade their own ground; the sheet still carries the fog on past the map edge
+        fog_->draw(r,seconds,low,hasTerrain_ && !tiles && terrain_->shaderFog());
     }
 }
 
@@ -1804,7 +1804,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     });
     // LIQUA particle liquids (GameLiquids.h): offscreen surface passes now, composite in the main pass.
     layers.append("liquids",LayerPhase::Effects,[&] {
-        if(s.liquids&&!s.liquids->particles.empty())liquids_->draw(r,*dev_,*s.liquids);
+        if(s.liquids&&(!s.liquids->particles.empty()||!s.liquids->walls.empty()))liquids_->draw(r,*dev_,*s.liquids);
     });
     layers.append("surface links",LayerPhase::Overlay,[&] {
         if(tiles || !groundFx_->drawsLinks())
@@ -2166,6 +2166,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                     r.shadowQuality()==ShadowQuality::Low;
                 if(hasTerrain_ && !tiles && terrain_->shaderFog()) {
                     if(!surfaceLease)terrain_->setFog(&fog_->field(),fog_->look(),fogFieldChanged);
+                    fog_->draw(r,time,low,true);   // past the map edge only (endless fog)
                 }else if(surfaceLease)
                     fog_->drawCandidate(surfaceLease->fogSheet.get(),surfaceLease->fogUpdate.get(),r,time,low);
                 else fog_->draw(r,time,low);
@@ -2545,7 +2546,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
     auto* arsenal = m->arsenal();
     auto* directControl = m->directControl();
     // radar / sonar contacts of the viewer outside its sight: drawn as blips (Sensors.h)
-    const bool fogMemory = viewer != 0 && R.fog.memory && viewer < gs.fogMemory.size();   // FogMemory.cpp
+    const bool fogMemory = viewer != 0 && R.fog.memory && viewer < game::sideCount<game::SideFogMemory>(w);   // FogMemory.cpp
     std::vector<Entity> blips;
     if (Sensors* sn = m->sensors(); sn && viewer != 0) { blips = sn->blips(sim, viewer); std::sort(blips.begin(), blips.end(), [](Entity a, Entity b) { return a.index < b.index; }); }
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& t) {
@@ -2556,8 +2557,8 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
             if (hand->hero == e && hand->current >= 0 && size_t(hand->current) < arsenal->rules().weapons.size()) {
                 so.heldWeapon = arsenal->rules().weapons[hand->current].weapon;
                 if (directControl) if (auto* pilots = directControl->store(sim))
-                    if (o.player < pilots->pilots.size())
-                        so.weaponAim = pilots->pilots[o.player].input.aim || pilots->pilots[o.player].input.fire;
+                    if (o.player < game::sideCount<game::DirectControlPilot>(sim.world()))
+                        so.weaponAim = game::sideOf<game::DirectControlPilot>(sim.world(), o.player).input.aim || game::sideOf<game::DirectControlPilot>(sim.world(), o.player).input.fire;
             }
         float3 a = toF(t.prevPos), b = toF(t.pos);
         so.pos = lerp(a, b, alpha);
@@ -2588,7 +2589,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         so.hp = ut.maxHp > Real{} ? float((u.hp / ut.maxHp).toDouble()) : 1.0f;
         if (!gs.routes.walks.empty()) so.fade = float(m->routeAlpha(sim, e).toDouble());   // route end fade
         if (auto* c = w.tryGet<Construction>(e)) so.build = float(c->progress.toDouble());
-        so.unpowered = (u.flags & kUnitDisabled) || (o.player < gs.players.size() && gs.players[o.player].productionMult < Real::fromInt(1));
+        so.unpowered = (u.flags & kUnitDisabled) || (o.player < sideEconomySlots(w) && sideEconomy(w, o.player).productionMult < Real::fromInt(1));
         if (auto* ap = w.tryGet<AuthoredPose>(e)) {
             so.posed = true; so.poseHasY = ap->hasY;
             so.poseY = float(ap->y.toDouble());
@@ -2630,7 +2631,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         else if (viewer != 0 && o.player != viewer && !sim.allied(o.player, viewer)) {
             // enemies only when visible; neutral structures (resources) once explored
             int x = int(t.pos.x.floorInt()), y = int(t.pos.z.floorInt());
-            uint8_t v = gs.grid.inside(x, y) ? gs.vision[viewer][size_t(gs.grid.index(x, y))] : 0;
+            uint8_t v = gs.grid.inside(x, y) ? game::sideOf<game::SideVision>(w, viewer).cells[size_t(gs.grid.index(x, y))] : 0;
             so.visible = ut.structure && o.player == 0 ? v >= 1 : v == 2;
         }
         if (so.visible && ut.trap >= 0 && viewer != 0 && o.player != viewer && !sim.allied(o.player, viewer) && w.has<TrapState>(e) &&
@@ -2647,7 +2648,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         out.objects.push_back(std::move(so));
     });
     if (fogMemory)   // remembered objects that no longer exist (the viewer has not seen them go yet)
-        for (const FogMemoryRecord& r : gs.fogMemory[viewer]) {
+        for (const FogMemoryRecord& r : game::sideOf<game::SideFogMemory>(w, viewer).records) {
             if (w.alive(r.entity)) continue;
             SceneObject so;
             fillRemembered(so, r, R);
@@ -2673,7 +2674,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
             }
             if (viewer != 0) {
                 int x = int(b.pos.x.floorInt()), y = int(b.pos.z.floorInt());
-                so.visible = gs.grid.inside(x, y) && gs.vision[viewer][size_t(gs.grid.index(x, y))] == 2;
+                so.visible = gs.grid.inside(x, y) && game::sideOf<game::SideVision>(w, viewer).cells[size_t(gs.grid.index(x, y))] == 2;
             }
             out.objects.push_back(std::move(so));
         }
@@ -2705,7 +2706,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         so.pos = lerp(toF(t.prevPos), toF(t.pos), alpha);
         if (viewer != 0) {
             int x = int(t.pos.x.floorInt()), y = int(t.pos.z.floorInt());
-            so.visible = gs.grid.inside(x, y) && gs.vision[viewer][size_t(gs.grid.index(x, y))] == 2;
+            so.visible = gs.grid.inside(x, y) && game::sideOf<game::SideVision>(w, viewer).cells[size_t(gs.grid.index(x, y))] == 2;
         }
         out.objects.push_back(std::move(so));
     });

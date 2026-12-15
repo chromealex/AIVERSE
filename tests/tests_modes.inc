@@ -12,7 +12,7 @@ TEST(modes_domination_ffa_hold_timer) {
     CHECK(alive(*sim, 2) && alive(*sim, 3));                  // timers still running (set on the first owner seen)
     run(*sim, 1.0);
     CHECK(!alive(*sim, 2) && !alive(*sim, 3) && alive(*sim, 1));   // FFA: every side holding no point is out
-    CHECK(sim->result() == 1 && gs.modes.outcome[2] == 2);
+    CHECK(sim->result() == 1 && game::sideOf<game::SideMatch>(sim->world(), 2).outcome == 2);
 }
 
 TEST(modes_domination_coop_needs_all_points) {
@@ -98,14 +98,14 @@ TEST(modes_sudden_death_phases) {
     CHECK(ms.sdPhase == 2 && m.speedScale(*sim) == 1.0);
     const int boost = m.rules().findStatus("sd_boost");
     bool has = false;
-    for (auto& in : m.state(*sim).players[2].statuses) has = has || in.def == boost;
+    for (auto& in : sideEconomy(sim->world(), 2).statuses) has = has || in.def == boost;
     CHECK(has);
     const Real mana0 = stockOf(*sim, 1, "mana");
     run(*sim, 1.0);
     CHECK(stockOf(*sim, 1, "mana") - mana0 > Real::fromRatio(19, 10));   // factor 2 on income
     CHECK(sim->result() == 0);
     run(*sim, 1.1);
-    CHECK(ms.sdPhase == 3 && sim->result() == 1 && m.state(*sim).modes.outcome[2] == 2);
+    CHECK(ms.sdPhase == 3 && sim->result() == 1 && game::sideOf<game::SideMatch>(sim->world(), 2).outcome == 2);
 }
 
 TEST(modes_sudden_death_rule_sets_and_partial_tie) {
@@ -118,7 +118,7 @@ TEST(modes_sudden_death_rule_sets_and_partial_tie) {
     auto& ms = mod(*sim).state(*sim).modes;
     CHECK(ms.sdRuleSet == 0 || ms.sdRuleSet == 1);
     run(*sim, 1.2);
-    CHECK(sim->result() == -1 && ms.outcome[1] == 1 && ms.outcome[2] == 1 && ms.outcome[3] == 3);
+    CHECK(sim->result() == -1 && game::sideOf<game::SideMatch>(sim->world(), 1).outcome == 1 && game::sideOf<game::SideMatch>(sim->world(), 2).outcome == 1 && game::sideOf<game::SideMatch>(sim->world(), 3).outcome == 3);
 }
 
 TEST(modes_zones_shrink_and_neutralize) {
@@ -151,7 +151,7 @@ TEST(modes_timed_rules_and_levels) {
     auto& m = mod(*sim);
     auto& gs = m.state(*sim);
     const int rush = m.rules().findStatus("rush");
-    auto has = [&](uint8_t p) { for (auto& in : gs.players[p].statuses) if (in.def == rush && in.until > sim->tick()) return true; return false; };
+    auto has = [&](uint8_t p) { for (auto& in : sideEconomy(sim->world(), p).statuses) if (in.def == rush && in.until > sim->tick()) return true; return false; };
     Entity s1 = at(*sim, 6, 9);
     run(*sim, 0.5);
     CHECK(!has(1) && m.stat(*sim, s1, game::Stat::Damage) == m.stat(*sim, at(*sim, 30, 9), game::Stat::Damage));
@@ -242,7 +242,7 @@ TEST(modes_team_conquest_rule_sets_and_hud_vars) {
     auto& m = mod(*sim);
     const int rush = m.rules().findStatus("rush");
     bool has = false;
-    for (auto& in : m.state(*sim).players[3].statuses) has = has || in.def == rush;
+    for (auto& in : sideEconomy(sim->world(), 3).statuses) has = has || in.def == rush;
     CHECK(has);
     auto& V = m.state(*sim).trig.vars;
     CHECK(fxAbs(V["mode_time_left"] - Real::fromInt(49)) < Real::fromRatio(1, 10));

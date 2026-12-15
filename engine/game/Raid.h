@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include "GameState.h"
 #include "RaidData.h"
 #include "../core/ECS.h"
 #include "../core/Fixed.h"
@@ -43,8 +44,7 @@ struct RaidPointState {
     Real x{}, z{};               // current centre (follow points move with the caller's raider)
 };
 struct RaidChannel { uint8_t player = 0; uint16_t point = 0; Real progress{}; };
-struct RaidUse {                  // an interactable that was touched
-    uint64_t entity = 0;          // packed handle (sorted)
+struct RaidUse {                  // an interactable that was touched: a component on it (ECS-only E2.3)
     uint8_t user = 0;
     Real progress{};
     int done = 0;                 // completions
@@ -64,7 +64,10 @@ struct RaidPlayer {
     std::vector<uint8_t> objDone;                          // per objective: 0 open, 1 done, 2 lost (defend: destroyed)
     Real hpSum{};                                         // raiders' hp at the end of the last raid tick (interrupts)
     bool hit = false;                                      // raiders lost hp this tick
+    std::string receipt;                                   // filled when the raid is over
 };
+// RaidPlayer is a component on the seat entity of every raid player (ECS-only E1.4): sidesWith<RaidPlayer>(w)
+// ranges over them in slot order, sideIf<RaidPlayer>(w, slot) finds one.
 struct RaidStore {
     uint8_t phase = 0;            // RaidPhase
     uint32_t phaseTick = 0;
@@ -72,11 +75,7 @@ struct RaidStore {
     int winnerTeam = -1;
     std::vector<RaidPointState> points;
     std::vector<RaidChannel> channels;   // sorted by (player, point)
-    std::vector<RaidUse> uses;           // sorted by entity
-    std::vector<RaidPlayer> players;     // by slot order (only raid players: those with a raider at start)
-    std::vector<std::string> receipts;   // per players[] entry, filled when the raid is over
     uint64_t matchId = 0;                // seed + map identity (receipt operation ids)
-    RaidPlayer* find(uint8_t slot) { for (auto& p : players) if (p.slot == slot) return &p; return nullptr; }
 };
 
 class Raid {

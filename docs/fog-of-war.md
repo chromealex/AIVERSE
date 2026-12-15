@@ -32,7 +32,7 @@ both configured per project in rules.json `"fogOfWar"` (game.json may override t
   with memory) and hashed only when enabled, so games without memory keep their checksums and replays.
 - Not the same as the map environment key `environment.fog.memory` (docs/game-format.md § Map environment), which
   turns cells that leave sight back into unexplored.
-- GPU twin: exempt — per-object bookkeeping over the match's objects every 5 ticks (a merge of two sorted lists), no
+- GPU twin: exempt (catalog row `game.fog_memory` in `engine/compute/ComputeTwinCatalog.h`) — per-object bookkeeping over the match's objects every 5 ticks (a merge of two sorted lists), no
   bulk per-cell work; the per-cell vision it reads has its twin (`GpuVisionFlat`).
 - API: `GameCore::rememberedObject(sim, player, entity)`, `GameCore::targetInSight(sim, player, entity)`,
   `SceneObject::remembered`, `SceneObject::targetable()`; MCP `fog_memory {memory}`.
@@ -121,6 +121,15 @@ It draws on HDR frames only (PRISMA Medium+ with `hdr: on`, High with `auto`); o
 the flat look is all there is. If the project has its own local fog enabled, its lighting settings are kept;
 otherwise the layer's `ambient` / `selfShadow` apply. The layer takes one of the eight LocalFog volume slots.
 Planets do not get the layer. Rendering only: no simulation input, no GPU twin needed (checked on frames).
+
+## Past the map edge
+
+Fog of war has no end. The flat sheet and both 3D styles run `kFogOfWarMargin` (4096 world units,
+`engine/view/VisibilityField.h`) past every map edge, so the fog never breaks off where the map stops. Everything out
+there reads as never explored: the field falls to "unexplored" over 1.5 cells past the edge (hard-cell styles stop
+at the last cell), and the grid lines stay on the map. The 3D layer keeps the edge's floor height past the map. In
+`LocalFog`, any field mask behaves the same way past its rect (`fogFieldOut` in `engine/render/LocalFogShaders.h`).
+Nothing to configure.
 
 ## Studio and MCP
 

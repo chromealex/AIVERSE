@@ -215,6 +215,7 @@ GameClient::BuildPreview GameClient::buildPreview(float sx, float sy) {
 // ------------------------------------------------------------------ input
 
 void GameClient::event(const Event& incoming) {
+    if (cutscene_.onEvent(incoming)) return;   // a full-screen video takes all input (Video.Skip)
     // UI/platform routing sees the physical device; only world-level gameplay
     // receives the logical button assigned to semantic Select/Command Actions.
     Event mapped=incoming;
@@ -258,6 +259,7 @@ void GameClient::event(const Event& incoming) {
         viewCameraLook(orbit && orbit->active ? orbit->value.x : 0.f, tilt && tilt->active ? tilt->value.x : 0.f);
     }
     voice_.onEvent(e, !ui_.textInputFocused());   // Voice.* actions work in menus too, never while typing
+    clip_.onEvent(e, !ui_.textInputFocused());    // Clip.Record works in menus too
     if (platform::isTouchDevice() && (e.type == EventType::FocusLost || e.type == EventType::FocusGained))
         voice_.setPaused(e.type == EventType::FocusLost);   // mobile app in the background: microphone and voices off
     if(!uiWants && screen_==Screen::Playing && !directControlActive() &&

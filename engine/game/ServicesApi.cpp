@@ -22,7 +22,7 @@ int sCustody(lua_State* L, Vm& vm) {
     int64_t p;
     if (!argInt(L, vm, 1, p, "player")) return -1;
     const ServiceLedger* l = trafficOn(vm) ? vm.sim->world().resource<ServiceLedger>() : nullptr;
-    const CustodyPlayer* c = l && p >= 0 && size_t(p) < l->players.size() ? &l->players[size_t(p)] : nullptr;
+    const CustodyPlayer* c = l && p > 0 && p < 256 ? vm.sim->world().tryGetConst<CustodyPlayer>(vm.sim->playerEntity(uint8_t(p))) : nullptr;
     lua_pushinteger(L, c ? c->phase : 0); pushOpt(L, c ? c->car : kNullEntity); lua_pushinteger(L, c ? c->deliveries : 0);
     return 3;
 }
@@ -174,7 +174,7 @@ int sControl(lua_State* L, Vm& vm) {
     if (!argInt(L, vm, 1, p, "player")) return -1;
     DirectControl* td = vm.module ? vm.module->directControl() : nullptr;
     DirectControlStore* st = td && td->active() ? td->store(*vm.sim) : nullptr;
-    if (st && p > 0 && size_t(p) < st->pilots.size()) st->pilots[size_t(p)].controlHeld = lua_toboolean(L, 2);
+    if (st && p > 0 && size_t(p) < sideCount<DirectControlPilot>(vm.sim->world())) sideOf<DirectControlPilot>(vm.sim->world(), size_t(p)).controlHeld = lua_toboolean(L, 2);
     return 0;
 }
 

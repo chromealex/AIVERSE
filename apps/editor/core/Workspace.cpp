@@ -25,6 +25,7 @@ namespace aiverse::editor { void registerActorOps(Workspace& ws); void registerW
 #ifdef AIVERSE_BATTLE_OPS
 namespace aiverse::editor { void registerBattleNetOps(Workspace& ws); }   // agent-net-mobile
 namespace aiverse::editor { void registerLockstepOps(Workspace& ws); }    // lockstep-module
+namespace aiverse::editor { void registerOnlineOps(Workspace& ws); }      // online-backend
 namespace aiverse::editor { void registerModsOps(Workspace& ws); }        // player-mods
 namespace aiverse::editor { void registerTimeTravelOps(Workspace& ws); }  // time-travel debugger
 namespace aiverse::editor { void registerLiquaOps(Workspace& ws); }       // liqua-fluids (engine/fluid)
@@ -34,6 +35,7 @@ namespace aiverse::editor { void registerCampaignOps(Workspace& ws); }   // Camp
 namespace aiverse::editor { void registerStrategicOps(Workspace& ws); }   // StrategicOps.cpp
 namespace aiverse::editor { void registerUiOps(Workspace& ws); }
 #include "VideoOps.h"        // video_* (REEL: codecs, file info, picture at a time)
+#include "SplatOps.h"        // splat_* (scans: list, info, .aspl convert, preview, place)
 #include "LocalizationOps.h"   // i18n_* (languages, agent translation, fonts, text fit)         // UiOps.cpp (screens, ui_preview)
 #include "SimTools.h"
 #include "TileOps.h"
@@ -46,6 +48,7 @@ namespace aiverse::editor { void registerUiOps(Workspace& ws); }
 #include "NeuralModelOps.h"
 #include "XrOps.h"
 #include "SoundGenOps.h"
+#include "SpeechOps.h"
 #include "VoiceOps.h"
 #include "LightOps.h"
 namespace aiverse::editor { void registerPhysisOps(Workspace&); }
@@ -460,11 +463,12 @@ Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); reg
 #if AIVERSE_VIDEO_MOCAP
     registerMocapOps(*this);            // 4.2.0 preview, off by default
 #endif
-    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerNumberOps(*this); registerHapticsOps(*this); registerNeuralModelOps(*this); registerXrOps(*this); registerSoundGenOps(*this); registerVoiceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerCloudBuildOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerVideoOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerFogOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
+    registerShaderGraphOps(*this); registerActorOps(*this); registerWorldPersistenceOps(*this); registerCoreOps(); registerPortOps(*this); registerPackageOps(*this); registerTileOps(*this); registerTerrainOps(*this); registerGenOps(*this); registerDataOps(*this); registerBalanceOps(*this); registerNumberOps(*this); registerHapticsOps(*this); registerNeuralModelOps(*this); registerXrOps(*this); registerSoundGenOps(*this); registerSpeechOps(*this); registerVoiceOps(*this); registerLightOps(*this); registerPhysisOps(*this); registerFxOps(*this); registerOverlayOps(*this); registerBrandingOps(*this); registerDeviceLinkOps(*this); registerPlanetOps(*this); registerScenarioOps(*this); registerCampaignOps(*this); registerSchemaOps(*this); registerMaterialOps(*this); registerPostFxOps(*this); registerScriptOps(*this); registerToolchainOps(*this); registerCloudBuildOps(*this); registerNativeBuildOps(*this); registerStrategicOps(*this); registerUiOps(*this); registerLocalizationOps(*this); registerVideoOps(*this); registerSplatOps(*this); registerFieldOps(*this); registerRaidOps(*this); registerRouteOps(*this); registerRoadOps(*this); registerFogOps(*this); registerWaterOps(*this); registerWizardOps(*this); registerLightBakeOps(*this); registerHumanCreatorOps(*this); registerBuildingBridgeOps(*this); registerGraphOps(*this); registerAiGraphOps(*this);
 #ifdef AIVERSE_BATTLE_OPS
     registerBattleNetOps(*this);
 #endif
     registerLockstepOps(*this);
+    registerOnlineOps(*this);
     registerModsOps(*this);
     registerPlaytestOps(*this);
     registerTimeTravelOps(*this);
@@ -2142,7 +2146,7 @@ void Workspace::registerCoreOps() {
                         pj.set("player", Json::number(int64_t(pl.slot)));
                         pj.set("units", Json::number(int64_t(units))); pj.set("structures", Json::number(int64_t(structs)));
                         Json res = Json::object();
-                        for (size_t r = 0; r < mod.rules().resources.size(); ++r) res.set(mod.rules().resources[r].id, Json::number(gs.players[pl.slot].stock[r].toInt()));
+                        for (size_t r = 0; r < mod.rules().resources.size(); ++r) res.set(mod.rules().resources[r].id, Json::number(game::sideEconomy(sim.world(), pl.slot).stock[r].toInt()));
                         pj.set("resources", res);
                         pj.set("alive", Json::fromBool(pl.alive));
                         ps_.push(pj);

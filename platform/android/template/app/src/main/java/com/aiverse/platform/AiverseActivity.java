@@ -25,6 +25,7 @@ import android.view.DisplayCutout;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityManager;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -129,7 +130,16 @@ public class AiverseActivity extends NativeActivity {
 
     @Override protected void onResume() { super.onResume(); for (AiversePlugin p : plugins.values()) p.onResume(); }
     @Override protected void onPause() { for (AiversePlugin p : plugins.values()) p.onPause(); super.onPause(); }
-    @Override protected void onDestroy() { for (AiversePlugin p : plugins.values()) p.onDestroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { for (AiversePlugin p : plugins.values()) p.onDestroy(); SystemSpeech.shutdown(); super.onDestroy(); }
+
+    // Screen reader (engine/platform/SystemSpeech.h): called from the native game thread.
+    public boolean ttsAvailable() { return SystemSpeech.available(this); }
+    public boolean ttsSpeak(String text, String lang, boolean interrupt) { return SystemSpeech.speak(this, text, lang, interrupt); }
+    public void ttsStop() { SystemSpeech.stop(); }
+    public boolean screenReaderActive() {   // TalkBack and other touch-exploration readers
+        AccessibilityManager am = (AccessibilityManager) getSystemService(Context.ACCESSIBILITY_SERVICE);
+        return am != null && am.isEnabled() && am.isTouchExplorationEnabled();
+    }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
@@ -237,10 +247,30 @@ public class AiverseActivity extends NativeActivity {
             catch (Exception e) { micState = 3; }
         }});
     }
+    // ---- camera (REEL CameraCapture, engine/platform/camera/CameraPermissionAndroid.cpp; phone AR,
+    // engine/xr/ArCoreBackend.cpp). Same states as the microphone; the manifest entry exists only when game.json has
+    // "camera" or AR is on (aiversebuild --ar / "xr.ar").
+    static final int CAMERA_REQUEST = 7302;
+    private volatile int cameraState = 0;
+    public int cameraPermission() {
+        try {
+            if (checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) return 2;
+        } catch (Exception e) { return 3; }
+        return cameraState;
+    }
+    public void requestCamera() {
+        if (cameraState == 1) return;
+        cameraState = 1;
+        runOnUiThread(new Runnable() { @Override public void run() {
+            try { requestPermissions(new String[]{android.Manifest.permission.CAMERA}, CAMERA_REQUEST); }
+            catch (Exception e) { cameraState = 3; }
+        }});
+    }
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        if (requestCode == MIC_REQUEST)
-            micState = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED ? 2 : 3;
+        final boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (requestCode == MIC_REQUEST) micState = granted ? 2 : 3;
+        else if (requestCode == CAMERA_REQUEST) cameraState = granted ? 2 : 3;
         else super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 

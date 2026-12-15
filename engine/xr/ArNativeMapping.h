@@ -151,4 +151,130 @@ inline ArLightEstimate arLightFromArKit(float ambientIntensity, float colourTemp
     return l;
 }
 
+// ---- Camera picture ----------------------------------------------------------------------------------------
+// The affine map that sends the view corners (0,0), (1,0), (0,1) to the given image points (u0,v0, u1,v1, u2,v2):
+// ARCore reports them through ArFrame_transformCoordinates2d(VIEW_NORMALIZED -> IMAGE_NORMALIZED).
+inline ArUvTransform arUvTransformFromCorners(const float image[6]) {
+    ArUvTransform t;
+    t.a = image[2] - image[0]; t.b = image[3] - image[1];
+    t.c = image[4] - image[0]; t.d = image[5] - image[1];
+    t.tx = image[0]; t.ty = image[1];
+    return t;
+}
+// Inverse map (ARKit's displayTransform goes image -> view; the background needs view -> image).
+inline ArUvTransform arUvTransformInverse(const ArUvTransform& t) {
+    const float det = t.a * t.d - t.b * t.c;
+    if (std::abs(det) < 1e-12f) return {};
+    ArUvTransform r;
+    r.a = t.d / det; r.b = -t.b / det; r.c = -t.c / det; r.d = t.a / det;
+    r.tx = -(r.a * t.tx + r.c * t.ty);
+    r.ty = -(r.b * t.tx + r.d * t.ty);
+    return r;
+}
+
+// Copies SDK planes into ArCameraImage's packed layout. Chroma comes either interleaved (ARKit 420f plane 1:
+// cb = base, cr = base + 1, pixel stride 2) or as two planes with their own pixel stride (ARCore YUV_420_888).
+inline bool arPackYuv420(ArCameraImage& out, int width, int height, const std::uint8_t* y, int yRowStride,
+                         const std::uint8_t* cb, const std::uint8_t* cr, int cRowStride, int cPixelStride) {
+    if (width < 2 || height < 2 || !y || !cb || !cr || yRowStride < width || cPixelStride < 1) return false;
+    out.width = width;
+    out.height = height;
+    out.luma.resize(std::size_t(width) * height);
+    for (int r = 0; r < height; ++r)
+        std::copy(y + std::size_t(r) * yRowStride, y + std::size_t(r) * yRowStride + width, out.luma.begin() + std::size_t(r) * width);
+    const int cw = width / 2, ch = height / 2;
+    out.chroma.resize(std::size_t(cw) * ch * 2);
+    for (int r = 0; r < ch; ++r)
+        for (int c = 0; c < cw; ++c) {
+            const std::size_t src = std::size_t(r) * cRowStride + std::size_t(c) * cPixelStride;
+            out.chroma[(std::size_t(r) * cw + c) * 2] = cb[src];
+            out.chroma[(std::size_t(r) * cw + c) * 2 + 1] = cr[src];
+        }
+    return true;
+}
+
+// Reference of the background shader (tests): the display colour (sRGB, 0..1) at a view point, nearest sample,
+// full-range BT.601 YCbCr -> RGB. Outside the image: black.
+inline void arCameraRgb(const ArCameraImage& img, float viewU, float viewV, float rgb[3]) {
+    rgb[0] = rgb[1] = rgb[2] = 0;
+    if (!img.valid()) return;
+    const ArUv uv = img.viewToImage.apply(viewU, viewV);
+    if (uv.u < 0 || uv.u > 1 || uv.v < 0 || uv.v > 1) return;
+    const int x = std::min(img.width - 1, int(uv.u * float(img.width)));
+    const int y = std::min(img.height - 1, int(uv.v * float(img.height)));
+    const float Y = float(img.luma[std::size_t(y) * img.width + x]) / 255.0f;
+    const std::size_t ci = (std::size_t(y / 2) * (img.width / 2) + std::size_t(x / 2)) * 2;
+    const float cb = float(img.chroma[ci]) / 255.0f - 0.5f, cr = float(img.chroma[ci + 1]) / 255.0f - 0.5f;
+    rgb[0] = std::clamp(Y + 1.402f * cr, 0.0f, 1.0f);
+    rgb[1] = std::clamp(Y - 0.344136f * cb - 0.714136f * cr, 0.0f, 1.0f);
+    rgb[2] = std::clamp(Y + 1.772f * cb, 0.0f, 1.0f);
+}
+
+// ---- Camera frustum and depth occlusion (X8f) -------------------------------------------------------------
+// The view frustum from an SDK projection matrix, column-major (m[col * 4 + row], OpenGL layout: ARCore
+// ArCamera_getProjectionMatrix, ARKit projectionMatrixForOrientation:viewportSize:zNear:zFar:). ndc.x =
+// m00·(x/−z) − m02, so the slope at ndc ±1 is (±1 + m02) / m00; the same for y with m11, m12.
+inline ArFov arFovFromProjection(const float m[16]) {
+    ArFov f;
+    const float m00 = m[0], m11 = m[5], m02 = m[8], m12 = m[9];
+    if (!(m00 > 0) || !(m11 > 0)) return f;
+    f.left = (-1 + m02) / m00;
+    f.right = (1 + m02) / m00;
+    f.down = (-1 + m12) / m11;
+    f.up = (1 + m12) / m11;
+    f.valid = f.left < 0 && f.right > 0 && f.down < 0 && f.up > 0;
+    return f;
+}
+
+// Window depth (0..1) of a point `metres` in front of the camera for render::Camera's projection
+// (mat4::perspective / mat4::frustum: same depth rows) with these clip planes. `zeroToOne` = DeviceInfo::
+// clipDepthZeroToOne (Vulkan, Metal, WebGPU); otherwise GL's −1..1 mapped to 0..1. 1 = unknown or beyond far.
+inline float arDepthToWindow(float metres, float zNear, float zFar, bool zeroToOne) {
+    if (!(metres > 0) || !(zFar > zNear) || !(zNear > 0)) return 1.0f;
+    const float a = zeroToOne ? zFar / (zNear - zFar) : (zFar + zNear) / (zNear - zFar);
+    const float b = zeroToOne ? zNear * zFar / (zNear - zFar) : 2 * zFar * zNear / (zNear - zFar);
+    const float ndc = (a * -metres + b) / metres;
+    const float w = zeroToOne ? ndc : ndc * 0.5f + 0.5f;
+    return std::clamp(w, 0.0f, 1.0f);
+}
+
+// ARCore DEPTH16 (ArFrame_acquireDepthImage16Bits): unsigned millimetres, 0 = unknown.
+inline bool arDepthFromMillimetres(ArDepthImage& out, int width, int height, const std::uint16_t* mm, int rowStrideBytes) {
+    if (width <= 0 || height <= 0 || !mm || rowStrideBytes < width * 2) return false;
+    out.width = width; out.height = height;
+    out.metres.resize(std::size_t(width) * height);
+    out.confidence.clear();
+    for (int y = 0; y < height; ++y) {
+        const auto* row = reinterpret_cast<const std::uint16_t*>(reinterpret_cast<const std::uint8_t*>(mm) + std::size_t(y) * rowStrideBytes);
+        for (int x = 0; x < width; ++x) out.metres[std::size_t(y) * width + x] = float(row[x]) * 0.001f;
+    }
+    return true;
+}
+
+// Drops samples below `minConfidence` (0 keeps all) and non-finite ones: they become unknown (0). The
+// background uploads the result, so this is the reference of what the occlusion shader sees.
+inline void arDepthFilter(ArDepthImage& d, std::uint8_t minConfidence) {
+    for (std::size_t i = 0; i < d.metres.size(); ++i) {
+        float& m = d.metres[i];
+        if (!std::isfinite(m) || m < 0 || (!d.confidence.empty() && d.confidence[i] < minConfidence)) m = 0;
+    }
+}
+
+// Reference of the occlusion shader: the real-world depth at a view point (nearest sample), 0 = unknown.
+inline float arDepthAt(const ArDepthImage& d, float viewU, float viewV) {
+    if (!d.valid()) return 0;
+    const ArUv uv = d.viewToDepth.apply(viewU, viewV);
+    if (uv.u < 0 || uv.u > 1 || uv.v < 0 || uv.v > 1) return 0;
+    const int x = std::min(d.width - 1, int(uv.u * float(d.width)));
+    const int y = std::min(d.height - 1, int(uv.v * float(d.height)));
+    return d.metres[std::size_t(y) * d.width + x];
+}
+
+// True when the real world at this view point is nearer than a virtual surface `sceneMetres` away (the camera
+// picture shows there instead of the 3D scene).
+inline bool arOccludes(const ArDepthImage& d, float viewU, float viewV, float sceneMetres) {
+    const float real = arDepthAt(d, viewU, viewV);
+    return real > 0 && real < sceneMetres;
+}
+
 } // namespace aiverse::xr
