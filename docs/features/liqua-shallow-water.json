@@ -8,6 +8,8 @@
     "docs/agents/feature-policy.json",
     "docs/agents/liqua.md",
     "docs/devlog/systems.json",
+    "docs/evidence/liqua-mesh-f19-mac.json",
+    "docs/evidence/liqua-mesh-f19-mac.log.txt",
     "docs/evidence/liqua-shallow-f18-mac.json",
     "docs/evidence/liqua-shallow-f18-mac.log.txt",
     "docs/features/liqua-shallow-water.json",
@@ -117,7 +119,8 @@
       "status": "pass",
       "note": "CPU and Metal selection plus SPIR-V and GLES syntax. Actual non-Metal GPU tests pending.",
       "evidence": [
-        "docs/evidence/liqua-shallow-f18-mac.json"
+        "docs/evidence/liqua-shallow-f18-mac.json",
+        "docs/evidence/liqua-mesh-f19-mac.json"
       ]
     },
     "handoff": {
@@ -149,6 +152,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/liqua-shallow-f18-mac.json"
+    "docs/evidence/liqua-mesh-f19-mac.json"
   ]
 }

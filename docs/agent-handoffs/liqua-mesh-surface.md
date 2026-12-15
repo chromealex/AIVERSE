@@ -6,3 +6,35 @@ Implement opt-in anisotropic particle density and a bounded marching cubes
 extractor. Compare CPU against Metal, validate Vulkan and GLES shaders.
 Reuse render::MeshBuilder for mesh assembly. Keep existing splats until pass
 integration is verified. Tests NOT RUN. See feature manifest for paths.
+
+## F19 · 2026-12-16 · bounded mesh preview
+
+Plan 1bad6a23e117d8040ea19a9cb085d4cc43a488e1.
+Implementation 4f544f0cc1217a501560b3e6fcabb44cb9f81f96.
+All paths in `docs/features/liqua-mesh-surface.json`. The two new native
+headers are `engine/fluid/LiquaMesh.h` and `engine/fluid/GpuLiquaMesh.h`.
+The velocity-dependent density kernel and marching cubes programs output
+one shared vertex per crossed edge plus per-cell index lists. The table
+is generated from outward-oriented cube faces. The mesh can be added to
+the existing renderer via `LiquaMesh::append`. No simulation writeback.
+
+- `tests/fluid/liqua_mesh_test.cpp` checked all 256 masks, rejected
+  invalid budgets, verified one closed surface with outward normals and
+  winding (350 vertices, 696 triangles, aspect 1.595), material selection
+  and clearing after an empty frame. Standalone and CMake builds passed.
+- `tests/render/compute_gpu_liqua_mesh_fixture.h` on Metal produced identical
+  indices and 184 active vertices. Maximum sum of position and unit-normal
+  errors 5.621e-6, below 2e-4. Two SPIR-V and two GLES 3.1 syntax checks
+  passed. The combined fixture and CPU test compiled with strict warnings
+  under both Real modes. No Vulkan or GLES device execution.
+- `docs/evidence/liqua-mesh-f19-mac.json` ties seven CTests, narrow Metal
+  fixtures, existing native StudioSession and MCP regressions and repository
+  audits to this code commit. The shared catalog and fixture changed, so
+  the FLIP/APIC, lattice and shallow-water manifests now use this run as
+  their current report. Earlier stage evidence remains in history.
+
+No Studio or MCP mesh setting, renderer pass changes, frame captures,
+full Mac suite, CI or publication in this stage. Existing splats stay
+the default. Next bin particles for large grids, integrate the device
+buffers with scene submission and the water material, then verify colour,
+depth, refraction, shadow and reflection passes on real devices.

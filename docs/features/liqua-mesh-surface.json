@@ -7,6 +7,8 @@
     "docs/agents/feature-policy.json",
     "docs/agents/liqua.md",
     "docs/devlog/systems.json",
+    "docs/evidence/liqua-mesh-f19-mac.json",
+    "docs/evidence/liqua-mesh-f19-mac.log.txt",
     "docs/features/liqua-mesh-surface.json",
     "docs/liqua.md",
     "engine/compute/ComputeTwinCatalog.h",
@@ -26,101 +28,125 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bounded anisotropic density and two-pass CPU/GPU marching cubes with shared-edge mesh output.",
+      "evidence": [
+        "tests/fluid/liqua_mesh_test.cpp"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Presentation-only snapshot, reused compute and MeshBuilder interfaces.",
+      "evidence": [
+        "engine/fluid/LiquaMesh.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "liquaMeshParticles, buildLiquaMesh, GpuLiquaMesh::encode and LiquaMesh::append.",
+      "evidence": [
+        "tests/fluid/liqua_mesh_test.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse-liqua native mesh setup and limitations.",
+      "evidence": [
+        "skills/world/aiverse-liqua/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "status": "not_applicable",
+      "note": "Mesh buffers are reconstructed from the existing particle state every frame. No new save schema.",
       "evidence": []
     },
     "graphs": {
       "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing render::MeshBuilder and spatial::GpuKernelSet only. Layer and twin audits passed.",
+      "evidence": [
+        "docs/evidence/liqua-mesh-f19-mac.log.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "A closed manifold was checked using the renderer mesh builder without a window.",
+      "evidence": [
+        "tests/fluid/liqua_mesh_test.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native setup plus the two-pass device fixture.",
+      "evidence": [
+        "tests/render/compute_gpu_liqua_mesh_fixture.h"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution.",
+      "evidence": [
+        "docs/evidence/liqua-mesh-f19-mac.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "F19 implementation, evidence and remaining work.",
+      "evidence": [
+        "docs/agent-handoffs/liqua-mesh-surface.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "API, support radius, buffers, units and caps.",
+      "evidence": [
+        "docs/liqua.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-liqua"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/liqua-mesh-f19-mac.json"
+  ]
 }
