@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "id": "legacy-removal-5",
+  "owner": "build",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "engine/actor/CMakeLists.txt",
+    "libraries/CMakeLists.txt",
+    "examples/experimental/genre-integration/source/modules/genres/CMakeLists.txt",
+    "tools/migrate/ProjectMigrate.cpp",
+    "tools/migrate/ProjectMigrate.h",
+    "tests/project_migrate_test.cpp",
+    "tests/studio_plugins/project_compatibility.py",
+    "tools/flags/runtime_flags.json",
+    "engine/gfx/vulkan/GfxVulkan.cpp",
+    "engine/gfx/vulkan/VkDevice.h",
+    "engine/gfx/vulkan/VkDraw.cpp",
+    "docs/vulkan.md",
+    "docs/runtime-flags.md",
+    "docs/api-versioning.md",
+    "docs/breaking-changes-5.0.md",
+    "docs/devlog/systems.json",
+    "docs/devlog/live/site.json",
+    "docs/features/legacy-removal-5.json",
+    "docs/agent-handoffs/legacy-removal-5.md",
+    "docs/evidence/legacy-removal-5.json",
+    "docs/evidence/legacy-removal-5.log.txt"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No new property.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No authoring graph.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Internal build aliases and Vulkan switches. Migration UI illustrated in the project migration devlog.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-release-build"
+    ],
+    "mcp_tools": [
+      "project_migrate"
+    ],
+    "studio_panels": [
+      "project"
+    ],
+    "studio_methods": [
+      "studio.projectMigration",
+      "studio.projectMigrationApply"
+    ]
+  },
+  "test_reports": []
+}

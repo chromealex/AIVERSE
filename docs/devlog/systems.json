@@ -7300,7 +7300,8 @@
         },
         {
           "id": "legacy-removal-5",
-          "status": "planned",
+          "status": "in-progress",
+          "date": "2026-12-16",
           "target": "5.0.0",
           "title": "Удаление устаревших флагов и старых имён",
           "titleEn": "Removing legacy flags and old names",
