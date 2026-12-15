@@ -24,7 +24,11 @@
     "docs/features/legacy-removal-5.json",
     "docs/agent-handoffs/legacy-removal-5.md",
     "docs/evidence/legacy-removal-5.json",
-    "docs/evidence/legacy-removal-5.log.txt"
+    "docs/evidence/legacy-removal-5.log.txt",
+    "docs/agent-handoffs/legacy-removal-5-input.md",
+    "tests/project_migrate_template.py",
+    "docs/evidence/legacy-removal-5-input.json",
+    "docs/evidence/legacy-removal-5-input.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -35,7 +39,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "L1 removed deprecated CMake aliases and Vulkan pass experiment overrides. More legacy names remain on the roadmap.",
+      "note": "L1 removed deprecated CMake aliases and Vulkan pass experiment overrides. More legacy names remain on the roadmap. L2 planned for project-owned InputFlow assets and profiles.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
         "docs/evidence/legacy-removal-5.json"
