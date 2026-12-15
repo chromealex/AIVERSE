@@ -15,6 +15,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/site-theme-1215.json",
     "docs/evidence/site-theme-1215.log.txt",
+    "docs/evidence/site-theme-voce-1215.json",
+    "docs/evidence/site-theme-voce-1215.log.txt",
     "docs/features/site-dark-theme.json",
     "site/_layout.html",
     "site/i18n/de.json",
@@ -110,7 +112,7 @@
       "note": "Chromium desktop and mobile layouts, plus Playwright WebKit on macOS. Firefox and physical mobile devices not tested.",
       "evidence": [
         "docs/agent-handoffs/site-dark-theme-initial.md",
-        "docs/evidence/site-theme-1215.json"
+        "docs/evidence/site-theme-voce-1215.json"
       ]
     },
     "dependencies": {
@@ -138,7 +140,7 @@
       "status": "pass",
       "note": "Nine Python tests and 42 Chromium checks passed on the generated site including system changes, tab sync and blocked storage.",
       "evidence": [
-        "docs/evidence/site-theme-1215.json",
+        "docs/evidence/site-theme-voce-1215.json",
         "tests/site_web_demos.py",
         "tests/site_live_parity.mjs"
       ]
@@ -162,7 +164,7 @@
       "note": "Built and checked the Pages payload with bilingual diary and real captures. The theme is interactive on the website itself. Deployment follows the merged Mac gate.",
       "evidence": [
         "docs/devlog/entries/2026-12-15-build-site-theme.json",
-        "docs/evidence/site-theme-1215.json",
+        "docs/evidence/site-theme-voce-1215.json",
         "docs/agent-handoffs/site-dark-theme-initial.md"
       ]
     }
@@ -177,6 +179,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/site-theme-1215.json"
+    "docs/evidence/site-theme-voce-1215.json"
   ]
 }
