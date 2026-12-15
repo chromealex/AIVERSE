@@ -123,3 +123,8 @@ No theme, feed, test or policy file in the feature scope changed. Regenerating t
 will include updated engine reference pages from main. Site check passed, 289 entries.
 The isolated feature diff contains 30 paths and no engine source. Next run the full
 Mac quick gate, validate provenance and verify the Site workflow on that exact tree.
+
+Main sync 4eaf758ed01668a28f331df0237b7029ecca04a3 adds 0a9d123ee21e182fec6bcd09fd112b1d5e787e94 after the ECS update.
+The only upstream delta is a comment in platform/android/template/app/src/main/AndroidManifest.xml.
+No C++ or site inputs affected. Strict audit on prior squash 6eebdb89fc6dd2c55311c0460cb1506fcdc10e37
+reported exactly the approved 203. Next confirm this updated tree with the complete Mac tests.
