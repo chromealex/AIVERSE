@@ -353,6 +353,13 @@ Open **Logic → Input Actions** (window ID `input`) for any native project. The
 
 Capture temporarily suppresses global editor shortcuts (e.g. F5) and cancels when the window is no longer the selected dock tab. The editor's own viewport/tool shortcuts and the hosted game's legacy input routing are not yet fully converted; do not claim complete input capture arbitration until the RTS/hosted client stage is validated.
 
+In the HTML5 Studio **Input** panel, each context reports shared controls while you edit.
+This works for inactive contexts such as `XR.UI` too. InputFlow checks a temporary active
+copy of just that context. The first three pairs are shown with their mapping IDs.
+Choose the other hand to distinguish two XR controls with the same code. **Check conflicts**
+compares active contexts together. **Revert** reloads your last saved asset. **Save**
+writes the draft without activating disabled contexts.
+
 ## RTS client integration
 
 The generic RTS client uses `apps/client/ClientInputRouting.h` for `AttackMove`, `Patrol`, `Repair`, `Reclaim`, `Stop`, `Hold` and `FocusCamera`. Each action resolves from `Units.Gameplay` Mapping Context; optional project `input/actions.json` overrides the complete default shortcut set, as in FPS. RmlUi/Modal capture runs first and semantic shortcuts cannot pass through captured UI. Scripted command hotkeys retain first refusal, followed by semantic Actions -> existing `issue(Command)` calls. Numeric control groups and client pointer gestures remain backward-compatible.
