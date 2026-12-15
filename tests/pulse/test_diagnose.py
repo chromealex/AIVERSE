@@ -79,6 +79,16 @@ class Diagnosis(unittest.TestCase):
         self.assertIn("resource.type.0", data["sourceMs"])  # no peer sample, never impute zero
         self.assertNotIn("hidden", json.dumps(data))
 
+    def test_template_comments_preserve_document_identity_and_lines(self):
+        self.game.write_text('// template header\n{"url":"https://example.org",/* maps */"maps":["maps/area.json"]}')
+        self.assertEqual(self.result()["identity"]["status"], "project_mismatch")
+        for row in self.rows[:4]:
+            row["ctx"]["projectIdentity"] = resolve._id(self.game.read_bytes())
+        (self.project / "rules.json").write_text('// rules header\n{"types":{\n"hidden":{}}}')
+        data = self.result()
+        self.assertEqual(data["identity"]["status"], "matched")
+        self.assertEqual(data["sourceHints"]["resource.type.0"][0]["line"], 3)
+
     def test_explicit_frame_missing_measurements_or_peers(self):
         self.rows[0]["s"].pop("platform.threadCpu")
         result = self.result(frame=1)

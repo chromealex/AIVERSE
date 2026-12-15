@@ -84,7 +84,21 @@ class _Scan:
         data = self.read(self.root / name, 4 << 20)
         if data is None:
             raise ValueError
-        doc = json.loads(data.decode("utf-8-sig"), object_pairs_hook=_manifest_object)
+        text = data.decode("utf-8-sig")
+        try:
+            doc = json.loads(text, object_pairs_hook=_manifest_object)
+        except json.JSONDecodeError:
+            # Official templates use the same commented manifests as asset packs.
+            # Only import the engine tool, never a module from the game directory.
+            package = Path(__file__).resolve().parents[1] / "pkg"
+            if not (package / "asset_packs.py").is_file():
+                raise ValueError("missing template reader")
+            sys.path.insert(0, str(package))
+            try:
+                from asset_packs import strip_comments
+            finally:
+                sys.path.pop(0)
+            doc = json.loads(strip_comments(text), object_pairs_hook=_manifest_object)
         if not isinstance(doc, dict):
             raise ValueError
         return doc, data
