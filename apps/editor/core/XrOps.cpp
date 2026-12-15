@@ -61,6 +61,7 @@ void registerXrOps(Workspace& ws) {
     registerXrInspector<xr::XrHeld>("XrHeld", "XR held");
     registerXrInspector<xr::XrTeleporter>("XrTeleporter", "XR teleporter");
     registerXrInspector<xr::XrWorldPanel>("XrWorldPanel", "XR panel");
+    registerXrInspector<xr::ArAttached>("ArAttached", "AR attachment");
     Workspace* w = &ws;
     auto add = [&ws](const char* name, const char* desc, const char* schema, Workspace::OpFn fn) {
         ws.registerOp({name, desc, Json::parse(schema), std::move(fn), false});

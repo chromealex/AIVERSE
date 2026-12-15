@@ -3,6 +3,7 @@
 #include "apps/studio-native/StudioPulseMap.h"
 #include "apps/studio-native/StudioWorldProcessesEditing.h"
 #include "apps/editor/AuthoringComponents.h"
+#include "StudioXrContract.h"
 #include "apps/editor/core/ProjectFileEdits.h"
 #include "apps/editor/core/ProjectDocumentJournal.h"
 #include "tests/TestCheck.h"
@@ -3481,6 +3482,7 @@ static int runStudioSessionTests() {
     authoredEntityWorkflow();
     entityWorkflow();
     projectMigrationContract();
+    studioXrContract();
     regionOverviewContract();mapCompoundHistoryContract();mapHistoryPersistenceContract();projectFileEditContract();projectDocumentJournalContract();projectOwnerSaveContract();projectHistoryContract();projectHistoryPersistenceContract();projectHistoryBudgetContract();assetHistorySessionContract();modelFolderHistoryContract();agentScopedHistoryContract();projectFileRecoveryWorkflow();
     uiSpritesWorkflow();
     worldPersistenceWorkflow();
@@ -3515,6 +3517,10 @@ int main(int argc, char** argv) {
         if(argc==2 && std::string(argv[1])=="--project-migration"){
             projectMigrationContract();
             std::cout << "Studio project migration PASS\n";
+            return 0;
+        }
+        if(argc==2 && std::string(argv[1])=="--xr"){
+            studioXrContract();
             return 0;
         }
         if(argc==2 && std::string(argv[1])=="--asset-history-scale"){
