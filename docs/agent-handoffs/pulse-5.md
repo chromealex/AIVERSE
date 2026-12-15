@@ -64,3 +64,12 @@ baseline separately, 4 + 5 + 7 passed. Catalog check validated 339 skills. The e
 Studio check failed on the map binding, corrected by e3a01398e4 with evidence in
 docs/agent-handoffs/pulse-studio.md. Next exercise the rebuilt Studio test, Metal client,
 MCP and the 5.0.0 branch workflow. No device approval or promotion to main.
+
+### Windows source lookup
+
+bcc922e7e3ab87a8f895e4bc05f2cd57c2a49643 changes tools/pulse/resolve.py, tests/pulse/test_resolve.py and
+.github/workflows/pulse-portable.yml. Windows job 152582629474 on 6e2b62561f failed
+the sourceHints check for ecs.economy. A Windows directory entry may report zero
+links, so defer this check to the existing lstat before opening each file.
+Local resolve and diagnose passed five checks each, including the hard-link refusal.
+Next repeat the extended hosted matrix.
