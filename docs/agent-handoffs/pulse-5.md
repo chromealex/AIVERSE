@@ -13,3 +13,7 @@ Delivery scope
 Owners: client for source measurement, analysis for repeatability, Studio for the map,
 integration for recording, platforms, reports and documentation. No game state changes.
 Plan only, tests not run for these additions. See docs/features/pulse.json.
+
+Plan commit 14694ffaa951c0cfa716850d966d3267b3953172 updates this handoff and
+docs/features/pulse.json. No runtime tests for this planning change. Next implement
+the bounded recorder, source probes, replay and map overlay on separate branches.
