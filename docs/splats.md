@@ -1,9 +1,9 @@
-# Gaussian splat scenes (4.2.0)
+# Gaussian splat scenes (5.0.0)
 
 Scenes from scans: capture a place with a phone, train or export a 3D Gaussian splat file in any
 common scanner or trainer, and place the photoreal scan in a scene next to ordinary models,
 characters, lights and shadows. Roadmap item `gaussian-splat-scenes` (system "Render and
-materials", target 4.2.0); feature manifest `docs/features/gaussian-splat-scenes.json`.
+materials", target 5.0.0); feature manifest `docs/features/gaussian-splat-scenes.json`.
 
 Splats are presentation data. They never feed authoritative ECS state, so all splat maths is
 float in both numeric modes, and GPU twins are checked against the CPU reference by tolerance.
@@ -19,7 +19,7 @@ float in both numeric modes, and GPU twins are checked against the CPU reference
 | G4 | Chunks (256 splats, Morton order, importance inside), chunk frustum culling and LOD in the projection twin, `.aspl` format, `splatconv` | done except streaming (Vulkan, GLES; Metal not run) |
 | G5 | `SplatScene` component, map document, game client draw, MCP `splat_*`, Studio **Scans** window, skill `aiverse-splats`, demo `demos/splat-scene` | done (Linux client frame on Vulkan; Studio window typechecked, not captured) |
 | G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | depth, proxy, light done (Vulkan, GLES; Metal not run) |
-| G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | planned |
+| G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | glTF/GLB import in progress |
 | G8 | Example scene, web demo, Mac/Android measurements, devlog | planned |
 
 ## Data model
