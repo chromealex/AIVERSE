@@ -43,7 +43,7 @@ Json vec(double x, double y, double z) {
 Json summary(const LiquaVolumeDesc& d) {
     Json j = Json::object();
     j.set("id", Json::string(d.id));
-    j.set("solver", Json::string(d.flip ? "flip" : "pbf"));
+    j.set("solver", Json::string(d.apic ? "apic" : d.flip ? "flip" : "pbf"));
     Json mats = Json::array();
     for (uint32_t i = 0; i < d.materialCount; ++i) mats.push(Json::string(d.presets[i].empty() ? "water" : d.presets[i]));
     j.set("materials", std::move(mats));
@@ -157,7 +157,7 @@ Json latticePreview(const Json& params) {
     return r;
 }
 
-const char* kVolumeSchema = R"({"type":"object","description":"A LIQUA volume as in the map's liqua.volumes (docs/liqua.md): id, solver pbf (default) or flip (closed water box aligned to h), box {lo,hi}, h, spacing, substeps, iterations, gravity, ambient, density, materials [{preset, overrides}], fills [{lo,hi,material,temperature}], emitters [{position,velocity,radius,material,temperature}], drains [{lo,hi}], nereid, terrain (the game map's ground is a boundary; ignored by the headless preview), bounds box|open (open: no container walls, the liquid flows over the whole map; box only anchors where fills and emitters start; neighbour search is hashed so the area is unbounded), limit {lo,hi} (open only: particles leaving it are removed; default the map's extents), zone {radius, depth, margin, center [x,z], level, follow fixed|camera} (open only: particles only in a cylinder around center or, in the game view, the camera; filled from the NEREID water there (the map's nereidWater surfaces) or from level; fills and emitters not allowed; camera zones are view-only and never touch the simulation), render {radius, resolution auto|full|half, walls (box only)}."})";
+const char* kVolumeSchema = R"({"type":"object","description":"A LIQUA volume as in the map's liqua.volumes (docs/liqua.md): id, solver pbf (default), flip or apic (closed water box aligned to h), box {lo,hi}, h, spacing, substeps, iterations, gravity, ambient, density, materials [{preset, overrides}], fills [{lo,hi,material,temperature}], emitters [{position,velocity,radius,material,temperature}], drains [{lo,hi}], nereid, terrain (the game map's ground is a boundary; ignored by the headless preview), bounds box|open (open: no container walls, the liquid flows over the whole map; box only anchors where fills and emitters start; neighbour search is hashed so the area is unbounded), limit {lo,hi} (open only: particles leaving it are removed; default the map's extents), zone {radius, depth, margin, center [x,z], level, follow fixed|camera} (open only: particles only in a cylinder around center or, in the game view, the camera; filled from the NEREID water there (the map's nereidWater surfaces) or from level; fills and emitters not allowed; camera zones are view-only and never touch the simulation), render {radius, resolution auto|full|half, walls (box only)}."})";
 } // namespace
 
 void registerLiquaOps(Workspace& ws) {
@@ -253,11 +253,11 @@ void registerLiquaOps(Workspace& ws) {
         "and drains, without touching the map or a running game. Reports particles, emitted, drained, frozen (solid "
         "lava), mean and max height, horizontal extent, max speed, mean temperature and a state hash (equal hashes = "
         "identical result in the deterministic numeric mode); lost = particles that left an open volume's limit; zoneSpawned / zoneReturned = a zone volume filled from its level / given back. Pass id (a map volume) or volume (unsaved JSON). "
-        "Use solver flip for a short preview of a closed water box with dimensions aligned to h. "
+        "Use solver flip or apic for a short preview of a closed water box with dimensions aligned to h. "
         "Alternatively pass lattice alone to probe flow from one pressure pulse in a sealed D3Q19 grid, "
         "with static obstacles, up to 32768 cells and 1048576 updates. Returns mass, density and velocity.",
         Json::parse(std::string(R"({"type":"object","properties":{"id":{"type":"string"},"volume":)") + kVolumeSchema +
-                    R"(,"solver":{"type":"string","enum":["pbf","flip"]},"seconds":{"type":"number","minimum":0,"maximum":10},"lattice":{
+                    R"(,"solver":{"type":"string","enum":["pbf","flip","apic"]},"seconds":{"type":"number","minimum":0,"maximum":10},"lattice":{
                       "type":"object","description":"Closed D3Q19 pressure pulse. Coordinates are zero-based cells.",
                       "required":["size","source"],"properties":{
                         "size":{"type":"array","items":{"type":"integer","minimum":1,"maximum":128},"minItems":3,"maxItems":3},
@@ -283,20 +283,21 @@ void registerLiquaOps(Workspace& ws) {
             }
             const double seconds = p.has("seconds") ? p["seconds"].toDouble(1) : 1;
             if (!(seconds >= 0 && seconds <= 10)) throw std::runtime_error("liqua_preview: seconds 0..10");
-            const auto solver = p.has("solver") ? p.getStr("solver") : (d.flip ? "flip" : "pbf");
+            const auto solver = p.has("solver") ? p.getStr("solver") : (d.apic ? "apic" : d.flip ? "flip" : "pbf");
             const int ticks = int(seconds * 60 + 0.5);
-            if (solver != "flip" && solver != "pbf") throw std::runtime_error("liqua_preview: unknown solver");
-            d.flip = solver == "flip";
+            if (solver != "flip" && solver != "pbf" && solver != "apic") throw std::runtime_error("liqua_preview: unknown solver");
+            d.apic = solver == "apic";
+            d.flip = d.apic || solver == "flip";
             LiquaRunStats st;
-            if (solver == "flip") {
+            if (d.flip) {
                 if (d.params.open || d.terrain || d.materialCount != 1 || ticks < 1 || ticks > 60)
-                    throw std::runtime_error("liqua_preview: flip requires a closed water box, 1..60 ticks");
+                    throw std::runtime_error("liqua_preview: flip/apic requires a closed water box, 1..60 ticks");
                 FlipWork<Real> work;
                 uint32_t budget = 262144;
                 st = liquaRunWith(d,ticks,[&](LiquaSolver& s) {
                     FlipGrid grid;
                     if (!flipGrid(s,grid) || grid.count > budget || !flipStep(s,work))
-                        throw std::runtime_error("liqua_preview: flip requires bounded water aligned to h within 262144 cell steps");
+                        throw std::runtime_error("liqua_preview: flip/apic requires bounded water aligned to h within 262144 cell steps");
                     budget -= grid.count;
                 });
                 if (!st.steps) throw std::runtime_error("liqua_preview: invalid flip volume");

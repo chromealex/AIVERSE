@@ -93,7 +93,7 @@ Use `volume` instead of `id` for unsaved data. Check particle count, speed and e
 A run of the same solver on identical input should reproduce its deterministic hash.
 The selection applies only to the preview. Keep terrain, lava, open water and rigid
 bodies on the existing particle path. See `docs/liqua.md` for the native opt-in hook,
-the grid budget and a complete example. Affine APIC transfers are still pending.
+the grid budget and a complete example. For affine motion, compare the same example with `"solver":"apic"`.
 
 ### Save a solver on the map
 
@@ -110,3 +110,11 @@ the total `smokeMass` at step 0 and later steps. A closed obstacle partition mus
 keep smoke on the seeded side. Native simulations seed with `latticeSeedSmoke`
 and automatically persist the marker. This opt-in tracer has no combustion,
 chemistry or rendering. Keep gas gameplay under AETHER.
+
+### Preserve affine velocity
+
+Use `"solver":"apic"` inside a closed water volume for local rotation and shear.
+It shares the FLIP limits and pressure projection. Verify the solver with
+`liqua_get` after saving and reopening. The top-level preview override may be
+`pbf`, `flip` or `apic`. Never describe a preview override as an edit. Saved APIC
+particles keep their velocity gradients. See `docs/liqua.md` for the native API.

@@ -347,3 +347,18 @@ outward advection is capped at 1/8, bounding total outgoing flux by 9/16.
 Preserve the operation order in the four-buffer `fluid.liqua_smoke` twin. Tests
 compare the full mass vector, require exact Fixed conservation and verify no
 transport across an obstacle partition. AETHER remains the gas simulation owner.
+
+## F17 · APIC
+
+`liqua.volume` v5 appends the affine flag and nine gradient coefficients per
+APIC particle. The v4 reader retains the FLIP choice and has no matrix. V1–3
+remain PBF. The pressure-grid path is selected by `LiquaVolume::flip`, with
+`solver.apic()` selecting affine transfer. Keep the matrix aligned on particle
+insertion, removal, rollback and save/load. GPU packing is 15 scalar values
+for APIC and 6 for FLIP. `fluid.liqua_apic` reuses the MAC pressure solver.
+
+The transfer interpolates each face component on its own staggered lattice,
+with zero normal wall velocity and constant tangential extension. The derivative
+of that basis updates all nine components. The GPU gathers in particle order.
+Compare the analytic affine field on an interior face, tangential derivative
+at the wall, state and matrix parity across odd/even pressure sweeps.

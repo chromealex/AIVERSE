@@ -80,7 +80,18 @@ int main() {
         AIVERSE_TEST_CHECK(!call("studio.openMap",open).has("error") && chosen() == "flip");
         AIVERSE_TEST_CHECK(op("liqua_preview",preview)["result"]["result"] == before["result"]["result"]);
         AIVERSE_TEST_CHECK(op("liqua_preview",pulse)["result"]["result"] == a["result"]["result"]);
+        auto affine = set["volume"];
+        affine.set("solver",Json::string("apic"));
+        set.set("volume",affine);
+        AIVERSE_TEST_CHECK(op("liqua_set",set)["result"].getBool("changed") && chosen()=="apic");
+        AIVERSE_TEST_CHECK(!call("studio.undo",Json::object()).has("error") && chosen()=="flip");
+        AIVERSE_TEST_CHECK(!call("studio.redo",Json::object()).has("error") && chosen()=="apic");
+        const auto apic = op("liqua_preview",preview);
+        AIVERSE_TEST_CHECK(apic["result"]["result"].getStr("solver")=="apic");
+        AIVERSE_TEST_CHECK(!call("studio.save",Json::object()).has("error"));
+        AIVERSE_TEST_CHECK(!call("studio.openMap",open).has("error") && chosen()=="apic");
+        AIVERSE_TEST_CHECK(op("liqua_preview",preview)["result"]["result"]==apic["result"]["result"]);
     }
     fs::remove_all(root);
-    std::cout << "LIQUA native StudioSession PASS: panel schema, lattice and smoke probe, solver selection, undo, redo, save, reopen, preview\n";
+    std::cout << "LIQUA native StudioSession PASS: panel schema, lattice and smoke probe, FLIP and APIC selection, undo, redo, save, reopen, preview\n";
 }

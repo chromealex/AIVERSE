@@ -145,6 +145,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert payload(reopened[1]) == sample and payload(reopened[2])["solver"] == "pbf"
     assert error(reopened[3]) and error(reopened[4]) and payload(reopened[5])["solver"] == "flip"
     print("liqua mcp: saved FLIP, undo, redo, reload, preview override, invalid scenes passed")
+    affine = run(project, [call("map_open", file=mapfile),
+                           call("liqua_set", volume=dict(flip, solver="apic")), call("map_save")])
+    assert payload(affine[1])["volume"]["solver"] == "apic"
+    apic = run(project, [call("map_open", file=mapfile), call("liqua_get", id="jet"),
+                         call("liqua_preview", id="jet", seconds=0.1),
+                         call("liqua_preview", id="jet", seconds=0.1),
+                         call("liqua_preview", id="jet", solver="flip", seconds=0.1)])
+    assert payload(apic[1])["solver"] == "apic" and payload(apic[2]) == payload(apic[3])
+    assert payload(apic[2])["solver"] == "apic" and payload(apic[2])["hash"] != sample["hash"]
+    assert payload(apic[4])["hash"] == sample["hash"]
+    print("liqua mcp: APIC save, reopen, repeatable preview and FLIP override passed")
     lattice = {"size": [9, 5, 3], "steps": 1, "source": [2, 2, 1], "probe": [3, 2, 1], "solid": [[4, 2, 1]]}
     r5 = run(project, [call("map_open", file=mapfile), call("liqua_list"),
                        call("liqua_preview", lattice=lattice), call("liqua_preview", lattice=lattice),

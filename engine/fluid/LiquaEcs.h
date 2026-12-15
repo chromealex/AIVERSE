@@ -166,7 +166,7 @@ inline void io(Archive& a, LiquaParams& p) {   // v3: the particle zone (LiquaZo
 inline void io(Archive& a, BasicLiquaSdf<Real>& g) {
     a(g.dims[0], g.dims[1], g.dims[2], g.origin, g.cell, g.values);
 }
-template <int Version = 4>
+template <int Version = 5>
 inline void ioLiquaVolume(Archive& a, LiquaVolume& v) {
     LiquaParams params = v.solver.params();
     BasicLiquaSdf<Real> sdf;
@@ -194,12 +194,29 @@ inline void ioLiquaVolume(Archive& a, LiquaVolume& v) {
     if constexpr (Version >= 2) a(v.lost);
     if constexpr (Version >= 4) a(v.flip, v.solverBlocked);
     else if (!a.writing()) v.flip = v.solverBlocked = false;
-    if (a.writing() || !a.ok()) return;
-    v.solver = {};
-    if (!configured) return;
-    if (!v.solver.configure(params) || !v.solver.setSdf(sdf) || !v.solver.setState(x, vel, mat, temp)) a.fail();
+    if (!a.ok()) return;
+    if (!a.writing()) {
+        v.solver = {};
+        if (configured && (!v.solver.configure(params) || !v.solver.setSdf(sdf) ||
+                           !v.solver.setState(x,vel,mat,temp))) { a.fail(); return; }
+    }
+    if constexpr (Version >= 5) {
+        bool apic = v.solver.apic();
+        a(apic);
+        if (!a.ok() || !apic) return;
+        if (!v.flip || !configured || v.solver.size() > 32768 ||
+            (!a.writing() && a.remaining() < v.solver.size()*9*8)) { a.fail(); return; }
+        if (!a.writing()) v.solver.setApic(true);
+        for (size_t i=0; i<v.solver.size(); ++i)
+            for (auto& coefficient : v.solver.affineAt(i)) {
+                a(coefficient);
+                const auto limit = Real::fromInt(10000000);
+                if (!(coefficient >= -limit && coefficient <= limit)) { a.fail(); return; }
+            }
+    }
 }
-inline void io(Archive& a, LiquaVolume& v) { ioLiquaVolume<4>(a, v); }
+inline void io(Archive& a, LiquaVolume& v) { ioLiquaVolume<5>(a, v); }
+inline void ioLiquaVolumeV4(Archive& a, LiquaVolume& v) { ioLiquaVolume<4>(a, v); }
 inline void ioLiquaVolumeV3(Archive& a, LiquaVolume& v) { ioLiquaVolume<3>(a, v); }
 inline void ioLiquaVolumeV1(Archive& a, LiquaVolume& v) { ioLiquaVolume<1>(a, v); }
 inline void ioLiquaVolumeV2(Archive& a, LiquaVolume& v) { ioLiquaVolume<2>(a, v); }

@@ -189,9 +189,9 @@ tracer on CPU when a host only supplies a population runner. Smoke here traces
 motion in a bounded lattice. Gas chemistry, rendering and free surfaces remain
 outside this API.
 
-## FLIP water volumes (5.0, F14–F15)
+## FLIP and APIC water volumes (5.0, F14–F17)
 
-Use `liqua_set` with the inner `volume` and add `"solver": "flip"` inside the volume
+Use `liqua_set` with the inner `volume` and add `"solver":"flip"` or `"solver":"apic"` inside it
 to save the selection on the map. Omitting the field uses PBF. In Studio open
 Liquids, select the set operation and edit the volume JSON. Inspect the active
 method with `liqua_list` or the full saved description with `liqua_get`.
@@ -217,7 +217,7 @@ and 262144 cell steps across all substeps. Use one water material, no terrain,
 a closed box and a positive wall clearance. Box dimensions must be integer multiples
 of h to within 0.01 cell. Keep each axis within 64 cells, the grid within 16384
 cells, and the particle count within 32768. The product of particle and cell
-counts must fit 4194304. Unsupported FLIP previews return an error.
+counts must fit 4194304. Unsupported FLIP and APIC previews return an error.
 
 ```cpp
 #include "engine/fluid/LiquaFlip.h"
@@ -233,13 +233,32 @@ For maps with a saved solver, use ordinary `install(sim)` to honor each selectio
 The example hook above opts a host into FLIP even for unmarked eligible volumes.
 Keep one scratch object alive per simulation and reinstall the same hook on load.
 A refused custom hook batch rolls back and uses the standard PBF path. An explicitly
-marked FLIP volume instead pauses with `solverBlocked` when a batch is refused
+marked FLIP or APIC volume instead pauses with `solverBlocked` when a batch is refused
 (for example a dynamic body is attached). Remove the incompatible input to resume.
-The v4 archive stores the choice and blocked flag. Versions 1 through 3 resume as PBF. For explicit control call `flipStep(solver, scratch, iterations)` directly and
+The v5 archive stores the choice, blocked flag and affine matrices. A v4 save
+retains its FLIP or PBF selection. Versions 1 through 3 resume as PBF.
+
+For explicit control call `flipStep(solver, scratch, iterations)` directly and
 check its return value. The default pressure projection uses 24 damped Jacobi
 iterations, configurable from 1 through 64. Empty cells have atmospheric pressure.
 For GPU execution upload `flipPack(solver)` and initialize `GpuLiquaFlip<S>`. Supply
-five distinct buffers with six scalars per particle in each of src and dst, four
+five distinct buffers with 6 scalars per FLIP particle or 15 per APIC particle in src and dst, four
 per cell in grid and one per cell in each pressure buffer. Encode `step` during
 a compute frame, then swap src and dst. Call `shutdown` at teardown. The preview
 uses the CPU. The opt-in device API requires the host to transfer results back.
+
+### Affine particle transfer
+
+Select `"solver":"apic"` in the same example, then run with `"solver":"flip"` to
+compare. FLIP adds the pressure-induced change to particle velocity with a small
+PIC damping term. APIC reconstructs the local velocity and its spatial gradient
+from trilinear interpolation on staggered grid faces. It carries all nine gradient
+coefficients forward, allowing neighbouring particles to describe a rotating or
+shearing flow. The same pressure projection and capacity limits apply.
+
+For a native standalone solver, call `solver.setApic(true)` before `flipStep`.
+In a programmatically constructed scene set `LiquaVolumeDesc::apic` to true.
+The builder enables the pressure-grid batch automatically. New particles receive
+zero gradients. Removal moves a particle and its matrix together. The GPU layout
+appends nine row-major coefficients after position and velocity. Scratch buffers
+are reused across ticks and remain outside save files.

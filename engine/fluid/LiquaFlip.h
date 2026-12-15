@@ -21,6 +21,7 @@ template<class S> struct FlipWork {
     std::vector<Cell> cells;
     std::vector<S> pressure, next;
     std::vector<BasicVec3<S>> rollbackX, rollbackV;
+    std::vector<typename BasicLiquaSolver<S>::Affine> rollbackAffine;
 };
 
 template<class S> inline std::array<S,3> flipAxes(BasicVec3<S> v) { return {v.x,v.y,v.z}; }
@@ -34,6 +35,7 @@ template<class S> inline bool flipGrid(const BasicLiquaSolver<S>& solver, FlipGr
     if (!solver.configured() || solver.params().open || !solver.bodies().empty() ||
         !solver.sdf().values.empty() || solver.size() > 32768 ||
         solver.velocities().size() != solver.size() || solver.materials().size() != solver.size()) return false;
+    if (solver.apic() && solver.affine().size() != solver.size()) return false;
     const auto lo = flipAxes(solver.constants().lo), hi = flipAxes(solver.constants().hi);
     const auto size = flipAxes(solver.constants().size);
     grid.count = 1;
@@ -70,6 +72,40 @@ template<class S> inline uint32_t locate(const FlipGrid& g, std::array<S,3>& x) 
     return i;
 }
 
+// Trilinear basis on one staggered face lattice. Ghost faces at sealed walls
+// contribute zero normal velocity. Tangential sampling uses constant extension.
+template<class S, class F>
+inline void eachFace(const FlipGrid& g, const std::array<S,3>& x, uint32_t a, F visit) {
+    const S one = S::fromInt(1), half = S::fromRatio(1,2);
+    std::array<S,3> offset{}, f{}, slope{};
+    std::array<int,3> base{};
+    for (uint32_t t=0; t<3; ++t) {
+        offset[t] = a==t ? one : half;
+        const S pos = x[t]-offset[t], last = S::fromInt(g.size[t]-1);
+        const S s = a==t ? pos : std::clamp(pos,S{},last);
+        slope[t] = a==t || (pos>S{} && pos<last) ? one : S{};
+        base[t] = s < S{} ? -1 : int(s.toInt());
+        f[t] = s-S::fromInt(base[t]);
+    }
+    for (uint32_t b=0; b<8; ++b) {
+        uint32_t i = 0;
+        std::array<S,3> w{}, dw{}, dx{};
+        bool valid = true;
+        for (uint32_t t=0; t<3; ++t) {
+            const int bit = (b>>t)&1u;
+            const int k = base[t]+bit;
+            if (k<0 || k+int(t==a)>=int(g.size[t])) { valid = false; break; }
+            i += uint32_t(k)*g.stride[t];
+            w[t] = bit ? f[t] : one-f[t];
+            dw[t] = bit ? slope[t] : -slope[t];
+            dx[t] = S::fromInt(k)+offset[t]-x[t];
+        }
+        if (!valid) continue;
+        const std::array<S,3> gradient{dw[0]*w[1]*w[2],w[0]*dw[1]*w[2],w[0]*w[1]*dw[2]};
+        visit(i,w[0]*w[1]*w[2],dx,gradient);
+    }
+}
+
 // Project with damped Jacobi. Dry neighbours have atmospheric pressure, walls
 // are removed from the stencil. Pressure includes dt / (density * cell size).
 template<class S> inline S change(const FlipWork<S>& w, uint32_t i, uint32_t a, S gravity) {
@@ -92,6 +128,17 @@ template<class S> inline bool flipStep(BasicLiquaSolver<S>& solver, FlipWork<S>&
         const uint32_t i = flip_detail::locate(g,f);
         w.cells[i].fluid = true;
         for (uint32_t a=0; a<3; ++a) {
+            if (solver.apic()) {
+                const auto& matrix = solver.affine()[j];
+                flip_detail::eachFace(g,flipAxes(solver.positions()[j]),a,
+                    [&](uint32_t k, S weight, const auto& dx, const auto&) {
+                        S value = v[a];
+                        for (uint32_t t=0; t<3; ++t) value += matrix[3*a+t]*dx[t];
+                        w.cells[k].face[a] += value*weight;
+                        w.cells[k].weight[a] += weight;
+                    });
+                continue;
+            }
             auto deposit = [&](uint32_t k, S weight) {
                 w.cells[k].face[a] += v[a]*weight;
                 w.cells[k].weight[a] += weight;
@@ -129,15 +176,28 @@ template<class S> inline bool flipStep(BasicLiquaSolver<S>& solver, FlipWork<S>&
         auto v = flipAxes(solver.velocities()[j]);
         const uint32_t i = flip_detail::locate(g,f);
         for (uint32_t a=0; a<3; ++a) {
-            S original{}, delta{};
-            auto sample = [&](uint32_t k, S weight) {
-                original += w.cells[k].face[a]*weight;
-                delta += flip_detail::change(w,k,a,gravity[a])*weight;
-            };
-            if (g.coord(i,a)+1 < g.size[a]) sample(i,f[a]);
-            if (g.coord(i,a)) sample(i-g.stride[a],one-f[a]);
-            // 95% FLIP velocity increment and 5% PIC damping.
-            v[a] += delta + (original-v[a])*S::fromRatio(1,20);
+            if (solver.apic()) {
+                auto& matrix = solver.affineAt(j);
+                v[a] = S{};
+                for (uint32_t t=0; t<3; ++t) matrix[a*3+t] = S{};
+                // Derivatives of the same interpolation reproduce all nine coefficients.
+                flip_detail::eachFace(g,flipAxes(solver.positions()[j]),a,
+                    [&](uint32_t k, S weight, const auto&, const auto& gradient) {
+                        const S face = w.cells[k].face[a]+flip_detail::change(w,k,a,gravity[a]);
+                        v[a] += face*weight;
+                        for (uint32_t t=0; t<3; ++t) matrix[a*3+t] += face*gradient[t];
+                    });
+            } else {
+                S original{}, delta{};
+                auto sample = [&](uint32_t k, S weight) {
+                    original += w.cells[k].face[a]*weight;
+                    delta += flip_detail::change(w,k,a,gravity[a])*weight;
+                };
+                if (g.coord(i,a)+1 < g.size[a]) sample(i,f[a]);
+                if (g.coord(i,a)) sample(i-g.stride[a],one-f[a]);
+                // 95% FLIP velocity increment and 5% PIC damping.
+                v[a] += delta + (original-v[a])*S::fromRatio(1,20);
+            }
             x[a] += v[a]*solver.params().dt;
             if (x[a] < lo[a]) { x[a] = lo[a]; v[a] = S{}; }
             if (x[a] > hi[a]) { x[a] = hi[a]; v[a] = S{}; }
@@ -158,9 +218,11 @@ inline auto flipSubstep(FlipWork<Real>& work) {
         auto& v = work.rollbackV;
         x = s.positions();
         v = s.velocities();
+        work.rollbackAffine = s.affine();
         for (uint32_t k=0; k<n; ++k) {
             before(k);
             if (flipStep(s,work)) continue;
+            for (size_t j=0; j<work.rollbackAffine.size(); ++j) s.affineAt(j) = work.rollbackAffine[j];
             std::copy(x.begin(),x.end(),s.mutablePositions().begin());
             std::copy(v.begin(),v.end(),s.mutableVelocities().begin());
             return false;

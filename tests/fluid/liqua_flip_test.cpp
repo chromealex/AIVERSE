@@ -65,6 +65,33 @@ template<class S> static void reference() {
         std::is_same_v<S,Fixed> ? "Fixed" : "FloatReal",before,after,front.toDouble());
 }
 
+template<class S> static void affineReference() {
+    auto s = dam<S>();
+    s.setApic(true);
+    // Affine shear in x along y, plus a cross term in z. Evaluate interior
+    // faces against the analytic value before the pressure correction.
+    auto& x = s.mutablePositions();
+    for (size_t j=0; j<s.size(); ++j) {
+        s.mutableVelocities()[j].x = x[j].y*S::fromRatio(1,2)-x[j].z*S::fromRatio(1,4);
+        s.affineAt(j)[1] = S::fromRatio(1,2);
+        s.affineAt(j)[2] = -S::fromRatio(1,4);
+    }
+    FlipWork<S> work;
+    AIVERSE_TEST_CHECK(flipStep(s,work));
+    const auto face = work.cells[1+7*(1+5)].face[0];
+    AIVERSE_TEST_CHECK(std::abs(face.toDouble()-0.375)<1e-8);
+    // Constant tangential extension at y=0.25, free shear at y=1.25.
+    AIVERSE_TEST_CHECK(s.affineAt(50)[1] == S{});
+    AIVERSE_TEST_CHECK(s.affineAt(110)[1] != S{});
+    const auto tail = s.affine().back();
+    AIVERSE_TEST_CHECK(s.removeParticle(3) && s.affineAt(3)==tail);
+    AIVERSE_TEST_CHECK(s.addParticle({}) && s.affine().back()==typename BasicLiquaSolver<S>::Affine{});
+    for (int i=1; i<24; ++i) AIVERSE_TEST_CHECK(flipStep(s,work));
+    AIVERSE_TEST_CHECK(s.size()==288 && s.affine().size()==288);
+    std::printf("APIC %s: analytic shear %.3f, removal, insertion, 24 steps PASS\n",
+                std::is_same_v<S,Fixed> ? "Fixed" : "FloatReal",face.toDouble());
+}
+
 struct Host final : GameModule {
     FlipWork<Real> work;
     Entity id;
@@ -85,6 +112,8 @@ struct Host final : GameModule {
 int main() {
     reference<Fixed>();
     reference<FloatReal>();
+    affineReference<Fixed>();
+    affineReference<FloatReal>();
     Simulation a(SimConfig{}, std::make_unique<Host>()), b(SimConfig{}, std::make_unique<Host>());
     a.setup(Json::object(),Json::object());
     b.setup(Json::object(),Json::object());
@@ -99,6 +128,22 @@ int main() {
         a.step(); b.step();
         AIVERSE_TEST_CHECK(a.checksum() == b.checksum());
     }
+    std::string v4;
+    Archive writeV4(&v4);
+    auto v4volume = volume;
+    ioLiquaVolume<4>(writeV4,v4volume);
+    Archive readV4(v4);
+    ioLiquaVolumeV4(readV4,v4volume);
+    AIVERSE_TEST_CHECK(readV4.ok() && v4volume.flip && !v4volume.solver.apic());
+    a.world().get<LiquaVolume>(host.id).solver.setApic(true);
+    a.step();
+    AIVERSE_TEST_CHECK(b.deserialize(a.serialize()));
+    for (int t=0; t<5; ++t) {
+        a.step(); b.step();
+        AIVERSE_TEST_CHECK(a.checksum()==b.checksum());
+    }
+    AIVERSE_TEST_CHECK(volume.solver.apic() && b.world().get<LiquaVolume>(host.id).solver.apic());
+    a.world().get<LiquaVolume>(host.id).solver.setApic(false);
     std::string bytes;
     Archive write(&bytes);
     auto oldVolume = volume;
@@ -139,5 +184,5 @@ int main() {
         if (t) AIVERSE_TEST_CHECK(test.addParticle({}, {}, 1));
     }));
     AIVERSE_TEST_CHECK(test.removeParticle(288) && test.hash() == prior && s.hash() == old);
-    std::puts("liqua flip ECS: scene selection, v3 migration, v4 continuation, refused batch rollback and retry PASS");
+    std::puts("liqua flip ECS: scene selection, v3/v4 migration, v5 FLIP/APIC continuation, refused batch rollback and retry PASS");
 }
