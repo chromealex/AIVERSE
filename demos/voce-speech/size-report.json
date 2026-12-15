@@ -1,28 +1,28 @@
 {
   "target": "web",
   "artifact": "web",
-  "artifactBytes": 11592822,
+  "artifactBytes": 13282146,
   "pack": {
-    "rawBytes": 1216216,
-    "packBytes": 462377,
-    "entries": 59,
+    "rawBytes": 2258498,
+    "packBytes": 1295271,
+    "entries": 70,
     "duplicates": 0,
     "top": [
       {"path": "engine/fonts/ui.ttf", "rawBytes": 512672, "storedBytes": 220575},
+      {"path": "speech/neural_ru/fe58ee42177f70bd.wav", "rawBytes": 189484, "storedBytes": 152994},
+      {"path": "speech/neural_ru/1ffa91265b4329a1.wav", "rawBytes": 192044, "storedBytes": 142582},
+      {"path": "speech/neural_en/7c1f1e5bc69b8076.wav", "rawBytes": 152620, "storedBytes": 136831},
+      {"path": "speech/neural_en/abce23332657e3a4.wav", "rawBytes": 149036, "storedBytes": 134278},
+      {"path": "speech/neural_ru/460738a5eb620748.wav", "rawBytes": 164396, "storedBytes": 125541},
+      {"path": "speech/neural_ru/23d52ffb181a5fdb.wav", "rawBytes": 103468, "storedBytes": 78777},
+      {"path": "speech/neural_ru/08ae11335fbfde6e.wav", "rawBytes": 87084, "storedBytes": 59635},
       {"path": "engine/branding/splash_engine.png", "rawBytes": 36361, "storedBytes": 36361},
       {"path": "engine/branding/mark.png", "rawBytes": 23010, "storedBytes": 23010},
-      {"path": "engine/lang/ru.json", "rawBytes": 36112, "storedBytes": 10685},
+      {"path": "engine/lang/ru.json", "rawBytes": 36322, "storedBytes": 10740},
       {"path": "engine/branding/splash_blade_right.png", "rawBytes": 10644, "storedBytes": 10644},
       {"path": "engine/branding/splash_blade_left.png", "rawBytes": 10334, "storedBytes": 10334},
-      {"path": "engine/lang/ja.json", "rawBytes": 32478, "storedBytes": 10165},
-      {"path": "engine/lang/ko.json", "rawBytes": 29775, "storedBytes": 9643},
-      {"path": "engine/lang/zh-CN.json", "rawBytes": 26690, "storedBytes": 9481},
-      {"path": "engine/lang/fr.json", "rawBytes": 29783, "storedBytes": 9405},
-      {"path": "engine/lang/de.json", "rawBytes": 28554, "storedBytes": 9291},
-      {"path": "engine/lang/es.json", "rawBytes": 28906, "storedBytes": 9241},
-      {"path": "engine/lang/pt-BR.json", "rawBytes": 28745, "storedBytes": 9229},
-      {"path": "engine/lang/en.json", "rawBytes": 25649, "storedBytes": 8353},
-      {"path": "engine/branding/splash_blade_top.png", "rawBytes": 7979, "storedBytes": 7979}
+      {"path": "engine/lang/ja.json", "rawBytes": 32725, "storedBytes": 10220},
+      {"path": "engine/lang/ko.json", "rawBytes": 29980, "storedBytes": 9696}
     ]
   },
   "atlas": {

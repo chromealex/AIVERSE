@@ -1,29 +1,31 @@
-web: web — 11.1 MB
+web: web — 12.7 MB
 
 контент (content.rpak):
-файлов: 59, исходный размер 1.2 MB -> пак 451.5 KB (38.0%)
+файлов: 70, исходный размер 2.2 MB -> пак 1.2 MB (57.4%)
 по папкам (в паке):
-  445.5 KB	engine/  (исходно 1.2 MB)
-  1.5 KB	scripts/  (исходно 3.6 KB)
-  1.1 KB	ui/  (исходно 3.2 KB)
-  1.0 KB	(корень)  (исходно 1.9 KB)
+  811.6 KB	speech/  (исходно 1014.4 KB)
+  445.9 KB	engine/  (исходно 1.2 MB)
+  1.7 KB	scripts/  (исходно 4.1 KB)
+  1.1 KB	ui/  (исходно 3.3 KB)
+  1.1 KB	(корень)  (исходно 2.1 KB)
+  549 B	audio/  (исходно 996 B)
   174 B	maps/  (исходно 554 B)
 самые большие файлы (в паке):
   215.4 KB	engine/fonts/ui.ttf
+  149.4 KB	speech/neural_ru/fe58ee42177f70bd.wav
+  139.2 KB	speech/neural_ru/1ffa91265b4329a1.wav
+  133.6 KB	speech/neural_en/7c1f1e5bc69b8076.wav
+  131.1 KB	speech/neural_en/abce23332657e3a4.wav
+  122.6 KB	speech/neural_ru/460738a5eb620748.wav
+  76.9 KB	speech/neural_ru/23d52ffb181a5fdb.wav
+  58.2 KB	speech/neural_ru/08ae11335fbfde6e.wav
   35.5 KB	engine/branding/splash_engine.png  [без сжатия]
   22.5 KB	engine/branding/mark.png  [без сжатия]
-  10.4 KB	engine/lang/ru.json
+  10.5 KB	engine/lang/ru.json
   10.4 KB	engine/branding/splash_blade_right.png  [без сжатия]
   10.1 KB	engine/branding/splash_blade_left.png  [без сжатия]
-  9.9 KB	engine/lang/ja.json
-  9.4 KB	engine/lang/ko.json
-  9.3 KB	engine/lang/zh-CN.json
-  9.2 KB	engine/lang/fr.json
-  9.1 KB	engine/lang/de.json
-  9.0 KB	engine/lang/es.json
-  9.0 KB	engine/lang/pt-BR.json
-  8.2 KB	engine/lang/en.json
-  7.8 KB	engine/branding/splash_blade_top.png  [без сжатия]
+  10.0 KB	engine/lang/ja.json
+  9.5 KB	engine/lang/ko.json
 атласы текстур: нет подходящих 2D-изображений
 
 звук (профиль web):
