@@ -225,3 +225,15 @@ View to engine/view/game/caverns, the presentation owner of GameView.
 Keep both architecture guards unchanged. Update the native example, test,
 numeric path inventory, documentation and skill. The rest of CTest is
 still running on the earlier tree.
+
+### 2026-12-15 · Caverns presentation verification
+
+0807d2a8b1be840ea7dcf36220c5721ecdd3b635 moves 13 planet game adapters
+to engine/view/game/caverns and updates consumers. No header logic,
+tier definitions or guard changes. tools/view/check_view_dependencies.py .
+passed. Engine tier debt 0, layer tests 9 passed, ECS and numeric checks,
+GPU catalog (204) and skills (339) passed. Standalone Clang syntax checks
+passed for TerraWeaveCavernsPlanetGiViewFrame.h at its new location and
+tests/terraweave_caverns_planet_collision_test.cpp. Repeat the Mac quick
+gate on the updated tree. The first run remains evidence of the original
+View dependency failure only.
