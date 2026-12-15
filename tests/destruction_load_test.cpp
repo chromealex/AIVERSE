@@ -262,7 +262,7 @@ struct BayHost final : GameModule {
         s1 = ds::addChunk(w, t, {kNullEntity, 1000, 0, false, {{Real::fromInt(0), Real::fromInt(4), Real{}}, {Real::fromRatio(9, 2), Real::fromInt(5), Real::fromInt(1)}}, 100});
         s2 = ds::addChunk(w, t, {kNullEntity, 1000, 0, false, {{Real::fromRatio(9, 2), Real::fromInt(4), Real{}}, {Real::fromInt(9), Real::fromInt(5), Real::fromInt(1)}}, 100});
         upper = ds::addChunk(w, t, {kNullEntity, 1000, 0, false, box(4, 5, 5, 8), 200});
-        for (const auto [a, b] : {std::pair{footing, left}, std::pair{footing, middle}, std::pair{footing, right}, std::pair{left, s1},
+        for (const auto& [a, b] : {std::pair{footing, left}, std::pair{footing, middle}, std::pair{footing, right}, std::pair{left, s1},
                                   std::pair{middle, s1}, std::pair{middle, s2}, std::pair{right, s2}, std::pair{s1, s2},
                                   std::pair{upper, s1}, std::pair{upper, s2}})
             ds::addBond(w, a, b, 500);
