@@ -178,3 +178,7 @@ after-frame publisher in apps/client/GameClient.cpp. tests/pulse/client.cpp chec
 interleaved menu intervals, exclusive publication and invalid settings. The standalone
 C++20 client test passed locally with -Wall -Wextra -Werror. Android and all three existing
 portable jobs passed in 49560615119 before the new assertion. Next run the game in Chromium.
+
+5a4ef35bec9bb8d74cb10b35693e8d6b136fdcf0 registers tests/pulse/web.mjs and tests/pulse/web-pre.js in
+.github/workflows/pulse-portable.yml and docs/features/pulse.json. Both Node syntax
+checks and workflow YAML parsing passed. Browser execution pending the linked build.
