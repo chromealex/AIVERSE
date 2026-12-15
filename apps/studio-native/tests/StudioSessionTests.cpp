@@ -9,6 +9,7 @@
 #include "apps/studio-native/StudioGameLaunch.h"
 #include "apps/studio-native/StudioNetworkPlay.h"
 #include "engine/actor/Project.h"
+#include "engine/bake/LightmapData.h"
 #include "engine/game/gen/MapGen.h"
 #include "apps/studio-native/StudioGameInput.h"
 #include "apps/studio-native/StudioGameDevice.h"
@@ -1233,7 +1234,7 @@ void splatWorkflow(const char* engine) {
     {
         studio::StudioSession session(engine, root.string());
         const auto panel = session.dispatch(Json::parse(R"({"id":1,"method":"studio.ops","params":{"panel":"splats"}})"));
-        AIVERSE_TEST_CHECK(panel["result"]["ops"].size() == 7);
+        AIVERSE_TEST_CHECK(panel["result"]["ops"].size() == 8);
         auto request = Json::parse(R"({"id":2,"method":"studio.op","params":{"op":"splat_list","params":{}}})");
         AIVERSE_TEST_CHECK(session.dispatch(request).has("error"));
         auto& params = request.member("params");
@@ -1246,6 +1247,31 @@ void splatWorkflow(const char* engine) {
         params.set("params", Json::parse(R"({"path":"scans/garden.aspl","out":"scans/floor.proxy.json"})"));
         const auto baked = session.dispatch(request);
         AIVERSE_TEST_CHECK(baked["result"].getBool("changed") && fs::is_regular_file(root/"scans/floor.proxy.json"));
+        params.set("op", Json::string("lightbake_get"));
+        params.set("params", Json::object());
+        const auto initial = session.dispatch(request);
+        const auto folder = initial["result"]["result"]["bake"].getStr("folder");
+        AIVERSE_TEST_CHECK(folder == "maps/garden.bake");
+        params.set("op", Json::string("splat_light"));
+        params.set("params", Json::parse(R"({"path":"scans/garden.aspl","at":[2.5,1,0]})"));
+        params.member("params").set("bakeFolder", Json::string(folder));
+        const auto saved = session.dispatch(request);
+        AIVERSE_TEST_CHECK(saved["result"]["result"].getStr("bakeFolder") == folder);
+        AIVERSE_TEST_CHECK(session.dispatch(request).has("error"));
+        bake::LightmapData data;
+        std::string error;
+        auto read = [&](const std::string& path, std::string& bytes) {
+            std::ifstream input(root / path, std::ios::binary);
+            if (!input) return false;
+            bytes.assign(std::istreambuf_iterator<char>(input), {});
+            return !input.bad();
+        };
+        AIVERSE_TEST_CHECK(bake::loadLightmapData(folder, read, data, error));
+        AIVERSE_TEST_CHECK(data.pages.empty() && data.mode == bake::BakedMode::Indirect && data.probes.coeffs.size() == 12);
+        const auto up = data.probes.irradiance({5, 0, 3}, {0, 1, 0});
+        const auto& expected = saved["result"]["result"]["irradiance_up"];
+        AIVERSE_TEST_CHECK(expected.size() == 3 && std::abs(up.x - expected[0].toDouble()) < 0.002 &&
+                          std::abs(up.y - expected[1].toDouble()) < 0.002 && std::abs(up.z - expected[2].toDouble()) < 0.002);
         params.set("op", Json::string("splat_preview"));
         params.member("params").set("out", Json::string("scans/preview.png"));
         AIVERSE_TEST_CHECK(session.dispatch(request).has("error") && !fs::exists(root/"scans/preview.png"));

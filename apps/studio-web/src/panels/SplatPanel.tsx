@@ -22,7 +22,7 @@ const op = async (project: string, name: string, params: Record<string, unknown>
 const megabytes = (b: number) => b >= 1 << 20 ? `${(b / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
 const size = (b?: { min: number[]; max: number[] }) => b ? b.max.map((v, i) => (v - b.min[i]).toFixed(1)).join(' × ') + ' m' : '';
 
-export default function SplatPanel({ projectPath }: { projectPath: string }) {
+export default function SplatPanel({ projectPath, epoch }: { projectPath: string; epoch?: string }) {
   const [files, setFiles] = useState<ScanFile[]>([]);
   const [path, setPath] = useState('');
   const [info, setInfo] = useState<Info | null>(null);
@@ -35,6 +35,7 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
   const [saving, setSaving] = useState(false);
   const [stream, setStream] = useState(false);
   const [baking, setBaking] = useState(false);
+  const [lighting, setLighting] = useState<{folder?: string; exists: boolean} | null>(null);
   const [yaw, setYaw] = useState(30);
   const [pitch, setPitch] = useState(20);
   const [type, setType] = useState('');
@@ -52,6 +53,8 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
       const list: ScanFile[] = r.scans ?? [];
       setFiles(list);
       setPath(p => p && list.some(f => f.path === p) ? p : list[0]?.path ?? '');
+      const lights = await op(projectPath, 'lightbake_get').catch(() => null);
+      setLighting(lights?.bake ?? null);
       const rules = await op(projectPath, 'rules_list').catch(() => null);
       const names: string[] = (rules?.types ?? []).map((t: { id?: string; name?: string }) => t.id ?? t.name ?? '').filter(Boolean);
       setTypes(names);
@@ -114,6 +117,20 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
     try {
       const r = await op(projectPath, 'splat_proxy', { path, cell, out });
       setNote(`Saved ${r.out} with ${r.triangles.toLocaleString()} triangles in scan coordinates`);
+    } catch (e) { setError(message(e)); }
+    finally { setBaking(false); }
+  }
+
+  async function bakeAmbient() {
+    if (!epoch || !lighting?.folder || lighting.exists || !path || baking) return;
+    setBaking(true);
+    setError('');
+    setNote('');
+    try {
+      await invoke('studio.op', { expectedProject: projectPath, expectedDocumentEpoch: epoch, op: 'splat_light',
+        params: { path, bakeFolder: lighting.folder } });
+      setLighting({ ...lighting, exists: true });
+      setNote('Saved ambient light for this map. Reload the map in the game to see it.');
     } catch (e) { setError(message(e)); }
     finally { setBaking(false); }
   }
@@ -186,6 +203,13 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
         {baking ? 'Baking…' : 'Bake collision and navigation'}
       </StudioButton>
     </div>}
+    {info && lighting?.folder && <StudioSection title="Map lighting">
+      {lighting.exists ? <StudioAlert tone="neutral">This map already has baked lighting.</StudioAlert> :
+        <div className="spl__row">
+          <span>Use the scan center for one ambient probe across the map. Keep scan and world axes aligned.</span>
+          <StudioButton disabled={baking || !epoch} onClick={() => void bakeAmbient()}>Bake ambient for this map</StudioButton>
+        </div>}
+    </StudioSection>}
     {info && <div className="spl__row">
       <label className="spl__file">Object type<StudioSelect value={type} onChange={e => setType(e.target.value)} disabled={!types.length}>
         {types.map(t => <option key={t} value={t}>{t}</option>)}

@@ -338,8 +338,33 @@ nav.static_mesh_scene. Projection, proxy scatter and navigation generation
 use the existing twin implementations. See `tests/render/splat_proxy_scene.cpp`
 for navigation across a gap, ray queries and contact with a falling sphere.
 
+### Ambient probe for the map (G6d)
+
+For a small static space with consistent lighting, orient the scan with
+world axes and save the map. In **Scans → Map lighting**, choose **Bake
+ambient for this map**. It samples the centre of the scan bounds and
+creates one map-wide L1 ambient probe. Reload the map in the game to see
+it. This estimate ignores occlusion. Keep the regular baker for multiple
+rooms, directional variation across the map, shadow masks and lightmaps.
+
+For MCP, read `lightbake_get`. If `bake.exists` is false, supply its exact
+`bake.folder` as `bakeFolder` to `splat_light`, optionally with the probe
+position in scan coordinates. For the garden the call is
+`{"path":"scans/garden.aspl","at":[2.5,1,0],"bakeFolder":"maps/garden.bake"}`.
+Omit `bakeFolder` for the original read-only query. Existing directories,
+unsaved maps, mismatched paths, and baked-only lights are refused. Those
+lights need the complete scene bake to keep their contributions.
+
+`splatLightBake` in `SplatLightBake.h` packages the twelve coefficients as
+a 1×1×1 indirect `bake::LightmapData`. The usual `saveLightmapData` writes
+`probes.bin` and publishes `lightmap.json` last. GameClient's existing
+`configureBakedLighting` reads these through `loadLightmapData`. The native
+Studio regression checks this loader and evaluates the restored probe.
+The serialization step alone is exempt under render.splat_light_bake.
+The estimator keeps its existing CPU reference and GPU twin.
+
 Still open in G6: shadows of meshes on the scan, automatically aligning proxy
-instances with placed scans and applying the probe to renderer ambient light.
+instances with placed scans and verifying the ambient contribution in a game frame.
 
 ## Tests
 
@@ -349,7 +374,7 @@ the quantised .aspl round trip and 51.34 dB for the depth probe. On the
 are offscreen comparisons. In-client timing and visual acceptance remain open.
 
 `splat_studio` exercises the native Scans tool group against a temporary copy
-of the garden. The group exposes the six scan actions used in the panel
+of the garden. The group exposes the seven scan actions used in the panel
 and rules_list for entity types. Scans requests must target the open project.
 The native preview returns image bytes and refuses file output. The MCP
 preview still accepts an output path.

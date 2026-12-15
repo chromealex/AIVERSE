@@ -126,6 +126,21 @@ with tempfile.TemporaryDirectory() as tmp:
     check(all("failure" in r for r in [duplicate, backwards, empty, negative, malformed]) and
           not (project / "bad.aspl").exists(), "invalid edits and existing output refused")
 
+    probe = {"path": "scans/garden.aspl", "at": [2.5, 1, 0], "bakeFolder": "maps/garden.bake"}
+    initial, mismatch, invalid, published, again, status = workspace_stdio.run(mcp, project, [
+        ("lightbake_get", {}), ("splat_light", {**probe, "bakeFolder": "maps/other.bake"}),
+        ("splat_light", {**probe, "at": [0, "x", 0]}), ("splat_light", probe),
+        ("splat_light", {**probe, "at": [3, 0, 0]}), ("lightbake_get", {})])
+    check(not initial["bake"]["exists"] and initial["bake"]["folder"] == probe["bakeFolder"], "unbaked garden")
+    check("failure" in mismatch and "failure" in again and "failure" in invalid, "probe export guards")
+    check(published.get("bakeFolder") == probe["bakeFolder"] and status["bake"]["exists"] and
+          status["bake"]["mode"] == "indirect" and status["bake"]["stats"]["probes"] == 1, "lightbake index")
+    folder = project / probe["bakeFolder"]
+    check(not (project / "maps/other.bake").exists() and sorted(p.name for p in folder.iterdir()) ==
+          ["lightmap.json", "probes.bin"], "probe-only map bake")
+    packed = struct.unpack("<12e", (folder / "probes.bin").read_bytes())
+    check(max(abs(a - b) for a, b in zip(co, packed)) < 0.001, "half precision coefficients preserved")
+
     # A glTF sidecar scan and ordinary mesh share a folder. The first extension appears after
     # a >4K metadata block to exercise the scan list's bounded-memory probe.
     scan = project / "scans"

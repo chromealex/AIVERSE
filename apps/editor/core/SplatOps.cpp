@@ -3,6 +3,7 @@
 // a light probe from the scan colours, a proxy surface (height grid + blocky mesh as OBJ) for collision / navigation / placement,
 // and placing a scan on the map as an entity with a SplatScene component. Shared logic: engine/render/splat.
 #include "SplatOps.h"
+#include "LightBakeOps.h"
 #include "BrandingOps.h"   // base64Encode
 
 #include "engine/render/CameraPng.h"
@@ -12,6 +13,7 @@
 #include "engine/render/splat/SplatPreview.h"
 #include "engine/render/splat/SplatProxyScene.h"
 #include "engine/render/splat/SplatLight.h"
+#include "engine/render/splat/SplatLightBake.h"
 #include "engine/render/splat/SplatSceneDocument.h"
 
 #include <algorithm>
@@ -59,6 +61,38 @@ void createScanFile(const fs::path& out, const void* data, size_t size) {
         std::error_code ec;
         fs::remove(out, ec);
         throw std::runtime_error("cannot write scan asset");
+    }
+}
+
+void saveScanLight(const Workspace& ws, const std::string& folder, const bake::LightmapData& data) {
+    const std::string map = lightBakeMapRel(ws);
+    if (map.empty() || folder != bake::bakeFolderFor(map) || !fs::is_regular_file(resolveIn(ws, map)))
+        throw std::runtime_error("bakeFolder must match the saved open map (see lightbake_get)");
+    if (ws.map.dirty) throw std::runtime_error("save the map before baking scan lighting");
+    for (const auto& light : ws.map.data.extra["lights"].items())
+        if (light.getStr("bake") == "baked")
+            throw std::runtime_error("use a full light bake for maps with baked-only lights");
+
+    const auto target = resolveIn(ws, folder);
+    std::error_code ec;
+    if (!fs::create_directory(target, ec))
+        throw std::runtime_error("cannot create a new lighting folder, existing bakes are preserved");
+    // The writer publishes the header last. On failure roll back only files
+    // created here and remove the new directory only if it is empty.
+    std::vector<fs::path> created;
+    try {
+        std::string error;
+        auto write = [&](const std::string& name, const std::string& bytes) {
+            const auto path = resolveIn(ws, name);
+            createScanFile(path, bytes.data(), bytes.size());
+            created.push_back(path);
+            return true;
+        };
+        if (!bake::saveLightmapData(folder, data, write, error)) throw std::runtime_error(error);
+    } catch (...) {
+        for (auto it = created.rbegin(); it != created.rend(); ++it) fs::remove(*it, ec);
+        fs::remove(target, ec);
+        throw;
     }
 }
 
@@ -340,8 +374,10 @@ void registerSplatOps(Workspace& ws) {
     ws.registerOp({"splat_light",
         "Light probe from a splat scan: L1 spherical-harmonic irradiance (12 floats, the layout of baked light probes: "
         "a.rgb, bx.rgb, by.rgb, bz.rgb) that a point 'at' (object space of the scan, default the bounds centre) gets from "
-        "the scan's colours, plus irradiance up / down. Ambient light for models placed in the scan.",
-        Json::parse(R"({"properties": {"path": {"type": "string"}, "at": {"type": "array", "items": {"type": "number"}}},
+        "the scan's colours, plus irradiance up / down. Optional bakeFolder from lightbake_get writes one map-wide "
+        "ambient probe when no bake exists. Assumes the scan axes match world axes.",
+        Json::parse(R"({"properties": {"path": {"type": "string"}, "at": {"type": "array", "items": {"type": "number"}},
+            "bakeFolder": {"type":"string","description":"Exact bake.folder from lightbake_get for the saved open map"}},
             "required": ["path"]})"),
         [&ws](const Json& p) {
             const auto r = load(ws, p.getStr("path"));
@@ -351,8 +387,12 @@ void registerSplatOps(Workspace& ws) {
             if (p.has("at")) {
                 const Json& a = p["at"];
                 if (!a.isArray() || a.size() != 3) throw std::runtime_error("at must be [x, y, z]");
-                for (int k = 0; k < 3; ++k) at[k] = float(a[size_t(k)].toDouble());
+                for (int k = 0; k < 3; ++k) {
+                    if (!a[size_t(k)].isNumber()) throw std::runtime_error("probe requires three numbers");
+                    at[k] = float(a[size_t(k)].toDouble());
+                }
             }
+            for (float value : at) if (!std::isfinite(value)) throw std::runtime_error("invalid probe position");
             float weight = 0;
             const auto c = sp::splatLightProbeCpu(r.cloud, at, &weight);
             Json o = Json::object(), coeffs = Json::array(), pos = Json::array();
@@ -367,6 +407,11 @@ void registerSplatOps(Workspace& ws) {
                 Json a = Json::array();
                 for (float v : e) a.push(Json::number(double(v), 4));
                 o.set(key, a);
+            }
+            if (p.has("bakeFolder")) {
+                if (!(weight > 0) || !std::isfinite(weight)) throw std::runtime_error("no valid scan lighting at this point");
+                saveScanLight(ws, p.getStr("bakeFolder"), sp::splatLightBake(c, at));
+                o.set("bakeFolder", p["bakeFolder"]);
             }
             return o;
         }});

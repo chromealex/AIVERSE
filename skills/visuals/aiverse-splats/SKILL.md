@@ -46,8 +46,9 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `a
 - `splat_proxy {"path", "cell", "minOpacity", "minSplats", "out": "scans/x_proxy.obj"}` - bake the proxy surface.
   Use a new `scans/x.proxy.json` for one static mesh. Load with `physics::Scene::staticCopy` and `nav::staticMeshSceneTriangles` → `nav::NavMeshBuilder::build`. Use matching scan coordinates, inspect gaps and overhangs, and increase cell size if the vertex limit is reached.
 - `splat_light {"path", "at": [x, y, z]}` - L1 SH irradiance the scan gives a point (12 floats, up / down).
+  For a single map-wide probe, save the map, use world-aligned scan axes and read `lightbake_get`. Supply `bake.folder` as `bakeFolder` only if no bake exists. Reload the game map. Existing bakes and baked-only lights are protected.
 - `splat_place {"path", "type", "x", "z"}` or `{"path", "id"|"index"}` - object with `components.SplatScene`.
 
 ## Studio
 
-Window **Scans** (Look workspace): file list, contents, orbit preview, Save new .aspl (crop, clean, align, scale), Bake collision and navigation, Place on the map.
+Window **Scans** (Look workspace): file list, contents, orbit preview, Save new .aspl (crop, clean, align, scale), Bake collision and navigation, Bake ambient for this map, Place on the map.
