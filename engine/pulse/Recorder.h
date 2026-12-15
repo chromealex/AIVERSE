@@ -2,6 +2,7 @@
 // completed intervals. Timings and triggers never enter authoritative state.
 #pragma once
 
+#include "Observations.h"
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -71,6 +72,11 @@ struct Frame {
     std::optional<uint64_t> routeFrame;  // source frame on an explicit view replay
     std::optional<unsigned> shadows, postfx;  // observed renderer quality tiers
 
+    std::optional<Pacing> pacing;
+    std::optional<Streaming> streaming;
+    std::optional<MemorySample> memory;
+    ResourceActivity resources;
+
     bool addEvent(std::string_view id) noexcept {
         for (size_t i = 0; i < eventCount_; ++i)
             if (events_[i].view() == id) return true;
@@ -128,6 +134,7 @@ public:
         first_ = size_ = triggerIndex_ = 0;
         trigger_ = Trigger::None;
         lastSerial_.reset();
+        history_ = {};
         marked_ = false;
         active_ = true;
         return true;
@@ -153,6 +160,11 @@ public:
             (f.serial && lastSerial_ && *f.serial <= *lastSerial_)) return false;
         if ((f.pose && (!f.hasCamera || !f.pose->valid())) || (f.routeFrame && !f.pose) ||
             (f.shadows && *f.shadows > 3) || (f.postfx && *f.postfx > 3)) return false;
+        if (f.pacing && (!f.bodyMs || !std::isfinite(f.pacing->endFrameMs) ||
+                         !std::isfinite(f.pacing->nextFrameMs) || f.pacing->endFrameMs < 0 ||
+                         f.pacing->nextFrameMs < 0 ||
+                         std::abs(*f.bodyMs + f.pacing->endFrameMs + f.pacing->nextFrameMs - f.ms)
+                             > 1e-6 * std::max(1.0, f.ms))) return false;
         if (f.hasCamera && (!std::isfinite(f.yaw) || !std::isfinite(f.eye[0]) ||
                             !std::isfinite(f.eye[1]) || !std::isfinite(f.eye[2]))) return false;
         if (size_) {
@@ -167,6 +179,7 @@ public:
         }
         Slot& next = slots_[(first_ + size_) % capacity_];
         next.sample = f;
+        if (!f.startup) history_.observe(f.frame, f.seconds, f.ms, f.memory);
         next.gpuMs.reset();
         if (!triggered() && (marked_ || (!f.startup && config_.thresholdMs > 0 && f.ms > config_.thresholdMs))) {
             triggerIndex_ = size_;
@@ -224,6 +237,18 @@ public:
             if (f.routeFrame) line << R"(,"routeFrame":)" << *f.routeFrame;
             if (f.shadows) line << R"(,"shadows":)" << *f.shadows;
             if (f.postfx) line << R"(,"postfx":)" << *f.postfx;
+            if (f.pacing) line << R"(,"pacing":{"endFrameMs":)" << f.pacing->endFrameMs
+                               << R"(,"nextFrameMs":)" << f.pacing->nextFrameMs << '}';
+            if (f.streaming) {
+                const auto& q = *f.streaming;
+                line << R"(,"streaming":{"pendingTypes":)" << q.pendingTypes
+                     << R"(,"pendingVariants":)" << q.pendingVariants << R"(,"stalls":)" << q.stalls;
+                if (q.gpuTextures) line << R"(,"gpuTextures":)" << *q.gpuTextures;
+                line << '}';
+            }
+            if (f.memory) f.memory->write(line);
+            f.resources.write(line);
+            history_.write(line, f.frame);
             if (f.pose) {
                 const auto& p = *f.pose;
                 line << R"(,"pose":{"v":1,"target":[)" << p.target[0] << ',' << p.target[1] << ',' << p.target[2]
@@ -248,6 +273,7 @@ public:
 private:
     const Slot& slot(size_t index) const noexcept { return slots_[(first_ + index) % capacity_]; }
     std::unique_ptr<Slot[]> slots_;
+    SessionHistory history_;
     Config config_;
     size_t capacity_ = 0, first_ = 0, size_ = 0, triggerIndex_ = 0;
     Trigger trigger_ = Trigger::None;

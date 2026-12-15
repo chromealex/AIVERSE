@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -24,7 +25,8 @@ class ClientPulse {
     pulse::Recorder recorder_;
     pulse::Frame pending_{};
     std::string destination_;
-    Clock::time_point origin_{}, started_{};
+    Clock::time_point origin_{}, started_{}, finished_{};
+    std::optional<Clock::time_point> afterFrame_, lastMemory_;
     uint64_t nextFrame_ = 0, lastSerial_ = 0;
     bool pendingFrame_ = false, awaitingView_ = true;
     gfx::GpuTimingRouter::Subscriber subscriber_ = 0;
@@ -79,6 +81,12 @@ public:
         // present/acquire stalls after its body. Simulation dt can be paused or clamped.
         if (pendingFrame_) {
             pending_.ms = std::chrono::duration<double, std::milli>(now - started_).count();
+            if (afterFrame_ && *afterFrame_ <= now) {
+                pending_.pacing = pulse::Pacing{
+                    std::chrono::duration<double, std::milli>(*afterFrame_ - finished_).count(),
+                    std::chrono::duration<double, std::milli>(now - *afterFrame_).count()};
+            }
+            afterFrame_.reset();
             route.recorded(pending_, recorder_.record(pending_));
             if (route.complete() || route.failed()) recorder_.stop();
             pendingFrame_ = false;
@@ -109,17 +117,49 @@ public:
     }
 
     void finish(Clock::time_point now) noexcept {
-        if (pendingFrame_)
-            pending_.bodyMs = std::chrono::duration<double, std::milli>(now - started_).count();
+        if (!pendingFrame_) return;
+        finished_ = now;
+        pending_.bodyMs = std::chrono::duration<double, std::milli>(now - started_).count();
     }
 
-    // Durations are nested within the existing render stage, never additive to it.
+    // One callback immediately after device.endFrame. A host-only overlay may
+    // submit multiple frames between game callbacks. Keep the first boundary.
+    void afterFrame(Clock::time_point now) noexcept {
+        if (pendingFrame_ && pending_.bodyMs && !afterFrame_ && now >= finished_) afterFrame_ = now;
+    }
+
+    pulse::Frame* pending() noexcept { return pendingFrame_ ? &pending_ : nullptr; }
+
+    bool memoryDue(Clock::time_point now) noexcept {
+        if (!pendingFrame_ || pending_.startup ||
+            (lastMemory_ && now - *lastMemory_ < std::chrono::milliseconds(500))) return false;
+        lastMemory_ = now;
+        return true;
+    }
+
+    static std::optional<uint64_t> bytesFromMiB(double mib) noexcept {
+        const double bytes = mib * 1048576.0;
+        if (!(bytes >= 0 && bytes < 9007199254740992.0)) return {};
+        return static_cast<uint64_t>(bytes);
+    }
+
+    // Durations are nested within their existing stage, never additive to it.
     template<class Operation>
     static void measure(pulse::Frame* sample, std::string_view label, Operation&& operation) {
         if (!sample) { operation(); return; }
         const auto start = Clock::now();
         operation();
         sample->addScope(label, std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+    }
+
+    template<class Operation>
+    static void measureType(pulse::Frame* sample, pulse::ResourceKind kind, uint16_t type, Operation&& operation) {
+        if (!sample) { operation(); return; }
+        const auto start = Clock::now();
+        operation();
+        const double ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        sample->resources.add(kind, type, ms);
+        if (kind == pulse::ResourceKind::Wait) sample->addScope("stream.wait", ms);
     }
 
     void camera(pulse::Frame& sample, const render::Camera& cam, int width, int height) {

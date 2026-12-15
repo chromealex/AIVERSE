@@ -123,6 +123,76 @@ void boundedLabels() {
     CHECK(f.addEvent("k.1"));
 }
 
+void resourceAssociations() {
+    Recorder r;
+    CHECK(r.start({2, 0, 0}));
+    Frame f = sample(1);
+    f.pacing = Pacing{2, 0};
+    CHECK(!r.record(f)); // outside-body total is 1 ms
+    f.pacing = Pacing{-1, 2};
+    CHECK(!r.record(f));
+    f.pacing = Pacing{0.25, 0.75};
+    f.streaming = Streaming{1, 2, 3, 0};
+    auto& memory = f.memory.emplace();
+    memory.availableBytes = 0;
+    memory.textureBytes = 4096;
+    memory.unknownBuffers = 1;
+    CHECK(!f.resources.add(ResourceKind::Load, 2, -1));
+    CHECK(f.resources.add(ResourceKind::Load, 2, 4));
+    CHECK(f.resources.add(ResourceKind::Load, 2, 3));
+    CHECK(f.resources.add(ResourceKind::Prepare, 2, 5));
+    CHECK(f.resources.add(ResourceKind::Prepare, 3, 1));
+    CHECK(f.resources.add(ResourceKind::Prepare, 4, 2));
+    CHECK(f.resources.add(ResourceKind::Wait, 9, 0.1));
+    CHECK(f.resources.add(ResourceKind::Load, 8, 8));
+    CHECK(!f.resources.add(ResourceKind::Load, 6, 1));
+    CHECK(r.record(f));
+    r.stop();
+    const auto text = exportTrace(r);
+    CHECK(text.find(R"("streaming":{"pendingTypes":1,"pendingVariants":2,"stalls":3,"gpuTextures":0})") != std::string::npos);
+    CHECK(text.find(R"("memory":{"availableBytes":0,"textureBytes":4096,"unknownBuffers":1})") != std::string::npos);
+    CHECK(text.find("memoryHistory") == std::string::npos);
+    CHECK(text.find(R"("kind":"type_load","id":"type.2","count":2,"ms":7)") != std::string::npos);
+    CHECK(text.find(R"("kind":"type_prepare","id":"type.2")") != std::string::npos);
+    CHECK(text.find(R"("kind":"type_wait","id":"type.9")") != std::string::npos);
+    CHECK(text.find(R"("kind":"type_load","id":"type.8")") != std::string::npos);
+    CHECK(text.find("type.3") == std::string::npos && text.find("type.4") == std::string::npos);
+}
+
+void historyAcrossEviction() {
+    Recorder r;
+    CHECK(r.start({2, 0, 0}));
+    auto splash = sample(0, 900);
+    splash.startup = true;
+    splash.memory.emplace().processBytes = 10000;
+    CHECK(r.record(splash));
+    for (uint64_t i = 1; i <= 241; ++i) {
+        auto f = sample(i, i);
+        if (i == 1 || i == 150 || i == 200)
+            f.memory.emplace().processBytes = i == 1 ? 100 : i == 150 ? 400 : 200;
+        CHECK(r.record(f));
+        CHECK(!r.record(f)); // duplicates never advance history
+    }
+    splash = sample(242, 900);
+    splash.startup = true;
+    CHECK(r.record(splash));
+    r.stop();
+    CHECK(r.size() == 3);
+    const auto text = exportTrace(r);
+    CHECK(text.starts_with(R"({"f":240,)"));
+    CHECK(text.find(R"("frameHistory":{"frames":241,"windowFrames":120,"firstP95Ms":114,"lastP95Ms":235)") != std::string::npos);
+    CHECK(text.find(R"("firstFrame":1,"lastFrame":241)") != std::string::npos);
+    CHECK(text.find(R"("samples":3,"firstBytes":100,"lastBytes":200,"peakBytes":400)") != std::string::npos);
+    CHECK(text.find(R"("firstFrame":1,"lastFrame":200,"peakFrame":150)") != std::string::npos);
+    CHECK(text.find("memoryHistory") == text.rfind("memoryHistory"));
+    CHECK(text.find("memoryHistory") > text.find(R"({"f":241,)"));
+    CHECK(text.find("memoryHistory") < text.find(R"({"f":242,)"));
+    CHECK(r.start({0, 0, 0}));
+    for (uint64_t i = 0; i < 239; ++i) CHECK(r.record(sample(i)));
+    r.stop();
+    CHECK(exportTrace(r).find("History") == std::string::npos);
+}
+
 void emit() {
     Recorder r;
     CHECK(r.start({2, 1, 30}));
@@ -170,6 +240,8 @@ int main(int argc, char** argv) {
         thresholdAndWrap();
         manualCapture();
         boundedLabels();
+        resourceAssociations();
+        historyAcrossEviction();
         std::ostringstream stream;
         Recorder empty;
         CHECK(empty.start());
