@@ -65,6 +65,7 @@ const RU: Strings = {
   'Height slice':'Слой по высоте', 'All heights':'Все высоты', 'Region · XYZ · yaw':'Регион · XYZ · угол',
   'Each cell shows the highest peak among the listed groups. Blank cells have no displayed samples.':'В клетке показан максимум среди групп в списке. Для пустых клеток в списке нет замеров.',
   'No camera positions':'Нет позиций камеры', 'No camera or region samples':'Нет данных о камере или регионе',
+  'Outside host body':'Вне замера хоста',
   'Host':'Хост', 'Yaw':'Угол', 'Tick':'Тик', 'Trigger':'Триггер', 'Host scopes':'Участки кода хоста',
   'GPU passes':'Проходы GPU', 'No GPU pass timings':'Нет замеров отдельных проходов GPU',
   'Scopes can overlap. Bars are relative to the longest scope in each column.':'Интервалы могут пересекаться. Полосы показывают долю от максимума в колонке.',

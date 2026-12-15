@@ -91,11 +91,13 @@ function Timings({title,values,count}:{title:string;values:Record<string,number>
 
 function FrameView({data,t}:{data:PulseSummary|PulseDetail;t:Text}) {
   const f = data.view==='summary' ? data.worst : data.frame;
-  const contrast = data.contrast;
+  const contrast = data.contrast, outside = contrast.outsideBody;
   return <>
     <div className="au-row">
       <StudioBadge tone="accent">#{f.f} · {ms(f.ms)}</StudioBadge>
-      <span>{t('Host')} {ms(f.body)}</span><span>GPU {ms(f.gpu?.ms)}</span>
+      <span>{t('Host')} {ms(f.body)}</span>
+      {f.outsideBodyMs != null && <span>{t('Outside host body')} {ms(f.outsideBodyMs)}</span>}
+      <span>GPU {ms(f.gpu?.ms)}</span>
       {f.ctx.region && <span>{f.ctx.region}</span>}
       {f.ctx.eye && <span>XYZ {f.ctx.eye.map(v=>v.toFixed(2)).join(', ')}</span>}
       {f.ctx.yaw!=null && <span>{t('Yaw')} {(f.ctx.yaw*180/Math.PI).toFixed(1)}°</span>}
@@ -108,6 +110,11 @@ function FrameView({data,t}:{data:PulseSummary|PulseDetail;t:Text}) {
       <div className="au-stack">
         {f.gpu?.passCount ? <Timings title={t('GPU passes')} values={f.gpu.p} count={f.gpu.passCount}/>
           :<StudioSection title={t('GPU passes')}><small>{t('No GPU pass timings')}</small></StudioSection>}
+        {outside && <StudioSection title={t('Outside host body')} actions={<StudioBadge>{outside.samples}</StudioBadge>}>
+          <div className="pulse-pair">
+            <span>p50 {ms(outside.referenceP50Ms)} → {ms(outside.ms)}</span><b>{delta(outside.deltaMs)}</b>
+          </div>
+        </StudioSection>}
         <StudioSection title={t('Increases vs. matching in-budget frames')} actions={<StudioBadge>{contrast.inBudgetPeers}</StudioBadge>}>
           {contrast.increases.length ? contrast.increases.map(row=><div className="pulse-pair" key={row.domain+':'+row.label}>
             <span>{row.domain} · {row.label}</span>
