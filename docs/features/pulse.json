@@ -100,6 +100,8 @@
     "docs/evidence/pulse-5-metal.json",
     "docs/evidence/pulse-5-platform.json",
     "docs/evidence/pulse-5-platform.log.txt",
+    "docs/evidence/pulse-5-verified.json",
+    "docs/evidence/pulse-5-verified.log.txt",
     "docs/evidence/pulse-capture-analysis.json",
     "docs/evidence/pulse-capture-analysis.log.txt",
     "docs/evidence/pulse-main-500.json",
@@ -189,7 +191,7 @@
       "note": "Native recorder, replay, recovery and browser export checked. The full HTML5 client produced 16 playable intervals per visit in Chromium.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "docs/evidence/pulse-5-devices.json"
       ]
     },
@@ -206,7 +208,7 @@
       "note": "Release tests cover scoped source samples, timing, recovery, recorder, client adapter, route and replay file digest checks.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "tests/pulse/route.cpp",
         "docs/agent-handoffs/pulse-source.md"
       ]
@@ -216,7 +218,7 @@
       "note": "Catalog validated 339 skills. Used the documented workflow for a local project, frame, survey and repeated match.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "skills/verification/aiverse-pulse/SKILL.md",
         "docs/agent-handoffs/pulse-guides.md"
       ]
@@ -226,7 +228,7 @@
       "note": "All eight read-only operations registered and tested. Real Metal survey, summary, frame and match report verified via standalone MCP.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json"
+        "docs/evidence/pulse-5-verified.json"
       ]
     },
     "studio": {
@@ -234,7 +236,7 @@
       "note": "Native Studio linked to updated web bundle. Map identity and dirty project checks passed. Real map, trace and ABBA reports exercised through the local test transport.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "docs/agent-handoffs/pulse-studio.md"
       ]
     },
@@ -248,7 +250,7 @@
       "note": "Local JSONL and explicit snapshot reports only. A forced client interruption retained 120 readable frames. No new authoritative state.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "docs/agent-handoffs/pulse-route.md"
       ]
     },
@@ -262,7 +264,7 @@
       "note": "4,800 Mac Metal frame intervals. Three exceeded the 60 FPS budget, none repeated on four retries each. Twelve callback runs were noisy. Both reference pairs were unstable and rejected.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "docs/agent-handoffs/pulse-baseline.md",
         "docs/evidence/pulse-5-metal.json"
       ]
@@ -272,7 +274,7 @@
       "note": "Physical iPhone and simulator Metal, Mac GL and Metal, software GLES and Vulkan, hosted Linux, Windows, WASM and Android emulator subsets, and full HTML5 gameplay checked. Physical Android and hardware Vulkan remain untested.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "docs/agent-handoffs/pulse-mobile-checks.md",
         "docs/evidence/pulse-5-devices.json"
       ]
@@ -290,7 +292,7 @@
       "note": "Recorded a skirmish match with aiverse_headless. Four repeated client runs matched the observed playback ticks, events and camera.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "tests/pulse/pipeline.py",
         "docs/agent-handoffs/pulse-match-admission.md"
       ]
@@ -300,16 +302,16 @@
       "note": "CLI diagnosis, camera and match reproduction, survey and recovery checked on local recordings. Compiled and ran the C++ guide example.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "docs/pulse.md"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "19/19 Release PULSE tests including offscreen GL, Studio and MCP on f8a39d7db8. Full Chromium game, software Mesa, Android emulator and portable tests passed in 49563156215. See the stage log for full-suite status.",
+      "note": "19/19 Release and 17/17 Debug PULSE tests on 6059577f54. Catalog, skill, layer and MCP checks passed. Six hosted jobs on c48d6973d8. See the stage log for full-suite attempts.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "docs/evidence/pulse-5-devices.json"
       ]
     },
@@ -318,7 +320,7 @@
       "note": "Integration stages, observed results and open release checks are recorded for 5.0.0.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json"
+        "docs/evidence/pulse-5-verified.json"
       ]
     },
     "documentation": {
@@ -326,7 +328,7 @@
       "note": "Updated both 5.0.0 guides with checked examples and the local agent workflow.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "docs/pulse.md",
         "docs/ru/pulse.md",
         "site/docs.json",
@@ -338,7 +340,7 @@
       "note": "Public roadmap lists five 5.0.0 items in progress. Branch devlog and screenshots prepared. Runtime and guide publication deferred to 5.0.0 integration.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-platform.json",
+        "docs/evidence/pulse-5-verified.json",
         "docs/devlog/entries/2026-12-15-agents-pulse-studio.json",
         "docs/devlog/entries/2026-12-15-agents-pulse-route.json",
         "docs/devlog/entries/2026-12-15-agents-pulse-replay.json"
@@ -368,6 +370,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/pulse-5-platform.json"
+    "docs/evidence/pulse-5-verified.json"
   ]
 }

@@ -296,3 +296,21 @@ exemptions to engine/compute/ComputeTwinCatalog.h and updates docs/features/puls
 The catalog checker passed 203 algorithms. Both previously failing tests passed
 three consecutive isolated runs each (--repeat until-fail:3). Next rerun the full
 quick gate and refresh the evidence against this corrected tree.
+
+### Post-catalog build and verification
+
+96b850e4e6657923d44789b8230b97d6dfc9567c updates docs/features/pulse.json and
+docs/evidence/pulse-5-verified.{json,log.txt} for tested revision
+6059577f54f7656363680098d623b202198c86db. Rebuilt affected Release and Debug
+targets. Both builds finished after space-related interruptions. Two 2 GiB
+temporary test fixtures were removed after an interrupted run. Retained
+linked Debug executables for the --quick --no-build runs.
+
+Release PULSE 19/19, layer check, skill catalog, compute twin catalog (203)
+and MCP registration passed. The full Debug run with two workers finished
+in 2296.14 seconds. All 17 PULSE tests and both previous failures passed.
+Seven skipped. Two timeouts (editor_shell_command, sun_vsm_renderer_casters_metal)
+passed individually in 1.24 s and 139.92 s without timeout changes. This mixed
+result alone cannot certify the full gate. The first idle measurement window
+saw 26 to 33 compilers and was not used as a baseline. Next record the final
+full-suite result and the measurement conditions.
