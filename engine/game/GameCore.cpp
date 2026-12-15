@@ -224,9 +224,8 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
     if (!fluid::liquaParseSection(map["liqua"], volumes, err)) throw std::runtime_error(err);
     // "zone": {"follow": "camera"} volumes are view-only (the game view runs them around its camera, GameLiquids.h):
     // the authoritative simulation never depends on where a player looks.
-    volumes.erase(std::remove_if(volumes.begin(), volumes.end(), [](const fluid::LiquaVolumeDesc& v) { return v.zone && v.zoneCamera; }),
-                  volumes.end());
-    if (volumes.empty()) return;
+    auto viewOnly = [](const fluid::LiquaVolumeDesc& v) { return v.zone && v.zoneCamera; };
+    if (std::all_of(volumes.begin(), volumes.end(), viewOnly)) return;
     // Substeps run where the host's compute policy says (CPU or the GPU twin, same result in the deterministic mode).
     fluid::install(sim, [this]() -> fluid::LiquaSubstep {
         if (!compute_.policy && !compute_.profiler) return {};
@@ -246,7 +245,7 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
             return true;
         };
     });
-    const bool nereid = std::any_of(volumes.begin(), volumes.end(), [](const fluid::LiquaVolumeDesc& v) { return v.nereid; });
+    const bool nereid = std::any_of(volumes.begin(), volumes.end(), [&](const fluid::LiquaVolumeDesc& v) { return v.nereid && !viewOnly(v); });
     if (nereid) {
         const auto ids = sim.persistentEcs().componentIds();
         if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
@@ -254,7 +253,7 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
     }
     // Particle zones (LiquaZone.h) read the NEREID bodies of the map's authored water ("terrainWaterSource":
     // "nereidWater"): the same surfaces the view draws, so the particles meet the mesh at its level.
-    const bool zones = std::any_of(volumes.begin(), volumes.end(), [](const fluid::LiquaVolumeDesc& v) { return v.zone; });
+    const bool zones = std::any_of(volumes.begin(), volumes.end(), [&](const fluid::LiquaVolumeDesc& v) { return v.zone && !viewOnly(v); });
     if (zones) {
         const auto ids = sim.persistentEcs().componentIds();
         if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
@@ -272,20 +271,15 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
     const Json& authored = map["liqua"]["volumes"];
     for (size_t i = 0; i < volumes.size(); ++i) {
         auto& v = volumes[i];
+        if (viewOnly(v)) continue;
         if (authored[i]["substeps"].isNull()) v.substeps = std::clamp((120u + rate / 2) / rate, 1u, 8u);
         v.params.dt = Real::fromRatio(1, int64_t(rate) * int64_t(v.substeps));
-        // "bounds": "open" without a "limit": the map's extents, 16 m below the box and 64 m above it
-        if (v.params.open && !v.limitAuthored) {
-            const Json& sz = map["size"];
-            const Real mw = sz.isArray() ? Real::fromInt(sz[0].integer(0)) : Real{}, mh = sz.isArray() ? Real::fromInt(sz[1].integer(0)) : Real{};
-            v.params.limitLo = {std::min(Real{}, v.params.boxLo.x), v.params.boxLo.y - Real::fromInt(16), std::min(Real{}, v.params.boxLo.z)};
-            v.params.limitHi = {std::max(mw, v.params.boxHi.x), v.params.boxHi.y + Real::fromInt(64), std::max(mh, v.params.boxHi.z)};
-        }
+        fluid::liquaDefaultLimit(v, map);   // "bounds": "open" without a "limit": the map's extents
         // "terrain": true: the map's ground (heightfield or planet surface) is the volume's static boundary
         if (v.terrain) v.sdf = fluid::liquaHeightSdf(v.params, [&](Real x, Real z) { return groundHeight(sim, Vec3{x, Real{}, z}); });
     }
     for (const auto& v : volumes)
-        if (fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
+        if (!viewOnly(v) && fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
             throw std::runtime_error("liqua.volumes " + v.id + ": the solver refuses these parameters");
 }
 

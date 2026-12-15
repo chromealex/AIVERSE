@@ -344,6 +344,17 @@ inline bool liquaParseSection(const Json& section, std::vector<LiquaVolumeDesc>&
     return true;
 }
 
+// "bounds": "open" without an authored "limit": the map's extents (its "size" in metres), 16 m below the box and
+// 64 m above it. Game hosts call it before liquaHeightSdf.
+inline void liquaDefaultLimit(LiquaVolumeDesc& d, const Json& map) {
+    auto& p = d.params;
+    if (!p.open || d.limitAuthored) return;
+    const Json& sz = map["size"];
+    const Real mw = sz.isArray() ? Real::fromInt(sz[0].integer(0)) : Real{}, mh = sz.isArray() ? Real::fromInt(sz[1].integer(0)) : Real{};
+    p.limitLo = {std::min(Real{}, p.boxLo.x), p.boxLo.y - Real::fromInt(16), std::min(Real{}, p.boxLo.z)};
+    p.limitHi = {std::max(mw, p.boxHi.x), p.boxHi.y + Real::fromInt(64), std::max(mh, p.boxHi.z)};
+}
+
 // Builds the solver of a volume (configured, filled). False when the solver refuses the parameters.
 inline bool liquaBuildVolume(const LiquaVolumeDesc& d, LiquaVolume& vol) {
     vol = LiquaVolume{};

@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 namespace aiverse::fluid {
@@ -95,6 +96,38 @@ struct BasicLiquaParams {
     bool zone = false;
     S zoneX{}, zoneZ{}, zoneRadius = S::fromInt(4), zoneTop{}, zoneBottom = S::fromInt(-1);
 };
+
+// Parameters / SDF in another scalar (e.g. a view-only float copy of a deterministic volume). Exact when S == T.
+template <class T, class S>
+inline T liquaScalarCast(S v) {
+    if constexpr (std::is_same_v<T, S>) return v;
+    else return T::fromDouble(v.toDouble());
+}
+template <class T, class S>
+inline BasicVec3<T> liquaVecCast(const BasicVec3<S>& v) {
+    return {liquaScalarCast<T>(v.x), liquaScalarCast<T>(v.y), liquaScalarCast<T>(v.z)};
+}
+template <class T, class S>
+inline BasicLiquaParams<T> liquaParamsCast(const BasicLiquaParams<S>& p) {
+    auto c = [](S v) { return liquaScalarCast<T>(v); };
+    BasicLiquaParams<T> o;
+    o.h = c(p.h); o.spacing = c(p.spacing); o.dt = c(p.dt); o.gravity = liquaVecCast<T>(p.gravity);
+    o.boxLo = liquaVecCast<T>(p.boxLo); o.boxHi = liquaVecCast<T>(p.boxHi); o.iterations = p.iterations;
+    o.relaxation = c(p.relaxation); o.tensileK = c(p.tensileK); o.tensileDq = c(p.tensileDq);
+    o.particleRadius = c(p.particleRadius); o.maxNeighbors = p.maxNeighbors; o.density = c(p.density);
+    o.ambientTemp = c(p.ambientTemp);
+    for (size_t i = 0; i < p.materials.size(); ++i) {
+        const auto& m = p.materials[i];
+        auto& n = o.materials[i];
+        n.viscosity = c(m.viscosity); n.viscosityCold = c(m.viscosityCold); n.hotTemp = c(m.hotTemp);
+        n.coldTemp = c(m.coldTemp); n.cohesion = c(m.cohesion); n.coolRate = c(m.coolRate); n.diffusion = c(m.diffusion);
+        n.solidTemp = c(m.solidTemp); n.yieldSpeed = c(m.yieldSpeed); n.solidifies = m.solidifies;
+    }
+    o.open = p.open; o.limitLo = liquaVecCast<T>(p.limitLo); o.limitHi = liquaVecCast<T>(p.limitHi);
+    o.zone = p.zone; o.zoneX = c(p.zoneX); o.zoneZ = c(p.zoneZ); o.zoneRadius = c(p.zoneRadius);
+    o.zoneTop = c(p.zoneTop); o.zoneBottom = c(p.zoneBottom);
+    return o;
+}
 
 // Open volumes: kernel-unit coordinates must keep the neighbour grid points within +-2^30 (kLiquaGridScale per unit).
 inline constexpr int32_t kLiquaOpenReach = (1 << 30) / 4096 - 2;
