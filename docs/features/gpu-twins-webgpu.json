@@ -21,11 +21,12 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Strict browser verdict implemented. Next verify incremental packing of missing compute shaders without losing existing programs.",
+      "status": "pass",
+      "note": "Strict browser verdict and opt-in incremental compute pack extension verified on Chrome Metal.",
       "evidence": [
         "tools/webgpu/record_misses.mjs",
-        "tools/webgpu/twin_results.mjs"
+        "tools/webgpu/twin_results.mjs",
+        "tools/webgpu/wgsl_pack.py"
       ]
     },
     "architecture": {
@@ -78,9 +79,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "The original pack passed 16 of 21 families on Mac Metal. Refresh missing shaders and check audio precision. Vulkan and GLES have separate native tests.",
+      "note": "Chrome Metal passed 21/21 with refreshed WGSL and ab9920de4c audio. Native Vulkan/GLES device checks remain open.",
       "evidence": [
-        "tests/webgpu/compute_gpu_web.cpp"
+        "tests/webgpu/compute_gpu_web.cpp",
+        "docs/evidence/webgpu-pack-extend.json"
       ]
     },
     "dependencies": {
@@ -104,16 +106,18 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Runner regressions and positive and negative Chrome cases passed. Full pack verification is separate.",
+      "note": "Five pack tests, runner regressions, positive and negative Chrome cases and all 21 groups with the corrected audio fixture passed.",
       "evidence": [
-        "docs/evidence/webgpu-twin-checks.json"
+        "docs/evidence/webgpu-twin-checks.json",
+        "docs/evidence/webgpu-pack-extend.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Initial checks, first full verdict and remaining precision work.",
       "evidence": [
-        "docs/agent-handoffs/gpu-twins-webgpu-initial.md"
+        "docs/agent-handoffs/gpu-twins-webgpu-initial.md",
+        "docs/agent-handoffs/webgpu-pack-extend.md"
       ]
     },
     "documentation": {
@@ -136,6 +140,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/webgpu-twin-checks.json"
+    "docs/evidence/webgpu-twin-checks.json",
+    "docs/evidence/webgpu-pack-extend.json"
   ]
 }
