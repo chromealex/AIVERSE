@@ -308,3 +308,21 @@ absolute error at most 2e-5 for FloatReal. Check `liqua_lattice`, the shared GPU
 fixture and `tests/liqua_mcp.py`. A probe via `liqua_preview` has stricter limits than
 native runtime. It cannot change a map, NEREID water, an AETHER field or PBF particles.
 See `docs/agent-handoffs/liqua-lattice-boltzmann-initial.md` before extending it.
+
+## F14 · Bounded FLIP for boxes · 5.0 in progress
+
+`engine/fluid/LiquaFlip.h` reuses `BasicLiquaSolver` and the existing substep
+hook. The transient MAC grid holds positive faces and cell occupancy. Linear normal
+weights and piecewise constant tangential weights in both transfer directions.
+No through-flow on container faces, zero air pressure, damped Jacobi pressure solve,
+95% FLIP and 5% PIC damping. No separate heat, viscosity or body pass. No APIC yet.
+A failed host batch restores positions and velocities before the normal emitter
+rollback. No persistent grid or second particle store. Reinstall the same runner
+after loading. `liquaRunWith` lets headless previews exercise the same emit/drain
+sequence. The preview rejects unsupported input before reporting a FLIP result.
+
+`fluid.liqua_flip` has three shaders in `GpuLiquaFlip.h`. Stable particle-order
+gather trades traversal time for deterministic results. Keep the product cap in
+`flipGrid` until a sorted particle index replaces this gather. Use `liqua_flip`,
+the shared GPU fixtures (Fixed exact and float absolute 2e-5 in kernel units)
+and `tests/liqua_mcp.py`. See `docs/agent-handoffs/liqua-flip-apic.md`.

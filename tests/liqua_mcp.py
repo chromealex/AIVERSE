@@ -117,6 +117,21 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "zone" in error(r4[2]), r4[2]
     zp = payload(r4[3])
     assert zp["zoneSpawned"] > 500 and zp["particles"] * 10 >= zp["zoneSpawned"] * 9, zp
+    flip = {"id": "jet", "box": {"lo": [0, 0, 0], "hi": [0.6, 0.5, 0.4]},
+            "materials": [{"preset": "water"}], "fills": [{"lo": [0, 0, 0], "hi": [0.2, 0.4, 0.4]}]}
+    rf = run(project, [call("map_open", file=mapfile), call("liqua_list"),
+                       call("liqua_preview", volume=flip, solver="flip", seconds=0.1),
+                       call("liqua_preview", volume=flip, solver="flip", seconds=0.1),
+                       call("liqua_preview", volume=flip, solver="pbf", seconds=0.1),
+                       call("liqua_preview", volume=flip, solver="bad", seconds=0.1),
+                       call("liqua_preview", volume=flip, solver="flip", seconds=2),
+                       call("liqua_preview", volume=dict(flip, bounds="open"), solver="flip", seconds=0.1),
+                       call("liqua_list")])
+    sample = payload(rf[2])
+    assert sample == payload(rf[3]) and sample["solver"] == "flip" and sample["particles"] > 0, sample
+    assert sample["hash"] != payload(rf[4])["hash"] and sample["particles"] == payload(rf[4])["particles"]
+    assert all(error(r) for r in rf[5:8]) and payload(rf[1]) == payload(rf[8])
+    print("liqua mcp: repeatable FLIP, PBF comparison, bounds and invalid solver passed")
     lattice = {"size": [9, 5, 3], "steps": 1, "source": [2, 2, 1], "probe": [3, 2, 1], "solid": [[4, 2, 1]]}
     r5 = run(project, [call("map_open", file=mapfile), call("liqua_list"),
                        call("liqua_preview", lattice=lattice), call("liqua_preview", lattice=lattice),

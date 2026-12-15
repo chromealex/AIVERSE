@@ -84,3 +84,13 @@ precision and compare probe density and velocity. Omit id, volume and seconds.
 This experiment never edits scene volumes. Use `installLattice` once during native
 setup and add `LiquaLattice` to an entity to persist the grid. See `docs/liqua.md`
 for bounds, rates and the GPU path. Continue to use particle volumes for free surfaces.
+
+## Compare pressure projection with PBF (5.0)
+
+For one closed water box aligned to h, use `liqua_preview` with
+`{"id":"jet","seconds":0.1,"solver":"flip"}`, then repeat with `"solver":"pbf"`.
+Use `volume` instead of `id` for unsaved data. Check particle count, speed and extent.
+A run of the same solver on identical input should reproduce its deterministic hash.
+The selection applies only to the preview. Keep terrain, lava, open water and rigid
+bodies on the existing particle path. See `docs/liqua.md` for the native opt-in hook,
+the grid budget and a complete example. Affine APIC transfers are still pending.

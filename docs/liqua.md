@@ -175,3 +175,51 @@ teardown. An optional `installLattice` runner may return true only after populat
 entire result from that tick. Returning false uses the original input on the CPU.
 This stage models pressure and flow only. Smoke transport, free surfaces, map authoring
 and rendering are outside the current lattice implementation.
+
+## FLIP preview (5.0, F14)
+
+Run this closed water box with `liqua_preview`. Change `solver` to `pbf` to compare
+the existing particle solver, which remains the default. The experiment leaves
+the map unchanged. The solver selection is local to this call.
+
+```json
+{
+  "solver": "flip",
+  "seconds": 0.1,
+  "volume": {
+    "id": "jet",
+    "box": {"lo": [0, 0, 0], "hi": [0.6, 0.5, 0.4]},
+    "materials": [{"preset": "water"}],
+    "fills": [{"lo": [0, 0, 0], "hi": [0.2, 0.4, 0.4]}]
+  }
+}
+```
+
+With a map open, use `id` in place of `volume`. Preview allows 1 through 60 ticks
+and 262144 cell steps across all substeps. Use one water material, no terrain,
+a closed box and a positive wall clearance. Box dimensions must be integer multiples
+of h to within 0.01 cell. Keep each axis within 64 cells, the grid within 16384
+cells, and the particle count within 32768. The product of particle and cell
+counts must fit 4194304. Unsupported FLIP previews return an error.
+
+```cpp
+#include "engine/fluid/LiquaFlip.h"
+#include "engine/fluid/LiquaInstall.h"
+
+void installWater(aiverse::Simulation& sim, aiverse::fluid::FlipWork<aiverse::Real>& scratch) {
+    using namespace aiverse::fluid;
+    install(sim, [&scratch] { return flipSubstep(scratch); });
+}
+```
+
+Keep one scratch object alive per simulation. Register the same hook on load.
+A host that selects this hook uses FLIP for supported water volumes. Unsupported
+batches, including body and SDF interaction, roll back and use the standard PBF
+path. For explicit control call `flipStep(solver, scratch, iterations)` directly and
+check its return value. The default pressure projection uses 24 damped Jacobi
+iterations, configurable from 1 through 64. Empty cells have atmospheric pressure.
+For GPU execution upload `flipPack(solver)` and initialize `GpuLiquaFlip<S>`. Supply
+five distinct buffers with six scalars per particle in each of src and dst, four
+per cell in grid and one per cell in each pressure buffer. Encode `step` during
+a compute frame, then swap src and dst. Call `shutdown` at teardown. The preview
+uses the CPU. The opt-in device API requires the host to transfer results back.

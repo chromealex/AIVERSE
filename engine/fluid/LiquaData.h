@@ -477,7 +477,7 @@ struct LiquaRunStats {
     double meanY = 0, maxY = 0, maxSpeed = 0, minX = 0, maxX = 0, minZ = 0, maxZ = 0, meanTemp = 0;
     uint64_t steps = 0, hash = 0;
 };
-inline LiquaRunStats liquaRun(const LiquaVolumeDesc& d, int ticks) {
+template<class Step> inline LiquaRunStats liquaRunWith(const LiquaVolumeDesc& d, int ticks, Step step) {
     LiquaRunStats st;
     LiquaVolume vol;
     if (!liquaBuildVolume(d, vol)) return st;
@@ -492,7 +492,7 @@ inline LiquaRunStats liquaRun(const LiquaVolumeDesc& d, int ticks) {
     for (int t = 0; t < ticks; ++t) {   // same order as stepVolumes: substeps, then the drains once per tick
         for (uint32_t s = 0; s < vol.substeps; ++s) {
             for (auto& e : emitters) st.emitted += vol.solver.emit(e);
-            vol.solver.step();
+            step(vol.solver);
             ++st.steps;
         }
         for (const auto& r : d.drains) st.drained += vol.solver.drainBox(r.lo, r.hi);
@@ -518,6 +518,10 @@ inline LiquaRunStats liquaRun(const LiquaVolumeDesc& d, int ticks) {
     else st.minX = st.maxX = st.minZ = st.maxZ = st.maxY = 0;
     st.hash = sv.hash();
     return st;
+}
+
+inline LiquaRunStats liquaRun(const LiquaVolumeDesc& d, int ticks) {
+    return liquaRunWith(d,ticks,[](LiquaSolver& s){ s.step(); });
 }
 
 } // namespace aiverse::fluid
