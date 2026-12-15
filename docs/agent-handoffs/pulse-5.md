@@ -233,3 +233,19 @@ each, GLES returned 29 positive rows and Vulkan 32. Both validated readback
 and serials. The Vulkan observer matched the second subscriber. No physical
 Vulkan or Android hardware measurement. Next check full browser gameplay
 and compare idle Mac surveys on the 5.0.0 development line.
+
+### HTML5 gameplay and device report
+
+435e25e11b6f615b8f9934b98bf60608dc922f16 updates docs/evidence/pulse-5-devices.json,
+docs/features/pulse.json, docs/devlog/entries/2026-12-15-agents-pulse-replay.json
+and the generated docs/devlog/live feed. Site check passed 287 entries,
+feature structure passed. Run 49561474447 passed both real browser visits.
+All six jobs passed on c48d6973d80101544f5b83a2331b295f3773efde in 49563156215.
+In job 152608116052 the full HTML5 client used WebGL2 and produced 16 playable
+intervals per visit. From navigation to the first map frame on localhost took
+6623 and 3365 ms. Ticks advanced from 5 to 30 and 5 to 28. No repeat transfer
+of WASM or game data. These are two observations on one CI host.
+On Mac the Release build passed 18 PULSE tests and then 19 with
+AIVERSE_PULSE_GPU_TESTS enabled. GL retained seven positive rows in that run.
+Next sync the 5.0.0 development base, check the regenerated site and record
+quick suite and idle performance results. No release publication in this stage.
