@@ -246,3 +246,5 @@ map survey, memory and load observations, resource associations, drift and regre
 The user explicitly requested one squash into main first, with tests on main afterwards.
 Retain existing stage records, run no pre-merge tests and do not infer readiness from old evidence.
 No change to the default gameplay or save format.
+
+Scope f3b252a3fad2529e209152c957b2d56cf966832a on feature/aiv20261215_pulse updated docs/features/pulse.json, docs/devlog/{systems.json,live/site.json} and this log. Regenerated feed. Tests deferred until main as requested. Next integrate the recorder, analysis, survey CLI and Studio.
