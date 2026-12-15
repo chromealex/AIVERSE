@@ -86,7 +86,8 @@
       "status": "pass",
       "note": "A new simulation restores two distinct external PHYSIS cells and matches checksums through two ticks. The writer derives NEREID rise again after loading.",
       "evidence": [
-        "tests/physis_integration_test.cpp"
+        "tests/physis_integration_test.cpp",
+        "docs/evidence/terrain-season-metal.json"
       ]
     },
     "graphs": {
@@ -117,7 +118,8 @@
       "status": "pass",
       "note": "Native save, load and deterministic continuation without a graphics device.",
       "evidence": [
-        "tests/physis_integration_test.cpp"
+        "tests/physis_integration_test.cpp",
+        "docs/evidence/terrain-season-metal.json"
       ]
     },
     "examples": {
@@ -129,15 +131,20 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "aiverse_tests game_season_cover: 27 checks passed locally (Linux, Release); terrain/fog/water/field filters and game_water_nereid_test also passed. No evidence report recorded yet (tools/agents/evidence.py).",
-      "evidence": []
+      "status": "pass",
+      "note": "Native PHYSIS serialization and Metal readbacks at three quality tiers. Combined CMake gate outstanding.",
+      "evidence": [
+        "docs/evidence/terrain-season-metal.json",
+        "tests/physis_integration_test.cpp",
+        "tests/render/season_cover_frame.cpp"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Initial handoff docs/agent-handoffs/terrain-season-cover-initial.md; stage handoff pending.",
+      "status": "pass",
+      "note": "Initial implementation and native verification records.",
       "evidence": [
-        "docs/agent-handoffs/terrain-season-cover-initial.md"
+        "docs/agent-handoffs/terrain-season-cover-initial.md",
+        "docs/agent-handoffs/terrain-season-metal.md"
       ]
     },
     "documentation": {
@@ -163,5 +170,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/terrain-season-metal.json"
+  ]
 }
