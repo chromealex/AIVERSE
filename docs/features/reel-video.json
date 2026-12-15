@@ -32,6 +32,7 @@
     "demos/video-screen/models/screen.gltf",
     "demos/video-screen/rules.json",
     "demos/video-screen/videos/reel-demo.mov",
+    "docs/agent-handoffs/reel-android-sync.md",
     "docs/agent-handoffs/reel-video-initial.md",
     "docs/agent-handoffs/reel-video-v1.md",
     "docs/agent-handoffs/reel-video-v2a.md",
@@ -234,7 +235,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux: built-in codec + Vulkan (lavapipe) twin verified. Metal/GLES twin and VideoToolbox/MediaCodec/Media Foundation/WebCodecs backends untested (V3/V4, Mac/Android via the coordinator).",
+      "note": "Linux: built-in codec + Vulkan (lavapipe) twin verified. Metal/GLES twin and VideoToolbox/MediaCodec/Media Foundation/WebCodecs backends untested (V3/V4, Mac/Android via the coordinator). Android API 35 synthetic round trip found 2048 frames of unreported AAC priming. Verify MP4 edits, engine playback and replay before updating the device result.",
       "evidence": []
     },
     "dependencies": {
