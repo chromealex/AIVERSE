@@ -43,6 +43,9 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `a
 - `splat_convert {"path", "out": "scans/x.aspl", "max_sh", "compress"}` - write .aspl.
   For edits choose a new output. Optional `crop:[xMin,yMin,zMin,xMax,yMax,zMax]` filters centres in engine metres. `minOpacity` removes faint samples. `alignGround:true` centres the retained X/Z bounds and moves their lowest centre to Y=0. `scale` then rescales positions and radii uniformly. Reopen the result and bake its proxy.
 - `splat_preview {"path", "yaw", "pitch", "distance", "width", "height", "out"?}` - CPU picture (base64 PNG or file).
+- For a static map object, read `placements` from `splat_info` and pass its `token` as `placement` to `splat_proxy`
+  with a new `.proxy.json` output. The resulting world coordinates match the initial client pose. Never transform
+  the mesh a second time. Fetch a fresh token after changing the object.
 - `splat_proxy {"path", "cell", "minOpacity", "minSplats", "out": "scans/x_proxy.obj"}` - bake the proxy surface.
   Use a new `scans/x.proxy.json` for one static mesh. Load with `physics::Scene::staticCopy` and `nav::staticMeshSceneTriangles` → `nav::NavMeshBuilder::build`. Use matching scan coordinates, inspect gaps and overhangs, and increase cell size if the vertex limit is reached.
 - `splat_light {"path", "at": [x, y, z]}` - L1 SH irradiance the scan gives a point (12 floats, up / down).

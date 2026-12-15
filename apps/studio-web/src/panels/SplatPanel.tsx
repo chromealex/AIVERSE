@@ -12,7 +12,8 @@ import './SplatPanel.css';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type OpResult = any;
 interface ScanFile { path: string; format: string; bytes: number }
-interface Info { format: string; splats: number; declared: number; dropped: number; sh_degree: number; sh_degree_source: number;
+interface Placement { token: string; index: number; type: string; id: string; x: number; z: number }
+interface Info { placements?: Placement[]; format: string; splats: number; declared: number; dropped: number; sh_degree: number; sh_degree_source: number;
   chunks: number; bounds?: { min: number[]; max: number[] }; warnings: string[] }
 interface Picture { png_base64: string; width: number; height: number; visible: number }
 
@@ -27,6 +28,8 @@ export default function SplatPanel({ projectPath, epoch }: { projectPath: string
   const [path, setPath] = useState('');
   const [info, setInfo] = useState<Info | null>(null);
   const [picture, setPicture] = useState<Picture | null>(null);
+  const [placement, setPlacement] = useState('');
+  const [revision, setRevision] = useState(0);
   const [cell, setCell] = useState(0.25);
   const [crop, setCrop] = useState<string[] | null>(null);
   const [alignGround, setAlignGround] = useState(false);
@@ -52,6 +55,7 @@ export default function SplatPanel({ projectPath, epoch }: { projectPath: string
       const r = await op(projectPath, 'splat_list');
       const list: ScanFile[] = r.scans ?? [];
       setFiles(list);
+      setRevision(n => n + 1);
       setPath(p => p && list.some(f => f.path === p) ? p : list[0]?.path ?? '');
       const lights = await op(projectPath, 'lightbake_get').catch(() => null);
       setLighting(lights?.bake ?? null);
@@ -65,15 +69,19 @@ export default function SplatPanel({ projectPath, epoch }: { projectPath: string
   useEffect(() => { if (projectPath) void refresh(); }, [projectPath, refresh]);
 
   useEffect(() => {
-    setInfo(null); setPicture(null); setNote(''); setError('');
     setCrop(null); setOpacity('0'); setScale('1'); setAlignGround(false);
+    setPlacement(''); setNote(''); setError('');
+  }, [projectPath, path]);
+
+  useEffect(() => {
+    setInfo(null); setPicture(null);
     if (!path) return;
     let cancelled = false;
     op(projectPath, 'splat_info', { path }).then(next => {
       if (!cancelled) setInfo(next);
     }).catch(e => { if (!cancelled) setError(message(e)); });
     return () => { cancelled = true; };
-  }, [projectPath, path]);
+  }, [projectPath, path, revision]);
 
   const show = useCallback(async () => {
     if (!path || busy.current) return;
@@ -108,15 +116,18 @@ export default function SplatPanel({ projectPath, epoch }: { projectPath: string
     finally { setSaving(false); }
   }
 
+  const currentPlacement = info?.placements?.find(item => item.token === placement);
   async function bake() {
-    if (!path || baking) return;
-    const out = path + '.proxy.json';
+    if (!path || baking || (placement && (!currentPlacement || !epoch))) return;
+    const out = path + (placement ? '.map-' + placement.slice(0, 12) : '') + '.proxy.json';
     setBaking(true);
     setError('');
     setNote('');
     try {
-      const r = await op(projectPath, 'splat_proxy', { path, cell, out });
-      setNote(`Saved ${r.out} with ${r.triangles.toLocaleString()} triangles in scan coordinates`);
+      const r = (await invoke('studio.op', { expectedProject: projectPath, op: 'splat_proxy',
+        ...(placement ? { expectedDocumentEpoch: epoch } : {}),
+        params: { path, cell, out, ...(placement ? { placement } : {}) } })).result as OpResult;
+      setNote(`Saved ${r.out} with ${r.triangles.toLocaleString()} triangles in ${r.space === 'world' ? 'map' : 'scan'} coordinates`);
     } catch (e) { setError(message(e)); }
     finally { setBaking(false); }
   }
@@ -140,6 +151,7 @@ export default function SplatPanel({ projectPath, epoch }: { projectPath: string
     try {
       const r = await op(projectPath, 'splat_place', { path, type, x, z });
       setNote(r.summary ?? 'Placed');
+      setRevision(n => n + 1);
     } catch (e) { setError(message(e)); }
   }
 
@@ -197,9 +209,18 @@ export default function SplatPanel({ projectPath, epoch }: { projectPath: string
       </div>
     </StudioSection>}
     {info && <div className="spl__row">
+      <label className="spl__file">Bake coordinates
+        <StudioSelect value={placement} disabled={baking} onChange={e => setPlacement(e.target.value)}>
+          <option value="">Scan origin</option>
+          {placement && !currentPlacement && <option value={placement} disabled>Placement changed. Choose again.</option>}
+          {info.placements?.map(item => <option value={item.token} key={item.token}>
+            Map · {item.id || item.type} #{item.index} ({item.x}, {item.z})
+          </option>)}
+        </StudioSelect>
+      </label>
       <label className="spl__file">Proxy cell (m)<StudioInput className="spl__num" type="number" step={0.05} min={0.01} max={10}
         value={cell} onChange={e => setCell(Number(e.target.value))}/></label>
-      <StudioButton disabled={baking || cell < 0.01 || cell > 10} onClick={() => void bake()}>
+      <StudioButton disabled={baking || cell < 0.01 || cell > 10 || Boolean(placement && (!currentPlacement || !epoch))} onClick={() => void bake()}>
         {baking ? 'Baking…' : 'Bake collision and navigation'}
       </StudioButton>
     </div>}

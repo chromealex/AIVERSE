@@ -33,6 +33,11 @@ def png_size(data):
 with tempfile.TemporaryDirectory() as tmp:
     project = Path(tmp) / "game"
     shutil.copytree(root / "demos" / "splat-scene", project)
+    # Exercise an actual mobile entity. GameCore reads motion from move.speed.
+    rules_path = project / "rules.json"
+    rules = json.loads(rules_path.read_text())
+    rules["types"]["soldier"]["move"] = {"speed": 2}
+    rules_path.write_text(json.dumps(rules))
     # a mesh .ply must not be listed as a scan
     (project / "models").mkdir()
     (project / "models" / "mesh.ply").write_text("ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\n"
@@ -110,6 +115,31 @@ with tempfile.TemporaryDirectory() as tmp:
         c1 = ents[1].get("components", {})
         check(c1.get("Other") == {"a": 1} and c1.get("SplatScene", {}).get("lodBias") == 0 and
               c1.get("SplatScene", {}).get("path") == "scans/garden.aspl", f"existing {c1}")
+
+    # The original garden is a static 1x1 structure snapped to (10.5, 7.5).
+    # Its facing rotates local -Z to +X. The moving soldier at index 1 must not be offered.
+    [fresh] = workspace_stdio.run(mcp, project, [("splat_info", {"path": "scans/garden.aspl"})])
+    [placement] = fresh["placements"]
+    check(placement["index"] == 0 and placement["type"] == "scan", "static placements only")
+    args = {"path": "scans/garden.aspl", "placement": placement["token"], "out": "scans/map.proxy.json"}
+    world, wrong, unknown, nofile, obj, moved, stale = workspace_stdio.run(mcp, project, [
+        ("splat_proxy", args),
+        ("splat_proxy", {**args, "path": "scans/copy.aspl", "out": "wrong.proxy.json"}),
+        ("splat_proxy", {**args, "placement": "missing", "out": "bad.proxy.json"}),
+        ("splat_proxy", {"path": args["path"], "placement": placement["token"]}),
+        ("splat_proxy", {**args, "out": "bad.obj"}),
+        ("splat_place", {"path": args["path"], "index": 0, "offset": [1, 2, 3]}),
+        ("splat_proxy", {**args, "out": "old.proxy.json"})])
+    check(world.get("space") == "world" and world.get("index") == 0, f"map proxy {world}")
+    if not (project / args["out"]).is_file():
+        raise AssertionError(f"placed proxy was not written: {world}")
+    [placed_body] = json.loads((project / args["out"]).read_text())["bodies"]
+    check(placed_body["id"] == "scan-0" and placed_body["indices"] == body["indices"], "placed mesh topology")
+    check(len(placed_body["vertices"]) == len(body["vertices"]) and all(
+        abs(u - (10.5 - z)) < 1e-4 and abs(v - y) < 1e-4 and abs(w - (7.5 + x)) < 1e-4
+        for (x, y, z), (u, v, w) in zip(body["vertices"], placed_body["vertices"])), "all vertices follow client placement")
+    check("failure" not in moved and all("failure" in r for r in [wrong, unknown, nofile, obj, stale]), "invalid placement and stale tokens refused")
+    check(not any((project / f).exists() for f in ["wrong.proxy.json", "bad.proxy.json", "bad.obj", "old.proxy.json"]), "no output on refusal")
 
     edit = {"path": "scans/garden.aspl", "out": "scans/cropped.aspl", "crop": [-1, -3, -1, 1, 4, 1],
             "scale": 2, "minOpacity": 0.1, "alignGround": True}
