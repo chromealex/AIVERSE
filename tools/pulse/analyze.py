@@ -372,6 +372,9 @@ def _detail(frame, limit):
               if label.startswith(("ecs.", "lua.", "resource.", "platform."))}
     if probes:
         result["diagnostics"] = _top(probes, 32)
+        cpu = probes.get("platform.threadCpu")
+        if cpu is not None and cpu <= frame["ms"]:
+            result["threadOffCpuMs"] = round(frame["ms"] - cpu, 6)
     gpu = frame["gpu"]
     if gpu is not None:
         result["gpu"] = {**gpu, "p": _top(gpu["p"], limit), "passCount": len(gpu["p"])}
@@ -400,7 +403,8 @@ def _contrast(frame, samples, budget, size, limit):
     # durations can overlap. Rank individual deltas without summing them.
     def observations(row):
         for label, value in row["s"].items():
-            yield ("host", label), value
+            if label != "platform.threadCpu":
+                yield ("host", label), value
         if row["gpu"] is not None:
             for label, value in row["gpu"]["p"].items():
                 yield ("gpu", label), value

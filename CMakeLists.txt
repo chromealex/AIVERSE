@@ -3314,7 +3314,7 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     set_tests_properties(pulse_source PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     target_sources(aiverse_pulse_route_test PRIVATE engine/platform/PluginJson.cpp)
     if(Python3_Interpreter_FOUND)
-        foreach(part survey regression reproduce)
+        foreach(part survey regression reproduce resolve baseline overhead)
             add_test(NAME pulse_${part} COMMAND "${Python3_EXECUTABLE}" -B
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/pulse/test_${part}.py")
         endforeach()

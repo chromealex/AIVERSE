@@ -7,6 +7,7 @@
 #include "engine/pulse/PlatformTiming.h"
 #include "engine/gfx/GpuTimingRouter.h"
 #include "engine/platform/StagedWrite.h"
+#include "engine/platform/ThreadCpuClock.h"
 #include "engine/pulse/Recorder.h"
 #include "engine/pulse/SourceScopes.h"
 #include "engine/render/Math3D.h"
@@ -31,6 +32,7 @@ class ClientPulse {
     std::unique_ptr<ClientPulseRecovery> recovery_;
 #endif
     bool isolatedTimer_ = false;
+    std::optional<double> threadStart_;
     pulse::Frame pending_{};
     std::string destination_;
     Clock::time_point origin_{}, started_{}, finished_{};
@@ -102,6 +104,7 @@ public:
     pulse::Frame* begin(Device& dev, Clock::time_point now, bool startup) noexcept {
         // A start-to-start interval belongs to the previous callback, including any
         // present/acquire stalls after its body. Simulation dt can be paused or clamped.
+        const auto threadNow = platform::threadCpuMilliseconds();
         [[maybe_unused]] const bool completedFrame = pendingFrame_;
         if (pendingFrame_) {
             pending_.ms = std::chrono::duration<double, std::milli>(now - started_).count();
@@ -111,6 +114,9 @@ public:
                     std::chrono::duration<double, std::milli>(now - *afterFrame_).count()};
             }
             afterFrame_.reset();
+            if (threadStart_ && threadNow && *threadNow >= *threadStart_ &&
+                *threadNow - *threadStart_ <= pending_.ms)
+                pending_.addScope("platform.threadCpu", *threadNow - *threadStart_);
             pulse::platformTiming.flush(pending_);
             const bool accepted = recorder_.record(pending_);
             route.recorded(pending_, accepted);
@@ -125,6 +131,7 @@ public:
         if (!recorder_.active()) { pulse::platformTiming.enabled = false; return nullptr; }
         pulse::platformTiming.enabled = true;
         if (!nextFrame_) origin_ = now;
+        threadStart_ = threadNow;
         started_ = now;
         pending_ = {};
         pending_.frame = ++nextFrame_;

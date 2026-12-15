@@ -1279,7 +1279,7 @@ void pulseWorkflow(const char* engine) {
         };
         const auto panel = call("studio.ops", Json::parse(R"({"panel":"pulse_profiler"})"));
         const auto& ops = panel["result"]["ops"];
-        AIVERSE_TEST_CHECK(ops.items().size() == 7);
+        AIVERSE_TEST_CHECK(ops.items().size() == 8);
         for (const auto& op : ops.items()) {
             AIVERSE_TEST_CHECK(op.getBool("readOnly"));
             AIVERSE_TEST_CHECK(op.getStr("name").starts_with("pulse_"));

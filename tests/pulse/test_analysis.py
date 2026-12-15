@@ -17,6 +17,12 @@ def trace(*rows):
 
 
 class AnalysisTests(unittest.TestCase):
+    def test_thread_accounting_is_bounded_and_not_added_to_work(self):
+        for cpu, expected in [(7, 18), (30, None)]:
+            r = analyze(trace({"f": 1, "ms": 25, "s": {"platform.threadCpu": cpu}}))
+            self.assertEqual(r["worst"].get("threadOffCpuMs"), expected)
+            self.assertEqual(r["summary"]["peakMs"], 25)
+
     def test_map_binding_and_named_probes(self):
         ctx = {"region": "map.0", "eye": [6, 8, 9], "mapIdentity": "e"*16, "projectIdentity": "a"*16}
         rows = [{"f": i, "ms": ms, "ctx": dict(ctx), "s": {"sim": 5, "ecs.ai": 2, "platform.begin": 1}}
