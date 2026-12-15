@@ -24,3 +24,12 @@ B is the compatible Mac build of the base. M holds isolated test binaries built 
 ## X10e plan
 
 Review of b9b831daef4a3e0b3589244f3e7166017f917d24 found two manifests with runtime disabled despite engine paths. Correct the traits for xr-inspectors and xr-tools. Complete the missing read-only ArAttached fields through the same component inspector. Preserve unsigned anchor IDs as strings for WebView clients, expose metres and turns, and verify removal.
+
+## X10e verification
+
+Plan e43383ad5ad3d2a5f80efc606cebc1b816924f39. Implementation d1efd2fb6333557c0ab403b4e6597d342b7f2f73.
+The recorded rerun from this clean commit is docs/evidence/xr-5-attached.json. The earlier X10d report stays in history.
+
+- engine/xr/XrTools.h and apps/editor/core/XrOps.cpp expose the read-only ArAttached client component in the existing inspector. Its opaque anchor ID is text, its offset is in metres and yaw is in turns. No changes to ECS ownership, saves or AR tracking.
+- tests/xr/xr_tools_tests.cpp checked all field kinds and an ID above the JavaScript safe integer range in both numeric modes. apps/studio-native/tests/StudioXrContract.h exercised six real component readers, exact anchor ID, position and rotation values, removal, and read-only Studio operations. Rebuilt native StudioSession and aiversemcp with XrOps before repeating the recorded checks. CTest xr_mcp_recording passed.
+- A clean partial audit covers four XR manifests after correcting the runtime traits. Hardware, WebView capture, standalone AR timeline and performance checks remain pending at this stage. No physical device or AV input was used.

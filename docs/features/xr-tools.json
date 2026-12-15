@@ -79,12 +79,13 @@
       "note": "Native studio.ops and studio.op passed with unchanged map history. No dedicated XR dock panel in the WebView.",
       "evidence": [
         "docs/evidence/xr-5-native.json",
-        "docs/agent-handoffs/xr-5-native.md"
+        "docs/agent-handoffs/xr-5-native.md",
+        "docs/evidence/xr-5-attached.json"
       ]
     },
     "inspector": {
       "status": "not_applicable",
-      "note": "The five component readers are tracked by xr-inspectors.",
+      "note": "Component readers are tracked by xr-inspectors.",
       "evidence": []
     },
     "persistence": {
@@ -140,16 +141,18 @@
         "tests/xr/xr_tools_tests.cpp",
         "docs/evidence/xr-tools-x10b-linux.json",
         "docs/evidence/xr-5-native.json",
-        "docs/agent-handoffs/xr-5-native.md"
+        "docs/agent-handoffs/xr-5-native.md",
+        "docs/evidence/xr-5-attached.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "X10d native acceptance, exact tested commit, failures and remaining hardware work.",
+      "note": "X10d and X10e native acceptance and hardware follow-up.",
       "evidence": [
         "docs/agents/xr.md",
         "docs/evidence/xr-5-native.json",
-        "docs/agent-handoffs/xr-5-native.md"
+        "docs/agent-handoffs/xr-5-native.md",
+        "docs/evidence/xr-5-attached.json"
       ]
     },
     "documentation": {
@@ -182,6 +185,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/xr-5-native.json"
+    "docs/evidence/xr-5-attached.json"
   ]
 }

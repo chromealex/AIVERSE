@@ -74,13 +74,18 @@
       "note": "Recorded queries passed through native StudioSession. A dedicated playback panel remains pending.",
       "evidence": [
         "docs/evidence/xr-5-native.json",
-        "docs/agent-handoffs/xr-5-native.md"
+        "docs/agent-handoffs/xr-5-native.md",
+        "docs/evidence/xr-5-attached.json"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "ArAttached fields in X10.",
-      "evidence": []
+      "status": "pass",
+      "note": "StudioRuntimeInspect reads all six registered component pools including ArAttached and reflects live removal.",
+      "evidence": [
+        "docs/evidence/xr-5-attached.json",
+        "docs/agent-handoffs/xr-5-native.md",
+        "apps/studio-native/tests/StudioXrContract.h"
+      ]
     },
     "persistence": {
       "status": "pass",
@@ -135,16 +140,18 @@
         "tests/xr/ar_session_tests.cpp",
         "docs/evidence/xr-ar-session-x7-linux.json",
         "docs/evidence/xr-5-native.json",
-        "docs/agent-handoffs/xr-5-native.md"
+        "docs/agent-handoffs/xr-5-native.md",
+        "docs/evidence/xr-5-attached.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "X10d native acceptance, exact tested commit, failures and remaining hardware work.",
+      "note": "X10d and X10e native acceptance and hardware follow-up.",
       "evidence": [
         "docs/agents/xr.md",
         "docs/evidence/xr-5-native.json",
-        "docs/agent-handoffs/xr-5-native.md"
+        "docs/agent-handoffs/xr-5-native.md",
+        "docs/evidence/xr-5-attached.json"
       ]
     },
     "documentation": {
@@ -173,6 +180,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/xr-5-native.json"
+    "docs/evidence/xr-5-attached.json"
   ]
 }

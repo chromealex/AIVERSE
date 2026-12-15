@@ -25,10 +25,11 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Stage X10c: entity inspector rows for XrRig, XrGrabbable, XrHeld, XrTeleporter, XrWorldPanel (xr::xrInspectorFields + xr::xrInspect, registered as WorldInspectorExtension in XrOps.cpp).",
+      "note": "Read-only Studio extension rows for XrRig, XrGrabbable, XrHeld, XrTeleporter, XrWorldPanel and ArAttached.",
       "evidence": [
         "engine/xr/XrTools.h",
-        "apps/editor/core/XrOps.cpp"
+        "apps/editor/core/XrOps.cpp",
+        "docs/evidence/xr-5-attached.json"
       ]
     },
     "architecture": {
@@ -63,14 +64,15 @@
       "evidence": [
         "apps/editor/core/XrOps.cpp",
         "docs/evidence/xr-5-native.json",
-        "docs/agent-handoffs/xr-5-native.md"
+        "docs/agent-handoffs/xr-5-native.md",
+        "docs/evidence/xr-5-attached.json"
       ]
     },
     "inspector": {
       "status": "pass",
-      "note": "StudioRuntimeInspect reads all five component pools and reflects removal.",
+      "note": "StudioRuntimeInspect reads all six registered component pools including ArAttached and reflects live removal.",
       "evidence": [
-        "docs/evidence/xr-5-native.json",
+        "docs/evidence/xr-5-attached.json",
         "docs/agent-handoffs/xr-5-native.md",
         "apps/studio-native/tests/StudioXrContract.h"
       ]
@@ -121,16 +123,18 @@
         "tests/xr/xr_tools_tests.cpp",
         "docs/evidence/xr-inspectors-x10c-linux.json",
         "docs/evidence/xr-5-native.json",
-        "docs/agent-handoffs/xr-5-native.md"
+        "docs/agent-handoffs/xr-5-native.md",
+        "docs/evidence/xr-5-attached.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "X10d native acceptance, exact tested commit, failures and remaining hardware work.",
+      "note": "X10d and X10e native acceptance and hardware follow-up.",
       "evidence": [
         "docs/agents/xr.md",
         "docs/evidence/xr-5-native.json",
-        "docs/agent-handoffs/xr-5-native.md"
+        "docs/agent-handoffs/xr-5-native.md",
+        "docs/evidence/xr-5-attached.json"
       ]
     },
     "documentation": {
@@ -160,6 +164,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/xr-5-native.json"
+    "docs/evidence/xr-5-attached.json"
   ]
 }
