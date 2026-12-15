@@ -83,3 +83,20 @@ FLIP/APIC shader sources. Reproduce via the compute corpus and incremental
 packing in docs/webgpu.md. No shipped game asset changed. Native Vulkan
 and GLES device coverage, Studio authoring and rendered liquid integration
 remain open. Current results do not close the roadmap or replace Mac CTest.
+
+## First full Mac repeat d22de2c3a6e00e4f4e1d817e99d4fdf1d6eabc13
+
+docs/evidence/combined-5-final-dec16.json records the 995-case Mac quick run
+with six build and CTest workers. Configure, build and test stages passed.
+988 passed, 7 skipped, 0 failed in 1289.24 s. The isolated tool_playtest
+passed in 3.53 s. No platform or GPU result is inferred from skipped tests.
+This run predates the five follow-ups through 85953d356d. Native platform
+CI started at the same d22de2c3a6 revision, run 49663552458.
+
+Strict syntax for Android arm64 API 26 (NDK 27) and MinGW x64 GCC 16.2
+passed at 85953d356d with -std=c++20 -Wall -Wextra -Werror -fsyntax-only
+for tests/fluid/liqua_mesh_test.cpp, tests/fluid/liqua_nereid_test.cpp,
+tests/render/splat_proxy_scene.cpp, tests/video/video_clip_test.cpp and
+tests/render/compute_gpu_liqua_fixture.h included in separate translation
+units. The 10 checks are compile coverage only. Next verify the combined
+Mac tree, retain evidence from the first revision and check CI separately.
