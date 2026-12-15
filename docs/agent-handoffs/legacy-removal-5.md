@@ -14,3 +14,13 @@ default for every pass. Names in the ECS authority migration, the old editor,
 InputFlow host fallbacks, WebGPU experiments and the legacy-models module
 are out of this stage. No new simulation or bulk GPU algorithm.
 Paths and remaining checks are in docs/features/legacy-removal-5.json.
+
+Implementation 8552380ff9f823a965f4edcc9079e6be2872e7ad. Checked the full
+CMake configuration, Mac CLI dry run/apply/repeat on six old names,
+strict-warning project_migrate_test (0 failures), Vulkan C++ syntax
+in Clang and MinGW, MinGW Windows PE32+ migration test build, and the
+runtime flag catalog (381 flags, 0 problems). Studio and standalone MCP
+both passed on the updated three-link fixture. A repeat report failed
+after all assertions, when WebKit wrote a last profile entry while the
+test was cleaning up. Corrected cleanup retries only ENOTEMPTY on its
+own unique temporary directory. Windows and GPU execution not run.

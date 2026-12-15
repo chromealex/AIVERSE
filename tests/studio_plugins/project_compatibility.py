@@ -1,10 +1,12 @@
 """Isolated Studio 5.0 acceptance with real stdio MCP. Use --studio for the native WebView run."""
 import argparse
 import base64
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import tempfile
@@ -224,5 +226,17 @@ if __name__ == '__main__':
     options.mcp = options.mcp.resolve()
     if options.studio:
         options.studio = options.studio.resolve()
-    with tempfile.TemporaryDirectory(prefix='studio-compat-') as folder, ExitStack() as cleanup:
-        run(options, Path(folder).resolve(), cleanup)
+    folder = Path(tempfile.mkdtemp(prefix='studio-compat-')).resolve()
+    try:
+        with ExitStack() as cleanup:
+            run(options, folder, cleanup)
+    finally:
+        # WebKit helpers may flush a final profile entry just after Studio stops.
+        for attempt in range(10):
+            try:
+                shutil.rmtree(folder)
+                break
+            except OSError as error:
+                if error.errno != errno.ENOTEMPTY or attempt == 9:
+                    raise
+                time.sleep(.2)
