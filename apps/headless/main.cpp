@@ -142,7 +142,6 @@ static void dumpTypes(Simulation& sim) {
 static void status(Simulation& sim) {
     auto* m = dynamic_cast<game::GameCore*>(&sim.module());
     if (m->systems()) return;   // host systems (voxel) run without the grid state
-    auto& gs = m->state(sim);
     std::printf("  t=%4us", sim.tick() / sim.tickRate());
     for (auto& p : sim.players()) {
         int units = 0, structs = 0;

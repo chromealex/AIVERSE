@@ -133,7 +133,6 @@ void showType(GameHost& m, Simulation& sim, Entity e, uint16_t type) {
     World& w = sim.world();
     Unit& u = w.get<Unit>(e);
     if (u.type == type) return;
-    GameState& gs = m.state(sim);
     const uint8_t owner = w.get<Owner>(e).player;
     if (owner < sideEconomySlots(w) && !sideEconomy(w, owner).typeCountAll.empty()) {
         if (sideEconomy(w, owner).typeCountAll[u.type] > 0) sideEconomy(w, owner).typeCountAll[u.type]--;
