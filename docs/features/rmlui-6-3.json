@@ -105,7 +105,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Windows MSVC Debug, local: ui_sprites and aiverse_ui_viewport_tests pass (output in the handoff); ui_constructor_review and ui_sprites_mcp were not run (their tools were not built, neither links RmlUi). tests/notices/notices_test.py runs on POSIX only; its inventory check was replayed on Windows and passes. New checks: a style attribute drops the custom properties and var() shorthands it no longer lists; a caught touch fling stays caught. No recorded test report under docs/evidence; Linux clang ASan+UBSan, MinGW and the web smoke test are pending.",
+      "note": "Windows MSVC Debug, local: ui_sprites and aiverse_ui_viewport_tests pass (output in the handoff); ui_constructor_review and ui_sprites_mcp were not run (their tools were not built, neither links RmlUi). tests/notices/notices_test.py runs on POSIX only; its inventory check was replayed on Windows and passes. New checks: a style attribute drops the custom properties and var() shorthands it no longer lists; a caught touch fling stays caught. No recorded test report under docs/evidence; Linux CI: clang ASan+UBSan and gcc run the 31 UI/RmlUi ctests, all pass; MinGW builds and aiverse_tests pass under Wine; the web build passes the smoke test.",
       "evidence": [
         "docs/agent-handoffs/rmlui-6-3-initial.md"
       ]
