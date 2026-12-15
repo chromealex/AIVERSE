@@ -97,3 +97,22 @@ Verify two real routes, matched coverage and a deliberate mismatch, plus a nativ
 No simulation replay, game save change or release tag. The original delivery remains in progress.
 
 Plan 9327c49e500bf3be39835deff6c9940bbe2c00c6 updated docs/features/pulse.json, docs/devlog/systems.json and docs/devlog/live/site.json. Feed generation and diff checks passed, native checks pending. Next implement three workstreams.
+
+### Measured time outside the host callback · 2026-12-15
+
+Integrated client 57cff6c6a4 with handoff 19e03795d5 and analysis 3532b7402a with handoff 04ff5baa2b
+in b4fadacb23. Implementation 4500adba233e86ed1553f5cd744a9d4e23e2b95a on feature/aiv20261215_pulse
+changes tools/pulse/analyze.py and tests/pulse/test_analysis.py. It adds the missing stage entry
+docs/devlog/entries/2026-12-15-agents-pulse.json, media/2026-12-15-agents-pulse/01.jpg and generated
+docs/devlog/live/{entries/2026-12-15,site}.json. Captured a fresh 1280x720 AiverseGame frame on Metal
+with PULSE GPU capture on, the same fly-through as above, AIVERSE_EXIT_AFTER_FRAMES=140 and
+AIVERSE_SCREENSHOT set to a new PPM. Converted it to JPEG with sips, inspected the actual image.
+Ran python3.12 -B tools/site/build.py feed and check (283 entries, 0 errors). No main publication.
+
+Ran python3 -B tests/pulse/test_analysis.py, 11/11. Reanalyzed the first 361-frame flight from the
+previous stage with frame=325 and cell_size=8. Interval 24.639125 ms, callback 3.605209 ms, outside
+21.033916 ms vs 6.895208 ms median across 77 in-budget peers (+14.138708 ms). The gap can include
+several kinds of work and waits, and may overlap GPU execution. No specific bottleneck established.
+Missing or inconsistent body measurements remain unknown. Next integrate Studio and check the new
+read-only ABBA tool. The first Studio session fixture failed to initialize with no unit types. A minimum
+valid rules document is being checked. No platform matrix, CI or merged-tree gate.
