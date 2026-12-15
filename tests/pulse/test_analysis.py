@@ -17,6 +17,17 @@ def trace(*rows):
 
 
 class AnalysisTests(unittest.TestCase):
+    def test_outside_body_keeps_missing_and_inconsistent_samples_unknown(self):
+        rows = [{"f": i, "ms": ms, "ctx": {"region": "pier"}, **fields}
+                for i, (ms, fields) in enumerate([(10, {"body": 4}), (9, {}), (8, {"body": 10}),
+                                                  (24.64, {"body": 3.61})], 1)]
+        report = analyze(trace(*rows))
+        self.assertEqual(report["worst"]["outsideBodyMs"], 21.03)
+        self.assertEqual(report["contrast"]["outsideBody"],
+                         {"ms": 21.03, "samples": 1, "referenceP50Ms": 6, "deltaMs": 15.03})
+        for i in [2, 3]:
+            self.assertIsNone(analyze(trace(*rows), view="frame", frame=i)["frame"]["outsideBodyMs"])
+
     def test_native_shape_and_trigger(self):
         rows = [{"f": i, "serial": 0, "ms": ms, "body": 7, "t": i * .020,
                  "startup": False, "s": {"sim": 3, "sim/ai": 2},

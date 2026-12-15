@@ -255,8 +255,16 @@ def _top(scopes, limit):
     return dict(sorted(scopes.items(), key=lambda pair: (-pair[1], pair[0]))[:limit])
 
 
+def _outside_body(frame):
+    # Wall-clock remainder includes pacing, scheduling and work outside the
+    # instrumented callback. GPU execution may overlap either part.
+    if "body" not in frame or frame["body"] > frame["ms"]:
+        return None
+    return round(frame["ms"] - frame["body"], 6)
+
+
 def _detail(frame, limit):
-    result = {**frame, "s": _top(frame["s"], limit), "scopeCount": len(frame["s"])}
+    result = {**frame, "outsideBodyMs": _outside_body(frame), "s": _top(frame["s"], limit), "scopeCount": len(frame["s"])}
     gpu = frame["gpu"]
     if gpu is not None:
         result["gpu"] = {**gpu, "p": _top(gpu["p"], limit), "passCount": len(gpu["p"])}
@@ -271,6 +279,13 @@ def _contrast(frame, samples, budget, size, limit):
     result = {"inBudgetPeers": len(peers), "confidence": "association", "increases": []}
     if not peers or frame["ms"] <= budget:
         return result
+
+    gap = _outside_body(frame)
+    gaps = sorted(value for peer in peers if (value := _outside_body(peer)) is not None)
+    if gap is not None and gaps:
+        median = gaps[(len(gaps) - 1) // 2]
+        result["outsideBody"] = {"ms": gap, "referenceP50Ms": median, "samples": len(gaps),
+                                 "deltaMs": round(gap - median, 6)}
 
     # Compare like labels, never impute a missing pass as zero. Parent and child
     # durations can overlap. Rank individual deltas without summing them.
