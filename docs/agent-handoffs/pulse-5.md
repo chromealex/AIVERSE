@@ -350,3 +350,10 @@ illustrated by four real Studio captures. No hosted trace upload or demo.
 Before the quick build finished, main advanced with ECS changes in f60abfa90b.
 Stopped both obsolete builds and incorporated those changes. The two
 overlapping sources merged cleanly. Next verify the exact combined tree.
+
+e6fcf58ac7bd21fc56bc15aef1dd6f6ab7ccafb5 integrated ECS f60abfa90b. Site preview
+confirmed both languages, both guides, the agents pages, 5.0.0 roadmap and
+four matching captures. Compute catalog, layers, skills and partial compliance
+passed. Before the builds finished, main 0d03acf662 added the format 5
+migration library and project_migrate. Stopped the old runs and synchronized
+again to build against the current MCP and project reader.
