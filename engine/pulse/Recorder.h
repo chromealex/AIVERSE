@@ -1,0 +1,221 @@
+// Local PULSE flight recorder. One host thread owns the recorder and supplies
+// completed intervals. Timings and triggers never enter authoritative state.
+#pragma once
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <locale>
+#include <memory>
+#include <new>
+#include <optional>
+#include <ostream>
+#include <sstream>
+#include <string_view>
+
+namespace aiverse::pulse {
+
+// Only stable diagnostic identifiers. Paths, free-form text, control characters
+// and overlong identifiers are rejected rather than truncated into collisions.
+class Label {
+public:
+    bool assign(std::string_view id) noexcept {
+        size_ = 0;
+        if (id.empty() || id.size() > data_.size()) return false;
+        for (const char c : id)
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-')) return false;
+        id.copy(data_.data(), id.size());
+        size_ = static_cast<uint8_t>(id.size());
+        return true;
+    }
+    Label& operator=(std::string_view id) noexcept { assign(id); return *this; }
+    std::string_view view() const noexcept { return {data_.data(), size_}; }
+private:
+    std::array<char, 63> data_{};
+    uint8_t size_ = 0;
+};
+
+struct Frame {
+    uint64_t frame = 0;
+    std::optional<uint64_t> serial, tick;  // unknown if omitted
+    double seconds = 0, ms = 0;           // monotonic start, start-to-start interval
+    std::optional<double> bodyMs;         // host work; may include waits
+    bool startup = false, hasCamera = false;
+    std::array<double, 3> eye{};
+    double yaw = 0;                       // radians
+    Label region;
+
+    bool addEvent(std::string_view id) noexcept {
+        for (size_t i = 0; i < eventCount_; ++i)
+            if (events_[i].view() == id) return true;
+        if (eventCount_ == events_.size() || !events_[eventCount_].assign(id)) return false;
+        ++eventCount_;
+        return true;
+    }
+    bool addScope(std::string_view id, double durationMs) noexcept {
+        if (!std::isfinite(durationMs) || durationMs < 0) return false;
+        for (size_t i = 0; i < scopeCount_; ++i) {
+            if (scopes_[i].id.view() != id) continue;
+            const double sum = scopes_[i].ms + durationMs;
+            if (!std::isfinite(sum)) return false;
+            scopes_[i].ms = sum;
+            return true;
+        }
+        if (scopeCount_ == scopes_.size() || !scopes_[scopeCount_].id.assign(id)) return false;
+        scopes_[scopeCount_++].ms = durationMs;
+        return true;
+    }
+
+private:
+    friend class Recorder;
+    struct Scope { Label id; double ms = 0; };
+    std::array<Label, 8> events_{};
+    std::array<Scope, 16> scopes_{};
+    size_t eventCount_ = 0, scopeCount_ = 0;
+};
+
+struct Config {
+    size_t preFrames = 900, postFrames = 300;
+    double thresholdMs = 1000.0 / 30; // zero disables automatic triggers
+};
+
+class Recorder {
+    struct Slot { Frame sample; std::optional<double> gpuMs; };
+    enum class Trigger { None, Threshold, Manual };
+
+public:
+    Recorder() = default;
+    Recorder(const Recorder&) = delete;
+    Recorder& operator=(const Recorder&) = delete;
+
+    static constexpr size_t kMaxFrames = 8192; // includes the trigger itself
+    // A failed start preserves an active capture or a previously frozen trace.
+    bool start(Config cfg = {}) noexcept {
+        if (active_ || cfg.preFrames >= kMaxFrames || cfg.postFrames >= kMaxFrames - cfg.preFrames ||
+            !std::isfinite(cfg.thresholdMs) || cfg.thresholdMs < 0) return false;
+        const size_t capacity = cfg.preFrames + 1 + cfg.postFrames;
+        auto* slots = new (std::nothrow) Slot[capacity];
+        if (!slots) return false;
+        slots_.reset(slots);
+        config_ = cfg;
+        capacity_ = capacity;
+        first_ = size_ = triggerIndex_ = 0;
+        trigger_ = Trigger::None;
+        lastSerial_.reset();
+        marked_ = false;
+        active_ = true;
+        return true;
+    }
+    bool active() const noexcept { return active_; }
+    bool triggered() const noexcept { return trigger_ != Trigger::None; }
+    bool ready() const noexcept { return !active_ && size_ != 0; }
+    size_t size() const noexcept { return size_; }
+    size_t storageBytes() const noexcept { return capacity_ * sizeof(Slot); }
+    void stop() noexcept { active_ = false; }
+
+    // Mark the next accepted frame; a second trigger never moves the window.
+    bool mark() noexcept {
+        if (!active_ || triggered() || marked_) return false;
+        marked_ = true;
+        return true;
+    }
+
+    // GPU-TWIN: exempt — bounded owner-thread diagnostic control and trace I/O.
+    bool record(const Frame& f) noexcept {
+        if (!active_ || !std::isfinite(f.ms) || f.ms < 0 || !std::isfinite(f.seconds) || f.seconds < 0 ||
+            (f.bodyMs && (!std::isfinite(*f.bodyMs) || *f.bodyMs < 0)) ||
+            (f.serial && lastSerial_ && *f.serial <= *lastSerial_)) return false;
+        if (f.hasCamera && (!std::isfinite(f.yaw) || !std::isfinite(f.eye[0]) ||
+                            !std::isfinite(f.eye[1]) || !std::isfinite(f.eye[2]))) return false;
+        if (size_) {
+            const auto& last = slot(size_ - 1).sample;
+            if (f.frame <= last.frame || f.seconds < last.seconds) return false;
+        }
+        if (f.serial) lastSerial_ = f.serial;
+        // Reserve the entire tail even when the ring has already wrapped.
+        if (!triggered() && size_ > config_.preFrames) {
+            first_ = (first_ + 1) % capacity_;
+            --size_;
+        }
+        Slot& next = slots_[(first_ + size_) % capacity_];
+        next.sample = f;
+        next.gpuMs.reset();
+        if (!triggered() && (marked_ || (!f.startup && config_.thresholdMs > 0 && f.ms > config_.thresholdMs))) {
+            triggerIndex_ = size_;
+            trigger_ = marked_ ? Trigger::Manual : Trigger::Threshold;
+        }
+        ++size_;
+        if (triggered() && size_ == triggerIndex_ + 1 + config_.postFrames) stop();
+        return true;
+    }
+
+    // The host passes only valid completed whole-frame GPU samples. Keep the
+    // subscription scoped to this capture. Late results can arrive after stop.
+    bool recordGpu(uint64_t serial, double ms) noexcept {
+        if (!std::isfinite(ms) || ms < 0) return false;
+        for (size_t i = size_; i > 0; --i) {
+            Slot& s = slots_[(first_ + i - 1) % capacity_];
+            if (!s.sample.serial || *s.sample.serial > serial) continue;
+            if (*s.sample.serial != serial || s.gpuMs) return false;
+            s.gpuMs = ms;
+            return true;
+        }
+        return false;
+    }
+
+    // Cold path. Preserve the caller's formatting state and write the
+    // FrameStalls / GpuPassStats JSONL vocabulary, oldest first.
+    bool writeJsonl(std::ostream& out) const {
+        if (!ready() || !out) return false;
+        std::ostringstream line;
+        line.imbue(std::locale::classic());
+        line.precision(std::numeric_limits<double>::max_digits10);
+        for (size_t i = 0; i < size_; ++i) {
+            const auto& s = slot(i);
+            const Frame& f = s.sample;
+            line.str({});
+            line << R"({"f":)" << f.frame;
+            if (f.serial) line << R"(,"serial":)" << *f.serial;
+            line << R"(,"t":)" << f.seconds << R"(,"ms":)" << f.ms;
+            if (f.bodyMs) line << R"(,"body":)" << *f.bodyMs;
+            line << R"(,"startup":)" << (f.startup ? "true" : "false") << R"(,"s":{)";
+            for (size_t j = 0; j < f.scopeCount_; ++j) {
+                if (j) line << ',';
+                line << '"' << f.scopes_[j].id.view() << R"(":)" << f.scopes_[j].ms;
+            }
+            line << R"(},"ctx":{"events":[)";
+            for (size_t j = 0; j < f.eventCount_; ++j) {
+                if (j) line << ',';
+                line << '"' << f.events_[j].view() << '"';
+            }
+            line << ']';
+            if (f.tick) line << R"(,"tick":)" << *f.tick;
+            if (!f.region.view().empty()) line << R"(,"region":")" << f.region.view() << '"';
+            if (f.hasCamera) line << R"(,"eye":[)" << f.eye[0] << ',' << f.eye[1] << ',' << f.eye[2]
+                                  << R"(],"yaw":)" << f.yaw;
+            line << '}';
+            if (triggered() && i == triggerIndex_)
+                line << R"(,"trigger":")" << (trigger_ == Trigger::Manual ? "manual" : "threshold") << '"';
+            line << "}\n";
+            if (s.gpuMs) line << R"({"gpu":)" << *f.serial << R"(,"ms":)" << *s.gpuMs << ",\"p\":{}}\n";
+            if (!line) return false;
+            const auto text = line.str();
+            if (!out.write(text.data(), static_cast<std::streamsize>(text.size()))) return false;
+        }
+        return true;
+    }
+
+private:
+    const Slot& slot(size_t index) const noexcept { return slots_[(first_ + index) % capacity_]; }
+    std::unique_ptr<Slot[]> slots_;
+    Config config_;
+    size_t capacity_ = 0, first_ = 0, size_ = 0, triggerIndex_ = 0;
+    Trigger trigger_ = Trigger::None;
+    std::optional<uint64_t> lastSerial_;
+    bool marked_ = false, active_ = false;
+};
+
+} // namespace aiverse::pulse
