@@ -38,3 +38,8 @@ source group tabs for available host measurements. Existing captures still open 
 
 Branch codex/pulse-map-420, 032d65c9dfcec2ae50054559aa4250a520b4034c.
 [Failed fixture, correction and retest](../../agent-handoffs/pulse-studio.md#project-manifest-reader-correction--500-development).
+
+## Reproduction report · 5.0.0 development
+
+Branch codex/pulse-map-420, 3bf233e97b4c1d0618c26a47d91afcc00448d42b.
+[Verified report display and limits](../../agent-handoffs/pulse-studio.md#reproduction-report--500-development).

@@ -132,3 +132,23 @@ apps/studio-native/StudioPulseMap.h now reads only the fixed game.json manifest
 through the regular file project reader with a size, saved bytes and fingerprint
 comparison. Map reads retain their separate bounded scope. git diff --cached --check
 passed. Retest the native target after the integration build includes this correction.
+
+## Reproduction report · 5.0.0 development
+
+Branch codex/pulse-map-420, 3bf233e97b4c1d0618c26a47d91afcc00448d42b.
+Within apps/studio-web the stage updates src/locale.ts, src/types.ts, src/panels/pulse.ts,
+src/panels/PulseDiagnostics.tsx, src/panels/generated/PulseProfilerPanel.tsx and
+tests/pulse.test.mjs. Reproduction requests pulse_reproduction_report with empty params,
+displays the verdict from query.py, camera or match mode, exact frame and run order,
+paired differences, repeat variation and capture prefixes. Inspect buttons require
+the current full SHA-256. No command, path input, new binding or project mutation.
+
+TypeScript, npm run build -- --outDir "$BUILD_ROOT/dist-5" (chunk size warning),
+9 focused PULSE tests and all 521 npm run test:web tests passed. Python tools/studio
+passed 76 and skipped one. git diff --cached --check passed. Playwright Chromium with
+an isolated local transport and actual query.py output from 5045a329cb showed the
+4fd74b69 report in English and Russian. Four rows, two pairs, no links to the unrelated
+open capture. Width 240 had matching 238px body and content widths. The older client
+d149913f used the same build and an intentionally strict 240 FPS threshold in this
+sample. This does not establish a performance defect at 60 FPS. Next verify native
+map projection and scope navigation with a fresh identity-bearing capture.
