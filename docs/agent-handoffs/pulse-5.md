@@ -196,3 +196,12 @@ the matching serial is missing. Next compare against hardware and Mesa backends.
 67ef8c313475a4acb9f62f65e72045e17dcb9b88 updates docs/pulse.md, docs/ru/pulse.md and
 skills/verification/aiverse-pulse/SKILL.md. Catalog check passed (339 skills) and site
 check passed (287 entries). Next verify native ES timing opt-in and web gameplay.
+
+### Native ES query initialization
+
+8e96020f2d497364018d416328c59b51ac8ca937 updates tools/pulse/survey.py, tests/pulse/test_survey.py,
+tests/pulse/test_reproduce.py, docs/pulse.md and docs/ru/pulse.md. The subprocess environment
+removes inherited engine overrides. The explicit Linux --isolated-gl path must therefore
+set AIVERSE_GLES_GPU_TIMING=1 itself before the backend initializes. Tests verify both
+discovery and replay launches, including absence outside opt-in. The survey, reproduction,
+regression and baseline suites passed 4 + 5 + 6 + 7. Next run Linux Mesa backend checks.
