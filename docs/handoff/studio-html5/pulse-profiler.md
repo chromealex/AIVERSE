@@ -6,3 +6,9 @@ Use a project and a locally selected capture. Frame and comparison calls share s
 changed capture identity. All controls use existing Studio UI components, tokens and localization.
 No viewport, new gesture, project write, saved layout migration or shared component changes.
 [Files, protocol, test commands, limitations and next checks](../../agent-handoffs/pulse-studio.md).
+
+## Outside-body interval · 2026-12-15
+
+Branch feature/aiv20261215_pulse_recorder, 1d204c6dc24a2d70eb585c77ca8f459e40d6970a.
+The Frame tab now reports the available host interval gap and matching frame comparison.
+[Files, validation and native test limits](../../agent-handoffs/pulse-studio.md#outside-body-diagnostics--2026-12-15).

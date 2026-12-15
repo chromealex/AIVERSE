@@ -1569,13 +1569,14 @@ export interface PulseLocation extends PulseMetrics {
 }
 export interface PulseSituation extends PulseMetrics { events: string[]; match: 'exact' | 'contains' }
 export interface PulseFrame {
-  f: number; ms: number; body?: number; trigger?: string;
+  f: number; ms: number; body?: number; outsideBodyMs?: number | null; trigger?: string;
   ctx: { region?: string; events?: string[]; eye?: [number, number, number]; yaw?: number; tick?: number };
   s: Record<string, number>; scopeCount: number;
   gpu: {ms: number; p: Record<string, number>; passCount: number} | null;
 }
 export interface PulseContrast {
   inBudgetPeers: number;
+  outsideBody?: {ms: number; referenceP50Ms: number; samples: number; deltaMs: number} | null;
   increases: {domain: 'host' | 'gpu'; label: string; referenceP50Ms: number; samples: number; deltaMs: number}[];
 }
 interface PulseReport {
