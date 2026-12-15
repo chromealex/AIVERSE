@@ -22,3 +22,54 @@ python3 tools/layers/check_layers.py, python3 tools/readme/check.py, python3.12 
 python3 tools/agents/check_feature.py docs/features/pulse.json and git diff --cached --check passed.
 Next check the rebuilt aiversemcp with tools/list, mcp_registry and tools/call, run the game with Metal timings,
 and update evidence. Platform matrix, merged-tree Mac quick gate and CI NOT RUN. No release or publication.
+
+## Gameplay and agent verification · 2026-12-15
+
+Owner agents, feature/aiv20261215_pulse, implementation and tested code
+c5afe4f0f929516634085b1d3c680c921b2e4e39. Changed apps/client/ClientPulse.h, apps/client/GameClient.cpp,
+tests/pulse/client.cpp, docs/pulse.md and docs/features/pulse.json. Optional first_view event and nested
+render.scene, render.fx and render.post host durations. Existing frame format, simulation and saves unaffected.
+GPU-TWIN: exempt — bounded diagnostic control, clock sampling and trace I/O only.
+
+Build and checks on macOS arm64, AppleClang 17, Metal. All outputs and caches under the configured build volume.
+Release tree configured with tests, tools and client ON, Studio HTML5 OFF. Build aiverse_client and aiversemcp,
+then the two PULSE test targets. The first combined make call reconfigured the tree and linked aiversemcp
+but did not recognize the newly generated recorder test target in the same invocation. The separate invocation
+below passed. The earlier full build emitted a pre-existing deprecation warning in engine/video/apple/CameraApple.mm.
+
+```sh
+cmake --build "$BUILD_ROOT/mac" --target aiverse_pulse_recorder_test aiverse_pulse_client_test --parallel 16
+python3 -B tools/mcp/audit_registry.py "$BUILD_ROOT/mac/aiversemcp" --engine . --feature-manifest docs/features/pulse.json
+ctest --test-dir "$BUILD_ROOT/mac" --output-on-failure --no-tests=error -R '^pulse_'
+bash ./run-tests.sh --no-build --build-dir "$BUILD_ROOT/focused" --filter '^pulse_'
+```
+
+Release 5/5, Debug 4/4 (tools off). The latter was run on the identical sources before the final code commit.
+Audit found all five PULSE operations among 704 registered. Tests drove all five via tools/call, plus invalid
+queries, bad IDs and file argument refusal. Repeated on clean committed sources using evidence.py, report
+docs/evidence/pulse-metal-host.json. Ten Python analysis cases and the native client, recorder and CLI/MCP
+pipelines passed. No Studio GUI test or actual server-side game capture.
+
+Real smoke: skirmish template map 0, AIVERSE_BACKGROUND=1 AIVERSE_NO_FOCUS=1 AIVERSE_AUDIO=off
+AIVERSE_SPLASH=off AIVERSE_FRAME_TRACE=1 AIVERSE_EXIT_AFTER_FRAMES=360, fresh AIVERSE_PULSE_CAPTURE,
+AIVERSE_PULSE_GPU=1, "$CLIENT" --map 0 --spectate --size 960x540. The first run before the nested
+scope change (423a19853e) recorded 331 measured frames with 331 GPU samples. Frame 31 took 899.14 ms
+with 738.19 ms in host render and a 2.85 ms Metal command buffer. No cause established. On the final
+version with a 33.33 ms threshold the stall did not recur. 30 startup frames excluded, 331/331 positioned
+and GPU-matched, p95 8.961 ms, peak 9.563 ms. First view frame 31 took 7.848 ms. The first ad hoc
+comparison mixed the summary's five-scope preview with a twelve-scope full response and failed. Repeating
+with full frame queries and limit 12 on both sides gave exact CLI/MCP frame equality for frames 31 and
+361, including all three nested scopes. pulse_compare ran on the two recordings. This stationary check
+covers only one spatial bucket. No capture, device identity or private session files committed.
+
+Repeated at 480 requested frames, same options. A = disabled, B = recorder with tagged GPU, threshold zero.
+Order ABBA. The platform callback averages in ms for 120-frame windows after dropping the first window
+of each run were A [1.657,1.593,1.950], B [1.585,1.798,1.578], B [1.727,1.640,1.697], A [1.670,1.556,1.597].
+Median of six window averages per configuration 1.627 vs 1.6685 ms. Only two runs per mode, substantial
+variation. These are host callback measurements, insufficient to establish a whole-game overhead budget.
+The two B captures each had 451/451 frames matched to camera and GPU. A separate 1 ms trigger check
+froze frame 31 plus exactly 300 subsequent frames with 301/301 GPU samples.
+
+Next: validate a moving multi-cell route and repeat the first-view investigation under controlled startup
+conditions. Measure overhead on target devices. Complete the planned Studio, replay, experiment and device
+stages. CI, merged-tree Mac quick gate, hosted preview, non-Metal and non-Mac targets NOT RUN. No main merge.

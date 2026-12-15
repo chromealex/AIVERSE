@@ -21,10 +21,15 @@
     "docs/agent-handoffs/pulse-analysis.md",
     "docs/agent-handoffs/pulse-client.md",
     "docs/agent-handoffs/pulse-initial.md",
+    "docs/agent-handoffs/pulse-integration.md",
     "docs/agent-handoffs/pulse-recorder.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
+    "docs/evidence/pulse-capture-analysis.json",
+    "docs/evidence/pulse-capture-analysis.log.txt",
+    "docs/evidence/pulse-metal-host.json",
+    "docs/evidence/pulse-metal-host.log.txt",
     "docs/features/pulse.json",
     "docs/pulse.md",
     "engine/pulse/Recorder.h",
@@ -48,10 +53,11 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "GameClient capture, spatial and event analysis, per-frame contrasts, first_view and nested render timings. Verification in progress.",
+      "status": "pass",
+      "note": "Standalone GameClient and CLI/MCP analysis verified with synthetic frames and local game capture on Mac.",
       "evidence": [
-        "docs/pulse.md"
+        "docs/agent-handoffs/pulse-integration.md",
+        "docs/evidence/pulse-metal-host.json"
       ]
     },
     "architecture": {
@@ -79,10 +85,11 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Five registered operations. Live audit pending.",
+      "status": "pass",
+      "note": "All five operations registered, exercised via stdio tools/call and negative cases. Full frame details agreed between CLI and MCP for two real frames.",
       "evidence": [
-        "apps/editor/core/PulseOps.h"
+        "docs/agent-handoffs/pulse-integration.md",
+        "docs/evidence/pulse-metal-host.json"
       ]
     },
     "studio": {
@@ -110,16 +117,16 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Synthetic recorder benchmark completed. Whole-game recording overhead pending.",
+      "note": "ABBA Mac host callback median of window means 1.627 vs 1.6685 ms. Whole-game budget unverified.",
       "evidence": [
-        "docs/agent-handoffs/pulse-recorder.md"
+        "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac arm64 Metal smoke with 331 measured frames before nested timing changes. Further verification pending.",
+      "note": "Mac arm64 Metal 331/331 camera and GPU samples, threshold stopped after 300 later frames. Other platforms outstanding.",
       "evidence": [
-        "docs/agent-handoffs/pulse-client.md"
+        "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "dependencies": {
@@ -139,24 +146,26 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Native example and executable threshold fixture.",
+      "note": "Captured a real template route at one camera view on Metal and exercised the native synthetic fixture.",
       "evidence": [
-        "docs/pulse.md",
-        "tests/pulse/recorder.cpp"
+        "docs/agent-handoffs/pulse-integration.md",
+        "docs/evidence/pulse-metal-host.json"
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Four focused Debug CTests passed. Integrated evidence pending for the additional first_view and render scopes.",
-      "evidence": []
+      "status": "pass",
+      "note": "Release CTest 5/5, Debug tools-off 4/4. Committed Release fixture and MCP pipeline rerun under evidence.py.",
+      "evidence": [
+        "docs/agent-handoffs/pulse-integration.md",
+        "docs/evidence/pulse-metal-host.json"
+      ]
     },
     "handoff": {
       "status": "pass",
-      "note": "All three workstream handoffs record implementation SHAs and limits.",
+      "note": "Integration log includes the exact revision, measurements, limitations, failures and follow-up.",
       "evidence": [
-        "docs/agent-handoffs/pulse-client.md",
-        "docs/agent-handoffs/pulse-analysis.md",
-        "docs/agent-handoffs/pulse-recorder.md"
+        "docs/agent-handoffs/pulse-integration.md",
+        "docs/evidence/pulse-metal-host.json"
       ]
     },
     "documentation": {
@@ -186,5 +195,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/pulse-metal-host.json"
+  ]
 }
