@@ -12,3 +12,30 @@ reported no encoder-delay key. Built-in replays passed in both threading modes.
 Plan for reel-clip-recording and reel-video-playback in 5.0. Preserve any
 reported delay and account for the identified encoder when absent. Check
 the MP4 audio edit and the PCM passed to the mixer. Keep Windows outstanding.
+
+## Device and mixer checks
+
+Plan 186d22af6152d30d490db182b8fccb0db7e2da6a. Tested implementation
+af4af64fa8493016bcdbf0ea48a6362ca0e3e3ef on the merged 7801d63e4e code.
+engine/video/android/VideoEncoderAndroid.cpp reads encoder-delay or uses
+the measured fallback only for c2.android.aac.encoder. API 28 functions
+are dynamically resolved. engine/video/VideoPlayer.cpp applies audio
+edits to the PCM delivered to the game voice. The first corrected MP4 had
+a synchronized click but the rolling replay lost its first click.
+engine/video/ClipRecorder.cpp now keeps AAC pre-roll and uses an exact
+edit for a replay cut instead of rounding to the nearest packet.
+
+Tests in tests/video/video_clip_test.cpp and tests/video/video_player_test.cpp.
+See docs/evidence/reel-android-sync.json and its paired log. The Android
+standalone probe ran the platform and replay cases on a physical ARM64
+API 35 phone from an API 26 NDK build. The 60-picture synthetic H.264
+clip with stereo 48 kHz AAC had 34.0 dB minimum PSNR and flash, click
+and mixer transient at 1.000 s. FFmpeg decoded both channels at frame
+48000. The replay retained all three pulses at 0, 1 and 2 s. The Mac
+targets reused unchanged Mac quick libraries and recompiled all modified
+Mac objects. Both complete test binaries passed, with 34.2 dB minimum
+PSNR and the mixer click at 1.000 s. Layer, numeric and twin checks passed.
+No camera or microphone used. No evidence yet for other Android codecs,
+Windows Media Foundation or interactive phone playback. Next verify those
+platforms before closing the 5.0 roadmap items. The Mac integration gate
+must include this implementation before it enters main.

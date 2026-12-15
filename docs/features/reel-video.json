@@ -49,6 +49,8 @@
     "docs/devlog/live/site.json",
     "docs/devlog/releases.json",
     "docs/devlog/systems.json",
+    "docs/evidence/reel-android-sync.json",
+    "docs/evidence/reel-android-sync.log.txt",
     "docs/evidence/reel-video-v2b-demo-linux.json",
     "docs/evidence/reel-video-v2b-demo-linux.log.txt",
     "docs/evidence/reel-video-v2b-linux.json",
@@ -235,8 +237,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux: built-in codec + Vulkan (lavapipe) twin verified. Metal/GLES twin and VideoToolbox/MediaCodec/Media Foundation/WebCodecs backends untested (V3/V4, Mac/Android via the coordinator). Android API 35 synthetic round trip found 2048 frames of unreported AAC priming. Verify MP4 edits, engine playback and replay before updating the device result.",
-      "evidence": []
+      "note": "Physical ARM64 Android API 35 and macOS passed H.264 + AAC recording, replay and playback sync tests. Android platform probe uses API 26 linkage. Windows Media Foundation and full game device runs are still pending. See the device report for the exact scope.",
+      "evidence": [
+        "docs/evidence/reel-android-sync.json"
+      ]
     },
     "dependencies": {
       "status": "not_run",
@@ -259,9 +263,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "video_core, video_ffmpeg_interop, compute_gpu_vulkan video twins, video_player (incl. stalled mixer, VideoSource document, host.open), video_ops (MCP incl. preview/list), studio-web typecheck + test:web pass on Linux; device runs pending.",
+      "note": "video_core, video_ffmpeg_interop, compute_gpu_vulkan video twins, video_player (incl. stalled mixer, VideoSource document, host.open), video_ops (MCP incl. preview/list), studio-web typecheck + test:web pass on Linux; device runs pending. 2026-12-16: Android platform, rolling replay and FFmpeg timing checks plus Mac video_clip and video_player passed.",
       "evidence": [
-        "docs/evidence/reel-video-v2b-linux.json"
+        "docs/evidence/reel-video-v2b-linux.json",
+        "docs/evidence/reel-android-sync.json"
       ]
     },
     "handoff": {
@@ -315,6 +320,7 @@
     "docs/evidence/reel-video-v3-linux.json",
     "docs/evidence/reel-video-v4a-linux.json",
     "docs/evidence/reel-video-v4b-linux.json",
-    "docs/evidence/reel-video-v5-merged-linux.json"
+    "docs/evidence/reel-video-v5-merged-linux.json",
+    "docs/evidence/reel-android-sync.json"
   ]
 }
