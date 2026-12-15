@@ -152,3 +152,11 @@ Next validate physical mobile devices, Vulkan and isolated GL hardware and brows
 gameplay, repeat idle-device measurements on the trusted runner and require explicit
 approval of a stable pair before CI activation. Complete the merged-tree Mac quick
 gate and publish the devlog at integration into the 5.0.0 release line.
+
+### Android emulator coverage
+
+bf8b9f48cde74c6f1fb672960f39147eafd5d178 adds tests/pulse/android.sh, updates .github/workflows/pulse-portable.yml
+and docs/features/pulse.json. Using the hosted workflow's disposable x86_64 emulator,
+run the existing recorder, route, adapter and checkpoint executables. Feed the emitted
+fixture back through tests/pulse/pipeline.py. No phone installation or hardware GPU claims.
+Local shell syntax, workflow YAML and diff checks passed. Next inspect the hosted job.
