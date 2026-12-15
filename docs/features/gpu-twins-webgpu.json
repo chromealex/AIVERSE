@@ -6,10 +6,12 @@
     "CMakeLists.txt",
     "docs/webgpu.md",
     "tests/web/webgpu_chrome_flags_test.mjs",
+    "tests/web/webgpu_pack_extend_test.py",
     "tests/web/webgpu_twin_results_test.mjs",
     "tools/webgpu/chrome_flags.mjs",
     "tools/webgpu/record_misses.mjs",
-    "tools/webgpu/twin_results.mjs"
+    "tools/webgpu/twin_results.mjs",
+    "tools/webgpu/wgsl_pack.py"
   ],
   "traits": {
     "editable": false,
@@ -19,8 +21,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Opt-in strict verdict in record_misses.mjs. macOS requests Metal and can require the adapter identity.",
+      "status": "not_run",
+      "note": "Strict browser verdict implemented. Next verify incremental packing of missing compute shaders without losing existing programs.",
       "evidence": [
         "tools/webgpu/record_misses.mjs",
         "tools/webgpu/twin_results.mjs"

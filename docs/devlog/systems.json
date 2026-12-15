@@ -7903,8 +7903,8 @@
           "target": "5.0.0",
           "title": "GPU-двойники проверяются и на WebGPU",
           "titleEn": "GPU twins also checked on WebGPU",
-          "text": "Тесты GPU-двойников запускаются на Vulkan, GLES, Metal и WebGPU из одного тела шейдера. Алгоритмы, перенесённые при переходе на ECS, получают двойников.",
-          "textEn": "GPU twin tests run on Vulkan, GLES, Metal and WebGPU from one shader body. Algorithms moved during the ECS migration get twins."
+          "text": "Тесты GPU-двойников запускаются на Vulkan, GLES, Metal и WebGPU из одного тела шейдера. Алгоритмы, перенесённые при переходе на ECS, получают двойников. Недостающие вычислительные шейдеры можно будет добавлять в пакет без повторной записи сцен.",
+          "textEn": "GPU twin tests run on Vulkan, GLES, Metal and WebGPU from one shader body. Algorithms moved during the ECS migration get twins. Missing compute shaders will be added to a pack without recording its scenes again."
         },
         {
           "id": "webgpu-pack-quality-tiers",

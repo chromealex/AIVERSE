@@ -30,3 +30,11 @@ select Metal by default. Windows and Linux defaults are unchanged.
 Next: translate the missing compute corpus with SPIR-V-enabled Tint, correct the
 audio discrepancy at source without changing tolerances and rerun all 21 families.
 The Mac standalone Tint distribution tested here lacks the SPIR-V reader.
+
+## Incremental compute pack plan
+
+5.0 delivery follow-up on the same branch, main 5e16bb0805 already included.
+The 21-family rerun used a local pack assembled from a prebuilt pack and
+new compute translations. Bring that step into tools/webgpu/wgsl_pack.py.
+Preserve existing shader keys and graphics pairs, reject malformed or
+conflicting inputs before writing, and verify against the tested browser pack.
