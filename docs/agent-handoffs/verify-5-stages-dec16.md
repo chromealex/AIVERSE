@@ -64,3 +64,22 @@ No GPU pass claimed for that run. Rebuilt aiverse_compute_gpu_web on this tree
 and extended the 181-program pack by 14 kernels from the shared LIQUA bodies.
 An isolated browser retry on Metal passed LIQUA including both masks, D3Q19,
 FLIP, APIC and the 184-edge mesh. Next repeat all groups with the stock runner.
+
+## Browser retry dd3538ff897af143c4fd5e2b33a59269115ece0d
+
+docs/evidence/combined-5-browser-retry.json with its log records the repeat
+on Chrome WebGPU with Apple Metal, no missing shaders, 21/21 passed and
+zero skips. The build used the same code as d214764362. In addition to
+the aggregate verdict the runner checked explicit lines for each LIQUA test.
+
+- 385 flood classifications matched in each numerical mode.
+- D3Q19 smoke (105 cells), FLIP and APIC (288 particles) were bit-exact in
+  deterministic mode. Maximum float errors 2.48e-7, 4.75e-7 and 6.50e-7.
+- Mesh topology matched across 184 edges. Maximum error 3.09e-6.
+
+The updated pack contains 195 programs in 192 modules, including 14 new
+compute translations from the LIQUA flood, mesh, lattice, tracer and
+FLIP/APIC shader sources. Reproduce via the compute corpus and incremental
+packing in docs/webgpu.md. No shipped game asset changed. Native Vulkan
+and GLES device coverage, Studio authoring and rendered liquid integration
+remain open. Current results do not close the roadmap or replace Mac CTest.

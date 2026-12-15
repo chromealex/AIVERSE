@@ -87,8 +87,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
-      "evidence": []
+      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open. Chrome WebGPU on Metal verified in the 21-family run including the new LIQUA kernels. Native Vulkan/GLES device checks remain open.",
+      "evidence": [
+        "docs/evidence/combined-5-browser-retry.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -147,6 +149,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/liqua-mesh-f19-mac.json"
+    "docs/evidence/liqua-mesh-f19-mac.json",
+    "docs/evidence/combined-5-browser-retry.json"
   ]
 }

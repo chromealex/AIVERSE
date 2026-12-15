@@ -116,10 +116,11 @@
       ]
     },
     "platforms": {
-      "status": "pass",
-      "note": "Mac CPU and Metal passed. Vulkan and GLES compile only. Device coverage pending.",
+      "status": "not_run",
+      "note": "Mac CPU and Metal passed. Vulkan and GLES compile only. Device coverage pending. Chrome WebGPU on Metal verified in the 21-family run including the new LIQUA kernels. Native Vulkan/GLES device checks remain open.",
       "evidence": [
-        "docs/evidence/liqua-apic-f17-mac.json"
+        "docs/evidence/liqua-apic-f17-mac.json",
+        "docs/evidence/combined-5-browser-retry.json"
       ]
     },
     "dependencies": {
@@ -192,6 +193,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/liqua-mesh-f19-mac.json"
+    "docs/evidence/liqua-mesh-f19-mac.json",
+    "docs/evidence/combined-5-browser-retry.json"
   ]
 }

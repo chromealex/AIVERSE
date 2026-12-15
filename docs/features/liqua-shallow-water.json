@@ -91,8 +91,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "F18 is the native exchange stage. Authoring, device coverage and full-map timing remain open.",
-      "evidence": []
+      "note": "F18 is the native exchange stage. Authoring, device coverage and full-map timing remain open. Chrome WebGPU on Metal verified in the 21-family run including the new LIQUA kernels. Native Vulkan/GLES device checks remain open.",
+      "evidence": [
+        "docs/evidence/combined-5-browser-retry.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -152,6 +154,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/liqua-mesh-f19-mac.json"
+    "docs/evidence/liqua-mesh-f19-mac.json",
+    "docs/evidence/combined-5-browser-retry.json"
   ]
 }
