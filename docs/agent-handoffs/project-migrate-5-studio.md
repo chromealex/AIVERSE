@@ -38,3 +38,8 @@ jsonc-parser 3.3.1 in an isolated dependency tree.
 Next verify the native WebView and take captures on a disposable legacy project,
 exercise cancellation and successful reopen, run the merged-tree Mac gate and
 platform checks before marking the roadmap done. No publishing or main changes.
+
+Plugin stage 8c28656ed31d8a97a5421f05bb3a43cd1da53202 also touches the Studio
+types and API documentation. The joint report in
+docs/evidence/api-version-policy-plugins.json repeats the focused migration
+and web checks with those changes. The first report retains its original SHA.

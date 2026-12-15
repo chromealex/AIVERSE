@@ -121,6 +121,108 @@ int main() {
     CHECK(!migrate::migrateProject(root, true, "5.0.0").errors.empty());
     CHECK(!migrate::migrateProject(root / "maps", true, "5.0.0").errors.empty());
 
+    // CMake aliases, the package ID and nested rules share the same review.
+    const auto aliases = root / "legacy-aliases";
+    put(aliases / "game.json", R"({"name":"Harbor","rules":"rules.json"})");
+    put(aliases / "Harbor.aiverse", R"({"format":1})");
+    const auto rules = aliases / "rules.json";
+    const auto cmake = aliases / "links.cmake";
+    const std::string source = R"json({
+  "actor": { // nested mode only
+    "mode" : "battleRoyale", /* } */
+    "royale": {"label":"royale","other":{"mode":"battleRoyale"}}
+  },
+  "mode": "battleRoyale"
+})json";
+    const std::string target = R"json({
+  "actor": { // nested mode only
+    "mode" : "lastStanding", /* } */
+    "lastStanding": {"label":"royale","other":{"mode":"battleRoyale"}}
+  },
+  "mode": "battleRoyale"
+})json";
+    put(rules, source);
+    const std::string links = R"cmake(# aiverse_fps
+#[=[target_link_libraries(x AIVERSE::fps)]=]
+message("aiverse_fps")
+SET(deps "AIVERSE::fps;AIVERSE::fps_bots")
+target_link_libraries(game PRIVATE aiverse_fps aiverse_fps_bots
+  $<LINK_ONLY:AIVERSE::lib_battle_royale> my_aiverse_fps aiverse_fps_extra
+  Vendor::aiverse_fps ./aiverse_fps/lib.a "assets/battle-royale")
+aiverse_native_use_libraries(game battle-royale)
+)cmake";
+    put(cmake, links);
+    auto plan = migrate::reviewProject(aliases, "5.0.0");
+    CHECK(plan.report.errors.empty() && plan.edits.size()==3 && plan.report.changes.size()==9);
+    CHECK(slurp(rules) == source && slurp(cmake) == links);
+    for (const char* conflict : {R"({"actor":{"royale":{},"lastStanding":{}}})",
+                                 R"({"royale":{},"actor":{"lastStanding":{}}})",
+                                 R"({"lastStanding":{},"actor":{"royale":{}}})",
+                                 R"({"actor":{"royale":{},"royale":{}}})"}) {
+        put(rules, conflict);
+        const auto rejected = migrate::migrateProject(aliases, false, "5.0.0");
+        CHECK(!rejected.errors.empty() && !rejected.applied && slurp(rules) == conflict);
+        CHECK(slurp(cmake) == links && migrate::projectFormat(aliases) == 4);
+    }
+    put(rules, source);
+    CHECK(migrate::migrateProject(aliases, false, "5.0.0").applied);
+    CHECK(slurp(rules) == target);
+    CHECK(slurp(cmake) == R"cmake(# aiverse_fps
+#[=[target_link_libraries(x AIVERSE::fps)]=]
+message("aiverse_fps")
+SET(deps "AIVERSE::actor;AIVERSE::combatant_bots")
+target_link_libraries(game PRIVATE aiverse_actor aiverse_combatant_bots
+  $<LINK_ONLY:AIVERSE::lib_last_standing> my_aiverse_fps aiverse_fps_extra
+  Vendor::aiverse_fps ./aiverse_fps/lib.a "assets/battle-royale")
+aiverse_native_use_libraries(game last-standing)
+)cmake");
+    CHECK(migrate::reviewProject(aliases, "5.0.0").edits.empty());
+
+    // InputFlow v1 assets and project-local profiles, with the original layout intact.
+    const auto input = root / "legacy-input";
+    const auto actions = input / "input/actions.json";
+    const auto profile = input / "input/profiles/player.json";
+    put(input / "game.json", R"({"name":"Controller"})");
+    put(input / "Controller.aiverse", R"({"format":1})");
+    const std::string before = R"json({"version":1,"actions":[{"name":"FPS","type":"bool"}],
+ "contexts":[ // "name":"FPS" }
+  {"name" : "FPS","mappings":[]},
+  {"mappings":[],"name":"RTS.Gameplay"},
+  {"name":"RTS.TopDown","mappings":[]},
+  {"name":"RTS.TopDownAbilities","mappings":[]},
+  {"name":"MyRTS.Gameplay","mappings":[]}]})json";
+    const std::string after = R"json({"version":1,"actions":[{"name":"FPS","type":"bool"}],
+ "contexts":[ // "name":"FPS" }
+  {"name" : "Character","mappings":[]},
+  {"mappings":[],"name":"Units.Gameplay"},
+  {"name":"Units.DirectControl","mappings":[]},
+  {"name":"Units.DirectControlAbilities","mappings":[]},
+  {"name":"MyRTS.Gameplay","mappings":[]}]})json";
+    const std::string binds = R"({"version":1,"rebindings":[{"context":"RTS.TopDown","id":3,"control":{"device":"keyboard","code":"A"}}],"haptics":{"strength":0.50}})";
+    put(input / "unrelated.json", before);
+    put(input / "input/future.json", R"({"version":9,"actions":[],"contexts":[{"name":"FPS"}]})");
+    put(actions, before);
+    put(profile, binds);
+    const auto review = migrate::reviewProject(input, "5.0.0");
+    CHECK(review.report.errors.empty() && review.edits.size() == 3 && review.report.changes.size() == 3);
+    CHECK(slurp(actions) == before && slurp(profile) == binds);
+    put(actions, R"({"version":1,"actions":[],"contexts":[{"name":"Character","mappings":[]},{"name":"FPS","mappings":[]}]})");
+    const auto names = migrate::migrateProject(input, false, "5.0.0");
+    CHECK(!names.applied && !names.errors.empty() && names.errors.front().find("duplicate context") != std::string::npos);
+    CHECK(migrate::projectFormat(input) == 4 && slurp(profile) == binds);
+    put(actions, before);
+    put(profile, R"({"version":1,"rebindings":[{"context":"RTS.TopDown","id":3,"control":{"device":"keyboard","code":"A"}},
+        {"context":"Units.DirectControl","id":3,"control":{"device":"keyboard","code":"B"}}]})");
+    const auto ids = migrate::migrateProject(input, false, "5.0.0");
+    CHECK(!ids.applied && !ids.errors.empty() && ids.errors.front().find("duplicate rebinding") != std::string::npos);
+    CHECK(slurp(actions) == before && migrate::projectFormat(input) == 4);
+    put(profile, binds);
+    CHECK(migrate::migrateProject(input, false, "5.0.0").applied);
+    CHECK(slurp(actions) == after && slurp(input / "unrelated.json") == before);
+    CHECK(slurp(profile) == R"({"version":1,"rebindings":[{"context":"Units.DirectControl","id":3,"control":{"device":"keyboard","code":"A"}}],"haptics":{"strength":0.50}})");
+    CHECK(slurp(input / "input/future.json") == R"({"version":9,"actions":[],"contexts":[{"name":"FPS"}]})");
+    CHECK(migrate::reviewProject(input, "5.0.0").edits.empty());
+
     // ---- a project without a project file gets one
     const fs::path bare = root / "bare";
     put(bare / "game.json", R"({"name": "Bare: Game"})");

@@ -343,6 +343,8 @@ export default function App() {
       } else if (!FLOAT && (event === 'ui.showPanel' || event === 'ui.dockPanel')) {
         const panel = field(payload, 'panel');
         if (knownPanel(panel)) window.dispatchEvent(new CustomEvent(event === 'ui.dockPanel' ? 'studio:dock-panel' : 'studio:show-panel', { detail: panel }));
+      } else if (!FLOAT && event === 'ui.reviewMigration') {
+        setMigrationDismissed(current => current === field(payload, 'lifetime') ? '' : current);
       } else if (event === 'project.selection') {
         const group=field(payload,'group'),key=field(payload,'key');
         if ((group==='types'||group==='resources'||group==='techs'||group==='factions') && typeof key==='string') setProjectRecord({group,key});

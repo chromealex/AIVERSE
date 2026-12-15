@@ -32,14 +32,30 @@ Roadmap items: `build/api-version-policy`, `build/project-migrate-5` (plan: [rel
 | MCP | `initialize` result: `serverInfo.version` (engine version) and `serverInfo.apiVersion` | shared |
 | Native modules | `engine/game/NativeAbi.h`: `kNativeModuleAbi`, entry `aiverse_native_module_abi_v1` | own number until E4 (`ecs/native-lua-api-v2`) moves modules to components; then the shared version |
 | Lua | no version reported yet | E4 adds it (shared version) |
-| Studio plugins | `studio.apiVersion` = 1 (`apps/studio-web/src/pluginHost.ts`) | moves to the shared version in 5.0, with a manifest field for the minimum API |
+| Studio plugins | `studio.engineApiVersion` and `studio.apiVersion` for packages declaring `minApiVersion` | shared, legacy numeric contract preserved |
 | Saves | `kSaveVersion` (17 in 4.2) in `engine/sim/Simulation.cpp` | data format, not API: 5.0 refuses 4.x saves (no converter) |
 | Replays | replay header version | data format: 5.0 refuses 4.x replays |
+
+## Studio plugin compatibility
+
+In a Studio plugin manifest, declare the oldest shared API your code uses, for example
+`"minApiVersion": "5.0"`. Use two unsigned decimal components without leading zeros.
+The package manager checks the syntax. Before loading native or UI code the host checks
+`apiCompatible` using the same API version as MCP. A 5.2 host admits a 5.0 plugin and
+rejects a 5.3 or 4.0 requirement. A rejected plugin has a reason in `studio_plugin_runtime`
+and its script cannot be requested. Other independent packages remain usable.
+
+Trusted and sandboxed plugins receive the host's shared version string in
+`studio.engineApiVersion`. With a declared minimum, `studio.apiVersion` is the same
+string. With no declaration, `studio.apiVersion` retains numeric `1` for legacy
+code. API declarations do not change the plugin ABI, privileges or package version.
+An older Studio host may predate this field. Check for `studio.engineApiVersion`
+before using new members if supporting older hosts.
 
 ## Project migration
 
 Open a copy of a 4.x project in Studio to review its migration. **Later** keeps the files unchanged.
-Use **File → Migrate Project…** to reopen the preview. Save edits and stop Play, collaboration, builds and
+Use **File → Migrate Project…** or **Migrate Project…** in the Project panel to reopen the preview. Save edits and stop Play, collaboration, builds and
 hosted agent jobs first. Review each proposed file and warning, make a backup, then check the confirmation box
 and choose **Apply and reopen**. A conflicting map, unreadable input or linked migration file blocks the write.
 The host validates the open workspace and the reviewed input and output bytes again before committing through
@@ -52,11 +68,40 @@ Studio reloads the project on success. Use a project copy for installed template
 
 | Step | What it changes |
 |---|---|
-| `map-royale` | top-level map key `"royale"` -> `"lastStanding"` (actor last-standing mode) |
-| `native-target` | CMake target `aiverse_fps` -> `aiverse_actor` in the project's `CMakeLists.txt` / `*.cmake` |
+| `map-royale` | top-level map or rules key `"royale"` → `"lastStanding"` |
+| `actor-royale` | rules block `actor.royale` → `actor.lastStanding` |
+| `actor-mode` | value `battleRoyale` → `lastStanding` in `actor.mode` |
+| `input-context` | version 1 InputFlow asset context names and profile rebinding contexts in the project’s `input/` directory |
+| `native-target` | retired CMake link names and package IDs in `CMakeLists.txt` and `*.cmake`, listed below |
 | `project-file` | project file `"format"` -> 5 and `"engine"` -> the engine version; creates `<name>.aiverse` when missing |
 
-Steps edit files as text, so comments and formatting stay; build outputs (`Builds/`, `build/`), hidden folders and
+If a project already carries format 5 from an earlier development build, rerun
+`aiversebuild --project <dir> --migrate --dry-run` to check for additional renames.
+Generate another preview after resolving conflicting map or rules keys, including
+a block defined both at the top level and under `actor`.
+
+InputFlow uses its existing context names. `FPS` becomes `Character`, `RTS.TopDown`
+becomes `Units.DirectControl`, `RTS.TopDownAbilities` becomes `Units.DirectControlAbilities`,
+and other `RTS.` prefixes become `Units.`. Only `contexts[].name` and `rebindings[].context`
+are updated. Action names, mapping IDs, controls, haptics and external player profiles
+stay unchanged. Resolve duplicate contexts or duplicate binding IDs in the same
+context before applying the migration. The existing InputFlow loader checks the
+converted names during preview.
+
+| Previous link name | Current link name |
+|---|---|
+| `aiverse_fps` | `aiverse_actor` |
+| `AIVERSE::fps` | `AIVERSE::actor` |
+| `aiverse_fps_bots` | `aiverse_combatant_bots` |
+| `AIVERSE::fps_bots` | `AIVERSE::combatant_bots` |
+| `AIVERSE::lib_battle_royale` | `AIVERSE::lib_last_standing` |
+| `battle-royale` in `aiverse_native_use_libraries` | `last-standing` |
+
+The planner recognizes direct link declarations, literal target lists and generator expression
+payloads. Check computed names and custom CMake helpers manually. Bracket literals and comments
+are preserved.
+
+Steps edit files as text, so comments and formatting stay. Build outputs (`Builds/`, `build/`), hidden folders and
 `node_modules` are never touched. A conflict (for example both `"royale"` and `"lastStanding"` in one map) is
 reported as an error and nothing is written. The report also lists notices: 4.x saves and replays do not load in
 5.0. Later 5.0 stages add their own steps here (renamed rules and input contexts) as they remove the old names.
