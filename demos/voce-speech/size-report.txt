@@ -1,31 +1,31 @@
-web: web — 12.7 MB
+web: web — 13.6 MB
 
 контент (content.rpak):
-файлов: 70, исходный размер 2.2 MB -> пак 1.2 MB (57.4%)
+файлов: 79, исходный размер 3.6 MB -> пак 2.2 MB (60.2%), дубликатов: 2
 по папкам (в паке):
-  811.6 KB	speech/  (исходно 1014.4 KB)
+  1.7 MB	speech/  (исходно 2.4 MB)
   445.9 KB	engine/  (исходно 1.2 MB)
-  1.7 KB	scripts/  (исходно 4.1 KB)
+  1.8 KB	scripts/  (исходно 4.2 KB)
+  1.6 KB	(корень)  (исходно 3.4 KB)
   1.1 KB	ui/  (исходно 3.3 KB)
-  1.1 KB	(корень)  (исходно 2.1 KB)
-  549 B	audio/  (исходно 996 B)
+  639 B	audio/  (исходно 2.3 KB)
   174 B	maps/  (исходно 554 B)
 самые большие файлы (в паке):
   215.4 KB	engine/fonts/ui.ttf
-  149.4 KB	speech/neural_ru/fe58ee42177f70bd.wav
-  139.2 KB	speech/neural_ru/1ffa91265b4329a1.wav
-  133.6 KB	speech/neural_en/7c1f1e5bc69b8076.wav
-  131.1 KB	speech/neural_en/abce23332657e3a4.wav
-  122.6 KB	speech/neural_ru/460738a5eb620748.wav
-  76.9 KB	speech/neural_ru/23d52ffb181a5fdb.wav
-  58.2 KB	speech/neural_ru/08ae11335fbfde6e.wav
-  35.5 KB	engine/branding/splash_engine.png  [без сжатия]
-  22.5 KB	engine/branding/mark.png  [без сжатия]
-  10.5 KB	engine/lang/ru.json
-  10.4 KB	engine/branding/splash_blade_right.png  [без сжатия]
-  10.1 KB	engine/branding/splash_blade_left.png  [без сжатия]
-  10.0 KB	engine/lang/ja.json
-  9.5 KB	engine/lang/ko.json
+  183.6 KB	speech/neural_ru/fe58ee42177f70bd.wav
+  169.6 KB	speech/neural_ru_m/fe58ee42177f70bd.wav
+  147.8 KB	speech/neural_en_m/7c1f1e5bc69b8076.wav
+  146.7 KB	speech/neural_en_m/abce23332657e3a4.wav
+  144.1 KB	speech/neural_ru/1ffa91265b4329a1.wav
+  135.6 KB	speech/neural_ru/460738a5eb620748.wav
+  134.4 KB	speech/neural_en/7c1f1e5bc69b8076.wav
+  131.6 KB	speech/neural_ru_m/1ffa91265b4329a1.wav
+  125.4 KB	speech/neural_en/abce23332657e3a4.wav
+  123.1 KB	speech/neural_ru_m/460738a5eb620748.wav
+  99.3 KB	speech/neural_ru/23d52ffb181a5fdb.wav
+  90.0 KB	speech/neural_ru_m/23d52ffb181a5fdb.wav
+  71.1 KB	speech/neural_ru/08ae11335fbfde6e.wav
+  61.1 KB	speech/neural_ru_m/08ae11335fbfde6e.wav
 атласы текстур: нет подходящих 2D-изображений
 
 звук (профиль web):

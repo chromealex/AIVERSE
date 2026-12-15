@@ -1,28 +1,56 @@
 {
   "target": "web",
   "artifact": "web",
-  "artifactBytes": 13282146,
+  "artifactBytes": 14243673,
   "pack": {
-    "rawBytes": 2258498,
-    "packBytes": 1295271,
-    "entries": 70,
-    "duplicates": 0,
+    "rawBytes": 3773389,
+    "packBytes": 2271454,
+    "entries": 79,
+    "duplicates": 2,
     "top": [
       {"path": "engine/fonts/ui.ttf", "rawBytes": 512672, "storedBytes": 220575},
-      {"path": "speech/neural_ru/fe58ee42177f70bd.wav", "rawBytes": 189484, "storedBytes": 152994},
-      {"path": "speech/neural_ru/1ffa91265b4329a1.wav", "rawBytes": 192044, "storedBytes": 142582},
-      {"path": "speech/neural_en/7c1f1e5bc69b8076.wav", "rawBytes": 152620, "storedBytes": 136831},
-      {"path": "speech/neural_en/abce23332657e3a4.wav", "rawBytes": 149036, "storedBytes": 134278},
-      {"path": "speech/neural_ru/460738a5eb620748.wav", "rawBytes": 164396, "storedBytes": 125541},
-      {"path": "speech/neural_ru/23d52ffb181a5fdb.wav", "rawBytes": 103468, "storedBytes": 78777},
-      {"path": "speech/neural_ru/08ae11335fbfde6e.wav", "rawBytes": 87084, "storedBytes": 59635},
-      {"path": "engine/branding/splash_engine.png", "rawBytes": 36361, "storedBytes": 36361},
-      {"path": "engine/branding/mark.png", "rawBytes": 23010, "storedBytes": 23010},
-      {"path": "engine/lang/ru.json", "rawBytes": 36322, "storedBytes": 10740},
-      {"path": "engine/branding/splash_blade_right.png", "rawBytes": 10644, "storedBytes": 10644},
-      {"path": "engine/branding/splash_blade_left.png", "rawBytes": 10334, "storedBytes": 10334},
-      {"path": "engine/lang/ja.json", "rawBytes": 32725, "storedBytes": 10220},
-      {"path": "engine/lang/ko.json", "rawBytes": 29980, "storedBytes": 9696}
+      {"path": "speech/neural_ru/fe58ee42177f70bd.wav", "rawBytes": 243644, "storedBytes": 188032},
+      {
+        "path": "speech/neural_ru_m/fe58ee42177f70bd.wav",
+        "rawBytes": 237644,
+        "storedBytes": 173626
+      },
+      {
+        "path": "speech/neural_en_m/7c1f1e5bc69b8076.wav",
+        "rawBytes": 213644,
+        "storedBytes": 151388
+      },
+      {
+        "path": "speech/neural_en_m/abce23332657e3a4.wav",
+        "rawBytes": 217244,
+        "storedBytes": 150232
+      },
+      {"path": "speech/neural_ru/1ffa91265b4329a1.wav", "rawBytes": 204044, "storedBytes": 147607},
+      {"path": "speech/neural_ru/460738a5eb620748.wav", "rawBytes": 183644, "storedBytes": 138904},
+      {"path": "speech/neural_en/7c1f1e5bc69b8076.wav", "rawBytes": 189644, "storedBytes": 137579},
+      {
+        "path": "speech/neural_ru_m/1ffa91265b4329a1.wav",
+        "rawBytes": 199244,
+        "storedBytes": 134780
+      },
+      {"path": "speech/neural_en/abce23332657e3a4.wav", "rawBytes": 184844, "storedBytes": 128397},
+      {
+        "path": "speech/neural_ru_m/460738a5eb620748.wav",
+        "rawBytes": 184844,
+        "storedBytes": 126018
+      },
+      {"path": "speech/neural_ru/23d52ffb181a5fdb.wav", "rawBytes": 138044, "storedBytes": 101657},
+      {
+        "path": "speech/neural_ru_m/23d52ffb181a5fdb.wav",
+        "rawBytes": 136844,
+        "storedBytes": 92199
+      },
+      {"path": "speech/neural_ru/08ae11335fbfde6e.wav", "rawBytes": 109244, "storedBytes": 72802},
+      {
+        "path": "speech/neural_ru_m/08ae11335fbfde6e.wav",
+        "rawBytes": 106844,
+        "storedBytes": 62611
+      }
     ]
   },
   "atlas": {
