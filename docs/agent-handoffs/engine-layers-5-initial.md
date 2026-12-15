@@ -267,3 +267,15 @@ requires tools/migrate/ProjectMigrate.cpp in a game-only source export.
 CMakeLists.txt must create it only for host tools, tests or editor core.
 Check an exported game with the Android toolchain and retain the desktop
 project_migrate regression test.
+
+### 2026-12-15 · Android export verification
+
+153c098225b9c53b10480e30258e6a177e751ad2 scopes aiverse_project_migrate
+in CMakeLists.txt to the targets that actually link it. A skirmish
+Android --generate-only source export with no tools/migrate configured
+for arm64-v8a API 26 with tools, editor, Studio, headless and tests off.
+The first command used the wrong toolchain location. With the installed
+NDK toolchain, generation passed, TargetDirectories.txt contains no
+migration target and aiverse_video/fast compiled the Android codecs and
+linked libaiverse_video.a. This is not a full APK or device test.
+Next check the API 5 host migration tests and both Android CI jobs.
