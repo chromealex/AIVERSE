@@ -177,4 +177,5 @@ cosmetic debris never enters the hash.
     the slab below it (non-bearing), bonds sized by the shared load: column joints x2.5, slab joints 300/m² + x1.3,
     infill 250/m² + x1.2. Loads: corner column 6.5k, edge 12k, interior 24k on the ground floor, falling with height.
     Shots go column by column left to right; the building stands on the rest until the fourth, then the front bays
-    drop as a block and break on impact (collapse tick 91, checksum 5366870219311393749 at 330 ticks).
+    drop as a block and break on impact; with splitOnImpact the detached chunks fall without seeded spin/scatter so
+    the upper storeys come down as they stood and pancake (collapse tick 93, checksum 13055646878299434874, 330 ticks).

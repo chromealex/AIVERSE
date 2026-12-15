@@ -180,7 +180,8 @@ struct DebrisSettings {
     std::int32_t tumble = 256;               // Q8 scale of the seeded spawn spin (256 = 1x, up to 8x)
     std::int32_t topple = 0;                 // Q14 rad per tick: supported bodies turn to lie on their broadest face (0 = off)
     bool splitOnDetach = false;              // a chunk that loses support breaks into its runtime Voronoi pieces first
-    Real splitOnImpact{};                    // m/s: a falling one-chunk body that lands this fast breaks into its Voronoi pieces (0 = off)
+    Real splitOnImpact{};                    // m/s: a falling one-chunk body that lands this fast breaks into its Voronoi pieces (0 = off);
+                                             // detached chunks then fall without seeded spin/scatter, the pieces get them
 };
 struct DebrisBody {
     Entity owner = kNullEntity;              // the destructible
@@ -998,7 +999,9 @@ inline void debrisStage(World& world, std::uint32_t tick) {
             b.origin = {st.pos[0], st.pos[1], st.pos[2]};
             b.state = st;
             b.external = settings.external && externalDebrisAllowed();
-            if (!b.external) {
+            // With splitOnImpact the structure falls as it stood (no seeded spin or scatter) and the pieces it
+            // breaks into on impact take them.
+            if (!b.external && settings.splitOnImpact <= Real{}) {
                 b.spin = debrisSpawnSpin(b.key, st.half, settings.tumble);
                 b.state.vel = debrisSpawnScatter(b.key, settings);
             }
