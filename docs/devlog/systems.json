@@ -5756,8 +5756,8 @@
           "status": "in-progress",
           "title": "PULSE в Studio",
           "titleEn": "PULSE in Studio",
-          "text": "Карта покрытия, временная шкала и автоматический обход карты.",
-          "textEn": "Coverage, timeline and automated map traversal."
+          "text": "Карта покрытия и разбор кадров в настольной Studio. Далее — временная шкала и автоматический обход карты.",
+          "textEn": "Coverage and frame inspection in desktop Studio, followed by a timeline and automated map traversal."
         },
         {
           "id": "pulse-devices",

@@ -143,3 +143,14 @@ not a native window capture. python3.12 -B tools/site/build.py feed and check pa
 First local build refused the pinned xr-room data from stale origin/gh-pages at 9ff0bf729e. Fetched the
 published revision 66d15c675e corresponding to 55040a191a. Next verify the rebuilt pages, final web assets
 and real ABBA client trials. No main merge, CI, merged-tree Mac quick gate or release.
+
+### Desktop integration follow-up
+
+275ac80514e9aa669de6bee9ad01ab6b7e5e2847, aiverse_studio build stopped at
+apps/studio-native/StudioGameSurface.cpp in playerCounts (GameState.players removed on main).
+Plan a narrow read-only fix in this consumer using the ECS owner. No simulation or persistence changes.
+Full site rebuild with refreshed gh-pages passed, 9 languages, 1386 pages, 284 entries, 569 media.
+Verified both language versions of the roadmap, agents devblog and docs-pulse plus devlog shell.
+First real client ABBA correctly refused the mismatched start (initial fly pose was in startup).
+Accounting for the recorded pose exposed divergent train_started events at frame 84 from independent
+clock seeds. Use the existing client seed override in every run and retain strict matching.

@@ -20,6 +20,7 @@
     "apps/editor/core/PulseOps.h",
     "apps/editor/core/Workspace.cpp",
     "apps/studio-native/CMakeLists.txt",
+    "apps/studio-native/StudioGameSurface.cpp",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-native/tests/StudioSessionTests.cpp",
@@ -125,7 +126,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "PULSE profiler panel, spatial coverage, events and comparison in progress.",
+      "note": "Studio session passed. Restore game surface resource inspection via existing ECS owner to unblock desktop Studio.",
       "evidence": []
     },
     "inspector": {
