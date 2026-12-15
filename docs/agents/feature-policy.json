@@ -2,6 +2,7 @@
   "schema": 1,
   "features": {
     "shatter-gcc-werror": {"requires": [], "roadmap": {"system": "physics", "id": "shatter-gcc-werror"}, "api_paths": []},
+    "texture-graph-catalog-exit-lifetime": {"requires": [], "roadmap": {"system": "render", "id": "texture-graph-catalog-exit-lifetime"}, "api_paths": []},
     "terrain-season-cover": {"requires": [], "roadmap": {"system": "terraweave", "id": "terrain-season-cover"}, "api_paths": []},
     "webgpu-pack-quality-tiers": {"requires": [], "roadmap": {"system": "render", "id": "webgpu-pack-quality-tiers"}, "api_paths": []},
     "webgpu-tools-windows-flags": {"requires": [], "roadmap": {"system": "render", "id": "webgpu-tools-windows-flags"}, "api_paths": []},
@@ -1583,6 +1584,11 @@
       "requires": ["modeling-library"],
       "roadmap": {"system": "studio", "id": "modeling-joints"},
       "api_paths": ["libraries/include/aiverselib/modeling/Joints.h", "libraries/include/aiverselib/modeling/JointSweep.h", "libraries/include/aiverselib/modeling/GpuJointSweep.h", "engine/physics/JointJson.h"]
+    },
+    "modeling-fur": {
+      "requires": ["modeling-library"],
+      "roadmap": {"system": "studio", "id": "modeling-fur"},
+      "api_paths": ["libraries/include/aiverselib/modeling/Fur.h", "libraries/include/aiverselib/modeling/GpuFur.h"]
     },
     "modeling-sculpt": {
       "requires": ["modeling-library"],
