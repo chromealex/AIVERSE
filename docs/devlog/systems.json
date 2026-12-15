@@ -5738,32 +5738,36 @@
         {
           "id": "pulse",
           "status": "in-progress",
-          "title": "PULSE 5.0.0. Поиск просадок в игре",
-          "titleEn": "PULSE 5.0.0 game performance diagnostics",
+          "target": "5.0.0",
+          "title": "PULSE. Поиск медленных кадров по месту и событиям",
+          "titleEn": "PULSE. Find slow frames by location and event",
           "text": "Запись вокруг медленного кадра, разбивка по месту, направлению камеры и событиям. Сравнение двух записей.",
           "textEn": "Capture around a slow frame, group by place, camera direction and events, and compare two traces."
         },
         {
           "id": "pulse-investigation",
           "status": "in-progress",
-          "title": "PULSE. Проверка причин",
-          "titleEn": "PULSE investigation",
+          "target": "5.0.0",
+          "title": "PULSE. Повтор маршрута камеры и сравнение настроек",
+          "titleEn": "PULSE. Replay camera paths and compare quality settings",
           "text": "Повтор сценария и контрольные эксперименты с проверкой качества.",
           "textEn": "Reproduce scenarios and run controlled experiments with quality checks."
         },
         {
           "id": "pulse-studio",
           "status": "in-progress",
-          "title": "PULSE в Studio",
-          "titleEn": "PULSE in Studio",
+          "target": "5.0.0",
+          "title": "PULSE в Studio. Карта задержек и разбор кадров",
+          "titleEn": "PULSE in Studio. Map stalls and inspect frames",
           "text": "Карта покрытия и разбор кадров в настольной Studio. Далее — временная шкала и автоматический обход карты.",
           "textEn": "Coverage and frame inspection in desktop Studio, followed by a timeline and automated map traversal."
         },
         {
           "id": "pulse-devices",
           "status": "planned",
-          "title": "PULSE. Длительные тесты и устройства",
-          "titleEn": "PULSE device and endurance tests",
+          "target": "5.0.0",
+          "title": "PULSE. Длительные тесты на устройствах и поиск регрессий",
+          "titleEn": "PULSE. Device endurance tests and regression detection",
           "text": "Расход памяти, профилирование устройств и поиск регрессий в CI.",
           "textEn": "Memory tracking, device profiling and regression isolation in CI."
         },
