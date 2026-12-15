@@ -39,6 +39,7 @@
     "apps/studio-web/src/windowGroups.ts",
     "apps/studio-web/tests/nested-dock.mjs",
     "apps/studio-web/tests/pulse.test.mjs",
+    "docs/agent-handoffs/pulse-5.md",
     "docs/agent-handoffs/pulse-analysis.md",
     "docs/agent-handoffs/pulse-client.md",
     "docs/agent-handoffs/pulse-experiment.md",
@@ -113,9 +114,10 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Client, MCP and Studio Release builds on macOS, with a recorded camera survey and long capture on Metal.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "docs/agent-handoffs/pulse-integration.md",
         "docs/evidence/pulse-target-420.json"
       ]
@@ -129,34 +131,38 @@
       ]
     },
     "native_api": {
-      "status": "pass",
-      "note": "Debug and Release tests for the recorder, client adapter and camera route. Recorder dump and query pipeline exercised with MCP.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-target-420.json",
         "tests/pulse/route.cpp",
         "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "skill": {
-      "status": "pass",
-      "note": "Catalog check passed. Followed the documented survey, comparison and frame inspection steps on real captures.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "skills/verification/aiverse-pulse/SKILL.md",
         "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "mcp": {
-      "status": "pass",
-      "note": "Registry audit and real server calls for all four survey lanes. The report, capture and frame identifiers matched the source data.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-target-420.json",
         "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "studio": {
-      "status": "pass",
-      "note": "Native PULSE session and production web build. Chromium inspected real reports through a test transport in English and Russian. See the integration handoff for scope.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "docs/agent-handoffs/pulse-studio.md",
         "docs/agent-handoffs/pulse-integration.md",
         "docs/evidence/pulse-target-420.json"
@@ -168,9 +174,10 @@
       "evidence": []
     },
     "persistence": {
-      "status": "pass",
-      "note": "Local JSONL and report snapshots read back via CLI, MCP and Studio. Hash mismatch and stale project checks exercised. No save format changes.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-target-420.json",
         "docs/agent-handoffs/pulse-route.md",
         "docs/agent-handoffs/pulse-integration.md"
@@ -182,16 +189,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "pass",
-      "note": "Measured the retained window and four ABBA callback runs on Metal. Pair signs differed. No precise recording cost could be established.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Recorded on macOS arm64 with Metal and inspected in Chromium. Other device and backend combinations have no acceptance run.",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "docs/agent-handoffs/pulse-integration.md"
       ]
     },
@@ -204,24 +213,27 @@
       ]
     },
     "headless": {
-      "status": "pass",
-      "note": "CLI and native fixture run without a renderer or a game project.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "tests/pulse/pipeline.py"
       ]
     },
     "examples": {
-      "status": "pass",
-      "note": "Ran the documented four-lane survey and overhead commands with the skirmish project.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "docs/agent-handoffs/pulse-integration.md",
         "docs/pulse.md"
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Focused native tests, Python suites, read-only MCP pipeline and native Studio session. Full Mac quick suite not run.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-target-420.json",
         "docs/agent-handoffs/pulse-integration.md"
       ]
@@ -235,9 +247,10 @@
       ]
     },
     "documentation": {
-      "status": "pass",
-      "note": "Both guides match the 4.2.0 release plan. The generated feed changes only the four PULSE targets. Site check passed.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "docs/pulse.md",
         "docs/ru/pulse.md",
         "site/docs.json",
@@ -245,9 +258,10 @@
       ]
     },
     "publishing": {
-      "status": "pass",
-      "note": "Published from main. The four PULSE roadmap entries target the upcoming 4.2.0 release. Studio reads local captures through the host.",
+      "status": "not_run",
+      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
       "evidence": [
+        "docs/agent-handoffs/pulse-5.md",
         "docs/agent-handoffs/pulse-integration.md",
         "docs/devlog/entries/2026-12-15-agents-pulse-studio.json",
         "docs/devlog/entries/2026-12-15-agents-pulse-route.json"
@@ -275,7 +289,5 @@
       "studio.ops"
     ]
   },
-  "test_reports": [
-    "docs/evidence/pulse-target-420.json"
-  ]
+  "test_reports": []
 }
