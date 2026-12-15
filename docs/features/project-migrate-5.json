@@ -42,7 +42,12 @@
     "docs/agent-handoffs/studio-5-acceptance.md",
     "docs/evidence/studio-5-acceptance.json",
     "docs/evidence/studio-5-acceptance.log.txt",
-    "apps/studio-web/src/panels/generated/ProjectPanel.tsx"
+    "apps/studio-web/src/panels/generated/ProjectPanel.tsx",
+    "docs/devlog/entries/2026-12-16-studio-project-migration.json",
+    "docs/devlog/media/2026-12-16-studio-project-migration/review.png",
+    "docs/devlog/media/2026-12-16-studio-project-migration/conflict.png",
+    "docs/devlog/media/2026-12-16-studio-project-migration/confirm.png",
+    "docs/devlog/live/entries/2026-12-16.json"
   ],
   "traits": {
     "editable": false,
