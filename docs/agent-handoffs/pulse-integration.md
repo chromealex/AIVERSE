@@ -95,3 +95,5 @@ Plan: client and engine/pulse for recorded orbit camera poses, tools/pulse for v
 apps/studio-web for the read-only profiler and apps/studio-native for the operation allowlist.
 Verify two real routes, matched coverage and a deliberate mismatch, plus a native capture and site evidence.
 No simulation replay, game save change or release tag. The original delivery remains in progress.
+
+Plan 9327c49e500bf3be39835deff6c9940bbe2c00c6 updated docs/features/pulse.json, docs/devlog/systems.json and docs/devlog/live/site.json. Feed generation and diff checks passed, native checks pending. Next implement three workstreams.
