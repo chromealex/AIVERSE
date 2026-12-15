@@ -1,7 +1,8 @@
 # game-unused-gamestate-refs — initial handoff
 
 Branch `fix/game-unused-gamestate-refs`, base `main` at 9d23c4e3f2, main fc5d7d187c merged in. Code commits: 8149918a13, then
-the `.inc` tests and `showType`, then a26666e1cf (headless format).
+the `.inc` tests and `showType`, then a26666e1cf (headless format), then main cf491b0ead
+merged and f62180841d (E2.1-E2.3 leftovers).
 
 ## Problem
 
@@ -38,6 +39,22 @@ ninja stopped). A scan of the whole tree finds 69 such declarations: `engine/gam
 `World::resource<T>()` is not a pure accessor: it notes the resource in the access audit and makes a copy-on-write copy
 when the resource is shared. These functions therefore no longer note `GameState` in the access audit and no longer force
 a copy of it. Simulation state and results do not change: nothing read the reference.
+
+- E2.1-E2.3 (8ea25801cb, fc5d7d187c, cf491b0ead) left the same kind of leftovers with the raid, progression, direct-control
+  and encounter stores. gcc stops on them:
+
+  ```
+  engine/game/Raid.cpp:125:16: error: unused variable 'st' [-Werror=unused-variable]
+  engine/game/ServiceCustody.h:32:55: error: unused variable 'st' [-Werror=unused-variable]
+  ```
+
+  Locals that nothing reads (`RaidStore& st = *store(sim);` four times in `Raid.cpp`, one in `ProgressionApi.cpp`) are
+  deleted. Where the declaration is a guard, `if (auto* st = t->store(s))`, the guard stays and only the name goes:
+  `if (t->store(s))` (`ServiceCustody.h` three times, `ServiceCustody.inc`, `engine/view/game/GameView.cpp`). Unused
+  parameters lose their names (`DirectControl::respawnAndAdopt`, `DirectControl::adoptSquad`, `Encounters::discover`,
+  `playerArg` in `RaidApi.cpp`), so no signature or caller changes.
+- A local clang-cl `-fsyntax-only` pass over the 327 game, view, client, headless, editor core, games and test units with
+  `-Wunused-variable -Wunused-parameter -Wunused-but-set-variable` reports none of these after the change.
 
 ## Test
 

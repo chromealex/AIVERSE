@@ -4,6 +4,7 @@
   "owner": "ecs",
   "changed_paths": [
     "engine/game",
+    "engine/view/game/GameView.cpp",
     "apps/client/ClientActions.cpp",
     "apps/client/ClientGamepadHost.cpp",
     "apps/editor/core/Workspace.cpp",
