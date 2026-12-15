@@ -7899,7 +7899,7 @@
         },
         {
           "id": "gpu-twins-webgpu",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.0.0",
           "title": "GPU-двойники проверяются и на WebGPU",
           "titleEn": "GPU twins also checked on WebGPU",
