@@ -5855,8 +5855,8 @@
           "target": "5.0.0",
           "title": "PULSE. Восстановление записи после сбоя",
           "titleEn": "PULSE. Capture recovery after a crash",
-          "text": "Сохранение недавних кадров при аварийном завершении игры. В браузере запись можно завершить до закрытия вкладки.",
-          "textEn": "Recover recent frames after an abnormal game exit. Finish a browser capture before the tab closes."
+          "text": "Фоновая запись сохраняет недавние кадры при сбое игры. Первая контрольная точка создаётся после первого завершённого интервала. В браузере запись можно завершить до закрытия вкладки.",
+          "textEn": "A background writer saves recent frames for crash recovery. The first checkpoint follows the first completed interval. Finish a browser capture before the tab closes."
         },
         {
           "id": "pulse-device-validation",

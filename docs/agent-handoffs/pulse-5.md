@@ -410,3 +410,14 @@ The feature's strict validation including Git evidence passed. Repository
 with 205 on the base, no new errors. The removed issue was PULSE.
 No release tag or device benchmark reference change. Site workflow to check
 after the 5.0.0 main squash.
+
+## Linux recovery checkpoint regression
+
+CI run 49663552458, Linux x64 GCC job 152968418917 on
+d22de2c3a6e00e4f4e1d817e99d4fdf1d6eabc13 failed pulse_recovery at
+tests/pulse/recovery.cpp:55 (1.13 s, one failure in 998). The first
+checkpoint may be dropped when the worker takes its lock on startup.
+No later interval is submitted while this check waits. Reproduce the
+schedule and synchronize initialization in apps/client/ClientPulseRecovery.h.
+Keep the client nonblocking during frame offers, preserve the original
+assertion and timeout and test draining an immediate shutdown.

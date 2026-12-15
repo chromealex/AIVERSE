@@ -313,8 +313,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "59a3b363aa on the 5.0.0 line passed 19/19 Release and 17/17 Debug PULSE tests. Mac quick passed 980, skipped seven, zero failures. Source export, runtime flags, layers, catalog, Studio and MCP passed. Hosted subsets on c48d6973d8.",
+      "status": "fail",
+      "note": "Linux x64 GCC job 152968418917 failed the first-checkpoint assertion. Recheck writer startup, immediate shutdown and live recovery before closing this regression.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-5-main-export.json",
