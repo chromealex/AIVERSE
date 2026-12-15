@@ -3112,7 +3112,7 @@
         },
         {
           "id": "liqua-shallow-water",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.0.0",
           "title": "Динамическая вода на поле высот (мелкая вода)",
           "titleEn": "Dynamic heightfield water (shallow water)",

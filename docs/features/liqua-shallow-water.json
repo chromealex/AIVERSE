@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "id": "liqua-shallow-water",
+  "owner": "liqua",
+  "changed_paths": [
+    "docs/agent-handoffs/liqua-shallow-water.md",
+    "docs/agent-handoffs/native-ecs-persistence.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/liqua.md",
+    "docs/devlog/systems.json",
+    "docs/features/liqua-shallow-water.json",
+    "docs/liqua.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/fluid/GpuLiquaFlood.h",
+    "engine/fluid/LiquaFlood.h",
+    "skills/world/aiverse-liqua/SKILL.md",
+    "tests/fluid/liqua_nereid_test.cpp",
+    "tests/render/compute_gpu_liqua_fixture.h",
+    "tests/render/compute_gpu_liqua_flood_fixture.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "F18: bounded two-way exchange with the existing NEREID flood reservoir. Pending verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
