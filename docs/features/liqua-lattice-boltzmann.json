@@ -38,11 +38,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Closed D3Q19 BGK flow and stationary obstacle reflection, bounded F13 stage.",
-      "evidence": [
-        "docs/evidence/liqua-studio-f15-mac.json"
-      ]
+      "status": "not_run",
+      "note": "F16 conservative passive smoke on D3Q19 under verification.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

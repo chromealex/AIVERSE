@@ -46,3 +46,11 @@ Native `apps/studio-native/tests/StudioLiquaTests.cpp` verified the Liquids pane
 advertises read-only lattice preview and repeated real probes before and after
 a map save/reopen, with stable results and unchanged revision. See `docs/evidence/liqua-studio-f15-mac.json`.
 The full GUI and non-Metal device suites were not run.
+
+### F16 plan · 2026-12-16
+
+Start at 2a4f8f62d1397d9d982032f90a3256c12d029178. F15 native Studio passed.
+Strict readiness still reports existing roadmap mismatches and incomplete
+compute-gpu-twins checks. Add an optional passive smoke scalar transported by
+the D3Q19 velocity, wall containment, conserved mass, persistence and device
+parity. Leave AETHER gas ownership unchanged. No rendering. Tests pending.
