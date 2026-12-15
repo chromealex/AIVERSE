@@ -1,5 +1,7 @@
-#include <aiverselib/modeling/Modeling.h>
+#include "FurBuild.h"
+#include <aiverselib/modeling/Generators.h>
 #include <aiverselib/modeling/Inspector.h>
+#include <aiverselib/modeling/Joints.h>
 #include "engine/render/AnimationGraph.h"
 #include "engine/render/Subsurface.h"
 #include <algorithm>
@@ -100,7 +102,7 @@ Json emptyDocument() {
 }
 Json catalog() {
     Json out = Json::parse(
-        R"({"version":1,"geometry":["box","bevelBox","sphere","cylinder","cone","lathe","extrude","sweep","loft","cable","mesh","boolean","volumeCsg","ref","text","svg","outline"],"volumeFields":["sphere","box","cylinder","densityTexture","noise","union","subtract","intersect","roundedBox","capsule","torus","cone","ellipsoid","plane","mesh","smoothUnion","smoothSubtract","smoothIntersect","shell","offset"],"volumeFieldFrame":["rotation","mirror","repeat","twist","bend"],"modifiers":["bevel","smoothSubdivision","transform","uvAtlas","mirror","array","subdivide","simplify","normals","uv","weld","smooth","displace","solidify","decimate","remesh","extrude","unwrap"],"selection":["normal","angle","min","max"],"instance":["part","parameters","material","materials","pattern"],"lod":["levels","ratio","error","maxPixels"],"curve":["polyline","catmullRom","bezier","circle","rect"],"pattern":["linear","radial"],"boolean":["union","subtract","intersect"],"uv":["box","planar","cylindrical"],"edit":["put","remove","parameters","graph","replace"],"collections":["nodes","materials","clips","skins","parts"],"limits":{"nodes":512,"vertices":500000,"indices":1500000,"keys":100000,"history":32},"conventions":{"up":"Y","forward":"+Z","rotation":"quaternion xyzw","units":"metres","rig":"existing AnimationGraph format"},"notes":["subdivide is linear triangle subdivision","simplify is vertex clustering; inspect topology after use","bevelBox rounds a box; bevel chamfers all noncoplanar edges of convex closed meshes","UV projections can overlap; uvAtlas uses a separate nonoverlapping chart per triangle","CSG requires closed, consistently wound input; coplanar tolerance 0.00001","Motion Matching selects existing frames; it does not generate clips"]})");
+        R"({"version":1,"geometry":["box","bevelBox","sphere","cylinder","cone","lathe","extrude","sweep","loft","cable","mesh","boolean","volumeCsg","ref","text","svg","outline","boxes","skeleton","foliage"],"volumeFields":["sphere","box","cylinder","densityTexture","noise","union","subtract","intersect","roundedBox","capsule","torus","cone","ellipsoid","plane","mesh","smoothUnion","smoothSubtract","smoothIntersect","shell","offset"],"volumeFieldFrame":["rotation","mirror","repeat","twist","bend"],"modifiers":["bevel","bevelEdges","fillet","symmetrize","reflect","smoothSubdivision","transform","uvAtlas","mirror","array","subdivide","simplify","normals","uv","weld","smooth","displace","solidify","decimate","remesh","extrude","unwrap","sculpt"],"selection":["normal","angle","min","max"],"instance":["part","parameters","material","materials","pattern"],"lod":["levels","ratio","error","maxPixels"],"curve":["polyline","catmullRom","bezier","circle","rect"],"curveOptions":["closed","samples","round","radius","size","angle","center","resample","axisEnds","offset"],"snap":["vertex","edge","face","grid"],"pattern":["linear","radial","curve"],"boolean":["union","subtract","intersect"],"uv":["box","planar","cylindrical"],"edit":["put","remove","parameters","graph","replace"],"collections":["nodes","materials","clips","skins","parts"],"limits":{"nodes":512,"vertices":500000,"indices":1500000,"keys":100000,"history":32},"conventions":{"up":"Y","forward":"+Z","rotation":"quaternion xyzw","units":"metres","rig":"existing AnimationGraph format"},"notes":["subdivide is linear triangle subdivision","simplify is vertex clustering; inspect topology after use","bevelBox rounds a box; bevel chamfers all noncoplanar edges of convex closed meshes","UV projections can overlap; uvAtlas uses a separate nonoverlapping chart per triangle","CSG requires closed, consistently wound input; coplanar tolerance 0.00001","Motion Matching selects existing frames; it does not generate clips"]})");
     // Built-in parts (stage M3): id, description and default parameters; documents may add their own under "parts".
     auto parts = Json::array();
     const Json library = builtinParts();
@@ -112,9 +114,13 @@ Json catalog() {
         parts.push(entry);
     }
     out.set("parts", parts);
+    out.set("generators", generatorCatalog()["kinds"]);   // Generators.cpp
     auto presets = Json::array();
     for (auto &[k, v] : materialPresets().members()) presets.push(Json::string(k));
     out.set("materialPresets", presets);
+    out.set("textureBake", textureBakeCatalog());
+    out.set("joints", jointCatalog());   // Joints.cpp
+    out.set("fur", Json::parse(R"({"key":"fur","style":["short","natural","spotted","wavy"],"lay":[0,3],"fade":[-1,1],"softness":[0,1],"clump":[0,1],"guard":[0,1],"lockWidth":[0,1],"splitTips":[false,true],"occlusion":[0,1],"shadowDiffusion":[0,1],"exposure":[-2,2],"taper":[-0.95,0.95],"size":[64,128,256,512],"tufts":[0,2048],"density":[0,1],"comb":[-1,1],"relief":[0,1],"variation":[0,1],"length":[0.0001,1],"radius":"0.00001..length/2","seed":[0,1000000],"columns":"8..size/2","rows":"2..size/4","flow":["v","-v","u","-u"],"repeat":[0.125,32],"along":[0.125,32],"select":"tufts only"})"));
     return out;
 }
 Json edit(const Json &doc, const Json &commands) {
@@ -171,7 +177,7 @@ Json edit(const Json &doc, const Json &commands) {
 Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *cache) {
     require(input.isObject() && input.getInt("version") == 1, "unsupported document version");
     require(input.dump(-1).size() <= 16 * 1024 * 1024, "document exceeds 16 MiB");
-    auto doc = evaluateDocument(expandParts(input));
+    auto doc = applyJoints(evaluateDocument(expandParts(input)));   // Joints.cpp: joint values -> node transforms
     require(doc["nodes"].isArray() && doc["nodes"].size() <= 512, "nodes must be array of at most 512 entries");
     auto m = std::make_unique<Model>();
     m->path = "authoring";
@@ -250,11 +256,15 @@ Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *c
         }
     }
     std::map<std::string, Mesh> built;
+    FurBuild fur;
     size_t generatedVertices = 0;
     for (size_t i = 0; i < m->nodes.size(); ++i) {
         if (cancel && cancel->load())
             throw std::runtime_error("build cancelled");
         auto &j = doc["nodes"][i];
+        if (j.has("fur"))
+            require(j.has("geometry") && !j.getBool("construction") && !j.has("skin") && !j.has("bake"),
+                    "fur requires visible rigid geometry without a separate bake");
         if (!j.has("geometry"))
             continue;
         auto g = j["geometry"];
@@ -322,6 +332,28 @@ Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *c
         require(materials.count(mat), "unknown material '" + mat + "'");
         Primitive p;
         p.material = materials.at(mat);
+        if (g.has("colors") && !j.has("fur")) {
+            Material painted = m->materials[size_t(p.material)];
+            painted.vertexColors = true;
+            painted.name += ".painted." + m->nodes[i].name;
+            p.material = int(m->materials.size());
+            m->materials.push_back(std::move(painted));
+        }
+        const auto surfaceVertices = uint32_t(mesh.vertices.size());
+        const auto surfaceIndices = uint32_t(mesh.indices.size());
+        uint32_t tufts = 0;
+        if (j.has("fur")) {
+            p.material = furMaterial(*m, p.material, j["fur"], fur, cancel);
+            tufts = appendFurTufts(mesh, j["fur"]);
+            require(m->vertices.size() + mesh.vertices.size() <= 500000 && m->indices.size() + mesh.indices.size() <= 1500000,
+                    "model geometry budget exceeded by fur");
+            auto info = Json::object();
+            info.set("node", j["id"]);
+            info.set("tufts", Json::number(int64_t(tufts)));
+            info.set("extraTriangles", Json::number(int64_t((mesh.indices.size() - surfaceIndices) / 3)));
+            info.set("baseTex", Json::number(int64_t(m->materials[size_t(p.material)].baseTex)));
+            fur.reports.push(info);
+        }
         p.firstVertex = uint32_t(m->vertices.size());
         p.vertexCount = uint32_t(mesh.vertices.size());
         p.firstIndex = uint32_t(m->indices.size());
@@ -337,7 +369,9 @@ Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *c
         m->meshes.push_back(md);
         // LOD chain (stage M4): document "lod":{"levels":[{"ratio","error","maxPixels"},...]} decimates every visible
         // node (opt out with "lod":false on the node) into coarser meshes that runtime LOD selection and GLB export use.
-        if (doc["lod"].isObject() && !(j.has("lod") && !j.getBool("lod", true)) && !j.has("skin")) {
+        if (tufts && j.getBool("lod", true)) {
+            addFurLods(*m, tufts, (p.vertexCount - surfaceVertices) / tufts, surfaceIndices);
+        } else if (doc["lod"].isObject() && !(j.has("lod") && !j.getBool("lod", true)) && !j.has("skin")) {
             const auto &levels = doc["lod"]["levels"];
             require(levels.isArray() && levels.size() >= 1 && levels.size() <= 4, "lod levels must list 1..4 levels");
             const int owner = int(m->meshes.size()) - 1;
@@ -545,6 +579,8 @@ Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *c
     }
     if (degenerates)
         warnings.push(Json::string(std::to_string(degenerates) + " degenerate triangles"));
+    // Texture baking (TextureBake.cpp): nodes with a "bake" key get baked maps in a material copy.
+    const Json textureBakes = applyTextureBakes(*m, doc, built, cancel);
     Json report = Json::object();
     report.set("bounds", bounds);
     report.set("degenerateTriangles", Json::number(int64_t(degenerates)));
@@ -554,6 +590,8 @@ Build build(const Json &input, const std::atomic<bool> *cancel, GeometryCache *c
     report.set("triangles", Json::number(int64_t(m->indices.size() / 3)));
     report.set("nodes", Json::number(int64_t(m->nodes.size())));
     report.set("clips", Json::number(int64_t(m->clips.size())));
+    if (textureBakes.size()) report.set("textureBakes", textureBakes);
+    if (fur.reports.size()) report.set("fur", fur.reports);
     report.set("warnings", warnings);
     report.set("ok", Json::fromBool(true));
     return {std::move(m), report};

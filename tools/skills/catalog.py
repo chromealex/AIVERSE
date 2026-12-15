@@ -27,7 +27,9 @@ ALIASES = {
  'aiverse-persistent-world':'persistence wal checkpoint recovery backup world fork сохранение восстановление',
  'aiverse-region-lifecycle':'region world streaming ledger ecs tombstone journal change tracking undo log dirty-only ownership diagnostics delta revision rollback hot cold регион стриминг сущность журнал simulation LOD decision cadence simulation budget',
  'aiverse-noise':'noise worley tileable gradient fbm fractal turbulence ridged derivatives billow vector domain warp curl jacobian simplex skew lattice batch aos soa sampling simd sse2 avx2 neon',
+ 'aiverse-pulse':'pulse profiling profiler stutters hitch hotspots fps slow frames тормозит фризы просадки кадров профилирование профайлер',
  'aiverse-compute-profiler':'compute profiler gpu twin cpu gpu switch auto policy load twin bench profiler compute device профайлер переключение',
+ 'aiverse-device-telemetry':'telemetry device crash crashes stack fps p95 memory thermal heat throttling players phones opt-in consent server телеметрия падения нагрев троттлинг',
  'aiverse-world-processes':'world processes deterministic ecs world systems mechanics universal processes игровые мир процессы экосистем общие механики',
  'aiverse-echo':'echo acoustics hearing sound portal zone acoustic npc ear noise звук слышимость шум акустика порталы зоны',
  'aiverse-fracture':'fracture structural support collapse bond breaking destruction damage разрушение обрушение опоры балки связи',
@@ -113,7 +115,9 @@ WORKFLOWS=[
  ('aiverse-physical-sky','Configure native map sky, daylight, volumetric clouds and sun with PRISMA','docs/physical-sky.md'),
  ('aiverse-graph-authoring','Shared Studio graph canvas and domain adapters without duplicate graph execution','docs/agents/graph-framework.md'),
  ('aiverse-new-feature','Plan, implement and verify feature evidence and integration readiness','docs/agents/feature-contract.md'),
+ ('aiverse-pulse','Diagnose frame time by map location, direction and events in PULSE or renderbench traces','docs/pulse.md'),
  ('aiverse-compute-profiler','Compute profiler and runtime CPU/GPU twin selection: Studio window, MCP tool, wiring a call site','docs/compute-gpu.md'),
+ ('aiverse-device-telemetry','Opt-in device telemetry: frame pacing, memory, crashes, heat from players; collection server, Studio window, MCP','docs/device-telemetry.md'),
  ('aiverse-mcp-coverage','Audit real MCP tools/list, GUI-only restrictions and verified capability calls','docs/agents/mcp-coverage.md'),
  ('aiverse-warcraft3-import','Import licensed Warcraft III map archives and assets using the bounded MPQ/Studio pipeline','docs/warcraft3-import.md'),
  ('aiverse-gpu-batching','Profile renderer instance/material batching, Metal GPU counters and A/B capture parity','docs/geometry-performance.md'),
@@ -121,6 +125,7 @@ WORKFLOWS=[
  ('aiverse-lens-native','LENS native multi-camera scheduling, prepared-frame replay and GPU capture ownership','docs/camera-system.md'),
 
  ('aiverse-scene-entities','Native scene entity and component MCP authoring with stable light identity','docs/studio-light-entities.md'),
+ ('aiverse-collab','Collaborative Studio editing: host/join a session, presence, own undo for agents through collab_* MCP tools','docs/collab.md'),
  ('aiverse-packages','Optional content from the AIVERSE-PACKAGES catalog: search, install into projects, lock, verify, publish by PR','docs/packages.md'),
  ('aiverse-lighting','Light entity authoring, probe GI and Luma through native MCP and shared runtime','docs/dynamic-gi.md'),
  ('studio-ui','HTML5 Studio editor windows with shared UI v1 components, typed native bridge and visual QA','docs/studio-design-system.md'),
@@ -141,7 +146,9 @@ WORKFLOWS=[
  ('aiverse-animation-ecs','Legacy C++ presentation ECS animation API and fixed-point root-motion handoff','engine/animation/EcsAnimationSystems.h'),
  ('aiverse-view','Genre-independent scene View: appearance, layers, visibility, packets and rendering adapters','docs/view.md'),
  ('aiverse-game-screens','Game screens and HUD with RmlUi and Lua, validation, phone previews','docs/ui-scripting.md'),
+ ('aiverse-ui-constructor','Choose an interface style, compare ten numbered sprite sheets and save the selected recipe','tools/art2d/UiSprites.h'),
  ('aiverse-release-build','Platform packaging: branding, toolchains, size estimate, build and status','docs/overview.md'),
+ ('aiverse-cloud-build','Cloud build on GitHub Actions in the game\'s own repository: setup, signing secrets, start, progress, download','docs/cloud-build.md'),
  ('aiverse-markup-bridge','MARKUP Send to Agent from a Debug build via the Agent Bridge on the user\'s computer: network limits, start, pairing, feedback, LivePatch proposals, accept/rollback, wake-up, troubleshooting','docs/agent-bridge.md'),
  ('aiverse-port-game','Port Unity or Godot projects: scan, import, resolve report items, verify','docs/engine-import.md'),
  ('aiverse-agent-branch','Agent branch and worktree workflow: merge main, area, builds, commits','AGENTS.md'),
@@ -154,11 +161,18 @@ WORKFLOWS=[
  ('aiverse-assets-import','Models, textures, sounds and animations: import, view blocks, Spine, Unity animation','docs/models.md'),
  ('aiverse-shader-graph','Shader Graph materials, post effects, particles and baked lighting with phone cost','docs/shader-graph.md'),
  ('aiverse-localization','Lang keys, translations, consistency checks, fonts and long strings on phones','engine/i18n/README.md'),
+ ('aiverse-video','Video textures, in-world screens and clips with synced sound, CPU frame reading, MP4/MOV tools','docs/video.md'),
+ ('aiverse-splats','Scenes from scans: Gaussian splat import (.ply/.splat/.spz/.aspl), .aspl conversion, preview, map placement, chunked GPU draw','docs/splats.md'),
  ('aiverse-audio','audio.json sounds, buses, music and event bindings, verified by recording the mix','docs/game-format.md'),
  ('aiverse-visual-qa','Screenshot checks: editor, headless Xvfb, before/after, phone profiles, quality levels','AGENTS.md'),
  ('aiverse-mobile-perf','Phone budgets: frame and tick, post effects, LOD, lighting, Lua and simulation cost','docs/lua-coverage.md'),
  ('aiverse-online-battles','Online PvP and PvE: rollback, tick rate, simulated mobile links, reconnect','docs/battle-net.md'),
  ('aiverse-lockstep','Lockstep multiplayer module: deterministic numeric mode, rollback session, replays, desync reports and diff','docs/lockstep.md'),
+ ('aiverse-online-backend','Ready online backend: accounts, cloud saves with the numeric-mode mark, leaderboards, matchmaking with battle tickets, parties with voice rooms; reference server, engine and Lua client','docs/online-backend.md'),
+ ('aiverse-speech','Talking characters and screen reader: VOCE voices, Lua sound.say, captions, lip sync, baked external voices (Piper / cloud TTS)','docs/speech.md'),
+ ('aiverse-voice-chat','Voice chat in multiplayer: team / all / proximity voice, push-to-talk, mute and block, noise suppression, party relay, Lua voice.*','docs/voice-chat.md'),
+ ('aiverse-mods','Player mods: game.json policy, signed (trusted) and sandboxed mods, author tool, load order, conflicts, protected builds','docs/mods.md'),
+ ('aiverse-time-travel','Time-travel debugger: rewind a replay to any tick, ECS state with component values, first divergent tick and component, restore checks','docs/time-travel.md'),
  ('aiverse-determinism-triage','Checksum mismatches: first differing tick and field, causes, fix and proof','docs/native-toolkit.md'),
  ('aiverse-playtest','Agent playtest: bots play the game and report crashes, stuck objects, dead ends, frozen worlds, nondeterminism and balance with frames and replays','docs/playtest.md'),
  ('aiverse-devlog','Website development log: devlog entries with real engine screenshots, system covers and the main-page showcase','tools/site/build.py'),
@@ -169,6 +183,7 @@ WORKFLOWS=[
  ('aiverse-capability-request','Prepare and submit consented, minimal missing-capability requests to AIVERSE GitHub Issues','tools/feedback/capability_request.py'),
  ('aiverse-terrain','Terrain levels, heightfield, sub-cell detail, materials and heightmaps through MCP','docs/terrain.md'),
  ('aiverse-terra-first','TerraWeave-first world capability selection for every new game; custom only for verified gaps','skills/workflow/aiverse-terra-first/SKILL.md'),
+ ('aiverse-genesis-world','GENESIS Studio plugin: populate a planet with evolved trees, grazers and predators from a designer brief via the genesis_world MCP tool, then bake GLB','skills/world/aiverse-genesis-world/SKILL.md'),
  ('aiverse-terra-vegetation','Native Arbor trees, dense grass patches, rocks, PBR and LOD authoring','skills/world/aiverse-terra-vegetation/SKILL.md'),
  ('aiverse-terraweave-caverns','Deterministic underground chambers, tunnels, cave meshes and planetary portals','engine/world/TerraWeaveCaverns.h'),
  ('aiverse-bridge-engineering','16 ARCHON constructive bridge schemes x 5 material systems, unified LOD0-3 / STRATA GLB, RoadView spline bridges and NEREID pier/pontoon water integration','engine/systems/BridgeGenerator.h'),
@@ -181,6 +196,8 @@ WORKFLOWS=[
  ('aiverse-city-economy','City-game commerce, careers and the top-down hero arsenal','docs/commerce.md'),
  ('aiverse-projectile-programs','Ordered projectile flight programs: pierce, split, ricochet, arcs for RTS and FPS','docs/projectile-programs.md'),
  ('aiverse-cloth','Optional XPBD visual cloth: CPU/GPU solver, render, pins, colliders, wind, LOD','docs/cloth.md'),
+ ('aiverse-shatter','SHATTER full destructibility: Voronoi fracture at the hit point, load through columns and slabs, collapse, deterministic debris','docs/agents/destruction.md'),
+ ('aiverse-liqua','LIQUA volumetric particle liquids: water in vessels, jets, oil, honey, mud, lava; bodies, buoyancy, NEREID hand-over, surface rendering','docs/liqua.md'),
  ('aiverse-wind-masks','Hierarchical wind masks: shared mask library, per-class profiles, model sidecars, Arbor tree rigs, one GPU graph','docs/wind-masks.md'),
  ('aiverse-cables','Procedural cable geometry: power lines, ropes, wire bundles with sag','docs/cables.md'),
  ('aiverse-paint-layers','View Lua render-texture canvases and ground paint layers','docs/render-texture.md'),
@@ -194,6 +211,7 @@ WORKFLOWS=[
  ('aiverse-macro','MACRO custom surface graphs, metric relief, MCP authoring, procedural grains, per-view LOD and budgets','docs/macro.md'),
  ('aiverse-strata','STRATA virtual geometry CPU authoring, MCP analysis, native routing and GPU verification','docs/strata.md'),
  ('aiverse-texture-rhi','Native texture dimensions, virtual pages, mip streaming, backend sampling and GPU acceptance','docs/texture-rhi.md'),
+ ('aiverse-webgpu','Web builds on WebGPU with WebGL2 fallback: WGSL shader pack recording and freshness, backend choice, browser GPU twins and pass timers','docs/webgpu.md'),
  ('aiverse-skill-authoring','Add or change a repository skill with its code, registration, catalog and audit','tools/skills/audit.py'),
  ('aiverse-publish-builds','Editor packages for Windows and macOS on the builds branch (MAIN only)','tools/release/publish_builds.py'),
  ('aiverse-driving','Top-down hero at the wheel: rules driving, handling table, steering wheels, decks, autopilot','docs/driving.md'),
@@ -238,11 +256,18 @@ WORKFLOW_ALIASES={
  'aiverse-assets-import':'asset model models texture import animation spine gltf ассет модел текстур импорт анимац',
  'aiverse-shader-graph':'shader graph lightmap bake probe gi шейдер граф запекан лайтмап',
  'aiverse-localization':'localization translation language lang i18n локализац перевод язык',
+ 'aiverse-video':'video mp4 mov movie clip cutscene screen texture playback frames record recording webcam видео ролик экран кадр запис клип',
+ 'aiverse-splats':'splat splats gaussian splatting 3dgs scan scanned photogrammetry ply spz aspl point cloud real place room скан сплат гауссов сканирование фотограмметрия облако точек',
  'aiverse-audio':'audio sound music sfx voice звук музык озвучк',
  'aiverse-visual-qa':'screenshot visual qa xvfb compare скриншот снимок визуальн проверк',
  'aiverse-mobile-perf':'performance perf fps phone mobile budget lod производительн фпс телефон мобильн бюджет',
  'aiverse-online-battles':'online network pvp pve rollback netcode multiplayer онлайн сеть мультиплеер откат',
+ 'aiverse-mods':'mods modding mod игроков игрокам модов player mods modpack workshop user generated content ugc signature trusted sandbox load order conflict overlay моды мод моддинг игроки подпись песочница порядок конфликт',
+ 'aiverse-speech':'озвуч озвучить персонаж говорить speech tts text-to-speech talking npc dialogue line narrator narration screen reader blind accessibility lip sync lipsync viseme subtitles captions piper baked voice синтез речи говорящ реплик диалог диктор чтец экрана слепых незрячих доступност губ субтитр',
+ 'aiverse-voice-chat':'voice chat microphone push-to-talk ptt opus mute block proximity positional team party relay noise suppression голосовой чат голос микрофон рация пати шумоподавление',
  'aiverse-lockstep':'lockstep multiplayer deterministic replay checksum desync rollback numeric mode fixed point детерминизм реплей рассинхрон чексумма мультиплеер',
+ 'aiverse-online-backend':'online backend party parties group friends squad invite code party voice server accounts login guest password cloud save saves leaderboard leaderboards matchmaking queue ticket rating elo backend аккаунт вход логин гость облачн сохранен сейв лидерборд таблица рекордов матчмейкинг очередь билет рейтинг бэкенд сервер группа пати друзья отряд код приглашения',
+ 'aiverse-time-travel':'time travel debugger rewind replay seek tick scrub state inspect divergence desync first tick component trace restore snapshot перемотка отладчик реплей тик состояние рассинхрон расхождение',
  'aiverse-determinism-triage':'determinism desync checksum mismatch детерминизм рассинхрон контрольн сумм',
  'aiverse-playtest':'playtest autoplay bots play test crash stuck dead end softlock freeze qa report frames replay balance плейтест автоплейтест боты падени застрева тупик зависан отчёт кадр баланс',
  'aiverse-site-publish':'publish site website gh-pages pages roadmap deploy upload screenshots system page docs releases выложить залить сайт опубликовать роадмап дорожная карта скрины',
@@ -253,6 +278,7 @@ WORKFLOW_ALIASES={
  'aiverse-capability-request':'feature request missing capability feedback report engine gap github issue запрос фичи не хватает движок отправить пожелание',
  'aiverse-terrain':'terrain relief heightfield heightmap sculpt cliff detail splat рельеф высот скульпт обрыв ландшафт',
  'aiverse-terra-first':'new game create game world environment terra terraweave новый проект игра создать мир окружение терра',
+ 'aiverse-genesis-world':'genesis creature creatures fauna flora animal animals species predator grazer herbivore carnivore populate ecosystem evolution evolve planet alien wildlife monster beast существо существа фауна флора животное животные вид виды хищник травоядное заселить заселение экосистема эволюция планета инопланетный зверь',
  'aiverse-terra-vegetation':'terra trees grass rocks vegetation foliage arbor density lod pbr терра деревья трава камни валуны растительность лес',
  'aiverse-terraweave':'terraweave terra weave terrain foliage forest arbor flora horizon hlod canopy biome tree generation seam near far генерация лес деревья биомы ландшафт',
  'aiverse-water':'water river strait sea shore beach cliff embankment вода река пролив море берег пляж набережн',
@@ -261,13 +287,15 @@ WORKFLOW_ALIASES={
  'aiverse-city-economy':'commerce business bank loan career rank perk arsenal weapon ammo money бизнес банк кредит карьер ранг оружие патрон деньг',
  'aiverse-projectile-programs':'projectile pierce split fork ricochet chain arc homing снаряд пробит рикошет разделен дуга самонавод',
  'aiverse-cloth':'cloth flag cape curtain sail xpbd ткань флаг плащ занавес парус',
+ 'aiverse-shatter':'shatter destruction destructible break breakable voronoi fracture collapse demolition column slab load debris rubble explosion разрушение разрушаемость обрушение колонна плита нагрузка обломки взрыв',
+ 'aiverse-liqua':'liquid fluid water vessel cup jet fountain pour splash lava mud honey oil sph pbf flip volumetric жидкость вода сосуд струя фонтан лава грязь мёд масло',
  'aiverse-wind-masks':'wind sway foliage tree branch mask vegetation ветер маска колыхание дерево ветка листва',
  'aiverse-cables':'cable cables wire power line rope трос провод кабель лэп',
  'aiverse-paint-layers':'render texture canvas paint trail mask decal холст рисован след маск',
  'aiverse-script-hud':'hud panel counter label binding entity action худ панел счётчик подпис кнопк',
  'aiverse-controls':'gamepad controller joystick swipe region controls геймпад джойстик свайп управлен',
  'aiverse-editor-extension':'editor window html5 studio dock panel lua hierarchy inspector details редактор окно иерарх инспектор preview viewport preview3d independent offscreen picking native camera sdk MCP session превью вьюпорт независимая камера выбор объект',
- 'aiverse-modeling':'modeling mesh model rig weights animation lod моделирован меш модел риг анимац',
+ 'aiverse-modeling':'modeling mesh model rig weights animation lod fur шерсть мех моделирован меш модел риг анимац',
  'aiverse-bunkerwars-skills':'bunker wars mushroom energy skills converter бункер скилл энерг конвертер',
  'aiverse-flow-economy-warfare':'total annihilation ta flow radar sonar jammer stealth submarine reclaim repair assist patrol nuke anti-nuke stockpile intercept wind tidal geothermal bomber self-destruct hpi радар сонар глушилк стелс подлодк разбор ремонт помощь патрул ядерк противоракет накоплен перехват ветер прилив геотерм бомбардировщ самоуничтож',
  'aiverse-voxel-game':'minecraft voxel block sandbox survival craft mining майнкрафт воксел блок песочниц выживан крафт шахт',
@@ -287,13 +315,16 @@ WORKFLOW_ALIASES={
  'aiverse-niagara-vfx':'niagara unreal vfx legacy compatibility ниягара анриал старая совместимость',
  'aiverse-spectrafx':'spectrafx spectra vfx particles particle graph effects visual ecs game genre gpu cpu spectrum спектрафх эффекты частицы граф универсальн',
  'aiverse-scene-entities':'scene entity component inspector hierarchy transform mcp сущность компоненты лампа свет',
+ 'aiverse-collab':'collaborative co-editing multiplayer editor session invite presence cursor together совместное редактирование вместе приглашение курсоры одновременно',
  'aiverse-lighting':'lighting light luma gi probes mcp освещение свет лампа пробы',
  'aiverse-prisma':'prisma postfx postprocess post-processing bloom hdr exposure tonemap lut grade depth of field motion blur taa ssr volume screen-space постобработка постэффект призма камера',
  'aiverse-animation-ecs':'animation ecs clip montage retarget budget fixed root motion animation system анимация бюджет корневая',
  'aiverse-motionweave':'motionweave animation rig retarget pose workers scheduler shared universal анимация риг потоки montage notify root motion warp warping ragdoll inertialization crowd facial viseme монтаж ретаргет рэгдолл варпинг лицо',
  'aiverse-view':'view scene appearance packet visibility frustum layers universal genre independent отображение сцена видимость',
  'aiverse-game-screens':'ui screen menu hud shop rml интерфейс экран меню худ магазин',
+ 'aiverse-ui-constructor':'ui constructor sprite sprites kit palette modern flat illustrated styles compare variants конструктор интерфейс спрайт палитр стили стиль вариант выбрать кнопки рамки',
  'aiverse-release-build':'build release platform android ios web windows macos linux package сборк релиз платформ',
+ 'aiverse-cloud-build':'cloud build github actions ci remote ios without mac android windows signing secrets testflight облачн сборк облако без мака подпис',
  'aiverse-markup-bridge':'markup bug report screenshot send agent bridge pairing livepatch proposal debug lan wifi feedback разметк баг отчёт скриншот агент мост сопряжен отладк',
  'aiverse-port-game':'port import unity godot перенос импорт порт',
  'aiverse-agent-branch':'agent branch worktree commit merge агент ветк коммит',
@@ -324,6 +355,8 @@ def skill_path(skill):
 # Recipes that reuse existing engine owners, not independent CMake packages.
 SHARED_RECIPES = [
     ('aiverse-spatial','Generic integer spatial grids, hashes, BVH and trees','engine/spatial/Spatial.h','tools',[],[]),
+    ('aiverse-neural','SYNAPSE on-device neural networks: ONNX inference CPU + GPU twins, NeuralPolicy ECS, deterministic int8 path, neural locomotion, image upscale, training scripts','engine/neural/NeuralSession.h','tools',[],["neural","network","onnx","inference","policy","machine learning","imitation","train","quantize","upscale","locomotion","нейросеть","нейросети","обучение","политика"]),
+    ('aiverse-fog-of-war','Fog of war per project: mode, optional memory (ghosts of last seen objects, orders on them), six look presets and every look value via rules, Studio and MCP','engine/game/FogMemory.cpp','tools',[],["fog","fog of war","vision","memory","ghost","explored","preset","туман","туман войны","память","призрак"]),
     ('aiverse-nav','NAV pathfinding: best-first search, graphs, navmesh funnel, grid A*/HPA*/JPS/Theta*, LPA*/D* Lite, flow fields, ORCA, GPU twins','engine/nav/BestFirstSearch.h','tools',[],[]),
     ("aiverse-building-alien-civilization", "Alien Civilization setting: neutral building massing, architectural grammar, decorations, PBR material maps", "engine/assets/building-styles/alien-civilization.json", "presentation", ["aiverse-building-style"], ["building","architecture","alien-civilization","texture","PBR","facade","style","здание","сеттинг"]),
     ("aiverse-building-ancient-civilizations", "Ancient Civilizations portable building grammar, authored material PBR texture patterns and facade decorations", "engine/assets/building-styles/ancient-civilizations.json", "presentation", ["aiverse-building-style"], ["building","ancient-civilizations","architecture","facade","materials","PBR","surface","texture","сеттинг","здание"]),
@@ -340,7 +373,8 @@ SHARED_RECIPES = [
     ("aiverse-building-modules", "Runtime open/close/toggle with speed of building doors, gates, operable windows and sliding roof as deterministic ECS state with collision, navigation, saves, replay and gameplay/AI events", "engine/buildings/BuildingModuleRuntime.h", "simulation", ["aiverse-building-style"], ["building","door","gate","window","roof","open","close","toggle","runtime","дверь","ворота","окно","крыша","открыть","закрыть"]),
     ("aiverse-persistent-world", "Durable world ledger WAL, checkpoints, recovery, retention and backup forks", "engine/world/PersistentWorldSession.h", "simulation", [], ["persistence","wal","checkpoint","recovery","backup","world fork","сохранение","восстановление"]),
     ("aiverse-haptics", "Haptic feedback: gamepad rumble, phone and web vibration from physics contacts, vehicle telemetry, PHYSIS quakes, damage, shots and sim events; game.json haptics effects and rules, player strength/off in the InputFlow profile", "engine/platform/Haptics.h", "presentation", [], ["haptic","haptics","vibration","rumble","force feedback","vibrate","gamepad","controller","phone","taptic","вибрация","тактильные","отдача"]),
-    ("aiverse-region-lifecycle", "Shared deterministic region identity, atomic vehicle groups, ECS change journals, sparse undo transactions, admission and ownership diagnostics; authoritative decision LOD", "engine/world/RegionEntityLedger.h", "simulation", [], ["region","world","streaming","ledger","ecs","tombstone","journal","change tracking","undo log","dirty-only","ownership diagnostics","delta","revision","rollback","hot","cold","регион","стриминг","сущность","журнал","simulation LOD","decision cadence","hot warm cold","simulation budget","LOD симуляции"]),
+    ("aiverse-xr", "VR headsets and phone AR: XR controllers and hands through InputFlow, XR rig, grab and throw, teleport, in-world UI panels, AR planes/anchors/hit tests, recorded AR sessions, OpenXR and WebXR hosts", "engine/xr/XrRig.h", "presentation", [], ["xr","vr","ar","virtual reality","augmented reality","headset","openxr","webxr","quest","arcore","arkit","hand tracking","teleport","grab","виртуальная реальность","дополненная реальность","шлем"]),
+    ("aiverse-region-lifecycle", "Shared deterministic region identity, atomic vehicle groups, ECS change journals, sparse undo transactions, admission and ownership diagnostics; authoritative decision LOD", "engine/mechanics/world/RegionEntityLedger.h", "simulation", [], ["region","world","streaming","ledger","ecs","tombstone","journal","change tracking","undo log","dirty-only","ownership diagnostics","delta","revision","rollback","hot","cold","регион","стриминг","сущность","журнал","simulation LOD","decision cadence","hot warm cold","simulation budget","LOD симуляции"]),
 ]
 
 def generate():
@@ -476,10 +510,16 @@ def validate_intents(intents,by_id):
         if not i['phrases']:raise ValueError(f"intent {i['id']}: no phrases")
 
 def match_intents(query,intents=None):
-    """Intents whose phrase stems all start some word of the query (stems under 3 letters match whole words)."""
+    """Intents whose phrase stems all start some word of the query (stems under 3 letters match whole words); an
+    intent is skipped when one of its optional "exclude" phrases matches the same way."""
     words=re.findall(r'\w+',query.lower().replace('ё','е'))
     hits=[]
+    def has(phrase):
+        stems=phrase.lower().replace('ё','е').split()
+        return stems and all(any(w==t or (len(t)>=3 and w.startswith(t)) for w in words) for t in stems)
     for i in (load_intents() if intents is None else intents):
+        # "exclude": wordings that name something outside the engine (a stock exchange, a Discord bot), #443
+        if any(has(x) for x in i.get('exclude',[])):continue
         for phrase in i['phrases']:
             stems=phrase.lower().replace('ё','е').split()
             if stems and all(any(w==t or (len(t)>=3 and w.startswith(t)) for w in words) for t in stems):
@@ -536,6 +576,15 @@ def plan(entries,roots,side):
         selection=[{k:e.get(k) for k in ('id','side','runtime','target','dependencies','requiresOwner')} for e in choices],
         cmake=commands,nativeCmake=(["aiverse_native_use_meta(aiverse_native_GAME game_meta)"] if policies else [])+(["aiverse_native_use_meta(aiverse_native_GAME CLIENT)"] if 'meta-client' in order else []),serverModules=policies,clientFeatures=[entries[key]['package'] for key in original if entries[key]['domain']=='meta'] if side in ('client','both') else [])
 
+def short_summary(text,limit=110):
+    """First clause of a summary for the compact skill list (#443: a model picks from id + this line)."""
+    text=' '.join(text.split())
+    cut=len(text)
+    for sep in ('; ',': ',' (',' — ','. '):   # not ', ': lists such as "inventory, equipment and crafting" stay whole (#443)
+        at=text.find(sep,40)   # a very short first clause ("Deterministic bot policies") says too little
+        if 0<=at<cut:cut=at
+    text=text[:cut]
+    return text if len(text)<=limit else text[:limit-1].rstrip()+'…'
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command',choices=['generate','check','list','search','intent','plan'])
@@ -544,6 +593,7 @@ def main():
     parser.add_argument('--domain',choices=['all','meta','gameplay','workflow'],default='all')
     parser.add_argument('--side',choices=['both','client','server'],default='both')
     parser.add_argument('--json',action='store_true',help='machine envelope {"result"} / {"error"} for the editor and MCP')
+    parser.add_argument('--short',action='store_true',help='list: one "id: first clause of the summary" line per skill')
     args=parser.parse_args()
     try:
         expected=generate()
@@ -567,7 +617,10 @@ def main():
                 raise ValueError(f'stale skill catalog ({details}); run generate')
             validate_intents(load_intents(),entries)
             print(f'Validated {len(entries)} skills, {len(load_intents())} intents and isolated library mappings');return
-        if args.command=='list':result=[{k:e[k] for k in ('id','summary','side','runtime','target')} for e in entries.values() if args.domain=='all' or e['domain']==args.domain]
+        if args.command=='list':
+            listed=[e for e in entries.values() if args.domain=='all' or e['domain']==args.domain]
+            if args.short:result=[e['id']+': '+short_summary(e['summary']) for e in listed]
+            else:result=[{k:e[k] for k in ('id','summary','side','runtime','target')} for e in listed]
         elif args.command=='intent':
             result=[dict(intent=i['id'],**{k:i.get(k) for k in ('owner','use','webgl2','fallback','docs')},
                          skills=[{'id':key,'path':entries[key]['path']} for key in i['skills']]) for i in match_intents(args.query)]

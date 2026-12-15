@@ -7,6 +7,7 @@
 #include "apps/studio-native/StudioScene.h"
 #include "apps/studio-native/StudioLightBakeJob.h"
 #include "apps/studio-native/StudioGameSurface.h"
+#include "apps/studio-native/StudioTelemetry.h"
 #include "apps/studio-native/StudioMarkupReviewedDraft.h"
 #include "apps/studio-native/StudioMarkupFrameDelivery.h"
 #include "apps/studio-native/StudioMarkupAgentRequest.h"
@@ -196,6 +197,14 @@ public:
     void pan(double dx, double dy);
     void moveCamera(double right, double up, double forward);
     void focusSelection();
+    // Collaborative session (C5): publish this view, draw other participants, follow one participant's camera.
+    void pumpCollabPresence();
+    Json collabFollow(const Json& params);
+    std::chrono::steady_clock::time_point lastCollabPresence_{};
+    std::string collabPeersKey_;
+    uint32_t collabFollowActor_=0;
+    uint64_t collabFilesRevision_=0;
+    std::string collabFollowCamera_;
     void focusLiveSelection();
     void resetView();
     void frameAll();
@@ -242,6 +251,8 @@ public:
     void surfaceDetached(StudioSurface surface);
     void startGame(const StudioGameLaunch& plan);
     Json panelInventory_;
+    uint64_t uiAutomationRequest_=0; // editor_ui request counter
+    Json uiAutomationReport_;         // latest editor_ui outcome, filled by the owning WebView
     void stopGame();
     Json gameState(bool includeScriptErrors = false);
 
@@ -461,6 +472,7 @@ private:
     bool gamePostOverride_=false;
     std::shared_ptr<const Json> gamePostSnapshot_;
     std::unique_ptr<StudioGameSurface> game_;
+    StudioTelemetry deviceTelemetry_;   // Device Telemetry window: collection server reader (StudioTelemetry.h)
     struct GameMarkupPreview {
         std::string lease,id,text,png;
         StudioMarkupInspectorGate inspectGate{};

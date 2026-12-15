@@ -126,6 +126,12 @@ std::string MapDoc::cornersFileName() const {
     return "maps/" + stem + ".r16";
 }
 
+bool MapDoc::matchesSavedMap(const std::string& bytes) const {
+    if (!savedFileBaselineValid_ || path.empty() || dirty) return false;
+    const auto it=savedFileHashes_.find(std::filesystem::absolute(path).lexically_normal());
+    return it!=savedFileHashes_.end() && it->second==mapFileHash(bytes);
+}
+
 bool MapDoc::load(const std::string& file, std::string* err) {return loadImpl(file,err,true);}
 std::shared_ptr<const MapDoc> MapDoc::loadPreview(const std::filesystem::path& project,
                                                 const std::string& relativeMap,std::string* err){
@@ -193,6 +199,23 @@ bool MapDoc::loadImpl(const std::string& file, std::string* err,bool restoreHist
 }
 
 bool MapDoc::loadJson(const Json& j, std::string* err) {
+    MapData d;
+    if (!parseJson(j, d, err)) return false;
+    data = std::move(d);
+    dirty = false;
+    savedFileHashes_.clear();savedFileBaselineValid_=false;
+    ++revision;
+    undo_.clear(); redo_.clear();historyEpoch_=newHistoryEpoch();historyPersistenceWarning_.clear();
+    return true;
+}
+
+void MapDoc::replaceData(MapData&& d) {
+    if (compoundBefore_) throw std::runtime_error("Cannot replace the map inside an active compound edit");
+    data = std::move(d);
+    touched();
+}
+
+bool MapDoc::parseJson(const Json& j, MapData& out, std::string* err) {
     try {
         MapData d;
         d.worldSpace = j["colliders"].isArray() && j["spawns"].isArray();   // a world-space scene: kept verbatim
@@ -300,11 +323,7 @@ bool MapDoc::loadJson(const Json& j, std::string* err) {
         if (d.worldSpace) d.extra = j;
         if (!d.worldSpace && j["world"].isObject()) loadWorld(j["world"], d);
         ensureDocumentLightIds(d.extra,true);
-        data = std::move(d);
-        dirty = false;
-        savedFileHashes_.clear();savedFileBaselineValid_=false;
-        ++revision;
-        undo_.clear(); redo_.clear();historyEpoch_=newHistoryEpoch();historyPersistenceWarning_.clear();
+        out = std::move(d);
         return true;
     } catch (const std::exception& e) {
         if (err) *err = e.what();
@@ -312,7 +331,7 @@ bool MapDoc::loadJson(const Json& j, std::string* err) {
     }
 }
 
-Json MapDoc::toJson() const {
+Json MapDoc::toJson(bool withGrids) const {
     const auto& d = data;
     if(d.worldSpace)return d.extra;
     Json j = Json::object();
@@ -342,9 +361,9 @@ Json MapDoc::toJson() const {
     Json terrain = Json::object();
     Json rows = Json::array();
     bool flat = std::all_of(d.cells.begin(), d.cells.end(), [](char c) { return c == '.'; });
-    if (!flat) for (int y = 0; y < d.h; ++y) rows.push(Json::string(std::string(d.cells.begin() + y * d.w, d.cells.begin() + (y + 1) * d.w)));
-    terrain.set("rows", rows);
-    if (std::any_of(d.levels.begin(), d.levels.end(), [](int8_t v) { return v != 0; })) {
+    if (withGrids && !flat) for (int y = 0; y < d.h; ++y) rows.push(Json::string(std::string(d.cells.begin() + y * d.w, d.cells.begin() + (y + 1) * d.w)));
+    if (withGrids) terrain.set("rows", rows);
+    if (withGrids && std::any_of(d.levels.begin(), d.levels.end(), [](int8_t v) { return v != 0; })) {
         Json lv = Json::array();
         for (int y = 0; y < d.h; ++y) {
             std::string r(size_t(d.w), '0');
@@ -353,12 +372,13 @@ Json MapDoc::toJson() const {
         }
         terrain.set("levels", lv);
     }
-    if (std::any_of(d.heights.begin(), d.heights.end(), [](int16_t v) { return v != 0; })) {
+    if (withGrids && std::any_of(d.heights.begin(), d.heights.end(), [](int16_t v) { return v != 0; })) {
         Json hs = Json::array();
         for (auto v : d.heights) hs.push(Json::number(int64_t(v)));
         terrain.set("heights", hs);
     }
-    if (d.corners.size() > kInlineCornersMax) {
+    if (!withGrids) {
+    } else if (d.corners.size() > kInlineCornersMax) {
         terrain.set("cornersFile", Json::string(cornersFileName()));
         terrain.set("cornersBlob", Json::string(game::encodeCorners(d.corners)));
     } else if (!d.corners.empty()) {
@@ -366,7 +386,7 @@ Json MapDoc::toJson() const {
         for (auto v : d.corners) cs.push(Json::number(int64_t(v)));
         terrain.set("corners", cs);
     }
-    if (!d.detail.empty() && d.detailScale > 0) {
+    if (withGrids && !d.detail.empty() && d.detailScale > 0) {
         Json dj = Json::object();
         dj.set("scale", Json::number(int64_t(d.detailScale)));
         dj.set("file", Json::string(detailFileName()));
@@ -399,11 +419,11 @@ Json MapDoc::toJson() const {
         f.set("rows", fr);
         fields.push(f);
     }
-    if (fields.size() && !d.planet()) j.set("fields", fields);
+    if (withGrids && fields.size() && !d.planet()) j.set("fields", fields);
     if (!d.regionNames.empty() || std::any_of(d.regions.begin(), d.regions.end(), [](char c) { return c != '.'; })) {
         Json rg = Json::object(), rr = Json::array();
         for (int y = 0; y < d.h; ++y) rr.push(Json::string(std::string(d.regions.begin() + y * d.w, d.regions.begin() + (y + 1) * d.w)));
-        rg.set("rows", rr);
+        if (withGrids) rg.set("rows", rr);
         Json names = Json::object();
         for (auto& [c, nm] : d.regionNames) names.set(std::string(1, c), Json::string(nm));
         rg.set("names", names);
@@ -912,7 +932,7 @@ std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJ
         char c = d.cell(int(std::floor(e.x)), int(std::floor(e.z)));
         bool naval = t.layer & game::kLayerNaval, air = t.layer & game::kLayerAir;
         // a unit that never moves (scenery, markers: move speed 0) stands wherever it is placed, as the loader allows
-        const bool fixedProp = !t.structure && t.speed.raw <= 0;
+        const bool fixedProp = !t.structure && t.speed <= Real{};
         if (!air && !fixedProp && !d.roadsOnly && ((naval && c != '~' && c != '=') || (!naval && (c == '~' || c == '#'))))
             out.push_back({true, nm + ": стоит на непроходимой клетке", int(i)});
     }
@@ -960,7 +980,7 @@ std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJ
         g.init(d.w, d.h);
         g.corner = d.corners;
         g.slopeLimit[0] = game::MapGrid::slopeUnits(rules.terrain.maxSlopeGround);
-        g.sandLimit = game::MapGrid::slopeUnits(rules.terrain.maxSlopeSand.raw < 0 ? rules.terrain.maxSlopeGround : rules.terrain.maxSlopeSand);
+        g.sandLimit = game::MapGrid::slopeUnits(rules.terrain.maxSlopeSand < Real{} ? rules.terrain.maxSlopeGround : rules.terrain.maxSlopeSand);
         g.buildLimit = game::MapGrid::slopeUnits(rules.terrain.buildSlope);
         for (size_t k = 0; k < rules.terrain.slopeClasses.size() && k < 15; ++k) g.slopeLimit[k + 1] = game::MapGrid::slopeUnits(rules.terrain.slopeClasses[k]);
         g.enableHeightfield(rules.levelHeight);
@@ -973,14 +993,14 @@ std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJ
             std::string nm = d.entities[i].id.empty() ? d.entities[i].type : d.entities[i].id;
             if (t.structure) {
                 int x0 = 0, y0 = 0;
-                game::GameCore::footprintAt(t, game::GameCore::snapToFootprint(t, {Fixed::fromRaw(int64_t(std::lround(double(d.entities[i].x) * 65536))), Fixed{},
-                                                                         Fixed::fromRaw(int64_t(std::lround(double(d.entities[i].z) * 65536)))}), x0, y0);
+                game::GameCore::footprintAt(t, game::GameCore::snapToFootprint(t, {fromQ16(int64_t(std::lround(double(d.entities[i].x) * 65536))), Real{},
+                                                                         fromQ16(int64_t(std::lround(double(d.entities[i].z) * 65536)))}), x0, y0);
                 bool steep = false;
                 for (int yy = y0; yy < y0 + t.footprintH; ++yy)
                     for (int xx = x0; xx < x0 + t.footprintW; ++xx)
                         if (g.inside(xx, yy) && g.slope[size_t(g.index(xx, yy))] > g.buildLimit) steep = true;
                 if (steep) out.push_back({false, nm + ": склон круче terrain.buildSlope под зданием", int(i)});
-            } else if (t.speed.raw > 0 && !g.passable(x, y, t.pathLayer)) {
+            } else if (t.speed > Real{} && !g.passable(x, y, t.pathLayer)) {
                 out.push_back({true, nm + ": склон слишком крутой для этого юнита (maxSlope)", int(i)});
             }
         }

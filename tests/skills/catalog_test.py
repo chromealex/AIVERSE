@@ -124,3 +124,26 @@ def _plan(q):
 assert 'error' in _plan('add a weather radar satellite network')
 assert 'aiverse-inventory' in _plan('добавь инвентарь')['result']['requested']
 print('Skill plan threshold passed')
+
+# skill_list (#443): one short "id: first clause" line per skill, so a model can choose from the whole catalog.
+assert m.short_summary('Telegraphed area attacks, statuses and boss phases; mobs')=='Telegraphed area attacks, statuses and boss phases'
+assert m.short_summary('Deterministic bot policies: melee spacing, shooter aim; squads').startswith('Deterministic bot policies: melee')
+assert len(m.short_summary('x'*300))==110
+_short=json.loads(_sp.run([sys.executable,str(ROOT/'tools/skills/catalog.py'),'list','--short','--json'],capture_output=True,text=True).stdout)['result']
+assert len(_short)==len(entries) and all(isinstance(x,str) and x.split(': ',1)[0] in entries for x in _short)
+assert sum(len(x) for x in _short)<40000,sum(len(x) for x in _short)
+print('Skill short list passed')
+
+# #443 corpus v2 misses (word for word from the reporter): the expected skill comes back from skill_intent, and
+# requests about an outside service (stock exchange, Discord bot) get no intent.
+_v2={'чтобы когда зайду завтра всё моё было на месте, инвентарь, деньги, где стоял':'aiverse-save-migrations',
+     'looks good so far but when i close it everything resets. can u make inventory and position stick for next time':'aiverse-save-migrations',
+     'хочу чтоб игроки могли прикольно одеться или раскрасить ствол, за накопленные монетки или карту':'meta-economy',
+     'i want people to dress up their guy and paint their gun, paid with coins they earned or just a card':'meta-economy',
+     'town feels empty. add villagers who hand out jobs, a list of active tasks on screen and loot when i finish each':'aiverse-quest-journal'}
+for query,skill in _v2.items():
+    assert skill in [s for i in m.match_intents(query) for s in i['skills']],(query,[i['id'] for i in m.match_intents(query)])
+for query in ('цены в игровом магазине пусть меняются по реальным котировкам акций с биржи','дискорд-бот, который постит результаты матчей нашего клана к нам на сервер'):
+    assert m.match_intents(query)==[],query
+assert [i['id'] for i in m.match_intents('магазин скинов за донат')]==['economy-shop']
+print('Skill intent corpus v2 passed')

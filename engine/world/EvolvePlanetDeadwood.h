@@ -3,7 +3,7 @@
 // Do not pass this ledger to planar nutrient/water/harvest systems.
 #pragma once
 #include "engine/world/EvolvePlanetRootSupport.h"
-#include "engine/game/PlanetTerrainWater.h"
+#include "PlanetTerrainWater.h"
 #include "engine/world/TerraWeaveForestDeadwood.h"
 #include "engine/core/Hash.h"
 #include <map>
@@ -109,7 +109,7 @@ inline std::optional<terraweave::ForestDeadwoodDecayOutcome> advancePlanetDeadwo
             if(!surface.cellFace(cell,b,f,x,y))throw std::invalid_argument("planet deadwood cell");
             const auto ground=surface.cellCenter(cell);
             auto c=climate?climate(surface.bodies[size_t(b)].id,ground):ForestDeadwoodClimate{};
-            const auto shore=game::samplePlanetShore(world,surface,ground,Fixed{});
+            const auto shore=game::samplePlanetShore(world,surface,ground,Real{});
             if(shore&&shore->water.submerged)c.moisturePermille=1000;
             return c;
         });

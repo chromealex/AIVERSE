@@ -7,7 +7,11 @@
 //
 // The server only touches game projects (any folder with game.json; templates in <engine>/templates). It never edits engine code.
 //
-//   aiversemcp [--engine DIR] [--game ID] [--port N] [--no-editor] [--editor PATH]
+//   aiversemcp [--engine DIR] [--game ID] [--port N] [--no-editor] [--editor PATH] [--focus]
+//
+// An editor the server starts opens without taking keyboard focus from the person at the computer
+// (AIVERSE_NO_FOCUS=1, engine/platform/WindowPresence.h; inherited by the games it runs). --focus, or
+// AIVERSE_NO_FOCUS=0 in the server's environment, starts it as a normal foreground app.
 //
 // Claude Code:   claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 // Claude Desktop (claude_desktop_config.json):
@@ -27,7 +31,10 @@ extern char** environ;
 #endif
 
 #include "apps/editor/core/Net.h"
+#include "engine/platform/WindowPresence.h"
 #include "apps/editor/core/Workspace.h"
+#include "apps/editor/core/ProjectFile.h"
+#include "engine/core/ApiVersion.h"
 #if defined(AIVERSE_MCP_ASSET_HISTORY)
 #include "AiGraphHistory.h"
 #endif
@@ -47,7 +54,19 @@ struct Options {
     std::string engine = AIVERSE_SOURCE_DIR, game, editorPath;
     int port = net::kDefaultPort;
     bool noEditor = false;
+    bool focus = false;   // --focus: the started editor may take keyboard focus
 };
+
+// Agents start the editor while the person keeps working: no focus unless asked (an explicit
+// AIVERSE_NO_FOCUS in the environment wins). Children inherit the process environment.
+void preferNoFocus(const Options& o) {
+    if (o.focus || std::getenv(platform::kNoFocusEnv)) return;
+#if defined(_WIN32)
+    _putenv_s(platform::kNoFocusEnv, "1");
+#else
+    setenv(platform::kNoFocusEnv, "1", 0);
+#endif
+}
 
 std::string findEditor(const Options& o, const std::string& self) {
     if (!o.editorPath.empty()) return o.editorPath;
@@ -173,10 +192,14 @@ public:
                 if (projectDir_.empty()) return false;
                 args.insert(args.end(), {"--project", projectDir_});
             }
+            // Also as an argument: the environment does not survive every launch path (macOS LaunchServices).
+            const char* env = std::getenv(platform::kNoFocusEnv);
+            if (!opt_.focus && !(env && std::string(env) == "0")) args.push_back("--no-focus");
         } else {
             args.insert(args.end(), {"--engine", opt_.engine});
             if (!opt_.game.empty()) args.insert(args.end(), {"--game", opt_.game});
         }
+        preferNoFocus(opt_);
         if (!startEditor(std::move(args))) return false;
         for (int i = 0; i < 100; ++i) {          // up to 10 s for the window to come up
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -290,6 +313,9 @@ const char* kInstructions =
     "The game's own screens (main menu, levels, shop, profile, settings, popups; RmlUi + Lua): ui_api -> ui_screen_create "
     "{name, template} -> game_file_write ui/screens/<name>.rml -> ui_validate -> ui_preview {screen, device}. "
     "To test a mechanic by playing: play_start, play_units, play_command (any player command, e.g. surrender, dig, ability), play_status. "
+    "Studio UI checks run in the background without taking focus: editor_windows -> editor_ui {panel, view, model, choose:[{label,value}]} "
+    "(opens a panel or dock tab, presses a view such as Graph / Workbench, picks dropdown options) -> editor_ui_state until done -> "
+    "view_screenshot. Never bring Studio to the front for a check. "
     "Mechanics the data blocks can't express: Lua scripts - script_api (reference) -> script_write {path: scripts/x.lua, register: true} "
     "-> script_check (compile + short bot match, errors with file:line); simulation scripts use integers and fx() numbers, no floats. "
     "Import projects: port_scan {path}, port_import {path,out,scale?}, port_report, port_item {id}. For missing mechanics use rules_schema, "
@@ -312,7 +338,8 @@ const char* kInstructions =
     "PHYSIS map authoring: physis_get -> physis_validate -> physis_set with expectedRevision from physis_get; "
     "these edit map configuration only, not live simulation or visual fog. "
     "fog of war: rules_merge {path: \"fogOfWar\"} (mode, colour, style, softness, grid, lineOfSight for 3D visibility by heights, "
-    "vision.blocks on wall types, delivery.blocksVision on smoke skills); "
+    "vision.blocks on wall types, delivery.blocksVision on smoke skills); look presets fog_presets / fog_preset "
+    "(classic, memory, clouds, paper, tactical, pixel), optional fog memory (ghosts of last seen objects, orders on them) fog_memory; optional 3D fog layer fog_volume; "
     "Scene entities/components: scene_entity_list -> scene_entity_get -> scene_component_set. "
     "Lights: scene_light_create/delete with persistent entityId; configure GI/Luma with scene_render_lighting_get/set. "
     "Read engine skills/editor/aiverse-scene-entities/SKILL.md and skills/visuals/aiverse-lighting/SKILL.md; "
@@ -338,6 +365,7 @@ int main(int argc, char** argv) {
         else if (a == "--port" && i + 1 < argc) opt.port = std::atoi(argv[++i]);
         else if (a == "--editor" && i + 1 < argc) opt.editorPath = argv[++i];
         else if (a == "--no-editor") opt.noEditor = true;
+        else if (a == "--focus") opt.focus = true;
     }
     std::error_code ec;
     opt.engine = fs::weakly_canonical(opt.engine, ec).string();
@@ -373,7 +401,8 @@ int main(int argc, char** argv) {
                 caps.set("tools", Json::object());
                 r.set("capabilities", caps);
                 info.set("name", Json::string("aiverse"));
-                info.set("version", Json::string("0.2.0"));
+                info.set("version", Json::string(aiverse::editor::engineVersion()));
+                info.set("apiVersion", Json::string(aiverse::kApiVersionString));   // build/api-version-policy
                 r.set("serverInfo", info);
                 r.set("instructions", Json::string(kInstructions));
                 reply(id, r);

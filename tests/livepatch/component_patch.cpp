@@ -19,13 +19,13 @@ void check(bool ok, const char* what) {
 
 struct Glow {
     bool on = true;
-    Fixed power{Fixed::fromInt(1)};
+    Real power{Real::fromInt(1)};
     uint16_t hue = 30;
     std::vector<int32_t> marks;
     friend void io(Archive& a, Glow& g) { using aiverse::io; io(a, g.on); io(a, g.power); io(a, g.hue); io(a, g.marks); }
 };
 struct Drift {
-    Fixed v{};
+    Real v{};
     friend void io(Archive& a, Drift& d) { using aiverse::io; io(a, d.v); }
 };
 
@@ -45,14 +45,14 @@ public:
         sim.registerPersistentComponent<Drift>("test.drift", 1);
         sim.addPersistentLoadValidator("glow.power", [](const World& world, std::string& why) {
             bool ok = true;
-            world.eachExistingConst<Glow>([&](Entity, const Glow& g) { if (g.power > Fixed::fromInt(100)) ok = false; });
+            world.eachExistingConst<Glow>([&](Entity, const Glow& g) { if (g.power > Real::fromInt(100)) ok = false; });
             if (!ok) why = "power above 100";
             return ok;
         });
         sim.addSystem("glow.drift", [](Simulation& s) {
             s.world().each<Drift>([&](Entity e, Drift& d) {
                 const Glow* g = s.world().tryGetConst<Glow>(e);
-                d.v = d.v + (g && g->on ? g->power : Fixed::fromRatio(1, 8));
+                d.v = d.v + (g && g->on ? g->power : Real::fromRatio(1, 8));
             });
         });
     }
@@ -105,13 +105,13 @@ void wireTests() {
 
 void slotTests() {
     auto s = glow();
-    const Entity lit{0, 0}, plain{1, 0};
+    const Entity lit{1, 0}, plain{2, 0};   // entity 0 is the player seat (ECS-only E1.1)
     const Json values = objectComponentValues(*s, lit);
     const Json& g = values["test.glow"];
     // on (1) + power (8) + hue (2) + marks count (4) = 4 slots.
     check(g["widths"].size() == 4 && g["widths"][0].integer() == 1 && g["widths"][1].integer() == 8 &&
           g["widths"][2].integer() == 2 && g["widths"][3].integer() == 4, "slot widths");
-    check(g["slots"][1].integer() == Fixed::fromInt(1).raw && g["slots"][2].integer() == 30, "slot values (Fixed raw)");
+    check(g["slots"][1].integer() == int64_t(Real::fromInt(1).bits()) && g["slots"][2].integer() == 30, "slot values (Fixed raw)");
     check(objectComponentValues(*s, plain)["test.glow"].isNull(), "absent component not listed");
     const Json schema = objectPatchSchema(*s);
     bool listed = false;
@@ -148,11 +148,11 @@ void slotTests() {
     e.bytes = v.bytes; e.bytes.pop_back();
     check(s->applyLiveEdit(e) == LiveEditResult::Refused, "truncated value refused");
     std::string hot;
-    check(packComponentSlots(v.widths, std::vector<int64_t>{1, Fixed::fromInt(500).raw, 30, 0}, hot), "pack slots");
+    check(packComponentSlots(v.widths, std::vector<int64_t>{1, int64_t(Real::fromInt(500).bits()), 30, 0}, hot), "pack slots");
     e.bytes = hot;
     check(s->applyLiveEdit(e) == LiveEditResult::Refused && s->liveEditWhy().find("power above 100") != std::string::npos,
           "load validator refuses");
-    LiveEdit stale = e; stale.entity = {0, 7};
+    LiveEdit stale = e; stale.entity = {1, 7};
     check(s->applyLiveEdit(stale) == LiveEditResult::StaleEntity, "stale entity");
     check(s->checksum() == h0 && s->executedCommands().size() == n0, "refusals unchanged");
 
@@ -171,21 +171,23 @@ void slotTests() {
 void sessionTests() {
     auto c = glow();
     for (int i = 0; i < 4; ++i) c->step();
-    const Entity lit{0, 0}, plain{1, 0}, other{2, 0};
+    const Entity lit{1, 0}, plain{2, 0}, other{3, 0};   // entity 0 is the player seat
     ObjectPatchAdapter adapter({c.get(), [] { return true; }});
     const Scope scope{std::string(40, 'a'), std::string(64, 'b'), std::string(32, 'c'), 3};
     Barrier barrier{scope, c->tick(), true, true, true};
     Session session;
     check(session.open(barrier) == Result::Ok, "session open");
     Allow allow;
-    const auto addPayload = bytes(R"({"ops":[{"op":"add-component","component":"test.glow","value":[1,327680,90,0]}]})");
+    // Slot values of a Real field are its bits(): Q16 raw in the deterministic mode, the double's bits in float.
+    const auto slot = [](int v) { return std::to_string(int64_t(Real::fromInt(v).bits())); };
+    const auto addPayload = bytes(R"({"ops":[{"op":"add-component","component":"test.glow","value":[1,)" + slot(5) + R"(,90,0]}]})");
     Envelope env{scope, std::string(32, '1'), std::string(64, '2'), 0, c->tick(), Kind::Object, entityAddress(plain)};
     const uint64_t before = c->checksum();
     const size_t execBefore = c->executedCommands().size();
     check(session.stage(barrier, env, addPayload, allow, adapter) == Result::Ok, "stage add");
     check(session.preview(barrier, env.patchId) == Result::Ok, "preview add");
     const Glow* added = c->world().tryGetConst<Glow>(plain);
-    check(added && added->power == Fixed::fromInt(5) && added->hue == 90, "component added with slot values");
+    check(added && added->power == Real::fromInt(5) && added->hue == 90, "component added with slot values");
     check(c->checksum() != before && c->executedCommands().size() == execBefore + 1, "add recorded, hash changed");
     check(session.rollback(barrier, env.patchId) == Result::Ok, "rollback add");
     check(!c->world().has<Glow>(plain) && c->checksum() == before && c->executedCommands().size() == execBefore,
@@ -194,11 +196,11 @@ void sessionTests() {
     // One patch: add (default) on another entity is a separate patch; here set lit + remove-component.
     Envelope env2 = env; env2.patchId = std::string(32, '3'); env2.baseRevision = session.revision();
     env2.target = entityAddress(lit);
-    const auto litPayload = bytes(R"({"ops":[{"op":"set-component","component":"test.glow","slots":{"1":131072}},)"
+    const auto litPayload = bytes(R"({"ops":[{"op":"set-component","component":"test.glow","slots":{"1":)" + slot(2) + R"(}},)"
                                   R"({"op":"remove-component","component":"test.drift"}]})");
     check(session.stage(barrier, env2, litPayload, allow, adapter) == Result::Ok, "stage set+remove");
     check(session.preview(barrier, env2.patchId) == Result::Ok, "preview set+remove");
-    check(c->world().get<Glow>(lit).power == Fixed::fromInt(2) && !c->world().has<Drift>(lit), "set and remove applied");
+    check(c->world().get<Glow>(lit).power == Real::fromInt(2) && !c->world().has<Drift>(lit), "set and remove applied");
     check(session.accept(barrier, env2.patchId) == Result::Ok, "accept");
     Envelope env3 = env; env3.patchId = std::string(32, '4'); env3.baseRevision = session.revision();
     env3.target = entityAddress(other);

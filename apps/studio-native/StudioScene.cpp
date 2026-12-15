@@ -538,7 +538,7 @@ bake::CapturedBake StudioScene::collectLightBake(const editor::MapDoc& doc,const
         const int type = rules.findType(doc.data.entities[size_t(index)].type);
         if (type >= 0) {
             const auto& unit = rules.types[size_t(type)];
-            if ((!unit.structure && unit.speed > Fixed{}) || (unit.layer & game::kLayerAir)) continue;
+            if ((!unit.structure && unit.speed > Real{}) || (unit.layer & game::kLayerAir)) continue;
         }
         const auto& model = *instance.model;
         bake::CapturedBake::Draw draw;
@@ -907,9 +907,10 @@ void StudioScene::syncSceneBake(const std::string& project,const std::string& ma
     }
 }
 std::unique_ptr<render::Model> StudioScene::loadContentModel(const std::string& projectPath,const std::string& asset) {
-    if(asset.rfind("content/",0)!=0 || asset.size()>512 || projectPath.empty())return nullptr;
-    auto read=[&projectPath](const std::string& name,std::string& out){
-        return name.rfind("content/",0)==0&&readPreviewAsset(projectPath,name,out);
+    const bool typeMesh=asset.starts_with("models/");
+    if((!asset.starts_with("content/")&&!typeMesh) || asset.size()>512 || projectPath.empty())return nullptr;
+    auto read=[&projectPath,typeMesh](const std::string& name,std::string& out){
+        return (name.starts_with("content/")||(typeMesh&&name.starts_with("models/")))&&readPreviewAsset(projectPath,name,out);
     };
     try {
         auto model=render::loadModel(asset,read);
@@ -2465,7 +2466,7 @@ bool StudioScene::planetBrushPoint(double x,double y,double w,double h,const edi
     if(index<0 || dot(hit,hit)<1e-8f)return false;
     const auto unit=normalize(hit);
     spatial::CubeSphere cube(planetPreview_->faceSize);
-    int face;Fixed a,b;
+    int face;Real a,b;
     cube.faceFromDir({StudioPlanetPreview::fixed(unit.x),StudioPlanetPreview::fixed(unit.y),StudioPlanetPreview::fixed(unit.z)},face,a,b);
     elevation=StudioPlanetPreview::height(doc.data.bodies[size_t(index)],face,float(a.toDouble()),float(b.toDouble()),baseTerrainView_);
     return true;
@@ -3395,7 +3396,7 @@ Json StudioScene::pickCaveGlobe(float x,float y,float width,float height,const e
     if(!hit)return out;
     out.set("hit",Json::fromBool(true));out.set("body",Json::string(globeBody_));
     out.set("face",Json::number(int64_t(hit->face)));
-    out.set("aQ16",Json::number(hit->a.raw));out.set("bQ16",Json::number(hit->b.raw));
+    out.set("aQ16",Json::number(q16(hit->a)));out.set("bQ16",Json::number(q16(hit->b)));
     out.set("regionId",Json::string(hit->regionId));
     out.set("mapRevisionText",Json::string(std::to_string(doc.revision)));
     return out;
@@ -3644,7 +3645,7 @@ std::optional<float3> StudioScene::natureGroundPoint(float x,float y,float width
     if(!std::isfinite(t))return {};
     return origin+direction*t;
 }
-static void drawFieldOutline(Renderer3D& renderer,Vec3 center,Fixed radius,physis::DebugColor c) {
+static void drawFieldOutline(Renderer3D& renderer,Vec3 center,Real radius,physis::DebugColor c) {
     const float r=float(radius.toDouble()), y=float(center.y.toDouble());
     const auto point=[&](int i){
         const float angle=float(i%48)*6.28318530718f/48.f;
@@ -3725,8 +3726,8 @@ Json StudioScene::drawNature(int width,int height,StudioNaturePreview& state,con
         drawHeatmapTiles(renderer_,state.overlay.tiles,state.overlay.alpha);
         overlayTiles=int(state.overlay.tiles.size());
         if (state.overlay.drawVolumes) {
-            editor::eachPhysisOverlayVolume(source,view.display.tick(),[&](Vec3 center,Fixed radius,physis::DebugColor c){
-                if (overlayVolumes>=32 || radius<=Fixed{}) return;
+            editor::eachPhysisOverlayVolume(source,view.display.tick(),[&](Vec3 center,Real radius,physis::DebugColor c){
+                if (overlayVolumes>=32 || radius<=Real{}) return;
                 drawFieldOutline(renderer_,center,radius,c);
                 ++overlayVolumes;
             });
@@ -3743,7 +3744,7 @@ Json StudioScene::drawNature(int width,int height,StudioNaturePreview& state,con
     stats.set("overlayTiles",Json::number(int64_t(overlayTiles)));
     const auto& forestTiles = view.forest.tiles();
     const auto toPoint = [](const auto& v) {
-        const auto metres = [](float f) { return Fixed::fromRatio(std::llround(f * 100.), 100); };
+        const auto metres = [](float f) { return Real::fromRatio(std::llround(f * 100.), 100); };
         return aiverse::Vec3{metres(v.x), metres(v.y), metres(v.z)};
     };
     const auto start = toPoint(renderer_.cameraPos());
@@ -4982,6 +4983,25 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     selectedId_=selectedId;
     selectedPivotValid_=false;
     selectedBoxValid_=false;
+    // Collaborative session: each participant's camera as a small frustum looking at its target.
+    if(!cleanMapOutput())for(const auto& m:collabMarks_){
+        if(!m.hasCamera)continue;
+        const uint32_t c=rgba(m.rgb[0],m.rgb[1],m.rgb[2],235);
+        const float3 eye{m.eye[0],m.eye[1],m.eye[2]},at{m.target[0],m.target[1],m.target[2]};
+        const float3 d=at-eye;const float len=std::sqrt(dot(d,d));
+        if(!(len>1e-3f))continue;
+        const float3 f=d*(1.0f/len);
+        float3 r=cross(f,float3{0,1,0});const float rl=std::sqrt(dot(r,r));
+        r=rl>1e-4f?r*(1.0f/rl):float3{1,0,0};
+        const float3 u=cross(r,f);
+        const float s=std::clamp(len*0.06f,0.25f,3.0f);
+        const float3 base=eye+f*(s*1.6f);
+        const float3 q[4]={base+(r+u*0.6f)*s,base+(r*-1.0f+u*0.6f)*s,base+(r*-1.0f-u*0.6f)*s,base+(r-u*0.6f)*s};
+        for(int i=0;i<4;++i){renderer_.line(eye,q[i],c);renderer_.line(q[i],q[(i+1)%4],c);}
+        renderer_.line(base,at,rgba(m.rgb[0],m.rgb[1],m.rgb[2],110));
+        const float t=s*0.5f;
+        renderer_.line(at-float3{t,0,0},at+float3{t,0,0},c);renderer_.line(at-float3{0,0,t},at+float3{0,0,t},c);
+    }
     if(!planetaryChart)for(auto& cached:proxyDraws_) {
         const auto& entity=proxies[cached.proxy];
         if(hidden_.count(entity.id))continue;
@@ -4997,22 +5017,36 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 for(int i=0;i<8;++i)if(!(i&axis))
                     renderer_.line(corners[i],corners[i|axis],rgba(72,195,213));
         }
+        // Collaborative session: objects other participants have selected, boxed in their colours
+        // (slightly inflated per participant so two people on one object both show).
+        if(!collabMarks_.empty() && !cleanMapOutput()){
+            float grow=0.02f;
+            for(const auto& m:collabMarks_){
+                if(std::find(m.selection.begin(),m.selection.end(),entity.id)==m.selection.end())continue;
+                const float3 pad{grow,grow,grow};grow+=0.04f;
+                const auto lo=entity.boundsMin-pad,hi=entity.boundsMax+pad;
+                float3 corners[8];
+                for(int i=0;i<8;++i)corners[i]=preview.transformPoint({i&1?hi.x:lo.x,i&2?hi.y:lo.y,i&4?hi.z:lo.z});
+                const uint32_t c=rgba(m.rgb[0],m.rgb[1],m.rgb[2],240);
+                for(int axis:{1,2,4})for(int i=0;i<8;++i)if(!(i&axis))renderer_.line(corners[i],corners[i|axis],c);
+            }
+        }
         if(entity.id==selectedId) {
             selectedOrientedCollider_=entity.orientedCollider;
             selectedPivot_=(entity.light||entity.orientedCollider)?entity.center:float3{entity.center.x,entity.boundsMin.y,entity.center.z};
             selectedPivotValid_=true;selectedIsLight_=entity.light;
             selectedAxesValid_=false;
         }
-        if(cached.water || cached.hasModel)continue;
-        // Authored entities use their full Transform (3D rotation, per-axis scale).
-        mat4 world=cached.world;
-        const mat4& frame=cached.frame;
-        if(entity.id==selectedId && !entity.light) {
+        // The proxy and loaded mesh share the document frame. Resolve the
+        // handles before skipping proxies that already have a rendered model.
+        if(entity.id==selectedId && !entity.light && !cached.water) {
+            const mat4& frame=cached.frame;
             for(int a=0;a<3;++a){const float3 axis=frame.transformDir({a==0?1.f:0.f,a==1?1.f:0.f,a==2?1.f:0.f});
                 const float l=std::sqrt(dot(axis,axis));selectedAxes_[a]=l>1e-6f?axis*(1.0f/l):float3{a==0?1.f:0.f,a==1?1.f:0.f,a==2?1.f:0.f};}
             selectedAxesValid_=true;
         }
-        world=preview*world;
+        if(cached.water || cached.hasModel)continue;
+        mat4 world=preview*cached.world;
         if(entity.id==selectedId && !entity.light) captureSelectedBox(world,{-.5f,-.5f,-.5f},{.5f,.5f,.5f});
         // Mesh Renderer with a built-in primitive: sphere, or an assigned material,
         // draws a PBR primitive Model; plain default cubes keep the cheap proxy path.
@@ -5847,9 +5881,9 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
                     const int face=int(at.getInt("face",-1));
                     const auto x=at["x"].fx(),y=at["y"].fx();
                     const int n=planetPreview_->faceSize;
-                    if(face>=0&&face<6&&x>=Fixed{}&&y>=Fixed{}&&x<=Fixed::fromInt(n)&&y<=Fixed::fromInt(n)){
+                    if(face>=0&&face<6&&x>=Real{}&&y>=Real{}&&x<=Real::fromInt(n)&&y<=Real::fromInt(n)){
                         spatial::CubeSphere cube(n);const auto dir=cube.dirFromFace(face,x,y);
-                        int canonical;Fixed ca,cb;cube.faceFromDir(dir,canonical,ca,cb);
+                        int canonical;Real ca,cb;cube.faceFromDir(dir,canonical,ca,cb);
                         Vec3 east,south;spatial::CubeSphere::faceTangents(canonical,dir,east,south);
                         const auto& bodyDoc=doc.data.bodies[size_t(body)];
                         const float height=StudioPlanetPreview::height(bodyDoc,face,float(x.toDouble()),float(y.toDouble()),baseTerrainView_);
@@ -6477,7 +6511,7 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
         for(int i=0;i<=64;++i){
             const float phase=i*6.2831853f/64;
             const auto dir=up*std::cos(angle)+(east*std::cos(phase)+north*std::sin(phase))*std::sin(angle);
-            int face;Fixed a,b;
+            int face;Real a,b;
             cube.faceFromDir({StudioPlanetPreview::fixed(dir.x),StudioPlanetPreview::fixed(dir.y),StudioPlanetPreview::fixed(dir.z)},face,a,b);
             const auto point=dir*(planetPreview_->radius+StudioPlanetPreview::height(body,face,float(a.toDouble()),float(b.toDouble()),baseTerrainView_)+.05f);
             if(i)renderer_.line(previous,point,rgba(120,200,255,230));

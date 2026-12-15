@@ -499,9 +499,9 @@ TEST(gameplay_scale_freezes_gameplay_systems) {
     auto income = [&](int pct) {   // pct < 0: no variable
         auto sim = makeSimJson(r, map({1, 2}, ent("village", 1, 10, 5) + "," + ent("village", 2, 30, 15)));
         auto& gs = mod(*sim).state(*sim);
-        if (pct >= 0) gs.trig.vars["gameplay_scale"] = Fixed::fromRatio(pct, 100);
+        if (pct >= 0) gs.trig.vars["gameplay_scale"] = Real::fromRatio(pct, 100);
         run(*sim, 20);
-        return gs.players[1].stock[0].toInt();
+        return game::sideEconomy(sim->world(), 1).stock[0].toInt();
     };
     const int64_t normal = income(-1), frozen = income(0), half = income(50), full = income(100);
     CHECK(normal >= 19 && frozen == 0 && full == normal);

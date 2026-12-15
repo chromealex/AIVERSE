@@ -1,0 +1,30 @@
+{
+  "id": "org.aiverse.demos.liquapools",
+  "name": "LIQUA pools",
+  "version": "1.0",
+  "module": "game",
+  "rules": "rules.json",
+  "maps": [
+    {
+      "file": "maps/pools.json",
+      "title": "Water, mud and lava"
+    },
+    {
+      "file": "maps/slope.json",
+      "title": "Water and mud on a slope"
+    },
+    {
+      "file": "maps/open.json",
+      "title": "Open slope: water runs off the box"
+    },
+    {
+      "file": "maps/lake.json",
+      "title": "Lake: particles only near the camera"
+    }
+  ],
+  "camera": {
+    "preset": "overhead",
+    "pitch": 42,
+    "zoom": 10
+  }
+}

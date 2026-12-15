@@ -9,7 +9,7 @@ namespace aiverse::editor {
 namespace {
 Json str(const std::string& s) { return Json::string(s); }
 void needProject(const Workspace& ws) { if (ws.project.dir.empty()) throw std::runtime_error("no game is open: call open_game first"); }
-double sec(Fixed f) { return double(f.raw) / 65536.0; }
+double sec(Real f) { return double(q16(f)) / 65536.0; }
 Json mapView(const MapDoc& doc) {
     Json m = Json::object();
     if (const Json& r = doc.data.extra["raid"]; !r.isNull()) m.set("raid", r);
@@ -49,8 +49,8 @@ Json raidInfo(const Workspace& ws) {
         j.set("radius", Json::number(sec(p.radius), 2));
         j.set("channel", Json::number(sec(p.channel), 2));
         j.set("scope", str(p.scope == game::RaidScope::Point ? "point" : "player"));
-        if (p.open.raw) { j.set("open", Json::number(sec(p.open), 2)); j.set("sleep", Json::number(sec(p.sleep), 2)); }
-        if (p.opensAt.raw) j.set("opensAt", Json::number(sec(p.opensAt), 2));
+        if (q16(p.open)) { j.set("open", Json::number(sec(p.open), 2)); j.set("sleep", Json::number(sec(p.sleep), 2)); }
+        if (q16(p.opensAt)) j.set("opensAt", Json::number(sec(p.opensAt), 2));
         if (p.call) j.set("call", Json::fromBool(true));
         if (p.follow) j.set("follow", Json::fromBool(true));
         Json req = Json::array(); for (auto& q : p.requires_) req.push(str(q));
@@ -101,8 +101,8 @@ Json raidRun(const Workspace& ws, uint64_t seed, double seconds) {
     const Json simMap = mapForSim(ws.map.toJson(), ws.project.dir);
     sim.setup(ws.project.simRules(simMap), simMap);
     auto& mod = *dynamic_cast<game::GameCore*>(&sim.module());
-    game::Raid* raid = mod.raid();
-    if (!raid || !raid->active()) throw std::runtime_error("the game has no rules \"raid\" block (docs/raid.md)");
+    const game::RaidRules* raid = game::raidRules(sim.world());
+    if (!raid || !raid->enabled) throw std::runtime_error("the game has no rules \"raid\" block (docs/raid.md)");
     std::vector<game::ComputerPlayer> bots;
     for (auto& pl : sim.players()) bots.emplace_back(pl.slot, seed);
     const uint32_t limit = uint32_t(seconds * double(sim.tickRate()));
@@ -118,9 +118,9 @@ Json raidRun(const Workspace& ws, uint64_t seed, double seconds) {
             e.set("player", Json::number(int64_t(ev.player)));
             switch (ev.type) {
             case game::kEvRaidPhase: e.set("event", str("phase")); e.set("phase", str(kPhase[std::min<int64_t>(2, ev.value)])); break;
-            case game::kEvRaidPoint: e.set("event", str("point")); e.set("point", str(raid->rules().points[size_t(ev.value >> 8)].id)); e.set("phase", str(kPointPhase[std::min<int64_t>(4, ev.value & 0xFF)])); break;
-            case game::kEvRaidExtracted: e.set("event", str("extracted")); if (ev.value >= 0) e.set("point", str(raid->rules().points[size_t(ev.value)].id)); break;
-            case game::kEvRaidObjective: e.set("event", str("objective")); e.set("objective", str(raid->rules().objectives[size_t(ev.value & 0xFFFF)].id)); break;
+            case game::kEvRaidPoint: e.set("event", str("point")); e.set("point", str(raid->points[size_t(ev.value >> 8)].id)); e.set("phase", str(kPointPhase[std::min<int64_t>(4, ev.value & 0xFF)])); break;
+            case game::kEvRaidExtracted: e.set("event", str("extracted")); if (ev.value >= 0) e.set("point", str(raid->points[size_t(ev.value)].id)); break;
+            case game::kEvRaidObjective: e.set("event", str("objective")); e.set("objective", str(raid->objectives[size_t(ev.value & 0xFFFF)].id)); break;
             case game::kEvRaidPlayer: e.set("event", str("player")); e.set("status", str(kStatus[std::min<int64_t>(5, ev.value)])); break;
             case game::kEvRaidInteract: if ((ev.value >> 16) != 2) continue; e.set("event", str("interacted")); e.set("object", str(mod.rules().types[size_t(ev.value & 0xFFFF)].id)); break;
             default: continue;   // channels / loot: too many for a summary
@@ -128,15 +128,15 @@ Json raidRun(const Workspace& ws, uint64_t seed, double seconds) {
             timeline.push(e);
         }
     }
-    game::RaidStore* st = raid->store(sim);
+    game::RaidStore* st = game::raidStore(sim);
     Json r = Json::object();
     r.set("phase", str(kPhase[std::min<int>(2, st->phase)]));
     const int res = sim.result();
     r.set("winnerTeam", Json::number(int64_t(res > 0 ? res : 0)));
     r.set("seconds", t());
     Json receipts = Json::array();
-    for (size_t i = 0; i < st->players.size(); ++i)
-        receipts.push(Json::parse(st->receipts[i].empty() ? raid->receiptJson(sim, st->players[i]) : st->receipts[i]));
+    for (const auto& p : game::sidesWith<game::RaidPlayer>(static_cast<const World&>(sim.world())))
+        receipts.push(Json::parse(p.receipt.empty() ? game::raidReceiptJson(sim, mod, p) : p.receipt));
     r.set("receipts", receipts);
     r.set("timeline", timeline);
     if (auto* se = mod.scripts(); se && se->errorCount() > 0) {

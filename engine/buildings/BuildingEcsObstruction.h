@@ -5,7 +5,7 @@
 // with the authoritative physics step.
 #include "engine/sim/CommonComponents.h"
 #include "engine/sim/Simulation.h"
-#include "engine/world/SpatialWorld.h"
+#include "engine/mechanics/world/SpatialWorld.h"
 #include <functional>
 #include <cstdint>
 
@@ -47,9 +47,9 @@ inline bool buildingEcsSweptOccupied(
             if(occupied||!volume.blocksBuildingMotion||!ecs.alive(entity))
                 return;
             const auto* local=ecs.tryGetConst<Transform>(entity);
-            if(!local||volume.halfExtents.x<=Fixed{}||
-               volume.halfExtents.y<=Fixed{}||
-               volume.halfExtents.z<=Fixed{})return;
+            if(!local||volume.halfExtents.x<=Real{}||
+               volume.halfExtents.y<=Real{}||
+               volume.halfExtents.z<=Real{})return;
             const Vec3 centre=local->pos+volume.centreOffset;
             const world::Bounds box{
                 centre-volume.halfExtents,centre+volume.halfExtents};

@@ -1,7 +1,7 @@
 #include "GamePlanet.h"
 #include <algorithm>
 #include <cmath>
-#include "../../game/MapGrid.h"
+#include "engine/nav/MapGrid.h"
 #include "engine/spatial/CubeSphere.h"
 
 namespace aiverse::game {
@@ -28,7 +28,7 @@ int PlanetWorld::find(const std::string& id) const {
 
 float3 PlanetWorld::center(int body, double seconds) const {
     if (sim && body >= 0 && size_t(body) < sim->bodies.size()) { // the simulation's orbit maths (Fixed), as worldPosition
-        const Vec3 v = sim->bodyPosition(body, Fixed::fromRaw(int64_t(std::llround(seconds * double(Fixed::kOne)))));
+        const Vec3 v = sim->bodyPosition(body, fromQ16(int64_t(std::llround(seconds * double(kQ16One)))));
         return toF(v);
     }
     float3 c;

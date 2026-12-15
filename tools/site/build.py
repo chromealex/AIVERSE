@@ -36,7 +36,8 @@ FEATURES = DEVLOG / 'features'  # features/<system>/<include id>.md (+ .en.md): 
 SHOWCASE = DEVLOG / 'showcase.json'
 RELEASES = DEVLOG / 'releases.json'
 LIVE = DEVLOG / 'live'  # generated: the site reads these files from main in the browser (site/live.js)
-LIVE_FILES = ('site.json', 'entries.json')
+LIVE_FILES = ('site.json',)  # plus entries/<YYYY-MM-DD>.json, one file per day (see live_feed)
+DEVLOG_INDEX_KEYS = ('id', 'date', 'system', 'status')
 SITE = ROOT / 'site'
 
 STATUSES = ('done', 'in-progress', 'experimental')
@@ -342,8 +343,10 @@ def check_showcase(systems, ids):
 
 
 def check():
-    systems, _ = load_systems()
+    systems, rows = load_systems()
     errors, entries, ids = check_systems(systems), [], set()
+    if len(systems) != len(rows):
+        errors.append("systems.json: duplicate system id")
     for path in sorted(ENTRIES.glob('*.json')):
         e, errs = check_entry(path, systems)
         errors += errs
@@ -355,6 +358,17 @@ def check():
     for path in ENTRIES.iterdir() if ENTRIES.is_dir() else []:
         if path.suffix != '.json':
             errors.append(f'entries/{path.name}: only <id>.json files belong here; media go to docs/devlog/media/<id>/')
+    for s in rows:
+        if s.get('core') and (s.get('flagship') or s.get('group') not in CORE_GROUPS):
+            errors.append(f'systems.json {s["id"]}: choose a core group or flagship')
+        for item in s.get('roadmap') or []:
+            if isinstance(item, dict) and 'displaySystem' in item:
+                target = systems.get(item['displaySystem'], {})
+                if not (target.get('core') or target.get('flagship')):
+                    errors.append(f'systems.json {s["id"]}: unknown displaySystem {item["displaySystem"]}')
+        for entry in s.get('relatedEntries', []):
+            if entry not in ids:
+                errors.append(f'systems.json {s["id"]}: unknown related entry {entry}')
     errors += check_showcase(systems, ids)
     errors += check_releases()
     if not errors:
@@ -465,7 +479,7 @@ def check_releases():
 
 from render import (upcoming_releases, public_doc_text, Ctx, ROOT_LANG, MENU_SPY_JS, roadmap_lines, FEATURE_JS, DOCS_SEARCH_JS, doc_sections, GALLERY_JS, gallery_page, CATALOG_JS, catalog_page, plugins_page, MARK_LIGHT, RELEASES_JS, ROADMAP_JS, TRACK_JS, Converter, devblog_page, feature_page, docs_index, doc_page, esc, localized_entries,  # noqa: E402
                     release_chip, releases_page, render_page, roadmap_page, showcase_html, system_page,
-                    systems_html, core_html, fill_tokens, SITE_LANGS)
+                    systems_html, core_html, catalog_nav, catalog_systems, system_entries, CORE_GROUPS, fill_tokens, SITE_LANGS)
 
 LANGS = SITE_LANGS
 DOCS_MANIFEST = SITE / 'docs.json'
@@ -668,6 +682,14 @@ def brand_font_zips(fonts):
                 z.writestr(info, f.read_bytes())
 
 
+def with_theme(html, script):
+    """Resolve the appearance before the first paint, without another request."""
+    meta = '<meta name="theme-color" content="#F3EFE8">'
+    if html.count(meta) != 1:
+        raise ValueError('expected one theme-color meta tag')
+    return html.replace(meta, f'{meta}\n<script>{script}</script>', 1)
+
+
 def cmd_build(args):
     entries, errors = check()
     manifest_docs, doc_errors = check_docs()
@@ -677,13 +699,14 @@ def cmd_build(args):
             print('error:', err)
         return 1
     _, systems = load_systems()
+    systems = catalog_systems(systems)
     by_id = {s['id']: s for s in systems}
     out = Path(args.out).resolve()
     if out == ROOT or (ROOT in out.parents and out.relative_to(ROOT).parts[0] not in ('build', 'dist')):
         sys.exit('--out must be outside the repository or under build/ or dist/')
     if out.exists():
         shutil.rmtree(out)
-    shutil.copytree(SITE, out, ignore=shutil.ignore_patterns('manifest.json', 'docs.json', '_layout.html', '_brand.html', 'i18n', '.DS_Store'))
+    shutil.copytree(SITE, out, ignore=shutil.ignore_patterns('manifest.json', 'docs.json', '_layout.html', '_brand.html', 'theme.js', 'i18n', '.DS_Store'))
     brand_font_zips(out / 'brand' / 'fonts')
     manifest = json.loads((SITE / 'manifest.json').read_text(encoding='utf-8'))
     try:
@@ -735,7 +758,8 @@ def cmd_build(args):
         for link in e.get('links') or []:
             if not link['href'].startswith('https://'):
                 link['href'] = f'{manifest["repoBlob"]}/{link["href"]}'
-    layout = (SITE / '_layout.html').read_text(encoding='utf-8')
+    theme = (SITE / 'theme.js').read_text(encoding='utf-8')
+    layout = with_theme((SITE / '_layout.html').read_text(encoding='utf-8'), theme)
     rel_data = load_releases()
     rel_data['_shipped'] = shipped_entries(rel_data)
     for r in rel_data.get('releases') or []:
@@ -745,6 +769,7 @@ def cmd_build(args):
     doc_pages = {p['source']: p['id'] for sec in manifest_docs['sections'] for p in sec['pages']}
     generated = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
     pages = 0
+    live_chunks = json.loads(live_feed(entries, _committed_shipped())['site.json'])['chunks']
     brand = (SITE / '_brand.html').read_text(encoding='utf-8')
     for lang in LANGS:
         T = json.loads((SITE / 'i18n' / f'{lang}.json').read_text(encoding='utf-8'))
@@ -769,7 +794,7 @@ def cmd_build(args):
             f = d / name
             if not f.is_file():
                 sys.exit(f'site page missing: {f.relative_to(out)}')
-            text = fill_tokens(f.read_text(encoding='utf-8'), ctx, name)
+            text = fill_tokens(with_theme(f.read_text(encoding='utf-8'), theme), ctx, name)
             # One menu for every page: the static pages take the header of _layout.html, so a new
             # menu item (gallery, roadmap, ...) cannot go missing from them.
             head_re = re.compile(r'<header class="top">.*?</header>', re.S)
@@ -788,10 +813,12 @@ def cmd_build(args):
                 # The main page is one long page: the menu item of the section in view is current.
                 text = text.replace('</body>', MENU_SPY_JS + '</body>', 1)
             if name == 'index.html':
-                for mark in ('<!--SHOWCASE-->', '<!--SYSTEMS-->', '<!--CORE_SYSTEMS-->', '<!--ROADMAP_LINES-->'):
+                for mark in ('<!--SHOWCASE-->', '<!--SYSTEM_COUNT-->', '<!--CATALOG_NAV-->', '<!--SYSTEMS-->', '<!--CORE_SYSTEMS-->', '<!--ROADMAP_LINES-->'):
                     if mark not in text:
                         sys.exit(f'{lang}/index.html lost the {mark} placeholder')
                 text = text.replace('<!--SHOWCASE-->', showcase_html(frame, by_id, ctx))
+                text = text.replace('<!--CATALOG_NAV-->', catalog_nav(systems, ctx))
+                text = text.replace('<!--SYSTEM_COUNT-->', str(len(paged)))
                 text = text.replace('<!--SYSTEMS-->', systems_html(systems, ctx))
                 text = text.replace('<!--CORE_SYSTEMS-->', core_html(systems, ctx))
                 text = text.replace('<!--ROADMAP_LINES-->', roadmap_lines(flagships, ctx))
@@ -851,12 +878,12 @@ def cmd_build(args):
             f'<a href="devlog.html">{T["navDevlog"]}</a></html>', encoding='utf-8')
         pages += 1
         for s in systems:
-            mine = [e for e in loc_entries if e['system'] == s['id']]
+            mine = system_entries(s, loc_entries)
             if not mine:
                 continue
             name = f'devblog-{s["id"]}.html'
             (d / name).write_text(render_page(
-                layout, ctx, name, f'{T["blogTitle"]}: {s["name"]} | AIVERSE', T['blogLead'].format(s=s['name']),
+                layout, ctx, name, f'{T["blogTitle"]}: {s["name"]} | AIVERSE', T['blogLead'].format(s=ctx.loc(s, 'name')),
                 devblog_page(s, mine, ctx, s['id'] in {p['id'] for p in paged}), nav='devlog', script=FEATURE_JS), encoding='utf-8')
             pages += 1
         (d / 'gallery.html').write_text(render_page(
@@ -905,12 +932,25 @@ def cmd_build(args):
                 pages += 1
         (d / 'docs-search.json').write_text(json.dumps(search_index, ensure_ascii=False, separators=(',', ':')),
                                             encoding='utf-8')
-        public = [{'id': s['id'], 'name': ctx.loc(s, 'name')} for s in systems]
+        # The devlog page reads an index of every entry (devlog.json) and the full entries of the
+        # days it shows (devlog/<YYYY-MM-DD>.json); `chunks` are the hashes of the live day files
+        # this build matches, so site/live.js fetches from main only the days that changed since.
+        public = [{'id': s['id'], 'name': ctx.loc(s, 'name'), 'relatedEntries': s.get('relatedEntries', [])}
+                  for s in systems]
+        ordered = sorted(loc_entries, key=lambda e: (e['date'], e['id']), reverse=True)
         data = {'generated': generated, 'lang': lang, 'repo': manifest['repo'], 'systems': public,
-                'entries': loc_entries}
-        (d / 'devlog.json').write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+                'chunks': live_chunks,
+                'entries': [{k: e[k] for k in (*DEVLOG_INDEX_KEYS, 'title') if k in e} for e in ordered]}
+        (d / 'devlog.json').write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        days = {}
+        for e in ordered:
+            days.setdefault(e['date'], []).append(e)
+        (d / 'devlog').mkdir(exist_ok=True)
+        for day, rows in days.items():
+            (d / 'devlog' / f'{day}.json').write_text(
+                json.dumps({'date': day, 'entries': rows}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
         # Check the final output too. Templates and localized data bypass Markdown.
-        for page in [*d.glob('*.html'), d / 'docs-search.json', d / 'devlog.json']:
+        for page in [*d.glob('*.html'), d / 'docs-search.json', d / 'devlog.json', *(d / 'devlog').glob('*.json')]:
             content = page.read_text(encoding='utf-8')
             if _LOCAL_PATH.search(content) or _INTERNAL_NOTE.search(content):
                 sys.exit(f'{page.relative_to(out)}: workstation path or internal instructions in public output')
@@ -1002,6 +1042,7 @@ _SUMMARY_KEY = re.compile(r'^summary([A-Z][a-zA-Z]*)?$')
 def live_feed(entries, shipped_fallback=None):
     """Contents of docs/devlog/live/{site,entries}.json from the sources in docs/devlog."""
     _, systems = load_systems()
+    systems = catalog_systems(systems)
     rel = load_releases()
     rels = rel.get('releases') or []
     shipped = shipped_entries(rel)
@@ -1016,13 +1057,30 @@ def live_feed(entries, shipped_fallback=None):
             'latest': {'version': rels[0]['version'], 'date': rels[0]['date']} if rels else None,
             'shipped': sorted(shipped) if shipped is not None else None,
             'systems': [_no_middle_dot({k: v for k, v in s.items()
-                                        if _NAME_KEY.match(k) or k in ('id', 'flagship', 'core', 'color', 'roadmap')})
+                                        if _NAME_KEY.match(k) or k in ('id', 'flagship', 'core', 'color', 'roadmap', 'relatedEntries')})
                         for s in systems]}
-    index = [{k: v for k, v in e.items() if k in ('id', 'date', 'system') or k == 'title' or
+    # Full entries go by day (entries/<YYYY-MM-DD>.json): the devlog page loads the days it shows, and
+    # a new entry only touches the file of its day. site.json lists every entry (id, date, system,
+    # status, titles) and the SHA-256 of each day file, so the page knows which days changed in main.
+    days = {}
+    for e in public:
+        days.setdefault(e['date'], []).append(e)
+    chunks = {f'entries/{d}.json': _lines({'version': 1, 'date': d}, 'entries', rows)
+              for d, rows in sorted(days.items(), reverse=True)}
+    head['chunks'] = {name[len('entries/'):-len('.json')]: hashlib.sha256(text.encode('utf-8')).hexdigest()
+                      for name, text in chunks.items()}
+    index = [{k: v for k, v in e.items() if k in DEVLOG_INDEX_KEYS or k == 'title' or
               (k.startswith('title') and k[5:6].isupper())} for e in public]
     site = _lines(head, 'entries', index)
-    full = _lines({'version': 1}, 'entries', public)
-    return {'site.json': site, 'entries.json': full}
+    return {'site.json': site, **chunks}
+
+
+def _live_extra(feed):
+    """Files in docs/devlog/live/ that the feed no longer produces (an old entries.json, a day left empty)."""
+    if not LIVE.is_dir():
+        return []
+    have = {p.relative_to(LIVE).as_posix() for p in LIVE.rglob('*') if p.is_file()}
+    return sorted(have - set(feed))
 
 
 def _committed_shipped():
@@ -1041,6 +1099,13 @@ def check_live(entries):
         f = LIVE / name
         if not f.is_file() or f.read_text(encoding='utf-8') != text:
             errors.append(f'docs/devlog/live/{name} is stale: run python3 tools/site/build.py feed and commit it')
+    for name in _live_extra(feed):
+        errors.append(f'docs/devlog/live/{name} is not produced by the feed: run python3 tools/site/build.py feed')
+    for f in sorted(LIVE.rglob('*.json')) if LIVE.is_dir() else []:
+        try:
+            json.loads(f.read_text(encoding='utf-8'))
+        except ValueError as error:
+            errors.append(f'docs/devlog/live/{f.relative_to(LIVE).as_posix()}: broken JSON ({error})')
     return errors
 
 
@@ -1052,9 +1117,15 @@ def cmd_feed(args):
             print('error:', err)
         return 1
     LIVE.mkdir(parents=True, exist_ok=True)
-    for name, text in live_feed(entries, _committed_shipped()).items():
+    feed = live_feed(entries, _committed_shipped())
+    for name in _live_extra(feed):
+        (LIVE / name).unlink()
+        print(f'docs/devlog/live/{name}: removed')
+    for name, text in feed.items():
+        (LIVE / name).parent.mkdir(parents=True, exist_ok=True)
         (LIVE / name).write_text(text, encoding='utf-8')
-        print(f'docs/devlog/live/{name}: {len(text.encode("utf-8"))} bytes')
+    total = sum(len(t.encode('utf-8')) for t in feed.values())
+    print(f'docs/devlog/live/: {len(feed)} files, {total} bytes (site.json {len(feed["site.json"].encode("utf-8"))})')
     return 0
 
 

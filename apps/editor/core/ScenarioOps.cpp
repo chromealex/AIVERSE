@@ -64,7 +64,7 @@ double measure(Run& r, const Json& c, std::string& what) {
         std::vector<Entity> v;
         r.refs->resolve(ref, v);
         int64_t n = 0;
-        for (Entity e : v) if (w.alive(e) && w.has<Unit>(e) && w.get<Unit>(e).hp.raw > 0) ++n;
+        for (Entity e : v) if (w.alive(e) && w.has<Unit>(e) && w.get<Unit>(e).hp > Real{}) ++n;
         what = (c.has("alive") ? "alive " : "dead ") + ref.dump(-1);
         return double(n);
     }
@@ -79,9 +79,9 @@ double measure(Run& r, const Json& c, std::string& what) {
         for (size_t i = 0; i < R.resources.size(); ++i) if (R.resources[i].id == c.getStr("resource")) res = int(i);
         if (res < 0) throw std::runtime_error("check: unknown resource '" + c.getStr("resource") + "'");
         size_t pl = size_t(c["player"].integer(1));
-        if (pl >= gs.players.size()) throw std::runtime_error("check: no player " + std::to_string(pl));
+        if (pl >= sideEconomySlots(w)) throw std::runtime_error("check: no player " + std::to_string(pl));
         what = "resource " + c.getStr("resource") + " of player " + std::to_string(pl);
-        return gs.players[pl].stock[size_t(res)].toDouble();
+        return sideEconomy(w, pl).stock[size_t(res)].toDouble();
     }
     if (c.has("event")) {
         if (simEventByName(c.getStr("event")) < 0) throw std::runtime_error("check: unknown event '" + c.getStr("event") + "' (" + simEventNames() + ")");
@@ -99,7 +99,7 @@ double measure(Run& r, const Json& c, std::string& what) {
         what = "distance " + c["distance"].dump(-1);
         if (!w.alive(e)) return 1e9;
         Vec3 p = w.get<Transform>(e).pos, q{};
-        if (c["to"].isArray() && c["to"].size() == 2 && c["to"][0].isNumber()) q = {toFixed(c["to"][0].toDouble()), Fixed{}, toFixed(c["to"][1].toDouble())};
+        if (c["to"].isArray() && c["to"].size() == 2 && c["to"][0].isNumber()) q = {toFixed(c["to"][0].toDouble()), Real{}, toFixed(c["to"][1].toDouble())};
         else { Entity t = r.refs->one(c["to"]); if (!w.alive(t)) return 1e9; q = w.get<Transform>(t).pos; }
         double dx = p.x.toDouble() - q.x.toDouble(), dz = p.z.toDouble() - q.z.toDouble();
         return std::sqrt(dx * dx + dz * dz);
@@ -387,7 +387,7 @@ Json eventJson(const SimRefs& refs, const SimEvent& ev) {
     if ((ev.type == kEvDied || ev.type == kEvTrainDone || ev.type == kEvBuildDone || ev.type == kEvTrainStarted || ev.type == kEvBuildPlaced) &&
         ev.value >= 0 && size_t(ev.value) < refs.mod.rules().types.size())
         j.set("unitType", str(refs.mod.rules().types[size_t(ev.value)].id));
-    if (ev.pos.x.raw || ev.pos.z.raw) { j.set("x", num(ev.pos.x.toDouble())); j.set("z", num(ev.pos.z.toDouble())); }
+    if (q16(ev.pos.x) || q16(ev.pos.z)) { j.set("x", num(ev.pos.x.toDouble())); j.set("z", num(ev.pos.z.toDouble())); }
     return j;
 }
 

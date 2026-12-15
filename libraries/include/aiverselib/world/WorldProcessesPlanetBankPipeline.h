@@ -30,7 +30,7 @@ struct PlanetBankPipelineConfig {
 };
 inline constexpr size_t kMaxScheduledPlanetBanks=16;
 inline bool runPlanetBankPipeline(game::GameCore& core,World& world,
-        const PlanetBankPipelineConfig& config,uint32_t tick,Fixed seconds){
+        const PlanetBankPipelineConfig& config,uint32_t tick,Real seconds){
     using namespace nereid;
     const auto* status=world.resourceConst<PlanetBankPipelineState>();
     if(!status||tick==UINT32_MAX||!config.intervalTicks||tick%config.intervalTicks||
@@ -112,7 +112,7 @@ inline bool runPlanetBankPipeline(game::GameCore& core,World& world,
 inline int64_t planetBankInteger(const Json& j,const std::string& key,int64_t fallback,int64_t min,int64_t max){
     if(!j.has(key))return fallback;
     const auto& v=j[key];const auto n=v.integer();
-    if(!v.isNumber()||n<min||n>max||v.fx()!=Fixed::fromInt(n))
+    if(!v.isNumber()||n<min||n>max||v.fx()!=Real::fromInt(n))
         throw std::invalid_argument("planetBanks invalid integer: "+key);
     return n;
 }
@@ -139,12 +139,12 @@ inline void installPlanetBankPipeline(game::GameCore& core,Simulation& sim,const
     cfg.transport.maxTransferCm3PerTick=uint64_t(planetBankInteger(json,"maxTransferCm3",1000000000,0,1000000000));
     auto& w=sim.world();
     const auto& authored=core.matchMap()["entities"];
-    if(!authored.isArray()||authored.size()!=core.mapPlaced().size())
+    if(!authored.isArray()||authored.size()!=aiverse::game::mapPlaced(sim.world()).size())
         throw std::invalid_argument("planetBanks map entity pairing");
     std::map<std::string,Entity> ids;
     for(size_t i=0;i<authored.size();++i){
         const auto id=authored[i].getStr("id");
-        if(!id.empty()&&!ids.emplace(id,core.mapPlaced()[i]).second)
+        if(!id.empty()&&!ids.emplace(id,aiverse::game::mapPlaced(sim.world())[i]).second)
             throw std::invalid_argument("planetBanks duplicate map ID");
     }
     const auto resolve=[&](const Json& j)->Entity{
@@ -207,7 +207,7 @@ inline void installPlanetBankPipeline(game::GameCore& core,Simulation& sim,const
             throw std::invalid_argument("planetBanks invalid fixed foundation");
         const auto frame=surfaceFrame(surface.get(),tr->pos);
         if(!frame)throw std::invalid_argument("planetBanks invalid foundation placement");
-        cfg.foundations.push_back({entity,surface->bodies[size_t(frame->body)].id,{tr->pos},1,Fixed::fromRatio(1,8)});
+        cfg.foundations.push_back({entity,surface->bodies[size_t(frame->body)].id,{tr->pos},1,Real::fromRatio(1,8)});
     }
     registerPlanetBankErosionPersistence(sim);registerPlanetSedimentTransportPersistence(sim);
     if(cfg.rootFalls)evolve::registerPlanetRootDeliveryPersistence(sim);
@@ -221,7 +221,7 @@ inline void installPlanetBankPipeline(game::GameCore& core,Simulation& sim,const
         if(current.tick()%cfg.intervalTicks)return;
         auto* host=dynamic_cast<game::GameCore*>(&current.module());
         if(host)(void)runPlanetBankPipeline(*host,current.world(),cfg,current.tick(),
-            current.dt()*Fixed::fromInt(current.tick()));
+            current.dt()*Real::fromInt(current.tick()));
     });
 }
 } // namespace aiverse::lib::worldprocess

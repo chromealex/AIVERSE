@@ -2,6 +2,7 @@
 //
 //   Backends:  Metal        -> macOS, iOS
 //              OpenGL ES 3  -> Android, Web (WebGL2), Linux (dev/CI via EGL)
+//              WebGPU       -> Web when the browser has it (webgpu/WebGPU.h, docs/webgpu.md), else WebGL2
 //              OpenGL 3.3   -> Windows (WGL)
 //              Vulkan       -> Windows, Linux, Android on request (AIVERSE_GFX / game.json "graphics"),
 //                              same GL conventions and GLSL sources (vulkan/Vulkan.h, docs/vulkan.md)
@@ -60,7 +61,8 @@ using PipelineHandle = Handle<struct PipelineTag>;
 // Bindless sampled-texture table (Vulkan descriptor indexing / Metal tier-2 argument buffer).
 using TextureTableHandle = Handle<struct TextureTableTag>;
 
-enum class Backend { Metal, GLES3, GL33, Vulkan, Cpu, Direct3D9, Direct3D11 };
+enum class Backend { Metal, GLES3, GL33, Vulkan, Cpu, Direct3D9, Direct3D11,
+                     WebGPU }; // WebGPU: web build only, engine/gfx/webgpu/WebGPU.h (async creation)
 // Pending != failed: a renderer must never infer GPU fence failure
 // from normal in-flight work or elapsed frame counters.
 enum class ResourceRetirementStatus : uint8_t {
@@ -1179,6 +1181,11 @@ public:
     // Storage buffers persist across frames; updateBuffer uploads in queue order.
     // Commands are between beginFrame/endFrame and outside render passes.
     virtual bool supportsCompute() const { return false; }
+    // Compute whose results stay on the GPU (sampled by later passes) or come back only through the
+    // asynchronous reads (readBufferAsync / readBufferRangeAsync / readTextureAsync) and GPU fences:
+    // no blocking readBuffer and no waitForSubmittedGpuWork. Equal to supportsCompute() where blocking
+    // reads work; WebGPU in a build without ASYNCIFY (the web game) offers only this (docs/webgpu.md, W6).
+    virtual bool supportsResidentCompute() const { return supportsCompute(); }
     virtual bool supportsStorageUniformCompute(uint32_t) const {return false;}
     virtual bool supportsGlesComputeResources(uint32_t storageBlocks,uint32_t sampledTextures) const {
         (void)storageBlocks;(void)sampledTextures;return false;

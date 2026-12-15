@@ -8,12 +8,16 @@
 
 #include "engine/platform/GraphicsSettings.h"
 #include "engine/platform/WindowSettings.h"
+#include "ClientMods.h"
 #include "ClientSplash.h"
 #include "HostBoot.h"
 #include "engine/platform/EngineDir.h"
 #include "GameClient.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "MarkupDebugHost.h"
+#if defined(__EMSCRIPTEN__) && AIVERSE_NATIVE_HOT_RELOAD
+#include "engine/game/NativeHotReload.h"
+#endif
 #endif
 
 using namespace aiverse;
@@ -27,7 +31,7 @@ GameClient* g_client = nullptr;
 int actorClientMain(int argc, char** argv);   // apps/actor/client.cpp
 #endif
 #if defined(AIVERSE_CLIENT_VOXEL)
-int voxelClientMain(int argc, char** argv);   // apps/voxel/client.cpp
+int voxelClientMain(int argc, char** argv);   // games/voxel-sandbox/apps/client.cpp
 #endif
 
 namespace {
@@ -82,6 +86,8 @@ int aiverseMain(int argc, char** argv) {
     static GameClient client;
     static ClientBoot boot;   // splash / loading screen (ClientSplash.h)
     static size_t autostartMap = size_t(-1);
+    static std::string pulseReplay;
+    static bool replayFailed = false;
     g_client = &client;
     platform::AppConfig cfg;
     cfg.title = "AIVERSE";
@@ -93,9 +99,11 @@ int aiverseMain(int argc, char** argv) {
 #endif
     platform::AppCallbacks cb;
     cb.frame = [](gfx::Device& d, double dt) { boot.frame(d, dt); };
+    if (const char* path = std::getenv("AIVERSE_PULSE_CAPTURE"); path && *path)
+        cb.afterFrame = [](gfx::Device&) { client.pulseAfterFrame(); };
     cb.event = [](const Event& e) { boot.event(e); };
     cb.shutdown = [] { boot.shutdown(); };
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Packaged Debug uses the same standalone entry point. No Studio bridge
     // or development machine connection is necessary.
     static MarkupDebugHost markup;
@@ -143,7 +151,7 @@ int aiverseMain(int argc, char** argv) {
                 if(target&&f.read&&f.read(*sim,entity,raw)&&raw.size()==aiverse::liveEditArity(f.kind)) {
                     std::array<double,3> value{};
                     for(std::size_t i=0;i<raw.size();++i)
-                        value[i]=f.kind==aiverse::LiveEditValue::Integer?double(raw[i]):aiverse::Fixed::fromRaw(raw[i]).toDouble();
+                        value[i]=f.kind==aiverse::LiveEditValue::Integer?double(raw[i]):aiverse::fromQ16(raw[i]).toDouble();
                     field.current=aiverse::markup::checkedFieldValue(field.kind,std::span<const double>(value.data(),raw.size()));
                 }
                 schema.fields.push_back(std::move(field));
@@ -165,7 +173,15 @@ int aiverseMain(int argc, char** argv) {
         }
         ,[] { return g_client->livePatchLogicContext(); }
     });
+#if defined(AIVERSE_BRIDGE_ORIGIN) && defined(__EMSCRIPTEN__) && AIVERSE_NATIVE_HOT_RELOAD
+    // livepatch-web-code: a browser has no build folder; the module of a code:<id> proposal comes from the bridge by
+    // hash into the in-memory module folder the code: target scans (GameClientLivePatch.cpp).
+    markup.setCodeSink([](const std::string& id,const std::string& sha,const std::string& bytes,std::string* why) {
+        return aiverse::game::stageNativeCode(aiverse::game::nativeCodeFolder(),id,sha,bytes,why);
+    });
+#endif
     markup.setPauseAsync([] { return g_client && g_client->markupPauseAsync(); });   // network match: pause for everyone
+    markup.setPatchAccepted([] { if (g_client) g_client->markupPatchAccepted(); });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
@@ -199,6 +215,15 @@ int aiverseMain(int argc, char** argv) {
     static bool sizeFromArgs = false;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
+        if (a == "--pulse-replay") {
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+            return 2;
+#else
+            if (!pulseReplay.empty() || ++i >= argc || !*argv[i]) return 2;
+            pulseReplay = argv[i];
+            continue;
+#endif
+        }
         if (a == "--spectate") g_client->spectate();
         if (a == "--howto") g_client->showHowto();
         // --ui-screen name [--ui-params json] [--ui-profile json] [--ui-lua code]: one screen of the game (MCP ui_preview)
@@ -221,9 +246,21 @@ int aiverseMain(int argc, char** argv) {
             setenv("AIVERSE_SHADER_WARMUP", argv[++i], 1);
 #endif
         }
+        // --adaptive-fake-ms <ms> (web URL ?adaptive-fake-ms=40): AIVERSE_ADAPTIVE_FAKE_MS, extra load the quality
+        // governor sees on every frame (testing). tools/webgpu/record_pack.sh uses it to walk the whole quality ladder,
+        // so the WGSL pack also holds the programs of the lower tiers a slow phone steps down to.
+        if (a == "--adaptive-fake-ms" && i + 1 < argc) {
+#ifdef _WIN32
+            _putenv_s("AIVERSE_ADAPTIVE_FAKE_MS", argv[++i]);
+#else
+            setenv("AIVERSE_ADAPTIVE_FAKE_MS", argv[++i], 1);
+#endif
+        }
         // --gfx vulkan|gl: RHI backend on Windows, Linux, Android (game.json "graphics", GraphicsSettings.h)
         if (a == "--gfx" && i + 1 < argc) cfg.graphics = argv[++i];
     }
+    if (!pulseReplay.empty() && (!cb.afterFrame || autostartMap == size_t(-1) || !previewScreen.empty()))
+        return 2;
     if (!previewScreen.empty()) {   // Lua long strings: the JSON goes in verbatim
         auto lng = [](const std::string& t) { return "[==[" + t + "]==]"; };
         std::string code;
@@ -254,7 +291,17 @@ int aiverseMain(int argc, char** argv) {
         } catch (const std::exception&) {}   // a broken game.json is reported by the game itself later
     };
     cb.init = [mode](gfx::Device& d) {
-        boot.init(d, *g_client, mode, [] { if (autostartMap != size_t(-1)) g_client->autostart(autostartMap); });
+        activatePlayerMods();   // game.json "mods": content overlay before any game content loads (docs/mods.md)
+        boot.init(d, *g_client, mode, [] {
+            if (!pulseReplay.empty()) {
+                if (!g_client->autostartPulseReplay(pulseReplay, autostartMap)) {
+                    std::fprintf(stderr, "[pulse] cannot start the requested match replay\n");
+                    replayFailed = true;
+                    platform::requestQuit();
+                }
+            } else if (autostartMap != size_t(-1)) g_client->autostart(autostartMap);
+        });
     };
-    return platform::run(cfg, cb);
+    const int result = platform::run(cfg, cb);
+    return replayFailed ? 2 : result;
 }

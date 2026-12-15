@@ -30,6 +30,12 @@ inline int runBots(Simulation& sim, int seconds) {
     return sim.result();
 }
 inline game::RaidStore& raidStore(Simulation& sim) { return *sim.world().resource<game::RaidStore>(); }
+// Raid players are RaidPlayer components on the seat entities (ECS-only E1.4), in slot order.
+inline std::vector<game::RaidPlayer*> raidPlayers(Simulation& sim) {
+    std::vector<game::RaidPlayer*> out;
+    for (auto& p : game::sidesWith<game::RaidPlayer>(sim.world())) out.push_back(&p);
+    return out;
+}
 
 // a small synthetic raid: two raiders, one point, a crate
 const char* const kRaidRules = R"J({
@@ -55,5 +61,5 @@ inline Command raidCmd(uint8_t player, uint16_t type, std::vector<Entity> units 
     Command c; c.player = player; c.type = type; c.units = std::move(units); c.point = p; c.param = param;
     return c;
 }
-inline Vec3 cellAt(double x, double z) { return {Fixed::fromRaw(int64_t(x * 65536)), Fixed{}, Fixed::fromRaw(int64_t(z * 65536))}; }
+inline Vec3 cellAt(double x, double z) { return {fromQ16(int64_t(x * 65536)), Real{}, fromQ16(int64_t(z * 65536))}; }
 } // namespace

@@ -156,7 +156,7 @@ int runLoad(const Args& a) {
     const city::Stats& s = server.stats();
     size_t cars = 0, people = 0, units = 0;
     sim.world().each<game::Unit, Transform>([&](Entity, game::Unit&, Transform&) { ++units; });
-    if (auto* tr = server.module().traffic(); tr && tr->active()) if (auto* ts = tr->store(sim)) { cars = ts->cars.size(); people = ts->people.size(); }
+    if (game::trafficData(sim.world())) if (game::trafficStore(sim)) { cars = sim.world().countExisting<game::TrafficCar>(); people = sim.world().countExisting<game::TrafficPerson>(); }
     std::printf("{\"players\": %d, \"replicate\": \"%s\", \"radius\": %d, \"rate\": %d, \"seconds\": %d, \"setupMs\": %.0f, "
                 "\"stepAvgMs\": %.3f, \"stepP99Ms\": %.3f, \"stepMaxMs\": %.3f, \"broadcastAvgMs\": %.3f, \"cpuShare\": %.3f, "
                 "\"downBytesPerSec\": %.0f, \"upBytesPerSec\": %.0f, \"snapshotsPerSec\": %.1f, \"entitiesPerSnapshot\": %.1f, \"inView\": %.1f, "
@@ -313,7 +313,7 @@ int runBots(const Args& a) {
         const Vec3 at = hero.valid() ? local->world().get<Transform>(hero).pos : Vec3{};
         std::printf("{\"mirror\": true, \"shown\": %zu, \"told\": %zu, \"localUnits\": %zu, \"moving\": %zu, \"hero\": [%.1f, %.1f], \"cash\": %.0f, \"localTick\": %u}\n",
                     mirror->shown(), clients[0]->entities().size(), units, moving, at.x.toDouble(), at.z.toDouble(),
-                    Fixed::fromRaw(clients[0]->account().cash).toDouble(), unsigned(local->tick()));
+                    fromQ16(clients[0]->account().cash).toDouble(), unsigned(local->tick()));
         mirror.reset();
     }
     return ready == clients.size() ? 0 : 2;

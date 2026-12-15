@@ -7,6 +7,7 @@
 #include "engine/view/AppearanceAssetRegistry.h"
 #include "engine/view/game/GameViewTypes.h"
 #include "engine/view/game/FieldSceneLayer.h"
+#include "engine/view/game/SeasonSurface.h"
 #include "engine/view/game/ViewCanvas.h"
 #include "engine/view/game/GamePlanetCamera.h"
 #include "engine/view/game/GameSpriteShadow.h"
@@ -47,7 +48,7 @@
 #include "../../render/SunShadowActorSource.h"
 #include "../../sim/Simulation.h"
 #include "../../game/GameData.h"
-#include "../../game/MapGrid.h"
+#include "engine/nav/MapGrid.h"
 #include "engine/render/graph/GraphTelemetry.h"
 #include "GamePlanetFlora.h"
 #include "GameModelResourceProvider.h"
@@ -101,8 +102,14 @@ struct SceneObject {
     int16_t carryRes = -1;       // resource index of the cargo
     int8_t shotWeapon = -1;      // projectiles: weapon index (of the firer's type) that fired it; -1: unknown
     bool selected = false, hovered = false, visible = true, isProjectile = false;
+    // Fog memory (rules fogOfWar.memory): not the live object but the viewer's record of it (last seen state,
+    // drawn as a ghost; `entity` may be dead). Targetable by orders, never selectable.
+    bool remembered = false;
     bool selectable(const Rules& rules) const {
-        return visible && !isProjectile && type < rules.types.size() && rules.types[type].selectable;
+        return visible && !remembered && !isProjectile && type < rules.types.size() && rules.types[type].selectable;
+    }
+    bool targetable(const Rules& rules) const {
+        return visible && !isProjectile && type < rules.types.size() && (remembered || rules.types[type].selectable);
     }
     bool blip = false;           // not visible, but a radar / sonar contact of the viewer (Sensors.h): drawn as a dot
     float fade = 1;              // 0..1 opacity from the sim (route walkers fade at the route ends)
@@ -141,6 +148,11 @@ struct SceneObject {
     uint16_t modelType() const { return upgradeType == kNoType ? type : upgradeType; }
 };
 
+// Fog memory: fill `so` from the viewer's record (type, owner, health, build; no live state). Position, facing and body
+// are the caller's (flat maps and planets place it differently).
+struct FogMemoryRecord;
+void fillRemembered(SceneObject& so, const FogMemoryRecord& r, const Rules& rules);
+
 // Resolve appearance from the active production slots; selection and simulation retain the source type.
 struct Production;
 void projectProductionAppearance(SceneObject& object, const Rules& rules, const Production& production);
@@ -163,6 +175,10 @@ inline render::mat4 authoredPoseFrame(const SceneObject& o, float facingYaw, ren
            mat4::rotateZ(o.poseRotZ * kDeg) * mat4::scale(o.poseScale) * mat4::rotateY(-yaw) * mat4::translate(-p);
 }
 
+
+struct LiquidSceneFrame;
+class GameLiquidsView;
+class GameLiquidCameraZones;
 
 struct GameScene {
     std::shared_ptr<render::PaintLayers> paintLayers;
@@ -200,8 +216,13 @@ struct GameScene {
     // grid fields (GameFieldView): definitions (with map overrides) and the layers to draw (read only, valid this frame)
     const std::vector<GridFieldDef>* fieldDefs = nullptr;
     std::vector<FieldSceneLayer> fields;
+    // PHYSIS snow and ice (terrain.cover "level": "physis") and the NEREID map water rise (metres) of this frame
+    SeasonSurface seasonSurface;
+    float waterRise = 0;
     // drag-to-send arrows (Mushroom-Wars input) and box selection are drawn by the client
     bool gameplayOverlays=true; // authoring Scene opts out; native game hosts retain module HUD
+    // LIQUA particle liquids of this frame (sceneFromSim; null = the world has no LiquaVolume). GameLiquids.h
+    std::shared_ptr<LiquidSceneFrame> liquids;
 };
 
 // Things the view noticed this frame, for sound and particles: clip events ("step", "hit"),
@@ -475,7 +496,7 @@ public:
     // owns publication; this adapter only resolves an already resident choice.
     using GraphMaterialTargetInfo=GameViewGraphMaterialTargetInfo;   // GameViewTypes.h
     std::optional<GraphMaterialTargetInfo> graphMaterialTarget(size_t type,size_t choice,size_t material) const;
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Scalar edits of already-resident plain PBR appearance. No image
     // ownership change, no animation reset, exact optimistic publication.
     struct ScalarPbrState {
@@ -791,6 +812,13 @@ public:
     const render::Model* projectileModelOf(uint16_t type,size_t weapon) const; // borrowed, same lifetime as modelOf
     const std::vector<ViewEvent>& events() const { return events_; }
     const std::vector<ViewEffect>& effects() const { return effects_; }
+    // REEL in-world screens (docs/video.md): show a borrowed texture (a VideoTexture) on material `material` of this
+    // entity's drawn model, as base colour and emission, without touching other entities that share the model.
+    // The texture must outlive the binding: clear it before the owner releases the texture.
+    void setEntityScreen(uint64_t entity, int material, gfx::TextureHandle tex, int width, int height, float glow = 1.0f);
+    void clearEntityScreen(uint64_t entity) { entityScreens_.erase(entity); }
+    void clearEntityScreens() { entityScreens_.clear(); }
+    size_t entityScreenCount() const { return entityScreens_.size(); }
     void setSelectionOutline(bool on) { outline_ = on; }
     bool selectionOutline() const { return outline_; }
     void setRetainPickingGeometry(bool on){resources_.setRetainPickingGeometry(on);}
@@ -824,6 +852,7 @@ public:
     bool spriteHit(const render::Camera& cam, const SceneObject& o, const MapGrid& grid, float sx, float sy, float w, float h) const;
     GameLights& lights() { return *lights_; }
     const FogLook& fogLook() const;
+    const FogOfWar& fogField() const { return *fog_; }   // the field + look (3D fog, engine/view/VisibilityVolume.h)
 
     // ---- planets (GamePlanetView.cpp): maps with a `world` block (docs/planets.md)
     // Reads map["world"]; no block = the flat view, unchanged. Call before buildTerrain().
@@ -1157,6 +1186,14 @@ private:
     // Stage 43: per-object material vectors built for the drawn choice (rebuilt when the shown model changes).
     struct EntityMaterials { const render::Model* model = nullptr; const void* source = nullptr; std::vector<render::Material> materials; };
     std::unordered_map<uint64_t, EntityMaterials> entityMaterials_;
+    struct EntityScreen {
+        int material = -1; gfx::TextureHandle tex{}; int width = 0, height = 0; float glow = 1.0f;
+        const render::Model* model = nullptr; const void* source = nullptr; gfx::TextureHandle built{}; int image = -1;
+        std::vector<render::Material> materials;
+    };
+    std::unordered_map<uint64_t, EntityScreen> entityScreens_;
+    const std::vector<render::Material>* entityScreenMaterials(const SceneObject& o, const render::Model* model,
+                                                               const std::vector<render::Material>& base);
     const std::vector<render::Material>* entityMaterialsFor(const SceneObject& o, const UnitType& t, const render::Model* model,
                                                             const std::vector<render::Material>& base);
     render::FileReader read_;
@@ -1259,6 +1296,7 @@ private:
     Indirect<world::NereidWaterScene> nereidLegacy_;   // map water cells drawn by NEREID (GameWaterNereid.h)
     std::string nereidLegacySignature_;
     void drawNereidLegacyWater(render::Renderer3D& r,bool terrainReady);
+    void applySeasonPresentation(const GameScene& s,const MapGrid& grid);
     bool hasTerrain_ = false;
     std::vector<ViewEvent> events_;
     std::vector<ViewEffect> effects_;
@@ -1340,6 +1378,15 @@ private:
     SurfacePrewarmStats surfacePrewarmStats_;
     std::unique_ptr<roads::RoadView> roads_;   // spline roads: map roadNetwork (engine/roads/RoadView.cpp)
     std::unique_ptr<GameShoreView> shores_; // water shores: map waterNetwork (GameShoreView.cpp, docs/water.md)
+    std::unique_ptr<GameLiquidsView> liquids_; // LIQUA particle liquids (GameLiquids.cpp, docs/liqua.md)
+    // LIQUA "zone": {"follow": "camera"} volumes, view-only around the camera (GameLiquids.h); built lazily once the
+    // map's water and ground are known (liquidZoneMap_ from setTerrainDetail, rebuilt when the water changes)
+    std::unique_ptr<GameLiquidCameraZones> liquidZones_;
+    std::shared_ptr<const Json> liquidZoneMap_;
+    std::shared_ptr<const Json> liquidZoneWater_;
+    bool liquidZonesDirty_ = false;
+    double liquidZoneTime_ = -1;
+    std::unique_ptr<LiquidSceneFrame> liquidZoneFrame_;
     // Staged GPU kits may still own RHI handles after a refused full-idle
     // rollback. Do not drop their owner until a later host recovery/shutdown.
     std::unique_ptr<roads::RoadView> pendingRoadRecovery_;

@@ -46,6 +46,17 @@ function Segmented<T extends string>({ value, options, onChange }: { value: T; o
     <button key={id} type="button" role="radio" aria-checked={value === id} className={value === id ? 'is-on' : ''} onClick={() => onChange(id)}>{label}</button>)}</div>;
 }
 
+// Look presets (engine/view/FogStyle.h kFogPresets; MCP fog_preset).
+const FOG_PRESETS: [string, string, string][] = [
+  ['classic', 'Classic', 'Dark cover over the unknown, dimmed explored ground'],
+  ['memory', 'Grey memory', 'Remembered ground greyed and cold, live colour only in sight'],
+  ['clouds', 'Clouds', 'Drifting clouds over the unknown, haze over the remembered'],
+  ['paper', 'Paper map', 'Parchment with an ink edge, memory in sepia'],
+  ['tactical', 'Tactical', 'Dark grid over the unknown, hologram memory, glowing sight rim'],
+  ['pixel', 'Pixel cells', 'Hard cells with dithered edges, retro'],
+];
+const PRESET_PATTERN: Record<string, string> = { clouds: 'clouds', paper: 'paper', tactical: 'tactical', pixel: 'pixel' };
+
 export function FogPanel(ctx: Ctx & { playing: boolean; openGame: () => void }) {
   const [starting, setStarting] = useState(false);
   const [hasFogSettings, setHasFogSettings] = useState(false);
@@ -82,6 +93,15 @@ export function FogPanel(ctx: Ctx & { playing: boolean; openGame: () => void }) 
   const grid = fog.grid && typeof fog.grid === 'object' ? fog.grid : fog.grid === true ? { show: 'fog', alpha: .12 } : null;
   const gridShow = !grid || Number(grid.alpha ?? .12) <= 0 ? 'none' : grid.show === 'always' ? 'all' : (grid.show ?? 'fog');
   const num = (k: string, d: number) => typeof fog[k] === 'number' ? fog[k] : d;
+  const preset: string = typeof fog.preset === 'string' ? fog.preset : 'classic';
+  const memoryMode = fog.memory === true ? 'structures' : fog.memory === 'units' ? 'all' : typeof fog.memory === 'string' ? fog.memory : 'none';
+  const nested = (obj: string, k: string, d: number) => fog[obj] && typeof fog[obj] === 'object' && typeof fog[obj][k] === 'number' ? fog[obj][k] : d;
+  const volumeOn: boolean = fog.volume && typeof fog.volume === 'object' ? fog.volume.enabled !== false : fog.volume === true;
+  const setNested = (obj: string, k: string, v: unknown) => set(obj, { ...(fog[obj] && typeof fog[obj] === 'object' ? fog[obj] : {}), [k]: v });
+  const applyPreset = async (id: string) => {
+    try { await op('fog_preset', { preset: id }); await read(); refreshSnapshot(ctx); }
+    catch (e) { setError(message(e)); }
+  };
   return <div className="ptp">
     {error && <div className="tool__error" role="alert">{error}</div>}
     <div className="ptp__scroll">
@@ -91,6 +111,29 @@ export function FogPanel(ctx: Ctx & { playing: boolean; openGame: () => void }) 
       <label className="ptp__check"><input type="checkbox" checked={fog.shareAllies ?? true} onChange={e => void set('shareAllies', e.target.checked)}/>Allies share vision</label>
       <label className="ptp__check"><input type="checkbox" checked={fog.lineOfSight ?? false} onChange={e => void set('lineOfSight', e.target.checked)}/>3D line of sight over heights</label>
       {fog.lineOfSight && <Slider label="Rock height" value={num('rockHeight', 2)} min={0} max={6} step={.1} onCommit={v => void set('rockHeight', Math.round(v * 10) / 10)}/>}
+      <h4>Memory <small>optional</small></h4>
+      <Segmented value={memoryMode} options={[['none', 'Off'], ['structures', 'Structures'], ['all', 'Structures and units']]} onChange={v => void set('memory', v)}/>
+      <p className="ptp__hint">{memoryMode === 'none' ? 'Explored ground shows terrain only.' : 'Players see the last state they saw as ghosts and can order attacks on them; units go where it was seen.'}</p>
+      <h4>3D fog <small>optional</small></h4>
+      <label className="ptp__check"><input type="checkbox" checked={volumeOn} onChange={e => void setNested('volume', 'enabled', e.target.checked)}/>Volumetric layer over the map</label>
+      {volumeOn && <>
+        <Segmented value={fog.volume?.style === 'shroud' ? 'shroud' : 'clouds'} options={[['clouds', 'Cloud bank'], ['shroud', 'Dark shroud']]} onChange={v => void setNested('volume', 'style', v)}/>
+        {fog.volume?.style === 'shroud' && <Slider label="Edge smoke" value={nested('volume', 'edge', .5)} min={0} max={3} onCommit={v => void setNested('volume', 'edge', +v.toFixed(2))}/>}
+        <Slider label="Layer height" value={nested('volume', 'height', 6)} min={.5} max={30} step={.1} onCommit={v => void setNested('volume', 'height', +v.toFixed(1))}/>
+        <Slider label="Density" value={nested('volume', 'density', 2.5)} min={0} max={8} onCommit={v => void setNested('volume', 'density', +v.toFixed(2))}/>
+        <Slider label="Over memory" value={nested('volume', 'explored', .12)} min={0} max={1} onCommit={v => void setNested('volume', 'explored', +v.toFixed(2))}/>
+        <Slider label="Cloud size" value={nested('volume', 'scale', 5)} min={.5} max={40} step={.1} onCommit={v => void setNested('volume', 'scale', +v.toFixed(1))}/>
+        <Slider label="Coverage" value={nested('volume', 'coverage', .7)} min={0} max={1} onCommit={v => void setNested('volume', 'coverage', +v.toFixed(2))}/>
+        <Slider label="Softness" value={nested('volume', 'softness', .3)} min={.01} max={1} onCommit={v => void setNested('volume', 'softness', +v.toFixed(2))}/>
+        <Slider label="Self shadow" value={nested('volume', 'selfShadow', 1)} min={0} max={1} onCommit={v => void setNested('volume', 'selfShadow', +v.toFixed(2))}/>
+        <label className="ptp__row"><span>Colour</span><input type="color" value={rgbHex(fog.volume?.color, '#ccd1db')} onChange={e => void setNested('volume', 'color', hexRgb(e.target.value))}/></label>
+      </>}
+      <p className="ptp__hint">{volumeOn ? 'Clouds over never-seen ground, thin over memory, clear in sight. Drawn on HDR frames (PRISMA); weak GPUs keep the flat fog.' : 'Off: flat fog only.'}</p>
+      <h4>Preset</h4>
+      <div className="ptp__seg" role="radiogroup">{FOG_PRESETS.map(([id, label, hint]) =>
+        <button key={id} type="button" role="radio" title={hint} aria-checked={preset === id} className={preset === id ? 'is-on' : ''}
+          onClick={() => void applyPreset(id)}>{label}</button>)}</div>
+      <p className="ptp__hint">A preset sets the whole look; the settings below override it.</p>
       <h4>Look</h4>
       <label className="ptp__check"><input type="checkbox" checked={fog.show ?? true} onChange={e => void set('show', e.target.checked)}/>Draw fog</label>
       <label className="ptp__row"><span>Color</span><input type="color" value={rgbHex(fog.color, '#080a0e')} onChange={e => void set('color', hexRgb(e.target.value))}/></label>
@@ -104,6 +147,23 @@ export function FogPanel(ctx: Ctx & { playing: boolean; openGame: () => void }) 
       <Slider label="Reveal fade, s" value={num('fade', .3)} min={0} max={3} onCommit={v => void set('fade', +v.toFixed(2))}/>
       <Slider label="Cloudy edges" value={num('noise', 0)} min={0} max={1} onCommit={v => void set('noise', +v.toFixed(2))}/>
       <Slider label="Layer height" value={num('height', 1.3)} min={0} max={4} onCommit={v => void set('height', +v.toFixed(2))}/>
+      <label className="ptp__row"><span>Cover</span>
+        <select className="au-input" value={fog.pattern ?? PRESET_PATTERN[preset] ?? 'flat'} onChange={e => void set('pattern', e.target.value)}>
+          <option value="flat">Flat</option><option value="clouds">Clouds</option><option value="paper">Paper</option><option value="tactical">Tactical grid</option><option value="pixel">Pixels</option>
+        </select></label>
+      <Slider label="Pattern scale" value={num('patternScale', 1)} min={.2} max={8} onCommit={v => void set('patternScale', +v.toFixed(2))}/>
+      <label className="ptp__row"><span>Second color</span><input type="color" value={rgbHex(fog.color2, '#8c94a8')} onChange={e => void set('color2', hexRgb(e.target.value))}/></label>
+      <label className="ptp__row"><span>Explored color</span><input type="color" value={rgbHex(fog.exploredColor ?? fog.color, '#080a0e')} onChange={e => void set('exploredColor', hexRgb(e.target.value))}/></label>
+      <h4>Rim and remembered ground</h4>
+      <Slider label="Rim" value={nested('edge', 'strength', typeof fog.edge === 'number' ? fog.edge : 0)} min={0} max={1} onCommit={v => void setNested('edge', 'strength', +v.toFixed(2))}/>
+      <Slider label="Rim width" value={nested('edge', 'width', .08)} min={.01} max={.5} onCommit={v => void setNested('edge', 'width', +v.toFixed(2))}/>
+      <label className="ptp__row"><span>Rim color</span><input type="color" value={rgbHex(fog.edge?.color, '#ffffff')} onChange={e => void setNested('edge', 'color', hexRgb(e.target.value))}/></label>
+      <Slider label="Desaturate memory" value={nested('memoryGrade', 'desaturate', 0)} min={0} max={1} onCommit={v => void setNested('memoryGrade', 'desaturate', +v.toFixed(2))}/>
+      <Slider label="Darken memory" value={nested('memoryGrade', 'darken', 0)} min={0} max={1} onCommit={v => void setNested('memoryGrade', 'darken', +v.toFixed(2))}/>
+      <Slider label="Scanlines" value={nested('memoryGrade', 'scanlines', 0)} min={0} max={1} onCommit={v => void setNested('memoryGrade', 'scanlines', +v.toFixed(2))}/>
+      <label className="ptp__row"><span>Memory tint</span><input type="color" value={rgbHex(fog.memoryGrade?.tint, '#ffffff')} onChange={e => void setNested('memoryGrade', 'tint', hexRgb(e.target.value))}/></label>
+      <Slider label="Ghost opacity" value={nested('memoryLook', 'opacity', .85)} min={0} max={1} onCommit={v => void setNested('memoryLook', 'opacity', +v.toFixed(2))}/>
+      <Slider label="Ghost desaturate" value={nested('memoryLook', 'desaturate', .6)} min={0} max={1} onCommit={v => void setNested('memoryLook', 'desaturate', +v.toFixed(2))}/>
       <h4>Cell grid</h4>
       <Segmented value={gridShow} options={[['none', 'None'], ['fog', 'In fog'], ['all', 'Everywhere']]}
         onChange={v => void set('grid', { ...(grid ?? {}), show: v, alpha: grid && Number(grid.alpha ?? .12) > 0 ? (grid.alpha ?? .12) : .15 })}/>
@@ -382,15 +442,16 @@ export function InputPanel(ctx: Ctx) {
     setStatus({ ok: true, text: 'Bound ' + code + ' to ' + mappings[mi].action + '.' });
   };
   const codes = (device: string): string[] => device === 'keyboard' ? info?.keys ?? [] : device === 'gamepadButton' ? info?.padButtons ?? []
-    : device === 'gamepadAxis' ? info?.padAxes ?? [] : device === 'mouseButton' ? ['left', 'right', 'middle', 'x1', 'x2']
+    : device === 'gamepadAxis' ? info?.padAxes ?? [] : device === 'xrButton' ? info?.xrButtons ?? []
+    : device === 'xrAxis' ? info?.xrAxes ?? [] : device === 'mouseButton' ? ['left', 'right', 'middle', 'x1', 'x2']
     : device === 'mouseAxis' || device === 'mouseWheel' ? ['x', 'y'] : [];
   const unique = (base: string, taken: string[]) => { let n = base, i = 2; while (taken.includes(n)) n = base + i++; return n; };
   const nextId = () => 1 + Math.max(0, ...asset.contexts.flatMap(c => c.mappings.map(m => m.id ?? 0)));
   return <div className="ptp">
     <div className="ptp__edhead">
-      {info?.presets && (['fps', 'rts'] as const).map(key =>
+      {info?.presets && (['fps', 'rts', 'xr'] as const).filter(key => info.presets![key]).map(key =>
         <button type="button" key={key} className="au-button au-button--sm" title="Replace the draft bindings. Save to write them to the project."
-          onClick={() => { edit(info.presets![key]); setStatus({ ok: true, text: key.toUpperCase() + ' defaults loaded into the draft.' }); }}>
+          onClick={() => { edit(info.presets![key]!); setStatus({ ok: true, text: key.toUpperCase() + ' defaults loaded into the draft.' }); }}>
           Use {key.toUpperCase()} defaults
         </button>)}
       <button type="button" className="au-button au-button--sm" onClick={() => {
@@ -451,11 +512,11 @@ export function InputPanel(ctx: Ctx) {
               ? <select className="au-input" value={String(m.control.code)} onChange={e => setMapping(ci, mi, { control: { ...m.control, code: e.target.value } })}>
                   {codes(m.control.device).map(k => <option key={k}>{k}</option>)}</select>
               : <input className="au-input ptp__narrow" type="number" value={Number(m.control.code) || 0} onChange={e => setMapping(ci, mi, { control: { ...m.control, code: Math.round(Number(e.target.value) || 0) } })}/>}</td>
-            <td>{(m.control.device === 'touch' || m.control.device === 'gamepadAxis' || m.control.device === 'gamepadButton' || m.control.device === 'voice') &&
+            <td>{(m.control.device === 'touch' || m.control.device === 'gamepadAxis' || m.control.device === 'gamepadButton' || m.control.device === 'voice' || m.control.device === 'xrButton' || m.control.device === 'xrAxis') &&
               <label>Device index <select className="au-input ptp__narrow" value={m.control.deviceIndex ?? 0}
                 onChange={e => setMapping(ci, mi, { control: { ...m.control, deviceIndex: Number(e.target.value) } })}>
-                {Array.from({ length: m.control.device === 'touch' ? 32 : 4 }, (_, index) =>
-                  <option key={index} value={index}>{index}</option>)}
+                {Array.from({ length: m.control.device === 'touch' ? 32 : m.control.device.startsWith('xr') ? 2 : 4 }, (_, index) =>
+                  <option key={index} value={index}>{m.control.device.startsWith('xr') ? (index ? 'right hand' : 'left hand') : index}</option>)}
               </select></label>}</td>
             <td><InputModifiers items={m.modifiers} onChange={modifiers => setMapping(ci, mi, { modifiers })}/></td>
             <td><InputTriggers items={m.triggers} actions={asset.actions} onChange={triggers => setMapping(ci, mi, { triggers })}/></td>

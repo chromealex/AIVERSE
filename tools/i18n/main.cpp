@@ -22,7 +22,7 @@
 #include "engine/i18n/Localization.h"
 #include "engine/i18n/ProjectLocalization.h"
 #include "engine/i18n/TextDirection.h"
-#include "engine/game/Localize.h"
+#include "engine/i18n/SourceStrings.h"
 
 #include <cctype>
 #include <cstdio>
@@ -52,22 +52,6 @@ Json parseFile(const fs::path& p) {
     if (!readFile(p, text)) throw std::runtime_error(p.string() + ": cannot read");
     try { return Json::parse(text); }
     catch (const std::exception& e) { throw std::runtime_error(p.string() + ": " + e.what()); }
-}
-
-std::string quote(const std::string& s) {
-    std::string o = "\"";
-    for (unsigned char c : s) {
-        switch (c) {
-        case '"': o += "\\\""; break;
-        case '\\': o += "\\\\"; break;
-        case '\n': o += "\\n"; break;
-        case '\t': o += "\\t"; break;
-        default:
-            if (c < 0x20) { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); o += b; }
-            else o += char(c);
-        }
-    }
-    return o + "\"";
 }
 
 struct Game {
@@ -250,7 +234,7 @@ int status(const i18n::ProjectTables& p, i18n::TableScope scope) {
         const i18n::Table t = i18n::openTable(p, l, scope);
         const auto st = i18n::languageStatus(t.base, t.target, l, t.todo);
         std::printf("%-6s %4zu/%zu translated, %zu TODO, %zu missing%s\n", l.c_str(), st.translated, st.total, st.todo, st.missing,
-                    t.raw.empty() ? "  (no table yet)" : "");
+                    t.fileText.empty() ? "  (no table yet)" : "");
     }
     return 0;
 }
@@ -381,7 +365,7 @@ int main(int argc, char** argv) {
         if (cmd == "apply") {
             if (lang.empty() || in.empty()) return usage();
             const i18n::Table t = i18n::openTable(p, lang, scope);
-            const i18n::ApplyResult r = i18n::applyTranslations(t.raw, t.base, t.baseLang, t.language, parseFile(in));
+            const i18n::ApplyResult r = i18n::applyTranslations(t.fileText, t.base, t.baseLang, t.language, parseFile(in));
             if (!r.applied.empty()) {
                 fs::create_directories(t.file.parent_path());
                 std::ofstream out(t.file, std::ios::binary | std::ios::trunc);

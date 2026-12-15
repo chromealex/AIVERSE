@@ -1,4 +1,8 @@
+#include "engine/physis/Physis.h"
+#include "engine/world/nereid/NereidMapWaterLevel.h"
 #include "engine/view/MaterialLibraryFiles.h"
+#include "engine/view/game/GameLiquids.h"
+#include "engine/fluid/LiquaEcs.h"
 #include "GameViewParts.h"
 #include "GameSelectionPresentation.h"
 #include "engine/view/View.h"
@@ -10,7 +14,7 @@
 #include "../../roads/RoadView.h"
 #include "GameShoreView.h"
 #include "engine/render/OwnerPrepareCommit.h"
-#include "engine/render/CameraModelSnapshot.h"
+#include "engine/view/CameraModelSnapshot.h"
 #include "../../data/JsonCompose.h"
 #include "../../game/GameCore.h"
 #include "../../game/Arsenal.h"
@@ -174,7 +178,7 @@ uint64_t mapLeaseFingerprint(const MapGrid& g) noexcept {
     h.array(g.territory);h.array(g.wall);h.array(g.room);
     h.array(g.foundation);h.array(g.fieldRes);h.array(g.creep);
     h.scalar(g.fieldAmt.size());
-    for(const auto& field:g.fieldAmt)h.scalar(field.raw);
+    for(const auto& field:g.fieldAmt)h.scalar(q16(field));
     return h.value;
 }
 uint64_t sceneLeaseFingerprint(const GameScene& s) noexcept {
@@ -210,9 +214,9 @@ uint64_t sceneLeaseFingerprint(const GameScene& s) noexcept {
             h.scalar(lane.a.packed());h.scalar(lane.b.packed());
             h.scalar(lane.offset);h.scalar(lane.points.size());
             for(const auto& point:lane.points) {
-                h.scalar(point.x.raw);
-                h.scalar(point.y.raw);
-                h.scalar(point.z.raw);
+                h.scalar(q16(point.x));
+                h.scalar(q16(point.y));
+                h.scalar(q16(point.z));
             }
         }
     }
@@ -319,7 +323,8 @@ struct GameView::PreparedSurfaceLease final {
     }
 };
 
-GameView::GameView() : roads_(std::make_unique<roads::RoadView>()), shores_(std::make_unique<GameShoreView>()) {}
+GameView::GameView() : roads_(std::make_unique<roads::RoadView>()), shores_(std::make_unique<GameShoreView>()),
+    liquids_(std::make_unique<GameLiquidsView>()) {}
 GameView::~GameView() { pendingSurfaceLease_.reset(); }
 void GameView::discardPendingSurfaceLease() noexcept {
     pendingSurfaceLease_.reset();
@@ -708,6 +713,14 @@ size_t GameView::genericRetargetScratchCapacityBytes() const noexcept {
 // Map water cells converted to NEREID (terrain.water.renderer "nereid",
 // GameWaterNereid.h). The parsed scene is replaced only when the converted
 // manifest changes; uploads happen here, before Renderer3D encodes the frame.
+// Season presentation of this frame (terrain.cover, terrain.water.floodMax): PHYSIS snow/ice and the NEREID
+// map water rise copied by sceneFromSim, handed to the terrain before it prepares or draws.
+void GameView::applySeasonPresentation(const GameScene& s,const MapGrid& grid) {
+    terrain_->setSeasonCover(grid,s.fieldDefs,s.fields,s.seasonSurface);
+    terrain_->setWaterLift(s.waterRise);
+    nereidLegacy_->setPresentationLift(terrain_->waterLift());
+}
+
 void GameView::drawNereidLegacyWater(Renderer3D& r,bool terrainReady) {
     auto manifest=terrainReady&&terrain_->look().render&&terrain_->mapSurfaceEnabled()
         ?terrain_->nereidWaterManifest():nullptr;
@@ -723,7 +736,7 @@ void GameView::drawNereidLegacyWater(Renderer3D& r,bool terrainReady) {
         }
         if(signature.empty())return;
         const auto eye=r.camera().eye();
-        const auto fixed=[](float v){return Fixed::fromRaw(int64_t(std::llround(double(std::clamp(v,-1e6f,1e6f))*Fixed::kOne)));};
+        const auto fixed=[](float v){return fromQ16(int64_t(std::llround(double(std::clamp(v,-1e6f,1e6f))*kQ16One)));};
         const Vec3 observer{fixed(eye.x),fixed(eye.y),fixed(eye.z)};
         nereidLegacy_->update(*dev_,&observer);
         nereidLegacy_->draw(r,{},1);
@@ -753,6 +766,10 @@ void GameView::shutdown(gfx::Device& dev) {
     framePublication_.invalidate();
     nereidLegacy_->shutdown(dev);
     nereidLegacySignature_.clear();
+    liquids_->shutdown();
+    if(liquidZones_)liquidZones_->clear();
+    liquidZoneWater_.reset();
+    liquidZonesDirty_=true;
     if(pendingSpriteRecovery_) {
         // The barrier above proves safe retirement of the failed staged view.
         pendingSpriteRecovery_->shutdown(dev);
@@ -891,11 +908,11 @@ void GameView::drawPreparedTerrainFog(Renderer3D& r,const MapGrid& grid,
         terrain_->drawPrepared(r,grid,vision);
     // Terrain water is in the shared simple mesh packet snapshot. In 2D
     // tile mode we intentionally omit the legacy water draw here as well.
-    if(vision && !vision->empty() &&
-       !(hasTerrain_ && !tiles && terrain_->shaderFog())) {
+    if(vision && !vision->empty()) {
         const bool low=r.shadowQuality()==ShadowQuality::Off ||
                        r.shadowQuality()==ShadowQuality::Low;
-        fog_->draw(r,seconds,low);
+        // heightfield maps grade their own ground; the sheet still carries the fog on past the map edge
+        fog_->draw(r,seconds,low,hasTerrain_ && !tiles && terrain_->shaderFog());
     }
 }
 
@@ -916,6 +933,7 @@ bool GameView::prepareTerrainAtomicFrame(
         throw std::logic_error(
             "GameView: topology prewarm during active publication");
     discardPendingSurfaceLease();
+    applySeasonPresentation(scene,grid);
     framePublication_.invalidate(); // no stale secondary capture after prewarm
     ++terrainGeneration_; // editor grid changes may retain their address
     auto lease=std::make_unique<PreparedSurfaceLease>();
@@ -1533,6 +1551,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     r.setShadowLodScale(shadowLodScale_);
     r.setReflectionCullPixels(reflectionCullPixels_);
     if(lodFadeWidth_>=0.f) r.setModelLodFadeWidth(lodFadeWidth_);
+    applySeasonPresentation(input,grid);
     // A matching topology prewarm MUST publish before even the first
     // hierarchy/animation height query or FramePublicationEpoch::begin().
     std::unique_ptr<PreparedSurfaceLease> surfaceLease;
@@ -1786,6 +1805,37 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     layers.append("surface paint",LayerPhase::Effects,[&] {
         paintLayers_->draw(r,*dev_,s.paintLayers,grid,*this,vision,time,s.viewer);
     });
+    // LIQUA particle liquids (GameLiquids.h): offscreen surface passes now, composite in the main pass. Camera
+    // zones (view-only particles around the camera's ground point) join the simulation's volumes here.
+    const LiquidSceneFrame* liquidFrame=s.liquids.get();
+    if(liquidZoneMap_) {
+        if(!liquidZones_)liquidZones_=std::make_unique<GameLiquidCameraZones>();
+        auto waterManifest=hasTerrain_?terrain_->nereidWaterManifest():nullptr;
+        if(liquidZonesDirty_||waterManifest!=liquidZoneWater_) {
+            std::vector<lib::nereid::WaterBodyComponent> bodies;
+            if(waterManifest) {
+                try { for(const auto& surf:world::parseNereidWaterManifest(*waterManifest).surfaces)bodies.push_back(surf.body); }
+                catch(const std::exception&) { bodies.clear(); }
+            }
+            liquidZones_->setMap(*liquidZoneMap_,[&](float x,float z){return heightAt(grid,x,z);},bodies,20);
+            liquidZoneWater_=waterManifest;
+            liquidZonesDirty_=false;
+            liquidZoneTime_=-1;
+        }
+        const Camera& cam=r.camera();
+        liquidZones_->update(cam.target.x,cam.target.z,liquidZoneTime_<0?0.0:time-liquidZoneTime_);
+        liquidZoneTime_=time;
+        if(liquidZones_->active()) {
+            if(!liquidZoneFrame_)liquidZoneFrame_=std::make_unique<LiquidSceneFrame>();
+            if(s.liquids)*liquidZoneFrame_=*s.liquids;
+            else *liquidZoneFrame_=LiquidSceneFrame{};
+            liquidZones_->append(*liquidZoneFrame_);
+            liquidFrame=liquidZoneFrame_.get();
+        }
+    }
+    layers.append("liquids",LayerPhase::Effects,[&,liquidFrame] {
+        if(liquidFrame&&(!liquidFrame->particles.empty()||!liquidFrame->walls.empty()))liquids_->draw(r,*dev_,*liquidFrame);
+    });
     layers.append("surface links",LayerPhase::Overlay,[&] {
         if(tiles || !groundFx_->drawsLinks())
             for(const auto& [a,b]:s.roads)
@@ -2004,7 +2054,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             return !(setting && std::strcmp(setting, "0") == 0);
         }();
         const bool groundEligible = cacheGround && !o.moving && !o.parented &&
-            (L.structure || rules_->types[o.modelType()].speed <= Fixed{});
+            (L.structure || rules_->types[o.modelType()].speed <= Real{});
         auto& cachedGround = st.ground;
         const uint64_t roadsGeneration = roads_ ? roads_->surfaceGeneration() : 0;
         const bool reuseGround = groundEligible && cachedGround.valid &&
@@ -2146,6 +2196,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                     r.shadowQuality()==ShadowQuality::Low;
                 if(hasTerrain_ && !tiles && terrain_->shaderFog()) {
                     if(!surfaceLease)terrain_->setFog(&fog_->field(),fog_->look(),fogFieldChanged);
+                    fog_->draw(r,time,low,true);   // past the map edge only (endless fog)
                 }else if(surfaceLease)
                     fog_->drawCandidate(surfaceLease->fogSheet.get(),surfaceLease->fogUpdate.get(),r,time,low);
                 else fog_->draw(r,time,low);
@@ -2433,6 +2484,48 @@ void projectProductionAppearance(SceneObject& object, const Rules& rules, const 
     }
 }
 
+// PHYSIS snow/ice and the NEREID map water rise for the frame (terrain.cover "level": "physis",
+// terrain.water.floodMax). Read only; grids over 256 cells a side are sampled every n-th cell.
+static void seasonFromSim(const World& w, GameScene& out) {
+    out.waterRise = float(lib::nereid::mapWaterRise(w).toDouble());
+    SeasonSurface& S = out.seasonSurface;
+    S.width = S.height = 0;
+    S.snowpack.clear(); S.ice.clear();
+    const auto* state = w.resourceConst<physis::State>();
+    if (!state || state->settings.width <= 0 || state->settings.height <= 0 ||
+        state->cells.size() != size_t(state->settings.width) * size_t(state->settings.height)) return;
+    const auto& set = state->settings;
+    const int stride = std::max(1, (std::max(set.width, set.height) + 255) / 256);
+    S.width = (set.width + stride - 1) / stride;
+    S.height = (set.height + stride - 1) / stride;
+    S.cellSize = float(set.cellSizeMeters) * float(stride);
+    S.x0 = float(set.originX) * float(set.cellSizeMeters);
+    S.z0 = float(set.originZ) * float(set.cellSizeMeters);
+    S.snowpack.assign(size_t(S.width) * size_t(S.height), 0.0f);
+    S.ice.assign(S.snowpack.size(), 0.0f);
+    for (int j = 0; j < S.height; ++j)
+        for (int i = 0; i < S.width; ++i) {
+            const Entity e = state->cells[size_t(j * stride) * size_t(set.width) + size_t(i * stride)];
+            const auto* surface = w.alive(e) ? w.tryGetConst<physis::Surface>(e) : nullptr;
+            if (!surface) continue;
+            const size_t k = size_t(j) * size_t(S.width) + size_t(i);
+            S.snowpack[k] = float(surface->snowpack.toDouble());
+            S.ice[k] = float(surface->ice.toDouble());
+        }
+}
+
+// Fog memory (rules fogOfWar.memory): the viewer's record replaces everything the live object would show.
+void fillRemembered(SceneObject& so, const FogMemoryRecord& r, const Rules& R) {
+    so.entity = r.entity; so.type = r.type; so.owner = r.owner; so.teamOwner = -1;
+    so.visible = true; so.remembered = true; so.blip = false;
+    const UnitType* ut = r.type < R.types.size() ? &R.types[r.type] : nullptr;
+    so.hp = ut && ut->maxHp > Real{} ? std::clamp(float((r.hp / ut->maxHp).toDouble()), 0.0f, 1.0f) : 1.0f;
+    so.build = (r.flags & kFogMemUnderConstruction) ? std::clamp(float(r.build.toDouble()), 0.0f, 1.0f) : 1.0f;
+    so.garrison = -1; so.carry = 0; so.carryRes = -1; so.heldWeapon.clear(); so.weaponAim = false;
+    so.action = 0; so.order = 0; so.moving = false; so.producing = false; so.hasTarget = false; so.steer = 0;
+    so.upgradeType = kNoType; so.unpowered = false; so.fade = 1;
+}
+
 void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) {
     World& w = sim.world();
     auto* m = dynamic_cast<GameCore*>(&sim.module());
@@ -2458,37 +2551,44 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
     out.seconds = double(sim.tick()) / double(std::max(sim.tickRate(), 1u));
     out.fields.clear();
     out.fieldDefs = nullptr;
-    if (GridFields* gf = m->gridFields(); gf && gf->active())
+    seasonFromSim(sim.world(), out);
+    if (const GridFieldsData* gf = gridFieldsData(sim.world()))
         if (const GridFieldStore* fs = sim.world().resource<GridFieldStore>()) {
-            out.fieldDefs = &gf->defs();
+            out.fieldDefs = &gf->defs;
             for (size_t i = 0; i < fs->fields.size(); ++i) {
                 const auto& f = fs->fields[i];
-                out.fields.push_back({int(i), f.w, f.h, gf->defs()[i].resolution, f.layers, f.v.data(), f.version});
+                out.fields.push_back({int(i), f.w, f.h, gf->defs[i].resolution, f.layers, f.v.data(), f.version});
             }
         }
+    // LIQUA volumes (view-only copy of the particles; GameLiquids.h)
+    if (w.countExisting<fluid::LiquaVolume>() != 0) {
+        if (!out.liquids) out.liquids = std::make_shared<LiquidSceneFrame>();
+        liquidsFromWorld(w, alpha, sim.tickRate(), *out.liquids);
+    } else out.liquids.reset();
     if (const Surface* surf = gs.surface.get()) { sceneFromSphere(sim, *m, *surf, out, alpha, viewer); return; }   // GamePlanetView.cpp
     out.planetForestMotion.clear();
-    const Driving* drivingCars = m->driving() && m->driving()->active() ? m->driving() : nullptr;
+    const DrivingData* drivingCars = drivingData(sim.world());
     // The view configuration is shared by every entity of a type. Avoid
     // repeating JSON object lookups for thousands of identical scenery types.
     std::vector<uint8_t> territoryTeamTypes(R.types.size(), 0);
     for (size_t type = 0; type < R.types.size(); ++type)
         territoryTeamTypes[type] = uint8_t(R.types[type].view.getBool("teamFromTerritory", false));
-    auto* arsenal = m->arsenal();
-    auto* directControl = m->directControl();
+    const game::ArsenalRules* arsenal = game::arsenalRules(sim.world());
+    const auto* directControl = game::directControlRules(sim.world());
     // radar / sonar contacts of the viewer outside its sight: drawn as blips (Sensors.h)
+    const bool fogMemory = viewer != 0 && R.fog.memory && viewer < game::sideCount<game::SideFogMemory>(w);   // FogMemory.cpp
     std::vector<Entity> blips;
-    if (Sensors* sn = m->sensors(); sn && viewer != 0) { blips = sn->blips(sim, viewer); std::sort(blips.begin(), blips.end(), [](Entity a, Entity b) { return a.index < b.index; }); }
+    if (sensorRules(sim.world()) && viewer != 0) { blips = radarBlips(sim, *m, viewer); std::sort(blips.begin(), blips.end(), [](Entity a, Entity b) { return a.index < b.index; }); }
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& t) {
-        if (u.flags & kUnitInCargo) return;   // inside a transport (agent-mech)
+        if (u.flags & (kUnitInCargo | kUnitHidden)) return;   // inside a transport (agent-mech) / hidden by a game module
         SceneObject so;
         so.entity = e; so.type = u.type; so.owner = o.player;
-        if (arsenal) if (auto* hand = arsenal->hand(sim, o.player))
-            if (hand->hero == e && hand->current >= 0 && size_t(hand->current) < arsenal->rules().weapons.size()) {
-                so.heldWeapon = arsenal->rules().weapons[hand->current].weapon;
-                if (directControl) if (auto* pilots = directControl->store(sim))
-                    if (o.player < pilots->pilots.size())
-                        so.weaponAim = pilots->pilots[o.player].input.aim || pilots->pilots[o.player].input.fire;
+        if (arsenal) if (auto* hand = game::arsenalHand(sim, o.player))
+            if (hand->hero == e && hand->current >= 0 && size_t(hand->current) < arsenal->weapons.size()) {
+                so.heldWeapon = arsenal->weapons[hand->current].weapon;
+                if (directControl) if (game::directControlStore(sim))
+                    if (o.player < game::sideCount<game::DirectControlPilot>(sim.world()))
+                        so.weaponAim = game::sideOf<game::DirectControlPilot>(sim.world(), o.player).input.aim || game::sideOf<game::DirectControlPilot>(sim.world(), o.player).input.fire;
             }
         float3 a = toF(t.prevPos), b = toF(t.pos);
         so.pos = lerp(a, b, alpha);
@@ -2516,10 +2616,10 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
                 if (cell < gs.grid.territory.size()) so.teamOwner = gs.grid.territory[cell];
             }
         }
-        so.hp = ut.maxHp.raw > 0 ? float((u.hp / ut.maxHp).toDouble()) : 1.0f;
+        so.hp = ut.maxHp > Real{} ? float((u.hp / ut.maxHp).toDouble()) : 1.0f;
         if (!gs.routes.walks.empty()) so.fade = float(m->routeAlpha(sim, e).toDouble());   // route end fade
         if (auto* c = w.tryGet<Construction>(e)) so.build = float(c->progress.toDouble());
-        so.unpowered = (u.flags & kUnitDisabled) || (o.player < gs.players.size() && gs.players[o.player].productionMult < Fixed::fromInt(1));
+        so.unpowered = (u.flags & kUnitDisabled) || (o.player < sideEconomySlots(w) && sideEconomy(w, o.player).productionMult < Real::fromInt(1));
         if (auto* ap = w.tryGet<AuthoredPose>(e)) {
             so.posed = true; so.poseHasY = ap->hasY;
             so.poseY = float(ap->y.toDouble());
@@ -2531,11 +2631,11 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         if (auto* c = w.tryGet<Cargo>(e)) { so.carry = float(c->amount.toDouble()); so.carryRes = c->res; }
         if (auto* od = w.tryGet<Orders>(e); od && !od->queue.empty()) so.order = uint8_t(od->queue.front().type) + 1;
         if (auto* mb = w.tryGet<Mobile>(e)) so.moving = mb->moving;
-        if (drivingCars) if (const vehicles::VehicleDrive* car = drivingCars->car(sim, e)) {
+        if (drivingCars) if (const vehicles::VehicleDrive* car = drivingCar(sim, e)) {
             so.steer = float(car->controller.steer.toDouble()) * 6.2831853f;
             // Suspended body (V1): pose of this tick from the authoritative controller state, blended with the
             // previous tick's like the position (presentation only; VehicleBodyPresentation.h).
-            if (const vehicles::VehicleType* vt = drivingCars->rules().type(car->type); vt && vt->def.wheeled.suspension.enabled()) {
+            if (const vehicles::VehicleType* vt = drivingCars->rules.type(car->type); vt && vt->def.wheeled.suspension.enabled()) {
                 const ::aiverse::view::VehicleBodyPose now = ::aiverse::view::vehicleBodyPose(vt->def, car->controller);
                 auto [it, fresh] = out.vehicleBodyTracks.try_emplace(e.packed());
                 GameScene::VehicleBodyTrack& bt = it->second;
@@ -2543,7 +2643,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
                 else if (bt.tick != sim.tick()) { bt.prev = bt.cur; bt.cur = now; }
                 bt.tick = sim.tick(); bt.seen = out.facingFrame;
                 so.vehicleBody = ::aiverse::view::lerp(bt.prev, bt.cur, alpha);
-                const float mpc = float(drivingCars->rules().metersPerCell.toDouble());
+                const float mpc = float(drivingCars->rules.metersPerCell.toDouble());
                 so.vehicleUnitsPerMetre = mpc > 0 ? 1.0f / mpc : 1.0f;
             }
         }
@@ -2561,17 +2661,30 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         else if (viewer != 0 && o.player != viewer && !sim.allied(o.player, viewer)) {
             // enemies only when visible; neutral structures (resources) once explored
             int x = int(t.pos.x.floorInt()), y = int(t.pos.z.floorInt());
-            uint8_t v = gs.grid.inside(x, y) ? gs.vision[viewer][size_t(gs.grid.index(x, y))] : 0;
+            uint8_t v = gs.grid.inside(x, y) ? game::sideOf<game::SideVision>(w, viewer).cells[size_t(gs.grid.index(x, y))] : 0;
             so.visible = ut.structure && o.player == 0 ? v >= 1 : v == 2;
         }
         if (so.visible && ut.trap >= 0 && viewer != 0 && o.player != viewer && !sim.allied(o.player, viewer) && w.has<TrapState>(e) &&
             (m->statusFlags(sim, e) & kStInvisible) && !(m->statusFlags(sim, e) & kStRevealed)) so.visible = false;   // hidden trap
+        if (fogMemory && o.player != viewer && !sim.allied(o.player, viewer) && !m->targetInSight(sim, viewer, e))
+            if (const FogMemoryRecord* r = m->rememberedObject(sim, viewer, e)) {   // the viewer's memory, not the live object
+                fillRemembered(so, *r, R);
+                so.pos = toF(r->pos); so.facing = toF(r->facing);
+            }
         if (!so.visible && !blips.empty()) {
             auto it = std::lower_bound(blips.begin(), blips.end(), e, [](Entity a, Entity b) { return a.index < b.index; });
             so.blip = it != blips.end() && *it == e;
         }
         out.objects.push_back(std::move(so));
     });
+    if (fogMemory)   // remembered objects that no longer exist (the viewer has not seen them go yet)
+        for (const FogMemoryRecord& r : game::sideOf<game::SideFogMemory>(w, viewer).records) {
+            if (w.alive(r.entity)) continue;
+            SceneObject so;
+            fillRemembered(so, r, R);
+            so.pos = toF(r.pos); so.facing = toF(r.facing);
+            out.objects.push_back(std::move(so));
+        }
     // bodies of native modules (kHookScene): drawn as unit types
     if (m->native().has(kHookScene)) {
         std::vector<NativeModule::Body> bodies;
@@ -2585,9 +2698,13 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
             const float fl = std::sqrt(f.x * f.x + f.z * f.z);
             if (fl > 1e-4f) so.facing = {f.x / fl, 0, f.z / fl};
             so.moving = b.moving && fl > 1e-4f;
+            if (b.posed) {   // like AuthoredPose
+                so.posed = true; so.poseHasY = b.hasY; so.poseY = so.pos.y;
+                so.poseRotX = b.rotX; so.poseRotZ = b.rotZ; so.poseScale = {b.scale[0], b.scale[1], b.scale[2]};
+            }
             if (viewer != 0) {
                 int x = int(b.pos.x.floorInt()), y = int(b.pos.z.floorInt());
-                so.visible = gs.grid.inside(x, y) && gs.vision[viewer][size_t(gs.grid.index(x, y))] == 2;
+                so.visible = gs.grid.inside(x, y) && game::sideOf<game::SideVision>(w, viewer).cells[size_t(gs.grid.index(x, y))] == 2;
             }
             out.objects.push_back(std::move(so));
         }
@@ -2615,11 +2732,11 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
             }
         }
         const Vec3 delta=t.pos-t.prevPos;
-        so.facing=toF(delta.lengthSq().raw>0?delta:pr.aim-t.pos);
+        so.facing=toF(delta.lengthSq() > Real{}?delta:pr.aim-t.pos);
         so.pos = lerp(toF(t.prevPos), toF(t.pos), alpha);
         if (viewer != 0) {
             int x = int(t.pos.x.floorInt()), y = int(t.pos.z.floorInt());
-            so.visible = gs.grid.inside(x, y) && gs.vision[viewer][size_t(gs.grid.index(x, y))] == 2;
+            so.visible = gs.grid.inside(x, y) && game::sideOf<game::SideVision>(w, viewer).cells[size_t(gs.grid.index(x, y))] == 2;
         }
         out.objects.push_back(std::move(so));
     });

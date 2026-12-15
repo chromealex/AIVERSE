@@ -50,7 +50,7 @@
 #include "MacroScreenDemand.h"
 #include "MacroAnalytic.h"
 #include "MacroSelectedCommands.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/markup/MarkupReactiveCoverage.h"
 #endif
@@ -529,7 +529,7 @@ struct ModelDraw {
     // Stable per-instance identity ONLY for certified CPU STRATA receiver replay.
     // Does not enable ordinary motion, static packet or persistent GPU scene caches.
     uint64_t macroReceiverPersistentId = 0;
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Explicit ECS identity for debug ownership; never infer from cache/attachment IDs.
     std::optional<std::uint64_t> markupEntity{};
     std::optional<std::uint32_t> markupAuthoredToken{};
@@ -991,6 +991,7 @@ public:
     // GLES3, and Vulkan on a mobile GPU family (GpuTier.h isMobileGpu). Vulkan on the Galaxy A05s ran the
     // desktop path (4-tap manual shadow filter, terrain shadow march) at a quarter of the GLES frame rate.
     static bool mobileGlslBackend(const gfx::Device& dev);
+    static bool vsmBackend(const gfx::Device& dev);
     // True only when the optional program exists and the current quality permits it.
     bool nereidWaveLodActive() const { return mobileWaveLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
     const NereidWaveLodDecision& nereidWaveLodDecision() const { return waveLodDecision_; }
@@ -1642,6 +1643,12 @@ public:
     // Cleared by beginScene.
     using CustomDraw = std::function<void(gfx::Device&)>;
     void drawCustom(CustomDraw fn) { custom_.push_back(std::move(fn)); }
+    // Opt-in opaque scene colour for custom draws that refract what is behind them (LIQUA liquids): between
+    // beginScene and render, asks this frame's main view to capture its opaque pass (the same capture NEREID water
+    // uses). Inside drawCustom callbacks of that frame, opaqueCaptureColor() is that colour target (same size as
+    // the main pass); an invalid handle when the capture could not be taken (draw without refraction then).
+    void requestOpaqueCapture() { customCaptureDemand_ = true; }
+    gfx::TextureHandle opaqueCaptureColor() const { return customCaptureTaken_ ? sceneColor_ : gfx::TextureHandle{}; }
     // Inside a custom draw: bind what the lit shaders share (U1 frame, U2 + tex1 point lights, tex0
     // shadow map), so custom lit shaders built on AIVERSE_*_SHADOW / AIVERSE_*_LIGHTS get the same lighting.
     void bindLitFrame();
@@ -2334,7 +2341,7 @@ public:
     const std::array<uint64_t,4>& macroGranularDetailDraws()const noexcept{return macroGranularDetailDraws_;}
     uint64_t macroSlabDraws()const noexcept{return macroSlabDraws_;}
     uint32_t macroOpaqueReplayBlockers()const noexcept{return macroSelectedCommands_.blockers();}
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // One primary-view request, after beginScene and before render. World
     // identity is supplied by the host; local session epoch qualifies it.
     void requestMarkupOpaqueCapture(std::uint64_t epoch,std::uint64_t world,int w,int h) {
@@ -2483,6 +2490,7 @@ public:
     // Requires the Metal GPU-authored static opaque draw path.
     void setGpuTwoPassOcclusionEnabled(bool on) { gpuHiZEnabled_=on; }
     uint32_t gpuOcclusionRetestSlots() const { return gpuHiZRetests_; }
+    GpuTwoPassOcclusion::Debug gpuOcclusionDebug() const { return gpuHiZ_.debug(); }
     void setGpuAuthoredDrawEnabled(bool on) { gpuAuthoredDrawEnabled_ = on; }
     bool modelMultiDrawSupported() const { return dev_ && dev_->supportsMultiDrawIndirect(); }
     const ModelRenderStats& modelStats() const { return modelStats_; }
@@ -2772,7 +2780,7 @@ private:
         // real renderer-selected mesh and source primitive ordinals.
         uint32_t nodeIndex=0,meshIndex=0,primitiveIndex=0;
         uint64_t drawInvocation=0;
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         std::optional<std::uint64_t> markupEntity{};
         std::optional<std::uint32_t> markupAuthoredToken{};
 #endif
@@ -3342,6 +3350,7 @@ private:
     NereidCaptureTransferStats captureTransferStats_{};
     bool captureTransferDisabled_=false,captureDemandDisabled_=false;
     gfx::TextureHandle sceneColor_, sceneDepth_;   // this frame's capture
+    bool customCaptureDemand_ = false, customCaptureTaken_ = false;   // requestOpaqueCapture / opaqueCaptureColor
     gfx::TextureHandle dummyDepth_, dummyHeight_;
     double graphEpoch_ = -1;
     float graphTime_ = 0;
@@ -3661,7 +3670,7 @@ private:
     bool modelSubmissionMainEncoded_=false;
     macro::ScreenDemandCollector macroTileDemandCollector_;
     macro::SelectedOpaqueCommands macroSelectedCommands_;
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     struct MarkupOpaqueRequest {
         std::uint64_t epoch=0,world=0;
         int width=0,height=0;

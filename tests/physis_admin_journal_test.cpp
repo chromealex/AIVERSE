@@ -1,5 +1,5 @@
-#include "engine/physis/PhysisAdminEndpoint.h"
-#include "engine/physis/PhysisRemoteClient.h"
+#include "engine/net/physis/PhysisAdminEndpoint.h"
+#include "engine/net/physis/PhysisRemoteClient.h"
 #include "engine/net/Conn.h"
 #include <cstdio>
 #include <filesystem>
@@ -61,7 +61,7 @@ FieldEditBatch desired(int speed=15,std::uint64_t revision=0) {
     const auto j=map();
     auto assets=parseFieldAssets(j["physis"],*optionsFromMap(j));
     auto wind=std::get<WindZone>(assets.front().data);
-    wind.velocity.x=Fixed::fromInt(speed);
+    wind.velocity.x=Real::fromInt(speed);
     assets.front().data=wind;
     return {revision,std::move(assets)};
 }

@@ -1,7 +1,7 @@
 #pragma once
 // Universal Debug-only client using the existing platform HTTPS transport.
 // No game authority or automatic application of downloaded proposals.
-#if !defined(NDEBUG) && defined(AIVERSE_BRIDGE_ORIGIN)
+#if (!defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)) && defined(AIVERSE_BRIDGE_ORIGIN)
 #include "engine/data/Json.h"
 #include "engine/livepatch/LivePatchSession.h"
 #include "ProposalAuth.h"
@@ -11,6 +11,7 @@
 #include "engine/markup/MarkupSession.h"
 #include <cctype>
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <mutex>
@@ -19,14 +20,33 @@
 
 namespace aiverse::agent_bridge {
 class DeviceClient {
-    enum class Op { Pair, Feedback, Poll, Proposal, Receipt, Relaunch, LocalPatch, PatchState };
+    enum class Op { Pair, Feedback, Poll, Proposal, Receipt, Relaunch, LocalPatch, PatchState, Module };
     struct Reply {
         std::mutex lock;
         bool done=false;
         pack::HttpReply result;
     };
 public:
+    // livepatch-web-code (4.2.0): a host that loads WebAssembly side modules (web Debug dynamic flavour) sets a sink.
+    // A code:<id> proposal naming {"code":"<sha256>"} is then held until the module bytes of exactly that hash came
+    // from the bridge (/v1/module) and the sink staged them (engine/game/NativeHotReload.h stageNativeCode); only then
+    // is the proposal shown. Without a sink nothing is fetched (desktop builds read their own build folder).
+    using CodeSink=std::function<bool(const std::string& id,const std::string& sha256,const std::string& bytes,std::string* why)>;
+    void setCodeSink(CodeSink sink){codeSink_=std::move(sink);}
     bool paired()const noexcept{return !token_.empty();}
+    // Auto-pairing (docs/agent-bridge.md "Pairing without typing a code"): the host keeps the device
+    // session of a Debug build in its private user data and restores it on the next launch.
+    const std::string& session()const noexcept{return session_;}
+    const std::string& deviceToken()const noexcept{return token_;}
+    std::int64_t expires()const noexcept{return expires_;}
+    bool restore(const std::string& session,const std::string& token,std::int64_t expires) {
+        if(paired()||busy()||!livepatch::hexId(session,32)||!livepatch::hexId(token,64)||expires<=0)return false;
+        session_=session;token_=token;expires_=expires;authRejected_=false;
+        status_="Paired (restored). Mark the frame, write what is wrong, then Send to Agent.";
+        return true;
+    }
+    // The bridge refused the device token (session replaced, expired or bridge reset): the host forgets it.
+    bool takeAuthRejected()noexcept{return std::exchange(authRejected_,false);}
     // Bridge origin: the one built in (--bridge-origin), editable before pairing when the computer's LAN
     // address changed. HTTPS only, no path; the TLS trust (Debug-only pinned CA) is unchanged.
     const std::string& origin()const noexcept{return origin_;}
@@ -106,12 +126,12 @@ public:
         ProposalVerifier verifier(*proposal_,token_);
         return session.stage(barrier,proposal_->envelope,proposal_->payload,verifier,adapter);
     }
-    void finishProposal(std::string id,std::string status,std::string option={}) {
+    void finishProposal(std::string id,std::string status,std::string option={},std::string receipt={}) {
         proposal_.reset();proposalDescription_.clear();queuedId_.clear();queued_=0;
         // Retry terminal receipt on subsequent update; no simulation mutation
         // depends on network success. Receipt is only device-reported evidence.
         Json j=Json::object();j.set("patch_id",Json::string(std::move(id)));
-        j.set("status",Json::string(std::move(status)));j.set("receipt",Json::string("Local LivePatch transaction resolved"));
+        j.set("status",Json::string(std::move(status)));j.set("receipt",Json::string(receipt.empty()?std::string("Local LivePatch transaction resolved"):std::move(receipt)));
         if(!option.empty())j.set("option",Json::string(std::move(option)));
         pendingReceipt_=std::move(j);nextReceipt_={};
     }
@@ -155,7 +175,7 @@ public:
         // Drop the UI's reference only. The worker owns its result; late
         // callbacks cannot pair or mutate this replacement local session.
         reply_.reset();token_.clear();session_.clear();lastFeedback_.clear();
-        queued_=0;proposal_.reset();pendingReceipt_.reset();pendingLocal_.clear();proposalDescription_.clear();proposalNote_.clear();queuedId_.clear();hint_.clear();
+        queued_=0;proposal_.reset();heldProposal_.reset();pendingReceipt_.reset();pendingLocal_.clear();proposalDescription_.clear();proposalNote_.clear();queuedId_.clear();hint_.clear();
         patchState_.reset();patchStateId_.clear();
         status_="Disconnected. Pair again with a new code (run_bridge.py pair).";
     }
@@ -194,7 +214,7 @@ public:
     }
     void update(markup::FrameKey current,std::optional<std::uint64_t> tick) {
         if(!sameFeedback(current,tick)) {
-            proposal_.reset();proposalDescription_.clear();proposalNote_.clear();queued_=0;queuedId_.clear();
+            proposal_.reset();heldProposal_.reset();proposalDescription_.clear();proposalNote_.clear();queued_=0;queuedId_.clear();
         }
         if(reply_) {
             pack::HttpReply r;
@@ -216,7 +236,8 @@ public:
                        result.getStr("build")!=AIVERSE_BRIDGE_BUILD||
                        result.getStr("project")!=AIVERSE_BRIDGE_PROJECT||
                        result.getInt("expires",0)<=0)throw std::runtime_error("scope");
-                    session_=id;token_=token;status_="Paired. Mark the frame, write what is wrong, then Send to Agent.";
+                    session_=id;token_=token;expires_=result.getInt("expires",0);
+                    status_="Paired. Mark the frame, write what is wrong, then Send to Agent.";
                 } else if(op_==Op::Feedback) {
                     if(result.getStr("feedback_id")!=expectedFeedback_)throw std::runtime_error("receipt");
                     lastFeedback_=expectedFeedback_;sentAt_=std::chrono::steady_clock::now();
@@ -240,6 +261,24 @@ public:
                         throw std::runtime_error("relaunch");
                     finishProposal(expectedPatch_,"relaunch","relaunch");
                     status_="Relaunch bundle uploaded. The agent rebuilds and redeploys; the new build resumes paused at this tick.";
+                } else if(op_==Op::Module) {
+                    if(!heldProposal_||result.getStr("patch_id")!=heldProposal_->envelope.patchId||
+                       result.getStr("sha256")!=heldSha_)throw std::runtime_error("module");
+                    const auto encoded=result.getStr("module");
+                    auto bytes=meta::enc::unbase64(encoded);
+                    std::string why="empty module";
+                    const auto target=heldProposal_->envelope.target;
+                    const bool staged=bytes&&!bytes->empty()&&codeSink_&&
+                        codeSink_(target.substr(5),heldSha_,std::string(bytes->begin(),bytes->end()),&why);
+                    auto held=std::move(*heldProposal_);heldProposal_.reset();
+                    if(!staged) {
+                        proposal_=std::move(held);
+                        finishProposal(expectedPatch_,"failed",{},"web module refused: "+why);
+                        status_="The agent's module was refused ("+why+"); nothing changed.";
+                    } else {
+                        proposal_=std::move(held);
+                        status_="Agent proposal received (module "+heldSha_.substr(0,12)+" loaded from the bridge): preview it, then accept or roll back.";
+                    }
                 } else if(op_==Op::Poll) {
                     if(!result.isArray()||result.size()>128)throw std::runtime_error("queue");
                     queued_=0;queuedId_.clear();
@@ -291,6 +330,19 @@ public:
                         proposalNote_+=(static_cast<unsigned char>(c)<32&&c!='\n')?' ':c;
                     proposalDescription_=std::string(kindName(*kind))+" / "+p.envelope.target+
                         (p.options.empty()?std::string():" (choose: check now / rebuild from this tick)");
+                    if(codeSink_&&p.envelope.kind==livepatch::Kind::Logic&&p.envelope.target.starts_with("code:")) {
+                        std::string sha;
+                        try{sha=Json::parse(std::string(p.payload.begin(),p.payload.end())).getStr("code");}catch(...){}
+                        if(livepatch::hexId(sha,64)) {
+                            // Fetch exactly this hash; the proposal becomes visible after the sink staged it.
+                            heldSha_=sha;heldProposal_=std::move(p);
+                            Json m=Json::object();m.set("patch_id",Json::string(expectedPatch_));m.set("sha256",Json::string(sha));
+                            reply_.reset();
+                            request(Op::Module,"/v1/module",m);
+                            status_="Agent proposal received; loading its module from the bridge...";
+                            return;
+                        }
+                    }
                     proposal_=std::move(p);
                     status_="Agent proposal received: preview it, then accept or roll back.";
                 }
@@ -322,8 +374,8 @@ private:
         call.method="POST";call.url=origin_+route;
         call.headers.emplace_back("Content-Type","application/json");
         if(op!=Op::Pair)call.headers.emplace_back("Authorization","Bearer "+token_);
-        call.body=data.dump(-1);call.timeoutMs=op==Op::Relaunch?120000:15000;
-        call.forbidRedirects=true;call.maxReplyBytes=op==Op::Proposal?24u*1024u*1024u:2u*1024u*1024u;
+        call.body=data.dump(-1);call.timeoutMs=op==Op::Relaunch||op==Op::Module?120000:15000;
+        call.forbidRedirects=true;call.maxReplyBytes=op==Op::Proposal||op==Op::Module?24u*1024u*1024u:2u*1024u*1024u;
         auto slot=std::make_shared<Reply>();
         if(!pack::httpRequest(call,[slot](pack::HttpReply result){
             std::lock_guard guard(slot->lock);
@@ -355,11 +407,14 @@ private:
         } else if(r.status==413) {
             status_="Too large for the bridge.";hint_="Use fewer or smaller marks/images.";
         } else {
+            if(r.status==401||r.status==403)authRejected_=true;
             status_="Bridge refused the request.";
             hint_="The development session may have expired or the bridge restarted: Disconnect and pair again.";
         }
     }
     Op op_=Op::Pair;
+    std::int64_t expires_=0;
+    bool authRejected_=false;
     std::string origin_=AIVERSE_BRIDGE_ORIGIN,hint_,proposalNote_;
     std::chrono::steady_clock::time_point sentAt_{};
     std::shared_ptr<Reply> reply_;
@@ -368,7 +423,9 @@ private:
     markup::FrameKey sentKey_{};
     std::uint64_t sentTick_=0;
     std::string queuedId_,expectedPatch_,proposalDescription_;
-    std::optional<AuthenticatedProposal> proposal_;
+    std::optional<AuthenticatedProposal> proposal_,heldProposal_;
+    std::string heldSha_;
+    CodeSink codeSink_;
     std::optional<Json> pendingReceipt_,patchState_;
     std::string patchStateId_;
     std::vector<Json> pendingLocal_;

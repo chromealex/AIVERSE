@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -16,6 +17,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#if defined(__EMSCRIPTEN__)
+#include <emscripten.h>
+#endif
 #if !defined(__APPLE__) && !defined(_WIN32) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
 #include <sys/wait.h>
 #include <unistd.h>
@@ -234,6 +238,14 @@ void dispatchText(const std::string& s) {
 namespace {
 std::mutex& protectMutex() { static std::mutex m; return m; }
 ProtectionStatus& protectState() { static ProtectionStatus s; return s; }
+// Logs a protection failure; on Web also hands it to the page (platform/web/shell.html shows it instead of
+// "see the browser console" when the game then stops).
+void reportProtectionError(const std::string& message) {
+    std::fprintf(stderr, "[protect] %s\n", message.c_str());
+#if defined(__EMSCRIPTEN__)
+    EM_ASM({ Module.aiverseFatal = UTF8ToString($0); }, message.c_str());
+#endif
+}
 
 // Online key: a grant cached on this device first (if the build allows it), then the key server.
 bool activateServerKey(const pack::ServerConfig& cfg, pack::Key& key, std::string& error) {
@@ -248,7 +260,8 @@ bool activateServerKey(const pack::ServerConfig& cfg, pack::Key& key, std::strin
             return true;
     }
     std::fprintf(stderr, "[protect] activating this build with the key server\n");
-    if (!pack::fetchServerGrant(cfg, "", 15000, grant, &error) || !pack::unlockGrant(cfg, grant, key, &error)) return false;
+    if (!pack::fetchServerGrant(cfg, "", 15000, grant, &error)) return false;
+    if (!pack::unlockGrant(cfg, grant, key, &error)) { pack::forgetWebGrant(cfg); return false; }
     if (cfg.cache) {
         std::error_code ec;
         std::filesystem::create_directories(cache.parent_path(), ec);
@@ -265,7 +278,7 @@ bool protectedContentKey(pack::Key& out) {
     if (pack::protectedAntiDebug() && pack::debuggerAttached()) {
         std::lock_guard<std::mutex> lock(protectMutex());
         protectState().error = "A debugger is attached to this protected game.";
-        std::fprintf(stderr, "[protect] %s\n", protectState().error.c_str());
+        reportProtectionError(protectState().error);
         return false;
     }
     if (pack::protectedBuildKey(out)) return true;
@@ -284,7 +297,7 @@ bool protectedContentKey(pack::Key& out) {
         st.online = true;
         if (!pack::activatedContentKey(out)) {
             st.error = "Activation failed: " + error + ". Connect to the internet and start the game again.";
-            std::fprintf(stderr, "[protect] %s\n", st.error.c_str());
+            reportProtectionError(st.error);
             return false;
         }
         return true;
@@ -315,7 +328,7 @@ bool mountSource(std::unique_ptr<pack::Source> src, const std::string& path) {
     if (std::string why; !pack::acceptProtectedPack(*p, &why)) {
         std::lock_guard<std::mutex> lock(protectMutex());
         protectState().error = "Game content rejected: " + why + ". Reinstall the game.";
-        std::fprintf(stderr, "[protect] %s: %s\n", path.c_str(), why.c_str());
+        reportProtectionError(protectState().error);
         return false;
     }
     if (p->encrypted()) {
@@ -410,7 +423,33 @@ void requestChunkFor(const std::string& rel) {
     }
 #endif
 }
+namespace {
+std::mutex& overlayMutex() { static std::mutex m; return m; }
+std::shared_ptr<const ContentOverlay>& overlaySlot() { static std::shared_ptr<const ContentOverlay> o; return o; }
+} // namespace
+
+bool overlayRead(const std::string& rel, std::string& out, const ContentBaseReader& base) {
+    std::shared_ptr<const ContentOverlay> overlay;
+    {
+        std::lock_guard<std::mutex> lock(overlayMutex());
+        overlay = overlaySlot();
+    }
+    if (!overlay || !*overlay) return false;
+    // Protected build: the game's own encrypted files are never replaced or patched (docs/protected-build.md).
+    if (pack::isProtectedBuild() && state().packs.state(rel) != pack::PackSet::State::Missing) return false;
+    return (*overlay)(rel, base, out);
+}
 } // namespace detail
+
+void setContentOverlay(ContentOverlay overlay) {
+    std::lock_guard<std::mutex> lock(detail::overlayMutex());
+    detail::overlaySlot() = overlay ? std::make_shared<const ContentOverlay>(std::move(overlay)) : nullptr;
+}
+
+bool hasContentOverlay() {
+    std::lock_guard<std::mutex> lock(detail::overlayMutex());
+    return detail::overlaySlot() != nullptr;
+}
 
 void setEngineAssetsDir(const std::string& dir) { state().engineAssets = dir; }
 const std::string& engineAssetsDir() { return state().engineAssets; }
@@ -426,8 +465,7 @@ bool mountPack(const std::string& path) {
     return detail::mountPackWith(openStdPack, full);
 }
 
-bool readContentFile(const std::string& rel, std::string& out) {
-    detail::ensurePacks(openStdPack);
+static bool readOwnContentFile(const std::string& rel, std::string& out) {
     if (!state().packs.empty()) {
         if (state().packs.read(rel, out)) return true;
         detail::requestChunkFor(rel);
@@ -441,6 +479,12 @@ bool readContentFile(const std::string& rel, std::string& out) {
     if (!state().engineAssets.empty() && rel.rfind("engine/", 0) == 0 &&
         detail::readFileStd(state().engineAssets + "/" + rel.substr(7), out)) return true;
     return detail::readFileStd(rel, out); // absolute path or relative to CWD (tools, editor)
+}
+
+bool readContentFile(const std::string& rel, std::string& out) {
+    detail::ensurePacks(openStdPack);
+    if (detail::overlayRead(rel, out, readOwnContentFile)) return true;
+    return readOwnContentFile(rel, out);
 }
 #endif
 

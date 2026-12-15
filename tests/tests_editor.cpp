@@ -136,7 +136,8 @@ TEST(world_tree_describes_every_component_pool) {
     // WorldTransform) are exposed by the editor but remain opt-in: ordinary
     // RTS v9 saves intentionally touch only the 67 kPools (65 legacy + the two vehicle-system pools).
     constexpr size_t kOptInHierarchyComponents = 3;
-    CHECK(pv.sim()->world().poolCount() + kOptInHierarchyComponents == n);
+    // The Simulation's own player seat pool (PlayerInfo, ECS-only E1) is not an editor world component.
+    CHECK(pv.sim()->world().poolCount() + kOptInHierarchyComponents == n + Simulation::kCorePools + game::kSideComponentCount + game::kModuleComponentCount);   // per-side and per-unit module components (ECS-only E1/E2)
     CHECK(editor::worldComponents().size() == n && editor::findWorldComponent("unit") >= 0 && editor::findWorldComponent("Гарнизон") >= 0);
     fs::remove_all(root);
 }
@@ -197,7 +198,7 @@ TEST(world_tree_script_blob_decoding) {
     auto str = [&](const std::string& t) { return "s" + u64(t.size()) + t; };
     // {name = "a", hp = fx(1.5), list = {7, 8}, ok = true}
     std::string list = "{" + u64(2) + "i" + u64(1) + "i" + u64(7) + "i" + u64(2) + "i" + u64(8);
-    std::string blob = "{" + u64(4) + str("hp") + "x" + u64(uint64_t(Fixed::fromRatio(3, 2).raw)) + str("list") + list + str("name") + str("a") + str("ok") + "t";
+    std::string blob = "{" + u64(4) + str("hp") + "x" + u64(uint64_t(q16(Real::fromRatio(3, 2)))) + str("list") + list + str("name") + str("a") + str("ok") + "t";
     const Json j = editor::decodeScriptBlob(blob);
     CHECK(j.getStr("name") == "a" && j["hp"].toDouble() == 1.5 && j["list"].isArray() && j["list"].size() == 2 && j["list"][1].integer() == 8 && j.getBool("ok"));
     CHECK(editor::decodeScriptBlob("{" + u64(9)).isObject() && editor::decodeScriptBlob("{" + u64(9)).size() == 0);   // truncated: nothing, no crash
@@ -553,7 +554,7 @@ TEST(lens_physical_lens_drives_prisma_exposure_and_dof) {
     CHECK(plan.valid && std::fabs(dof.focusDistance-plan.focusDistance)<1e-4f &&
           std::fabs(dof.maxBlur-plan.maxBlurPx)<1e-4f);
     // Invalid lens: no stale focus is kept, defocus is switched off.
-    world.get<CameraLensComponent>(cam).focusDistance=Fixed::fromRatio(1,100);
+    world.get<CameraLensComponent>(cam).focusDistance=Real::fromRatio(1,100);
     pool.prepare(view,1920,1080);
     CHECK(post->viewDepthOfField(post->viewId(),dof) && !dof.enabled);
     // Drives off: both overrides cleared, authored PRISMA settings apply again.
@@ -677,7 +678,7 @@ TEST(planet_territory_claims_and_dig_cross_seams) {
                     if (n >= 0 && !seen[size_t(n)] && g.territory[size_t(n)] == 1) { seen[size_t(n)] = 1; q.push_back(n); }
                 }
             CHECK(int(q.size()) == t1);
-            CHECK(m.state(*sim).territoryCells[1] == t1);
+            CHECK(game::sideOf<game::SideTerritory>(sim->world(), 1).cells == t1);
         }
         return sim->checksum();
     };
@@ -689,7 +690,7 @@ TEST(planet_territory_claims_and_dig_cross_seams) {
 TEST(planet_fog_blur_seams_and_speed) {
     using namespace aiverse::game;
     auto S = std::make_shared<Surface>();
-    BodyDef b; b.id = "p"; b.radius = Fixed::fromInt(400); b.faceSize = 256;
+    BodyDef b; b.id = "p"; b.radius = Real::fromInt(400); b.faceSize = 256;
     S->bodies.push_back(b);
     S->build();
     const size_t n = size_t(S->W) * size_t(S->H);
@@ -933,7 +934,7 @@ TEST(project_file_create_resolve_migrate) {
     CHECK(findProjectFile(dir) == file.string());
     ProjectFile pf;
     CHECK(readProjectFile(file.string(), pf, &err));
-    CHECK(pf.format == 1 && pf.name == "Моя стратегия" && pf.manifest == "game.json" && pf.engine == engineVersion() && pf.created.size() == 10);
+    CHECK(pf.format == kProjectFormat && kProjectFormat == 5 && pf.name == "Моя стратегия" && pf.manifest == "game.json" && pf.engine == engineVersion() && pf.created.size() == 10);
     CHECK(!engineVersion().empty() && engineVersion() != "0.0.0");
     // the recent list remembers the file
     auto recent = recentProjects();
@@ -975,6 +976,10 @@ TEST(project_file_create_resolve_migrate) {
         CHECK(ws.openGame(old.string(), &err));
         CHECK(ws.project.file == (fs::weakly_canonical(old) / "Old Game.aiverse").string());
         CHECK(fs::exists(old / "Old Game.aiverse") && !fs::exists(old / "Old Game.rtsproj"));
+        {   // not migrated yet: legacy format until project_migrate / aiversebuild --migrate (build/project-migrate-5)
+            ProjectFile opf;
+            CHECK(readProjectFile((old / "Old Game.aiverse").string(), opf, &err) && opf.format == kLegacyProjectFormat);
+        }
         bool created = true;
         CHECK(fs::weakly_canonical(ensureProjectFile(old.string(), &created)) == fs::weakly_canonical(ws.project.file) && !created);   // macOS: /var -> /private/var
         // and the .aiverse path opens the project (double-click / argv / MCP open_game)
@@ -1392,6 +1397,43 @@ TEST(window_settings_from_game_json) {
     CHECK(platform::windowSettingsProblems(Json::parse(R"({"mode": "huge", "width": -5, "minHeight": 900, "height": 720, "windows": 3})")).size() == 4);
 }
 
+// ---------------------------------------------------------------- window presence: agent / test runs without focus
+#include "engine/platform/WindowPresence.h"
+TEST(window_presence_no_focus_and_background) {
+    using platform::WindowPresence;
+    CHECK(platform::windowPresenceFrom(nullptr, nullptr) == WindowPresence::Foreground);
+    CHECK(platform::windowPresenceFrom("", "0") == WindowPresence::Foreground);
+    CHECK(platform::windowPresenceFrom("0", "1") == WindowPresence::NoFocus);
+    CHECK(platform::windowPresenceFrom(nullptr, "yes") == WindowPresence::NoFocus);
+    CHECK(platform::windowPresenceFrom("1", "1") == WindowPresence::Background);   // background wins
+    CHECK(platform::windowPresenceFrom("1", nullptr) == WindowPresence::Background);
+    CHECK(platform::windowTakesFocus(WindowPresence::Foreground));
+    CHECK(!platform::windowTakesFocus(WindowPresence::NoFocus) && !platform::windowTakesFocus(WindowPresence::Background));
+    CHECK(platform::windowPresenceArgument("--no-focus") == WindowPresence::NoFocus);
+    CHECK(platform::windowPresenceArgument("--background") == WindowPresence::Background);
+    CHECK(platform::windowPresenceArgument("--project") == WindowPresence::Foreground);
+    CHECK(platform::windowPresenceArgument(nullptr) == WindowPresence::Foreground);
+    CHECK(std::string(platform::windowPresenceEnvName(WindowPresence::NoFocus)) == "AIVERSE_NO_FOCUS");
+    CHECK(std::string(platform::windowPresenceEnvName(WindowPresence::Background)) == "AIVERSE_BACKGROUND");
+    CHECK(platform::windowPresenceEnvName(WindowPresence::Foreground) == nullptr);
+    // agent / CI shells default to no focus; an explicit "0" still asks for the foreground window
+    CHECK(platform::windowPresenceFrom(nullptr, nullptr, true) == WindowPresence::NoFocus);
+    CHECK(platform::windowPresenceFrom(nullptr, "0", true) == WindowPresence::Foreground);
+    CHECK(platform::windowPresenceFrom("1", "0", true) == WindowPresence::Background);
+    CHECK(platform::windowPresenceFrom(nullptr, "", false) == WindowPresence::Foreground);
+    auto envOf = [](std::initializer_list<std::pair<const char*, const char*>> vars) {
+        return [vars](const char* name) -> const char* {
+            for (const auto& [k, v] : vars) if (std::string(k) == name) return v;
+            return nullptr;
+        };
+    };
+    CHECK(platform::agentRunFrom(envOf({{"CLAUDECODE", "1"}})));
+    CHECK(platform::agentRunFrom(envOf({{"CI", "true"}})));
+    CHECK(!platform::agentRunFrom(envOf({{"CI", "false"}})));
+    CHECK(!platform::agentRunFrom(envOf({{"CI", "0"}, {"HOME", "x"}})));
+    CHECK(!platform::agentRunFrom(envOf({})));
+}
+
 // ------------------------------------------------------------------ game wizard ("Сделать игру", docs/game-wizard.md)
 TEST(script_command_card_false_hides_the_button) {
     game::Rules rules = game::loadRules(Json::parseFile(kSkirmish + "/rules.json"));
@@ -1537,7 +1579,7 @@ TEST(mech_dungeon_fortified_walls) {
     auto sim = makeSimJson(rules, dungeonMap(R"(,{"type":"imp","owner":1,"pos":[7,6]},{"type":"imp","owner":2,"pos":[17,6]})"));
     auto& m = mod(*sim);
     auto& g = m.state(*sim).grid;
-    CHECK(m.rules().territory.fortifyTime == Fixed::fromRatio(1, 2));
+    CHECK(m.rules().territory.fortifyTime == Real::fromRatio(1, 2));
     CHECK(m.rules().diggables[0].fortifiable && !m.rules().diggables[1].fortifiable);   // plain rock yes, the vein no
     run(*sim, 80);   // A's imp claims its pocket up to the rock and then reinforces the rock face
     const size_t wall = size_t(g.index(10, 4));
@@ -1580,7 +1622,7 @@ TEST(mech_dungeon_fliers_follow_tunnels) {
         Command c; c.player = 1; c.type = game::kCmdMove; c.units = {b}; c.point = g.cellCenter(16, 6);
         sim->submit(c);
         run(*sim, 6);
-        CHECK((sim->world().get<Transform>(b).pos - g.cellCenter(16, 6)).xz().length() < Fixed::fromInt(1));
+        CHECK((sim->world().get<Transform>(b).pos - g.cellCenter(16, 6)).xz().length() < Real::fromInt(1));
     }
     {   // rock-bound: the wall stops the bat until a tunnel is dug
         auto sim = makeSimJson(bound, dungeonMap(ents + R"(,{"type":"imp","owner":1,"pos":[7,8]})"));
@@ -1593,13 +1635,13 @@ TEST(mech_dungeon_fliers_follow_tunnels) {
         sim->submit(c);
         run(*sim, 6);
         const Vec3 p = sim->world().get<Transform>(b).pos;
-        CHECK(p.x < Fixed::fromInt(10));                                  // still on its side of the rock
+        CHECK(p.x < Real::fromInt(10));                                  // still on its side of the rock
         sim->submit(rectCmd(1, game::kCmdDig, 10, 6, 4, 1, 0));
         run(*sim, 40);
         CHECK(g.dig[size_t(g.index(13, 6))] == 0);
         sim->submit(c);
         run(*sim, 8);
-        CHECK((sim->world().get<Transform>(b).pos - g.cellCenter(16, 6)).xz().length() < Fixed::fromInt(1));   // through the tunnel
+        CHECK((sim->world().get<Transform>(b).pos - g.cellCenter(16, 6)).xz().length() < Real::fromInt(1));   // through the tunnel
     }
 }
 
@@ -1840,4 +1882,15 @@ TEST(ktx2_astc6x6_and_packaging_writer) {
         CompressedImage ci;
         CHECK(parseKtx2(ktx2, ci, err) && ci.format == BlockFormat::ASTC_6x6 && ci.levels.size() == 5 && ci.srgb);
     }
+}
+
+// match_run / scenario event filters know the events after kEvFortified by their Lua names (#443: boss_*).
+TEST(editor_sim_event_names_cover_boss_events) {
+    using namespace aiverse::editor;
+    CHECK(simEventByName("boss_enraged") == int(game::kEvBossEnraged));
+    CHECK(simEventByName("telegraph_strike") == int(game::kEvTelegraphStrike));
+    CHECK(std::string(simEventName(game::kEvBossDefeated)) == "boss_defeated");
+    CHECK(simEventByName("spawned") == int(game::kEvSpawned));
+    CHECK(simEventByName("nope") < 0);
+    CHECK(simEventNames().find("boss_engaged") != std::string::npos);
 }

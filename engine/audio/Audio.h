@@ -36,6 +36,7 @@ class Json;
 namespace aiverse::audio {
 
 struct Playlist;   // AudioMixer.h
+class PcmFeed;   // AudioFeed.h
 
 enum class Bus : uint8_t { Sfx, Ui, Voice, Music, Ambient, Count };
 const char* busName(Bus b);
@@ -139,6 +140,9 @@ struct PlayParams {
     int variant = -1;       // which of the sound's files (0-based); -1 = random, never the same twice in a row
     float startAt = 0;      // seconds into the clip
     int loop = -1;          // -1 = the sound's "loop", 0 / 1 override
+    // Generated audio (speech lines, procedural clips made at run time): played instead of the sound's own files with
+    // the sound's bus, limits, 3D settings and ducking (the sound may have no files, like the built-in "speech").
+    std::shared_ptr<const Clip> clip;
 };
 
 // Live changes to a playing voice (AudioEngine::setVoice); NaN fields stay as they are.
@@ -221,6 +225,15 @@ public:
     // ---- playback
     VoiceId play(SoundId id, const PlayParams& p = {});
     VoiceId play(std::string_view name, const PlayParams& p = {}) { return play(find(name), p); }
+    // A clip that is not in the bank (the sound of a video, generated audio): an ordinary voice on `bus`, positional
+    // with `distance` when p.positional. voiceState()/setVoice()/pauseVoice()/seekVoice()/stop() work as for play().
+    VoiceId playClip(std::shared_ptr<const Clip> clip, const PlayParams& p = {}, Bus bus = Bus::Sfx,
+                     const DistanceDef& distance = {});
+    // Live stream (voice chat speakers, generated audio): plays `feed` (AudioFeed.h) until stop(); silence while it
+    // is empty. Positional when p.positional, with `distance` or the bank's spatial defaults. Feeds are never
+    // limited by sound/group limits; priority decides who yields when every voice is busy. duckMusic as SoundDef.
+    VoiceId playFeed(std::shared_ptr<PcmFeed> feed, Bus bus, const PlayParams& p = {}, const DistanceDef* distance = nullptr,
+                     int priority = 100, float duckMusic = 0);
     void stop(VoiceId v, float fadeSeconds = 0.05f);
     // busMask: bit (1 << Bus) of the buses whose voices stop (default every bus)
     void stopAll(float fadeSeconds = 0.1f, uint32_t busMask = ~0u);
@@ -284,6 +297,14 @@ public:
 
     // Once per frame on the main thread (time for cooldowns, settings, finished music).
     void update(double dt);
+
+    // ---- recording (REEL clips, engine/video/ClipRecorder.h): while enabled, everything the mixer plays (device
+    // periods, or render() without a device) is also written to this ring as interleaved stereo floats at
+    // sampleRate(). The ring is created on the first call and lives as long as the engine (about 1 s of sound;
+    // the reader drains it every frame, overflow drops the newest sound). The audio thread never blocks on it.
+    std::shared_ptr<PcmFeed> outputTap();
+    void setOutputTapEnabled(bool on);
+    bool outputTapEnabled() const;
 
     // ---- offline / tests: mix `frames` of interleaved stereo float. Only valid without a device.
     void render(float* out, int frames);

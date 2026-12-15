@@ -13,7 +13,7 @@ std::vector<Entity> GameCore::unitsOf(Simulation& sim, int owner, int type) cons
     World& w = sim.world();
     std::vector<Entity> out;
     w.each<Unit>([&](Entity e, Unit& u) {
-        if (u.hp.raw <= 0 || (u.flags & kUnitOffMap)) return;
+        if (u.hp <= Real{} || (u.flags & kUnitOffMap)) return;
         if (type >= 0 && u.type != type) return;
         const Owner* o = w.tryGet<Owner>(e);
         if (!o || !w.has<Transform>(e)) return;
@@ -54,12 +54,12 @@ void GameCore::orderUnits(Simulation& sim, std::vector<Entity> us, uint16_t type
 
 void GameCore::declareVictory(Simulation& sim, uint8_t player) { state(sim).winnerTeam = teamOf(sim, player); }
 
-void GameCore::setVar(Simulation& sim, const std::string& name, Fixed value) { state(sim).trig.vars[name] = value; }
+void GameCore::setVar(Simulation& sim, const std::string& name, Real value) { state(sim).trig.vars[name] = value; }
 
-bool GameCore::addBuff(Simulation& sim, Entity e, Stat st, Fixed add, Fixed mul, Fixed dur) {
+bool GameCore::addBuff(Simulation& sim, Entity e, Stat st, Real add, Real mul, Real dur) {
     World& w = sim.world();
     if (!w.alive(e)) return false;
-    const uint32_t until = dur.raw > 0 ? sim.tick() + uint32_t((dur * int64_t(sim.tickRate())).toInt()) : UINT32_MAX;
+    const uint32_t until = dur > Real{} ? sim.tick() + uint32_t((dur * int64_t(sim.tickRate())).toInt()) : UINT32_MAX;
     auto* b = w.tryGet<Buffs>(e);
     if (!b) return false;
     b->list.push_back({st, add, mul, until, kNoType});
@@ -68,8 +68,8 @@ bool GameCore::addBuff(Simulation& sim, Entity e, Stat st, Fixed add, Fixed mul,
 
 bool GameCore::transformUnit(Simulation& sim, Entity e, uint16_t type) {
     World& w = sim.world();
-    if (type >= rules_.types.size() || !w.alive(e) || !w.has<Unit>(e)) return false;
-    if (rules_.types[type].structure != rules_.types[w.get<Unit>(e).type].structure) return false;
+    if (type >= rules_->types.size() || !w.alive(e) || !w.has<Unit>(e)) return false;
+    if (rules_->types[type].structure != rules_->types[w.get<Unit>(e).type].structure) return false;
     detail::changeUnitType(*this, sim, e, type);
     return true;
 }
@@ -79,10 +79,9 @@ void GameCore::setUnitOwner(Simulation& sim, Entity e, uint8_t p) {
     Owner& o = w.get<Owner>(e);
     const uint8_t old = o.player;
     if (old == p) return;
-    GameState& gs = state(sim);
     const uint16_t ty = w.get<Unit>(e).type;
-    if (old < gs.players.size() && !gs.players[old].typeCountAll.empty() && gs.players[old].typeCountAll[ty] > 0) gs.players[old].typeCountAll[ty]--;
-    if (p < gs.players.size() && !gs.players[p].typeCountAll.empty()) gs.players[p].typeCountAll[ty]++;
+    if (old < sideEconomySlots(w) && !sideEconomy(w, old).typeCountAll.empty() && sideEconomy(w, old).typeCountAll[ty] > 0) sideEconomy(w, old).typeCountAll[ty]--;
+    if (p < sideEconomySlots(w) && !sideEconomy(w, p).typeCountAll.empty()) sideEconomy(w, p).typeCountAll[ty]++;
     o.player = p;
     if (auto* pr = w.tryGet<Production>(e)) pr->queue.clear();   // the old owner's queue (paid by them)
     if (auto* ord = w.tryGet<Orders>(e)) ord->queue.clear();

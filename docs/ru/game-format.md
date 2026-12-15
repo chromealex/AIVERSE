@@ -62,9 +62,16 @@ JSON допускает комментарии `//`. **Числа — обычн
 | `macos`, `windows`, `linux` | объекты с любыми из ключей выше, переопределяющие их на этой платформе |
 
 Запуски с `AIVERSE_EXIT_AFTER_FRAMES` (скриншоты, CI) и `--size WxH` остаются оконными с запрошенным размером.
-На macOS `AIVERSE_BACKGROUND=1` убирает такой запуск с глаз: без значка в Dock, без активации и фокуса, окно стоит за
-пределами всех экранов (рисует и снимает кадры как обычно), режимы окна не применяются; ввода у него нет.
-Код: `engine/platform/WindowSettings.h` (парсер, проверки), поля окна в `AppConfig`, `AppCallbacks::configure`.
+`AIVERSE_NO_FOCUS=1` (macOS, Windows, Linux) открывает окно, не забирая фокус клавиатуры у человека за компьютером:
+окно видно, но приложение само не активируется (macOS: без значка в Dock, `orderFrontRegardless`; Windows:
+`SW_SHOWNOACTIVATE`; Linux: `_NET_WM_USER_TIME` 0), режимы окна не применяются; щелчок по окну активирует его как
+обычно. Запуски агентов и тестов включают его по умолчанию (ctest, `run-tests.sh`, Studio, запущенная `aiversemcp`;
+Studio `--no-focus`; любой запуск из оболочки агента или CI, их узнают по `CLAUDECODE`, `CODEX_SANDBOX`, `CI`,
+`GITHUB_ACTIONS` или `AIVERSE_AGENT`, если не задано `AIVERSE_NO_FOCUS=0`; macOS `open` не передаёт окружение,
+запускайте исполняемый файл внутри бандла или `open -g --env AIVERSE_NO_FOCUS=1`). `AIVERSE_BACKGROUND=1` строже: окно не активируется даже по щелчку, а на macOS стоит за пределами
+всех экранов без значка в Dock (рисует и снимает кадры как обычно); ввода у него нет.
+Код: `engine/platform/WindowSettings.h` (парсер, проверки), `engine/platform/WindowPresence.h` (режимы фокуса),
+поля окна в `AppConfig`, `AppCallbacks::configure`.
 
 Необязательный блок `"ui"`: как смешивается внутриигровой UI (документы RmlUi).
 `"ui": {"blend": "linear"}` заставляет полупрозрачный UI смешиваться в линейном свете, как в проекте Unity с линейным цветовым пространством
@@ -1651,7 +1658,7 @@ levelUps, levelDowns, maxLevel, modeScore) и `abilityUses` по каждой с
 - Контакт — враг внутри круга радара (сонара, для подводных юнитов) наблюдателя или союзника, не находящийся внутри
   круга глушилки своей стороны и не скрытный. Обесточенные (`kUnitDisabled`), недостроенные или перевозимые источники отключены.
 - Представление рисует контакты вне обзора красными точками (без модели: наблюдатель не знает тип). Нативный код:
-  `RtsModule::sensors()->onRadar(sim, e, viewer)`, `blips(sim, viewer)`.
+  `game::onRadar(sim, module, e, viewer)`, `game::radarBlips(sim, module, viewer)` (правила: ресурс `SensorRules`, `game::sensorRules(world)`).
 - `radar.targeting`: артиллерия и дальнобойные башни стреляют по тому, что видят радар или союзники. Без него ничего не меняется.
 - Боты строят одно строение с `radar`, как только их база заработает (`RtsAI`); контакты служат целями для их дальнобойных орудий.
 - Состояния нет: контакты пересчитываются по юнитам, поэтому сохранения и повторы ничего лишнего не несут; игры без этих
@@ -2626,15 +2633,15 @@ useTemplate, keepSize}`.
 | wind | затишье, затем ветер дует в следующем из 8 направлений (угол = dir * 45 градусов от +z к +x) со случайной силой: speed + dot(facing, force) |
 | zones | скорость / `slowdown` в первой зоне, содержащей наземный юнит; зоны дорог пропускают таблицы скоростей вытаптывания. `kind` сохраняется как тег зоны, поэтому нативный модуль игры может придать собственным видам смысл |
 | splines | пути (Catmull-Rom через точки). Со `skill`: способность применяется в первой точке каждые `emitPeriod`, и её области движутся по сплайну со скоростью `velocity` (движущиеся опасности); на многоэкранных картах — только пока весь сплайн находится на экране |
-| trample | движущиеся наземные юниты добавляют `perSecond` к сеточному полю (`docs/fields.md`); таблица `speed` (побеждает последняя строка со значением <= первого), `lerpSpeed`, `killField` (юниты на горящих клетках погибают; в дождь его ядра распространения срабатывают с вероятностью `grassRainBurnRandomFactor`, `GridFields::setSpreadScale`), `hideStatus` |
+| trample | движущиеся наземные юниты добавляют `perSecond` к сеточному полю (`docs/fields.md`); таблица `speed` (побеждает последняя строка со значением <= первого), `lerpSpeed`, `killField` (юниты на горящих клетках погибают; в дождь его ядра распространения срабатывают с вероятностью `grassRainBurnRandomFactor`, `gridFieldSetSpreadScale`), `hideStatus` |
 | fog | `memory: false` возвращает клетки, вышедшие из поля зрения, в неразведанные; `startFowSize` открывает диск вокруг первого здания каждого игрока, который сжимается до нуля за `startDuration`. `fogOfWar.ellipse` (правила) сплющивает каждый диск обзора (быстрый и эталонный проходы видимости) |
 
 События: `kEvEnv` (value = `EnvEventKind << 16 | data`): фазы погоды, молния, ветер. `kEvGarrisonChanged`
 для молний по зданиям.
 
 Специфичные для игры действующие лица поверх окружения (боссы, скриптовые режиссёры, особые здания) — это нативные модули
-(`docs/native-modules.md` § Gameplay hooks): они читают `RtsModule::environment()` (зоны, сплайны, состояние погоды,
-`killedByWeather`) и собственные ключи того же блока карты через `mapData()`.
+(`docs/native-modules.md` § Gameplay hooks): они читают `environmentDef(world)` / `envState(sim)` (зоны, сплайны, состояние погоды,
+`envKilledByWeather`) и собственные ключи того же блока карты через `mapData()`.
 
 ## Вид тумана войны
 
@@ -2970,7 +2977,7 @@ LUT, виньетка, tilt-shift, солнечные лучи, FXAA, зерно
   (source / aim), `offset`, `windup`, `active`, `recovery`, `interval`, `cooldown`, `damage`, `damageMin`, `falloff`,
   `damageType`, `statuses` (id статусов из правил или `{"status", "duration"}`), `statusDuration`, `oncePerTarget`,
   `trackAim`, `sweep`, `cancelOnDeath`, `friendlyFire`, `minRange`, `maxRange`, `ability` (её запускает способность юнита).
-- `bosses.<unit type>`: `engageRange`, `loseRange`, `approach`, `immune`, `archetype`, `phases[]` (`hpBelow`, `after`,
+- `bosses.<unit type>`: `engageRange`, `loseRange`, `approach`, `immune`, `archetype`, `weaponDamage`, `phases[]` (`hpBelow`, `after`,
   `damage`, `speed`, `cooldown`, `globalCooldown`, `transition`, `mode` byRange / sequence / weighted, `pattern[]`
   (`attack`, `alternate`, `minRange`, `maxRange`, `weight`), `adds[]` (`unit`, `count`, `every`, `maxAlive`,
   `minRadius`, `maxRadius`)), `enrage` (`after`, `hpBelow`, `damage`, `speed`, `cooldown`).

@@ -1,7 +1,9 @@
 // Windows: Win32 window + WGL OpenGL 3.3 core (GL backend). A D3D11 backend can replace WGL later
 // without touching anything above the RHI.
 #include "../PlatformCommon.h"
+#include "../../pulse/PlatformTiming.h"
 #include "../GraphicsSettings.h"
+#include "../WindowPresence.h"
 #include "../../gfx/Gfx.h"
 #if defined(AIVERSE_WITH_VULKAN)
 #include "../../gfx/vulkan/Vulkan.h"
@@ -253,7 +255,7 @@ void setClipboardText(const std::string& s) {
     CloseClipboard();
 }
 
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 bool setClipboardPng(const std::vector<uint8_t>& png) {
     if (png.empty() || png.size()>32u*1024u*1024u) return false;
     const UINT format=RegisterClipboardFormatW(L"PNG");
@@ -304,7 +306,12 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
     RECT r{0, 0, cfg.width, cfg.height};
     const DWORD style = windowStyle();
     AdjustWindowRect(&r, style, FALSE);
-    g_hwnd = CreateWindowExW(0, wc.lpszClassName, widen(cfg.title).c_str(), style, CW_USEDEFAULT, CW_USEDEFAULT,
+    // AIVERSE_NO_FOCUS / AIVERSE_BACKGROUND (WindowPresence.h): agent and test runs show the window without taking
+    // the foreground from the person at this computer; background windows never activate, not even on a click.
+    const WindowPresence presence = windowPresenceFromEnv();
+    const bool takesFocus = windowTakesFocus(presence);
+    const DWORD exStyle = presence == WindowPresence::Background ? WS_EX_NOACTIVATE : 0;
+    g_hwnd = CreateWindowExW(exStyle, wc.lpszClassName, widen(cfg.title).c_str(), style, CW_USEDEFAULT, CW_USEDEFAULT,
                              r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     g_hdc = GetDC(g_hwnd);
     std::unique_ptr<gfx::Device> device;
@@ -321,8 +328,13 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
 #endif
     const bool vulkan = device != nullptr;
     if (!vulkan && !createGLContext()) { MessageBoxW(nullptr, L"OpenGL 3.3 is required", L"AIVERSE", MB_ICONERROR); return 1; }
-    ShowWindow(g_hwnd, cfg.windowMode == AppConfig::WindowMode::Maximized && cfg.resizable ? SW_SHOWMAXIMIZED : SW_SHOW);
-    if (cfg.windowMode == AppConfig::WindowMode::Fullscreen) detail::applyFullscreen(true);
+    if (!takesFocus) {
+        // the asked windowed size, shown without activation (maximized / fullscreen would activate and cover the screen)
+        ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
+    } else {
+        ShowWindow(g_hwnd, cfg.windowMode == AppConfig::WindowMode::Maximized && cfg.resizable ? SW_SHOWMAXIMIZED : SW_SHOW);
+        if (cfg.windowMode == AppConfig::WindowMode::Fullscreen) detail::applyFullscreen(true);
+    }
     updateSize();
 
     if (!vulkan) device = gfx::createGLDevice(gfx::Backend::GL33);
@@ -349,9 +361,9 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
                 detail::writePPM(path, w, h, up.data());
             });
         }
-        device->beginFrame(S.fbW, S.fbH);
+        aiverse::pulse::timed(aiverse::pulse::Phase::Begin, [&] { device->beginFrame(S.fbW, S.fbH); });
         if (S.cb.frame) S.cb.frame(*device, dt);
-        device->endFrame();
+        aiverse::pulse::timed(aiverse::pulse::Phase::End, [&] { device->endFrame(); });
         if (S.cb.afterFrame) S.cb.afterFrame(*device);
         if (capture.active() && ++frameNo >= capture.frames) {
             if (!capture.path.empty() && !vulkan) {
@@ -361,7 +373,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
             }
             S.quit = true;
         }
-        if (!vulkan) SwapBuffers(g_hdc);
+        if (!vulkan) aiverse::pulse::timed(aiverse::pulse::Phase::Present, [&] { SwapBuffers(g_hdc); });
     }
     if (S.cb.shutdown) S.cb.shutdown();
     device.reset();

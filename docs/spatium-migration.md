@@ -55,11 +55,28 @@ Explicit dispatchSpatialDiagnostic composes existing Morton build and Wide BVH q
 
 The existing explicit spatial diagnostic route accepts owner-certified snapshot epochs and retained build/inverse handles. Rebuild, FullRefit, DirtyRefit and Reuse select the existing SPATIUM GPU kernels; the frustum query and candidate mask run for every submission. One outstanding fence at a time (including partial refusal and transient calls); no implicit wait or multi-flight ring. Explicit invalidation and observed device failure clear retained validity. Exact standalone policy test passes; six-step native Metal sequence authored but not executed. Bounds/dirty producers and measured runtime selection remain owner integration work, not production activation.
 
+## Native scene acceptance (issue #490, 2026-12-13)
+
+The scene acceptance left pending by stages 11-18 now runs natively in CTest:
+
+- `evolve_forest_demo_acceptance` (physics builds; `tools/evolve-demo-acceptance.py` over
+  `aiverse_evolve_forest_demo --acceptance`): the EVOLVE forest scene with PHYSIS climate grid, wind zones and drifting
+  storms, a NEREID lake and TerraWeave forest ecology. Rollback replay (saveState/loadState checksum), disk save/load
+  roundtrip and resumed-vs-uninterrupted continuation are checksum-identical, and at every 128th tick the migrated
+  indices equal their unindexed references on the live state: `evolve::SpatialIndex` vs the extent scan, PHYSIS
+  `FieldSpatialIndex` vs `windAt` / `gravityAt` / `stormsAt`, NEREID `WaterQueryIndex` vs `sampleWater`. This closes
+  EVOLVE replay, PHYSIS rollback and NEREID save/replay.
+- ForestScene: `terraweave_forest_scene` (native ForestScene with the migrated resident nearest / recruited queries)
+  and `terraweave_streaming` pass; with `physis_field_runtime`, `physis_spatial_index` and `ecs_nereid_query_index_test`.
+  Evidence: Linux, Release, physics on. Renderer frames of ForestScene are not part of this check.
+- STRATA spatial prefilter: stays diagnostic. STRATA itself has no production draw route yet (docs/agents/strata.md),
+  so measuring the prefilter and switching it on belongs to the STRATA work (user decision 2026-12-13), not to SPATIUM.
+
 ## Next migration batches (discovered candidates)
 
 | Area | Candidate paths | Required preservation before replacing |
 |---|---|---|
-| GameCore dense grid (source migrated, native acceptance pending) | `engine/game/MapGrid.h`, `MapGrid.cpp`, `MechCrowd.cpp`, `GameState.h` | Candidate broad phase, row-major bucket order then insertion order, sparse bucket order, fixed-point radius expansion. Preserve callback ordering and duplicates where legacy requires them. |
+| GameCore dense grid (source migrated, native acceptance pending) | `engine/nav/MapGrid.h`, `MapGrid.cpp`, `MechCrowd.cpp`, `GameState.h` | Candidate broad phase, row-major bucket order then insertion order, sparse bucket order, fixed-point radius expansion. Preserve callback ordering and duplicates where legacy requires them. |
 | Spherical world (shared traversal migrated, topology retained) | Surface bucket traversal / bucketsAround | Preserve spherical topology, seams and conservative candidate coverage; do not treat as a planar grid. |
 | World collision (shared broad phase migrated) | `engine/world/SpatialWorld.cpp`, `TriangleCollision.cpp` | Separate broad phase from narrow phase, preserve contact and ray hit order, tie breaks and deterministic replay. |
 | Box3D dynamics | `engine/physics/Scene.h`, `World.h`, vendor Box3D | Review query adapters and native broad-phase ownership; keep the physics solver's internal acceleration as a backend rather than introduce duplicate rigid-body authority. |

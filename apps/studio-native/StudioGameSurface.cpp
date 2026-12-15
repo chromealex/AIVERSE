@@ -29,7 +29,7 @@
 #include "engine/game/Script.h"
 #include "engine/view/game/GameViewScript.h"
 #include "engine/world/WorldPersistenceDiagnostics.h"
-#include "engine/world/SimulationLod.h"
+#include "engine/mechanics/world/SimulationLod.h"
 #include "apps/studio-native/StudioRuntimeEdit.h"
 #if !defined(NDEBUG)
 #include "apps/studio-native/StudioMarkupObjectDraft.h"
@@ -1062,7 +1062,7 @@ Json StudioGameSurface::mapEntityStates() {
     if(!mod)throw std::runtime_error("No game with map entities is running");
     auto& w=sim->world();
     Json out=Json::array();
-    const auto& placed=mod->mapPlaced();
+    const auto& placed=game::mapPlaced(sim->world());
     for(size_t i=0;i<placed.size();++i){
         const Entity e=placed[i];
         if(!e.valid())continue;   // static collider: not a live entity
@@ -1153,9 +1153,18 @@ Json StudioGameSurface::profile(const std::string& action,uint32_t steps) {
         const double ms=double(sim->systemTime(i))/1000000.0;systemsMs+=ms;
         if(i>=256)continue;
         Json row=Json::object();row.set("index",Json::number(int64_t(i)));
-        row.set("name",Json::string(sim->systemName(i)));row.set("totalMs",Json::number(ms,6));rows.push(std::move(row));
+        row.set("name",Json::string(sim->systemName(i)));row.set("totalMs",Json::number(ms,6));
+        // ECS-only rule: declared access (SystemAccess) or debt. Counts only; type names stay in tools.
+        const auto& access=sim->systemAccess(i);
+        row.set("declared",Json::fromBool(sim->systemDeclared(i)));
+        row.set("stage",Json::string(access.stageName));
+        row.set("reads",Json::number(int64_t(access.reads.size()+access.resourceReads.size())));
+        row.set("writes",Json::number(int64_t(access.writes.size()+access.resourceWrites.size())));
+        row.set("structural",Json::fromBool(access.structural));
+        rows.push(std::move(row));
     }
     out.set("historyMs",std::move(history));out.set("rows",std::move(rows));
+    out.set("declaredSystems",Json::number(int64_t(sim->declaredSystemCount())));
     out.set("systemCount",Json::number(int64_t(count)));
     out.set("totalMs",Json::number(totalMs,6));out.set("systemsMs",Json::number(systemsMs,6));
     return out;
@@ -1180,9 +1189,9 @@ size_t StudioGameSurface::selectEntities(const Json& docs,const Json& refs,const
     std::vector<std::string> selection;
     for(const auto& value:docs.items()){
         const double index=value.toDouble(-1);
-        if(!value.isNumber() || !(index>=0 && index<mod->mapPlaced().size() && std::floor(index)==index))
+        if(!value.isNumber() || !(index>=0 && index<game::mapPlaced(sim->world()).size() && std::floor(index)==index))
             throw std::runtime_error("Unknown live map entity index");
-        selection.push_back(std::to_string(editor::worldRef(mod->mapPlaced()[size_t(index)])));
+        selection.push_back(std::to_string(editor::worldRef(game::mapPlaced(sim->world())[size_t(index)])));
     }
     for(const auto& value:refs.items()){
         if(value.isString())selection.push_back(value.str());
@@ -1211,7 +1220,7 @@ Json StudioGameSurface::queryWorld(const editor::Workspace& ws,const Json& param
     auto* module=sim?dynamic_cast<game::GameCore*>(&sim->module()):nullptr;
     if(!module)throw std::runtime_error("No inspectable game is running");
     std::vector<uint64_t> links;
-    for(auto e:module->mapPlaced())links.push_back(e.valid()?editor::worldRef(e):0);
+    for(auto e:game::mapPlaced(sim->world()))links.push_back(e.valid()?editor::worldRef(e):0);
     editor::WorldModel world;
     const auto config=studioHierarchyConfig(ws.project.manifest);
     editor::readWorld(*sim,*module,config,links,setupRefs_,&ws.map.data,world,{false});
@@ -1328,7 +1337,7 @@ Json StudioGameSurface::scriptLog(bool errorsOnly) const {
     }
     return rows;
 }
-static Json playerCounts(Simulation& sim, const auto& rules, const game::GameState& state, bool history) {
+static Json playerCounts(Simulation& sim, const auto& rules, bool history) {
     std::array<int,256> units{},structures{};
     sim.world().each<game::Unit,Owner>([&](Entity,game::Unit& unit,Owner& owner){
         (rules.types[unit.type].structure?structures:units)[owner.player]++;
@@ -1341,8 +1350,9 @@ static Json playerCounts(Simulation& sim, const auto& rules, const game::GameSta
         row.set("alive",Json::fromBool(player.alive));
         row.set("units",Json::number(int64_t(units[player.slot])));
         row.set("structures",Json::number(int64_t(structures[player.slot])));
+        const auto& stock=game::sideEconomy(std::as_const(sim.world()),player.slot).stock;
         for (size_t i=0;i<rules.resources.size();++i)
-            resources.set(rules.resources[i].id,history ? Json::number(state.players[player.slot].stock[i].toDouble(),6) : Json::number(state.players[player.slot].stock[i].toInt()));
+            resources.set(rules.resources[i].id,history ? Json::number(stock[i].toDouble(),6) : Json::number(stock[i].toInt()));
         row.set("resources",std::move(resources));
         players.push(std::move(row));
     }
@@ -1362,7 +1372,7 @@ void StudioGameSurface::samplePlayers() {
     const auto* module = dynamic_cast<const game::GameCore*>(&sim->module());
     const auto* state = sim->world().resourceConst<game::GameState>();
     if (!module || !state) return;
-    playerSamples_.push_back({tick, playerCounts(*sim,module->rules(),*state,true)});
+    playerSamples_.push_back({tick, playerCounts(*sim,module->rules(),true)});
     if (playerSamples_.size() > 3600) playerSamples_.pop_front();
 }
 
@@ -1421,7 +1431,7 @@ Json StudioGameSurface::playStatus() const {
     const auto& rules=module->rules();
     const auto* state=sim->world().resourceConst<game::GameState>();
     if (!state) return out;
-    out.set("players",playerCounts(*sim,rules,*state,false));
+    out.set("players",playerCounts(*sim,rules,false));
     if (auto* scripts=module->scripts()) {
         Json errors=Json::array();
         for (const auto& entry:scripts->log()) if (entry.error)

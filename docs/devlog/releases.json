@@ -6,19 +6,163 @@
     "branch": "https://github.com/chromealex/AIVERSE/tree/builds"
   },
   "next": {
-    "version": "4.1.0",
-    "summary": "Главное в 4.1.0: библиотека моделирования, управляемая анимация Motion Director, меньший размер сборок, плагины Studio из каталога (Human Creator, Simulation SDK), наборы ассетов, весь движок во float-режиме и усиленная защита сборок.",
-    "summaryEn": "Headlines of 4.1.0: the modeling library, Motion Director guided animation, smaller builds, Studio plugins from the catalog (Human Creator, Simulation SDK), asset packs, the whole engine in float mode and stronger build protection.",
+    "version": "5.0.0",
+    "summary": "Главное в 5.0.0: строгий ECS во всём движке и стабильный API игр, Lua и плагинов.",
+    "summaryEn": "Headlines of 5.0.0: strict ECS across the engine and a stable API for games, Lua and plugins.",
     "note": "Planned number of the next tag: system cards say a feature in main 'will appear' in it. The integrator updates this when the release is tagged (then the entry moves into releases). Optional summary/summaryEn show on the release page; versions after it go into \"later\"."
   },
-  "later": [
+  "later": [],
+  "releases": [
     {
       "version": "4.2.0",
-      "summary": "Главное в 4.2.0: полная разрушаемость SHATTER.",
-      "summaryEn": "Headline of 4.2.0: full destructibility with SHATTER."
-    }
-  ],
-  "releases": [
+      "tag": "v4.2.0",
+      "date": "2026-12-15",
+      "commit": "545f42b40",
+      "title": "Разрушаемость, жидкости, видео и сцены из сканов",
+      "titleEn": "Destruction, liquids, video and scenes from scans",
+      "summary": "SHATTER разрушает здания и предметы по нагрузке на опоры, LIQUA добавляет объёмные жидкости без границ, REEL показывает видео в мире и пишет геймплей в MP4. Мокап по обычному видео, нейросети на устройстве, синтез речи с губами и экранный диктор, XR и AR на телефонах, сцены из сканов на Gaussian splatting. Studio получила совместное редактирование и облачные сборки, игры — готовый онлайн-бэкенд с голосовым чатом и туман войны с памятью, веб — вычисления на WebGPU.",
+      "summaryEn": "SHATTER breaks buildings and props by the load on their supports, LIQUA adds unbounded volumetric liquids, and REEL plays video in the world and records gameplay to MP4. Mocap from ordinary video, on-device neural networks, speech synthesis with lip sync and a screen reader, XR and phone AR, and scenes from scans with Gaussian splatting. Studio gains collaborative editing and cloud builds, games a ready online backend with voice chat and fog of war with memory, and the web compute on WebGPU.",
+      "highlights": [
+        {
+          "title": "SHATTER: полная разрушаемость",
+          "titleEn": "SHATTER: full destructibility",
+          "text": "Осколки по Вороному в месте попадания, нагрузка на опоры: колонна держит свой пролёт, а не всё здание. Обломки с вращением, GPU-двойники всех шагов, MCP, skill и демо здания с машиной.",
+          "textEn": "Voronoi shards at the hit and load on supports: a column holds its own bay, not the whole building. Spinning debris, GPU twins of every step, MCP, a skill and a building-and-car demo."
+        },
+        {
+          "title": "LIQUA: объёмные жидкости",
+          "titleEn": "LIQUA: volumetric liquids",
+          "text": "Вода, лава и грязь на частицах PBF с GPU-шагом, рельефом и стенами. Пространство без границ, частицы только у камеры, дальше меш NEREID. Веб-демо с бассейнами.",
+          "textEn": "Water, lava and mud as PBF particles with a GPU step, terrain and walls. Unbounded space, particles only near the camera and the NEREID mesh beyond. A web demo with pools."
+        },
+        {
+          "title": "REEL: видео и запись клипов",
+          "titleEn": "REEL: video and clip recording",
+          "text": "Видеотекстуры и экраны в мире, ролики на весь экран с пропуском, платформенные декодеры и камера. Запись геймплея в MP4 одной кнопкой и мгновенный повтор последних секунд.",
+          "textEn": "Video textures and in-world screens, skippable full-screen cutscenes, platform decoders and the camera. One-button gameplay recording to MP4 and an instant replay of the last seconds."
+        },
+        {
+          "title": "Мокап по обычному видео",
+          "titleEn": "Mocap from ordinary video",
+          "text": "Позы тела, лица и пальцев из ролика на любой гуманоидный риг: оценщики RTMPose и MediaPipe, подъём в 3D, чистка и окно в Studio. Включён по умолчанию.",
+          "textEn": "Body, face and finger poses from a clip onto any humanoid rig: RTMPose and MediaPipe estimators, lifting to 3D, cleanup and a Studio window. On by default."
+        },
+        {
+          "title": "Нейросети, речь и доступность",
+          "titleEn": "Neural networks, speech and accessibility",
+          "text": "SYNAPSE запускает ONNX-модели на устройстве с GPU-двойниками. VOCE озвучивает персонажей с синхронными губами, экранный диктор читает интерфейс незрячим игрокам.",
+          "textEn": "SYNAPSE runs ONNX models on the device with GPU twins. VOCE voices characters with synced lips, and a screen reader reads the UI to blind players."
+        },
+        {
+          "title": "XR и AR на телефонах",
+          "titleEn": "XR and phone AR",
+          "text": "Контроллеры и руки через InputFlow, риг, захват и бросок, телепорт, интерфейс в мире. AR на ARKit, ARCore и WebXR: плоскости, камера на фоне и перекрытие по глубине.",
+          "textEn": "Controllers and hands through InputFlow, the rig, grab and throw, teleport and in-world UI. AR on ARKit, ARCore and WebXR: planes, the camera background and depth occlusion."
+        },
+        {
+          "title": "Сцены из сканов",
+          "titleEn": "Scenes from scans",
+          "text": "Gaussian splatting: импорт .ply, .splat и .spz, свой формат .aspl, сортировка и отрисовка на GPU, LOD по чанкам, прокси для коллизий и свет из скана.",
+          "textEn": "Gaussian splatting: .ply, .splat and .spz import, the own .aspl format, GPU sort and drawing, chunk LOD, a collision proxy and light from the scan."
+        },
+        {
+          "title": "Studio и онлайн",
+          "titleEn": "Studio and online",
+          "text": "Совместное редактирование в Studio, облачные сборки на GitHub Actions вашего репозитория, проверки UI Studio в фоне. Готовый онлайн-бэкенд: аккаунты, облачные сохранения, таблицы, подбор игроков и голосовой чат.",
+          "textEn": "Collaborative editing in Studio, cloud builds on your own repository's GitHub Actions, and Studio UI checks in the background. A ready online backend: accounts, cloud saves, leaderboards, matchmaking and voice chat."
+        },
+        {
+          "title": "Мир и веб",
+          "titleEn": "World and web",
+          "text": "Туман войны с памятью, шестью стилями и 3D-туманом, физическое небо других планет, сезонный снег и лёд на рельефе. В вебе GI, тени и отсечение считаются на WebGPU, C++ модули подгружаются в Debug-сборку.",
+          "textEn": "Fog of war with memory, six looks and 3D fog, a physical sky for other planets, and seasonal snow and ice on terrain. On the web, GI, shadows and culling run on WebGPU, and C++ modules load into a Debug build."
+        },
+        {
+          "title": "Известные ограничения",
+          "titleEn": "Known limitations",
+          "text": "XR-шлемы (OpenXR) не проверены на железе; ARCore Depth и WebGPU в Firefox и Android Chrome не проверены. Safari 18 работает на WebGL2-фолбэке (WebGPU там по умолчанию с Safari 26). Живая камера мокапа экспериментальная. REEL и Studio проверены на Mac, Linux и в вебе; Windows и Android ещё нет.",
+          "textEn": "XR headsets (OpenXR) are untested on hardware; ARCore Depth and WebGPU in Firefox and Android Chrome are untested. Safari 18 runs on the WebGL2 fallback (WebGPU is on by default from Safari 26). The live mocap camera is experimental. REEL and Studio are checked on Mac, Linux and the web; Windows and Android not yet."
+        },
+        {
+          "title": "Что проверить при обновлении",
+          "titleEn": "What to check when updating",
+          "text": "Мокап по видео включён по умолчанию (AIVERSE_VIDEO_MOCAP=OFF убирает его). Новые версии сохранений: формат сохранения 16 (память тумана войны) и 17 (асинхронный ORCA), компонент liqua.volume версии 3; старые сохранения читаются.",
+          "textEn": "Video mocap is on by default (AIVERSE_VIDEO_MOCAP=OFF removes it). New save versions: save format 16 (fog-of-war memory) and 17 (async ORCA), and the liqua.volume component at version 3; older saves still load."
+        }
+      ]
+    },
+    {
+      "version": "4.1.0",
+      "tag": "v4.1.0",
+      "date": "2026-12-14",
+      "commit": "39d4df6bf1",
+      "title": "Моделирование, управляемая анимация, float-режим и WebGPU",
+      "titleEn": "Modeling, guided animation, float mode and WebGPU",
+      "summary": "В движке появилась библиотека моделирования: от простых предметов до сложных объектов со скульптингом, генераторами, запеканием и шарнирами. Motion Director задаёт движение персонажей таймлайном, целями и траекториями. Весь движок собирается во float-режиме, веб-сборки стартуют на WebGPU, а Studio получила плагины из каталога, наборы ассетов, редактор ландшафта, отладчик с перемоткой и локализацию на 9 языков. Сборки стали меньше, защита сборок сильнее.",
+      "summaryEn": "The engine gains a modeling library: from simple props to complex objects, with sculpting, generators, baking and joints. Motion Director drives characters with a timeline, targets and paths. The whole engine builds in float mode, web builds start on WebGPU, and Studio gets catalog plugins, asset packs, a terrain editor, a time-travel debugger and localization into 9 languages. Builds are smaller and build protection is stronger.",
+      "highlights": [
+        {
+          "title": "Библиотека моделирования",
+          "titleEn": "Modeling library",
+          "text": "SDF-объёмы с плавными булевыми операциями и GPU-двойниками, операции над мешами, параметрические детали, развёртка UV, материалы и LOD. Кривые и лофт, фаски и симметрия, скульптинг кистями в Studio, генераторы зданий, лестниц, заборов, деревьев и камней с вариантами по сиду. Запекание нормалей, AO и износа, модель по картинке, 3D-текст и логотипы, подвижные части на шарнирах и экспорт наборов в AIVERSE-PACKAGES.",
+          "textEn": "SDF volumes with smooth booleans and GPU twins, mesh operations, parametric parts, UV unwrap, materials and LODs. Curves and loft, bevels and symmetry, brush sculpting in Studio, generators of buildings, stairs, fences, trees and rocks with seeded variants. Baking of normals, AO and wear, models from an image, 3D text and logos, moving parts on joints and export of sets to AIVERSE-PACKAGES."
+        },
+        {
+          "title": "Motion Director",
+          "titleEn": "Motion Director",
+          "text": "Редактор движения в Studio: таймлайн, цели для рук, ног и таза, траектория корня по сплайну, ключевые позы, подсказки и ретаргетинг. Провайдеры движения: встроенный, нейросетевой и внешние программы. Включён по умолчанию.",
+          "textEn": "A motion editor in Studio: timeline, targets for hands, feet and pelvis, a spline root path, key poses, prompts and retargeting. Motion providers: built-in, neural and external programs. On by default."
+        },
+        {
+          "title": "Весь движок во float-режиме",
+          "titleEn": "The whole engine in float mode",
+          "text": "Все системы движка, включая навигацию и пространственные структуры, собираются и проходят тесты во float-режиме. Детерминированный fixed point остаётся для lockstep, повторов ввода и сверки между машинами; режим выбирается в game.json.",
+          "textEn": "Every engine system, navigation and spatial structures included, builds and passes its tests in float mode. Deterministic fixed point stays for lockstep, input replays and cross-machine checks; the mode is chosen in game.json."
+        },
+        {
+          "title": "WebGPU в вебе",
+          "titleEn": "WebGPU on the web",
+          "text": "Веб-сборка стартует на WebGPU и остаётся на WebGL2, если браузер его не умеет. Шейдеры переводятся в WGSL при сборке из тех же GLSL, GPU-двойники и таймеры проходов работают в браузере.",
+          "textEn": "A web build starts on WebGPU and stays on WebGL2 where the browser lacks it. Shaders are translated to WGSL at build time from the same GLSL; GPU twins and per-pass timers run in the browser."
+        },
+        {
+          "title": "Плагины Studio и наборы ассетов",
+          "titleEn": "Studio plugins and asset packs",
+          "text": "Плагины добавляют в Studio окна, меню, команды и разделы встроенных окон; плагины с полным доступом ставятся только из каталога. Human Creator и Simulation SDK стали плагинами. В каталоге появились наборы без кода: персонажи VIVID и сцены природы.",
+          "textEn": "Plugins add windows, menus, commands and sections of built-in windows to Studio; plugins with full access install only from the catalog. Human Creator and the Simulation SDK became plugins. The catalog gains code-free packs: VIVID characters and nature scenes."
+        },
+        {
+          "title": "Инструменты Studio",
+          "titleEn": "Studio tools",
+          "text": "Редактор ландшафта с кистями высоты, материалов и растительности. Отладчик с перемоткой: повтор открывается на любом тике и показывает первое расхождение двух прогонов. Редактор эффектов с GPU-двойником частиц, генерация звука и музыки по описанию, агентский плейтест ботами с отчётом и кадрами.",
+          "textEn": "A terrain editor with height, material and vegetation brushes. A time-travel debugger: a replay opens at any tick and shows the first divergence of two runs. An effects editor with a particle GPU twin, sound and music generated from a description, and agent playtests by bots with a report and frames."
+        },
+        {
+          "title": "Изменения на паузе: LivePatch и MARKUP",
+          "titleEn": "Edits on pause: LivePatch and MARKUP",
+          "text": "У каждого игрового модуля на C++ может быть Lua-двойник, поэтому логику можно менять на паузе и на Android, iOS и в вебе. В мультиплеере правка MARKUP применяется у всех игроков на одном тике.",
+          "textEn": "Every game C++ module can have a Lua twin, so logic changes on pause on Android, iOS and the web too. In multiplayer a MARKUP edit applies on every player at one tick."
+        },
+        {
+          "title": "Игра для игроков: локализация, моды, телеметрия",
+          "titleEn": "For players: localization, mods, telemetry",
+          "text": "Строки движка переведены на 9 языков, агент переводит таблицы игры, интерфейс умеет китайский, японский, корейский и арабский справа налево. Игра принимает моды игроков с подписью автора и песочницей. С согласия игрока собирается телеметрия с устройств: кадры, память, падения, нагрев.",
+          "textEn": "Engine strings are translated into 9 languages, an agent translates a game's tables, and the UI handles Chinese, Japanese, Korean and right-to-left Arabic. Games accept player mods with author signatures and a sandbox. With the player's consent, device telemetry is collected: frames, memory, crashes, heat."
+        },
+        {
+          "title": "Меньше сборки, сильнее защита, релиз для всех платформ",
+          "titleEn": "Smaller builds, stronger protection, releases for every platform",
+          "text": "Release-сборки стали меньше на всех платформах: демо-клиент для Linux на 44 %. Защищённая сборка шифрует пак с закрытым оглавлением, берёт ключ офлайн или с сервера (и в вебе) и запутывает строки и константы. Релиз по тегу собирает движок для Windows, Linux и macOS (Apple Silicon и Intel) и примеры для Android, iOS и веба. Пещеры на GPU Adreno считаются на GPU.",
+          "textEn": "Release builds are smaller on every platform: the demo Linux client by 44 %. The protected build encrypts the pack with a sealed table of contents, takes its key offline or from a server (web too) and obfuscates strings and constants. A tag release builds the engine for Windows, Linux and macOS (Apple Silicon and Intel) and samples for Android, iOS and the web. Caves run on the GPU on Adreno."
+        },
+        {
+          "title": "Что проверить при обновлении",
+          "titleEn": "What to check when updating",
+          "text": "Fixed в коде движка переименован в Real; для старого кода есть мост q16/fromQ16. engine/spatial/GpuFixedPoint.h переехал в engine/compute (старый путь подключает новый). Motion Director теперь включён по умолчанию (AIVERSE_MOTION_DIRECTOR=OFF убирает его). Плагины Human Creator и Simulation SDK ставятся из каталога, их окон во встроенной Studio больше нет.",
+          "textEn": "Fixed in engine code is renamed to Real; old code has the q16/fromQ16 bridge. engine/spatial/GpuFixedPoint.h moved to engine/compute (the old path includes the new one). Motion Director is now on by default (AIVERSE_MOTION_DIRECTOR=OFF removes it). The Human Creator and Simulation SDK plugins install from the catalog; their windows are no longer built into Studio."
+        }
+      ]
+    },
     {
       "version": "4.0.0",
       "tag": "v4.0.0",

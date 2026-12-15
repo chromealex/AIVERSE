@@ -46,7 +46,7 @@ struct ArsenalWeapon {
     int32_t start = 0;                  // ammo at the start and after a respawn (-1: unlimited)
     int32_t max = 999;                  // ammo cap (unlimited weapons ignore it)
     int pellets = 1;                    // projectiles per shot (shotgun), fanned over `spread`
-    Fixed spread{};                     // turns (data: degrees)
+    Real spread{};                     // turns (data: degrees)
     bool windup = true;                 // "windup": false: no aimWindup delay before its first shot (fists)
     std::vector<int16_t> index;         // weapon index per unit type (-1: the type has no such weapon)
 };
@@ -55,8 +55,8 @@ struct ArsenalPickupType {
     uint16_t type = UINT16_MAX;
     int16_t weapon = -1;                // arsenal slot it fills
     int32_t ammo = 0;
-    Fixed money{}, heal{}, price{};     // heal: hit points; price: paid from the money resource (gun shop)
-    Fixed respawnSeconds = Fixed::fromInt(30);   // 0: never comes back
+    Real money{}, heal{}, price{};     // heal: hit points; price: paid from the money resource (gun shop)
+    Real respawnSeconds = Real::fromInt(30);   // 0: never comes back
     uint32_t respawnTicks = 0;
 };
 
@@ -66,9 +66,10 @@ struct ArsenalRules {
     std::vector<ArsenalPickupType> pickups;        // sorted by type
     int16_t money = -1;                            // resource index of the money (-1: no money)
     bool loseOnDeath = true, hitsNeutral = true, payNeutral = true;
-    Fixed deathFine{};
-    Fixed pickupReach = Fixed::fromRatio(1, 4);    // cells added to the body radii
+    Real deathFine{};
+    Real pickupReach = Real::fromRatio(1, 4);    // cells added to the body radii
     bool aimWindup = false;                        // a firearm is raised for a quarter second before its first shot
+    bool preciseCadence = false;                   // derived at setup: a hero weapon uses the fractional cooldown
 };
 
 struct ArsenalHand {
@@ -80,51 +81,34 @@ struct ArsenalHand {
     bool aimActive = false, aimTrigger = false, aimPending = false;
     int16_t aimSlot = -1;
     uint32_t aimUntil = 0;
-    Fixed preciseRemaining{}; // shared hand cooldown, in unscaled weapon seconds
+    Real preciseRemaining{}; // shared hand cooldown, in unscaled weapon seconds
 };
 
+// A pickup on the map, a component on the pickup unit (ECS-only E2.4).
 struct ArsenalCrate {
-    Entity e = kNullEntity;
     uint16_t kind = 0;                             // index into ArsenalRules::pickups
     uint32_t respawnAt = 0;                        // taken: back at this tick (0: on the map; UINT32_MAX: gone for good)
 };
 
 struct ArsenalStore {
     std::vector<ArsenalHand> hands;                // by player slot (0 unused)
-    std::vector<ArsenalCrate> crates;              // ascending entity index
 };
 
-class Arsenal {
-public:
-    bool active() const { return rules_.enabled; }
-    const ArsenalRules& rules() const { return rules_; }
-    // rules "arsenal" with names resolved against the unit types / resources (throws readable errors)
-    static ArsenalRules parse(const Json& j, const std::vector<std::string>& typeIds, const std::vector<std::string>& resourceIds);
-    void setup(Simulation& sim, GameHost& m, const Json& rulesJson);
-    bool command(Simulation& sim, const Command& cmd);   // true: kCmdDirectControlWeapon handled
-    void tick(Simulation& sim);                          // after the vehicles: crates, loadouts, firing
-    void hash(Simulation& sim, Hasher& h, bool includeCadence = true) const;
-    void io(Simulation& sim, Archive& a);
-    ArsenalStore* store(Simulation& sim) const;
-    const ArsenalHand* hand(Simulation& sim, uint8_t player) const;
-    bool isCrate(Simulation& sim, Entity e) const;
-    // kill rewards for passive neutral victims ("payNeutral"): the bounty of the type, paid to `killer`
-    void neutralKill(Simulation& sim, Entity victim, uint8_t killer);
-
-private:
-    void adoptCrates(Simulation& sim, ArsenalStore& st);
-    void loadout(Simulation& sim, ArsenalHand& h, Entity hero, uint8_t player, bool died);
-    void crates(Simulation& sim, ArsenalStore& st);
-    bool take(Simulation& sim, ArsenalHand& h, Entity hero, uint8_t player, const ArsenalPickupType& p);
-    void fire(Simulation& sim, ArsenalHand& h, Entity hero, uint8_t player);
-    void hitscan(Simulation& sim, Entity hero, uint8_t player, size_t weapon, Vec3 from, Vec3 dir, Fixed damage);
-    Vec3 snap(Simulation& sim, Entity hero, uint8_t player, Vec3 dir, Fixed range) const;
-    bool selectable(const ArsenalHand& h, size_t slot) const;
-    void fallBack(ArsenalHand& h);
-
-    GameHost* m_ = nullptr;
-    ArsenalRules rules_;
-    bool preciseCadence_ = false;
-};
+// Arsenal as ECS (E3.4): the rules are the ArsenalRules resource (present only with rules "arsenal"), the state the
+// ArsenalStore resource and ArsenalCrate components; everything else is a free function. Functions that damage,
+// pay or ask the hero / vehicle take the GameHost (until those subsystems leave GameCore too).
+ArsenalRules parseArsenal(const Json& j, const std::vector<std::string>& typeIds, const std::vector<std::string>& resourceIds);   // throws
+void setupArsenal(Simulation& sim, GameHost& m, const Json& rulesJson);
+const ArsenalRules* arsenalRules(const World& w);              // null: the game has no arsenal
+ArsenalStore* arsenalStore(Simulation& sim);
+const ArsenalStore* arsenalStore(const World& w);
+bool arsenalCommand(Simulation& sim, const Command& cmd);      // true: kCmdDirectControlWeapon handled
+void tickArsenal(Simulation& sim, GameHost& m);               // after the vehicles: crates, loadouts, firing
+void hashArsenal(Simulation& sim, Hasher& h, bool includeCadence = true);
+void ioArsenal(Simulation& sim, Archive& a);
+const ArsenalHand* arsenalHand(Simulation& sim, uint8_t player);
+bool arsenalIsCrate(Simulation& sim, Entity e);
+// kill rewards for passive neutral victims ("payNeutral"): the bounty of the type, paid to `killer`
+void arsenalNeutralKill(Simulation& sim, GameHost& m, Entity victim, uint8_t killer);
 
 } // namespace aiverse::game

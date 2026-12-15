@@ -1,5 +1,7 @@
 #include <aiverselib/modeling/Modeling.h>
+#include <aiverselib/modeling/Generators.h>
 #include <aiverselib/modeling/Outline.h>
+#include <aiverselib/modeling/SculptDocument.h>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -50,7 +52,8 @@ Mesh geometry(const Json &s, const std::atomic<bool> *cancel) {
     int seg = kind == "cable" ? 24 : count("segments", 24, 3, 128);
     float r = number(s["radius"], .5f, "radius"), h = number(s["height"], 1, "height");
     require(r > 0 && h > 0, "radius and height must be positive");
-    if (kind == "volumeCsg") {
+    if (generatorGeometry(s, m)) {   // boxes / skeleton / foliage (Generators.h)
+    } else if (kind == "volumeCsg") {
         m = volumeCsgGeometry(s, cancel);
     } else if (kind == "cable") {
         m = cableGeometry(s, cancel);
@@ -150,7 +153,37 @@ Mesh geometry(const Json &s, const std::atomic<bool> *cancel) {
             require(i >= 0 && size_t(i) < m.vertices.size(), "vertex index out of range");
             m.indices.push_back(uint32_t(i));
         }
-        modifier(m, Json::parse(R"({"kind":"normals"})"));
+        // Preserve attributes across UV cuts of an authored mesh. All
+        // arrays use the position index, including any seam duplicates.
+        for (const char* name : {"normals", "uvs", "colors"})
+            if (s.has(name))
+                require(s[name].isArray() && s[name].size() == m.vertices.size(),
+                        std::string(name) + " must have one item per vertex");
+        if (!s.has("normals")) modifier(m, Json::parse(R"({"kind":"normals"})"));
+        for (size_t i = 0; i < m.vertices.size(); ++i) {
+            auto& v = m.vertices[i];
+            if (s.has("normals")) {
+                const auto n = vector3(s["normals"][i], {}, "mesh normal");
+                require(length(n) > 1e-6f && std::isfinite(length(n)), "invalid mesh normal");
+                v.nrm = normalize(n);
+            }
+            if (s.has("uvs")) {
+                const auto& uv = s["uvs"][i];
+                require(uv.isArray() && uv.size() == 2 && uv[0].isNumber() && uv[1].isNumber(),
+                        "mesh uv must be [u,v]");
+                v.uv = {number(uv[0],0,"mesh u"), number(uv[1],0,"mesh v")};
+            }
+            if (s.has("colors")) {
+                const auto& rgb = s["colors"][i];
+                require(rgb.isArray() && rgb.size() == 3, "mesh color must be linear RGB");
+                v.color = 0xff000000u;
+                for (int c = 0; c < 3; ++c) {
+                    const float value = number(rgb[c], -1, "mesh color");
+                    require(value >= 0 && value <= 1, "mesh color must be in [0,1]");
+                    v.color |= uint32_t(value*255+.5f) << (8*c);
+                }
+            }
+        }
     } else if (kind == "text" || kind == "svg" || kind == "outline") {
         m = outlineGeometry(s, cancel); // 3D text and logos (Outline.cpp)
     } else
@@ -169,6 +202,14 @@ void modifier(Mesh &m, const Json &op) {
     auto kind = op.getStr("kind");
     if (kind == "bevel") {
         bevelConvex(m, number(op["amount"], .05f, "bevel amount"));
+    } else if (kind == "bevelEdges" || kind == "fillet") {
+        Json o = op;
+        if (kind == "fillet" && !o.has("segments")) o.set("segments", Json::number(int64_t(4)));
+        bevelEdges(m, o);
+    } else if (kind == "symmetrize") {
+        symmetrize(m, op);
+    } else if (kind == "reflect") {
+        reflect(m, op);
     } else if (kind == "smoothSubdivision") {
         smoothSubdivision(m, int(op.getInt("levels", 1)));
     } else if (kind == "transform") {
@@ -306,7 +347,7 @@ void modifier(Mesh &m, const Json &op) {
                 v.uv = {p.x, p.y};
             v.uv = {v.uv.x * scale, v.uv.y * scale};
         }
-    } else if (!meshOperation(m, op))
+    } else if (!meshOperation(m, op) && !sculptOperation(m, op))
         throw std::runtime_error("unknown modifier '" + kind + "'");
     budget(m);
     finiteMesh(m);

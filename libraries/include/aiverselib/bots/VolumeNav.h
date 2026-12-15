@@ -5,7 +5,7 @@
 // obstacle push) and 3D formation slots rotated by the leader's yaw and pitch. Fixed math, ascending ids.
 // The grid is static data owned by the caller; rebuild it (or the affected boxes) when obstacles change.
 #include <engine/mechanics/PolicyCommon.h>
-#include "engine/world/SpatialWorld.h"
+#include "engine/mechanics/world/SpatialWorld.h"
 #include "engine/nav/VolumeNavigation.h"
 #include "engine/nav/Flocking.h"
 #include "engine/nav/Formations.h"
@@ -22,7 +22,7 @@ using ::aiverse::nav::volumeLineClear;
 using ::aiverse::nav::VolumePath;
 using ::aiverse::nav::findVolumePath;
 // Build from obstacle boxes inflated by `radius`. Returns nullopt for invalid sizes.
-inline std::optional<VolumeGrid> buildVolumeGrid(const world::Bounds& area,Fixed cell,Fixed radius,std::span<const world::Bounds> obstacles){
+inline std::optional<VolumeGrid> buildVolumeGrid(const world::Bounds& area,Real cell,Real radius,std::span<const world::Bounds> obstacles){
     if(!policyBounded(area.min)||!policyBounded(area.max))return std::nullopt;
     return ::aiverse::nav::buildVolumeGrid<world::Bounds>(area.min,area.max,cell,radius,obstacles);
 }

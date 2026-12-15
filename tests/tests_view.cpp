@@ -1,3 +1,4 @@
+#include "tests/NumericCheck.h"
 // aiverse_tests part 2: Bunker Wars skills, terrain rendering, FBX / IK / morph models, fog of war,
 // lighting, native plugins, overlays, particle modules, cube-sphere, map generator, planet view,
 // sound groups, splash and icons, sprite shadows, MCP setup (registered after part 1).
@@ -33,7 +34,7 @@ TEST(bw_garrison_primitives) {
     auto& m = mod(*sim);
     Entity a1 = hutAt(*sim, 4, 8), a2 = hutAt(*sim, 10, 3), b1 = hutAt(*sim, 36, 8), b2 = hutAt(*sim, 30, 13), nh = hutAt(*sim, 20, 8);
     auto g = [&](Entity e) -> game::Garrison& { return w.get<game::Garrison>(e); };
-    for (Entity e : {a1, a2, b1, b2}) g(e).growth = Fixed{};
+    for (Entity e : {a1, a2, b1, b2}) g(e).growth = Real{};
     // bomb: half of the garrison
     g(b1).count = 20;
     cast(*sim, 1, "bomb", {}, b1); run(*sim, 0.2);
@@ -71,7 +72,7 @@ TEST(bw_garrison_primitives) {
     cast(*sim, 1, "average", {}, a1); run(*sim, 0.2);
     CHECK(std::abs(garrisonOf(*sim, a1) - garrisonOf(*sim, b2)) <= 1);
     // lock: no production, no sending
-    g(b1).count = 10; g(b1).growth = Fixed{};
+    g(b1).count = 10; g(b1).growth = Real{};
     cast(*sim, 1, "lock", {}, b1); run(*sim, 0.2);
     send(*sim, 2, b1, b2, 50); run(*sim, 2);
     CHECK(garrisonOf(*sim, b1) == 10);
@@ -106,7 +107,7 @@ TEST(bw_assault_defense_shield_plague_revenge) {
     // revenge: capturing a structure with it costs the capturer the garrison it brought
     Entity a2 = hutAt(*sim, 10, 3);
     w.get<game::Garrison>(a2).count = 0;
-    w.get<game::Garrison>(a2).growth = Fixed{};
+    w.get<game::Garrison>(a2).growth = Real{};
     cast(*sim, 1, "revenge", {}, a2); run(*sim, 0.2);
     w.get<game::Garrison>(b2).count = 30;
     send(*sim, 2, b2, a2, 100);
@@ -132,7 +133,7 @@ TEST(bw_groups_on_lanes) {
     cast(*sim, 2, "freeze", {}, group[0]); run(*sim, 0.2);
     Vec3 p0 = w.get<Transform>(group[0]).pos;
     run(*sim, 1);
-    CHECK(dist2DTest(w.get<Transform>(group[0]).pos, p0) < Fixed::fromRatio(1, 10));
+    CHECK(dist2DTest(w.get<Transform>(group[0]).pos, p0) < Real::fromRatio(1, 10));
     run(*sim, 2.5);
     // throw back: lane position goes down
     uint16_t lp = w.get<game::LaneWalker>(group[0]).pos;
@@ -201,7 +202,7 @@ TEST(bw_hazards_portal_mines_souls_barrier) {
     auto sim3 = makeSimJson(kBwRules, bwMap(R"(,{"type":"skeleton","owner":1,"pos":[25,3]},{"type":"skeleton","owner":1,"pos":[25.5,3]})"));
     cast(*sim3, 2, "souls", P(25, 3));
     run(*sim3, 0.3);
-    sim3->world().each<game::Unit, Owner>([&](Entity, game::Unit& u, Owner& o) { if (o.player == 1 && mod(*sim3).rules().types[u.type].id == "skeleton") u.hp = Fixed{}; });
+    sim3->world().each<game::Unit, Owner>([&](Entity, game::Unit& u, Owner& o) { if (o.player == 1 && mod(*sim3).rules().types[u.type].id == "skeleton") u.hp = Real{}; });
     run(*sim3, 0.3);
     CHECK(countType(*sim3, "skeleton", 2) == 2);
     (void)died;
@@ -212,16 +213,15 @@ TEST(bw_player_skills_loadout_levels_auto) {
                                               R"(["bomb","landing","freeze","possession"])"));
     World& w = sim->world();
     auto& m = mod(*sim);
-    auto& gs = m.state(*sim);
     Entity a1 = hutAt(*sim, 4, 8), b1 = hutAt(*sim, 36, 8);
     // loadout: B can't cast what it doesn't have
     CHECK(!m.canUsePlayerAbility(*sim, 2, paIndex(*sim, "silence")));
     CHECK(m.canUsePlayerAbility(*sim, 2, paIndex(*sim, "bomb")));
     // passive: A's mana income is doubled (regen 2 -> 4/s)
-    Fixed mana = stockOf(*sim, 1, "mana"), manaB = stockOf(*sim, 2, "mana");
+    Real mana = stockOf(*sim, 1, "mana"), manaB = stockOf(*sim, 2, "mana");
     run(*sim, 5);
-    CHECK(fxAbs(stockOf(*sim, 1, "mana") - mana - Fixed::fromInt(20)) < Fixed::fromRatio(1, 100));
-    CHECK(fxAbs(stockOf(*sim, 2, "mana") - manaB - Fixed::fromInt(10)) < Fixed::fromRatio(1, 100));
+    CHECK(fxAbs(stockOf(*sim, 1, "mana") - mana - Real::fromInt(20)) < Real::fromRatio(1, 100));
+    CHECK(fxAbs(stockOf(*sim, 2, "mana") - manaB - Real::fromInt(10)) < Real::fromRatio(1, 100));
     // freeze regen
     cast(*sim, 1, "drought", P(36, 8), b1);
     run(*sim, 0.2);
@@ -234,21 +234,21 @@ TEST(bw_player_skills_loadout_levels_auto) {
     CHECK(!m.canUsePlayerAbility(*sim, 2, paIndex(*sim, "bomb")));
     // morale thief and equalize
     cast(*sim, 1, "thief", P(36, 8), b1); run(*sim, 0.2);
-    CHECK(stockOf(*sim, 1, "morale") == Fixed::fromInt(70) && stockOf(*sim, 2, "morale") == Fixed::fromInt(30));
+    CHECK(stockOf(*sim, 1, "morale") == Real::fromInt(70) && stockOf(*sim, 2, "morale") == Real::fromInt(30));
     cast(*sim, 1, "share", P(36, 8), b1); run(*sim, 0.2);
-    CHECK(stockOf(*sim, 1, "morale") == Fixed::fromInt(50) && stockOf(*sim, 2, "morale") == Fixed::fromInt(50));
+    CHECK(stockOf(*sim, 1, "morale") == Real::fromInt(50) && stockOf(*sim, 2, "morale") == Real::fromInt(50));
     // sacrifice half a garrison for mana
     w.get<game::Garrison>(a1).count = 20;
-    Fixed m0 = stockOf(*sim, 1, "mana");
+    Real m0 = stockOf(*sim, 1, "mana");
     cast(*sim, 1, "sacrifice", {}, a1); run(*sim, 0.2);
-    CHECK(stockOf(*sim, 1, "mana") >= m0 + Fixed::fromInt(19));
+    CHECK(stockOf(*sim, 1, "mana") >= m0 + Real::fromInt(19));
     // steal a skill B has and A doesn't
     cast(*sim, 1, "steal", P(36, 8), b1); run(*sim, 0.2);
-    CHECK(gs.playerAbilities[1][size_t(paIndex(*sim, "possession"))].owned);
+    CHECK(game::sideOf<game::SideAbilities>(w, 1).list[size_t(paIndex(*sim, "possession"))].owned);
     // break all magic: player statuses gone
-    CHECK(!gs.players[2].statuses.empty());
+    CHECK(!sideEconomy(w, 2).statuses.empty());
     cast(*sim, 1, "breakmagic", P(1, 1)); run(*sim, 0.2);
-    CHECK(gs.players[2].statuses.empty());
+    CHECK(sideEconomy(w, 2).statuses.empty());
     CHECK(m.canUsePlayerAbility(*sim, 2, paIndex(*sim, "bomb")));
     // enemy cooldowns +20 s
     cast(*sim, 1, "slowdown", P(36, 8), b1); run(*sim, 0.2);
@@ -256,12 +256,12 @@ TEST(bw_player_skills_loadout_levels_auto) {
     // nuke at level 3: initial cooldown, activation delay, 15 units
     w.get<game::Garrison>(b1).count = 30;
     int nuke = paIndex(*sim, "nuke");
-    CHECK(gs.playerAbilities[1][size_t(nuke)].level == 3);
+    CHECK(game::sideOf<game::SideAbilities>(w, 1).list[size_t(nuke)].level == 3);
     cast(*sim, 1, "nuke", P(36, 8)); run(*sim, 2.5);
     CHECK(w.get<game::Garrison>(b1).count <= 19);                       // level 3: 15 units (plus a little growth)
     // alert: watch, then B sends at A
     cast(*sim, 1, "watch", P(4, 8), a1); run(*sim, 0.2);
-    gs.playerAbilities[2][size_t(paIndex(*sim, "bomb"))].readyAt = 0;
+    game::sideOf<game::SideAbilities>(w, 2).list[size_t(paIndex(*sim, "bomb"))].readyAt = 0;
     w.get<game::Garrison>(b1).count = 20;
     send(*sim, 2, b1, a1, 30);
     bool alert = false;
@@ -290,20 +290,20 @@ TEST(bw_more_primitives) {
     auto& m = mod(*sim);
     Entity a1 = hutAt(*sim, 4, 8), a2 = hutAt(*sim, 10, 3), b1 = hutAt(*sim, 36, 8), b2 = hutAt(*sim, 30, 13), nh = hutAt(*sim, 20, 8);
     // panic: 30% of the garrison flees
-    w.get<game::Garrison>(b2).count = 10; w.get<game::Garrison>(b2).growth = Fixed{};
+    w.get<game::Garrison>(b2).count = 10; w.get<game::Garrison>(b2).growth = Real{};
     cast(*sim, 1, "panic", {}, b2); run(*sim, 0.2);
     CHECK(garrisonOf(*sim, b2) == 7);
     // fortify / production boost / shield on own structures
     cast(*sim, 2, "fortify", {}, b1); cast(*sim, 2, "boom", {}, b1); cast(*sim, 2, "shield5", {}, b1);
     run(*sim, 0.2);
-    CHECK(m.stat(*sim, b1, game::Stat::Defense) == Fixed::fromInt(2) && m.stat(*sim, b1, game::Stat::ProductionSpeed) == Fixed::fromInt(3));
+    CHECK(m.stat(*sim, b1, game::Stat::Defense) == Real::fromInt(2) && m.stat(*sim, b1, game::Stat::ProductionSpeed) == Real::fromInt(3));
     // wind: B's units are slowed
     cast(*sim, 1, "wind", P(36, 8), b1); run(*sim, 0.2);
     w.get<game::Garrison>(b1).count = 20;
     send(*sim, 2, b1, b2, 50); run(*sim, 1);
     Entity bs;
     w.each<game::GroupTag, Owner>([&](Entity e, game::GroupTag&, Owner& o) { if (o.player == 2) bs = e; });
-    CHECK(bs.valid() && m.stat(*sim, bs, game::Stat::Speed) < Fixed::fromInt(2));
+    CHECK(bs.valid() && m.stat(*sim, bs, game::Stat::Speed) < Real::fromInt(2));
     // A's group: illusions double it, flight takes it off the lane, a portal throws it forward, a kill aura hurts enemies
     w.get<game::Garrison>(a1).count = 30;
     cast(*sim, 1, "shortway", P(9, 8));
@@ -317,7 +317,7 @@ TEST(bw_more_primitives) {
     w.each<game::GroupTag, Owner>([&](Entity e, game::GroupTag&, Owner& o) { if (o.player == 1 && (m.statusFlags(*sim, e) & game::kStFake)) ++fakes; });
     CHECK(fakes >= int(n0) - 1);
     bool jumped = false;
-    for (int i = 0; i < 40 && !jumped; ++i) { sim->step(); for (Entity e : grp) if (w.alive(e) && w.get<Transform>(e).pos.x > Fixed::fromInt(18)) jumped = true; }
+    for (int i = 0; i < 40 && !jumped; ++i) { sim->step(); for (Entity e : grp) if (w.alive(e) && w.get<Transform>(e).pos.x > Real::fromInt(18)) jumped = true; }
     CHECK(jumped);                                                       // the shortcut portal moved someone 12 cells ahead
     // flight: straight to the target, then the illusions arrive without effect
     int gnh = garrisonOf(*sim, nh);
@@ -325,7 +325,7 @@ TEST(bw_more_primitives) {
     CHECK(w.get<Owner>(nh).player == 1 || garrisonOf(*sim, nh) < gnh);
     // auto skill: tide gives an own structure 2 units every 10 s on its own
     int tot = 0;
-    w.each<game::Garrison, Owner>([&](Entity, game::Garrison& g, Owner& o) { if (o.player == 2) { tot += g.count; g.growth = Fixed{}; } });
+    w.each<game::Garrison, Owner>([&](Entity, game::Garrison& g, Owner& o) { if (o.player == 2) { tot += g.count; g.growth = Real{}; } });
     (void)tot; (void)a2;
 }
 
@@ -337,7 +337,7 @@ TEST(terrain_hpa_path_matches_astar) {
         for (int y = 0; y < 256; ++y) if ((y + x) % 90 > 6) g.flags[size_t(g.index(x, y))] = 0;
     for (int y = 30; y < 256; y += 53)
         for (int x = 0; x < 230; ++x) if (x % 70 > 5) g.flags[size_t(g.index(x, y))] = 0;
-    auto lengthOf = [](Vec3 from, const std::vector<Vec3>& p) { Fixed l{}; for (auto& q : p) { l += (q - from).xz().length(); from = q; } return l; };
+    auto lengthOf = [](Vec3 from, const std::vector<Vec3>& p) { Real l{}; for (auto& q : p) { l += (q - from).xz().length(); from = q; } return l; };
     Random rng(9);
     int compared = 0;
     for (int i = 0; i < 30; ++i) {
@@ -350,8 +350,8 @@ TEST(terrain_hpa_path_matches_astar) {
         bool okB = g.findPath(g.cellCenter(x0, y0), g.cellCenter(x1, y1), game::kLayerGround, b, 40000);
         CHECK(okA == okB);
         if (!okA) continue;
-        Fixed la = lengthOf(g.cellCenter(x0, y0), a), lb = lengthOf(g.cellCenter(x0, y0), b);
-        CHECK(lb <= la * Fixed::fromRatio(115, 100) + Fixed::fromInt(4));   // near-optimal
+        Real la = lengthOf(g.cellCenter(x0, y0), a), lb = lengthOf(g.cellCenter(x0, y0), b);
+        CHECK(lb <= la * Real::fromRatio(115, 100) + Real::fromInt(4));   // near-optimal
         for (size_t k = 0; k + 1 < b.size(); ++k)                           // every leg is walkable
             CHECK(g.lineWalkable(g.cellX(b[k].x), g.cellY(b[k].z), g.cellX(b[k + 1].x), g.cellY(b[k + 1].z), game::kLayerGround));
         ++compared;
@@ -470,7 +470,7 @@ TEST(terrain_view_surface_heightfield_matches_mesh_triangles) {
     // the view agrees with the simulation's bilinear surface at corners and cell centres within the diagonal error
     for (int Y = 0; Y <= 2; ++Y)
         for (int X = 0; X <= 2; ++X)
-            CHECK(std::fabs(float(g.surfaceHeight(Fixed::fromInt(X), Fixed::fromInt(Y)).toDouble()) - game::terrain::heightAt(g, 1.5f, float(X), float(Y))) < 1e-3f);
+            CHECK(std::fabs(float(g.surfaceHeight(Real::fromInt(X), Real::fromInt(Y)).toDouble()) - game::terrain::heightAt(g, 1.5f, float(X), float(Y))) < 1e-3f);
     // outside the map: clamped to the border
     CHECK(std::fabs(game::terrain::heightAt(g, 1.5f, -3.0f, -3.0f) - 0.0f) < 1e-5f);
 }
@@ -928,7 +928,7 @@ TEST(fog_of_war_modes_and_look) {
         return sim;
     };
     auto count = [](Simulation& s, uint8_t p, uint8_t v) {
-        auto& vis = mod(s).state(s).vision[p];
+        auto& vis = game::sideOf<game::SideVision>(s.world(), p).cells;
         return std::count(vis.begin(), vis.end(), v);
     };
     auto full = withFog("full", false), explored = withFog("explored", false), none = withFog("none", false), mapNone = withFog("none", true);
@@ -949,6 +949,20 @@ TEST(fog_of_war_modes_and_look) {
     CHECK(L.color[0] == 1.0f && L.color[1] == 0.0f && L.style == game::FogLook::Grid && L.softness == 1 && L.gridEverywhere);
     CHECK(std::fabs(L.explored - 0.2f) < 1e-6f && std::fabs(L.gridAlpha - 0.3f) < 1e-6f);
     CHECK(!game::parseFogLook(Json::parse(R"({"mode": "none"})"), Json()).show);
+    // 3D fog layer: optional, off by default; true = defaults, an object enables unless enabled:false
+    CHECK(!L.volume.enabled && !game::parseFogLook(Json::parse(R"({"preset": "clouds"})"), Json()).volume.enabled);
+    CHECK(game::parseFogLook(Json::parse(R"({"volume": true})"), Json()).volume.enabled);
+    game::FogLook V = game::parseFogLook(Json::parse(R"({"preset": "tactical", "volume": {"height": 5, "density": 2, "explored": 0, "color": [255, 0, 0], "wind": [1, -1]}})"),
+                                         Json::parse(R"({"volume": {"enabled": false}})"));
+    CHECK(!V.volume.enabled);   // game.json can turn the layer off per build
+    V = game::parseFogLook(Json::parse(R"({"preset": "tactical", "volume": {"height": 5, "density": 2, "explored": 0, "color": [255, 0, 0], "wind": [1, -1], "coverage": 7}})"), Json());
+    CHECK(V.volume.enabled && V.volume.height == 5 && V.volume.density == 2 && V.volume.explored == 0 && V.volume.color[0] == 1.0f);
+    CHECK(V.volume.wind[1] == -1 && V.volume.coverage == 1 && V.preset == "tactical");
+    CHECK(V.volume.style == game::FogLook::Volume::Clouds);
+    // shroud style: its own defaults, explicit keys still override
+    V = game::parseFogLook(Json::parse(R"({"volume": {"style": "shroud", "edge": 2}})"), Json());
+    CHECK(V.volume.enabled && V.volume.style == game::FogLook::Volume::Shroud && V.volume.edge == 2);
+    CHECK(V.volume.selfShadow == 0 && V.volume.height < 3 && V.volume.color[0] < 0.1f);
 }
 
 TEST(fog_line_of_sight_3d_blockers) {
@@ -971,7 +985,7 @@ TEST(fog_line_of_sight_3d_blockers) {
         if (wall) ents += R"(,{"type":"wall","owner":0,"pos":[10.5,4]})";
         return makeSimJson(rules, flatMap(32, 8, ents + "]"));
     };
-    auto vis = [](Simulation& s, int x, int y = 4) { auto& gs = mod(s).state(s); return gs.vision[1][size_t(gs.grid.index(x, y))] == 2; };
+    auto vis = [](Simulation& s, int x, int y = 4) { auto& gs = mod(s).state(s); return game::sideOf<game::SideVision>(s.world(), 1).cells[size_t(gs.grid.index(x, y))] == 2; };
     auto open = mk("scout", false); run(*open, 1);
     CHECK(vis(*open, 8) && vis(*open, 15) && vis(*open, 18));
     auto walled = mk("scout", true); run(*walled, 1);
@@ -984,7 +998,7 @@ TEST(fog_line_of_sight_3d_blockers) {
     // the wall destroyed: sight opens again
     Entity w = findType(*walled, "wall", 0);
     CHECK(w.valid());
-    if (w.valid()) { walled->world().get<game::Unit>(w).hp = Fixed{}; run(*walled, 1); CHECK(vis(*walled, 16)); }
+    if (w.valid()) { walled->world().get<game::Unit>(w).hp = Real{}; run(*walled, 1); CHECK(vis(*walled, 16)); }
     // smoke cloud between the eyes and the target
     auto smoke = makeSimJson(rules, flatMap(32, 8, R"(,"entities":[{"type":"scout","owner":1,"pos":[5.5,4.5]},{"type":"smoker","owner":1,"pos":[5.5,6.5]},{"type":"scout","owner":2,"pos":[30.5,4.5]}])"));
     run(*smoke, 1);
@@ -992,6 +1006,98 @@ TEST(fog_line_of_sight_3d_blockers) {
     castAbility(*smoke, findType(*smoke, "smoker", 1), 0, kNullEntity, P(11.5, 4.5));
     run(*smoke, 1);
     CHECK(!vis(*smoke, 16) && vis(*smoke, 8));
+}
+
+// Fog memory (rules fogOfWar.memory, engine/game/FogMemory.cpp): a player keeps what it last saw of other players'
+// structures; the record outlives the object until the player sees that ground again; an attack on a remembered
+// object walks to the record and ends when the player sees it is gone, or turns into a real attack; saves keep it.
+namespace {
+const char* kFogMemoryRules = R"({
+  "fogOfWar": {"memory": "structures"},
+  "victory": {"mode": "survive", "seconds": 900},
+  "types": {
+    "scout": {"move": {"speed": 4}, "sight": 6},
+    "grunt": {"move": {"speed": 3}, "sight": 3, "health": {"max": 100}, "weapons": [{"range": 1, "damage": 40, "cooldown": 1}]},
+    "hall": {"structure": {"footprint": [2, 2]}, "health": {"max": 400}, "sight": 1}
+  }})";
+std::unique_ptr<Simulation> fogMemorySim(const char* rules = kFogMemoryRules) {
+    return makeSimJson(rules, flatMap(48, 12, R"(,"entities":[{"type":"scout","owner":1,"pos":[4.5,5.5]},{"type":"grunt","owner":1,"pos":[3.5,6.5]},)"
+                                               R"({"type":"hall","owner":2,"pos":[20,4]},{"type":"hall","owner":2,"pos":[34,4]}])"));
+}
+void moveTo(Simulation& s, Entity e, double x, double z) {
+    Command c; c.player = s.world().get<Owner>(e).player; c.type = game::kCmdMove; c.units = {e}; c.point = P(x, z); s.submit(c);
+}
+std::vector<Entity> halls(Simulation& s) {
+    std::vector<Entity> out;
+    s.world().each<game::Unit, Owner>([&](Entity e, game::Unit& u, Owner& o) { if (o.player == 2 && mod(s).rules().types[u.type].id == "hall") out.push_back(e); });
+    std::sort(out.begin(), out.end(), [&](Entity a, Entity b) { return s.world().get<Transform>(a).pos.x < s.world().get<Transform>(b).pos.x; });
+    return out;
+}
+} // namespace
+
+TEST(fog_memory_records_and_orders) {
+    auto s = fogMemorySim();
+    auto& gm = mod(*s);
+    const Entity scout = findType(*s, "scout", 1), grunt = findType(*s, "grunt", 1);
+    const auto hs = halls(*s);
+    CHECK(hs.size() == 2);
+    run(*s, 0.5);
+    CHECK(!gm.rememberedObject(*s, 1, hs[0]) && !gm.rememberedObject(*s, 1, hs[1]));   // never seen
+    moveTo(*s, scout, 31.5, 5.5);   // passes both halls (sight 6)
+    run(*s, 9);
+    moveTo(*s, scout, 4.5, 9.5);    // back home: both halls out of sight
+    run(*s, 9);
+    const auto* r0 = gm.rememberedObject(*s, 1, hs[0]);
+    const auto* r1 = gm.rememberedObject(*s, 1, hs[1]);
+    CHECK(r0 && r1);
+    CHECK(!gm.targetInSight(*s, 1, hs[0]));
+    CHECK(!gm.rememberedObject(*s, 2, scout));   // structures only
+    if (!r0 || !r1) return;
+    const Vec3 hall0 = r0->pos;
+    // the first hall is destroyed out of sight: the record stays
+    s->world().get<game::Unit>(hs[0]).hp = Real{};
+    run(*s, 1);
+    CHECK(!s->world().alive(hs[0]));
+    CHECK(gm.rememberedObject(*s, 1, hs[0]) != nullptr);
+    // save / load keeps the records (save version 16)
+    {
+        const std::string bytes = s->serialize();
+        auto t = fogMemorySim();
+        CHECK(t->deserialize(bytes));
+        CHECK(game::sideCount<game::SideFogMemory>(t->world()) == game::sideCount<game::SideFogMemory>(s->world()));
+        CHECK(mod(*t).rememberedObject(*t, 1, hs[0]) != nullptr);
+        CHECK(t->checksum() == s->checksum());
+    }
+    // attack the ghost of the destroyed hall: the grunt walks there, sees it is gone, the order ends
+    Command a; a.player = 1; a.type = game::kCmdAttack; a.units = {grunt}; a.target = hs[0]; a.point = hall0;
+    s->submit(a);
+    run(*s, 0.2);
+    auto* ord = s->world().tryGet<game::Orders>(grunt);
+    CHECK(ord && !ord->queue.empty() && ord->queue.front().remembered);
+    run(*s, 12);
+    CHECK(ord->queue.empty());
+    CHECK(!gm.rememberedObject(*s, 1, hs[0]));
+    CHECK(dist2DTest(s->world().get<Transform>(grunt).pos, hall0) < Real::fromInt(6));
+    // attack the ghost of the living hall: it becomes a real attack once in sight
+    const Real hp0 = s->world().get<game::Unit>(hs[1]).hp;
+    Command b; b.player = 1; b.type = game::kCmdSmart; b.units = {grunt}; b.target = hs[1]; b.point = P(34, 4);
+    s->submit(b);
+    run(*s, 12);
+    CHECK(s->world().alive(hs[1]) && s->world().get<game::Unit>(hs[1]).hp < hp0);
+    CHECK(ord->queue.empty() || !ord->queue.front().remembered);
+}
+
+TEST(fog_memory_off_by_default) {
+    std::string rules = kFogMemoryRules;
+    rules.replace(rules.find(R"("fogOfWar": {"memory": "structures"},)"), std::string(R"("fogOfWar": {"memory": "structures"},)").size(), "");
+    auto s = fogMemorySim(rules.c_str());
+    const Entity scout = findType(*s, "scout", 1);
+    moveTo(*s, scout, 27.5, 5.5);
+    run(*s, 8);
+    moveTo(*s, scout, 4.5, 9.5);
+    run(*s, 8);
+    CHECK((game::sideCount<game::SideFogMemory>(s->world()) == 0));
+    for (Entity h : halls(*s)) CHECK(!mod(*s).rememberedObject(*s, 1, h));
 }
 
 // Vision (agent-vision): the cached / incremental passes give exactly the brute-force reference's cells (vision,
@@ -1002,7 +1108,9 @@ namespace {
 struct VisionLcg { uint64_t s; uint32_t next() { s = s * 6364136223846793005ull + 1442695040888963407ull; return uint32_t(s >> 33); } int below(int n) { return int(next() % uint32_t(n)); } };
 bool sameVision(Simulation& a, Simulation& b) {
     auto& x = mod(a).state(a); auto& y = mod(b).state(b);
-    return x.vision == y.vision && x.visibleCells == y.visibleCells && x.visionBase == y.visionBase && x.visionOcc == y.visionOcc;
+    const auto vx = game::gatherSides(a.world(), &game::SideVision::cells), vy = game::gatherSides(b.world(), &game::SideVision::cells);
+    const auto cx = game::gatherSides(a.world(), &game::SideVisibleCells::cells), cy = game::gatherSides(b.world(), &game::SideVisibleCells::cells);
+    return vx == vy && cx == cy && x.visionBase == y.visionBase && x.visionOcc == y.visionOcc;
 }
 // A = fast, B = reference; same random orders and the same world changes in both; true when every pass matched
 bool visionMatches(const std::function<std::unique_ptr<Simulation>()>& mk, const std::function<Vec3(Simulation&, VisionLcg&)>& randomPoint,
@@ -1034,7 +1142,8 @@ bool visionMatches(const std::function<std::unique_ptr<Simulation>()>& mk, const
             if (!sameVision(*A, *B)) {
                 auto& x = mod(*A).state(*A); auto& y = mod(*B).state(*B);
                 std::fprintf(stderr, "vision mismatch seed %llu tick %u: vision %d cells %d base %d occ %d\n", (unsigned long long)seed, A->tick(),
-                             int(x.vision != y.vision), int(x.visibleCells != y.visibleCells), int(x.visionBase != y.visionBase), int(x.visionOcc != y.visionOcc));
+                             int(game::gatherSides(A->world(), &game::SideVision::cells) != game::gatherSides(B->world(), &game::SideVision::cells)),
+                             int(game::gatherSides(A->world(), &game::SideVisibleCells::cells) != game::gatherSides(B->world(), &game::SideVisibleCells::cells)), int(x.visionBase != y.visionBase), int(x.visionOcc != y.visionOcc));
                 return false;
             }
             ++*passes;
@@ -1119,8 +1228,8 @@ TEST(vision_fast_equals_reference_flat) {
             randomLevels(s, r, 2);
             std::vector<Entity> walls, smokers;
             const int wall = mod(s).rules().findType("wall"), smoker = mod(s).rules().findType("smoker");
-            s.world().each<game::Unit>([&](Entity e, game::Unit& u) { if (u.type == wall && u.hp.raw > 0) walls.push_back(e); if (u.type == smoker) smokers.push_back(e); });
-            if (!walls.empty() && r.below(2)) s.world().get<game::Unit>(walls[size_t(r.below(int(walls.size())))]).hp = Fixed{};
+            s.world().each<game::Unit>([&](Entity e, game::Unit& u) { if (u.type == wall && u.hp > Real{}) walls.push_back(e); if (u.type == smoker) smokers.push_back(e); });
+            if (!walls.empty() && r.below(2)) s.world().get<game::Unit>(walls[size_t(r.below(int(walls.size())))]).hp = Real{};
             for (Entity e : smokers) castAbility(s, e, 0, kNullEntity, pt(s, r));
         }, 420, seed, &passes));
         // plain cliff levels (no line of sight), level changes
@@ -1179,8 +1288,8 @@ TEST(vision_fast_equals_reference_planet) {
             for (int k = 0; k < 30; ++k) { const size_t i = size_t(rr.below(int(g.dig.size()))); if (i < g.dig.size()) g.dig[i] = 0; }
             std::vector<Entity> walls;
             const int wall = mod(s).rules().findType("wall");
-            s.world().each<game::Unit>([&](Entity e, game::Unit& u) { if (u.type == wall && u.hp.raw > 0) walls.push_back(e); });
-            if (!walls.empty() && rr.below(2) == 0) s.world().get<game::Unit>(walls[size_t(rr.below(int(walls.size())))]).hp = Fixed{};
+            s.world().each<game::Unit>([&](Entity e, game::Unit& u) { if (u.type == wall && u.hp > Real{}) walls.push_back(e); });
+            if (!walls.empty() && rr.below(2) == 0) s.world().get<game::Unit>(walls[size_t(rr.below(int(walls.size())))]).hp = Real{};
         }, 420, seed, &passes));
         CHECK(passes > 60);
         // and the shipped planet maps over a stretch of a match
@@ -1445,6 +1554,13 @@ TEST(lighting_quality_governor) {
     clamped.reset(2, 2);
     feed(clamped, 250, 40);
     CHECK(clamped.shadows() == 1 && clamped.lights() == 1);
+    // seconds per frame (software GL under a heavy scene), clamped to 250 ms: steps start within a few dozen frames,
+    // not after minutes of warmup and 2 s windows counted at 250 ms a frame
+    QualityGovernor crawl;
+    crawl.reset(3, 3);
+    int crawlFrames = 0, crawlChanges = 0;
+    for (; crawlFrames < 40; ++crawlFrames) crawlChanges += crawl.update(0.25) ? 1 : 0;
+    CHECK(crawlChanges >= 3 && crawl.shadows() < 3);
     // one long frame (loading) changes nothing
     QualityGovernor hitch;
     hitch.reset(3, 3);
@@ -1793,6 +1909,47 @@ TEST(lighting_quality_governor_sun_vsm_budget) {
     CHECK(render::clampSunVsmPageJobs(-1)==0&&render::clampSunVsmPageJobs(999)==32);
 }
 
+// The WebGPU pack recorder (tools/webgpu/record_pack.sh) has ladder runs under a fake frame load
+// (?adaptive-fake-ms -> AIVERSE_ADAPTIVE_FAKE_MS). They must walk the governor's whole ladder down from any start
+// tier the client passes (GameClientMatch: reset(shadows, lights, materials), no resolution rung on the web) within
+// the run, or a phone that steps down meets programs the pack lacks and reloads on WebGL2 (Nord 2, Mali-G77).
+TEST(lighting_quality_governor_pack_ladder) {
+    using render::QualityGovernor;
+    std::ifstream f(std::string(AIVERSE_SOURCE_DIR) + "/tools/webgpu/record_pack.sh");
+    const std::string sh((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    auto value = [&](const char* key) {   // `key=<number>` in the script, -1 when missing
+        const size_t at = sh.find(key);
+        return at == std::string::npos ? -1 : std::atoi(sh.c_str() + at + std::strlen(key));
+    };
+    const int loadMs = value("ladder_load_ms="), seconds = value("ladder_seconds=");
+    CHECK(loadMs > 0 && seconds > 0);
+    CHECK(sh.find("adaptive-fake-ms=$ladder_load_ms") != std::string::npos);   // the runs pass it to the page
+    if (loadMs <= 0 || seconds <= 0) return;
+    const std::string fake = std::to_string(loadMs);
+#ifdef _WIN32
+    _putenv_s("AIVERSE_ADAPTIVE_FAKE_MS", fake.c_str());
+#else
+    setenv("AIVERSE_ADAPTIVE_FAKE_MS", fake.c_str(), 1);
+#endif
+    const double matchSeconds = seconds - 60.0;   // page, wasm and map loading of a headless run
+    for (int s = 1; s <= 3; ++s)
+        for (int l = 1; l <= 3; ++l)
+            for (int m = 0; m <= 2; ++m)
+                for (double frameMs : {16.7, 33.3}) {   // a fast and a 30 fps headless page
+                    QualityGovernor g;
+                    g.reset(s, l, m);
+                    for (double t = 0; t < matchSeconds; t += frameMs / 1000.0) g.update(frameMs / 1000.0);
+                    // one rung per change, never back up: the floor means every rung below the start was drawn
+                    CHECK(g.shadows() == 1 && g.lights() == 1 && g.materials() == 0);
+                    CHECK(g.stepsUp() == 0);
+                }
+#ifdef _WIN32
+    _putenv_s("AIVERSE_ADAPTIVE_FAKE_MS", "");
+#else
+    unsetenv("AIVERSE_ADAPTIVE_FAKE_MS");
+#endif
+}
+
 // ---------------- Native plugins bridge, store and ads services (platforms agent) ----------------
 #include "engine/platform/PluginJson.h"
 #include "engine/platform/Plugins.h"
@@ -2094,8 +2251,8 @@ TEST(overlay_conditions_on_sim_state) {
     ctx.placeType = R.findType("barracks");
     ov.setContext(ctx);
     auto& gs = m.state(*sim);
-    gs.trig.vars["alarm"] = Fixed::fromInt(3);
-    ov.prepare(scene, 1.0, &gs.vision[1], gs.grid, 30);
+    gs.trig.vars["alarm"] = Real::fromInt(3);
+    ov.prepare(scene, 1.0, &game::sideOf<game::SideVision>(sim->world(), 1).cells, gs.grid, 30);
     auto cond = [&](const char* when) {
         Json e = Json::parse(std::string(R"({"id": "t", "shape": "ring", "anchor": "cursor", "when": )") + when + "}");
         return game::parseOverlay(R, e).when;
@@ -2124,22 +2281,22 @@ TEST(overlay_conditions_on_sim_state) {
     CHECK(ov.cellTest(game::OvPred::Buildable, cx, cz) == (gs.grid.areaBuildable(cx, cz, 1, 1)));
     CHECK(ov.cellTest(game::OvPred::Blocked, -5, -5) == false);
     // events become popups: a hit on the own unit, filtered by the owner of the entity hit
-    scene.events.push_back({uint16_t(game::kEvHit), 2, o.entity, en.entity, Fixed::fromInt(7).raw, sim->world().get<Transform>(o.entity).pos});
+    scene.events.push_back({uint16_t(game::kEvHit), 2, o.entity, en.entity, q16(Real::fromInt(7)), sim->world().get<Transform>(o.entity).pos});
     scene.tick += 1;
     {
         auto candidate=ov.beginFramePreparation();
-        ov.prepare(scene, 1.1, &gs.vision[1], gs.grid, 30);
+        ov.prepare(scene, 1.1, &game::sideOf<game::SideVision>(sim->world(), 1).cells, gs.grid, 30);
         CHECK(ov.popupCount() == 1);
     }
     CHECK(ov.popupCount() == 0); // late-owner failure restored event cursor too
     auto candidate=ov.beginFramePreparation();
-    ov.prepare(scene, 1.1, &gs.vision[1], gs.grid, 30);
+    ov.prepare(scene, 1.1, &game::sideOf<game::SideVision>(sim->world(), 1).cells, gs.grid, 30);
     CHECK(ov.popupCount() == 1);
     ov.commitFramePreparation(candidate);
     candidate.reset();
-    ov.prepare(scene, 1.2, &gs.vision[1], gs.grid, 30);   // same tick: not spawned twice
+    ov.prepare(scene, 1.2, &game::sideOf<game::SideVision>(sim->world(), 1).cells, gs.grid, 30);   // same tick: not spawned twice
     CHECK(ov.popupCount() == 1);
-    ov.prepare(scene, 5.0, &gs.vision[1], gs.grid, 30);   // expired after its lifetime
+    ov.prepare(scene, 5.0, &game::sideOf<game::SideVision>(sim->world(), 1).cells, gs.grid, 30);   // expired after its lifetime
     CHECK(ov.popupCount() == 0);
 }
 
@@ -2646,12 +2803,12 @@ TEST(sphere_cells_and_dirs_round_trip) {
             const spatial::SphereCell c = s.cell(id);
             if (s.cellId(c.face, c.x, c.y) != id) ++bad;
             const Vec3 d = s.cellCenterDir(id);
-            if (fxAbs(d.length() - Fixed::fromInt(1)) > Fixed::fromRaw(8)) ++bad;
+            if (fxAbs(d.length() - Real::fromInt(1)) > fromQ16(8)) ++bad;
             if (s.cellFromDir(d) != id) ++bad;
-            int f; Fixed a, b;
-            s.faceFromDir(d * Fixed::fromInt(37), f, a, b);          // any length works
+            int f; Real a, b;
+            s.faceFromDir(d * Real::fromInt(37), f, a, b);          // any length works
             // stage 1: the inverse warp is linear inside a cell (exact at cell edges), up to ~0.07 cell off at the centre
-            if (f != c.face || fxAbs(a - (Fixed::fromInt(c.x) + Fixed::fromRatio(1, 2))) > Fixed::fromRatio(1, 10)) ++bad;
+            if (f != c.face || fxAbs(a - (Real::fromInt(c.x) + Real::fromRatio(1, 2))) > Real::fromRatio(1, 10)) ++bad;
         }
         CHECK(bad == 0);
     }
@@ -2662,7 +2819,7 @@ TEST(sphere_neighbors_symmetric_and_adjacent) {
     for (int N : {1, 2, 5, 8}) {
         spatial::CubeSphere s(N);
         int asym = 0, far = 0, cornerCells = 0, total = 0;
-        const Fixed cellTurns = Fixed::fromRatio(1, 4 * N);
+        const Real cellTurns = Real::fromRatio(1, 4 * N);
         for (int id = 0; id < s.cellCount(); ++id) {
             int nb[8];
             const int k = s.neighbors8(id, nb);
@@ -2674,8 +2831,8 @@ TEST(sphere_neighbors_symmetric_and_adjacent) {
                 bool found = false;
                 for (int j = 0; j < kb; ++j) found |= back[j] == id;
                 if (!found || nb[i] == id) ++asym;
-                const Fixed arc = spatial::sphereArcTurns(s.cellCenterDir(id), s.cellCenterDir(nb[i]));
-                if (arc.raw <= 0 || arc > cellTurns * 2) ++far;
+                const Real arc = spatial::sphereArcTurns(s.cellCenterDir(id), s.cellCenterDir(nb[i]));
+                if (arc <= Real{} || arc > cellTurns * 2) ++far;
             }
             for (int i = 0; i < k; ++i) for (int j = i + 1; j < k; ++j) if (nb[i] == nb[j] && N > 1) ++asym;
             // orthogonal neighbours are mutually orthogonal neighbours
@@ -2730,31 +2887,31 @@ TEST(sphere_great_circle_steps) {
     using namespace aiverse::game;
     spatial::CubeSphere s(16);
     const Vec3 a = s.cellCenterDir(s.cellId(0, 3, 4)), b = s.cellCenterDir(s.cellId(5, 12, 9));
-    const Fixed arc0 = spatial::sphereArcTurns(a, b);
-    CHECK(arc0 > Fixed::fromRatio(1, 8) && arc0 < Fixed::fromRatio(1, 2));
+    const Real arc0 = spatial::sphereArcTurns(a, b);
+    CHECK(arc0 > Real::fromRatio(1, 8) && arc0 < Real::fromRatio(1, 2));
     Vec3 p = a;
     bool reached = false;
     int steps = 0;
-    Fixed prev = arc0;
+    Real prev = arc0;
     bool monotonic = true;
     while (!reached && steps < 1000) {
-        p = spatial::sphereRotateToward(p, b, Fixed::fromRatio(1, 200), &reached);
-        const Fixed arc = spatial::sphereArcTurns(p, b);
+        p = spatial::sphereRotateToward(p, b, Real::fromRatio(1, 200), &reached);
+        const Real arc = spatial::sphereArcTurns(p, b);
         if (!reached && arc >= prev) monotonic = false;
         prev = arc;
         ++steps;
     }
     CHECK(reached && monotonic);
-    CHECK(steps >= arc0.raw * 200 / Fixed::kOne && steps <= arc0.raw * 200 / Fixed::kOne + 3);
-    CHECK(fxAbs(p.length() - Fixed::fromInt(1)) <= Fixed::fromRaw(8));
+    CHECK(steps >= q16(arc0) * 200 / kQ16One && steps <= q16(arc0) * 200 / kQ16One + 3);
+    CHECK(fxAbs(p.length() - Real::fromInt(1)) <= fromQ16(8));
     // antipodal start still moves deterministically
-    Vec3 q = spatial::sphereRotateToward(a, a * Fixed::fromInt(-1), Fixed::fromRatio(1, 100));
-    CHECK(spatial::sphereArcTurns(q, a) > Fixed::fromRatio(1, 200));
+    Vec3 q = spatial::sphereRotateToward(a, a * Real::fromInt(-1), Real::fromRatio(1, 100));
+    CHECK(spatial::sphereArcTurns(q, a) > Real::fromRatio(1, 200));
     // tangents are unit and orthogonal to the direction
     Vec3 e, so;
     spatial::CubeSphere::faceTangents(2, s.cellCenterDir(s.cellId(2, 5, 5)), e, so);
-    CHECK(fxAbs(e.dot(s.cellCenterDir(s.cellId(2, 5, 5)))) < Fixed::fromRatio(1, 100));
-    CHECK(fxAbs(e.length() - Fixed::fromInt(1)) < Fixed::fromRatio(1, 100));
+    CHECK(fxAbs(e.dot(s.cellCenterDir(s.cellId(2, 5, 5)))) < Real::fromRatio(1, 100));
+    CHECK(fxAbs(e.length() - Real::fromInt(1)) < Real::fromRatio(1, 100));
 }
 
 // golden generator hashes (pure integer pipeline: identical on every platform / compiler)
@@ -2801,7 +2958,7 @@ TEST(gen_noise_deterministic) {
         h = (h ^ uint64_t(uint32_t(gen::valueNoise2(int64_t(i) * 70001, int64_t(i) * 3, 3)))) * 1099511628211ull;
     }
     std::printf("  noise hash %016llx\n", (unsigned long long)h);
-    CHECK(h == GEN_GOLD_NOISE);
+    CHECK(aiverse::test::goldenEq(h, GEN_GOLD_NOISE));
     // ranges
     int lo = 0, hi = 0;
     for (int i = 0; i < 2000; ++i) { int v = gen::gradNoise2(int64_t(i) * 9973, int64_t(i) * 5003, 1); lo = std::min(lo, v); hi = std::max(hi, v); }
@@ -2839,7 +2996,7 @@ TEST(gen_golden_maps) {
     for (auto& g : gold) {
         const uint64_t h = genHash(g.preset, 7, g.players);
         std::printf("  %s/%d %016llx\n", g.preset, g.players, (unsigned long long)h);
-        CHECK(h == g.gold);
+        CHECK(aiverse::test::goldenEq(h, g.gold));
     }
 }
 
@@ -2898,7 +3055,7 @@ TEST(gen_caves_and_heightfield) {
     Json m;
     const uint64_t h = genHash("caves", 5, 2, caveRules, "auto", &m);
     std::printf("  caves %016llx\n", (unsigned long long)h);
-    CHECK(h == GEN_GOLD_CAVES);
+    CHECK(aiverse::test::goldenEq(h, GEN_GOLD_CAVES));
     std::string rows;
     for (auto& r : m["terrain"]["rows"].items()) rows += r.str();
     CHECK(rows.find('D') != std::string::npos && rows.find('G') != std::string::npos);
@@ -2907,7 +3064,7 @@ TEST(gen_caves_and_heightfield) {
     Json hm;
     const uint64_t hh = genHash("metal", 5, 2, hfRules, "auto", &hm);
     std::printf("  metal %016llx\n", (unsigned long long)hh);
-    CHECK(hh == GEN_GOLD_METAL);
+    CHECK(aiverse::test::goldenEq(hh, GEN_GOLD_METAL));
     CHECK(hm["terrain"]["corners"].size() == size_t(49 * 49));   // the map's own size wins over the preset size
     CHECK(hm["generated"].getBool("connected"));
 }
@@ -2935,14 +3092,14 @@ TEST(gen_planet_seams) {
     CHECK(seams);
     CHECK(body["generated"]["starts"].size() == 3);
     // three sites on a sphere: maximally separated means well over a quarter turn apart
-    CHECK(body["generated"]["minStartArc"].fx() > Fixed::fromRatio(25, 100));
+    CHECK(body["generated"]["minStartArc"].fx() > Real::fromRatio(25, 100));
     Json again = Json::parse(R"({"size": [16, 16], "players": [{}, {}, {}],
         "world": {"bodies": [{"id": "terra", "kind": "planet", "radius": 64, "faceSize": 12,
                               "generate": {"preset": "rocky", "seed": 3, "players": 3}}]}})");
     CHECK(gen::applyGenerate(again, rules, rj, 99, 3, &err));
     CHECK(gen::mapHash(again) == gen::mapHash(map));
     std::printf("  planet %016llx\n", (unsigned long long)gen::mapHash(map));
-    CHECK(gen::mapHash(map) == GEN_GOLD_PLANET);
+    CHECK(aiverse::test::goldenEq(gen::mapHash(map), GEN_GOLD_PLANET));
 }
 
 // ---- planet view (agent-planet-render): float cube-sphere surface of GamePlanet.h
@@ -3510,3 +3667,134 @@ TEST(field_view_unusable_colors_keep_preset) {
     CHECK(std::memcmp(a.stops, b.stops, sizeof a.stops) == 0);
     CHECK(std::memcmp(a.color, b.color, sizeof a.color) == 0);
 }
+
+// Season presentation of heightfield maps (docs/game-format.md § Season cover): terrain.cover (snow on land
+// cells, ice on water cells, PHYSIS levels) and terrain.water.floodMax. CPU only: look parsing,
+// the per-cell cover bytes the terrain vertex shader reads from tex3.a, the water layout over floodable banks.
+#include "engine/view/game/GameTerrainRender.h"
+#include "engine/physis/Physis.h"
+#include "engine/world/nereid/NereidMapWaterLevel.h"
+#define SEASON_CHECK(c, why) CHECK(c)
+TEST(game_season_cover) {
+    using namespace aiverse::game;
+    // 1. Look keys: cover block with ice, the highest NEREID map water rise.
+    {
+        TerrainLook look;
+        SEASON_CHECK(!look.cover.on() && !look.cover.physis && look.waterLevelMax == 0, "defaults: no season presentation");
+        applyTerrainLook(look, Json::parse(R"({"cover": {"field": "snow", "color": [0.9, 0.92, 0.95], "lift": 0.15, "slope": 0.6,
+            "ice": {"field": "ice", "color": [0.6, 0.7, 0.75], "top": 0.52}},
+            "water": {"mode": "bodies", "floodMax": 0.45}})"));
+        SEASON_CHECK(look.cover.on() && look.cover.field == "snow" && look.cover.iceField == "ice", "cover fields");
+        SEASON_CHECK(std::abs(look.cover.lift - 0.15f) < 1e-6f && std::abs(look.cover.slope - 0.6f) < 1e-6f, "cover lift / slope");
+        SEASON_CHECK(look.cover.iceTopSet && std::abs(look.cover.iceTop - 0.52f) < 1e-6f, "ice top");
+        SEASON_CHECK(std::abs(look.cover.color.y - 0.92f) < 1e-6f && std::abs(look.cover.iceColor.z - 0.75f) < 1e-6f, "cover colours");
+        SEASON_CHECK(std::abs(look.waterLevelMax - 0.45f) < 1e-6f, "flood bound");
+        applyTerrainLook(look, Json::parse(R"({"cover": {"lift": 9}, "water": {"floodMax": -3}})"));
+        SEASON_CHECK(look.cover.lift == 2.0f && look.waterLevelMax == 0.0f, "clamped ranges");
+        SEASON_CHECK(look.cover.field == "snow", "a partial block keeps the other keys");
+    }
+    // 2. Cover bytes: land cells carry the snow amount, water cells the ice amount with bit 7.
+    {
+        MapGrid g;
+        g.init(4, 2);
+        for (auto& f : g.flags) f = kCellGround;
+        g.flags[size_t(g.index(3, 0))] |= kCellWater;
+        g.flags[size_t(g.index(3, 1))] = kCellWater;   // deep water
+        std::vector<GridFieldDef> defs(2);
+        defs[0].id = "snow"; defs[0].min = 0; defs[0].max = 1000;
+        defs[1].id = "ice"; defs[1].fixed = true; defs[1].min = 0; defs[1].max = 65536;
+        std::vector<int32_t> snow = {0, 500, 1000, 1000, 250, 2000, -5, 1000};   // clamped to 0..1
+        std::vector<int32_t> ice = {0, 0, 0, 65536, 0, 0, 0, 32768};
+        std::vector<FieldSceneLayer> layers = {{0, 4, 2, 1, 1, snow.data(), 1}, {1, 4, 2, 1, 1, ice.data(), 1}};
+        TerrainLook look;
+        SEASON_CHECK(composeSeasonCover(look.cover, g, defs, layers).empty(), "no cover without terrain.cover");
+        applyTerrainLook(look, Json::parse(R"({"cover": {"field": "snow", "ice": {"field": "ice"}}})"));
+        const auto c = composeSeasonCover(look.cover, g, defs, layers);
+        SEASON_CHECK(c.size() == 8, "one byte per cell");
+        SEASON_CHECK(c[0] == 0 && c[1] == 64 && c[2] == 127, "snow 0 / half / full");
+        SEASON_CHECK(c[3] == (127 | 128), "water cell: full ice, water bit");
+        SEASON_CHECK(c[5] == 127 && c[6] == 0, "out-of-range snow clamped");
+        SEASON_CHECK(c[7] == (64 | 128), "deep water: half ice");
+        // coarse field (resolution 2): map cells read their field cell
+        std::vector<int32_t> coarse = {1000, 0};
+        std::vector<FieldSceneLayer> coarseLayers = {{0, 2, 1, 2, 1, coarse.data(), 7}};
+        const auto k = composeSeasonCover(look.cover, g, defs, coarseLayers);
+        SEASON_CHECK(k[0] == 127 && k[1] == 127 && k[2] == 0, "resolution 2 field");
+        SEASON_CHECK(k[3] == 128, "no ice field: water cells carry only the water bit");
+        // threshold mode ("level": "physis"): byte 0 = never, 1..127 = (threshold - PHYSIS deviation) over 2 x range
+        TerrainLook th;
+        applyTerrainLook(th, Json::parse(R"({"cover": {"field": "snow", "level": "physis", "band": [-0.04, 0.91],
+            "ice": {"field": "ice", "level": "physis", "range": 1.27, "band": [-0.059, 0.059]}}})"));
+        SEASON_CHECK(th.cover.physis && th.cover.icePhysis, "PHYSIS levels");
+        SEASON_CHECK(std::abs(th.cover.band[0] + 0.04f) < 1e-6f && std::abs(th.cover.iceRange - 1.27f) < 1e-6f, "bands / range");
+        const auto tb = composeSeasonCover(th.cover, g, defs, layers);   // no PHYSIS grid: deviation 0
+        SEASON_CHECK(tb[0] == 0 && tb[1] == 1 + 32 && tb[2] == 1 + 63, "threshold bytes: 0 never, 1 + t / 2 x 126");
+        SEASON_CHECK(tb[4] == 1 + 16 && tb[3] == (64 | 128) && tb[7] == ((1 + 32) | 128), "threshold bytes on land and water");
+        // an even PHYSIS grid moves only the shader level (the mean): same bytes at any level
+        SeasonSurface even;
+        even.width = 2; even.height = 1; even.cellSize = 2;
+        even.snowpack = {0.7f, 0.7f}; even.ice = {0.3f, 0.3f};
+        SEASON_CHECK(std::abs(even.meanSnow() - 0.7f) < 1e-6f && std::abs(even.snowAt(3.0f, 1.0f) - 0.7f) < 1e-6f, "mean / sample");
+        SEASON_CHECK(composeSeasonCover(th.cover, g, defs, layers, even) == tb, "even grid: bytes unchanged");
+        // a deeper cell lowers its threshold by its excess over the mean (left cell 0.2 above, right 0.2 below)
+        SeasonSurface uneven = even;
+        uneven.snowpack = {0.9f, 0.5f};   // mean 0.7
+        SEASON_CHECK(std::abs(uneven.snowAt(1.0f, 1.0f) - 0.9f) < 1e-6f && std::abs(uneven.snowAt(2.0f, 1.0f) - 0.7f) < 1e-6f,
+                     "bilinear between cell centres");
+        const auto ub = composeSeasonCover(th.cover, g, defs, layers, uneven);
+        SEASON_CHECK(ub[1] == 1 + int((0.5f - 0.1f) / 2.0f * 126.0f + 0.5f), "deeper cell: threshold minus its excess (0.8 - 0.7 at x 1.5)");
+        SEASON_CHECK(ub[0] == 0, "a never-covered cell stays never covered");
+        TerrainRenderer t;
+        t.setSeasonCover(g, &defs, layers, even);
+        SEASON_CHECK(t.seasonCover().empty(), "a renderer without terrain.cover composes nothing");
+        t.setWaterLift(0.42f);
+        SEASON_CHECK(t.waterLift() == 0.0f, "no terrain.water.floodMax: the map water never rises");
+        SEASON_CHECK(SeasonSurface{}.empty() && SeasonSurface{}.meanSnow() == 0.0f && SeasonSurface{}.snowAt(5, 5) == 0.0f,
+                     "no PHYSIS grid: zero levels");
+        t.setWaterLift(NAN);
+        SEASON_CHECK(t.waterLift() == 0.0f, "non-finite lift ignored");
+    }
+    // 3. levelMax: the water surface also covers the banks a raised level reaches.
+    {
+        MapGrid g;
+        g.init(6, 1);
+        for (auto& f : g.flags) f = kCellGround;
+        g.flags[0] = kCellWater; g.flags[1] = kCellWater;
+        const float heights[6] = {-1.0f, -1.0f, 0.1f, 0.3f, 0.6f, 0.2f};   // shore rim 0.1 (cell 2)
+        auto groundAt = [&](float x, float) { return heights[std::clamp(int(x), 0, 5)]; };
+        auto cornerAt = [&](int x, int) { return heights[std::clamp(x, 0, 5)]; };
+        TerrainLook look;
+        applyTerrainLook(look, Json::parse(R"({"water": {"mode": "bodies", "offset": 0}})"));
+        auto l = mapWaterLayout(g, look, true, false, groundAt, cornerAt);
+        SEASON_CHECK(l.bodies.size() == 1 && l.bodies[0].cells.size() == 2, "dry level: the water cells only");
+        SEASON_CHECK(std::abs(l.bodies[0].level - 0.1f) < 1e-6f, "level at the shore rim");
+        look.waterLevelMax = 0.45f;   // reaches 0.55: cells 2 and 3, not the 0.6 ridge nor the hollow behind it
+        l = mapWaterLayout(g, look, true, false, groundAt, cornerAt);
+        SEASON_CHECK((l.bodies[0].cells == std::vector<int>{0, 1, 2, 3}), "flood banks joined, ridge stops the spread");
+        SEASON_CHECK(l.bodies[0].water.size() == 2, "the body's own water cells are unchanged");
+    }
+    // 4. PHYSIS external snow/ice authority: the game writes snowpack and ice, the climate pass keeps wetness.
+    {
+        World w;
+        physis::Settings set; set.width = 3; set.height = 2; set.cellSizeMeters = 4;
+        physis::initialize(w, set);
+        bool threw = false;
+        try { physis::writeSnowIce(w, 1_fx, 1_fx); } catch (const std::logic_error&) { threw = true; }
+        SEASON_CHECK(threw, "PHYSIS-simulated snow refuses an outside writer");
+        w.setResource<physis::SurfaceAuthority>(physis::SurfaceAuthority{true});
+        physis::writeSnowIce(w, Real::fromRatio(3, 4), Real::fromRatio(1, 2));
+        SEASON_CHECK(physis::writeSnowIce(w, 2, 1, 1_fx, 1_fx) && !physis::writeSnowIce(w, 3, 0, 1_fx, 1_fx), "cell write, outside the grid");
+        for (int i = 0; i < 40; ++i) physis::advance(w);
+        physis::Sample a{}, b{};
+        SEASON_CHECK(physis::sample(w, 0, 0, a) && physis::sample(w, 2, 1, b), "samples");
+        SEASON_CHECK(a.surface.snowpack == Real::fromRatio(3, 4) && a.surface.ice == Real::fromRatio(1, 2), "the climate pass keeps the game's snow/ice");
+        SEASON_CHECK(b.surface.snowpack == 1_fx && b.surface.ice == 1_fx, "per-cell write kept");
+        physis::writeSnowIce(w, Real::fromInt(20), Real::fromInt(-1));
+        SEASON_CHECK(physis::sample(w, 1, 1, a) && a.surface.snowpack == Real::fromInt(10) && a.surface.ice == Real{}, "clamped");
+        // NEREID map water rise: one value per world, zero by default
+        SEASON_CHECK(lib::nereid::mapWaterRise(w) == Real{}, "no rise by default");
+        lib::nereid::setMapWaterRise(w, Real::fromRatio(9, 20));
+        SEASON_CHECK(lib::nereid::mapWaterRise(w) == Real::fromRatio(9, 20), "rise written");
+    }
+}
+#undef SEASON_CHECK

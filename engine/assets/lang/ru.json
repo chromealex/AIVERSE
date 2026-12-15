@@ -118,6 +118,11 @@
 
   "matchfiles": {"finished": "Конец повтора", "save": "Сохранить в новый слот", "load": "Загрузить матч", "record": "Сохранить повтор", "watch": "Смотреть повтор", "play": "Продолжить", "pause": "Пауза"},
   "menu": {
+    "accessibility": "Доступность",
+    "reader_voice": "Голос диктора:",
+    "voice_system": "системный",
+    "voice_engine": "игры",
+    "reader_hover": "Читать под курсором:",
     "difficulty": "Сложность",
     "easy": "Лёгкая",
     "normal": "Обычная",
@@ -140,6 +145,7 @@
     "region_claimed": "Регион присоединён",
     "defeated": "Вы проиграли"
   },
+  "clip": {"recording": "Идёт запись клипа", "saved": "Клип сохранён: {name}", "failed": "Клип не записан: {reason}", "replay": "Повтор сохранён: {name}"},
 
   "hud": {
     "idle_worker": "Свободный рабочий",
@@ -243,6 +249,8 @@
     "sound": "Звук:",
     "music": "Музыка:",
     "off": "выкл",
+    "on": "вкл",
+    "screen_reader": "Экранный диктор:",
     "particles": "Частицы:",
     "materials": "Текстуры земли:",
     "low": "низк.",
@@ -330,7 +338,10 @@
     "markup": {
       "paused": "{name} открыл MARKUP: игра на паузе у всех",
       "paused_orphaned": "{name} вышел из MARKUP-паузы: продолжить игру может любой игрок",
-      "resumed": "{name} продолжил игру"
+      "resumed": "{name} продолжил игру",
+      "patch_applied": "{name} изменил игру в MARKUP",
+      "patch_refused": "Правку {name} из MARKUP не удалось применить: игра разойдётся",
+      "patch_unsent": "Не удалось отправить правку MARKUP другим игрокам"
     },
     "player": {
       "back": "{name} вернулся в игру",

@@ -3,7 +3,9 @@
 // Debug hooks (env):  AIVERSE_SCREENSHOT=out.ppm  AIVERSE_EXIT_AFTER_FRAMES=N  -> capture frame N and exit.
 #include "LinuxKey.h"
 #include "../PlatformCommon.h"
+#include "../../pulse/PlatformTiming.h"
 #include "../GraphicsSettings.h"
+#include "../WindowPresence.h"
 #include "../../gfx/Gfx.h"
 #if defined(AIVERSE_WITH_VULKAN)
 #include "../../gfx/vulkan/Vulkan.h"
@@ -150,9 +152,26 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
     g_wmDelete = XInternAtom(g_dpy, "WM_DELETE_WINDOW", False);
     XSetWMProtocols(g_dpy, g_win, &g_wmDelete, 1);
     applySizeHints(cfg);
+    // AIVERSE_NO_FOCUS / AIVERSE_BACKGROUND (WindowPresence.h): agent and test runs map the window without focus.
+    // EWMH _NET_WM_USER_TIME 0 asks the window manager not to focus it on map; background windows also refuse
+    // keyboard focus (WM_HINTS input = False). Window modes are not applied: they would cover the screen.
+    const WindowPresence presence = windowPresenceFromEnv();
+    if (!windowTakesFocus(presence)) {
+        const long zero = 0;
+        XChangeProperty(g_dpy, g_win, XInternAtom(g_dpy, "_NET_WM_USER_TIME", False), XA_CARDINAL, 32, PropModeReplace,
+                        reinterpret_cast<const unsigned char*>(&zero), 1);
+        if (presence == WindowPresence::Background) {
+            XWMHints hints{};
+            hints.flags = InputHint;
+            hints.input = False;
+            XSetWMHints(g_dpy, g_win, &hints);
+        }
+    }
     XMapWindow(g_dpy, g_win);
-    if (cfg.windowMode == AppConfig::WindowMode::Maximized) sendMaximize();
-    else if (cfg.windowMode == AppConfig::WindowMode::Fullscreen) detail::applyFullscreen(true);
+    if (windowTakesFocus(presence)) {
+        if (cfg.windowMode == AppConfig::WindowMode::Maximized) sendMaximize();
+        else if (cfg.windowMode == AppConfig::WindowMode::Fullscreen) detail::applyFullscreen(true);
+    }
     XIM xim = XOpenIM(g_dpy, nullptr, nullptr, nullptr);
     XIC xic = xim ? XCreateIC(xim, XNInputStyle, XIMPreeditNothing | XIMStatusNothing, XNClientWindow, g_win, nullptr) : nullptr;
 
@@ -297,16 +316,16 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
                 if (!detail::writePPM(path, w, h, up.data())) std::fprintf(stderr, "screenshot: cannot write %s\n", path.c_str());
             });
         }
-        device->beginFrame(S.fbW, S.fbH);
+        aiverse::pulse::timed(aiverse::pulse::Phase::Begin, [&] { device->beginFrame(S.fbW, S.fbH); });
         if (S.cb.frame) S.cb.frame(*device, dt);
-        device->endFrame();
+        aiverse::pulse::timed(aiverse::pulse::Phase::End, [&] { device->endFrame(); });
         if (S.cb.afterFrame) S.cb.afterFrame(*device);
         ++frameNo;
         if (capture.active() && frameNo >= capture.frames) {
             if (!capture.path.empty() && !vulkan) saveScreenshot(capture.path, S.fbW, S.fbH);
             S.quit = true;
         }
-        if (!vulkan) eglSwapBuffers(ed, surf);
+        if (!vulkan) aiverse::pulse::timed(aiverse::pulse::Phase::Present, [&] { eglSwapBuffers(ed, surf); });
     }
     if (S.cb.shutdown) S.cb.shutdown();
     device.reset();

@@ -7,6 +7,7 @@
 #include "StdLua.h"
 #include "UserScriptEvidence.h"
 #include <stdexcept>
+#include "engine/pulse/LuaScopes.h"
 
 namespace aiverse::game {
 using namespace script;
@@ -48,7 +49,7 @@ struct PendingEffect { std::string fn; const Json* args = nullptr; EffectCtx ctx
 
 void setInt(lua_State* L, const char* k, int64_t v) { lua_pushinteger(L, v); lua_setfield(L, -2, k); }
 void setStr(lua_State* L, const char* k, const std::string& v) { lua_pushlstring(L, v.data(), v.size()); lua_setfield(L, -2, k); }
-void setFx(lua_State* L, const char* k, Fixed v) { pushFx(L, v); lua_setfield(L, -2, k); }
+void setFx(lua_State* L, const char* k, Real v) { pushFx(L, v); lua_setfield(L, -2, k); }
 void setEnt(lua_State* L, const char* k, Entity e) { if (e.valid()) { pushEntity(L, e); lua_setfield(L, -2, k); } }
 } // namespace
 
@@ -284,7 +285,7 @@ struct ScriptEngine::Impl {
             setEnt(L, "caster", ev.a); setEnt(L, "target", ev.b); setInt(L, "index", ev.value);
             if (sim.world().alive(ev.a) && sim.world().has<Unit>(ev.a)) setStr(L, "ability", m.abilityFor(sim, ev.a, int(ev.value)).id);
             break;
-        case EvDamage: setEnt(L, "unit", ev.a); setEnt(L, "source", ev.b); setFx(L, "amount", Fixed::fromRaw(ev.value));
+        case EvDamage: setEnt(L, "unit", ev.a); setEnt(L, "source", ev.b); setFx(L, "amount", fromQ16(ev.value));
             lua_pushboolean(L, (ev.flags & kHitCritical) != 0); lua_setfield(L, -2, "critical"); break;
         case EvLevelUp: setEnt(L, "unit", ev.a); setInt(L, "level", ev.value); break;
         default: break;
@@ -316,9 +317,9 @@ struct ScriptEngine::Impl {
         case kEvGathered: case kEvDelivered: case kEvProduced:
             if (ev.value >= 0 && size_t(ev.value) < r.resources.size()) setStr(L, "resource", r.resources[size_t(ev.value)].id);
             break;
-        case kEvHit: setFx(L, "amount", Fixed::fromRaw(ev.value));
+        case kEvHit: setFx(L, "amount", fromQ16(ev.value));
             lua_pushboolean(L, (ev.flags & kHitCritical) != 0); lua_setfield(L, -2, "critical"); break;
-        case kEvBounty: setFx(L, "amount", Fixed::fromRaw(ev.value));
+        case kEvBounty: setFx(L, "amount", fromQ16(ev.value));
             if (ev.resource < r.resources.size()) setStr(L, "resource", r.resources[ev.resource].id);
             if (ev.subjectType < r.types.size()) setStr(L, "unit_type", r.types[ev.subjectType].id);
             if (ev.subjectOwner <= UINT8_MAX) setInt(L, "victim_owner", ev.subjectOwner);
@@ -384,7 +385,7 @@ struct ScriptEngine::Impl {
             if ((h.ev != EvEnterArea && h.ev != EvLeaveArea) || st.disabled[hi]) continue;
             const TrigArea& ar = ts.areas[size_t(h.area)];
             std::vector<uint64_t> now;
-            w.each<Unit, Transform>([&](Entity e, Unit& u, Transform& t) { if (u.hp.raw > 0 && ar.contains(t.pos)) now.push_back(e.packed()); });
+            w.each<Unit, Transform>([&](Entity e, Unit& u, Transform& t) { if (u.hp > Real{} && ar.contains(t.pos)) now.push_back(e.packed()); });
             std::sort(now.begin(), now.end());
             std::vector<uint64_t> fire;
             const std::vector<uint64_t>& prev = st.inside[hi];
@@ -410,17 +411,17 @@ struct ScriptEngine::Impl {
     // grid field threshold crossings recorded since the last scripts phase (GridFields.cpp); handlers may
     // write fields: crossings they cause are dispatched in the next tick
     void tickFieldHooks(Simulation& sim) {
-        GridFields* gf = m.gridFields();
+        const GridFieldsData* gf = gridFieldsData(sim.world());
         GridFieldStore* fs = sim.world().resource<GridFieldStore>();
         if (!gf || !fs || fs->crossings.empty()) return;
         std::vector<GridFieldStore::Crossing> cross;
         cross.swap(fs->crossings);
         for (const auto& c : cross) {
-            const GridFields::Hook& hk = gf->hooks()[c.hook];
-            const GridFieldDef& d = gf->defs()[size_t(hk.field)];
+            const GridFieldHook& hk = gf->hooks[c.hook];
+            const GridFieldDef& d = gf->defs[size_t(hk.field)];
             const int fw = sim.world().resource<GridFieldStore>()->fields[size_t(hk.field)].w;
             const int cx = c.cell % fw, cz = c.cell / fw;
-            const Vec3 at = gf->centerOf(hk.field, cx, cz);
+            const Vec3 at = gridFieldCenterOf(*gf, hk.field, cx, cz);
             for (size_t hi = 0; hi < handlers.size(); ++hi) {
                 if (handlers[hi].ev != EvFieldThreshold || handlers[hi].area != int(c.hook) || store(sim).disabled[hi]) continue;
                 lua_State* L = vm.L;
@@ -429,7 +430,7 @@ struct ScriptEngine::Impl {
                 setStr(L, "field", d.id);
                 setFx(L, "x", at.x); setFx(L, "z", at.z);
                 setInt(L, "cx", cx); setInt(L, "cz", cz);
-                if (d.fixed) setFx(L, "value", Fixed::fromRaw(c.value)); else setInt(L, "value", c.value);
+                if (d.fixed) setFx(L, "value", fromQ16(c.value)); else setInt(L, "value", c.value);
                 setInt(L, "player", c.layer);
                 setInt(L, "tick", sim.tick());
                 callHandler(sim, hi, 1);
@@ -493,9 +494,9 @@ int addHandler(lua_State* L, Vm& vm, Ev ev, int fnIdx, uint32_t period, int area
 }
 // every(seconds, function(tick) ... end)
 [[maybe_unused]] int lEvery(lua_State* L, Vm& vm) {
-    Fixed s;
+    Real s;
     if (!argFx(L, vm, 1, s, "every: seconds")) return -1;
-    if (s.raw <= 0) return fail(vm, "every: seconds must be > 0");
+    if (s <= Real{}) return fail(vm, "every: seconds must be > 0");
     uint32_t period = uint32_t(std::max<int64_t>(1, (s * int64_t(vm.sim->tickRate())).toInt()));
     return addHandler(L, vm, EvEvery, 2, period, -1);
 }
@@ -512,7 +513,7 @@ int addHandler(lua_State* L, Vm& vm, Ev ev, int fnIdx, uint32_t period, int area
 }
 // game.after(seconds, "function_name", arg): a timer kept in the simulation state
 [[maybe_unused]] int lAfter(lua_State* L, Vm& vm) {
-    Fixed s;
+    Real s;
     if (!argFx(L, vm, 1, s, "after: seconds")) return -1;
     const char* fn = lua_tostring(L, 2);
     if (!fn) return fail(vm, "after: global function name expected (a string: timers must survive save/rollback)");
@@ -534,15 +535,15 @@ int addHandler(lua_State* L, Vm& vm, Ev ev, int fnIdx, uint32_t period, int area
 // (rise: from below to >= value; fall: from >= value to below). e: field, x, z, cx, cz, value, player
 [[maybe_unused]] int lOnFieldThreshold(lua_State* L, Vm& vm) {
     const char* id = lua_tostring(L, 1);
-    GridFields* gf = implOf(vm).m.gridFields();
-    const int fi = id && gf ? gf->find(id) : -1;
+    const GridFieldsData* gf = vm.sim ? gridFieldsData(vm.sim->world()) : nullptr;
+    const int fi = id && gf ? gridFieldFind(*gf, id) : -1;
     if (fi < 0) return fail(vm, std::string("on_field_threshold: unknown field '") + (id ? id : "?") + "'");
-    Fixed v;
+    Real v;
     if (!argFx(L, vm, 2, v, "on_field_threshold: value")) return -1;
     std::string dir = lua_isnoneornil(L, 4) ? "rise" : (lua_tostring(L, 4) ? lua_tostring(L, 4) : "");
     if (dir != "rise" && dir != "fall") return fail(vm, "on_field_threshold: direction \"rise\" or \"fall\"");
     if (!vm.loading) return fail(vm, "handlers are registered while the script files load (at the top level of a file)");
-    const int hook = gf->addHook(fi, gf->defs()[size_t(fi)].raw(v), dir == "fall");
+    const int hook = gridFieldAddHook(vm.sim->world(), fi, gf->defs[size_t(fi)].raw(v), dir == "fall");
     return addHandler(L, vm, EvFieldThreshold, 3, 0, hook);
 }
 int lStrictIndex(lua_State* L, Vm& vm) {
@@ -831,7 +832,7 @@ void ScriptEngine::callStd(Simulation& sim, StdFn fn, std::initializer_list<int6
     lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
     lua_pushinteger(L, sim.tick());
     for (int64_t a : args) lua_pushinteger(L, a);
-    if (lua_pcall(L, 1 + int(args.size()), 0, 0) != LUA_OK) {
+    if (pulse::sourcePcall(L, 1 + int(args.size()), 0, pulse::SourceScopes::Kind::SimLua) != LUA_OK) {
         if (!im.stdFailed[size_t(fn)]) {
             im.stdFailed[size_t(fn)] = true;
             im.logLine(true, std::string("standard library: ") + (lua_tostring(L, -1) ? lua_tostring(L, -1) : "error"));
@@ -867,7 +868,7 @@ void ScriptEngine::queueEffect(const EffectDef& e, const EffectCtx& ctx, std::ve
     impl_->effects.push_back({e.scriptFn, &e.scriptArgs, ctx, std::move(targets)});
 }
 
-Fixed ScriptEngine::beforeDamage(Simulation& sim, Entity target, Entity source, uint8_t sourceOwner, Fixed amount, uint16_t dmgType) {
+Real ScriptEngine::beforeDamage(Simulation& sim, Entity target, Entity source, uint8_t sourceOwner, Real amount, uint16_t dmgType) {
     if constexpr (!kUserScriptDispatch) return amount;
     Impl& im = *impl_;
     if (!im.vm.L || im.hookDepth > 0) return amount;
@@ -880,11 +881,11 @@ Fixed ScriptEngine::beforeDamage(Simulation& sim, Entity target, Entity source, 
     const auto& dts = im.m.rules().damageTypes;
     if (dmgType < dts.size()) setStr(L, "damage_type", dts[dmgType]);
     if (!im.hookCall(sim, "before_damage", 1, 1)) return amount;
-    Fixed out = amount;
-    if (Fixed* f = testFx(L, -1)) out = *f;
-    else if (lua_isinteger(L, -1)) out = Fixed::fromInt(lua_tointeger(L, -1));
+    Real out = amount;
+    if (Real* f = testFx(L, -1)) out = *f;
+    else if (lua_isinteger(L, -1)) out = Real::fromInt(lua_tointeger(L, -1));
     lua_pop(L, 1);
-    return fxMax(Fixed{}, out);
+    return fxMax(Real{}, out);
 }
 
 bool ScriptEngine::allowCommand(Simulation& sim, const Command& c) {
@@ -958,11 +959,11 @@ int ScriptEngine::findCommand(const std::string& id) const {
     return -1;
 }
 
-Fixed ScriptEngine::commandCooldown(Simulation& sim, uint8_t player, int index) const {
+Real ScriptEngine::commandCooldown(Simulation& sim, uint8_t player, int index) const {
     auto* st = sim.world().resource<ScriptStore>();
     const size_t k = size_t(player) * commands_.size() + size_t(index);
-    if (!st || index < 0 || size_t(index) >= commands_.size() || k >= st->cmdReady.size() || st->cmdReady[k] <= sim.tick()) return Fixed{};
-    return Fixed::fromRatio(int64_t(st->cmdReady[k] - sim.tick()), int64_t(sim.tickRate()));
+    if (!st || index < 0 || size_t(index) >= commands_.size() || k >= st->cmdReady.size() || st->cmdReady[k] <= sim.tick()) return Real{};
+    return Real::fromRatio(int64_t(st->cmdReady[k] - sim.tick()), int64_t(sim.tickRate()));
 }
 
 // kCmdScript: validate, cooldown, cost, then the handler fn(player, id, args) with the player's own
@@ -977,9 +978,8 @@ void ScriptEngine::runCommand(Simulation& sim, const Command& in) {
     ScriptStore& st = sim.world().resource<ScriptStore>() ? *sim.world().resource<ScriptStore>() : sim.world().setResource<ScriptStore>();
     const size_t slot = size_t(c.player) * commands_.size() + size_t(c.param);
     if (slot < st.cmdReady.size() && st.cmdReady[slot] > sim.tick()) return;
-    GameState& gs = im.m.state(sim);
-    if (c.player >= gs.players.size()) return;
-    auto& stock = gs.players[c.player].stock;
+    if (c.player >= sideEconomySlots(sim.world())) return;
+    auto& stock = sideEconomy(sim.world(), c.player).stock;
     for (auto& [r, a] : d.cost) if (r >= stock.size() || stock[r] < a) return;
     if (!d.native.empty()) {   // handled by a project C++ module (rules nativeModules, NativeModule::scriptCommand)
         if (!im.m.native().scriptCommand(im.m, sim, d.native, d, c)) return;
@@ -1022,12 +1022,12 @@ void ScriptEngine::runCommand(Simulation& sim, const Command& in) {
 
 // An accepted script command (Lua or native handler): its cost is paid and its cooldown starts.
 void ScriptEngine::payScriptCommand(Simulation& sim, ScriptStore& st, const ScriptCommandDef& d, const Command& c, size_t slot) {
-    auto& stock = impl_->m.state(sim).players[c.player].stock;
+    auto& stock = sideEconomy(sim.world(), c.player).stock;
     for (auto& [r, a] : d.cost) stock[r] -= a;
-    if (d.cooldown.raw > 0) {
+    if (d.cooldown > Real{}) {
         const size_t need = (sim.players().size() + 1) * commands_.size();
         if (st.cmdReady.size() < need) st.cmdReady.resize(need, 0);
-        const int64_t ticks = ((d.cooldown * int64_t(sim.tickRate())).raw + (Fixed::fromInt(1).raw - 1)) >> Fixed::kFracBits;
+        const int64_t ticks = (q16((d.cooldown * int64_t(sim.tickRate()))) + (q16(Real::fromInt(1)) - 1)) >> kQ16FracBits;
         st.cmdReady[slot] = sim.tick() + uint32_t(std::max<int64_t>(1, ticks));
     }
 }

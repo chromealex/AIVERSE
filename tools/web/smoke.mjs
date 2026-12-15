@@ -4,7 +4,7 @@
 // shader linking break. Runs a cold visit and a repeat visit (browser cache kept) and reports both startup times.
 //
 //   node tools/web/smoke.mjs --url http://127.0.0.1:8000/ [--ready '<regex>'] [--timeout 180] [--settle 2]
-//        [--size 1280x720] [--json report.json] [--chromium <path>]
+//        [--size 1280x720] [--json report.json] [--chromium <path>] [--webgpu]
 //
 // Ready: the console matches --ready (default: the renderbench line "[init] warm-up: N real frames"), or, for a
 // custom host without that line, Module.calledRun is true and a WebGL2 canvas exists. After ready it waits
@@ -58,7 +58,11 @@ async function visit(browser, args, width, height, context) {
     const started = Date.now();
     page.on('console', m => { const t = m.text(); lines.push(t); if (!readyAt && ready.test(t)) readyAt = Date.now(); if (isError(t)) errors.push(t); });
     page.on('pageerror', e => { const t = 'page error: ' + (e.stack || e); lines.push(t); errors.push(t); });
-    page.on('requestfailed', r => { const t = `request failed: ${r.url()} (${r.failure()?.errorText})`; lines.push(t); errors.push(t); });
+    page.on('requestfailed', r => {
+        const t = `request failed: ${r.url()} (${r.failure()?.errorText})`; lines.push(t);
+        // A page that falls back to WebGL2 aborts its WebGPU shader pack download on purpose (GfxWebGPU.cpp).
+        if (!(/\/shaders\.wgslpack$/.test(new URL(r.url()).pathname) && r.failure()?.errorText === 'net::ERR_ABORTED')) errors.push(t);
+    });
     await page.goto(args.url).catch(e => errors.push('navigation: ' + e.message));
     const deadline = started + Number(args.timeout || 180) * 1000;
     let customReady = false;
@@ -91,7 +95,10 @@ async function main() {
     if (!args.url) { console.error('usage: smoke.mjs --url <served build> [--ready <regex>] [--timeout s] [--settle s] [--json out.json]'); process.exit(2); }
     const [width, height] = (args.size || '1280x720').split('x').map(Number);
     const { chromium } = require('playwright');
-    const launch = { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] };
+    // --webgpu: Chromium with WebGPU on (SwiftShader/Vulkan, docs/webgpu.md) for builds that start on WebGPU.
+    const launch = { args: args.webgpu ? ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--enable-features=Vulkan,WebGPU',
+                                          '--disable-features=SkiaGraphite', '--use-gl=angle', '--use-angle=vulkan']
+                                       : ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] };
     if (args.chromium) launch.executablePath = args.chromium;
     const browser = await chromium.launch(launch);
     const context = await browser.newContext({ viewport: { width, height } });   // one context: the repeat visit reuses the cache

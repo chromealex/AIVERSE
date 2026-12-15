@@ -249,6 +249,9 @@ struct InstallOptions {
     // install(), not by wall time. No additional schemas when disabled.
     bool enableSnowpack = false;
     SnowpackConfig snowpack{};
+    // The game owns Surface.snowpack / Surface.ice (Physis.h SurfaceAuthority, writeSnowIce); PHYSIS keeps
+    // the climate and wetness. Map: "physis.snowIce": "external". Excludes the snowpack model.
+    bool externalSnowIce = false;
 };
 
 inline void install(Simulation& simulation, const InstallOptions& options = {}) {
@@ -262,6 +265,8 @@ inline void install(Simulation& simulation, const InstallOptions& options = {}) 
     if (options.floodMode != FloodMode::LocalShallow &&
         options.floodMode != FloodMode::ExternalAuthority)
         throw std::invalid_argument("invalid PHYSIS flood authority");
+    if (options.externalSnowIce && options.enableSnowpack)
+        throw std::invalid_argument("PHYSIS snowIce external excludes the snowpack model");
     if (options.enableNatureStress &&
         (!options.enableForces || !options.enableNatureContacts))
         throw std::invalid_argument(
@@ -281,6 +286,7 @@ inline void install(Simulation& simulation, const InstallOptions& options = {}) 
     // authoritative World. The host controls the order of systems it registers.
     initialize(simulation.world(), options.climate);
     if(options.enableSnowpack)initializeSnowpack(simulation.world(),snowConfig);
+    if(options.externalSnowIce)simulation.world().setResource<SurfaceAuthority>(SurfaceAuthority{true});
     if (options.enableDisasters)
         initializeDisasters(simulation.world(), options.disasters);
     registerPersistence(simulation, options.enableDisasters,
@@ -325,13 +331,13 @@ inline void install(Simulation& simulation, const InstallOptions& options = {}) 
     if (options.enableTornadoes)
         simulation.addSystem("physis.tornadoes", [](Simulation& sim) {
             TornadoHooks hooks;
-            hooks.secondsPerTick = Fixed::fromRatio(1, std::max<std::int64_t>(1, sim.tickRate()));
+            hooks.secondsPerTick = Real::fromRatio(1, std::max<std::int64_t>(1, sim.tickRate()));
             hooks.user = &sim;
-            hooks.damage = [](void* user, Entity target, Fixed amount, Entity source) {
+            hooks.damage = [](void* user, Entity target, Real amount, Entity source) {
                 auto& s = *static_cast<Simulation*>(user);
                 s.module().environmentDamage(s, target, amount, source);
             };
-            hooks.waterDepth = [](void* user, Fixed x, Fixed z) {
+            hooks.waterDepth = [](void* user, Real x, Real z) {
                 auto& s = *static_cast<Simulation*>(user);
                 return s.module().environmentWaterDepth(s, x, z);
             };

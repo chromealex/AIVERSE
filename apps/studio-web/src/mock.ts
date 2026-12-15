@@ -1,4 +1,6 @@
 import type { StudioMethod, StudioParams, StudioResult, StudioSnapshot } from './types';
+import { mockBuildPanel, mockCloudBuildOp } from './mockCloudBuild.ts';
+import { webCollabInvoke } from './collab/webCollabMock.ts';
 
 let snapshot: StudioSnapshot = {
   project: { name: 'AIVERSE Demo', path: 'DEMO / no native project', dirty: false },
@@ -13,18 +15,12 @@ let snapshot: StudioSnapshot = {
     ]
   },
   selectedId: 'camera',
-  properties: [
-    { key: 'name', label: 'Name', type: 'text', value: 'Main Camera' },
-    { key: 'x', label: 'Position X', type: 'number', value: 0 },
-    { key: 'y', label: 'Position Y', type: 'number', value: 3 },
-    { key: 'z', label: 'Position Z', type: 'number', value: -6 },
-    { key: 'enabled', label: 'Enabled', type: 'boolean', value: true }
-  ],
+  properties: [], // Project the selected fields only when returning a snapshot.
   logs: [{ level: 'info', text: 'HTML5 Studio preview loaded — native engine is not connected.', time: 'preview' }],
   mode: 'edit',
   history: { canUndo: false, canRedo: false }
 };
-const entityFields = new Map<string, StudioSnapshot['properties']>();
+let entityFields = new Map<string, StudioSnapshot['properties']>();
 const fieldsFor = (id: string): StudioSnapshot['properties'] => {
   const cached = entityFields.get(id);
   if (cached) return cached;
@@ -33,10 +29,18 @@ const fieldsFor = (id: string): StudioSnapshot['properties'] => {
   const fields: StudioSnapshot['properties'] = [
     { key: 'name', label: 'Name', type: 'text', value: entity.name },
     { key: 'x', label: 'Position X', type: 'number', value: 0 },
-    { key: 'y', label: 'Position Y', type: 'number', value: 0 },
-    { key: 'z', label: 'Position Z', type: 'number', value: 0 },
-    { key: 'enabled', label: 'Enabled', type: 'boolean', value: true }
+    { key: 'y', label: 'Position Y', type: 'number', value: id === 'camera' ? 3 : 0 },
+    { key: 'z', label: 'Position Z', type: 'number', value: id === 'camera' ? -6 : 0 },
   ];
+  // Match the native map entity transform in StudioSession::inspectorFor.
+  for (const axis of ['X','Y','Z']) {
+    fields.push({key:'rotation'+axis, label:'Rotation '+axis, type:'number', value:0,
+      min:-360000, max:360000, step:1, description:'Rotation '+axis+' (°)'});
+  }
+  for (const axis of ['X','Y','Z']) {
+    fields.push({key:'scale'+axis, label:'Scale '+axis, type:'number', value:1, min:0.001, max:10000});
+  }
+  fields.push({key:'enabled', label:'Enabled', type:'boolean', value:true});
   entityFields.set(id, fields);
   return fields;
 };
@@ -44,19 +48,26 @@ const fieldsFor = (id: string): StudioSnapshot['properties'] => {
 const demoInspector = (id: string): NonNullable<StudioSnapshot['inspector']> => {
   const entity = snapshot.scene.entities.find(item => item.id === id);
   if (!entity) throw Error('Unknown entity: ' + id);
-  const fields = structuredClone(fieldsFor(id)).filter(field => field.key !== 'name');
+  const fields = fieldsFor(id);
+  const transform = fields.filter(field=>field.key!=='name' && field.key!=='enabled');
   return { id, name: entity.name, kind: entity.kind, nameEditable: true,
-    components: [{ id: 'Transform', title: 'Transform', note: 'Browser DEMO data, not a project document.', properties: fields }] };
+    enabled: fields.find(field=>field.key==='enabled')?.value === true,
+    components: [{ id:'Transform', title:'Transform', properties:structuredClone(transform) }] };
 };
-const undoStack: StudioSnapshot[] = [];
-const redoStack: StudioSnapshot[] = [];
-const clone = (): StudioSnapshot => ({ ...structuredClone(snapshot), history: { canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 } });
+// Keep inactive and pinned entities in the same history entry as the selection.
+const checkpoint = () => structuredClone({snapshot, entityFields});
+type DemoState = ReturnType<typeof checkpoint>;
+const undoStack: DemoState[] = [];
+const redoStack: DemoState[] = [];
 
 // Public overload preserves method -> parameter -> result correlation.
 // Implementation uses the union of valid method results, since TypeScript
  // cannot narrow generic M through a runtime method comparison.
 export function mockInvoke<M extends StudioMethod>(method: M, params: StudioParams[M]): Promise<StudioResult[M]>;
 export async function mockInvoke(method: StudioMethod, params: StudioParams[StudioMethod]): Promise<StudioResult[StudioMethod]> {
+  // Browser participant of a collaborative session (docs/collab.md, C10): collab methods, and the scene while joined.
+  const web = webCollabInvoke(method, params);
+  if (web !== undefined) return web as StudioResult[StudioMethod];
   if(method.startsWith('studio.previewSession.')||method==='studio.previewPackage.openInstalled')throw new Error('Native Studio preview is unavailable in browser demo mode');
   if (method === 'studio.worldProcessDiagnostics') return {active:false} as StudioResult['studio.worldProcessDiagnostics'];
   if (method === 'studio.evolveState') return {active:false,regions:[]} as StudioResult['studio.evolveState'];
@@ -68,6 +79,10 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
   if (method === 'studio.gameEntities') return {active:false,epoch:'0',tick:0,rows:[],total:0};
   if (method === 'studio.gameSelectEntity' || method === 'studio.gameInspect') throw Error('Runtime inspection requires native gameplay');
   if (method === 'studio.gameDevices') return [];
+  if (method === 'studio.uiAutomation') { // browser demo: keep the last report for page scripts and tests
+    (window as unknown as {__aiverseUiAutomation?:unknown}).__aiverseUiAutomation = params;
+    return {ok:true} as StudioResult['studio.uiAutomation'];
+  }
   if (method === 'studio.markupHistory') throw Error('MARKUP history requires native Studio');
   if (method === 'studio.gameMarkup' || method === 'studio.sceneMarkup') throw Error('MARKUP requires a native viewport');
   if (method === 'studio.gameState') return {device:{id:'none',landscape:true,safeArea:true,width:0,height:0,touch:false},paused:false,canControl:false,canStep:false,active:false,loading:false,progress:0,inMatch:false,tick:0,error:''};
@@ -180,6 +195,8 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
   if (method === 'studio.windowClose') return { closed: false } as StudioResult['studio.windowClose'];
   if (method === 'studio.windowBroadcast') return { ok: true } as StudioResult['studio.windowBroadcast'];
   if (method === 'studio.windowTitle') return { ok: true } as StudioResult['studio.windowTitle'];
+  if (method === 'studio.buildInfo' || method === 'studio.buildLog' || method === 'studio.buildToolchain' || method === 'studio.buildEstimate')
+    return mockBuildPanel(method, snapshot.project.path) as StudioResult[typeof method];
   if (method.startsWith('studio.build')) throw new Error('Builds run in the native Studio');
   if (method === 'studio.assetThumbnail') return { none: true } as StudioResult['studio.assetThumbnail'];
   if (method === 'studio.assetUsage') return { unused: [], mentions: [] } as StudioResult['studio.assetUsage'];
@@ -194,7 +211,8 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
   if (method === 'studio.animationRuntime') return [];
   if (method === 'studio.hubOpen' || method === 'studio.hubCreate') throw new Error('Open the native Studio');
   if (method === 'studio.ops') return { panel: String((params as { panel?: string })?.panel ?? ''), ops: [] } as StudioResult['studio.ops'];
-  if (method === 'studio.op' && String((params as { op?: string })?.op ?? '').startsWith('package_')) return mockPackageOp(params as StudioParams['studio.op']) as StudioResult['studio.op'];
+  if (method === 'studio.op' && String((params as { op?: string })?.op ?? '').startsWith('cloud_build_')) return mockCloudBuildOp(params as StudioParams['studio.op']) as StudioResult['studio.op'];
+  if (method === 'studio.op' && String((params as { op?: string })?.op ?? '').match(/^(package_|pack_)/)) return mockPackageOp(params as StudioParams['studio.op']) as StudioResult['studio.op'];
   if (method === 'studio.op' || method === 'studio.inputConflicts' || method === 'studio.inputGet' || method === 'studio.inputSet' || method === 'studio.assetAudit' ||
     method === 'studio.agentInfo' || method === 'studio.agentHistoryStep' || method === 'studio.agentUndoAll' || method === 'studio.agentBatchPreview' || method === 'studio.agentBatchApply' || method === 'studio.sceneBrush' || method === 'studio.splineEdit' || method === 'studio.stats' || method === 'studio.gpuStats' || method === 'studio.keepPlayChanges' || method === 'studio.extensions' || method === 'studio.extensionAction' || method === 'studio.extensionCreate' || method === 'studio.attachmentsGet' || method === 'studio.attachmentsSet' || method === 'studio.agentStart' || method === 'studio.agentStop' || method === 'studio.agentReset')
     throw new Error('Open the native Studio');
@@ -221,23 +239,19 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
     const id = select.ids?.length ? select.ids[select.ids.length - 1] : select.id ?? null;
     if (id !== null && !snapshot.scene.entities.some(entity => entity.id === id)) throw Error('Unknown entity: ' + id);
     snapshot.selectedIds = id === null ? [] : select.ids?.length ? [...select.ids] : [id];
-    if (snapshot.selectedId && !entityFields.has(snapshot.selectedId)) {
-      entityFields.set(snapshot.selectedId, structuredClone(snapshot.properties));
-    }
     snapshot.selectedId = id;
-    snapshot.properties = id === null ? [] : structuredClone(fieldsFor(id));
   } else if (method === 'studio.openProject') {
     throw Error('Opening projects requires the native AIVERSE host');
   } else if (method === 'studio.save') {
     throw Error('Saving a project requires the native AIVERSE host');
   } else if (method === 'studio.undo') {
     if (!undoStack.length) throw Error('Nothing to undo');
-    redoStack.push(clone());
-    snapshot = undoStack.pop()!;
+    redoStack.push(checkpoint());
+    ({snapshot,entityFields} = undoStack.pop()!);
   } else if (method === 'studio.redo') {
     if (!redoStack.length) throw Error('Nothing to redo');
-    undoStack.push(clone());
-    snapshot = redoStack.pop()!;
+    undoStack.push(checkpoint());
+    ({snapshot,entityFields} = redoStack.pop()!);
   } else if (method === 'studio.setProperty') {
     const { entityId, key, value } = params as StudioParams['studio.setProperty'];
     const target = fieldsFor(entityId);
@@ -246,10 +260,9 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
     if (typeof value !== property.type.replace('text', 'string').replace('number', 'number').replace('boolean', 'boolean')) {
       throw Error('Property type mismatch');
     }
-    undoStack.push(clone());
+    undoStack.push(checkpoint());
     redoStack.length = 0;
     property.value = value;
-    if (snapshot.selectedId === entityId) snapshot.properties = structuredClone(target);
     if (key === 'name') {
       const entity = snapshot.scene.entities.find(e => e.id === entityId);
       if (entity) entity.name = String(value);
@@ -260,7 +273,7 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
     const list = snapshot.scene.entities;
     const from = list.findIndex(e => e.id === entityId);
     if (from < 0) throw Error('Unknown entity: ' + entityId);
-    undoStack.push(clone()); redoStack.length = 0;
+    undoStack.push(checkpoint()); redoStack.length = 0;
     const [moved] = list.splice(from, 1);
     let to = targetId ? list.findIndex(e => e.id === targetId) : list.length;
     if (to < 0) to = list.length; else if (targetId && placement === 'after') to += 1;
@@ -269,10 +282,19 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
   } else if (method !== 'studio.snapshot') {
     throw Error('Unsupported operation');
   }
-  const result = clone();
-  if (result.selectedId) result.inspector = demoInspector(result.selectedId);
+  const result = structuredClone(snapshot);
+  result.history = {canUndo:undoStack.length>0, canRedo:redoStack.length>0};
+  if (result.selectedId) {
+    result.properties = structuredClone(fieldsFor(result.selectedId));
+    result.inspector = demoInspector(result.selectedId);
+  }
   return result;
 }
+
+// The published VIVID actors pack (AIVERSE-PACKAGES characters/vivid-actors), installed in the demo project.
+const VIVID_ACTORS = {"id": "vivid-actors", "kind": "content", "category": "characters", "title": "VIVID actors", "title-ru": "Актёры VIVID", "latest": "1.0.0", "size": 170408498, "cached": false, "summary": "14 people (7 women, 7 men) as animated full-body actors (MakeHuman CC0 skeleton, expressions, teeth, casual suit and shoes), six hairstyles each, with a ready look per person.", "summary-ru": "14 человек (7 женщин, 7 мужчин): анимируемые актёры в полный рост (скелет, выражения, зубы, костюм и обувь MakeHuman CC0), по шесть причёсок, у каждого готовый облик.", "license": "CC0-1.0", "minEngine": "4.1.0", "install": {"mount": "content/packs/vivid-actors"}, "versions": {"1.0.0": {"size": 170408498}}, "previews": ["https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/characters/vivid-actors/preview.jpg", "https://raw.githubusercontent.com/chromealex/AIVERSE-PACKAGES/main/characters/vivid-actors/preview-2.jpg"], "counts": {"looks": 14, "models": 86}, "author": {"github": "chromealex", "name": "AIVERSE", "verified": true}, "provides": {"looks": [{"id": "ama", "title": "Ama", "title-ru": "Ама"}, {"id": "zuri", "title": "Zuri", "title-ru": "Зури"}, {"id": "iris", "title": "Iris", "title-ru": "Ирис"}, {"id": "leila", "title": "Leila", "title-ru": "Лейла"}, {"id": "mira", "title": "Mira", "title-ru": "Мира"}, {"id": "yuna", "title": "Yuna", "title-ru": "Юна"}, {"id": "sol", "title": "Sol", "title-ru": "Соль"}, {"id": "kofi", "title": "Kofi", "title-ru": "Кофи"}, {"id": "dawit", "title": "Dawit", "title-ru": "Давит"}, {"id": "luca", "title": "Luca", "title-ru": "Лука"}, {"id": "omar", "title": "Omar", "title-ru": "Омар"}, {"id": "arjun", "title": "Arjun", "title-ru": "Арджун"}, {"id": "ren", "title": "Ren", "title-ru": "Рэн"}, {"id": "mateo", "title": "Mateo", "title-ru": "Матео"}]}};
+const mockPackItems = () => VIVID_ACTORS.provides.looks.map(l => ({ ...l, pack: 'vivid-actors', packVersion: '1.0.0', type: 'looks',
+  path: `content/packs/vivid-actors/looks/${l.id}.json`, present: true }));
 
 /** Browser demo of the Catalog panel: two catalog packages, one installed (the native Studio runs aiverse_pkg.py). */
 function mockPackageOp({ op, params }: StudioParams['studio.op']): StudioResult['studio.op'] {
@@ -283,11 +305,15 @@ function mockPackageOp({ op, params }: StudioParams['studio.op']): StudioResult[
     { id: 'terrain-pbr', kind: 'content', category: 'materials', title: 'Terrain PBR materials', latest: '1.0.0', size: 82512081, cached: true,
       summary: '14 seamless 1024² terrain PBR materials.', license: 'MIT', minEngine: '2.2.0',
       install: { mount: 'materials/terrain' }, versions: { '1.0.0': { size: 82512081 } } },
+    VIVID_ACTORS,
   ];
   let result: unknown;
   if (op === 'package_search') result = packs.filter(p => !params.category || p.category === params.category);
   else if (op === 'package_info') result = packs.find(p => p.id === params.id);
-  else if (op === 'package_status') result = { packages: [{ id: 'terrain-pbr', wanted: '^1.0.0', locked: '1.0.0', files: 130, missing: 0, changed: 0 }], mismatch: 0 };
+  else if (op === 'package_status') result = { packages: [{ id: 'terrain-pbr', wanted: '^1.0.0', locked: '1.0.0', files: 130, missing: 0, changed: 0 },
+    { id: 'vivid-actors', wanted: '^1.0.0', locked: '1.0.0', files: 395, missing: 0, changed: 0 }], mismatch: 0 };
+  else if (op === 'pack_assets') result = { packs: [{ id: 'vivid-actors', version: '1.0.0', mount: 'content/packs/vivid-actors', category: 'characters' }],
+    items: mockPackItems().filter(i => !params.pack || i.pack === params.pack) };
   else throw new Error('Open the native Studio to install packages');
   return { op, result, changed: false };
 }

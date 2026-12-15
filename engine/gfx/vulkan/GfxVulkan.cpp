@@ -1,4 +1,5 @@
 // Vulkan backend: instance, device, swapchain and the frame loop. See Vulkan.h for the conventions.
+#include "../../pulse/PlatformTiming.h"
 #include "VkDevice.h"
 #include "VkSurface.h"
 #include "VkShaderCompiler.h"
@@ -820,7 +821,7 @@ uint64_t VulkanDevice::gpuWaitTimeoutNs() {
 void VulkanDevice::prepareSlot() {
     if(!healthy_)return;
     FrameSlot& s = slots_[size_t(slot_)];
-    const VkResult waited=vkWaitForFences(device_,1,&s.fence,VK_TRUE,gpuWaitTimeoutNs());
+    const VkResult waited=aiverse::pulse::timed(aiverse::pulse::Phase::FrameSlot, [&] { return vkWaitForFences(device_,1,&s.fence,VK_TRUE,gpuWaitTimeoutNs()); });
     if(waited==VK_TIMEOUT)std::fprintf(stderr,"[gfx] Vulkan: frame fence wait timed out (GPU hung?), device marked unhealthy\n");
     if(waited!=VK_SUCCESS){healthy_=false;collectScopeTiming(s,false);collectFrameTiming(s,false);return;}
     collectScopeTiming(s,true);
@@ -1116,7 +1117,7 @@ bool VulkanDevice::beginFrameInternal(int w,int h,bool offscreen) {
         if (w != swapForW_ || h != swapForH_) swapDirty_ = true;   // resized: the driver may not report it (X11)
         if (swapDirty_ || !swapchain_) { swapForW_ = w; swapForH_ = h; createSwapchain(); }
         for (int attempt = 0; swapchain_ && attempt < 2; ++attempt) {
-            const VkResult r = vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, s.acquired, VK_NULL_HANDLE, &swapIndex_);
+            const VkResult r = aiverse::pulse::timed(aiverse::pulse::Phase::Drawable, [&] { return vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX, s.acquired, VK_NULL_HANDLE, &swapIndex_); });
             if (r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) { swapAcquired_ = true; if (r == VK_SUBOPTIMAL_KHR && swapchainChanged()) swapDirty_ = true; break; }
             if (r != VK_ERROR_OUT_OF_DATE_KHR || !createSwapchain()) break;
         }
@@ -1419,12 +1420,18 @@ void VulkanDevice::endFrame() {
         auto pi = vkStruct<VkPresentInfoKHR>(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
         pi.waitSemaphoreCount = 1; pi.pWaitSemaphores = &swapRendered_[swapIndex_];
         pi.swapchainCount = 1; pi.pSwapchains = &swapchain_; pi.pImageIndices = &swapIndex_;
-        const VkResult r = vkQueuePresentKHR(queue_, &pi);
+        const VkResult r = aiverse::pulse::timed(aiverse::pulse::Phase::Present, [&] { return vkQueuePresentKHR(queue_, &pi); });
         if (r == VK_ERROR_OUT_OF_DATE_KHR || (r == VK_SUBOPTIMAL_KHR && swapchainChanged())) swapDirty_ = true;
         swapAcquired_ = false;
     }
     if (!offscreenFrame_ && capture_) {
-        const bool captureOk=submitResult==VK_SUCCESS&&vkWaitForFences(device_, 1, &s.fence, VK_TRUE, gpuWaitTimeoutNs())==VK_SUCCESS&&readAlloc.mapped;
+        const VkResult waitResult=readAlloc.mapped?vkWaitForFences(device_, 1, &s.fence, VK_TRUE, gpuWaitTimeoutNs()):VK_INCOMPLETE;
+        const bool captureOk=submitResult==VK_SUCCESS&&waitResult==VK_SUCCESS&&readAlloc.mapped;
+        // A refused frame capture is reported (stderr reaches logcat on Android); callers only see an empty image.
+        if(!captureOk)std::fprintf(stderr,"[vulkan] frame capture failed: %s (back buffer %dx%d, fence %d)\n",
+                                   !back_.image?"no back buffer":!readback?"readback buffer not created":
+                                   !readAlloc.mapped?"readback memory not host-mapped":"fence wait failed",
+                                   cw,ch,int(waitResult));
         std::vector<uint8_t> px(captureOk?size_t(cw)*size_t(ch)*4:0);
         const size_t row = size_t(cw) * 4;
         const auto* src = static_cast<const uint8_t*>(readAlloc.mapped);
