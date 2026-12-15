@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "id": "gpu-twins-webgpu",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/webgpu.md",
+    "tests/web/webgpu_chrome_flags_test.mjs",
+    "tests/web/webgpu_twin_results_test.mjs",
+    "tools/webgpu/chrome_flags.mjs",
+    "tools/webgpu/record_misses.mjs",
+    "tools/webgpu/twin_results.mjs"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Opt-in strict verdict in record_misses.mjs. macOS requests Metal and can require the adapter identity.",
+      "evidence": [
+        "tools/webgpu/record_misses.mjs",
+        "tools/webgpu/twin_results.mjs"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One runner, existing native fixtures and pack. No alternate kernels, numerical bounds or platform runtime changes.",
+      "evidence": [
+        "tests/webgpu/compute_gpu_web.cpp",
+        "tools/webgpu/chrome_flags.mjs"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Browser verification tooling only. No runtime, project format or authoring surface changes.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Browser verification tooling only. No runtime, project format or authoring surface changes.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Browser verification tooling only. No runtime, project format or authoring surface changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Browser verification tooling only. No runtime, project format or authoring surface changes.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Browser verification tooling only. No runtime, project format or authoring surface changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Browser verification tooling only. No runtime, project format or authoring surface changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Browser verification tooling only. No runtime, project format or authoring surface changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Browser verification tooling only. No runtime, project format or authoring surface changes.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "The original pack passed 16 of 21 families on Mac Metal. Refresh missing shaders and check audio precision. Vulkan and GLES have separate native tests.",
+      "evidence": [
+        "tests/webgpu/compute_gpu_web.cpp"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses the existing Node.js runner and Playwright, with pure Node regression tests.",
+      "evidence": [
+        "tests/web/webgpu_twin_results_test.mjs"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Headless Chrome selected Apple Metal and checked the noise fixture.",
+      "evidence": [
+        "docs/evidence/webgpu-twin-checks.json"
+      ]
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Browser verification tooling only. No runtime, project format or authoring surface changes.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Runner regressions and positive and negative Chrome cases passed. Full pack verification is separate.",
+      "evidence": [
+        "docs/evidence/webgpu-twin-checks.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Initial checks, first full verdict and remaining precision work.",
+      "evidence": [
+        "docs/agent-handoffs/gpu-twins-webgpu-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Reproduction, negative cases and device selection.",
+      "evidence": [
+        "docs/webgpu.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Browser verification tooling only. No runtime, project format or authoring surface changes.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/webgpu-twin-checks.json"
+  ]
+}

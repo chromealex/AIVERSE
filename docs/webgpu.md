@@ -497,3 +497,27 @@ vendor/architecture/description names a Qualcomm Adreno of generation 6 or older
 W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing (done) · W3 WGSL pack (done) · W4 compute and twins in
 the browser (done) · W5 GPU timers, WebGPU by default, device checks (done) · W6 compute GI / shadows / GPU culling (4.2: W6a resident compute + GI, W6b GI page, W6c GPU-authored draws, W6d async ORCA twin, W6e Hi-Z, W6f VSM done; Chrome on Mac checked) ·
 W7 Studio, MCP, skill, devlog (done).
+
+## 5.0 browser twin verification
+
+Build `aiverse_compute_gpu_web` with `AIVERSE_WEBGPU=ON` and place the current
+`shaders.wgslpack` next to `compute-gpu-web.html`. Run the recording tool
+in strict mode to test the 21 current families, including GI and ORCA.
+The Mac check below uses installed Chrome through Playwright.
+
+```sh
+node tools/webgpu/record_misses.mjs --dir "$WEB_BUILD" --corpus "$CORPUS" \
+    --channel chrome --check-twins 21 --require-adapter metal --seconds 240
+```
+
+The count is explicit so a stale page with fewer families cannot pass. For a
+focused run use e.g. `--query '&only=noise' --check-twins 1`. Omit
+`--require-adapter` on a portable run, and record the actual device in its report.
+Mac tools request Metal by default. Windows uses ANGLE D3D11 and Linux uses
+ANGLE Vulkan. A software adapter run does not establish hardware parity.
+
+The verifier rejects missing shader programs, missing or duplicate results,
+failed or skipped families, page exceptions, timeouts without a complete
+summary, and a mismatched device when one was requested. Missing kernels are
+still recorded for translation. Repeat the check after updating the pack.
+A normal recording run without `--check-twins` keeps its previous exit policy.
