@@ -27,6 +27,7 @@ ALIASES = {
  'aiverse-persistent-world':'persistence wal checkpoint recovery backup world fork сохранение восстановление',
  'aiverse-region-lifecycle':'region world streaming ledger ecs tombstone journal change tracking undo log dirty-only ownership diagnostics delta revision rollback hot cold регион стриминг сущность журнал simulation LOD decision cadence simulation budget',
  'aiverse-noise':'noise worley tileable gradient fbm fractal turbulence ridged derivatives billow vector domain warp curl jacobian simplex skew lattice batch aos soa sampling simd sse2 avx2 neon',
+ 'aiverse-pulse':'pulse profiling profiler stutters hitch hotspots fps slow frames тормозит фризы просадки кадров профилирование профайлер',
  'aiverse-compute-profiler':'compute profiler gpu twin cpu gpu switch auto policy load twin bench profiler compute device профайлер переключение',
  'aiverse-device-telemetry':'telemetry device crash crashes stack fps p95 memory thermal heat throttling players phones opt-in consent server телеметрия падения нагрев троттлинг',
  'aiverse-world-processes':'world processes deterministic ecs world systems mechanics universal processes игровые мир процессы экосистем общие механики',
@@ -114,6 +115,7 @@ WORKFLOWS=[
  ('aiverse-physical-sky','Configure native map sky, daylight, volumetric clouds and sun with PRISMA','docs/physical-sky.md'),
  ('aiverse-graph-authoring','Shared Studio graph canvas and domain adapters without duplicate graph execution','docs/agents/graph-framework.md'),
  ('aiverse-new-feature','Plan, implement and verify feature evidence and integration readiness','docs/agents/feature-contract.md'),
+ ('aiverse-pulse','Diagnose frame time by map location, direction and events in PULSE or renderbench traces','docs/pulse.md'),
  ('aiverse-compute-profiler','Compute profiler and runtime CPU/GPU twin selection: Studio window, MCP tool, wiring a call site','docs/compute-gpu.md'),
  ('aiverse-device-telemetry','Opt-in device telemetry: frame pacing, memory, crashes, heat from players; collection server, Studio window, MCP','docs/device-telemetry.md'),
  ('aiverse-mcp-coverage','Audit real MCP tools/list, GUI-only restrictions and verified capability calls','docs/agents/mcp-coverage.md'),
@@ -293,7 +295,7 @@ WORKFLOW_ALIASES={
  'aiverse-script-hud':'hud panel counter label binding entity action худ панел счётчик подпис кнопк',
  'aiverse-controls':'gamepad controller joystick swipe region controls геймпад джойстик свайп управлен',
  'aiverse-editor-extension':'editor window html5 studio dock panel lua hierarchy inspector details редактор окно иерарх инспектор preview viewport preview3d independent offscreen picking native camera sdk MCP session превью вьюпорт независимая камера выбор объект',
- 'aiverse-modeling':'modeling mesh model rig weights animation lod моделирован меш модел риг анимац',
+ 'aiverse-modeling':'modeling mesh model rig weights animation lod fur шерсть мех моделирован меш модел риг анимац',
  'aiverse-bunkerwars-skills':'bunker wars mushroom energy skills converter бункер скилл энерг конвертер',
  'aiverse-flow-economy-warfare':'total annihilation ta flow radar sonar jammer stealth submarine reclaim repair assist patrol nuke anti-nuke stockpile intercept wind tidal geothermal bomber self-destruct hpi радар сонар глушилк стелс подлодк разбор ремонт помощь патрул ядерк противоракет накоплен перехват ветер прилив геотерм бомбардировщ самоуничтож',
  'aiverse-voxel-game':'minecraft voxel block sandbox survival craft mining майнкрафт воксел блок песочниц выживан крафт шахт',
@@ -372,7 +374,7 @@ SHARED_RECIPES = [
     ("aiverse-persistent-world", "Durable world ledger WAL, checkpoints, recovery, retention and backup forks", "engine/world/PersistentWorldSession.h", "simulation", [], ["persistence","wal","checkpoint","recovery","backup","world fork","сохранение","восстановление"]),
     ("aiverse-haptics", "Haptic feedback: gamepad rumble, phone and web vibration from physics contacts, vehicle telemetry, PHYSIS quakes, damage, shots and sim events; game.json haptics effects and rules, player strength/off in the InputFlow profile", "engine/platform/Haptics.h", "presentation", [], ["haptic","haptics","vibration","rumble","force feedback","vibrate","gamepad","controller","phone","taptic","вибрация","тактильные","отдача"]),
     ("aiverse-xr", "VR headsets and phone AR: XR controllers and hands through InputFlow, XR rig, grab and throw, teleport, in-world UI panels, AR planes/anchors/hit tests, recorded AR sessions, OpenXR and WebXR hosts", "engine/xr/XrRig.h", "presentation", [], ["xr","vr","ar","virtual reality","augmented reality","headset","openxr","webxr","quest","arcore","arkit","hand tracking","teleport","grab","виртуальная реальность","дополненная реальность","шлем"]),
-    ("aiverse-region-lifecycle", "Shared deterministic region identity, atomic vehicle groups, ECS change journals, sparse undo transactions, admission and ownership diagnostics; authoritative decision LOD", "engine/world/RegionEntityLedger.h", "simulation", [], ["region","world","streaming","ledger","ecs","tombstone","journal","change tracking","undo log","dirty-only","ownership diagnostics","delta","revision","rollback","hot","cold","регион","стриминг","сущность","журнал","simulation LOD","decision cadence","hot warm cold","simulation budget","LOD симуляции"]),
+    ("aiverse-region-lifecycle", "Shared deterministic region identity, atomic vehicle groups, ECS change journals, sparse undo transactions, admission and ownership diagnostics; authoritative decision LOD", "engine/mechanics/world/RegionEntityLedger.h", "simulation", [], ["region","world","streaming","ledger","ecs","tombstone","journal","change tracking","undo log","dirty-only","ownership diagnostics","delta","revision","rollback","hot","cold","регион","стриминг","сущность","журнал","simulation LOD","decision cadence","hot warm cold","simulation budget","LOD симуляции"]),
 ]
 
 def generate():

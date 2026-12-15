@@ -430,7 +430,7 @@
           "id": "terrain-season-cover",
           "status": "in-progress",
           "date": "2026-12-14",
-          "target": "4.2.0",
+          "target": "5.0.0",
           "title": "Сезонный покров рельефа: снег на земле и лёд на воде из полей карты, подъём воды по переменной",
           "titleEn": "Seasonal terrain cover: snow on land and ice on water from grid fields, water level from a variable",
           "text": "terrain.cover рисует снег (подъём вершин, рваные края) и лёд (ровная замёрзшая поверхность) из двух полей карты, которые пишет симуляция; в пороговом режиме поле хранит постоянный порог клетки, а сезон задаёт одна переменная. terrain.water.levelVar поднимает воду (обычная сетка и NEREID) для приливов и паводков.",
@@ -1175,7 +1175,7 @@
         {
           "id": "reel-clip-recording",
           "status": "in-progress",
-          "target": "4.2.0",
+          "target": "5.0.0",
           "title": "Запись геймплея в MP4 одной кнопкой",
           "titleEn": "One-button gameplay recording to MP4",
           "text": "Одна кнопка в игре или в Studio пишет кадр и звук игры в MP4 через аппаратный кодер платформы. Можно сохранить последние секунды игры задним числом.",
@@ -2358,7 +2358,7 @@
         {
           "id": "video-mocap",
           "status": "in-progress",
-          "target": "4.2.0",
+          "target": "5.0.0",
           "title": "Мокап по обычному видео и веб-камере",
           "titleEn": "Motion capture from ordinary video and a webcam",
           "text": "Анимация из ролика с телефона или с веб-камеры без костюма и маркеров: позы тела, кистей и лица по кадрам, сглаживание без дрожания, стопы без скольжения, перенос на любой скелет проекта и правка результата в Motion Director. Работает с готовыми ключевыми точками, внешним распознавателем или нейросетью на устройстве; у каждого вычислительного шага есть GPU-двойник.",
@@ -3147,6 +3147,16 @@
           "text": "Из Liqua::heatPass убрана неиспользуемая переменная, из-за которой сборка под Linux с -Werror падала.",
           "textEn": "Liqua::heatPass kept an unused copy of the particle position, so every Linux gcc and clang build with -Werror failed on targets that include Liqua.h. The line is removed; behaviour is unchanged.",
           "displaySystem": "liqua"
+        },
+        {
+          "id": "shatter-gcc-werror",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "SHATTER: демо каркасного здания и GPU-тесты разрушения снова собираются в gcc с -Werror",
+          "titleEn": "SHATTER: the frame building demo and the destruction GPU tests build with gcc -Werror again",
+          "text": "Неиспользуемая переменная top в демо каркасного здания и копия при структурной привязке в цикле GPU-теста разрушения останавливали сборку gcc с -Werror. Обе строки исправлены, поведение не меняется.",
+          "textEn": "An unused variable top in the frame building demo and a structured-binding copy in the destruction GPU test loop stopped the gcc -Werror build. Both lines are fixed; behaviour is unchanged."
         }
       ],
       "name": "Физика и ткань",
@@ -4432,7 +4442,7 @@
         {
           "id": "xr-ar",
           "status": "in-progress",
-          "target": "4.2.0",
+          "target": "5.0.0",
           "title": "Полноценное XR и AR на телефонах",
           "titleEn": "Full XR and phone AR",
           "text": "Ввод контроллерами и руками через InputFlow, захват и бросок предметов, телепорт и интерфейс в пространстве для шлемов OpenXR и WebXR. На телефонах AR с плоскостями, якорями и перекрытием реальной глубиной через ARKit и ARCore. Симулятор XR позволяет проверять всё без шлема.",
@@ -4595,9 +4605,19 @@
           "displaySystem": "localization"
         },
         {
+          "id": "rmlui-6-3",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "5.0.0",
+          "title": "Интерфейс игры на RmlUi 6.3",
+          "titleEn": "Game UI on RmlUi 6.3",
+          "text": "Встроенная копия RmlUi обновлена с 6.1 до 6.3: CSS-переменные и пользовательские свойства, правило @font-face, плейсхолдер в полях ввода, улучшенная прокрутка и навигация, исправления для санитайзеров. Сохранены свои изменения: шрифты через stb_truetype, Lua-скрипты только в текстовом виде, атрибут style заменяет прежний, как в HTML (теперь и для переменных), пустое значение стиля из Lua удаляет свойство. Две ранее перенесённые правки (#371, #573) уже есть в 6.3. Прокрутка пальцем с инерцией остаётся своей: собственная обработка касаний RmlUi не включается, поэтому один жест не прокручивает список дважды.",
+          "textEn": "The vendored RmlUi is updated from 6.1 to 6.3: CSS variables and custom properties, the @font-face rule, input placeholders, better scrolling and navigation, sanitizer fixes. Local changes are kept: stb_truetype fonts, text-only Lua scripts, a style attribute replaces the previous one as in HTML (now also for variables), an empty Lua style value removes the property. The two earlier backports (#371, #573) are part of 6.3. Finger scrolling with inertia stays our own: RmlUi's touch handling is never fed, so one gesture never scrolls a list twice."
+        },
+        {
           "id": "rmlui-scroll-destruction",
-          "status": "in-progress",
-          "date": "2026-12-13",
+          "status": "done",
+          "date": "2026-12-15",
           "target": "4.2.0",
           "title": "Уничтожение прокручиваемого элемента интерфейса без неопределённого поведения",
           "titleEn": "Destroying a scrolling UI element without undefined behavior",
@@ -5677,6 +5697,16 @@
           "titleEn": "HTML5 Studio only: the old editor goes",
           "text": "Когда все инструменты перенесены в HTML5 Studio, старый редактор на ImGui удаляется из движка.",
           "textEn": "Once every tool has moved to HTML5 Studio, the old ImGui editor is removed from the engine."
+        },
+        {
+          "id": "modeling-fur",
+          "status": "done",
+          "title": "FUR — шерсть на поверхности модели",
+          "titleEn": "FUR — coats on model surfaces",
+          "text": "Шерсть на поверхности модели в моделировании: редактирование по узлам, запечённый подшёрсток, LOD и пример бурого медведя для ПК и мобильных.",
+          "textEn": "Coats on model surfaces in modeling: per-node editing, a baked undercoat, LOD support and a brown bear sample for PC and mobile.",
+          "target": "4.2.0",
+          "date": "2026-12-15"
         }
       ],
       "enablesEn": [
@@ -5735,6 +5765,105 @@
         "Connect Claude Code or another MCP client."
       ],
       "roadmap": [
+        {
+          "id": "pulse",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "PULSE. Поиск медленных кадров по месту и событиям",
+          "titleEn": "PULSE. Find slow frames by location and event",
+          "text": "Запись вокруг медленного кадра, разбивка по месту, направлению камеры и событиям. Сравнение двух записей.",
+          "textEn": "Capture around a slow frame, group by place, camera direction and events, and compare two traces."
+        },
+        {
+          "id": "pulse-investigation",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "PULSE. Повтор маршрута камеры и сравнение настроек",
+          "titleEn": "PULSE. Replay camera paths and compare quality settings",
+          "text": "Повтор сценария и контрольные эксперименты с проверкой качества.",
+          "textEn": "Reproduce scenarios and run controlled experiments with quality checks."
+        },
+        {
+          "id": "pulse-studio",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "PULSE в Studio. Карта задержек и разбор кадров",
+          "titleEn": "PULSE in Studio. Map stalls and inspect frames",
+          "text": "Карта задержек, временная шкала и разбор кадров в Studio. Отчёт по автоматическому обходу карты.",
+          "textEn": "Stall map, timeline and frame inspection in Studio with an automatic camera survey report."
+        },
+        {
+          "id": "pulse-devices",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "PULSE. Длительные тесты на устройствах и поиск регрессий",
+          "titleEn": "PULSE. Device endurance tests and regression detection",
+          "text": "Расход памяти, профилирование устройств и поиск регрессий в CI.",
+          "textEn": "Memory tracking, device profiling and regression isolation in CI."
+        },
+        {
+          "id": "pulse-sources",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "5.0.0",
+          "title": "PULSE. Поиск дорогих систем ECS, вызовов Lua и ресурсов",
+          "titleEn": "PULSE. Find costly ECS systems, Lua calls and resources",
+          "text": "Разбор медленного кадра до системы, обработчика или загрузки ресурса.",
+          "textEn": "Drill down from a slow frame to a system, callback or resource load."
+        },
+        {
+          "id": "pulse-stalls",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "5.0.0",
+          "title": "PULSE. Редкие задержки и ожидания между кадрами",
+          "titleEn": "PULSE. Isolated stalls and waits between frames",
+          "text": "Сопоставление скачков с работой платформы и GPU. Проверка повторяемости на одном участке.",
+          "textEn": "Relate spikes to platform work and GPU timings. Check whether they recur in the same area."
+        },
+        {
+          "id": "pulse-overlay",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "5.0.0",
+          "title": "PULSE. Тепловая карта в Studio",
+          "titleEn": "PULSE. Studio heat map",
+          "text": "Задержки поверх карты проекта с переходом к конкретному кадру.",
+          "textEn": "See delays over the project map and inspect a specific frame."
+        },
+        {
+          "id": "pulse-replay",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "5.0.0",
+          "title": "PULSE. Воспроизведение задержки и проверка исправления",
+          "titleEn": "PULSE. Reproduce a stall and check a fix",
+          "text": "Агент повторяет сценарий, сверяет события и сравнивает две сборки.",
+          "textEn": "Repeat a scenario, check events and compare two builds."
+        },
+        {
+          "id": "pulse-recovery",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "5.0.0",
+          "title": "PULSE. Восстановление записи после сбоя",
+          "titleEn": "PULSE. Capture recovery after a crash",
+          "text": "Сохранение недавних кадров при аварийном завершении игры. В браузере запись можно завершить до закрытия вкладки.",
+          "textEn": "Recover recent frames after an abnormal game exit. Finish a browser capture before the tab closes."
+        },
+        {
+          "id": "pulse-device-validation",
+          "status": "planned",
+          "target": "5.0.0",
+          "title": "PULSE. Замеры на устройстве Android и аппаратном Vulkan",
+          "titleEn": "PULSE. Measurements on an Android device and hardware Vulkan",
+          "text": "Сверить замеры GPU с кадрами игры на физическом устройстве. Эмулятор Android и программный Vulkan уже проверены.",
+          "textEn": "Check frame timing on physical hardware. The Android emulator and software Vulkan checks have passed."
+        },
         {
           "id": "native-simulation-checks",
           "status": "done",
@@ -6009,6 +6138,16 @@
           "textEn": "The WebGPU shader pack (webgpu/shaders.wgslpack) already ships next to index.html and is fetched only on WebGPU, but aiversebuild also put it into content.rpak, which every visitor downloads with index.data. The content pack now leaves it out, and so does the loose content copy of desktop and mobile --no-pack builds: about 82 KB stored (757 KB raw) less in index.data on the skirmish build."
         },
         {
+          "id": "site-dark-theme",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": null,
+          "title": "Тёмная тема сайта",
+          "titleEn": "Dark theme for the website",
+          "text": "Выбор светлой, тёмной или системной темы в шапке сайта. Браузер запоминает выбор для всех страниц и языков.",
+          "textEn": "Choose light, dark or system appearance in the header. The browser remembers the setting across pages and languages."
+        },
+        {
           "id": "site-system-catalog",
           "status": "done",
           "target": null,
@@ -6020,8 +6159,8 @@
         },
         {
           "id": "release-packages-all-platforms",
-          "status": "in-progress",
-          "date": "2026-12-12",
+          "status": "done",
+          "date": "2026-12-14",
           "target": "4.1.0",
           "title": "Релиз по тегу: движок под Apple Silicon, примеры для Android, iOS и веба",
           "titleEn": "Release from a tag: the engine for Apple Silicon, samples for Android, iOS and the web",
@@ -6819,6 +6958,14 @@
           "titleEn": "Version 4.1.0 in the build system"
         },
         {
+          "id": "engine-release-420",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "Версия 4.2.0 в системе сборки",
+          "titleEn": "Version 4.2.0 in the build system"
+        },
+        {
           "id": "engine-release-400",
           "status": "done",
           "date": "2026-12-12",
@@ -7097,7 +7244,8 @@
         },
         {
           "id": "cloud-build",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-14",
           "target": "4.2.0",
           "title": "Облачная сборка из Studio без своего Mac и SDK",
           "titleEn": "Cloud builds from Studio without your own Mac or SDKs",
@@ -7125,6 +7273,55 @@
           "titleEn": "Engine refactor: one copy of shared algorithms and layer checks",
           "text": "Воксельная песочница вынесена из движка в games/; одна копия хэшей, CRC-32/PNG/base64/SHA-256, сплайнов Catmull-Rom и пула потоков; ярусы папок движка и каталог флагов AIVERSE_* проверяются в CI; одна таблица имён клавиш для InputFlow.",
           "textEn": "The voxel sandbox moved out of the engine into games/; one copy of the hashes, CRC-32/PNG/base64/SHA-256, Catmull-Rom splines and the worker pool; engine folder tiers and the AIVERSE_* flag catalog are checked in CI; one key-name table for InputFlow."
+        },
+        {
+          "id": "api-version-policy",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Одна версия API и правила устаревания",
+          "titleEn": "One API version and deprecation rules",
+          "text": "Нативный API, Lua, операции MCP и плагины Studio получают общий номер версии. После 5.0 API меняется несовместимо только в мажорных версиях, а устаревшее сначала помечается предупреждением.",
+          "textEn": "The native API, Lua, MCP operations and Studio plugins share one version number. After 5.0 the API breaks only in major versions, and anything deprecated first shows a warning.",
+          "date": "2026-12-15"
+        },
+        {
+          "id": "project-migrate-5",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Перевод проектов 4.x на формат 5",
+          "titleEn": "Migrating 4.x projects to format 5",
+          "text": "Команда aiversebuild migrate и мастер в Studio переводят проект 4.x в формат 5 и показывают отчёт об изменениях. Шаблоны, примеры и пакеты каталога переводятся тем же инструментом. Сохранения 4.x в 5.0 не загружаются.",
+          "textEn": "The aiversebuild migrate command and a Studio wizard convert a 4.x project to format 5 and report what changed. Templates, examples and catalog packages are converted by the same tool. 4.x saves do not load in 5.0.",
+          "date": "2026-12-15"
+        },
+        {
+          "id": "legacy-removal-5",
+          "status": "planned",
+          "target": "5.0.0",
+          "title": "Удаление устаревших флагов и старых имён",
+          "titleEn": "Removing legacy flags and old names",
+          "text": "Уходят флаги старых путей, старые имена целей сборки, правил и контекстов ввода, а также запасной ввод мимо InputFlow. Перевод проекта заменяет старые имена сам.",
+          "textEn": "Legacy path flags, old build target, rules and input context names, and the fallback input path outside InputFlow are removed. Project migration replaces the old names itself."
+        },
+        {
+          "id": "engine-layers-clean",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "5.0.0",
+          "title": "Слои движка без обратных зависимостей",
+          "titleEn": "Engine layers without reverse dependencies",
+          "text": "Все обратные зависимости между слоями движка убраны, и проверка слоёв запрещает новые.",
+          "textEn": "All reverse dependencies between engine layers are removed, and the layer check forbids new ones."
+        },
+        {
+          "id": "android-bench-python",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "Android-бенчмарк находит рабочий Python на Windows",
+          "titleEn": "The Android bench finds a working Python on Windows",
+          "text": "android-bench.sh брал python3, который на Windows часто отсутствует или оказывается заглушкой Microsoft Store, и загрузка шаблона skirmish не выполнялась. Теперь берётся первый работающий интерпретатор из $PYTHON, python3, python и py -3, а если ни один не запускается, скрипт останавливается с понятным сообщением.",
+          "textEn": "android-bench.sh used python3, which on Windows is often missing or the Microsoft Store stub, so the skirmish template was never fetched. It now uses the first interpreter that runs among $PYTHON, python3, python and py -3, and stops with a clear message if none runs."
         }
       ],
       "group": "delivery"
@@ -7195,7 +7392,7 @@
           "id": "webgpu-tools-relative-dir",
           "status": "in-progress",
           "date": "2026-12-14",
-          "target": "4.2.0",
+          "target": "5.0.0",
           "title": "Запись WGSL-пакета и WebGPU smoke работают с относительной папкой сборки",
           "titleEn": "WGSL pack recording and the WebGPU smoke test work with a relative build folder",
           "text": "Запись WGSL-пакета и WebGPU smoke работают с относительной папкой сборки.",
@@ -7627,7 +7824,7 @@
         {
           "id": "gaussian-splat-scenes",
           "status": "in-progress",
-          "target": "4.2.0",
+          "target": "5.0.0",
           "title": "Сцены из сканов: Gaussian splatting",
           "titleEn": "Scenes from scans: Gaussian splatting",
           "text": "Снимите место на телефон и поставьте фотореалистичный скан в Studio. Импорт .ply, .splat, .spz и glTF KHR_gaussian_splatting, сортировка сплатов на GPU (Vulkan, Metal, GLES) с запасным путём для WebGL2, LOD и стриминг больших сканов. Персонажи, модели, свет и тени работают поверх скана, а прокси-меш даёт коллизии и навигацию.",
@@ -7649,7 +7846,7 @@
         {
           "id": "reel-video-playback",
           "status": "in-progress",
-          "target": "4.2.0",
+          "target": "5.0.0",
           "title": "Видео в движке: видеотекстуры, экраны в мире и ролики",
           "titleEn": "Video in the engine: video textures, in-world screens and clips",
           "text": "Видео играет на любой поверхности, на экранах в мире и во весь экран, звук синхронизирован с кадром. Декодирует системный кодек платформы: VideoToolbox, MediaCodec, Media Foundation, WebCodecs. Перевод цвета YUV в RGB идёт на GPU с проверкой по CPU.",
@@ -7776,6 +7973,16 @@
           "titleEn": "SPLAT: the LOD splat count of a short last chunk no longer clamps with min > max",
           "text": "Последний чанк облака держит count % 256 сплатов. При 1–15 сплатах число сохраняемых сплатов LOD считалось через clamp с минимумом 16 больше максимума: неопределённое поведение на CPU (в отладочной сборке MSVC assert) и в GLSL-двойнике. Теперь min(max(x, 16), ccount): короткий чанк сохраняет все сплаты, для остальных чанков результат прежний.",
           "textEn": "The last chunk of a cloud holds count % 256 splats. With 1 to 15 splats the LOD keep count was computed with clamp whose minimum 16 exceeded the maximum: undefined behaviour on the CPU (an assert in MSVC Debug builds) and in the GLSL twin. It is now min(max(x, 16), ccount): a short chunk keeps all of its splats, and every other chunk gets the same result as before."
+        },
+        {
+          "id": "texture-graph-catalog-exit-lifetime",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "Граф текстур: каталог операций не уничтожается при выходе, отменённая фоновая выпечка больше не читает освобождённую память",
+          "titleEn": "Texture graph: the op catalog survives exit, so a cancelled background bake no longer reads freed memory",
+          "text": "Фоновая выпечка текстур LivePatch (CpuTextureJob) после отмены продолжает работать в отсоединённом потоке. Если процесс в это время завершался, статический каталог операций графа уже был уничтожен, и поток читал освобождённую память (ThreadSanitizer: heap-use-after-free). Каталог теперь живёт до конца процесса.",
+          "textEn": "A cancelled LivePatch background texture bake (CpuTextureJob) keeps running on a detached thread. When the process exited meanwhile, the static texture graph op catalog was already destroyed and the thread read freed memory (ThreadSanitizer: heap-use-after-free). The catalog now lives until the process ends."
         }
       ],
       "core": true,

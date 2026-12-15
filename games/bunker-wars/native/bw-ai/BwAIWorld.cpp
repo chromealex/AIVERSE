@@ -64,7 +64,7 @@ void BwImpl::refreshRoutes(Ctx& c) {
             if (it == first.end()) first.emplace(key, int(li));
             else if (std::abs(l.offset) < std::abs(gs.lanes[size_t(it->second)].offset)) it->second = int(li);
         }
-    const auto& defs = c.m.routeDefs();
+    const auto& defs = game::routesData(c.sim.world()).defs;
     for (size_t i = 0; i < n; ++i)
         for (size_t j = i + 1; j < n; ++j) {
             std::vector<Vec3> pl;
@@ -129,7 +129,7 @@ void BwImpl::buildWorld(Ctx& c, BwWorld& W) {
             auto it = std::find_if(since.begin(), since.end(), [&](auto& s) { return s.first == e; });
             if (!p.onScreen) { if (it != since.end()) since.erase(it); }
             else {
-                if (it == since.end()) { since.push_back({e, c.sim.tick() == 0 || !c.m.screen().enabled ? 0u : c.sim.tick()}); it = since.end() - 1; }
+                if (it == since.end()) { since.push_back({e, c.sim.tick() == 0 || !game::routesData(c.sim.world()).screen.enabled ? 0u : c.sim.tick()}); it = since.end() - 1; }
                 p.screenTime = Real::fromInt(int64_t(c.sim.tick() - it->second)) / int64_t(c.sim.tickRate());
             }
         }
@@ -451,7 +451,7 @@ Real BwAI::Ctx::kothMax() {   // MapHeader.kingOfTheHillFFAScore
 }
 // Environment.IsBlizzard (map environment weather), else the trigger variable vars.blizzard != 0.
 bool BwAI::Ctx::blizzard() {
-    if (Environment* env = m.environment()) { const EnvState* st = env->state(sim); return st && env->def().weather.blizzard && st->blizzardState == 0; }
+    if (const EnvDef* env = environmentDef(sim.world())) { const EnvState* st = envState(sim); return st && env->weather.blizzard && st->blizzardState == 0; }
     GameState& gs = m.state(sim);
     auto it = gs.trig.vars.find(cfg.blizzardVar);
     return it != gs.trig.vars.end() && it->second != Real{};

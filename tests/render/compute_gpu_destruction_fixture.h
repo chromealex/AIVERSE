@@ -104,6 +104,8 @@ inline void runDestructionLoad(gfx::Device& d, destruction::GpuDestructionLoad& 
     for (std::uint32_t i = 0; i < n; ++i) massAnchor[i] = g.mass[i] | (g.anchor[i] << 31);
     graph.insert(graph.end(), g.adjacency.begin(), g.adjacency.end());
     graph.insert(graph.end(), g.height.begin(), g.height.end());
+    for (const auto& box : g.box)
+        for (const std::int32_t v : box) graph.push_back(std::uint32_t(v));
     const bool directed = !g.height.empty();
     const std::uint32_t zero = 0;
     d.beginFrame(8, 8);
@@ -130,6 +132,26 @@ inline void runDestructionLoad(gfx::Device& d, destruction::GpuDestructionLoad& 
     destructionRequire(level == expected.level && parent == expected.parent && load == expected.load,
                        "GPU load paths equal CPU reference bit for bit", d);
     destructionRequire(counter[0] == supported, "BFS counter counts every supported non-anchor chunk", d);
+    if (directed && g.box.size() == n) {  // bending over the finished level and load buffers
+        const auto bend = destructionBuffer(d, std::size_t(n) * 4);
+        d.beginFrame(8, 8);
+        destructionRequire(k.bending(d, b.graph, b.level, b.load, bend, n, std::uint32_t(g.adjacency.size())), "encode bending", d);
+        d.endFrame();
+        destructionRequire(d.waitForSubmittedGpuWork() && d.gpuHealthy(), "GPU completion", d);
+        std::vector<std::uint32_t> got(n);
+        destructionRequire(d.readBuffer(bend, got.data(), n * 4), "read bending", d);
+        const auto want = bendingStress(g, expected);
+        std::uint32_t nonzero = 0;
+        for (std::uint32_t i = 0; i < n; ++i) {
+            nonzero += want[i] != 0;
+            if (got[i] != want[i]) {
+                std::cerr << "bending mismatch n=" << n << " chunk=" << i << " gpu=" << got[i] << " cpu=" << want[i] << '\n';
+                break;
+            }
+        }
+        destructionRequire(got == want && nonzero > 0, "GPU bending equals CPU reference bit for bit (and is not all zero)", d);
+        d.destroyBuffer(bend);
+    }
     for (auto h : {b.massAnchor, b.graph, b.level, b.parent, b.load, b.counter}) d.destroyBuffer(h);
 }
 inline void runDestructionDebris(gfx::Device& d, destruction::GpuDestructionDebris& k, std::uint32_t n, std::uint32_t ticks,
@@ -285,12 +307,16 @@ inline void runDestruction(gfx::Device& d) {
     runDestructionLoad(d, k, destructionGraph(64, 2, 1, 3), false, true);  // shared load: every support takes its share
     runDestructionLoad(d, k, destructionGraph(1000, 3, 4, 5), true, true);
     runDestructionLoad(d, k, destructionGraph(4096, 3, 16, 9), true, true);
-    for (const auto [n, seed] : {std::pair{64u, 21u}, std::pair{1000u, 23u}, std::pair{4096u, 29u}}) {
+    for (const auto& [n, seed] : {std::pair{64u, 21u}, std::pair{1000u, 23u}, std::pair{4096u, 29u}}) {
         auto g = destructionGraph(n, 3, 4, seed);
         std::uint32_t s = seed;
         for (std::uint32_t i = 0; i < n; ++i) {
             s = s * 1664525u + 1013904223u;
             g.height.push_back((1u << 30) + (s >> 24) % 9u * 256u);  // nine storeys: ties within a storey
+            // a box per chunk on a coarse grid: bottom = its storey, plan cell from the index, 0.5..4 m wide
+            const std::int32_t y0 = std::int32_t(g.height.back() - (1u << 30)), cx = std::int32_t(i % 16) * 512 - 4096,
+                               cz = std::int32_t((i / 16) % 16) * 512 - 4096, w = 128 + std::int32_t((s >> 12) % 896);
+            g.box.push_back({cx - w / 2, y0, cz - w / 3, cx + w / 2, y0 + 200 + std::int32_t((s >> 4) % 300), cz + w});
         }
         runDestructionLoad(d, k, g, true, true);
     }
