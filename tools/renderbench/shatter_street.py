@@ -827,7 +827,7 @@ if FRAME:
     if SHOOT is not None:
         LAYOUT["frame"]["shootColumns"] = SHOOT
     # Coherent fall: little scatter and spin, so the frame pancakes floor by floor instead of bursting into panels.
-    LAYOUT["debris"] = {"scatter": 0.5, "tumble": 128, "splitOnImpact": 3, "maxBodies": 4096}
+    LAYOUT["debris"] = {"scatter": 0.5, "tumble": 128, "splitOnImpact": 3, "maxBodies": 16384}
 
 CAMERAS = [
     {"name": "Street", "eye": [-7.0, 1.7, 15.8], "target": [0.5, 10.5, -3.0], "fovYDegrees": 72},

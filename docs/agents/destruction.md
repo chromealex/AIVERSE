@@ -210,7 +210,8 @@ cosmetic debris never enters the hash.
     rounds per tick): the weak joint next to a lost support gives first.
   - Debris overhang: a body on top of a box or resting body whose footprint does not reach under its centre gets a
     slide-off speed (4 ticks of gravity) and a tipping spin instead of resting (CPU and GPU twin `kContact`).
-  - FRACTURE budgets raised: `kMaxMembers` 4096 -> 16384, `kMaxBonds` 16384 -> 65536 (split parents still count);
+  - Budgets raised: FRACTURE `kMaxMembers` 4096 -> 16384, `kMaxBonds` 16384 -> 65536 (split parents still count),
+    `kMaxDebrisBodies` 4096 -> 16384 (three columns hit 4096 and the late slabs could not split; 450 ticks take 27 s on CPU);
     frame demo now 6 Voronoi pieces per split, burst of 8 shots per column, `"shootColumns": [i...]` picks columns,
     falling debris crushes only the chunk under its centre (frame layout). One column (index 3): the bay above it
     (column chain, infill on both sides, two slab cells per storey) falls and breaks into ~2600 pieces, the rest of

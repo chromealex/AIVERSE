@@ -49,7 +49,7 @@ namespace aiverse::destruction {
 inline constexpr std::int32_t kMaxDebrisSpeed = 1 << 22;   // 64 m per tick
 inline constexpr std::int32_t kMaxDebrisGround = 1 << 29;  // |groundY| in Q8
 inline constexpr std::int32_t kMaxDebrisHalf = 1 << 24;    // half extent in Q8 (65 km)
-inline constexpr std::uint32_t kMaxDebrisBodies = 4096;
+inline constexpr std::uint32_t kMaxDebrisBodies = 16384;
 inline constexpr std::int32_t kDebrisResting = 1, kDebrisExpired = 2, kDebrisGhost = 4;
 inline constexpr std::int32_t kDebrisSlide = 4;  // overhang: slide-off speed, ticks of gravity
 inline constexpr std::int32_t kDebrisTip = 512;  // overhang: tipping spin, Q14 rad per tick
