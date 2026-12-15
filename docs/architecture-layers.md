@@ -43,7 +43,7 @@ Namespaces, IDs and save formats stay unchanged. Update includes directly. There
 * Simulation owns the HostSystems interface and NativeState values. Registration and module behavior stay with the game host.
 * Include engine/mechanics/world for collision, streaming and region contracts. LocomotionMap lives in mechanics. Its NEREID implementation links through aiverse_world.
 * World owns persistence, snow, cave navigation and physics adapters that need world services. Network replication lives in net/buildings and net/physis.
-* View owns the camera snapshots, texture graph GPU adapter, cave host publication and game presentation wiring. Animation owns pose retargeting. Rendering owns triangle facing.
+* View owns the camera snapshots and texture graph GPU adapter. Game presentation wiring and the Caverns planet adapters live under engine/view/game because they consume GameView. Animation owns pose retargeting. Rendering owns triangle facing.
 
 ## Debt in the allowlist
 
