@@ -4,6 +4,7 @@
   "owner": "agents",
   "changed_paths": [
     ".github/workflows/perf-regress.yml",
+    ".github/workflows/pulse-portable.yml",
     "CMakeLists.txt",
     "README.de.md",
     "README.es.md",
@@ -16,14 +17,21 @@
     "README.zh-CN.md",
     "apps/client/ClientLoading.cpp",
     "apps/client/ClientPulse.h",
+    "apps/client/ClientPulseRecovery.h",
     "apps/client/ClientPulseRoute.h",
+    "apps/client/ClientScript.cpp",
     "apps/client/GameClient.cpp",
     "apps/client/GameClient.h",
+    "apps/client/GameClientMatch.cpp",
+    "apps/client/MatchFiles.h",
     "apps/client/main.cpp",
+    "apps/editor/core/MapDoc.cpp",
+    "apps/editor/core/MapDoc.h",
     "apps/editor/core/PulseOps.h",
     "apps/editor/core/Workspace.cpp",
     "apps/studio-native/CMakeLists.txt",
     "apps/studio-native/StudioGameSurface.cpp",
+    "apps/studio-native/StudioPulseMap.h",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-native/tests/StudioSessionTests.cpp",
@@ -31,32 +39,46 @@
     "apps/studio-web/src/locale.ts",
     "apps/studio-web/src/nestedDock.ts",
     "apps/studio-web/src/panels/PulseDiagnostics.tsx",
+    "apps/studio-web/src/panels/PulseProjectPlan.tsx",
     "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
     "apps/studio-web/src/panels/generated/PulseProfilerPanel.css",
     "apps/studio-web/src/panels/generated/PulseProfilerPanel.tsx",
     "apps/studio-web/src/panels/pulse.ts",
+    "apps/studio-web/src/panels/pulseMap.ts",
     "apps/studio-web/src/types.ts",
     "apps/studio-web/src/windowGroups.ts",
     "apps/studio-web/tests/nested-dock.mjs",
     "apps/studio-web/tests/pulse.test.mjs",
     "docs/agent-handoffs/pulse-5.md",
     "docs/agent-handoffs/pulse-analysis.md",
+    "docs/agent-handoffs/pulse-baseline.md",
     "docs/agent-handoffs/pulse-client.md",
     "docs/agent-handoffs/pulse-experiment.md",
+    "docs/agent-handoffs/pulse-gl-mode.md",
+    "docs/agent-handoffs/pulse-guides.md",
     "docs/agent-handoffs/pulse-history-analysis.md",
     "docs/agent-handoffs/pulse-initial.md",
     "docs/agent-handoffs/pulse-integration.md",
+    "docs/agent-handoffs/pulse-match-admission.md",
     "docs/agent-handoffs/pulse-memory.md",
+    "docs/agent-handoffs/pulse-mobile-checks.md",
     "docs/agent-handoffs/pulse-recorder.md",
+    "docs/agent-handoffs/pulse-reproduction.md",
     "docs/agent-handoffs/pulse-route.md",
+    "docs/agent-handoffs/pulse-source.md",
     "docs/agent-handoffs/pulse-studio-economy.md",
     "docs/agent-handoffs/pulse-studio.md",
     "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-15-agents-pulse-replay.json",
     "docs/devlog/entries/2026-12-15-agents-pulse-route.json",
     "docs/devlog/entries/2026-12-15-agents-pulse-studio.json",
     "docs/devlog/entries/2026-12-15-agents-pulse.json",
     "docs/devlog/live/entries/2026-12-15.json",
     "docs/devlog/live/site.json",
+    "docs/devlog/media/2026-12-15-agents-pulse-replay/01.png",
+    "docs/devlog/media/2026-12-15-agents-pulse-replay/02.png",
+    "docs/devlog/media/2026-12-15-agents-pulse-replay/03.png",
+    "docs/devlog/media/2026-12-15-agents-pulse-replay/04.png",
     "docs/devlog/media/2026-12-15-agents-pulse-route/01.jpg",
     "docs/devlog/media/2026-12-15-agents-pulse-route/02.jpg",
     "docs/devlog/media/2026-12-15-agents-pulse-studio/01.png",
@@ -83,43 +105,72 @@
     "docs/handoff/studio-html5/pulse-profiler.md",
     "docs/pulse.md",
     "docs/ru/pulse.md",
+    "engine/assets/ui/lib/meta.lua",
+    "engine/game/Script.cpp",
+    "engine/game/ScriptEngine.cpp",
+    "engine/gfx/metal/GfxMetal.mm",
+    "engine/gfx/vulkan/GfxVulkan.cpp",
+    "engine/platform/ThreadCpuClock.h",
+    "engine/platform/android/PlatformAndroid.cpp",
+    "engine/platform/ios/PlatformIOS.mm",
+    "engine/platform/linux/PlatformLinux.cpp",
+    "engine/platform/macos/PlatformMac.mm",
+    "engine/platform/web/PlatformWeb.cpp",
+    "engine/platform/windows/PlatformWin32.cpp",
+    "engine/pulse/Identity.h",
+    "engine/pulse/LuaScopes.h",
     "engine/pulse/Observations.h",
+    "engine/pulse/PlatformTiming.h",
     "engine/pulse/Recorder.h",
+    "engine/pulse/SourceScopes.h",
+    "engine/sim/Simulation.cpp",
+    "engine/ui/UiLua.cpp",
     "site/docs.json",
     "skills/catalog.json",
     "skills/verification/aiverse-pulse/SKILL.md",
     "tests/pulse/client.cpp",
+    "tests/pulse/match.cpp",
     "tests/pulse/pipeline.py",
     "tests/pulse/recorder.cpp",
+    "tests/pulse/recovery.cpp",
     "tests/pulse/route.cpp",
+    "tests/pulse/source.cpp",
     "tests/pulse/test_analysis.py",
+    "tests/pulse/test_baseline.py",
+    "tests/pulse/test_diagnose.py",
     "tests/pulse/test_experiment.py",
+    "tests/pulse/test_overhead.py",
     "tests/pulse/test_regression.py",
+    "tests/pulse/test_reproduce.py",
+    "tests/pulse/test_resolve.py",
     "tests/pulse/test_survey.py",
     "tools/layers/engine_tiers.json",
     "tools/mcp/audit_registry.py",
     "tools/pulse/analyze.py",
+    "tools/pulse/baseline.py",
+    "tools/pulse/diagnose.py",
     "tools/pulse/experiment.py",
     "tools/pulse/overhead.py",
     "tools/pulse/query.py",
     "tools/pulse/regression.py",
+    "tools/pulse/reproduce.py",
+    "tools/pulse/resolve.py",
     "tools/pulse/survey.py",
     "tools/skills/catalog.py"
   ],
   "traits": {
     "editable": false,
-    "simulation": false,
+    "simulation": true,
     "visible": true,
     "runtime": true
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "status": "pass",
+      "note": "5.0.0 branch. Joined Metal frames, ECS and Lua lookup, repeated camera and recorded match checks and crash recovery on Mac.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/agent-handoffs/pulse-integration.md",
-        "docs/evidence/pulse-target-420.json"
+        "docs/evidence/pulse-5-integrated.json"
       ]
     },
     "architecture": {
@@ -131,41 +182,40 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "status": "pass",
+      "note": "Release tests cover scoped source samples, timing, recovery, recorder, client adapter, route and replay file digest checks.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-target-420.json",
+        "docs/evidence/pulse-5-integrated.json",
         "tests/pulse/route.cpp",
-        "docs/agent-handoffs/pulse-integration.md"
+        "docs/agent-handoffs/pulse-source.md"
       ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "status": "pass",
+      "note": "Catalog validated 339 skills. Used the documented workflow for a local project, frame, survey and repeated match.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
+        "docs/evidence/pulse-5-integrated.json",
         "skills/verification/aiverse-pulse/SKILL.md",
-        "docs/agent-handoffs/pulse-integration.md"
+        "docs/agent-handoffs/pulse-guides.md"
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "status": "pass",
+      "note": "All eight read-only operations registered and tested. Real Metal survey, summary, frame and match report verified via standalone MCP.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-target-420.json",
-        "docs/agent-handoffs/pulse-integration.md"
+        "docs/evidence/pulse-5-integrated.json"
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "status": "pass",
+      "note": "Native Studio linked to updated web bundle. Map identity and dirty project checks passed. Real map, trace and ABBA reports exercised through the local test transport.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/agent-handoffs/pulse-studio.md",
-        "docs/agent-handoffs/pulse-integration.md",
-        "docs/evidence/pulse-target-420.json"
+        "docs/evidence/pulse-5-integrated.json",
+        "docs/agent-handoffs/pulse-studio.md"
       ]
     },
     "inspector": {
@@ -174,13 +224,12 @@
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "status": "pass",
+      "note": "Local JSONL and explicit snapshot reports only. A forced client interruption retained 120 readable frames. No new authoritative state.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-target-420.json",
-        "docs/agent-handoffs/pulse-route.md",
-        "docs/agent-handoffs/pulse-integration.md"
+        "docs/evidence/pulse-5-integrated.json",
+        "docs/agent-handoffs/pulse-route.md"
       ]
     },
     "graphs": {
@@ -189,19 +238,22 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "status": "pass",
+      "note": "4,800 Mac Metal frame intervals. Three exceeded the 60 FPS budget, none repeated on four retries each. Twelve callback runs were noisy. Both reference pairs were unstable and rejected.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/agent-handoffs/pulse-integration.md"
+        "docs/evidence/pulse-5-integrated.json",
+        "docs/agent-handoffs/pulse-baseline.md",
+        "docs/evidence/pulse-5-metal.json"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "note": "Mac Metal tested. Hosted Linux and Windows subset and WebAssembly recorder and route passed. iOS simulator checks and mobile cross-compilation only. Hardware Vulkan, isolated GL, physical mobile and browser gameplay validation pending.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/agent-handoffs/pulse-integration.md"
+        "docs/evidence/pulse-5-integrated.json",
+        "docs/agent-handoffs/pulse-mobile-checks.md"
       ]
     },
     "dependencies": {
@@ -213,58 +265,61 @@
       ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "status": "pass",
+      "note": "Recorded a skirmish match with aiverse_headless. Four repeated client runs matched the observed playback ticks, events and camera.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "tests/pulse/pipeline.py"
+        "docs/evidence/pulse-5-integrated.json",
+        "tests/pulse/pipeline.py",
+        "docs/agent-handoffs/pulse-match-admission.md"
       ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "status": "pass",
+      "note": "CLI diagnosis, camera and match reproduction, survey and recovery checked on local recordings. Compiled and ran the C++ guide example.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/agent-handoffs/pulse-integration.md",
+        "docs/evidence/pulse-5-integrated.json",
         "docs/pulse.md"
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "status": "pass",
+      "note": "18 Release and 16 Debug PULSE CTests and hosted matrix on 49138af65d. No merged-tree quick result claimed.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-target-420.json",
-        "docs/agent-handoffs/pulse-integration.md"
+        "docs/evidence/pulse-5-integrated.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Integration log includes the exact revision, measurements, limitations, failures and follow-up.",
+      "note": "Integration stages, observed results and open release checks are recorded for 5.0.0.",
       "evidence": [
-        "docs/agent-handoffs/pulse-integration.md",
-        "docs/evidence/pulse-metal-host.json"
+        "docs/agent-handoffs/pulse-5.md",
+        "docs/evidence/pulse-5-integrated.json"
       ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "status": "pass",
+      "note": "Updated both 5.0.0 guides with checked examples and the local agent workflow.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
+        "docs/evidence/pulse-5-integrated.json",
         "docs/pulse.md",
         "docs/ru/pulse.md",
         "site/docs.json",
-        "docs/agent-handoffs/pulse-integration.md"
+        "docs/agent-handoffs/pulse-guides.md"
       ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "5.0.0 development in progress. Existing measurements cover 4.2.0 only.",
+      "note": "Public roadmap lists five 5.0.0 items in progress. Branch devlog and screenshots prepared. Runtime and guide publication deferred to 5.0.0 integration.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/agent-handoffs/pulse-integration.md",
+        "docs/evidence/pulse-5-integrated.json",
         "docs/devlog/entries/2026-12-15-agents-pulse-studio.json",
-        "docs/devlog/entries/2026-12-15-agents-pulse-route.json"
+        "docs/devlog/entries/2026-12-15-agents-pulse-route.json",
+        "docs/devlog/entries/2026-12-15-agents-pulse-replay.json"
       ]
     }
   },
@@ -290,5 +345,7 @@
       "studio.ops"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/pulse-5-integrated.json"
+  ]
 }
