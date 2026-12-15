@@ -51,3 +51,36 @@ passed separate syntax-only checks with their own cached compilation flags. Stag
 diff whitespace and private-path review clean. No full client link, hardware capture,
 merged-tree gate or push. Next integrate the recorder capacity change, run the focused
 CTests and inspect an actual capture. Add a local source hint resolver for agent use.
+
+## Local source resolver
+
+Stage `a577dded9339dbd472702211a041166f2c6633ca` adds `tools/pulse/resolve.py`
+and `tests/pulse/test_resolve.py` on the same 5.0.0 development branch.
+
+```sh
+python3 -B tools/pulse/resolve.py ecs.movement lua.sim.ce99e529bcd707f3.L26 resource.type.0 \
+  --project demos/client-command-controls --engine .
+```
+
+Local CLI only. The caller selects the game root and optionally the matching engine
+checkout. The command never loads a script, imports a game module, follows a manifest
+path or constructs a path from a diagnostic label. The source walk skips links, hidden
+folders, third-party and build trees. Per root it limits traversal to 32,768 entries,
+16 levels and 64 MiB of file reads. JSON documents are limited to 4 MiB each, individual
+source files to 2 MiB. At most 32 labels and 8 candidates per label. Inspect `limited`
+and the relative paths in `candidates`. A missing candidate is unknown. Refused input
+exits 2 with a generic diagnostic.
+
+Literal C++ registration matches are search hints, including possible matches in
+comments or inactive code. Dynamic names may be absent. Lua hints compare the chunk
+identifier and line range without validating the function or the project revision.
+`resource.type.N` and `type.N` refer to insertion order in a direct rules.json types
+object. Alternate rules paths, includes, designs, abstract or inherited type definitions
+stay unresolved. Confirm revisions and active rule overrides separately.
+
+Mac checks with test scratch space on the configured build volume passed. All four
+unit tests succeeded twice with bytecode cache disabled. The example above returned
+engine/game/GameCore.cpp line 141, engine/game/lua/waves.lua line 26 and rules.json
+line 9 relative to the demo. No truncation. Staged whitespace and path checks clean.
+Next register the Python test in CMake, document the local command and run integration
+on the 5.0.0 development branch. No merge to main or publication.
