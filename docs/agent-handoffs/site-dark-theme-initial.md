@@ -128,3 +128,11 @@ Main sync 4eaf758ed01668a28f331df0237b7029ecca04a3 adds 0a9d123ee21e182fec6bcd09
 The only upstream delta is a comment in platform/android/template/app/src/main/AndroidManifest.xml.
 No C++ or site inputs affected. Strict audit on prior squash 6eebdb89fc6dd2c55311c0460cb1506fcdc10e37
 reported exactly the approved 203. Next confirm this updated tree with the complete Mac tests.
+
+Pre-publication sync 93d12a4c168bdbf28d50514ae74856dc8a9bc780 on 4688a4fa80508a85bbd82b364200ba546cc6eee7.
+Upstream repository cleanup only. No site or compiled code difference. Mac quick
+configured and built with the ECS update, CTest started on c02c32f31ef2e2b3c7b9b1f069545ae8db1b13de.
+The first attempt was interrupted after tool_playtest timed out again. The isolated
+test and tool_playtest in the unfiltered --quick --no-build --ctest-jobs 2 repeat
+passed. Full repeat still running at this checkpoint, not a green Mac gate.
+Site check 289 entries and zero errors. Next verify main and Site publication status.
