@@ -92,3 +92,15 @@ comment reader for parsing only. The original bytes determine identity and line 
 The corrected diagnosis matched game and map documents, found 74 in-budget peers and
 four registrations in engine/game/GameCore.cpp for frame 192. Resolve and diagnose
 passed 5 + 6 tests. Layer check passed. Next complete Studio, MCP and control runs.
+
+### Same-area comparison
+
+4fc9803feea8b3b02af7daa8d1351af3ac8d89c7 updates tools/pulse/diagnose.py, tests/pulse/test_diagnose.py,
+docs/pulse.md, docs/ru/pulse.md and skills/verification/aiverse-pulse/SKILL.md.
+Frame 192 had 74 peers with the CLI default (16), while the panel showed 34 for a cell
+size of 8. The new --cell-size 8 option reproduces the latter group at 120 FPS.
+Six diagnosis tests passed, including a nondefault cell, negative Z and refusal of zero.
+Hosted matrix 49557140838 passed on 0ca7a6a022. Release CTest passed 18/18 before
+this CLI refinement. All eight MCP operations registered. Real survey and frame hashes
+matched across four lanes. The MCP replay report returned the recorded match mode.
+Next repeat the checks and review rendered media before recording the final evidence.
