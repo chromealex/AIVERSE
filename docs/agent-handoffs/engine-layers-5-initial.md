@@ -193,3 +193,12 @@ engine/game/Progression.cpp. The standalone Clang syntax check using
 the aiverse_game compile flags with -Werror=unused-function passed.
 No changes to compiler diagnostics. The layer and runtime flag checks
 and partial compliance audit passed. Next rerun CI and the Mac quick suite.
+
+### 2026-12-15 · Android NDK verification
+
+CI 49611669316 on d7ee2d9ddd713575dd27023bbc466a5de96cb9d7 passed the
+layer job and reached the video encoder in both Android builds. Reproduced
+the unavailable AMediaCodec_getInputFormat call with the real NDK targeting
+arm64 API 26. The API was introduced in 28. Keep the existing minimum SDK
+and packed NV12 fallback. Resolve the optional query on older targets and
+check the undefined symbols in both builds. A device run is still required.

@@ -230,6 +230,7 @@
     "engine/systems/voxelticks/VoxelTicksPersistence.h",
     "engine/vehicles/DurableRaceState.h",
     "engine/vehicles/DurableVehicleComponents.h",
+    "engine/video/android/VideoEncoderAndroid.cpp",
     "engine/view/CameraModelSnapshot.h",
     "engine/view/ModelComposition.h",
     "engine/view/ModelPoseRetarget.h",
