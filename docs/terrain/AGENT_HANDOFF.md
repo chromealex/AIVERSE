@@ -4507,3 +4507,9 @@ private `std::map` cell buckets: they build a SPATIUM `lib::algorithms::SortedCe
 cells) and per-bucket (128) budgets, the canopy keeps its 2048-crown saturation rule (first crowns in
 entry order) and the shore index takes the maximum shield. Parity against verbatim legacy copies:
 `tests/libraries/spatium_migrations.cpp` (CTest `spatium_migrations`). See the SPATIUM stage 42 handoff.
+
+## 5.0 seasonal cover verification
+
+Verify the PHYSIS external snow and ice writer across a native save/load and the next tick.
+Compare Metal readbacks of one map before snow, after snow, after ice and after thaw.
+NEREID water rise is derived by the host. A native fixture does not establish web demo acceptance.
