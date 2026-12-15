@@ -9,7 +9,7 @@
 #include "engine/render/splat/SplatAspl.h"
 #include "engine/render/splat/SplatImport.h"
 #include "engine/render/splat/SplatPreview.h"
-#include "engine/render/splat/SplatProxy.h"
+#include "engine/render/splat/SplatProxyScene.h"
 #include "engine/render/splat/SplatLight.h"
 #include "engine/render/splat/SplatSceneDocument.h"
 
@@ -231,9 +231,9 @@ void registerSplatOps(Workspace& ws) {
 
     ws.registerOp({"splat_proxy",
         "Bake the proxy surface of a splat scan: a top-surface height grid (cell metres, object space of the scan) from "
-        "opaque splats, floaters dropped, written as a blocky OBJ mesh ('out', relative to the game) for collision, "
+        "opaque splats, floaters dropped. Write .obj or a new .proxy.json (static physics::Scene mesh) for collision, "
         "navigation and placement. Returns grid size, filled cells, height range and triangle count.",
-        Json::parse(R"({"properties": {"path": {"type": "string"}, "out": {"type": "string", "description": "e.g. scans/garden_proxy.obj"},
+        Json::parse(R"({"properties": {"path": {"type": "string"}, "out": {"type": "string", "description": "e.g. scans/garden_proxy.obj or scans/garden.proxy.json"},
             "cell": {"type": "number", "minimum": 0.01, "maximum": 10}, "minOpacity": {"type": "number", "minimum": 0, "maximum": 1},
             "minSplats": {"type": "integer", "minimum": 1, "maximum": 1000}}, "required": ["path"]})"),
         [&ws](const Json& p) {
@@ -244,6 +244,9 @@ void registerSplatOps(Workspace& ws) {
             if (p.has("minSplats")) pp.minSplats = uint32_t(std::clamp<int64_t>(p.getInt("minSplats"), 1, 1000));
             sp::SplatProxyGrid g;
             if (!sp::buildSplatProxy(r.cloud, pp, g)) throw std::runtime_error("the scan is empty or the grid is too fine (more than 4M cells)");
+            const bool scene = p.getStr("out").ends_with(".proxy.json");
+            if (scene && g.filledCells() > 65536 / 4)
+                throw std::runtime_error("scan proxy exceeds the static mesh limit, increase cell size");
             const sp::SplatProxyMesh m = sp::splatProxyMesh(g);
             float lo = 1e30f, hi = -1e30f;
             for (uint32_t z = 0; z < g.nz; ++z)
@@ -258,7 +261,28 @@ void registerSplatOps(Workspace& ws) {
             o.set("triangles", Json::number(int64_t(m.indices.size() / 3)));
             if (p.has("out")) {
                 const fs::path out = resolveIn(ws, p.getStr("out"));
-                if (lowerExt(out) != ".obj") throw std::runtime_error("out must be a .obj file");
+                if (scene) {
+                    const std::string data = sp::splatProxyScene(m).dump(-1);
+                    const auto root = fs::path(ws.project.dir.empty() ? ws.engineDir : ws.project.dir);
+                    const auto rel = fs::relative(out.parent_path(), root);
+                    if (rel.empty() || *rel.begin() == "..") throw std::runtime_error("out must stay inside the project");
+                    fs::create_directories(out.parent_path());
+#ifdef _WIN32
+                    FILE* file = _wfopen(out.c_str(), L"wbx");
+#else
+                    FILE* file = std::fopen(out.c_str(), "wbx");
+#endif
+                    if (!file) throw std::runtime_error("cannot create proxy file (choose an unused name)");
+                    const size_t written = std::fwrite(data.data(), 1, data.size(), file);
+                    if (std::fclose(file) != 0 || written != data.size()) {
+                        std::error_code ec;
+                        fs::remove(out, ec);
+                        throw std::runtime_error("cannot write proxy file");
+                    }
+                    o.set("out", Json::string(p.getStr("out")));
+                    return o;
+                }
+                if (lowerExt(out) != ".obj") throw std::runtime_error("out must be .obj or .proxy.json");
                 fs::create_directories(out.parent_path());
                 std::ofstream f(out, std::ios::trunc);
                 f << "# splat proxy of " << p.getStr("path") << " (AIVERSE splat_proxy, cell " << g.cell << " m)\n";

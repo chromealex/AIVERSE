@@ -254,8 +254,43 @@ splat adds its colour (sRGB approximated by gamma 2) over its opacity-weighted s
 beyond the full sphere are normalised; occlusion between splats is ignored. GPU twin `GpuSplatLight.h`
 (`render.splat_light`, 4096 strided lanes summed on the host in the same order). MCP `splat_light {"path", "at"}`.
 
-Still open in G6: shadows of meshes on the scan, and wiring the results in: the proxy into physics/navigation
-(today data and an OBJ the game can load as a collision model), the probe into the renderer's ambient.
+### Static collision and navigation (G6c)
+
+In Studio **Scans**, choose the cell size and **Bake collision and navigation**.
+The file beside the scan ends in `.proxy.json`. To choose another name use
+`splat_proxy {"path":"scans/garden.aspl","cell":0.25,"out":"scans/garden.proxy.json"}`.
+This mode requires a new file to avoid overwriting existing project JSON.
+`splatProxyScene(splatProxyMesh(grid))` in `SplatProxyScene.h` writes one
+static mesh in scan space. Increase the cell size for assets above the Scene
+limit of 65,536 vertices or 131,072 triangles. Check the heights and holes,
+especially under tree canopies. This is a top surface and cannot represent
+stacked floors. Use a collision asset authored separately for those.
+
+Load the same saved bytes for both consumers. The host supplies the
+generation bounds, cell size and agent dimensions in `nav::GenConfig cfg`.
+Use `engine/nav/StaticMeshScene.h` and, with optional AIVERSE::physics,
+`engine/physics/Scene.h`.
+
+```cpp
+auto doc = Json::parse(bytes);
+auto geometry = nav::staticMeshSceneTriangles(doc);
+nav::NavMeshBuilder navmesh;
+std::string error;
+if (!navmesh.build(cfg, geometry, {}, &error)) throw JsonError(error);
+auto collision = physics::Scene::staticCopy(doc);
+```
+
+The NAV reader accepts one static mesh with baked coordinates. Place the
+scan at identity or bake the same transform into its collision coordinates.
+Loading the geometry, mapping bodies to entities and stepping physics remain
+explicit host actions. Never regenerate collision per frame or from live GPU
+state. Only asset I/O is exempt in render.splat_proxy_scene and
+nav.static_mesh_scene. Projection, proxy scatter and navigation generation
+use the existing twin implementations. See `tests/render/splat_proxy_scene.cpp`
+for navigation across a gap, ray queries and contact with a falling sphere.
+
+Still open in G6: shadows of meshes on the scan, automatically aligning proxy
+instances with placed scans and applying the probe to renderer ambient light.
 
 ## Tests
 

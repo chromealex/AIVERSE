@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Splat scan operations end to end through the native MCP server (headless Workspace, docs/splats.md stage G5):
-splat_list, splat_info, splat_convert to .aspl, splat_proxy (OBJ), splat_light, splat_preview (base64 PNG and file), splat_place (new object and an
+splat_list, splat_info, splat_convert to .aspl, splat_proxy (OBJ and static scene), splat_light, splat_preview (base64 PNG and file), splat_place (new object and an
 existing one, other components kept), the saved map carrying components.SplatScene, and refusals.
 
 Usage: splat_ops.py <aiversemcp>"""
@@ -56,10 +56,13 @@ with tempfile.TemporaryDirectory() as tmp:
         ("splat_proxy", {"path": "scans/garden.aspl", "cell": 0.25, "out": "scans/garden_proxy.obj"}),
         ("splat_proxy", {"path": "scans/garden.aspl", "out": "scans/garden_proxy.txt"}),
         ("splat_light", {"path": "scans/garden.aspl", "at": [2.5, 1.0, 0.0]}),
+        ("splat_proxy", {"path": "scans/garden.aspl", "out": "scans/garden.proxy.json"}),
+        ("splat_proxy", {"path": "scans/garden.aspl", "cell": 1, "out": "scans/garden.proxy.json"}),
+        ("splat_proxy", {"path": "scans/garden.aspl", "out": "game.json"}),
     ]
     out = workspace_stdio.run(mcp, project, edits)
     (listed, info, conv, info2, preview, prevfile, placed, _upd, placed2,
-     outside, badext, mesh, missing, badscale, saved, proxy, badproxy, light) = out
+     outside, badext, mesh, missing, badscale, saved, proxy, badproxy, light, baked, duplicate, reserved) = out
     paths = sorted((s["path"], s["format"]) for s in listed.get("scans", []))
     check(paths == [("scans/garden.aspl", "aspl")], f"list {paths}")
     check(info.get("format") == "aspl" and info.get("splats") == 40000 and info.get("chunks") == 157 and
@@ -88,7 +91,13 @@ with tempfile.TemporaryDirectory() as tmp:
     obj = project / "scans" / "garden_proxy.obj"
     lines = obj.read_text().splitlines() if obj.exists() else []
     check(sum(l.startswith("f ") for l in lines) == proxy.get("triangles"), "proxy OBJ faces")
-    check("failure" in badproxy, "non-OBJ proxy output refused")
+    check("failure" in badproxy and "failure" in reserved, "unrelated proxy output refused")
+    check("failure" in duplicate, "existing bake preserved")
+    check(baked.get("out") == "scans/garden.proxy.json", "static scene path")
+    [body] = json.loads((project / "scans" / "garden.proxy.json").read_text())["bodies"]
+    check(body["motion"] == "static" and body["shape"] == "mesh" and body["id"] == "scan", "static scene body")
+    check(len(body["indices"]) == proxy.get("triangles") * 3 and
+          max(body["indices"]) < len(body["vertices"]) <= 65536, "collision mesh matches OBJ")
     # a point above green moss: green-dominant light, more from below (ground) than from above
     co, dn, up = light.get("coeffs", []), light.get("irradiance_down", [0, 0, 0]), light.get("irradiance_up", [0, 0, 0])
     check(len(co) == 12 and co[1] > co[0] and co[1] > co[2] and dn[1] > up[1], f"light {light}")

@@ -17,7 +17,7 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `a
 | Ship a scan | convert to `.aspl` (`SplatAspl.h`, CLI `tools/splat/splatconv.cpp`, MCP `splat_convert`): chunked draw order, quantized, zstd; 5-10x smaller than PLY |
 | Draw in your own renderer loop | `SplatRenderer` (`SplatRenderer.h`): `init(device)`, `upload(instance, cloud, false, &chunks)`, then `drawSplats(renderer3D, sr, instance, model)` (`SplatRenderer3D.h`) after `beginScene`, before `render` |
 | ECS component in code | `SplatScene` (`SplatComponents.h`, schema `aiverse.splat.scene` v1, integers: mm, milli-degrees, permille) + `splatSceneLocal(s)` for the local transform |
-| Ground / collision / placement on a scan | proxy surface `buildSplatProxy(cloud, params, grid)` + `grid.heightAt(x, z, y)` and `splatProxyMesh(grid)` (`SplatProxy.h`; GPU twin `GpuSplatProxy.h` for big scans), MCP `splat_proxy` (OBJ) |
+| Ground / collision / placement on a scan | proxy surface `buildSplatProxy(cloud, params, grid)` + `grid.heightAt(x, z, y)` and `splatProxyMesh(grid)` (`SplatProxy.h`; GPU twin `GpuSplatProxy.h` for big scans), MCP `splat_proxy` (OBJ or .proxy.json) |
 | Ambient light for models inside a scan | `splatLightProbeCpu(cloud, at)` (`SplatLight.h`, L1 SH in the baked-probe layout; twin `GpuSplatLight.h`), MCP `splat_light` |
 | Scan hides what is drawn after it (fog, SSAO, overlays) | on by default: `SplatRenderer::setDepthAlphaCut(0.5)`; 0 turns it off |
 | A picture of a scan on the CPU (thumbnails, agent look) | `renderSplatPreviewCpu(cloud, view)` (`SplatPreview.h`), MCP `splat_preview` |
@@ -42,9 +42,10 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `a
 - `splat_convert {"path", "out": "scans/x.aspl", "max_sh", "compress"}` - write .aspl.
 - `splat_preview {"path", "yaw", "pitch", "distance", "width", "height", "out"?}` - CPU picture (base64 PNG or file).
 - `splat_proxy {"path", "cell", "minOpacity", "minSplats", "out": "scans/x_proxy.obj"}` - bake the proxy surface.
+  Use a new `scans/x.proxy.json` for one static mesh. Load with `physics::Scene::staticCopy` and `nav::staticMeshSceneTriangles` → `nav::NavMeshBuilder::build`. Use matching scan coordinates, inspect gaps and overhangs, and increase cell size if the vertex limit is reached.
 - `splat_light {"path", "at": [x, y, z]}` - L1 SH irradiance the scan gives a point (12 floats, up / down).
 - `splat_place {"path", "type", "x", "z"}` or `{"path", "id"|"index"}` - object with `components.SplatScene`.
 
 ## Studio
 
-Window **Scans** (Look workspace): file list, contents, orbit preview, Convert to .aspl, Place on the map.
+Window **Scans** (Look workspace): file list, contents, orbit preview, Convert to .aspl, Bake collision and navigation, Place on the map.

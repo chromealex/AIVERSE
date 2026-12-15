@@ -27,6 +27,8 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
   const [path, setPath] = useState('');
   const [info, setInfo] = useState<Info | null>(null);
   const [picture, setPicture] = useState<Picture | null>(null);
+  const [cell, setCell] = useState(0.25);
+  const [baking, setBaking] = useState(false);
   const [yaw, setYaw] = useState(30);
   const [pitch, setPitch] = useState(20);
   const [type, setType] = useState('');
@@ -81,6 +83,19 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
     } catch (e) { setError(message(e)); }
   }
 
+  async function bake() {
+    if (!path || baking) return;
+    const out = path + '.proxy.json';
+    setBaking(true);
+    setError('');
+    setNote('');
+    try {
+      const r = await op(projectPath, 'splat_proxy', { path, cell, out });
+      setNote(`Saved ${r.out} with ${r.triangles.toLocaleString()} triangles in scan coordinates`);
+    } catch (e) { setError(message(e)); }
+    finally { setBaking(false); }
+  }
+
   async function place() {
     if (!path || !type) return;
     try {
@@ -115,6 +130,13 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
       <input className="spl__orbit" type="range" min={-180} max={180} value={yaw} aria-label="Turn" onChange={e => setYaw(Number(e.target.value))}/>
       <input className="spl__orbit" type="range" min={-80} max={80} value={pitch} aria-label="Tilt" onChange={e => setPitch(Number(e.target.value))}/>
       <StudioButton onClick={() => void convert()} disabled={info.format === 'aspl'}><PackageCheck size={14}/> Convert to .aspl</StudioButton>
+    </div>}
+    {info && <div className="spl__row">
+      <label className="spl__file">Proxy cell (m)<input className="spl__num" type="number" step={0.05} min={0.01} max={10}
+        value={cell} onChange={e => setCell(Number(e.target.value))}/></label>
+      <StudioButton disabled={baking || cell < 0.01 || cell > 10} onClick={() => void bake()}>
+        {baking ? 'Baking…' : 'Bake collision and navigation'}
+      </StudioButton>
     </div>}
     {info && <div className="spl__row">
       <label className="spl__file">Object type<StudioSelect value={type} onChange={e => setType(e.target.value)} disabled={!types.length}>
