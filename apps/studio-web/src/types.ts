@@ -1556,3 +1556,40 @@ export interface StudioTimeSeries {
     readings: Array<{ raw: string; recorded: boolean } | null>;
   }>;
 }
+
+// Read-only PULSE reports returned by the existing studio.op Workspace bridge.
+export type PulseOp = 'pulse_summary' | 'pulse_frame' | 'pulse_compare';
+export interface PulseMetrics {
+  frames: number; overBudget: number; lostMs: number; worstFrame: number;
+  p50Ms: number; p95Ms: number; p99Ms: number; peakMs: number;
+  gpuSamples: number; gpuP95Ms: number | null;
+}
+export interface PulseLocation extends PulseMetrics {
+  region: string | null; cell: [number, number, number] | null; yawDeg: number | null;
+}
+export interface PulseSituation extends PulseMetrics { events: string[]; match: 'exact' | 'contains' }
+export interface PulseFrame {
+  f: number; ms: number; body?: number; trigger?: string;
+  ctx: { region?: string; events?: string[]; eye?: [number, number, number]; yaw?: number; tick?: number };
+  s: Record<string, number>; scopeCount: number;
+  gpu: {ms: number; p: Record<string, number>; passCount: number} | null;
+}
+export interface PulseContrast {
+  inBudgetPeers: number;
+  increases: {domain: 'host' | 'gpu'; label: string; referenceP50Ms: number; samples: number; deltaMs: number}[];
+}
+interface PulseReport {
+  schema: 1; snapshotOnly: true; captureSha256: string; budgetMs: number; cellSize: number; summary: PulseMetrics;
+  coverage: { positionedFrames: number; eventContextFrames: number; triggerFrames: number[] };
+}
+export interface PulseSummary extends PulseReport {
+  view: 'summary'; hotspots: PulseLocation[]; situations: PulseSituation[];
+  coverage: PulseReport['coverage'] & { locationGroups: number; situationGroups: number };
+  worst: PulseFrame; contrast: PulseContrast;
+}
+export interface PulseDetail extends PulseReport { view: 'frame'; frame: PulseFrame; contrast: PulseContrast }
+export interface PulseComparison extends PulseReport {
+  view: 'compare'; baselineSha256: string;
+  compare: {baseline: PulseMetrics; deltaP95Ms: number; deltaPeakMs: number; deltaGpuP95Ms: number | null;
+    sameObservedMix: boolean; sameObservedRoute?: boolean | null};
+}
