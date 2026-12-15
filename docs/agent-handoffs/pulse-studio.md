@@ -48,3 +48,33 @@ Headless Playwright Chromium with a transport fixture and actual query.py output
 callback, 6.90 ms p50 over 77 peers and +14.14 ms. Inspected both English and Russian
 980×850 captures, narrow frame view had no horizontal overflow at 240px.
 Native Studio and CI NOT RUN here. Next verify native bridge and repeat on the integrated branch.
+
+## Timeline and operator reports · 2026-12-15
+
+Owner agents, feature/aiv20261215_pulse_recorder, 7ad98520f0ae249a66426421f6b2b7ff775582fd.
+Changed apps/studio-web/src/locale.ts, src/types.ts, src/panels/pulse.ts,
+src/panels/PulseDiagnostics.tsx, src/panels/generated/PulseProfilerPanel.tsx and .css,
+and tests/pulse.test.mjs within that package.
+
+In PULSE → Capture → Timeline, choose a bar and inspect the slowest frame in the
+interval. Frame time, GPU time and process memory can peak on separate frames.
+The Resources tab shows associations, streaming gauges and sampled memory. Retained
+frames have drill-downs. Full session windows may cover evicted frames. The Frame tab
+shows available endFrame and next entry intervals, without attributing their causes.
+
+Map survey and Experiment request pulse_survey_report and pulse_experiment_report
+via studio.op with expectedProject and empty params. Each displays an independent
+operator snapshot, including when a capture is unavailable. Use AIVERSE_PULSE_SURVEY
+or AIVERSE_PULSE_EXPERIMENT before launching Studio. Only a lane whose captureSha256
+matches the open capture can request a frame. Frame replies still require exact
+capture and frame identity. ABBA shows two paired deltas and repeat drift. The
+panel never launches the game, follows filenames or changes simulation, controls,
+project, save or layout state. No new input bindings or shared UI components.
+
+Tests written for interval and resource navigation, absent values, byte formatting,
+survey identity and ABBA ordering. User requested testing after integration into
+main. No builds, tests, native QA or screenshots run for this stage. Next, after
+main integration, run npm run typecheck, npm run test:web and npm run build with
+external output, check both panel widths, actual CLI reports, changed captures,
+native Studio and the integrated quick gate. Earlier validation covers earlier
+stages only.
