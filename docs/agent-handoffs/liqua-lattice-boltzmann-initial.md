@@ -39,3 +39,10 @@ device selection, interactive visualization or map object yet. Roadmap remains i
 Shared catalog, MCP preview, documentation and tests now also cover FLIP.
 The F13 CTest, Metal, GLSL and MCP cases were rerun in `docs/evidence/liqua-flip-f14-mac.json`.
 The original F13 report remains in history. Live Studio still pending.
+
+### 2026-12-16 · F15 · fc69e5cc1f1884009ee8caa4b3433fe097b2decb
+
+Native `apps/studio-native/tests/StudioLiquaTests.cpp` verified the Liquids panel
+advertises read-only lattice preview and repeated real probes before and after
+a map save/reopen, with stable results and unchanged revision. See `docs/evidence/liqua-studio-f15-mac.json`.
+The full GUI and non-Metal device suites were not run.

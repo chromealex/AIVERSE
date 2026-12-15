@@ -196,3 +196,9 @@ The host selects `flipSubstep` for ordinary `liqua.volume` v3. No new schema.
 Use the same selection when restoring. `tests/fluid/liqua_flip_test.cpp`
 confirmed rehydration and eight ticks with matching checksums, and recovery
 from rejection in the second substep. See `docs/evidence/liqua-flip-f14-mac.json`.
+
+### 2026-12-16 · LIQUA F15 · fc69e5cc1f1884009ee8caa4b3433fe097b2decb
+
+`engine/fluid/LiquaInstall.h` registers v4 and explicit v1–3 migrations.
+`liqua_flip` confirmed legacy PBF migration, selected FLIP continuation,
+rollback on refusal and recovery. No scratch in the archive. See `docs/evidence/liqua-studio-f15-mac.json`.

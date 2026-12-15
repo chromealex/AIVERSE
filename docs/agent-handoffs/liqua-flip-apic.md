@@ -44,3 +44,26 @@ Resynced main 5e16bb0805 in 5c1760faf06726f8dc265746e78298e06528a288.
 No newer solver branch found. Persist the solver in maps and simulation saves,
 keep legacy volumes on PBF and verify FLIP and lattice preview in a native
 StudioSession workflow including undo, redo, save and reopen. Tests pending.
+
+### F15 · 2026-12-16 · claude/project-thread-tf8bqe
+
+Plan 0e75b23afd0b990254502faf2095a6a356813004. Implementation fc69e5cc1f1884009ee8caa4b3433fe097b2decb.
+The paths are recorded in `docs/features/liqua-flip-apic.json`.
+`engine/fluid/LiquaData.h` reads and writes `volume.solver`. `LiquaEcs.h` and
+`LiquaInstall.h` register `liqua.volume` v4 and retain v1–3 PBF migration readers.
+An authored FLIP batch with unsupported live state pauses and rolls back until
+the host removes the incompatible input. An incompatible preview returns an error.
+Old maps continue using PBF. The selection in a preview does not rewrite a map.
+
+- `apps/studio-native/tests/StudioLiquaTests.cpp` executed in a real StudioSession
+  compiled from this checkout. Linked selected translation units against the same
+  compatible dependencies as the standalone MCP build. The separate CTest target
+  `studio_liqua_session` was added. The full Studio application was not built.
+  Verified schema, read-only lattice probe, validation, FLIP write and inspection,
+  undo, redo, save, reopen, unchanged selection after preview override and hashes.
+- `tests/liqua_mcp.py` verified the same solver selection and a fresh server after
+  save. `liqua_flip` exercised v3 migration, v4 continuation, refused batch retry
+  and scene selection. Five focused CTests, narrow Metal runs, GLSL compilation
+  and static checks in `docs/evidence/liqua-studio-f15-mac.json`. Logs in `docs/evidence/liqua-studio-f15-mac.log.txt`.
+- No web UI changes, visual capture, full Mac gate or CI. Device coverage for
+  Vulkan and GLES still pending. APIC and GPU host scheduling remain separate.

@@ -11,8 +11,11 @@
     "docs/agents/feature-policy.json",
     "docs/agents/liqua.md",
     "docs/devlog/systems.json",
+    "docs/editor-unification-handoff.md",
     "docs/evidence/liqua-flip-f14-mac.json",
     "docs/evidence/liqua-flip-f14-mac.log.txt",
+    "docs/evidence/liqua-studio-f15-mac.json",
+    "docs/evidence/liqua-studio-f15-mac.log.txt",
     "docs/features/liqua-flip-apic.json",
     "docs/liqua.md",
     "engine/compute/ComputeTwinCatalog.h",
@@ -36,22 +39,24 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "F15 saved solver selection and native round trip in progress.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bounded FLIP with persisted solver selection. APIC pending.",
+      "evidence": [
+        "docs/evidence/liqua-studio-f15-mac.json"
+      ]
     },
     "architecture": {
       "status": "pass",
       "note": "No new ECS or numeric mode debt. Layer check found zero inversions.",
       "evidence": [
-        "docs/evidence/liqua-flip-f14-mac.json"
+        "docs/evidence/liqua-studio-f15-mac.json"
       ]
     },
     "native_api": {
       "status": "pass",
       "note": "Both scalar modes and existing LiquaSubstep hook exercised in liqua_flip.",
       "evidence": [
-        "docs/evidence/liqua-flip-f14-mac.json"
+        "docs/evidence/liqua-studio-f15-mac.json"
       ]
     },
     "skill": {
@@ -59,30 +64,37 @@
       "note": "Updated aiverse-liqua. Catalog and strict audit passed.",
       "evidence": [
         "skills/world/aiverse-liqua/SKILL.md",
-        "docs/evidence/liqua-flip-f14-mac.json"
+        "docs/evidence/liqua-studio-f15-mac.json"
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "F15 saved solver selection and native round trip in progress.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native MCP set, history, save, reload, preview override, invalid input and registry passed.",
+      "evidence": [
+        "docs/evidence/liqua-studio-f15-mac.json"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Existing Liquids panel and studio.op registered. Live desktop round trip pending.",
+      "status": "pass",
+      "note": "Native StudioSession dispatch through the existing Liquids panel. Schema, read-only D3Q19 probe, FLIP set/get, undo, redo, save and reopen passed. No GUI capture.",
       "evidence": [
-        "apps/editor/core/LiquaOps.cpp"
+        "apps/studio-native/tests/StudioLiquaTests.cpp",
+        "docs/evidence/liqua-studio-f15-mac.json"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "F15 saved solver selection and native round trip in progress.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified Liquids panel volume inspection through native liqua_get before and after save/reopen.",
+      "evidence": [
+        "docs/evidence/liqua-studio-f15-mac.json"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "F15 saved solver selection and native round trip in progress.",
-      "evidence": []
+      "status": "pass",
+      "note": "v3 PBF migration, v4 FLIP continuation, refusal recovery, scene and Studio save/reopen passed.",
+      "evidence": [
+        "docs/evidence/liqua-studio-f15-mac.json"
+      ]
     },
     "graphs": {
       "status": "not_applicable",
@@ -91,30 +103,30 @@
     },
     "performance": {
       "status": "pass",
-      "note": "CPU FLIP fixture including two 60-step runs and save/load checks took 0.11 s with 3964928 bytes peak RSS. No full-game benchmark.",
+      "note": "Combined test report records elapsed time and peak RSS for the narrow FLIP test. No full-game benchmark.",
       "evidence": [
-        "docs/evidence/liqua-flip-f14-mac.json"
+        "docs/evidence/liqua-studio-f15-mac.json"
       ]
     },
     "platforms": {
       "status": "pass",
       "note": "Mac CPU and Metal passed. Vulkan and GLES compile only. Device coverage pending.",
       "evidence": [
-        "docs/evidence/liqua-flip-f14-mac.json"
+        "docs/evidence/liqua-studio-f15-mac.json"
       ]
     },
     "dependencies": {
       "status": "pass",
       "note": "Shared compute twin catalog and layer checks passed with no new dependencies.",
       "evidence": [
-        "docs/evidence/liqua-flip-f14-mac.json"
+        "docs/evidence/liqua-studio-f15-mac.json"
       ]
     },
     "headless": {
       "status": "pass",
       "note": "CPU and standalone MCP preview worked without a map edit or renderer.",
       "evidence": [
-        "docs/evidence/liqua-flip-f14-mac.json"
+        "docs/evidence/liqua-studio-f15-mac.json"
       ]
     },
     "examples": {
@@ -123,13 +135,15 @@
       "evidence": [
         "docs/liqua.md",
         "tests/liqua_mcp.py",
-        "docs/evidence/liqua-flip-f14-mac.json"
+        "docs/evidence/liqua-studio-f15-mac.json"
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "F15 saved solver selection and native round trip in progress.",
-      "evidence": []
+      "status": "pass",
+      "note": "Five focused CTests, native StudioSession, standalone MCP, Metal in both modes, GLSL compilation and static audits.",
+      "evidence": [
+        "docs/evidence/liqua-studio-f15-mac.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -157,7 +171,10 @@
       "aiverse-liqua"
     ],
     "mcp_tools": [
-      "liqua_preview"
+      "liqua_preview",
+      "liqua_set",
+      "liqua_get",
+      "liqua_list"
     ],
     "studio_panels": [
       "liqua"
@@ -167,6 +184,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/liqua-flip-f14-mac.json"
+    "docs/evidence/liqua-studio-f15-mac.json"
   ]
 }
