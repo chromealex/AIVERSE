@@ -22,15 +22,58 @@
 <link rel="alternate icon" href="../favicon.ico">
 <link rel="apple-touch-icon" href="../apple-touch-icon.png">
 <meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="../style.css?v=3b985da932">
+<link rel="stylesheet" href="../style.css?v=b112af364e">
 </head>
 <body>
 <header class="top">
 <nav class="wrap" aria-label="主菜单">
-<a class="brand" href="./"><img src="../favicon.svg" width="34" height="32" alt=""><img class="wordmark" src="../brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><img class="wordmark" src="../brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
 <div class="menu">
 <a href="./#systems" data-nav="systems">系统</a>
 <a href="./#genres" data-nav="genres">类型</a>
@@ -41,8 +84,21 @@
 <a href="devlog.html" data-nav="devlog">开发日志</a>
 <a href="docs.html" data-nav="docs">文档</a>
 </div>
+<div class="top-tools">
+<label class="theme-picker" title="主题">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="主题">
+<option value="system">跟随系统</option>
+<option value="light">浅色</option>
+<option value="dark">深色</option>
+</select>
+</label>
 <details class="lang-menu"><summary aria-label="语言"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>ZH</span></summary><ul><li><a href="../index.html" hreflang="en" lang="en">English</a></li><li><a href="../ru/index.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="../zh-CN/index.html" hreflang="zh-CN" lang="zh-CN" aria-current="true">简体中文</a></li><li><a href="../ja/index.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="../ko/index.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="../es/index.html" hreflang="es" lang="es">Español</a></li><li><a href="../pt-BR/index.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="../de/index.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="../fr/index.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
 <a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
 </nav>
 </header>
 
@@ -297,7 +353,8 @@
 <div class="foot-cols">
 <div><span>引擎</span><a href="./#pillars">功能</a><a href="./#genres">类型</a><a href="./#templates">模板</a><a href="catalog.html">资源目录</a><a href="brand.html">品牌指南</a></div>
 <div><span>开发者</span><a href="docs.html">文档</a><a href="devlog.html">开发日志</a><a href="roadmap.html">路线图</a><a href="releases.html">版本发布</a></div>
-<div><span>社区</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a><a href="https://t.me/aiverseengine">Telegram</a></div>
+<div><span>社区</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
 </div>
 <small id="generated">AIVERSE，MIT 许可证</small>
 </div>
@@ -310,5 +367,5 @@ var secs=map.map(function(m){return [document.getElementById(m[0]),m[1]];}).filt
 function spy(){var y=innerHeight*.35,cur=null;secs.forEach(function(m){var r=m[0].getBoundingClientRect();if(r.top<=y&&r.bottom>y)cur=m[1];});
 Object.keys(links).forEach(function(k){if(k===cur)links[k].setAttribute('aria-current','page');else if(links[k].getAttribute('aria-current')==='page')links[k].removeAttribute('aria-current');});}
 addEventListener('scroll',spy,{passive:true});addEventListener('resize',spy);addEventListener('hashchange',function(){setTimeout(spy,50);});spy();})();
-</script><script>window.AIV_LIVE={"lang": "zh-CN", "base": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/docs/devlog/live/", "raw": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/", "blob": "https://github.com/chromealex/AIVERSE/blob/main", "hash": {"site.json": "073de8adeb678253c38a9aa146359de01e5cb19feb5389cc77de14f9c3fbadb0"}, "T": {"months": ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"], "dateFmt": "{y}年{m}月{d}日", "noTarget": "未定日期", "stDone": "已完成", "stProgress": "进行中", "stPlanned": "计划中", "navRoadmap": "路线图", "lnTitle": "各系统当前进展", "lnLead": "每条线是一个系统，站点是其计划中的条目。点击某条线可查看详细路线图。", "lnDone": "已完成", "lnAhead": "待完成", "lnAll": "完整路线图", "rmNow": "现在", "rmProgress": "已完成 {d}/{n}", "rmAll": "全部系统", "rmEyebrow": "路线图", "rmTitle": "引擎的前进方向", "rmLead": "所有系统和功能集中在一处：哪些已完成、何时完成，哪些正在进行，哪些在计划中。日期只由团队设定；没有日期的地方会注明。", "rmSystems": "个系统", "rmItems": "项", "rmFilter": "系统", "nnMore": "另有 {n} 项", "nnLast": "最新", "nnDone": "已完成", "nnNext": "下一步", "nnSystem": "系统", "relNextTitle": "下一个版本", "relNextTitleV": "下一个版本：{v}", "relNextLead": "{v}（{d}）之后的开发日志阶段。它们正在进行或已进入 main，但尚未打标签。", "relNextEmpty": "自上次发布以来没有新的开发日志条目。", "relNextAll": "全部 {n} 条都在开发日志中 →", "relPlanTitle": "计划内容", "relMainTitle": "已在 main 中", "relLaterTitleV": "之后：{v}", "relLaterEmpty": "内容仍在确定中。", "targetVer": "版本 {v}"}};</script><script src="../live.js?v=36261d5b9f"></script><script src="../demo-player.js?v=006c0bed54" defer></script></body>
+</script><script>window.AIV_LIVE={"lang": "zh-CN", "base": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/docs/devlog/live/", "raw": "https://raw.githubusercontent.com/chromealex/AIVERSE/main/", "blob": "https://github.com/chromealex/AIVERSE/blob/main", "hash": {"site.json": "a0ce326892afc4f4f682319e65a3a87fdb883a2c3569990dab3bb79968caf601"}, "T": {"months": ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"], "dateFmt": "{y}年{m}月{d}日", "noTarget": "未定日期", "stDone": "已完成", "stProgress": "进行中", "stPlanned": "计划中", "navRoadmap": "路线图", "lnTitle": "各系统当前进展", "lnLead": "每条线是一个系统，站点是其计划中的条目。点击某条线可查看详细路线图。", "lnDone": "已完成", "lnAhead": "待完成", "lnAll": "完整路线图", "rmNow": "现在", "rmProgress": "已完成 {d}/{n}", "rmAll": "全部系统", "rmEyebrow": "路线图", "rmTitle": "引擎的前进方向", "rmLead": "所有系统和功能集中在一处：哪些已完成、何时完成，哪些正在进行，哪些在计划中。日期只由团队设定；没有日期的地方会注明。", "rmSystems": "个系统", "rmItems": "项", "rmFilter": "系统", "nnMore": "另有 {n} 项", "nnLast": "最新", "nnDone": "已完成", "nnNext": "下一步", "nnSystem": "系统", "relNextTitle": "下一个版本", "relNextTitleV": "下一个版本：{v}", "relNextLead": "{v}（{d}）之后的开发日志阶段。它们正在进行或已进入 main，但尚未打标签。", "relNextEmpty": "自上次发布以来没有新的开发日志条目。", "relNextAll": "全部 {n} 条都在开发日志中 →", "relPlanTitle": "计划内容", "relMainTitle": "已在 main 中", "relLaterTitleV": "之后：{v}", "relLaterEmpty": "内容仍在确定中。", "targetVer": "版本 {v}"}};</script><script src="../live.js?v=36261d5b9f"></script><script src="../demo-player.js?v=006c0bed54" defer></script></body>
 </html>
