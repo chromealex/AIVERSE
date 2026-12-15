@@ -57,6 +57,7 @@
 #include "engine/render/GlobalGeometryPool.h"
 #include "ClientSplash.h"
 #include "ClientPulse.h"
+#include "engine/platform/DeviceVitals.h"
 #include "NoticeEvents.h"
 #include "GameClientMembers.h"
 #if AIVERSE_NATIVE_HOT_RELOAD
@@ -1328,6 +1329,10 @@ void clientArProbeFrame(double dt);   // ClientArProbe.cpp
 void clientArProbeDraw(gfx::Device& dev, render::Renderer3D& r);
 #endif
 
+void GameClient::pulseAfterFrame() noexcept {
+    if (pulse_) pulse_->afterFrame(std::chrono::steady_clock::now());
+}
+
 void GameClient::frame(gfx::Device& dev, double dt) {
     // CPU frame time for the compute policy, closed however this frame returns
     struct ComputeFrameGuard {
@@ -1438,7 +1443,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     }
     if (!worldScene_ || !sim_ || planet()) horizonFrameTiming_->discard();
     if (!presentationOnly && mapJustLoaded_) { dt = 0; mapJustLoaded_ = false; }
-    if (!presentationOnly && sim_ && screen_ == Screen::Playing) updateBackgroundLoading();
+    if (!presentationOnly && sim_ && screen_ == Screen::Playing)
+        ClientPulse::measure(pulseFrame, "stream.background", [&] { updateBackgroundLoading(); });
+    // The usual background path already observed the queue. Cover pauses and
+    // early returns while a type is still preparing without a second normal scan.
+    if (pulseFrame && sim_ && !pulseFrame->streaming) pulseStreaming(view_->pendingModelVariants());
     const double backgroundMs = std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-frameStarted).count();
     double worldMs = 0;
     float alpha = 0;
@@ -1669,6 +1678,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             const auto worldStarted=std::chrono::steady_clock::now();
             worldScene_->update(dev, {&focus, 1}, worldRadius_);
             worldMs=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-worldStarted).count();
+            if (pulseFrame) pulseFrame->addScope("stream.world", worldMs);
         }
         prisma_->setViewId(3ULL);
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
@@ -1688,6 +1698,20 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                     viewAssets.knownBytes(),fxAssets.knownBytes()),
                 streamed.knownBytes()));
         const auto rendererMemory=r3d_->residentMemoryStats();
+        if (pulseFrame && pulse_->memoryDue(std::chrono::steady_clock::now())) {
+            ClientPulse::measure(pulseFrame, "pulse.sample", [&] {
+                auto& memory = pulseFrame->memory.emplace();
+                memory.textureBytes = rendererMemory.liveTextureKnownBytes;
+                memory.bufferBytes = rendererMemory.liveBufferKnownBytes;
+                memory.unknownTextures = rendererMemory.unknownTextures;
+                memory.unknownBuffers = rendererMemory.unknownBuffers;
+                try {
+                    const auto vitals = platform::memoryVitals();
+                    if (vitals.rssMiB > 0) memory.processBytes = ClientPulse::bytesFromMiB(vitals.rssMiB);
+                    memory.availableBytes = ClientPulse::bytesFromMiB(vitals.availMiB);
+                } catch (...) {} // An unavailable OS reading must not affect gameplay.
+            });
+        }
         prisma_->setExternalRendererGpuMemory(
             rendererMemory.liveTextureKnownBytes+
             rendererMemory.liveBufferKnownBytes,

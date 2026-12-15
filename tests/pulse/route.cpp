@@ -55,6 +55,13 @@ int main() {
     AIVERSE_TEST_CHECK(sample);
     sample->region = "map.8";
     record->camera(*sample, a, 960, 540);
+    // A richer source must still replay only camera inputs, never the source
+    // counters, timings or loading dependencies.
+    sample->memory.emplace().processBytes = 524288;
+    sample->streaming = aiverse::pulse::Streaming{1, 0, 0, 12};
+    AIVERSE_TEST_CHECK(sample->resources.add(aiverse::pulse::ResourceKind::Load, 19, 3));
+    record->finish(t + 10ms);
+    record->afterFrame(t + 16ms);
     const auto pose1 = sample->pose;
     sample = record->begin(dev, t + 30ms, false);
     AIVERSE_TEST_CHECK(sample);
@@ -65,6 +72,8 @@ int main() {
     AIVERSE_TEST_CHECK(record->shutdown(dev));
     AIVERSE_TEST_CHECK(pose1 && pose2);
     const auto data = read(source);
+    AIVERSE_TEST_CHECK(data.find("memoryHistory") != std::string::npos);
+    AIVERSE_TEST_CHECK(data.find("type.19") != std::string::npos);
 
     auto replay = ClientPulse::start(dev, output.c_str(), "0", false);
     AIVERSE_TEST_CHECK(replay && replay->route.load(source.c_str(), nullptr));
@@ -88,6 +97,9 @@ int main() {
     AIVERSE_TEST_CHECK(!replay->begin(dev, t + 94ms, false));
     AIVERSE_TEST_CHECK(replay->route.complete() && replay->shutdown(dev));
     const auto result = read(output);
+    AIVERSE_TEST_CHECK(result.find("memoryHistory") == std::string::npos);
+    AIVERSE_TEST_CHECK(result.find("type.19") == std::string::npos);
+    AIVERSE_TEST_CHECK(result.find("pacing") == std::string::npos);
     AIVERSE_TEST_CHECK(result.find(R"("routeFrame":1)") != std::string::npos);
     AIVERSE_TEST_CHECK(result.find(R"("routeFrame":2)") != std::string::npos);
     AIVERSE_TEST_CHECK(result.find(R"("ms":58)") != std::string::npos);

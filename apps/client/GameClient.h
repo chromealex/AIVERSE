@@ -145,6 +145,7 @@ public:
     bool mapLoading() const { return mapLoading_; }
     static float initWeight(int step);   // share of the loading progress bar
     void frame(gfx::Device& dev, double dt);
+    void pulseAfterFrame() noexcept;
     // Runtime CPU/GPU selection of compute algorithms (engine/compute/ComputeRuntime.h); null until the first match.
     compute::ComputeRuntime* computeRuntime() const { return computeRuntime_.get(); }
     // Presentation-only native API. Invoke on the graphics owner thread;
@@ -416,6 +417,7 @@ private:
     size_t backgroundRemaining_ = 0;
     void beginMapLoading();
     void frameMapLoading(gfx::Device& dev, double dt);
+    void pulseStreaming(size_t pendingVariants);
     bool mapLoading_ = false, mapJustLoaded_ = false, loadingPrimed_ = false;
     bool startupReported_ = false;
     std::chrono::steady_clock::time_point startupStarted_ = std::chrono::steady_clock::now();
