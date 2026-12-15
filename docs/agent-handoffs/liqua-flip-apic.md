@@ -67,3 +67,10 @@ Old maps continue using PBF. The selection in a preview does not rewrite a map.
   and static checks in `docs/evidence/liqua-studio-f15-mac.json`. Logs in `docs/evidence/liqua-studio-f15-mac.log.txt`.
 - No web UI changes, visual capture, full Mac gate or CI. Device coverage for
   Vulkan and GLES still pending. APIC and GPU host scheduling remain separate.
+
+### F17 plan · 2026-12-16
+
+Add APIC as a selectable pressure-grid transfer. Preserve a full 3 by 3
+velocity gradient on each particle, use trilinear MAC weights, reuse the
+FLIP pressure solve and exercise serialization, CPU/GPU parity, history and
+preview. Old volume saves and FLIP and PBF behavior must be retained.

@@ -23,6 +23,7 @@
     "engine/compute/ComputeTwinCatalog.h",
     "engine/fluid/CMakeLists.txt",
     "engine/fluid/GpuLiquaFlip.h",
+    "engine/fluid/Liqua.h",
     "engine/fluid/LiquaData.h",
     "engine/fluid/LiquaEcs.h",
     "engine/fluid/LiquaFlip.h",
@@ -41,11 +42,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Bounded FLIP with persisted solver selection. APIC pending.",
-      "evidence": [
-        "docs/evidence/liqua-smoke-f16-mac.json"
-      ]
+      "status": "not_run",
+      "note": "F17 APIC affine transfer in progress.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",
