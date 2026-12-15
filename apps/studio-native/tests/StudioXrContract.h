@@ -93,6 +93,7 @@ inline void studioXrContract() {
         xr::XrWorldPanel ui;
         ui.document = "ui/menu.rml";
         world.add<xr::XrWorldPanel>(entity, ui);
+        world.add<xr::ArAttached>(entity, xr::ArAttached{9007199254740993ULL, {0, 0.5f, -2}, 0.25f});
         const auto row = inspect();
         const auto& components = row["components"];
         AIVERSE_TEST_CHECK(components["XrRig"].getStr("turnMode") == "smooth");
@@ -100,10 +101,16 @@ inline void studioXrContract() {
         AIVERSE_TEST_CHECK(components["XrGrabbable"].getBool("allowRemote"));
         AIVERSE_TEST_CHECK(components["XrHeld"].getStr("hands") == "both hands");
         AIVERSE_TEST_CHECK(components["XrWorldPanel"].getStr("document") == "ui/menu.rml");
+        const auto& attachment = components["ArAttached"];
+        AIVERSE_TEST_CHECK(attachment.getStr("anchor") == "9007199254740993");
+        AIVERSE_TEST_CHECK(attachment["offset"][1].toDouble() == 0.5);
+        AIVERSE_TEST_CHECK(attachment["yawOffsetTurns"].toDouble() == 0.25);
+        world.remove<xr::ArAttached>(entity);
+        AIVERSE_TEST_CHECK(!inspect()["components"].has("ArAttached"));
         world.remove<xr::XrHeld>(entity);
         AIVERSE_TEST_CHECK(!inspect()["components"].has("XrHeld"));
     }
     std::error_code ignored;
     fs::remove_all(root, ignored);
-    std::cout << "Studio XR: 3 read-only operations, unchanged map history and 5 live component readers passed\n";
+    std::cout << "Studio XR: 3 read-only operations, unchanged map history and 6 live component readers passed\n";
 }

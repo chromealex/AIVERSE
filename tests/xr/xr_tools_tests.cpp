@@ -86,6 +86,11 @@ int main() {
         ax::XrWorldPanel p; p.document = "ui/menu.rml";
         check("XrWorldPanel", ax::xrInspect(p));
         CHECK(ax::xrInspect(p)["document"].str() == "ui/menu.rml" && ax::xrInspect(p)["pixelWidth"].toDouble() == 1200);
+        const auto attached = ax::xrInspect(ax::ArAttached{9007199254740993ULL, {0.5f, -2, 1}, -0.25f});
+        check("ArAttached", attached);
+        CHECK(attached.getStr("anchor") == "9007199254740993");
+        CHECK(near(attached["offset"][0].toDouble(), 0.5) && near(attached["offset"][1].toDouble(), -2));
+        CHECK(near(attached["yawOffsetTurns"].toDouble(), -0.25));
         CHECK(ax::xrInspectorFields("Transform").empty());
     }
     std::cout << "XR tools: recording info, recording hit test, reference bindings, inspector rows passed\n";
