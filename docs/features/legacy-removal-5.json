@@ -34,34 +34,53 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "L1 removed deprecated CMake aliases and Vulkan pass experiment overrides. More legacy names remain on the roadmap.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Reuses the project migration owner. Vulkan uses the established wide pass dependency and depth store defaults.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "migrateProject and reviewProject handle six legacy link forms and nested actor names.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse-release-build already requires the CLI or project_migrate preview before migrating 4.x projects.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json",
+        "skills/workflow/aiverse-release-build/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Real MCP checked project_migrate with three legacy target names and conflicts before writes.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Linked native Studio confirmed the reviewed changes and reopened the migrated project.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "inspector": {
       "status": "not_applicable",
@@ -69,9 +88,12 @@
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Checks exact CMake and rules text, idempotence and rejection without writes.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "graphs": {
       "status": "not_applicable",
@@ -79,44 +101,67 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Removed Vulkan environment checks at initialization. Existing default pass operations unchanged. Planner runs offline.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "note": "Mac focused checks and MinGW syntax passed. Windows and Linux execution and Vulkan GPU tests remain pending.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Fresh CMake configuration and generation with no retired link aliases passed.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Standalone migrator and MCP ran without the editor.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Old CMake, generator expressions and nested actor rules in project_migrate_test.cpp.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac planner, updated MCP and Studio acceptance, Vulkan syntax and runtime flag catalog.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Separate stage notes with exact SHA and remaining runtime dependencies.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Stage L1 covers retired CMake aliases and Vulkan pass experiment overrides. Verification pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Migration table, breaking changes, runtime flag catalog and Vulkan docs updated.",
+      "evidence": [
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/legacy-removal-5.json"
+      ]
     },
     "publishing": {
       "status": "not_applicable",
@@ -139,5 +184,7 @@
       "studio.projectMigrationApply"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/legacy-removal-5.json"
+  ]
 }

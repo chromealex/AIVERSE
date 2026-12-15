@@ -24,3 +24,16 @@ both passed on the updated three-link fixture. A repeat report failed
 after all assertions, when WebKit wrote a last profile entry while the
 test was cleaning up. Corrected cleanup retries only ENOTEMPTY on its
 own unique temporary directory. Windows and GPU execution not run.
+
+## L1 acceptance
+
+Repeated from clean 8a82ac0b58c10c04cf1626a7591560688876a44c.
+docs/evidence/legacy-removal-5.json records CLI-independent native planner,
+MCP, native WebView, site and catalog results. Ran aiversebuild on an
+isolated project separately, checked dryRun with six planned revisions,
+applied, then verified an empty follow-up plan. No external publication.
+The 4.x alias reader remains in actor runtime because the active
+fps_survival template uses old mode and block names across two files.
+Project::load validates actor rules before Studio can show migration.
+The 4.x topDown rule also remains in use by four installed templates.
+The next stage must exercise the installed project on a disposable copy.
