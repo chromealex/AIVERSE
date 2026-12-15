@@ -72,12 +72,15 @@ DONE path=/clip.mp4 video=webcodecs/h264 audio=webcodecs/aac frames=60 dropped=0
 FAIL PSNR 27.3 dB (30 dB floor)
 ```
 
+Linux CI on the fork (with the open build fixes for main merged in): gcc builds `aiverse_client` and
+`aiverse_video_clip_test`, ctest `video_clip` passes; the Emscripten build of the client passes the web smoke test in
+Chromium.
+
 ## Not run
 
-- Native builds of `apps/client/ClientClip.cpp` and `engine/video/ClipCapture.h` (Windows, Linux CI, macOS, iOS,
-  Android); the Mac quick gate.
-- The web game client itself (the probe drives `ClipCapture` directly).
+- Windows, macOS, iOS, Android builds; the Mac quick gate.
+- A record press during finishing in the web game client itself (the probe drives `ClipCapture` directly).
 
 ## Next step
 
-Native build of the client and Linux CI; review; squash into main.
+Review; squash into main.
