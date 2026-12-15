@@ -38,6 +38,26 @@ private:
     uint8_t size_ = 0;
 };
 
+// Exact primary-view inputs before temporal jitter. Do not infer this from eye/yaw alone.
+struct OrbitPose {
+    std::array<float, 3> target{};
+    float distance = 0, pitch = 0, yaw = 0, fovY = 0;
+    bool ortho = false;
+    float zNear = 0, zFar = 0, halfHeight = 0, aspect = 0;
+    std::array<float, 2> shift{};
+    int width = 0, height = 0;
+
+    bool valid() const noexcept {
+        for (const float v : target) if (!(std::abs(v) <= 1e8f)) return false;
+        return width > 0 && width <= 65536 && height > 0 && height <= 65536 &&
+            distance > 0 && distance <= 1e8f && std::abs(pitch) <= 1.571f && std::abs(yaw) <= 1e6f &&
+            fovY >= 0.001f && fovY <= 3.141f && zNear >= 1e-6f && zNear < zFar && zFar <= 1e10f &&
+            halfHeight >= 0 && halfHeight <= 1e8f && aspect >= 0 && aspect <= 128 &&
+            std::abs(shift[0]) <= 16 && std::abs(shift[1]) <= 16;
+    }
+    bool operator==(const OrbitPose&) const = default;
+};
+
 struct Frame {
     uint64_t frame = 0;
     std::optional<uint64_t> serial, tick;  // unknown if omitted
@@ -47,6 +67,9 @@ struct Frame {
     std::array<double, 3> eye{};
     double yaw = 0;                       // radians
     Label region;
+    std::optional<OrbitPose> pose;
+    std::optional<uint64_t> routeFrame;  // source frame on an explicit view replay
+    std::optional<unsigned> shadows, postfx;  // observed renderer quality tiers
 
     bool addEvent(std::string_view id) noexcept {
         for (size_t i = 0; i < eventCount_; ++i)
@@ -128,6 +151,8 @@ public:
         if (!active_ || !std::isfinite(f.ms) || f.ms < 0 || !std::isfinite(f.seconds) || f.seconds < 0 ||
             (f.bodyMs && (!std::isfinite(*f.bodyMs) || *f.bodyMs < 0)) ||
             (f.serial && lastSerial_ && *f.serial <= *lastSerial_)) return false;
+        if ((f.pose && (!f.hasCamera || !f.pose->valid())) || (f.routeFrame && !f.pose) ||
+            (f.shadows && *f.shadows > 3) || (f.postfx && *f.postfx > 3)) return false;
         if (f.hasCamera && (!std::isfinite(f.yaw) || !std::isfinite(f.eye[0]) ||
                             !std::isfinite(f.eye[1]) || !std::isfinite(f.eye[2]))) return false;
         if (size_) {
@@ -196,6 +221,18 @@ public:
             if (!f.region.view().empty()) line << R"(,"region":")" << f.region.view() << '"';
             if (f.hasCamera) line << R"(,"eye":[)" << f.eye[0] << ',' << f.eye[1] << ',' << f.eye[2]
                                   << R"(],"yaw":)" << f.yaw;
+            if (f.routeFrame) line << R"(,"routeFrame":)" << *f.routeFrame;
+            if (f.shadows) line << R"(,"shadows":)" << *f.shadows;
+            if (f.postfx) line << R"(,"postfx":)" << *f.postfx;
+            if (f.pose) {
+                const auto& p = *f.pose;
+                line << R"(,"pose":{"v":1,"target":[)" << p.target[0] << ',' << p.target[1] << ',' << p.target[2]
+                     << R"(],"distance":)" << p.distance << R"(,"pitch":)" << p.pitch << R"(,"yaw":)" << p.yaw
+                     << R"(,"fovY":)" << p.fovY << R"(,"ortho":)" << (p.ortho ? "true" : "false")
+                     << R"(,"near":)" << p.zNear << R"(,"far":)" << p.zFar << R"(,"halfHeight":)" << p.halfHeight
+                     << R"(,"aspect":)" << p.aspect << R"(,"shift":[)" << p.shift[0] << ',' << p.shift[1]
+                     << R"(],"size":[)" << p.width << ',' << p.height << "]}";
+            }
             line << '}';
             if (triggered() && i == triggerIndex_)
                 line << R"(,"trigger":")" << (trigger_ == Trigger::Manual ? "manual" : "threshold") << '"';

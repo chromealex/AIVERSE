@@ -1,6 +1,7 @@
 #pragma once
 // Local diagnostic capture for the standalone client. Only the presentation host owns
 // this state. No telemetry upload, gameplay state, raw user input or project paths.
+#include "ClientPulseRoute.h"
 #include "engine/gfx/GpuTimingRouter.h"
 #include "engine/platform/StagedWrite.h"
 #include "engine/pulse/Recorder.h"
@@ -44,6 +45,8 @@ class ClientPulse {
         subscriber_ = 0;
     }
 public:
+    ClientPulseRoute route;
+
     // GPU-TWIN: exempt — optional diagnostics, clock sampling and trace I/O only.
     template<class Device>
     static std::unique_ptr<ClientPulse> start(Device& dev, const char* destination,
@@ -76,7 +79,8 @@ public:
         // present/acquire stalls after its body. Simulation dt can be paused or clamped.
         if (pendingFrame_) {
             pending_.ms = std::chrono::duration<double, std::milli>(now - started_).count();
-            recorder_.record(pending_);
+            route.recorded(pending_, recorder_.record(pending_));
+            if (route.complete() || route.failed()) recorder_.stop();
             pendingFrame_ = false;
         }
         try { collect(dev); } catch (...) { detach(dev); }
@@ -118,7 +122,7 @@ public:
         sample->addScope(label, std::chrono::duration<double, std::milli>(Clock::now() - start).count());
     }
 
-    void camera(pulse::Frame& sample, const render::Camera& cam) {
+    void camera(pulse::Frame& sample, const render::Camera& cam, int width, int height) {
         if (!sample.startup && awaitingView_) {
             sample.addEvent("first_view");
             awaitingView_ = false;
@@ -136,6 +140,12 @@ public:
             sample.eye = {eye.x, eye.y, eye.z};
             sample.yaw = yaw;
             sample.hasCamera = true;
+            if (!cam.usePose && !cam.useFrustumTangents && !cam.obliqueClip && !cam.jitter.x && !cam.jitter.y) {
+                const pulse::OrbitPose pose{{cam.target.x, cam.target.y, cam.target.z}, cam.distance, cam.pitch,
+                    cam.yaw, cam.fovY, cam.ortho, cam.zNear, cam.zFar, cam.orthoHalfHeightOverride,
+                    cam.designAspect, {cam.lensShift.x, cam.lensShift.y}, width, height};
+                if (pose.valid()) sample.pose = pose;
+            }
         }
     }
 
@@ -145,7 +155,7 @@ public:
         try { collect(dev); } catch (...) {}
         detach(dev);
         recorder_.stop();
-        if (!recorder_.size()) return false;
+        if (!recorder_.size() || !route.publishable()) return false;
         try {
             std::ostringstream stream;
             if (!recorder_.writeJsonl(stream)) return false;
