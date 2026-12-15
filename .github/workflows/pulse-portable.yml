@@ -111,3 +111,36 @@ jobs:
           npm install --no-save playwright@1.48.2
           npx playwright install --with-deps chromium
           node tests/pulse/web.mjs build/web web-pulse-smoke
+
+  linux-gpu:
+    name: PULSE offscreen GLES and Vulkan (software Mesa)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure the production backends and build timing fixtures
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build libx11-dev libegl-dev libgles-dev libvulkan-dev mesa-vulkan-drivers libgl1-mesa-dri
+          cmake -S . -B build/pulse-linux -G Ninja -DCMAKE_BUILD_TYPE=Debug \
+            -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_PULSE_GPU_TESTS=ON \
+            -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF \
+            -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_SERVER=OFF \
+            -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF \
+            -DAIVERSE_VULKAN=ON -DAIVERSE_SPIRV_OPT=OFF
+          cmake --build build/pulse-linux --parallel 4 --target aiverse_pulse_gl_device aiverse_pulse_vulkan_device
+      - name: Verify render readback, timing coverage and serial association
+        working-directory: build/pulse-linux
+        env:
+          EGL_PLATFORM: surfaceless
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GALLIUM_DRIVER: llvmpipe
+          AIVERSE_GLES_GPU_TIMING: "1"
+        run: |
+          set -euo pipefail
+          icd=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${icd[0]}"
+          ./aiverse_pulse_gl_device --require-software
+          VK_ICD_FILENAMES="${icd[0]}" ./aiverse_pulse_vulkan_device --require-software
