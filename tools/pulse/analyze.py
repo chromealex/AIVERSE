@@ -51,6 +51,32 @@ def _scopes(values):
     return {_label(k): _number(v) for k, v in values.items()}
 
 
+def _pose(pose):
+    """Allow only the observed v1 orbit camera fields in diagnostic output."""
+    if (not isinstance(pose, dict) or len(pose) != 13 or _id(pose["v"]) != 1
+            or type(pose["ortho"]) is not bool):
+        raise ValueError("invalid pose version or projection")
+    result = {"v": 1, "ortho": pose["ortho"]}
+    for key, length in (("target", 3), ("shift", 2), ("size", 2)):
+        values = pose[key]
+        if not isinstance(values, list) or len(values) != length:
+            raise ValueError("invalid pose vector")
+        if key == "size":
+            result[key] = [_number(_id(v), 1, 65536) for v in values]
+        else:
+            bound = 16 if key == "shift" else 1e8
+            result[key] = [_number(v, -bound, bound) for v in values]
+    # OrbitPose::valid bounds, allowing for the float rounding of C++ endpoints.
+    for key, low, high in (
+            ("pitch", -1.571001, 1.571001), ("yaw", -1e6, 1e6), ("distance", 0, 1e8),
+            ("fovY", 0.001, 3.141001), ("near", 9.99999e-7, 1e10), ("far", 0, 1e10),
+            ("halfHeight", 0, 1e8), ("aspect", 0, 128)):
+        result[key] = _number(pose[key], low, high)
+    if not (result["near"] < result["far"] and result["distance"] > 0):
+        raise ValueError("invalid pose projection")
+    return result
+
+
 def _context(ctx):
     if not isinstance(ctx, dict):
         raise ValueError("invalid context")
@@ -67,6 +93,17 @@ def _context(ctx):
         result["region"] = _label(ctx["region"])
     if "tick" in ctx:
         result["tick"] = _id(ctx["tick"])
+    if "pose" in ctx:
+        result["pose"] = _pose(ctx["pose"])
+        if "eye" not in result or result["pose"]["yaw"] != result.get("yaw"):
+            raise ValueError("incomplete or inconsistent orbit pose")
+    if "routeFrame" in ctx:
+        if "pose" not in result:
+            raise ValueError("missing replay pose")
+        result["routeFrame"] = _id(ctx["routeFrame"])
+    for key in ("shadows", "postfx"):
+        if key in ctx:
+            result[key] = _number(_id(ctx[key]), 0, 3)
     if "events" in ctx:
         events = ctx["events"]
         if not isinstance(events, list) or len(events) > 32:
@@ -261,6 +298,16 @@ def _contrast(frame, samples, budget, size, limit):
     return result
 
 
+def same_observed_route(left, right):
+    """Compare ordered measured camera samples. Older or incomplete traces are unknown."""
+    required = ("pose", "region", "eye", "yaw")
+    if len(left) != len(right):
+        return False
+    if not left or any(key not in row["ctx"] for rows in (left, right) for row in rows for key in required):
+        return None
+    return all(a["ctx"][key] == b["ctx"][key] for a, b in zip(left, right) for key in required)
+
+
 def _compare(samples, summary, baseline, budget, size):
     previous, coverage = _read(baseline)
     before = _metrics(previous, budget)
@@ -278,6 +325,7 @@ def _compare(samples, summary, baseline, budget, size):
         "deltaGpuP95Ms": round(summary["gpuP95Ms"] - before["gpuP95Ms"], 6)
         if before["gpuSamples"] == before["frames"] and summary["gpuSamples"] == summary["frames"] else None,
         "sameObservedMix": mix(previous) == mix(samples),
+        "sameObservedRoute": same_observed_route(previous, samples),
         "confidence": "descriptive",
     }
 
