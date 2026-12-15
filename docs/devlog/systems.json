@@ -3122,7 +3122,7 @@
         },
         {
           "id": "liqua-mesh-surface",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.0.0",
           "title": "LIQUA: поверхность жидкости мешем вместо сфер",
           "titleEn": "LIQUA: a meshed liquid surface instead of spheres",

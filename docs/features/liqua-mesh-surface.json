@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "id": "liqua-mesh-surface",
+  "owner": "liqua",
+  "changed_paths": [
+    "docs/agent-handoffs/liqua-mesh-surface.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/liqua.md",
+    "docs/devlog/systems.json",
+    "docs/features/liqua-mesh-surface.json",
+    "docs/liqua.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/fluid/CMakeLists.txt",
+    "engine/fluid/GpuLiquaMesh.h",
+    "engine/fluid/LiquaMesh.h",
+    "skills/world/aiverse-liqua/SKILL.md",
+    "tests/fluid/liqua_mesh_test.cpp",
+    "tests/render/compute_gpu_liqua_fixture.h",
+    "tests/render/compute_gpu_liqua_mesh_fixture.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "F19: bounded anisotropic density and marching cubes mesh. Pending verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

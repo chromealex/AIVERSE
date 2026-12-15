@@ -32,6 +32,7 @@
     "voice-chat": {"requires": [], "roadmap": {"system": "network", "id": "voice-chat"}, "api_paths": []},
     "neural-inference": {"requires": [], "roadmap": {"system": "ecs", "id": "neural-inference"}, "api_paths": []},
     "liqua-flip-apic": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "liqua-flip-apic"}, "api_paths": ["engine/fluid/LiquaFlip.h", "engine/fluid/GpuLiquaFlip.h"]},
+    "liqua-mesh-surface": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "liqua-mesh-surface"}, "api_paths": ["engine/fluid/LiquaMesh.h", "engine/fluid/GpuLiquaMesh.h"]},
     "liqua-shallow-water": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "liqua-shallow-water"}, "api_paths": ["engine/fluid/LiquaFlood.h", "engine/fluid/GpuLiquaFlood.h"]},
     "liqua-lattice-boltzmann": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "liqua-lattice-boltzmann"}, "api_paths": ["engine/fluid/LiquaLattice.h", "engine/fluid/LiquaLatticeEcs.h", "engine/fluid/GpuLiquaLattice.h"]},
     "liqua-fluids": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "liqua-volumetric-liquids"}, "api_paths": ["engine/fluid/Liqua.h", "engine/fluid/LiquaEcs.h", "engine/fluid/GpuLiqua.h"]},
