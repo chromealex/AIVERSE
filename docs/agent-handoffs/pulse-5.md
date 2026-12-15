@@ -17,3 +17,15 @@ Plan only, tests not run for these additions. See docs/features/pulse.json.
 Plan commit 14694ffaa951c0cfa716850d966d3267b3953172 updates this handoff and
 docs/features/pulse.json. No runtime tests for this planning change. Next implement
 the bounded recorder, source probes, replay and map overlay on separate branches.
+
+### Recording and identity
+
+4526cf35cc7f4650c634df3e06c1ae4bd5ad7f83 adds engine/pulse/Identity.h.
+bb8423d1ef8f17ff620b3254a544bcddf666d389 uses the shared hash implementation and updates engine/pulse/{PlatformTiming,Recorder}.h,
+apps/client/{ClientPulse,ClientPulseRecovery}.h, apps/client/{GameClient,GameClientMatch}.cpp,
+engine/platform desktop, mobile and web frame loops, Metal and Vulkan waits, tools/pulse/analyze.py,
+tests/pulse/{recorder,recovery}.cpp and tests/pulse/test_analysis.py. GPU-TWIN: exempt — optional clock
+reads and cold diagnostic I/O. Cross-thread writes publish an immutable snapshot. The owner never
+waits for disk during capture. Ran the three standalone client, recorder and recovery tests on
+Mac with C++20 and warnings as errors, 18 Python analysis tests and the layer check. Passed.
+Native project plan imported from 105c8d978d. Next link all sources and exercise real capture.
