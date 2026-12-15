@@ -11,6 +11,9 @@
     "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
     "docs/editor-unification-handoff.md",
+    "docs/evidence/liqua-lattice-f13-mac.json",
+    "docs/evidence/liqua-lattice-f13-mac.log.txt",
+    "docs/features/liqua-lattice-boltzmann.json",
     "docs/liqua.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/fluid/CMakeLists.txt",
@@ -31,93 +34,127 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Closed D3Q19 BGK flow and stationary obstacle reflection, bounded F13 stage.",
+      "evidence": [
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new ECS or numeric mode debt. Layer check found zero inversions.",
+      "evidence": [
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Both scalar modes and entity installation exercised in liqua_lattice.",
+      "evidence": [
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Updated aiverse-liqua. Catalog and strict audit passed.",
+      "evidence": [
+        "skills/world/aiverse-liqua/SKILL.md",
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Standalone liqua_preview through a rebuilt MCP binary. Repeatable probe and rejected invalid input confirmed.",
+      "evidence": [
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Existing Liquids panel and studio.op registered. Live desktop round trip pending.",
+      "evidence": [
+        "apps/editor/core/LiquaOps.cpp"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No editable scene or inspector component in this native pressure probe.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "v1 continuation, access audit, rollback and truncated archive rejection passed.",
+      "evidence": [
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph-owned data or operations.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CPU fixture including save/load and both 97-step reference runs took 0.21 s with 3375104 bytes peak RSS. No full-game benchmark.",
+      "evidence": [
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac CPU and Metal passed. Vulkan and GLES compile only. Device coverage pending.",
+      "evidence": [
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared compute twin catalog and layer checks passed with no new dependencies.",
+      "evidence": [
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CPU and standalone MCP preview worked without a map edit or renderer.",
+      "evidence": [
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Documented pulse and obstacle probe exercised in tests/liqua_mcp.py.",
+      "evidence": [
+        "docs/liqua.md",
+        "tests/liqua_mcp.py",
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Four recorded CTests, narrow Metal fixture, GLSL validation, MCP and static audits passed.",
+      "evidence": [
+        "docs/evidence/liqua-lattice-f13-mac.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Implementation SHA, exact test scope and remaining steps recorded.",
+      "evidence": [
+        "docs/agent-handoffs/liqua-lattice-boltzmann-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native setup, units, limits, solver and preview documented.",
+      "evidence": [
+        "docs/liqua.md",
+        "docs/agents/liqua.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Nonvisual simulation. No frame or demo output in this stage.",
       "evidence": []
     }
   },
@@ -135,5 +172,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/liqua-lattice-f13-mac.json"
+  ]
 }
