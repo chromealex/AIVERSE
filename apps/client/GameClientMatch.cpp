@@ -113,6 +113,24 @@ bool GameClient::openMatchFile(const std::string& slot, bool replay) {
     if (netMatch_ || city_) { error_ = "Leave the network match first"; return false; }
     MatchFile file;
     if (!MatchFiles::read(std::filesystem::path(saveDir())/"matches",slot,replay,file,error_)) return false;
+    return startMatchFile(file, replay);
+}
+
+// GPU-TWIN: exempt — local diagnostic launch and MatchFiles I/O.
+bool GameClient::autostartPulseReplay(const std::filesystem::path& path, size_t map) {
+    std::error_code ec;
+    if (netMatch_ || city_ || sim_ || map >= maps_.size() || !path.is_absolute() ||
+        !std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)) ||
+        (path.extension() != ".rpl" && path.extension() != MatchFiles::fileSuffix(true)) ||
+        !MatchFiles::validName(path.stem().string())) return false;
+    const auto slot = path.extension() == ".rpl" ? path.filename() : path.stem();
+    MatchFile file;
+    if (!MatchFiles::read(path.parent_path(), slot.string(), true, file, error_) ||
+        !file.replay.playableHere(&error_)) return false;
+    return startMatchFile(file, true, map);
+}
+
+bool GameClient::startMatchFile(MatchFile& file, bool replay, std::optional<size_t> expectedMap) {
     if (file.nativeReplay) {
         describeNetMaps();
         const auto recorded = std::filesystem::path(file.map).lexically_normal().generic_string();
@@ -126,6 +144,7 @@ bool GameClient::openMatchFile(const std::string& slot, bool replay) {
     }
     auto map = std::find_if(maps_.begin(),maps_.end(),[&](const auto& m){ return m.file == file.map; });
     if (map == maps_.end()) { error_ = "Saved map is unavailable"; return false; }
+    if (expectedMap && *expectedMap != size_t(map-maps_.begin())) return false;
     if (replay && (file.replay.module != "game" || file.replay.tickRate == 0 || file.replay.tickRate > 1000 ||
         file.replay.seed != file.seed || file.replay.dataHash != file.contentHash)) {
         error_ = "Incompatible replay setup";

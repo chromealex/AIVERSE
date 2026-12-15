@@ -48,6 +48,9 @@ class Survey(unittest.TestCase):
                 survey.run(self.opts)
         data["lanes"][0]["private"] = "ignored"
         report = survey.snapshot(data)
+        self.assertEqual(data["lanes"][0]["firstFrame"], 2)
+        self.assertEqual(data["lanes"][0]["intervalsUs"][18], 38000)
+        self.assertNotIn("intervalsUs", report["lanes"][0])
         self.assertNotIn("ignored", json.dumps(report))
         self.assertEqual(report["summary"], {"rows": 2, "fps": 60, "frames": 122, "overBudget": 2})
         self.assertEqual([r["startX"] for r in report["lanes"]], [0, 60])
@@ -57,6 +60,26 @@ class Survey(unittest.TestCase):
         data["lanes"][0]["p95Ms"] = float("nan")
         with self.assertRaises(ValueError):
             survey.snapshot(data)
+
+    def test_identity_and_gameplay(self):
+        frames = [sample(i, 8) for i in range(3)]
+        old = survey.fingerprint(frames)
+        for f in frames:
+            f["ctx"].update(mapIdentity="a"*16, projectIdentity="b"*16)
+        self.assertNotEqual(survey.fingerprint(frames), old)
+        survey.check_context(frames, None)
+        with self.assertRaises(ValueError):
+            survey.check_context(frames, "a"*64)
+        frames[1]["ctx"]["mapIdentity"] = "c"*16
+        with self.assertRaises(ValueError):
+            survey.check_context(frames, None)
+        for f in frames:
+            f["ctx"]["mapIdentity"] = "a"*16
+            f["ctx"]["events"].append("playback")
+        survey.check_context(frames, "a"*64)
+        frames[-1]["ctx"]["events"].append("playback_mismatch")
+        with self.assertRaises(ValueError):
+            survey.check_context(frames, "a"*64)
 
     def test_mismatch_and_bounds(self):
         self.corrupt = True
