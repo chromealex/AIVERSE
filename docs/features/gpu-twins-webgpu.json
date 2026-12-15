@@ -76,9 +76,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "The original pack passed 16 of 21 families on Mac Metal. Refresh missing shaders and check audio precision. Vulkan and GLES have separate native tests.",
+      "note": "Initial pack 16/21. Chrome WebGPU on Apple Metal now passes 21/21 with locally refreshed WGSL. Native Vulkan and GLES runs and distribution pack refresh remain open.",
       "evidence": [
-        "tests/webgpu/compute_gpu_web.cpp"
+        "tests/webgpu/compute_gpu_web.cpp",
+        "docs/evidence/webgpu-note-phase.json"
       ]
     },
     "dependencies": {

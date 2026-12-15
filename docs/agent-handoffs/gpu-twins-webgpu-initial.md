@@ -30,3 +30,11 @@ select Metal by default. Windows and Linux defaults are unchanged.
 Next: translate the missing compute corpus with SPIR-V-enabled Tint, correct the
 audio discrepancy at source without changing tolerances and rerun all 21 families.
 The Mac standalone Tint distribution tested here lacks the SPIR-V reader.
+
+## Follow-up from 88e5b10102aeb296dc94cd6b3041c11c9d20b658
+
+The strict runner from 03287e4885 passed twice on Chrome WebGPU (Apple Metal)
+with all 21 families, zero skips and no missing shaders. See
+docs/evidence/webgpu-note-phase.json and docs/agent-handoffs/webgpu-note-phase.md
+for the tested audio revision, locally rebuilt WGSL inputs and accuracy.
+Native Vulkan/GLES runs and shipped pack regeneration remain open.
