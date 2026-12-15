@@ -21,7 +21,11 @@
     "docs/agent-handoffs/api-version-policy-plugins.md",
     "docs/features/api-version-policy.json",
     "docs/evidence/api-version-policy-plugins.json",
-    "docs/evidence/api-version-policy-plugins.log.txt"
+    "docs/evidence/api-version-policy-plugins.log.txt",
+    "tests/studio_plugins/project_compatibility.py",
+    "docs/agent-handoffs/studio-5-acceptance.md",
+    "docs/evidence/studio-5-acceptance.json",
+    "docs/evidence/studio-5-acceptance.log.txt"
   ],
   "traits": {
     "editable": false,

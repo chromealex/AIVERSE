@@ -37,7 +37,11 @@
     "apps/studio-web/src/locale.ts",
     "docs/handoff/studio-html5/project-migrate-5.md",
     "docs/evidence/project-migrate-5-studio.json",
-    "docs/evidence/project-migrate-5-studio.log.txt"
+    "docs/evidence/project-migrate-5-studio.log.txt",
+    "tests/studio_plugins/project_compatibility.py",
+    "docs/agent-handoffs/studio-5-acceptance.md",
+    "docs/evidence/studio-5-acceptance.json",
+    "docs/evidence/studio-5-acceptance.log.txt"
   ],
   "traits": {
     "editable": false,
