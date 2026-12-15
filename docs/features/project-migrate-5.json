@@ -48,23 +48,26 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "P0 of 5.0: engine/core/ApiVersion.h (one API version 5.0), tools/migrate/ProjectMigrate (plan / apply, steps map-royale, native-target, project-file; text edits keep comments; conflicts block all writes), aiversebuild --migrate/--dry-run/--version, MCP project_migrate, MCP serverInfo.apiVersion, project file format 5.",
+      "note": "P0 of 5.0: engine/core/ApiVersion.h (one API version 5.0), tools/migrate/ProjectMigrate (plan / apply, steps map-royale, native-target, project-file; text edits keep comments; conflicts block all writes), aiversebuild --migrate/--dry-run/--version, MCP project_migrate, MCP serverInfo.apiVersion, project file format 5. Studio reviews the same plan, validates confirmation and publishes through the editor document journal.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/agent-handoffs/project-migrate-5-initial.md",
+        "docs/agent-handoffs/project-migrate-5-studio.md"
       ]
     },
     "architecture": {
       "status": "pass",
       "note": "Tool-side library (aiverse_project_migrate) over engine Json; no simulation state, no ECS involvement. Shared by aiversebuild and the editor/MCP Workspace so there is one migration owner.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/agent-handoffs/project-migrate-5-initial.md",
+        "docs/agent-handoffs/project-migrate-5-studio.md"
       ]
     },
     "native_api": {
       "status": "pass",
       "note": "aiverse::migrate::migrateProject / projectFormat / currentProjectFormat (tools/migrate/ProjectMigrate.h); aiverse::kApiVersion* and apiCompatible (engine/core/ApiVersion.h). reviewProject returns exact edits for the native transaction.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/agent-handoffs/project-migrate-5-initial.md",
+        "docs/agent-handoffs/project-migrate-5-studio.md"
       ]
     },
     "skill": {
@@ -85,7 +88,9 @@
     "studio": {
       "status": "not_run",
       "note": "Studio preview and confirmed migration on an unchanged, open legacy project. Real macOS WebView capture remains pending.",
-      "evidence": []
+      "evidence": [
+        "docs/agent-handoffs/project-migrate-5-studio.md"
+      ]
     },
     "inspector": {
       "status": "not_applicable",
@@ -96,7 +101,8 @@
       "status": "pass",
       "note": "Writes the project file format/engine and renamed keys; saves/replays are reported as not convertible (owned by the ECS migration).",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/agent-handoffs/project-migrate-5-initial.md",
+        "docs/agent-handoffs/project-migrate-5-studio.md"
       ]
     },
     "graphs": {
@@ -111,7 +117,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux build and tests in this stage; Mac/Windows through the Mac gate after landing (std::filesystem only).",
+      "note": "Focused Mac native tests passed. Full merged-tree Mac and other platforms pending.",
       "evidence": []
     },
     "dependencies": {
@@ -138,17 +144,18 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Linux gcc Release, tested commit fdde693d04: aiverse_project_migrate_tests 0 failures; aiverse_tests 280058 checks 0 failed; skill_catalog/routing/audit, ecs_only_engine, numeric_mode_debt, compute_twin_catalog, mods_mcp pass; audit_registry tools/list == mcp_registry.",
+      "note": "Focused Mac native migration, StudioSession migration, Web bridge, TypeScript and Studio tools. See handoff for one skipped test and scope.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md",
-        "docs/evidence/project-migrate-5-linux.json"
+        "docs/agent-handoffs/project-migrate-5-studio.md",
+        "docs/evidence/project-migrate-5-studio.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Stage handoff.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/agent-handoffs/project-migrate-5-initial.md",
+        "docs/agent-handoffs/project-migrate-5-studio.md"
       ]
     },
     "documentation": {
@@ -180,6 +187,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/project-migrate-5-linux.json"
+    "docs/evidence/project-migrate-5-studio.json"
   ]
 }
