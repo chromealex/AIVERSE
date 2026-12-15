@@ -3,6 +3,7 @@
   "id": "engine-layers-5",
   "owner": "build",
   "changed_paths": [
+    ".github/scripts/check-plugin-isolation.py",
     ".github/workflows/bim-static-physics.yml",
     "CMakeLists.txt",
     "apps/actor/LastStandingHud.h",

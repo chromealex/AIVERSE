@@ -237,3 +237,15 @@ passed for TerraWeaveCavernsPlanetGiViewFrame.h at its new location and
 tests/terraweave_caverns_planet_collision_test.cpp. Repeat the Mac quick
 gate on the updated tree. The first run remains evidence of the original
 View dependency failure only.
+
+### 2026-12-15 · platform template class ownership
+
+CI 49615757690 built the Android plugins APK on 197db15c1c, then its
+isolation check counted com.aiverse.platform.SystemSpeech as an
+unselected plugin. The template includes three mandatory Java classes,
+and AiverseActivity invokes SystemSpeech for accessibility. Require the
+exact template classes together with the selected plugin classes. Keep
+the dependency, repository, manifest, native and mock checks intact.
+4fcd4aa8c7d18d3acdabfcff1eb0c1295d901e4f incorporates main through
+ff137d8b2f including project migration support. Site check passed 291
+entries. The full Mac suite is still running on the earlier candidate.
