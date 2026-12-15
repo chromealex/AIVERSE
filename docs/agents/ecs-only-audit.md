@@ -172,6 +172,15 @@
 | E2.1 | `FieldOpsStore` selfDestruct/stocks/runs → компоненты `FieldSelfDestruct`, `FieldStockpile`, `FieldAttackRun`; порядок по индексу сущности через `entitiesByIndex<T>`, поток сохранения `ioByIndex<T>`. Долг check_ecs 392 → 389. |
 | E2.2 | `EncounterStore` bosses/adds/mobs → компоненты `EncBossState`, `EncAdd`, `EncMobState` (без зеркального поля entity); порядок по упакованному дескриптору `entitiesByPacked<T>`. Долг 389 → 386. |
 | E2.3 | `RaidStore::uses`, `ProgressionStore::units`, `EnvState::units` → компоненты `RaidUse`, `ProgUnit`, `EnvBlizzard`. Долг 386 → 383. |
-| E2.4–E2.5, E3–E9 | не начаты (E2.4: трафик, арсенал, падение природы; E2.5: обзор, торговля, очки режимов) |
+| E2.4 | `ArsenalStore::crates`, `NatureFallHostState::bindings` → компоненты `ArsenalCrate`, `NatureFallPlant` (постоянный). Долг 383 → 381. |
+| E2.5 | `TrafficStore::cars/people/used` → компоненты `TrafficCar`, `TrafficPerson`, `TrafficUsedCar`; записи уничтоженных машин держит `TrafficStore::gone` до следующего тика трафика (`Traffic::unitDied`). Долг 381 → 378. |
+| E2.6 | `ModesState::pointProduced/pointKills` → компонент `ModePointStats` на точке. E2 закрыт; производные кэши `GameCore::gatherCount_` и записи кэша обзора (Vision.cpp) уходят в E3 вместе с разделением GameCore. |
+| E3.1 | Объекты `Sensors` и `Prompts` из GameCore → ресурс `SensorRules` + свободные функции (Sensors.h, Prompts.h); виртуальные `GameHost::sensors()/prompts()` удалены (39 → 37). Формат сохранений и хэш не изменены. |
+| E3.2 | Объект `Career` из GameCore → ресурс `CareerRules` + свободные функции `career*` (Career.h); виртуальная `GameHost::career()` удалена (37 → 36). Формат сохранений и хэш не изменены. |
+| E3.3 | Объект `Commerce` из GameCore → ресурс `CommerceRules` + свободные функции `commerce*` (Commerce.h); виртуальная `GameHost::commerce()` удалена (36 → 35). Формат сохранений и хэш не изменены. |
+| E3.4 | Объекты `Arsenal`, `FieldOps`, `Raid` из GameCore → ресурсы `ArsenalRules` / `FieldOpsRules` / `RaidRules` + свободные функции; виртуальные `GameHost::arsenal()/fieldOps()/raid()` удалены (35 → 32). Формат сохранений и хэш не изменены. |
+| E3.5 | Объекты `Progression`, `Encounters`, `Environment`, `GridFields`, `Traffic`, `Driving`, `DirectControl` из GameCore → ресурсы `*Config` (тяжёлые данные за `shared_ptr`) + свободные функции; виртуальные `GameHost` удалены (32 → 25). Формат сохранений и хэш не изменены. |
+| E3.6 | Данные мира с GameCore → ресурсы: маршруты и экран (`RoutesConfig`), расставленные сущности карты (`MapPlacement`, `mapPlaced(w)`), рабочие буферы систем (`CoreScratch`), правила матча (`RulesConfig`, `gameRules(w)`). Стратегическая кампания: провинции, армии и фракции — сущности своего World (`CampaignProvince/Army/Faction`, ресурс `CampaignState`), методы `StrategicGame` → свободные `campaign*`. Формат сохранений, JSON кампании и хэш не изменены. |
+| E3.5–E9 | не начаты |
 
 Счёт долга: `python3 tools/ecs/check_ecs.py --report`. Манифест: `docs/features/ecs-only-migration.json`.

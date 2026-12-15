@@ -1,17 +1,19 @@
--- VOCE web demo: pick a line and a voice, hear it synthesized on the device, watch the mouth follow the phonemes
--- (sound.speaking viseme weights) and the karaoke caption (sound.caption). docs/speech.md
+-- VOCE web demo: pick a line and a voice, hear it, watch the mouth follow the phonemes (sound.speaking viseme
+-- weights) and the karaoke caption (sound.caption). "neural" / "neural_male" play lines baked with Kokoro neural
+-- voices through VOCE's on-device path (aiverse_speech_say, audio/speech_providers.json; the engine places lips and
+-- words on the recording), the other voices are VOCE's formant synthesizer running on the device. docs/speech.md
 local LINES = {
-  {short = "Стой!", text = "Стой! Кто идёт?"},
-  {short = "Путник", text = "Здравствуй, путник. Дорога на север закрыта до утра."},
-  {short = "Hello", text = "Hello, traveller. The north road is closed until morning."},
-  {short = "Замок", text = "Я нашёл *древний* з+амок. [pause 300] Идём, пока светло."},
-  {short = "Числа", text = "До цели 1250 метров, осталось 3 минуты."},
-  {short = "Mission", text = "Mission complete. Returning to base in 15 seconds."},
-  {short = "Вопрос?", text = "Ты правда думаешь, что он вернётся?"},
+  {short = "Стой!", text = "Стой! Кто идёт?", lang = "ru"},
+  {short = "Путник", text = "Здравствуй, путник. Дорога на север закрыта до утра.", lang = "ru"},
+  {short = "Hello", text = "Hello, traveller. The north road is closed until morning.", lang = "en"},
+  {short = "Замок", text = "Я нашёл *древний* з+амок. [pause 300] Идём, пока светло.", lang = "ru"},
+  {short = "Числа", text = "До цели 1250 метров, осталось 3 минуты.", lang = "ru"},
+  {short = "Mission", text = "Mission complete. Returning to base in 15 seconds.", lang = "en"},
+  {short = "Вопрос?", text = "Ты правда думаешь, что он вернётся?", lang = "ru"},
 }
-local VOICES = {"narrator", "guard", "heroine", "child", "elder", "giant", "robot", "ghost", "crowd"}
+local VOICES = {"neural", "neural_male", "narrator", "guard", "heroine", "child", "elder", "giant", "robot", "ghost", "crowd"}
 local SPEAKER = 1
-local line, voice, seed, speed = 2, "heroine", 1, 1.0
+local line, voice, seed, speed = 2, "neural", 1, 1.0
 local handle = nil
 
 local function plain(s) return (s:gsub("%[pause %d+%]", ""):gsub("[%+%*]", "")) end
@@ -27,8 +29,15 @@ local function publish()
   ui.set("text", LINES[line].text)
 end
 
+-- "neural" / "neural_male": the baked Kokoro voice of the line's language.
+local function voiceFor(i)
+  local suffix = voice == "neural_male" and "_m" or (voice == "neural" and "" or nil)
+  if not suffix then return voice end
+  return (LINES[i].lang == "en" and "neural_en" or "neural_ru") .. suffix
+end
+
 local function say(i, interrupt)
-  return sound.say(LINES[i].text, {voice = voice, seed = seed, pitch = speed, speaker = SPEAKER, label = voice,
+  return sound.say(LINES[i].text, {voice = voiceFor(i), seed = seed, pitch = speed, speaker = SPEAKER, label = voice,
                                    interrupt = interrupt ~= false})
 end
 

@@ -57,8 +57,8 @@ void zoneAt(const ModesRules& m, ZoneState& z, Real t) {
 void GameCore::modesSetup(Simulation& sim, const Json& rulesJson, const Json& map) {
     std::string preset;
     const Json eff = effectiveModes(rulesJson, map, &preset);
-    modes_ = parseModes(rules_, eff);
-    modes_.any = modes_.any || rules_.modes.any;
+    modes_ = parseModes(*rules_, eff);
+    modes_.any = modes_.any || rules_->modes.any;
     GameState& gs = state(sim);
     if (!preset.empty() && !map.has("victory"))
         if (const Json& v = rulesJson["matchModes"][preset]["victory"]; !v.isNull()) gs.victory = loadVictory(v, gs.victory);
@@ -77,10 +77,10 @@ void GameCore::modesSetup(Simulation& sim, const Json& rulesJson, const Json& ma
         for (auto& x : v.items()) { const uint8_t k = one(x.str()); if (!k) return 0; m |= k; }
         return m;
     };
-    std::vector<uint8_t> typeKind(rules_.types.size(), 0);
+    std::vector<uint8_t> typeKind(rules_->types.size(), 0);
     for (auto& [id, tj] : rulesJson["types"].members())
         if (tj.has("modePoint")) {
-            int t = rules_.findType(id);
+            int t = rules_->findType(id);
             uint8_t k = kindOf(tj["modePoint"]);
             if (!k) throw std::runtime_error("type '" + id + "': modePoint must be domination or kingOfTheHill");
             if (t >= 0) typeKind[size_t(t)] = k;
@@ -91,12 +91,12 @@ void GameCore::modesSetup(Simulation& sim, const Json& rulesJson, const Json& ma
         if (!ej.has("modePoint")) continue;
         uint8_t k = kindOf(ej["modePoint"]);
         if (!k) throw std::runtime_error("map entity: modePoint must be domination or kingOfTheHill");
-        int t = rules_.findType(ej.getStr("type"));
+        int t = rules_->findType(ej.getStr("type"));
         if (t >= 0) marked.push_back({uint16_t(t), mapPos(sim, ej.has("at") ? ej["at"] : ej["pos"]), k});
     }
     std::vector<std::pair<Entity, uint8_t>> found;
     w.each<Unit, Transform>([&](Entity e, Unit& u, Transform& tr) {
-        if (!rules_.types[u.type].structure) return;
+        if (!rules_->types[u.type].structure) return;
         uint8_t k = typeKind[u.type];
         for (auto& mk : marked) if (mk.type == u.type && dist2D(mk.pos, tr.pos) < Real::fromRatio(1, 2)) k = mk.kind;
         if ((k & 1) && modes_.domination) found.push_back({e, 1});
@@ -127,7 +127,7 @@ void GameCore::modesSetup(Simulation& sim, const Json& rulesJson, const Json& ma
         for (size_t p = 1; p < np; ++p) {
             bool done = false;
             w.each<Unit, Owner, Transform>([&](Entity, Unit& u, Owner& o, Transform& tr) {
-                if (done || o.player != p || !rules_.types[u.type].structure) return;
+                if (done || o.player != p || !rules_->types[u.type].structure) return;
                 done = true;
                 for (size_t i = 0; i < modes_.zoneStart.size(); ++i)
                     if (inRect(modes_.zoneStart[i].rect, tr.pos)) {
@@ -142,7 +142,7 @@ void GameCore::modesSetup(Simulation& sim, const Json& rulesJson, const Json& ma
     for (auto& id : map["ruleSets"].items()) {
         const Json& rs = rulesJson["ruleSets"][id.str()];
         if (!rs.isArray()) throw std::runtime_error("map ruleSets: unknown rule set '" + id.str() + "'");
-        for (auto& r : parseTimedRules(rules_, "ruleSets." + id.str(), rs)) modes_.timedRules.push_back(std::move(r));
+        for (auto& r : parseTimedRules(*rules_, "ruleSets." + id.str(), rs)) modes_.timedRules.push_back(std::move(r));
     }
     // ---- sudden death custom configs: one rule set for everyone, slots shifted on zone maps
     if (!modes_.sdRuleSets.empty()) {
@@ -172,7 +172,7 @@ void GameCore::modesSetup(Simulation& sim, const Json& rulesJson, const Json& ma
     for (size_t p = 0; p < np; ++p) {
         SideMatch& sm = sideOf<SideMatch>(w, p);
         sm.stats.assign(kMsCount, 0);
-        sm.abilityUses.assign(rules_.playerAbilities.size(), 0);
+        sm.abilityUses.assign(rules_->playerAbilities.size(), 0);
         sm.outcome = 0;
     }
 }
@@ -220,7 +220,7 @@ Real GameCore::modesLevelStat(Simulation& sim, uint8_t player, uint16_t type, St
         if (lv < 0) continue;
         const LevelDef& d = modes_.levels[l].levels[size_t(lv)];
         for (size_t k = 0; k < d.modStat.size(); ++k) {
-            if (Stat(d.modStat[k]) != s || (d.modTags[k] && !(rules_.types[type].tags & d.modTags[k]))) continue;
+            if (Stat(d.modStat[k]) != s || (d.modTags[k] && !(rules_->types[type].tags & d.modTags[k]))) continue;
             add += d.modAdd[k];
             mul = mul * d.modMul[k];
         }
@@ -244,7 +244,7 @@ void GameCore::sysModes(Simulation& sim) {
     auto isPoint = [&](Entity e) {
         const Unit& u = w.get<Unit>(e);
         if (u.hp <= Real{}) return false;
-        return M.garrisonPoints ? w.has<Garrison>(e) : (rules_.types[u.type].structure && rules_.types[u.type].countsForVictory);
+        return M.garrisonPoints ? w.has<Garrison>(e) : (rules_->types[u.type].structure && rules_->types[u.type].countsForVictory);
     };
     auto inZone = [&](uint8_t owner, Vec3 pos) {   // a point outside its owner's zone / screen does not count
         if (!M.zones) return onScreen(sim, pos);   // multiscreen / map scroller (Routes.cpp)
@@ -390,7 +390,7 @@ void GameCore::sysModes(Simulation& sim) {
     // ---- resource levels: decay after a quiet period (Player.UpdateMorale / SubtractMoralePoints(checkTime))
     for (size_t l = 0; l < M.levels.size(); ++l) {
         const ResourceLevels& rl = M.levels[l];
-        const Real floor = rules_.resources[size_t(rl.res)].min;
+        const Real floor = rules_->resources[size_t(rl.res)].min;
         for (size_t p = 1; p < np; ++p) {
             Real& stock = sideEconomy(w, p).stock[size_t(rl.res)];
             if (stock > sideOf<SideMatch>(w, p).lastStock[l]) sideOf<SideMatch>(w, p).lastGain[l] = sim.tick();
@@ -407,7 +407,7 @@ void GameCore::sysModes(Simulation& sim) {
                 }
             }
             const int now = modeLevel(sim, uint8_t(p), int16_t(l));
-            if (!sideCount<SideMatch>(w) == 0 && now != sideOf<SideMatch>(w, p).level[l]) {
+            if (sideCount<SideMatch>(w) != 0 && now != sideOf<SideMatch>(w, p).level[l]) {
                 sideOf<SideMatch>(w, p).stats[now > sideOf<SideMatch>(w, p).level[l] ? kMsLevelUps : kMsLevelDowns] += std::abs(now - sideOf<SideMatch>(w, p).level[l]);
                 sideOf<SideMatch>(w, p).stats[kMsMaxLevel] = std::max<int64_t>(sideOf<SideMatch>(w, p).stats[kMsMaxLevel], now);
             }
@@ -584,21 +584,20 @@ void GameCore::sysMatchStats(Simulation& sim) {
     for (const SimEvent& ev : sim.events()) {
         switch (ev.type) {
         case kEvDied: {
-            if (ev.value < 0 || size_t(ev.value) >= rules_.types.size() || rules_.types[size_t(ev.value)].structure) break;
+            if (ev.value < 0 || size_t(ev.value) >= rules_->types.size() || rules_->types[size_t(ev.value)].structure) break;
             if (ok(ev.player)) ++sideOf<SideMatch>(w, ev.player).stats[kMsLost];
             if (w.alive(ev.b))
                 if (auto* o = w.tryGet<Owner>(ev.b); o && ok(o->player) && o->player != ev.player) ++sideOf<SideMatch>(w, o->player).stats[kMsKills];
             if (aiKind_ && aiKind_->pointStats && w.alive(ev.b) && w.has<Garrison>(ev.b)) {   // a tower's kills (controllers with pointStats)
-                if (ms.pointKills.size() <= ev.b.index) ms.pointKills.resize(ev.b.index + 1, 0);
-                ++ms.pointKills[ev.b.index];
+                if (auto* ps = w.tryGet<ModePointStats>(ev.b)) ++ps->kills;
+                else w.add<ModePointStats>(ev.b, ModePointStats{0, 1});
             }
             break;
         }
         case kEvTrainDone: if (ok(ev.player)) ++sideOf<SideMatch>(w, ev.player).stats[kMsProduced]; break;
         case kEvCaptured:
             if (w.alive(ev.a)) {   // a captured point starts counting again
-                if (ev.a.index < ms.pointProduced.size()) ms.pointProduced[ev.a.index] = 0;
-                if (ev.a.index < ms.pointKills.size()) ms.pointKills[ev.a.index] = 0;
+                if (auto* ps = w.tryGet<ModePointStats>(ev.a)) *ps = ModePointStats{};
             }
             if (ok(ev.player)) ++sideOf<SideMatch>(w, ev.player).stats[ev.value == 0 ? kMsCapturedNeutral : kMsCaptured];
             if (ev.value > 0 && ev.value < int64_t(np) && ev.value != ev.player) ++sideOf<SideMatch>(w, size_t(ev.value)).stats[kMsStructuresLost];
@@ -615,7 +614,7 @@ void GameCore::sysMatchStats(Simulation& sim) {
     std::vector<int64_t> units(np, 0), points(np, 0);
     w.each<Unit, Owner>([&](Entity e, Unit& u, Owner& o) {
         if (!ok(o.player) || u.hp <= Real{}) return;
-        const UnitType& t = rules_.types[u.type];
+        const UnitType& t = rules_->types[u.type];
         if (!t.structure) { if (!(u.flags & kUnitOffMap)) ++units[o.player]; return; }
         if (modes_.garrisonPoints ? w.has<Garrison>(e) : t.countsForVictory) ++points[o.player];
     });
@@ -649,8 +648,10 @@ void GameCore::hashModes(Simulation& sim, Hasher& h) {
     for (size_t l = 0; l < nl; ++l) for (size_t p = 0; p < ns; ++p) h.fx(side(p).decayTimer[l]);
     for (size_t l = 0; l < nl; ++l) for (size_t p = 0; p < ns; ++p) h.u32(side(p).lastGain[l]);
     for (size_t p = 0; p < ns; ++p) for (auto x : side(p).stats) h.u64(uint64_t(x));
-    for (auto x : ms.pointProduced) h.u64(uint64_t(x));   // per point counters (pointStats controllers)
-    for (auto x : ms.pointKills) h.u64(uint64_t(x));
+    for (Entity e : entitiesByIndex<ModePointStats>(w)) {   // per point counters (pointStats controllers)
+        const ModePointStats& ps = *w.tryGetConst<ModePointStats>(e);
+        h.u32(e.index); h.u64(uint64_t(ps.produced)); h.u64(uint64_t(ps.kills));
+    }
     for (size_t p = 0; p < ns; ++p) h.i32(side(p).outcome);
 }
 
@@ -690,7 +691,8 @@ bool ioModesState(GameCore& m, Simulation& sim, Archive& a) {
         }
     }
     a(s.realTime, s.speed, s.timeSpeed, s.sdSpeed, s.timeLeft, s.timeIndex, s.sdPhase, s.sdCounter, s.sdRuleSet, s.points, s.kohScore,
-      s.kohAlarmed, zone, ruleOn, level, decayTimer, lastStock, lastGain, stats, abilityUses, outcome, s.pointProduced, s.pointKills);
+      s.kohAlarmed, zone, ruleOn, level, decayTimer, lastStock, lastGain, stats, abilityUses, outcome);
+    if (a.ok()) ioByIndex<ModePointStats>(a, w, [&](ModePointStats& ps) { a(ps.produced, ps.kills); });   // ECS-only E2.6
     if (!a.writing() && a.ok()) {
         const size_t slots = sideEconomySlots(w);
         if (zone.empty()) { clearSides<SideMatch>(w); return true; }

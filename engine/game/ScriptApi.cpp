@@ -231,7 +231,6 @@ int gPlayer(lua_State* L, Vm& vm) {
     lua_createtable(L, 0, 6);
     setS(L, "controller", controllerName(pi->controller));
     setI(L, "slot", pi->slot); setI(L, "team", pi->team); setB(L, "alive", pi->alive); setS(L, "name", pi->name);
-    GameState& gs = m.state(sim);
     if (pi->slot < sideEconomySlots(sim.world())) {
         setS(L, "faction", sideEconomy(sim.world(), pi->slot).faction);
         setF(L, "supply", sideEconomy(sim.world(), pi->slot).supplyUsed); setF(L, "supply_cap", sideEconomy(sim.world(), pi->slot).supplyCap);
@@ -256,14 +255,12 @@ int gResource(lua_State* L, Vm& vm) {
     CTX;
     uint8_t p; if (!playerArg(L, vm, 1, p)) return -1;
     int r = resArg(L, vm, 2); if (r < 0) return -1;
-    GameState& gs = m.state(sim);
     pushFx(L, p < sideEconomySlots(sim.world()) ? sideEconomy(sim.world(), p).stock[size_t(r)] : Real{});
     return 1;
 }
 int gResources(lua_State* L, Vm& vm) {
     CTX;
     uint8_t p; if (!playerArg(L, vm, 1, p)) return -1;
-    GameState& gs = m.state(sim);
     lua_newtable(L);
     for (size_t r = 0; r < R.resources.size(); ++r) setF(L, R.resources[r].id.c_str(), p < sideEconomySlots(sim.world()) ? sideEconomy(sim.world(), p).stock[r] : Real{});
     return 1;
@@ -498,7 +495,6 @@ int gTake(lua_State* L, Vm& vm) {
     uint8_t p; if (!playerArg(L, vm, 1, p)) return -1;
     int r = resArg(L, vm, 2); if (r < 0) return -1;
     Real a; if (!argFx(L, vm, 3, a, "amount")) return -1;
-    GameState& gs = m.state(sim);
     Real& s = sideEconomy(sim.world(), p).stock[size_t(r)];
     Real taken = fxMax(Real{}, fxMin(s, a));
     s -= taken;
@@ -1134,7 +1130,6 @@ int gModes(lua_State* L, Vm& vm) {
 int gPlayerAbilities(lua_State* L, Vm& vm) {
     CTX;
     uint8_t p; if (!playerArg(L, vm, 1, p)) return -1;
-    const GameState& gs = m.state(sim);
     lua_createtable(L, int(R.playerAbilities.size()), 0);
     if (p >= game::sideCount<game::SideAbilities>(sim.world())) return 1;
     const auto& st = game::sideOf<game::SideAbilities>(sim.world(), p).list;
@@ -1167,7 +1162,6 @@ int gSetAbilityCooldown(lua_State* L, Vm& vm) {
     if (!nameArg(L, vm, 2, id, "ability")) return -1;
     Real sec;
     if (!argFx(L, vm, 3, sec, "seconds")) return -1;
-    GameState& gs = m.state(sim);
     const int i = R.findPlayerAbility(id);
     if (i < 0 || p >= game::sideCount<game::SideAbilities>(sim.world()) || size_t(i) >= game::sideOf<game::SideAbilities>(sim.world(), p).list.size()) { lua_pushboolean(L, 0); return 1; }
     const Real ticks = std::max(Real{}, sec) * Real::fromInt(int64_t(sim.tickRate()));
@@ -1303,19 +1297,19 @@ int gTrafficLight(lua_State* L, Vm& vm) {
     CTX;
     Real x, z;
     if (!argFx(L, vm, 1, x, "x") || !argFx(L, vm, 2, z, "z")) return -1;
-    Traffic* t = m.traffic();
-    const int j = t && t->active() ? t->junctionAt(x, z) : -1;
-    if (j < 0 || !t->net().junctions[size_t(j)].signal) { lua_pushnil(L); return 1; }
+    const TrafficData* t = trafficData(sim.world());
+    const int j = t && trafficActive(*t) ? trafficJunctionAt(*t, x, z) : -1;
+    if (j < 0 || !t->net.junctions[size_t(j)].signal) { lua_pushnil(L); return 1; }
     lib::mechanics::TrafficAxis axis = lib::mechanics::TrafficAxis::X;
     if (lua_isstring(L, 3)) axis = std::string(lua_tostring(L, 3)) == "z" ? lib::mechanics::TrafficAxis::Z : lib::mechanics::TrafficAxis::X;
     else {
-        const auto& net = t->net();
+        const auto& net = t->net;
         const int cx = int(x.floorInt()), cz = int(z.floorInt());
         if (cx >= 0 && cz >= 0 && cx < net.w && cz < net.h)
             if (const int pi = net.pieceAt[size_t(cz * net.w + cx)]; pi >= 0) axis = net.pieces[size_t(pi)].axis;
     }
     static const char* names[3] = {"green", "yellow", "red"};
-    lua_pushstring(L, names[int(t->light(sim, j, axis))]);
+    lua_pushstring(L, names[int(trafficLight(sim, j, axis))]);
     return 1;
 }
 
@@ -1332,10 +1326,10 @@ int gTrafficReport(lua_State* L, Vm& vm) {
     if (k < 0) return fail(vm, "traffic_report: injured, crime, fire or wreck");
     Entity who = kNullEntity;
     if (!lua_isnoneornil(L, 4)) unitArg(L, vm, 4, who);
-    Traffic* t = m.traffic();
+    const TrafficData* t = trafficData(sim.world());
     Entity subject = kNullEntity;
-    if (t && t->active() && k == kIncidentFire && t->rules().incidents.fire != UINT16_MAX) subject = m.spawn(sim, t->rules().incidents.fire, 0, Vec3{x, Real{}, z});
-    const uint32_t id = t && t->active() ? t->report(sim, uint8_t(k), Vec2{x, z}, subject, who) : 0;
+    if (t && trafficActive(*t) && k == kIncidentFire && t->rules.incidents.fire != UINT16_MAX) subject = m.spawn(sim, t->rules.incidents.fire, 0, Vec3{x, Real{}, z});
+    const uint32_t id = t && trafficActive(*t) ? trafficReport(sim, uint8_t(k), Vec2{x, z}, subject, who) : 0;
     if (id) lua_pushinteger(L, lua_Integer(id)); else lua_pushnil(L);
     return 1;
 }
@@ -1343,8 +1337,8 @@ int gTrafficReport(lua_State* L, Vm& vm) {
 int gTrafficIncidents(lua_State* L, Vm& vm) {
     CTX;
     lua_newtable(L);
-    Traffic* t = m.traffic();
-    auto* st = t && t->active() ? t->store(sim) : nullptr;
+    const TrafficData* t = trafficData(sim.world());
+    auto* st = t && trafficActive(*t) ? trafficStore(sim) : nullptr;
     if (!st) return 1;
     static const char* names[kIncidentKinds] = {"injured", "crime", "fire", "wreck"};
     static const char* states[3] = {"open", "coming", "working"};
@@ -1364,17 +1358,17 @@ int gTrafficIncidents(lua_State* L, Vm& vm) {
 // game.traffic_clock() -> hour of the game day as fx (0..24), or nil without a population
 int gTrafficClock(lua_State* L, Vm& vm) {
     CTX;
-    Traffic* t = m.traffic();
-    if (!t || !t->active() || t->rules().population.count <= 0) { lua_pushnil(L); return 1; }
-    pushFx(L, Real::fromRatio(t->minuteOfDay(sim), 60));
+    const TrafficData* t = trafficData(sim.world());
+    if (!t || !trafficActive(*t) || t->rules.population.count <= 0) { lua_pushnil(L); return 1; }
+    pushFx(L, Real::fromRatio(trafficMinuteOfDay(sim), 60));
     return 1;
 }
 // game.traffic_gang() -> {state = "unseen"|"drive"|"out"|"rob"|"back"|"flee", x, z (the place they rob), car = handle,
 //  size, loot} of the gang that is out now, or nil; second value: {robberies, caught, loot} so far
 int gTrafficGang(lua_State* L, Vm& vm) {
     CTX;
-    Traffic* t = m.traffic();
-    auto* st = t && t->active() ? t->store(sim) : nullptr;
+    const TrafficData* t = trafficData(sim.world());
+    auto* st = t && trafficActive(*t) ? trafficStore(sim) : nullptr;
     if (!st) { lua_pushnil(L); return 1; }
     const TrafficGang& g = st->gang;
     if (g.state == kGangNone || g.target < 0) lua_pushnil(L);
@@ -1382,8 +1376,8 @@ int gTrafficGang(lua_State* L, Vm& vm) {
         static const char* states[] = {"none", "unseen", "drive", "out", "rob", "back", "flee"};
         lua_createtable(L, 0, 6);
         lua_pushstring(L, states[std::min<int>(g.state, 6)]); lua_setfield(L, -2, "state");
-        pushFx(L, t->places()[size_t(g.target)].pos.x); lua_setfield(L, -2, "x");
-        pushFx(L, t->places()[size_t(g.target)].pos.y); lua_setfield(L, -2, "z");
+        pushFx(L, t->places[size_t(g.target)].pos.x); lua_setfield(L, -2, "x");
+        pushFx(L, t->places[size_t(g.target)].pos.y); lua_setfield(L, -2, "z");
         if (g.car.valid() && sim.world().alive(g.car)) { pushEntity(L, g.car); lua_setfield(L, -2, "car"); }
         lua_pushinteger(L, lua_Integer(g.members.size())); lua_setfield(L, -2, "size");
         lua_pushinteger(L, g.loot); lua_setfield(L, -2, "loot");
@@ -1400,8 +1394,8 @@ int gTrafficGang(lua_State* L, Vm& vm) {
 int gTrafficCitizen(lua_State* L, Vm& vm) {
     CTX;
     Entity e;
-    Traffic* t = m.traffic();
-    const TrafficCitizen* c = t && t->active() && unitArg(L, vm, 1, e) ? t->citizenOf(sim, e) : nullptr;
+    const TrafficData* t = trafficData(sim.world());
+    const TrafficCitizen* c = t && trafficActive(*t) && unitArg(L, vm, 1, e) ? trafficCitizenOf(sim, e) : nullptr;
     if (!c) { lua_pushnil(L); return 1; }
     static const char* states[] = {"home", "to_work", "work", "to_home", "hospital", "dead", "gang", "jail"};
     lua_createtable(L, 0, 4);
@@ -1409,16 +1403,16 @@ int gTrafficCitizen(lua_State* L, Vm& vm) {
     static const char* commutes[] = {"walk", "car", "bus"};
     static const char* legs[] = {"walk", "to_stop", "at_stop", "ride", "drive"};
     lua_pushstring(L, commutes[std::min<int>(c->commute, 2)]); lua_setfield(L, -2, "commute");
-    if (c->line >= 0 && (c->state == kCitizenToWork || c->state == kCitizenToHome)) { lua_pushstring(L, t->lineId(c->line).c_str()); lua_setfield(L, -2, "line"); }
+    if (c->line >= 0 && (c->state == kCitizenToWork || c->state == kCitizenToHome)) { lua_pushstring(L, trafficLineId(*t, c->line).c_str()); lua_setfield(L, -2, "line"); }
     if (c->state == kCitizenToWork || c->state == kCitizenToHome) { lua_pushstring(L, legs[std::min<int>(c->leg, 4)]); lua_setfield(L, -2, "leg"); }
     auto place = [&](int i, const char* key) {
         if (i < 0) return;
-        const auto& p = t->places()[size_t(i)];
+        const auto& p = t->places[size_t(i)];
         lua_createtable(L, 0, 4);
         pushFx(L, p.pos.x); lua_setfield(L, -2, "x");
         pushFx(L, p.pos.y); lua_setfield(L, -2, "z");
-        lua_pushstring(L, t->rules().population.kinds[p.kind].id.c_str()); lua_setfield(L, -2, "kind");
-        lua_pushboolean(L, t->present(sim, i) > 0); lua_setfield(L, -2, "open");
+        lua_pushstring(L, t->rules.population.kinds[p.kind].id.c_str()); lua_setfield(L, -2, "kind");
+        lua_pushboolean(L, trafficPresent(sim, i) > 0); lua_setfield(L, -2, "open");
         lua_setfield(L, -2, key);
     };
     place(c->home, "home");
@@ -1426,7 +1420,7 @@ int gTrafficCitizen(lua_State* L, Vm& vm) {
     place(c->school, "school");   // where his child goes
     if (c->via) { lua_pushboolean(L, 1); lua_setfield(L, -2, "via_school"); }
     if (c->work >= 0) {
-        const auto& sh = t->rules().population.kinds[t->places()[size_t(c->work)].kind].shifts[c->shift];
+        const auto& sh = t->rules.population.kinds[t->places[size_t(c->work)].kind].shifts[c->shift];
         lua_createtable(L, 0, 2);
         pushFx(L, Real::fromRatio(sh.first, 60)); lua_setfield(L, -2, "from");
         pushFx(L, Real::fromRatio(sh.second, 60)); lua_setfield(L, -2, "to");
@@ -1438,8 +1432,8 @@ int gTrafficCitizen(lua_State* L, Vm& vm) {
 int gTrafficKind(lua_State* L, Vm& vm) {
     CTX;
     Entity e;
-    Traffic* t = m.traffic();
-    const int k = t && t->active() && unitArg(L, vm, 1, e) ? t->kindOf(sim, e) : -1;
+    const TrafficData* t = trafficData(sim.world());
+    const int k = t && trafficActive(*t) && unitArg(L, vm, 1, e) ? trafficKindOf(sim, e) : -1;
     static const char* names[3] = {"car", "bus", "emergency"};
     if (k < 0 || k > 2) lua_pushnil(L); else lua_pushstring(L, names[k]);
     return 1;

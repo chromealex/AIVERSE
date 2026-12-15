@@ -284,7 +284,7 @@ using kSidePoolList = PoolList<PlayerEconomy, SideVision, SideVisibleCells, Side
 constexpr size_t kSidePools = kSidePoolList::count;
 static_assert(kSidePools == kSideComponentCount);
 // Per-unit components of the game modules (ECS-only E2), saved by the module streams in entity index order.
-using kModulePoolList = PoolList<FieldSelfDestruct, FieldStockpile, FieldAttackRun, EncBossState, EncAdd, EncMobState, ProgUnit, RaidUse, EnvBlizzard>;
+using kModulePoolList = PoolList<FieldSelfDestruct, FieldStockpile, FieldAttackRun, EncBossState, EncAdd, EncMobState, ProgUnit, RaidUse, EnvBlizzard, ArsenalCrate, TrafficCar, TrafficPerson, TrafficUsedCar, ModePointStats>;
 constexpr size_t kModulePools = kModulePoolList::count;
 static_assert(kModulePools == kModuleComponentCount);
 constexpr size_t kPoolsBefore7 = kPools::count - 4, kPoolsBefore8 = kPools::count - 3;
@@ -296,8 +296,8 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
     GameState& gs = state(sim);
     if (!a.writing() && a.formatVersion < 5) {
         // A legacy save has no program state. Never silently add flight to existing shots.
-        for (const auto& t : rules_.types) for (const auto& wd : t.weapons) if (wd.flight.enabled) { a.fail(); return false; }
-        for (const auto& payload : rules_.payloads) for (const auto& e : payload) if (e.delivery.flight.enabled) { a.fail(); return false; }
+        for (const auto& t : rules_->types) for (const auto& wd : t.weapons) if (wd.flight.enabled) { a.fail(); return false; }
+        for (const auto& payload : rules_->payloads) for (const auto& e : payload) if (e.delivery.flight.enabled) { a.fail(); return false; }
     }
     if (a.writing()) {
         if (script_) script_->flush(sim);   // Lua state / entity data are written into the world lazily
@@ -312,7 +312,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
     // native ECS formats. Original files omit the weapon cooldown hash stream.
     constexpr uint32_t cadenceHash = 1u << 31;
     if (a.writing()) {
-        for (const auto& type : rules_.types)
+        for (const auto& type : rules_->types)
             for (const auto& weapon : type.weapons)
                 if (weapon.preciseCooldown || weapon.hasAttackTiming()) pools |= cadenceHash;
     }
@@ -327,14 +327,14 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
     kPools::run(a, w, expect);
     // Opt-in versioned module extension, following the built-in pool stream.
     // Projects without groups retain the byte-identical legacy Buff encoding.
-    if (!rules_.modifierGroups.empty()) {
+    if (!rules_->modifierGroups.empty()) {
         uint32_t magic = 0x47525031u, version = 1;
         a(magic, version);
         if (magic != 0x47525031u || version != 1) { a.fail(); return false; }
-        uint32_t count = uint32_t(rules_.modifierGroups.size());
+        uint32_t count = uint32_t(rules_->modifierGroups.size());
         a(count);
-        if (count != rules_.modifierGroups.size()) { a.fail(); return false; }
-        for (const auto& expected : rules_.modifierGroups) {
+        if (count != rules_->modifierGroups.size()) { a.fail(); return false; }
+        for (const auto& expected : rules_->modifierGroups) {
             std::string name = a.writing() ? expected : std::string{};
             a(name);
             if (name != expected) { a.fail(); return false; }
@@ -350,7 +350,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
     }
     // Opt-in attack timing extension; old rules retain their previous save layout.
     bool timedWeapons = false;
-    for (const auto& type : rules_.types)
+    for (const auto& type : rules_->types)
         for (const auto& weapon : type.weapons) timedWeapons |= weapon.hasAttackTiming();
     if (timedWeapons) {
         uint32_t magic = 0x41545031u, version = 1; // ATP1
@@ -387,7 +387,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
     if (!a.writing()) {
         // LivePatch Stage 46: a save written before types were appended to the rules (same types first, new ones
         // after). Pad the per-type player arrays to the rules; a save of the same rules is unchanged.
-        const size_t nt = rules_.types.size();
+        const size_t nt = rules_->types.size();
         for (auto& e : sideEconomies(w)) {
             if (!e.typeCount.empty() && e.typeCount.size() < nt) e.typeCount.resize(nt, 0);
             if (!e.typeCountAll.empty() && e.typeCountAll.size() < nt) e.typeCountAll.resize(nt, 0);
@@ -445,20 +445,20 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
         io(a, *ss);
         if (!a.writing()) ss->serial = 0;   // never a VM write stamp: the VM restores `state` from it
     }
-    if (fields_ && fields_->active()) fields_->io(sim, a);   // grid fields (games with rules / map fields only)
-    if (raid_ && raid_->active()) raid_->io(sim, a);         // extraction raids (games with rules "raid" only)
-    if (directControl_ && directControl_->active()) directControl_->io(sim, a);   // directly controlled heroes (games with rules "topDown" only)
-    if (progression_ && progression_->active()) progression_->io(sim, a);   // in-match progression (games with rules "progression" only)
-    if (encounters_ && encounters_->active()) encounters_->io(sim, a);   // boss encounters (games with rules "encounters" only)
-    if (env_ && env_->active()) env_->io(sim, a);            // map environment (games with one only)
-    if (driving_ && driving_->active()) driving_->io(sim, a);   // vehicles (games with rules "driving" only)
-    if (commerce_ && commerce_->active()) commerce_->io(sim, a);   // premises and accounts (games with rules "commerce" only)
-    if (career_ && career_->active()) career_->io(sim, a);         // career ladders (games with rules "careers" only)
-    if (prompts_ && prompts_->active()) prompts_->io(sim, a);      // open prompts (games with rules "prompts" only)
-    if (fieldOps_ && fieldOps_->active()) fieldOps_->io(sim, a);   // countdowns, stockpiles, wind (games with field operations only)
+    if (gridFieldsData(sim.world())) ioGridFields(sim, a);   // grid fields (games with rules / map fields only)
+    if (raidActive(sim.world())) ioRaid(sim, a);         // extraction raids (games with rules "raid" only)
+    if (directControlRules(sim.world())) ioDirectControl(sim, a);   // directly controlled heroes (games with rules "topDown" only)
+    if (progressionConfig(sim.world())) ioProgression(sim, a);   // in-match progression (games with rules "progression" only)
+    if (encounterConfig(sim.world())) ioEncounters(sim, a);   // boss encounters (games with rules "encounters" only)
+    if (environmentDef(sim.world())) ioEnvironment(sim, a);           // map environment (games with one only)
+    if (drivingData(sim.world())) ioDriving(sim, a);   // vehicles (games with rules "driving" only)
+    ioCommerce(sim, a);   // premises and accounts (games with rules "commerce" only)
+    ioCareers(sim, a);         // career ladders (games with rules "careers" only)
+    ioPrompts(sim, a);      // open prompts (games with rules "prompts" only)
+    ioFieldOps(sim, a);   // countdowns, stockpiles, wind (games with field operations only)
     if (!ioModesState(*this, sim, a)) return false;           // match modes (games with modes only, Modes.cpp)
-    if (arsenal_ && arsenal_->active()) arsenal_->io(sim, a);   // weapons, ammo, crates (games with rules "arsenal" only)
-    if (traffic_ && traffic_->active()) traffic_->io(sim, a);   // city traffic (games with rules "traffic" only)
+    ioArsenal(sim, a);   // weapons, ammo, crates (games with rules "arsenal" only)
+    if (trafficData(sim.world())) ioTraffic(sim, a);   // city traffic (games with rules "traffic" only)
     // the frozen match outcome (save version 9). Without it a state loaded into a simulation that had already reached
     // its end kept that result: result() answered early and the computer players stopped (restore desync).
     if (auto* o = w.resource<MatchOutcome>()) {
@@ -477,10 +477,10 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
         // so they keep following them instead of dropping to A* (sysFlowFields drops units whose field is gone)
         w.each<Mobile, Unit>([&](Entity, Mobile& m, Unit& u) {
             if (!m.flow) return;
-            const UnitType& t = rules_.types[u.type];
+            const UnitType& t = rules_->types[u.type];
             if (gs.grid.flowAcquire(m.goal, m.flowRadius, t.pathLayer, MapGrid::clearanceFor(t.radius), sim.tick()) < 0) m.flow = false;
         });
-        slotClaims_.clear();
+        coreScratch(sim.world()).slotClaims.clear();
     }
     return a.ok();
 }

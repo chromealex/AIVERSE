@@ -375,3 +375,82 @@ bearer}` on the unit, `EnvState::units` (by entity index with a generation check
 on the unit (it dies with the unit, so the generation check is gone). Raid and progression hash / save walk
 `entitiesByPacked<T>`, the blizzard `ioByIndex<EnvBlizzard>`. Look up with `world.tryGet<ProgUnit>(e)`.
 `kModuleComponentCount` = 9.
+
+## ECS-only migration E2.4: arsenal crates and nature-fall plant bindings are components (2026-12-15)
+`ArsenalStore::crates` → `ArsenalCrate{kind, respawnAt}` on the pickup unit (save `ioByIndex`, hash per entity
+index). `NatureFallHostState::bindings` → persistent component `NatureFallPlant` ("world.physis_nature_fall_plant"
+v1; resource "world.physis_nature_fall" is v2 without the bindings); a load validator rejects one plant bound to two
+entities. Look up with `natureFallPlantOf(world, e)`. `kModuleComponentCount` = 10.
+
+## ECS-only migration E2.5: traffic cars, people and used cars are components (2026-12-15)
+`TrafficStore::cars/people/used` → `TrafficCar`, `TrafficPerson`, `TrafficUsedCar{since}` components on the vehicles
+and pedestrians. `TrafficCar` / `TrafficPerson` keep `e` (their own entity) because the records are passed alone to
+many helpers; `gatherByIndex<T>` / `scatterByIndex<T>` (GameState.h) stream them in the former list layout, and
+`byIndex<T>(w)` walks them in ascending entity index, re-fetching each step. A car record used to outlive its
+destroyed entity so that the next traffic tick dropped its call: now the death pass calls `Traffic::unitDied`, which
+keeps a copy in `TrafficStore::gone` until that tick. `kModuleComponentCount` = 13.
+
+## ECS-only migration E2.6: mode point counters are components; E2 closed (2026-12-15)
+`ModesState::pointProduced/pointKills` (by entity index, no generation: a reused index inherited the old counts) →
+`ModePointStats{produced, kills}` on the garrison point, added on first count (pointStats controllers only), reset
+on capture, gone with the point. Save `ioByIndex`, hash per entity index. `kModuleComponentCount` = 14.
+Left for E3 (derived caches inside the GameCore host, rebuilt from the world): `GameCore::gatherCount_` and the
+incremental Vision cache entries. Commerce accounts are records by account id, not per entity: no move needed.
+
+## ECS-only migration E3.1: sensors and prompts leave GameCore (2026-12-15)
+First GameCore split step. The `Sensors` and `Prompts` subsystem objects (owned by GameCore, reached through
+`GameHost::sensors()/prompts()` virtuals) are gone. Sensor rules are the resource `SensorRules` (set only when the
+rules enable sensors, erased otherwise); radar, sonar and jammer sources are gathered per query as `SensorContacts`.
+Use free functions from `engine/game/Sensors.h`: `setupSensors`, `sensorRules(world)`, `onRadar`, `radarBlips`,
+`radarTargeting`, `radarTracked`, `weaponHitsTarget`, `anyWeaponHitsTarget`. Prompts are free functions in
+`engine/game/Prompts.h` over the existing prompt store resource: `setupPrompts`, `promptStore`, `promptCommand`,
+`hashPrompts`, `ioPrompts`, `promptOf`, `promptPicks`, `showPrompt`, `closePrompt`. Save layout and hash are unchanged.
+GameHost virtual count 39 → 37.
+
+## ECS-only migration E3.2: careers leave GameCore (2026-12-15)
+The `Career` subsystem object (GameCore `career_`, `GameHost::career()` virtual) is gone. The rules are the resource
+`CareerRules` (set with `CareerStore` only when the rules have "careers"); progress stays `SideCareer` on the seats.
+Free functions in `engine/game/Career.h`: `parseCareers`, `setupCareers`, `careerRules(world)` (null: no careers),
+`careerCommand`, `hashCareers`, `ioCareers`, `careerIndex`, `careerProgress`, `careerRank`, `careerHasPerk`,
+`careerJoin`, `careerLeave`, `careerAdd`, `careerSave`, `careerLoad`, `careerClear`. Save layout and hash unchanged.
+GameHost virtual count 37 → 36.
+
+## ECS-only migration E3.3: commerce leaves GameCore (2026-12-15)
+The `Commerce` subsystem object (GameCore `commerce_`, `GameHost::commerce()` virtual) is gone. The rules are the
+resource `CommerceRules` (set with `CommerceStore` only when the rules have "commerce"). Free functions in
+`engine/game/Commerce.h`: `parseCommerce`, `setupCommerce`, `commerceRules(world)` (null: no commerce),
+`commerceStore`, `commerceCommand`, `tickCommerce` (the "commerce" system), `hashCommerce`, `ioCommerce`, and the
+`commerce*` queries / actions. Functions that pay money, spawn a car or ask the hero / arsenal take the `GameHost`
+(`commerceRefusal`, `commerceAct`, `commerceFine`, `commerceSellOut`, `commerceVisit`) until those subsystems leave
+GameCore too. Save layout and hash unchanged. GameHost virtual count 36 → 35.
+
+## ECS-only migration E3.4: arsenal, field operations and raids leave GameCore (2026-12-15)
+The `Arsenal`, `FieldOps` and `Raid` subsystem objects and their `GameHost` virtuals are gone (35 → 32).
+- Arsenal: resource `ArsenalRules` (now also holds the derived `preciseCadence`), functions `setupArsenal`,
+  `arsenalRules`, `arsenalStore`, `arsenalHand`, `arsenalIsCrate`, `arsenalCommand`, `tickArsenal`, `hashArsenal`,
+  `ioArsenal`, `arsenalNeutralKill`.
+- Field operations: the former members are the resource `FieldOpsRules` (present only when a repair / reclaim /
+  selfDestruct / ambient / type block is used); functions `setupFieldOps`, `fieldOpsRules`, `fieldOpsDef`,
+  `fieldOpsCommand`, `tickFieldOps`, `fieldOpsEconomy`, `fieldOpsAssistMult`, `fieldOpsCastReady`, `fieldOpsOnCast`,
+  `fieldOpsRunReclaim`, `fieldOpsStockpile`, `fieldOpsSelfDestructAt`, `fieldOpsWind`.
+- Raid: resource `RaidRules` is set at setup even without the "raid" block (raider queries use it); `raidActive(w)`
+  says whether raids run. Functions `setupRaid`, `tickRaid`, `raidCommand`, `isRaider`, `raidersOf`, `raid*`.
+Functions that pay, damage, spawn or ask other GameCore subsystems take the `GameHost`. Save layout and hash unchanged.
+
+## ECS-only migration E3.5: progression, encounters, environment, grid fields, traffic, driving, direct control leave GameCore (2026-12-15)
+The seven subsystem objects and their `GameHost` virtuals are gone (32 → 25). Each keeps its parsed rules in a world
+resource present only when the game uses the block: `ProgressionConfig`, `EncounterConfig`, `EnvironmentConfig`,
+`GridFieldsConfig`, `TrafficConfig`, `DrivingConfig`, `DirectControlConfig` (read through `progressionConfig`,
+`encounterConfig`, `environmentDef`, `gridFieldsData`, `trafficData`, `drivingData`, `directControlRules`; null when
+off). Heavy read-only data is behind `shared_ptr` so snapshots share it. Logic is free functions named after the
+subsystem (`setupX`, `tickX`, `hashX`, `ioX`, `xQuery`). Save layout and hash unchanged.
+
+## ECS-only migration E3.6: GameCore keeps no world data (2026-12-15)
+Routes and the multiscreen view are `RoutesConfig` (`routesData(w)`), the map's placed entities are `MapPlacement`
+(`mapPlaced(w)`, replaces `GameCore::mapPlaced()`), the GameCore systems' working buffers are `CoreScratch`
+(`coreScratch(w)`, never hashed or saved), and the match rules are also the world resource `RulesConfig`
+(`gameRules(w)`; GameCore shares the same object, live tuning swaps in a copy). Save layout and hash unchanged.
+The strategic campaign (`Strategic.h`) is its own World: provinces, armies and factions are entities
+(`CampaignProvince` / `CampaignArmy` / `CampaignFaction`), campaign data is the `CampaignState` resource, and the
+former `StrategicGame` methods are free `campaign*` functions; campaign JSON and checksum unchanged.
+

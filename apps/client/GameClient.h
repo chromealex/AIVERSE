@@ -104,7 +104,7 @@ namespace aiverse::terraweave { class HorizonFrameTimingBridge; }
 namespace aiverse::view { class ModelPreview; }
 namespace aiverse::game { class GameView; struct GameScene; struct SceneObject; class Portrait; class RegionSwipe;
     class EntityActionControls; struct OverlayPing; }
-namespace aiverse::client { class ClientFx; class Minimap; }
+namespace aiverse::client { class ClientFx; class Minimap; class ClientPulse; }
 namespace aiverse::online { class OnlineHost; }
 namespace aiverse::video { class VideoSystem; }
 namespace aiverse::client { class ClientSplats; }
@@ -145,6 +145,7 @@ public:
     bool mapLoading() const { return mapLoading_; }
     static float initWeight(int step);   // share of the loading progress bar
     void frame(gfx::Device& dev, double dt);
+    void pulseAfterFrame() noexcept;
     // Runtime CPU/GPU selection of compute algorithms (engine/compute/ComputeRuntime.h); null until the first match.
     compute::ComputeRuntime* computeRuntime() const { return computeRuntime_.get(); }
     // Presentation-only native API. Invoke on the graphics owner thread;
@@ -174,6 +175,7 @@ public:
     void event(const platform::Event& e);
     bool canShutdown() const noexcept;
     void shutdown();
+    bool autostartPulseReplay(const std::filesystem::path& path, size_t map);
     void autostart(size_t i, std::optional<uint8_t> localSeat={}) { startMatch(i,Json(),nullptr,false,localSeat); }
     void forceLanguage(std::string tag) { forcedLanguage_ = std::move(tag); }
     void spectate() { spectator_ = true; }
@@ -393,6 +395,7 @@ private:
     bool startMatch(size_t idx, const Json& initialVars = Json(), const MatchFile* file = nullptr, bool playback = false, std::optional<uint8_t> localSeat = {});
     bool writeMatchFile(const std::string& slot, bool replay);
     bool openMatchFile(const std::string& slot, bool replay);
+    bool startMatchFile(MatchFile& file, bool replay, std::optional<size_t> expectedMap = {});
     std::vector<std::string> matchFileList(bool replay) const;
     Json matchSetup_;
     uint64_t matchContentHash_ = 0;
@@ -416,6 +419,7 @@ private:
     size_t backgroundRemaining_ = 0;
     void beginMapLoading();
     void frameMapLoading(gfx::Device& dev, double dt);
+    void pulseStreaming(size_t pendingVariants);
     bool mapLoading_ = false, mapJustLoaded_ = false, loadingPrimed_ = false;
     bool startupReported_ = false;
     std::chrono::steady_clock::time_point startupStarted_ = std::chrono::steady_clock::now();
@@ -576,7 +580,7 @@ private:
     void commerceTop(std::vector<UiItem>& top);
     bool comMenu_ = false;
     float tdClock_ = 0;                                  // seconds of top-down frames (aim-assist taps, lock marker)
-    std::vector<game::DirectControl::AimCandidate> tdTargets_; // aim assist: what the hero could shoot this frame
+    std::vector<game::DirectControlAimCandidate> tdTargets_; // aim assist: what the hero could shoot this frame
     void drawToolPreview();
     // localization (presentation only: rules_ is the display copy, the sim loads its own rules)
     void applyLanguage(const std::string& tag, bool save);
@@ -721,6 +725,7 @@ private:
     bool showPortrait_ = false, portraitFailed_ = false, portraitBlank_ = false;
     void renderSelectionPortrait();
     ClientServices services_;
+    std::unique_ptr<ClientPulse> pulse_;  // presentation-only, local opt-in diagnostic session
     ClientTelemetry telemetry_;           // opt-in device telemetry (ClientTelemetry.cpp, docs/device-telemetry.md)
     ClientGamepad gamepad_;               // pad cursor / pan / zoom / bindings (ClientGamepad.cpp)
     bool padInjecting_ = false;

@@ -246,6 +246,28 @@ static void contacts() {
     ps.limits[2] = 1;
     for (int t = 0; t < 120; ++t) ds::debrisTickReference(side, sideSpin, statics, ps);
     AIVERSE_TEST_CHECK(side[0].pos[1] < 0 && !(side[0].pos[3] & ds::kDebrisResting));
+    // Overhang: a long slab lands with one end on a narrow post (the column next to the lost one); its centre is
+    // beyond the post, so it does not rest there: it slides off that side, tips, and falls past the post.
+    std::vector<ds::DebrisState> over(1);
+    std::vector<ds::DebrisSpin> overSpin(1);
+    over[0].pos = {768, 768, 0, 0};
+    over[0].half = {768, 64, 256, 0};  // 6 m x 0.5 m x 2 m, centre 3 m right of the post's middle
+    std::vector<ds::DebrisStatic> post(1);
+    post[0].half = {64, 640, 64, 0};  // 1 x 5 x 1 m post, top at 2.5 m
+    auto po = params(40, -2560, 0, 200, 300, 1000, 1);
+    po.limits[3] = 1;
+    int t0 = 0;
+    for (; t0 < 600 && !(over[0].pos[3] & ds::kDebrisResting); ++t0) ds::debrisTickReference(over, overSpin, post, po);
+    AIVERSE_TEST_CHECK(over[0].pos[1] < -640 && over[0].pos[0] > 768);  // ended below the post, pushed away from it
+    // The same slab centred over a broad block rests on it.
+    std::vector<ds::DebrisState> on(1);
+    std::vector<ds::DebrisSpin> onSpin(1);
+    on[0].pos = {0, 768, 0, 0};
+    on[0].half = {768, 64, 256, 0};
+    std::vector<ds::DebrisStatic> block(1);
+    block[0].half = {256, 640, 256, 0};
+    for (int t = 0; t < 600 && !(on[0].pos[3] & ds::kDebrisResting); ++t) ds::debrisTickReference(on, onSpin, block, po);
+    AIVERSE_TEST_CHECK((on[0].pos[3] & ds::kDebrisResting) && std::abs(on[0].pos[1] - (640 + 64)) <= 16);
     // A ghost (born inside a box) falls through it untouched and turns solid once it is free.
     std::vector<ds::DebrisState> g(1);
     std::vector<ds::DebrisSpin> gSpin(1);
@@ -327,11 +349,96 @@ static void collapse() {
     AIVERSE_TEST_CHECK(!ds::validDebrisParams(p));
 }
 
+// splitOnDetach: chunks that lose support break into their runtime Voronoi pieces, which fall as their own bodies.
+static void splitOnDetach() {
+    auto sim = make();
+    auto& h = static_cast<DebrisHost&>(sim->module());
+    auto& w = sim->world();
+    auto& settings = w.get<ds::DebrisSettings>(ds::root(w));
+    settings.brittle = true;
+    settings.splitOnDetach = true;
+    ds::RuntimeFracture rf;
+    rf.pieces = 6;
+    rf.grid = 12;
+    rf.minSize = Real::fromRatio(1, 4);
+    w.add<ds::RuntimeFracture>(w.tryGetConst<ds::Chunk>(h.mid)->owner, rf);
+    sim->step();
+    AIVERSE_TEST_CHECK(w.tryGetConst<fr::Member>(h.mid)->broken && w.tryGetConst<fr::Member>(h.top)->broken);
+    AIVERSE_TEST_CHECK(!w.has<ds::DebrisPiece>(h.mid) && !w.has<ds::DebrisPiece>(h.top));
+    std::size_t pieces = 0;
+    bool fromSplit = true;
+    w.eachExistingConst<ds::DebrisPiece>([&](Entity e, const ds::DebrisPiece& p) {
+        ++pieces;
+        const auto* sp = w.tryGetConst<ds::SplitPiece>(e);
+        fromSplit = fromSplit && sp && (sp->parent == h.mid || sp->parent == h.top || sp->parent == h.other) && p.body.valid();
+    });
+    AIVERSE_TEST_CHECK(pieces >= 5 && fromSplit && ds::stats(w).debrisBodies == pieces);
+    // Deterministic: a save restores the setting and the copy continues bit for bit.
+    auto copy = make();
+    std::string why;
+    AIVERSE_TEST_CHECK(copy->deserialize(sim->serialize(), &why));
+    AIVERSE_TEST_CHECK(copy->world().get<ds::DebrisSettings>(ds::root(copy->world())).splitOnDetach);
+    for (int t = 0; t < 120; ++t) {
+        sim->step();
+        copy->step();
+    }
+    AIVERSE_TEST_CHECK(sim->checksum() == copy->checksum());
+}
+
+// splitOnImpact: the chunks fall whole and break into their Voronoi pieces when they land; each piece flies on from
+// where it is now as its own body, the parent body retires, no bond outlives the split.
+static void splitOnImpact() {
+    auto sim = make();
+    auto& h = static_cast<DebrisHost&>(sim->module());
+    auto& w = sim->world();
+    auto& settings = w.get<ds::DebrisSettings>(ds::root(w));
+    settings.brittle = true;
+    settings.splitOnImpact = Real::fromInt(2);
+    ds::RuntimeFracture rf;
+    rf.pieces = 6;
+    rf.grid = 12;
+    rf.minSize = Real::fromRatio(1, 4);
+    w.add<ds::RuntimeFracture>(w.tryGetConst<ds::Chunk>(h.mid)->owner, rf);
+    sim->step();
+    AIVERSE_TEST_CHECK(!w.tryGetConst<fr::Member>(h.mid)->broken && w.has<ds::DebrisPiece>(h.mid));  // falls whole
+    auto copy = make();
+    std::string why;
+    AIVERSE_TEST_CHECK(copy->deserialize(sim->serialize(), &why));
+    bool split = false;
+    for (int t = 0; t < 180 && !split; ++t) {
+        sim->step();
+        copy->step();
+        split = w.tryGetConst<fr::Member>(h.mid)->broken;
+    }
+    AIVERSE_TEST_CHECK(split);
+    std::size_t pieces = 0;
+    bool own = true;
+    w.eachExistingConst<ds::SplitPiece>([&](Entity e, const ds::SplitPiece& sp) {
+        if (sp.parent != h.mid) return;
+        ++pieces;
+        const auto* p = w.tryGetConst<ds::DebrisPiece>(e);
+        own = own && p && p->body.valid() && w.tryGetConst<fr::Member>(e)->detached;
+        // A piece starts where it is: near the ground, not back at the authored height of the tower.
+        own = own && p && ds::chunkBox(w, e).min.y < Real::fromInt(2);
+    });
+    AIVERSE_TEST_CHECK(pieces >= 2 && own);
+    std::size_t bonds = 0;
+    w.eachExistingConst<fr::Bond>([&](Entity, const fr::Bond& b) { bonds += b.first == h.mid || b.second == h.mid; });
+    AIVERSE_TEST_CHECK(bonds == 0);
+    for (int t = 0; t < 120; ++t) {
+        sim->step();
+        copy->step();
+    }
+    AIVERSE_TEST_CHECK(sim->checksum() == copy->checksum());
+}
+
 int main() {
     reference();
     contacts();
     ticks();
     collapse();
-    std::cout << "PASS SHATTER D4: debris integrator, islands, rest on ground, save mid-fall, lifetime, budget, external mode; rotation, contacts; brittle, scatter, topple\n";
+    splitOnDetach();
+    splitOnImpact();
+    std::cout << "PASS SHATTER D4: debris integrator, islands, rest on ground, save mid-fall, lifetime, budget, external mode; rotation, contacts; brittle, scatter, topple; split on detach / impact\n";
     return 0;
 }
