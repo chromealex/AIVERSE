@@ -41,7 +41,8 @@
     "tests/studio_plugins/project_compatibility.py",
     "docs/agent-handoffs/studio-5-acceptance.md",
     "docs/evidence/studio-5-acceptance.json",
-    "docs/evidence/studio-5-acceptance.log.txt"
+    "docs/evidence/studio-5-acceptance.log.txt",
+    "apps/studio-web/src/panels/generated/ProjectPanel.tsx"
   ],
   "traits": {
     "editable": false,
@@ -185,7 +186,9 @@
     "mcp_tools": [
       "project_migrate"
     ],
-    "studio_panels": [],
+    "studio_panels": [
+      "project"
+    ],
     "studio_methods": [
       "studio.projectMigration",
       "studio.projectMigrationApply"
