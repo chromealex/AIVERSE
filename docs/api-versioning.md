@@ -38,6 +38,15 @@ Roadmap items: `build/api-version-policy`, `build/project-migrate-5` (plan: [rel
 
 ## Project migration
 
+Open a copy of a 4.x project in Studio to review its migration. **Later** keeps the files unchanged.
+Use **File → Migrate Project…** to reopen the preview. Save edits and stop Play, collaboration, builds and
+hosted agent jobs first. Review each proposed file and warning, make a backup, then check the confirmation box
+and choose **Apply and reopen**. A conflicting map, unreadable input or linked migration file blocks the write.
+The host validates the open workspace and the reviewed input and output bytes again before committing through
+the project document journal. A new review is required if those bytes change or the project is reopened.
+Studio reloads the project on success. Use a project copy for installed templates.
+
+
 `aiversebuild --project <dir> --migrate [--dry-run] [--json]` and the MCP operation `project_migrate {dryRun}`
 (default dry run) run the same steps ([`tools/migrate/ProjectMigrate.h`](../tools/migrate/ProjectMigrate.h)):
 

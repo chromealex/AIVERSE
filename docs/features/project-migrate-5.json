@@ -32,7 +32,12 @@
     "apps/studio-native/tests/StudioSessionTests.cpp",
     "docs/devlog/systems.json",
     "docs/devlog/live/site.json",
-    "docs/agent-handoffs/project-migrate-5-studio.md"
+    "docs/agent-handoffs/project-migrate-5-studio.md",
+    "apps/studio-web/src/bridge.ts",
+    "apps/studio-web/src/locale.ts",
+    "docs/handoff/studio-html5/project-migrate-5.md",
+    "docs/evidence/project-migrate-5-studio.json",
+    "docs/evidence/project-migrate-5-studio.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -57,7 +62,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "aiverse::migrate::migrateProject / projectFormat / currentProjectFormat (tools/migrate/ProjectMigrate.h); aiverse::kApiVersion* and apiCompatible (engine/core/ApiVersion.h).",
+      "note": "aiverse::migrate::migrateProject / projectFormat / currentProjectFormat (tools/migrate/ProjectMigrate.h); aiverse::kApiVersion* and apiCompatible (engine/core/ApiVersion.h). reviewProject returns exact edits for the native transaction.",
       "evidence": [
         "docs/agent-handoffs/project-migrate-5-initial.md"
       ]
@@ -79,7 +84,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Studio preview and confirmed migration on an unchanged, open legacy project. Native session and UI checks pending.",
+      "note": "Studio preview and confirmed migration on an unchanged, open legacy project. Real macOS WebView capture remains pending.",
       "evidence": []
     },
     "inspector": {
@@ -111,7 +116,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "Depends on aiverse_engine (Json) only.",
+      "note": "Migration planner uses engine Json, Studio reuses SHA-256 and the editor project document journal.",
       "evidence": [
         "docs/agent-handoffs/project-migrate-5-initial.md"
       ]
@@ -169,7 +174,10 @@
       "project_migrate"
     ],
     "studio_panels": [],
-    "studio_methods": []
+    "studio_methods": [
+      "studio.projectMigration",
+      "studio.projectMigrationApply"
+    ]
   },
   "test_reports": [
     "docs/evidence/project-migrate-5-linux.json"

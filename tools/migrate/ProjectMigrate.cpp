@@ -57,17 +57,24 @@ bool skippedDir(const fs::path& p) {
     return n.empty() || n[0] == '.' || n == "Builds" || n == "build" || n == "node_modules" || n == "__pycache__";
 }
 
-std::vector<fs::path> projectFiles(const fs::path& root) {
+std::vector<fs::path> projectFiles(const fs::path& root, MigrationReport& rep) {
     std::vector<fs::path> out;
     std::error_code ec;
-    for (auto it = fs::recursive_directory_iterator(root, fs::directory_options::skip_permission_denied, ec);
+    for (auto it = fs::recursive_directory_iterator(root, ec);
          !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        if (it->is_directory(ec)) {
-            if (skippedDir(it->path())) it.disable_recursion_pending();
-            continue;
+        const auto status = it->symlink_status(ec);
+        if (ec) break;
+        const auto& path = it->path();
+        if (fs::is_directory(status)) {
+            if (skippedDir(path)) it.disable_recursion_pending();
+        } else if (fs::is_regular_file(status)) {
+            out.push_back(path);
+        } else if (fs::is_symlink(status) && (hasExt(path, ".json") || hasExt(path, ".cmake") ||
+                   path.filename() == "CMakeLists.txt" || hasExt(path, ".aiverse") || hasExt(path, ".rtsproj"))) {
+            rep.errors.push_back("Use a regular file instead of a link: " + path.lexically_relative(root).generic_string());
         }
-        if (it->is_regular_file(ec)) out.push_back(it->path());
     }
+    if (ec) rep.errors.push_back("Cannot inspect all project files. Check folder permissions.");
     std::sort(out.begin(), out.end());   // deterministic report order
     return out;
 }
@@ -227,7 +234,8 @@ std::string MigrationReport::text() const {
     return o.str();
 }
 
-MigrationReport migrateProject(const fs::path& in, bool dryRun, const std::string& engineVersion) {
+static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::string& engineVersion,
+                                    std::vector<MigrationEdit>* review) {
     MigrationReport rep;
     rep.dryRun = dryRun;
     rep.toFormat = currentProjectFormat();
@@ -246,42 +254,30 @@ MigrationReport migrateProject(const fs::path& in, bool dryRun, const std::strin
 
     // New text of every file a step edits; written once, at the end, when no step failed.
     std::map<fs::path, std::string> edits;
-    auto current = [&](const fs::path& p) -> std::string* {
-        auto it = edits.find(p);
-        if (it != edits.end()) return &it->second;
-        std::string t;
-        if (!readText(p, t)) return nullptr;
-        return &edits.emplace(p, std::move(t)).first->second;
-    };
     std::map<fs::path, std::string> originals;
     bool topDownSeen = false;
 
-    for (const fs::path& p : projectFiles(root)) {
-        const std::string name = p.filename().string();
-        if (hasExt(p, ".json")) {
-            std::string text;
-            if (!readText(p, text) || text.find("\"royale\"") == std::string::npos) {
-                if (!topDownSeen && text.find("\"topDown\"") != std::string::npos) topDownSeen = true;
-                continue;
-            }
-            if (!topDownSeen && text.find("\"topDown\"") != std::string::npos) topDownSeen = true;
-            std::string* t = current(p);
-            if (!t) continue;
-            originals.emplace(p, *t);
+    for (const fs::path& p : projectFiles(root, rep)) {
+        const bool json = hasExt(p, ".json");
+        if (!json && p.filename() != "CMakeLists.txt" && !hasExt(p, ".cmake")) continue;
+        std::string text;
+        if (!readText(p, text)) {
+            rep.errors.push_back("Cannot read " + rel(root, p));
+            continue;
+        }
+        if (json && !topDownSeen && text.find("\"topDown\"") != std::string::npos) topDownSeen = true;
+        if (text.find(json ? "\"royale\"" : "aiverse_fps") == std::string::npos) continue;
+        originals.emplace(p, text);
+        auto& next = edits.emplace(p, std::move(text)).first->second;
+        if (json) {
             std::string err;
-            if (renameTopLevelKey(*t, "royale", "lastStanding", &err))
+            if (renameTopLevelKey(next, "royale", "lastStanding", &err))
                 rep.changes.push_back({"map-royale", rel(root, p), "key \"royale\" -> \"lastStanding\" (actor last-standing mode)"});
             else if (!err.empty())
                 rep.errors.push_back(rel(root, p) + ": " + err);
-        } else if (name == "CMakeLists.txt" || hasExt(p, ".cmake")) {
-            std::string text;
-            if (!readText(p, text) || text.find("aiverse_fps") == std::string::npos) continue;
-            std::string* t = current(p);
-            if (!t) continue;
-            originals.emplace(p, *t);
-            if (const int n = replaceIdentifier(*t, "aiverse_fps", "aiverse_actor"))
-                rep.changes.push_back({"native-target", rel(root, p),
-                                       "CMake target aiverse_fps -> aiverse_actor (" + std::to_string(n) + "x)"});
+        } else if (const int n = replaceIdentifier(next, "aiverse_fps", "aiverse_actor")) {
+            rep.changes.push_back({"native-target", rel(root, p),
+                                   "CMake target aiverse_fps -> aiverse_actor (" + std::to_string(n) + "x)"});
         }
     }
 
@@ -291,9 +287,16 @@ MigrationReport migrateProject(const fs::path& in, bool dryRun, const std::strin
         Json doc = Json::object();
         fs::path target = pf;
         if (!pf.empty()) {
-            try { doc = Json::parseFile(pf.string()); } catch (const std::exception& e) {
-                rep.errors.push_back(rel(root, pf) + ": " + e.what());
+            std::string source;
+            if (!readText(pf, source)) {
+                rep.errors.push_back("Cannot read " + rel(root, pf));
+                return rep;
             }
+            try { doc = Json::parse(source); } catch (const std::exception&) {
+                rep.errors.push_back("Cannot parse " + rel(root, pf));
+                return rep;
+            }
+            originals.emplace(pf, std::move(source));
         } else {
             std::string title = "Game";
             try { title = Json::parseFile((root / "game.json").string()).getStr("name", title); } catch (const std::exception&) {}
@@ -321,17 +324,32 @@ MigrationReport migrateProject(const fs::path& in, bool dryRun, const std::strin
                                   "`aiversebuild --migrate` will then rename it in the project too");
     }
 
-    if (!rep.errors.empty() || dryRun) return rep;
-    for (const auto& [p, text] : edits) {
+    if (!rep.errors.empty() || (dryRun && !review)) return rep;
+    for (auto& [p, text] : edits) {
         auto o = originals.find(p);
         if (o != originals.end() && o->second == text) continue;   // step found nothing to change
+        if (review) {
+            const bool create = o == originals.end();
+            review->push_back({p, create ? std::string{} : std::move(o->second), std::move(text), create});
+            continue;
+        }
         if (!writeText(p, text)) {
             rep.errors.push_back("cannot write " + rel(root, p));
             return rep;
         }
     }
-    rep.applied = true;
+    rep.applied = !dryRun;
     return rep;
+}
+
+MigrationReport migrateProject(const fs::path& in, bool dryRun, const std::string& engineVersion) {
+    return runMigration(in, dryRun, engineVersion, nullptr);
+}
+
+MigrationPlan reviewProject(const fs::path& dir, const std::string& engineVersion) {
+    MigrationPlan plan;
+    plan.report = runMigration(dir, true, engineVersion, &plan.edits);
+    return plan;
 }
 
 } // namespace aiverse::migrate
