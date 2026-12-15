@@ -49,12 +49,16 @@
     "docs/evidence/engine-layers-5-integration.log.txt",
     "docs/evidence/engine-layers-5-mac.json",
     "docs/evidence/engine-layers-5-mac.log.txt",
+    "docs/evidence/engine-layers-5-mingw.json",
+    "docs/evidence/engine-layers-5-mingw.log.txt",
     "docs/evidence/engine-layers-5-ndk.json",
     "docs/evidence/engine-layers-5-ndk.log.txt",
     "docs/evidence/engine-layers-5-sync-mac.json",
     "docs/evidence/engine-layers-5-sync-mac.log.txt",
     "docs/evidence/engine-layers-5-zero-mac.json",
     "docs/evidence/engine-layers-5-zero-mac.log.txt",
+    "docs/evidence/engine-layers-pulse-5-combined.json",
+    "docs/evidence/engine-layers-pulse-5-combined.log.txt",
     "docs/features/bim-ifc.json",
     "docs/features/engine-layers-5.json",
     "docs/features/locomotion-map-contacts.json",
@@ -506,10 +510,12 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac focused tests passed. Android encoder compiled on ARM64 API 24, 26, 28 and 35. Full platform verification pending.",
+      "note": "Mac quick passed 981 tests, seven skips. Windows client and PULSE cross-compiled with MinGW. ARM64 codec checked for four NDK API levels. Final CI matrix pending.",
       "evidence": [
         "docs/evidence/engine-layers-5-zero-mac.json",
-        "docs/evidence/engine-layers-5-ndk.json"
+        "docs/evidence/engine-layers-5-ndk.json",
+        "docs/evidence/engine-layers-5-mingw.json",
+        "docs/evidence/engine-layers-pulse-5-combined.json"
       ]
     },
     "dependencies": {

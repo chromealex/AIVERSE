@@ -311,3 +311,20 @@ previous symbol expectations on API 28 and 35. d9d539ba24 restored PULSE
 verification from 2d4ecc0572. a9b0dac6b496893894e8847cca8de7e4f10421b9
 aligns with the actual PULSE squash ddc49fadb6 on main. Site 49634959970
 succeeded on that squash. Do not duplicate its implementation or media.
+
+### 2026-12-15 · combined Mac and Windows checks
+
+c2bb74df3a8db5cea913c2183f1d24f36a64af23 passed the full Mac Debug
+quick suite in 1845.62 s of CTest. 981 passed, 7 skipped, 0 failed out
+of 988. Includes 17 PULSE tests, engine_layers, view_genre_boundary,
+export_configure and project_migrate. Skips: museum_range_assets,
+video_clip_ops, material_technique_frame, model_triplanar_frame,
+prisma_compositor_metal, quake3_bsp_frame and lens_metal_frame.
+See docs/evidence/engine-layers-pulse-5-combined.json and its log.
+
+7ea252d151150d1c1c3c124db7689d1917e4bbc3 scopes the Win32 macros to
+the SDK include in engine/platform/ThreadCpuClock.h. Local MinGW
+compilation of apps/client/ClientLoading.cpp and tests/pulse/client.cpp
+passed with warnings as errors, including the new macro regression.
+See docs/evidence/engine-layers-5-mingw.json. Run the final quick suite
+after syncing the PULSE landing and repeat the Windows job in CI.
