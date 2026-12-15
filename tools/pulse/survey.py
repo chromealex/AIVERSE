@@ -97,6 +97,16 @@ def fingerprint(samples):
     return digest.hexdigest()
 
 
+def lane_metrics(samples, fps):
+    memory = [f["ctx"]["memory"] for f in samples if "memory" in f["ctx"]]
+    peaks = {key: max(m[key] for m in memory if key in m)
+             for key in ("rssBytes", "footprintBytes", "workingSetBytes", "wasmHeapBytes")
+             if any(key in m for m in memory)}
+    return {"routeSha256": fingerprint(samples), "firstFrame": samples[0]["f"],
+            "intervalsUs": [round(f["ms"] * 1000) for f in samples],
+            "memoryPeak": peaks, **_metrics(samples, 1000 / fps)}
+
+
 # GPU-TWIN: exempt — bounded offline process orchestration and diagnostic I/O.
 def run(args):
     routes = list(flights(args))
@@ -133,16 +143,8 @@ def run(args):
         if len(samples) < args.duration:
             raise ValueError("incomplete flight")
         check_context(captured, replay)
-        metrics = _metrics(samples, 1000 / args.fps)
-        memory = [f["ctx"]["memory"] for f in samples if "memory" in f["ctx"]]
-        peaks = {key: max(m[key] for m in memory if key in m)
-                 for key in ("rssBytes", "footprintBytes", "workingSetBytes", "wasmHeapBytes")
-                 if any(key in m for m in memory)}
         report["lanes"].append({"row": row, "startX": left, "endX": right, "z": z,
-                                "captureSha256": digest, "routeSha256": fingerprint(samples),
-                                "firstFrame": samples[0]["f"],
-                                "intervalsUs": [round(f["ms"] * 1000) for f in samples],
-                                "memoryPeak": peaks, **metrics})
+                                "captureSha256": digest, **lane_metrics(samples, args.fps)})
     if replay != verified_replay(args.replay):
         raise ValueError("recording changed")
     if _digest(client) != report["clientSha256"] or _digest(game) != report["gameJsonSha256"]:

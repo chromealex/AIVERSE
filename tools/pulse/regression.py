@@ -11,14 +11,18 @@ from analyze import _unique
 from survey import snapshot
 
 
-def read(path):
+def document(path):
     if path.is_symlink() or not path.is_file():
         raise ValueError("missing survey")
     with path.open("rb") as stream:
         raw = stream.read(1024 * 1024 + 1)
     if len(raw) > 1024 * 1024:
         raise ValueError("oversized survey")
-    return json.loads(raw, object_pairs_hook=_unique)
+    return json.loads(raw, object_pairs_hook=_unique), raw
+
+
+def read(path):
+    return document(path)[0]
 
 
 def checked(value):
