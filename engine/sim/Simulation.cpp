@@ -445,6 +445,7 @@ void Simulation::runSystem(System& s) {
         for (const auto& [id, name] : accessAuditScratch_.names) accessDiscovery_.names.try_emplace(id, name);
     }
     if (!audit) return;
+    for (const auto& [id, name] : accessAuditScratch_.names) AccessTypeNames::note(id, name);   // readable violations
     std::vector<AccessId> seen;
     auto report = [&](AccessId id, bool resource) {
         const AccessId key = resource ? (id | 0x80000000u) : id;

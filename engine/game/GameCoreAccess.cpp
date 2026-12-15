@@ -299,7 +299,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
             return SystemAccess::named("vision")
                 .write<Area, Buffs, Footprint, Hero, ItemBag, Morale, Owner, PlayerEconomy, PlayerInfo, SideFogMemory, SideVisibleCells, SideVision, Statuses, Suppression, Transform, Unit, Veteran>()
                 .readResource<EncounterConfig, GridFieldsConfig, NeutralSideOf<SideVision>, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<GameState, GridFieldStore, NeutralSideOf<SideFogMemory>, NeutralSideOf<SideVisibleCells>>()
+                .writeResource<GameState, GridFieldStore, NeutralSideOf<SideFogMemory>, NeutralSideOf<SideVisibleCells>, VisionScratch>()
                 .changesStructure()
                 .hasOrderedEffects();
         }},
