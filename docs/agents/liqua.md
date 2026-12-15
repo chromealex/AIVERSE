@@ -362,3 +362,13 @@ with zero normal wall velocity and constant tangential extension. The derivative
 of that basis updates all nine components. The GPU gathers in particle order.
 Compare the analytic affine field on an interior face, tangential derivative
 at the wall, state and matrix parity across odd/even pressure sweeps.
+
+### F18 · particle and heightfield exchange
+
+`engine/fluid/LiquaFlood.h` adds an opt-in ECS adapter to the existing NEREID
+flood resource. `GpuLiquaFlood.h` classifies the half-open intake volume in
+one shader for Metal, Vulkan and GLES. The fixture compares 385 selected
+and rejected positions in both numeric modes. Single-port reservoir
+reservations and entity mutations are serial ownership operations, exempt
+from a GPU twin. Existing NEREID routing remains CPU-owned. See
+`docs/agent-handoffs/liqua-shallow-water.md` before extending it.

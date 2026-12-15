@@ -118,3 +118,12 @@ It shares the FLIP limits and pressure projection. Verify the solver with
 `liqua_get` after saving and reopening. The top-level preview override may be
 `pbf`, `flip` or `apic`. Never describe a preview override as an edit. Saved APIC
 particles keep their velocity gradients. See `docs/liqua.md` for the native API.
+
+## Transfer to dynamic shallow water
+
+For a native simulation that already routes a NEREID WaterFloodResource,
+use `installLiquaFlood` and a `LiquaFloodLink` per active port. See the
+setup, volume units and limitations in `docs/liqua.md`. A static
+`LiquaNereidLink` counts removal only. Avoid simultaneous links over
+the same water. The dynamic adapter is native-only. Neither map preview
+nor Studio authoring creates a flood grid.

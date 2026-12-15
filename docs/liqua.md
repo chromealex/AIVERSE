@@ -262,3 +262,51 @@ The builder enables the pressure-grid batch automatically. New particles receive
 zero gradients. Removal moves a particle and its matrix together. The GPU layout
 appends nine row-major coefficients after position and velocity. Scratch buffers
 are reused across ticks and remain outside save files.
+
+## F18 · shallow water via NEREID flood ports (5.0, native preview)
+
+The [NEREID flood grid](../engine/world/nereid/NereidFloodRouting.h) owns the
+ground heights, centimetre columns, signed velocities, obstructions, finite
+external reservoir and routing. A LIQUA volume supplies or draws from that
+same reservoir. Reuse the host's water bodies and flood ports. Do not run
+a separate PHYSIS flood model over those cells.
+
+During setup register the water, flood and LIQUA owners once, then add
+the bridge between the particle step and the existing routing step.
+
+```cpp
+namespace nw = aiverse::lib::nereid;
+nw::registerNereidWaterPersistence(sim);
+nw::registerNereidFloodPersistence(sim);
+aiverse::fluid::install(sim);
+aiverse::fluid::installLiquaFlood(sim);
+nw::addNereidFloodRoutingSystem(sim, "nereid.route", 50);
+aiverse::fluid::LiquaFloodLink inlet;
+inlet.volume = particles;
+inlet.x = 0;
+inlet.z = 0;
+inlet.lipCm = 50;
+sim.world().add<aiverse::fluid::LiquaFloodLink>(sim.world().create(), inlet);
+```
+
+See [the two-cell setup](../tests/fluid/liqua_nereid_test.cpp) for the matching
+inflow and outflow ports, terrain step, direction switch and replay. Configure
+the routing step duration to match the host tick. An inlet takes at most
+`maxIntake` liquid particles of material zero below the higher of the level
+and the inlet lip. Shared edges belong to the positive-side cell. Disabled
+or zoned volumes do not exchange. Avoid overlapping legacy sink links.
+For a nozzle set `release=true` and choose an outflow port. It emits at
+most one particle per tick above the cell centre using the last NEREID XZ
+velocity and `jetCmPerSec`. Keep that point in a clear region of the box.
+
+All flood ports draw from the same external store. Do not expect dedicated
+pairing, momentum or heat conservation. The exchange volume per particle
+is the cube of rest spacing rounded to the nearest millimetre (1–1000 mm).
+A whole column is `gridCm * gridCm * 1000` cubic millimetres. Smaller
+balances persist in `carryMm3` on each link. Keep the link alive and the
+spacing and grid size unchanged until its balance is settled. Particle
+birth and removal are committed in stable order on CPU. For GPU selection,
+pass a callback to `installLiquaFlood` that packs solver world positions
+as xyz triples, encodes `GpuLiquaFlood<Real>::classify` and reads uint
+flags before mutation. Returning false requests the CPU path. No default
+GPU scheduling, automatic maps, port authoring in Studio or MCP yet.

@@ -2,6 +2,7 @@
 // particles below the lake surface leave the solver, their volume is counted, nothing remains inside the lake and
 // a save/load mid-run continues with identical checksums.
 #include "engine/fluid/LiquaInstall.h"
+#include "engine/fluid/LiquaFlood.h"
 #include "engine/fluid/LiquaNereid.h"
 #include "engine/world/nereid/NereidWaterSystems.h"
 #include <cmath>
@@ -57,8 +58,103 @@ static std::unique_ptr<Simulation> make() {
     return s;
 }
 
+namespace nw = aiverse::lib::nereid;
+struct FloodHost final : GameModule {
+    Entity volume, lake, link;
+    std::string name() const override { return "liqua-flood-test"; }
+    void setup(Simulation& s, const Json&, const Json&) override {
+        install(s);
+        nw::registerNereidWaterPersistence(s);
+        nw::registerNereidFloodPersistence(s);
+        installLiquaFlood(s);
+        nw::addNereidFloodRoutingSystem(s, "nereid.route", 50);
+        auto& w = s.world();
+        volume = w.create();
+        LiquaVolume vol;
+        LiquaParams p;
+        p.gravity = {};
+        p.boxHi = {Real::fromInt(1), Real::fromInt(1), Real::fromInt(1)};
+        check(vol.solver.configure(p), "flood configure");
+        for (int i = 0; i < 7; ++i)
+            check(vol.solver.addParticle({Real::fromRatio(5 + (i % 3)*7,100), Real::fromRatio(1,10),
+                                          Real::fromRatio(5 + (i / 3)*7,100)}), "seed flood");
+        w.add<LiquaVolume>(volume, std::move(vol));
+        lake = w.create();
+        nw::WaterBodyComponent water;
+        water.footprint = nw::WaterFootprint::Infinite;
+        water.bottomY = Real::fromInt(-1);
+        w.add<nw::WaterBodyComponent>(lake, water);
+        nw::WaterFloodResource grid;
+        grid.gridCm = 25;
+        grid.cells = {{0,0,0}, {1,0,0}};
+        grid.ports = {{0,0,nw::WaterFloodPortKind::Inflow,1,lake},
+                      {1,0,nw::WaterFloodPortKind::Outflow,1}};
+        w.setResource<nw::WaterFloodResource>(std::move(grid));
+        link = w.create();
+        LiquaFloodLink l;
+        l.volume = volume;
+        l.lipCm = 50;
+        l.maxIntake = 3;
+        w.add<LiquaFloodLink>(link,l);
+    }
+    void applyCommand(Simulation&, const Command&) override {}
+    void hashState(Simulation&, Hasher&) override {}
+    int result(Simulation&) override { return 0; }
+    bool serializeState(Simulation&, Archive& a) override { return a.ok(); }
+};
+
+static void floodExchangeTest() {
+    auto makeFlood = [] {
+        auto sim = std::make_unique<Simulation>(SimConfig{}, std::make_unique<FloodHost>());
+        sim->setup(Json::object(), Json::object());
+        return sim;
+    };
+    auto sim = makeFlood();
+    auto& host = static_cast<FloodHost&>(sim->module());
+    auto& w = sim->world();
+    auto balance = [&] {
+        auto* grid = w.resourceConst<nw::WaterFloodResource>();
+        uint64_t columns = grid->externalVolumeCm;
+        for (auto& cell : grid->cells) columns += cell.volumeCm;
+        return columns * 625000 + w.get<LiquaFloodLink>(host.link).carryMm3 +
+               w.get<LiquaVolume>(host.volume).solver.size()*125000;
+    };
+    const auto initial = balance();
+    sim->step();
+    check(balance() == initial && w.get<LiquaFloodLink>(host.link).carryMm3 == 375000, "sub-column carry");
+    auto copy = makeFlood();
+    std::string err;
+    check(copy->deserialize(sim->serialize(), &err), "flood readback");
+    sim->step();
+    copy->step();
+    check(sim->checksum() == copy->checksum() && balance() == initial, "loaded intake checksum");
+    check(w.resourceConst<nw::WaterFloodResource>()->cells[0].volumeCm == 1, "port received one cm");
+    for (auto* state : {sim.get(),copy.get()}) {
+        auto& link = state->world().get<LiquaFloodLink>(host.link);
+        auto* field = state->world().resource<nw::WaterFloodResource>();
+        field->cells[0].groundCm = 10;
+        link.release = true;
+        link.x = 1;
+    }
+    for (int i = 0; i < 8; ++i) {
+        sim->step();
+        copy->step();
+        check(sim->checksum() == copy->checksum() && balance() == initial, "flood release conservation");
+    }
+    auto& solver = w.get<LiquaVolume>(host.volume).solver;
+    check(solver.size() == 7, "all seven particles returned");
+    auto& link = w.get<LiquaFloodLink>(host.link);
+    auto& grid = *w.resource<nw::WaterFloodResource>();
+    check(!exchangeLiquaFlood(solver,link,grid), "empty store emitted");
+    link.x = -1;
+    grid.externalVolumeCm = 1;
+    check(!exchangeLiquaFlood(solver,link,grid) && grid.externalVolumeCm == 1, "unknown port spent water");
+    std::puts("LIQUA flood PASS: transfer, routing, return, save and replay");
+}
+
 int main() {
     try {
+        floodExchangeTest();
         auto sim = make();
         auto& host = static_cast<Host&>(sim->module());
         World& w = sim->world();
