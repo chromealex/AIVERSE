@@ -396,3 +396,17 @@ remain open under pulse-device-validation. No idle reference installed.
 The next upstream change f369ac6cef only modifies VideoEncoderAndroid.cpp.
 It is outside the Mac targets. Preserve this change in the squash parent.
 Verify Site publication and bilingual pages after the push.
+
+### Final 5.0.0 integration result
+
+2d4ecc0572 records the successful build, manifest and repository evidence.
+0e42ea0b4ff68d9e8ffb3001d5151f995c4a000c preserves f369ac6cef from main.
+The only additional engine file was the Android encoder, excluded on Mac.
+On the final tree, ./run-tests.sh --quick --no-build --ctest-jobs 4 using
+the same binaries passed 980, skipped the same seven and failed zero of 987
+in 912.28 s. All 17 PULSE tests and export_configure passed again.
+The feature's strict validation including Git evidence passed. Repository
+--ready still reported 204 pre-existing roadmap consistency errors compared
+with 205 on the base, no new errors. The removed issue was PULSE.
+No release tag or device benchmark reference change. Site workflow to check
+after the 5.0.0 main squash.
