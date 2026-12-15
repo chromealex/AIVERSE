@@ -226,6 +226,41 @@ def _detail(frame, limit):
     return result
 
 
+def _contrast(frame, samples, budget, size, limit):
+    """Compare only with in-budget observations from the same camera bucket."""
+    location = _location(frame["ctx"], size)
+    peers = [other for other in samples if other["ms"] <= budget and other is not frame
+             and _location(other["ctx"], size) == location] if location is not None else []
+    result = {"inBudgetPeers": len(peers), "confidence": "association", "increases": []}
+    if not peers or frame["ms"] <= budget:
+        return result
+
+    # Compare like labels, never impute a missing pass as zero. Parent and child
+    # durations can overlap. Rank individual deltas without summing them.
+    def observations(row):
+        for label, value in row["s"].items():
+            yield ("host", label), value
+        if row["gpu"] is not None:
+            for label, value in row["gpu"]["p"].items():
+                yield ("gpu", label), value
+
+    measured = dict(observations(frame))
+    values = defaultdict(list)
+    for peer in peers:
+        for key, ms in observations(peer):
+            if key in measured:
+                values[key].append(ms)
+    for (domain, label), times in values.items():
+        median = sorted(times)[(len(times) - 1) // 2]
+        current = measured[domain, label]
+        if current > median:
+            result["increases"].append({"domain": domain, "label": label, "ms": current,
+                "referenceP50Ms": median, "samples": len(times), "deltaMs": round(current - median, 6)})
+    result["increases"].sort(key=lambda row: (-row["deltaMs"], row["domain"], row["label"]))
+    del result["increases"][limit:]
+    return result
+
+
 def _compare(samples, summary, baseline, budget, size):
     previous, coverage = _read(baseline)
     before = _metrics(previous, budget)
@@ -268,6 +303,7 @@ def analyze(trace, *, view="summary", frame=None, baseline=None, budget_ms=DEFAU
         if match is None:
             raise ValueError("frame not found among measured frames")
         result["frame"] = _detail(match, limit)
+        result["contrast"] = _contrast(match, samples, budget_ms, cell_size, limit)
     elif view == "compare":
         result["compare"] = _compare(samples, summary, baseline, budget_ms, cell_size)
     else:
@@ -280,6 +316,7 @@ def analyze(trace, *, view="summary", frame=None, baseline=None, budget_ms=DEFAU
         if view == "summary":
             worst = next(f for f in samples if f["f"] == summary["worstFrame"])
             result["worst"] = _detail(worst, min(limit, 5))
+            result["contrast"] = _contrast(worst, samples, budget_ms, cell_size, min(limit, 5))
     return result
 
 

@@ -1,0 +1,88 @@
+"""Exercise the same native capture through the CLI and the actual agent surface."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+RECORDER = sys.argv.pop(1)
+SERVER = sys.argv.pop(1) if len(sys.argv) > 1 else None
+
+
+class Pipeline(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(dir=Path.cwd())
+        self.addCleanup(tmp.cleanup)
+        self.trace = Path(tmp.name) / "trace with spaces.jsonl"
+        data = subprocess.check_output([RECORDER, "--emit"], timeout=15)
+        self.trace.write_bytes(data)
+        self.digest = hashlib.sha256(data).hexdigest()
+        self.env = dict(os.environ, AIVERSE_PULSE_CAPTURE=str(self.trace),
+                        AIVERSE_PULSE_BASELINE=str(self.trace), AIVERSE_PYTHON=sys.executable)
+
+    def verify(self, report):
+        self.assertEqual(report["summary"]["frames"], 4)
+        self.assertEqual(report["summary"]["worstFrame"], 3)
+        self.assertEqual(report["coverage"]["triggerFrames"], [3])
+        self.assertEqual(report["hotspots"][0]["region"], "river")
+        self.assertEqual(report["hotspots"][0]["cell"], [0, 0, 0])
+        self.assertEqual(report["situations"][0]["events"], ["rain"])
+        self.assertEqual(report["situations"][0]["confidence"], "association")
+        self.assertEqual(report["worst"]["s"]["sim"], 37)
+        self.assertIsNone(report["worst"]["gpu"])
+        self.assertEqual(report["contrast"]["inBudgetPeers"], 3)
+        self.assertEqual(report["contrast"]["increases"][0]["deltaMs"], 34)
+
+    def test_native_to_cli(self):
+        reply = subprocess.check_output([sys.executable, "-B", ROOT / "tools/pulse/analyze.py",
+                                         self.trace], timeout=15)
+        self.verify(json.loads(reply))
+        command = [sys.executable, "-I", "-B", ROOT / "tools/pulse/query.py", "summary", "60", "16", "5"]
+        report = json.loads(subprocess.check_output(command, env=self.env, timeout=15))
+        self.verify(report)
+        self.assertEqual(report["captureSha256"], self.digest)
+        self.trace.write_text("\n" * 32769)
+        bad = subprocess.run(command, env=self.env, timeout=15, capture_output=True)
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertEqual(bad.stdout + bad.stderr, b"")
+
+    @unittest.skipUnless(SERVER, "native MCP target not selected")
+    def test_mcp(self):
+        calls = [("summary", {}), ("hotspots", {"cellSize": 5}), ("situations", {}),
+                 ("frame", {"frame": 3}), ("compare", {}), ("frame", {"frame": 99}),
+                 ("summary", {"path": "ignored"}), ("frame", {}), ("hotspots", {"limit": 0}),
+                 ("frame", {"frame": "3"}), ("summary", {"fps": 2.5})]
+        requests = [{"jsonrpc":"2.0", "id":0, "method":"initialize", "params":{
+            "protocolVersion":"2024-11-05", "capabilities":{}, "clientInfo":{"name":"pulse","version":"1"}}}]
+        for i, (view, params) in enumerate(calls, 1):
+            requests.append({"jsonrpc":"2.0", "id":i, "method":"tools/call",
+                             "params":{"name":"pulse_" + view, "arguments":params}})
+        run = subprocess.run([SERVER, "--engine", ROOT, "--no-editor", "--port", "0"], env=self.env,
+                             input="".join(json.dumps(r)+"\n" for r in requests), text=True, capture_output=True,
+                             check=True, timeout=60)
+        responses = {r["id"]:r for r in map(json.loads, run.stdout.splitlines()) if "id" in r}
+        reports = []
+        for i, (view, _) in enumerate(calls, 1):
+            reply = responses[i]
+            result = reply.get("result", {})
+            failed = "error" in reply or bool(result.get("isError"))
+            self.assertEqual(failed, i > 5, (i, view))
+            if not failed:
+                report = json.loads(result["content"][0]["text"])
+                self.assertEqual(report["view"], view)
+                self.assertEqual(report["captureSha256"], self.digest)
+                reports.append(report)
+        self.verify(reports[0])
+        self.assertEqual(reports[1]["hotspots"][0]["cell"], [2, 0, 1])
+        self.assertEqual(reports[2]["situations"][0]["events"], ["rain"])
+        self.assertEqual(reports[3]["frame"]["trigger"], "threshold")
+        self.assertEqual(reports[4]["compare"]["deltaP95Ms"], 0)
+        self.assertEqual(hashlib.sha256(self.trace.read_bytes()).hexdigest(), self.digest)
+
+
+if __name__ == "__main__":
+    unittest.main()

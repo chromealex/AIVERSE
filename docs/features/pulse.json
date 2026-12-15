@@ -3,12 +3,42 @@
   "id": "pulse",
   "owner": "agents",
   "changed_paths": [
+    "CMakeLists.txt",
+    "README.de.md",
+    "README.es.md",
+    "README.fr.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.md",
+    "README.pt-BR.md",
+    "README.ru.md",
+    "README.zh-CN.md",
+    "apps/client/ClientPulse.h",
     "apps/client/GameClient.cpp",
+    "apps/client/GameClient.h",
+    "apps/editor/core/PulseOps.h",
+    "apps/editor/core/Workspace.cpp",
+    "docs/agent-handoffs/pulse-analysis.md",
+    "docs/agent-handoffs/pulse-client.md",
+    "docs/agent-handoffs/pulse-initial.md",
+    "docs/agent-handoffs/pulse-recorder.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/features/pulse.json",
     "docs/pulse.md",
     "engine/pulse/Recorder.h",
+    "skills/catalog.json",
+    "skills/verification/aiverse-pulse/SKILL.md",
+    "tests/pulse/client.cpp",
+    "tests/pulse/pipeline.py",
     "tests/pulse/recorder.cpp",
     "tests/pulse/test_analysis.py",
-    "tools/pulse/analyze.py"
+    "tools/layers/engine_tiers.json",
+    "tools/mcp/audit_registry.py",
+    "tools/pulse/analyze.py",
+    "tools/pulse/query.py",
+    "tools/skills/catalog.py"
   ],
   "traits": {
     "editable": false,
@@ -19,98 +49,140 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Recorder, adapter, analysis and agent queries integrated. Pending end-to-end verification.",
+      "evidence": [
+        "docs/pulse.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Host observation only. No ECS state, authority or compute policy writes. Layer check passed.",
+      "evidence": [
+        "engine/pulse/Recorder.h",
+        "apps/client/ClientPulse.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Public C++20 standalone header with ring wrap, trigger, late GPU and manual stop coverage.",
+      "evidence": [
+        "tests/pulse/recorder.cpp",
+        "docs/agent-handoffs/pulse-recorder.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "339 entries validated. Catalog test and strict audit passed.",
+      "evidence": [
+        "skills/verification/aiverse-pulse/SKILL.md",
+        "skills/catalog.json"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Five registered operations. Live audit pending.",
+      "evidence": [
+        "apps/editor/core/PulseOps.h"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Interactive Performance workspace is planned for the subsequent Studio stage.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Local trace inspection has no editable scene properties.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Cold JSONL export and decode with no change to authoritative saves.",
+      "evidence": [
+        "tests/pulse/pipeline.py",
+        "tests/pulse/client.cpp"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Read-only trace queries do not introduce authorable graphs.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Synthetic recorder benchmark completed. Whole-game recording overhead pending.",
+      "evidence": [
+        "docs/agent-handoffs/pulse-recorder.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native Mac component checks passed. Client Metal evidence and platform matrix pending.",
+      "evidence": [
+        "docs/agent-handoffs/pulse-client.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Standalone target only needs C++20. Offline tools use Python standard library.",
+      "evidence": [
+        "CMakeLists.txt",
+        "tools/pulse/analyze.py"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CLI and native fixture run without a renderer or a game project.",
+      "evidence": [
+        "tests/pulse/pipeline.py"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native example and executable threshold fixture.",
+      "evidence": [
+        "docs/pulse.md",
+        "tests/pulse/recorder.cpp"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Four focused CTests passed during development. Awaiting recorded integrated commit results.",
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "All three workstream handoffs record implementation SHAs and limits.",
+      "evidence": [
+        "docs/agent-handoffs/pulse-client.md",
+        "docs/agent-handoffs/pulse-analysis.md",
+        "docs/agent-handoffs/pulse-recorder.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Local recording and MCP query guide including causal limits. README check passed.",
+      "evidence": [
+        "docs/pulse.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "This stage adds local diagnostic tools only. No change to rendered content or Studio UI.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
+    "skills": [
+      "aiverse-pulse"
+    ],
+    "mcp_tools": [
+      "pulse_summary",
+      "pulse_hotspots",
+      "pulse_situations",
+      "pulse_frame",
+      "pulse_compare"
+    ],
     "studio_panels": [],
     "studio_methods": []
   },

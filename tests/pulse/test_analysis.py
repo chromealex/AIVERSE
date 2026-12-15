@@ -143,6 +143,19 @@ class AnalysisTests(unittest.TestCase):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 analyze(trace({"f": 1, "ms": 8}), **args)
 
+    def test_contrast_uses_only_same_view_and_known_measurements(self):
+        def row(i, ms, yaw, sim):
+            return {"f": i, "serial": i, "ms": ms, "ctx": {"region": "pier", "yaw": yaw},
+                    "s": {"sim": sim}}
+        report = analyze(trace(row(1, 10, 0, 4), row(2, 8, 2, 1), row(3, 34, 0, 22),
+                               row(4, 33, 0, 18), {"gpu": 3, "ms": 31, "p": {"fog": 20, "water": 8}},
+                               {"gpu": 1, "ms": 6, "p": {"fog": 1}}))
+        contrast = report["contrast"]
+        self.assertEqual(contrast["inBudgetPeers"], 1)
+        self.assertEqual([(r["label"], r["deltaMs"]) for r in contrast["increases"]],
+                         [("fog", 19), ("sim", 18)])
+        self.assertEqual(analyze(trace(row(3, 34, 0, 22)))["contrast"]["increases"], [])
+
     def test_cli_pipe(self):
         command = [sys.executable, "-B", "tools/pulse/analyze.py", "-", "--frame", "0"]
         ok = subprocess.run(command, input='{"f":0,"ms":8}\n', cwd=ROOT, capture_output=True, text=True)
