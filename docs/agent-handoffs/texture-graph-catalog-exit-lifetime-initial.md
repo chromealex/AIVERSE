@@ -1,6 +1,7 @@
 # texture-graph-catalog-exit-lifetime — initial handoff
 
-Branch `fix/texture-graph-catalog-exit-lifetime`, base `main` at 4d75bdacb2. Code commit: 037be8090d.
+Branch `fix/texture-graph-catalog-exit-lifetime`, base `main` at 4d75bdacb2. Code commit: 037be8090d; test commit
+after the docs commit.
 
 ## Problem
 
@@ -31,9 +32,22 @@ Without a sanitizer the same race is a possible crash when an app quits during a
 
 ## Test
 
-The existing `livepatch_material` test under ThreadSanitizer (Linux clang).
+The race itself depends on timing: a ThreadSanitizer run of `livepatch_material` on main reported it once and passed
+once. `tests/livepatch/material_patch.cpp` therefore gains a deterministic check: a function-local static object built
+before the first `catalog()` call reads `op("add")` in its destructor, which runs after the catalog's own static
+destructor would.
 
-Linux CI: TSan on main (before) and with the fix: pending.
+Linux CI on the fork, clang with AddressSanitizer, `aiverse_livepatch_material_tests`:
+
+- main + the new check (without the fix): fails.
+
+  ```
+  ERROR: AddressSanitizer: heap-use-after-free
+    #0 aiverse::render::texture_graph::op(...) engine/render/graph/TextureGraph.h
+    #1 CatalogReadAtExit::~CatalogReadAtExit() tests/livepatch/material_patch.cpp:15:53
+  ```
+
+- with the fix: `livepatch_material` passes; under ThreadSanitizer it passes too.
 
 ## Not run
 
@@ -41,4 +55,4 @@ Linux CI: TSan on main (before) and with the fix: pending.
 
 ## Next step
 
-Linux CI result; review; squash into main.
+Review; squash into main.

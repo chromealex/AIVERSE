@@ -4,6 +4,7 @@
   "owner": "render",
   "changed_paths": [
     "engine/render/graph/TextureGraph.h",
+    "tests/livepatch/material_patch.cpp",
     "docs/agents/feature-policy.json"
   ],
   "traits": {
@@ -71,7 +72,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux CI clang with ThreadSanitizer: pending; Windows, macOS, iOS, Android and web not run; Mac quick gate not run.",
+      "note": "Linux CI clang: livepatch_material passes with the fix under AddressSanitizer and ThreadSanitizer; Windows, macOS, iOS, Android and web not run; Mac quick gate not run.",
       "evidence": []
     },
     "dependencies": {
@@ -93,7 +94,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Existing tests/livepatch/material_patch.cpp starts a CPU bake and cancels it right before main returns; under ThreadSanitizer it reports heap-use-after-free in texture_graph::op / compileResolved on main. Linux CI TSan before and after: pending.",
+      "note": "Existing tests/livepatch/material_patch.cpp starts a CPU bake and cancels it right before main returns; under ThreadSanitizer it reports heap-use-after-free in texture_graph::op / compileResolved on main. The race is timing dependent, so the test gains a deterministic check: a static object built before the first catalog() call reads op(\"add\") in its destructor. Linux CI with AddressSanitizer: heap-use-after-free without the fix, passes with it.",
       "evidence": [
         "docs/agent-handoffs/texture-graph-catalog-exit-lifetime-initial.md"
       ]
