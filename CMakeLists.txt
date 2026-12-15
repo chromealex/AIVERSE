@@ -7481,6 +7481,12 @@ if(AIVERSE_BUILD_TESTS)
         target_link_libraries(aiverse_material_technique_frame PRIVATE aiverse_client_runtime)
         add_test(NAME material_technique_frame COMMAND aiverse_material_technique_frame ${CMAKE_CURRENT_SOURCE_DIR}/demos/material-techniques)
         set_tests_properties(material_technique_frame PROPERTIES LABELS "Material;GPU;Metal" SKIP_RETURN_CODE 77 TIMEOUT 90)
+        add_executable(aiverse_season_cover_frame tests/render/season_cover_frame.cpp)
+        target_link_libraries(aiverse_season_cover_frame PRIVATE aiverse_client_runtime aiverse_game_view)
+        add_test(NAME season_cover_frame COMMAND aiverse_season_cover_frame)
+        set_tests_properties(season_cover_frame PROPERTIES LABELS "TerraWeave;PHYSIS;GPU;Metal"
+            SKIP_RETURN_CODE 77 TIMEOUT 120 RUN_SERIAL TRUE
+            ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_SEASON_CAPTURE=${CMAKE_CURRENT_BINARY_DIR}/season-cover-captures")
         # Native tile-period capture of the production terrain material function.
         add_executable(aiverse_stochastic_tile_frame tests/render/stochastic_tile_frame.cpp)
         target_include_directories(aiverse_stochastic_tile_frame PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

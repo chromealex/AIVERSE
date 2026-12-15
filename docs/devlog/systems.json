@@ -431,10 +431,10 @@
           "status": "in-progress",
           "date": "2026-12-14",
           "target": "5.0.0",
-          "title": "Сезонный покров рельефа: снег на земле и лёд на воде из полей карты, подъём воды по переменной",
-          "titleEn": "Seasonal terrain cover: snow on land and ice on water from grid fields, water level from a variable",
-          "text": "terrain.cover рисует снег (подъём вершин, рваные края) и лёд (ровная замёрзшая поверхность) из двух полей карты, которые пишет симуляция; в пороговом режиме поле хранит постоянный порог клетки, а сезон задаёт одна переменная. terrain.water.levelVar поднимает воду (обычная сетка и NEREID) для приливов и паводков.",
-          "textEn": "terrain.cover draws snow (lifted vertices, ragged edges) and ice (a flat frozen surface) from two grid fields the simulation writes; in threshold mode the field keeps a static per-cell threshold and one variable drives the season. terrain.water.levelVar raises the water (legacy mesh and NEREID) for tides and floods."
+          "title": "Сезонный покров рельефа и подъём воды",
+          "titleEn": "Seasonal terrain cover and rising water",
+          "text": "Рельеф покрывается снегом, а водоёмы замерзают. Покров задают поля карты или пороги, с которыми движок сравнивает снег и лёд из PHYSIS. NEREID задаёт подъём воды в пределах terrain.water.floodMax. Проверяем сохранение покрова и смену сезона на Metal.",
+          "textEn": "Snow settles on land and ice forms on water. Map fields supply amounts or thresholds evaluated against PHYSIS snow and ice. NEREID controls the rise within terrain.water.floodMax. Save restoration and season transitions on Metal are under test."
         }
       ],
       "taglineEn": "Procedural terrain and nature",
