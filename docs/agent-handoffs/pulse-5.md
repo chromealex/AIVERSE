@@ -52,3 +52,15 @@ analysis, regression, survey, experiment, reproduction, baseline, source lookup 
 suites passed 53 checks combined. Run 49553866757 passed hosted Linux, Windows and WASM
 subset checks on 4cd2cc5713. See docs/agent-handoffs/pulse-mobile-checks.md for mobile limits.
 Next validate the replay reader in the integrated client and execute cross-build comparisons.
+
+### Linked agent workflow
+
+2940744f79ce7b2ce141907127aef4b5b2632298 updates CMakeLists.txt, tools/pulse/{query,overhead}.py,
+tests/pulse/{pipeline,test_overhead}.py, .github/workflows/pulse-portable.yml,
+docs/features/pulse.json and skills/verification/aiverse-pulse/SKILL.md. The report retains
+the requested GPU mode. The macOS callback tool now refuses isolated GL before launch.
+The Debug targets passed 15/15 before registering diagnose. Reran overhead, diagnose and
+baseline separately, 4 + 5 + 7 passed. Catalog check validated 339 skills. The earlier native
+Studio check failed on the map binding, corrected by e3a01398e4 with evidence in
+docs/agent-handoffs/pulse-studio.md. Next exercise the rebuilt Studio test, Metal client,
+MCP and the 5.0.0 branch workflow. No device approval or promotion to main.
