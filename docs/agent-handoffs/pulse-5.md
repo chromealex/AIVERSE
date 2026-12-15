@@ -221,3 +221,15 @@ f381383e05f7ec92679d4f74b60514e89099e26e registers opt-in offscreen tests in
 CMakeLists.txt, .github/workflows/pulse-portable.yml and docs/features/pulse.json.
 Workflow YAML and Node script syntax passed. Run both Mesa fixtures, an opt-in
 Mac CTest and the complete HTML5 game before counting these as platform results.
+
+### Portable timing evidence
+
+8fabf74ef9a60018afe0fdbbe02c0eef4a1ef66b adds opt-in instructions to docs/pulse.md
+and docs/ru/pulse.md. Skills check passed (339), site check passed (287 entries).
+Workflow 49563156215 on c48d6973d80101544f5b83a2331b295f3773efde passed the
+Android API 34 emulator, Linux, Windows and WASM subsets. Job 152608116072
+confirmed software execution for both production Linux backends. Of 32 intervals
+each, GLES returned 29 positive rows and Vulkan 32. Both validated readback
+and serials. The Vulkan observer matched the second subscriber. No physical
+Vulkan or Android hardware measurement. Next check full browser gameplay
+and compare idle Mac surveys on the 5.0.0 development line.
