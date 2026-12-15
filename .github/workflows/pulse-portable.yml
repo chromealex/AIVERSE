@@ -59,6 +59,7 @@ jobs:
           python -B tests/pulse/test_analysis.py
           python -B tests/pulse/test_regression.py
           python -B tests/pulse/test_reproduce.py
+          python -B tests/pulse/test_resolve.py
           python -B tests/pulse/test_diagnose.py
           python -B tests/pulse/test_overhead.py
           python -B tests/pulse/test_baseline.py

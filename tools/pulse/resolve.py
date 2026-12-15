@@ -112,7 +112,9 @@ class _Scan:
                 path = directory / name
                 if stat.S_ISDIR(info.st_mode):
                     yield from self.files(path, depth + 1)
-                elif stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+                elif stat.S_ISREG(info.st_mode):
+                    # Windows DirEntry.stat can report zero links. read() checks
+                    # the real link count with lstat before opening each file.
                     yield path
 
 

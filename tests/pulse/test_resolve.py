@@ -72,6 +72,16 @@ class SourceResolution(unittest.TestCase):
         self.assertTrue(doc["limited"])
         self.assertEqual(len(doc["candidates"]["ecs.economy"]), 8)
 
+    def test_hardlinked_registration_is_excluded(self):
+        import os
+        source = self.root / "shared.cpp"
+        source.write_text('sim.addSystem("economy", run);')
+        try:
+            os.link(source, self.game / "linked.cpp")
+        except OSError:
+            self.skipTest("hard links unavailable")
+        self.assertEqual(resolve.resolve(["ecs.economy"], self.game)["candidates"]["ecs.economy"], [])
+
     def test_cli_and_refusals(self):
         with self.assertRaises(ValueError):
             resolve.resolve(["type.0"] * 33, self.game)
