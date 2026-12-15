@@ -258,3 +258,12 @@ requires all three Android platform classes in addition to precisely
 the selected plugin classes. Local export check passed 23/23 plugin
 sets with the Mac aiversebuild binary from the 197db15c1c build.
 No SDK or runtime changes. Repeat with the current exporter in CI.
+
+### 2026-12-15 · project migration target in packaged games
+
+CI 49624439435 on 968ce45a15a152eb8fff7f11b9ddcc157ce9266d fails Android
+CMake generation because the new host-side aiverse_project_migrate target
+requires tools/migrate/ProjectMigrate.cpp in a game-only source export.
+CMakeLists.txt must create it only for host tools, tests or editor core.
+Check an exported game with the Android toolchain and retain the desktop
+project_migrate regression test.
