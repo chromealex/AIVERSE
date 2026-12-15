@@ -521,3 +521,30 @@ failed or skipped families, page exceptions, timeouts without a complete
 summary, and a mismatched device when one was requested. Missing kernels are
 still recorded for translation. Repeat the check after updating the pack.
 A normal recording run without `--check-twins` keeps its previous exit policy.
+
+## Extending a format 2 pack with missing compute programs
+
+Use a separate compute-only corpus when testing the twin page. Keep the
+original pack and test the result in a copy of the web build. Start with
+the pack from the same shader toolchain and runtime. The recorder can
+report just the first missing kernel in a family. Repeat after each batch
+until the strict verdict passes. A numerical failure with no misses needs
+a fixture or algorithm investigation.
+
+```sh
+node tools/webgpu/record_misses.mjs --dir "$WEB_BUILD" --corpus "$COMPUTE" \
+    --channel chrome --check-twins 21 --query '&log=1' --seconds 195
+# When there are misses, translate and extend, then repeat the command above.
+python3 tools/webgpu/wgsl_corpus.py --corpus "$COMPUTE" --out "$WGSL" \
+    --tint "$TINT" --glsl-tool "$GLSL_TOOL"
+python3 tools/webgpu/wgsl_pack.py --wgsl "$WGSL" \
+    --base-pack "$WEB_BUILD/shaders.wgslpack" --out "$WEB_BUILD/shaders.wgslpack"
+```
+
+The check returns a failure while a kernel is missing. The corpus is still saved.
+For a Metal run add `--require-adapter metal`. Use a SPIR-V-enabled Tint.
+In extension mode a rejected translation, conflicting compute key or invalid
+format 2 record fails before replacing the output. Each existing graphics
+pair stays mapped to its original modules. Identical WGSL text reuses the
+existing module. Reapplying the same translations leaves the pack unchanged.
+For a translator change, regenerate the full corpus and pack with the new toolchain.

@@ -38,3 +38,11 @@ with all 21 families, zero skips and no missing shaders. See
 docs/evidence/webgpu-note-phase.json and docs/agent-handoffs/webgpu-note-phase.md
 for the tested audio revision, locally rebuilt WGSL inputs and accuracy.
 Native Vulkan/GLES runs and shipped pack regeneration remain open.
+
+## Incremental compute pack plan
+
+5.0 delivery follow-up on the same branch, main 5e16bb0805 already included.
+The 21-family rerun used a local pack assembled from a prebuilt pack and
+new compute translations. Bring that step into tools/webgpu/wgsl_pack.py.
+Preserve existing shader keys and graphics pairs, reject malformed or
+conflicting inputs before writing, and verify against the tested browser pack.
