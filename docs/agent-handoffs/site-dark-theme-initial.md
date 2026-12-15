@@ -40,3 +40,15 @@ Base 545f42b407 had 202 roadmap policy errors, none added by the theme. User aut
 those exact exceptions after a green Mac quick. New main 5d29655ded adds the pending
 engine-release-420 validation. Next reconcile the feed with the release, rebuild, run
 the local feature checks and the merged-tree Mac quick suite. CI and publication NOT RUN.
+
+## Release synchronization
+
+ab0ffeb11f63ef33b72d7d7218dc5ab8a2d9c993 integrates main 5d29655ded9aa1a75eaf228b0662e85fbe1fb5b3
+into the source branch. Regenerated the conflicting docs/devlog/live/site.json from both
+sources with the release's shipped fallback. Prepared the roadmap item and diary status
+for the squash. No engine changes relative to main. Feed check passed, 288 entries.
+Two theme tests passed in WebKit 27.2 against the 288-entry site before release refresh,
+using the same Playwright cases with the WebKit launcher. Safari and Firefox not tested.
+The user also allowed the engine-release-420 pending-check error in addition to the prior
+202 roadmap policy errors, with publication conditional on a successful Mac quick.
+Next verify the refreshed build, record the reports and check the exact combined tree.
