@@ -13,7 +13,13 @@
     "engine/compute/ComputeTwinCatalog.h",
     "engine/xr/XrTools.h",
     "tests/xr/xr_tools_tests.cpp",
-    "tools/mcp/audit_registry.py"
+    "tools/mcp/audit_registry.py",
+    "docs/agent-handoffs/xr-5-native.md",
+    "docs/evidence/xr-5-native.json",
+    "docs/evidence/xr-5-native.log.txt",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-native/tests/StudioXrContract.h",
+    "tests/xr/mcp_recording.py"
   ],
   "traits": {
     "editable": false,
@@ -143,9 +149,14 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "aiverse-input",
+      "aiverse-xr"
     ],
-    "mcp_tools": [],
+    "mcp_tools": [
+      "xr_bindings",
+      "xr_ar_recording_info",
+      "xr_ar_recording_hit"
+    ],
     "studio_panels": [],
     "studio_methods": []
   },

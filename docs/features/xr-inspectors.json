@@ -7,7 +7,12 @@
     "docs/agents/feature-policy.json",
     "docs/agents/xr.md",
     "engine/xr/XrTools.h",
-    "tests/xr/xr_tools_tests.cpp"
+    "tests/xr/xr_tools_tests.cpp",
+    "docs/agent-handoffs/xr-5-native.md",
+    "docs/evidence/xr-5-native.json",
+    "docs/evidence/xr-5-native.log.txt",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-native/tests/StudioXrContract.h"
   ],
   "traits": {
     "editable": false,

@@ -29,7 +29,10 @@
     "skills/ui/aiverse-xr/SKILL.md",
     "tests/xr/ar_native_mapping_tests.cpp",
     "tests/xr/ar_probe_tests.cpp",
-    "tools/aiversebuild/main.cpp"
+    "tools/aiversebuild/main.cpp",
+    "docs/agent-handoffs/xr-5-native.md",
+    "docs/evidence/xr-5-native.json",
+    "docs/evidence/xr-5-native.log.txt"
   ],
   "traits": {
     "editable": false,
