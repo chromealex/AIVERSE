@@ -361,8 +361,8 @@ pose of a visible, non-mobile scan on a non-planet map is supported. Rebake
 after moving a scan, changing the terrain or changing placement rules.
 No collision bodies are created or moved at runtime by the renderer.
 
-Selecting the entity and computing one placement matrix are editor
-control work. Applying the existing render matrix while serializing the
+Selecting the entity and computing one matrix per object are control
+work (`render.splat_placement`). Applying the existing render matrix while serializing the
 static vertices remains part of the output formatting exemption. The
 proxy grid and rendered geometry still use their existing GPU twins.
 
