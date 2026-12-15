@@ -18,7 +18,7 @@ float in both numeric modes, and GPU twins are checked against the CPU reference
 | G3 | Splat draw in `Renderer3D::drawCustom` (GPU path + CPU path for devices without compute, e.g. WebGL2) | done (Vulkan, GLES pixels; Renderer3D frame on Vulkan; Metal fixture passed) |
 | G4 | Chunks (256 splats, Morton order, importance inside), chunk frustum culling and LOD in the projection twin, `.aspl` format, `splatconv` | native loose-file streaming implemented (Vulkan, GLES and Metal projection tested) |
 | G5 | `SplatScene` component, map document, game client draw, MCP `splat_*`, Studio **Scans** window, skill `aiverse-splats`, demo `demos/splat-scene` | done (Linux client frame on Vulkan; Studio window typechecked, not captured) |
-| G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | depth, proxy, light done (Vulkan, GLES; Metal fixture passed) |
+| G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | G6e aligns exported static meshes to selected map placements. Depth, proxy, light done (Vulkan, GLES; Metal fixture passed) |
 | G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | static glTF/GLB import and guide implemented, crop by centre bounds, opacity cleanup, base alignment and scale implemented |
 | G8 | Example scene, web demo, Mac/Android measurements, devlog | synthetic garden, offscreen Metal frame and measurement available. Android and web demo pending |
 
@@ -329,14 +329,42 @@ if (!navmesh.build(cfg, geometry, {}, &error)) throw JsonError(error);
 auto collision = physics::Scene::staticCopy(doc);
 ```
 
-The NAV reader accepts one static mesh with baked coordinates. Place the
-scan at identity or bake the same transform into its collision coordinates.
-Loading the geometry, mapping bodies to entities and stepping physics remain
+The NAV reader accepts one static mesh with baked coordinates. Loading
+the geometry, mapping bodies to entities and stepping physics remain
 explicit host actions. Never regenerate collision per frame or from live GPU
 state. Only asset I/O is exempt in render.splat_proxy_scene and
 nav.static_mesh_scene. Projection, proxy scatter and navigation generation
 use the existing twin implementations. See `tests/render/splat_proxy_scene.cpp`
 for navigation across a gap, ray queries and contact with a falling sphere.
+
+### Align an exported proxy with a map object (G6e)
+
+In **Scans**, refresh the scan list after editing the map. Under **Bake
+coordinates** select a static object by type, index and authored position.
+Choose **Bake collision and navigation** to create a new `.proxy.json`
+beside the scan. **Scan origin** keeps the original unplaced coordinates.
+
+For MCP, call `splat_info` with the scan path, select an entry from
+`placements` and pass its `token` as `placement` to `splat_proxy` along with
+the same path and an unused `.proxy.json` output. This option is unavailable
+for OBJ. Moving or editing the object invalidates the selection. Refresh
+`splat_info` before retrying. The response includes `space: "world"` and
+the map index. Grid measurements remain in scan coordinates.
+
+The editor loads a temporary copy of the map at tick zero using GameCore.
+It reads the snapped position, terrain height and facing from ECS. Both
+the game client and the exporter compose them with the same offset, yaw,
+pitch, roll and uniform scale via `splatSceneWorld`. Native callers pass
+this matrix as the third argument to `splatProxyScene`. The resulting mesh
+is ready for both Box3D and NAV without another transform. Only the initial
+pose of a visible, non-mobile scan on a non-planet map is supported. Rebake
+after moving a scan, changing the terrain or changing placement rules.
+No collision bodies are created or moved at runtime by the renderer.
+
+Selecting the entity and computing one placement matrix are editor
+control work. Applying the existing render matrix while serializing the
+static vertices remains part of the output formatting exemption. The
+proxy grid and rendered geometry still use their existing GPU twins.
 
 ### Ambient probe for the map (G6d)
 
@@ -363,8 +391,8 @@ Studio regression checks this loader and evaluates the restored probe.
 The serialization step alone is exempt under render.splat_light_bake.
 The estimator keeps its existing CPU reference and GPU twin.
 
-Still open in G6: shadows of meshes on the scan, automatically aligning proxy
-instances with placed scans and verifying the ambient contribution in a game frame.
+Still open in G6: shadows of meshes on the scan and verifying the ambient
+contribution in a game frame. Static proxy loading remains a host decision.
 
 ## Timing the garden on Metal
 

@@ -3,6 +3,8 @@
 // a light probe from the scan colours, a proxy surface (height grid + blocky mesh as OBJ) for collision / navigation / placement,
 // and placing a scan on the map as an entity with a SplatScene component. Shared logic: engine/render/splat.
 #include "SplatOps.h"
+#include "SimTools.h"
+#include "engine/pack/Sha256.h"
 #include "LightBakeOps.h"
 #include "BrandingOps.h"   // base64Encode
 
@@ -46,6 +48,68 @@ fs::path resolveIn(const Workspace& ws, const std::string& rel) {
     if (ec || local.empty() || local.is_absolute() || *local.begin() == "..")
         throw std::runtime_error("path must stay inside the project");
     return root / p;
+}
+
+// A placement token identifies an authored object, never a transient runtime entity ID.
+// GPU-TWIN: exempt — editor document selection and one-time map setup for asset export.
+Json scanPlacements(const Workspace& ws, const std::string& path) {
+    Json items = Json::array();
+    if (ws.map.path.empty() || ws.map.data.planet() || !ws.project.rulesError.empty()) return items;
+    const auto map = ws.relative(ws.map.path);
+    for (size_t i = 0; i < ws.map.data.entities.size(); ++i) {
+        const auto& e = ws.map.data.entities[i];
+        const auto& doc = e.extra["components"][sp::kSplatSceneDocumentKey];
+        if (doc.getStr("path") != path || !doc.getBool("visible", true)) continue;
+        const int type = ws.project.rules.findType(e.type);
+        if (type < 0) continue;
+        const auto& t = ws.project.rules.types[size_t(type)];
+        if (t.collider || t.speed > Real{}) continue;
+        Json placement = Json::object();
+        placement.set("index", Json::number(int64_t(i)));
+        placement.set("type", Json::string(e.type));
+        placement.set("id", Json::string(e.id));
+        placement.set("x", Json::number(double(e.x), 6));
+        placement.set("z", Json::number(double(e.z), 6));
+        const auto key = map + "\n" + placement.dump(-1) + "\n" + e.extra.dump(-1);
+        const auto hash = pack::sha256(key.data(), key.size());
+        placement.set("token", Json::string(pack::toHex(hash.data(), hash.size())));
+        items.push(std::move(placement));
+    }
+    return items;
+}
+
+render::mat4 scanPlacement(const Workspace& ws, const std::string& path, const std::string& token, size_t& index) {
+    const auto placements = scanPlacements(ws, path);
+    index = ws.map.data.entities.size();
+    for (const auto& p : placements.items())
+        if (p.getStr("token") == token) index = size_t(p.getInt("index"));
+    if (index >= ws.map.data.entities.size())
+        throw std::runtime_error("unknown or changed static scan placement, refresh splat_info");
+    // Run the same initial level placement as the client (snapping, ground, facing and Transform yaw).
+    // Only the requested scan component is needed. No ticks, no changes to the open document.
+    auto map = mapForSim(ws.map.toJson(), ws.project.dir);
+    auto& entities = map.member("entities");
+    if (index >= entities.size()) throw std::runtime_error("scan placement missing from the map");
+    for (size_t i = 0; i < entities.size(); ++i)
+        if (i != index)
+            if (auto* components = entities.at(i).find("components")) components->erase(sp::kSplatSceneDocumentKey);
+    Simulation sim(SimConfig{}, std::make_unique<game::GameCore>());
+    sim.setup(ws.project.rulesJson, map);
+    const auto& world = sim.world();
+    render::mat4 placement;
+    size_t matches = 0;
+    world.eachExistingConst<sp::SplatScene>([&](Entity e, const sp::SplatScene& scan) {
+        const auto* tr = world.tryGetConst<Transform>(e);
+        const auto* unit = world.tryGetConst<game::Unit>(e);
+        if (!tr || !unit || !scan.visible || scan.path != path || world.tryGetConst<game::Mobile>(e)) return;
+        auto point = [](const Vec3& v) {
+            return render::float3{float(v.x.toDouble()), float(v.y.toDouble()), float(v.z.toDouble())};
+        };
+        placement = sp::splatSceneWorld(scan, point(tr->pos), point(unit->facing));
+        ++matches;
+    });
+    if (matches != 1) throw std::runtime_error("expected one static scan placement at map load");
+    return placement;
 }
 
 void createScanFile(const fs::path& out, const void* data, size_t size) {
@@ -214,7 +278,7 @@ void registerSplatOps(Workspace& ws) {
 
     ws.registerOp({"splat_info",
         "What a splat scan holds (path relative to the game): format, splat count (declared and dropped as invalid), SH "
-        "degree of the file and as loaded, bounds in engine axes (metres), chunk table (.aspl), and warnings.",
+        "degree of the file and as loaded, bounds in engine axes (metres), chunk table (.aspl), static placements and warnings.",
         Json::parse(R"({"properties": {"path": {"type": "string"}}, "required": ["path"]})"),
         [&ws](const Json& p) {
             const auto r = load(ws, p.getStr("path"));
@@ -226,6 +290,7 @@ void registerSplatOps(Workspace& ws) {
             o.set("dropped", Json::number(int64_t(r.dropped)));
             o.set("sh_degree_source", Json::number(int64_t(r.sourceShDegree)));
             o.set("sh_degree", Json::number(int64_t(r.cloud.shDegree)));
+            o.set("placements", scanPlacements(ws, p.getStr("path")));
             o.set("antialiased", Json::fromBool(r.cloud.antialiased));
             if (b.valid) {
                 Json bb = Json::object();
@@ -318,11 +383,19 @@ void registerSplatOps(Workspace& ws) {
     ws.registerOp({"splat_proxy",
         "Bake the proxy surface of a splat scan: a top-surface height grid (cell metres, object space of the scan) from "
         "opaque splats, floaters dropped. Write .obj or a new .proxy.json (static physics::Scene mesh) for collision, "
-        "navigation and placement. Returns grid size, filled cells, height range and triangle count.",
+        "navigation and placement. Pass placement from splat_info to bake .proxy.json in map coordinates. Grid statistics remain scan-local.",
         Json::parse(R"({"properties": {"path": {"type": "string"}, "out": {"type": "string", "description": "e.g. scans/garden_proxy.obj or scans/garden.proxy.json"},
+            "placement": {"type": "string", "description": "placements[].token from splat_info, only for .proxy.json"},
             "cell": {"type": "number", "minimum": 0.01, "maximum": 10}, "minOpacity": {"type": "number", "minimum": 0, "maximum": 1},
             "minSplats": {"type": "integer", "minimum": 1, "maximum": 1000}}, "required": ["path"]})"),
         [&ws](const Json& p) {
+            const bool scene = p.getStr("out").ends_with(".proxy.json");
+            size_t index = 0;
+            render::mat4 placement;
+            if (p.has("placement")) {
+                if (!scene) throw std::runtime_error("placed proxies require a .proxy.json output");
+                placement = scanPlacement(ws, p.getStr("path"), p.getStr("placement"), index);
+            }
             const auto r = load(ws, p.getStr("path"));
             sp::SplatProxyParams pp;
             if (p.has("cell")) pp.cellSize = std::clamp(float(p["cell"].toDouble()), 0.01f, 10.0f);
@@ -330,7 +403,6 @@ void registerSplatOps(Workspace& ws) {
             if (p.has("minSplats")) pp.minSplats = uint32_t(std::clamp<int64_t>(p.getInt("minSplats"), 1, 1000));
             sp::SplatProxyGrid g;
             if (!sp::buildSplatProxy(r.cloud, pp, g)) throw std::runtime_error("the scan is empty or the grid is too fine (more than 4M cells)");
-            const bool scene = p.getStr("out").ends_with(".proxy.json");
             if (scene && g.filledCells() > 65536 / 4)
                 throw std::runtime_error("scan proxy exceeds the static mesh limit, increase cell size");
             const sp::SplatProxyMesh m = sp::splatProxyMesh(g);
@@ -348,7 +420,11 @@ void registerSplatOps(Workspace& ws) {
             if (p.has("out")) {
                 const fs::path out = resolveIn(ws, p.getStr("out"));
                 if (scene) {
-                    const std::string data = sp::splatProxyScene(m).dump(-1);
+                    const bool placed = p.has("placement");
+                    const std::string id = placed ? "scan-" + std::to_string(index) : "scan";
+                    const std::string data = sp::splatProxyScene(m, id, placement).dump(-1);
+                    o.set("space", Json::string(placed ? "world" : "scan"));
+                    if (placed) o.set("index", Json::number(int64_t(index)));
                     createScanFile(out, data.data(), data.size());
                     o.set("out", Json::string(p.getStr("out")));
                     return o;

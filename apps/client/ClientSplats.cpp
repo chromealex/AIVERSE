@@ -164,16 +164,18 @@ void ClientSplats::drawSystem(const World& world, const std::vector<game::SceneO
                 return;
             }
         }
-        render::mat4 frame;   // entity frame: its position and authored yaw (models face +X: yaw - 90 degrees)
+        render::mat4 model;
         const uint64_t key = src.scene.packed();
         const auto it = std::lower_bound(frames.begin(), frames.end(), key,
                                          [](const auto& f, uint64_t k) { return f.first < k; });
         if (it != frames.end() && it->first == key) {
             const game::SceneObject& o = *it->second;
-            frame = render::mat4::translate(o.pos) * render::mat4::rotateY(std::atan2(-o.facing.z, o.facing.x) - 1.5707963f);
+            model = splatSceneWorld(*s, o.pos, o.facing);
+        } else {
+            model = splatSceneLocal(*s);
         }
         renderer_.setLodBias(float(s->lodBiasPermille) / 1000.0f);
-        drawSplats(r, renderer_, gpu->draw, frame * splatSceneLocal(*s));
+        drawSplats(r, renderer_, gpu->draw, model);
     });
 }
 

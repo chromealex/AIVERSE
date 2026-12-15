@@ -1,4 +1,5 @@
 #include "engine/render/splat/SplatProxyScene.h"
+#include "engine/render/splat/SplatComponents.h"
 #include "engine/nav/StaticMeshScene.h"
 #ifdef SPLAT_TEST_PHYSICS
 #include "engine/physics/Scene.h"
@@ -42,6 +43,24 @@ int main() {
     CHECK(builder.mesh().findPath(point(2, 2), point(3, 8), query, path));
     CHECK(builder.mesh().findPath(point(9, 2), point(10, 8), query, path));
     CHECK(!builder.mesh().findPath(point(2, 2), point(9, 2), query, path));
+    // Client faces east (-90 degrees). A +90-degree local yaw cancels it, so each
+    // shelf doubles in size with a 1 m vertical offset and a translated entity origin.
+    SplatScene scan;
+    scan.offsetMm[1] = 1000;
+    scan.rotationMilliDeg[0] = 90000;
+    scan.scalePermille = 2000;
+    const auto model = splatSceneWorld(scan, {2, 0, 3}, {1, 0, 0});
+    const auto placed = Json::parse(splatProxyScene(mesh, "scan-7", model).dump(-1));
+    const auto world = nav::staticMeshSceneTriangles(placed);
+    CHECK(world.size() == triangles.size());
+    cfg.width = 56;
+    cfg.depth = 48;
+    CHECK(builder.build(cfg, world, {}));
+    const auto onShelf = [](int x, int z) { return Vec3{Real::fromInt(x), Real::fromRatio(3, 2), Real::fromInt(z)}; };
+    CHECK(builder.mesh().findPath(onShelf(6, 7), onShelf(8, 19), query, path));
+    CHECK(!builder.mesh().findPath(onShelf(6, 7), onShelf(20, 7), query, path));
+    try { (void)splatProxyScene(mesh, "far", render::mat4::translate({100001, 0, 0})); CHECK(false); }
+    catch (const JsonError&) {}
     for (auto value : {"-1", "999999", "0.5", "null"}) {
         auto bad = doc;
         bad.member("bodies").at(0).member("indices").at(0) = Json::parse(value);
@@ -49,6 +68,11 @@ int main() {
     }
     try { (void)splatProxyScene({}); CHECK(false); } catch (const JsonError&) {}
 #ifdef SPLAT_TEST_PHYSICS
+    auto moved = physics::Scene::staticCopy(placed);
+    const auto hit = moved->raycast({6.5f, 4, 10.5f}, {0, -6, 0});
+    CHECK(hit.body == moved->find("scan-7") && std::abs(hit.point.y - 1.5f) < 0.001f);
+    CHECK(moved->raycast({14, 4, 9}, {0, -6, 0}).body == physics::kNoBody);
+    std::puts("Placed Box3D and NAV surfaces agree after scale, offset, facing and local rotation");
     auto scene = physics::Scene::staticCopy(doc);
     const auto floor = scene->find("scan");
     CHECK(floor != physics::kNoBody);

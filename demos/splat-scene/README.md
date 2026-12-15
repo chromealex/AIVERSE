@@ -19,3 +19,9 @@ Run: `AiverseGame --project demos/splat-scene --map 0`.
 To time the 40,000-splat scan by itself, follow the
 [offscreen Metal instructions](../../docs/splats.md#timing-the-garden-on-metal).
 The game command above also draws the placed character and map.
+
+For a collision and navigation mesh aligned with the garden, select the
+scan object under **Bake coordinates** in **Scans** before baking. The
+1×1 footprint snaps the authored (10, 7) to (10.5, 7.5). The exported
+vertices already include the east-facing rotation. See the
+[placement guide](../../docs/splats.md#align-an-exported-proxy-with-a-map-object-g6e).
