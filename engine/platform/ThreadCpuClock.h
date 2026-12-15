@@ -4,7 +4,14 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
+// This header reaches most of the client through ClientPulse.h: drop the windef.h keyword macros that break
+// ordinary names (a `near` vector in ClientLoading.cpp, a `far` flag in SunVsmResidentRasterPolicy.h).
+#undef near
+#undef far
 #elif !defined(__EMSCRIPTEN__)
 #include <time.h>
 #endif
