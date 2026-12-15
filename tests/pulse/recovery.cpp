@@ -8,12 +8,13 @@ namespace {
 struct Device {
     aiverse::gfx::GpuTimingRouter router;
     std::vector<uint64_t> issued;
+    double milliseconds = 2.;
     auto& gpuTimingRouter() { return router; }
     uint64_t frameSerial() const { return 0; }
     bool timeGpuFrame(uint64_t tag) { issued.push_back(tag); return true; }
     auto takeGpuTimings() {
         std::vector<aiverse::gfx::GpuTimingRouter::Sample> results;
-        for (auto tag : issued) results.push_back({tag, 2., true});
+        for (auto tag : issued) results.push_back({tag, milliseconds, true});
         issued.clear();
         return results;
     }
@@ -34,6 +35,9 @@ int main() {
     const auto other = device.router.subscribe();
     const auto start = Clock::now();
     for (int i=0; i<181; ++i) {
+        // Third callback's successful but sub-resolution elapsed query
+        // arrives at the fourth callback. Its GPU duration must stay unknown.
+        device.milliseconds = i == 3 ? 0. : 2.;
         auto* frame = capture->begin(device, start+i*10ms, false);
         AIVERSE_TEST_CHECK(frame);
         if (!i) {
@@ -70,6 +74,8 @@ int main() {
     std::ifstream final(root+".jsonl");
     std::string all{std::istreambuf_iterator<char>(final), {}};
     AIVERSE_TEST_CHECK(all.find("{\"gpu\":2,\"ms\":2")!=std::string::npos);
+    AIVERSE_TEST_CHECK(all.find(R"({"gpu":3,)") == std::string::npos);
+    AIVERSE_TEST_CHECK(all.find(R"({"gpu":4,"ms":2)") != std::string::npos);
     final.close();
     fs::remove(file);
     fs::remove(root);

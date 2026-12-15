@@ -50,8 +50,12 @@ class ClientPulse {
         if (!subscriber_) return;
         auto& router = dev.gpuTimingRouter();
         router.poll(dev);
-        for (const auto& result : router.take(subscriber_))
-            if (result.valid) recorder_.recordGpu(result.tag, result.milliseconds);
+        for (const auto& result : router.take(subscriber_)) {
+            // Some desktop GL elapsed queries complete with zero even for
+            // submitted draws. Treat sub-resolution samples as missing.
+            if (result.valid && (!isolatedTimer_ || result.milliseconds > 0))
+                recorder_.recordGpu(result.tag, result.milliseconds);
+        }
     }
     template<class Device>
     void detach(Device& dev) {
