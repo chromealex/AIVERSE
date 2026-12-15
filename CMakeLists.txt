@@ -1407,6 +1407,11 @@ target_link_libraries(aiverse_speech_neural PUBLIC aiverse_audio aiverse_neural)
 if(EMSCRIPTEN AND NOT AIVERSE_WEB_EXCEPTIONS STREQUAL "wasm")
     target_compile_options(aiverse_speech_neural PRIVATE -fexceptions)   # Json::parse of the voice config
 endif()
+if(NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/speech/say.cpp")
+    # Editor-time provider for tools/speech/bake_lines.py: one line through the on-device neural path into a WAV.
+    add_executable(aiverse_speech_say tools/speech/say.cpp)
+    target_link_libraries(aiverse_speech_say PRIVATE aiverse_speech_neural)
+endif()
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_speech_neural_tests tests/speech/speech_neural_test.cpp)
     target_link_libraries(aiverse_speech_neural_tests PRIVATE aiverse_speech_neural)
@@ -3279,9 +3284,12 @@ endif()
 
 # build/project-migrate-5 (docs/api-versioning.md): project migration to the current API major, shared by
 # aiversebuild --migrate and the MCP / Studio operation project_migrate.
-add_library(aiverse_project_migrate STATIC tools/migrate/ProjectMigrate.cpp)
-target_link_libraries(aiverse_project_migrate PUBLIC aiverse_engine)
-target_compile_features(aiverse_project_migrate PUBLIC cxx_std_20)
+# A game-only source export omits the migration tool.
+if(AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS OR TARGET aiverse_editor_core)
+    add_library(aiverse_project_migrate STATIC tools/migrate/ProjectMigrate.cpp)
+    target_link_libraries(aiverse_project_migrate PUBLIC aiverse_engine)
+    target_compile_features(aiverse_project_migrate PUBLIC cxx_std_20)
+endif()
 
 if(AIVERSE_BUILD_TOOLS)
     add_executable(aiversebuild tools/aiversebuild/main.cpp tools/aiversebuild/FileRules.cpp tools/aiversebuild/Plugins.cpp)
