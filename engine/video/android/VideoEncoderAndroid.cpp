@@ -33,14 +33,18 @@ constexpr int32_t kBufferFlagKeyFrame = 1;
 constexpr int32_t kBufferFlagCodecConfig = 2;
 constexpr int32_t kBufferFlagEndOfStream = 4;
 
-// AMediaCodec_getInputFormat is API 28+; the APK's minSdk is lower, so look it up at run time.
-AMediaFormat* inputFormat(AMediaCodec* codec) {
+// AMediaCodec_getInputFormat is API 28 while the template's minSdk is 26: a direct call does not link (the NDK
+// declares it only for API 28+). Looked up at run time instead; absent on older devices -> the picture is packed.
+AMediaFormat* inputFormatIfAvailable(AMediaCodec* codec) {
     using Fn = AMediaFormat* (*)(AMediaCodec*);
+    // The app library's own dependency is not in the global lookup scope on Android: ask libmediandk directly
+    // (already loaded, so dlopen only takes a reference).
     static const Fn fn = [] {
         void* lib = dlopen("libmediandk.so", RTLD_NOW | RTLD_NOLOAD);
+        if (!lib) lib = dlopen("libmediandk.so", RTLD_NOW);
         return lib ? reinterpret_cast<Fn>(dlsym(lib, "AMediaCodec_getInputFormat")) : Fn{};
     }();
-    return fn && codec ? fn(codec) : nullptr;
+    return fn ? fn(codec) : nullptr;
 }
 
 int32_t formatInt(AMediaFormat* f, const char* key, int32_t fallback) {
@@ -132,7 +136,7 @@ public:
         const bool ok = io_.start("video/avc", f);
         AMediaFormat_delete(f);
         if (!ok) return false;
-        if (AMediaFormat* in = inputFormat(io_.get())) {   // API 28+; absent: packed
+        if (AMediaFormat* in = inputFormatIfAvailable(io_.get())) {   // API 28+; absent: packed
             stride_ = std::max(c.width, formatInt(in, "stride", c.width));
             slice_ = std::max(c.height, formatInt(in, "slice-height", c.height));
             AMediaFormat_delete(in);
