@@ -57,16 +57,20 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Rows appear in the Studio entity inspector through registerWorldInspectorExtension; a built Studio was not run in the cloud container.",
+      "note": "Native StudioSession and inspector passed. WebView inspection and capture remain pending.",
       "evidence": [
-        "apps/editor/core/XrOps.cpp"
+        "apps/editor/core/XrOps.cpp",
+        "docs/evidence/xr-5-native.json",
+        "docs/agent-handoffs/xr-5-native.md"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Read-only rows (fields and kinds unit-tested). Editing stays in map entity data / persistence; the extension API has no write path. Built editor not run.",
+      "status": "pass",
+      "note": "StudioRuntimeInspect reads all five component pools and reflects removal.",
       "evidence": [
-        "tests/xr/xr_tools_tests.cpp"
+        "docs/evidence/xr-5-native.json",
+        "docs/agent-handoffs/xr-5-native.md",
+        "apps/studio-native/tests/StudioXrContract.h"
       ]
     },
     "persistence": {
@@ -81,12 +85,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "O(commands + held) per tick; no benchmark.",
+      "note": "No runtime inspector performance measurement.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Editor platforms (Windows/macOS) not built here.",
+      "note": "Native macOS StudioSession passed. Windows not run.",
       "evidence": []
     },
     "dependencies": {
@@ -113,14 +117,18 @@
       "note": "xr_tools PASS (inspector rows: every listed field present with its kind) in Fixed and float modes; XrOps.cpp syntax-checked.",
       "evidence": [
         "tests/xr/xr_tools_tests.cpp",
-        "docs/evidence/xr-inspectors-x10c-linux.json"
+        "docs/evidence/xr-inspectors-x10c-linux.json",
+        "docs/evidence/xr-5-native.json",
+        "docs/agent-handoffs/xr-5-native.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "X10c entry in docs/agents/xr.md.",
+      "note": "X10d native acceptance, exact tested commit, failures and remaining hardware work.",
       "evidence": [
-        "docs/agents/xr.md"
+        "docs/agents/xr.md",
+        "docs/evidence/xr-5-native.json",
+        "docs/agent-handoffs/xr-5-native.md"
       ]
     },
     "documentation": {
@@ -138,13 +146,18 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-input"
+      "aiverse-input",
+      "aiverse-xr"
     ],
     "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "studio_panels": [
+      "runtime"
+    ],
+    "studio_methods": [
+      "studio.gameInspect"
+    ]
   },
   "test_reports": [
-    "docs/evidence/xr-inspectors-x10c-linux.json"
+    "docs/evidence/xr-5-native.json"
   ]
 }
