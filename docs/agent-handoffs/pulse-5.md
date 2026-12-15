@@ -29,3 +29,14 @@ reads and cold diagnostic I/O. Cross-thread writes publish an immutable snapshot
 waits for disk during capture. Ran the three standalone client, recorder and recovery tests on
 Mac with C++20 and warnings as errors, 18 Python analysis tests and the layer check. Passed.
 Native project plan imported from 105c8d978d. Next link all sources and exercise real capture.
+
+### Reproduction snapshot and portable checks
+
+a793c9dcadab8147d9627a4ccce01d550c38f445 updates apps/editor/core/PulseOps.h,
+apps/studio-native/StudioTools.h, tools/mcp/audit_registry.py, tools/pulse/query.py,
+tests/pulse/pipeline.py, CMakeLists.txt and .github/workflows/pulse-portable.yml.
+The new read-only pulse_reproduction_report accepts no paths and recomputes the verdict
+from four bounded measurements. Existing MCP seven-tool registry audit passed before
+the change. Four reproduction harness tests passed. MinGW cross-compiler syntax checks
+passed for recorder, client and recovery. No Windows runtime result from that check.
+Next run the linked MCP pipeline, native Studio and hosted portable jobs on the branch.
