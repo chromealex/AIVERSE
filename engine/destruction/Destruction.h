@@ -1040,6 +1040,7 @@ inline void debrisStage(World& world, std::uint32_t tick) {
                     members[p.body.packed()].push_back(e);
             });
         std::size_t bodies = read.countExisting<DebrisBody>();
+        std::vector<DebrisState> removed;  // bodies that broke up: whatever rested on them falls again
         for (const Entity be : hit) {
             world.get<DebrisBody>(be).impact = false;
             auto it = members.find(be.packed());
@@ -1054,6 +1055,7 @@ inline void debrisStage(World& world, std::uint32_t tick) {
             auto& out = world.get<Breakage>(chunk);
             if (out.delivery == Delivery::Empty) out = Breakage{key, tick, Delivery::Pending};
             world.get<DebrisBody>(be).state.pos[3] |= kDebrisExpired;  // step 3 retires it; its chunk is broken
+            removed.push_back(parent.state);
             const Real two = Real::fromInt(2);
             for (const Entity p : pieces) {
                 world.get<fracture::Member>(p).detached = true;
@@ -1114,6 +1116,27 @@ inline void debrisStage(World& world, std::uint32_t tick) {
                 if (read.alive(b) && (ours(bond.first) || ours(bond.second))) loose.push_back(b);
             });
             for (const Entity b : loose) world.destroy(b);
+        }
+        // A resting body is frozen; one that rested on a body that just broke up would hang in the air.
+        // The wake spreads up the pile: a body that wakes releases what rests on it in turn.
+        for (int round = 0; round < 64 && !removed.empty(); ++round) {
+            std::vector<Entity> wake;
+            read.eachExistingConst<DebrisBody>([&](Entity e, const DebrisBody& b) {
+                if (!read.alive(e) || !(b.state.pos[3] & kDebrisResting) || (b.state.pos[3] & kDebrisExpired)) return;
+                for (const auto& o : removed)
+                    if (b.state.pos[1] > o.pos[1] && std::abs(b.state.pos[0] - o.pos[0]) < b.state.half[0] + o.half[0] + o.half[1] &&
+                        std::abs(b.state.pos[2] - o.pos[2]) < b.state.half[2] + o.half[2] + o.half[1]) {
+                        wake.push_back(e);
+                        break;
+                    }
+            });
+            std::sort(wake.begin(), wake.end(), [](Entity a, Entity b) { return a.packed() < b.packed(); });
+            removed.clear();
+            for (const Entity e : wake) {
+                auto& b = world.get<DebrisBody>(e);
+                b.state.pos[3] &= ~kDebrisResting;
+                removed.push_back(b.state);
+            }
         }
     }
 

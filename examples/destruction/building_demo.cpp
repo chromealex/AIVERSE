@@ -794,15 +794,14 @@ int main(int argc, char** argv) {
         d.scatter = Real::fromInt(3);
         d.tumble = 768;
         d.topple = 1024;
-        if (kDebris.isObject()) {  // --layout "debris": {"scatter": m/s, "tumble": Q8, "topple": Q14, "brittle": bool}
-            if (kDebris.has("scatter")) d.scatter = Real::fromRatio(std::llround(kDebris["scatter"].toDouble() * 256), 256);
-            if (kDebris.has("tumble")) d.tumble = std::int32_t(kDebris["tumble"].toDouble());
-            if (kDebris.has("topple")) d.topple = std::int32_t(kDebris["topple"].toDouble());
-            if (kDebris.has("brittle")) d.brittle = kDebris["brittle"].boolean(true);
-            if (kDebris.has("splitOnDetach")) d.splitOnDetach = kDebris["splitOnDetach"].boolean(false);
-            if (kDebris.has("splitOnImpact"))  // m/s
-                d.splitOnImpact = Real::fromRatio(std::llround(kDebris["splitOnImpact"].toDouble() * 256), 256);
-            if (kDebris.has("maxBodies")) d.maxBodies = std::uint32_t(kDebris["maxBodies"].toDouble(2048));
+        if (kDebris.isObject()) {  // --layout "debris": the engine's settings JSON (applySettingsJson)
+            Json settings = Json::object();
+            settings.set("debris", kDebris);
+            std::string why;
+            if (!ds::applySettingsJson(w, settings, &why)) {
+                std::fprintf(stderr, "layout debris: %s\n", why.c_str());
+                return 2;
+            }
         }
     }
     Scene scene;

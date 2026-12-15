@@ -179,3 +179,9 @@ cosmetic debris never enters the hash.
     Shots go column by column left to right; the building stands on the rest until the fourth, then the front bays
     drop as a block and break on impact; with splitOnImpact the detached chunks fall without seeded spin/scatter so
     the upper storeys come down as they stood and pancake (collapse tick 93, checksum 13055646878299434874, 330 ticks).
+  - Debris fixes found on the Mac video: a resting body woke up only on its own contacts, so one resting on a body
+    that split on impact hung in the air (now the bodies above a body that breaks up wake, spreading up the pile);
+    two bodies at exactly the same coordinate were both pushed up every tick and flew off (tie now broken by index,
+    CPU and GPU twin). Demo checksum 8328821942650806159 (330 ticks).
+  - Native/MCP/skill: `applySettingsJson` (Asset.h) for `Settings`/`DebrisSettings`, MCP `destruction_preview`
+    `"settings"`, skill `skills/world/aiverse-shatter/SKILL.md`.
