@@ -39,3 +39,11 @@ No camera or microphone used. No evidence yet for other Android codecs,
 Windows Media Foundation or interactive phone playback. Next verify those
 platforms before closing the 5.0 roadmap items. The Mac integration gate
 must include this implementation before it enters main.
+
+## Device verification follow-up
+
+Synced main at 726af54fc21e05459532d9407fb713147a0b5258 on the same REEL branch.
+The ordinary clip test permits built-in codecs on machines without a native
+encoder. Add an explicit mode requiring H.264 and AAC for clip and replay,
+exercise success and fallback, and check Windows x64 Media Foundation linkage.
+Keep native Windows playback unverified until the test runs on Windows.

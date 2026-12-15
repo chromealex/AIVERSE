@@ -237,7 +237,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Physical ARM64 Android API 35 and macOS passed H.264 + AAC recording, replay and playback sync tests. Android platform probe uses API 26 linkage. Windows Media Foundation and full game device runs are still pending. See the device report for the exact scope.",
+      "note": "Physical ARM64 Android API 35 and macOS passed H.264 + AAC recording, replay and playback sync tests. Android platform probe uses API 26 linkage. Windows Media Foundation and full game device runs are still pending. See the device report for the exact scope. Verify strict clip and replay tests fail on codec fallback. Cross-link Media Foundation separately from device acceptance.",
       "evidence": [
         "docs/evidence/reel-android-sync.json"
       ]
