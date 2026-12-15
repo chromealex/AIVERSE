@@ -115,3 +115,11 @@ with three jobs completed in 2224.83 seconds: 970 passed, 7 skipped and only too
 failed with the same timeout. No changed tests or limits. Next repeat with two jobs
 passed tool_playtest and the long suites but was interrupted when main changed engine
 and test code. This candidate was never pushed.
+
+## ECS main refresh
+
+8adb60977dc05f38c6409211ea10a2e599aafd05 brings in main b2f7fd0500c8ef94b5a8862bcb57df956e436384.
+No theme, feed, test or policy file in the feature scope changed. Regenerating the site
+will include updated engine reference pages from main. Site check passed, 289 entries.
+The isolated feature diff contains 30 paths and no engine source. Next run the full
+Mac quick gate, validate provenance and verify the Site workflow on that exact tree.
