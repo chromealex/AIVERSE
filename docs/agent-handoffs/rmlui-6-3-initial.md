@@ -5,7 +5,8 @@ Base: upstream main 4dda601c6e. Branch `feature/rmlui-6.3`. Requested in issue #
 Commits:
 - a47292e57e: RmlUi: vendored copy updated to 6.3 (local changes carried over)
 - 0c836dd87d: UI: RmlUi 6.3 adaptations and tests
-- docs commit: this handoff, `docs/features/rmlui-6-3.json`, feature-policy entry, roadmap entry `ui/rmlui-6-3`, regenerated `docs/devlog/live/site.json`
+- 163d2cac6e: docs: manifest, roadmap and handoff for rmlui-6-3 (this handoff, `docs/features/rmlui-6-3.json`, feature-policy entry, roadmap entry `ui/rmlui-6-3`, regenerated `docs/devlog/live/site.json`)
+- the follow-up docs commit that corrects this handoff and the manifest test note
 
 ## Swap
 
@@ -97,7 +98,8 @@ Dropped, because they are already in 6.3:
   - Smooth scroll comes from the mouse wheel. `UiLayer` stops its own fling on a wheel event.
   - `ScrollIntoView` runs on `ElementDocument::Show` focus and on keyboard navigation, not on a pointer press.
 - One remaining overlap existed in 6.1 too and is not changed here: a wheel smooth scroll still running when a finger starts a pan on the same box. At most it moves the box for the rest of that short animation; the pan then sets the position again.
-- Test: the existing `tests/ui_touch_scroll.cpp` (part of `aiverse_ui_viewport_tests`) already checks that a 120 px drag moves the list by 120 px, not twice that, and that a drag over a button does not click it. New check: after a fling is caught mid-list, 20 more updates over about 100 ms leave the list in place. RmlUi's inertia would keep it moving.
+- Proof: the code path above (nothing feeds `ProcessTouch*`), plus the existing checks in `tests/ui_touch_scroll.cpp` (part of `aiverse_ui_viewport_tests`). They check that a 120 px drag moves the list by 120 px, not twice that, and that a drag or flick over a button does not click it. Both pass on 6.3.
+- New check: after a fling is caught mid-list, 20 more updates over about 100 ms leave the list in place. This only guards against regressions. It cannot tell the two scrollers apart, because a touch on the box would also stop RmlUi's inertia (`ProcessTouchStart` resets the scroll controller).
 
 ## Tests (Windows MSVC, Debug, local)
 
@@ -120,7 +122,9 @@ embedded UI: 0 failures
 
 - Linux clang ASan+UBSan (`ctest -R "ui|rml"`), MinGW, and the web smoke test: pending, the reviewer runs them.
 - macOS, iOS, Android: not run.
-- Not compiled locally (off by default or not on Windows): `aiverse_editor` (`GameHud.cpp`), the library showcase, studio-native, `demos/xr-room`, `aiverse_app_rml_compile`.
+- Not compiled locally: `aiverse_editor` (`GameHud.cpp`), the library showcase, studio-native, `demos/xr-room`, `aiverse_app_rml_compile`. `AIVERSE_BUILD_EDITOR` and `AIVERSE_BUILD_LIBRARY_SHOWCASE` are off by default, so CI may not compile those two either. All `Rml::` names those files use exist in the 6.3 headers; member calls were not checked.
+- The `@font-face` overload compiles but no test uses it. The Lua empty-value change (local change 4) has no test, as before.
+- Engine code includes the RmlUi headers without `SYSTEM`, so new header warnings under `-Werror` are ruled out only for MSVC.
 - 6.3's layout changes (scroll container area, dp-scaled form controls) were not checked visually in the main menu, lobby or modals.
 
 ## Next step
