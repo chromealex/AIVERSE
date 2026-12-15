@@ -20,3 +20,7 @@ B is the compatible Mac build of the base. M holds isolated test binaries built 
 - InputFlow XR simulator, rig, grab, teleport, world UI, panel view, fake haptics, AR session, native mapping, recorded AR probe, WebXR protocol and fixture packing all passed. Compute twin and numeric mode checks passed.
 - ArKitBackend.mm compiled to an arm64 object with ARC and iPhoneOS SDK 26.2 after the images() change. No device launch. Earlier iPhone tracking, camera and LiDAR findings on other commits remain in docs/agents/xr.md. They do not prove on-screen occlusion on this commit.
 - No camera, microphone, phone or headset access. Still open are Android OpenXR hosting, hardware focus/hand/controller checks, ARCore device validation, on-device occlusion and timing, Windows and headset browsers. The Studio tools expose recorded-data queries. No separate AR timeline or ArAttached fields were verified at this stage. No main integration or publication.
+
+## X10e plan
+
+Review of b9b831daef4a3e0b3589244f3e7166017f917d24 found two manifests with runtime disabled despite engine paths. Correct the traits for xr-inspectors and xr-tools. Complete the missing read-only ArAttached fields through the same component inspector. Preserve unsigned anchor IDs as strings for WebView clients, expose metres and turns, and verify removal.

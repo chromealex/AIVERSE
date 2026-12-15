@@ -20,13 +20,15 @@
     "apps/studio-native/tests/StudioSessionTests.cpp",
     "apps/studio-native/tests/StudioXrContract.h",
     "tests/xr/mcp_recording.py",
-    "engine/xr/ArSession.h"
+    "engine/xr/ArSession.h",
+    "docs/evidence/xr-5-attached.json",
+    "docs/evidence/xr-5-attached.log.txt"
   ],
   "traits": {
     "editable": false,
     "simulation": false,
     "visible": false,
-    "runtime": false
+    "runtime": true
   },
   "checks": {
     "implementation": {

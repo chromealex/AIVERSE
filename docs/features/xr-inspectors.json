@@ -12,13 +12,15 @@
     "docs/evidence/xr-5-native.json",
     "docs/evidence/xr-5-native.log.txt",
     "apps/studio-native/tests/StudioSessionTests.cpp",
-    "apps/studio-native/tests/StudioXrContract.h"
+    "apps/studio-native/tests/StudioXrContract.h",
+    "docs/evidence/xr-5-attached.json",
+    "docs/evidence/xr-5-attached.log.txt"
   ],
   "traits": {
     "editable": false,
     "simulation": false,
     "visible": false,
-    "runtime": false
+    "runtime": true
   },
   "checks": {
     "implementation": {

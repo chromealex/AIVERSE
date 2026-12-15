@@ -11,7 +11,13 @@
     "tests/xr/ar_session_tests.cpp",
     "docs/agent-handoffs/xr-5-native.md",
     "docs/evidence/xr-5-native.json",
-    "docs/evidence/xr-5-native.log.txt"
+    "docs/evidence/xr-5-native.log.txt",
+    "docs/evidence/xr-5-attached.json",
+    "docs/evidence/xr-5-attached.log.txt",
+    "engine/xr/XrTools.h",
+    "apps/editor/core/XrOps.cpp",
+    "apps/studio-native/tests/StudioXrContract.h",
+    "tests/xr/xr_tools_tests.cpp"
   ],
   "traits": {
     "editable": false,
