@@ -3087,6 +3087,46 @@
           "date": "2026-12-15"
         },
         {
+          "id": "liqua-flip-apic",
+          "status": "planned",
+          "target": "5.0.0",
+          "title": "LIQUA: FLIP/APIC — частицы плюс сетка",
+          "titleEn": "LIQUA: FLIP/APIC — particles plus a grid",
+          "text": "Второй решатель объёмной воды: частицы переносят воду, а давление считается на сетке, поэтому вода не сжимается и не пружинит, а на тот же объём нужно меньше частиц. Как в киношных симуляциях. GPU-двойник, детерминированный и float режимы, те же сцены, MCP и Studio, что у LIQUA.",
+          "textEn": "A second volumetric water solver: particles carry the water and pressure is solved on a grid, so water does not compress or bounce and the same volume needs fewer particles, as in film simulations. GPU twin, deterministic and float modes, the same scenes, MCP and Studio as LIQUA.",
+          "displaySystem": "liqua"
+        },
+        {
+          "id": "liqua-shallow-water",
+          "status": "planned",
+          "target": "5.0.0",
+          "title": "Динамическая вода на поле высот (мелкая вода)",
+          "titleEn": "Dynamic heightfield water (shallow water)",
+          "text": "Вода как сетка высот и скоростей, которая течёт по рельефу: озёра, затопления, прорыв дамбы, реки, которые меняют уровень. Очень дешёвая, поэтому считает воду на всю карту; частицы LIQUA остаются там, где вода летит или льётся, и передают объём в поле и обратно. GPU-двойник, детерминированный режим для lockstep.",
+          "textEn": "Water as a grid of heights and velocities that flows over the terrain: lakes, floods, dam breaks, rivers whose level changes. Very cheap, so it covers the whole map; LIQUA particles stay where water flies or pours and hand volume to the field and back. GPU twin, deterministic mode for lockstep.",
+          "displaySystem": "liqua"
+        },
+        {
+          "id": "liqua-mesh-surface",
+          "status": "planned",
+          "target": "5.0.0",
+          "title": "LIQUA: поверхность жидкости мешем вместо сфер",
+          "titleEn": "LIQUA: a meshed liquid surface instead of spheres",
+          "text": "Поверхность строится из частиц настоящим мешем: marching cubes по полю плотности с анизотропными ядрами, на GPU каждый кадр. Нет шариков и зернистости по краям, правильные преломление, тени и отражения, меш виден в любом проходе рендера.",
+          "textEn": "The surface is built from the particles as a real mesh: marching cubes over a density field with anisotropic kernels, on the GPU every frame. No spheres or grain at the edges, correct refraction, shadows and reflections, and the mesh is visible to every render pass.",
+          "displaySystem": "liqua"
+        },
+        {
+          "id": "liqua-lattice-boltzmann",
+          "status": "planned",
+          "target": "5.0.0",
+          "title": "Жидкость решёткой Больцмана (LBM)",
+          "titleEn": "Lattice Boltzmann liquid (LBM)",
+          "text": "Ещё один сеточный способ считать жидкость и газ: каждая клетка решётки хранит распределение скоростей, шаг полностью локальный и хорошо ложится на GPU. Для закрытых объёмов, течений вокруг препятствий и дыма; в 3D дорог по памяти, поэтому для ограниченных областей.",
+          "textEn": "Another grid method for liquid and gas: every lattice cell keeps a distribution of velocities, the step is fully local and suits the GPU. For enclosed volumes, flow around obstacles and smoke; costly in memory in 3D, so for bounded regions.",
+          "displaySystem": "liqua"
+        },
+        {
           "id": "liqua-heatpass-unused-pi",
           "status": "done",
           "date": "2026-12-13",
