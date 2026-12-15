@@ -74,3 +74,34 @@ Add APIC as a selectable pressure-grid transfer. Preserve a full 3 by 3
 velocity gradient on each particle, use trilinear MAC weights, reuse the
 FLIP pressure solve and exercise serialization, CPU/GPU parity, history and
 preview. Old volume saves and FLIP and PBF behavior must be retained.
+
+### 2026-12-16 · F17 · claude/project-thread-tf8bqe
+
+Plan b660b0e2eaa1e5c9b25a72583e1eddde8b3d768d. Implementation a5e9542ecf6138249137cd552f0c9e3e4a2af8ab.
+The full list is in `docs/features/liqua-flip-apic.json`. `engine/fluid/Liqua.h`
+keeps the optional matrix aligned with each APIC particle. `LiquaFlip.h` and
+`GpuLiquaFlip.h` transfer a local affine field on staggered faces and reuse the
+FLIP pressure solve. `LiquaEcs.h` and `LiquaInstall.h` migrate older saves to
+v5. Maps, the native editor and MCP accept `solver: apic`.
+
+- The first analytic test selected a wall particle with zero tangential derivative.
+  The corrected fixture verifies both that wall condition and the nonzero interior
+  derivative. Fixed and FloatReal both reproduced an interior face velocity of
+  0.375. Matrix movement on removal and zero initialization on insertion passed.
+- `./run-tests.sh --no-build --build-dir "$D/mac" --filter "^(liqua_cpu|liqua_flip|liqua_lattice|liqua_ecs|liqua_nereid|liqua_data)$"`
+  passed all six tests. Checked v3/v4 migration, v5 APIC continuation and rollback.
+- The narrow Metal compute fixtures compared all 15 APIC scalars per particle
+  at every step. 288 particles, 12 Fixed steps bit-exact and four float steps
+  within 2e-5. Vulkan SPIR-V and GLES 3.1 syntax compiled for all passes.
+- The real native StudioSession fixture and standalone MCP executable tested
+  saved APIC selection, history, reopen and preview overrides. Links reused
+  matching prebuilt dependencies. Both Real mode compilations of the new CPU
+  tests and the combined GPU fixture passed Clang -Wall -Wextra -Werror.
+  Commands and aggregate verification in `docs/evidence/liqua-apic-f17-mac.json` and `docs/evidence/liqua-apic-f17-mac.log.txt`.
+
+The previously observed repository-wide strict gate still requires reconciliation
+of older roadmap and compute-gpu-twins records. No broad policy exception applied.
+No full Mac gate, CI, GUI capture or non-Metal device execution in this checkout.
+Next measure target devices and compare the required density of particles against
+PBF on production scenes. The GPU runner remains opt-in. Sorted bins, open volumes,
+moving bodies and thermal materials are outside this bounded implementation.

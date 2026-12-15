@@ -72,3 +72,9 @@ The same narrow harnesses as F15 were rebuilt for the touched code. Commands
 and results in `docs/evidence/liqua-smoke-f16-mac.json` and `docs/evidence/liqua-smoke-f16-mac.log.txt`. Five CTests passed. Vulkan and GLES shaders
 compiled. The device suites, full GUI, CI and full Mac run were not run here.
 Next validate non-Metal compute backends and platform budgets.
+
+### 2026-12-16 · F17 regression · a5e9542ecf6138249137cd552f0c9e3e4a2af8ab
+
+Shared catalog, Studio and MCP changes for APIC were tested alongside the
+bounded lattice and passive smoke. See `docs/evidence/liqua-apic-f17-mac.json` for the latest joint report.
+The solver remains an opt-in simulation and probe without a renderer.

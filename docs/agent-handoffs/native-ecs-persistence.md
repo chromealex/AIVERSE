@@ -208,3 +208,10 @@ rollback on refusal and recovery. No scratch in the archive. See `docs/evidence/
 `engine/fluid/LiquaLatticeEcs.h` saves optional tracer mass in v2, reads v1
 as marker-free. Migration, replay continuation, truncated tail and rollback
 passed in the lattice test. See `docs/evidence/liqua-smoke-f16-mac.json`.
+
+### 2026-12-16 · LIQUA F17 · a5e9542ecf6138249137cd552f0c9e3e4a2af8ab
+
+`engine/fluid/LiquaInstall.h` registers `liqua.volume` v5. Versions 1–3 restore
+PBF, v4 retains FLIP and v5 serializes the affine flag and nine gradient values
+per APIC particle. The test in `tests/fluid/liqua_flip_test.cpp` confirms v3/v4
+migration and continuation from a mid-flight APIC save. See `docs/evidence/liqua-apic-f17-mac.json`.
