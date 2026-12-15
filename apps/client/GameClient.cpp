@@ -1710,7 +1710,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
         const auto shakenCam = cameraShake_.sample(cam_, screen_ == Screen::Playing || screen_ == Screen::Over ? dt : 0.);
         if (pulseFrame) {
-            ClientPulse::camera(*pulseFrame, shakenCam);
+            pulse_->camera(*pulseFrame, shakenCam);
             char region[32];
             std::snprintf(region, sizeof region, "map.%zu", mapIndex_);
             pulseFrame->region = region;
@@ -2049,7 +2049,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         if(sunVsmSubmitted&&(view_->sunVsmGeometryRevision()!=sunVsmViewRevision_||
            (worldScene_?worldScene_->lumaAuthoredGeometryRevision():0)!=sunVsmRigidWorldRevision_))
             r3d_->rejectSunVsmCasterSource();
-        r3d_->render(pass, mainPost);
+        ClientPulse::measure(pulseFrame, "render.scene", [&] { r3d_->render(pass, mainPost); });
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         // Retain the primary result before secondary views can alter renderer state.
         if(markupOpaqueRequested)markupOpaqueCapture_=r3d_->takeMarkupOpaqueCapture();
@@ -2075,11 +2075,13 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         }
         sunVsmPolicy.reset();
         view_->noteRenderedFrame(r3d_->profile().cameraModelTriangles, r3d_->profile().triangles[0], r3d_->drawCalls());
-        fx_->render(r3d_->lighting,r3d_.get());
-        if(presentationOnly)fx_->renderPreparedGraphPool(r3d_->lighting,r3d_.get());
-        // GPU billboards share this scene depth/pass; no separate pass and no
-        // duplicate CPU draw of GPU-owned hybrid emitter instances.
-        fx_->renderGpu(r3d_->viewProj(),shakenCam);
+        ClientPulse::measure(pulseFrame, "render.fx", [&] {
+            fx_->render(r3d_->lighting,r3d_.get());
+            if(presentationOnly)fx_->renderPreparedGraphPool(r3d_->lighting,r3d_.get());
+            // GPU billboards share this scene depth/pass; no separate pass and no
+            // duplicate CPU draw of GPU-owned hybrid emitter instances.
+            fx_->renderGpu(r3d_->viewProj(),shakenCam);
+        });
         // PRISMA: current-frame particle alpha/depth coverage for MotionBlur.
         // Callback runs only when the HDR motion/reactive pass is active;
         // it reuses particle geometry already submitted by fx_->render().
@@ -2089,7 +2091,7 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 fx_->renderReactive(gpu,sceneDepth,width,height);
             });
         r3d_->lighting.fogDensity = fogBase;
-        r3d_->resolvePrisma();   // post effects (if any) under the HUD
+        ClientPulse::measure(pulseFrame, "render.post", [&] { r3d_->resolvePrisma(); });
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         // Consume before any secondary camera can reset its own renderer state.
         if(markupContextRequested)markupReactiveCoverage_=r3d_->takeMarkupReactiveCapture();

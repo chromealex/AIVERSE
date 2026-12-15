@@ -25,7 +25,7 @@ class ClientPulse {
     std::string destination_;
     Clock::time_point origin_{}, started_{};
     uint64_t nextFrame_ = 0, lastSerial_ = 0;
-    bool pendingFrame_ = false;
+    bool pendingFrame_ = false, awaitingView_ = true;
     gfx::GpuTimingRouter::Subscriber subscriber_ = 0;
     // Bound the client share of the device's 64 outstanding queries. Never wait for the GPU.
     std::array<uint64_t, 8> requests_{};
@@ -87,6 +87,7 @@ public:
         pending_.frame = ++nextFrame_;
         pending_.seconds = std::chrono::duration<double>(now - origin_).count();
         pending_.startup = startup;
+        if (startup) awaitingView_ = true;
         const uint64_t serial = dev.frameSerial();
         if (serial > lastSerial_) {
             pending_.serial = lastSerial_ = serial;
@@ -108,7 +109,20 @@ public:
             pending_.bodyMs = std::chrono::duration<double, std::milli>(now - started_).count();
     }
 
-    static void camera(pulse::Frame& sample, const render::Camera& cam) {
+    // Durations are nested within the existing render stage, never additive to it.
+    template<class Operation>
+    static void measure(pulse::Frame* sample, std::string_view label, Operation&& operation) {
+        if (!sample) { operation(); return; }
+        const auto start = Clock::now();
+        operation();
+        sample->addScope(label, std::chrono::duration<double, std::milli>(Clock::now() - start).count());
+    }
+
+    void camera(pulse::Frame& sample, const render::Camera& cam) {
+        if (!sample.startup && awaitingView_) {
+            sample.addEvent("first_view");
+            awaitingView_ = false;
+        }
         const auto eye = cam.eye();
         float yaw = cam.yaw;
         if (cam.usePose) {

@@ -36,6 +36,7 @@ A crash before shutdown loses the capture. The last callback has no next start a
 frames are excluded from analysis. Hosted previews do not enable this capture.
 
 The camera is the main shaken pose before projection jitter. The region is a map slot, e.g. map.0.
+The first observed gameplay view after startup is tagged first_view and stays measurable.
 The client can tag playback, pause, pending background loads and multi-tick frames. Local event names come from
 the final advanced tick, scanning at most 64 events, with up to eight distinct tags total. Earlier ticks during
 catch-up and network event payloads are not sampled. Empty event lists do not prove that no activity occurred.
@@ -45,6 +46,8 @@ Recordings can reveal scene layout and activity. Keep them local unless reviewed
 
 - Intervals run from one host callback start to the next and can include display waits. Body time includes waits
   inside the callback. Stages are wall times, not worker CPU utilization. The sim stage includes setup and input.
+  The render.scene, render.fx and render.post scopes time main renderer submission, effect rendering and post
+  resolve calls inside render. They can include host waits and initialization. Never add them to render.
 - GPU capture in GameClient requires AIVERSE_PULSE_GPU=1 on Metal. It subscribes to GpuTimingRouter without a
   forced wait, with eight outstanding requests at most. Command-buffer duration cannot identify a specific pass.
   Renderbench captures with pass labels contribute those details. Only a unique nonzero serial on each side joins.

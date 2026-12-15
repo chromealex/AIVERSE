@@ -49,7 +49,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Recorder, adapter, analysis and agent queries integrated. Pending end-to-end verification.",
+      "note": "GameClient capture, spatial and event analysis, per-frame contrasts, first_view and nested render timings. Verification in progress.",
       "evidence": [
         "docs/pulse.md"
       ]
@@ -117,7 +117,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Native Mac component checks passed. Client Metal evidence and platform matrix pending.",
+      "note": "Mac arm64 Metal smoke with 331 measured frames before nested timing changes. Further verification pending.",
       "evidence": [
         "docs/agent-handoffs/pulse-client.md"
       ]
@@ -147,7 +147,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Four focused CTests passed during development. Awaiting recorded integrated commit results.",
+      "note": "Four focused Debug CTests passed. Integrated evidence pending for the additional first_view and render scopes.",
       "evidence": []
     },
     "handoff": {
