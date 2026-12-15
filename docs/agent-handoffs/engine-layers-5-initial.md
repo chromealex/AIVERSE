@@ -215,3 +215,13 @@ llvm-nm confirmed no required query symbol below API 28 and a direct
 reference on newer targets. Layer, flag and GPU catalog checks passed.
 Next verify both Android builds and the emulator in GitHub CI. Device
 encoding and the full merged Mac gate remain unverified on this commit.
+
+### 2026-12-15 · View dependency guard
+
+The Mac quick run on 197db15c1c7f13f4670138533300e536837e70f7 compiled the
+candidate and reached CTest. view_genre_boundary rejected typed game
+dependencies in the planet adapters. Move those 13 headers from the generic
+View to engine/view/game/caverns, the presentation owner of GameView.
+Keep both architecture guards unchanged. Update the native example, test,
+numeric path inventory, documentation and skill. The rest of CTest is
+still running on the earlier tree.
