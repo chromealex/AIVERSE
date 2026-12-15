@@ -1225,6 +1225,34 @@ void worldPersistenceWorkflow() {
     removeFixtureRoot(root);
 }
 
+void splatWorkflow(const char* engine) {
+    using namespace aiverse;
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / ("studio-splats-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::copy(fs::path(engine) / "demos/splat-scene", root, fs::copy_options::recursive);
+    {
+        studio::StudioSession session(engine, root.string());
+        const auto panel = session.dispatch(Json::parse(R"({"id":1,"method":"studio.ops","params":{"panel":"splats"}})"));
+        AIVERSE_TEST_CHECK(panel["result"]["ops"].size() == 7);
+        auto request = Json::parse(R"({"id":2,"method":"studio.op","params":{"op":"splat_list","params":{}}})");
+        AIVERSE_TEST_CHECK(session.dispatch(request).has("error"));
+        auto& params = request.member("params");
+        params.set("expectedProject", Json::string(session.workspace().project.dir));
+        const auto scans = session.dispatch(request);
+        AIVERSE_TEST_CHECK(scans["result"]["result"]["scans"].size() == 1 && !scans["result"].getBool("changed", true));
+        params.set("op", Json::string("rules_list"));
+        AIVERSE_TEST_CHECK(session.dispatch(request)["result"]["result"]["types"].size() > 0);
+        params.set("op", Json::string("splat_proxy"));
+        params.set("params", Json::parse(R"({"path":"scans/garden.aspl","out":"scans/floor.proxy.json"})"));
+        const auto baked = session.dispatch(request);
+        AIVERSE_TEST_CHECK(baked["result"].getBool("changed") && fs::is_regular_file(root/"scans/floor.proxy.json"));
+        params.set("op", Json::string("splat_preview"));
+        params.member("params").set("out", Json::string("scans/preview.png"));
+        AIVERSE_TEST_CHECK(session.dispatch(request).has("error") && !fs::exists(root/"scans/preview.png"));
+    }
+    removeFixtureRoot(root);
+}
+
 void pulseWorkflow(const char* engine) {
     using namespace aiverse;
     namespace fs = std::filesystem;
@@ -3388,6 +3416,10 @@ int main(int argc, char** argv) {
             AIVERSE_TEST_CHECK(!response["result"].getBool("changed",true));
             AIVERSE_TEST_CHECK(summary["projectMap"].getStr("status")=="ready");
             std::cout << "PULSE_MAP_JSON " << summary.dump(-1) << "\n";
+            return 0;
+        }
+        if(argc==3 && std::string(argv[1])=="--splats"){
+            splatWorkflow(argv[2]);
             return 0;
         }
         if(argc==3 && std::string(argv[1])=="--pulse"){

@@ -4408,6 +4408,10 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if(params.has("expectedProject") && params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("Studio operation project changed; reload before retrying");
             if (op.rfind("feature_readiness_",0)!=0 && ws_.project.dir.empty()) throw std::runtime_error("Open a project first");
+            if(op.starts_with("splat_") && params.getStr("expectedProject")!=ws_.project.dir)
+                throw std::runtime_error("Scans requires the current project");
+            if(op=="splat_preview" && params["params"].has("out"))
+                throw std::runtime_error("Scans previews are read-only");
             if(op.starts_with("pulse_") && params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("PULSE requires the current project");
             if((op=="graph_debug_session"||op=="graph_runtime_probe"||op=="graph_live_snapshot"||op=="graph_live_watch"||op=="graph_live_profile"||op=="graph_gpu_profile") && params.getStr("expectedProject")!=ws_.project.dir)

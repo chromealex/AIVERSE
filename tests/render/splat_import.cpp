@@ -399,6 +399,45 @@ void testAspl() {
         const SplatImportResult r = importSplats("scan.aspl", file);
         AIVERSE_TEST_CHECK(r.ok && r.format == SplatFormat::Aspl && r.cloud.count == c.count && r.cloud.shDegree == c.shDegree);
         AIVERSE_TEST_CHECK(r.chunks.size() == order.chunks.size());
+        size_t bytesRead = 0, largest = 0, previews = 0;
+        auto read = [&](uint64_t offset, void* dst, size_t size) {
+            if (offset > file.size() || size > file.size() - offset) return false;
+            std::memcpy(dst, file.data() + offset, size);
+            bytesRead += size;
+            largest = std::max(largest, size);
+            return true;
+        };
+        auto preview = [&](SplatImportResult&& page) {
+            ++previews;
+            AIVERSE_TEST_CHECK(bytesRead < file.size() && page.ok && page.cloud.count == kSplatChunkSize);
+            AIVERSE_TEST_CHECK(std::equal(page.cloud.position.begin(), page.cloud.position.end(), r.cloud.position.begin()));
+        };
+        auto streamed = streamSplatAspl(file.size(), read, {}, preview, 1);
+        if (compress && splatAsplCanCompress()) {
+            AIVERSE_TEST_CHECK(!streamed && previews == 0 && bytesRead == 64);
+        } else {
+            AIVERSE_TEST_CHECK(streamed && streamed->ok && previews == 1 && bytesRead == file.size());
+            AIVERSE_TEST_CHECK(largest <= kSplatChunkSize * 45);
+            const auto& a = streamed->cloud;
+            AIVERSE_TEST_CHECK(a.position == r.cloud.position && a.scale == r.cloud.scale && a.rotation == r.cloud.rotation);
+            AIVERSE_TEST_CHECK(a.opacity == r.cloud.opacity && a.shDc == r.cloud.shDc && a.shRest == r.cloud.shRest);
+            AIVERSE_TEST_CHECK(streamed->chunks.size() == r.chunks.size());
+            for (size_t j = 0; j < r.chunks.size(); ++j) {
+                AIVERSE_TEST_CHECK(streamed->chunks[j].first == r.chunks[j].first);
+                AIVERSE_TEST_CHECK(streamed->chunks[j].count == r.chunks[j].count);
+                AIVERSE_TEST_CHECK(streamed->chunks[j].radius == r.chunks[j].radius);
+            }
+            SplatImportOptions reduced;
+            reduced.maxShDegree = 0;
+            const auto small = streamSplatAspl(file.size(), read, reduced, {}, 3);
+            AIVERSE_TEST_CHECK(small && small->ok && small->cloud.shRest.empty() && small->cloud.position == a.position);
+            const auto failed = streamSplatAspl(file.size(), [&](uint64_t offset, void* dst, size_t size) {
+                return offset + size < file.size() && read(offset, dst, size);
+            }, {}, {}, 1);
+            AIVERSE_TEST_CHECK(failed && !failed->ok && !failed->error.empty());
+            AIVERSE_TEST_CHECK(!streamSplatAspl(file.size() - 1, read)->ok);
+            AIVERSE_TEST_CHECK(!streamSplatAspl(file.size(), read, {}, {}, 0)->ok);
+        }
         if (compress && splatAsplCanCompress()) AIVERSE_TEST_CHECK(file.size() * 3 < ply.size());
         std::printf("splat aspl %s: %zu splats, PLY %zu bytes -> %zu bytes\n", compress ? "zstd" : "stored", size_t(c.count),
                     ply.size(), file.size());

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MapPin, PackageCheck, RefreshCw } from 'lucide-react';
-import { StudioAlert, StudioBadge, StudioButton, StudioEmptyState, StudioPanel, StudioSelect } from '../ui';
+import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioEmptyState, StudioInput, StudioPanel, StudioSelect } from '../ui';
 import { invoke } from '../bridge';
 import './ToolPanel.css';
 import './SplatPanel.css';
@@ -28,6 +28,7 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [picture, setPicture] = useState<Picture | null>(null);
   const [cell, setCell] = useState(0.25);
+  const [stream, setStream] = useState(false);
   const [baking, setBaking] = useState(false);
   const [yaw, setYaw] = useState(30);
   const [pitch, setPitch] = useState(20);
@@ -75,9 +76,9 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
 
   async function convert() {
     if (!path) return;
-    const out = path.replace(/\.[^.]+$/, '') + '.aspl';
+    const out = path.replace(/\.[^.]+$/, '') + (stream ? '.stream.aspl' : '.aspl');
     try {
-      const r = await op(projectPath, 'splat_convert', { path, out: out === path ? out.replace(/\.aspl$/, '_v2.aspl') : out });
+      const r = await op(projectPath, 'splat_convert', { path, compress: !stream, out: out === path ? out.replace(/\.aspl$/, '_v2.aspl') : out });
       setNote(`Saved ${r.out}: ${megabytes(r.bytes_in)} → ${megabytes(r.bytes_out)}`);
       await refresh();
     } catch (e) { setError(message(e)); }
@@ -129,10 +130,11 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
     {info && <div className="spl__row">
       <input className="spl__orbit" type="range" min={-180} max={180} value={yaw} aria-label="Turn" onChange={e => setYaw(Number(e.target.value))}/>
       <input className="spl__orbit" type="range" min={-80} max={80} value={pitch} aria-label="Tilt" onChange={e => setPitch(Number(e.target.value))}/>
-      <StudioButton onClick={() => void convert()} disabled={info.format === 'aspl'}><PackageCheck size={14}/> Convert to .aspl</StudioButton>
+      <StudioCheckbox label="Store uncompressed for streaming" checked={stream} onChange={e => setStream(e.target.checked)}/>
+      <StudioButton onClick={() => void convert()} disabled={info.format === 'aspl' && !stream}><PackageCheck size={14}/> Convert to .aspl</StudioButton>
     </div>}
     {info && <div className="spl__row">
-      <label className="spl__file">Proxy cell (m)<input className="spl__num" type="number" step={0.05} min={0.01} max={10}
+      <label className="spl__file">Proxy cell (m)<StudioInput className="spl__num" type="number" step={0.05} min={0.01} max={10}
         value={cell} onChange={e => setCell(Number(e.target.value))}/></label>
       <StudioButton disabled={baking || cell < 0.01 || cell > 10} onClick={() => void bake()}>
         {baking ? 'Baking…' : 'Bake collision and navigation'}

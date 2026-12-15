@@ -14,11 +14,11 @@ float in both numeric modes, and GPU twins are checked against the CPU reference
 |---|---|---|
 | G0 | Roadmap item, plan, manifest, this document | done |
 | G1 | `SplatCloud`, importers for `.ply`, `.splat`, `.spz` | done (CPU, tests) |
-| G2 | Projection (EWA) + depth keys, CPU reference and GPU twin; sort via `GpuRadixSort` | done (Vulkan, GLES parity; Metal not run) |
-| G3 | Splat draw in `Renderer3D::drawCustom` (GPU path + CPU path for devices without compute, e.g. WebGL2) | done (Vulkan, GLES pixels; Renderer3D frame on Vulkan; Metal not run) |
-| G4 | Chunks (256 splats, Morton order, importance inside), chunk frustum culling and LOD in the projection twin, `.aspl` format, `splatconv` | done except streaming (Vulkan, GLES; Metal not run) |
+| G2 | Projection (EWA) + depth keys, CPU reference and GPU twin; sort via `GpuRadixSort` | done (Vulkan, GLES parity; Metal fixture passed) |
+| G3 | Splat draw in `Renderer3D::drawCustom` (GPU path + CPU path for devices without compute, e.g. WebGL2) | done (Vulkan, GLES pixels; Renderer3D frame on Vulkan; Metal fixture passed) |
+| G4 | Chunks (256 splats, Morton order, importance inside), chunk frustum culling and LOD in the projection twin, `.aspl` format, `splatconv` | native loose-file streaming implemented (Vulkan, GLES and Metal projection tested) |
 | G5 | `SplatScene` component, map document, game client draw, MCP `splat_*`, Studio **Scans** window, skill `aiverse-splats`, demo `demos/splat-scene` | done (Linux client frame on Vulkan; Studio window typechecked, not captured) |
-| G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | depth, proxy, light done (Vulkan, GLES; Metal not run) |
+| G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | depth, proxy, light done (Vulkan, GLES; Metal fixture passed) |
 | G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | static glTF/GLB import and guide implemented, crop and alignment tools pending |
 | G8 | Example scene, web demo, Mac/Android measurements, devlog | planned |
 
@@ -185,7 +185,7 @@ that, with LOD off, the visible set equals the plain layout's. `SplatRenderer::s
 a chunk keeps everything once its sphere is 16 px in radius; <= 0 disables LOD). On the test scan seen
 from 40 m, bias 1 draws 37% of the splats at 38 dB PSNR against all of them; up close it draws all.
 Not yet: compaction of culled splats before the sort (the radix sort still runs over every splat),
-streaming of chunks from disk.
+camera-driven eviction of distant pages.
 
 ## `.aspl` format and `splatconv` (G4)
 
@@ -200,6 +200,28 @@ returns the chunk table (`SplatImportResult::chunks`) so `SplatRenderer::upload(
 "$BUILD_ROOT/splatconv" room.ply            # -> room.aspl
 "$BUILD_ROOT/splatconv" room.spz out.aspl --max-sh 1 --json
 ```
+
+### Progressive loading (G4b)
+
+For large local scans, choose **Store uncompressed for streaming** in Scans,
+pass `--no-compress` to splatconv or set `"compress":false` on splat_convert.
+This preserves the v1 layout. `streamSplatAspl(fileBytes, read, options,
+firstPage, chunksPerPage)` validates the envelope, then reads ranges from
+the table and the six attribute streams. The default 256 chunks per page
+hold at most 65,536 splats. The reader accepts 1–4,096 chunks per page.
+It passes the first usable page to the caller if the scan spans multiple
+pages and the first page contains valid samples. Read failures return
+an error. A single zstd stream returns std::nullopt for regular import.
+
+ClientSplats uses this reader on the existing worker for loose .aspl files
+on native desktop builds. As soon as a first page is available, the draw
+system can display it while the rest is loading. It replaces that partial
+draw with one complete, globally sorted draw. This bounds encoded staging
+memory and reads each source byte once. The complete decoded cloud and
+final GPU buffers still need to fit. This is not a view-dependent cache.
+Protected builds, mounted packs, mods, Android and web continue through
+the platform content reader. The test compares all attributes and chunk
+ranges with ordinary import, including a short last page and SH reduction.
 
 ## Scenes with scans (G5)
 
@@ -293,6 +315,18 @@ Still open in G6: shadows of meshes on the scan, automatically aligning proxy
 instances with placed scans and applying the probe to renderer ambient light.
 
 ## Tests
+
+The Metal fixture on Mac measured 50.52 dB for the GPU draw, 50.47 dB for
+the quantised .aspl round trip and 51.34 dB for the depth probe. On the
+200,000-splat proxy fixture every height and count matched the CPU. These
+are offscreen comparisons. In-client timing and visual acceptance remain open.
+
+`splat_studio` exercises the native Scans tool group against a temporary copy
+of the garden. The group exposes the six scan actions used in the panel
+and rules_list for entity types. Scans requests must target the open project.
+The native preview returns image bytes and refuses file output. The MCP
+preview still accepts an output path.
+
 
 `splat_import` (label `SPLAT`): writes PLY (three encodings, SH degrees 0/1/3), `.splat`, SPZ
 v2/v3 (gzip, stored blocks) and v4 (zstd raw blocks) with the reference encodings, decodes them

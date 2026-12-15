@@ -14,6 +14,7 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `a
 |---|---|
 | A scan in a game map, no code | the placed object's `components.SplatScene` in the map: `{"path": "scans/room.aspl", "offset": [0, 0, 0], "rotation": [yaw, pitch, roll], "scale": 1, "lodBias": 1}` (`SplatSceneDocument.h`); the game client draws it (`apps/client/ClientSplats.cpp`). Only `path` is required |
 | Read a scan file | `importSplats(name, bytes, options)` (`SplatImport.h`): .ply (3DGS), .splat, .spz (v2-v4), .aspl, .gltf/.glb (KHR_gaussian_splatting); axes converted to engine RUB, SH capped by `maxShDegree` |
+| Stream a local scan | Store uncompressed for streaming in Scans, `splat_convert` with `"compress":false`, or splatconv `--no-compress`. Native loose-file reader `streamSplatAspl` can display the first 65,536 samples during load. Budget the entire final cloud. |
 | Ship a scan | convert to `.aspl` (`SplatAspl.h`, CLI `tools/splat/splatconv.cpp`, MCP `splat_convert`): chunked draw order, quantized, zstd; 5-10x smaller than PLY |
 | Draw in your own renderer loop | `SplatRenderer` (`SplatRenderer.h`): `init(device)`, `upload(instance, cloud, false, &chunks)`, then `drawSplats(renderer3D, sr, instance, model)` (`SplatRenderer3D.h`) after `beginScene`, before `render` |
 | ECS component in code | `SplatScene` (`SplatComponents.h`, schema `aiverse.splat.scene` v1, integers: mm, milli-degrees, permille) + `splatSceneLocal(s)` for the local transform |
