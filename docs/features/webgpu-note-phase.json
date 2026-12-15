@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "id": "webgpu-note-phase",
+  "owner": "audio",
+  "changed_paths": [
+    "docs/compute-gpu.md",
+    "engine/audio/gen/GpuNoteRender.h",
+    "engine/audio/gen/NoteRender.cpp",
+    "engine/audio/gen/NoteRenderMath.h",
+    "tests/audio/sound_gen_core.cpp",
+    "tests/render/compute_gpu_audio_fixture.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Host-rounded phase increment and unsigned wrap in CPU and GPU voice evaluation.",
+      "evidence": [
+        "engine/audio/gen/NoteRenderMath.h",
+        "engine/audio/gen/GpuNoteRender.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Presentation-only music. No simulation coupling or state between dispatches. Native Metal uses the same body as the WebGPU translation.",
+      "evidence": [
+        "engine/audio/gen/GpuNoteRender.h",
+        "tests/render/compute_gpu_audio_fixture.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Score, renderFrame and renderScore contracts stay unchanged. Internal note packing uses its spare word for the increment.",
+      "evidence": [
+        "engine/audio/gen/NoteRender.cpp",
+        "engine/audio/gen/GpuNoteRender.h"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Internal correction to the waveform calculation. No new controls, assets, data fields or authoring API.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Internal correction to the waveform calculation. No new controls, assets, data fields or authoring API.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Internal correction to the waveform calculation. No new controls, assets, data fields or authoring API.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Internal correction to the waveform calculation. No new controls, assets, data fields or authoring API.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Internal correction to the waveform calculation. No new controls, assets, data fields or authoring API.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Internal correction to the waveform calculation. No new controls, assets, data fields or authoring API.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "CPU renderScore baseline/current 86.14/92.71 ms and 93.78/89.15 ms in two runs. Stable precision under original thresholds, no speedup claimed.",
+      "evidence": [
+        "docs/evidence/webgpu-note-phase.json"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Metal and Chrome WebGPU verified. Native Vulkan and GLES device runs outstanding.",
+      "evidence": [
+        "docs/evidence/webgpu-note-phase.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Standard C++ math and integer operations. No playback dependency added.",
+      "evidence": [
+        "engine/audio/gen/NoteRenderMath.h"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "sound_gen_core passed without an audio device.",
+      "evidence": [
+        "docs/evidence/webgpu-note-phase.json"
+      ]
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Internal correction to the waveform calculation. No new controls, assets, data fields or authoring API.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Native Metal and Chrome WebGPU audio fixtures meet 0.002 and 70 dB. Browser suite 21/21 with locally refreshed WGSL.",
+      "evidence": [
+        "docs/evidence/webgpu-note-phase.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Implementation SHA, pack inputs, measurements and device follow-up recorded.",
+      "evidence": [
+        "docs/agent-handoffs/webgpu-note-phase.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Phase bound and kernel pack requirement in Audio generation.",
+      "evidence": [
+        "docs/compute-gpu.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Internal correction to the waveform calculation. No new controls, assets, data fields or authoring API.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/webgpu-note-phase.json"
+  ]
+}
