@@ -27,12 +27,13 @@
     "docs/studio-html5-parity.md",
     "docs/handoff/studio-html5/input-context-warnings-5.md",
     "docs/evidence/inputflow-xr-contexts.json",
-    "docs/evidence/inputflow-xr-contexts.log.txt"
+    "docs/evidence/inputflow-xr-contexts.log.txt",
+    "docs/handoff/studio-html5/captures/mac-input-xr-context.png"
   ],
   "traits": {
     "editable": false,
     "simulation": false,
-    "visible": false,
+    "visible": true,
     "runtime": true
   },
   "checks": {
@@ -147,9 +148,11 @@
       ]
     },
     "publishing": {
-      "status": "not_applicable",
-      "note": "Not visible in this stage; simulator captures and devlog come with X3-X11.",
-      "evidence": []
+      "status": "not_run",
+      "note": "Native Input capture available for the integration devlog. No publication from this branch.",
+      "evidence": [
+        "docs/handoff/studio-html5/captures/mac-input-xr-context.png"
+      ]
     }
   },
   "integrations": {
