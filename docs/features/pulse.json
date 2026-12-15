@@ -313,12 +313,13 @@
       ]
     },
     "tests": {
-      "status": "fail",
-      "note": "Linux x64 GCC job 152968418917 failed the first-checkpoint assertion. Recheck writer startup, immediate shutdown and live recovery before closing this regression.",
+      "status": "not_run",
+      "note": "First checkpoint fixed after Linux GCC job 152968418917. Forced schedule passed, Mac recovery 50/50 and client passed. Linux GCC rerun pending.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-5-main-export.json",
-        "docs/evidence/pulse-5-devices.json"
+        "docs/evidence/pulse-5-devices.json",
+        "docs/evidence/pulse-first-checkpoint.json"
       ]
     },
     "handoff": {
@@ -376,6 +377,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/pulse-5-main-export.json"
+    "docs/evidence/pulse-5-main-export.json",
+    "docs/evidence/pulse-first-checkpoint.json"
   ]
 }
