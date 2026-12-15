@@ -46,99 +46,115 @@
       "status": "not_run",
       "note": "Stage 1: exact lite NEREID mobile program (opt-in). Stage 2: QualityGovernor resolution rung + platform::setRenderScaleFactor (Android). Stage 3: Vulkan on mobile GPUs takes the mobile GLSL path (host prelude in the Vulkan backend, Renderer3D::mobileGlslBackend), fewer descriptor-set rewrites. Stage 5 adds a test-only device probe and guards the Vulkan-only helper in GLES-only builds. Current device acceptance pending.",
       "evidence": [
-        "engine/render/NereidMobileLite.h"
+        "engine/render/NereidMobileLite.h",
+        "tools/perf/a05s_fps30.py",
+        "engine/platform/android/PlatformAndroid.cpp"
       ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage 5 is an offline host-side measurement tool using the existing Android PerfLog owner. No renderer or simulation policy change.",
+      "evidence": [
+        "tools/perf/a05s_fps30.py",
+        "engine/platform/android/PlatformAndroid.cpp"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "note": "Stage 5 measures existing APKs only. This feature-wide check remains unverified.",
       "evidence": []
     },
     "skill": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "note": "Stage 5 measures existing APKs only. This feature-wide check remains unverified.",
       "evidence": []
     },
     "mcp": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "note": "Stage 5 measures existing APKs only. This feature-wide check remains unverified.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "note": "Stage 5 measures existing APKs only. This feature-wide check remains unverified.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "note": "Stage 5 measures existing APKs only. This feature-wide check remains unverified.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "note": "Stage 5 measures existing APKs only. This feature-wide check remains unverified.",
       "evidence": []
     },
     "graphs": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "note": "Stage 5 measures existing APKs only. This feature-wide check remains unverified.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Galaxy A05s, 09-terrain-gles-a05s (04 on fix/webgl-terrain-shader-dec05, resolution step on): dry 59.9/59.9 GLES, 59.8 Vulkan; wet 38.7/38.0 GLES, 37.2 Vulkan at 800x360 (governor 2/3), fps30 PASS on every gated 04 row. Before stage 3 Vulkan: dry 22, wet 4.4. 03/05/08/10/11 pending. Stage 5 measures the installed APK separately from any current source build.",
+      "status": "fail",
+      "note": "Installed 0.1.0 comparison: castle regular and skirmish reached fps30 on GLES and Vulkan. November 22 spheres missed the target on both APIs. One diagnostic run also stalled. Current revision unmeasured, full acceptance pending.",
       "evidence": [
+        "docs/evidence/a05s-fps30-baseline.json",
+        "docs/a05s-fps30.md",
         "docs/agent-handoffs/a05s-30fps-stage4.md"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
-      "evidence": []
+      "note": "NDK arm64 Android API 26 strict syntax passed for GLES-only and Vulkan-enabled builds. Current APK and full platform matrix pending.",
+      "evidence": [
+        "docs/agent-handoffs/a05s-30fps-stage5.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
-      "evidence": []
+      "status": "pass",
+      "note": "Python standard library only. Device mode uses the existing Android SDK adb. No new runtime dependency.",
+      "evidence": [
+        "tools/perf/a05s_fps30.py",
+        "docs/a05s-fps30.md"
+      ]
     },
     "headless": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "note": "Stage 5 measures existing APKs only. This feature-wide check remains unverified.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
-      "evidence": []
+      "status": "pass",
+      "note": "Six device runs and the offline test command are documented.",
+      "evidence": [
+        "docs/a05s-fps30.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Container (llvmpipe EGL): nereid_gles_parity --mobile-lite PASS (1728 exact images), nereid_mobile_lite PASS. Mac CTest and device not run yet.",
+      "status": "pass",
+      "note": "Stage 5 Python regression suite passed 12/12 on the recorded commit, including replay of all 11 installed measurements. No full Mac gate in this stage.",
       "evidence": [
-        "tests/render/nereid_mobile_lite.cpp",
-        "tests/render/nereid_gles_parity.cpp"
+        "tests/perf/a05s_fps30_test.py",
+        "docs/evidence/a05s-fps30-stage5.json"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Stage handoffs: initial, stage1, stage2, stage2b, stage3 (device evidence pending for stage 2 and 3).",
+      "status": "pass",
+      "note": "Stage 5 follows the synced stage 4 branch. See the commit, installed APK versions and open checks.",
       "evidence": [
-        "docs/agent-handoffs/a05s-30fps-stage3.md"
+        "docs/agent-handoffs/a05s-30fps-stage5.md"
       ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage 5 documents the device protocol, failure modes, measurements and limitations.",
+      "evidence": [
+        "docs/a05s-fps30.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Stage 0: acceptance definition and baseline only; not implemented yet (see the initial handoff).",
+      "note": "Stage 5 measures existing APKs only. This feature-wide check remains unverified.",
       "evidence": []
     }
   },
@@ -148,5 +164,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/a05s-fps30-stage5.json"
+  ]
 }
