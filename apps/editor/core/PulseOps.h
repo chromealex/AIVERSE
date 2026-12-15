@@ -17,16 +17,16 @@ inline void registerPulseOps(Workspace& ws, std::string (*quote)(const std::stri
             "cellSize":{"type":"integer","minimum":1,"maximum":100000},
             "limit":{"type":"integer","minimum":1,"maximum":20}
         },"additionalProperties":false})");
-        const bool experiment = std::string_view(view) == "experiment";
-        if (experiment) schema.set("properties", Json::object());
+        const bool standalone = std::string_view(view) == "experiment" || std::string_view(view) == "survey";
+        if (standalone) schema.set("properties", Json::object());
         if (detail) {
             schema.member("properties").set("frame", Json::parse(R"({"type":"integer","minimum":0})"));
             schema.set("required", Json::parse(R"(["frame"])"));
         }
-        ws.registerOp({name, description, std::move(schema), [&ws, view, detail, experiment, quote](const Json& p) {
+        ws.registerOp({name, description, std::move(schema), [&ws, view, detail, standalone, quote](const Json& p) {
             if (!p.isObject()) throw std::runtime_error("Expected PULSE query object");
             for (const auto& pair : p.members())
-                if (experiment || (pair.first != "fps" && pair.first != "cellSize" && pair.first != "limit" &&
+                if (standalone || (pair.first != "fps" && pair.first != "cellSize" && pair.first != "limit" &&
                     !(detail && pair.first == "frame"))) throw std::runtime_error("Unknown PULSE parameter");
             auto integer = [&](const char* key, uint64_t fallback, uint64_t low, uint64_t high) {
                 if (!p.has(key)) return std::to_string(fallback);
@@ -39,9 +39,11 @@ inline void registerPulseOps(Workspace& ws, std::string (*quote)(const std::stri
                 return std::to_string(value);
             };
             if (detail && !p.has("frame")) throw std::runtime_error("Missing PULSE frame id");
-            if (experiment && !std::getenv("AIVERSE_PULSE_EXPERIMENT"))
+            if (std::string_view(view) == "survey" && !std::getenv("AIVERSE_PULSE_SURVEY"))
+                throw std::runtime_error("Set AIVERSE_PULSE_SURVEY on the server");
+            if (std::string_view(view) == "experiment" && !std::getenv("AIVERSE_PULSE_EXPERIMENT"))
                 throw std::runtime_error("Set AIVERSE_PULSE_EXPERIMENT on the server");
-            if (!experiment && !std::getenv("AIVERSE_PULSE_CAPTURE")) throw std::runtime_error("Set AIVERSE_PULSE_CAPTURE on the server");
+            if (!standalone && !std::getenv("AIVERSE_PULSE_CAPTURE")) throw std::runtime_error("Set AIVERSE_PULSE_CAPTURE on the server");
             if (std::string_view(view) == "compare" && !std::getenv("AIVERSE_PULSE_BASELINE"))
                 throw std::runtime_error("Set AIVERSE_PULSE_BASELINE on the server");
             if (ws.engineDir.empty()) throw std::runtime_error("Missing engine root");
@@ -88,6 +90,7 @@ inline void registerPulseOps(Workspace& ws, std::string (*quote)(const std::stri
     add("pulse_hotspots", "hotspots", "Rank captured camera cells and 45 degree yaw sectors by excess frame time.");
     add("pulse_situations", "situations", "Rank event associations and observed combinations. Correlation alone does not establish a cause.");
     add("pulse_frame", "frame", "Inspect a measured PULSE frame by id, with CPU scopes and available tagged GPU results.");
+    add("pulse_survey_report", "survey", "Read the local operator-selected flight survey by row. Reports no local paths and never launches a game.");
     add("pulse_experiment_report", "experiment", "Read the operator-selected PULSE ABBA report, paired deltas and repeat variation. Never launches a game.");
     add("pulse_compare", "compare", "Compare the selected local PULSE capture with the server-selected baseline, including observed mix drift.");
 }

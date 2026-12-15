@@ -118,6 +118,62 @@ before jitter. Simulation, UI, streaming and render history advance independentl
 sameObservedRoute compares ordered camera observations, including the region. It can be unknown for older traces.
 Quality fields ctx.shadows and ctx.postfx are levels 0 through 3, independent of actual pass timings.
 
+## Timeline, loads and long sessions
+
+The timeline splits the retained capture into up to 120 consecutive groups. Select a group
+to inspect its longest interval. Its peak GPU time and memory use may come from different frames.
+On hosts with an after-frame callback, ctx.pacing splits the gap after the measured body into
+endFrameMs through that callback and nextFrameMs until the next measured body begins. Neither
+segment isolates a driver wait. Inspect the platform trace to explain it.
+
+Read resources alongside the streaming counters. A type.N label identifies a zero-based rule type
+in this project's loaded rule table. Match it to that build. Associated lostMs can include unrelated work.
+A reported peakMs is the measured host operation where available. Loading and rendering can overlap.
+Missing or capped labels cannot rule out other work.
+
+For a long session leave the trigger at zero and exit normally. The rolling detail window stays bounded.
+The last measured frame can carry memoryHistory over all sampled gameplay, and frameHistory compares the
+first and last 120 intervals after at least 240 frames. The summary's memory and endurance fields cover
+only retained frames. Check the sample counts and workload mix. A rise alone cannot establish a leak.
+Apple footprint, Linux RSS, Windows working set and WebAssembly heap measure different things.
+Keep process, available system and renderer metrics separate. GPU timing in the game still requires Metal.
+
+## Scan a map and compare builds
+
+Use a fresh output directory for each survey. Bounds are minimum X, minimum Z, maximum X and maximum Z.
+The local tool launches one standalone client per strip (1–32) with alternating traversal direction.
+The strip centre describes the camera target. Actual camera cells are in the individual recordings.
+Adjust --duration (60–1500 frames), --pitch, --yaw, --distance, --map and --size for the scene.
+Use an anonymous --device profile to group measurements taken on the same device and graphics backend.
+
+```sh
+python3 -I -B tools/pulse/survey.py --client "$CLIENT" --project "$PROJECT" --out "$BUILD_ROOT/current" --device mac-metal --bounds 9 9 44 40 --rows 4
+export AIVERSE_PULSE_SURVEY="$BUILD_ROOT/current/survey.json"
+python3 -I -B tools/pulse/regression.py "$BUILD_ROOT/baseline/survey.json" "$AIVERSE_PULSE_SURVEY"
+```
+
+Use a previous approved survey for the baseline. For a flagged row, select its lane-00.jsonl
+(zero-based, two digits) in AIVERSE_PULSE_CAPTURE and inspect worstFrame. The report excludes the
+stationary tail. The full recording keeps those frames. Exit 0 means no observed regression, 1 flags
+a change and 2 means incomparable or invalid data. The defaults flag an increase above both 10 percent
+and 1 ms for frame, body and fully observed GPU p95, or 32 MiB for sampled process peaks.
+Use --percent, --ms and --mib to set project tolerances. Missing metrics are listed separately.
+The gate compares the profile, game.json, seed, camera sequence, observed ticks, events and quality.
+It cannot verify physical hardware or every dependent asset. Repeat suspicious runs on an idle device.
+
+The optional PULSE job in Pose performance regression needs an approved four-row skirmish baseline
+made with the example above in the runner's pulse-ci/baseline directory under the external build root.
+It reads the file without replacing it. Enable AIVERSE_MAC_RUNNER and AIVERSE_PULSE_REGRESSION
+(repository variables set to 1) only on a trusted, configured main runner.
+
+On macOS this separate ABBA command records callback overhead with PULSE off, on, on and off.
+It drops the first 120-frame window and compares medians of the remaining platform callback means.
+Use the paired differences and repeat spread. This does not measure total game cost.
+
+```sh
+python3 -I -B tools/pulse/overhead.py --client "$CLIENT" --project "$PROJECT" --bounds 9 9 44 40 --out "$BUILD_ROOT/overhead"
+```
+
 ## MCP
 
 Launch aiversemcp with the absolute capture path in AIVERSE_PULSE_CAPTURE and, for comparison, the original
@@ -133,9 +189,10 @@ Only the operator selects files. No tool accepts a path or modifies the project.
 | pulse_frame | Frame detail and contrast for the required integer frame id |
 | pulse_compare | Baseline, candidate, deltas and observed mix check |
 | pulse_experiment_report | Paired p95 differences and repeat variation from a completed ABBA report |
+| pulse_survey_report | Measured rows from the local survey selected by AIVERSE_PULSE_SURVEY |
 
 For pulse_experiment_report set AIVERSE_PULSE_EXPERIMENT to the absolute path of report.json.
-This operation accepts no arguments, returns reportSha256 and never starts the game.
+Both report operations accept no arguments, return reportSha256 and never start the game.
 For the five capture queries optional integers are fps (1–1000, default 60), cellSize (1–100000, default 16) and limit (1–20, default 5).
 The read-only query runs the shared analyzer over local snapshots, up to 16 MiB and 32,768 lines per file.
 Verify captureSha256 on subsequent calls. Use the CLI for larger captures. No live control or remote upload.

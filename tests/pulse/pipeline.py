@@ -79,8 +79,15 @@ class Pipeline(unittest.TestCase):
     @unittest.skipUnless(SERVER, "native MCP target not selected")
     def test_mcp(self):
         experiment = self.experiment()
+        survey = self.trace.with_name("survey.json")
+        survey.write_text(json.dumps({"schema": 1, "view": "survey", "fps": 60, "lanes": [
+            {"row": 0, "startX": 1, "endX": 2, "z": 4, "frames": 120, "p95Ms": 11,
+             "peakMs": 24, "worstFrame": 33, "overBudget": 1, "lostMs": 7,
+             "captureSha256": self.digest, "private": "do not forward"}]}))
+        self.env["AIVERSE_PULSE_SURVEY"] = str(survey)
         calls = [("summary", {}), ("hotspots", {"cellSize": 5}), ("situations", {}),
                  ("frame", {"frame": 3}), ("compare", {}), ("experiment_report", {}),
+                 ("survey_report", {}), ("survey_report", {"limit": 1}),
                  ("experiment_report", {"path": "ignored"}), ("frame", {"frame": 99}),
                  ("summary", {"path": "ignored"}), ("frame", {}), ("hotspots", {"limit": 0}),
                  ("frame", {"frame": "3"}), ("summary", {"fps": 2.5})]
@@ -98,9 +105,15 @@ class Pipeline(unittest.TestCase):
             reply = responses[i]
             result = reply.get("result", {})
             failed = "error" in reply or bool(result.get("isError"))
-            self.assertEqual(failed, i > 6, (i, view))
+            self.assertEqual(failed, i > 7, (i, view))
             if not failed:
                 report = json.loads(result["content"][0]["text"])
+                if view == "survey_report":
+                    self.assertEqual(report["view"], "survey")
+                    self.assertEqual(report["summary"]["frames"], 120)
+                    self.assertNotIn("private", report["lanes"][0])
+                    self.assertEqual(report["reportSha256"], hashlib.sha256(survey.read_bytes()).hexdigest())
+                    continue
                 if view == "experiment_report":
                     self.assertEqual(report["view"], "experiment")
                     self.assertEqual(report["reportSha256"], hashlib.sha256(experiment.read_bytes()).hexdigest())

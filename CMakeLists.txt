@@ -3312,6 +3312,10 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
     endforeach()
     target_sources(aiverse_pulse_route_test PRIVATE engine/platform/PluginJson.cpp)
     if(Python3_Interpreter_FOUND)
+        foreach(part survey regression)
+            add_test(NAME pulse_${part} COMMAND "${Python3_EXECUTABLE}" -B
+                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/pulse/test_${part}.py")
+        endforeach()
         add_test(NAME pulse_experiment COMMAND "${Python3_EXECUTABLE}" -B
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/pulse/test_experiment.py")
         add_test(NAME pulse_analysis COMMAND "${Python3_EXECUTABLE}" -B

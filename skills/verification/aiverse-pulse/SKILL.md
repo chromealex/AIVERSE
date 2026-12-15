@@ -29,7 +29,14 @@ For per-system simulation tick profiling or compute twin selection use the exist
    AIVERSE_PULSE_EXPERIMENT and read pulse_experiment_report with no arguments. Check reportSha256,
    both B-minus-A pairs, repeat variation, GPU coverage and image quality before making a recommendation.
    A camera replay does not restore simulation state. Never start a game through a remote request.
-7. For integration validation run the pulse_ CTests, including pulse_mcp against the built aiversemcp.
+7. Use the timeline to choose worstFrame. Inspect ctx.pacing, streaming and resources alongside
+   the measured host durations. Resolve type.N against the same game's rule table. Retained memory
+   and endurance differ from whole-session memoryHistory and frameHistory. Report missing metrics.
+8. For trusted local runs use survey.py with map bounds and a fresh output directory. Set
+   AIVERSE_PULSE_SURVEY to survey.json and read pulse_survey_report with no arguments. Inspect the
+   corresponding lane-NN.jsonl and confirm captureSha256 before quoting the worst frame. Compare two
+   matching device surveys with regression.py. Treat exit 2 as incomparable, never a pass.
+9. For integration validation run the pulse_ CTests, including pulse_mcp against the built aiversemcp.
    The native recorder lives in engine/pulse/Recorder.h (C++20 AIVERSE::Pulse). See docs/pulse.md for limits.
 
 This is a workflow recipe with no additional runtime library.

@@ -72,6 +72,12 @@ def experiment_snapshot():
 
 
 def query(args):
+    if args.view == "survey":
+        from survey import snapshot
+        stream, digest = selected("AIVERSE_PULSE_SURVEY")
+        result = snapshot(json.load(stream))
+        result["reportSha256"] = digest
+        return result
     if args.view == "experiment":
         return experiment_snapshot()
     trace, digest = selected("AIVERSE_PULSE_CAPTURE")
@@ -89,7 +95,7 @@ def query(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("view", choices=VIEWS + ("experiment",))
+    parser.add_argument("view", choices=VIEWS + ("experiment", "survey"))
     parser.add_argument("fps", type=int)
     parser.add_argument("cell", type=int)
     parser.add_argument("limit", type=int)

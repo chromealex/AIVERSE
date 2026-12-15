@@ -103,6 +103,33 @@ def _delta(runs, a, b):
             "deltaGpuP95Ms": round(after["gpuP95Ms"] - before["gpuP95Ms"], 6) if gpu else None}
 
 
+def client_environment(seed, frames):
+    # Retain platform and driver variables, never inherit an unrelated capture,
+    # debug override, scripted input or recording destination from the caller.
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("AIVERSE_")}
+    env.update(AIVERSE_SEED=str(seed), AIVERSE_NO_FOCUS="1", AIVERSE_BACKGROUND="1", AIVERSE_AUDIO="off",
+               AIVERSE_SPLASH="off", AIVERSE_EXIT_AFTER_FRAMES=str(frames),
+               AIVERSE_PULSE_THRESHOLD_MS="0", AIVERSE_PULSE_GPU="1",
+               AIVERSE_ADAPTIVE="off", AIVERSE_PRISMA_ADAPTIVE="0")
+    return env
+
+
+def verified_flight(samples, startup_views, map_index, frames, fly):
+    # Final capture and its asynchronous readback may add device-dependent callbacks.
+    samples = [f for f in samples if f["f"] < frames]
+    if not samples or samples[-1]["f"] != frames - 1:
+        raise ValueError("truncated capture")
+    # GameClient can draw the first scripted pose while the map is
+    # still marked as starting. Validate it without charging startup
+    # to the measured run. Never infer an offset from a bad pose.
+    if startup_views and (len(startup_views) != 1
+                          or startup_views[0]["f"] + 1 != samples[0]["f"]
+                          or startup_views[0]["ctx"].get("region") != f"map.{map_index}"):
+        raise ValueError("unexpected startup camera sequence")
+    _verify_fly(startup_views + samples, fly)
+    return samples
+
+
 # GPU-TWIN: exempt — offline diagnostic process orchestration and report I/O.
 def run(args):
     client = args.client.resolve(strict=True)
@@ -119,13 +146,7 @@ def run(args):
     if not re.fullmatch(r"[1-9][0-9]{0,3}x[1-9][0-9]{0,3}", args.size):
         raise ValueError("expected a positive WxH size")
 
-    # Retain platform and driver variables, never inherit an unrelated capture,
-    # debug override, scripted input or recording destination from the caller.
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("AIVERSE_")}
-    env.update(AIVERSE_SEED=str(args.seed), AIVERSE_NO_FOCUS="1", AIVERSE_BACKGROUND="1", AIVERSE_AUDIO="off",
-               AIVERSE_SPLASH="off", AIVERSE_EXIT_AFTER_FRAMES=str(frames),
-               AIVERSE_PULSE_THRESHOLD_MS="0", AIVERSE_PULSE_GPU="1",
-               AIVERSE_ADAPTIVE="off", AIVERSE_PRISMA_ADAPTIVE="0")
+    env = client_environment(args.seed, frames)
     runs = []
     report = {"schema": 1, "seed": str(args.seed), "order": "ABBA", "confidence": "descriptive", "runs": runs,
               "clientSha256": _digest(client), "gameJsonSha256": _digest(project / "game.json"),
@@ -161,18 +182,7 @@ def run(args):
         if args.capture:
             _check_match(original, samples, replay=True)
         else:
-            # Final capture and its asynchronous readback may add device-dependent callbacks.
-            samples = [f for f in samples if f["f"] < frames]
-            if not samples or samples[-1]["f"] != frames - 1:
-                raise ValueError("truncated capture")
-            # GameClient can draw the first scripted pose while the map is
-            # still marked as starting. Validate it without charging startup
-            # to the measured run. Never infer an offset from a bad pose.
-            if startup_views and (len(startup_views) != 1
-                                  or startup_views[0]["f"] + 1 != samples[0]["f"]
-                                  or startup_views[0]["ctx"].get("region") != f"map.{args.map}"):
-                raise ValueError("unexpected startup camera sequence")
-            _verify_fly(startup_views + samples, fly)
+            samples = verified_flight(samples, startup_views, args.map, frames, fly)
         if len(samples) - args.warmup < 30:
             raise ValueError("need at least 30 measured frames after warm-up")
         if reference is None:
