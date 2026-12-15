@@ -167,6 +167,104 @@ class AnalysisTests(unittest.TestCase):
                          [("fog", 19), ("sim", 18)])
         self.assertEqual(analyze(trace(row(3, 34, 0, 22)))["contrast"]["increases"], [])
 
+    def test_timeline_has_bounded_consecutive_buckets_and_independent_peaks(self):
+        rows = [{"f": i, "serial": 1000 + i, "ms": 10} for i in range(1, 241)]
+        rows[0].update(ms=40, ctx={"memory": {"footprintBytes": 123}})
+        rows[1].update(ctx={"memory": {"footprintBytes": 789}})
+        rows[239]["ms"] = 55
+        report = analyze(trace({"f": 0, "ms": 1000, "startup": True}, *rows,
+                               {"gpu": 1002, "ms": 18}, {"gpu": 1001, "ms": 7}), limit=1)
+        timeline = report["timeline"]
+        self.assertEqual(len(timeline), 120)
+        self.assertEqual(sum(b["frames"] for b in timeline), 240)
+        self.assertEqual(sum(b["overBudget"] for b in timeline), 2)
+        self.assertEqual(timeline[0], {"firstFrame": 1, "lastFrame": 2, "frames": 2,
+                                      "worstFrame": 1, "ms": 40, "overBudget": 1, "gpuSamples": 2,
+                                      "gpuMs": 18, "memorySamples": 2, "memoryMetric": "footprintBytes",
+                                      "memoryBytes": 789})
+        self.assertEqual(timeline[-1]["worstFrame"], 240)
+        self.assertIsNone(timeline[-1]["gpuMs"])
+        self.assertIsNone(timeline[-1]["memoryBytes"])
+        self.assertIsNone(report["endurance"]["elapsedSeconds"])
+
+    def test_sparse_memory_and_history_are_separate(self):
+        history = {"metric": "rssBytes", "samples": 41, "firstBytes": 20, "lastBytes": 30,
+                   "peakBytes": 900, "firstTime": 0, "lastTime": 100, "peakTime": 10,
+                   "firstFrame": 1, "lastFrame": 993, "peakFrame": 100}
+        data = trace(
+            {"f": 991, "ms": 11, "ctx": {"memory": {"textureBytes": 12, "unknownTextures": 2}}},
+            {"f": 992, "ms": 30, "ctx": {"memory": {"rssBytes": 40, "availableBytes": 120}}},
+            {"f": 993, "ms": 8, "ctx": {"memory": {"rssBytes": 30}, "memoryHistory": history}})
+        report = analyze(data)
+        self.assertEqual(report["memoryMetric"], "rssBytes")
+        self.assertEqual(report["memoryHistory"], {**history, "deltaBytes": 10})
+        self.assertEqual(report["memory"]["rssBytes"]["deltaBytes"], -10)
+        self.assertEqual(report["memory"]["rssBytes"]["peakFrame"], 992)
+        self.assertEqual(report["memory"]["rssBytes"]["samples"], 2)
+        self.assertNotIn("unknownTextures", report["memory"])
+        self.assertIsNone(report["memory"]["availableBytes"]["deltaBytes"])
+        self.assertIsNone(report["timeline"][0]["memoryBytes"])
+        self.assertIsNone(report["frameHistory"])
+        self.assertIsNone(report["endurance"]["deltaP95Ms"])
+
+    def test_no_memory_unit_substitution(self):
+        data = trace({"f": 1, "ms": 20, "ctx": {"memory": {"workingSetBytes": 12}}},
+                     {"f": 2, "ms": 10, "ctx": {"memory": {"wasmHeapBytes": 23}}})
+        report = analyze(data)
+        self.assertIsNone(report["memoryMetric"])
+        self.assertEqual(set(report["memory"]), {"workingSetBytes", "wasmHeapBytes"})
+        self.assertTrue(all(b["memoryBytes"] is None for b in report["timeline"]))
+
+    def test_endurance_discloses_changed_conditions_and_retained_window(self):
+        rows = [{"f": 900 + i, "t": 100 + i * .01, "ms": 10 if i < 30 else 24,
+                 "ctx": {"region": "pier", "events": [] if i < 30 else ["rain"]}}
+                for i in range(60)]
+        history = {"frames": 959, "windowFrames": 120, "firstP95Ms": 14, "lastP95Ms": 23,
+                   "firstFrame": 1, "lastFrame": 959, "firstTime": .01, "lastTime": 100.59}
+        rows[-1]["ctx"]["frameHistory"] = history
+        report = analyze(trace(*rows))
+        self.assertEqual(report["frameHistory"], {**history, "deltaP95Ms": 9})
+        self.assertEqual(report["endurance"]["deltaP95Ms"], 14)
+        self.assertEqual(report["endurance"]["windowFrames"], 30)
+        self.assertAlmostEqual(report["endurance"]["elapsedSeconds"], .614)
+        self.assertFalse(report["endurance"]["sameObservedMix"])
+        self.assertEqual(report["endurance"]["confidence"], "descriptive")
+        self.assertEqual(report["summary"]["frames"], 60)
+
+    def test_resources_rank_by_associated_loss_and_do_not_add_occurrences(self):
+        wait = {"kind": "type_wait", "id": "type.0", "count": 3}
+        load = {"kind": "type_load", "id": "type.0", "count": 1, "ms": .5}
+        pacing = {"endFrameMs": 2, "nextFrameMs": 4}
+        rows = [{"f": 11, "ms": 27, "body": 21, "ctx": {"resources": [wait, load], "pacing": pacing,
+                 "streaming": {"pendingTypes": 3, "pendingVariants": 8, "stalls": 10}}},
+                {"f": 12, "ms": 21, "ctx": {"resources": [wait], "streaming": {"stalls": 12}}}]
+        result = analyze(trace(*rows), budget_ms=16)
+        self.assertEqual(result["summary"]["lostMs"], 16)
+        self.assertEqual(result["resources"][0], {"kind": "type_wait", "id": "type.0", "frames": 2,
+                         "overBudget": 2, "lostMs": 16, "msSamples": 0, "peakMs": None,
+                         "worstFrame": 11, "confidence": "association"})
+        self.assertEqual(result["resources"][1]["peakMs"], .5)
+        self.assertEqual(result["resources"][1]["lostMs"], 11)
+        self.assertEqual(result["streaming"]["stallDelta"], 2)
+        self.assertEqual(result["streaming"]["peaks"]["pendingVariants"], 8)
+        detail = analyze(trace(*rows), view="frame", frame=11)["frame"]["ctx"]
+        self.assertEqual(detail["resources"], [wait, load])
+        self.assertEqual(detail["pacing"], pacing)
+        rows[1]["ctx"]["streaming"]["stalls"] = 1
+        self.assertIsNone(analyze(trace(*rows))["streaming"]["stallDelta"])
+
+    def test_reject_unsafe_diagnostic_fields(self):
+        load = {"kind": "type_load", "id": "type.5"}
+        for ctx in ({"resources": [load] * 2}, {"resources": [{**load, "id": "type.65536"}]},
+                    {"resources": [{**load, "kind": "arbitrary"}]}, {"resources": [{**load, "count": 0}]},
+                    {"resources": [{**load, "id": "type.secret"}]}, {"resources": [{**load, "ms": math.inf}]},
+                    {"memory": {"textureBytes": True}}, {"memory": {"rssBytes": 20, "footprintBytes": 1}},
+                    {"memoryHistory": {}}, {"frameHistory": {"frames": 0}}, {"streaming": {"stalls": -1}},
+                    {"pacing": {"nextFrameMs": 1, "endFrameMs": -1}}):
+            with self.subTest(ctx=ctx), self.assertRaises(ValueError) as error:
+                analyze(trace({"f": 5, "ms": 20, "ctx": ctx}))
+            self.assertNotIn("secret", str(error.exception))
+
     def test_cli_pipe(self):
         command = [sys.executable, "-B", "tools/pulse/analyze.py", "-", "--frame", "0"]
         ok = subprocess.run(command, input='{"f":0,"ms":8}\n', cwd=ROOT, capture_output=True, text=True)

@@ -15,6 +15,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 from collections import Counter, defaultdict
 from contextlib import nullcontext
@@ -77,6 +78,74 @@ def _pose(pose):
     return result
 
 
+PROCESS_BYTES = ("rssBytes", "footprintBytes", "workingSetBytes", "wasmHeapBytes")
+MEMORY_BYTES = PROCESS_BYTES + ("availableBytes", "textureBytes", "bufferBytes")
+STREAM_COUNTS = ("pendingTypes", "pendingVariants", "stalls", "loadedTypes", "cachedModels", "gpuTextures")
+
+
+def _counters(values, names):
+    if not isinstance(values, dict):
+        raise ValueError("invalid counters")
+    return {key: _id(values[key]) for key in names if key in values}
+
+
+def _history(source, memory):
+    """Validate session aggregates separately from retained frame observations."""
+    if not isinstance(source, dict):
+        raise ValueError("invalid history")
+    result = {}
+    points = ("first", "last", "peak") if memory else ("first", "last")
+    for key in points:
+        result[key + "Time"] = _number(source[key + "Time"])
+        result[key + "Frame"] = _id(source[key + "Frame"])
+        if memory:
+            result[key + "Bytes"] = _id(source[key + "Bytes"])
+    count = "samples" if memory else "frames"
+    result[count] = _id(source[count])
+    if (result["firstTime"] > result["lastTime"]
+            or not 1 <= result[count] <= result["lastFrame"] - result["firstFrame"] + 1):
+        raise ValueError("inconsistent observation range")
+    if memory:
+        if (source["metric"] not in PROCESS_BYTES
+                or result["peakBytes"] < max(result["firstBytes"], result["lastBytes"])
+                or not result["firstTime"] <= result["peakTime"] <= result["lastTime"]
+                or not result["firstFrame"] <= result["peakFrame"] <= result["lastFrame"]):
+            raise ValueError("inconsistent memory history")
+        result["metric"] = source["metric"]
+    else:
+        result["windowFrames"] = _id(source["windowFrames"])
+        if result["windowFrames"] != 120 or result["frames"] < 2 * result["windowFrames"]:
+            raise ValueError("invalid session window")
+        for key in ("firstP95Ms", "lastP95Ms"):
+            result[key] = _number(source[key])
+    return result
+
+
+def _resources(values):
+    if not isinstance(values, list) or len(values) > 4:
+        raise ValueError("invalid resource list")
+    result, seen = [], set()
+    for entry in values:
+        if not isinstance(entry, dict) or entry["kind"] not in ("type_wait", "type_prepare", "type_load"):
+            raise ValueError("invalid resource kind")
+        key = entry["kind"], entry["id"]
+        # The client emits an index within this ruleset. Never echo user asset names.
+        name = entry["id"]
+        if (not isinstance(name, str) or not re.fullmatch(r"type\.(?:0|[1-9][0-9]{0,4})", name)
+                or int(name[5:]) > 65535 or key in seen):
+            raise ValueError("invalid or duplicate resource id")
+        seen.add(key)
+        item = {"kind": entry["kind"], "id": name}
+        if "count" in entry:
+            item["count"] = _id(entry["count"])
+            if not item["count"]:
+                raise ValueError("invalid resource count")
+        if "ms" in entry:
+            item["ms"] = _number(entry["ms"])
+        result.append(item)
+    return result
+
+
 def _context(ctx):
     if not isinstance(ctx, dict):
         raise ValueError("invalid context")
@@ -104,6 +173,22 @@ def _context(ctx):
     for key in ("shadows", "postfx"):
         if key in ctx:
             result[key] = _number(_id(ctx[key]), 0, 3)
+    if "memory" in ctx:
+        values = _counters(ctx["memory"], MEMORY_BYTES + ("unknownTextures", "unknownBuffers"))
+        if sum(key in values for key in PROCESS_BYTES) > 1:
+            raise ValueError("ambiguous process memory source")
+        result["memory"] = values
+    if "streaming" in ctx:
+        result["streaming"] = _counters(ctx["streaming"], STREAM_COUNTS)
+    if "resources" in ctx:
+        result["resources"] = _resources(ctx["resources"])
+    if "pacing" in ctx:
+        if not isinstance(ctx["pacing"], dict):
+            raise ValueError("invalid pacing")
+        result["pacing"] = {key: _number(ctx["pacing"][key]) for key in ("endFrameMs", "nextFrameMs")}
+    for key in ("memoryHistory", "frameHistory"):
+        if key in ctx:
+            result[key] = _history(ctx[key], memory=key == "memoryHistory")
     if "events" in ctx:
         events = ctx["events"]
         if not isinstance(events, list) or len(events) > 32:
@@ -325,13 +410,125 @@ def same_observed_route(left, right):
     return all(a["ctx"][key] == b["ctx"][key] for a, b in zip(left, right) for key in required)
 
 
+def _observed_mix(frames, size):
+    return Counter((_location(f["ctx"], size), "events" in f["ctx"],
+                    tuple(f["ctx"].get("events", ()))) for f in frames)
+
+
+def _timeline(samples, budget, metric):
+    """Equal-count consecutive buckets. Each channel has an independent peak."""
+    count = min(120, len(samples))
+    for index in range(count):
+        frames = samples[index * len(samples) // count:(index + 1) * len(samples) // count]
+        worst = max(frames, key=lambda f: (f["ms"], -f["f"]))
+        gpu = [f["gpu"]["ms"] for f in frames if f["gpu"] is not None]
+        memory = [f["ctx"]["memory"][metric] for f in frames if metric in f["ctx"].get("memory", {})]
+        yield {
+            "firstFrame": frames[0]["f"], "lastFrame": frames[-1]["f"], "frames": len(frames),
+            "worstFrame": worst["f"], "ms": worst["ms"],
+            "overBudget": sum(f["ms"] > budget for f in frames),
+            "gpuSamples": len(gpu), "gpuMs": max(gpu, default=None),
+            "memorySamples": len(memory), "memoryMetric": metric, "memoryBytes": max(memory, default=None),
+        }
+
+
+def _memory(samples):
+    # Process memory, available system memory and renderer accounting have
+    # different meanings. Never total them or interpolate unsampled frames.
+    observations = defaultdict(list)
+    for frame in samples:
+        for key, value in frame["ctx"].get("memory", {}).items():
+            if key in MEMORY_BYTES:
+                observations[key].append((frame["f"], value))
+    result = {}
+    for key, values in observations.items():
+        peak_frame, peak = max(values, key=lambda item: item[1])
+        first, last = values[0][1], values[-1][1]
+        result[key] = {"samples": len(values), "firstBytes": first, "lastBytes": last,
+                       "firstFrame": values[0][0], "lastFrame": values[-1][0],
+                       "peakFrame": peak_frame, "peakBytes": peak,
+                       "deltaBytes": last - first if len(values) > 1 else None}
+    return result
+
+
+def _resource_ranking(samples, budget):
+    # A frame can be associated with multiple resources. Its excess time is
+    # evidence for ranking, never an assigned cost or an additive breakdown.
+    groups = defaultdict(list)
+    for frame in samples:
+        for item in frame["ctx"].get("resources", ()):
+            groups[item["kind"], item["id"]].append((frame, item))
+    results = []
+    for (kind, name), entries in groups.items():
+        worst = max((f for f, _ in entries), key=lambda f: (f["ms"], -f["f"]))
+        measured = [r["ms"] for _, r in entries if "ms" in r]
+        loss = [f["ms"] - budget for f, _ in entries if f["ms"] > budget]
+        results.append({"kind": kind, "id": name, "frames": len(entries),
+                        "overBudget": len(loss), "lostMs": round(math.fsum(loss), 6),
+                        "peakMs": max(measured, default=None), "msSamples": len(measured),
+                        "worstFrame": worst["f"], "confidence": "association"})
+    results.sort(key=lambda r: (-r["lostMs"], -(r["peakMs"] or 0), r["kind"], r["id"]))
+    return results
+
+
+def _endurance(samples, budget, size):
+    # Restrict the comparison to nonoverlapping windows, at least 30 samples
+    # each. Durations are unknown when times are absent or run backwards.
+    times = [f.get("t") for f in samples]
+    clock = None not in times and all(a <= b for a, b in zip(times, times[1:]))
+    elapsed = times[-1] - times[0] + samples[-1]["ms"] / 1000 if clock else None
+    n = min(len(samples) // 2, 120) if len(samples) >= 60 else 0
+    result = {"elapsedSeconds": round(elapsed, 6) if clock else None,
+              "windowFrames": n, "earlyP95Ms": None, "lateP95Ms": None,
+              "deltaP95Ms": None, "sameObservedMix": None, "confidence": "descriptive"}
+    if n:
+        first, last = samples[:n], samples[-n:]
+        early = _metrics(first, budget)["p95Ms"]
+        late = _metrics(last, budget)["p95Ms"]
+        result.update(earlyP95Ms=early, lateP95Ms=late, deltaP95Ms=round(late - early, 6))
+        if all(_location(f["ctx"], size) is not None and "events" in f["ctx"] for f in first + last):
+            result["sameObservedMix"] = _observed_mix(first, size) == _observed_mix(last, size)
+    return result
+
+
+def _streaming(samples):
+    gauges = [f["ctx"]["streaming"] for f in samples if "streaming" in f["ctx"]]
+    if not gauges:
+        return None
+    counters = [item["stalls"] for item in gauges if "stalls" in item]
+    monotonic = len(counters) > 1 and all(a <= b for a, b in zip(counters, counters[1:]))
+    peaks = {key: max((g[key] for g in gauges if key in g), default=None)
+             for key in STREAM_COUNTS if key != "stalls"}
+    return {"samples": len(gauges), "peaks": peaks, "stallSamples": len(counters),
+            "stallDelta": counters[-1] - counters[0] if monotonic else None}
+
+
+def _diagnostics(samples, budget, size, limit, coverage):
+    memory = _memory(samples)
+    sources = [key for key in PROCESS_BYTES if key in memory]
+    metric = sources[0] if len(sources) == 1 else None
+    resources = _resource_ranking(samples, budget)
+    coverage.update(memoryFrames=sum(bool(f["ctx"].get("memory")) for f in samples),
+                    resourceFrames=sum(bool(f["ctx"].get("resources")) for f in samples),
+                    resourceGroups=len(resources))
+    # Session aggregates can cover evicted frames. Keep them distinct from
+    # window statistics and never invent timeline entries for discarded data.
+    end = samples[-1]["ctx"]
+    history = end.get("memoryHistory")
+    if history:
+        delta = history["lastBytes"] - history["firstBytes"] if history["samples"] > 1 else None
+        history = {**history, "deltaBytes": delta}
+    frames = end.get("frameHistory")
+    if frames:
+        frames = {**frames, "deltaP95Ms": round(frames["lastP95Ms"] - frames["firstP95Ms"], 6)}
+    return {"timeline": list(_timeline(samples, budget, metric)), "resources": resources[:limit],
+            "memory": memory, "memoryMetric": metric, "memoryHistory": history, "frameHistory": frames,
+            "streaming": _streaming(samples), "endurance": _endurance(samples, budget, size)}
+
+
 def _compare(samples, summary, baseline, budget, size):
     previous, coverage = _read(baseline)
     before = _metrics(previous, budget)
-
-    def mix(frames):
-        return Counter((_location(f["ctx"], size), "events" in f["ctx"],
-                        tuple(f["ctx"].get("events", ()))) for f in frames)
 
     # Report composition drift. Matching observed buckets alone cannot certify
     # identical hardware, hidden state, or an improvement caused by a change.
@@ -341,7 +538,7 @@ def _compare(samples, summary, baseline, budget, size):
         "deltaPeakMs": round(summary["peakMs"] - before["peakMs"], 6),
         "deltaGpuP95Ms": round(summary["gpuP95Ms"] - before["gpuP95Ms"], 6)
         if before["gpuSamples"] == before["frames"] and summary["gpuSamples"] == summary["frames"] else None,
-        "sameObservedMix": mix(previous) == mix(samples),
+        "sameObservedMix": _observed_mix(previous, size) == _observed_mix(samples, size),
         "sameObservedRoute": same_observed_route(previous, samples),
         "confidence": "descriptive",
     }
@@ -379,6 +576,7 @@ def analyze(trace, *, view="summary", frame=None, baseline=None, budget_ms=DEFAU
         if view in ("summary", "situations"):
             result["situations"] = _rank(situations, budget_ms, limit, spatial=False)
         if view == "summary":
+            result.update(_diagnostics(samples, budget_ms, cell_size, limit, coverage))
             worst = next(f for f in samples if f["f"] == summary["worstFrame"])
             result["worst"] = _detail(worst, min(limit, 5))
             result["contrast"] = _contrast(worst, samples, budget_ms, cell_size, min(limit, 5))
