@@ -40,7 +40,13 @@ inline Json studioPulseMap(const editor::Workspace& ws, const Json& report, uint
         const auto& item=maps[index];
         const auto path=files.mapPath(item.isString()?item.str():item.getStr("file"));
         if (fs::canonical(doc.path)!=path) return unavailable("mismatch");
-        const auto manifest=files.read(fs::canonical(project.dir)/"game.json");
+        // PreviewMapReadScope deliberately accepts only maps/. Use the same
+        // regular-file reader as Project::load for the fixed project manifest.
+        const auto file=fs::canonical(project.dir)/"game.json";
+        if (!fs::is_regular_file(fs::symlink_status(file)) ||
+            fs::file_size(file)!=project.savedManifestText->size() ||
+            project.savedManifestText->size()>editor::PreviewMapReadScope::maxBytes) return unavailable("mismatch");
+        const auto manifest=editor::readProjectFileBytes(file);
         if (*project.savedManifestText!=manifest || pulse::identity(manifest)!=report.getStr("projectIdentity"))
             return unavailable("mismatch");
         const auto bytes=files.read(path);
