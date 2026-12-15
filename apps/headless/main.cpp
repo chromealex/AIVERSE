@@ -154,7 +154,7 @@ static void status(Simulation& sim) {
         std::printf(" | %-5s u=%3d s=%2d", p.name.c_str(), units, structs);
         if (garrison) std::printf(" g=%3d", garrison);
         for (size_t r = 0; r < m->rules().resources.size(); ++r)
-            std::printf(" %s=%lld", m->rules().resources[r].id.c_str(), sideEconomy(sim.world(), p.slot).stock[r].toInt());
+            std::printf(" %s=%lld", m->rules().resources[r].id.c_str(), (long long)sideEconomy(sim.world(), p.slot).stock[r].toInt());
         if (!p.alive) std::printf(" (out)");
     }
     std::printf("\n");
