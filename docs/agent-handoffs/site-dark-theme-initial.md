@@ -136,3 +136,14 @@ The first attempt was interrupted after tool_playtest timed out again. The isola
 test and tool_playtest in the unfiltered --quick --no-build --ctest-jobs 2 repeat
 passed. Full repeat still running at this checkpoint, not a green Mac gate.
 Site check 289 entries and zero errors. Next verify main and Site publication status.
+
+## Immediate website deployment
+
+Owner explicitly requested immediate publication before completion of the Mac gate.
+Push of 9171dfc60203ba7fd7ab30b632c982fd985db061 rejected as non-fast-forward.
+bdb426c4a2793ed58109af976c348e86d66b47c0 merges main f849173574539eef6dbc89a689c47feb77d49e38.
+Website source, tools and browser tests are unchanged. Rebuilt live data, 290 entries,
+zero site check errors, nine Python tests pass in docs/evidence/site-theme-rml-1215.json.
+New main adds rmlui-6-3 and rmlui-scroll-destruction pending checks to the previous
+203 policy errors. Mac quick remains incomplete on the prior base and has not run
+on RmlUi 6.3. Next check registry delta and Site deployment.

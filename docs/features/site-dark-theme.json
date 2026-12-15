@@ -15,6 +15,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/site-theme-1215.json",
     "docs/evidence/site-theme-1215.log.txt",
+    "docs/evidence/site-theme-rml-1215.json",
+    "docs/evidence/site-theme-rml-1215.log.txt",
     "docs/evidence/site-theme-voce-1215.json",
     "docs/evidence/site-theme-voce-1215.log.txt",
     "docs/features/site-dark-theme.json",
@@ -138,10 +140,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Nine Python tests and 42 Chromium checks passed on the generated site including system changes, tab sync and blocked storage.",
+      "note": "Current feed and nine generator tests pass. Same UI passed 42 Chromium cases before the latest upstream diary entry.",
       "evidence": [
+        "docs/evidence/site-theme-rml-1215.json",
         "docs/evidence/site-theme-voce-1215.json",
-        "tests/site_web_demos.py",
         "tests/site_live_parity.mjs"
       ]
     },
@@ -161,7 +163,7 @@
     },
     "publishing": {
       "status": "pass",
-      "note": "Built and checked the Pages payload with bilingual diary and real captures. The theme is interactive on the website itself. Deployment follows the merged Mac gate.",
+      "note": "Prepared real screenshots and interactive themes in the existing website. Site workflow publishes from main. The owner requested immediate deployment before Mac quick completion.",
       "evidence": [
         "docs/devlog/entries/2026-12-15-build-site-theme.json",
         "docs/evidence/site-theme-voce-1215.json",
@@ -179,6 +181,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/site-theme-voce-1215.json"
+    "docs/evidence/site-theme-rml-1215.json"
   ]
 }
