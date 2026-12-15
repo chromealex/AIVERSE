@@ -147,3 +147,5 @@ zero site check errors, nine Python tests pass in docs/evidence/site-theme-rml-1
 New main adds rmlui-6-3 and rmlui-scroll-destruction pending checks to the previous
 203 policy errors. Mac quick remains incomplete on the prior base and has not run
 on RmlUi 6.3. Next check registry delta and Site deployment.
+
+Roadmap refresh 2d3d2aa74cc76450dac5113fbe6c1a8c4e10a962 includes main d9ffc3519f094757fc2c117f57b02f3d025f00a0. Regenerated the live feed. Site check passed, 290 entries. UI and tests unchanged. Mac quick has no verified result. Next verify deployment.

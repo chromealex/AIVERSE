@@ -17,6 +17,8 @@
     "docs/evidence/site-theme-1215.log.txt",
     "docs/evidence/site-theme-rml-1215.json",
     "docs/evidence/site-theme-rml-1215.log.txt",
+    "docs/evidence/site-theme-roadmap-1215.json",
+    "docs/evidence/site-theme-roadmap-1215.log.txt",
     "docs/evidence/site-theme-voce-1215.json",
     "docs/evidence/site-theme-voce-1215.log.txt",
     "docs/features/site-dark-theme.json",
@@ -140,11 +142,12 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Current feed and nine generator tests pass. Same UI passed 42 Chromium cases before the latest upstream diary entry.",
+      "note": "Current 5.0 roadmap and 290 entries validated. Nine generator tests and 42 Chromium cases passed on the same website UI before the upstream roadmap update.",
       "evidence": [
         "docs/evidence/site-theme-rml-1215.json",
         "docs/evidence/site-theme-voce-1215.json",
-        "tests/site_live_parity.mjs"
+        "tests/site_live_parity.mjs",
+        "docs/evidence/site-theme-roadmap-1215.json"
       ]
     },
     "handoff": {
@@ -181,6 +184,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/site-theme-rml-1215.json"
+    "docs/evidence/site-theme-roadmap-1215.json"
   ]
 }
