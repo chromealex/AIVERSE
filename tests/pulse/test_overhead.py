@@ -117,6 +117,10 @@ class Overhead(unittest.TestCase):
                 self.assertNotIn("summary", result)
 
     def test_bounds_before_launch(self):
+        self.opts.isolated_gl = True
+        with self.assertRaises(ValueError):
+            overhead.measure(self.opts)
+        self.opts.isolated_gl = False
         for series in (0, 13):
             self.opts.series = series
             with self.assertRaises(ValueError):

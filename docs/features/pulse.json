@@ -279,7 +279,8 @@
       "pulse_frame",
       "pulse_compare",
       "pulse_experiment_report",
-      "pulse_survey_report"
+      "pulse_survey_report",
+      "pulse_reproduction_report"
     ],
     "studio_panels": [
       "pulse_profiler"

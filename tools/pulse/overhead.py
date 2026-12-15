@@ -86,7 +86,7 @@ class Incomplete(ValueError):
 def measure(args):
     series = getattr(args, "series", 1)
     if (sys.platform != "darwin" or args.duration < 240 or args.rows != 1
-            or not 1 <= series <= 12 or getattr(args, "replay", None) is not None):
+            or not 1 <= series <= 12 or getattr(args, "isolated_gl", False) or getattr(args, "replay", None) is not None):
         raise ValueError("use 1–12 ABBA blocks on one scripted macOS route of at least 240 frames")
     route = next(flights(args))[3]
     client, project = args.client.resolve(strict=True), args.project.resolve(strict=True)

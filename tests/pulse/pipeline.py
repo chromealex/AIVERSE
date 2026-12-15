@@ -86,7 +86,7 @@ class Pipeline(unittest.TestCase):
              "captureSha256": self.digest, "private": "do not forward"}]}))
         self.env["AIVERSE_PULSE_SURVEY"] = str(survey)
         reproduction = self.trace.with_name("reproduction.json")
-        data = dict(schema=1, view="reproduction", replaySha256=None,
+        data = dict(schema=1, view="reproduction", replaySha256=None, gpuMode="isolated",
                     summary=dict(row=0, frame=33, tick=10, ms=25, frames=120, budgetMs=16,
                                  sameBuild=True, sameObservedRoute=True, mode="camera", status="reproduced"),
                     runs=[dict(variant=c, frame=33, ms=22, p95Ms=11, peakMs=25,
@@ -119,6 +119,7 @@ class Pipeline(unittest.TestCase):
                 report = json.loads(result["content"][0]["text"])
                 if view == "reproduction_report":
                     self.assertEqual(report["summary"]["status"], "reproduced")
+                    self.assertEqual(report["gpuMode"], "isolated")
                     self.assertEqual(report["pairs"][1]["deltaMs"], 0)
                     self.assertNotIn("private", report["runs"][0])
                     continue

@@ -75,6 +75,7 @@ def reproduction_snapshot():
     """Reconstruct the ABBA verdict from numeric observations, never report paths."""
     import re
     from reproduce import verdict
+    from survey import gpu_mode
     stream, digest = selected("AIVERSE_PULSE_REPRODUCTION")
     data = json.load(stream)
     source = data["summary"]
@@ -125,7 +126,7 @@ def reproduction_snapshot():
     pairs = [dict(baseline=a+1, candidate=b+1, deltaMs=round(runs[b]["ms"] - runs[a]["ms"], 6),
                   deltaP95Ms=round(runs[b]["p95Ms"] - runs[a]["p95Ms"], 6)) for a, b in ((0, 1), (3, 2))]
     return dict(schema=1, view="reproduction", snapshotOnly=True, reportSha256=digest,
-                summary=summary, pairs=pairs, runs=runs, **result)
+                summary=summary, pairs=pairs, runs=runs, gpuMode=gpu_mode(data), **result)
 
 
 def query(args):
