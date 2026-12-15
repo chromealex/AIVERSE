@@ -84,3 +84,37 @@ precision and compare probe density and velocity. Omit id, volume and seconds.
 This experiment never edits scene volumes. Use `installLattice` once during native
 setup and add `LiquaLattice` to an entity to persist the grid. See `docs/liqua.md`
 for bounds, rates and the GPU path. Continue to use particle volumes for free surfaces.
+
+## Compare pressure projection with PBF (5.0)
+
+For one closed water box aligned to h, use `liqua_preview` with
+`{"id":"jet","seconds":0.1,"solver":"flip"}`, then repeat with `"solver":"pbf"`.
+Use `volume` instead of `id` for unsaved data. Check particle count, speed and extent.
+A run of the same solver on identical input should reproduce its deterministic hash.
+The selection applies only to the preview. Keep terrain, lava, open water and rigid
+bodies on the existing particle path. See `docs/liqua.md` for the native opt-in hook,
+the grid budget and a complete example. For affine motion, compare the same example with `"solver":"apic"`.
+
+### Save a solver on the map
+
+In `liqua_set`, put `"solver":"flip"` inside `volume` for a supported closed water
+box. The same field in a map volume survives load and save. Omit it for PBF.
+Use `liqua_get` and `liqua_list` to inspect the choice. A top-level `solver` in
+`liqua_preview` still overrides the method for a single run. Native Studio uses
+the Liquids operation panel. Unsupported authoring input leaves the map intact.
+
+### Trace smoke inside a sealed lattice
+
+Add `"smoke":1` to the inner lattice argument. Compare the probe `smoke` and
+the total `smokeMass` at step 0 and later steps. A closed obstacle partition must
+keep smoke on the seeded side. Native simulations seed with `latticeSeedSmoke`
+and automatically persist the marker. This opt-in tracer has no combustion,
+chemistry or rendering. Keep gas gameplay under AETHER.
+
+### Preserve affine velocity
+
+Use `"solver":"apic"` inside a closed water volume for local rotation and shear.
+It shares the FLIP limits and pressure projection. Verify the solver with
+`liqua_get` after saving and reopening. The top-level preview override may be
+`pbf`, `flip` or `apic`. Never describe a preview override as an edit. Saved APIC
+particles keep their velocity gradients. See `docs/liqua.md` for the native API.

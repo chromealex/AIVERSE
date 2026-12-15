@@ -1,6 +1,7 @@
 #pragma once
 #include "compute_gpu_common.h"
 #include "compute_gpu_liqua_lattice_fixture.h"
+#include "compute_gpu_liqua_flip_fixture.h"
 #include "engine/fluid/GpuLiqua.h"
 #include "engine/fluid/LiquaGpuStep.h"
 #include "engine/fluid/LiquaZone.h"
@@ -363,6 +364,10 @@ inline void runLiqua(gfx::Device& d) {
     if (spatial::gpuKernelSupported(d, 3)) {
         runLiquaLattice<Fixed>(d);
         runLiquaLattice<FloatReal>(d);
+    }
+    if (spatial::gpuKernelSupported(d,4)) {
+        runLiquaFlip<Fixed>(d);
+        runLiquaFlip<FloatReal>(d);
     }
     using namespace aiverse::fluid;
     if (!GpuLiquaSolver::supported(d)) { std::cout << "COMPUTE GPU liqua SKIP\n"; return; }

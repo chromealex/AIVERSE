@@ -3102,7 +3102,7 @@
         },
         {
           "id": "liqua-flip-apic",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.0.0",
           "title": "LIQUA: FLIP/APIC — частицы плюс сетка",
           "titleEn": "LIQUA: FLIP/APIC — particles plus a grid",

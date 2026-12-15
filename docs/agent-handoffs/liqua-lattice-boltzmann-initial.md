@@ -33,3 +33,48 @@ obstacle reflection. The system writes its own persistent component once per tic
 Next run the full GPU fixtures on Vulkan and GLES, verify Studio round trip and extend
 the flow field to smoke transport. The host can supply a runner. No default automatic
 device selection, interactive visualization or map object yet. Roadmap remains in progress.
+
+### 2026-12-16 · F14 regression · ec7b40ac78cd7ba23f6b3438be84a2651773bbcf
+
+Shared catalog, MCP preview, documentation and tests now also cover FLIP.
+The F13 CTest, Metal, GLSL and MCP cases were rerun in `docs/evidence/liqua-flip-f14-mac.json`.
+The original F13 report remains in history. Live Studio still pending.
+
+### 2026-12-16 · F15 · fc69e5cc1f1884009ee8caa4b3433fe097b2decb
+
+Native `apps/studio-native/tests/StudioLiquaTests.cpp` verified the Liquids panel
+advertises read-only lattice preview and repeated real probes before and after
+a map save/reopen, with stable results and unchanged revision. See `docs/evidence/liqua-studio-f15-mac.json`.
+The full GUI and non-Metal device suites were not run.
+
+### F16 plan · 2026-12-16
+
+Start at 2a4f8f62d1397d9d982032f90a3256c12d029178. F15 native Studio passed.
+Strict readiness still reports existing roadmap mismatches and incomplete
+compute-gpu-twins checks. Add an optional passive smoke scalar transported by
+the D3Q19 velocity, wall containment, conserved mass, persistence and device
+parity. Leave AETHER gas ownership unchanged. No rendering. Tests pending.
+
+### 2026-12-16 · F16 · claude/project-thread-tf8bqe
+
+Plan 9aa4ccb2c7ac627fbb7a327fb1f3542ed59e4ba4. Implementation 5bf8b208d437c2a16ea4ea7763dda8eb431c4d25.
+The paths are recorded in `docs/features/liqua-lattice-boltzmann.json`.
+`engine/fluid/LiquaLattice.h` optionally advects and diffuses passive smoke with
+directed face fluxes. No gas chemistry or rendering. `GpuLiquaLattice.h` has the
+four-buffer tracer twin. The ECS v2 archive migrates v1 grids without a marker.
+
+An initial compile hit a duplicate local test variable. Renaming the archive
+writer fixed it. CPU checks verified smoke mass and a sealed partition for 97
+steps, save/load, rewind and truncated input. The Metal fixture compared every
+population and tracer value, bit-exact for 24 Fixed steps and below 2e-5 for
+six float steps. Real StudioSession and MCP probes reported preserved mass.
+The same narrow harnesses as F15 were rebuilt for the touched code. Commands
+and results in `docs/evidence/liqua-smoke-f16-mac.json` and `docs/evidence/liqua-smoke-f16-mac.log.txt`. Five CTests passed. Vulkan and GLES shaders
+compiled. The device suites, full GUI, CI and full Mac run were not run here.
+Next validate non-Metal compute backends and platform budgets.
+
+### 2026-12-16 · F17 regression · a5e9542ecf6138249137cd552f0c9e3e4a2af8ab
+
+Shared catalog, Studio and MCP changes for APIC were tested alongside the
+bounded lattice and passive smoke. See `docs/evidence/liqua-apic-f17-mac.json` for the latest joint report.
+The solver remains an opt-in simulation and probe without a renderer.

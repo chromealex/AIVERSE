@@ -128,7 +128,7 @@ Bodies: add `LiquaBodyLink` (sphere or box) to an entity with a `WorldTransform`
   several times that in the deterministic mode).
 - One splat radius per frame in the game view: the largest `render.radius` of the visible volumes.
 
-## Bounded lattice flow (5.0, F13)
+## Bounded lattice flow (5.0, F13 and F16)
 
 Use the D3Q19 lattice to probe low-speed, single-phase flow through a sealed volume.
 One simulation tick advances one lattice interval. Coordinates are zero-based, with x
@@ -173,5 +173,92 @@ upload `latticePack(box.cells)` and the uint32 solid mask, encode `step` during 
 frame with a distinct same-size output, then swap buffers. Call `shutdown` before device
 teardown. An optional `installLattice` runner may return true only after populating the
 entire result from that tick. Returning false uses the original input on the CPU.
-This stage models pressure and flow only. Smoke transport, free surfaces, map authoring
-and rendering are outside the current lattice implementation.
+For passive smoke, set `"smoke":1` inside the example's `lattice` object. Inspect
+`smoke` at the probe and total `smokeMass`. In native code call
+`latticeSeedSmoke(box, index, Real::fromInt(1))` on a fluid cell. Seeds accept
+zero through one unit. The optional mass vector follows the local flow and
+diffuses across open cell faces. Closed faces block both processes. Air velocity
+is unaffected by the marker. `liqua.lattice` v2 saves the marker and restores
+v1 grids with the optional field disabled. CPU callers can pass an extra scratch
+vector by pointer to `latticeStep` to avoid allocating on each tick.
+
+On the GPU run `GpuLiquaSmoke<S>::step` with the previous populations, solid mask,
+source and destination mass buffers (one packed scalar per cell). Swap both
+tracer and fluid buffers after dispatch. The standard ECS runner keeps the
+tracer on CPU when a host only supplies a population runner. Smoke here traces
+motion in a bounded lattice. Gas chemistry, rendering and free surfaces remain
+outside this API.
+
+## FLIP and APIC water volumes (5.0, F14–F17)
+
+Use `liqua_set` with the inner `volume` and add `"solver":"flip"` or `"solver":"apic"` inside it
+to save the selection on the map. Omitting the field uses PBF. In Studio open
+Liquids, select the set operation and edit the volume JSON. Inspect the active
+method with `liqua_list` or the full saved description with `liqua_get`.
+Undo, redo, save and reopen keep the chosen method. When using `liqua_preview`,
+the outer `solver` argument temporarily overrides the volume selection. Change
+it to `pbf` to compare the particle solver without editing the map.
+
+```json
+{
+  "solver": "flip",
+  "seconds": 0.1,
+  "volume": {
+    "id": "jet",
+    "box": {"lo": [0, 0, 0], "hi": [0.6, 0.5, 0.4]},
+    "materials": [{"preset": "water"}],
+    "fills": [{"lo": [0, 0, 0], "hi": [0.2, 0.4, 0.4]}]
+  }
+}
+```
+
+With a map open, use `id` in place of `volume`. Preview allows 1 through 60 ticks
+and 262144 cell steps across all substeps. Use one water material, no terrain,
+a closed box and a positive wall clearance. Box dimensions must be integer multiples
+of h to within 0.01 cell. Keep each axis within 64 cells, the grid within 16384
+cells, and the particle count within 32768. The product of particle and cell
+counts must fit 4194304. Unsupported FLIP and APIC previews return an error.
+
+```cpp
+#include "engine/fluid/LiquaFlip.h"
+#include "engine/fluid/LiquaInstall.h"
+
+void installWater(aiverse::Simulation& sim, aiverse::fluid::FlipWork<aiverse::Real>& scratch) {
+    using namespace aiverse::fluid;
+    install(sim, [&scratch] { return flipSubstep(scratch); });
+}
+```
+
+For maps with a saved solver, use ordinary `install(sim)` to honor each selection.
+The example hook above opts a host into FLIP even for unmarked eligible volumes.
+Keep one scratch object alive per simulation and reinstall the same hook on load.
+A refused custom hook batch rolls back and uses the standard PBF path. An explicitly
+marked FLIP or APIC volume instead pauses with `solverBlocked` when a batch is refused
+(for example a dynamic body is attached). Remove the incompatible input to resume.
+The v5 archive stores the choice, blocked flag and affine matrices. A v4 save
+retains its FLIP or PBF selection. Versions 1 through 3 resume as PBF.
+
+For explicit control call `flipStep(solver, scratch, iterations)` directly and
+check its return value. The default pressure projection uses 24 damped Jacobi
+iterations, configurable from 1 through 64. Empty cells have atmospheric pressure.
+For GPU execution upload `flipPack(solver)` and initialize `GpuLiquaFlip<S>`. Supply
+five distinct buffers with 6 scalars per FLIP particle or 15 per APIC particle in src and dst, four
+per cell in grid and one per cell in each pressure buffer. Encode `step` during
+a compute frame, then swap src and dst. Call `shutdown` at teardown. The preview
+uses the CPU. The opt-in device API requires the host to transfer results back.
+
+### Affine particle transfer
+
+Select `"solver":"apic"` in the same example, then run with `"solver":"flip"` to
+compare. FLIP adds the pressure-induced change to particle velocity with a small
+PIC damping term. APIC reconstructs the local velocity and its spatial gradient
+from trilinear interpolation on staggered grid faces. It carries all nine gradient
+coefficients forward, allowing neighbouring particles to describe a rotating or
+shearing flow. The same pressure projection and capacity limits apply.
+
+For a native standalone solver, call `solver.setApic(true)` before `flipStep`.
+In a programmatically constructed scene set `LiquaVolumeDesc::apic` to true.
+The builder enables the pressure-grid batch automatically. New particles receive
+zero gradients. Removal moves a particle and its matrix together. The GPU layout
+appends nine row-major coefficients after position and velocity. Scratch buffers
+are reused across ticks and remain outside save files.

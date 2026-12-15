@@ -2,6 +2,7 @@
 // LIQUA D3Q19 in a closed, body-local box. One lattice interval per tick.
 // The component owns post-collision populations. Pull streaming only reads the previous tick.
 #include "engine/core/Fixed.h"
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <utility>
@@ -34,13 +35,14 @@ template<class S> struct BasicLiquaLattice {
     S omega = S::fromInt(1);              // BGK relaxation rate, (0,1] without over-relaxation
     std::vector<uint32_t> solid;          // 1 = stationary no-slip obstacle
     std::vector<LatticeCell<S>> cells;    // x fastest
+    std::vector<S> smoke;                 // optional passive scalar mass per cell
 };
 using LiquaLattice = BasicLiquaLattice<Real>;
 
 template<class S> inline bool latticeShapeValid(const BasicLiquaLattice<S>& grid) {
     const uint32_t n = latticeCells(grid.size);
     return n && grid.omega > S{} && grid.omega <= S::fromInt(1) &&
-           grid.cells.size() == n && grid.solid.size() == n;
+           grid.cells.size() == n && grid.solid.size() == n && (grid.smoke.empty() || grid.smoke.size() == n);
 }
 
 template<class S> struct LatticeMoments {
@@ -113,12 +115,57 @@ template<class S> inline bool latticeInit(BasicLiquaLattice<S>& grid, LatticeSiz
     const uint32_t n = latticeCells(size);
     if (!n || !(omega > S{} && omega <= S::fromInt(1))) return false;
     const auto rest = lattice_detail::collide<S>({}, {S::fromInt(1), {}}, S::fromInt(1));
-    grid = {size, omega, std::vector<uint32_t>(n), std::vector<LatticeCell<S>>(n, rest)};
+    grid = {size, omega, std::vector<uint32_t>(n), std::vector<LatticeCell<S>>(n, rest), {}};
     return true;
 }
 
-template<class S> inline bool latticeStep(BasicLiquaLattice<S>& g, std::vector<LatticeCell<S>>& scratch) {
-    if (&scratch == &g.cells || !latticeShapeValid(g)) return false;
+// Passive smoke does not feed back into density or momentum. Flux is computed
+// from the pre-step flow. Each source sends at most 3/8 by advection and
+// 6/32 by diffusion. Opposite cell updates reuse the same directed flux.
+template<class S> inline bool latticeSeedSmoke(BasicLiquaLattice<S>& g, uint32_t i, S mass) {
+    if (!latticeShapeValid(g) || i >= g.cells.size() || g.solid[i] ||
+        !(mass >= S{} && mass <= S::fromInt(1))) return false;
+    if (g.smoke.empty()) g.smoke.resize(g.cells.size());
+    g.smoke[i] = mass;
+    return true;
+}
+
+namespace lattice_detail {
+template<class S> inline void latticeSmokeTransport(BasicLiquaLattice<S>& g, std::vector<S>& next) {
+    if (g.smoke.empty()) return;
+    next.resize(g.cells.size());
+    const auto [nx,ny,nz] = g.size;
+    const auto flux = [](S mass, S along) {
+        const S speed = std::clamp(along,S{},S::fromRatio(1,8));
+        return mass * (S::fromRatio(1,32) + speed);
+    };
+    for (uint32_t i=0; i<g.cells.size(); ++i) {
+        S value = g.smoke[i];
+        if (!g.solid[i]) {
+            const auto v = latticeMoments(g.cells[i]).velocity();
+            for (uint32_t q=1; q<=6; ++q) {
+                const auto& c = kLatticeDirections[q];
+                const uint32_t x = uint32_t(int(i%nx)+c[0]), y = uint32_t(int(i/nx%ny)+c[1]);
+                const uint32_t z = uint32_t(int(i/(nx*ny))+c[2]);
+                const uint32_t j = x + nx*(y+ny*z);
+                if (x>=nx || y>=ny || z>=nz || g.solid[j]) continue;
+                const auto axis = latticeDirection<S>(q);
+                const auto u = latticeMoments(g.cells[j]).velocity();
+                value += flux(g.smoke[j],-u.dot(axis)) - flux(g.smoke[i],v.dot(axis));
+            }
+        }
+        next[i] = value;
+    }
+    g.smoke.swap(next);
+}
+
+} // namespace lattice_detail
+
+template<class S> inline bool latticeStep(BasicLiquaLattice<S>& g, std::vector<LatticeCell<S>>& scratch,
+                                          std::vector<S>* smokeScratch = nullptr) {
+    if (&scratch == &g.cells || smokeScratch == &g.smoke || !latticeShapeValid(g)) return false;
+    std::vector<S> local;
+    lattice_detail::latticeSmokeTransport(g,smokeScratch ? *smokeScratch : local);
     scratch.resize(g.cells.size());
     const auto [nx, ny, nz] = g.size;
     for (uint32_t i = 0; i < g.cells.size(); ++i) {

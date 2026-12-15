@@ -1,0 +1,194 @@
+{
+  "schema": 1,
+  "id": "liqua-flip-apic",
+  "owner": "liqua",
+  "changed_paths": [
+    "apps/editor/core/LiquaOps.cpp",
+    "apps/studio-native/CMakeLists.txt",
+    "apps/studio-native/tests/StudioLiquaTests.cpp",
+    "docs/agent-handoffs/liqua-flip-apic.md",
+    "docs/agent-handoffs/native-ecs-persistence.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/liqua.md",
+    "docs/devlog/systems.json",
+    "docs/editor-unification-handoff.md",
+    "docs/evidence/liqua-apic-f17-mac.json",
+    "docs/evidence/liqua-apic-f17-mac.log.txt",
+    "docs/evidence/liqua-flip-f14-mac.json",
+    "docs/evidence/liqua-flip-f14-mac.log.txt",
+    "docs/evidence/liqua-smoke-f16-mac.json",
+    "docs/evidence/liqua-smoke-f16-mac.log.txt",
+    "docs/evidence/liqua-studio-f15-mac.json",
+    "docs/evidence/liqua-studio-f15-mac.log.txt",
+    "docs/features/liqua-flip-apic.json",
+    "docs/liqua.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/fluid/CMakeLists.txt",
+    "engine/fluid/GpuLiquaFlip.h",
+    "engine/fluid/Liqua.h",
+    "engine/fluid/LiquaData.h",
+    "engine/fluid/LiquaEcs.h",
+    "engine/fluid/LiquaFlip.h",
+    "engine/fluid/LiquaInstall.h",
+    "skills/world/aiverse-liqua/SKILL.md",
+    "tests/fluid/liqua_flip_test.cpp",
+    "tests/liqua_mcp.py",
+    "tests/render/compute_gpu_liqua_fixture.h",
+    "tests/render/compute_gpu_liqua_flip_fixture.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Bounded FLIP and APIC, shared MAC pressure projection and trilinear affine transfer.",
+      "evidence": [
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "No new ECS or numeric mode debt. Layer check found zero inversions.",
+      "evidence": [
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Both scalar modes and persistent volumes exercised. Analytic affine shear, insertion and removal passed.",
+      "evidence": [
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Updated aiverse-liqua. Catalog and strict audit passed.",
+      "evidence": [
+        "skills/world/aiverse-liqua/SKILL.md",
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "FLIP and APIC set, get, save, reopen, overrides and rejected invalid scenes passed.",
+      "evidence": [
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Native StudioSession through the existing Liquids operations. Verified smoke, pressure probe, FLIP/APIC selection, undo, redo, save and reopen. No GUI capture.",
+      "evidence": [
+        "apps/studio-native/tests/StudioLiquaTests.cpp",
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Verified Liquids panel volume inspection through native liqua_get before and after save/reopen.",
+      "evidence": [
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "v3 PBF migration, v4 FLIP retention, v5 FLIP/APIC continuation, scene and native Studio save/reopen passed.",
+      "evidence": [
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph-owned data or operations.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Combined test records elapsed time and peak RSS for the narrow FLIP/APIC fixture. No full-game benchmark.",
+      "evidence": [
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Mac CPU and Metal passed. Vulkan and GLES compile only. Device coverage pending.",
+      "evidence": [
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Shared compute twin catalog and layer checks passed with no new dependencies.",
+      "evidence": [
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "CPU and standalone MCP preview worked without a map edit or renderer.",
+      "evidence": [
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Water box example exercised by tests/liqua_mcp.py.",
+      "evidence": [
+        "docs/liqua.md",
+        "tests/liqua_mcp.py",
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Six focused CTests, native StudioSession, standalone MCP, Metal in both modes, GLSL compilation and static audits.",
+      "evidence": [
+        "docs/evidence/liqua-apic-f17-mac.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Implementation SHA, exact test scope and remaining steps recorded.",
+      "evidence": [
+        "docs/agent-handoffs/liqua-flip-apic.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Native setup, units, limits, solver and preview documented.",
+      "evidence": [
+        "docs/liqua.md",
+        "docs/agents/liqua.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Nonvisual simulation. No frame or demo output in this stage.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-liqua"
+    ],
+    "mcp_tools": [
+      "liqua_preview",
+      "liqua_set",
+      "liqua_get",
+      "liqua_list"
+    ],
+    "studio_panels": [
+      "liqua"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/liqua-apic-f17-mac.json"
+  ]
+}

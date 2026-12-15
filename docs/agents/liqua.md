@@ -308,3 +308,57 @@ absolute error at most 2e-5 for FloatReal. Check `liqua_lattice`, the shared GPU
 fixture and `tests/liqua_mcp.py`. A probe via `liqua_preview` has stricter limits than
 native runtime. It cannot change a map, NEREID water, an AETHER field or PBF particles.
 See `docs/agent-handoffs/liqua-lattice-boltzmann-initial.md` before extending it.
+
+## F14 · Bounded FLIP for boxes · 5.0 in progress
+
+`engine/fluid/LiquaFlip.h` reuses `BasicLiquaSolver` and the existing substep
+hook. The transient MAC grid holds positive faces and cell occupancy. Linear normal
+weights and piecewise constant tangential weights in both transfer directions.
+No through-flow on container faces, zero air pressure, damped Jacobi pressure solve,
+95% FLIP and 5% PIC damping. No separate heat, viscosity or body pass. No APIC yet.
+A failed host batch restores positions and velocities before the normal emitter
+rollback. No persistent grid or second particle store. Reinstall the same runner
+after loading. `liquaRunWith` lets headless previews exercise the same emit/drain
+sequence. The preview rejects unsupported input before reporting a FLIP result.
+
+`fluid.liqua_flip` has three shaders in `GpuLiquaFlip.h`. Stable particle-order
+gather trades traversal time for deterministic results. Keep the product cap in
+`flipGrid` until a sorted particle index replaces this gather. Use `liqua_flip`,
+the shared GPU fixtures (Fixed exact and float absolute 2e-5 in kernel units)
+and `tests/liqua_mcp.py`. See `docs/agent-handoffs/liqua-flip-apic.md`.
+
+## F15 · Native Studio and solver persistence
+
+`liqua.volume` v4 persists flip and solverBlocked. The v1–3 readers restore PBF.
+Use `install(sim)` for scene-controlled FLIP. Explicit FLIP volumes run the CPU
+reference, with reuse of the simulation scratch. Refused batches are restored
+and paused for a retry without advancing emitters or tick counters. The existing
+host hook remains the PBF execution path. Map `volume.solver` selects pbf or flip.
+A preview override never edits that field. Keep `liqua_flip`, `tests/liqua_mcp.py`
+and `studio_liqua_session` together for mutation and save/reopen coverage.
+
+## F16 · Passive smoke marker
+
+`liqua.lattice` v2 stores optional smoke mass and migrates v1 as marker-free.
+`latticeSeedSmoke` opts a grid into an additional scalar and scratch vector.
+Transport reads the previous velocity and mass on each side of the six axial
+faces. Only open faces exchange flux. Diffusion is 1/32 per face per tick and
+outward advection is capped at 1/8, bounding total outgoing flux by 9/16.
+Preserve the operation order in the four-buffer `fluid.liqua_smoke` twin. Tests
+compare the full mass vector, require exact Fixed conservation and verify no
+transport across an obstacle partition. AETHER remains the gas simulation owner.
+
+## F17 · APIC
+
+`liqua.volume` v5 appends the affine flag and nine gradient coefficients per
+APIC particle. The v4 reader retains the FLIP choice and has no matrix. V1–3
+remain PBF. The pressure-grid path is selected by `LiquaVolume::flip`, with
+`solver.apic()` selecting affine transfer. Keep the matrix aligned on particle
+insertion, removal, rollback and save/load. GPU packing is 15 scalar values
+for APIC and 6 for FLIP. `fluid.liqua_apic` reuses the MAC pressure solver.
+
+The transfer interpolates each face component on its own staggered lattice,
+with zero normal wall velocity and constant tangential extension. The derivative
+of that basis updates all nine components. The GPU gathers in particle order.
+Compare the analytic affine field on an interior face, tangential derivative
+at the wall, state and matrix parity across odd/even pressure sweeps.

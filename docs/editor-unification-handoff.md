@@ -2139,3 +2139,16 @@ The existing `liqua_preview` operation accepts a standalone lattice experiment a
 returns pressure-flow diagnostics without touching workspace state or history.
 Use the existing Liquids operation panel. The native MCP path is exercised by
 `tests/liqua_mcp.py`. A live Studio UI run remains pending.
+
+### LIQUA F15 · 2026-12-16
+
+The existing Liquids panel exposes solver selection through the volume JSON.
+`apps/studio-native/tests/StudioLiquaTests.cpp` uses real StudioSession dispatch
+and a temporary project. Preview is read-only. Set, undo/redo, save, reopen,
+override, FLIP hash and D3Q19 probe checks passed. No changes to the web UI.
+
+### LIQUA F17 · 2026-12-16
+
+APIC joins PBF and FLIP in the existing Liquids operation schema. The separate
+native StudioSession test exercises replacement of a FLIP volume, undo/redo,
+save, reopen and repeated APIC previews. No web UI or tool allowlist changes.

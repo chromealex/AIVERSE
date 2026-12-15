@@ -115,4 +115,73 @@ public:
     }
 };
 
+namespace lattice_detail {
+inline std::string smokeSource(bool metal, bool exact) {
+    return spatial::gpuKernelSource(metal,
+        {{"uint","pop"},{"uint","wall"},{"uint","src"},{"uint","dst",false}},
+        "uvec4 shape; ivec4 dirs[19]; uvec4 c[3];",compute::gpuRealFunctions(exact)+R"S(
+RT smokeFlux(RT mass, RT speed) {
+    RT cap = rDiv(rOne(),rInt(8));
+    RT along = rLt(speed,rZero()) ? rZero() : (rLt(cap,speed) ? cap : speed);
+    return rMul(mass,rAdd(rDiv(rOne(),rInt(32)),along));
+}
+)S",R"S(
+if (i>=p.shape.w) return;
+RT initial = LDR(src,i);
+if (wall[i]!=0u) { STR(dst,i,initial); return; }
+uint nx = p.shape.x, ny = p.shape.y, nz = p.shape.z;
+ivec3 cell = ivec3(int(i%nx),int(i/nx%ny),int(i/(nx*ny)));
+R3 origin = mk3(rZero(),rZero(),rZero());
+RT value = initial;
+for (uint q=0u; q<=6u; ++q) {
+    ivec3 c = p.dirs[q].xyz;
+    uvec3 pos = uvec3(cell+c);
+    if (pos.x>=nx || pos.y>=ny || pos.z>=nz) continue;
+    uint j = pos.x+nx*(pos.y+ny*pos.z);
+    if (wall[j]!=0u) continue;
+    RT rho = rZero();
+    R3 v = mk3(rZero(),rZero(),rZero());
+    for (uint k=0u; k<19u; ++k) {
+        ivec3 axis = p.dirs[k].xyz;
+        RT f = LDR(pop,j*19u+k);
+        rho = rAdd(rho,f);
+        v = r3Add(v,r3Scale(mk3(rInt(axis.x),rInt(axis.y),rInt(axis.z)),f));
+    }
+    if (rLt(rZero(),rho)) v = mk3(rDiv(v.x,rho),rDiv(v.y,rho),rDiv(v.z,rho));
+    if (q==0u) { origin = v; continue; }
+    R3 dir = mk3(rInt(c.x),rInt(c.y),rInt(c.z));
+    RT incoming = smokeFlux(LDR(src,j),rNeg(r3Dot(v,dir)));
+    RT outgoing = smokeFlux(initial,r3Dot(origin,dir));
+    value = rAdd(value,rSub(incoming,outgoing));
+}
+STR(dst,i,value);
+)S");
+}
+} // namespace lattice_detail
+
+// Optional tracer reads the same pre-step populations as GpuLiquaLattice.
+template<class S> class GpuLiquaSmoke {
+    spatial::GpuKernelSet kernel_;
+public:
+    bool initialize(gfx::Device& d) {
+        constexpr bool exact = compute::kGpuRealDeterministic<S>;
+        return spatial::gpuKernelSupported(d,4) && kernel_.initialize(d,
+            {{lattice_detail::smokeSource(true,exact),lattice_detail::smokeSource(false,exact),4}},"LIQUA tracer");
+    }
+    void shutdown(gfx::Device& d) { kernel_.shutdown(d); }
+    bool step(gfx::Device& d, LatticeSize size, gfx::BufferHandle populations,
+              gfx::BufferHandle solid, gfx::BufferHandle src, gfx::BufferHandle dst) {
+        const uint32_t n = latticeCells(size);
+        const size_t bytes = size_t(n)*compute::kGpuRealWords<S>*sizeof(uint32_t);
+        using spatial::gpu_query_detail::bufferFits;
+        if (!n || !kernel_.ready(d) || !d.frameSerial() ||
+            !spatial::gpuBuffersDistinct({populations,solid,src,dst}) ||
+            !bufferFits(d,populations,bytes*19) || !bufferFits(d,solid,n*sizeof(uint32_t)) ||
+            !bufferFits(d,src,bytes) || !bufferFits(d,dst,bytes)) return false;
+        lattice_detail::Params p;
+        p.shape = {size[0],size[1],size[2],n};
+        return kernel_.encode(d,0,{populations,solid,src,dst},&p,sizeof p,n);
+    }
+};
+
 } // namespace aiverse::fluid
