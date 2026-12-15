@@ -53,8 +53,11 @@ a copy of it. Simulation state and results do not change: nothing read the refer
   `if (t->store(s))` (`ServiceCustody.h` three times, `ServiceCustody.inc`, `engine/view/game/GameView.cpp`). Unused
   parameters lose their names (`DirectControl::respawnAndAdopt`, `DirectControl::adoptSquad`, `Encounters::discover`,
   `playerArg` in `RaidApi.cpp`), so no signature or caller changes.
+- `engine/game/Modes.cpp` (E1.6): `if (!sideCount<SideMatch>(w) == 0 && ...)` reads as `(!count) == 0`, which is the
+  intended `count != 0` but clang stops on `-Wlogical-not-parentheses`; it is now `sideCount<SideMatch>(w) != 0`. Same
+  behaviour.
 - A local clang-cl `-fsyntax-only` pass over the 327 game, view, client, headless, editor core, games and test units with
-  `-Wunused-variable -Wunused-parameter -Wunused-but-set-variable` reports none of these after the change.
+  `-Wall -Wextra` reports none of these after the change.
 
 ## Test
 
