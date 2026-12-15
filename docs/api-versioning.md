@@ -55,7 +55,7 @@ before using new members if supporting older hosts.
 ## Project migration
 
 Open a copy of a 4.x project in Studio to review its migration. **Later** keeps the files unchanged.
-Use **File → Migrate Project…** to reopen the preview. Save edits and stop Play, collaboration, builds and
+Use **File → Migrate Project…** or **Migrate Project…** in the Project panel to reopen the preview. Save edits and stop Play, collaboration, builds and
 hosted agent jobs first. Review each proposed file and warning, make a backup, then check the confirmation box
 and choose **Apply and reopen**. A conflicting map, unreadable input or linked migration file blocks the write.
 The host validates the open workspace and the reviewed input and output bytes again before committing through
