@@ -18,6 +18,7 @@ PACKAGES = {
     "spheres": "com.aiverse.strataspheres",
     "skirmish": "com.aiverse.ironandgold",
 }
+CANDIDATES = {scene: "com.aiverse.test.a05s." + scene for scene in PACKAGES}
 KEYS = ["debug.aiverse.args"] + ["debug.aiverse.env" + str(i) for i in range(16)]
 WINDOW = re.compile(
     r"\[perf\] window backend=(gles|vulkan) frames=([0-9]{1,6}) fps=([0-9]{1,4}\.[0-9]) "
@@ -160,11 +161,41 @@ def metadata(package):
     return {"installed_version": version[1], "version_code": int(code[1]), "updated": date[1]}
 
 
-def sample(scene, api, strata_log=False):
+DIAGNOSTICS = {
+    "geometry-only": "AIVERSE_GEOMETRY_ONLY=1",
+    "shadows-off": "AIVERSE_SHADOWS=off",
+    "render-360": "AIVERSE_RENDER_SCALE=0.333333",
+}
+
+
+def strata_metrics(lines):
+    """Last completed STRATA window, limited to documented numeric fields."""
+    last = None
+    for line in lines:
+        if "[strata] enabled=" not in line:
+            continue
+        row = dict(re.findall(
+            r"\b(enabled|instances|failures|strataTris/frame|errorScale|cooked|cookStale|"
+            r"cameraModelTris/frame|shadowModelTris/frame|drawCalls/frame|draws/frame|fallbacks/frame)"
+            r"=([0-9]{1,10}(?:\.[0-9]{1,2})?)(?=\s|$)", line))
+        if {"enabled", "instances", "strataTris/frame"} <= row.keys():
+            last = {key: float(value) for key, value in row.items()}
+    return last
+
+
+def sample(scene, api, strata_log=False, triangle_budget=None, candidate=False, diagnostic=None):
+    if (strata_log and scene == "skirmish") or (diagnostic is not None and
+                                                 (scene == "skirmish" or diagnostic not in DIAGNOSTICS)):
+        raise ProbeError("invalid test scene diagnostic")
+    if triangle_budget is not None and (scene == "skirmish" or type(triangle_budget) is not int
+                                        or not 0 <= triangle_budget <= 100_000_000):
+        raise ProbeError("invalid STRATA budget")
     ready()
-    package = PACKAGES[scene]
+    package = (CANDIDATES if candidate else PACKAGES)[scene]
     info = metadata(package)
-    if any(pid(p) for p in PACKAGES.values()):
+    if candidate and (info["installed_version"] != "0.1.0.6" or info["version_code"] != 60001):
+        raise ProbeError("unexpected candidate package version")
+    if any(pid(p) for p in (*PACKAGES.values(), *CANDIDATES.values())):
         raise ProbeError("test application already running")
     target = shell("cmd", "package", "resolve-activity", "--brief", package).splitlines()
     if not target or not re.fullmatch(re.escape(package) + r"/[.A-Za-z0-9_]+", target[-1]):
@@ -174,6 +205,10 @@ def sample(scene, api, strata_log=False):
               "AIVERSE_EXIT_AFTER_FRAMES=1900", "AIVERSE_SEED=3", "AIVERSE_GFX=" + gfx]
     if scene != "skirmish":
         values += ["AIVERSE_STRATA=on"]
+        if diagnostic:
+            values.append(DIAGNOSTICS[diagnostic])
+        if triangle_budget is not None:
+            values.append("AIVERSE_STRATA_TRI_BUDGET=" + str(triangle_budget))
         if strata_log:
             values.append("AIVERSE_STRATA_LOG=1")
     with temporary(values):
@@ -197,9 +232,10 @@ def sample(scene, api, strata_log=False):
             if not process:
                 raise ProbeError("test process did not start")
             # No device-wide dumps. Restrict on-device to this PID, launch,
-            # tag and the three metric lines. No files or screen capture.
+            # tag and numeric diagnostic lines. No files or screen capture.
+            extra = "|\\[strata\\] enabled=" if strata_log else ""
             command = ("logcat -b main -d -v epoch -T " + stamp + ".000 --pid=" + process +
-                       " -s AIVERSE:I | grep -E '\\[perf\\] (window|summary)|\\[loading\\] first map frame|\\[gfx\\] screen '")
+                       " -s AIVERSE:I | grep -E '\\[perf\\] (window|summary)|\\[loading\\] first map frame|\\[gfx\\] screen " + extra + "'")
             while time.monotonic() - started < 150:
                 time.sleep(2)
                 lines = condition(command).splitlines()
@@ -219,8 +255,15 @@ def sample(scene, api, strata_log=False):
                 raise ProbeError("device run timed out")
             steady, first, render = parse(lines, api)
             result = dict(score(steady), **info, scene=scene, api=api, map=0, render=render,
-                          first_map_ms=first, source="installed", strata_requested=scene != "skirmish",
-                          strata_log=strata_log)
+                          first_map_ms=first, source="candidate" if candidate else "installed",
+                          strata_requested=scene != "skirmish", strata_log=strata_log,
+                          triangle_budget=triangle_budget, diagnostic=diagnostic,
+                          comparison_only=bool(diagnostic or strata_log or triangle_budget is not None))
+            if strata_log:
+                stats = result["strata"] = strata_metrics(lines)
+                if (not stats or stats["enabled"] != 1 or stats["instances"] <= 0 or
+                        stats["strataTris/frame"] <= 0 or stats.get("failures", 0) > 0):
+                    result["fps30"] = "unverified_strata"
             if first is None:
                 result["fps30"] = "unverified_map"
             return result
@@ -237,7 +280,17 @@ def main():
     src.add_argument("--scene", choices=PACKAGES)
     src.add_argument("--stdin", action="store_true", help="evaluate one existing five-second PerfLog run")
     parser.add_argument("--strata-log", action="store_true", help="diagnostic run only, excluded from acceptance")
+    parser.add_argument("--triangle-budget", type=int, help="override STRATA triangle target (0 disables it)")
+    parser.add_argument("--candidate", action="store_true", help="select the dedicated stage 6 test package")
+    parser.add_argument("--diagnostic", choices=DIAGNOSTICS,
+                        help="triage only, excluded from the full scene acceptance")
     args = parser.parse_args()
+    if args.diagnostic and args.scene not in ("castle", "spheres"):
+        parser.error("--diagnostic requires --scene castle or spheres")
+    if args.candidate and not args.scene:
+        parser.error("--candidate requires --scene")
+    if args.triangle_budget is not None and args.scene not in ("castle", "spheres"):
+        parser.error("--triangle-budget requires --scene castle or spheres")
     if args.strata_log and args.scene not in ("castle", "spheres"):
         parser.error("--strata-log requires --scene castle or spheres")
 
@@ -250,7 +303,8 @@ def main():
             steady, _, _ = parse(sys.stdin, args.api)
             result = dict(score(steady), api=args.api, source="baseline")
         else:
-            result = sample(args.scene, args.api, args.strata_log)
+            result = sample(args.scene, args.api, args.strata_log, args.triangle_budget, args.candidate,
+                            args.diagnostic)
     except (ProbeError, KeyboardInterrupt) as exc:
         print(json.dumps({"fps30": "error", "reason": str(exc) or "interrupted"}))
         return 2

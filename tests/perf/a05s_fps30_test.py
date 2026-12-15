@@ -63,6 +63,22 @@ class Scoring(unittest.TestCase):
             for key, value in probe.score(result["windows"]).items():
                 self.assertEqual(result[key], value)
 
+    def test_sphere_diagnostics(self):
+        path = ROOT / "docs" / "evidence" / "a05s-fps30-stage6-device.json"
+        records = json.loads(path.read_text(encoding="utf-8"))["measurements"]
+        self.assertEqual(len(records), 9)
+        for result in records:
+            self.assertEqual(result["source"], "installed")
+            self.assertEqual(result["updated"], "2026-11-22")
+            self.assertTrue(result["comparison_only"])
+            self.assertEqual(len(result["windows"]), 5)
+            if result["strata_log"]:
+                self.assertEqual(result["strata"]["instances"], 20)
+                self.assertEqual(result["strata"]["failures"], 0)
+                self.assertEqual(result["strata"]["enabled"], 1)
+            for key, value in probe.score(result["windows"]).items():
+                self.assertEqual(result[key], value)
+
     def test_no_log_text_in_output(self):
         for row, expected in ((window(), 0), ("[perf] window SECRET", 2)):
             log = "\n".join(["SECRET", row] * 4)
@@ -99,7 +115,7 @@ class Device(unittest.TestCase):
             return ""
         if args[0] == "pidof":
             return self.running
-        pkg = probe.PACKAGES["castle"]
+        pkg = getattr(self, "expected_package", probe.PACKAGES["castle"])
         target = pkg + "/.Activity"
         if args == ("cmd", "package", "resolve-activity", "--brief", pkg):
             return target
@@ -107,6 +123,7 @@ class Device(unittest.TestCase):
             return "1700000000"
         if args == ("am", "start", "-W", "-n", target):
             self.assertEqual(self.props[probe.KEYS[1]], "AIVERSE_PERF_LOG=5")
+            self.on_launch = dict(self.props)
             self.launches.append("start")
             self.running = "42"
             return "Status: ok"
@@ -154,6 +171,52 @@ class Device(unittest.TestCase):
             probe.sample("castle", "gles")
         self.assertEqual(self.running, "13")
         self.assertFalse(self.launches)
+
+    def test_triangle_budget(self):
+        for budget in (0, 250000):
+            result = probe.sample("castle", "gles", triangle_budget=budget)
+            self.assertIn("AIVERSE_STRATA_TRI_BUDGET=" + str(budget), self.on_launch.values())
+            self.assertEqual(result["triangle_budget"], budget)
+            self.assertFalse(any(self.props.values()))
+        for budget in (-1, 100000001, "unsafe"):
+            with self.assertRaises(probe.ProbeError):
+                probe.sample("castle", "gles", triangle_budget=budget)
+        with self.assertRaises(probe.ProbeError):
+            probe.sample("skirmish", "gles", triangle_budget=0)
+
+    def test_diagnostics_are_comparisons(self):
+        for kind, prop in (("geometry-only", "AIVERSE_GEOMETRY_ONLY=1"),
+                           ("shadows-off", "AIVERSE_SHADOWS=off"),
+                           ("render-360", "AIVERSE_RENDER_SCALE=0.333333")):
+            result = probe.sample("castle", "gles", diagnostic=kind)
+            self.assertIn(prop, self.on_launch.values())
+            self.assertEqual(result["diagnostic"], kind)
+            self.assertTrue(result["comparison_only"])
+            self.assertFalse(any(self.props.values()))
+        with self.assertRaises(probe.ProbeError):
+            probe.sample("castle", "gles", diagnostic="other")
+
+    def test_candidate_rejects_unknown_build(self):
+        with self.assertRaises(probe.ProbeError):
+            probe.sample("castle", "gles", candidate=True)
+        self.assertFalse(self.launches)
+        self.assertFalse(set(probe.PACKAGES.values()) & set(probe.CANDIDATES.values()))
+
+    def test_candidate_uses_isolated_identity(self):
+        self.expected_package = probe.CANDIDATES["castle"]
+        with patch.object(probe, "metadata", return_value={"installed_version": "0.1.0.6", "version_code": 60001}):
+            measured = probe.sample("castle", "gles", candidate=True)
+        self.assertEqual(measured["source"], "candidate")
+        self.assertFalse(measured["comparison_only"])
+        self.assertFalse(any(self.props.values()))
+
+    def test_strata_trace_is_numeric_only(self):
+        self.assertEqual(probe.sample("castle", "gles", True)["fps30"], "unverified_strata")
+        self.log += "\n[strata] enabled=1 instances=20 strataTris/frame=278000 errorScale=3.10 SECRET"
+        measured = probe.sample("castle", "gles", True)
+        self.assertEqual(measured["strata"]["strataTris/frame"], 278000)
+        self.assertEqual(measured["fps30"], "pass")
+        self.assertNotIn("SECRET", json.dumps(measured))
 
     def test_locked_or_unknown_display(self):
         with patch.object(probe, "condition", side_effect=["mWakefulness=Awake", "showing=true"]):
