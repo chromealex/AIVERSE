@@ -92,3 +92,11 @@ The VOCE demo and site/manifest.json come from main. Regenerated the live lists 
 both diary entries and the new demo pin. Site check passed, 289 entries. No C++ diff.
 The earlier Site run failed on a demo digest, but origin/gh-pages now carries the
 newly verified VOCE assets. Next rerun site tests, strict checks and the full quick gate.
+
+Verification record e75d650a4c0899b213b9fc566a4f8da062a8e17e for edee9c71973bc8a7d7dbb16d14b2cda03a6c95a7.
+Same site commands as above, see docs/evidence/site-theme-voce-1215.json. 289 entries,
+594 media files, 9 locales, 1386 pages including redirects. Python 9/9, Chromium 42/42,
+WebKit theme 2/2, 72/72 header dimensions and 1377 themed pages. Rescanned 2970 inputs
+including 148 archive members, zero private paths. Next run unfiltered Mac quick
+on this squash using the same build directory. The sole exceptions remain the
+baseline 202 policy errors and engine-release-420.
