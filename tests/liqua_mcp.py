@@ -157,6 +157,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert sample["velocity"][0] > 0 and abs(float(sample["mass"]) - 134.1) < 1e-4, sample
     assert all("lattice" in error(r) for r in r5[4:8])
     assert payload(r5[1]) == payload(r5[8]), "preview must leave the map unchanged"
+    trace = run(project, [call("liqua_preview", lattice=dict(lattice, smoke=1)),
+                          call("liqua_preview", lattice=dict(lattice, smoke=-1)),
+                          call("liqua_preview", lattice=dict(lattice, smoke=2))])
+    smoke = payload(trace[0])
+    assert smoke["smoke"] > 0 and smoke["smokeMass"] == 1 and smoke["hash"] != sample["hash"]
+    assert error(trace[1]) and error(trace[2])
+    print("liqua mcp: passive smoke reaches probe and preserves total mass")
     print("liqua mcp: bounded lattice flow, deterministic hash, probe, invalid inputs and no map mutation passed")
     print(f"liqua mcp: zone pond, {zp['zoneSpawned']} spawned from its level, {zp['particles']} after 0.5 s")
     print(f"liqua mcp: preset table, set/list/get, validation, preview hash {a['hash']} "

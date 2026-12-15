@@ -102,3 +102,11 @@ box. The same field in a map volume survives load and save. Omit it for PBF.
 Use `liqua_get` and `liqua_list` to inspect the choice. A top-level `solver` in
 `liqua_preview` still overrides the method for a single run. Native Studio uses
 the Liquids operation panel. Unsupported authoring input leaves the map intact.
+
+### Trace smoke inside a sealed lattice
+
+Add `"smoke":1` to the inner lattice argument. Compare the probe `smoke` and
+the total `smokeMass` at step 0 and later steps. A closed obstacle partition must
+keep smoke on the seeded side. Native simulations seed with `latticeSeedSmoke`
+and automatically persist the marker. This opt-in tracer has no combustion,
+chemistry or rendering. Keep gas gameplay under AETHER.

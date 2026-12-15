@@ -34,11 +34,20 @@ static void reference() {
     if constexpr (exact) AIVERSE_TEST_CHECK(g.cells == rest);
     const auto high = S::fromRatio(11,10);
     AIVERSE_TEST_CHECK(latticeSeed(g,93,high,{S::fromRatio(1,20),{}, {}}));
+    AIVERSE_TEST_CHECK(!latticeSeedSmoke(g,4,S::fromInt(1)) && !latticeSeedSmoke(g,93,S::fromInt(2)));
+    AIVERSE_TEST_CHECK(latticeSeedSmoke(g,92,S::fromInt(1)));
+    AIVERSE_TEST_CHECK(!latticeStep(g,work,&g.smoke));
     const S initial = mass(g);
     AIVERSE_TEST_CHECK(latticeStep(g,work));
     AIVERSE_TEST_CHECK(latticeMoments(g.cells[93]).momentum.x < S{}); // reflected by the partition
     for (int tick = 0; tick < 96; ++tick) {
         AIVERSE_TEST_CHECK(latticeStep(g,work));
+        S smoke{};
+        for (size_t j=0; j<g.smoke.size(); ++j) {
+            AIVERSE_TEST_CHECK(g.smoke[j]>=S{} && (j%9<4 || g.smoke[j]==S{}));
+            smoke += g.smoke[j];
+        }
+        AIVERSE_TEST_CHECK(g.smoke[93]>S{} && std::abs(smoke.toDouble()-1.0)<1e-10);
         const auto diff = mass(g)-initial;
         if constexpr (exact) AIVERSE_TEST_CHECK(diff == S{});
         else AIVERSE_TEST_CHECK(std::abs(diff.toDouble()) < 1e-10);
@@ -66,6 +75,7 @@ struct Host final : GameModule {
         AIVERSE_TEST_CHECK(latticeInit(g,{5,3,2}));
         g.solid[1] = 1;
         AIVERSE_TEST_CHECK(latticeSeed(g,3,Real::fromRatio(12,10)));
+        AIVERSE_TEST_CHECK(latticeSeedSmoke(g,3,Real::fromInt(1)));
         id = s.world().create();
         s.world().add<LiquaLattice>(id,std::move(g));
         s.world().create(); // missing component
@@ -104,11 +114,19 @@ int main() {
     std::string corrupt;
     Archive write(&corrupt);
     auto grid = a.world().get<LiquaLattice>(id);
+    AIVERSE_TEST_CHECK(!grid.smoke.empty());
+    std::string legacy;
+    Archive writer(&legacy);
+    ioLatticeV1(writer,grid);
+    auto migrated = grid;
+    Archive load(legacy);
+    ioLatticeV1(load,migrated);
+    AIVERSE_TEST_CHECK(load.ok() && migrated.smoke.empty() && migrated.cells == grid.cells);
     write(grid);
     AIVERSE_TEST_CHECK(write.ok());
     corrupt.pop_back();
     Archive read(corrupt);
     read(grid);
     AIVERSE_TEST_CHECK(!read.ok());
-    std::puts("liqua lattice ECS: fallback, access audit, save/load, rollback, truncation PASS");
+    std::puts("liqua lattice ECS: smoke conservation, sealed wall, migration, access audit, save/load, rollback, truncation PASS");
 }

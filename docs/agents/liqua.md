@@ -336,3 +336,14 @@ and paused for a retry without advancing emitters or tick counters. The existing
 host hook remains the PBF execution path. Map `volume.solver` selects pbf or flip.
 A preview override never edits that field. Keep `liqua_flip`, `tests/liqua_mcp.py`
 and `studio_liqua_session` together for mutation and save/reopen coverage.
+
+## F16 · Passive smoke marker
+
+`liqua.lattice` v2 stores optional smoke mass and migrates v1 as marker-free.
+`latticeSeedSmoke` opts a grid into an additional scalar and scratch vector.
+Transport reads the previous velocity and mass on each side of the six axial
+faces. Only open faces exchange flux. Diffusion is 1/32 per face per tick and
+outward advection is capped at 1/8, bounding total outgoing flux by 9/16.
+Preserve the operation order in the four-buffer `fluid.liqua_smoke` twin. Tests
+compare the full mass vector, require exact Fixed conservation and verify no
+transport across an obstacle partition. AETHER remains the gas simulation owner.

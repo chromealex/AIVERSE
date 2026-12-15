@@ -47,11 +47,13 @@ int main() {
             advertised = entry.getBool("readOnly") && fields.has("solver") && fields.has("lattice");
         }
         AIVERSE_TEST_CHECK(advertised);
-        const auto pulse = Json::parse(R"({"lattice":{"size":[9,5,3],"source":[2,2,1],"probe":[3,2,1],"solid":[[4,2,1]],"steps":1}})");
+        const auto pulse = Json::parse(R"({"lattice":{"size":[9,5,3],"source":[2,2,1],"probe":[3,2,1],"solid":[[4,2,1]],"steps":1,"smoke":1}})");
         const auto initial = session.workspace().map.revision;
         const auto a = op("liqua_preview",pulse);
         AIVERSE_TEST_CHECK(a["result"]["result"].getStr("solver") == "D3Q19" &&
                            a["result"]["result"]["velocity"][0].toDouble() > 0);
+        AIVERSE_TEST_CHECK(a["result"]["result"]["smokeMass"].toDouble() == 1 &&
+                           a["result"]["result"]["smoke"].toDouble() > 0);
         AIVERSE_TEST_CHECK(!a["result"].getBool("changed",true) && initial == session.workspace().map.revision);
         AIVERSE_TEST_CHECK(a["result"]["result"] == op("liqua_preview",pulse)["result"]["result"]);
         auto set = Json::parse(R"({"volume":{"id":"jet","solver":"flip","box":{"lo":[0,0,0],"hi":[0.6,0.5,0.4]},
@@ -80,5 +82,5 @@ int main() {
         AIVERSE_TEST_CHECK(op("liqua_preview",pulse)["result"]["result"] == a["result"]["result"]);
     }
     fs::remove_all(root);
-    std::cout << "LIQUA native StudioSession PASS: panel schema, lattice probe, solver selection, undo, redo, save, reopen, preview\n";
+    std::cout << "LIQUA native StudioSession PASS: panel schema, lattice and smoke probe, solver selection, undo, redo, save, reopen, preview\n";
 }

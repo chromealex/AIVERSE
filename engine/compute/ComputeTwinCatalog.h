@@ -137,6 +137,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("cloth.solver", "cloth", "engine/cloth/Cloth.h", "engine/cloth/ClothGpu.h", Tolerance) \
     X("fluid.liqua_substep", "fluid", "engine/fluid/Liqua.h", "engine/fluid/GpuLiqua.h", BitExact) \
     X("fluid.liqua_lattice", "fluid", "engine/fluid/LiquaLattice.h", "engine/fluid/GpuLiquaLattice.h", BitExact) \
+    X("fluid.liqua_smoke", "fluid", "engine/fluid/LiquaLattice.h", "engine/fluid/GpuLiquaLattice.h", BitExact) \
     X("fluid.liqua_flip", "fluid", "engine/fluid/LiquaFlip.h", "engine/fluid/GpuLiquaFlip.h", BitExact) \
     X("fx.particles", "fx", "engine/fx/ParticleSystem.h", "engine/fx/SpectraGpuParticles.h", Tolerance) \
     X("fx.particle_evolution", "fx", "engine/fx/SpectraFxEvolutionKernel.h", "engine/fx/SpectraFxGpuEvolution.h", Tolerance) \

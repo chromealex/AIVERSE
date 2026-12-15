@@ -122,8 +122,11 @@ Json latticePreview(const Json& params) {
     const auto density = spec.has("density") ? spec["density"].fx() : Real::fromRatio(11,10);
     if (!latticeSeed(g,source,density) || g.solid[probe])
         throw std::runtime_error("liqua_preview: lattice.source and probe must be fluid, density in [0.5,1.5]");
+    if (spec.has("smoke") && (!spec["smoke"].isNumber() || !latticeSeedSmoke(g,source,spec["smoke"].fx())))
+        throw std::runtime_error("liqua_preview: lattice.smoke must be in [0,1]");
     std::vector<LatticeCell<Real>> scratch;
-    for (uint32_t tick = 0; tick < steps; ++tick) latticeStep(g,scratch);
+    std::vector<Real> tracer;
+    for (uint32_t tick = 0; tick < steps; ++tick) latticeStep(g,scratch,&tracer);
     const auto sample = latticeMoments(g.cells[probe]);
     const auto v = sample.velocity();
     Real mass{};
@@ -138,6 +141,12 @@ Json latticePreview(const Json& params) {
         }
     }
     auto r = Json::object();
+    if (!g.smoke.empty()) {
+        Real total{};
+        for (auto m : g.smoke) { total += m; hash.fx(m); }
+        r.set("smoke",liquaRealJson(g.smoke[probe]));
+        r.set("smokeMass",liquaRealJson(total));
+    }
     r.set("solver",Json::string("D3Q19"));
     r.set("steps",Json::number(int64_t(steps)));
     r.set("cells",Json::number(int64_t(n)));
@@ -257,6 +266,7 @@ void registerLiquaOps(Workspace& ws) {
                         "solid":{"type":"array","items":{"type":"array","items":{"type":"integer","minimum":0},"minItems":3,"maxItems":3}},
                         "steps":{"type":"integer","minimum":0,"maximum":256},
                         "omega":{"type":"number","exclusiveMinimum":0,"maximum":1},
+                        "smoke":{"type":"number","minimum":0,"maximum":1,"description":"Passive smoke mass at source. Reports smoke at probe and total smokeMass."},
                         "density":{"type":"number","minimum":0.5,"maximum":1.5}
                       }}}})"),
         [&ws](const Json& p) {

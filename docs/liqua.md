@@ -128,7 +128,7 @@ Bodies: add `LiquaBodyLink` (sphere or box) to an entity with a `WorldTransform`
   several times that in the deterministic mode).
 - One splat radius per frame in the game view: the largest `render.radius` of the visible volumes.
 
-## Bounded lattice flow (5.0, F13)
+## Bounded lattice flow (5.0, F13 and F16)
 
 Use the D3Q19 lattice to probe low-speed, single-phase flow through a sealed volume.
 One simulation tick advances one lattice interval. Coordinates are zero-based, with x
@@ -173,8 +173,21 @@ upload `latticePack(box.cells)` and the uint32 solid mask, encode `step` during 
 frame with a distinct same-size output, then swap buffers. Call `shutdown` before device
 teardown. An optional `installLattice` runner may return true only after populating the
 entire result from that tick. Returning false uses the original input on the CPU.
-This stage models pressure and flow only. Smoke transport, free surfaces, map authoring
-and rendering are outside the current lattice implementation.
+For passive smoke, set `"smoke":1` inside the example's `lattice` object. Inspect
+`smoke` at the probe and total `smokeMass`. In native code call
+`latticeSeedSmoke(box, index, Real::fromInt(1))` on a fluid cell. Seeds accept
+zero through one unit. The optional mass vector follows the local flow and
+diffuses across open cell faces. Closed faces block both processes. Air velocity
+is unaffected by the marker. `liqua.lattice` v2 saves the marker and restores
+v1 grids with the optional field disabled. CPU callers can pass an extra scratch
+vector by pointer to `latticeStep` to avoid allocating on each tick.
+
+On the GPU run `GpuLiquaSmoke<S>::step` with the previous populations, solid mask,
+source and destination mass buffers (one packed scalar per cell). Swap both
+tracer and fluid buffers after dispatch. The standard ECS runner keeps the
+tracer on CPU when a host only supplies a population runner. Smoke here traces
+motion in a bounded lattice. Gas chemistry, rendering and free surfaces remain
+outside this API.
 
 ## FLIP water volumes (5.0, F14–F15)
 
