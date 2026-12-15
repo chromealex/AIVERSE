@@ -177,8 +177,12 @@ void GameClient::initStep(gfx::Device& dev, int step) {
             // GL elapsed queries are exclusive. Only a deliberately isolated run can opt in.
             const bool gl = backend == gfx::Backend::GL33 || backend == gfx::Backend::GLES3;
             const bool isolated = gl && gpu && std::strcmp(gpu, "isolated") == 0;
+            const char* gameplayFrames = nullptr;
+#if defined(__EMSCRIPTEN__)
+            if (!replayRoute) gameplayFrames = std::getenv("AIVERSE_PULSE_WEB_FRAMES");
+#endif
             pulse_ = ClientPulse::start(dev, path, replayRoute ? "0" : std::getenv("AIVERSE_PULSE_THRESHOLD_MS"),
-                (shared && gpu && std::strcmp(gpu, "1") == 0) || isolated, isolated);
+                (shared && gpu && std::strcmp(gpu, "1") == 0) || isolated, isolated, gameplayFrames);
             if (pulse_) pulse_->enableRecovery(std::getenv("AIVERSE_PULSE_RECOVERY"));
         }
         if (replayRoute && !platform::hostedView() &&
@@ -1335,7 +1339,16 @@ void clientArProbeDraw(gfx::Device& dev, render::Renderer3D& r);
 #endif
 
 void GameClient::pulseAfterFrame() noexcept {
-    if (pulse_) pulse_->afterFrame(std::chrono::steady_clock::now());
+    if (!pulse_) return;
+    pulse_->afterFrame(std::chrono::steady_clock::now());
+#if defined(__EMSCRIPTEN__)
+    // Publish once, outside the measured body and before any tab teardown.
+    if (pulse_->ready() && dev_) {
+        const bool saved = pulse_->shutdown(*dev_);
+        pulse_.reset();
+        std::fputs(saved ? "[pulse] web capture ready\n" : "[pulse] web capture unavailable\n", stderr);
+    }
+#endif
 }
 
 void GameClient::frame(gfx::Device& dev, double dt) {

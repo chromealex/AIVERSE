@@ -13,6 +13,7 @@
 #include "engine/render/Math3D.h"
 
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -32,6 +33,7 @@ class ClientPulse {
     std::unique_ptr<ClientPulseRecovery> recovery_;
 #endif
     bool isolatedTimer_ = false;
+    unsigned remainingGameplay_ = 0;
     std::optional<double> threadStart_;
     pulse::Frame pending_{};
     std::string destination_;
@@ -76,7 +78,8 @@ public:
     // GPU-TWIN: exempt — optional diagnostics, clock sampling and trace I/O only.
     template<class Device>
     static std::unique_ptr<ClientPulse> start(Device& dev, const char* destination,
-            const char* threshold, bool tagGpu, bool isolatedTimer = false) noexcept {
+            const char* threshold, bool tagGpu, bool isolatedTimer = false,
+            const char* gameplayFrames = nullptr) noexcept {
         if (!destination || !*destination) return {};
         try {
             double ms = 0;
@@ -88,7 +91,17 @@ public:
                     return {};
                 }
             }
+            unsigned limit = 0;
+            if (gameplayFrames && *gameplayFrames) {
+                const auto end = gameplayFrames + std::string_view(gameplayFrames).size();
+                const auto parsed = std::from_chars(gameplayFrames, end, limit);
+                if (parsed.ec != std::errc{} || parsed.ptr != end || !limit || limit > 1800 || ms != 0) {
+                    std::fprintf(stderr, "[pulse] expected 1-1800 gameplay frames and no threshold\n");
+                    return {};
+                }
+            }
             auto capture = std::make_unique<ClientPulse>();
+            capture->remainingGameplay_ = limit;
             capture->destination_ = destination;
             if (!capture->recorder_.start({.preFrames=1800, .postFrames=300, .thresholdMs=ms})) return {};
             capture->isolatedTimer_ = isolatedTimer;
@@ -120,6 +133,10 @@ public:
             pulse::platformTiming.flush(pending_);
             const bool accepted = recorder_.record(pending_);
             route.recorded(pending_, accepted);
+            // A tab can disappear without a shutdown event. Only charge
+            // completed gameplay intervals, never startup or a rejected sample.
+            if (accepted && !pending_.startup && remainingGameplay_ && --remainingGameplay_ == 0)
+                recorder_.stop();
             if (route.complete() || route.failed()) recorder_.stop();
             pendingFrame_ = false;
         }
@@ -181,6 +198,7 @@ public:
         "scripts", "matchstats", "traffic", "outcome", "nativeModules", "nereid.sphere.drift"
     };
 
+    bool ready() const noexcept { return recorder_.ready(); }
     pulse::Frame* pending() noexcept { return pendingFrame_ ? &pending_ : nullptr; }
 
     bool memoryDue(Clock::time_point now) noexcept {
