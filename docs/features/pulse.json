@@ -167,8 +167,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "5.0.0 branch. Joined Metal frames, ECS and Lua lookup, repeated camera and recorded match checks and crash recovery on Mac.",
+      "status": "not_run",
+      "note": "New browser export pending validation. The earlier integrated evidence covers the native workflow.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-5-integrated.json"
@@ -250,7 +250,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac Metal tested. Hosted Linux and Windows subset and WebAssembly recorder and route passed. iOS simulator checks and mobile cross-compilation only. Hardware Vulkan, isolated GL, physical mobile and browser gameplay validation pending.",
+      "note": "PULSE 5.0.0 platform follow-up. Verify bounded browser capture before tab shutdown, Android emulator recording, offscreen GPU timing and idle-device baseline stability. Hardware matrix pending.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-5-integrated.json",

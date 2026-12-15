@@ -5837,8 +5837,8 @@
           "target": "5.0.0",
           "title": "PULSE. Восстановление записи после сбоя",
           "titleEn": "PULSE. Capture recovery after a crash",
-          "text": "Сохранение недавних кадров при аварийном завершении игры.",
-          "textEn": "Recover recent frames after an abnormal game exit."
+          "text": "Сохранение недавних кадров при аварийном завершении игры. В браузере запись можно завершить до закрытия вкладки.",
+          "textEn": "Recover recent frames after an abnormal game exit. Finish a browser capture before the tab closes."
         },
         {
           "id": "native-simulation-checks",

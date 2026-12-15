@@ -160,3 +160,12 @@ and docs/features/pulse.json. Using the hosted workflow's disposable x86_64 emul
 run the existing recorder, route, adapter and checkpoint executables. Feed the emitted
 fixture back through tests/pulse/pipeline.py. No phone installation or hardware GPU claims.
 Local shell syntax, workflow YAML and diff checks passed. Next inspect the hosted job.
+
+### Platform follow-up scope
+
+Keep the existing pulse-recovery item in progress. A web page can disappear without
+GameClient::shutdown, so add an explicit, bounded capture in the Emscripten filesystem
+for trusted test builds. Count accepted gameplay intervals only and let the match run on.
+Reuse the native recorder and exclusive publisher. No URL switch, user input, upload or
+persistent project change. Verify the emitted file in a real browser and exercise the
+native recorder limits. The physical-device matrix remains separate from emulator checks.
