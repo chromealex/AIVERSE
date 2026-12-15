@@ -238,3 +238,11 @@ tests passed along with recorder, client, route and native Studio session. See
 docs/evidence/pulse-release-plan-500.json, its .log.txt and docs/features/pulse.json.
 No public deployment, main update or merged-tree gate. The source branch is for review.
 Next synchronize with the latest main for integration and complete outstanding readiness checks.
+
+### 5.0.0 remaining scope · 2026-12-15
+
+Start from b8140140e2 plus origin/main f909af0798. Complete the on-demand timeline, automatic
+map survey, memory and load observations, resource associations, drift and regression checks.
+The user explicitly requested one squash into main first, with tests on main afterwards.
+Retain existing stage records, run no pre-merge tests and do not infer readiness from old evidence.
+No change to the default gameplay or save format.

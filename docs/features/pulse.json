@@ -78,11 +78,15 @@
     "tests/pulse/route.cpp",
     "tests/pulse/test_analysis.py",
     "tests/pulse/test_experiment.py",
+    "tests/pulse/test_regression.py",
+    "tests/pulse/test_survey.py",
     "tools/layers/engine_tiers.json",
     "tools/mcp/audit_registry.py",
     "tools/pulse/analyze.py",
     "tools/pulse/experiment.py",
     "tools/pulse/query.py",
+    "tools/pulse/regression.py",
+    "tools/pulse/survey.py",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -93,8 +97,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Mac client captured and replayed a 361-frame flight. Completed two ABBA series with route, tick, event and setting checks.",
+      "status": "not_run",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md",
         "docs/evidence/pulse-release-plan-500.json"
@@ -109,32 +113,32 @@
       ]
     },
     "native_api": {
-      "status": "pass",
-      "note": "C++20 recorder, client adapter, camera pose and replay refusal checks passed in Debug and Release.",
+      "status": "not_run",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "docs/evidence/pulse-release-plan-500.json",
         "tests/pulse/route.cpp"
       ]
     },
     "skill": {
-      "status": "pass",
-      "note": "Validated catalog and strict skill checks. Guide includes measured callback gap and ABBA controls.",
+      "status": "not_run",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "skills/verification/aiverse-pulse/SKILL.md",
         "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "mcp": {
-      "status": "pass",
-      "note": "All six PULSE operations among 705 registered. Verified real frames, route and experiment summary through tools/call.",
+      "status": "not_run",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "docs/evidence/pulse-release-plan-500.json",
         "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "studio": {
-      "status": "pass",
-      "note": "Native Studio build and read-only session with real capture passed. Browser exercises used recorded responses. Native visual QA still pending.",
+      "status": "not_run",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "docs/agent-handoffs/pulse-studio.md",
         "docs/agent-handoffs/pulse-integration.md",
@@ -147,8 +151,8 @@
       "evidence": []
     },
     "persistence": {
-      "status": "pass",
-      "note": "Versioned camera pose round-trip and refusal on different render size. Older traces still readable. No game save changes.",
+      "status": "not_run",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "docs/evidence/pulse-release-plan-500.json",
         "docs/agent-handoffs/pulse-route.md"
@@ -161,14 +165,14 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Two Mac ABBA quality trials and earlier recorder overhead samples. Concurrent build, no whole-game overhead or allocation budget established.",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "macOS arm64 Metal only. Other desktop backends, mobile and web untested. GPU capture in GameClient currently Metal only.",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md"
       ]
@@ -189,16 +193,16 @@
       ]
     },
     "examples": {
-      "status": "pass",
-      "note": "Ran both ABBA examples on Mac with matching camera and events, including manual before/after image checks.",
+      "status": "not_run",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md",
         "docs/pulse.md"
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Release 8/8 and Debug 6/6 focused CTests. Reran native and Python cases on the clean integrated checkout.",
+      "status": "not_run",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "docs/evidence/pulse-release-plan-500.json",
         "docs/agent-handoffs/pulse-integration.md"
@@ -213,8 +217,8 @@
       ]
     },
     "documentation": {
-      "status": "pass",
-      "note": "English and Russian guides rendered and verified in local site build.",
+      "status": "not_run",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "docs/pulse.md",
         "docs/ru/pulse.md",
@@ -223,7 +227,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "All four PULSE items target 5.0.0 in the live feed and all nine local releases pages. Three entries and five captures in branch. Deployment follows main.",
+      "note": "Final stage in progress. Existing evidence covers the previous PULSE stage. User requested tests after main integration.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md",
         "docs/devlog/entries/2026-12-15-agents-pulse-studio.json",
@@ -251,7 +255,5 @@
       "studio.ops"
     ]
   },
-  "test_reports": [
-    "docs/evidence/pulse-release-plan-500.json"
-  ]
+  "test_reports": []
 }

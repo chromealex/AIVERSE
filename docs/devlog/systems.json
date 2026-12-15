@@ -5764,7 +5764,7 @@
         },
         {
           "id": "pulse-devices",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.0.0",
           "title": "PULSE. Длительные тесты на устройствах и поиск регрессий",
           "titleEn": "PULSE. Device endurance tests and regression detection",
