@@ -100,3 +100,18 @@ WebKit theme 2/2, 72/72 header dimensions and 1377 themed pages. Rescanned 2970 
 including 148 archive members, zero private paths. Next run unfiltered Mac quick
 on this squash using the same build directory. The sole exceptions remain the
 baseline 202 policy errors and engine-release-420.
+
+## Mac quick on the VOCE candidate
+
+Source ea642661a3b82d5fea0cd719974a4ae3f028b207 and local squash
+6e37a7e485de41990a98a992ebea738bd3e4e650 have identical trees (668202c889f84d4020b060daf1d59b9d2a767280).
+Strict checks found the same 203 approved registry errors only, 30 changed paths clean.
+Mac quick with 16 compile jobs, 3 CTest jobs and debug info none configured and built.
+Stopped after 551 results with tool_playtest's 3-second fake runner timeout. Both cases
+passed separately with `python3 tools/playtest/test_playtest.py`. Unfiltered --quick
+--no-build with four CTest jobs stopped after 415 results with collab_studio_tests
+changedOnDisk(15000), which passed separately and in the next run. Unfiltered repeat
+with three jobs completed in 2224.83 seconds: 970 passed, 7 skipped and only tool_playtest
+failed with the same timeout. No changed tests or limits. Next repeat with two jobs
+passed tool_playtest and the long suites but was interrupted when main changed engine
+and test code. This candidate was never pushed.
