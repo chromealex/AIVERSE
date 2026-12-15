@@ -43,3 +43,24 @@ Source paths, API, save compatibility and outstanding device checks remain
 in their stage handoffs and manifests. The feed was regenerated after merging.
 Next: include the audio correction, A05s and XR results, then repeat platform
 CI and the complete Mac verification before any readiness decision.
+
+## Third intake and browser launch failure
+
+The CI branch at d22de2c3a6e00e4f4e1d817e99d4fdf1d6eabc13 includes A05s
+1c77cc1a42, XR 50546cf226 and audio 88e5b10102. GitHub run 49663552458
+started for that revision. Full local Mac verification is still running.
+
+Local candidate d21476436240847399782f159df27e21364719a8 on
+codex/verify-5-next-1216 adds REEL bdc7be08d5, Studio Input 6023bd2579,
+placed splats 6e8e751e57, incremental WGSL a314acf201 and LIQUA 18fec33acd.
+Paths and the stage evidence are recorded in the associated feature manifests.
+No change to the tested remote branch during local integration.
+
+The first combined browser run in docs/evidence/combined-5-browser-liqua.json
+passed structural checks for 19 manifests, partial audit, 216 twin entries,
+layers (0 inversions), site and packaging tests. The isolated Chrome process
+hung opening its page. Closed only that test instance after seven minutes.
+No GPU pass claimed for that run. Rebuilt aiverse_compute_gpu_web on this tree
+and extended the 181-program pack by 14 kernels from the shared LIQUA bodies.
+An isolated browser retry on Metal passed LIQUA including both masks, D3Q19,
+FLIP, APIC and the 184-edge mesh. Next repeat all groups with the stock runner.
