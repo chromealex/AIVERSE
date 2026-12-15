@@ -152,3 +152,48 @@ open capture. Width 240 had matching 238px body and content widths. The older cl
 d149913f used the same build and an intentionally strict 240 FPS threshold in this
 sample. This does not establish a performance defect at 60 FPS. Next verify native
 map projection and scope navigation with a fresh identity-bearing capture.
+
+## Survey recording and camera repeats · 5.0.0 development
+
+Branch codex/pulse-map-420. Retested the native map binding in
+105c8d978de16efdffa7484a18e94ddc67522312 and its manifest fix in
+032d65c9dfcec2ae50054559aa4250a520b4034c. Studio web map and report stages
+were a38b3e14b01994d18fdd41a5d8a4587c97cecf86 and
+3bf233e97b4c1d0618c26a47d91afcc00448d42b. Query sources in tools/pulse
+came from 4360a0e6402ce48c2ae6221063d333e2fc76db5e.
+
+Both checks passed with the rebuilt integration binary and a separate copy of
+the skirmish project. The previously failing saved-plan fixture now passes.
+
+```sh
+export AIVERSE_PULSE_CAPTURE="$SURVEY_ROOT/lane-03.jsonl"
+export AIVERSE_PULSE_SURVEY="$SURVEY_ROOT/survey.json"
+export AIVERSE_PULSE_REPRODUCTION="$REPLAY_ROOT/reproduction.json"
+aiverse_studio_session_tests --pulse "$ENGINE"
+aiverse_studio_session_tests --pulse-map "$ENGINE" "$PROJECT_COPY"
+```
+
+Playwright Chromium ran the apps/studio-web production bundle in English and Russian
+through an isolated local transport. The 60 FPS native response supplied the project
+plan for the 120 FPS tools/pulse/query.py summary only after checking capture SHA-256,
+map and project identities, map region and cell size. No native WebView run in this
+check. Capture 330d08a2 displayed a 64 by 48 sampled plan with 512 object markers.
+The five camera positions linked to frames 428, 192, 250, 106 and 50. Clicking the
+point at X 25.10 and Z 43.47 opened frame 192. Switching to the grid and back worked.
+A simulated identity mismatch returned to the grid with an explanation. At 240 px
+both the map and frame reported equal content and client widths of 238 px.
+
+The full lane capture exceeded 8.33 ms on 219 of 451 frames. Survey 1a68e4e7
+measured 147 of 300 over budget on lane 3 and 584 of 1200 over the four lanes.
+Only the matching lane linked to the open capture. Frame 192 at tick 54 took
+9.33 ms, including 1.52 ms in the host body and 7.81 ms outside. GPU time was
+1.49 ms. Four ECS and seven platform scopes were present. They can overlap.
+The empty Lua and resource groups were disabled. Frame 63 showed one Lua
+scope. Resource timing display remains covered by the focused tests only.
+
+Report 6d733ab7 returned to frame 192. Same-build ABBA camera repeats took
+8.57, 7.84, 8.62 and 8.54 ms there. Studio showed an unstable result with
+two paired comparisons. These measurements do not establish a cause.
+The bilingual pulse-next map, platform, ECS, Lua, reproduction and survey PNGs
+were checked for private metadata and handed to the integrator outside Git.
+Next verify the packaged Studio host on the integration branch.

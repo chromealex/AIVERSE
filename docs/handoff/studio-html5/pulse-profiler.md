@@ -43,3 +43,9 @@ Branch codex/pulse-map-420, 032d65c9dfcec2ae50054559aa4250a520b4034c.
 
 Branch codex/pulse-map-420, 3bf233e97b4c1d0618c26a47d91afcc00448d42b.
 [Verified report display and limits](../../agent-handoffs/pulse-studio.md#reproduction-report--500-development).
+
+## Survey recording and camera repeats · 5.0.0 development
+
+Branch codex/pulse-map-420, web stage 3bf233e97b4c1d0618c26a47d91afcc00448d42b,
+native correction 032d65c9dfcec2ae50054559aa4250a520b4034c.
+[Passing native plan fixture, bilingual Chromium navigation, timing limits and replay evidence](../../agent-handoffs/pulse-studio.md#survey-recording-and-camera-repeats--500-development).
