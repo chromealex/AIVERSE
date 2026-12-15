@@ -12,7 +12,7 @@ TEST(modes_domination_ffa_hold_timer) {
     CHECK(alive(*sim, 2) && alive(*sim, 3));                  // timers still running (set on the first owner seen)
     run(*sim, 1.0);
     CHECK(!alive(*sim, 2) && !alive(*sim, 3) && alive(*sim, 1));   // FFA: every side holding no point is out
-    CHECK(sim->result() == 1 && gs.modes.outcome[2] == 2);
+    CHECK(sim->result() == 1 && game::sideOf<game::SideMatch>(sim->world(), 2).outcome == 2);
 }
 
 TEST(modes_domination_coop_needs_all_points) {
@@ -105,7 +105,7 @@ TEST(modes_sudden_death_phases) {
     CHECK(stockOf(*sim, 1, "mana") - mana0 > Real::fromRatio(19, 10));   // factor 2 on income
     CHECK(sim->result() == 0);
     run(*sim, 1.1);
-    CHECK(ms.sdPhase == 3 && sim->result() == 1 && m.state(*sim).modes.outcome[2] == 2);
+    CHECK(ms.sdPhase == 3 && sim->result() == 1 && game::sideOf<game::SideMatch>(sim->world(), 2).outcome == 2);
 }
 
 TEST(modes_sudden_death_rule_sets_and_partial_tie) {
@@ -118,7 +118,7 @@ TEST(modes_sudden_death_rule_sets_and_partial_tie) {
     auto& ms = mod(*sim).state(*sim).modes;
     CHECK(ms.sdRuleSet == 0 || ms.sdRuleSet == 1);
     run(*sim, 1.2);
-    CHECK(sim->result() == -1 && ms.outcome[1] == 1 && ms.outcome[2] == 1 && ms.outcome[3] == 3);
+    CHECK(sim->result() == -1 && game::sideOf<game::SideMatch>(sim->world(), 1).outcome == 1 && game::sideOf<game::SideMatch>(sim->world(), 2).outcome == 1 && game::sideOf<game::SideMatch>(sim->world(), 3).outcome == 3);
 }
 
 TEST(modes_zones_shrink_and_neutralize) {
@@ -149,7 +149,6 @@ TEST(modes_timed_rules_and_levels) {
     auto sim = makeSimJson(r, map({1, 2}, ent("village", 1, 5, 5) + "," + ent("village", 2, 30, 15) +
                                           R"(,{"type":"shroom","owner":1,"pos":[6,9]},{"type":"shroom","owner":2,"pos":[30,9]})"));
     auto& m = mod(*sim);
-    auto& gs = m.state(*sim);
     const int rush = m.rules().findStatus("rush");
     auto has = [&](uint8_t p) { for (auto& in : sideEconomy(sim->world(), p).statuses) if (in.def == rush && in.until > sim->tick()) return true; return false; };
     Entity s1 = at(*sim, 6, 9);

@@ -38,15 +38,15 @@ void ComputerPlayer::updateBuiltin(Simulation& sim, GameCore& module) {
     if (!pi || !pi->alive || sim.result() != 0 || sim.tick() < next_) return;
     applyRulesConfig(*m);   // before the interval: map players[i].ai may set thinkTicks (same after a load)
     uint32_t think = cfg_.thinkTicks;
-    if (Raid* raid = m->raid(); raid && raid->active())   // a raid hero dodges: it re-steers every few ticks
-        if (DirectControl* td = m->directControl(); td && td->active() && td->heroOf(sim, player_).valid()) think = std::min<uint32_t>(think, 3);
+    if (raidActive(sim.world()))   // a raid hero dodges: it re-steers every few ticks
+        if (const DirectControlRules* td = directControlRules(sim.world()); td && directControlHeroOf(sim, player_).valid()) think = std::min<uint32_t>(think, 3);
     next_ = sim.tick() + think + rng_.below(think / 2 + 1);
     auto* gs = sim.world().resource<GameState>();
     if (m->rules().mech.turns && !mechTurnAI(sim, *m)) return;   // agent-mech TB: act only on its own turn
     if (std::find(gs->wavePlayers.begin(), gs->wavePlayers.end(), player_) != gs->wavePlayers.end()) return; // scripted side
-    if (Progression* pg = m->progression(); pg && pg->active()) { Command c; if (pg->botCommand(sim, player_, c)) send(sim, c); }   // level-up offers (Progression.cpp)
-    if (auto* enc = m->encounters(); enc && enc->active() && enc->monsterPlayer(player_)) return;   // monsters: driven by Encounters.cpp
-    if (Raid* raid = m->raid(); raid && raid->active() && raid->store(sim)->find(player_)) { raidBotThink(sim, *m, player_); return; }   // RaidBot.cpp
+    if (progressionConfig(sim.world())) { Command c; if (progressionBotCommand(sim, *m, player_, c)) send(sim, c); }   // level-up offers (Progression.cpp)
+    if (encounterConfig(sim.world()) && encMonsterPlayer(sim.world(), player_)) return;   // monsters: driven by Encounters.cpp
+    if (raidActive(sim.world()) && raidStore(sim) && sideIf<RaidPlayer>(sim.world(), player_)) { raidBotThink(sim, *m, player_); return; }   // RaidBot.cpp
     bool hasGarrisons = false, hasOther = false;
     sim.world().each<Unit, Owner>([&](Entity e, Unit& u, Owner& o) {
         if (o.player != player_) return;
@@ -58,13 +58,13 @@ void ComputerPlayer::updateBuiltin(Simulation& sim, GameCore& module) {
     if (m->rules().fidelity && hasOther) fidelity(sim, *m);
     if (hasGarrisons) garrisonPlay(sim, *m);
     if (hasOther) {
-        if (auto* td = m->directControl(); td && td->active()) {   // hero stick (DirectControl.cpp); opt-in: progression goals first
+        if (const auto* td = directControlRules(sim.world()); td) {   // hero stick (DirectControl.cpp); opt-in: progression goals first
             Command c;
             Vec3 g; Real s;
-            Progression* pg = td->rules().botProgression ? m->progression() : nullptr;   // rules directControl.bot.progression
-            if (td->botPickupGoal(sim, player_, g, s)) { if (td->steerCommand(sim, player_, g, s, c)) send(sim, c); }   // hurt: heal pickups (directControl.bot.pickups)
-            else if (pg && pg->active() && td->heroOf(sim, player_).valid() && pg->botGoal(sim, player_, g, s, td->botOrbRange(sim, player_))) { if (td->steerCommand(sim, player_, g, s, c)) send(sim, c); }
-            else if (td->botCommand(sim, player_, c)) send(sim, c);
+            const ProgressionConfig* pg = td->botProgression ? progressionConfig(sim.world()) : nullptr;   // rules directControl.bot.progression
+            if (directControlBotPickupGoal(sim, *m, player_, g, s)) { if (directControlSteerCommand(sim, *m, player_, g, s, c)) send(sim, c); }   // hurt: heal pickups (directControl.bot.pickups)
+            else if (pg && directControlHeroOf(sim, player_).valid() && progressionBotGoal(sim, *m, player_, g, s, directControlBotOrbRange(sim, *m, player_))) { if (directControlSteerCommand(sim, *m, player_, g, s, c)) send(sim, c); }
+            else if (directControlBotCommand(sim, *m, player_, c)) send(sim, c);
         }
         special(sim, *m);
         if (!m->rules().diggables.empty() || !m->rules().rooms.empty()) dungeon(sim, *m);
@@ -666,7 +666,7 @@ void ComputerPlayer::economy(Simulation& sim, GameCore& m) {
     }
     const bool buildOk = canBuildNow && !holdForArmy;
     // 1d) games with radar (Sensors.h): one radar structure once the base runs - contacts for long-range guns
-    if (const Sensors* sn = m.sensors(); sn && buildOk && sim.tick() > 150 * sim.tickRate()) {
+    if (const SensorRules* sn = sensorRules(sim.world()); sn && buildOk && sim.tick() > 150 * sim.tickRate()) {
         int have = 0, pick = -1;
         for (size_t ti = 0; ti < R.types.size(); ++ti) {
             const SensorTypeDef* d = sn->def(uint16_t(ti));
