@@ -5,9 +5,12 @@
   "changed_paths": [
     "apps/editor/core/LiquaOps.cpp",
     "docs/agent-handoffs/liqua-flip-apic.md",
+    "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agents/feature-policy.json",
     "docs/agents/liqua.md",
     "docs/devlog/systems.json",
+    "docs/evidence/liqua-flip-f14-mac.json",
+    "docs/evidence/liqua-flip-f14-mac.log.txt",
     "docs/features/liqua-flip-apic.json",
     "docs/liqua.md",
     "engine/compute/ComputeTwinCatalog.h",
@@ -29,93 +32,127 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bounded closed-box FLIP stage. MAC transfers, pressure projection and 95 percent FLIP blending. APIC still pending.",
+      "evidence": [
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new ECS or numeric mode debt. Layer check found zero inversions.",
+      "evidence": [
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Both scalar modes and existing LiquaSubstep hook exercised in liqua_flip.",
+      "evidence": [
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Updated aiverse-liqua. Catalog and strict audit passed.",
+      "evidence": [
+        "skills/world/aiverse-liqua/SKILL.md",
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Compared FLIP with PBF in the native MCP preview, checked repeatability and invalid inputs.",
+      "evidence": [
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "note": "Existing Liquids panel and studio.op registered. Live desktop round trip pending.",
+      "evidence": [
+        "apps/editor/core/LiquaOps.cpp"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new authored scene property in this runtime hook and preview.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing v3 volume archive. Eight ticks with matching checksums after load and refused batch restoration.",
+      "evidence": [
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph-owned data or operations.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CPU FLIP fixture including two 60-step runs and save/load checks took 0.11 s with 3964928 bytes peak RSS. No full-game benchmark.",
+      "evidence": [
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac CPU and Metal passed. Vulkan and GLES compile only. Device coverage pending.",
+      "evidence": [
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared compute twin catalog and layer checks passed with no new dependencies.",
+      "evidence": [
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CPU and standalone MCP preview worked without a map edit or renderer.",
+      "evidence": [
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Water box example exercised by tests/liqua_mcp.py.",
+      "evidence": [
+        "docs/liqua.md",
+        "tests/liqua_mcp.py",
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "F14 rerun includes both solvers, five CTests, narrow Metal fixtures, GLSL validation, MCP and static audits.",
+      "evidence": [
+        "docs/evidence/liqua-flip-f14-mac.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Implementation SHA, exact test scope and remaining steps recorded.",
+      "evidence": [
+        "docs/agent-handoffs/liqua-flip-apic.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native setup, units, limits, solver and preview documented.",
+      "evidence": [
+        "docs/liqua.md",
+        "docs/agents/liqua.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending F14 implementation and verification.",
+      "status": "not_applicable",
+      "note": "Nonvisual simulation. No frame or demo output in this stage.",
       "evidence": []
     }
   },
@@ -133,5 +170,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/liqua-flip-f14-mac.json"
+  ]
 }

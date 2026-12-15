@@ -189,3 +189,10 @@ over a newer version. No green CI logs means no passing-CI claim.
 `tests/fluid/liqua_lattice_test.cpp` passed access audit, CPU fallback, save/load
 continuation, snapshot rewind and truncated archive rejection. See `docs/evidence/liqua-lattice-f13-mac.json`.
 Next exercise a host-supplied device runner across a save/load boundary.
+
+### 2026-12-16 · LIQUA F14 · ec7b40ac78cd7ba23f6b3438be84a2651773bbcf
+
+The host selects `flipSubstep` for ordinary `liqua.volume` v3. No new schema.
+Use the same selection when restoring. `tests/fluid/liqua_flip_test.cpp`
+confirmed rehydration and eight ticks with matching checksums, and recovery
+from rejection in the second substep. See `docs/evidence/liqua-flip-f14-mac.json`.

@@ -33,3 +33,9 @@ obstacle reflection. The system writes its own persistent component once per tic
 Next run the full GPU fixtures on Vulkan and GLES, verify Studio round trip and extend
 the flow field to smoke transport. The host can supply a runner. No default automatic
 device selection, interactive visualization or map object yet. Roadmap remains in progress.
+
+### 2026-12-16 · F14 regression · ec7b40ac78cd7ba23f6b3438be84a2651773bbcf
+
+Shared catalog, MCP preview, documentation and tests now also cover FLIP.
+The F13 CTest, Metal, GLSL and MCP cases were rerun in `docs/evidence/liqua-flip-f14-mac.json`.
+The original F13 report remains in history. Live Studio still pending.
