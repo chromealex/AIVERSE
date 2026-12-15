@@ -114,3 +114,41 @@ Lua frame 63 and the four repeats. See docs/agent-handoffs/pulse-studio.md for
 native and Chromium test boundaries. Site feed and check passed. The public 5.0.0
 plan remains in progress. This preview is part of the development branch only.
 Next verify the branch records, callback pairs and portable jobs.
+
+### Integrated 5.0.0 branch verification
+
+65321face02e6437e2d3c820b4ef20543f3df483 records docs/features/pulse.json and
+docs/evidence/pulse-5-{integrated.json,integrated.log.txt,metal.json}. The tested revision
+49138af65d0f863c4850d94812e9948e7ac882f3 includes all code, guides and site sources.
+The Release client, headless, aiversemcp, native Studio with the updated web bundle and
+PULSE test executables built on macOS. CTest -R '^pulse_' passed 18/18 Release and
+16/16 Debug. GitHub run 49557945762 passed Ubuntu, Windows and WebAssembly subsets.
+Source diagnosis resolved an observed Lua function to engine/game/lua/victory.lua line 37.
+Registration and layer checks passed. Direct real report requests through aiversemcp
+checked four survey lanes, each frame and match reproduction. The release readiness
+check reports two pending areas, platforms and publishing. No merged-tree Mac quick gate
+or release integration on this development branch.
+
+At 60 FPS four independent 1,200-frame surveys covered the same four lanes.
+All 4,800 intervals had Metal timing. Three exceeded budget. At frame 109 on row 1
+the interval reached 27.509 ms. The host waited 19.275 ms for a frame slot inside
+engine/gfx/metal/GfxMetal.mm while starting the next frame, against 0.000333 ms
+median for 67 in-budget peers. These nested times overlap. No conclusion about
+an individual GPU pass or a location-specific cause. Used reproduce.py --survey
+with explicit --row and --frame for the additional incident on row 3. All three
+incidents stayed within budget on each of four camera repeats. The first pair
+of surveys differed on body p95, the second on GPU, memory and isolated spikes.
+Both baseline reviews returned unstable. No reference installed, no runner opt-in.
+Three ABBA blocks gave a median callback delta of -0.0115 ms and paired MAD
+0.1115 ms, classified noisy. This does not establish a speedup or a zero cost.
+
+Site preview built 1,386 pages across nine languages. Site check passed 287 entries,
+zero errors. An initial count used the legacy English redirect. Rechecked the canonical
+English and Russian pages in preview and on the public site, filtering only roadmap
+rows. Both show four PULSE items in 4.2.0 and five in 5.0.0. The branch preview
+includes the updated guides, devlog and four frames. No runtime promotion to 4.2.0.
+
+Next validate physical mobile devices, Vulkan and isolated GL hardware and browser
+gameplay, repeat idle-device measurements on the trusted runner and require explicit
+approval of a stable pair before CI activation. Complete the merged-tree Mac quick
+gate and publish the devlog at integration into the 5.0.0 release line.
