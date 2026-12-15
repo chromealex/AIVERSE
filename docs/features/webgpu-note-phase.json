@@ -72,14 +72,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Verify note phase stability, synthesis cost and native/browser parity with the original amplitude and PSNR thresholds.",
-      "evidence": []
+      "status": "pass",
+      "note": "CPU renderScore baseline/current 86.14/92.71 ms and 93.78/89.15 ms in two runs. Stable precision under original thresholds, no speedup claimed.",
+      "evidence": [
+        "docs/evidence/webgpu-note-phase.json"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Verify note phase stability, synthesis cost and native/browser parity with the original amplitude and PSNR thresholds.",
-      "evidence": []
+      "note": "Metal and Chrome WebGPU verified. Native Vulkan and GLES device runs outstanding.",
+      "evidence": [
+        "docs/evidence/webgpu-note-phase.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -89,9 +93,11 @@
       ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Verify note phase stability, synthesis cost and native/browser parity with the original amplitude and PSNR thresholds.",
-      "evidence": []
+      "status": "pass",
+      "note": "sound_gen_core passed without an audio device.",
+      "evidence": [
+        "docs/evidence/webgpu-note-phase.json"
+      ]
     },
     "examples": {
       "status": "not_applicable",
@@ -99,14 +105,18 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Verify note phase stability, synthesis cost and native/browser parity with the original amplitude and PSNR thresholds.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native Metal and Chrome WebGPU audio fixtures meet 0.002 and 70 dB. Browser suite 21/21 with locally refreshed WGSL.",
+      "evidence": [
+        "docs/evidence/webgpu-note-phase.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Verify note phase stability, synthesis cost and native/browser parity with the original amplitude and PSNR thresholds.",
-      "evidence": []
+      "status": "pass",
+      "note": "Implementation SHA, pack inputs, measurements and device follow-up recorded.",
+      "evidence": [
+        "docs/agent-handoffs/webgpu-note-phase.md"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -127,5 +137,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/webgpu-note-phase.json"
+  ]
 }
