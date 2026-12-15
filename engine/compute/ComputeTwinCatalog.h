@@ -98,6 +98,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("mods.resolve", "mods", "engine/mods/Mods.h", "", Exempt) \
     X("game.fog_memory", "game", "engine/game/FogMemory.cpp", "", Exempt) \
     X("game.collider_gap", "game", "engine/game/ColliderShape.h", "", Exempt) \
+    X("diagnostics.pulse_recorder", "diagnostics", "engine/pulse/Recorder.h", "", Exempt) \
+    X("diagnostics.pulse_observations", "diagnostics", "engine/pulse/Observations.h", "", Exempt) \
     X("collab.document", "collab", "engine/collab/Document.h", "", Exempt) \
     X("collab.session", "collab", "engine/collab/Session.h", "", Exempt) \
     X("collab.link", "collab", "engine/collab/Link.h", "", Exempt) \
@@ -148,6 +150,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("modeling.outline_triangulate", "modeling", "libraries/modeling/Outline.cpp", "", Exempt) \
     X("modeling.curves", "modeling", "libraries/modeling/Curves.cpp", "", Exempt) \
     X("modeling.edges", "modeling", "libraries/modeling/Edges.cpp", "", Exempt) \
+    X("modeling.fur", "modeling", "libraries/include/aiverselib/modeling/Fur.h", "libraries/include/aiverselib/modeling/GpuFur.h", Tolerance) \
     X("modeling.generator_layout", "modeling", "libraries/modeling/Generators.cpp", "", Exempt) \
     X("modeling.generator_mesh", "modeling", "libraries/include/aiverselib/modeling/Generators.h", "libraries/include/aiverselib/modeling/GpuGenerators.h", Tolerance) \
     X("world.terrain_sculpt", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \

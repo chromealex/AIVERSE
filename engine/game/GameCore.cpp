@@ -17,6 +17,7 @@
 #include "engine/fluid/LiquaData.h"
 #include "engine/fluid/LiquaInstall.h"
 #include "engine/fluid/LiquaGpuStep.h"
+#include "engine/world/NereidWaterManifest.h"
 #include "engine/world/nereid/NereidWaterSystems.h"
 #include <algorithm>
 #include <cstdlib>
@@ -59,8 +60,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
         mapIn[terraweave::caverns::kPlanetCaveMapKey],state(sim).surface);
     loadTriggers(rules_, rulesJson, mapIn, triggers_);
     mechSetup(sim, mapIn);   // agent-mech
-    raid_ = std::make_unique<Raid>();   // extraction raids (rules "raid"); nothing without them
-    raid_->setup(sim, *this, mapIn);
+    setupRaid(sim, *this, mapIn);   // extraction raids (rules "raid"); nothing without them
     modesSetup(sim, rulesJson, mapIn);   // match modes (Modes.cpp; before the scripts read the victory rules)
     validateInitialVars(mapIn["initialVars"]);
     for (const auto& [key, value] : mapIn["initialVars"].members()) state(sim).trig.vars[key] = value.fx();
@@ -76,18 +76,14 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     env_->setup(sim, *this, rulesJson, mapIn);
     driving_ = std::make_unique<Driving>();   // vehicles the hero drives (rules "driving"); nothing without the block
     driving_->setup(sim, *this, rulesJson);
-    commerce_ = std::make_unique<Commerce>();   // premises, businesses, the bank (rules "commerce"); nothing without the block
-    commerce_->setup(sim, *this, rulesJson, mapIn);
-    career_ = std::make_unique<Career>();   // career ladders (rules "careers"); nothing without the block
-    career_->setup(sim, *this, rulesJson);
+    setupCommerce(sim, *this, rulesJson, mapIn);   // premises, businesses, the bank (rules "commerce"); nothing without the block
+    setupCareers(sim, rulesJson);   // career ladders (rules "careers"); nothing without the block
     setupPrompts(sim, rulesJson);   // script choice menus (rules "prompts": PromptStore resource); nothing without the key
     setupSensors(sim, *this, rulesJson);   // radar, sonar, jammers, stealth, underwater (SensorRules resource); nothing without them
-    fieldOps_ = std::make_unique<FieldOps>();   // repair / reclaim / stockpiles / ambient income ... ; nothing without the blocks
-    fieldOps_->setup(sim, *this, rulesJson, mapIn);
+    setupFieldOps(sim, *this, rulesJson, mapIn);   // repair / reclaim / stockpiles / ambient income ... ; nothing without the blocks
     driving_->loadMap(sim, mapIn, rulesJson["roadTypes"]);   // bridges and tunnels as second levels (map "decks", spline roads)
     driving_->loadRace(sim, rulesJson, mapIn);   // rules "race" + map "race": the map's cars race (docs/races.md)
-    arsenal_ = std::make_unique<Arsenal>();   // the hero's weapon slots, ammo, crates and money (rules "arsenal"); nothing without the block
-    arsenal_->setup(sim, *this, rulesJson);
+    setupArsenal(sim, *this, rulesJson);   // the hero's weapon slots, ammo, crates and money (rules "arsenal"); nothing without the block
     traffic_ = std::make_unique<Traffic>();   // city traffic (rules "traffic"); nothing without the block
     traffic_->setup(sim, *this, rulesJson, mapIn);
     setupLiquids(sim, mapIn);   // map "liqua": volumetric liquids (engine/fluid, docs/liqua.md); nothing without it
@@ -113,7 +109,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     if (rules_.originals) sim.addSystem("originals", [this](Simulation& s) { sysOriginals(s); }); // Originals.cpp
     if (rules_.fidelity) sim.addSystem("fidelity", [this](Simulation& s) { sysFidelity(s); });    // Fidelity.cpp
     sim.addSystem("targeting", [this](Simulation& s) { sysTargeting(s); });
-    if (fieldOps_->active()) sim.addSystem("fieldops", [this](Simulation& s) { fieldOps_->tick(s); });   // FieldOps.cpp (games with field operations only)
+    if (fieldOpsRules(sim.world())) sim.addSystem("fieldops", [this](Simulation& s) { tickFieldOps(s, *this); });   // FieldOps.cpp (games with field operations only)
     // Fractional cadence advances once before either movement/free-fire or
     // targeted weapons can consume it. Legacy slots retain their old update order.
     bool preciseWeapons = false;
@@ -147,8 +143,8 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     sim.addSystem("weapons", [this](Simulation& s) { sysWeapons(s); });
     sim.addSystem("projectiles", [this](Simulation& s) { sysProjectiles(s); });
     if (encounters_->active()) sim.addSystem("encounters", [this](Simulation& s) { encounters_->tick(s); });   // Encounters.cpp: bosses, mobs, telegraph strikes
-    if (commerce_->active()) sim.addSystem("commerce", [this](Simulation& s) { commerce_->tick(s); });   // Commerce.cpp: days and weeks
-    if (raid_->active()) sim.addSystem("raid", [this](Simulation& s) { raid_->tick(s); });   // Raid.cpp: sees raiders at 0 hp
+    if (commerceRules(sim.world())) sim.addSystem("commerce", [this](Simulation& s) { tickCommerce(s, *this); });   // Commerce.cpp: days and weeks
+    if (raidActive(sim.world())) sim.addSystem("raid", [this](Simulation& s) { tickRaid(s, *this); });   // Raid.cpp: sees raiders at 0 hp
     if (progression_->active()) sim.addSystem("progression", [this](Simulation& s) { progression_->tick(s); });   // Progression.cpp: kills at 0 hp -> xp orbs
     if (env_->active()) sim.addSystem("environment", [this](Simulation& s) { env_->tick(s); });   // Environment.cpp (games with an environment only)
     sim.addSystem("death", [this](Simulation& s) { sysDeath(s); });
@@ -221,7 +217,10 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
     std::vector<fluid::LiquaVolumeDesc> volumes;
     std::string err;
     if (!fluid::liquaParseSection(map["liqua"], volumes, err)) throw std::runtime_error(err);
-    if (volumes.empty()) return;
+    // "zone": {"follow": "camera"} volumes are view-only (the game view runs them around its camera, GameLiquids.h):
+    // the authoritative simulation never depends on where a player looks.
+    auto viewOnly = [](const fluid::LiquaVolumeDesc& v) { return v.zone && v.zoneCamera; };
+    if (std::all_of(volumes.begin(), volumes.end(), viewOnly)) return;
     // Substeps run where the host's compute policy says (CPU or the GPU twin, same result in the deterministic mode).
     fluid::install(sim, [this]() -> fluid::LiquaSubstep {
         if (!compute_.policy && !compute_.profiler) return {};
@@ -241,11 +240,25 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
             return true;
         };
     });
-    const bool nereid = std::any_of(volumes.begin(), volumes.end(), [](const fluid::LiquaVolumeDesc& v) { return v.nereid; });
+    const bool nereid = std::any_of(volumes.begin(), volumes.end(), [&](const fluid::LiquaVolumeDesc& v) { return v.nereid && !viewOnly(v); });
     if (nereid) {
         const auto ids = sim.persistentEcs().componentIds();
         if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
         fluid::installNereidHandover(sim);
+    }
+    // Particle zones (LiquaZone.h) read the NEREID bodies of the map's authored water ("terrainWaterSource":
+    // "nereidWater"): the same surfaces the view draws, so the particles meet the mesh at its level.
+    const bool zones = std::any_of(volumes.begin(), volumes.end(), [&](const fluid::LiquaVolumeDesc& v) { return v.zone && !viewOnly(v); });
+    if (zones) {
+        const auto ids = sim.persistentEcs().componentIds();
+        if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
+        fluid::installZones(sim);
+        if (map.getStr("terrainWaterSource") == "nereidWater" && map["nereidWater"]["surfaces"].isArray()) {
+            Json root = Json::object();
+            root.set("nereidWater", map["nereidWater"]);
+            for (const auto& surface : world::parseNereidWaterManifest(root).surfaces)
+                sim.world().add<lib::nereid::WaterBodyComponent>(sim.world().create(), surface.body);
+        }
     }
     // Liquid time follows game time: a tick runs `substeps` solver steps of 1/(tickRate * substeps) s. Without an
     // authored "substeps" the count keeps the step near 1/120 s (6 at 20 ticks/s).
@@ -253,20 +266,15 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
     const Json& authored = map["liqua"]["volumes"];
     for (size_t i = 0; i < volumes.size(); ++i) {
         auto& v = volumes[i];
+        if (viewOnly(v)) continue;
         if (authored[i]["substeps"].isNull()) v.substeps = std::clamp((120u + rate / 2) / rate, 1u, 8u);
         v.params.dt = Real::fromRatio(1, int64_t(rate) * int64_t(v.substeps));
-        // "bounds": "open" without a "limit": the map's extents, 16 m below the box and 64 m above it
-        if (v.params.open && !v.limitAuthored) {
-            const Json& sz = map["size"];
-            const Real mw = sz.isArray() ? Real::fromInt(sz[0].integer(0)) : Real{}, mh = sz.isArray() ? Real::fromInt(sz[1].integer(0)) : Real{};
-            v.params.limitLo = {std::min(Real{}, v.params.boxLo.x), v.params.boxLo.y - Real::fromInt(16), std::min(Real{}, v.params.boxLo.z)};
-            v.params.limitHi = {std::max(mw, v.params.boxHi.x), v.params.boxHi.y + Real::fromInt(64), std::max(mh, v.params.boxHi.z)};
-        }
+        fluid::liquaDefaultLimit(v, map);   // "bounds": "open" without a "limit": the map's extents
         // "terrain": true: the map's ground (heightfield or planet surface) is the volume's static boundary
         if (v.terrain) v.sdf = fluid::liquaHeightSdf(v.params, [&](Real x, Real z) { return groundHeight(sim, Vec3{x, Real{}, z}); });
     }
     for (const auto& v : volumes)
-        if (fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
+        if (!viewOnly(v) && fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
             throw std::runtime_error("liqua.volumes " + v.id + ": the solver refuses these parameters");
 }
 
@@ -1284,14 +1292,14 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
     if (script_ && (script_->hooks() & ScriptEngine::kHookCommand) && cmd.type != kCmdScript && !script_->allowCommand(sim, cmd)) return;   // before_command (G12)
     if (directControl_ && directControl_->command(sim, cmd)) return;   // kCmdDirectControl, kCmdDirectControlAbility = 0xF100 / 0xF101 (DirectControl.cpp)
     if (cmd.type >= 32768) { native_.command(*this, sim, cmd); return; }   // native modules (never the two hero ids)
-    if (cmd.type == kCmdRaid) { if (raid_ && raid_->active()) raid_->command(sim, cmd); return; }   // Raid.cpp
+    if (cmd.type == kCmdRaid) { if (raidActive(sim.world())) raidCommand(sim, *this, cmd); return; }   // Raid.cpp
     if (progression_ && progression_->command(sim, cmd)) return;   // kCmdProgression (Progression.cpp)
     if (promptCommand(sim, *this, cmd)) return;     // kCmdPrompt (Prompts.cpp)
-    if (fieldOps_ && fieldOps_->command(sim, cmd)) return;   // kCmdRepair / kCmdReclaim / kCmdSelfDestruct (FieldOps.cpp)
-    if (career_ && career_->command(sim, cmd)) return;       // kCmdCareer (Career.cpp)
-    if (commerce_ && commerce_->command(sim, cmd)) return;   // kCmdCommerce (Commerce.cpp)
+    if (fieldOpsCommand(sim, *this, cmd)) return;   // kCmdRepair / kCmdReclaim / kCmdSelfDestruct (FieldOps.cpp)
+    if (careerCommand(sim, cmd)) return;       // kCmdCareer (Career.cpp)
+    if (commerceCommand(sim, *this, cmd)) return;   // kCmdCommerce (Commerce.cpp)
     if (driving_ && driving_->command(sim, cmd)) return;   // kCmdDirectControlEnter (Driving.cpp)
-    if (arsenal_ && arsenal_->command(sim, cmd)) return;   // kCmdDirectControlWeapon (Arsenal.cpp)
+    if (arsenalCommand(sim, cmd)) return;   // kCmdDirectControlWeapon (Arsenal.cpp)
     const bool queue = cmd.flags & kCmdQueue;
     if (cmd.type >= kCmdStance || mechOn(sim) || (cmd.type == kCmdRally && (cmd.flags & kCmdQueue))) { if (applyMechCommand(sim, cmd)) return; }   // agent-mech
     if (cmd.type >= kCmdDig && cmd.type <= kCmdPlayerAbility) { applyDungeonCommand(sim, cmd); return; }
@@ -1647,7 +1655,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
                 }
                 if (towner == cmd.player && !t.builds.empty()) {
                     if (w.has<Construction>(tg)) { o.type = OrderType::Build; o.param = -1; issue(sim, e, o, queue); break; }
-                    if ((tt.structure || (fieldOps_ && fieldOps_->repairsUnits())) && w.get<Unit>(tg).hp < tt.maxHp) { o.type = OrderType::Repair; issue(sim, e, o, queue); break; }
+                    if ((tt.structure || (fieldOpsRules(sim.world()) && fieldOpsRules(sim.world())->repairUnits)) && w.get<Unit>(tg).hp < tt.maxHp) { o.type = OrderType::Repair; issue(sim, e, o, queue); break; }
                 }
             } else {
                 // right click on a resource field
@@ -1827,7 +1835,7 @@ void GameCore::freezeOutcome(Simulation& sim) {
 
 int GameCore::liveResult(Simulation& sim) {
     auto* gs = sim.world().resource<GameState>();
-    if (gs && gs->winnerTeam < 0 && raid_ && raid_->active()) return 0;   // extraction raids end the match themselves
+    if (gs && gs->winnerTeam < 0 && raidActive(sim.world())) return 0;   // extraction raids end the match themselves
     if (gs && gs->winnerTeam >= 0) return gs->winnerTeam == 0 ? -1 : gs->winnerTeam;
     if (gs && gs->victory.mode == VictoryMode::Survive) return 0; // decided by sysVictory
     int team = 0;
@@ -1986,7 +1994,7 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
         h.u32(uint32_t(s.hit.size())); for (auto hit : s.hit) h.u64(hit.packed());
     });
     h.section("game.raid");
-    if (raid_ && raid_->active()) raid_->hash(sim, h);   // extraction raids only
+    if (raidActive(sim.world())) hashRaid(sim, h);   // extraction raids only
     h.section("game.fields");
     if (fields_ && fields_->active()) fields_->hash(sim, h);   // games with grid fields only (per-chunk cached hashes)
     h.section("game.directControl");
@@ -2000,15 +2008,15 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     h.section("game.driving");
     if (driving_ && driving_->active()) driving_->hash(sim, h);   // games with rules "driving" only
     h.section("game.commerce");
-    if (commerce_ && commerce_->active()) commerce_->hash(sim, h);   // games with rules "commerce" only
+    hashCommerce(sim, h);   // games with rules "commerce" only
     h.section("game.career");
-    if (career_ && career_->active()) career_->hash(sim, h);         // games with rules "careers" only
+    hashCareers(sim, h);         // games with rules "careers" only
     h.section("game.prompts");
     hashPrompts(sim, h);      // games with rules "prompts" only
     h.section("game.fieldOps");
-    if (fieldOps_ && fieldOps_->active()) fieldOps_->hash(sim, h);   // games with field operations only
+    hashFieldOps(sim, h);   // games with field operations only
     h.section("game.arsenal");
-    if (arsenal_ && arsenal_->active()) arsenal_->hash(sim, h, layout != 0);   // games with rules "arsenal" only
+    hashArsenal(sim, h, layout != 0);   // games with rules "arsenal" only
     h.section("game.traffic");
     if (traffic_ && traffic_->active()) traffic_->hash(sim, h);   // games with rules "traffic" only
 }

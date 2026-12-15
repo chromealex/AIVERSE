@@ -406,3 +406,33 @@ Use free functions from `engine/game/Sensors.h`: `setupSensors`, `sensorRules(wo
 `engine/game/Prompts.h` over the existing prompt store resource: `setupPrompts`, `promptStore`, `promptCommand`,
 `hashPrompts`, `ioPrompts`, `promptOf`, `promptPicks`, `showPrompt`, `closePrompt`. Save layout and hash are unchanged.
 GameHost virtual count 39 → 37.
+
+## ECS-only migration E3.2: careers leave GameCore (2026-12-15)
+The `Career` subsystem object (GameCore `career_`, `GameHost::career()` virtual) is gone. The rules are the resource
+`CareerRules` (set with `CareerStore` only when the rules have "careers"); progress stays `SideCareer` on the seats.
+Free functions in `engine/game/Career.h`: `parseCareers`, `setupCareers`, `careerRules(world)` (null: no careers),
+`careerCommand`, `hashCareers`, `ioCareers`, `careerIndex`, `careerProgress`, `careerRank`, `careerHasPerk`,
+`careerJoin`, `careerLeave`, `careerAdd`, `careerSave`, `careerLoad`, `careerClear`. Save layout and hash unchanged.
+GameHost virtual count 37 → 36.
+
+## ECS-only migration E3.3: commerce leaves GameCore (2026-12-15)
+The `Commerce` subsystem object (GameCore `commerce_`, `GameHost::commerce()` virtual) is gone. The rules are the
+resource `CommerceRules` (set with `CommerceStore` only when the rules have "commerce"). Free functions in
+`engine/game/Commerce.h`: `parseCommerce`, `setupCommerce`, `commerceRules(world)` (null: no commerce),
+`commerceStore`, `commerceCommand`, `tickCommerce` (the "commerce" system), `hashCommerce`, `ioCommerce`, and the
+`commerce*` queries / actions. Functions that pay money, spawn a car or ask the hero / arsenal take the `GameHost`
+(`commerceRefusal`, `commerceAct`, `commerceFine`, `commerceSellOut`, `commerceVisit`) until those subsystems leave
+GameCore too. Save layout and hash unchanged. GameHost virtual count 36 → 35.
+
+## ECS-only migration E3.4: arsenal, field operations and raids leave GameCore (2026-12-15)
+The `Arsenal`, `FieldOps` and `Raid` subsystem objects and their `GameHost` virtuals are gone (35 → 32).
+- Arsenal: resource `ArsenalRules` (now also holds the derived `preciseCadence`), functions `setupArsenal`,
+  `arsenalRules`, `arsenalStore`, `arsenalHand`, `arsenalIsCrate`, `arsenalCommand`, `tickArsenal`, `hashArsenal`,
+  `ioArsenal`, `arsenalNeutralKill`.
+- Field operations: the former members are the resource `FieldOpsRules` (present only when a repair / reclaim /
+  selfDestruct / ambient / type block is used); functions `setupFieldOps`, `fieldOpsRules`, `fieldOpsDef`,
+  `fieldOpsCommand`, `tickFieldOps`, `fieldOpsEconomy`, `fieldOpsAssistMult`, `fieldOpsCastReady`, `fieldOpsOnCast`,
+  `fieldOpsRunReclaim`, `fieldOpsStockpile`, `fieldOpsSelfDestructAt`, `fieldOpsWind`.
+- Raid: resource `RaidRules` is set at setup even without the "raid" block (raider queries use it); `raidActive(w)`
+  says whether raids run. Functions `setupRaid`, `tickRaid`, `raidCommand`, `isRaider`, `raidersOf`, `raid*`.
+Functions that pay, damage, spawn or ask other GameCore subsystems take the `GameHost`. Save layout and hash unchanged.
