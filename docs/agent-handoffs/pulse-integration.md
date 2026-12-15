@@ -116,3 +116,30 @@ several kinds of work and waits, and may overlap GPU execution. No specific bott
 Missing or inconsistent body measurements remain unknown. Next integrate Studio and check the new
 read-only ABBA tool. The first Studio session fixture failed to initialize with no unit types. A minimum
 valid rules document is being checked. No platform matrix, CI or merged-tree gate.
+
+### Studio and read-only reports · 2026-12-15
+
+Integrated 9bb3f847e9 and 1d204c6dc2 through 12046e2b4f. See docs/agent-handoffs/pulse-studio.md.
+Integration 275ac80514e9aa669de6bee9ad01ab6b7e5e2847 on feature/aiv20261215_pulse, base 55040a191a.
+Paths CMakeLists.txt, apps/studio-native/{CMakeLists.txt,StudioTools.h,StudioSession.cpp,tests/StudioSessionTests.cpp},
+apps/editor/core/PulseOps.h, tools/pulse/query.py, tools/mcp/audit_registry.py, tests/pulse/pipeline.py,
+docs/features/pulse.json, docs/{,ru/}pulse.md, site/docs.json, skills/verification/aiverse-pulse/SKILL.md,
+docs/devlog/{entries/2026-12-15-agents-pulse-studio.json,media/2026-12-15-agents-pulse-studio/{01,02}.png,
+live/entries/2026-12-15.json,live/site.json}. No game save or input changes. Added read-only report
+projection with recomputed deltas, no path arguments and no remote execution of a client.
+Native session checks the active project, rejects path injection and verifies a real capture without edits.
+
+Mac arm64 Release, tools/client/tests/Studio HTML5 ON, web build OFF, CMake aiverse_studio_session_tests,
+aiversemcp and aiverse_pulse_{recorder,client,route}_test. Replaced the empty rules fixture after its first
+failure. Rebuilt and ran aiverse_studio_session_tests --pulse "$SOURCE" with AIVERSE_PULSE_TEST_CAPTURE=1,
+AIVERSE_PYTHON and absolute AIVERSE_PULSE_CAPTURE set to the earlier 361-frame flight. PASS. Same environment
+for ctest --test-dir "$BUILD_ROOT/mac" --output-on-failure --no-tests=error -R '^pulse_', 8/8 on 275ac80514.
+Debug bash ./run-tests.sh --no-build --build-dir "$BUILD_ROOT/focused" --filter '^pulse_' 6/6.
+python3 -B tools/mcp/audit_registry.py "$BUILD_ROOT/mac/aiversemcp" --engine . --feature-manifest docs/features/pulse.json
+found all six PULSE operations among 705. Pipeline with MCP passed 3 tests. Skills catalog check, strict skill
+audit, tests/skills/catalog_test.py, layers, README, check_feature.py, audit_compliance.py --base 55040a191a
+--allow-partial and staged diff checks passed. The Studio images use Chromium and recorded query responses,
+not a native window capture. python3.12 -B tools/site/build.py feed and check passed (284 entries, 0 errors).
+First local build refused the pinned xr-room data from stale origin/gh-pages at 9ff0bf729e. Fetched the
+published revision 66d15c675e corresponding to 55040a191a. Next verify the rebuilt pages, final web assets
+and real ABBA client trials. No main merge, CI, merged-tree Mac quick gate or release.
