@@ -1,7 +1,8 @@
 // Project migration to the current API major (build/project-migrate-5, docs/api-versioning.md#project-migration).
 // One library behind `aiversebuild --migrate`, the MCP operation project_migrate and the Studio wizard: a plan
 // (what would change, file by file) and the same steps applied. Steps only rewrite what they own, as text, so
-// comments and formatting of the user's files survive; the project file (<Title>.aiverse / .rtsproj) gets
+// comments and formatting of the user's files survive. This includes nested actor rules and CMake link
+// declarations. The project file (<Title>.aiverse / .rtsproj) gets
 // "format": 5 and the engine version last. A dry run writes nothing.
 #pragma once
 #include <filesystem>

@@ -68,11 +68,31 @@ Studio reloads the project on success. Use a project copy for installed template
 
 | Step | What it changes |
 |---|---|
-| `map-royale` | top-level map key `"royale"` -> `"lastStanding"` (actor last-standing mode) |
-| `native-target` | CMake target `aiverse_fps` -> `aiverse_actor` in the project's `CMakeLists.txt` / `*.cmake` |
+| `map-royale` | top-level map or rules key `"royale"` → `"lastStanding"` |
+| `actor-royale` | rules block `actor.royale` → `actor.lastStanding` |
+| `actor-mode` | value `battleRoyale` → `lastStanding` in `actor.mode` |
+| `native-target` | retired CMake link names and package IDs in `CMakeLists.txt` and `*.cmake`, listed below |
 | `project-file` | project file `"format"` -> 5 and `"engine"` -> the engine version; creates `<name>.aiverse` when missing |
 
-Steps edit files as text, so comments and formatting stay; build outputs (`Builds/`, `build/`), hidden folders and
+If a project already carries format 5 from an earlier development build, rerun
+`aiversebuild --project <dir> --migrate --dry-run` to check for additional renames.
+Generate another preview after resolving conflicting map or rules keys, including
+a block defined both at the top level and under `actor`.
+
+| Previous link name | Current link name |
+|---|---|
+| `aiverse_fps` | `aiverse_actor` |
+| `AIVERSE::fps` | `AIVERSE::actor` |
+| `aiverse_fps_bots` | `aiverse_combatant_bots` |
+| `AIVERSE::fps_bots` | `AIVERSE::combatant_bots` |
+| `AIVERSE::lib_battle_royale` | `AIVERSE::lib_last_standing` |
+| `battle-royale` in `aiverse_native_use_libraries` | `last-standing` |
+
+The planner recognizes direct link declarations, literal target lists and generator expression
+payloads. Check computed names and custom CMake helpers manually. Bracket literals and comments
+are preserved.
+
+Steps edit files as text, so comments and formatting stay. Build outputs (`Builds/`, `build/`), hidden folders and
 `node_modules` are never touched. A conflict (for example both `"royale"` and `"lastStanding"` in one map) is
 reported as an error and nothing is written. The report also lists notices: 4.x saves and replays do not load in
 5.0. Later 5.0 stages add their own steps here (renamed rules and input contexts) as they remove the old names.

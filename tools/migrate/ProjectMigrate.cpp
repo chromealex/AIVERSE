@@ -8,6 +8,7 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <string_view>
 #include <system_error>
 
 namespace fs = std::filesystem;
@@ -156,7 +157,11 @@ bool renameTopLevelKey(std::string& text, const std::string& from, const std::st
                 const size_t after = skipBlank(text, end);
                 if (after < text.size() && text[after] == ':') {
                     const std::string key = text.substr(i + 1, end - i - 2);
-                    if (key == from && fromAt == std::string::npos) fromAt = i;
+                    if (key == from && fromAt != std::string::npos) {
+                        if (err) *err = "duplicate legacy key " + from;
+                        return false;
+                    }
+                    if (key == from) fromAt = i;
                     if (key == to) hasTo = true;
                 }
             }
@@ -197,6 +202,145 @@ int replaceIdentifier(std::string& text, const std::string& from, const std::str
     }
     return n;
 }
+
+namespace {
+struct LinkName { const char* oldName; const char* current; };
+constexpr LinkName links[] = {
+    {"aiverse_fps", "aiverse_actor"},
+    {"AIVERSE::fps", "AIVERSE::actor"},
+    {"aiverse_fps_bots", "aiverse_combatant_bots"},
+    {"AIVERSE::fps_bots", "AIVERSE::combatant_bots"},
+    {"AIVERSE::lib_battle_royale", "AIVERSE::lib_last_standing"},
+    {"battle-royale", "last-standing"}
+};
+
+// CMake bracket comments and bracket literals can contain quotes, parentheses
+// and several lines. Never treat their examples or prose as build commands.
+size_t bracketEnd(const std::string& text, size_t at) {
+    if (at >= text.size() || text[at] != '[') return at;
+    size_t i = at + 1;
+    while (i < text.size() && text[i] == '=') ++i;
+    if (i == text.size() || text[i] != '[') return at;
+    const auto end = text.find("]" + std::string(i-at-1, '=') + "]", i+1);
+    return end == std::string::npos ? text.size() : end + i - at + 1;
+}
+
+void migrateLinks(std::string& text, const std::string& file, MigrationReport& rep) {
+    int count[std::size(links)]{};
+    std::string command;
+    size_t depth = 0;
+    bool quoted = false;
+    for (size_t i = 0; i < text.size();) {
+        const char ch = text[i];
+        if (ch == '\\') { i += 2; continue; }
+        if (ch == '"') { quoted = !quoted; ++i; continue; }
+        if (!quoted && ch == '#') {
+            const size_t end = bracketEnd(text, i+1);
+            i = end == i+1 ? text.find('\n', i) : end;
+            continue;
+        }
+        if (!quoted && ch == '[') {
+            const size_t end = bracketEnd(text, i);
+            if (end != i) { i = end; continue; }
+        }
+        if (!quoted && ch == '(') { ++depth; ++i; continue; }
+        if (!quoted && ch == ')') { if (depth && !--depth) command.clear(); ++i; continue; }
+        if (!depth) {
+            if (!(std::isalpha(static_cast<unsigned char>(ch)) || ch == '_')) { ++i; continue; }
+            const auto begin = i++;
+            while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) || text[i] == '_')) ++i;
+            command = text.substr(begin, i-begin);
+            std::transform(command.begin(), command.end(), command.begin(), [](unsigned char c){ return char(std::tolower(c)); });
+            continue;
+        }
+        if (command != "target_link_libraries" && command != "aiverse_native_module" &&
+            command != "aiverse_native_use_libraries" && command != "link_libraries" &&
+            command != "set" && command != "list" && command != "if" && command != "elseif") {
+            ++i;
+            continue;
+        }
+        auto delimiter = [](char c) {
+            return std::isspace(static_cast<unsigned char>(c)) || c == '(' || c == ')' || c == '"' ||
+                   c == ';' || c == ',' || c == '>';
+        };
+        // Include generator-expression payloads, but never suffixes of other namespaces.
+        if (i && !delimiter(text[i-1]) && !(text[i-1] == ':' && i > 1 && text[i-2] != ':')) { ++i; continue; }
+        bool replaced = false;
+        for (size_t k = 0; k < std::size(links); ++k) {
+            const auto [oldName, current] = links[k];
+            if (std::string_view(oldName) == "battle-royale" && command != "aiverse_native_use_libraries") continue;
+            const size_t n = std::char_traits<char>::length(oldName);
+            if (text.compare(i, n, oldName) || (i+n < text.size() && !delimiter(text[i+n]))) continue;
+            text.replace(i, n, current);
+            i += std::char_traits<char>::length(current);
+            ++count[k];
+            replaced = true;
+            break;
+        }
+        if (!replaced) ++i;
+    }
+    for (size_t k = 0; k < std::size(links); ++k)
+        if (count[k]) rep.changes.push_back({"native-target", file,
+            std::string("CMake: ") + links[k].oldName + " -> " + links[k].current + " (" + std::to_string(count[k]) + "x)"});
+}
+
+// Find a direct member without rewriting unrelated object levels, strings or comments.
+size_t memberValue(const std::string& text, const std::string& name) {
+    int depth = 0;
+    for (size_t i = skipBlank(text, 0); i < text.size(); i = skipBlank(text, i)) {
+        const char c = text[i];
+        if (c == '"') {
+            const size_t end = stringEnd(text, i);
+            if (depth == 1 && text.compare(i, end-i, "\"" + name + "\"") == 0) {
+                const size_t colon = skipBlank(text, end);
+                if (colon < text.size() && text[colon] == ':') return skipBlank(text, colon+1);
+            }
+            i = end;
+            continue;
+        }
+        if (c == '[' || c == '{') ++depth;
+        if (c == ']' || c == '}') --depth;
+        ++i;
+    }
+    return std::string::npos;
+}
+
+void migrateActor(std::string& text, const std::string& file, MigrationReport& rep) {
+    const auto at = memberValue(text, "actor");
+    if (at == std::string::npos || at >= text.size() || text[at] != '{') return;
+    size_t end = at;
+    int depth = 0;
+    do {
+        if (text[end] == '"') end = stringEnd(text, end);
+        else {
+            if (text[end] == '{') ++depth;
+            if (text[end] == '}') --depth;
+            ++end;
+        }
+        if (!depth) break;
+        end = skipBlank(text, end);
+    } while (end < text.size());
+    if (depth) { rep.errors.push_back(file + ": unterminated actor block"); return; }
+    std::string actor = text.substr(at, end-at);
+    const bool old = memberValue(actor, "royale") != std::string::npos;
+    const bool current = memberValue(actor, "lastStanding") != std::string::npos;
+    if ((old || current) && memberValue(text, "lastStanding") != std::string::npos) {
+        rep.errors.push_back(file + ": keep lastStanding at the top level or inside actor, not both");
+        return;
+    }
+    std::string error;
+    if (renameTopLevelKey(actor, "royale", "lastStanding", &error))
+        rep.changes.push_back({"actor-royale", file, "actor.royale -> actor.lastStanding"});
+    else if (!error.empty()) rep.errors.push_back(file + ": actor: " + error);
+    const auto mode = memberValue(actor, "mode");
+    constexpr std::string_view legacy = "\"battleRoyale\"";
+    if (mode != std::string::npos && actor.compare(mode, legacy.size(), legacy) == 0) {
+        actor.replace(mode, legacy.size(), "\"lastStanding\"");
+        rep.changes.push_back({"actor-mode", file, "actor.mode: battleRoyale -> lastStanding"});
+    }
+    text.replace(at, end-at, actor);
+}
+} // namespace
 
 Json MigrationReport::toJson() const {
     Json r = Json::object();
@@ -266,7 +410,11 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
             continue;
         }
         if (json && !topDownSeen && text.find("\"topDown\"") != std::string::npos) topDownSeen = true;
-        if (text.find(json ? "\"royale\"" : "aiverse_fps") == std::string::npos) continue;
+        if (json && text.find("\"royale\"") == std::string::npos &&
+            text.find("\"battleRoyale\"") == std::string::npos) continue;
+        if (!json && std::none_of(std::begin(links), std::end(links), [&](const LinkName& link){
+                return text.find(link.oldName) != std::string::npos;
+            })) continue;
         originals.emplace(p, text);
         auto& next = edits.emplace(p, std::move(text)).first->second;
         if (json) {
@@ -275,9 +423,9 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
                 rep.changes.push_back({"map-royale", rel(root, p), "key \"royale\" -> \"lastStanding\" (actor last-standing mode)"});
             else if (!err.empty())
                 rep.errors.push_back(rel(root, p) + ": " + err);
-        } else if (const int n = replaceIdentifier(next, "aiverse_fps", "aiverse_actor")) {
-            rep.changes.push_back({"native-target", rel(root, p),
-                                   "CMake target aiverse_fps -> aiverse_actor (" + std::to_string(n) + "x)"});
+            migrateActor(next, rel(root, p), rep);
+        } else {
+            migrateLinks(next, rel(root, p), rep);
         }
     }
 

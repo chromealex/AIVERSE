@@ -89,7 +89,8 @@ def run(args, work, stack):
     file = project / 'Harbor.aiverse'
     file.write_text('{"name":"Harbor","format":1,"manifest":"game.json"}')
     cmake = project / 'CMakeLists.txt'
-    cmake.write_text('target_link_libraries(harbor aiverse_fps)')
+    original_links = 'target_link_libraries(harbor aiverse_fps AIVERSE::fps_bots AIVERSE::lib_battle_royale)'
+    cmake.write_text(original_links)
     conflict = project / 'district.json'
     package(plugins, 'reviewer', 'trusted', '5.0')
     package(plugins, 'legacy', 'trusted', None)
@@ -178,7 +179,7 @@ def run(args, work, stack):
         until(lambda: controls()['checkbox'], 'reopen from Project panel')
 
     preview = call('project_migrate')
-    assert preview['dryRun'] and not preview['applied'] and len(preview['changes']) == 2
+    assert preview['dryRun'] and not preview['applied'] and len(preview['changes']) == 4
     assert json.loads(file.read_text())['format'] == 1
     conflict.write_text('{"royale":{},"lastStanding":{}}')
     if args.studio:
@@ -192,7 +193,7 @@ def run(args, work, stack):
     else:
         failed = call('project_migrate', dryRun=False)
         assert failed['errors'] and not failed['applied']
-    assert 'aiverse_fps' in cmake.read_text() and json.loads(file.read_text())['format'] == 1
+    assert cmake.read_text() == original_links and json.loads(file.read_text())['format'] == 1
     conflict.unlink()
     if args.studio:
         controls('review')
@@ -207,7 +208,8 @@ def run(args, work, stack):
         until(lambda: call('project_migrate')['fromFormat'] == 5, 'project reopen')
     else:
         assert call('project_migrate', dryRun=False)['applied']
-    assert 'aiverse_actor' in cmake.read_text() and json.loads(file.read_text())['format'] == 5
+    assert json.loads(file.read_text())['format'] == 5
+    assert cmake.read_text() == 'target_link_libraries(harbor aiverse_actor AIVERSE::combatant_bots AIVERSE::lib_last_standing)'
     assert call('project_migrate')['changes'] == []
     print('PASS migration preview, conflict without writes, confirmed update and idempotence')
 

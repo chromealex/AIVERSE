@@ -7,8 +7,9 @@
 | Change | What to do | Automatic | Stage |
 |---|---|---|---|
 | Project file `"format"` is the API major: 5 (was 1) | run `aiversebuild --migrate` (or MCP `project_migrate`) | yes | P0 |
-| Map key `"royale"` (legacy name of the actor last-standing mode) goes away | rename to `"lastStanding"` | yes | P0 (key removed in `legacy-removal-5`) |
-| CMake alias `aiverse_fps` goes away | link `aiverse_actor` | yes | P0 (alias removed in `legacy-removal-5`) |
+| Old map or rules block `royale`, nested `actor.royale` and `actor.mode` value `battleRoyale` | use `lastStanding` | yes | Migration available. Runtime alias removal still pending. |
+| Removed CMake aliases `aiverse_fps`, `AIVERSE::fps`, `AIVERSE::fps_bots`, `AIVERSE::lib_battle_royale` | use the [current target names](api-versioning.md#project-migration) | yes for literal links | L1 |
+| Removed Vulkan pass overrides `AIVERSE_VK_DEPS` and `AIVERSE_VK_DEPTH_STORE` | remove overrides from launch scripts. Passes keep wide dependencies and depth write-back. | no | L1 |
 | MCP `serverInfo.version` is the engine version (was a fixed `0.2.0`); `serverInfo.apiVersion` added | read `apiVersion` for compatibility checks | — | P0 |
 | 4.x saves and replays do not load | finish or drop them before switching; no converter | no | E1-E9 (save version owned by the ECS migration) |
 | Native modules and Lua work through components and world queries (API v2) | port modules by the 5.0 migration guide | partly | E4 (`ecs/native-lua-api-v2`) |

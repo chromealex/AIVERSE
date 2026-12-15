@@ -121,6 +121,63 @@ int main() {
     CHECK(!migrate::migrateProject(root, true, "5.0.0").errors.empty());
     CHECK(!migrate::migrateProject(root / "maps", true, "5.0.0").errors.empty());
 
+    // CMake aliases, the package ID and nested rules share the same review.
+    const auto aliases = root / "legacy-aliases";
+    put(aliases / "game.json", R"({"name":"Harbor","rules":"rules.json"})");
+    put(aliases / "Harbor.aiverse", R"({"format":1})");
+    const auto rules = aliases / "rules.json";
+    const auto cmake = aliases / "links.cmake";
+    const std::string source = R"json({
+  "actor": { // nested mode only
+    "mode" : "battleRoyale", /* } */
+    "royale": {"label":"royale","other":{"mode":"battleRoyale"}}
+  },
+  "mode": "battleRoyale"
+})json";
+    const std::string target = R"json({
+  "actor": { // nested mode only
+    "mode" : "lastStanding", /* } */
+    "lastStanding": {"label":"royale","other":{"mode":"battleRoyale"}}
+  },
+  "mode": "battleRoyale"
+})json";
+    put(rules, source);
+    const std::string links = R"cmake(# aiverse_fps
+#[=[target_link_libraries(x AIVERSE::fps)]=]
+message("aiverse_fps")
+SET(deps "AIVERSE::fps;AIVERSE::fps_bots")
+target_link_libraries(game PRIVATE aiverse_fps aiverse_fps_bots
+  $<LINK_ONLY:AIVERSE::lib_battle_royale> my_aiverse_fps aiverse_fps_extra
+  Vendor::aiverse_fps ./aiverse_fps/lib.a "assets/battle-royale")
+aiverse_native_use_libraries(game battle-royale)
+)cmake";
+    put(cmake, links);
+    auto plan = migrate::reviewProject(aliases, "5.0.0");
+    CHECK(plan.report.errors.empty() && plan.edits.size()==3 && plan.report.changes.size()==9);
+    CHECK(slurp(rules) == source && slurp(cmake) == links);
+    for (const char* conflict : {R"({"actor":{"royale":{},"lastStanding":{}}})",
+                                 R"({"royale":{},"actor":{"lastStanding":{}}})",
+                                 R"({"lastStanding":{},"actor":{"royale":{}}})",
+                                 R"({"actor":{"royale":{},"royale":{}}})"}) {
+        put(rules, conflict);
+        const auto rejected = migrate::migrateProject(aliases, false, "5.0.0");
+        CHECK(!rejected.errors.empty() && !rejected.applied && slurp(rules) == conflict);
+        CHECK(slurp(cmake) == links && migrate::projectFormat(aliases) == 4);
+    }
+    put(rules, source);
+    CHECK(migrate::migrateProject(aliases, false, "5.0.0").applied);
+    CHECK(slurp(rules) == target);
+    CHECK(slurp(cmake) == R"cmake(# aiverse_fps
+#[=[target_link_libraries(x AIVERSE::fps)]=]
+message("aiverse_fps")
+SET(deps "AIVERSE::actor;AIVERSE::combatant_bots")
+target_link_libraries(game PRIVATE aiverse_actor aiverse_combatant_bots
+  $<LINK_ONLY:AIVERSE::lib_last_standing> my_aiverse_fps aiverse_fps_extra
+  Vendor::aiverse_fps ./aiverse_fps/lib.a "assets/battle-royale")
+aiverse_native_use_libraries(game last-standing)
+)cmake");
+    CHECK(migrate::reviewProject(aliases, "5.0.0").edits.empty());
+
     // ---- a project without a project file gets one
     const fs::path bare = root / "bare";
     put(bare / "game.json", R"({"name": "Bare: Game"})");
