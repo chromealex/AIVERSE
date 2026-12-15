@@ -44,3 +44,10 @@
   .pulse-tile {font-size:var(--au-font-xs)}
   .pulse-key {font-size:var(--au-font-xs)}
 }
+
+.pulse-timeline {position:relative;display:flex;align-items:stretch;height:8rem;
+  margin:var(--au-space-1);background:var(--au-canvas)}
+.pulse-timeline .au-button {flex:1 0 0;min-width:9px;align-items:end;padding:0 1px;border:0;border-radius:0}
+.pulse-timeline .au-button[aria-pressed=true] {outline:2px solid var(--au-accent);background:var(--au-active)}
+.pulse-timeline .au-button > span {width:100%;min-height:1px;background:currentColor}
+.pulse-timeline i {pointer-events:none;position:absolute;inset-inline:0;border-bottom:1px dashed var(--au-text)}

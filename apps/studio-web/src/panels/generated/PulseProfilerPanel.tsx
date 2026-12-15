@@ -2,20 +2,18 @@ import {useEffect, useRef, useState} from 'react';
 import {ArrowRight, RefreshCw} from 'lucide-react';
 import {invoke, nativeConnected} from '../../bridge';
 import {tr, useLocale} from '../../locale';
-import type {StudioSnapshot, PulseOp, PulseSummary, PulseLocation, PulseMetrics, PulseComparison, PulseDetail} from '../../types';
+import type {StudioSnapshot, PulseOp, PulseSnapshotOp, PulseSummary, PulseLocation, PulseMetrics, PulseComparison, PulseDetail, PulseSurvey, PulseExperiment} from '../../types';
 import {StudioAlert, StudioBadge, StudioButton, StudioEmptyState, StudioField, StudioIconButton, StudioInput,
   StudioListRow, StudioPanel, StudioProgress, StudioSection, StudioSelect, StudioSkeleton, StudioTabs} from '../../ui';
-import {projectCells, frameId, readPulse} from '../pulse';
+import {projectCells, frameId, readPulse, readSnapshot, ms, delta, heat} from '../pulse';
+import {Timeline, Resources, FrameContext, Survey, Experiment} from '../PulseDiagnostics';
 import './PulseProfilerPanel.css';
 
-type Tab = 'map' | 'situations' | 'frame' | 'compare';
+type Source = 'capture' | 'survey' | 'experiment';
+type Tab = 'map' | 'situations' | 'timeline' | 'resources' | 'frame' | 'compare';
 type Text = (key:string)=>string;
-const ms = (value?:number|null) => value == null ? '—' : value.toFixed(2) + ' ms';
-const delta = (value:number|null) => value == null ? '—' : (value > 0 ? '+' : '') + ms(value);
 const location = (row:PulseLocation) => [row.region, row.cell?.join(', '),
   row.yawDeg == null ? null : row.yawDeg + '–' + (row.yawDeg + 45) + '°'].filter(Boolean).join(' · ');
-const heat = (peak:number, budget:number) => peak > 2 * budget ? 'danger' : peak > budget ? 'warning' : 'success';
-
 function Metrics({m,t}:{m:PulseMetrics;t:Text}) {
   return <dl className="pulse-stats">
     <div><dt>{t('Frames')}</dt><dd>{m.frames}</dd></div>
@@ -106,7 +104,10 @@ function FrameView({data,t}:{data:PulseSummary|PulseDetail;t:Text}) {
       {f.ctx.events?.map(e=><StudioBadge key={e}>{e}</StudioBadge>)}
     </div>
     <div className="pulse-columns">
-      <Timings title={t('Host scopes')} values={f.s} count={f.scopeCount}/>
+      <div className="au-stack">
+        <Timings title={t('Host scopes')} values={f.s} count={f.scopeCount}/>
+        <FrameContext ctx={f.ctx} t={t}/>
+      </div>
       <div className="au-stack">
         {f.gpu?.passCount ? <Timings title={t('GPU passes')} values={f.gpu.p} count={f.gpu.passCount}/>
           :<StudioSection title={t('GPU passes')}><small>{t('No GPU pass timings')}</small></StudioSection>}
@@ -152,13 +153,15 @@ function Comparison({data,t}:{data:PulseComparison;t:Text}) {
 function Profiler({project}:{project:string}) {
   const locale=useLocale(), t=(key:string)=>tr(locale,key);
   const connected=nativeConnected();
+  const [source,setSource]=useState<Source>('capture');
+  const [snapshot,setSnapshot]=useState<PulseSurvey|PulseExperiment>();
   const [fps,setFps]=useState(60), [size,setSize]=useState(8);
   const [data,setData]=useState<PulseSummary>(), [detail,setDetail]=useState<PulseDetail>(), [compare,setCompare]=useState<PulseComparison>();
   const [tab,setTab]=useState<Tab>('map'), [group,setGroup]=useState(0), [event,setEvent]=useState(0);
   const [id,setId]=useState(''), [pending,setPending]=useState(false), [error,setError]=useState('');
   const generation=useRef(0), panel=useRef<HTMLDivElement>(null);
 
-  async function load(op:PulseOp,frame?:number) {
+  async function load(op:PulseOp|PulseSnapshotOp,frame?:number) {
     if (!project || !connected) return;
     const token=++generation.current;
     setError(''); setPending(true);
@@ -166,17 +169,25 @@ function Profiler({project}:{project:string}) {
       setData(undefined); setDetail(undefined); setCompare(undefined); setTab('map'); setGroup(0); setEvent(0);
     }
     try {
+      if (op==='pulse_survey_report' || op==='pulse_experiment_report') {
+        setSnapshot(undefined);
+        const response=await invoke('studio.op',{expectedProject:project,op,params:{}});
+        if(token===generation.current)setSnapshot(readSnapshot(op,response.result));
+        return;
+      }
       const response=await invoke('studio.op',{expectedProject:project,op,params:{fps,cellSize:size,limit:20,...(frame==null?{}:{frame})}});
       if(token!==generation.current)return;
       const result=readPulse(op,response.result,op==='pulse_summary'?undefined:data?.captureSha256,frame);
       if(result.view==='summary'){ setData(result); setId(String(result.summary.worstFrame)); }
-      if(result.view==='frame'){ setDetail(result); setTab('frame'); panel.current?.closest('.au-panel__body')?.scrollTo(0,0); }
+      if(result.view==='frame'){ setSource('capture'); setDetail(result); setTab('frame'); panel.current?.closest('.au-panel__body')?.scrollTo(0,0); }
       if(result.view==='compare')setCompare(result);
     } catch (e) {
       if(token!==generation.current)return;
       if(e instanceof Error && e.message==='changed') {
         setData(undefined); setError('Capture changed. Reload the overview.');
-      } else setError(op==='pulse_compare'?'Check AIVERSE_PULSE_BASELINE and retry.':op==='pulse_frame'?
+      } else if (op==='pulse_survey_report') setError('Check AIVERSE_PULSE_SURVEY and reload the report.');
+      else if (op==='pulse_experiment_report') setError('Check AIVERSE_PULSE_EXPERIMENT and reload the report.');
+      else setError(op==='pulse_compare'?'Check AIVERSE_PULSE_BASELINE and retry.':op==='pulse_frame'?
         'Could not load this frame. Check the ID and reload.':'Set AIVERSE_PULSE_CAPTURE before launching Studio, then open a valid recording.');
     } finally { if(token===generation.current)setPending(false); }
   }
@@ -189,8 +200,19 @@ function Profiler({project}:{project:string}) {
   const selected=tab==='map'?data?.hotspots[group]:tab==='situations'?data?.situations[event]:undefined;
   const label=selected && ('cell' in selected ? location(selected) : selected.events.join(' + '));
   const canRead=!!project && connected;
-  return <StudioPanel title="PULSE" className="pulse-profiler" subtitle={t('Local capture')+(data?' · '+data.captureSha256.slice(0,8):'')}
+  const capture=source==='capture', digest=capture?data?.captureSha256:snapshot?.reportSha256;
+  const nav={t,pending,inspect};
+  function open(next:Source) {
+    setSource(next); setError('');
+    if (next==='capture') {
+      if (!data || capture)void load('pulse_summary');
+    } else void load(next==='survey'?'pulse_survey_report':'pulse_experiment_report');
+  }
+  const reload=t(capture?'Reload capture':'Reload report');
+  return <StudioPanel title="PULSE" className="pulse-profiler"
+    subtitle={t(capture?'Local capture':'Report snapshot')+(digest?' · '+digest.slice(0,8):'')}
     actions={<>
+      {capture && <>
       <StudioField label={t('Target FPS')} htmlFor="pulse-fps">
         <StudioSelect id="pulse-fps" disabled={!canRead || pending} value={fps} onChange={e=>setFps(Number(e.target.value))}>
           {[30,60,90,120,144,240].map(v=><option key={v}>{v}</option>)}
@@ -201,21 +223,28 @@ function Profiler({project}:{project:string}) {
           {[1,2,4,8,16,32,64,128].map(v=><option key={v}>{v}</option>)}
         </StudioSelect>
       </StudioField>
-      <StudioIconButton aria-label={t('Reload capture')} title={t('Reload capture')} icon={<RefreshCw size={15}/>} disabled={!canRead || pending} onClick={()=>void load('pulse_summary')}/>
+      </>}
+      <StudioIconButton aria-label={reload} title={reload} icon={<RefreshCw size={15}/>} disabled={!canRead || pending} onClick={()=>open(source)}/>
     </>}>
     <div ref={panel} className="au-stack">
       {!project?<StudioEmptyState title={t('Open a project')}/>:!connected?<StudioEmptyState title={t('Native Studio required')}/>:null}
-      {pending && <StudioSkeleton aria-label={t('Reading capture')}/>}
+      {canRead && <StudioTabs<Source> label={t('Data source')} selected={source} onChange={next=>{if(next!==source)open(next);}}
+        items={(['capture','survey','experiment'] as const).map((id,i)=>({
+          id,label:t(['Capture','Map survey','Experiment'][i]),disabled:pending
+        }))}/>}
+      {pending && <StudioSkeleton aria-label={t(capture?'Reading capture':'Reading report')}/>}
       {error && <StudioAlert tone="danger">{t(error)}</StudioAlert>}
-      {data && <>
+      {source==='survey' && snapshot?.view==='survey' && <Survey {...nav} data={snapshot} capture={data?.captureSha256}/>}
+      {source==='experiment' && snapshot?.view==='experiment' && <Experiment data={snapshot} t={t}/>}
+      {capture && data && <>
         <Metrics m={data.summary} t={t}/>
         <div className="pulse-pair">
           <StudioTabs<Tab> label="PULSE" selected={tab} onChange={next=>{
             setTab(next);setError('');
             if(next==='compare' && !compare)void load('pulse_compare');
             if(next==='frame' && !detail)inspect(data.summary.worstFrame);
-          }} items={(['map','situations','frame','compare'] as const).map((id,i)=>({
-            id,label:t(['Map','Situations','Frame','Compare'][i]),disabled:pending
+          }} items={(['map','situations','timeline','resources','frame','compare'] as const).map((id,i)=>({
+            id,label:t(['Map','Situations','Timeline','Resources','Frame','Compare'][i]),disabled:pending
           }))}/>
           <StudioButton size="sm" disabled={pending} onClick={()=>inspect(data.summary.worstFrame)}>
             {t('Worst frame')} #{data.summary.worstFrame}<ArrowRight size={13}/>
@@ -233,6 +262,8 @@ function Profiler({project}:{project:string}) {
         {selected && label && <StudioSection title={label} actions={<StudioButton variant="primary" size="sm" disabled={pending} onClick={()=>inspect(selected.worstFrame)}>{t('Inspect')} #{selected.worstFrame}<ArrowRight size={13}/></StudioButton>}>
           <Metrics m={selected} t={t}/>
         </StudioSection>}
+        {tab==='timeline' && <Timeline {...nav} data={data}/>}
+        {tab==='resources' && <Resources {...nav} data={data}/>}
         {tab==='frame' && <>
           <div className="pulse-pair">
             <StudioInput aria-label={t('Frame ID')} value={id} inputMode="numeric" disabled={pending} onChange={e=>setId(e.target.value)}/>
