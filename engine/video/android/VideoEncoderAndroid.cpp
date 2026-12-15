@@ -17,6 +17,8 @@
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 
+#include <dlfcn.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -30,6 +32,16 @@ constexpr int64_t kDrainTimeoutUs = 20000;
 constexpr int32_t kBufferFlagKeyFrame = 1;
 constexpr int32_t kBufferFlagCodecConfig = 2;
 constexpr int32_t kBufferFlagEndOfStream = 4;
+
+// AMediaCodec_getInputFormat is API 28+; the APK's minSdk is lower, so look it up at run time.
+AMediaFormat* inputFormat(AMediaCodec* codec) {
+    using Fn = AMediaFormat* (*)(AMediaCodec*);
+    static const Fn fn = [] {
+        void* lib = dlopen("libmediandk.so", RTLD_NOW | RTLD_NOLOAD);
+        return lib ? reinterpret_cast<Fn>(dlsym(lib, "AMediaCodec_getInputFormat")) : Fn{};
+    }();
+    return fn && codec ? fn(codec) : nullptr;
+}
 
 int32_t formatInt(AMediaFormat* f, const char* key, int32_t fallback) {
     int32_t v = 0;
@@ -120,7 +132,7 @@ public:
         const bool ok = io_.start("video/avc", f);
         AMediaFormat_delete(f);
         if (!ok) return false;
-        if (AMediaFormat* in = AMediaCodec_getInputFormat(io_.get())) {   // API 28+; absent: packed
+        if (AMediaFormat* in = inputFormat(io_.get())) {   // API 28+; absent: packed
             stride_ = std::max(c.width, formatInt(in, "stride", c.width));
             slice_ = std::max(c.height, formatInt(in, "slice-height", c.height));
             AMediaFormat_delete(in);
