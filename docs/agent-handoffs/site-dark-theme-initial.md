@@ -28,3 +28,15 @@ using `ONLY=theme node tests/site_live_parity.mjs "$BUILD_ROOT/preview"` with ca
 Chromium. Adjusted search placeholder contrast and tablet navigation after inspection.
 CI and merged-tree Mac quick NOT RUN at this stage. Next include captures and run
 the full site suite against the rebuilt pages before integration.
+
+## 2026-12-15 documentation
+
+ec1089e3e051d67821bad52082a7c679d525233f adds docs/devlog/entries/2026-12-15-build-site-theme.json,
+the two corresponding Chromium captures in docs/devlog/media/2026-12-15-build-site-theme/
+and regenerated live JSON. Ran `python3 tools/site/build.py feed`, then
+`python3 tools/site/build.py check`, 288 entries, zero errors. Checked documentation at
+768, 900 and 1440 px, diary at 390 px and brand at 320 px. No public API or save impact.
+Base 545f42b407 had 202 roadmap policy errors, none added by the theme. User authorized
+those exact exceptions after a green Mac quick. New main 5d29655ded adds the pending
+engine-release-420 validation. Next reconcile the feed with the release, rebuild, run
+the local feature checks and the merged-tree Mac quick suite. CI and publication NOT RUN.
