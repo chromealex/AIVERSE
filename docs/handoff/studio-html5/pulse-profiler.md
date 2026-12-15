@@ -33,3 +33,8 @@ Branch codex/pulse-map-420, a38b3e14b01994d18fdd41a5d8a4587c97cecf86.
 The Map tab selects a measured peak over the current saved planar scene. Frame adds
 source group tabs for available host measurements. Existing captures still open with the grid.
 [Web checks and pending native validation](../../agent-handoffs/pulse-studio.md#scene-heat-map-and-scope-filters--500-development).
+
+## Manifest reader correction · 5.0.0 development
+
+Branch codex/pulse-map-420, 032d65c9dfcec2ae50054559aa4250a520b4034c.
+[Failed fixture, correction and retest](../../agent-handoffs/pulse-studio.md#project-manifest-reader-correction--500-development).

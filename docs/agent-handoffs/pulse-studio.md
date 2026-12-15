@@ -122,3 +122,13 @@ results from the older repeat recording showed the unverified capture grid in En
 Russian, five displayed cells and frame 228. The selected engine and map fingerprints
 are only present on fresh captures. Next run the native Studio test and verify the
 matching map and scope tabs with those captures. No main integration or release in this stage.
+
+## Project manifest reader correction · 5.0.0 development
+
+Branch codex/pulse-map-420, 032d65c9dfcec2ae50054559aa4250a520b4034c.
+The first aiverse_studio_session_tests --pulse run failed at the ready-plan fixture.
+PreviewMapReadScope intentionally limits reads to the maps directory.
+apps/studio-native/StudioPulseMap.h now reads only the fixed game.json manifest
+through the regular file project reader with a size, saved bytes and fingerprint
+comparison. Map reads retain their separate bounded scope. git diff --cached --check
+passed. Retest the native target after the integration build includes this correction.
