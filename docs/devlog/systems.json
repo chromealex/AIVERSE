@@ -7290,8 +7290,8 @@
           "target": "5.0.0",
           "title": "Перевод проектов 4.x на формат 5",
           "titleEn": "Migrating 4.x projects to format 5",
-          "text": "Команда aiversebuild migrate и мастер в Studio переводят проект 4.x в формат 5 и показывают отчёт об изменениях. Шаблоны, примеры и пакеты каталога переводятся тем же инструментом. Сохранения 4.x в 5.0 не загружаются.",
-          "textEn": "The aiversebuild migrate command and a Studio wizard convert a 4.x project to format 5 and report what changed. Templates, examples and catalog packages are converted by the same tool. 4.x saves do not load in 5.0.",
+          "text": "Команда aiversebuild --migrate переводит проект 4.x в формат 5. Мастер Studio покажет список изменений и запросит подтверждение перед записью. Шаблоны, примеры и пакеты каталога переводятся тем же инструментом. Сохранения 4.x в 5.0 не загружаются.",
+          "textEn": "The aiversebuild --migrate command upgrades a 4.x project to format 5. The Studio wizard will list the changes and request confirmation before writing. Templates, examples and catalog packages are converted by the same tool. 4.x saves do not load in 5.0.",
           "date": "2026-12-15"
         },
         {

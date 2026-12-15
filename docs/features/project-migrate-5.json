@@ -4,7 +4,6 @@
   "owner": "build",
   "changed_paths": [
     "engine/core/ApiVersion.h",
-    "tools/migrate",
     "tools/aiversebuild/main.cpp",
     "tools/mcp/main.cpp",
     "apps/editor/core/ProjectFile.h",
@@ -16,12 +15,29 @@
     "CMakeLists.txt",
     "docs/api-versioning.md",
     "docs/breaking-changes-5.0.md",
-    "skills/workflow/aiverse-release-build/SKILL.md"
+    "skills/workflow/aiverse-release-build/SKILL.md",
+    "tools/migrate/ProjectMigrate.cpp",
+    "tools/migrate/ProjectMigrate.h",
+    "apps/studio-native/StudioProjectMigration.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/StudioSession.h",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-web/src/App.tsx",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/src/components/ProjectMigration.tsx",
+    "apps/studio-web/src/components/ProjectMigration.css",
+    "apps/studio-web/src/projectMigration.ts",
+    "apps/studio-web/tests/projectMigration.test.mjs",
+    "apps/studio-web/package.json",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "docs/devlog/systems.json",
+    "docs/devlog/live/site.json",
+    "docs/agent-handoffs/project-migrate-5-studio.md"
   ],
   "traits": {
     "editable": false,
     "simulation": false,
-    "visible": false,
+    "visible": true,
     "runtime": false
   },
   "checks": {
@@ -63,7 +79,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Studio wizard (open a 4.x project -> offer migration with the dry-run report) is the next stage; Studio can already call project_migrate through its MCP bridge.",
+      "note": "Studio preview and confirmed migration on an unchanged, open legacy project. Native session and UI checks pending.",
       "evidence": []
     },
     "inspector": {
@@ -140,8 +156,8 @@
       ]
     },
     "publishing": {
-      "status": "not_applicable",
-      "note": "Not a visible feature; site roadmap items updated.",
+      "status": "not_run",
+      "note": "Native Studio dialog. macOS capture and devlog pending. No web game demo for a desktop file operation.",
       "evidence": []
     }
   },
