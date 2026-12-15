@@ -14,6 +14,9 @@
 #include "../CodecConfig.h"
 #include "../VideoCodecPlatform.h"
 
+#if __ANDROID_API__ < 28
+#include <dlfcn.h>
+#endif
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaFormat.h>
 
@@ -30,6 +33,18 @@ constexpr int64_t kDrainTimeoutUs = 20000;
 constexpr int32_t kBufferFlagKeyFrame = 1;
 constexpr int32_t kBufferFlagCodecConfig = 2;
 constexpr int32_t kBufferFlagEndOfStream = 4;
+
+// A lower minSdk must not introduce a hard reference to the API 28 symbol.
+// libmediandk is already linked for the encoder. Older devices use packed NV12.
+AMediaFormat* inputFormat(AMediaCodec* codec) {
+#if __ANDROID_API__ >= 28
+    return AMediaCodec_getInputFormat(codec);
+#else
+    using Query = AMediaFormat* (*)(AMediaCodec*);
+    static const auto query = reinterpret_cast<Query>(dlsym(RTLD_DEFAULT, "AMediaCodec_getInputFormat"));
+    return query ? query(codec) : nullptr;
+#endif
+}
 
 int32_t formatInt(AMediaFormat* f, const char* key, int32_t fallback) {
     int32_t v = 0;
@@ -120,7 +135,7 @@ public:
         const bool ok = io_.start("video/avc", f);
         AMediaFormat_delete(f);
         if (!ok) return false;
-        if (AMediaFormat* in = AMediaCodec_getInputFormat(io_.get())) {   // API 28+; absent: packed
+        if (AMediaFormat* in = inputFormat(io_.get())) {
             stride_ = std::max(c.width, formatInt(in, "stride", c.width));
             slice_ = std::max(c.height, formatInt(in, "slice-height", c.height));
             AMediaFormat_delete(in);
