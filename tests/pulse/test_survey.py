@@ -28,6 +28,9 @@ class Survey(unittest.TestCase):
         self.assertEqual(env["AIVERSE_SEED"], "1")
         self.assertEqual(env["AIVERSE_ADAPTIVE"], "off")
         self.assertNotIn("AIVERSE_PULSE_ROUTE", env)
+        self.assertNotIn("AIVERSE_PULSE_REPLAY_SHA256", env)
+        self.assertEqual(env["AIVERSE_PULSE_GPU"], "isolated" if self.opts.isolated_gl else "1")
+        self.assertEqual(command[8:], ["--gfx", "gl"] if self.opts.isolated_gl else [])
         capture = Path(env["AIVERSE_PULSE_CAPTURE"])
         reverse = capture.name == "lane-01.jsonl"
         with capture.open("x") as stream:
@@ -58,6 +61,22 @@ class Survey(unittest.TestCase):
         self.assertEqual(report["lanes"][0]["worstFrame"], 20)
         self.assertTrue((self.opts.out / "survey.json").is_file())
         data["lanes"][0]["p95Ms"] = float("nan")
+        with self.assertRaises(ValueError):
+            survey.snapshot(data)
+
+    def test_isolated_gl(self):
+        self.opts.isolated_gl = True
+        with patch.object(sys, "platform", "darwin"), self.assertRaises(ValueError):
+            survey.run(self.opts)
+        self.assertFalse(self.opts.out.exists())
+        with patch.object(sys, "platform", "win32"):
+            self.assertEqual(survey.requested_gpu(True), "isolated")
+        with patch.object(sys, "platform", "linux"), patch("survey.subprocess.run", side_effect=self.fake):
+            data = survey.run(self.opts)
+        self.assertEqual(data["gpuMode"], "isolated")
+        self.assertEqual(survey.snapshot(data)["gpuMode"], "isolated")
+        self.assertEqual(data["lanes"][0]["gpuSamples"], 0)
+        data["gpuMode"] = "other"
         with self.assertRaises(ValueError):
             survey.snapshot(data)
 

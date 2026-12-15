@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import regression
 import survey
 from analyze import _metrics
-from experiment import _capture, _check_match, _digest, client_environment
+from experiment import _capture, _check_match, _digest
 
 
 def parser():
@@ -106,6 +106,7 @@ def verdict(summary, runs):
 def run(args):
     if (bool(args.survey) == bool(args.bounds) or not args.device or not 1 <= args.timeout <= 3600):
         raise ValueError("choose a device, timeout and either survey or bounds")
+    mode = survey.requested_gpu(args.isolated_gl)
     clients = {"A": client_path(args.client), "B": client_path(args.candidate or args.client)}
     project = args.project.resolve(strict=True)
     game = project / "game.json"
@@ -123,8 +124,8 @@ def run(args):
     regression.validate(report)
     if (report["profileSha256"] != hashlib.sha256(args.device.encode()).hexdigest()
             or report["gameJsonSha256"] != _digest(game) or report["clientSha256"] != hashes["A"]
-            or report.get("replaySha256") != replay):
-        raise ValueError("device, game, baseline client or replay changed")
+            or report.get("replaySha256") != replay or survey.gpu_mode(report) != mode):
+        raise ValueError("device, GPU mode, game, baseline client or replay changed")
 
     source, lane, reference, index = source_lane(path, report, args.row, args.frame)
     target = reference[index]
@@ -135,7 +136,7 @@ def run(args):
     route = out / "route.jsonl"
     route_digest = save_route(route, reference)
     runs = []
-    env = client_environment(int(report["seed"]), 1800)
+    env = survey.environment(report, 1800)
     env["AIVERSE_PULSE_ROUTE"] = str(route)
     for i, variant in enumerate("ABBA", 1):
         command = survey.launch(clients[variant], project, report, args.replay)
@@ -169,7 +170,7 @@ def run(args):
     result = dict(schema=1, view="reproduction", summary=summary, runs=runs, pairs=pairs,
                   clientSha256=hashes["A"], candidateSha256=hashes["B"], routeSha256=lane["routeSha256"],
                   captureSha256=lane["captureSha256"], gameJsonSha256=report["gameJsonSha256"],
-                  profileSha256=report["profileSha256"], replaySha256=replay)
+                  profileSha256=report["profileSha256"], replaySha256=replay, gpuMode=mode)
     with (out / "reproduction.json").open("x", encoding="utf-8") as file:
         json.dump(result, file, allow_nan=False, indent=2)
         file.write("\n")

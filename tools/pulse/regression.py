@@ -8,7 +8,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from analyze import _unique
-from survey import snapshot
+from survey import gpu_mode, snapshot
 
 
 def document(path):
@@ -71,7 +71,7 @@ def validate(data):
 def compatible(base, other):
     if (any(base.get(k) != other.get(k) for k in
             ("profileSha256", "gameJsonSha256", "fps", "map", "size", "seed", "replaySha256"))
-            or len(base["lanes"]) != len(other["lanes"])):
+            or gpu_mode(base) != gpu_mode(other) or len(base["lanes"]) != len(other["lanes"])):
         raise ValueError("different device profile, project or capture settings")
     for a, b in zip(base["lanes"], other["lanes"]):
         if (any(a[k] != b[k] for k in ("row", "startX", "endX", "z", "frames", "routeSha256"))

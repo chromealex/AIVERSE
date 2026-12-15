@@ -89,6 +89,17 @@ class Baseline(unittest.TestCase):
         with self.assertRaises(ValueError):
             baseline.prepare(self.paths)
 
+    def test_isolated_reference(self):
+        for i, path in enumerate(self.paths):
+            data = json.loads(path.read_text())
+            data["gpuMode"] = "isolated"
+            path.write_text(json.dumps(data))
+            if i == 0:
+                with self.assertRaises(ValueError):
+                    baseline.prepare(self.paths)
+        result = baseline.prepare(self.paths)
+        self.assertEqual(result["status"], "review")
+
     def test_input_changed_after_review(self):
         original_review = baseline.review
 

@@ -19,6 +19,8 @@ def parser(*, require_bounds=True):
     cli.add_argument("--client", type=Path, required=True)
     cli.add_argument("--project", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--isolated-gl", action="store_true",
+                     help="reserve the GL timer for an isolated profiling launch on Linux or Windows")
     cli.add_argument("--replay", type=Path, help="trusted local .rpl or .avreplay match, overrides match seed")
     cli.add_argument("--bounds", nargs=4, type=float, metavar=("X0", "Z0", "X1", "Z1"), required=require_bounds)
     cli.add_argument("--rows", type=int, default=4)
@@ -62,10 +64,37 @@ def verified_replay(path):
     return _digest(path)
 
 
+def requested_gpu(isolated_gl):
+    if type(isolated_gl) is not bool or (isolated_gl and sys.platform not in ("linux", "win32")):
+        raise ValueError("isolated GL profiling requires Linux or Windows")
+    return "isolated" if isolated_gl else "1"
+
+
+def gpu_mode(data):
+    # Older surveys always used AIVERSE_PULSE_GPU=1. This records the
+    # requested mode only. Timing availability is reported by gpuSamples.
+    mode = data.get("gpuMode", "1")
+    if mode not in ("1", "isolated"):
+        raise ValueError("unknown GPU profiling mode")
+    return mode
+
+
+def environment(options, frames):
+    env = client_environment(int(options["seed"]), frames)
+    env["AIVERSE_PULSE_GPU"] = gpu_mode(options)
+    if "replaySha256" in options:
+        env["AIVERSE_PULSE_REPLAY_SHA256"] = options["replaySha256"]
+    return env
+
+
 def launch(client, project, options, replay):
     command = [str(client), "--project", str(project), "--map", str(options["map"]),
                "--spectate", "--size", options["size"]]
+    if gpu_mode(options) == "isolated":
+        command.extend(["--gfx", "gl"])
     if replay:
+        if replay.is_symlink():
+            raise ValueError("local replay became a symlink")
         command.extend(["--pulse-replay", str(replay.resolve(strict=True))])
     return command
 
@@ -109,6 +138,7 @@ def lane_metrics(samples, fps):
 
 # GPU-TWIN: exempt — bounded offline process orchestration and diagnostic I/O.
 def run(args):
+    mode = requested_gpu(args.isolated_gl)
     routes = list(flights(args))
     client, project = args.client.resolve(strict=True), args.project.resolve(strict=True)
     game = project / "game.json"
@@ -118,14 +148,14 @@ def run(args):
     out = args.out.absolute()
     out.mkdir(mode=0o700, exist_ok=False)
     ceiling = args.duration + 180
-    env = client_environment(args.seed, ceiling)
     replay = verified_replay(args.replay)
     report = {"schema": 1, "view": "survey", "fps": args.fps, "map": args.map, "size": args.size,
-              "seed": str(args.seed), "gameJsonSha256": _digest(game), "clientSha256": _digest(client),
+              "gpuMode": mode, "seed": str(args.seed), "gameJsonSha256": _digest(game), "clientSha256": _digest(client),
               "profileSha256": hashlib.sha256(args.device.encode()).hexdigest() if args.device else None,
               "lanes": []}
     if replay:
         report["replaySha256"] = replay
+    env = environment(report, ceiling)
     command = launch(client, project, report, args.replay)
     for row, (left, right, z, route) in enumerate(routes):
         path = out / f"lane-{row:02d}.jsonl"
@@ -180,7 +210,8 @@ def snapshot(data):
         lanes.append(lane)
     summary = {"rows": len(lanes), "frames": sum(r["frames"] for r in lanes),
                "overBudget": sum(r["overBudget"] for r in lanes), "fps": data["fps"]}
-    return {"schema": 1, "view": "survey", "snapshotOnly": True, "summary": summary, "lanes": lanes}
+    return {"schema": 1, "view": "survey", "snapshotOnly": True, "gpuMode": gpu_mode(data),
+            "summary": summary, "lanes": lanes}
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ def load_pair(paths, *, captures):
     for data in (a, b):
         regression.validate(data)
         if set(data).difference({"schema", "view", "fps", "map", "size", "seed", "gameJsonSha256",
-                                 "clientSha256", "profileSha256", "lanes", "replaySha256"}):
+                                 "clientSha256", "profileSha256", "lanes", "replaySha256", "gpuMode"}):
             raise ValueError("unexpected survey fields")
         if any("intervalsUs" not in lane for lane in data["lanes"]):
             raise ValueError("fresh per-frame surveys required")

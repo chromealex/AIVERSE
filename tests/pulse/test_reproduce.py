@@ -33,7 +33,14 @@ class Reproduction(unittest.TestCase):
         self.assertEqual((stdin, stdout, stderr), (subprocess.DEVNULL,) * 3)
         self.assertEqual(command[1:8], ["--project", str(self.root.resolve()), "--map", "0",
                                         "--spectate", "--size", "960x540"])
-        self.assertEqual(command[8:], ["--pulse-replay", str(self.opts.replay.resolve())] if self.opts.replay else [])
+        extra = ["--gfx", "gl"] if self.opts.isolated_gl else []
+        if self.opts.replay:
+            extra.extend(["--pulse-replay", str(self.opts.replay.resolve())])
+            self.assertEqual(env["AIVERSE_PULSE_REPLAY_SHA256"], reproduce._digest(self.opts.replay))
+        else:
+            self.assertNotIn("AIVERSE_PULSE_REPLAY_SHA256", env)
+        self.assertEqual(command[8:], extra)
+        self.assertEqual(env["AIVERSE_PULSE_GPU"], "isolated" if self.opts.isolated_gl else "1")
         path = Path(env["AIVERSE_PULSE_CAPTURE"])
         discovery = "AIVERSE_CAM_FLY" in env
         if not discovery:
@@ -58,6 +65,25 @@ class Reproduction(unittest.TestCase):
                         self.alter(f["ctx"])
                 print(json.dumps(f), file=stream)
         return subprocess.CompletedProcess(command, 0)
+
+    @patch.object(sys, "platform", "linux")
+    def test_explicit_gl_on_restart(self):
+        self.opts.isolated_gl = True
+        result = reproduce.run(self.opts)
+        self.assertEqual(result["gpuMode"], "isolated")
+        self.opts.survey = self.opts.out / "discovery/survey.json"
+        self.opts.bounds = None
+        self.opts.out = self.root / "no-gl"
+        self.opts.isolated_gl = False
+        with self.assertRaises(ValueError):
+            reproduce.run(self.opts)
+        self.assertEqual(len(self.order), 4)
+        legacy = json.loads(self.opts.survey.read_text())
+        legacy.pop("gpuMode")
+        self.opts.survey.write_text(json.dumps(legacy))
+        self.opts.out = self.root / "legacy"
+        self.order.clear()
+        self.assertEqual(reproduce.run(self.opts)["gpuMode"], "1")
 
     def test_build_comparison(self):
         other = self.root / "client 2.exe"

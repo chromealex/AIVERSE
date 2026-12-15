@@ -93,6 +93,18 @@ class Regression(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(report(), report(), ms=float("nan"))
 
+    def test_gpu_mode(self):
+        base, cand, again = series("a"), series("b"), series("c")
+        cand["gpuMode"] = "1"
+        self.assertEqual(compare(base, cand, repeat=again)["status"], "pass")
+        again["gpuMode"] = "isolated"
+        with self.assertRaises(ValueError):
+            compare(base, cand, repeat=again)
+        for mode in ("isolated", "unknown", 1, True, None):
+            cand["gpuMode"] = mode
+            with self.assertRaises(ValueError):
+                compare(base, cand)
+
     def test_missing_gpu(self):
         data = report()
         data["lanes"][0].update(gpuSamples=0, gpuP95Ms=None)
