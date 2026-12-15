@@ -121,3 +121,38 @@ passed all four tests with simulated child launches and real capture validation.
 Staged whitespace and privacy review clean. No actual callback cost measured by this
 agent. Next run the command above on the integrated Mac client and record status and
 spread in integration evidence. No main update or push.
+
+## One-command local diagnosis
+
+Stage `164791863d15d95d691e5a52631048b16da49dc9` adds `tools/pulse/diagnose.py`
+and `tests/pulse/test_diagnose.py`. Use the 5.0.0 integration analyzer with source
+diagnostics and owner-thread CPU timing. No changes to the shared analyzer.
+
+```sh
+python3 -I -B tools/pulse/diagnose.py --capture "$TRACE" --project "$PROJECT" --engine . --fps 60
+```
+
+Select `--frame N` to override the worst non-startup interval. The engine root is
+optional. Input is a single explicit regular file of up to 16 MiB and 32,768 lines.
+The JSON result identifies the captured bytes and reports location, events, scope and
+GPU measurements, resource activity and peer sample counts. stageIncreases and
+sourceIncreases rank positive changes from in-budget peers in the same camera bucket
+and document context. Missing labels have no inferred zero baseline. Intervals can
+overlap. Time outside the callback and time off the owner CPU are distinct observations.
+Neither identifies a wait reason. Source matches remain candidates.
+
+Source lookup runs only with a unique captured region and both document IDs.
+A canonical map.N selects the map entry of the chosen game's manifest. Check
+game.json and the project-owned map JSON under maps/ against their original FNV-1a
+fingerprints. Reject traversal and symlink components and check identities again
+after source lookup. Unknown, mixed or mismatched identities retain the local
+measurements but yield no source hints. These document IDs do not authenticate
+content or establish that a source revision, rule overlay or binary also matches.
+
+Mac, `python3 -I -B tests/pulse/test_diagnose.py -v` passed 5/5 on the configured
+build volume with the two current CLI scripts and a temporary copy of analyze.py
+from integration revision `9ac56300a5`. Cases cover worst-frame and explicit selection,
+source and wait growth, missing comparisons, project and map edits, mixed identities,
+unsafe files, entry limits and path-free output. Staged whitespace and privacy review
+clean. No game code was launched. Next run the CLI on a real integration recording
+and register the Python suite in CTest. No merge to main or publication.
