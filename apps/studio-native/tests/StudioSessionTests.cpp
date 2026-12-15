@@ -359,6 +359,65 @@ void projectHistoryContract(){
     AIVERSE_TEST_CHECK(session.workspace().project.rulesJson["types"]["tree"]["health"]["max"].integer()==200);
     removeFixtureRoot(root);
 }
+void projectMigrationContract() {
+    using namespace aiverse;
+    namespace fs = std::filesystem;
+    const auto root = fs::canonical(fs::temp_directory_path()) /
+        ("studio-migrate-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(root);
+    fixtureFile(root/"game.json") << R"({"name":"Fixture","module":"game","rules":"rules.json"})";
+    fixtureFile(root/"rules.json") << R"({"types":{"unit":{"health":{"max":100}}}})";
+    fixtureFile(root/"Fixture.aiverse") << R"({"name":"Fixture","format":1,"manifest":"game.json"})";
+    const auto cmake = root/"CMakeLists.txt";
+    fixtureFile(cmake) << "target_link_libraries(game aiverse_fps)";
+    studio::StudioSession session(root.string(), root.string());
+    Json params = Json::object();
+    auto call = [&](const char* method) {
+        Json req = Json::parse(R"({"id":1})");
+        req.set("method", Json::string(method));
+        req.set("params", params);
+        return session.dispatch(req);
+    };
+    const auto scope = [&] {
+        const auto project = call("studio.snapshot")["result"]["project"];
+        params.set("expectedProject", project["path"]);
+        params.set("expectedLifetime", project["migrationLifetime"]);
+    };
+    auto preview = [&] {
+        const auto report = call("studio.projectMigration")["result"];
+        AIVERSE_TEST_CHECK(report.getBool("dryRun") && report["changes"].size()==2);
+        params.set("ticket", report["ticket"]);
+    };
+    const auto apply = [&] { return call("studio.projectMigrationApply"); };
+    scope();
+    preview();
+    AIVERSE_TEST_CHECK(apply().has("error")); // no explicit confirmation
+    params.set("confirmed", Json::fromBool(true));
+    preview();
+    session.openProject(root.string());
+    AIVERSE_TEST_CHECK(apply().has("error")); // same path, different session lifetime
+    scope();
+    preview();
+    fixtureFile(cmake) << "# changed\n" << "target_link_libraries(game aiverse_fps)";
+    AIVERSE_TEST_CHECK(apply().has("error")); // same displayed summary, different file
+    AIVERSE_TEST_CHECK(migrate::projectFormat(root)==4);
+    fixtureFile(root/"both.json") << R"({"royale":{},"lastStanding":{}})";
+    const auto conflict = call("studio.projectMigration")["result"];
+    AIVERSE_TEST_CHECK(conflict["errors"].size() && !conflict.has("ticket"));
+    fs::remove(root/"both.json");
+    preview();
+    session.workspace().map.dirty = true;
+    AIVERSE_TEST_CHECK(apply().has("error"));
+    session.workspace().map.dirty = false;
+    preview();
+    AIVERSE_TEST_CHECK(apply()["result"].getBool("applied"));
+    AIVERSE_TEST_CHECK(migrate::projectFormat(root)==5);
+    AIVERSE_TEST_CHECK(editor::readProjectFileBytes(cmake)=="# changed\ntarget_link_libraries(game aiverse_actor)");
+    AIVERSE_TEST_CHECK(apply().has("error"));
+    AIVERSE_TEST_CHECK(!session.openProject(root.string())["project"].has("migrationLifetime"));
+    removeFixtureRoot(root);
+}
+
 void projectHistoryPersistenceContract(){
     using namespace aiverse;using namespace aiverse::editor;namespace fs=std::filesystem;
     const auto root=fs::canonical(fs::temp_directory_path())/("studio-persistent-history-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -3367,6 +3426,7 @@ static int runStudioSessionTests() {
     planetWorldProcessAuthoringWorkflow();
     authoredEntityWorkflow();
     entityWorkflow();
+    projectMigrationContract();
     regionOverviewContract();mapCompoundHistoryContract();mapHistoryPersistenceContract();projectFileEditContract();projectDocumentJournalContract();projectOwnerSaveContract();projectHistoryContract();projectHistoryPersistenceContract();projectHistoryBudgetContract();assetHistorySessionContract();modelFolderHistoryContract();agentScopedHistoryContract();projectFileRecoveryWorkflow();
     uiSpritesWorkflow();
     worldPersistenceWorkflow();
@@ -3392,6 +3452,11 @@ int main(int argc, char** argv) {
         }
         if(argc==3 && std::string(argv[1])=="--pulse"){
             pulseWorkflow(argv[2]);
+            return 0;
+        }
+        if(argc==2 && std::string(argv[1])=="--project-migration"){
+            projectMigrationContract();
+            std::cout << "Studio project migration PASS\n";
             return 0;
         }
         if(argc==2 && std::string(argv[1])=="--asset-history-scale"){

@@ -233,6 +233,7 @@ StudioSession::StudioSession(const std::string& engineRoot, const std::string& p
         if (!ws_.openGame(directory, &error)) throw std::runtime_error(error.empty() ? "Cannot open project" : error);
         // A project opened from the CLI follows the same content policy as
         // projects chosen through the native Open Project panel.
+        checkProjectFormat();
         (void)studioContentRoot(ws_.project.dir);
         loadAssetHistory();
         prepareProjectMaterials(ws_);
@@ -1287,6 +1288,8 @@ Json StudioSession::snapshot() const {
     Json project = Json::object();
     project.set("name", str(ws_.project.manifest.getStr("name", "No project opened")));
     project.set("path", str(ws_.project.dir));
+    if (!migrationLifetime_.empty() && migrationLifetime_ == std::to_string(ws_.projectLifetime()))
+        project.set("migrationLifetime", str(migrationLifetime_));
     project.set("actorSession",Json::fromBool(ws_.project.actorSession()));
     project.set("historyVersion",str(ws_.project.historyVersion()));
     project.set("assetHistoryVersion",str(assetHistoryVersion()));
@@ -1438,6 +1441,16 @@ Json StudioSession::saveMapAs(const std::string& path) {
     saveStudioDocuments(ws_,path,true);
     return snapshot();
 }
+void StudioSession::checkProjectFormat() {
+    // Check once at open, never scan a directory in a per-frame snapshot.
+    migrationLifetime_.clear();
+    std::error_code ec;
+    const auto templates = fs::weakly_canonical(ws_.gamesDir(), ec);
+    if (ec || ws_.project.file.empty() || ws_.project.dir.starts_with(templates.string())) return;
+    if (migrate::projectFormat(ws_.project.dir) < migrate::currentProjectFormat())
+        migrationLifetime_ = std::to_string(ws_.projectLifetime());
+}
+
 Json StudioSession::openProject(const std::string& path) {
     if(agentRun_.running())throw std::runtime_error("Stop the running agent before opening a project");
     pollMarkupAgentOutcome();
@@ -1448,6 +1461,7 @@ Json StudioSession::openProject(const std::string& path) {
     std::string error;
     if (!ws_.openGame(directory, &error))
         throw std::runtime_error(error.empty() ? "Unable to open project" : error);
+    checkProjectFormat();
     (void)studioContentRoot(ws_.project.dir);
     prepareProjectMaterials(ws_);
     ++graphDocumentEpoch_; // reopening the same project is a different document lifetime
@@ -5071,6 +5085,17 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             } catch(...) { throw; }
             batch.commit();
             reply.set("result",snapshot());
+        } else if (method == "studio.projectMigration" || method == "studio.projectMigrationApply") {
+            if (migrationLifetime_.empty() || migrationLifetime_ != std::to_string(ws_.projectLifetime()))
+                throw std::runtime_error("Open a legacy project copy before migrating.");
+            const bool apply = method == "studio.projectMigrationApply";
+            if (apply && (ws_.map.dirty || ws_.project.manifestDirty || ws_.project.rulesDirty))
+                throw std::runtime_error("Save the map and project changes, then preview again.");
+            if (apply && (agentRun_.running() || ws_.building() || collab_.active()))
+                throw std::runtime_error("Finish the build, hosted agent and collaboration session first.");
+            auto result = migration_.run(ws_.project.dir, migrationLifetime_, editor::engineVersion(), params, apply);
+            if (apply) migrationLifetime_.clear();
+            reply.set("result", std::move(result));
         } else if (method == "studio.project") {
             if (ws_.project.dir.empty()) throw std::runtime_error("Open a project first");
             Json state=Json::object(),maps=Json::array();

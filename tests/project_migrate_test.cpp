@@ -80,11 +80,24 @@ int main() {
     CHECK(sawMap && sawCmake && sawProject);
     CHECK(dry.notices.size() == 2);   // 4.x saves; rules topDown
     CHECK(slurp(root / "maps/arena.json") == arenaBefore && migrate::projectFormat(root) == 4);   // dry run wrote nothing
+    const auto reviewed = migrate::reviewProject(root, "5.0.0");
+    CHECK(reviewed.report.toJson().dump() == dry.toJson().dump());
+    CHECK(reviewed.edits.size() == 3);
+    for (const auto& edit : reviewed.edits)
+        CHECK(!edit.create && edit.before == slurp(edit.path) && edit.after != edit.before);
+    std::error_code linkError;
+    fs::create_symlink("arena.json", root / "maps/alias.json", linkError);
+    if (!linkError) { // Windows may lack the symlink privilege.
+        const auto linked = migrate::reviewProject(root, "5.0.0");
+        CHECK(!linked.report.errors.empty() && linked.edits.empty());
+        fs::remove(root / "maps/alias.json");
+    }
     const Json dj = dry.toJson();
     CHECK(dj.getStr("apiVersion") == "5.0" && dj["changes"].size() == 3 && !dj.getBool("applied"));
 
     migrate::MigrationReport done = migrate::migrateProject(root / "game.json", false, "5.0.0");
     CHECK(done.errors.empty() && done.applied && done.changes.size() == 3);
+    for (const auto& edit : reviewed.edits) CHECK(edit.after == slurp(edit.path));
     CHECK(slurp(root / "maps/arena.json") == "{\n  // last standing\n  \"lastStanding\": {\"shrink\": 3},\n  \"size\": [64, 64]\n}\n");
     CHECK(slurp(root / "maps/plain.json") == plainBefore);
     CHECK(slurp(root / "native/CMakeLists.txt") == "aiverse_native_module(m SOURCES m.cpp LINK aiverse_actor)\n");
@@ -99,6 +112,7 @@ int main() {
     // ---- conflicts block every write; newer projects and non-projects are refused
     put(root / "maps/both.json", R"({"royale": {}, "lastStanding": {}})");
     put(root / "maps/late.json", R"({"royale": {}})");
+    CHECK(migrate::reviewProject(root, "5.0.0").edits.empty());
     migrate::MigrationReport bad = migrate::migrateProject(root, false, "5.0.0");
     CHECK(!bad.errors.empty() && !bad.applied && slurp(root / "maps/late.json") == R"({"royale": {}})");
     fs::remove(root / "maps/both.json");

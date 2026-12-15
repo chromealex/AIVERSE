@@ -44,6 +44,19 @@ struct MigrationReport {
 // pending edits reports no changes.
 MigrationReport migrateProject(const std::filesystem::path& dir, bool dryRun, const std::string& engineVersion);
 
+// Exact bytes for native hosts that publish through their own document journal.
+// Never serialize these bytes to the browser or accept edits from a caller.
+struct MigrationEdit {
+    std::filesystem::path path;
+    std::string before, after;
+    bool create;
+};
+struct MigrationPlan {
+    MigrationReport report;
+    std::vector<MigrationEdit> edits;
+};
+MigrationPlan reviewProject(const std::filesystem::path& dir, const std::string& engineVersion);
+
 // ---- single steps, exposed for tests (pure text in, text out)
 
 // Renames a top-level "royale" key of a JSON object document to "lastStanding" (actor last-standing mode, legacy
