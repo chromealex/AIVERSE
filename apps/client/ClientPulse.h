@@ -8,6 +8,7 @@
 #include "engine/gfx/GpuTimingRouter.h"
 #include "engine/platform/StagedWrite.h"
 #include "engine/pulse/Recorder.h"
+#include "engine/pulse/SourceScopes.h"
 #include "engine/render/Math3D.h"
 
 #include <array>
@@ -162,6 +163,17 @@ public:
         if (pendingFrame_ && pending_.bodyMs && !afterFrame_ && now >= finished_) afterFrame_ = now;
     }
 
+    // Published engine system labels from registered systems. All other
+    // registrations (including game-provided ones) are emitted as stable IDs.
+    inline static constexpr std::string_view publicSystems[] = {
+        "economy", "fields", "production", "construction", "settlers", "lanes", "garrison",
+        "waves", "neutrals", "dungeon", "orders", "mech", "abilities", "effects", "originals",
+        "fidelity", "targeting", "fieldops", "weapon.cadence", "movement", "transit", "weapons",
+        "projectiles", "encounters", "commerce", "raid", "progression", "environment", "death",
+        "capture", "creep", "gridfields", "vision", "environment3", "modes", "victory", "triggers",
+        "scripts", "matchstats", "traffic", "outcome", "nativeModules", "nereid.sphere.drift"
+    };
+
     pulse::Frame* pending() noexcept { return pendingFrame_ ? &pending_ : nullptr; }
 
     bool memoryDue(Clock::time_point now) noexcept {
@@ -193,6 +205,7 @@ public:
         operation();
         const double ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
         sample->resources.add(kind, type, ms);
+        if (auto* sources = pulse::SourceScopes::active()) sources->resource(type, ms);
         if (kind == pulse::ResourceKind::Wait) sample->addScope("stream.wait", ms);
     }
 

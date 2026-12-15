@@ -1349,6 +1349,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     } computeFrameGuard{*this, dev};
     auto* pulseFrame = pulse_ ? pulse_->begin(dev, computeFrameGuard.t0, !inMatch() || mapJustLoaded_) : nullptr;
     if (pulse_ && (pulse_->route.complete() || pulse_->route.failed())) platform::requestQuit();
+    std::optional<pulse::SourceScopes> sources;
+    if (pulseFrame) sources.emplace(*pulseFrame, ClientPulse::publicSystems);
     const auto pulseTickBefore = pulseFrame && sim_ ? sim_->tick() : 0u;
     if (online_) online_->update(dt);   // online backend: replies to UI Lua, matchmaking poll (docs/online-backend.md)
     try { telemetry_.frame(dev, dt); } catch (...) {}   // diagnostics never stop a frame
