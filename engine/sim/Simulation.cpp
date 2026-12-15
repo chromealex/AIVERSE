@@ -1,5 +1,6 @@
 #include "Simulation.h"
 #include "SimulationStepTiming.h"
+#include "engine/pulse/SourceScopes.h"
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -420,6 +421,9 @@ void Simulation::AccessDiscoveryLog::flush() {
 void Simulation::step() { (void)stepWithInput({}); }
 
 void Simulation::runSystem(System& s) {
+    // Includes access auditing when enabled. The existing per-step profiler
+    // remains independent and, unlike this scope, also measures world.flush().
+    pulse::SourceScopes::System observation(s.name);
     const bool audit = accessAuditOn_ && s.declared;
     if (!audit && !accessDiscovery_.on) { s.fn(*this); return; }
     accessAuditScratch_.clear();

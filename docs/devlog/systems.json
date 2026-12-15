@@ -5807,7 +5807,8 @@
         },
         {
           "id": "pulse-sources",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-15",
           "target": "5.0.0",
           "title": "PULSE. Поиск дорогих систем ECS, вызовов Lua и ресурсов",
           "titleEn": "PULSE. Find costly ECS systems, Lua calls and resources",
@@ -5816,7 +5817,8 @@
         },
         {
           "id": "pulse-stalls",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-15",
           "target": "5.0.0",
           "title": "PULSE. Редкие задержки и ожидания между кадрами",
           "titleEn": "PULSE. Isolated stalls and waits between frames",
@@ -5825,7 +5827,8 @@
         },
         {
           "id": "pulse-overlay",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-15",
           "target": "5.0.0",
           "title": "PULSE. Тепловая карта в Studio",
           "titleEn": "PULSE. Studio heat map",
@@ -5834,7 +5837,8 @@
         },
         {
           "id": "pulse-replay",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-15",
           "target": "5.0.0",
           "title": "PULSE. Воспроизведение задержки и проверка исправления",
           "titleEn": "PULSE. Reproduce a stall and check a fix",
@@ -5843,12 +5847,22 @@
         },
         {
           "id": "pulse-recovery",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-15",
           "target": "5.0.0",
           "title": "PULSE. Восстановление записи после сбоя",
           "titleEn": "PULSE. Capture recovery after a crash",
-          "text": "Сохранение недавних кадров при аварийном завершении игры.",
-          "textEn": "Recover recent frames after an abnormal game exit."
+          "text": "Сохранение недавних кадров при аварийном завершении игры. В браузере запись можно завершить до закрытия вкладки.",
+          "textEn": "Recover recent frames after an abnormal game exit. Finish a browser capture before the tab closes."
+        },
+        {
+          "id": "pulse-device-validation",
+          "status": "planned",
+          "target": "5.0.0",
+          "title": "PULSE. Замеры на устройстве Android и аппаратном Vulkan",
+          "titleEn": "PULSE. Measurements on an Android device and hardware Vulkan",
+          "text": "Сверить замеры GPU с кадрами игры на физическом устройстве. Эмулятор Android и программный Vulkan уже проверены.",
+          "textEn": "Check frame timing on physical hardware. The Android emulator and software Vulkan checks have passed."
         },
         {
           "id": "native-simulation-checks",
@@ -6122,6 +6136,16 @@
           "titleEn": "The game's WGSL pack stays out of content.rpak",
           "text": "Пак шейдеров WebGPU (webgpu/shaders.wgslpack) уже лежит рядом с index.html и скачивается только на WebGPU, но aiversebuild клал его ещё и в content.rpak, который через index.data получает каждый посетитель. Теперь пак контента его пропускает, и россыпь контента в desktop- и mobile-сборках с --no-pack тоже: на skirmish это около 82 КБ сжатых данных (757 КБ без сжатия) меньше в index.data.",
           "textEn": "The WebGPU shader pack (webgpu/shaders.wgslpack) already ships next to index.html and is fetched only on WebGPU, but aiversebuild also put it into content.rpak, which every visitor downloads with index.data. The content pack now leaves it out, and so does the loose content copy of desktop and mobile --no-pack builds: about 82 KB stored (757 KB raw) less in index.data on the skirmish build."
+        },
+        {
+          "id": "site-dark-theme",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": null,
+          "title": "Тёмная тема сайта",
+          "titleEn": "Dark theme for the website",
+          "text": "Выбор светлой, тёмной или системной темы в шапке сайта. Браузер запоминает выбор для всех страниц и языков.",
+          "textEn": "Choose light, dark or system appearance in the header. The browser remembers the setting across pages and languages."
         },
         {
           "id": "site-system-catalog",
@@ -7252,21 +7276,23 @@
         },
         {
           "id": "api-version-policy",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.0.0",
           "title": "Одна версия API и правила устаревания",
           "titleEn": "One API version and deprecation rules",
           "text": "Нативный API, Lua, операции MCP и плагины Studio получают общий номер версии. После 5.0 API меняется несовместимо только в мажорных версиях, а устаревшее сначала помечается предупреждением.",
-          "textEn": "The native API, Lua, MCP operations and Studio plugins share one version number. After 5.0 the API breaks only in major versions, and anything deprecated first shows a warning."
+          "textEn": "The native API, Lua, MCP operations and Studio plugins share one version number. After 5.0 the API breaks only in major versions, and anything deprecated first shows a warning.",
+          "date": "2026-12-15"
         },
         {
           "id": "project-migrate-5",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.0.0",
           "title": "Перевод проектов 4.x на формат 5",
           "titleEn": "Migrating 4.x projects to format 5",
           "text": "Команда aiversebuild migrate и мастер в Studio переводят проект 4.x в формат 5 и показывают отчёт об изменениях. Шаблоны, примеры и пакеты каталога переводятся тем же инструментом. Сохранения 4.x в 5.0 не загружаются.",
-          "textEn": "The aiversebuild migrate command and a Studio wizard convert a 4.x project to format 5 and report what changed. Templates, examples and catalog packages are converted by the same tool. 4.x saves do not load in 5.0."
+          "textEn": "The aiversebuild migrate command and a Studio wizard convert a 4.x project to format 5 and report what changed. Templates, examples and catalog packages are converted by the same tool. 4.x saves do not load in 5.0.",
+          "date": "2026-12-15"
         },
         {
           "id": "legacy-removal-5",
@@ -7279,7 +7305,8 @@
         },
         {
           "id": "engine-layers-clean",
-          "status": "planned",
+          "status": "done",
+          "date": "2026-12-15",
           "target": "5.0.0",
           "title": "Слои движка без обратных зависимостей",
           "titleEn": "Engine layers without reverse dependencies",
