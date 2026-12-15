@@ -243,14 +243,13 @@ void GameCore::effectGroup(Simulation& sim, const EffectDef& e, EffectCtx& ctx, 
 // ================================================================= players
 
 void GameCore::effectPlayer(Simulation& sim, const EffectDef& e, EffectCtx& ctx) {
-    GameState& gs = state(sim);
     const uint32_t tick = sim.tick();
     auto players = effectPlayers(sim, e, ctx);
     switch (e.kind) {
     case EffectKind::Resource:
         for (uint8_t p : players) {
-            if (p >= gs.players.size() || e.resource < 0) continue;
-            Real& stock = gs.players[p].stock[size_t(e.resource)];
+            if (p >= sideEconomySlots(sim.world()) || e.resource < 0) continue;
+            Real& stock = sideEconomy(sim.world(), p).stock[size_t(e.resource)];
             Real v = rollAmount(sim, e) * ctx.scale + e.percent * stock;
             if (e.levels != Real{} || e.levelsMax)   // resource levels
                 v += stockOfLevel(e.resource, e.levelsMax ? Real::fromInt(1000) : levelOfStock(e.resource, stock) + e.levels) - stock;
@@ -259,10 +258,10 @@ void GameCore::effectPlayer(Simulation& sim, const EffectDef& e, EffectCtx& ctx)
             const Real lvBefore = e.levels != Real{} ? levelOfStock(e.resource, stock) : Real{};
             stock -= take;
             if (isGood(uint16_t(e.resource))) withdrawGoods(sim, p, uint16_t(e.resource), take);
-            if (e.transfer && ctx.owner != p && ctx.owner < gs.players.size()) {
+            if (e.transfer && ctx.owner != p && ctx.owner < sideEconomySlots(sim.world())) {
                 if (e.levels != Real{}) {   // the caster gains the stars actually taken, on its own level scale
                     const Real got = lvBefore - levelOfStock(e.resource, stock);
-                    const Real mine = gs.players[ctx.owner].stock[size_t(e.resource)];
+                    const Real mine = sideEconomy(sim.world(), ctx.owner).stock[size_t(e.resource)];
                     addResource(sim, ctx.owner, uint16_t(e.resource), stockOfLevel(e.resource, levelOfStock(e.resource, mine) + got) - mine);
                 } else addResource(sim, ctx.owner, uint16_t(e.resource), take);
             }
@@ -274,35 +273,35 @@ void GameCore::effectPlayer(Simulation& sim, const EffectDef& e, EffectCtx& ctx)
     case EffectKind::EqualizeResource: {
         if (players.empty() || e.resource < 0) break;
         Real total{};
-        for (uint8_t p : players) total += gs.players[p].stock[size_t(e.resource)];
+        for (uint8_t p : players) total += sideEconomy(sim.world(), p).stock[size_t(e.resource)];
         Real each = total / int64_t(players.size());
-        for (uint8_t p : players) gs.players[p].stock[size_t(e.resource)] = each;
+        for (uint8_t p : players) sideEconomy(sim.world(), p).stock[size_t(e.resource)] = each;
         break;
     }
     case EffectKind::StealSkill: {
-        if (ctx.owner >= gs.playerAbilities.size()) break;
-        auto& mine = gs.playerAbilities[ctx.owner];
+        if (ctx.owner >= game::sideCount<game::SideAbilities>(sim.world())) break;
+        auto& mine = game::sideOf<game::SideAbilities>(sim.world(), ctx.owner).list;
         for (uint8_t p : players) {
-            if (p == ctx.owner || p >= gs.playerAbilities.size()) continue;
+            if (p == ctx.owner || p >= game::sideCount<game::SideAbilities>(sim.world())) continue;
             std::vector<size_t> cand;
-            for (size_t k = 0; k < gs.playerAbilities[p].size(); ++k)
-                if (gs.playerAbilities[p][k].owned && !mine[k].owned && !rules_.playerAbilities[k].passive) cand.push_back(k);
+            for (size_t k = 0; k < game::sideOf<game::SideAbilities>(sim.world(), p).list.size(); ++k)
+                if (game::sideOf<game::SideAbilities>(sim.world(), p).list[k].owned && !mine[k].owned && !rules_.playerAbilities[k].passive) cand.push_back(k);
             if (cand.empty()) continue;
             size_t k = cand[sim.rng().below(uint32_t(cand.size()))];
             mine[k].owned = true;
-            mine[k].level = gs.playerAbilities[p][k].level;
+            mine[k].level = game::sideOf<game::SideAbilities>(sim.world(), p).list[k].level;
             mine[k].stolenUntil = e.duration > Real{} ? tick + ticksOf(e.duration, sim.tickRate()) : 0;
             mine[k].readyAt = tick;
-            if (e.transfer) { gs.playerAbilities[p][k].owned = false; gs.playerAbilities[p][k].stolenUntil = 0; }
+            if (e.transfer) { game::sideOf<game::SideAbilities>(sim.world(), p).list[k].owned = false; game::sideOf<game::SideAbilities>(sim.world(), p).list[k].stolenUntil = 0; }
             break;
         }
         break;
     }
     case EffectKind::Cooldown:
         for (uint8_t p : players) {
-            if (p >= gs.playerAbilities.size()) continue;
+            if (p >= game::sideCount<game::SideAbilities>(sim.world())) continue;
             int64_t d = (rollAmount(sim, e) * int64_t(sim.tickRate())).toInt();
-            for (auto& st : gs.playerAbilities[p]) {
+            for (auto& st : game::sideOf<game::SideAbilities>(sim.world(), p).list) {
                 if (e.slotMask && (st.slot < 0 || !((e.slotMask >> st.slot) & 1u))) continue;   // only these loadout slots
                 int64_t r = std::max<int64_t>(int64_t(st.readyAt), int64_t(tick)) + d;
                 st.readyAt = uint32_t(std::max<int64_t>(int64_t(tick), r));
@@ -316,19 +315,17 @@ void GameCore::effectPlayer(Simulation& sim, const EffectDef& e, EffectCtx& ctx)
 // ================================================================= player skills
 
 const PlayerAbilityDef& GameCore::playerAbilityFor(Simulation& sim, uint8_t player, int index) const {
-    auto* gs = sim.world().resource<GameState>();
     const PlayerAbilityDef& base = rules_.playerAbilities[size_t(index)];
-    int level = player < gs->playerAbilities.size() ? gs->playerAbilities[player][size_t(index)].level : 1;
+    int level = player < game::sideCount<game::SideAbilities>(sim.world()) ? game::sideOf<game::SideAbilities>(sim.world(), player).list[size_t(index)].level : 1;
     if (level >= 2 && !base.levels.empty()) return base.levels[size_t(std::min<int>(level - 2, int(base.levels.size()) - 1))];
     return base;
 }
 
 void GameCore::setupSkills(Simulation& sim, const Json& map) {
-    GameState& gs = state(sim);
     if (rules_.playerAbilities.empty()) return;
-    for (size_t p = 1; p < gs.players.size() && p < gs.playerAbilities.size(); ++p) {
+    for (size_t p = 1; p < sideEconomySlots(sim.world()) && p < game::sideCount<game::SideAbilities>(sim.world()); ++p) {
         const Json& lo = map["players"][p - 1]["loadout"];
-        auto& st = gs.playerAbilities[p];
+        auto& st = game::sideOf<game::SideAbilities>(sim.world(), p).list;
         if (lo.isArray()) {
             for (auto& s : st) s.owned = false;
             int slots = 0, slots0 = 0;
@@ -357,7 +354,6 @@ void GameCore::setupSkills(Simulation& sim, const Json& map) {
 
 bool GameCore::castPlayerAbility(Simulation& sim, uint8_t player, int idx, Vec3 point, Entity target) {
     World& w = sim.world();
-    GameState& gs = state(sim);
     if (!canUsePlayerAbility(sim, player, idx)) return false;
     if (rules_.mech.deck && !mechDeckAllows(sim, player, idx, point)) return false;   // agent-mech: card in hand, deploy zone
     const PlayerAbilityDef& a = playerAbilityFor(sim, player, idx);
@@ -379,7 +375,7 @@ bool GameCore::castPlayerAbility(Simulation& sim, uint8_t player, int idx, Vec3 
     }
     if (!pay(sim, player, a.cost, {})) return false;
     if (rules_.mech.deck) mechDeckPlayed(sim, player, idx);
-    PlayerAbilityState& st = gs.playerAbilities[player][size_t(idx)];
+    PlayerAbilityState& st = game::sideOf<game::SideAbilities>(w, player).list[size_t(idx)];
     if (a.chargesMax > 0) --st.charges;
     Real rate = fxMax(playerStat(sim, player, Stat::CooldownRate, kOne), Real::fromRatio(1, 10));
     st.readyAt = sim.tick() + ticksOf(a.cooldown / rate, sim.tickRate());
@@ -399,13 +395,12 @@ bool GameCore::castPlayerAbility(Simulation& sim, uint8_t player, int idx, Vec3 
 
 void GameCore::tickPlayerSkills(Simulation& sim) {
     World& w = sim.world();
-    GameState& gs = state(sim);
     const uint32_t tick = sim.tick();
-    for (size_t p = 1; p < gs.playerAbilities.size() && p < gs.players.size(); ++p) {
+    for (size_t p = 1; p < game::sideCount<game::SideAbilities>(w) && p < sideEconomySlots(w); ++p) {
         auto* pi = sim.player(uint8_t(p));
         if (!pi || !pi->alive) continue;
-        for (size_t k = 0; k < gs.playerAbilities[p].size(); ++k) {
-            PlayerAbilityState& st = gs.playerAbilities[p][k];
+        for (size_t k = 0; k < game::sideOf<game::SideAbilities>(w, p).list.size(); ++k) {
+            PlayerAbilityState& st = game::sideOf<game::SideAbilities>(w, p).list[k];
             if (st.stolenUntil && tick >= st.stolenUntil) { st.owned = false; st.stolenUntil = 0; }
             if (st.pendingAt && tick >= st.pendingAt) {
                 st.pendingAt = 0;

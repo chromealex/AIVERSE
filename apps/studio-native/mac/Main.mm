@@ -310,8 +310,14 @@ public:
             dispatch_async(dispatch_get_main_queue(),^{ (*t)(); });
         });
     }
+    // A modal alert activates its app. Without focus, while another app is in front, answer Cancel and log.
+    static bool modalWouldSteal(const std::string& title) {
+        if (studioTakesFocus() || NSApp.isActive) return false;
+        std::fprintf(stderr,"[focus] \"%s\" needs an answer; cancelled because Studio runs without focus\n",title.c_str());
+        return true;
+    }
     bool confirmDiscardChanges(const std::string& title, const std::string& message, const std::string& discardLabel) override {
-        if (shell_->window_.attachedSheet) return false;
+        if (shell_->window_.attachedSheet || modalWouldSteal(title)) return false;
         NSAlert* alert=[[NSAlert alloc] init];
         alert.messageText=ns(title);
         alert.informativeText=ns(message);
@@ -320,7 +326,7 @@ public:
         return [alert runModal]==NSAlertSecondButtonReturn;
     }
     int chooseAction(const std::string& title, const std::string& message, const std::vector<std::string>& actions) override {
-        if (shell_->window_.attachedSheet) return -1;
+        if (shell_->window_.attachedSheet || modalWouldSteal(title)) return -1;
         NSAlert* alert=[[NSAlert alloc] init];
         alert.messageText=ns(title);
         alert.informativeText=ns(message);
@@ -533,20 +539,66 @@ static WKWebView* studioWebViewAt(NSWindow* window,NSPoint point) {
 // Background clicks may reach WebKit without passing through -[StudioFileDropWebView mouseDown:]
 // (computer-use raw input lands on the web area's own view). Every left press/release still goes
 // through -[NSApplication sendEvent:], so a local monitor sees it whichever view gets it.
+static NSTimeInterval gStudioLastMouseDown=-1; // uptime of the last left press seen, for the activation log
+static NSTimeInterval gStudioLastMouseDownStamp=0; // that press's own event timestamp
+static bool gStudioPressHeld=false;
+static NSInteger gStudioPressWindow=0;
+// Synthetic input (computer-use raw input, CGEventPostToPid) may carry timestamp 0 and click count 0:
+// WebKit then fires no DOM click and drag/click timing breaks, and a held-button drag may arrive as plain
+// mouse moves (hover only). Rebuild such events with the current time, click count 1 and the drag type.
+static NSEvent* studioNormalizedMouse(NSEvent* event,NSEventType type,NSInteger clicks,NSTimeInterval now) {
+    NSEvent* fixed=[NSEvent mouseEventWithType:type location:event.locationInWindow modifierFlags:event.modifierFlags
+                                     timestamp:now windowNumber:event.windowNumber context:nil
+                                   eventNumber:event.eventNumber clickCount:clicks pressure:type==NSEventTypeLeftMouseUp?0.f:1.f];
+    return fixed?:event;
+}
+// Record a left press/release for StudioBackgroundPointer. Called from the app-wide monitor and, in case
+// some input path bypasses it, from the WebView's own mouseDown/mouseUp; a repeat is harmless.
+static void studioNotePress(WKWebView* web,NSEvent* event) {
+    const NSTimeInterval now=[NSProcessInfo processInfo].systemUptime;
+    const auto id=reinterpret_cast<std::uintptr_t>((__bridge void*)web);
+    if (event.type==NSEventTypeLeftMouseDown) {
+        gStudioLastMouseDown=now;gStudioLastMouseDownStamp=event.timestamp;
+        gStudioPressHeld=true;gStudioPressWindow=event.windowNumber;
+        // Without focus every press may be a background one (computer-use can activate Studio for an instant to
+        // deliver it), so the gesture stays owned by its WebView whatever the key state is when samples arrive.
+        gStudioBackgroundPointer.press(id,studioTakesFocus()&&event.window.isKeyWindow&&NSApp.isActive,now);
+    } else if (event.type==NSEventTypeLeftMouseUp) {
+        gStudioPressHeld=false;
+        if (web) gStudioBackgroundPointer.release(id,now);
+    }
+}
 static void studioWatchBackgroundPointer() {
-    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown|NSEventMaskLeftMouseUp handler:^NSEvent*(NSEvent* event) {
-        WKWebView* web=event.window?studioWebViewAt(event.window,event.locationInWindow):nil;
-        const auto id=reinterpret_cast<std::uintptr_t>((__bridge void*)web);
-        if (event.type==NSEventTypeLeftMouseDown) gStudioBackgroundPointer.press(id,event.window.isKeyWindow&&NSApp.isActive,event.timestamp);
-        else if (web) gStudioBackgroundPointer.release(id,event.timestamp);
+    [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown|NSEventMaskLeftMouseUp|NSEventMaskLeftMouseDragged|NSEventMaskMouseMoved
+                                          handler:^NSEvent*(NSEvent* event) {
+        // Time from the process clock: a synthetic event's own timestamp can be 0.
+        const NSTimeInterval now=[NSProcessInfo processInfo].systemUptime;
+        const bool stale=event.timestamp<=0;
+        if (event.type==NSEventTypeMouseMoved || event.type==NSEventTypeLeftMouseDragged) {
+            if (event.type==NSEventTypeMouseMoved && gStudioPressHeld && event.windowNumber==gStudioPressWindow && event.window)
+                return studioNormalizedMouse(event,NSEventTypeLeftMouseDragged,1,now);
+            if (stale && event.window) return studioNormalizedMouse(event,event.type,event.clickCount,now);
+            return event;
+        }
+        studioNotePress(event.window?studioWebViewAt(event.window,event.locationInWindow):nil,event);
+        if ((event.clickCount==0 || stale) && event.window) return studioNormalizedMouse(event,event.type,event.clickCount?:1,now);
         return event;
     }];
+    if (!studioTakesFocus())
+        [[NSNotificationCenter defaultCenter] addObserverForName:NSApplicationDidBecomeActiveNotification object:nil
+                                                           queue:nil usingBlock:^(NSNotification* note) { (void)note;
+            // Evidence for "Studio took focus" reports: a click a moment ago, or something programmatic.
+            if (gStudioLastMouseDown<0) std::fprintf(stderr,"[focus] Studio became active without --focus; no mouse press seen yet\n");
+            else std::fprintf(stderr,"[focus] Studio became active without --focus; last mouse press %.2f s ago (event time %.2f)\n",
+                              [NSProcessInfo processInfo].systemUptime-gStudioLastMouseDown,gStudioLastMouseDownStamp);
+        }];
 }
 @implementation StudioFileDropWebView
 // Deliver the first click to the page instead of spending it on activation, so dock
 // tabs, buttons and splitters work in an inactive or no-focus Studio window.
 - (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event; return YES; }
-- (void)mouseDown:(NSEvent*)event { gStudioLastWebMouseDown=event; [super mouseDown:event]; }
+- (void)mouseDown:(NSEvent*)event { gStudioLastWebMouseDown=event; studioNotePress(self,event); [super mouseDown:event]; }
+- (void)mouseUp:(NSEvent*)event { studioNotePress(self,event); [super mouseUp:event]; }
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender {
     NSArray* urls=[[sender draggingPasteboard]
         readObjectsForClasses:@[[NSURL class]]
@@ -872,6 +924,12 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
         core_=std::make_unique<studio::StudioHost>(*platform_,root,htmlComposite_);
         if (listenPort && !core_->session().listenForAgent(listenPort))
             throw std::runtime_error("Could not start the authenticated Studio agent listener");
+        // An agent / no-focus run without --listen still answers aiversemcp on the default port when it is free
+        // (token-authenticated, localhost), so MCP reaches this Studio instead of starting a second one.
+        else if (listenPort==0 && !studioTakesFocus() &&
+                 !core_->session().listenForAgent(aiverse::editor::net::kDefaultPort))
+            std::fprintf(stderr,"[agent-link] port %d is busy: aiversemcp cannot reach this Studio; start it with --listen PORT\n",
+                         aiverse::editor::net::kDefaultPort);
         const std::string exeDir=[[[NSBundle mainBundle] executablePath] stringByDeletingLastPathComponent].UTF8String;
         core_->session().setBuildTool(aiverse::editor::findBuildTool(exeDir,root));
         core_->session().setMcpTool(exeDir+"/aiversemcp");
@@ -947,9 +1005,8 @@ static NSString* studioDraggedAsset(id<NSDraggingInfo> sender) {
     if (!studioTakesFocus()) // agent / test runs: keep rendering while another app is in front (no App Nap)
         backgroundActivity_=[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
                                                                            reason:@"AIVERSE Studio without focus"];
-    window_=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1440,900)
-        styleMask:(NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView)
-        backing:NSBackingStoreBuffered defer:NO];
+    window_=studioNewWindow(NSMakeRect(0,0,1440,900),
+        NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable|NSWindowStyleMaskFullSizeContentView);
     // The shell retains its main window through core shutdown, as for owned floats.
     window_.releasedWhenClosed=NO;
     window_.title=@"AIVERSE";
@@ -1178,9 +1235,8 @@ static NSString* studioFloatPanel(NSWindow* window,NSDictionary<NSString*,NSWind
         for (NSScreen* screen in NSScreen.screens)
             if (NSIntersectsRect(NSInsetRect(screen.visibleFrame,40,40),asked)) { frame=asked; break; }
     }
-    NSWindow* window=[[NSWindow alloc] initWithContentRect:NSZeroRect
-        styleMask:(NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable)
-        backing:NSBackingStoreBuffered defer:NO];
+    NSWindow* window=studioNewWindow(NSZeroRect,
+        NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable);
     window.releasedWhenClosed=NO;
     [window setFrame:frame display:NO];
     window.title=ns(title.empty()?std::string("AIVERSE"):title);

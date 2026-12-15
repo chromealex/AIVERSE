@@ -145,7 +145,7 @@ struct Options {
     unsigned jobs = std::max(2u, std::thread::hardware_concurrency());
     bool jobsGiven = false;        // --jobs on the command line: used as is, also for Android and the MSVC compiler cap
     bool installMissing = false;   // --install-missing: install what the target needs, then build
-    bool install = false;          // --install (Android): adb install -r + start; with --markup it also pairs (no code to type)
+    bool install = false;          // --install (Android: adb install -r + start; iOS with --team: devicectl install + start); with --markup it also pairs (no code to type)
     bool precompileMetal = false;  // --precompile-metal: macOS ships offline .metallib + pipeline archive
     bool portablePaths = false;    // --portable-paths (or AIVERSE_PORTABLE_PATHS=ON): no build-machine paths in binaries
     std::string numericMode;       // --numeric-mode deterministic|float; empty: game.json simulation.numericMode, else float
@@ -586,6 +586,7 @@ fs::path contentPack(Options& o) {
     rules.add("models/source/*"); // editor authoring source/history; games consume exported GLB
     rules.add("native/*"); // compiled game modules are source code, not runtime data (root only: "native/" would match any folder named native, e.g. models/native)
     rules.add("unpackers/"); // the game's own unpacker plugins are build tools, not content
+    rules.add(aiverse::build::kWebGpuPackPath); // WGSL pack: web builds ship it next to index.html, fetched only on WebGPU (root only)
     rules.add("mods/*"); // player mods the author tests with (docs/mods.md): installed by players into their user data folder, never shipped
     for (const char* d : {"Builds/", "Logs/", "logs/", "dist/", ".aiverse/", ".aiverse/"}) rules.add(d);   // project outputs and editor state
     rules.add("*.aiverse");   // the editor's project file (double-click target), not game content
@@ -750,9 +751,10 @@ void placeContent(Options& o, const fs::path& contentDir) {
         copyFile(contentPack(o), contentDir / "content.rpak");
     } else {
         copyDir(gameContent(o), contentDir);
+        std::error_code ec;
+        fs::remove(contentDir / aiverse::build::kWebGpuPackPath, ec);   // as in the pack
         if (!sceneClient(o)) {
             copyDir(o.engine / "engine" / "assets", contentDir / "engine");
-            std::error_code ec;
             if (!projectUsesEngineMaterials(o)) fs::remove_all(contentDir / "engine" / "materials", ec);   // as in the pack
             if (!projectUsesPhysisFx(o)) fs::remove_all(contentDir / "engine" / "fx" / "physis", ec);              // as in the pack
         }
@@ -1172,6 +1174,9 @@ std::string androidAbiFilters(const Options& o) {
     try { return aiverse::build::androidAbiFilters(o.gameJson, o.config); }
     catch (const std::exception& e) { die(e.what()); }
 }
+// ARCore Maven version for --ar on Android (google-ar/arcore-android-sdk hello_ar_c uses the same one).
+constexpr const char* kArCoreVersion = "1.58.0";
+
 bool markupReleaseOn(const Options& o) { return o.config == "Release" && o.markupRelease; }
 
 std::string bridgeVars(const Options& o) {
@@ -1381,7 +1386,55 @@ void buildIOS(const Game& g, Options& o) {
         if (!fs::is_directory(products)) info("не нашёл " + products.filename().string() + ": содержимое .app не проверено");
         else if (!found) die(std::string("в .app для симулятора нет ") + need + " (" + products.filename().string() + ")");
     }
-    info("Симулятор: OK. Для устройства откройте проект в Xcode, выберите Team в Signing & Capabilities и запустите.");
+    // The device build runs only with --install: CI (game-build.yml, game-release.yml) passes --team without an
+    // Apple ID signed in to Xcode, where -allowProvisioningUpdates cannot fetch a profile.
+    if (o.team.empty() || !o.install) {
+        info("Симулятор: OK. На iPhone: aiversebuild ... --team <Apple Team ID> --install, или откройте проект в Xcode, выберите Team в Signing & Capabilities и запустите.");
+        return;
+    }
+    info("Симулятор: OK");
+    // Device build: automatic signing with the given team; Xcode fetches or creates the development profile
+    // (-allowProvisioningUpdates needs an Apple ID signed in under Xcode > Settings > Accounts once).
+    step("iOS: сборка для устройства (подпись, команда " + o.team + ")");
+    const fs::path devData = tempDir(o) / "build" / "ios-device-derived";
+    const std::string devArgs = " -configuration " + o.config + " -sdk iphoneos -destination 'generic/platform=iOS'"
+        " -derivedDataPath " + quote(devData) + " -allowProvisioningUpdates DEVELOPMENT_TEAM=" + o.team + " -quiet build";
+    if (xcodeTarget.rfind("-workspace", 0) == 0 && run("xcodebuild " + xcodeTarget + " -scheme Pods-aiverse_client" + devArgs) != 0)
+        die("сборка CocoaPods для устройства не прошла");
+    if (run("xcodebuild " + xcodeTarget + " -scheme aiverse_client" + devArgs) != 0)
+        die("сборка для устройства не прошла (в Xcode > Settings > Accounts нужен Apple ID этой команды)");
+    fs::path app;
+    {
+        std::error_code ec;
+        for (const fs::path& dir : {xc / (o.config + "-iphoneos"), devData / "Build" / "Products" / (o.config + "-iphoneos")})
+            for (const auto& e : fs::directory_iterator(dir, ec))
+                if (e.path().extension() == ".app") app = e.path();
+    }
+    if (app.empty()) die("не нашёл .app для устройства (" + o.config + "-iphoneos)");
+    info("Устройство: " + app.filename().string());
+    // devicectl (Xcode 15+): the first paired iOS device that is reachable now, by USB or the local network.
+    step("iOS: установка на подключённый iPhone");
+    const fs::path listFile = tempDir(o) / "build" / "ios-devices.json";
+    aiverse::build::tc::capture("xcrun devicectl list devices --json-output " + quote(listFile));
+    std::string device;
+    try {
+        const Json list = Json::parseFile(listFile.string());
+        for (auto& d : list["result"]["devices"].items()) {
+            if (d["hardwareProperties"].getStr("platform", "") != "iOS") continue;
+            const std::string tunnel = d["connectionProperties"].getStr("tunnelState", "");
+            const std::string pairing = d["connectionProperties"].getStr("pairingState", "");
+            if (pairing == "paired" && tunnel != "unavailable") { device = d.getStr("identifier", ""); break; }
+        }
+    } catch (const std::exception&) {}
+    if (device.empty()) die("нет доступного iPhone: подключите его кабелем (или сопрягите в Xcode > Devices) и включите режим разработчика");
+    mustRun("xcrun devicectl device install app --device " + device + " " + quote(app));
+    // Without --console devicectl returns at once; the AR probe log needs it (it streams until the app exits),
+    // so print the command instead of blocking the build.
+    if (run("xcrun devicectl device process launch --device " + device + " " + g.id) != 0)
+        info("Установлено, но не запущено: разблокируйте телефон и откройте " + g.name + " вручную");
+    else if (o.arProbe)
+        info("Лог AR-пробы (строки \"AR probe:\"): xcrun devicectl device process launch --console --terminate-existing --device " +
+             device + " " + g.id);
 }
 
 fs::path androidSdk() {
@@ -1438,6 +1491,47 @@ void buildAndroid(const Game& g, Options& o) {
         gradleModules += ", '" + moduleArgs.substr(start, end - start) + "'";
         start = end;
     }
+    // Phone AR (--ar / game.json "xr.ar", docs/agents/xr.md X8): ARCore from Maven (com.google.ar:core), its native
+    // library extracted from the AAR by Gradle, the C header from a clone of arcore-android-sdk (ARCORE_SDK_DIR), so
+    // the header's own licence stays with the developer's download. "optional": phones without ARCore still install.
+    std::map<std::string, std::string> arText = {{"@AR_CMAKE_ARGS@", ""}, {"@AR_DEPENDENCIES@", ""}, {"@AR_GRADLE@", ""}, {"@AR_GRADLE_HEAD@", ""},
+                                                 {"@AR_MANIFEST_ROOT@", ""}, {"@AR_MANIFEST_APPLICATION@", ""}};
+    fs::path arcoreHeader;
+    if (o.ar) {
+        const char* sdkEnv = std::getenv("ARCORE_SDK_DIR");
+        const fs::path sdkDir = sdkEnv ? fs::path(sdkEnv) : fs::path();
+        for (const char* rel : {"libraries/include/arcore_c_api.h", "include/arcore_c_api.h"})
+            if (!sdkDir.empty() && fs::exists(sdkDir / rel)) { arcoreHeader = sdkDir / rel; break; }
+        if (arcoreHeader.empty())
+            die("--ar для Android: нужен заголовок ARCore. Склонируйте https://github.com/google-ar/arcore-android-sdk "
+                "и задайте ARCORE_SDK_DIR (папка клона)");
+        const std::string ver = kArCoreVersion;
+        arText["@AR_CMAKE_ARGS@"] = ", '-DAIVERSE_ARCORE=ON', '-DARCORE_INCLUDE_DIR=' + file('src/main/cpp/arcore/include').absolutePath"
+                                    ", '-DARCORE_LIB_DIR=' + file('build/arcore-native/jni').absolutePath";
+        arText["@AR_DEPENDENCIES@"] = "    // phone AR: ARCore (Google Play Services for AR)\n    implementation 'com.google.ar:core:" + ver +
+                                      "'\n    arcoreNatives 'com.google.ar:core:" + ver + "'\n";
+        arText["@AR_GRADLE@"] =
+            "\n// Phone AR: libarcore_sdk_c.so from the ARCore AAR for the native build (aiversebuild --ar).\n"
+            "tasks.register('extractArCoreNatives') {\n"
+            "    outputs.upToDateWhen { false }\n"
+            "    doFirst {\n"
+            "        configurations.arcoreNatives.files.each { f ->\n"
+            "            copy { from zipTree(f); into file('build/arcore-native'); include 'jni/**/*' }\n"
+            "        }\n"
+            "    }\n"
+            "}\n"
+            "tasks.configureEach { t ->\n"
+            "    if ((t.name.contains('external') || t.name.contains('CMake')) && !t.name.contains('Clean')) t.dependsOn('extractArCoreNatives')\n"
+            "}\n";
+        arText["@AR_GRADLE_HEAD@"] = "// Phone AR: the ARCore AAR whose native library is extracted below (aiversebuild --ar).\nconfigurations { arcoreNatives }\n";
+        // REEL's "camera" plugin set may already ask for CAMERA: list the permission once.
+        arText["@AR_MANIFEST_ROOT@"] =
+            std::string(plugins.camera ? "" : "    <uses-permission android:name=\"android.permission.CAMERA\" />\n") +
+            "    <uses-feature android:name=\"android.hardware.camera.ar\" android:required=\"false\" />\n";
+        arText["@AR_MANIFEST_APPLICATION@"] = "        <meta-data android:name=\"com.google.ar.core\" android:value=\"optional\" />\n";
+        info("Android: AR (ARCore " + ver + ", optional)" + (o.arProbe ? " + AR-проба в логе (logcat aiverse-ar)" : ""));
+        if (o.arProbe) arText["@AR_CMAKE_ARGS@"] += ", '-DAIVERSE_AR_PROBE=ON'";
+    }
     const std::string abiFilters = androidAbiFilters(o);
     info("Android ABI: " + replaceAll(abiFilters, "'", "") + (releaseSizeOn(o) ? "  (размер: неиспользуемый код вырезается, символы срезаются)" : ""));
     const unsigned androidJobs = androidCompileJobs(o);
@@ -1460,9 +1554,11 @@ void buildAndroid(const Game& g, Options& o) {
         t = replaceAll(t, "@ENGINE_MODULE_ARGS@", gradleModules);
         t = replaceAll(t, "@ABI_FILTERS@", abiFilters);
         for (auto& [key, value] : pluginText) t = replaceAll(t, key, value);
+        for (auto& [key, value] : arText) t = replaceAll(t, key, value);
         writeText(proj / rel, t);
     }
     exportSources(o, proj / "app" / "src" / "main" / "cpp");
+    if (!arcoreHeader.empty()) copyFile(arcoreHeader, proj / "app" / "src" / "main" / "cpp" / "arcore" / "include" / "arcore_c_api.h");
     aiverse::build::writePluginsCMake(plugins, proj / "app" / "src" / "main" / "cpp");
     aiverse::build::copyAndroidJava(plugins, proj / "app" / "src" / "main" / "java");
     placeContent(o, proj / "app" / "src" / "main" / "assets" / "content");
@@ -1742,7 +1838,8 @@ void usage() {
                  "                [--markup]  (Debug build with MARKUP Send to Agent: the bridge profile of tools/agent_bridge/run_bridge.py)\n"
                  "                [--bridge-home DIR]  (the bridge home of run_bridge.py --home; default $AIVERSE_BRIDGE_HOME or ~/.aiverse/agent-bridge)\n"
                  "                [--markup-release]  (MARKUP, LivePatch and the bridge client also in Release: testers only, never with protection; game.json markup.release)\n"
-                 "                [--ar] [--ar-probe]  (iOS: ARKit phone AR, game.json xr.ar; --ar-probe logs AR tracking/planes to the console)\n"
+                 "                [--ar] [--ar-probe]  (phone AR, game.json xr.ar: iOS ARKit; Android ARCore, needs ARCORE_SDK_DIR = arcore-android-sdk clone;\n"
+                 "                                      --ar-probe logs AR tracking/planes to the console / logcat aiverse-ar)\n"
                  "                [--no-pack] [--pack-level 1..22] [--no-atlas] [--audio auto|off|desktop|mobile|web]\n"
                  "                [--shader-warmup all|visible|after-first-frame]  (web: shader links before the first map frame)\n"
               "                [--plugins name,name]   (native plugins; default: game.json \"plugins\")\n"
@@ -1751,7 +1848,8 @@ void usage() {
                  "                [--numeric-mode deterministic|float]  (simulation numbers; default game.json simulation.numericMode, else float)\n"
                  "                [--estimate]  (content pack + size-report.json per target only, for the editor)\n"
                  "                [--check-engine-modules]  (show selected optional client modules without building)\n"
-                 "                [--install]  (android: adb install -r on the connected phone and start it; with --markup it pairs with the Agent Bridge by itself)\n"
+                 "                [--install]  (android: adb install -r on the connected phone and start it; with --markup it pairs with the Agent Bridge by itself;\n"
+                 "                              ios with --team: signed device build, devicectl install and start; without --install ios builds only the simulator)\n"
                  "                [--install-missing]  (install missing toolchains into ~/.aiverse/toolchains first)\n"
                  "                [--precompile-metal]  (macOS: offline Metal libraries + pipeline archive; Metal Toolchain, GUI)\n"
                  "       aiversebuild --check-toolchain <target> [--json]\n"

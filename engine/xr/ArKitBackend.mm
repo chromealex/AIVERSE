@@ -10,8 +10,11 @@
 #include "engine/xr/ArNativeMapping.h"
 
 #import <ARKit/ARKit.h>
+#import <AVFoundation/AVFoundation.h>
+#import <CoreVideo/CoreVideo.h>
 #import <UIKit/UIKit.h>
 
+#include <cstring>
 #include <map>
 #include <string>
 #include <vector>
@@ -65,14 +68,18 @@ public:
 
     bool start(const ArSessionConfig& config) override {
         stop();
-        if (!ARWorldTrackingConfiguration.isSupported) return false;
+        if (!ARWorldTrackingConfiguration.isSupported) { error_ = "ARKit world tracking is not supported"; return false; }
+        error_.clear();
         ARWorldTrackingConfiguration* cfg = [ARWorldTrackingConfiguration new];
         ARPlaneDetection planes = ARPlaneDetectionNone;
         if (config.planesHorizontal) planes |= ARPlaneDetectionHorizontal;
         if (config.planesVertical) planes |= ARPlaneDetectionVertical;
         cfg.planeDetection = planes;
         cfg.lightEstimationEnabled = config.lightEstimate;
-        if (config.depth && [ARWorldTrackingConfiguration supportsFrameSemantics:ARFrameSemanticSceneDepth])
+        // LiDAR depth for occlusion (X8f): smoothed (temporally filtered) when available, raw otherwise.
+        if (config.depth && [ARWorldTrackingConfiguration supportsFrameSemantics:ARFrameSemanticSmoothedSceneDepth])
+            cfg.frameSemantics = ARFrameSemanticSmoothedSceneDepth;
+        else if (config.depth && [ARWorldTrackingConfiguration supportsFrameSemantics:ARFrameSemanticSceneDepth])
             cfg.frameSemantics = ARFrameSemanticSceneDepth;
         session_ = [ARSession new];
         [session_ runWithConfiguration:cfg options:ARSessionRunOptionResetTracking | ARSessionRunOptionRemoveExistingAnchors];
@@ -83,6 +90,7 @@ public:
         if (!session_) return;
         [session_ pause];
         session_ = nil;
+        lastFrame_ = nil;
         planeIds_.clear();
         anchors_.clear();
         lastTimestamp_ = -1;
@@ -93,6 +101,7 @@ public:
         ARFrame* frame = session_.currentFrame;
         if (!frame || frame.timestamp == lastTimestamp_) return false;
         lastTimestamp_ = frame.timestamp;
+        lastFrame_ = frame;
 
         out = {};
         out.time = time;
@@ -100,6 +109,14 @@ public:
         out.tracking = trackingOf(camera.trackingState);
         out.camera = arDisplayOrientedCamera(poseOf(camera.transform), interfaceQuarterTurns());
         out.camera.valid = camera.trackingState == ARTrackingStateNormal;
+        {
+            // The frustum for the interface orientation and the view's aspect (clip planes do not change the slopes).
+            const simd_float4x4 p = [camera projectionMatrixForOrientation:orientation() viewportSize:viewSize() zNear:0.1 zFar:100];
+            float m[16];
+            for (int c = 0; c < 4; ++c)
+                for (int r = 0; r < 4; ++r) m[c * 4 + r] = p.columns[c][r];
+            out.fov = arFovFromProjection(m);
+        }
 
         for (ARAnchor* anchor in frame.anchors) {
             if ([anchor isKindOfClass:[ARPlaneAnchor class]]) {
@@ -123,6 +140,71 @@ public:
         return true;
     }
 
+    // capturedImage (420f: full-range Y plane + interleaved CbCr plane) of the last polled frame; view -> image is the
+    // inverse of displayTransformForOrientation:viewportSize: for the interface orientation and the view's aspect.
+    bool images(ArCameraImage* camera, ArDepthImage* depth) override {
+        if (!camera && !depth) return false;
+        return (!camera || cameraImage(*camera)) && (!depth || depthImage(*depth));
+    }
+
+    bool cameraImage(ArCameraImage& out) {
+        ARFrame* frame = lastFrame_;
+        if (!frame) return false;
+        CVPixelBufferRef pb = frame.capturedImage;
+        if (!pb || CVPixelBufferGetPlaneCount(pb) < 2) return false;
+        if (CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return false;
+        const int w = int(CVPixelBufferGetWidthOfPlane(pb, 0)), h = int(CVPixelBufferGetHeightOfPlane(pb, 0));
+        const auto* y = static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(pb, 0));
+        const auto* c = static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddressOfPlane(pb, 1));
+        const bool ok = arPackYuv420(out, w, h, y, int(CVPixelBufferGetBytesPerRowOfPlane(pb, 0)), c, c ? c + 1 : nullptr,
+                                     int(CVPixelBufferGetBytesPerRowOfPlane(pb, 1)), 2);
+        CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+        if (!ok) return false;
+        out.viewToImage = viewToImage(frame);
+        out.time = frame.timestamp;
+        return true;
+    }
+
+    // LiDAR depth (Float32 metres, aligned with capturedImage, so the same view -> image map) and its confidence.
+    bool depthImage(ArDepthImage& out) {
+        ARFrame* frame = lastFrame_;
+        if (!frame) return false;
+        ARDepthData* depth = frame.smoothedSceneDepth ? frame.smoothedSceneDepth : frame.sceneDepth;
+        if (!depth || !depth.depthMap) return false;
+        CVPixelBufferRef pb = depth.depthMap;
+        if (CVPixelBufferGetPixelFormatType(pb) != kCVPixelFormatType_DepthFloat32) return false;
+        if (CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return false;
+        const int w = int(CVPixelBufferGetWidth(pb)), h = int(CVPixelBufferGetHeight(pb));
+        const auto* base = static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddress(pb));
+        const std::size_t stride = CVPixelBufferGetBytesPerRow(pb);
+        out.width = w; out.height = h;
+        out.metres.resize(std::size_t(w) * h);
+        for (int r = 0; r < h; ++r)
+            std::memcpy(out.metres.data() + std::size_t(r) * w, base + std::size_t(r) * stride, std::size_t(w) * sizeof(float));
+        CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+        out.confidence.clear();
+        if (CVPixelBufferRef cb = depth.confidenceMap;
+            cb && int(CVPixelBufferGetWidth(cb)) == w && int(CVPixelBufferGetHeight(cb)) == h &&
+            CVPixelBufferLockBaseAddress(cb, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess) {
+            const auto* cbase = static_cast<const std::uint8_t*>(CVPixelBufferGetBaseAddress(cb));
+            const std::size_t cstride = CVPixelBufferGetBytesPerRow(cb);
+            out.confidence.resize(std::size_t(w) * h);
+            for (int r = 0; r < h; ++r) std::memcpy(out.confidence.data() + std::size_t(r) * w, cbase + std::size_t(r) * cstride, std::size_t(w));
+            CVPixelBufferUnlockBaseAddress(cb, kCVPixelBufferLock_ReadOnly);
+        }
+        out.viewToDepth = viewToImage(frame);
+        out.time = frame.timestamp;
+        return out.valid();
+    }
+
+    void setDisplay(int width, int height) { viewWidth_ = width; viewHeight_ = height; }
+
+    std::string lastError() const override {
+        if (!error_.empty()) return error_;
+        if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] == AVAuthorizationStatusDenied) return "camera permission denied";
+        return {};
+    }
+
     std::uint64_t createAnchor(const XrPose& pose, std::uint64_t) override {
         if (!session_) return 0;
         ARAnchor* anchor = [[ARAnchor alloc] initWithTransform:transformOf(pose)];
@@ -140,6 +222,25 @@ public:
     }
 
 private:
+    CGSize viewSize() const {
+        CGSize view = CGSizeMake(viewWidth_, viewHeight_);
+        if (view.width <= 0 || view.height <= 0) view = UIScreen.mainScreen.bounds.size;
+        return view;
+    }
+    static UIInterfaceOrientation orientation() {
+        for (UIScene* scene in UIApplication.sharedApplication.connectedScenes)
+            if ([scene isKindOfClass:[UIWindowScene class]]) return ((UIWindowScene*)scene).interfaceOrientation;
+        return UIInterfaceOrientationPortrait;
+    }
+    // View (normalized) -> camera image (normalized): the inverse of ARKit's displayTransform.
+    ArUvTransform viewToImage(ARFrame* frame) const {
+        const CGAffineTransform t = [frame displayTransformForOrientation:orientation() viewportSize:viewSize()];
+        ArUvTransform imageToView;
+        imageToView.a = float(t.a); imageToView.b = float(t.b); imageToView.c = float(t.c); imageToView.d = float(t.d);
+        imageToView.tx = float(t.tx); imageToView.ty = float(t.ty);
+        return arUvTransformInverse(imageToView);
+    }
+
     ArPlaneState planeOf(ARPlaneAnchor* plane) {
         std::string key = plane.identifier.UUIDString.UTF8String;
         auto [it, added] = planeIds_.try_emplace(key, nextPlaneId_);
@@ -165,6 +266,9 @@ private:
     }
 
     ARSession* session_ = nil;
+    ARFrame* lastFrame_ = nil;
+    int viewWidth_ = 0, viewHeight_ = 0;
+    std::string error_;
     NSTimeInterval lastTimestamp_ = -1;
     std::map<std::string, std::uint64_t> planeIds_;
     std::map<std::uint64_t, ARAnchor*> anchors_;
@@ -182,6 +286,9 @@ std::unique_ptr<ArBackend> makeNativeArBackend(std::string* why) {
     return std::make_unique<ArKitBackend>();
 }
 
-void nativeArSetDisplay(ArBackend&, int, int, int) {}   // ARKit: the interface orientation is read every frame
+// ARKit reads the interface orientation every frame; the size gives the view's aspect for the camera background.
+void nativeArSetDisplay(ArBackend& backend, int, int width, int height) {
+    if (auto* b = dynamic_cast<ArKitBackend*>(&backend)) b->setDisplay(width, height);
+}
 
 } // namespace aiverse::xr

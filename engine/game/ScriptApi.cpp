@@ -231,10 +231,9 @@ int gPlayer(lua_State* L, Vm& vm) {
     lua_createtable(L, 0, 6);
     setS(L, "controller", controllerName(pi->controller));
     setI(L, "slot", pi->slot); setI(L, "team", pi->team); setB(L, "alive", pi->alive); setS(L, "name", pi->name);
-    GameState& gs = m.state(sim);
-    if (pi->slot < gs.players.size()) {
-        setS(L, "faction", gs.players[pi->slot].faction);
-        setF(L, "supply", gs.players[pi->slot].supplyUsed); setF(L, "supply_cap", gs.players[pi->slot].supplyCap);
+    if (pi->slot < sideEconomySlots(sim.world())) {
+        setS(L, "faction", sideEconomy(sim.world(), pi->slot).faction);
+        setF(L, "supply", sideEconomy(sim.world(), pi->slot).supplyUsed); setF(L, "supply_cap", sideEconomy(sim.world(), pi->slot).supplyCap);
     }
     return 1;
 }
@@ -256,16 +255,14 @@ int gResource(lua_State* L, Vm& vm) {
     CTX;
     uint8_t p; if (!playerArg(L, vm, 1, p)) return -1;
     int r = resArg(L, vm, 2); if (r < 0) return -1;
-    GameState& gs = m.state(sim);
-    pushFx(L, p < gs.players.size() ? gs.players[p].stock[size_t(r)] : Real{});
+    pushFx(L, p < sideEconomySlots(sim.world()) ? sideEconomy(sim.world(), p).stock[size_t(r)] : Real{});
     return 1;
 }
 int gResources(lua_State* L, Vm& vm) {
     CTX;
     uint8_t p; if (!playerArg(L, vm, 1, p)) return -1;
-    GameState& gs = m.state(sim);
     lua_newtable(L);
-    for (size_t r = 0; r < R.resources.size(); ++r) setF(L, R.resources[r].id.c_str(), p < gs.players.size() ? gs.players[p].stock[r] : Real{});
+    for (size_t r = 0; r < R.resources.size(); ++r) setF(L, R.resources[r].id.c_str(), p < sideEconomySlots(sim.world()) ? sideEconomy(sim.world(), p).stock[r] : Real{});
     return 1;
 }
 int gUnits(lua_State* L, Vm& vm) {
@@ -498,8 +495,7 @@ int gTake(lua_State* L, Vm& vm) {
     uint8_t p; if (!playerArg(L, vm, 1, p)) return -1;
     int r = resArg(L, vm, 2); if (r < 0) return -1;
     Real a; if (!argFx(L, vm, 3, a, "amount")) return -1;
-    GameState& gs = m.state(sim);
-    Real& s = gs.players[p].stock[size_t(r)];
+    Real& s = sideEconomy(sim.world(), p).stock[size_t(r)];
     Real taken = fxMax(Real{}, fxMin(s, a));
     s -= taken;
     pushFx(L, taken);
@@ -880,7 +876,7 @@ int gResearch(lua_State* L, Vm& vm) {
     if (!nameArg(L, vm, 2, id, "tech")) return -1;
     int k = R.findTech(id);
     if (k < 0) return fail(vm, "unknown tech '" + id + "'");
-    m.state(sim).players[p].researched[size_t(k)] = 1;
+    sideEconomy(sim.world(), p).researched[size_t(k)] = 1;
     m.recomputeMods(sim, p);
     return 0;
 }
@@ -888,7 +884,7 @@ int gEnableType(lua_State* L, Vm& vm) {
     CTX;
     uint8_t p; if (!playerArg(L, vm, 1, p)) return -1;
     int t = typeArg(L, vm, 2); if (t < 0) return -1;
-    m.state(sim).players[p].typeDisabled[size_t(t)] = !lua_toboolean(L, 3);
+    sideEconomy(sim.world(), p).typeDisabled[size_t(t)] = !lua_toboolean(L, 3);
     return 0;
 }
 // ---------------------------------------------------------------- direct unit control and state queries (G4)
@@ -1116,15 +1112,17 @@ int gModes(lua_State* L, Vm& vm) {
     }
     lua_setfield(L, -2, "points");
     lua_newtable(L);
-    for (size_t j = 0; j < mr.levels.size() && j < ms.level.size(); ++j) {
+    const World& mw = vm.sim->world();
+    const size_t setLevels = sideCount<SideMatch>(mw) ? sideOf<SideMatch>(mw, 0).level.size() : 0;
+    for (size_t j = 0; j < mr.levels.size() && j < setLevels; ++j) {
         if (mr.levels[j].res < 0 || size_t(mr.levels[j].res) >= R.resources.size()) continue;
         lua_newtable(L);
-        for (size_t p = 0; p < ms.level[j].size(); ++p) { lua_pushinteger(L, ms.level[j][p]); lua_rawseti(L, -2, lua_Integer(p)); }
+        for (size_t p = 0; p < sideCount<SideMatch>(vm.sim->world()); ++p) { lua_pushinteger(L, sideOf<SideMatch>(vm.sim->world(), p).level[j]); lua_rawseti(L, -2, lua_Integer(p)); }
         lua_setfield(L, -2, R.resources[size_t(mr.levels[j].res)].id.c_str());
     }
     lua_setfield(L, -2, "levels");
     lua_newtable(L);
-    for (size_t p = 0; p < ms.outcome.size(); ++p) { lua_pushinteger(L, ms.outcome[p]); lua_rawseti(L, -2, lua_Integer(p)); }
+    for (size_t p = 0; p < sideCount<SideMatch>(vm.sim->world()); ++p) { lua_pushinteger(L, sideOf<SideMatch>(vm.sim->world(), p).outcome); lua_rawseti(L, -2, lua_Integer(p)); }
     lua_setfield(L, -2, "outcome");
     return 1;
 }
@@ -1132,10 +1130,9 @@ int gModes(lua_State* L, Vm& vm) {
 int gPlayerAbilities(lua_State* L, Vm& vm) {
     CTX;
     uint8_t p; if (!playerArg(L, vm, 1, p)) return -1;
-    const GameState& gs = m.state(sim);
     lua_createtable(L, int(R.playerAbilities.size()), 0);
-    if (p >= gs.playerAbilities.size()) return 1;
-    const auto& st = gs.playerAbilities[p];
+    if (p >= game::sideCount<game::SideAbilities>(sim.world())) return 1;
+    const auto& st = game::sideOf<game::SideAbilities>(sim.world(), p).list;
     const uint32_t tick = sim.tick(), rate = std::max<uint32_t>(1, sim.tickRate());
     for (size_t i = 0; i < R.playerAbilities.size() && i < st.size(); ++i) {
         const PlayerAbilityDef& d = R.advancedEffects ? m.playerAbilityFor(sim, p, int(i)) : R.playerAbilities[i];
@@ -1165,11 +1162,10 @@ int gSetAbilityCooldown(lua_State* L, Vm& vm) {
     if (!nameArg(L, vm, 2, id, "ability")) return -1;
     Real sec;
     if (!argFx(L, vm, 3, sec, "seconds")) return -1;
-    GameState& gs = m.state(sim);
     const int i = R.findPlayerAbility(id);
-    if (i < 0 || p >= gs.playerAbilities.size() || size_t(i) >= gs.playerAbilities[p].size()) { lua_pushboolean(L, 0); return 1; }
+    if (i < 0 || p >= game::sideCount<game::SideAbilities>(sim.world()) || size_t(i) >= game::sideOf<game::SideAbilities>(sim.world(), p).list.size()) { lua_pushboolean(L, 0); return 1; }
     const Real ticks = std::max(Real{}, sec) * Real::fromInt(int64_t(sim.tickRate()));
-    gs.playerAbilities[p][size_t(i)].readyAt = sim.tick() + uint32_t((ticks + Real::fromRatio(65535, 65536)).toInt());
+    game::sideOf<game::SideAbilities>(sim.world(), p).list[size_t(i)].readyAt = sim.tick() + uint32_t((ticks + Real::fromRatio(65535, 65536)).toInt());
     lua_pushboolean(L, 1);
     return 1;
 }

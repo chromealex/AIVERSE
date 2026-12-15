@@ -21,6 +21,7 @@
     "docs/agent-handoffs/video-mocap-c1.md",
     "docs/agent-handoffs/video-mocap-c10-arm64.md",
     "docs/agent-handoffs/video-mocap-c10.md",
+    "docs/agent-handoffs/video-mocap-c11-live-camera.md",
     "docs/agent-handoffs/video-mocap-c2.md",
     "docs/agent-handoffs/video-mocap-c3.md",
     "docs/agent-handoffs/video-mocap-c4.md",
@@ -31,6 +32,7 @@
     "docs/agent-handoffs/video-mocap-c9.md",
     "docs/agent-handoffs/video-mocap-flag-4.2.md",
     "docs/agent-handoffs/video-mocap-initial.md",
+    "docs/agent-handoffs/video-mocap-rtmpose-mac.md",
     "docs/agents/feature-policy.json",
     "docs/agents/motionweave.md",
     "docs/devlog/entries/2026-12-13-video-mocap.json",
@@ -40,6 +42,10 @@
     "docs/devlog/systems.json",
     "docs/evidence/video-mocap-c9/panel-video-overlay.jpg",
     "docs/evidence/video-mocap-c9/panel-world-solve.jpg",
+    "docs/evidence/video-mocap-rtmpose-mac/rtmpose-man-rtmpose-coco17.json",
+    "docs/evidence/video-mocap-rtmpose-mac/rtmpose-man-rtmpose-halpe26.json",
+    "docs/evidence/video-mocap-rtmpose-mac/rtmpose-woman-rtmpose-coco17.json",
+    "docs/evidence/video-mocap-rtmpose-mac/rtmpose-woman-rtmpose-halpe26.json",
     "docs/features/video-mocap.json",
     "docs/video-mocap.md",
     "engine/animation/capture/CaptureSkeleton.h",
@@ -53,6 +59,7 @@
     "engine/animation/capture/LandmarkJson.h",
     "engine/animation/capture/LandmarkSets.h",
     "engine/animation/capture/Lifting.h",
+    "engine/animation/capture/LiveCapture.h",
     "engine/animation/capture/NeuralPoseEstimator.h",
     "engine/animation/capture/PoseEstimator.h",
     "engine/animation/capture/PoseImage.h",
@@ -147,8 +154,11 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Linux x64 (container): all mocap tests, Vulkan lavapipe + GLES twins. macOS (Mac session): Metal twins PASS, RTMPose halpe26/coco17 real weights on two Mixkit clips (PCK@0.2 0.989-0.999 vs MediaPipe, ~4 s/picture on CPU). Not run: Android, iOS, Windows, web, a real webcam.",
+      "evidence": [
+        "docs/evidence/video-mocap-rtmpose-mac/rtmpose-man-rtmpose-halpe26.json",
+        "docs/evidence/video-mocap-c11-merged-linux.json"
+      ]
     },
     "dependencies": {
       "status": "not_run",

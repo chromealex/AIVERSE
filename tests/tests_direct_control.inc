@@ -36,7 +36,7 @@ std::string directControlMap(const std::string& entities, bool wall = true) {
     return R"({"size":[32,16],"players":[{"name":"A","team":1},{"name":"B","team":2}],"terrain":{"rows":[)" + rows + "]},\"entities\":[" + entities + "]}";
 }
 
-game::DirectControlPilot& pilot(Simulation& sim, uint8_t p) { return mod(sim).directControl()->store(sim)->pilots[p]; }
+game::DirectControlPilot& pilot(Simulation& sim, uint8_t p) { return game::sideOf<game::DirectControlPilot>(sim.world(), p); }
 Vec3 tdPos(Simulation& sim, Entity e) { return sim.world().get<Transform>(e).pos; }
 void steer(Simulation& sim, uint8_t p, Vec3 dir, int mag = 1000, bool aim = false, Vec3 aimDir = {}) {
     game::direct_control::Input in;
@@ -389,6 +389,25 @@ TEST(direct_control_controls_sticks_keys_quantize_and_camera) {
     CHECK(cam.target.x > 16.5f && cam.target.z < 8.0f);   // ahead toward north-east
     tc.updateCamera(cam, {1, 0, 1}, true, 1.0f / 30, 32, 16);
     CHECK(cam.target.x >= 5 - 0.01f && cam.target.z >= 5 - 0.01f);   // bounds
+}
+
+TEST(direct_control_module_actions_parse_and_reject_out_of_range) {
+    std::vector<std::string> ids = {"bear"};
+    game::DirectControlRules r = game::DirectControl::parse(Json::parse(R"({"heroes": "bear"})"), ids);
+    game::Rules rts;
+    rts.types.resize(1);
+    rts.types[0].id = "bear";
+    game::DirectControls tc;
+    tc.configure(Json::parse(R"({"topDown": {"moduleActions": [
+        {"action": "TaigaSwat", "command": 32768, "param": 0},
+        {"action": "TaigaTrack", "command": 65535, "param": 9},
+        {"action": "Engine", "command": 61, "param": 1},
+        {"action": "", "command": 32768},
+        {"action": "Big", "command": 70000}]}})"), r, rts);
+    const auto& ma = tc.config().moduleActions;
+    CHECK(ma.size() == 2);
+    CHECK(ma[0].action == "TaigaSwat" && ma[0].command == 32768 && ma[0].param == 0);
+    CHECK(ma[1].action == "TaigaTrack" && ma[1].command == 65535 && ma[1].param == 9);
 }
 
 TEST(direct_control_arena_template_bots_finish) {

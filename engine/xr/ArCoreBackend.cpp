@@ -50,6 +50,12 @@ public:
         jobject activity = platform::detail::androidActivity();
         if (!env || !activity) return fail("no Android activity");
         if (eglGetCurrentContext() == EGL_NO_CONTEXT) return fail("ARCore needs the GL renderer (no current EGL context)");
+        // Camera is a runtime permission: ask once, then start() fails until the player answers (callers retry).
+        switch (cameraPermission(env, activity)) {
+        case 2: break;
+        case 3: return fail("camera permission denied");
+        default: requestCamera(env, activity); error = "waiting for camera permission"; return false;
+        }
         if (ArSession_create(env, activity, &session_) != AR_SUCCESS || !session_) return fail("ArSession_create failed");
 
         ::ArConfig* cfg = nullptr;
@@ -123,6 +129,12 @@ public:
         ArCamera_getDisplayOrientedPose(session_, camera, pose_);
         out.camera = rawPose(pose_);
         out.camera.valid = camState == AR_TRACKING_STATE_TRACKING;
+        {
+            // Display-oriented projection (follows setDisplay); the clip planes do not change the frustum slopes.
+            float m[16];
+            ArCamera_getProjectionMatrix(session_, camera, 0.1f, 100.0f, m);
+            out.fov = arFovFromProjection(m);
+        }
         ArCamera_release(camera);
 
         collectPlanes(out);
@@ -174,11 +186,82 @@ public:
         anchors_.erase(it);
     }
 
+    // The CPU camera image of the last polled frame (YUV_420_888) and the view -> image map for the display set by
+    // setDisplay (ArFrame_transformCoordinates2d of three view corners).
+    bool images(ArCameraImage* camera, ArDepthImage* depth) override {
+        if (!camera && !depth) return false;
+        return (!camera || cameraImage(*camera)) && (!depth || depthImage(*depth));
+    }
+
+    bool cameraImage(ArCameraImage& out) {
+        if (!session_ || !frame_ || lastTimestamp_ < 0) return false;
+        ::ArImage* image = nullptr;
+        if (ArFrame_acquireCameraImage(session_, frame_, &image) != AR_SUCCESS || !image) return false;
+        bool ok = false;
+        ArImageFormat format = AR_IMAGE_FORMAT_INVALID;
+        ArImage_getFormat(session_, image, &format);
+        int32_t planes = 0;
+        ArImage_getNumberOfPlanes(session_, image, &planes);
+        if (format == AR_IMAGE_FORMAT_YUV_420_888 && planes == 3) {
+            int32_t w = 0, h = 0, yStride = 0, cStride = 0, cPixel = 0, len = 0;
+            ArImage_getWidth(session_, image, &w);
+            ArImage_getHeight(session_, image, &h);
+            const uint8_t *y = nullptr, *cb = nullptr, *cr = nullptr;
+            ArImage_getPlaneData(session_, image, 0, &y, &len);
+            ArImage_getPlaneData(session_, image, 1, &cb, &len);
+            ArImage_getPlaneData(session_, image, 2, &cr, &len);
+            ArImage_getPlaneRowStride(session_, image, 0, &yStride);
+            ArImage_getPlaneRowStride(session_, image, 1, &cStride);
+            ArImage_getPlanePixelStride(session_, image, 1, &cPixel);
+            ok = arPackYuv420(out, w, h, y, yStride, cb, cr, cStride, cPixel);
+        }
+        ArImage_release(image);
+        if (!ok) return false;
+        const float view[6] = {0, 0, 1, 0, 0, 1};
+        float img[6];
+        ArFrame_transformCoordinates2d(session_, frame_, AR_COORDINATES_2D_VIEW_NORMALIZED, 3, view,
+                                       AR_COORDINATES_2D_IMAGE_NORMALIZED, img);
+        out.viewToImage = arUvTransformFromCorners(img);
+        out.time = double(lastTimestamp_) * 1e-9;
+        return true;
+    }
+
+    // Depth API (X8f): DEPTH16 millimetres along the principal axis. The depth image is aligned with the camera
+    // texture, so view -> depth goes through TEXTURE_NORMALIZED (Depth API developer guide).
+    bool depthImage(ArDepthImage& out) {
+        if (!session_ || !frame_ || lastTimestamp_ < 0) return false;
+        ::ArImage* image = nullptr;
+        if (ArFrame_acquireDepthImage16Bits(session_, frame_, &image) != AR_SUCCESS || !image) return false;
+        bool ok = false;
+        ArImageFormat format = AR_IMAGE_FORMAT_INVALID;
+        ArImage_getFormat(session_, image, &format);
+        if (format == AR_IMAGE_FORMAT_D_16) {
+            int32_t w = 0, h = 0, stride = 0, len = 0;
+            const uint8_t* data = nullptr;
+            ArImage_getWidth(session_, image, &w);
+            ArImage_getHeight(session_, image, &h);
+            ArImage_getPlaneData(session_, image, 0, &data, &len);
+            ArImage_getPlaneRowStride(session_, image, 0, &stride);
+            if (data && len >= stride * (h - 1) + w * 2)
+                ok = arDepthFromMillimetres(out, w, h, reinterpret_cast<const std::uint16_t*>(data), stride);
+        }
+        ArImage_release(image);
+        if (!ok) return false;
+        const float view[6] = {0, 0, 1, 0, 0, 1};
+        float tex[6];
+        ArFrame_transformCoordinates2d(session_, frame_, AR_COORDINATES_2D_VIEW_NORMALIZED, 3, view,
+                                       AR_COORDINATES_2D_TEXTURE_NORMALIZED, tex);
+        out.viewToDepth = arUvTransformFromCorners(tex);
+        out.time = double(lastTimestamp_) * 1e-9;
+        return true;
+    }
+
     void setDisplay(int rotation, int width, int height) {
         displayRotation_ = rotation; displayWidth_ = width; displayHeight_ = height;
         if (session_ && width > 0) ArSession_setDisplayGeometry(session_, rotation, width, height);
     }
 
+    std::string lastError() const override { return error; }
     std::string error;
 
 private:
@@ -187,6 +270,23 @@ private:
         AIVERSE_ARCORE_LOG("ARCore not started: %s", why);
         stop();
         return false;
+    }
+
+    // AiverseActivity.cameraPermission(): 0 never asked, 1 asking, 2 granted, 3 denied (platform/android/template).
+    static int cameraPermission(JNIEnv* env, jobject activity) {
+        jclass cls = env->GetObjectClass(activity);
+        jmethodID m = env->GetMethodID(cls, "cameraPermission", "()I");
+        int state = 3;
+        if (m) state = env->CallIntMethod(activity, m);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); state = 3; }
+        env->DeleteLocalRef(cls);
+        return state;
+    }
+    static void requestCamera(JNIEnv* env, jobject activity) {
+        jclass cls = env->GetObjectClass(activity);
+        if (jmethodID m = env->GetMethodID(cls, "requestCamera", "()V")) env->CallVoidMethod(activity, m);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(cls);
     }
 
     XrPose rawPose(const ::ArPose* p) const {

@@ -13,6 +13,7 @@
 #include "PlanetSeaGrid.h"
 #include "engine/world/TerraWeaveCavernsPlanetRegionSet.h"
 #include "engine/video/VideoSourceDocument.h"
+#include "engine/render/splat/SplatSceneDocument.h"
 #include "engine/fluid/LiquaData.h"
 #include "engine/fluid/LiquaInstall.h"
 #include "engine/fluid/LiquaGpuStep.h"
@@ -226,15 +227,19 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
     // Substeps run where the host's compute policy says (CPU or the GPU twin, same result in the deterministic mode).
     fluid::install(sim, [this]() -> fluid::LiquaSubstep {
         if (!compute_.policy && !compute_.profiler) return {};
-        return [this](Entity volume, fluid::LiquaSolver& s) {
+        // A tick's substeps run as one batch: one GPU frame (state up once, back once) or count CPU steps.
+        return [this](Entity volume, fluid::LiquaSolver& s, uint32_t count, const std::function<void(uint32_t)>& before) {
             const auto path = compute_.choose(kLiquaTwin, {uint32_t(s.size()), false, true});
             if (path == compute::ComputePath::Gpu && computeDevice_) {
                 if (!liquaGpu_) liquaGpu_.reset(new fluid::LiquaGpuStepper());
-                if (liquaGpu_->substep(*computeDevice_, compute_.profiler, volume.packed(), s)) return true;
-                if (compute_.policy) compute_.policy->setGpuAvailable(kLiquaTwin, false);   // refused: CPU from now on
+                if (liquaGpu_->substeps(*computeDevice_, compute_.profiler, volume.packed(), s, count, before)) return true;
+                // refused: stepVolumes restores the volume and steps it on the CPU; a device failure means CPU from
+                // now on, a reserve overflow only this time (the stepper reserves more next tick)
+                if (!liquaGpu_->retry() && compute_.policy) compute_.policy->setGpuAvailable(kLiquaTwin, false);
+                return false;
             }
             compute::ComputeScope scope(compute_.profiler, kLiquaTwin, compute::ComputePath::Cpu);
-            s.step();
+            for (uint32_t k = 0; k < count; ++k) { before(k); s.step(); }
             return true;
         };
     });
@@ -252,6 +257,8 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
         auto& v = volumes[i];
         if (authored[i]["substeps"].isNull()) v.substeps = std::clamp((120u + rate / 2) / rate, 1u, 8u);
         v.params.dt = Real::fromRatio(1, int64_t(rate) * int64_t(v.substeps));
+        // "terrain": true: the map's ground (heightfield or planet surface) is the volume's static boundary
+        if (v.terrain) v.sdf = fluid::liquaHeightSdf(v.params, [&](Real x, Real z) { return groundHeight(sim, Vec3{x, Real{}, z}); });
     }
     for (const auto& v : volumes)
         if (fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
@@ -419,10 +426,21 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
 
     // players
     const size_t np = sim.players().size();
-    gs.players.assign(np + 1, {});
+    // Side economies are components on the seat entities (slots 1..N); the neutral side (slot 0) is the World's.
+    {
+        SideRoster sides;
+        w.setResource<NeutralSide>();
+        sides.bySlot.push_back(kNullEntity);
+        for (size_t p = 1; p <= np; ++p) {
+            const Entity seat = sim.playerEntity(uint8_t(p));
+            w.add<PlayerEconomy>(seat);
+            sides.bySlot.push_back(seat);
+        }
+        w.setResource<SideRoster>(std::move(sides));
+    }
     aiPlayers_.assign(np + 1, {});   // map players[i].ai (immutable; not simulation state)
     for (size_t p = 0; p <= np; ++p) {
-        auto& e = gs.players[p];
+        auto& e = sideEconomy(w, p);
         const size_t nr = rules_.resources.size();
         e.stock.assign(nr, Real{}); e.cap.assign(nr, Real{}); e.income.assign(nr, Real{});
         e.capProvided.assign(nr, Real{}); e.capUsed.assign(nr, Real{});
@@ -449,8 +467,8 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
         std::string m = map["fogOfWar"].getStr("mode", "");
         if (m == "full") fm = FogMode::Full; else if (m == "explored") fm = FogMode::Explored; else if (m == "none" || m == "off") fm = FogMode::None;
         gs.fogMode = uint8_t(fm);
-        gs.vision.assign(np + 1, std::vector<uint8_t>(size_t(mw * mh), fm == FogMode::None ? 2 : fm == FogMode::Explored ? 1 : 0));
-        gs.fogMemory.clear();   // FogMemory.cpp
+        assignSides<SideVision>(w, SideVision{std::vector<uint8_t>(size_t(mw * mh), fm == FogMode::None ? 2 : fm == FogMode::Explored ? 1 : 0)});
+        clearSides<SideFogMemory>(w);   // FogMemory.cpp
     }
     gs.roadsOnly = map.getBool("roadsOnly", false);
     {
@@ -459,7 +477,7 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
         gs.tickets.assign(size_t(maxTeam) + 1, gs.victory.tickets);
         gs.score.assign(size_t(maxTeam) + 1, Real{});
     }
-    gs.autoBuilt.assign(np + 1, 0);
+    assignSides<SideAutoBuilt>(w, SideAutoBuilt{});
     if (rules_.waveClock > Real{}) gs.nextWaveTick = uint32_t((rules_.waveClock * int64_t(sim.tickRate())).toInt());
 
     // faction start units at player start locations
@@ -467,7 +485,7 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
         const Json& pj = map["players"][p - 1];
         if (!pj.has("start")) continue;
         Vec3 start = mapPos(sim, pj["start"]);
-        int fi = rules_.findFaction(gs.players[p].faction);
+        int fi = rules_.findFaction(sideEconomy(sim.world(), p).faction);
         if (fi < 0) continue;
         for (auto& st : rules_.factions[size_t(fi)].start) {
             for (int k = 0; k < st.count; ++k) {
@@ -531,7 +549,12 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
     if (anyVideo) {
         sim.registerPersistentComponent<video::VideoSource>(video::kVideoSourceSchema, 2);
         sim.registerPersistentComponent<video::VideoPlayback>(video::kVideoPlaybackSchema, 1);
+        sim.registerPersistentComponent<video::VideoFullscreen>(video::kVideoFullscreenSchema, 1);
     }
+    // Splat scans: components.SplatScene places a scanned scene on the entity (drawn by the client, docs/splats.md).
+    bool anySplat = false;
+    for (auto& ej : map["entities"].items()) anySplat = anySplat || ej["components"].has(render::splat::kSplatSceneDocumentKey);
+    if (anySplat) sim.registerPersistentComponent<render::splat::SplatScene>(render::splat::kSplatSceneSchema, 1);
     for (auto& ej : map["entities"].items()) {
         int t = rules_.findType(ej.getStr("type"));
         if (t < 0) throw std::runtime_error("map entity: unknown type '" + ej.getStr("type") + "'");
@@ -560,6 +583,14 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
             try { w.add<video::VideoSource>(e) = video::readVideoSourceDocument(ej["components"][video::kVideoSourceDocumentKey]); }
             catch (const std::exception& ex) { throw std::runtime_error("map entity '" + ej.getStr("type") + "': " + ex.what()); }
             w.add<video::VideoPlayback>(e);
+            if (ej["components"].has(video::kVideoFullscreenDocumentKey)) {   // intro / cutscene over the whole screen
+                try { w.add<video::VideoFullscreen>(e) = video::readVideoFullscreenDocument(ej["components"][video::kVideoFullscreenDocumentKey]); }
+                catch (const std::exception& ex) { throw std::runtime_error("map entity '" + ej.getStr("type") + "': " + ex.what()); }
+            }
+        }
+        if (anySplat && ej["components"].has(render::splat::kSplatSceneDocumentKey)) {
+            try { w.add<render::splat::SplatScene>(e) = render::splat::readSplatSceneDocument(ej["components"][render::splat::kSplatSceneDocumentKey]); }
+            catch (const std::exception& ex) { throw std::runtime_error("map entity '" + ej.getStr("type") + "': " + ex.what()); }
         }
         if (auto* gg = w.tryGet<Garrison>(e)) gg->count = int(ej.getInt("garrison", 0));
         if (auto* rs = w.tryGet<ResourceStock>(e); rs && ej.has("amount")) rs->amount = ej.getFx("amount");
@@ -623,11 +654,11 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
     if (rules_.advancedEffects) setupSkills(sim, map);
     if (rules_.buildingStorage) {
         // starting goods are put into the storehouses (map entities may also set "inventory": {res: n})
-        for (size_t p = 1; p < gs.players.size(); ++p)
+        for (size_t p = 1; p < sideEconomySlots(sim.world()); ++p)
             for (size_t r = 0; r < rules_.resources.size(); ++r) {
                 if (!isGood(uint16_t(r))) continue;
-                Real amt = gs.players[p].stock[r];
-                gs.players[p].stock[r] = Real{};
+                Real amt = sideEconomy(sim.world(), p).stock[r];
+                sideEconomy(sim.world(), p).stock[r] = Real{};
                 if (amt > Real{}) addResource(sim, uint8_t(p), uint16_t(r), amt);
             }
         size_t k = 0;
@@ -757,7 +788,7 @@ Entity GameCore::spawn(Simulation& sim, uint16_t type, uint8_t owner, Vec3 pos, 
         EffectCtx ctx; ctx.owner = owner; ctx.caster = e; ctx.sourceType = type;
         for (int16_t st : t.statuses) addStatus(sim, e, st, Real{}, ctx);
     }
-    if (owner < gs.players.size() && !gs.players[owner].typeCountAll.empty()) gs.players[owner].typeCountAll[type]++;
+    if (owner < sideEconomySlots(w) && !sideEconomy(w, owner).typeCountAll.empty()) sideEconomy(w, owner).typeCountAll[type]++;
     if ((owner == kHostileNeutral || t.wanders) && t.speed > Real{}) w.add<Guard>(e, Guard{pos, t.leash, false, 0});
     if (t.hero && rules_.originals) onHeroSpawn(sim, e, owner);
     if (rules_.fidelity && t.structure) spawnFidelity(sim, e, underConstruction);   // slabs, weathering, traps
@@ -780,10 +811,9 @@ bool GameCore::hostile(Simulation& sim, uint8_t a, uint8_t b) const {
 }
 
 bool GameCore::requirementsMet(Simulation& sim, uint8_t player, const std::vector<Requirement>& req) const {
-    auto* gs = sim.world().resource<GameState>();
-    if (player == 0 || player >= gs->players.size()) return true;
+    if (player == 0 || player >= sideEconomySlots(sim.world())) return true;
     for (auto& r : req) {
-        if (r.tech ? !gs->players[player].researched[r.index] : gs->players[player].typeCount[r.index] <= 0) return false;
+        if (r.tech ? !sideEconomy(sim.world(), player).researched[r.index] : sideEconomy(sim.world(), player).typeCount[r.index] <= 0) return false;
     }
     return true;
 }
@@ -792,25 +822,24 @@ bool GameCore::canTrain(Simulation& sim, uint8_t player, uint16_t type) const {
     auto* gs = sim.world().resource<GameState>();
     const UnitType& t = rules_.types[type];
     if (!requirementsMet(sim, player, t.requires_)) return false;
-    if (player < gs->players.size() && !gs->players[player].typeDisabled.empty() && gs->players[player].typeDisabled[type]) return false;
-    if (t.unique && player < gs->players.size() && gs->players[player].typeCountAll[type] > 0) return false;
+    if (player < sideEconomySlots(sim.world()) && !sideEconomy(sim.world(), player).typeDisabled.empty() && sideEconomy(sim.world(), player).typeDisabled[type]) return false;
+    if (t.unique && player < sideEconomySlots(sim.world()) && sideEconomy(sim.world(), player).typeCountAll[type] > 0) return false;
     if (t.hero && rules_.originals && !heroAllowed(sim, player, type)) return false;
-    if (t.requiresRegions > 0 && player != 0 && player < gs->players.size()) {   // Z: factory level from territories held
+    if (t.requiresRegions > 0 && player != 0 && player < sideEconomySlots(sim.world())) {   // Z: factory level from territories held
         int owned = 0;
         for (auto o : gs->regionOwner) if (o == player) ++owned;
         if (owned < t.requiresRegions) return false;
     }
-    if (t.factionMask && player != 0 && player < gs->players.size()) {   // faction-only units
-        int fi = rules_.findFaction(gs->players[player].faction);
+    if (t.factionMask && player != 0 && player < sideEconomySlots(sim.world())) {   // faction-only units
+        int fi = rules_.findFaction(sideEconomy(sim.world(), player).faction);
         if (fi < 0 || !(t.factionMask & (1u << fi))) return false;
     }
     return true;
 }
 
 bool GameCore::canAfford(Simulation& sim, uint8_t player, const std::vector<Amount>& cost, Real supply, int* missing) const {
-    auto* gs = sim.world().resource<GameState>();
-    if (player == 0 || player >= gs->players.size()) return true;
-    const auto& eco = gs->players[player];
+    if (player == 0 || player >= sideEconomySlots(sim.world())) return true;
+    const auto& eco = sideEconomy(sim.world(), player);
     for (auto& c : cost)
         if (rules_.resources[c.res].kind != ResourceKind::Capacity && eco.stock[c.res] < c.value) { if (missing) *missing = c.res; return false; }
     if (supply > Real{} && eco.supplyUsed + supply > eco.supplyCap) { if (missing) *missing = 255; return false; }
@@ -830,9 +859,8 @@ bool GameCore::pay(Simulation& sim, uint8_t player, const std::vector<Amount>& c
         if (emitFail) sim.emit({kEvNotEnough, player, kNullEntity, kNullEntity, missing, {}});
         return false;
     }
-    auto& gs = state(sim);
-    if (player == 0 || player >= gs.players.size()) return true;
-    auto& eco = gs.players[player];
+    if (player == 0 || player >= sideEconomySlots(sim.world())) return true;
+    auto& eco = sideEconomy(sim.world(), player);
     for (auto& c : cost) {
         if (rules_.resources[c.res].kind == ResourceKind::Capacity) continue;
         eco.stock[c.res] -= c.value;
@@ -843,16 +871,14 @@ bool GameCore::pay(Simulation& sim, uint8_t player, const std::vector<Amount>& c
 }
 
 void GameCore::refund(Simulation& sim, uint8_t player, const std::vector<Amount>& cost, Real fraction) {
-    auto& gs = state(sim);
-    if (player == 0 || player >= gs.players.size()) return;
+    if (player == 0 || player >= sideEconomySlots(sim.world())) return;
     for (auto& c : cost) if (rules_.resources[c.res].kind != ResourceKind::Capacity) addResource(sim, player, c.res, c.value * fraction);
 }
 
 void GameCore::addResource(Simulation& sim, uint8_t player, uint16_t res, Real amount) {
-    auto& gs = state(sim);
-    if (player == 0 || player >= gs.players.size()) return;
+    if (player == 0 || player >= sideEconomySlots(sim.world())) return;
     if (rules_.resources[res].convertTo >= 0) { addResource(sim, player, uint16_t(rules_.resources[res].convertTo), amount * rules_.resources[res].convertRate); return; }
-    auto& eco = gs.players[player];
+    auto& eco = sideEconomy(sim.world(), player);
     if (isGood(res)) {
         // goods go into storehouses; the stock is their sum
         Real before = Real{};
@@ -875,9 +901,8 @@ void GameCore::addResource(Simulation& sim, uint8_t player, uint16_t res, Real a
 }
 
 void GameCore::recomputeMods(Simulation& sim, uint8_t player) {
-    auto& gs = state(sim);
-    if (player >= gs.players.size()) return;
-    auto& eco = gs.players[player];
+    if (player >= sideEconomySlots(sim.world())) return;
+    auto& eco = sideEconomy(sim.world(), player);
     eco.mods.assign(rules_.types.size(), {});
     for (auto& m : eco.mods) for (size_t s = 0; s < size_t(Stat::Count); ++s) { m.add[s] = Real{}; m.mul[s] = kOne; }
     for (size_t k = 0; k < rules_.techs.size(); ++k) {
@@ -892,9 +917,8 @@ void GameCore::recomputeMods(Simulation& sim, uint8_t player) {
 }
 
 Real GameCore::typeStat(Simulation& sim, uint8_t player, uint16_t type, Stat s, Real base) const {
-    auto* gs = sim.world().resource<GameState>();
-    if (player >= gs->players.size() || gs->players[player].mods.empty()) return base;
-    const TypeMods& m = gs->players[player].mods[type];
+    if (player >= sideEconomySlots(sim.world()) || sideEconomy(sim.world(), player).mods.empty()) return base;
+    const TypeMods& m = sideEconomy(sim.world(), player).mods[type];
     return (base + m.add[size_t(s)]) * m.mul[size_t(s)];
 }
 
@@ -904,9 +928,9 @@ Real GameCore::stat(Simulation& sim, Entity e, Stat s) const {
     const uint8_t owner = w.get<Owner>(e).player;
     StatSources src;
     src.scriptBase = script_ && script_->hasUserScripts();   // game.set_stat_base overrides
-    if (auto* gs = w.resource<GameState>(); owner < gs->players.size()) {
-        if (!gs->players[owner].mods.empty()) src.mods = &gs->players[owner].mods[u.type];
-        src.playerStatuses = &gs->players[owner].statuses;
+    if (owner < sideEconomySlots(w)) {
+        if (!sideEconomy(w, owner).mods.empty()) src.mods = &sideEconomy(w, owner).mods[u.type];
+        src.playerStatuses = &sideEconomy(w, owner).statuses;
     }
     return effectiveStat(sim, rules_, e, s, src,
         [&](Real& add, Real& mul) {
@@ -971,10 +995,10 @@ bool GameCore::canClaim(Simulation& sim, uint8_t player, int region, std::vector
     bool adjacent = false;
     for (uint16_t n : gs->regionAdj[size_t(region)]) if (gs->regionOwner[n] == player) adjacent = true;
     if (!adjacent) return false;
-    if (rules_.regions.requireExplored && player < gs->vision.size() && !gs->vision[player].empty()) {
+    if (rules_.regions.requireExplored && player < game::sideCount<game::SideVision>(sim.world()) && !game::sideOf<game::SideVision>(sim.world(), player).cells.empty()) {
         Vec3 c = gs->regionCenter[size_t(region)];
         int x = gs->grid.cellX(c.x), y = gs->grid.cellY(c.z);
-        if (gs->grid.inside(x, y) && gs->vision[player][size_t(gs->grid.index(x, y))] == 0) return false;   // never scouted
+        if (gs->grid.inside(x, y) && game::sideOf<game::SideVision>(sim.world(), player).cells[size_t(gs->grid.index(x, y))] == 0) return false;   // never scouted
     }
     if (rules_.regions.clearFirst) {
         bool guarded = false;
@@ -993,10 +1017,10 @@ bool GameCore::canClaim(Simulation& sim, uint8_t player, int region, std::vector
 
 bool GameCore::isVisible(Simulation& sim, uint8_t player, Vec3 p) const {
     auto* gs = sim.world().resource<GameState>();
-    if (player == 0 || player >= gs->vision.size()) return true;
+    if (player == 0 || player >= game::sideCount<game::SideVision>(sim.world())) return true;
     int x, y; gs->grid.cellXY(p, x, y);
     if (!gs->grid.inside(x, y)) return false;
-    return gs->vision[player][size_t(gs->grid.index(x, y))] == 2;
+    return game::sideOf<game::SideVision>(sim.world(), player).cells[size_t(gs->grid.index(x, y))] == 2;
 }
 
 bool GameCore::canPlace(Simulation& sim, uint8_t player, uint16_t type, Vec3 centre, Entity ignore, std::string* why) {
@@ -1028,7 +1052,7 @@ bool GameCore::canPlace(Simulation& sim, uint8_t player, uint16_t type, Vec3 cen
             if (t.terrainReq == TerrainReq::Rock && !(g.flags[i] & kCellRock)) return fail("needs rock");
             if (t.terrainReq == TerrainReq::Creep && !g.creep[i]) return fail("needs creep");
         }
-    if (player != 0 && player < gs.players.size()) {
+    if (player != 0 && player < sideEconomySlots(w)) {
         if (rules_.buildRadius > 0) {
             bool hasBase = false, near = false;
             w.each<Unit, Owner, Transform>([&](Entity, Unit& u, Owner& o, Transform& tr) {
@@ -1464,12 +1488,12 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
                 c.paid = kOne;
                 c.progress = nt.buildTime > Real{} ? fxMax(Real{}, kOne - t.warpTime / nt.buildTime) : Real{};
                 w.get<Unit>(s).hp = fxMax(kOne, nt.maxHp / 10 + nt.maxHp * c.progress * Real::fromRatio(9, 10));
-                gs.players[cmd.player].typeCountAll[ut]++;
+                sideEconomy(sim.world(), cmd.player).typeCountAll[ut]++;
                 sim.emit({kEvTrainStarted, cmd.player, e, s, ut, flat(cmd.point)});
                 break;
             }
             prod->queue.push_back({int32_t(ut), Real{}, Real{}, false, timeMult});
-            gs.players[cmd.player].typeCountAll[ut]++;
+            sideEconomy(sim.world(), cmd.player).typeCountAll[ut]++;
             sim.emit({kEvTrainStarted, cmd.player, e, kNullEntity, ut, w.get<Transform>(e).pos});
             break;
         }
@@ -1478,7 +1502,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             if (!prod || cmd.param < 0 || size_t(cmd.param) >= rules_.techs.size()) break;
             uint16_t k = uint16_t(cmd.param);
             if (std::find(t.researches.begin(), t.researches.end(), k) == t.researches.end()) break;
-            auto& eco = gs.players[cmd.player];
+            auto& eco = sideEconomy(sim.world(), cmd.player);
             if (int(eco.researched[k]) >= rules_.techs[k].levels || eco.researching[k] || !requirementsMet(sim, cmd.player, rules_.techs[k].requires_)) break;
             if (rules_.techs[k].requiresAnyCount > 0) {   // ages: N different buildings of the previous age
                 int have = 0;
@@ -1507,8 +1531,8 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             const std::vector<Amount> cost = it.item >= 0 ? (rules_.originals && !it.upgrade ? trainCost(sim, cmd.player, uint16_t(it.item)) : rules_.types[size_t(it.item)].cost)
                                                           : techCost(sim, cmd.player, uint16_t(~it.item));
             refund(sim, cmd.player, cost, rules_.costModel == CostModel::Upfront ? kOne : it.paid);
-            if (it.item >= 0) gs.players[cmd.player].typeCountAll[size_t(it.item)]--;
-            else gs.players[cmd.player].researching[size_t(~it.item)] = 0;
+            if (it.item >= 0) sideEconomy(sim.world(), cmd.player).typeCountAll[size_t(it.item)]--;
+            else sideEconomy(sim.world(), cmd.player).researching[size_t(~it.item)] = 0;
             if (t.chargesMax > 0) prod->charges = std::min(t.chargesMax, prod->charges + 1);
             prod->queue.erase(prod->queue.begin() + long(slot));
             break;
@@ -1654,7 +1678,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
                 if (n <= 0) break;
                 sendAlongRoute(sim, e, cmd.target, cmd.player, n);
                 uint8_t to = w.get<Owner>(cmd.target).player;
-                if (rules_.advancedEffects && to < gs.players.size() && to != cmd.player && (gs.players[to].statusFlags & kStAlert))
+                if (rules_.advancedEffects && to < sideEconomySlots(sim.world()) && to != cmd.player && (sideEconomy(sim.world(), to).statusFlags & kStAlert))
                     sim.emit({kEvAlert, to, e, cmd.target, n, w.get<Transform>(cmd.target).pos});
                 break;
             }
@@ -1664,7 +1688,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
             if (rules_.advancedEffects) {
                 g->pendingGroup = gs.nextGroupId++;
                 uint8_t to = w.get<Owner>(cmd.target).player;
-                if (to < gs.players.size() && to != cmd.player && (gs.players[to].statusFlags & kStAlert))
+                if (to < sideEconomySlots(sim.world()) && to != cmd.player && (sideEconomy(sim.world(), to).statusFlags & kStAlert))
                     sim.emit({kEvAlert, to, e, cmd.target, n, w.get<Transform>(cmd.target).pos});
             }
             break;
@@ -1678,8 +1702,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
 
 std::vector<Amount> GameCore::autoBuildCost(Simulation& sim, uint8_t player, uint16_t type) const {
     std::vector<Amount> cost = rules_.autoBuildCost.empty() ? rules_.types[type].cost : rules_.autoBuildCost;
-    auto* gs = sim.world().resource<GameState>();
-    int built = player < gs->autoBuilt.size() ? gs->autoBuilt[player] : 0;
+    int built = player < game::sideCount<game::SideAutoBuilt>(sim.world()) ? game::sideOf<game::SideAutoBuilt>(sim.world(), player).count : 0;
     for (auto& c : cost) c.value = c.value + c.value * rules_.autoBuildGrowth * built;
     return cost;
 }
@@ -1745,8 +1768,7 @@ uint32_t GameCore::ticksUntilWave(Simulation& sim) const {
 // ================================================================= hashing / result
 
 bool GameCore::castPlayerAbilityFree(Simulation& sim, uint8_t player, int index, Vec3 point, Entity target) {
-    GameState& gs = state(sim);
-    if (player == 0 || player >= gs.players.size() || index < 0 || size_t(index) >= rules_.playerAbilities.size()) return false;
+    if (player == 0 || player >= sideEconomySlots(sim.world()) || index < 0 || size_t(index) >= rules_.playerAbilities.size()) return false;
     const PlayerAbilityDef& a = playerAbilityFor(sim, player, index);
     EffectCtx ctx;
     ctx.owner = player; ctx.point = flat(point); ctx.origin = ctx.point; ctx.target = target;
@@ -1822,7 +1844,7 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     World& w = sim.world();
     GameState& gs = state(sim);
     h.section("game.players");
-    for (auto& p : gs.players) {
+    for (auto& p : sideEconomies(sim.world())) {
         for (auto& s : p.stock) h.fx(s);
         h.fx(p.supplyUsed); h.fx(p.supplyCap);
         for (auto r : p.researched) h.u32(r);
@@ -1835,7 +1857,8 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     for (auto& [k, v] : gs.trig.vars) { h.str(k); h.fx(v); }
     if (rules_.fog.memory) {   // fog memory (FogMemory.cpp); absent from the hash of matches without it
         h.section("game.fogMemory");
-        for (auto& mem : gs.fogMemory) {
+        for (size_t p = 0; p < sideCount<SideFogMemory>(w); ++p) {
+            const auto& mem = sideOf<SideFogMemory>(w, p).records;
             h.u32(uint32_t(mem.size()));
             for (auto& r : mem) { h.u32(r.entity.index); h.u32(r.entity.gen); h.u32(r.tick); h.u32(uint32_t(r.cell)); }
         }
