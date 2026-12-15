@@ -24,6 +24,32 @@ class Pipeline(unittest.TestCase):
         self.env = dict(os.environ, AIVERSE_PULSE_CAPTURE=str(self.trace),
                         AIVERSE_PULSE_BASELINE=str(self.trace), AIVERSE_PYTHON=sys.executable)
 
+    def experiment(self):
+        file = self.trace.with_name("report.json")
+        data = {"schema": 1, "order": "ABBA", "setting": "shadows", "a": "high", "b": "off",
+                "confidence": "descriptive", "sameObservedRoute": True,
+                "runs": [{"file": "ignored", "variant": variant,
+                          "summary": {"frames": 32, "p95Ms": ms, "gpuSamples": 0}}
+                         for variant, ms in zip("ABBA", [24, 21, 20, 23])]}
+        file.write_text(json.dumps(data))
+        self.env["AIVERSE_PULSE_EXPERIMENT"] = str(file)
+        return file
+
+    def test_experiment_snapshot(self):
+        file = self.experiment()
+        del self.env["AIVERSE_PULSE_CAPTURE"]
+        command = [sys.executable, "-I", "-B", ROOT / "tools/pulse/query.py", "experiment", "60", "16", "5"]
+        report = json.loads(subprocess.check_output(command, env=self.env, timeout=15))
+        self.assertNotIn("ignored", json.dumps(report))
+        self.assertEqual(report["summary"]["control"]["aDeltaP95Ms"], -1)
+        self.assertEqual(report["summary"]["pairs"][1]["deltaP95Ms"], -3)
+        self.assertIsNone(report["summary"]["pairs"][1]["deltaGpuP95Ms"])
+        for bad in ({"setting": "ignored"}, {"sameObservedRoute": False}, {"runs": [{}]*4}):
+            file.write_text(json.dumps({**json.loads(self.experiment().read_text()), **bad}))
+            run = subprocess.run(command, env=self.env, capture_output=True, timeout=15)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertEqual(run.stdout + run.stderr, b"")
+
     def verify(self, report):
         self.assertEqual(report["summary"]["frames"], 4)
         self.assertEqual(report["summary"]["worstFrame"], 3)
@@ -52,8 +78,10 @@ class Pipeline(unittest.TestCase):
 
     @unittest.skipUnless(SERVER, "native MCP target not selected")
     def test_mcp(self):
+        experiment = self.experiment()
         calls = [("summary", {}), ("hotspots", {"cellSize": 5}), ("situations", {}),
-                 ("frame", {"frame": 3}), ("compare", {}), ("frame", {"frame": 99}),
+                 ("frame", {"frame": 3}), ("compare", {}), ("experiment_report", {}),
+                 ("experiment_report", {"path": "ignored"}), ("frame", {"frame": 99}),
                  ("summary", {"path": "ignored"}), ("frame", {}), ("hotspots", {"limit": 0}),
                  ("frame", {"frame": "3"}), ("summary", {"fps": 2.5})]
         requests = [{"jsonrpc":"2.0", "id":0, "method":"initialize", "params":{
@@ -70,9 +98,14 @@ class Pipeline(unittest.TestCase):
             reply = responses[i]
             result = reply.get("result", {})
             failed = "error" in reply or bool(result.get("isError"))
-            self.assertEqual(failed, i > 5, (i, view))
+            self.assertEqual(failed, i > 6, (i, view))
             if not failed:
                 report = json.loads(result["content"][0]["text"])
+                if view == "experiment_report":
+                    self.assertEqual(report["view"], "experiment")
+                    self.assertEqual(report["reportSha256"], hashlib.sha256(experiment.read_bytes()).hexdigest())
+                    self.assertEqual(report["summary"]["pairs"][0]["deltaP95Ms"], -3)
+                    continue
                 self.assertEqual(report["view"], view)
                 self.assertEqual(report["captureSha256"], self.digest)
                 reports.append(report)

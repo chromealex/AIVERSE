@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import io
 import json
+import math
 import os
 from pathlib import Path
 import stat
@@ -33,7 +34,46 @@ def selected(key):
     return io.BytesIO(data), hashlib.sha256(data).hexdigest()
 
 
+def experiment_snapshot():
+    # Project only the measured numeric fields. Never follow filenames in the
+    # report or pass arbitrary strings back to a remote caller.
+    from experiment import LEVELS, SETTINGS, _delta
+    stream, digest = selected("AIVERSE_PULSE_EXPERIMENT")
+    data = json.load(stream)
+    if (data["schema"] != 1 or data["order"] != "ABBA" or data["sameObservedRoute"] is not True
+            or data["confidence"] != "descriptive" or data["setting"] not in SETTINGS
+            or data["a"] not in LEVELS or data["b"] not in LEVELS or data["a"] == data["b"]
+            or not isinstance(data["runs"], list) or len(data["runs"]) != 4):
+        raise ValueError("invalid experiment")
+
+    def duration(ms):
+        if type(ms) not in (int, float) or not math.isfinite(ms) or ms < 0:
+            raise ValueError("invalid duration")
+        return ms
+
+    runs = []
+    for variant, run in zip("ABBA", data["runs"]):
+        summary = run["summary"]
+        count, samples = summary["frames"], summary["gpuSamples"]
+        if (variant != run["variant"] or type(count) is not int or count < 30
+                or type(samples) is not int or not 0 <= samples <= count
+                or (runs and count != runs[0]["summary"]["frames"])):
+            raise ValueError("inconsistent experiment")
+        runs.append({"variant": variant, "summary": {
+            "frames": count, "p95Ms": duration(summary["p95Ms"]), "gpuSamples": samples,
+            "gpuP95Ms": duration(summary["gpuP95Ms"]) if samples else None}})
+    summary = {"order": "ABBA", "setting": data["setting"], "a": data["a"], "b": data["b"],
+               "confidence": "descriptive", "sameObservedRoute": True,
+               "pairs": [_delta(runs, 1, 2), _delta(runs, 4, 3)],
+               "control": {"aDeltaP95Ms": _delta(runs, 1, 4)["deltaP95Ms"],
+                           "bDeltaP95Ms": _delta(runs, 2, 3)["deltaP95Ms"]}}
+    return {"schema": 1, "view": "experiment", "summary": summary, "runs": runs,
+            "snapshotOnly": True, "reportSha256": digest}
+
+
 def query(args):
+    if args.view == "experiment":
+        return experiment_snapshot()
     trace, digest = selected("AIVERSE_PULSE_CAPTURE")
     baseline = None
     if args.view == "compare":
@@ -49,13 +89,13 @@ def query(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("view", choices=VIEWS)
+    parser.add_argument("view", choices=VIEWS + ("experiment",))
     parser.add_argument("fps", type=int)
     parser.add_argument("cell", type=int)
     parser.add_argument("limit", type=int)
     parser.add_argument("frame", type=int, nargs="?")
     try:
         print(json.dumps(query(parser.parse_args()), allow_nan=False, separators=(",", ":")))
-    except (OSError, ValueError, ArithmeticError):
+    except (OSError, ValueError, ArithmeticError, TypeError, KeyError, RecursionError, IndexError):
         # Keep trace contents and local paths out of MCP errors.
         sys.exit(2)

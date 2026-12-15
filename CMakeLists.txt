@@ -3305,12 +3305,15 @@ add_library(AIVERSE::Pulse ALIAS aiverse_pulse)
 target_include_directories(aiverse_pulse INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(aiverse_pulse INTERFACE cxx_std_20)
 if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
-    foreach(part recorder client)
+    foreach(part recorder client route)
         add_executable(aiverse_pulse_${part}_test tests/pulse/${part}.cpp)
         target_link_libraries(aiverse_pulse_${part}_test PRIVATE AIVERSE::Pulse)
         add_test(NAME pulse_${part} COMMAND aiverse_pulse_${part}_test)
     endforeach()
+    target_sources(aiverse_pulse_route_test PRIVATE engine/platform/PluginJson.cpp)
     if(Python3_Interpreter_FOUND)
+        add_test(NAME pulse_experiment COMMAND "${Python3_EXECUTABLE}" -B
+                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/pulse/test_experiment.py")
         add_test(NAME pulse_analysis COMMAND "${Python3_EXECUTABLE}" -B
                  "${CMAKE_CURRENT_SOURCE_DIR}/tests/pulse/test_analysis.py")
         add_test(NAME pulse_pipeline COMMAND "${Python3_EXECUTABLE}" -B

@@ -48,6 +48,9 @@ Recordings can reveal scene layout and activity. Keep them local unless reviewed
   inside the callback. Stages are wall times, not worker CPU utilization. The sim stage includes setup and input.
   The render.scene, render.fx and render.post scopes time main renderer submission, effect rendering and post
   resolve calls inside render. They can include host waits and initialization. Never add them to render.
+- outsideBodyMs is the measured interval minus body, if both are known and consistent. Compare
+  contrast.outsideBody to the peer median. A large gap may include frame pacing, waits or work between
+  callbacks. Check the platform timeline before naming a cause. GPU work can overlap this interval.
 - GPU capture in GameClient requires AIVERSE_PULSE_GPU=1 on Metal. It subscribes to GpuTimingRouter without a
   forced wait, with eight outstanding requests at most. Command-buffer duration cannot identify a specific pass.
   Renderbench captures with pass labels contribute those details. Only a unique nonzero serial on each side joins.
@@ -63,6 +66,55 @@ Recordings can reveal scene layout and activity. Keep them local unless reviewed
   of observed location/event buckets, with no check of device, build, sequence or hidden state. An association
   is a hypothesis. Confirm with controlled repeated runs and visual or simulation equivalence checks.
 
+## Studio
+
+Start Studio with the absolute path of a completed local recording in AIVERSE_PULSE_CAPTURE.
+Open a project, then choose Window → Runtime & Diagnostics → PULSE. The recording is selected by
+the operator independently of the open project. Verify that it belongs to your build and map.
+Set the target FPS and cell size. Choose a populated cell and a height and heading group, then inspect
+its worst frame. The XZ map covers returned groups. Empty cells mean no displayed samples.
+Check Situations for events and Compare for a second recording in AIVERSE_PULSE_BASELINE.
+Refreshing rereads the file. A capture from the running game becomes available on normal exit.
+
+## Replay a camera path and test one change
+
+Use a trusted executable and local project, absolute paths and fresh output directories. Each command
+launches the standalone game four times. First try a short scripted flight on map 0. Then use a
+recorded route. The fly-through contains two sets of X, Z, distance, pitch and yaw in degrees,
+followed by the flight duration in frames.
+
+```sh
+python3 -I -B tools/pulse/experiment.py --client "$CLIENT" --project "$PROJECT" --out "$BUILD_ROOT/trial" --setting shadows --a high --b off --route '9,9,24,45,0>44,40,15,28,270@310'
+python3 -I -B tools/pulse/experiment.py --client "$CLIENT" --project "$PROJECT" --out "$BUILD_ROOT/repeat" --setting postfx --a high --b off --capture "$BUILD_ROOT/trial/1-A.jsonl"
+```
+
+Use --map and --size to match the capture. The default viewport is 960x540. Levels for shadows or postfx
+are off, low, medium and high. The tool excludes the first 30 gameplay samples by default and requires
+30 more. Use --warmup 0 to investigate the first view. On a scripted flight the final readback is excluded.
+For a recorded route keep --frames above the final source frame number (maximum 1800).
+Expect four JSONL files and report.json in a successful run. Discard partial sets.
+A mismatch in camera sequence, observed ticks, events or effective quality rejects the comparison.
+
+Each pair compares B minus A for p95 frame time. Check both pairs (2 vs 1 and 3 vs 4)
+against repeat variation (4 vs 1 and 3 vs 2). A negative value means B took less time.
+The experiment is descriptive. Check image quality, cache effects and gameplay separately.
+The client and game.json hashes cannot detect all content changes.
+
+To replay once with no quality override use the same project and render size.
+
+```sh
+unset AIVERSE_CAM_FLY
+AIVERSE_PULSE_ROUTE="$BUILD_ROOT/trial/1-A.jsonl" AIVERSE_PULSE_CAPTURE="$BUILD_ROOT/replay.jsonl" "$CLIENT" --project "$PROJECT" --map 0 --spectate --size 960x540
+```
+
+Only standard orbit cameras with complete version 1 ctx.pose can be replayed. Keep the first_view
+event and up to 1801 measured frames on one map. Each row is limited to 16 KiB, the file to 16 MiB
+and 32768 lines. The client closes the capture after the last interval. A missing output means failure.
+Each ctx.routeFrame refers to the source frame number. This restores the local view after shake and
+before jitter. Simulation, UI, streaming and render history advance independently.
+sameObservedRoute compares ordered camera observations, including the region. It can be unknown for older traces.
+Quality fields ctx.shadows and ctx.postfx are levels 0 through 3, independent of actual pass timings.
+
 ## MCP
 
 Launch aiversemcp with the absolute capture path in AIVERSE_PULSE_CAPTURE and, for comparison, the original
@@ -77,8 +129,11 @@ Only the operator selects files. No tool accepts a path or modifies the project.
 | pulse_situations | Ranked events and combinations |
 | pulse_frame | Frame detail and contrast for the required integer frame id |
 | pulse_compare | Baseline, candidate, deltas and observed mix check |
+| pulse_experiment_report | Paired p95 differences and repeat variation from a completed ABBA report |
 
-Optional integers are fps (1–1000, default 60), cellSize (1–100000, default 16) and limit (1–20, default 5).
+For pulse_experiment_report set AIVERSE_PULSE_EXPERIMENT to the absolute path of report.json.
+This operation accepts no arguments, returns reportSha256 and never starts the game.
+For the five capture queries optional integers are fps (1–1000, default 60), cellSize (1–100000, default 16) and limit (1–20, default 5).
 The read-only query runs the shared analyzer over local snapshots, up to 16 MiB and 32,768 lines per file.
 Verify captureSha256 on subsequent calls. Use the CLI for larger captures. No live control or remote upload.
 
@@ -111,10 +166,3 @@ The JSONL vocabulary extends renderbench FrameStalls. Each frame has f and ms, o
 body, startup, s (named host durations in ms), ctx (eye XYZ, yaw in radians, region, tick and events), trigger.
 GPU rows use gpu (serial), ms and optional p (pass durations). Use one capture per file.
 GPU-TWIN: exempt — bounded owner-thread diagnostic control, clock sampling, trace I/O and offline analysis.
-
-## Delivery
-
-The first stage covers local frame capture and offline investigation. For per-system tick profiling and compute
-twin selection use the existing Studio profilers. Planned stages include linked live control, dependency and
-asset attribution, controlled replay with quality checks, Studio coverage and traversal, memory and device
-support, and CI regression isolation. The roadmap is tracked under agents in docs/devlog/systems.json.

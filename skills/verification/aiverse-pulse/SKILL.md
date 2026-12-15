@@ -14,12 +14,22 @@ For per-system simulation tick profiling or compute twin selection use the exist
 2. Start with pulse_summary (fps, cellSize, limit). Verify coverage and captureSha256 before each drill-down.
    With no MCP use `python3 tools/pulse/analyze.py "$AIVERSE_PULSE_CAPTURE" --limit 5`.
 3. Rank lost time with pulse_hotspots and pulse_situations. Inspect worstFrame with pulse_frame (frame).
+   Compare outsideBodyMs to contrast.outsideBody before blaming a host scope. An elevated gap warrants
+   checking presentation and scheduling. It does not identify a specific wait or exclude concurrent GPU work.
    Check contrast.increases against peers in the same camera bucket. Report the sample counts.
    Never add nested scopes, event groups or parallel CPU/GPU durations. Missing measurements stay unknown.
 4. Save the original capture. Repeat the same route with one controlled change, select the original with
    AIVERSE_PULSE_BASELINE and run pulse_compare on the second capture. Verify matched conditions and visual
    or simulation equivalence. A measured association alone cannot confirm a cause.
-5. For integration validation run the pulse_ CTests, including pulse_mcp against the built aiversemcp.
+5. Open Window → Runtime & Diagnostics → PULSE in Studio for the operator-selected local recording.
+   Verify the map and build separately. sameObservedRoute in pulse_compare checks ordered camera poses.
+   Missing pose coverage means unknown. Keep first_view in the recording for a repeatable camera path.
+6. For a trusted local project run the ABBA example in docs/pulse.md. Use --capture for a recorded route or
+   --route for a scripted flight. Change only shadows or postfx. Discard partial sets. Select report.json via
+   AIVERSE_PULSE_EXPERIMENT and read pulse_experiment_report with no arguments. Check reportSha256,
+   both B-minus-A pairs, repeat variation, GPU coverage and image quality before making a recommendation.
+   A camera replay does not restore simulation state. Never start a game through a remote request.
+7. For integration validation run the pulse_ CTests, including pulse_mcp against the built aiversemcp.
    The native recorder lives in engine/pulse/Recorder.h (C++20 AIVERSE::Pulse). See docs/pulse.md for limits.
 
 This is a workflow recipe with no additional runtime library.
