@@ -104,7 +104,7 @@ namespace aiverse::terraweave { class HorizonFrameTimingBridge; }
 namespace aiverse::view { class ModelPreview; }
 namespace aiverse::game { class GameView; struct GameScene; struct SceneObject; class Portrait; class RegionSwipe;
     class EntityActionControls; struct OverlayPing; }
-namespace aiverse::client { class ClientFx; class Minimap; }
+namespace aiverse::client { class ClientFx; class Minimap; class ClientPulse; }
 namespace aiverse::online { class OnlineHost; }
 namespace aiverse::video { class VideoSystem; }
 namespace aiverse::client { class ClientSplats; }
@@ -721,6 +721,7 @@ private:
     bool showPortrait_ = false, portraitFailed_ = false, portraitBlank_ = false;
     void renderSelectionPortrait();
     ClientServices services_;
+    std::unique_ptr<ClientPulse> pulse_;  // presentation-only, local opt-in diagnostic session
     ClientTelemetry telemetry_;           // opt-in device telemetry (ClientTelemetry.cpp, docs/device-telemetry.md)
     ClientGamepad gamepad_;               // pad cursor / pan / zoom / bindings (ClientGamepad.cpp)
     bool padInjecting_ = false;

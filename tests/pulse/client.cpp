@@ -1,0 +1,91 @@
+#include "apps/client/ClientPulse.h"
+#include "tests/AlwaysCheck.h"
+#include <fstream>
+#include <utility>
+#include <vector>
+
+using aiverse::client::ClientPulse;
+using Router = aiverse::gfx::GpuTimingRouter;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+namespace {
+struct Device {
+    Router router;
+    uint64_t serial = 0;
+    std::vector<uint64_t> issued;
+    std::vector<Router::Sample> completed;
+
+    Router& gpuTimingRouter() { return router; }
+    uint64_t frameSerial() const { return serial; }
+    bool timeGpuFrame(uint64_t tag) { issued.push_back(tag); return true; }
+    auto takeGpuTimings() { return std::exchange(completed, {}); }
+};
+
+std::string read(const std::string& path) {
+    std::ifstream in(path);
+    AIVERSE_TEST_CHECK(in);
+    return {std::istreambuf_iterator<char>(in), {}};
+}
+} // namespace
+
+int main() {
+    Device device;
+    const auto path = "pulse-client-" + std::to_string(Clock::now().time_since_epoch().count()) + ".jsonl";
+    AIVERSE_TEST_CHECK(!ClientPulse::start(device, nullptr, nullptr, true));
+    AIVERSE_TEST_CHECK(!ClientPulse::start(device, "", nullptr, true));
+    AIVERSE_TEST_CHECK(!ClientPulse::start(device, path.c_str(), "10oops", true));
+    AIVERSE_TEST_CHECK(!ClientPulse::start(device, path.c_str(), "nan", true));
+    AIVERSE_TEST_CHECK(device.router.subscribers() == 0);
+
+    const auto other = device.router.subscribe();
+    AIVERSE_TEST_CHECK(device.router.request(device, other, 17));
+    auto capture = ClientPulse::start(device, path.c_str(), "25", true);
+    AIVERSE_TEST_CHECK(capture);
+    const Clock::time_point start{};
+    // Unknown serial and late startup do not attribute GPU time or fire a trigger.
+    AIVERSE_TEST_CHECK(capture->begin(device, start, true));
+    capture->finish(start + 14ms);
+    device.serial = 17;
+    auto* sample = capture->begin(device, start + 40ms, false);
+    AIVERSE_TEST_CHECK(sample);
+    aiverse::render::Camera camera;
+    camera.setPose({1, 2, 3}, {});
+    ClientPulse::camera(*sample, camera);
+    AIVERSE_TEST_CHECK(sample->hasCamera && sample->eye[0] == 1 && sample->eye[2] == 3 && sample->yaw == 0);
+    sample->region = "map.4";
+    sample->tick = 71;
+    sample->addScope("scene", 3);
+    sample->addEvent("ready");
+    capture->finish(start + 46ms);
+    device.serial = 21;
+    auto* next = capture->begin(device, start + 68ms, false);
+    AIVERSE_TEST_CHECK(next && !next->hasCamera && !next->tick);
+    capture->finish(start + 73ms);
+    AIVERSE_TEST_CHECK(device.issued.size() == 3);
+    // Reverse GPU completion order and an independent subscriber with the same client tag.
+    device.completed = {{device.issued[2], 0, false}, {device.issued[1], 13, true}, {device.issued[0], 91, true}};
+    device.serial = 24;
+    AIVERSE_TEST_CHECK(capture->begin(device, start + 84ms, false));
+    AIVERSE_TEST_CHECK(capture->shutdown(device));
+    AIVERSE_TEST_CHECK(device.router.subscribers() == 1 && device.router.pendingRequests() == 0);
+    const auto delivered = device.router.take(other);
+    AIVERSE_TEST_CHECK(delivered.size() == 1 && delivered[0].tag == 17 && delivered[0].milliseconds == 91);
+    const auto bytes = read(path);
+    AIVERSE_TEST_CHECK(bytes.find(R"("ms":28,"body":6)") != std::string::npos);
+    AIVERSE_TEST_CHECK(bytes.find(R"("trigger":"threshold")") != std::string::npos);
+    AIVERSE_TEST_CHECK(bytes.find(R"("gpu":17,"ms":13)") != std::string::npos);
+    AIVERSE_TEST_CHECK(bytes.find(R"("gpu":21)") == std::string::npos);
+    AIVERSE_TEST_CHECK(bytes.find(R"("serial":24)") == std::string::npos);
+    AIVERSE_TEST_CHECK(bytes.find(R"("tick":71)") != std::string::npos);
+    AIVERSE_TEST_CHECK(bytes.find(R"("region":"map.4")") != std::string::npos);
+    AIVERSE_TEST_CHECK(bytes.find(R"("events":["ready"])") != std::string::npos);
+    AIVERSE_TEST_CHECK(bytes.find(R"("scene":3)") != std::string::npos);
+
+    auto duplicate = ClientPulse::start(device, path.c_str(), nullptr, false);
+    AIVERSE_TEST_CHECK(duplicate && duplicate->begin(device, start, false));
+    AIVERSE_TEST_CHECK(duplicate->begin(device, start + 1ms, false));
+    AIVERSE_TEST_CHECK(!duplicate->shutdown(device));
+    AIVERSE_TEST_CHECK(read(path) == bytes);
+    AIVERSE_TEST_CHECK(std::filesystem::remove(path));
+}
