@@ -73,3 +73,22 @@ the sourceHints check for ecs.economy. A Windows directory entry may report zero
 links, so defer this check to the existing lstat before opening each file.
 Local resolve and diagnose passed five checks each, including the hard-link refusal.
 Next repeat the extended hosted matrix.
+
+### Template lookup and native capture
+
+1c0a4643aef638cb7246586d4e6b1f94d094e72f updates tools/pulse/resolve.py and tests/pulse/test_diagnose.py.
+Hosted matrix 49556393801 passed all three jobs at 4360a0e640. The first combined build
+linked the client but stopped on a stale target list for aiverse_pulse_match_test.
+Reconfigured CMake for the expanded target set. Capture used the linked Release client
+and the shipped skirmish template with the current source probes, replay reader and recovery.
+Four 300-frame flights at 120 FPS budget with 1,200 joined Metal timings. A 90-frame
+match-and-camera test at a deliberate 240 FPS threshold repeated frame 58, tick 9,
+above budget in all four runs. Camera-only frame 192 on row 3 had an unstable outcome
+at 120 FPS. These were integration exercises under concurrent compilation.
+Forced interruption of the dedicated recovery client after a checkpoint past frame 180
+left 120 readable recent frames with 120 GPU samples and no final capture.
+Initially diagnose failed to verify the commented project manifest. Reused the template
+comment reader for parsing only. The original bytes determine identity and line numbers.
+The corrected diagnosis matched game and map documents, found 74 in-budget peers and
+four registrations in engine/game/GameCore.cpp for frame 192. Resolve and diagnose
+passed 5 + 6 tests. Layer check passed. Next complete Studio, MCP and control runs.
