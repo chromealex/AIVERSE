@@ -115,6 +115,7 @@
     "docs/pulse.md",
     "docs/ru/pulse.md",
     "engine/assets/ui/lib/meta.lua",
+    "engine/compute/ComputeTwinCatalog.h",
     "engine/game/Script.cpp",
     "engine/game/ScriptEngine.cpp",
     "engine/gfx/metal/GfxMetal.mm",
