@@ -172,10 +172,14 @@ void GameClient::initStep(gfx::Device& dev, int step) {
         const bool replayRoute = route && *route;
         if (const char* path = std::getenv("AIVERSE_PULSE_CAPTURE"); path && *path && !platform::hostedView()) {
             const char* gpu = std::getenv("AIVERSE_PULSE_GPU");
-            // Metal admits multiple tagged clients for one command buffer. Leave single-query
-            // backends to their existing adaptive-quality and per-view timing owners.
+            const auto backend = dev.info().backend;
+            const bool shared = backend == gfx::Backend::Metal || backend == gfx::Backend::Vulkan;
+            // GL elapsed queries are exclusive. Only a deliberately isolated run can opt in.
+            const bool gl = backend == gfx::Backend::GL33 || backend == gfx::Backend::GLES3;
+            const bool isolated = gl && gpu && std::strcmp(gpu, "isolated") == 0;
             pulse_ = ClientPulse::start(dev, path, replayRoute ? "0" : std::getenv("AIVERSE_PULSE_THRESHOLD_MS"),
-                gpu && std::strcmp(gpu, "1") == 0 && dev.info().backend == gfx::Backend::Metal);
+                (shared && gpu && std::strcmp(gpu, "1") == 0) || isolated, isolated);
+            if (pulse_) pulse_->enableRecovery(std::getenv("AIVERSE_PULSE_RECOVERY"));
         }
         if (replayRoute && !platform::hostedView() &&
             (!pulse_ || !pulse_->route.load(route, std::getenv("AIVERSE_CAM_FLY")))) {
@@ -195,6 +199,7 @@ void GameClient::initStep(gfx::Device& dev, int step) {
                 throw std::runtime_error(!protection.error.empty() ? protection.error : "game.json not found in content");
             }
             manifest_ = Json::parse(text);
+            if (pulse_) pulse_->projectIdentity = pulse::identity(text);
             edgeScroll_ = render::CameraEdgeScroll::fromManifest(manifest_);
             cursors_.load(manifest_["cursors"]);
             gameName_ = manifest_.getStr("name", gameName_);
@@ -1560,7 +1565,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             }
             if (!playbackPaused_ && sim_->tick() == playback_->endTick) {
                 playbackPaused_ = true;
-                if (sim_->checksum() != playback_->finalChecksum) error_ = "Replay checksum mismatch";
+                if (sim_->checksum() != playback_->finalChecksum) {
+                    if (pulseFrame) pulseFrame->addEvent("playback_mismatch");
+                    error_ = "Replay checksum mismatch";
+                }
                 setScreen(Screen::Over);
             }
         }
@@ -1745,6 +1753,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             char region[32];
             std::snprintf(region, sizeof region, "map.%zu", mapIndex_);
             pulseFrame->region = region;
+            if (!netMatch_ && !city_) {
+                pulseFrame->projectIdentity = pulse_->projectIdentity;
+                pulseFrame->mapIdentity = pulse_->mapIdentity;
+            }
             pulse_->route.apply(*pulseFrame, shakenCam, renderW, renderH);
             pulse_->camera(*pulseFrame, shakenCam, renderW, renderH);
             pulseFrame->tick = sim_->tick();

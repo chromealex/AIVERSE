@@ -13,6 +13,7 @@
 #include "engine/pack/Sha256.h"
 #endif
 #include "GameClient.h"
+#include "ClientPulse.h"
 #include "StartPlayers.h"
 #include "RegionSettings.h"
 #include "engine/data/JsonCompose.h"
@@ -324,6 +325,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         return false;
     }
     mapIndex_ = idx;
+    if (pulse_) pulse_->mapIdentity = pulse::identity(text);
     if (!file) for (auto& p : sim_->players()) {
         const auto& authored = map["players"][size_t(p.slot - 1)];
         if (authored.has("controller") ? p.controller != SeatController::Computer : (p.slot == human_ && !spectator_)) continue;
