@@ -2,8 +2,12 @@
 // C++ buffer layouts live in GiGpuBvh.h. This literal is intentionally expanded
 // in both compute shaders; do NOT maintain two independent intersection copies.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 #include "GiGpuBvhMetalReliefShader.h"
 #include "GiGpuBvhMetalTerrainShader.h"
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#define AIVERSE_MSL_GI_BVH_RAYQUERY ""
+#else
 #define AIVERSE_MSL_GI_BVH_RAYQUERY \
     "\n" \
     "struct Tri {\n" \
@@ -257,3 +261,4 @@
     "    }\n" \
     "    return hit;\n" \
     "}\n"
+#endif

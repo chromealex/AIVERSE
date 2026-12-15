@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/mechanics/Namespace.h"
-// tactics-levels: multi-storey boards for turn tactics (XCOM-style buildings, rooftops, cliffs) on top of tactics-grid.
+// tactics-levels: multi-storey boards for turn tactics (buildings, rooftops, cliffs) on top of tactics-grid.
 // A board is a stack of TacticsGrid levels of the same size plus connectors (stairs, ladders, ramps, drops, grapple
 // points) between cells of different levels with their own AP cost. Each level marks which cells have a floor slab that
 // blocks vertical sight. Movement: deterministic Dijkstra over (level, cell) with tactics-grid step costs and connector
@@ -25,16 +25,19 @@ struct LevelReach {std::map<LevelCoord,int32_t> cost;std::map<LevelCoord,LevelCo
 // occupied(level, index) -> bool: cells blocked by units.
 template<class Occupied> std::optional<LevelReach> levelReachable(const LevelBoard& b,LevelCoord start,int32_t budget,Occupied&& occupied){
     if(!valid(b)||start.level<0||start.level>=int32_t(b.levels.size())||!tacticsInside(b.levels[0],start.index)||budget<0)return std::nullopt;
-    LevelReach r;using Node=std::tuple<int32_t,int32_t,int32_t>;std::priority_queue<Node,std::vector<Node>,std::greater<Node>> open;
+    // SPATIUM best-first search (BestFirstSearch.h), (cost, level, cell) order.
+    LevelReach r;using Node=std::tuple<int32_t,int32_t,int32_t>;::aiverse::nav::SearchFrontier<Node> open;
     r.cost[start]=0;open.push({0,start.level,start.index});
     std::map<LevelCoord,std::vector<std::pair<LevelCoord,int32_t>>> links;
     for(auto& c:b.connectors){links[c.a].push_back({c.b,c.cost});if(c.bidirectional)links[c.b].push_back({c.a,c.cost});}
-    while(!open.empty()){auto [d,l,i]=open.top();open.pop();LevelCoord u{l,i};if(r.cost[u]!=d)continue;
-        auto relax=[&](LevelCoord v,int32_t step){if(step<0)return;auto nd=d+step;if(nd>budget||occupied(v.level,v.index))return;auto it=r.cost.find(v);
-            if(it==r.cost.end()||nd<it->second){r.cost[v]=nd;r.parent[v]=u;open.push({nd,v.level,v.index});}};
-        const auto& g=b.levels[std::size_t(l)];
-        for(auto n:tacticsNeighbors(g,i))relax({l,n},tacticsStepCost(g,i,n));
-        if(auto it=links.find(u);it!=links.end())for(auto& [v,c]:it->second)relax(v,c);}
+    ::aiverse::nav::runBestFirstSearch(open,
+        [&](const Node& n){const auto [d,l,i]=n;return r.cost[LevelCoord{l,i}]!=d ? ::aiverse::nav::SearchStep::Skip : ::aiverse::nav::SearchStep::Expand;},
+        [&](const Node& n,auto& frontier){const auto [d,l,i]=n;LevelCoord u{l,i};
+            auto relax=[&](LevelCoord v,int32_t step){if(step<0)return;auto nd=d+step;if(nd>budget||occupied(v.level,v.index))return;auto it=r.cost.find(v);
+                if(it==r.cost.end()||nd<it->second){r.cost[v]=nd;r.parent[v]=u;frontier.push({nd,v.level,v.index});}};
+            const auto& g=b.levels[std::size_t(l)];
+            for(auto nb:tacticsNeighbors(g,i))relax({l,nb},tacticsStepCost(g,i,nb));
+            if(auto it=links.find(u);it!=links.end())for(auto& [v,c]:it->second)relax(v,c);});
     return r;
 }
 inline std::vector<LevelCoord> levelPath(const LevelReach& r,LevelCoord target){std::vector<LevelCoord> p;if(!r.cost.contains(target))return p;

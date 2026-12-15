@@ -1,6 +1,6 @@
 #pragma once
 // Opt-in authoritative PHYSIS adapter. Reuses the game's actual Box3D Scene
-// and exact SpatialWorld collider IDs. No second world/step or genre host.
+// and exact SpatialWorld collider IDs. No second world/step or game-specific host.
 // All calls run on the existing physics owner's structural barrier.
 #include "engine/buildings/BuildingWorldRuntime.h"
 #include "engine/physics/Scene.h"
@@ -47,7 +47,7 @@ public:
             const auto extent=bounds.max-bounds.min;
             const auto center=(bounds.min+bounds.max)/2_fx;
             const bool moving=movable.contains(id);
-            if(!id||extent.x<=Fixed{}||extent.y<=Fixed{}||extent.z<=Fixed{}){
+            if(!id||extent.x<=Real{}||extent.y<=Real{}||extent.z<=Real{}){
                 rollback();return fail(error,"Invalid PHYSIS building bounds");
             }
             const auto old=bodies_.find(id);

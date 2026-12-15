@@ -8,12 +8,16 @@
 
 #include "engine/platform/GraphicsSettings.h"
 #include "engine/platform/WindowSettings.h"
+#include "ClientMods.h"
 #include "ClientSplash.h"
 #include "HostBoot.h"
 #include "engine/platform/EngineDir.h"
 #include "GameClient.h"
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "MarkupDebugHost.h"
+#if defined(__EMSCRIPTEN__) && AIVERSE_NATIVE_HOT_RELOAD
+#include "engine/game/NativeHotReload.h"
+#endif
 #endif
 
 using namespace aiverse;
@@ -24,10 +28,10 @@ GameClient* g_client = nullptr;
 }
 
 #if defined(AIVERSE_CLIENT_ACTOR)
-int actorClientMain(int argc, char** argv);   // apps/fps/client.cpp
+int actorClientMain(int argc, char** argv);   // apps/actor/client.cpp
 #endif
 #if defined(AIVERSE_CLIENT_VOXEL)
-int voxelClientMain(int argc, char** argv);   // apps/voxel/client.cpp
+int voxelClientMain(int argc, char** argv);   // games/voxel-sandbox/apps/client.cpp
 #endif
 
 namespace {
@@ -53,9 +57,19 @@ int aiverseMain(int argc, char** argv) {
     const std::string module = projectModule(project);
 #if defined(AIVERSE_CLIENT_ACTOR)
     if (module == "actor") return actorClientMain(argc, argv);
+#elif defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+    if (module == "actor") {
+        std::fprintf(stderr, "Actor systems are not in this build; add actor-systems to packaging.engineModules\n");
+        return 1;
+    }
 #endif
 #if defined(AIVERSE_CLIENT_VOXEL)
     if (module == "voxel") return voxelClientMain(argc, argv);
+#elif defined(AIVERSE_GAME_NO_VOXEL_SYSTEMS)
+    if (module == "voxel") {
+        std::fprintf(stderr, "Voxel systems are not in this build; add voxel-systems to packaging.engineModules\n");
+        return 1;
+    }
 #endif
     // The desktop platform resolves its content root during run(), before window configuration.
     if (!project.empty()) {
@@ -72,6 +86,8 @@ int aiverseMain(int argc, char** argv) {
     static GameClient client;
     static ClientBoot boot;   // splash / loading screen (ClientSplash.h)
     static size_t autostartMap = size_t(-1);
+    static std::string pulseReplay;
+    static bool replayFailed = false;
     g_client = &client;
     platform::AppConfig cfg;
     cfg.title = "AIVERSE";
@@ -83,17 +99,19 @@ int aiverseMain(int argc, char** argv) {
 #endif
     platform::AppCallbacks cb;
     cb.frame = [](gfx::Device& d, double dt) { boot.frame(d, dt); };
+    if (const char* path = std::getenv("AIVERSE_PULSE_CAPTURE"); path && *path)
+        cb.afterFrame = [](gfx::Device&) { client.pulseAfterFrame(); };
     cb.event = [](const Event& e) { boot.event(e); };
     cb.shutdown = [] { boot.shutdown(); };
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Packaged Debug uses the same standalone entry point. No Studio bridge
     // or development machine connection is necessary.
     static MarkupDebugHost markup;
     static gfx::Device* markupDevice=nullptr;
     markup.bind({
-        [] {return !boot.booting() && g_client->hostCanControl();},
-        [] {return g_client->hostPaused();},
-        [](bool paused) {return g_client->setHostPaused(paused);},
+        [] {return !boot.booting() && g_client->markupCanControl();},
+        [] {return g_client->markupPaused();},
+        [](bool paused) {return g_client->setMarkupPaused(paused);},
         []() -> std::optional<std::uint64_t> {
             if (const auto* sim=g_client->simulation()) return std::uint64_t(sim->tick());
             return {};
@@ -116,17 +134,27 @@ int aiverseMain(int argc, char** argv) {
         ,[](const aiverse::markup::Annotation& a,const aiverse::markup::SceneContext* scene) {
             return g_client->livePatchMaterialContext(a,scene);
         }
-        ,[]() -> std::optional<aiverse::markup::EditSchema> {
+        ,[](std::optional<std::uint64_t> target) -> std::optional<aiverse::markup::EditSchema> {
             // Read model of the running simulation's registered LivePatch
-            // Object writers (same source as livepatch::objectPatchSchema).
+            // Object readers and writers. Keep the complete ECS generation.
             const auto* sim=g_client->simulation();
             if(!sim)return std::nullopt;
+            const aiverse::Entity entity=target?aiverse::Entity{std::uint32_t(*target),std::uint32_t(*target>>32)}:aiverse::Entity{};
+            if(target&&!sim->world().alive(entity))return std::nullopt;
             aiverse::markup::EditSchema schema;
             for(const auto& f:sim->liveEditFields()) {
                 if(!aiverse::markup::editName(f.component)||!aiverse::markup::editName(f.field))continue;
-                schema.fields.push_back({f.component,f.field,f.title,
+                aiverse::markup::EditableField field{f.component,f.field,f.title,
                     f.kind==aiverse::LiveEditValue::Integer?aiverse::markup::FieldKind::Integer:
-                    f.kind==aiverse::LiveEditValue::Vec3?aiverse::markup::FieldKind::Vec3:aiverse::markup::FieldKind::Number});
+                    f.kind==aiverse::LiveEditValue::Vec3?aiverse::markup::FieldKind::Vec3:aiverse::markup::FieldKind::Number};
+                std::vector<std::int64_t> raw;
+                if(target&&f.read&&f.read(*sim,entity,raw)&&raw.size()==aiverse::liveEditArity(f.kind)) {
+                    std::array<double,3> value{};
+                    for(std::size_t i=0;i<raw.size();++i)
+                        value[i]=f.kind==aiverse::LiveEditValue::Integer?double(raw[i]):aiverse::fromQ16(raw[i]).toDouble();
+                    field.current=aiverse::markup::checkedFieldValue(field.kind,std::span<const double>(value.data(),raw.size()));
+                }
+                schema.fields.push_back(std::move(field));
             }
             schema.spawn=sim->liveEditCanSpawn();schema.remove=sim->liveEditCanRemove();
             return schema;
@@ -135,13 +163,33 @@ int aiverseMain(int argc, char** argv) {
             return g_client->livePatchRelaunchBundle(e,payload,AIVERSE_BRIDGE_BUILD,AIVERSE_BRIDGE_PROJECT,why);
         }
 #endif
+        ,[] { return g_client->takeMarkupUiCoverage(); }
+        ,[] { return g_client->takeMarkupReactiveCoverage(); }
+        ,[] { return g_client->takeMarkupPostExecution(); }
+        ,[] { return g_client->markupCameraAvailable(); }
+        ,[] { return g_client->markupCameraSnapshot(); }
+        ,[](float panX,float panY,float zoom,float focusX,float focusY) {
+            return g_client->markupCameraNavigate(panX,panY,zoom,focusX,focusY);
+        }
+        ,[] { return g_client->livePatchLogicContext(); }
     });
+#if defined(AIVERSE_BRIDGE_ORIGIN) && defined(__EMSCRIPTEN__) && AIVERSE_NATIVE_HOT_RELOAD
+    // livepatch-web-code: a browser has no build folder; the module of a code:<id> proposal comes from the bridge by
+    // hash into the in-memory module folder the code: target scans (GameClientLivePatch.cpp).
+    markup.setCodeSink([](const std::string& id,const std::string& sha,const std::string& bytes,std::string* why) {
+        return aiverse::game::stageNativeCode(aiverse::game::nativeCodeFolder(),id,sha,bytes,why);
+    });
+#endif
+    markup.setPauseAsync([] { return g_client && g_client->markupPauseAsync(); });   // network match: pause for everyone
+    markup.setPatchAccepted([] { if (g_client) g_client->markupPatchAccepted(); });
     cb.frame = [](gfx::Device& d,double dt) {
         markupDevice=&d;
 #if defined(AIVERSE_BRIDGE_ORIGIN)
         if(g_client)g_client->setLivePatchBuild(AIVERSE_BRIDGE_BUILD);
 #endif
-        if (!markup.frame(d,dt)) {
+        if (markup.frame(d,dt)) {
+            if (g_client) g_client->markupNetKeepAlive();   // network match: pings and pause messages go on
+        } else {
             if(markup.refreshRequested()) {
                 const bool verified=g_client->renderPausedPresentation(d);
                 markup.afterRefreshFrame(d,verified);
@@ -167,6 +215,15 @@ int aiverseMain(int argc, char** argv) {
     static bool sizeFromArgs = false;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
+        if (a == "--pulse-replay") {
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+            return 2;
+#else
+            if (!pulseReplay.empty() || ++i >= argc || !*argv[i]) return 2;
+            pulseReplay = argv[i];
+            continue;
+#endif
+        }
         if (a == "--spectate") g_client->spectate();
         if (a == "--howto") g_client->showHowto();
         // --ui-screen name [--ui-params json] [--ui-profile json] [--ui-lua code]: one screen of the game (MCP ui_preview)
@@ -181,9 +238,29 @@ int aiverseMain(int argc, char** argv) {
             if (std::sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 0 && h > 0) { cfg.width = w; cfg.height = h; sizeFromArgs = true; }
         }
         if (a == "--map" && i + 1 < argc) autostartMap = size_t(std::stoul(argv[++i]));
+        // --shader-warmup all|visible|after-first-frame (web URL ?shader-warmup=visible): overrides the build option
+        if (a == "--shader-warmup" && i + 1 < argc) {
+#ifdef _WIN32
+            _putenv_s("AIVERSE_SHADER_WARMUP", argv[++i]);
+#else
+            setenv("AIVERSE_SHADER_WARMUP", argv[++i], 1);
+#endif
+        }
+        // --adaptive-fake-ms <ms> (web URL ?adaptive-fake-ms=40): AIVERSE_ADAPTIVE_FAKE_MS, extra load the quality
+        // governor sees on every frame (testing). tools/webgpu/record_pack.sh uses it to walk the whole quality ladder,
+        // so the WGSL pack also holds the programs of the lower tiers a slow phone steps down to.
+        if (a == "--adaptive-fake-ms" && i + 1 < argc) {
+#ifdef _WIN32
+            _putenv_s("AIVERSE_ADAPTIVE_FAKE_MS", argv[++i]);
+#else
+            setenv("AIVERSE_ADAPTIVE_FAKE_MS", argv[++i], 1);
+#endif
+        }
         // --gfx vulkan|gl: RHI backend on Windows, Linux, Android (game.json "graphics", GraphicsSettings.h)
         if (a == "--gfx" && i + 1 < argc) cfg.graphics = argv[++i];
     }
+    if (!pulseReplay.empty() && (!cb.afterFrame || autostartMap == size_t(-1) || !previewScreen.empty()))
+        return 2;
     if (!previewScreen.empty()) {   // Lua long strings: the JSON goes in verbatim
         auto lng = [](const std::string& t) { return "[==[" + t + "]==]"; };
         std::string code;
@@ -214,7 +291,17 @@ int aiverseMain(int argc, char** argv) {
         } catch (const std::exception&) {}   // a broken game.json is reported by the game itself later
     };
     cb.init = [mode](gfx::Device& d) {
-        boot.init(d, *g_client, mode, [] { if (autostartMap != size_t(-1)) g_client->autostart(autostartMap); });
+        activatePlayerMods();   // game.json "mods": content overlay before any game content loads (docs/mods.md)
+        boot.init(d, *g_client, mode, [] {
+            if (!pulseReplay.empty()) {
+                if (!g_client->autostartPulseReplay(pulseReplay, autostartMap)) {
+                    std::fprintf(stderr, "[pulse] cannot start the requested match replay\n");
+                    replayFailed = true;
+                    platform::requestQuit();
+                }
+            } else if (autostartMap != size_t(-1)) g_client->autostart(autostartMap);
+        });
     };
-    return platform::run(cfg, cb);
+    const int result = platform::run(cfg, cb);
+    return replayFailed ? 2 : result;
 }

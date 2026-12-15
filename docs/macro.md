@@ -1473,7 +1473,7 @@ counters. These are CPU/encoded-work metrics, not GPU timing evidence.
 ### Stage 18A — focused native acceptance and evidence
 
 Run `python3 tools/macro/acceptance.py` from the clean feature checkout on
-macOS with KINGSTON mounted (or pass an absolute external build path).
+macOS with BUILD_VOLUME mounted (or pass an absolute external build path).
 Use `--backend metal|vulkan|cpu`, `--jobs 4`, `--no-studio` for focused
 backend-only runs. The default macOS run includes Studio. Vulkan mode
 requires the Vulkan RHI; CPU mode is explicitly not native GPU acceptance.
@@ -1589,8 +1589,8 @@ release gates remain pending.
 
 Focused CPU/recording-RHI/source and shader compiler fixtures:
 ```sh
-cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests aiverse_macro_virtual_points_tests aiverse_macro_screen_tests aiverse_macro_appearance_tests aiverse_macro_appearance_shaders_tests aiverse_macro_analytic_tests aiverse_macro_gpu_screen_tests
-ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points|screen|appearance|appearance_shaders|analytic|gpu_screen)$' --output-on-failure
+cmake --build $BUILD_VOLUME/AIVERSE-builds/macro --config Release --target aiverse_macro_tests aiverse_macro_material_tests aiverse_macro_scene_tests aiverse_macro_virtual_points_tests aiverse_macro_screen_tests aiverse_macro_appearance_tests aiverse_macro_appearance_shaders_tests aiverse_macro_analytic_tests aiverse_macro_gpu_screen_tests
+ctest --test-dir $BUILD_VOLUME/AIVERSE-builds/macro -C Release -R '^macro_(reference|material|scene|virtual_points|screen|appearance|appearance_shaders|analytic|gpu_screen)$' --output-on-failure
 python3 tools/skills/catalog.py check
 ```
 
@@ -1601,9 +1601,9 @@ as source text, not native shader execution. The optional Stage 07B fixture
 checks actual compute parity on Metal/Vulkan:
 
 ```sh
-cmake -S . -B /Volumes/KINGSTON/AIVERSE-builds/macro -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_MACRO_GPU_TESTS=ON
-cmake --build /Volumes/KINGSTON/AIVERSE-builds/macro --config Release --target aiverse_macro_gpu_screen_metal
-ctest --test-dir /Volumes/KINGSTON/AIVERSE-builds/macro -C Release -R '^macro_gpu_screen_metal$' --output-on-failure
+cmake -S . -B $BUILD_VOLUME/AIVERSE-builds/macro -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_MACRO_GPU_TESTS=ON
+cmake --build $BUILD_VOLUME/AIVERSE-builds/macro --config Release --target aiverse_macro_gpu_screen_metal
+ctest --test-dir $BUILD_VOLUME/AIVERSE-builds/macro -C Release -R '^macro_gpu_screen_metal$' --output-on-failure
 ```
 
 On Vulkan use aiverse_macro_gpu_screen_vulkan / macro_gpu_screen_vulkan.
@@ -2114,7 +2114,7 @@ Verification: exact standalone pressure kernel, sparse track lattice and retaine
 
 ### Stage 20I5A — native contact loads, snow materials and grass burial
 
-Opt-in single-authority `engine/physics/PhysisSnowBox3D.h` reads real touching Box3D manifolds after the existing Scene step and before collider replacement. It uses `totalNormalImpulse` across substeps, projects the ground-to-body normal onto local up, quantizes impulse once and combines points into canonical snow bins. Explicit live ground-owner filter, scene and climate/contact tick guards, awake dynamic sources, sensor and unsupported normal rejection. Native handles stay outside ECS. The host supplies per-source effective contact area; integer allocation distributes it once across occupied bins by load with capacity bounds and reports actual versus requested area. No measured pressure footprint, no cached sleeping impulse, no inferred gait or automatic native installation. Planar and expected-body planetary site resolvers use existing PHYSIS columns; motor proxies can submit an explicitly supplied normal load only from their actual grounded state. Record quantized samples for replay; do not treat float physics as deterministic lockstep. Publish through existing persistent SnowLoadContact slots before compaction.
+Opt-in single-authority `engine/world/PhysisSnowBox3D.h` reads real touching Box3D manifolds after the existing Scene step and before collider replacement. It uses `totalNormalImpulse` across substeps, projects the ground-to-body normal onto local up, quantizes impulse once and combines points into canonical snow bins. Explicit live ground-owner filter, scene and climate/contact tick guards, awake dynamic sources, sensor and unsupported normal rejection. Native handles stay outside ECS. The host supplies per-source effective contact area; integer allocation distributes it once across occupied bins by load with capacity bounds and reports actual versus requested area. No measured pressure footprint, no cached sleeping impulse, no inferred gait or automatic native installation. Planar and expected-body planetary site resolvers use existing PHYSIS columns; motor proxies can submit an explicitly supplied normal load only from their actual grounded state. Record quantized samples for replay; do not treat float physics as deterministic lockstep. Publish through existing persistent SnowLoadContact slots before compaction.
 
 The planar native SnowTerrainBinding now enables snow optics and grass burial using the same immutable height offset. TerrainPatch retains optional centimetre depths at its existing physical vertices; classify each original triangle into six buckets (0..5 cm), emit it once into a bounded material group. Compatible active normal-mapped opaque MACRO materials use shared `applySnowDepthCoating` on a copy of the authored profile; no invented SWE or new shader. Ordinary opaque PBR can use an explicitly approximate untextured factor proxy, unsupported graph/transparent/slab/team materials remain unchanged. Dry restores the authored material, and uniform flat quads remain indexed. Native frame/auto driver accepts an optional authored material provider. Grass samples the same frozen snow offset, keeps roots at original substrate, omits conservatively fully buried blades/heads at existing LODs, preserves fire/wind and authoritative coverage, dirties only intersecting patches. Partial burial relies on terrain occlusion; no plant mortality/canopy snow or new fine tessellation. Existing PHYSIS SWE and planetary water/bulk owners unchanged.
 
@@ -2631,4 +2631,4 @@ Executed standalone C++20 range/ownership policy test: 262144 combinations PASS,
 
 ### Verification on the graph integration candidate
 
-In the d8562909b candidate checkout the pooled Metal material fixture passed on macOS in 181.03 seconds. An earlier four-test run passed macro_material and macro_scene and aborted both Metal fixtures. The subsequent pooled result is logged in /Volumes/KINGSTON/AIVERSE-builds/pr275-gallery-acceptance/focus-dither.log. Repeat both fixtures on the combined publication tree. The standalone tests exercised 32,768 virtual BVH traversals and 262,144 STRATA ownership cases. [Recorded commands and results](evidence/macro-virtual-128-strata-owner-20261202.json)
+In the d8562909b candidate checkout the pooled Metal material fixture passed on macOS in 181.03 seconds. An earlier four-test run passed macro_material and macro_scene and aborted both Metal fixtures. The subsequent pooled result is logged in $BUILD_VOLUME/AIVERSE-builds/pr275-gallery-acceptance/focus-dither.log. Repeat both fixtures on the combined publication tree. The standalone tests exercised 32,768 virtual BVH traversals and 262,144 STRATA ownership cases. [Recorded commands and results](evidence/macro-virtual-128-strata-owner-20261202.json)

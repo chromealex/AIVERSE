@@ -1,5 +1,6 @@
 // iOS: UIKit + CAMetalLayer + CADisplayLink + Metal backend. Objective-C++ with ARC.
 #include "../PlatformCommon.h"
+#include "../../pulse/PlatformTiming.h"
 #include "../../gfx/Gfx.h"
 
 #import <UIKit/UIKit.h>
@@ -246,12 +247,12 @@ static bool g_closingKeyboard = false; // resignFirstResponder initiated by stop
         auto now = std::chrono::steady_clock::now();
         double dt = std::chrono::duration<double>(now - g_last).count();
         if (dt > aiverse::platform::detail::FrameClock::kMaxDt) dt = aiverse::platform::detail::FrameClock::kMaxDt; // after sleep/background
-        aiverse::platform::pollContent(); // pack chunk downloads
-        aiverse::platform::detail::pluginFrame(); // plugin replies and events
+        aiverse::pulse::timed(aiverse::pulse::Phase::Content, [&] { aiverse::platform::pollContent(); }); // pack chunk downloads
+        aiverse::pulse::timed(aiverse::pulse::Phase::Plugins, [&] { aiverse::platform::detail::pluginFrame(); }); // plugin replies and events
         g_last = now;
-        g_device->beginFrame(S.fbW, S.fbH);
+        aiverse::pulse::timed(aiverse::pulse::Phase::Begin, [&] { g_device->beginFrame(S.fbW, S.fbH); });
         if (S.cb.frame) S.cb.frame(*g_device, dt);
-        g_device->endFrame();
+        aiverse::pulse::timed(aiverse::pulse::Phase::End, [&] { g_device->endFrame(); });
         if (S.cb.afterFrame) S.cb.afterFrame(*g_device);
     }
 }
@@ -304,7 +305,7 @@ std::string clipboardText() {
     return s ? std::string(s.UTF8String) : std::string();
 }
 void setClipboardText(const std::string& s) { UIPasteboard.generalPasteboard.string = [NSString stringWithUTF8String:s.c_str()]; }
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 bool setClipboardPng(const std::vector<uint8_t>& png) {
     if (png.empty() || png.size()>32u*1024u*1024u) return false;
     NSData* data=[NSData dataWithBytes:png.data() length:png.size()];

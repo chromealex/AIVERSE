@@ -22,8 +22,8 @@ struct Bot {
     std::string ip;
     uint16_t port = 0;
     net::ClientTicket ticket;
+    std::unique_ptr<Simulation> sim;            // declared first: must outlive the client's session
     std::unique_ptr<net::NetClient> net;
-    std::unique_ptr<Simulation> sim;
     BotThumbs thumbs;
     bool ended = false, suspended = false, corrupt = false, corrupted = false;
     net::RollbackSession* hooked = nullptr;   // the session the rollback hook is installed on
@@ -55,7 +55,7 @@ public:
             const bool stop = b.rng.below(5) == 0;
             b.mx = stop ? 0 : std::cos(a); b.mz = stop ? 0 : std::sin(a);
             b.nextTurn = now + 300 + b.rng.below(1200);
-            if (b.rng.below(6) == 0) out.push_back(net::heroAbilityCommand(slot, topdown::Ability{}));
+            if (b.rng.below(6) == 0) out.push_back(net::heroAbilityCommand(slot, direct_control::Ability{}));
         }
         if (now < b.nextInput) return;
         b.nextInput = now + 50;

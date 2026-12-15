@@ -2,7 +2,10 @@
 
 **Gameplay logic is C++** (owner rule, 2026-12-05): a project's match rules, victory conditions, player commands,
 event reactions and AI live in its `native/` modules. Lua is allowed only for UI logic (`ui/`, HUD documents, view
-scripts that present events) and for LivePatch previews that are never persisted (docs/livepatch.md, Stage 30).
+scripts that present events), for LivePatch previews that are never persisted (docs/livepatch.md, Stage 30) and,
+since 2026-12-12, for a module's Debug-only **Lua twin** (`native/<module>/<id>.twin.lua`, [Lua twins](#lua-twins-livepatch-debug-builds)):
+a duplicate of the C++ logic that a parity test keeps equal to it, used to change logic on paused phones. C++ stays
+the source of truth.
 `tools/agent_bridge/lua_policy.py <project>` flags simulation Lua. Existing Lua projects keep running while they are
 ported: the engine still executes rules `scripts`, and `tests/checksums/games/lua_lab` deliberately keeps them as the
 fixture of the Lua API that remains. Porting recipe: [Porting gameplay Lua](#porting-gameplay-lua-to-c).
@@ -86,7 +89,29 @@ With `-DAIVERSE_NATIVE_HOT_RELOAD=ON` each module is also built as `<build>/live
 desktop Debug client swaps to a rebuilt version through the LivePatch Logic target `code:<id>` (docs/livepatch.md,
 Stage 35). State stays in NativeState; implement `adoptState` when a new version renames or adds state values.
 Generated modules already contain the `AIVERSE_NATIVE_MODULE_EXPORT` entry. iOS, Android and Web never load code:
-they use the next build or the Stage 36 hot relaunch.
+they use the next build or the Stage 36 hot relaunch, or the module's Lua twin below.
+
+### Lua twins (LivePatch, Debug builds)
+
+`native/<module>/<id>.twin.lua` duplicates the module's gameplay hooks in deterministic simulation Lua. A running
+Debug build (also Android, iOS and Web, which never load code) switches the module to its twin, or to an edited twin,
+through the LivePatch Logic target `lua:<id>` at a paused tick; `static` switches back. Configuration, live edit
+fields, inspection and presentation stay C++. Keep the twin equal to the C++: the parity check runs both from one seed
+and compares `Simulation::stateChecksum()` every tick (example and harness: `tests/livepatch/lua_twin.cpp`,
+`tests/livepatch/twins/pulse.twin.lua`). A logic edit changes both files in the same project patch. Contract, hook
+signatures and the state proxy `s`: `engine/game/NativeLua.h` and docs/livepatch.md Stage 39. Check a whole project
+with `aiverse_headless --project DIR --lua-twin-parity` (both sides played by the same computer players; exit 0 when
+equal on every tick). `tools/agent_bridge/native_module.py new` writes the twin next to each generated module;
+`examples/native/income/income.twin.lua` is the twin of the income example.
+
+```lua
+-- native/pulse/pulse.twin.lua: same logic as PulseModule::tick
+function tick(s)
+  if game.tick() % s.v["cfg.period"] == 0 then
+    s.v.pulse = s.v.pulse + s.v["cfg.amount"]   -- fx values are stored raw
+  end
+end
+```
 
 ## Editor with project modules
 
@@ -133,7 +158,7 @@ is set by the array in rules.json. Modules that are compiled but not listed in r
 `native/CMakeLists.txt` is loaded at the end of the engine's configure (`aiverse_native_configure()` in the top-level
 CMakeLists): every engine target exists by then — `aiverse_net` (sockets, secure battle transport, `NetClient`),
 `aiverse_grpc` / `aiverse_protobuf`, `aiverse_plugins`, the meta libraries, `aiverse_net_server` / `aiverse_server` /
-`aiverse_battle_rts` when the server is built, the executables (`aiverse_client`, `aiverse_headless`, ...) — and so is
+`aiverse_battle_units` when the server is built, the executables (`aiverse_client`, `aiverse_headless`, ...) — and so is
 `aiverse_protobuf_generate()`. Two helpers attach them to a module:
 
 ```cmake
@@ -205,7 +230,7 @@ only the declared hooks, for the listed modules in rules.json order, so a game w
 | `kHookDeath` | `unitDied(game, sim, state, unit, owner, pos, silent)` | in the death system while the unit still exists (`silent`: removed without death effects) |
 | `kHookAssault` | `assault(game, sim, state, structure, attacker, defender, attackerLost, defenderLost)` | a unit hit an enemy garrison: units lost on both sides |
 | `kHookDefeat` | `allowDefeat(game, sim, state, player)` | match modes and the Lua `defeat` call: `false` keeps the player in the match |
-| `kHookScene` | `sceneBodies(game, sim, state, out)` | when the view builds the scene: extra bodies drawn as unit types (`type`, `pos`, `facing`, `moving`). Presentation only: it must not change anything |
+| `kHookScene` | `sceneBodies(game, sim, state, out)` | when the view builds the scene: extra bodies drawn as unit types (`type`, `pos`, `facing`, `moving`; with `posed`: absolute height `pos.y` when `hasY`, tilt `rotX` / `rotZ` in degrees, `scale`, like a map entity's Transform). Presentation only: it must not change anything |
 
 The hooks run inside the deterministic step (except `kHookScene`), so the rules of `tick` apply: fixed point, `sim.rng()`,
 no hidden state. `unitSpeed`, `allowSend` and `allowDefeat` get the state read-only: they are queries and may be called
@@ -214,7 +239,7 @@ module's own; view scripts and the client read them like any other event.
 
 `GameCore::mapData()` is the map the match was set up from (kept only for games that list native modules): `setup`
 reads the module's own map blocks from it, `config` stays the place for rules-level defaults. Other engine systems a
-module may build on: `environment()` (weather, wind, zones, splines: `def()` / `state()`, `killedByWeather`),
+module may build on: the environment (weather, wind, zones, splines: `environmentDef(world)` / `envState(sim)`, `envKilledByWeather`),
 `payloadAccepts` (the unit filter of an ability's payload), `releaseUnit` (one unit leaves a garrison for a target the
 way sends do), `onScreen` / `setScreenCenter` (multiscreen maps).
 
@@ -338,6 +363,22 @@ author updates it.
 Without `nativeModules`, old checksums and the save format stay the same. A different set of modules/versions/config is
 rejected when a save is loaded. As with a regular `Simulation::deserialize`, a failed load may partially change the
 simulation: load into a new instance to check.
+
+## Collision shapes of entities (ColliderShape)
+
+`engine/game/ColliderShape.h`: the ECS component `game::ColliderShape` gives one entity its own collision shape, a
+vertical circle (`radius`) or a horizontal capsule (`halfLength` along the unit direction `dir` in x/z) around its
+`Transform` position, with a `height` above it and a `layer` mask. Use it for entities whose size varies per entity
+and that a module creates at run time (a seeded forest, rubble, props); per-type `move.radius` and map `"collider"`
+circles (`Colliders.h`) cover the rest. It is data, not a solver: `nearestColliderGap(world, game.state(sim).hash, p,
+reach, maxExtent, layers)` and `forEachColliderNear(...)` find shapes on units through the unit hash (widened by
+`maxExtent`, the largest `colliderReach` the caller expects) and give the horizontal gap to their edge.
+`registerColliderShape(sim)` from the module's `setup` puts it into saves (idempotent). Test: `collider_shape`.
+
+Presentation probes use `sweepColliders(world, hash, origin, dir, maxDistance, radius, maxColliderReach(world), layers,
+ground)`: how far a sphere travels before it touches a shape (or the optional ground height). The game client's LENS
+Shoulder camera (`lens.screen`, `CameraShoulderComponent`) pulls its boom in with it, so trunks, rocks and logs on
+entities no longer come between the camera and the hero; a shape the probe starts in (a trunk the hero climbs) is skipped.
 
 ## Modules of a specific project
 

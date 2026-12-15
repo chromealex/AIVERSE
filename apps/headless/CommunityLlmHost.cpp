@@ -54,7 +54,7 @@ std::optional<std::string> describe(std::uint64_t catalog,bool option,std::uint3
 }
 int replay(const std::string& path){
     Replay rep;std::string error;
-    if(!rep.load(path,&error)||rep.module!="game"||rep.endTick>100000||
+    if(!rep.load(path,&error)||!rep.playableHere(&error)||rep.module!="game"||rep.endTick>100000||
        rep.dataHash!=hashGameData(rep.rulesPath,rep.mapPath)){
         std::cerr<<"Replay input refused: "<<error<<"\n";return 2;
     }
@@ -83,7 +83,7 @@ int live(const std::string& rules,const std::string& map,const std::string& spoo
     const std::string& output,std::uint32_t ticks){
     const SimConfig cfg{29,20,2,true};
     auto sim=make(rules,map,cfg);
-    const auto& placed=static_cast<const g::GameCore&>(sim->module()).mapPlaced();
+    const auto& placed=g::mapPlaced(sim->world());
     if(placed.size()<5)throw std::invalid_argument("Expected Gather Lab map");
     std::array<Entity,3> workers{placed[2],placed[3],placed[4]};
     std::sort(workers.begin(),workers.end(),[](Entity a,Entity b){return a.packed()<b.packed();});

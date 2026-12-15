@@ -1,6 +1,8 @@
 // Terrain stage of the generator: heights (noise + shape + erosion + rivers), base flattening, water,
 // cliff levels / heightfield corners, biomes, caves and lanes, connectivity repair. Integer only.
 #include "GenInternal.h"
+#include "GenDistance.h"
+#include "engine/nav/BestFirstSearch.h"
 #include <cstdlib>
 #include <queue>
 
@@ -14,26 +16,6 @@ const char* biomeName(int b) {
 namespace {
 
 constexpr int32_t Q(int num, int den) { return int32_t(int64_t(num) * kOne / den); }
-
-// distance (cells, 8-connected chessboard-ish BFS) from every cell to the nearest cell where src != 0, capped
-std::vector<int32_t> distanceTo(const Ctx& c, const std::vector<uint8_t>& src, int cap) {
-    std::vector<int32_t> d(size_t(c.w * c.h), cap);
-    std::queue<int> q;
-    for (int i = 0; i < c.w * c.h; ++i) if (src[size_t(i)]) { d[size_t(i)] = 0; q.push(i); }
-    while (!q.empty()) {
-        int i = q.front(); q.pop();
-        if (d[size_t(i)] >= cap) continue;
-        int x = i % c.w, y = i / c.w;
-        for (int dy = -1; dy <= 1; ++dy)
-            for (int dx = -1; dx <= 1; ++dx) {
-                int nx = x + dx, ny = y + dy;
-                if (!c.inside(nx, ny)) continue;
-                int j = c.ci(nx, ny);
-                if (d[size_t(j)] > d[size_t(i)] + 1) { d[size_t(j)] = d[size_t(i)] + 1; q.push(j); }
-            }
-    }
-    return d;
-}
 
 // shape mask in Q16 (-1..1 added to the noise) at corner (x, y)
 int32_t shapeMask(const Ctx& c, int x, int y) {
@@ -172,7 +154,7 @@ void classifyCells(Ctx& c) {
     if (land.empty()) land.push_back(c.sea + kHU);
     const int32_t lmin = quantile(land, 0), lmax = std::max(quantile(land, kOne), lmin + 1);
     auto hnorm = [&](int32_t v) { return int32_t(std::clamp<int64_t>((int64_t(v) - lmin) * kOne / (lmax - lmin), 0, kOne)); };
-    const std::vector<int32_t> dWater = distanceTo(c, wet, 16);
+    const std::vector<int32_t> dWater = distanceToSources(c.w, c.h, wet, 16);
 
     // moisture, temperature
     Fbm mf; mf.octaves = 4;
@@ -271,7 +253,7 @@ void classifyCells(Ctx& c) {
     if (c.sym.exact()) { symmetrizeCells(c.cell, W, H, c.sym); symmetrizeCells(c.lvl, W, H, c.sym); symmetrizeCells(c.biome, W, H, c.sym); }
 }
 
-// --------------------------------------------------------------- caves (Dungeon Keeper)
+// --------------------------------------------------------------- caves
 
 void genCavesTerrain(Ctx& c) {
     const int W = c.w, H = c.h, N = W * H;
@@ -416,7 +398,7 @@ void buildGrid(const Ctx& c, game::MapGrid& g, bool withObjects) {
         g.corner = cornersOut(c);
         const game::TerrainRules& tr = c.R.terrain;
         g.slopeLimit[0] = game::MapGrid::slopeUnits(tr.maxSlopeGround);
-        g.sandLimit = game::MapGrid::slopeUnits(tr.maxSlopeSand.raw < 0 ? tr.maxSlopeGround : tr.maxSlopeSand);
+        g.sandLimit = game::MapGrid::slopeUnits(tr.maxSlopeSand < Real{} ? tr.maxSlopeGround : tr.maxSlopeSand);
         g.buildLimit = game::MapGrid::slopeUnits(tr.buildSlope);
         for (size_t k = 0; k < tr.slopeClasses.size() && k < 15; ++k) g.slopeLimit[k + 1] = game::MapGrid::slopeUnits(tr.slopeClasses[k]);
         g.enableHeightfield(c.R.levelHeight);
@@ -452,13 +434,14 @@ std::vector<int> repairPath(const Ctx& c, const game::MapGrid& g, int ax, int ay
     const int N = c.w * c.h;
     std::vector<int32_t> dist(static_cast<size_t>(N), INT32_MAX), par(static_cast<size_t>(N), -1);
     using It = std::pair<int32_t, int32_t>;
-    std::priority_queue<It, std::vector<It>, std::greater<It>> pq;
+    nav::SearchFrontier<It> pq;   // SPATIUM best-first search (BestFirstSearch.h)
     const int s = c.ci(ax, ay), t = c.ci(bx, by);
     dist[size_t(s)] = 0; pq.push({0, s});
-    while (!pq.empty()) {
-        auto [d, i] = pq.top(); pq.pop();
-        if (d != dist[size_t(i)]) continue;
-        if (i == t) break;
+    nav::runBestFirstSearch(pq, [&](const It& e) {
+        if (e.first != dist[size_t(e.second)]) return nav::SearchStep::Skip;
+        return e.second == t ? nav::SearchStep::Stop : nav::SearchStep::Expand;
+    }, [&](const It& e, auto&) {
+        const int i = e.second;
         const int x = i % c.w, y = i / c.w;
         for (auto [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
             const int nx = x + dx, ny = y + dy;
@@ -470,7 +453,7 @@ std::vector<int> repairPath(const Ctx& c, const game::MapGrid& g, int ax, int ay
             else if (objects && (*objects)[size_t(j)]) cost = (*objects)[size_t(j)] == 2 ? 5000 : 25;
             if (dist[size_t(i)] + cost < dist[size_t(j)]) { dist[size_t(j)] = dist[size_t(i)] + cost; par[size_t(j)] = i; pq.push({dist[size_t(j)], j}); }
         }
-    }
+    });
     std::vector<int> path;
     if (dist[size_t(t)] == INT32_MAX) return path;
     for (int i = t; i >= 0; i = par[size_t(i)]) path.push_back(i);
@@ -482,7 +465,7 @@ void ensureConnectivity(Ctx& c) {
     if (c.connect == "none" || c.starts.size() < 2) return;
     const bool dig = c.digPlain != 0;
     const int32_t maxStep = c.model == game::TerrainModel::Heightfield
-        ? int32_t((int64_t(c.R.terrain.maxSlopeGround.raw) * kHU >> 16) * 7 / 10) : 0;   // margin under the limit
+        ? int32_t((int64_t(q16(c.R.terrain.maxSlopeGround)) * kHU >> 16) * 7 / 10) : 0;   // margin under the limit
     for (int round = 0; round < 12; ++round) {
         game::MapGrid g;
         buildGrid(c, g, false);

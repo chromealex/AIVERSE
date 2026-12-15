@@ -1,6 +1,10 @@
 // Metal ALR2 ray helpers. Included only inside the shared alpha BVH source.
 // Bounded height cells and anchored grains; no new textures or bindings.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#define AIVERSE_MSL_GI_BVH_RELIEF ""
+#else
 #define AIVERSE_MSL_GI_BVH_RELIEF \
     "#if defined(LUMAWEAVE_RELIEF_VISIBILITY)\n" \
     "// ALR2 descriptor: original 12-word coverage row plus a relative source\n" \
@@ -236,3 +240,4 @@
     "    return corrected>.001f&&corrected<=baseHit?corrected:baseHit;\n" \
     "}\n" \
     "#endif\n"
+#endif

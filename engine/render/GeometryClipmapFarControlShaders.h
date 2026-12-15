@@ -1,6 +1,7 @@
 // Nearest categorical far-control lookup for all existing clipmap
 // material permutations. No filtered sample of packed material IDs.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 #include "engine/render/GeometryClipmapVirtualShaders.h"
 
 namespace aiverse::render::shaders {
@@ -29,6 +30,9 @@ uint terrainControlReadFar(highp sampler2D nearMap,highp sampler2D farMap,
     return outsideWord;
 }
 )GLSL";
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kTerrainFarControlMSL="";
+#else
 inline constexpr const char* kTerrainFarControlMSL=R"MSL(
 struct U4 {
     int4 farWindows[24];
@@ -55,6 +59,7 @@ static uint terrainControlReadFar(texture2d<float,access::read> nearMap,
     return outsideWord;
 }
 )MSL";
+#endif
 
 // Direct PBR and feedback use slot 7; virtual color uses slot 13, after
 // the six canonical VT atlas/table slots. U4 is shared in every variant.
@@ -69,6 +74,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapFarControlShaderSource(
     terrainVirtualReplace(s.fragment,
         "terrainControlRead(tex2,cell,u_control.xy,u_control.z,u_flags.x)",
         "terrainControlReadFar(tex2,"+name+",cell,u_control.xy,u_control.z,u_flags.x)");
+#if !defined(__EMSCRIPTEN__)
     const std::string entry="fragment float4 fs_main(VOut in [[stage_in]],";
     terrainVirtualReplace(s.metal,entry,std::string(kTerrainFarControlMSL)+entry+
         "constant U4& farControl [[buffer(5)]],texture2d<float,access::read> "+
@@ -76,6 +82,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapFarControlShaderSource(
     terrainVirtualReplace(s.metal,
         "terrainControlRead(tex2,cell,u.control.xy,u.control.z,u.flags.x)",
         "terrainControlReadFar(tex2,"+name+",cell,u.control.xy,u.control.z,u.flags.x,farControl)");
+#endif
     return s;
 }
 } // namespace aiverse::render::shaders

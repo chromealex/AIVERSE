@@ -2,18 +2,18 @@
 // sampling and presentation without pulling graphics types into the motor.
 #pragma once
 #include "engine/world/NereidEntityManifest.h"
-#include "engine/world/WorldAssets.h"
+#include "engine/mechanics/world/WorldAssets.h"
 #include "engine/world/nereid/NereidRiverGrade.h"
 #include "engine/world/nereid/NereidVortices.h"
 
 namespace aiverse::world::nereid_manifest_detail {
-inline Fixed coordinate(const Json& j,const char* field,Fixed max=100000_fx) {
+inline Real coordinate(const Json& j,const char* field,Real max=100000_fx) {
     if(!j.isNumber() || j.fx() < -max || j.fx() > max)
         throw JsonError(std::string("nereidWater.")+field+": invalid number");
     return j.fx();
 }
-inline Fixed positive(const Json& j,const char* field,Fixed max=100000_fx) {
-    const Fixed x=coordinate(j,field,max);
+inline Real positive(const Json& j,const char* field,Real max=100000_fx) {
+    const Real x=coordinate(j,field,max);
     if(x<=0_fx)throw JsonError(std::string("nereidWater.")+field+": must be positive");
     return x;
 }

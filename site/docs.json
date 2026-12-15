@@ -40,6 +40,9 @@
         { "id": "battle-net", "source": "docs/battle-net.md",
           "title": "Сетевые бои", "titleEn": "Hosted battles",
           "lead": "Свой сервер битв, билеты на матч, шифрованный UDP.", "leadEn": "Own battle server, match tickets, encrypted UDP." },
+        { "id": "pulse", "source": "docs/pulse.md",
+          "title": "PULSE и медленные кадры", "titleEn": "Investigating slow frames with PULSE",
+          "lead": "Поиск задержек по месту и событиям, повтор движения камеры и сравнение настроек.", "leadEn": "Find stalls by location and event, replay a camera path and compare quality settings." },
         { "id": "editor-windows", "source": "docs/editor-windows.md",
           "title": "Окна редактора", "titleEn": "Editor windows",
           "lead": "Как добавить окно в редактор.", "leadEn": "Adding a window to the editor." }
@@ -66,6 +69,8 @@
           "lead": "Эффекты частиц и графы эффектов.", "leadEn": "Particle effects and effect graphs." },
         { "id": "motionweave", "source": "docs/motionweave.md", "title": "MotionWeave", "titleEn": "MotionWeave",
           "lead": "Анимация персонажей.", "leadEn": "Character animation." },
+        { "id": "ui-scripting", "source": "docs/ui-scripting.md", "title": "Игровые экраны и спрайты", "titleEn": "Game screens and UI sprites",
+          "lead": "Меню на RmlUi, логика на Lua и генерация рамок, кнопок и значков.", "leadEn": "RmlUi menus, Lua scripting and how to generate frames, buttons and icons." },
         { "id": "ui-model-view", "source": "docs/ui-model-view.md", "title": "3D-модели в UI", "titleEn": "3D models in UI",
           "lead": "Объекты сцены и отдельная анимация в элементах интерфейса.", "leadEn": "Scene objects and independent animation in UI elements." },
         { "id": "vivid-creator", "source": "docs/vivid-creator.md", "title": "VIVID: Character Creator и MetaHuman", "titleEn": "VIVID: Character Creator and MetaHuman",

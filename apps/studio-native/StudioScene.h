@@ -10,6 +10,7 @@
 #include "apps/studio-native/StudioMapAreaBounds.h"
 #include "apps/studio-native/StudioNatureLayers.h"
 #include "apps/studio-native/StudioSceneDocument.h"
+#include "apps/studio-native/StudioSceneMarkupCapture.h"
 #include "apps/studio-native/StudioPreviewAssetAudit.h"
 #include "apps/studio-native/StudioPreviewAssetVersions.h"
 #include "engine/fx/SpectraSdfFileIO.h"
@@ -34,6 +35,7 @@
 #include "apps/studio-native/StudioPlanetProcessOverlays.h"
 #include "apps/studio-native/StudioPlanetForestOverlays.h"
 #include "apps/studio-native/StudioForestCameraFocus.h"
+#include "apps/editor/core/MapCollabPresence.h"
 #include "apps/studio-native/StudioPlanetForestTextures.h"
 #include "apps/studio-native/StudioPlanetRegionEditing.h"
 #include "apps/studio-native/StudioPlanetGravityEditing.h"
@@ -286,10 +288,11 @@ public:
         lastFrameSignature_=0;settleFrames_=30;
         return result;
     }
-    void requestMapCapture(const StudioSceneDocument& document,editor::SceneScreenshotOptions options,gfx::Device::CaptureFn callback) {
-        mapCapture_=MapCapture{document,options,std::move(callback)};
-    }
-    void cancelMapCapture() { mapCapture_.reset(); }
+    void requestMapCapture(const StudioSceneDocument& document,editor::SceneScreenshotOptions options,gfx::Device::CaptureFn callback);
+    void cancelMapCapture();
+    bool requestMarkupMapCapture(const StudioSceneDocument& document,int w,int h,
+                                 std::shared_ptr<SceneMarkupReadback> result);
+    void cancelMarkupMapCapture(const std::shared_ptr<SceneMarkupReadback>& result);
     // Render-owner-only. Drive queued texture readbacks on a dedicated
     // offscreen device without acquiring/presenting a native surface.
     bool serviceMapCaptureReadback();
@@ -340,7 +343,7 @@ public:
     uint64_t fxSubmissionFence() const {return device_?device_->gpuSubmissionFence():0;}
     uint64_t fxCompletedFence() const {return device_?device_->gpuCompletedFence():0;}
     std::string shaderPreviewError() const;
-    const std::string& lightingStatus() const { return lightingStatus_; }
+    std::string lightingStatus() const { return sunVsmPreviewStatus_.empty()?lightingStatus_:lightingStatus_+" · VSM: "+sunVsmPreviewStatus_; }
     // Preview wind for every rigged model (<model>.wind.json) + debug view.
     void setWindPreview(const StudioWindState& state) { wind_ = state; }
     Json windStats() const;
@@ -392,6 +395,15 @@ public:
         focusBounds_=bounds;
     }
     bool hasSceneCamera() const { return cameraInitialized_; }
+    // Collaborative session (docs/collab.md, C5): other participants' selections and cameras drawn in their colours.
+    void setCollabMarks(std::vector<editor::CollabPeerMark> marks) { collabMarks_ = std::move(marks); lastFrameSignature_ = 0; }
+    // Programmatic camera move to a participant's view ("follow"); animated like the axis views.
+    void lookFromCollab(const editor::CollabOrbit& o) {
+        startTween({o.target[0], o.target[1], o.target[2]}, std::clamp(o.distance, 0.5f, 5000.0f), o.yaw,
+                   std::clamp(o.pitch, -1.5707963f, 1.5707963f));
+        cameraInitialized_ = true;
+    }
+    render::float3 cameraEye() const { return camera_.eye(); }
     CameraState cameraState() const { return {camera_.yaw, camera_.pitch, camera_.distance, camera_.ortho, camera_.target, camera_.fovY}; }
     void setPlanetOrbitCamera(const CameraState& state){
         tween_.active=false;camera_.target=state.target;camera_.distance=state.distance;
@@ -430,7 +442,7 @@ public:
     void setRegionBorders(char letter) {
         if(regionBorderLetter_!=letter){regionBorderLetter_=letter;regionBordersDirty_=true;}
     }
-    struct FieldOutline { Vec3 center; Fixed radius; physis::DebugColor color; };
+    struct FieldOutline { Vec3 center; Real radius; physis::DebugColor color; };
     using FieldOutlines = std::vector<FieldOutline>;
     void setFieldOutlines(std::shared_ptr<const FieldOutlines> outlines) { fieldOutlines_=std::move(outlines); }
     using HeatmapTiles = std::vector<physis::SceneDiagnosticTile>;
@@ -616,6 +628,9 @@ private:
     render::RenderLightingRuntime lightingRuntime_;
     std::unique_ptr<render::Model> lightingModel_;
     uint64_t lightingRevision_ = std::numeric_limits<uint64_t>::max();
+    uint64_t localShadowWorldEpoch_=0;
+    bool sunVsmPreviewGeometry_=false;
+    std::string sunVsmPreviewStatus_;
     std::string lightingStatus_ = "Preview geometry · GI: off · Direct: standard";
     render::Mesh cube_;
     render::Mesh studioCyclorama_;
@@ -795,14 +810,26 @@ private:
     std::deque<ThumbJob> thumbJobs_;
     struct ThumbShared { std::mutex mutex; std::vector<std::string> done; };
     std::shared_ptr<ThumbShared> thumbShared_ = std::make_shared<ThumbShared>();
-    struct MapCapture { StudioSceneDocument document; editor::SceneScreenshotOptions options; gfx::Device::CaptureFn callback; };
+    struct MapCapture {
+        StudioSceneDocument document;
+        editor::SceneScreenshotOptions options;
+        gfx::Device::CaptureFn callback;
+        StudioCaptureSlot::Lease ticket;
+        std::shared_ptr<SceneMarkupReadback> markup;
+        SceneMarkupOwnerRoster markupRoster{};
+    };
+    StudioCaptureSlot mapCaptureSlot_;
     std::optional<MapCapture> mapCapture_;
     MapCapture* captureOutput_=nullptr; // scoped to one render-thread frame
     gfx::TextureHandle captureColor_,captureDepth_;
     int captureWidth_=0,captureHeight_=0;
     void beginMapOutput(int width,int height);
     void setMapOutput(gfx::PassDesc& pass) const;
-    void readMapOutput();
+    void readMapOutput(const render::Camera& submittedCamera);
+#if !defined(NDEBUG)
+    void tagMarkupModel(render::ModelDraw& draw,const std::string& id,const editor::MapDoc& doc);
+    void armMarkupAuthoredCapture();
+#endif
     bool cleanMapOutput() const { return captureOutput_ && captureOutput_->options.clean; }
     bool mapSelectionOutline()const{return !cleanMapOutput()||(strictPreviewAssets_&&!selection_.empty());}
     gfx::TextureHandle thumbColor_, thumbDepth_;
@@ -834,6 +861,7 @@ private:
     render::PostFx antialiasing_;
     bool spectraDockHdr_=false;
     render::Camera camera_;
+    std::vector<editor::CollabPeerMark> collabMarks_;
     std::optional<render::Camera> lensCamera_;
     std::optional<render::Camera> pendingSceneLens_;
     std::optional<std::pair<render::float3,float>> pendingSceneFocus_;

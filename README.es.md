@@ -6,8 +6,8 @@
 </p>
 
 <p align="center">
-  <img alt="Release 3.1.0" src="https://img.shields.io/badge/release-3.1.0-2ea44f">
-  <img alt="307 agent skills" src="https://img.shields.io/badge/agent%20skills-307-d97757">
+  <img alt="Release 4.2.0" src="https://img.shields.io/badge/release-4.2.0-2ea44f">
+  <img alt="339 agent skills" src="https://img.shields.io/badge/agent%20skills-339-d97757">
   <img alt="161 libraries" src="https://img.shields.io/badge/libraries-161-6a3de8">
   <img alt="Deterministic" src="https://img.shields.io/badge/simulation-deterministic-111">
 </p>
@@ -44,6 +44,8 @@
   <a href="#inicio-rápido">Inicio rápido</a> ·
   <a href="docs/es/overview.md">Visión completa</a>
 </p>
+
+> **¿Usas AIVERSE desde otro proyecto?** Agentes y personas que empiezan en un proyecto vacío: comenzad por [docs/agents/using-aiverse.md](docs/agents/using-aiverse.md). Indica el primer comando, qué reglas aplican y cómo encontrar una función lista del motor por su intención.
 
 ---
 
@@ -100,7 +102,7 @@ AIVERSE ofrece las mecánicas en sí y hace que un agente pueda trabajar en el j
 | **El multijugador implica desincronizaciones sin fin.** Basta un `float` para que una partida entre un iPhone y un Android se desvíe. | La simulación es idéntica bit a bit en todas partes: punto fijo en lugar de flotantes, generador aleatorio propio, sumas de verificación. La CI compara partidas en Linux x64/ARM64, Windows y macOS en cada push. Por la red solo viajan comandos; hay lockstep con rollback y un servidor con emparejamiento y veredictos basados en repeticiones. |
 | **Las GPU móviles son débiles, pero el juego debe verse bien.** | Cada función costosa —sombras, partículas, terreno, posprocesado— tiene niveles de calidad y se adapta a la GPU, desde viejas Mali y Adreno hasta Apple Silicon. |
 | **Publicar en todas las plataformas es un proyecto en sí mismo.** Firmas, iconos, SDK de tiendas y anuncios. | `aiversebuild` genera con un solo comando un .app, un proyecto de Xcode, Gradle/APK, web y .exe. Los iconos y pantallas de carga se generan solos. Plugins para App Store, Google Play, RuStore, Yandex Games, Steam, AdMob, AppLovin y más; cada build incluye solo los que el juego elige. |
-| **Cada juego nuevo empieza de cero.** | Más de 30 plantillas jugables, kits de género con listas de aceptación y 307 habilidades para agentes. Un juego nuevo parte de uno que ya funciona. |
+| **Cada juego nuevo empieza de cero.** | Más de 30 plantillas jugables, kits de género con listas de aceptación y 339 habilidades para agentes. Un juego nuevo parte de uno que ya funciona. |
 | **La meta y el LiveOps se reescriben en cada proyecto.** | `aiverse::meta`: tienda, monedas, misiones, pases, recompensas diarias, energía, clanes, torneos, cofres con garantía, todo configurado en JSON. |
 
 ---
@@ -243,8 +245,9 @@ Las plantillas son paquetes del [catálogo](https://chromealex.github.io/AIVERSE
 **Herramientas**
 - Editor acoplable al estilo de Unity: escena, inspector, terreno, efectos, iluminación, UI, prueba de juego y simulador de dispositivos
 - `aiversemcp`: servidor MCP para agentes — configuración PHYSIS de mapas, validación y Undo/Redo
+- [PULSE](docs/pulse.md) — Detectar fotogramas lentos por ubicación, dirección de la cámara y eventos
 - Asistente **Crear un juego**
-- 307 habilidades para agentes y kits de género con listas de aceptación
+- 339 habilidades para agentes y kits de género con listas de aceptación
 - Importadores de recursos de juegos clásicos desde tu propia copia
 
 </td>
@@ -336,12 +339,13 @@ Los documentos de referencia están en inglés. La visión completa, el asistent
 | [Paquetes de género](docs/mechanics-packages.md) · [Bibliotecas](docs/libraries.md) | mecánicas para cualquier género |
 | [Asistente Crear un juego](docs/es/game-wizard.md) | cómo una idea y arte se convierten en un proyecto terminado |
 | [Scripting](docs/scripting.md) · [Módulos C++](docs/native-modules.md) | cuando los datos no bastan |
-| [Terreno](docs/terrain.md) · [Planetas](docs/planets.md) · [Búsqueda de rutas](docs/pathfinding.md) | mundo y movimiento |
+| [Terreno](docs/terrain.md) · [Planetas](docs/planets.md) · [Búsqueda de rutas](docs/nav.md) | mundo y movimiento |
 | [Partículas](docs/particles.md) · [Modelos](docs/models.md) · [Shader Graph](docs/shader-graph.md) | apartado visual |
 | [Meta](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [Plugins](docs/plugins.md) | monetización y tiendas |
 | [FPS](docs/fps.md) · [Mundos grandes](docs/large-worlds.md) | módulo FPS |
-| [Héroes con vista cenital](docs/topdown.md) · [Conducción](docs/driving.md) · [Tráfico urbano](docs/traffic.md) | juegos de ciudad: coches, semáforos, peatones, servicios, habitantes con trabajo |
+| [Héroes con vista cenital](docs/direct-control.md) · [Conducción](docs/driving.md) · [Tráfico urbano](docs/traffic.md) | juegos de ciudad: coches, semáforos, peatones, servicios, habitantes con trabajo |
 | [AGENTS.md](AGENTS.md) | reglas para agentes que modifican el propio motor |
+| [Using AIVERSE](docs/agents/using-aiverse.md) | usar el motor desde otro proyecto: primeros pasos, reglas, búsqueda por intención |
 | [Migrar desde Unity](docs/es/engine-import.md) | importar escenas, prefabs y recursos, y portar la lógica con un agente |
 
 ## 📄 Licencia

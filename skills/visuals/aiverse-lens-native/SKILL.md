@@ -23,7 +23,7 @@ manager, genre-specific renderer or new simulation world.
   `engine/render/CameraRenderPipeline.h`. Retain separate per-camera temporal
   state and declare dependencies. Do not sample the same target being written.
 - Update simulation and animation once. Capture a successfully prepared visual
-  epoch and replay it using `engine/render/CameraModelSnapshot.h`. Never call a
+  epoch and replay it using `engine/view/CameraModelSnapshot.h`. Never call a
   stateful draw/update again for each secondary view. Prepare all participating
   owners before publication; failure must preserve last-good state.
 - Mesh metadata ownership is distinct from GPU ownership. Retain buffers,
@@ -54,7 +54,7 @@ For actual Metal acceptance build aiverse_lens_metal_frame and run:
 AIVERSE_LENS_METAL_VALIDATE=1 ctest --test-dir "$LENS_BUILD" -R '^lens_metal_frame$' --output-on-failure
 ```
 
-Set LENS_BUILD to the build on KINGSTON and put TMPDIR/module caches there too
+Set LENS_BUILD to the build on BUILD_VOLUME and put TMPDIR/module caches there too
 when required. A skipped GPU fixture is not acceptance. Check replay parity,
 a changed second-camera image, unchanged source epoch, allocation failure/retry
 and capture errors. Preserve `tests/render/lens_sprite_gpu_fault_injection.cpp`.

@@ -32,8 +32,8 @@ uint32_t statusColor(EncStatusKind k) {
 } // namespace
 
 void appendEncounterDecals(Simulation& sim, GameCore& m, const GameView& view, uint8_t viewer, std::vector<ViewGroundBatch>& out) {
-    Encounters* enc = m.encounters();
-    EncounterStore* st = enc && enc->active() ? enc->store(sim) : nullptr;
+    const EncounterConfig* enc = encounterConfig(sim.world());
+    EncounterStore* st = enc ? encounterStore(sim) : nullptr;
     if (!st) return;
     World& w = sim.world();
     const MapGrid& grid = m.state(sim).grid;
@@ -42,9 +42,9 @@ void appendEncounterDecals(Simulation& sim, GameCore& m, const GameView& view, u
     b.layer = -1;   // under the view scripts' own marks
     const uint32_t tick = sim.tick();
     for (auto& c : st->casts) {
-        const lib::mechanics::TelegraphView v = enc->view(c, tick);
-        if (!v.live || (c.attack < enc->rules().attacks.size() && !enc->rules().attacks[c.attack].decal)) continue;   // "decal": false
-        const Vec3 o{v.pose.origin.x, Fixed{}, v.pose.origin.y};
+        const lib::mechanics::TelegraphView v = encView(w, c, tick);
+        if (!v.live || (c.attack < enc->rules.attacks.size() && !enc->rules.attacks[c.attack].decal)) continue;   // "decal": false
+        const Vec3 o{v.pose.origin.x, Real{}, v.pose.origin.y};
         if (viewer && !m.isVisible(sim, viewer, o)) continue;
         const bool own = viewer && c.owner && m.teamOf(sim, c.owner) == viewerTeam;
         const float x = float(o.x.toDouble()), z = float(o.z.toDouble());
@@ -52,14 +52,14 @@ void appendEncounterDecals(Simulation& sim, GameCore& m, const GameView& view, u
         for (auto& dv : lib::mechanics::telegraphDecal(v, y, own)) b.verts.push_back(toGround(dv));
     }
     w.each<Statuses, Unit, Transform>([&](Entity, Statuses& s, Unit& u, Transform& t) {
-        if (s.list.empty() || u.hp.raw <= 0 || (u.flags & kUnitOffMap)) return;
+        if (s.list.empty() || u.hp <= Real{} || (u.flags & kUnitOffMap)) return;
         if (viewer && !m.isVisible(sim, viewer, t.pos)) return;
         float r = float(m.rules().types[u.type].radius.toDouble()) + 0.12f;
         const float x = float(t.pos.x.toDouble()), z = float(t.pos.z.toDouble());
         const float y = view.heightAt(grid, x, z) + 0.03f;
         uint32_t seen = 0;
         for (auto& in : s.list) {
-            const EncStatusKind k = enc->statusKind(in.def);
+            const EncStatusKind k = encStatusKind(w, in.def);
             const uint32_t bit = 1u << uint32_t(k);
             if (k == EncStatusKind::Other || (seen & bit)) continue;
             seen |= bit;

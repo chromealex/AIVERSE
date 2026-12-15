@@ -74,7 +74,7 @@ open build/mac/AiverseGame.app                                # game
 
 エディターにも同じ機能があります：**ビルド** メニュー。生成された iOS / Android プロジェクトは自己完結しており（エンジンのソースとコンテンツが
 コピーされている）、そのまま他の人に渡せます。iOS 実機で動かすには、Xcode でプロジェクトを開いて Signing でチームを選びます
-（または `--team <TeamID>`、もしくは game.json の `"appleTeamId"`）。
+（または `--team <TeamID>`、もしくは game.json の `"appleTeamId"`）。チームを指定して `--install` を付けると署名済みの実機用アプリをビルドし、接続中または Wi-Fi でペアリングした iPhone にインストールして起動します（`xcrun devicectl`）。
 
 識別子、名前、バージョン、画面の向き、アイコン（`icon.png`、1024×1024。なければ生成）は `game.json` にあります。
 
@@ -572,7 +572,7 @@ Info.plist/Podfile、HTML に自動で書き込みます。Google Play と RuSto
 
 ### リリース
 
-`.github/workflows/release.yml`：タグ `v1.2.3`（または任意のゲームフォルダを指定した手動実行）で、`aiversebuild` によって全プラットフォームを
+`.github/workflows/game-release.yml`：タグ `v1.2.3`（または任意のゲームフォルダを指定した手動実行）で、`aiversebuild` によって全プラットフォームを
 ビルドし GitHub Release を公開します：
 
 | プラットフォーム | 成果物 | 署名（リポジトリのシークレット） |

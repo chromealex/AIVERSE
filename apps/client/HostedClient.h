@@ -7,6 +7,7 @@
 // inside), keys while the Game window has focus. On a touch device profile the left button is a finger.
 #pragma once
 #include <memory>
+#include <functional>
 #include <optional>
 #include <vector>
 #include <cstdint>
@@ -14,11 +15,18 @@
 #include "engine/gfx/Gfx.h"
 #include "engine/render/RenderDeviceLifetime.h"
 #include "engine/platform/Platform.h"
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+#include "engine/markup/MarkupUiCoverage.h"
+#endif
 
 namespace aiverse { class Simulation; class Json; }
 namespace aiverse::client { class GameClient; }
+namespace aiverse::compute { class ComputeRuntime; }
 namespace aiverse::render { enum class PrismaQuality; }
 namespace aiverse::game { class ViewScripts; }
+namespace aiverse::markup { class OpaqueMetadataReadback; }
+namespace aiverse::livepatch { class Adapter; }
+namespace aiverse::studio { class StudioGameSurface; }
 
 namespace aiverse::client {
 
@@ -63,6 +71,7 @@ public:
     bool quitRequested() const { return view_.quitRequested; }
     bool capturing() const { return captured_; }
     Simulation* simulation();
+    compute::ComputeRuntime* computeRuntime() const;   // the match's CPU/GPU selection (GameClient), null before
     const game::ViewScripts* viewScripts() const;
     Json assetResidencyReport() const;
     Json staticGeometryReport() const;
@@ -77,6 +86,14 @@ public:
     std::string errorText() const;
     bool canControl() const;
     bool canDebug() const;
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+    // Debug-only redraw through the existing serialized-state checked presentation path.
+    bool canRefreshMarkupPresentation();
+    bool refreshMarkupPresentation(std::uint64_t epoch,int w,int h,float pointsW,float pointsH,bool touch,const platform::Insets& safe);
+    bool requestMarkupOpaque(std::uint64_t epoch);
+    std::shared_ptr<markup::OpaqueMetadataReadback> takeMarkupOpaque();
+    std::optional<markup::UiCoverage> takeMarkupUiCoverage();
+#endif
     bool paused() const;
     bool canStep() const;
     bool setPaused(bool paused);
@@ -86,6 +103,14 @@ public:
     bool stepOnce();
 
 private:
+    friend class aiverse::studio::StudioGameSurface;
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
+    bool studioObjectPatchLocked() const noexcept;
+    bool studioObjectPatchBarrier();
+    bool withStudioObjectPatch(const std::function<bool()>& operation);
+    std::unique_ptr<livepatch::Adapter> acquireStudioObjectPatch();
+    bool releaseStudioObjectPatch();
+#endif
     struct Scope;
     static constexpr int kSteps = 6;   // GameClient::kInitSteps
     std::unique_ptr<client::GameClient> client_;

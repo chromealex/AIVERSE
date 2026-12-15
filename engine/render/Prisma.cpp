@@ -177,6 +177,12 @@ const char* kCompositeFields[] = {"px", "grade0", "grade1", "lift", "gamma", "ga
 
 struct Built { std::string vs, fs, msl; };
 
+#if defined(__EMSCRIPTEN__)
+constexpr bool kBuildPrismaMsl = false;
+#else
+constexpr bool kBuildPrismaMsl = true;
+#endif
+
 // Wraps a common-subset body (PrismaShaders.h) into GLSL ES 3.00 and MSL.
 Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMask, const std::string& defines,
                    const char* helpers, const char* body, uint32_t depthMask = 0,
@@ -185,14 +191,17 @@ Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMas
     b.vs = "layout(location = 0) in vec2 a_pos;\nout vec2 v_screen;\n"
            "void main() { v_screen = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }\n";
     std::string block = "layout(std140) uniform U0 {";
-    std::string mstruct = "struct U0 {", mlocals;
+    std::string mstruct, mlocals;
+    if constexpr (kBuildPrismaMsl) mstruct = "struct U0 {";
     for (size_t i = 0; i < fieldCount; ++i) {
         block += std::string(" vec4 ") + fields[i] + ";";
-        mstruct += std::string(" float4 ") + fields[i] + ";";
-        mlocals += std::string("    const float4 ") + fields[i] + " = u." + fields[i] + ";\n";
+        if constexpr (kBuildPrismaMsl) {
+            mstruct += std::string(" float4 ") + fields[i] + ";";
+            mlocals += std::string("    const float4 ") + fields[i] + " = u." + fields[i] + ";\n";
+        }
     }
     block += " };\n";
-    mstruct += " };\n";
+    if constexpr (kBuildPrismaMsl) mstruct += " };\n";
     const std::string common = "#define TUV(p) (px.z > 0.5 ? vec2((p).x, 1.0 - (p).y) : (p))\n"
                                "#define TDIR(d) (px.z > 0.5 ? vec2((d).x, -(d).y) : (d))\n";
     std::string gTex, mArgs, gMacros, mMacros;
@@ -208,17 +217,21 @@ Built buildProgram(const char* const* fields, size_t fieldCount, uint32_t texMas
         // Native receiver colour and packed provenance share exact integer slots.
         if((t==0||t==1||t==5||t==6)&&!isDepth){
             gMacros += "#define FETCH"+n+"(p) texelFetch(tex"+n+", ivec2(p), 0)\n";
-            mMacros += "#define FETCH"+n+"(p) tex"+n+".read(uint2(p), 0)\n";
+            if constexpr (kBuildPrismaMsl)
+                mMacros += "#define FETCH"+n+"(p) tex"+n+".read(uint2(p), 0)\n";
         }
-        mArgs += std::string(", ") + (isDepth ? "depth2d<float>" : "texture2d<float>") +
-                 " tex" + n + " [[texture(" + n + ")]], sampler tex" + n + "_s [[sampler(" + n + ")]]";
-        mMacros += "#define TEX" + n + "(p) " + (isDepth ? "vec4(" : "") +
-                   "tex" + n + ".sample(tex" + n + "_s, p)" + (isDepth ? ")" : "") + "\n";
+        if constexpr (kBuildPrismaMsl) {
+            mArgs += std::string(", ") + (isDepth ? "depth2d<float>" : "texture2d<float>") +
+                     " tex" + n + " [[texture(" + n + ")]], sampler tex" + n + "_s [[sampler(" + n + ")]]";
+            mMacros += "#define TEX" + n + "(p) " + (isDepth ? "vec4(" : "") +
+                       "tex" + n + ".sample(tex" + n + "_s, p)" + (isDepth ? ")" : "") + "\n";
+        }
     }
     b.fs = defines + block + gTex + "in vec2 v_screen;\nout vec4 o_color;\n" + common + gMacros +
            "#define RETURN(c) { o_color = (c); return; }\n#define PF_FN\n" + (helpers ? helpers : "") +
            "void main() {\n    vec2 s = v_screen;\n" + body + "}\n";
-    b.msl = "#include <metal_stdlib>\nusing namespace metal;\n" + defines +
+    if constexpr (kBuildPrismaMsl)
+        b.msl = "#include <metal_stdlib>\nusing namespace metal;\n" + defines +
             "#define vec2 float2\n#define vec3 float3\n#define vec4 float4\n" + mstruct +
             "struct VIn { float2 pos [[attribute(0)]]; };\nstruct VOut { float4 pos [[position]]; float2 screen; };\n"
             "vertex VOut vs_main(VIn in [[stage_in]]) { VOut o; o.pos = float4(in.pos, 0.0, 1.0); o.screen = in.pos * 0.5 + 0.5; return o; }\n" +
@@ -735,7 +748,7 @@ void Prisma::shutdown() {
         throw std::runtime_error("Prisma shutdown: GPU retirement barrier failed");
     // Existing host teardown must synchronize the GPU before shutdown.
     // Unlike per-frame resize, shutdown is a full GPU idle safe point.
-    fog_.shutdown(*dev_);fogSettings_={};fogScene_.clear();fogTime_=fogEpoch_=-1;
+    fog_.shutdown(*dev_);fogSettings_={};fogScene_.clear();fogMask_={};fogTime_=fogEpoch_=-1;
     sky_.shutdown(*dev_);skySettings_={};skyTime_=skyEpoch_=-1;clearPhysicalSkyAdvection();
     releaseRetiredSizesAfterGpuIdle();
     for (auto& s : sizes_) destroySized(s);
@@ -862,7 +875,7 @@ void Prisma::configure(const Json& game, const Json& map, std::vector<std::strin
     clearSceneHdrContributor();
     std::vector<std::string> local;
     setSettings(parsePrisma(game, map, issues ? issues : &local));
-    fogSettings_={};fogScene_.clear();fogTime_=fogEpoch_=-1;
+    fogSettings_={};fogScene_.clear();fogMask_={};fogTime_=fogEpoch_=-1;
     readLocalFog(game,map,fogSettings_,fogScene_,issues?issues:&local);
     skySettings_=parsePhysicalSky(game,map,issues?issues:&local);
     skyEpoch_=-1;skyTime_=-1;clearPhysicalSkyAdvection();
@@ -991,7 +1004,12 @@ void Prisma::applyCameraVolumes(const PrismaVolumeStack& stack, float3 eye, uint
     liveTuning_.apply(viewId_,settings_);
 }
 
-void Prisma::clearCameraVolumes() { liveTuning_.endView(); settings_ = baseSettings_; }
+void Prisma::clearCameraVolumes() {
+    // An overlay that leaves no active effect (or quality Off) skips the
+    // post chain: still close the stack receipt for this view.
+    if (!active()) liveTuning_.completeInactive(viewId_, settings_);
+    liveTuning_.endView(); settings_ = baseSettings_;
+}
 
 void Prisma::setViewExposureFreeze(uint64_t id, bool freeze) {
     viewExposureFreeze_[id] = freeze;
@@ -2174,7 +2192,9 @@ gfx::PipelineHandle Prisma::composite(uint32_t mask, const Json* graphData,
         (mask & kPfUnderwaterDepth) ? (1u << 5) : 0);
     if(graphData) {
         auto at=b.fs.find("// SG_CODE");b.fs.replace(at,10,graphProgram.glsl);
-        at=b.msl.find("// SG_CODE");b.msl.replace(at,10,graphProgram.msl);
+        if constexpr (kBuildPrismaMsl) {
+            at=b.msl.find("// SG_CODE");b.msl.replace(at,10,graphProgram.msl);
+        }
     }
     gfx::ShaderDesc sd;
     sd.glslVertex = b.vs.c_str(); sd.glslFragment = b.fs.c_str(); sd.msl = b.msl.c_str();
@@ -2700,6 +2720,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     auto& effectReport = effectReports_[viewId_];
     ++effectReport.sequence;
     effectReport.viewId = viewId_;
+    effectReport.frameSerial = dev.frameSerial();
+    effectReport.outputWidth = effectReport.outputHeight = 0;
+    effectReport.compositeEncoded = false;
     effectReport.quality = quality_;
     effectReport.hdr = hdrFrame_;
     effectReport.sceneReady = sceneReady_;
@@ -2758,6 +2781,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // size is still filled correctly by the ordinary composite fallback.
     stats_.width=w;stats_.height=h;
     stats_.outputWidth=outW;stats_.outputHeight=outH;
+    effectReport.outputWidth=outW;effectReport.outputHeight=outH;
     Sized& set = sized(w, h);
     Target scene = target(set, kScene, w, h);
     const float flip = dev.info().renderTargetFlipY ? 1.0f : 0.0f;
@@ -2787,7 +2811,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
         if(fogEpoch_<0)fogEpoch_=now;
         const Target fogTarget=target(set,kLocalFog,w,h);
         if(fog_.draw(dev,f,fogSettings_,fogScene_,int(quality_),scene.tex,depthFor(set,w,h),
-                     fogTarget.tex,depthFor(set,w,h,true),triangle_,fogTime_>=0?fogTime_:now-fogEpoch_)) {
+                     fogTarget.tex,depthFor(set,w,h,true),triangle_,fogTime_>=0?fogTime_:now-fogEpoch_,&fogMask_)) {
             scene=fogTarget;++stats_.passes;++stats_.effects;
         } else if(!fog_.lastError().empty())error_=fog_.lastError();
     }
@@ -4673,7 +4697,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     }
 
     dev.setGpuPassLabel("post.sunShafts");
-    // ---- sun shafts: from the sun on screen, or (top-down RTS cameras rarely see the sun) from a point
+    // ---- sun shafts: from the sun on screen, or (top-down cameras rarely see the sun) from a point
     // just past the screen edge in the direction the sunlight comes from
     gfx::TextureHandle shaftTex;
     float shaftColor[3] = {0, 0, 0};
@@ -4698,7 +4722,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 }
             }
         }
-        const float vis = placed ? std::clamp(f.lighting.sunIntensity, 0.0f, 1.0f) * std::clamp(sd.y * 4.0f + 0.2f, 0.0f, 1.0f) : 0.0f;
+        // a sun far outside the frustum to the side fades out instead of streaking from the screen edge (#477)
+        const float vis = placed ? std::clamp(f.lighting.sunIntensity, 0.0f, 1.0f) * std::clamp(sd.y * 4.0f + 0.2f, 0.0f, 1.0f) *
+                                   shaftsOffscreenFade(c.x, c.y, c.w) : 0.0f;
         {
             if (vis > 0.01f) {
                 const ShaftsPlan plan = shaftsPlan(quality_);
@@ -5017,7 +5043,9 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                 if (cx > 0.05f && cx < 0.99999f) tanX = std::tan(std::acos(cx));
                 if (cy > 0.05f && cy < 0.99999f) tanY = std::tan(std::acos(cy));
             }
-            put(u.distort0, e->get("distortion"), e->get("panini"), e->get("scale"), float(compW) / float(compH));
+            float lensScale = e->get("scale");
+            if (e->get("autoScale") > 0.5f) lensScale = std::clamp(std::max(lensScale, prismaLensAutoScale(e->get("distortion"))), 0.5f, 2.0f);
+            put(u.distort0, e->get("distortion"), e->get("panini"), lensScale, float(compW) / float(compH));
             put(u.distort1, tanX, tanY, e->get("chromatic"), 0);
             break;
         }
@@ -5356,6 +5384,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     // resolve for this stable view, not a hypothetical prepared shader or a
     // result from another viewport. GPU completion/pixel validity is unknown.
     const bool compositeEncoded = pipe.valid();
+    effectReport.compositeEncoded=compositeEncoded;
     effectReport.toneMappingEncoded=hdrFrame_&&compositeEncoded&&liveToneMapping;
     const auto optIn = [](const char* key) { return prismaOptIn(key); };
     for (const auto& authored : settings_.effects) {

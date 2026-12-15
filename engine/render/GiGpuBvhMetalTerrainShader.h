@@ -1,7 +1,13 @@
 // Metal ALR3 terrain ray adapter; no new buffers or textures.
 // Share the existing bounded interval state machine and ALR2 height decoder.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 #include "MacroBoundedReliefSearchShaders.h"
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#define AIVERSE_MSL_GI_BVH_TERRAIN_PREFIX ""
+#define AIVERSE_MSL_GI_BVH_TERRAIN_BODY ""
+#define AIVERSE_MSL_GI_BVH_TERRAIN ""
+#else
 #define AIVERSE_MSL_GI_BVH_TERRAIN_PREFIX \
     "#if defined(LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY)\n" \
     AIVERSE_MSL_MACRO_BOUNDED_RELIEF_SEARCH
@@ -384,3 +390,4 @@
 
 #define AIVERSE_MSL_GI_BVH_TERRAIN \
     AIVERSE_MSL_GI_BVH_TERRAIN_PREFIX AIVERSE_MSL_GI_BVH_TERRAIN_BODY
+#endif

@@ -36,7 +36,7 @@ template<class Tag> struct Host final:GameModule {
             nw::WaterBodyComponent water;
             water.kind=nw::WaterKind::Lake;
             water.footprint=nw::WaterFootprint::Disc;
-            water.center={Fixed::fromInt(x*20),Fixed{},15_fx};
+            water.center={Real::fromInt(x*20),Real{},15_fx};
             water.radius=4_fx;
             water.priority=1;
             water.surfaceY=12_fx; water.bottomY=2_fx;
@@ -62,8 +62,8 @@ template<class Tag> struct Host final:GameModule {
         w.add<nw::WaterBodyComponent>(polygon,polygonBody);
         nw::WaterGeometryComponent shape;
         shape.kind=nw::WaterGeometryKind::Polygon;
-        shape.points={{-5_fx,-5_fx,Fixed{}},{5_fx,-5_fx,Fixed{}},
-                      {5_fx,5_fx,Fixed{}},{-5_fx,5_fx,Fixed{}}};
+        shape.points={{-5_fx,-5_fx,Real{}},{5_fx,-5_fx,Real{}},
+                      {5_fx,5_fx,Real{}},{-5_fx,5_fx,Real{}}};
         w.add<nw::WaterGeometryComponent>(polygon,shape);
 
         // Invalid enabled override must not silently become infinite.
@@ -75,7 +75,7 @@ template<class Tag> struct Host final:GameModule {
         w.add<nw::WaterBodyComponent>(invalid,wrong);
         nw::WaterGeometryComponent bad;
         bad.kind=nw::WaterGeometryKind::Polygon;
-        bad.points={{0_fx,0_fx,Fixed{}}};
+        bad.points={{0_fx,0_fx,Real{}}};
         w.add<nw::WaterGeometryComponent>(invalid,bad);
 
         probe=w.create();w.add<Tag>(probe);
@@ -105,7 +105,7 @@ template<class Tag> uint64_t run(bool cow) {
     for(int x=-140;x<=140;x+=7)
         for(int z=-35;z<=35;z+=5)
             for(int y=8;y<=16;y+=4) {
-                const Vec3 p{Fixed::fromInt(x),Fixed::fromInt(y),Fixed::fromInt(z)};
+                const Vec3 p{Real::fromInt(x),Real::fromInt(y),Real::fromInt(z)};
                 ensure(same(index.sample(p),nw::sampleWater(sim.world(),p)),
                        "indexed and reference queries differ");
             }
@@ -146,7 +146,56 @@ template<class Tag> uint64_t run(bool cow) {
     ensure(sim.checksum()==updated,"indexed rollback replay mismatch");
     return updated;
 }
+// Equal-priority overlapping bodies must select the same generation-safe
+// Entity regardless of the new BVH's partition and visitation order.
+static void overlapAndLifetimeParity() {
+    World world;
+    auto create=[&](nw::WaterFootprint footprint,int priority,int height,int flow) {
+        const auto e=world.create();
+        nw::WaterBodyComponent b;
+        b.footprint=footprint;b.priority=priority;
+        b.surfaceY=Real::fromInt(height);b.bottomY=-20_fx;
+        b.halfExtents={40_fx,40_fx};b.radius=40_fx;
+        b.flow={Real::fromInt(flow),0_fx,0_fx};
+        world.add<nw::WaterBodyComponent>(e,b);
+        return e;
+    };
+    const auto retired=create(nw::WaterFootprint::Box,7,10,1);
+    const auto winner=create(nw::WaterFootprint::Disc,7,10,2);
+    world.destroy(retired);
+    const auto ocean=create(nw::WaterFootprint::Infinite,7,10,3);
+    for(int i=0;i<19;++i)create(nw::WaterFootprint::Box,7,10,i+4);
+    const Vec3 p{0_fx,5_fx,0_fx};
+    // Ascending packed IDs, not insertion/pool order, define the winner.
+    {
+        const nw::WaterQueryIndex index(world);
+        const auto expected=nw::sampleWater(world,p);
+        ensure(same(index.sample(p),expected),"equal surface/priority parity");
+        ensure(expected.body==winner,"generation-safe tie break");
+        ensure(index.infiniteBodyCount()==1&&index.finiteBodyCount()==20,
+               "overlap counts");
+    }
+    world.get<nw::WaterBodyComponent>(ocean).surfaceY=11_fx;
+    {
+        const nw::WaterQueryIndex index(world);
+        ensure(index.sample(p).body==ocean,"higher ocean surface wins");
+        ensure(same(index.sample(p),nw::sampleWater(world,p)),"ocean tie parity");
+    }
+    const World before=world;
+    world.get<nw::WaterBodyComponent>(winner).priority=8;
+    {
+        const nw::WaterQueryIndex index(world);
+        ensure(index.sample(p).body==winner,"higher finite priority wins");
+        ensure(same(index.sample(p),nw::sampleWater(world,p)),"priority parity");
+    }
+    world=before;
+    const nw::WaterQueryIndex restored(world);
+    ensure(restored.sample(p).body==ocean,"rebuild after restore");
+    ensure(same(restored.sample(p),nw::sampleWater(world,p)),"restore parity");
+}
+
 int main() {
+    overlapAndLifetimeParity();
     World empty;
     ensure(!nw::WaterQueryIndex(empty).sample({}).found,"empty-world query");
     const uint64_t baseline=run<NavalHostTag>(false);

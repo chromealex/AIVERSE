@@ -5,6 +5,7 @@
 // This is deliberately capped at 4096 slots; CPU particle sorting remains
 // the default when this opt-in backend is unsupported.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,9 @@
 
 namespace aiverse::fx {
 
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kSpectraFxAlphaSortMetal = "";
+#else
 inline constexpr const char* kSpectraFxAlphaSortMetal=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -75,6 +79,7 @@ kernel void cs_main(
     }
 }
 )MSL";
+#endif
 
 class SpectraFxGpuAlphaSort {
 public:

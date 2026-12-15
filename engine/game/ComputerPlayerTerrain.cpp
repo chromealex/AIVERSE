@@ -1,5 +1,6 @@
 // Terrain analysis for the computer player (see ComputerPlayerTerrain.h). Integer maths only, deterministic.
 #include "ComputerPlayerTerrain.h"
+#include "engine/nav/BestFirstSearch.h"
 #include <algorithm>
 #include <queue>
 
@@ -14,7 +15,7 @@ void AITerrain::build(Simulation& sim, GameCore& m, const std::vector<uint8_t>* 
     sphere = g.surf != nullptr;
     elev.assign(size_t(cells), 0);
     pass.assign(size_t(cells), 0);
-    const Fixed lh = R.levelHeight.raw > 0 ? R.levelHeight : Fixed::fromInt(1);
+    const Real lh = R.levelHeight > Real{} ? R.levelHeight : Real::fromInt(1);
     const uint16_t lim = g.slopeLimitFor(kLayerGround);
     // terrain only (no structures, trees or rocks): the analysis must come out the same whenever it is built
     // (match start, or the first think after loading a save state)
@@ -35,10 +36,10 @@ void AITerrain::build(Simulation& sim, GameCore& m, const std::vector<uint8_t>* 
         const size_t i = size_t(c);
         const bool ground = (g.flags[i] & kCellGround) && (!g.hf || g.slope.empty() || g.slope[i] <= lim);
         pass[i] = fromSave ? (*savedPass)[i] : ground && (!g.blocked[i] || playerBlock[i]) ? 1 : 0;
-        Fixed h{};
+        Real h{};
         if (sphere) h = g.surf->cellHeight(c) / lh;
         else if (g.hf) h = g.cellHeight(c % g.w, c / g.w) / lh;
-        else h = Fixed::fromInt(g.level[i]);
+        else h = Real::fromInt(g.level[i]);
         elev[i] = int32_t((h * kUnit).floorInt());
         if (g.flags[i] & kCellGround) { lo = std::min(lo, elev[i]); hi = std::max(hi, elev[i]); }
     }
@@ -122,15 +123,15 @@ bool AITerrain::route(const MapGrid& g, int from, int to, int climbW, int exposu
     std::vector<int32_t> dist(size_t(cells), kFar);
     std::vector<int32_t> parent(size_t(cells), -1);
     using Node = std::pair<int64_t, int>;   // (cost, cell): ties by cell index
-    std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
+    nav::SearchFrontier<Node> open;   // SPATIUM best-first search (BestFirstSearch.h)
     dist[size_t(from)] = 0;
     open.push({0, from});
     int visited = 0;
-    while (!open.empty()) {
-        auto [d, c] = open.top();
-        open.pop();
-        if (d != dist[size_t(c)]) continue;
-        if (c == to || ++visited > maxVisit) break;
+    nav::runBestFirstSearch(open, [&](const Node& e) {
+        if (e.first != dist[size_t(e.second)]) return nav::SearchStep::Skip;
+        return e.second == to || ++visited > maxVisit ? nav::SearchStep::Stop : nav::SearchStep::Expand;
+    }, [&](const Node& e, auto&) {
+        const auto [d, c] = e;
         neighbors(g, c, [&](int n, int step) {
             int64_t cost = step;
             const int32_t climb = elev[size_t(n)] - elev[size_t(c)];
@@ -143,7 +144,7 @@ bool AITerrain::route(const MapGrid& g, int from, int to, int climbW, int exposu
             parent[size_t(n)] = c;
             open.push({nd, n});
         });
-    }
+    });
     if (dist[size_t(to)] >= kFar) return false;
     for (int c = to; c != -1; c = parent[size_t(c)]) out.push_back(c);
     std::reverse(out.begin(), out.end());

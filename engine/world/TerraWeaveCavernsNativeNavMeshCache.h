@@ -1,7 +1,7 @@
 #pragma once
 // Stage43: shared authored NavMesh cache keyed by immutable SDF and
 // NEREID/PHYSIS environment epochs. Built once per active epoch/profile,
-// not once per route query. No genre or legacy MapGrid nav duplication.
+// not once per route query. No game or legacy MapGrid nav duplication.
 #include "engine/world/TerraWeaveCavernsNavigationAdapters.h"
 #include "engine/world/TerraWeaveCavernsPathRouter.h"
 #include <algorithm>
@@ -81,9 +81,9 @@ public:
         nav::Query params;
         params.maxVisits=query.maxVisits;
         const auto vec=[](PointCm p)->Vec3 {
-            return {Fixed::fromRatio(p.x,100),
-                    Fixed::fromRatio(p.y,100),
-                    Fixed::fromRatio(p.z,100)};
+            return {Real::fromRatio(p.x,100),
+                    Real::fromRatio(p.y,100),
+                    Real::fromRatio(p.z,100)};
         };
         std::vector<Vec3> waypoints;
         if(!it->second.mesh->findPath(vec(query.start),vec(query.goal),
@@ -92,9 +92,9 @@ public:
         result.waypoints.reserve(waypoints.size());
         for(const auto& p:waypoints)
             result.waypoints.push_back({
-                p.x.raw*100/Fixed::kOne,
-                p.y.raw*100/Fixed::kOne,
-                p.z.raw*100/Fixed::kOne});
+                q16(p.x)*100/kQ16One,
+                q16(p.y)*100/kQ16One,
+                q16(p.z)*100/kQ16One});
         if(!caveRouteSegmentsValid(query,result,*source,true))return {};
         return result;
     }

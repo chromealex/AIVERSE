@@ -1,8 +1,11 @@
 #pragma once
-// Shared AIVERSE navigation algorithms over any deterministic directed graph.
-// Genre-independent: graphs own walkability/edges, solvers own searches.
+// SPATIUM graph search (moved from engine/nav in stage 45; engine/nav/GraphSearch.h
+// forwards here): A*, Dijkstra and reverse flow fields over any deterministic
+// directed graph, on the shared BestFirstSearch.h loop.
+// Graphs own walkability/edges, solvers own searches.
 // Fixed integer costs; deterministic tie breaks by node ID.
-// Can be used by caves, 3D volumes and future MapGrid graph adapters.
+// GPU twin of the distances and flow: GpuGraphSearch.h.
+#include "BestFirstSearch.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -50,33 +53,32 @@ GraphRoute findGraphAStar(const Graph& graph,uint32_t start,uint32_t goal,
     if(start==goal)return {{start},0,true};
     std::vector<uint32_t> distance(count,UINT32_MAX);
     std::vector<uint32_t> previous(count,UINT32_MAX);
-    std::priority_queue<graph_detail::QueueNode,
-        std::vector<graph_detail::QueueNode>,graph_detail::QueueOrder> queue;
+    SearchFrontier<graph_detail::QueueNode,graph_detail::QueueOrder> queue;
     distance[start]=0;
     queue.push({uint32_t(std::min<uint64_t>(heuristic(start,goal),UINT32_MAX)),
                 0,start});
     std::vector<GraphEdge> edges;
-    uint32_t visits=0;
-    while(!queue.empty()&&visits<maxVisits) {
-        const auto item=queue.top();queue.pop();
-        if(item.actual!=distance[item.node])continue;
-        if(item.node==goal)break;
-        ++visits;
-        graph.neighbors(item.node,edges);
-        for(const auto edge:edges) {
-            if(edge.to>=count||edge.cost==0)
-                throw std::invalid_argument("AIVERSE graph malformed edge");
-            const uint32_t candidate=graph_detail::addCost(
-                item.actual,edge.cost);
-            if(candidate==UINT32_MAX||candidate>=distance[edge.to])continue;
-            distance[edge.to]=candidate;
-            previous[edge.to]=item.node;
-            const uint32_t estimate=uint32_t(std::min<uint64_t>(
-                heuristic(edge.to,goal),UINT32_MAX));
-            queue.push({graph_detail::addCost(candidate,estimate),
-                        candidate,edge.to});
-        }
-    }
+    runBestFirstSearch(queue,maxVisits,
+        [&](const graph_detail::QueueNode& item){
+            if(item.actual!=distance[item.node])return SearchStep::Skip;
+            return item.node==goal?SearchStep::Stop:SearchStep::Expand;
+        },
+        [&](const graph_detail::QueueNode& item,auto& open){
+            graph.neighbors(item.node,edges);
+            for(const auto edge:edges) {
+                if(edge.to>=count||edge.cost==0)
+                    throw std::invalid_argument("AIVERSE graph malformed edge");
+                const uint32_t candidate=graph_detail::addCost(
+                    item.actual,edge.cost);
+                if(candidate==UINT32_MAX||candidate>=distance[edge.to])continue;
+                distance[edge.to]=candidate;
+                previous[edge.to]=item.node;
+                const uint32_t estimate=uint32_t(std::min<uint64_t>(
+                    heuristic(edge.to,goal),UINT32_MAX));
+                open.push({graph_detail::addCost(candidate,estimate),
+                           candidate,edge.to});
+            }
+        });
     if(distance[goal]==UINT32_MAX)return {};
     GraphRoute route;route.reached=true;route.cost=distance[goal];
     for(uint32_t node=goal;node!=UINT32_MAX;node=previous[node]){
@@ -117,30 +119,29 @@ GraphFlow buildGraphFlow(const Graph& graph,
     GraphFlow result;
     result.values.assign(count,UINT32_MAX);
     result.next.assign(count,UINT32_MAX);
-    std::priority_queue<graph_detail::QueueNode,
-        std::vector<graph_detail::QueueNode>,graph_detail::QueueOrder> queue;
+    SearchFrontier<graph_detail::QueueNode,graph_detail::QueueOrder> queue;
     for(uint32_t goal:goals){
         if(goal>=count||!graph.passable(goal))continue;
         result.values[goal]=0;
         queue.push({0,0,goal});
     }
-    uint32_t visits=0;
-    while(!queue.empty()&&visits<maxVisits){
-        const auto item=queue.top();queue.pop();
-        if(item.actual!=result.values[item.node])continue;
-        ++visits;
-        for(const auto edge:reverse[item.node]){
-            const auto cost=graph_detail::addCost(item.actual,edge.cost);
-            if(cost==UINT32_MAX)continue;
-            if(cost<result.values[edge.to] ||
-               (cost==result.values[edge.to]&&
-                item.node<result.next[edge.to])){
-                result.values[edge.to]=cost;
-                result.next[edge.to]=item.node;
-                queue.push({cost,cost,edge.to});
+    runBestFirstSearch(queue,maxVisits,
+        [&](const graph_detail::QueueNode& item){
+            return item.actual!=result.values[item.node]?SearchStep::Skip:SearchStep::Expand;
+        },
+        [&](const graph_detail::QueueNode& item,auto& open){
+            for(const auto edge:reverse[item.node]){
+                const auto cost=graph_detail::addCost(item.actual,edge.cost);
+                if(cost==UINT32_MAX)continue;
+                if(cost<result.values[edge.to] ||
+                   (cost==result.values[edge.to]&&
+                    item.node<result.next[edge.to])){
+                    result.values[edge.to]=cost;
+                    result.next[edge.to]=item.node;
+                    open.push({cost,cost,edge.to});
+                }
             }
-        }
-    }
+        });
     return result;
 }
 } // namespace aiverse::nav

@@ -2,6 +2,7 @@
 // and seam geometry. Both use the same material fragment implementation.
 // Shadow depth keeps the original vertex shader and atlas slot.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 #include "engine/render/GeometryClipmapGpuShaders.h"
 #include "engine/render/TerrainControlSamplingShaders.h"
 #include "engine/render/TerrainPbrShaders.h"
@@ -99,6 +100,9 @@ void main() {
 }
 )GLSL";
 
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kGeometryClipmapPbrFragmentMSL="";
+#else
 inline constexpr const char* kGeometryClipmapPbrFragmentMSL=R"MSL(
 struct U2 {
     float4 palette[32];
@@ -180,6 +184,7 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U1& f [[buffer(2)]],
     return float4(rtsEncodeScene(rtsToneScene(col,f.skyColor.w>0.5)),1.0);
 }
 )MSL";
+#endif
 
 struct GeometryClipmapPbrShaderSource {std::string vertex,fragment,metal;};
 inline GeometryClipmapPbrShaderSource geometryClipmapPbrShaderSource(bool transition) {
@@ -191,6 +196,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapPbrShaderSource(bool transi
     }
     s.fragment=std::string(AIVERSE_GLSL_FRAME)+AIVERSE_GLSL_SHADOW+
         AIVERSE_GLSL_TERRAIN_PBR+kTerrainControlGLSL+kGeometryClipmapPbrFragmentGLSL;
+#if !defined(__EMSCRIPTEN__)
     s.metal=transition?kGeometryClipmapTransitionMSL:kGeometryClipmapMSL;
     const auto fragment=s.metal.find("#ifndef AIVERSE_CLIPMAP_DEPTH_ONLY");
     if(fragment==std::string::npos)throw std::logic_error("Clipmap PBR vertex source marker");
@@ -202,6 +208,7 @@ inline GeometryClipmapPbrShaderSource geometryClipmapPbrShaderSource(bool transi
     }
     s.metal+=std::string(AIVERSE_MSL_FRAME)+AIVERSE_MSL_SHADOW+
         AIVERSE_MSL_TERRAIN_PBR+kTerrainControlMSL+kGeometryClipmapPbrFragmentMSL;
+#endif
     return s;
 }
 } // namespace aiverse::render::shaders

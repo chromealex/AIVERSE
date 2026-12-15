@@ -1,12 +1,14 @@
 #pragma once
 #include "engine/mechanics/Namespace.h"
-// Stealth and senses: a generic per-agent perception policy (not RTS fog of war). Sight cones with
+// Stealth and senses: a generic per-agent perception policy (not grid fog of war). Sight cones with
 // near/peripheral ranges, hearing with occlusion and budgets, footprint/scent markers, per observer-target
 // suspicion meters, alert propagation to allies, search behaviour, disguises and hiding spots.
 // The owner supplies poses, multipliers, LOS and occlusion; the policy returns perception records and events.
 // It never moves agents. Fixed math, integer ticks, deterministic order (stable ascending IDs).
 #include "engine/core/Fixed.h"
 #include "engine/core/FixedMath.h"
+#include "engine/spatial/Bvh.h"
+#include "engine/spatial/BoundedRanking.h"
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -17,7 +19,7 @@
 #include <utility>
 #include <vector>
 namespace aiverse::lib::mechanics {
-inline constexpr Fixed kSensesCoordLimit=Fixed::fromInt(100000);
+inline constexpr Real kSensesCoordLimit=Real::fromInt(100000);
 inline constexpr std::size_t kSensesMaxAgents=4096,kSensesMaxNoises=4096,kSensesMaxCandidates=4096,kSensesMaxMarkers=65536,
     kSensesMaxAlerts=65536,kSensesMaxPoints=64,kSensesMaxList=64;
 inline constexpr int64_t kSensesFull=1000,kSensesMaxScale=4000,kSensesMaxMeter=1000000000;
@@ -30,31 +32,31 @@ enum class SightZone:uint8_t {None,Near,Focus,Peripheral};
 // ---- Configuration. Distances in Fixed metres, angles in turns (yaw around +Y, yaw 0 faces +Z),
 // strengths/multipliers in milli (1000 = full), meters in owner milli-units, durations in ticks.
 struct SightConfig {
-    Fixed nearRange=2_fx,range=20_fx,halfAngle=Fixed::fromRatio(1,8),peripheralRange=8_fx,peripheralHalfAngle=Fixed::fromRatio(1,4);
+    Real nearRange=2_fx,range=20_fx,halfAngle=Real::fromRatio(1,8),peripheralRange=8_fx,peripheralHalfAngle=Real::fromRatio(1,4);
     int64_t nearMilli=1000,farMilli=250,peripheralMilli=400,minMilli=10;uint32_t maxQueries=4096; // LOS calls per tick
 };
-struct HearingConfig {int64_t thresholdMilli=20;uint32_t maxNoises=32,maxQueries=256;Fixed maxRadius=200_fx;};
-struct TrailConfig {uint32_t lifetime=600;Fixed range=3_fx;uint32_t maxMarkers=1024;int64_t minMilli=20;};
+struct HearingConfig {int64_t thresholdMilli=20;uint32_t maxNoises=32,maxQueries=256;Real maxRadius=200_fx;};
+struct TrailConfig {uint32_t lifetime=600;Real range=3_fx;uint32_t maxMarkers=1024;int64_t minMilli=20;};
 struct SuspicionConfig {int64_t maximum=1000,suspiciousAt=200,searchingAt=500,alertAt=1000,sightGain=60,hearingGain=300,trailGain=15,decayPerTick=2;uint32_t decayDelay=90;};
-struct AlertConfig {Fixed radius=15_fx;uint32_t delay=30;int64_t receivedMilli=500;uint32_t maxPending=1024;bool relay=false;};
-struct SearchConfig {uint32_t giveUpTicks=900;Fixed pointRadius=1_fx,candidateRadius=12_fx;uint32_t maxPoints=6;};
-struct HidingConfig {Fixed enterRange=Fixed::fromRatio(3,2);};
+struct AlertConfig {Real radius=15_fx;uint32_t delay=30;int64_t receivedMilli=500;uint32_t maxPending=1024;bool relay=false;};
+struct SearchConfig {uint32_t giveUpTicks=900;Real pointRadius=1_fx,candidateRadius=12_fx;uint32_t maxPoints=6;};
+struct HidingConfig {Real enterRange=Real::fromRatio(3,2);};
 struct SensesConfig {SightConfig sight;HearingConfig hearing;TrailConfig trail;SuspicionConfig suspicion;AlertConfig alert;SearchConfig search;HidingConfig hiding;};
 
 // Empty when valid; otherwise the first problem as "section.field: reason".
 inline std::string sensesConfigError(const SensesConfig& c){
     const auto& s=c.sight;const auto& h=c.hearing;const auto& t=c.trail;const auto& m=c.suspicion;const auto& a=c.alert;const auto& q=c.search;
     auto milli=[](int64_t v){return v>=0&&v<=kSensesFull;};
-    if(s.nearRange<Fixed{}||s.nearRange>s.range||s.range>kSensesCoordLimit)return "sight.nearRange: must be in 0..range (range <= 100000)";
-    if(s.peripheralRange<Fixed{}||s.peripheralRange>kSensesCoordLimit)return "sight.peripheralRange: must be in 0..100000";
-    if(s.halfAngle<Fixed{}||s.halfAngle>s.peripheralHalfAngle||s.peripheralHalfAngle>Fixed::fromRatio(1,2))return "sight.halfAngle: must be in 0..peripheralHalfAngle (<= 0.5 turn)";
+    if(s.nearRange<Real{}||s.nearRange>s.range||s.range>kSensesCoordLimit)return "sight.nearRange: must be in 0..range (range <= 100000)";
+    if(s.peripheralRange<Real{}||s.peripheralRange>kSensesCoordLimit)return "sight.peripheralRange: must be in 0..100000";
+    if(s.halfAngle<Real{}||s.halfAngle>s.peripheralHalfAngle||s.peripheralHalfAngle>Real::fromRatio(1,2))return "sight.halfAngle: must be in 0..peripheralHalfAngle (<= 0.5 turn)";
     if(!milli(s.nearMilli)||!milli(s.farMilli)||s.farMilli>s.nearMilli||!milli(s.peripheralMilli))return "sight.farMilli: strengths must be 0..1000 with far <= near";
     if(s.minMilli<1||s.minMilli>kSensesFull||s.maxQueries>kSensesMaxBudget)return "sight.minMilli: must be 1..1000 (maxQueries <= 10000000)";
     if(h.thresholdMilli<1||h.thresholdMilli>kSensesFull)return "hearing.thresholdMilli: must be 1..1000";
     if(h.maxNoises>kSensesMaxNoises||h.maxQueries>kSensesMaxBudget)return "hearing.maxNoises: budgets out of range";
-    if(h.maxRadius<=Fixed{}||h.maxRadius>kSensesCoordLimit)return "hearing.maxRadius: must be in (0,100000]";
+    if(h.maxRadius<=Real{}||h.maxRadius>kSensesCoordLimit)return "hearing.maxRadius: must be in (0,100000]";
     if(t.lifetime<1||t.lifetime>kSensesMaxTicks)return "trail.lifetime: must be 1..10000000 ticks";
-    if(t.range<=Fixed{}||t.range>kSensesCoordLimit)return "trail.range: must be in (0,100000]";
+    if(t.range<=Real{}||t.range>kSensesCoordLimit)return "trail.range: must be in (0,100000]";
     if(t.maxMarkers<1||t.maxMarkers>kSensesMaxMarkers||t.minMilli<1||t.minMilli>kSensesFull)return "trail.maxMarkers: must be 1..65536 (minMilli 1..1000)";
     if(m.maximum<3||m.maximum>kSensesMaxMeter)return "suspicion.maximum: must be 3..1000000000";
     if(m.suspiciousAt<1||m.suspiciousAt>=m.searchingAt)return "suspicion.suspiciousAt: must be >= 1 and below searchingAt";
@@ -62,15 +64,15 @@ inline std::string sensesConfigError(const SensesConfig& c){
     if(m.alertAt>m.maximum)return "suspicion.alertAt: must not exceed maximum";
     for(auto g:{m.sightGain,m.hearingGain,m.trailGain})if(g<0||g>1000000)return "suspicion.sightGain: gains must be 0..1000000";
     if(m.decayPerTick<0||m.decayPerTick>kSensesMaxMeter||m.decayDelay>kSensesMaxTicks)return "suspicion.decayPerTick: out of range";
-    if(a.radius<Fixed{}||a.radius>kSensesCoordLimit)return "alert.radius: must be in 0..100000";
+    if(a.radius<Real{}||a.radius>kSensesCoordLimit)return "alert.radius: must be in 0..100000";
     if(a.delay<1||a.delay>1000000)return "alert.delay: must be 1..1000000 ticks";
     if(a.receivedMilli<0||a.receivedMilli>m.maximum)return "alert.receivedMilli: must be 0..suspicion.maximum";
     if(a.maxPending>kSensesMaxAlerts)return "alert.maxPending: must be at most 65536";
     if(q.giveUpTicks<1||q.giveUpTicks>kSensesMaxTicks)return "search.giveUpTicks: must be 1..10000000";
-    if(q.pointRadius<=Fixed{}||q.pointRadius>Fixed::fromInt(1000))return "search.pointRadius: must be in (0,1000]";
-    if(q.candidateRadius<Fixed{}||q.candidateRadius>kSensesCoordLimit)return "search.candidateRadius: must be in 0..100000";
+    if(q.pointRadius<=Real{}||q.pointRadius>Real::fromInt(1000))return "search.pointRadius: must be in (0,1000]";
+    if(q.candidateRadius<Real{}||q.candidateRadius>kSensesCoordLimit)return "search.candidateRadius: must be in 0..100000";
     if(q.maxPoints<1||q.maxPoints>kSensesMaxPoints)return "search.maxPoints: must be 1..64";
-    if(c.hiding.enterRange<Fixed{}||c.hiding.enterRange>Fixed::fromInt(1000))return "hiding.enterRange: must be in 0..1000";
+    if(c.hiding.enterRange<Real{}||c.hiding.enterRange>Real::fromInt(1000))return "hiding.enterRange: must be in 0..1000";
     return {};
 }
 inline bool valid(const SensesConfig& c){return sensesConfigError(c).empty();}
@@ -85,7 +87,7 @@ inline Awareness awarenessOf(const SuspicionConfig& c,int64_t meter){
 struct DisguiseDef {int64_t id=0;std::vector<int64_t> factions,zones,blownBy;int64_t scaleMilli=250,trespassScaleMilli=1000;};
 struct HidingSpot {int64_t id=0;Vec3 position{};uint32_t capacity=1;};
 struct SenseDefinitions {std::map<int64_t,DisguiseDef> disguises;std::map<int64_t,HidingSpot> spots;};
-inline bool sensesBounded(Vec3 p,Fixed m=kSensesCoordLimit){return p.x>= -m&&p.x<=m&&p.y>= -m&&p.y<=m&&p.z>= -m&&p.z<=m;}
+inline bool sensesBounded(Vec3 p,Real m=kSensesCoordLimit){return p.x>= -m&&p.x<=m&&p.y>= -m&&p.y<=m&&p.z>= -m&&p.z<=m;}
 inline bool sensesIdList(const std::vector<int64_t>& v){
     if(v.size()>kSensesMaxList)return false;
     for(std::size_t i=0;i<v.size();++i)if(v[i]<=0||(i&&v[i]<=v[i-1]))return false;
@@ -103,7 +105,7 @@ inline bool valid(const SenseDefinitions& d){
 // ---- Per-tick owner input. Lists may come in any order; IDs must be unique and positive.
 // Team 0 is unaffiliated. Observers never sense themselves or targets of their own nonzero team.
 struct SenseAgent {
-    int64_t id=0,team=0;Vec3 position{};Fixed yaw{},eyeHeight=Fixed::fromRatio(17,10); // feet position; eye = position + eyeHeight up
+    int64_t id=0,team=0;Vec3 position{};Real yaw{},eyeHeight=Real::fromRatio(17,10); // feet position; eye = position + eyeHeight up
     int64_t sightMilli=1000,hearingMilli=1000,trailMilli=1000;                          // sensitivities, 0 disables the sense
 };
 struct SenseTarget {
@@ -114,7 +116,7 @@ struct SenseTarget {
     bool leaveTrail=false;int64_t trailMilli=1000;                             // deposit a footprint/scent marker this tick
 };
 // source 0 = anonymous disturbance (thrown object, alarm); it can raise suspicion up to Searching only.
-struct NoiseEvent {int64_t id=0,source=0,team=0;Vec3 position{};Fixed radius{};int64_t loudnessMilli=1000;};
+struct NoiseEvent {int64_t id=0,source=0,team=0;Vec3 position{};Real radius{};int64_t loudnessMilli=1000;};
 struct SearchCandidate {int64_t id=0;Vec3 position{};int64_t spot=0;}; // spot: hiding spot checked when this point is reached
 struct SensesInput {std::vector<SenseAgent> observers;std::vector<SenseTarget> targets;std::vector<NoiseEvent> noises;std::vector<SearchCandidate> candidates;};
 
@@ -207,10 +209,10 @@ struct SensesReport {
 
 // ---- Pure helpers.
 namespace detail {
-inline Fixed sensesWrapTurns(Fixed t){int64_t r=t.raw%Fixed::kOne;if(r>Fixed::kOne/2)r-=Fixed::kOne;else if(r<= -Fixed::kOne/2)r+=Fixed::kOne;return Fixed::fromRaw(r);}
-inline int64_t ratioMilli(Fixed num,Fixed den){if(den.raw<=0)return num.raw>0?kSensesFull:0;return std::clamp<int64_t>(num.raw*kSensesFull/den.raw,0,kSensesFull);}
+inline Real sensesWrapTurns(Real t){int64_t r=q16(t)%kQ16One;if(r>kQ16One/2)r-=kQ16One;else if(r<= -kQ16One/2)r+=kQ16One;return fromQ16(r);}
+inline int64_t ratioMilli(Real num,Real den){if(den <= Real{})return num > Real{}?kSensesFull:0;return std::clamp<int64_t>(q16(num)*kSensesFull/q16(den),0,kSensesFull);}
 inline int64_t scaled(int64_t value,int64_t milli){return std::min<int64_t>(value*milli/kSensesFull,kSensesMaxMeter);}
-inline Fixed horizontalSq(Vec3 a,Vec3 b){auto d=a-b;return d.x*d.x+d.z*d.z;}
+inline Real horizontalSq(Vec3 a,Vec3 b){auto d=a-b;return d.x*d.x+d.z*d.z;}
 template<class T> const T* findId(const std::vector<T>& sorted,int64_t id){
     auto it=std::lower_bound(sorted.begin(),sorted.end(),id,[](const T& x,int64_t v){return x.id<v;});
     return it!=sorted.end()&&it->id==id?&*it:nullptr;
@@ -218,13 +220,13 @@ template<class T> const T* findId(const std::vector<T>& sorted,int64_t id){
 inline bool hostile(int64_t observerTeam,int64_t targetTeam){return observerTeam==0||targetTeam==0||observerTeam!=targetTeam;}
 }
 inline Vec3 eyeOf(const SenseAgent& a){return a.position+Vec3{{},a.eyeHeight,{}};}
-struct SightSample {SightZone zone=SightZone::None;Fixed distance{};int64_t baseMilli=0,strength=0;}; // before LOS
+struct SightSample {SightZone zone=SightZone::None;Real distance{};int64_t baseMilli=0,strength=0;}; // before LOS
 // Zones: Focus (cone, strength falls from near to far over nearRange..range), Near (any bearing within
 // nearRange) and Peripheral (wider cone up to peripheralRange); the strongest wins (Focus on ties).
 // The owner's light/cover/stance/visibility multipliers and the observer's sightMilli then scale it (cap 1000).
 inline SightSample sampleSight(const SightConfig& c,const SenseAgent& o,const SenseTarget& t){
     SightSample s;auto d=t.position-eyeOf(o);s.distance=d.length();
-    auto angle=(d.x.raw==0&&d.z.raw==0)?Fixed{}:fxAbs(detail::sensesWrapTurns(fxAtan2Turns(d.x,d.z)-o.yaw));
+    auto angle=(d.x == Real{}&&d.z == Real{})?Real{}:fxAbs(detail::sensesWrapTurns(fxAtan2Turns(d.x,d.z)-o.yaw));
     auto consider=[&](SightZone z,int64_t v){if(v>s.baseMilli){s.baseMilli=v;s.zone=z;}};
     if(angle<=c.halfAngle&&s.distance<=c.range)
         consider(SightZone::Focus,s.distance<=c.nearRange?c.nearMilli:c.nearMilli-(c.nearMilli-c.farMilli)*detail::ratioMilli(s.distance-c.nearRange,c.range-c.nearRange)/kSensesFull);
@@ -250,10 +252,25 @@ inline int64_t disguiseScale(const SenseDefinitions& defs,const SensesState& s,i
 }
 // Search points: the last known position first, then candidates within candidateRadius by (distance, id).
 inline std::vector<SearchPoint> planSearch(const SearchConfig& c,Vec3 lastKnown,const std::vector<SearchCandidate>& sorted){
-    std::vector<SearchPoint> out{{0,0,lastKnown}};std::vector<std::pair<Fixed,const SearchCandidate*>> near;auto r=c.candidateRadius*c.candidateRadius;
-    for(const auto& x:sorted){auto d=(x.position-lastKnown).lengthSq();if(d<=r)near.emplace_back(d,&x);}
-    std::stable_sort(near.begin(),near.end(),[](const auto& a,const auto& b){return a.first<b.first;});
-    for(const auto& [d,x]:near){(void)d;if(out.size()>=c.maxPoints)break;out.push_back({x->id,x->spot,x->position});}
+    std::vector<SearchPoint> out{{0,0,lastKnown}};
+    if(c.maxPoints<=1)return out;
+    using Ranked=std::pair<Real,const SearchCandidate*>;
+    const auto r=c.candidateRadius*c.candidateRadius;
+    const auto before=[](const Ranked& a,const Ranked& b){return a.first<b.first;};
+    if(c.maxPoints<=kSensesMaxPoints){
+        aiverse::spatial::BoundedRanking<Ranked,kSensesMaxPoints> near(c.maxPoints-1);
+        for(const auto& x:sorted){
+            const auto d=(x.position-lastKnown).lengthSq();
+            if(d<=r)near.consider({d,&x},before,[](const Ranked&,const Ranked&){return false;});
+        }
+        for(const auto& [d,x]:near){(void)d;out.push_back({x->id,x->spot,x->position});}
+    }else{
+        // Public helper retains historical behavior for unvalidated config.
+        std::vector<Ranked> near;
+        for(const auto& x:sorted){const auto d=(x.position-lastKnown).lengthSq();if(d<=r)near.emplace_back(d,&x);}
+        std::stable_sort(near.begin(),near.end(),before);
+        for(const auto& [d,x]:near){(void)d;if(out.size()>=c.maxPoints)break;out.push_back({x->id,x->spot,x->position});}
+    }
     return out;
 }
 inline std::optional<SearchPoint> searchGoal(const SensesState& s,int64_t observer){
@@ -280,16 +297,53 @@ inline bool validInput(const SensesConfig& c,const SenseDefinitions& defs,const 
     if(in.observers.size()>kSensesMaxAgents||in.targets.size()>kSensesMaxAgents||in.noises.size()>kSensesMaxNoises||in.candidates.size()>kSensesMaxCandidates)return false;
     auto unique=[](const auto& v){for(std::size_t i=0;i<v.size();++i)if(v[i].id<=0||(i&&v[i].id<=v[i-1].id))return false;return true;};
     if(!unique(in.observers)||!unique(in.targets)||!unique(in.noises)||!unique(in.candidates))return false;
-    for(const auto& o:in.observers)if(o.team<0||!sensesBounded(o.position)||o.yaw< -1_fx||o.yaw>1_fx||o.eyeHeight<Fixed{}||o.eyeHeight>100_fx||!scale(o.sightMilli)||!scale(o.hearingMilli)||!scale(o.trailMilli))return false;
+    for(const auto& o:in.observers)if(o.team<0||!sensesBounded(o.position)||o.yaw< -1_fx||o.yaw>1_fx||o.eyeHeight<Real{}||o.eyeHeight>100_fx||!scale(o.sightMilli)||!scale(o.hearingMilli)||!scale(o.trailMilli))return false;
     for(const auto& t:in.targets){
         if(t.team<0||!sensesBounded(t.position)||!scale(t.lightMilli)||!scale(t.coverMilli)||!scale(t.stanceMilli)||!scale(t.visibilityMilli)||!scale(t.trailMilli)||t.zone<0)return false;
         if(t.actions.size()>kSensesMaxList||t.enterHiding<0||(t.enterHiding&&!defs.spots.contains(t.enterHiding))||t.equipDisguise< -1||(t.equipDisguise>0&&!defs.disguises.contains(t.equipDisguise)))return false;
         for(auto a:t.actions)if(a<=0)return false;
     }
-    for(const auto& n:in.noises)if(n.source<0||n.team<0||!sensesBounded(n.position)||n.radius<=Fixed{}||n.radius>c.hearing.maxRadius||!scale(n.loudnessMilli))return false;
+    for(const auto& n:in.noises)if(n.source<0||n.team<0||!sensesBounded(n.position)||n.radius<=Real{}||n.radius>c.hearing.maxRadius||!scale(n.loudnessMilli))return false;
     for(const auto& x:in.candidates)if(!sensesBounded(x.position)||x.spot<0||(x.spot&&!defs.spots.contains(x.spot)))return false;
     return true;
 }
+// Per-tick immutable point broad phase. Ordinals preserve the source order
+// (ID order after input validation, marker ID order after expiry).
+// A one-metre expansion covers Q16 rounded products (<=0.5 raw unit each)
+// and the two floor-sqrt paths (at most 255 raw units lost on large inputs).
+// All inputs are validated within +/-100000 m (+100 m eye offset); raw
+// addition/subtraction and squared distances therefore remain in int64.
+class SensePointCandidates {
+    using Tree=aiverse::lib::algorithms::Bvh<3,std::size_t>;
+    Tree tree_;
+    bool indexed_=false;
+    std::vector<std::size_t> candidates_;
+public:
+    template<class List,class Position>
+    SensePointCandidates(const List& list,std::size_t queryCount,Position position){
+        indexed_=list.size()>=32&&queryCount>=2;
+        if(indexed_){
+            std::vector<Tree::Entry> points;points.reserve(list.size());
+            for(std::size_t i=0;i<list.size();++i){
+                const auto p=position(list[i]);
+                const Tree::Point raw{q16(p.x),q16(p.y),q16(p.z)};
+                points.push_back({i,{raw,raw}});
+            }
+            tree_.build(points);
+        }else{
+            candidates_.reserve(list.size());
+            for(std::size_t i=0;i<list.size();++i)candidates_.push_back(i);
+        }
+    }
+    const std::vector<std::size_t>& query(Vec3 center,Real range){
+        if(indexed_){
+            const int64_t radius=q16(range)+kQ16One;
+            tree_.query({{q16(center.x)-radius,q16(center.y)-radius,q16(center.z)-radius},
+                         {q16(center.x)+radius,q16(center.y)+radius,q16(center.z)+radius}},candidates_);
+        }
+        return candidates_;
+    }
+};
 struct SenseHit {int64_t sight=0,hearing=0,trail=0,noise=0,marker=0;Vec3 sightAt{},hearingAt{},trailAt{},alertAt{};bool alert=false;uint32_t alertSent=0;};
 }
 
@@ -339,11 +393,15 @@ std::optional<SensesReport> stepSenses(const SensesConfig& c,const SenseDefiniti
             if(t.exitHiding||away){event(SenseEventKind::HidingExited,0,t.id,h->second.spot,away&&!t.exitHiding);s.hiding.erase(h);}
         }
     }
-    // Sight.
+    // Sight: sorted target ordinals retain exact callback and budget order.
+    {
+    SensePointCandidates sight(in.targets,in.observers.size(),[](const auto& t){return t.position;});
+    const auto sightRange=fxMax(c.sight.range,c.sight.peripheralRange);
     std::vector<std::pair<int64_t,int64_t>> saw; // (target, observer)
     for(const auto& o:in.observers){
         if(!o.sightMilli)continue;
-        for(const auto& t:in.targets){
+        for(const auto i:sight.query(eyeOf(o),sightRange)){
+            const auto& t=in.targets[i];
             if(t.id==o.id||!hostile(o.team,t.team))continue;
             if(auto h=s.hiding.find(t.id);h!=s.hiding.end()&&!sensesContains(h->second.revealedTo,o.id))continue;
             auto sample=sampleSight(c.sight,o,t);if(sample.strength<c.sight.minMilli)continue;
@@ -363,13 +421,17 @@ std::optional<SensesReport> stepSenses(const SensesConfig& c,const SenseDefiniti
         for(auto it=std::lower_bound(saw.begin(),saw.end(),std::pair<int64_t,int64_t>{t.id,0});it!=saw.end()&&it->first==t.id;++it)h.revealedTo.push_back(it->second);
         event(SenseEventKind::HidingEntered,0,t.id,spot.id,int64_t(h.revealedTo.size()));s.hiding[t.id]=std::move(h);
     }
+    }
     // Hearing with a per-tick noise budget (loudest first, then smaller id).
     std::vector<const NoiseEvent*> noises;for(const auto& n:in.noises)noises.push_back(&n);
     std::stable_sort(noises.begin(),noises.end(),[](const NoiseEvent* a,const NoiseEvent* b){return a->loudnessMilli>b->loudnessMilli;});
     for(std::size_t i=c.hearing.maxNoises;i<noises.size();++i){++r.noisesDropped;event(SenseEventKind::NoiseDropped,0,noises[i]->source,noises[i]->id);}
     if(noises.size()>c.hearing.maxNoises)noises.resize(c.hearing.maxNoises);
+    {
+    SensePointCandidates ears(in.observers,noises.size(),[](const auto& o){return eyeOf(o);});
     for(const auto* n:noises){
-        for(const auto& o:in.observers){
+        for(const auto i:ears.query(n->position,n->radius)){
+            const auto& o=in.observers[i];
             if(!o.hearingMilli||o.id==n->source||!hostile(o.team,n->team))continue;
             auto base=noiseStrength(*n,eyeOf(o));if(std::min<int64_t>(scaled(base,o.hearingMilli),kSensesFull)<c.hearing.thresholdMilli)continue;
             if(r.occlusionQueries>=c.hearing.maxQueries){++r.occlusionSkipped;continue;}
@@ -378,16 +440,21 @@ std::optional<SensesReport> stepSenses(const SensesConfig& c,const SenseDefiniti
             auto& h=hits[{o.id,n->source}];if(heard>h.hearing||(heard==h.hearing&&n->id<h.noise)){h.hearing=heard;h.noise=n->id;h.hearingAt=n->position;}
         }
     }
+    }
     // Trails: strongest marker per (observer, owner), ties by smaller marker id; then this tick's deposits.
+    {
+    SensePointCandidates trails(s.markers,in.observers.size(),[](const auto& m){return m.position;});
     for(const auto& o:in.observers){
         if(!o.trailMilli)continue;
-        for(const auto& m:s.markers){
+        for(const auto i:trails.query(o.position,c.trail.range)){
+            const auto& m=s.markers[i];
             if(m.owner==o.id||!hostile(o.team,m.team))continue;
             auto d=(m.position-o.position).length();if(d>c.trail.range)continue;
             auto v=std::min<int64_t>(scaled(scaled(trailStrength(c.trail,m,tick),ratioMilli(c.trail.range-d,c.trail.range)),o.trailMilli),kSensesFull);
             if(v<c.trail.minMilli)continue;
             auto& h=hits[{o.id,m.owner}];if(v>h.trail){h.trail=v;h.marker=m.id;h.trailAt=m.position;}
         }
+    }
     }
     for(const auto& t:in.targets)if(t.leaveTrail){
         if(s.nextMarker>=std::numeric_limits<int64_t>::max())return std::nullopt;
@@ -432,16 +499,20 @@ std::optional<SensesReport> stepSenses(const SensesConfig& c,const SenseDefiniti
         if(os.targets.size()>kSensesMaxAgents)return std::nullopt;
     }
     // Alert broadcasts to allies (same nonzero team) within radius that are not already alerted, delivered after the delay.
+    {
+    SensePointCandidates allies(in.observers,broadcast.size(),[](const auto& o){return o.position;});
     for(auto [from,t]:broadcast){
         const auto* sender=findId(in.observers,from);const auto& pos=s.observers[from].targets[t].lastKnown;
         if(!sender->team)continue;
-        for(const auto& ally:in.observers){
+        for(const auto i:allies.query(sender->position,c.alert.radius)){
+            const auto& ally=in.observers[i];
             if(ally.id==from||ally.team!=sender->team||(ally.position-sender->position).lengthSq()>c.alert.radius*c.alert.radius)continue;
             if(auto known=awarenessRecord(s,ally.id,t);known&&known->level==Awareness::Alert)continue; // already alerted
             if(std::any_of(s.alerts.begin(),s.alerts.end(),[&](const PendingAlert& a){return a.to==ally.id&&a.target==t;}))continue;
             if(s.alerts.size()>=c.alert.maxPending){event(SenseEventKind::AlertDropped,from,t,ally.id);continue;}
             s.alerts.push_back({later(tick,c.alert.delay),tick,ally.id,from,t,pos});event(SenseEventKind::AlertSent,from,t,ally.id);
         }
+    }
     }
     std::sort(s.alerts.begin(),s.alerts.end(),alertBefore);
     // Search: one per observer; at most one point reached per tick.

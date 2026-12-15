@@ -8,6 +8,7 @@
 #include "engine/view/MapProjection.h"
 #include "ProjectCursors.h"
 #include "MatchFiles.h"
+#include "engine/sim/ReplayKeyframes.h"
 #ifndef __EMSCRIPTEN__
 #include "engine/net/LanDiscovery.h"
 #include "engine/net/server/Server.h"
@@ -15,8 +16,8 @@
 #include "engine/render/CameraEdgeScroll.h"
 #include "engine/render/CameraBehavior.h"
 #include "UiModel.h"
-#include "engine/view/game/TopDownControls.h"
-#include "engine/view/game/TopDownPrediction.h"
+#include "engine/view/game/DirectControls.h"
+#include "engine/view/game/DirectControlPrediction.h"
 #include <chrono>
 #include "engine/splash/SplashScreen.h"
 #include <array>
@@ -40,18 +41,26 @@
 #include "engine/render/HybridAoScenePolicy.h"
 #include "engine/render/BakedLighting.h"
 #include "engine/render/QualityGovernor.h"
-#if !defined(NDEBUG)
+#include "engine/render/SunShadowCascadeSettings.h"
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/markup/MarkupSession.h"
 #include "engine/markup/MarkupOpaqueCapture.h"
 #include "engine/markup/MarkupRepro.h"
 #include "engine/markup/MarkupPerf.h"
+#include "engine/markup/MarkupUiCoverage.h"
+#include "engine/markup/MarkupReactiveCoverage.h"
+#include "engine/markup/MarkupPostExecution.h"
 #include "engine/livepatch/MaterialPatch.h"
 #include "engine/livepatch/TextureAuto.h"
 #include "engine/livepatch/ShaderGraphPatch.h"
 #include "engine/livepatch/EffectPatch.h"
+#include "engine/livepatch/EntityEffectsPatch.h"
 #include "engine/livepatch/PrismaPatch.h"
 #include "engine/livepatch/ObjectPatch.h"
+#include "engine/livepatch/StudioObjectAuthority.h"
 #include "engine/livepatch/LogicPatch.h"
+#include "engine/livepatch/TypesPatch.h"
+#include "engine/livepatch/TerrainPatch.h"
 #include "engine/livepatch/Relaunch.h"
 #include "engine/game/LiveRules.h"
 #include "engine/livepatch/AssetPatch.h"
@@ -72,9 +81,15 @@
 #include "engine/core/Indirect.h"
 #include "ClientSpine.h"
 #include "ClientServices.h"
+#include "ClientTelemetry.h"
 #include "ClientGamepad.h"
 #include "ClientInputRouting.h"
+#include "ScreenReaderInput.h"
+#include "ClientClip.h"
+#include "ClientCutscene.h"
+#include "ClientVoice.h"
 #include "engine/view/game/GameViewScript.h"
+#include "engine/compute/ComputeRuntime.h"
 
 // Heavy members are held through Indirect<T> (engine/core/Indirect.h) and only forward-declared here, so
 // the client's units that do not use them do not compile their headers (build memory: this header used
@@ -84,11 +99,15 @@ namespace aiverse::render { class Renderer3D; class Prisma; class PrismaVolumeSt
 namespace aiverse::render::texture_graph { class TextureGraphGpuOwner; class NativeGraphImageRead;
     struct GraphImageRoots; struct GraphImageReclaimResult; }
 namespace aiverse::world { class WorldScene; class PhysisNatureRuntime; }
+namespace aiverse::view { class FogGroundHeights; }
 namespace aiverse::terraweave { class HorizonFrameTimingBridge; }
 namespace aiverse::view { class ModelPreview; }
 namespace aiverse::game { class GameView; struct GameScene; struct SceneObject; class Portrait; class RegionSwipe;
     class EntityActionControls; struct OverlayPing; }
-namespace aiverse::client { class ClientFx; class Minimap; }
+namespace aiverse::client { class ClientFx; class Minimap; class ClientPulse; }
+namespace aiverse::online { class OnlineHost; }
+namespace aiverse::video { class VideoSystem; }
+namespace aiverse::client { class ClientSplats; }
 namespace Rml { class ElementDocument; class Element; }
 typedef struct lua_State lua_State;
 
@@ -105,6 +124,7 @@ struct Notice { std::string text, style; double until; };
 
 
 class GameClient {
+    friend class HostedClient;
     friend struct LuaApi;   // ClientScript.cpp: the `game` table for UI scripts
     struct ScriptUiApi;     // ClientScriptUi.cpp: scripthost.event / send for engine/ui/lib/scriptui.lua
     friend struct ScriptUiApi;
@@ -125,6 +145,9 @@ public:
     bool mapLoading() const { return mapLoading_; }
     static float initWeight(int step);   // share of the loading progress bar
     void frame(gfx::Device& dev, double dt);
+    void pulseAfterFrame() noexcept;
+    // Runtime CPU/GPU selection of compute algorithms (engine/compute/ComputeRuntime.h); null until the first match.
+    compute::ComputeRuntime* computeRuntime() const { return computeRuntime_.get(); }
     // Presentation-only native API. Invoke on the graphics owner thread;
     // graph generation is asynchronous and the exact target is rechecked at commit.
     Json startRuntimeTextureMaterial(size_t type,size_t choice,size_t material,
@@ -152,6 +175,7 @@ public:
     void event(const platform::Event& e);
     bool canShutdown() const noexcept;
     void shutdown();
+    bool autostartPulseReplay(const std::filesystem::path& path, size_t map);
     void autostart(size_t i, std::optional<uint8_t> localSeat={}) { startMatch(i,Json(),nullptr,false,localSeat); }
     void forceLanguage(std::string tag) { forcedLanguage_ = std::move(tag); }
     void spectate() { spectator_ = true; }
@@ -230,8 +254,19 @@ public:
     bool hostCanDebug() const;
     bool hostPaused() const;
     bool hostCanStep() const;
+    // MARKUP's pause authority (docs/markup.md "Multiplayer"): the local pause in single player; in a network
+    // match the whole match pauses for every player at one tick (Msg::MarkupPause), only the pausing client
+    // resumes it. markupPaused() is true once this client stopped at that tick.
+    bool markupCanControl() const;
+    bool markupPaused() const;
+    bool setMarkupPaused(bool paused);
+    bool markupPauseAsync() const { return netMatch_; }
+    void markupPatchAccepted() { commitNetLivePatch(); }   // MARKUP: a LivePatch edit was accepted
+    // While MARKUP owns the frame the game frame does not run: keep the network session alive (pings,
+    // the pause / resume messages, other players' notices). The sim stays at the stop tick.
+    void markupNetKeepAlive() { if (netMatch_ && net_) { bool advanced = false; updateNet(0, advanced); } }
     size_t hostMapIndex() const{return mapIndex_;}
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Debug-only, one-shot presentation frame under the existing local pause.
     bool canRenderPausedPresentation() const;
     bool renderPausedPresentation(gfx::Device& dev);
@@ -246,13 +281,36 @@ public:
                                                        const std::string& buildSha, const std::string& projectHash,
                                                        std::string& why);
     std::string livePatchMaterialContext(const markup::Annotation&,const markup::SceneContext*) const;
+    // LivePatch Stage 39: game logic targets of the running match (modules, active Lua twins, code loading).
+    std::string livePatchLogicContext() const;
     void requestMarkupContext(std::uint64_t epoch) {
-        markupContextRequested_=true;markupContextEpoch_=epoch;markupContext_.reset();
+        markupContextRequested_=true;markupContextEpoch_=epoch;markupOpaqueCapture_.reset();markupContext_.reset();markupUiCoverage_.reset();markupReactiveCoverage_.reset();markupPostExecution_.reset();
+    }
+    // Studio needs primary opaque and conservative UI coverage, not the other Debug attachments.
+    void requestMarkupOpaqueAndUi(std::uint64_t epoch) {
+        markupOpaqueOnlyEpoch_=epoch;markupOpaqueCapture_.reset();markupUiCoverage_.reset();
+    }
+    void cancelMarkupOpaqueAndUi() noexcept {
+        markupOpaqueOnlyEpoch_=0;markupOpaqueCapture_.reset();markupUiCoverage_.reset();
     }
     markup::OpaqueMetadataReadback::Ptr takeMarkupOpaqueCapture();
+    std::shared_ptr<markup::ReactiveCoverage> takeMarkupReactiveCoverage() {
+        return std::exchange(markupReactiveCoverage_,{});
+    }
+    std::optional<markup::PostExecution> takeMarkupPostExecution() {
+        return std::exchange(markupPostExecution_,{});
+    }
+    std::optional<markup::UiCoverage> takeMarkupUiCoverage() {
+        auto value=std::move(markupUiCoverage_);markupUiCoverage_.reset();return value;
+    }
     // MARKUP repro bundle (Debug): the marked frame and a replay MatchFile
     // ending exactly there, written with the existing MatchFiles owner.
     std::optional<markup::ReproPoint> markupReproPoint();
+    // MARKUP live camera (Debug): presentation-only moves of the top-down camera while the
+    // match stays paused. The snapshot returns a restorer (Resume puts the camera back).
+    bool markupCameraAvailable() const;
+    std::function<bool()> markupCameraSnapshot();
+    bool markupCameraNavigate(float panX,float panY,float zoom,float focusX,float focusY);
     // CPU render sections and draw calls of the frame just rendered (the
     // paused frame MARKUP captures). Existing Renderer3D statistics only.
     markup::PerfFrame markupPerfSnapshot() const;
@@ -274,13 +332,25 @@ public:
 private:
     bool appendRuntimeGraphImageRoots(const render::Model& model,
         std::vector<std::span<const render::Material>>& roots)const;
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     bool pausedPresentation_=false,pausedPresentationFault_=false;
     bool livePatchAppearanceActive_=false;
+    livepatch::StudioObjectAuthority studioObjectAuthority_;
+    bool canAcquireStudioObjectPatch() const;
+    bool studioObjectPatchBarrier() const;
+    std::unique_ptr<livepatch::Adapter> acquireStudioObjectPatch();
+    bool releaseStudioObjectPatch();
+    std::unique_ptr<livepatch::Adapter> makeObjectPatchAdapter(bool studioLocal);
     // Stage 31 object edits: expected authoritative checksum at that tick, and a one-shot scene re-extraction
     // for the next paused presentation frame (the edit changed the World the prepared scene was built from).
     std::optional<std::pair<std::uint64_t,std::uint64_t>> livePatchObjectExpected_;
     bool livePatchObjectSceneDirty_=false;
+    // Terrain editor on pause (Kind Logic, target "terrain"; engine/livepatch/TerrainPatch.h): the view map the
+    // match was built from, and the terrain state the last terrain patch installed (none = the map's own).
+    Json livePatchTerrainMap_;
+    std::optional<livepatch::TerrainState> livePatchTerrain_;
+    bool currentLivePatchTerrain(livepatch::TerrainState& out,std::string* why);
+    bool installLivePatchTerrain(const livepatch::TerrainState& state);
     // Stage 36 restore at start: <user data>/livepatch/relaunch.lprl (or AIVERSE_LIVEPATCH_RELAUNCH) is loaded once
     // through the save-state path, paused at its tick, and the parity report is written next to it.
     void livePatchRelaunchStep();
@@ -298,13 +368,23 @@ private:
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchSpawn(uint64_t,const livepatch::SpawnCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchProgram(uint64_t,const livepatch::ProgramCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchGraphEffect(uint64_t,const livepatch::GraphEffectCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchEntityEffects(const livepatch::EntityEffectsCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrisma(const livepatch::PrismaCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaOutput(const livepatch::PrismaOutputCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaHdr(const livepatch::PrismaHdrCandidate&);
     std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaGraph(const livepatch::PrismaGraphCandidate&);
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchPrismaStack(const livepatch::PrismaStackCandidate&);
+    // Stage 46: new types on a paused frame. Reopens the match at the same tick with `rules` (save-state path).
+    std::unique_ptr<livepatch::PreparedPatch> prepareLivePatchTypes(const livepatch::TypesCandidate&,std::string* why);
+    bool reopenPausedWithRules(const Json& rules,const MatchFile& paused,std::string* why);
+    bool livePatchTypesActive_=false;
     bool markupContextRequested_=false;
-    std::uint64_t markupContextEpoch_=0;
+    std::uint64_t markupContextEpoch_=0,markupOpaqueOnlyEpoch_=0;
+    markup::OpaqueMetadataReadback::Ptr markupOpaqueCapture_;
     std::optional<markup::SceneContext> markupContext_;
+    std::optional<markup::UiCoverage> markupUiCoverage_;
+    std::shared_ptr<markup::ReactiveCoverage> markupReactiveCoverage_;
+    std::optional<markup::PostExecution> markupPostExecution_;
     void captureMarkupContext(const render::Camera& camera,std::uint64_t serial,float width,float height);
 #endif
     bool hostPaused_ = false;
@@ -315,10 +395,13 @@ private:
     bool startMatch(size_t idx, const Json& initialVars = Json(), const MatchFile* file = nullptr, bool playback = false, std::optional<uint8_t> localSeat = {});
     bool writeMatchFile(const std::string& slot, bool replay);
     bool openMatchFile(const std::string& slot, bool replay);
+    bool startMatchFile(MatchFile& file, bool replay, std::optional<size_t> expectedMap = {});
     std::vector<std::string> matchFileList(bool replay) const;
     Json matchSetup_;
     uint64_t matchContentHash_ = 0;
     std::optional<Replay> playback_;
+    ReplayKeyframes playbackKeys_{200, 48};   // replay seeking (engine/sim/ReplayKeyframes.h)
+    bool seekPlayback(uint32_t tick);
     double playbackSpeed_ = 1;
     bool playbackPaused_ = false;
     bool slotsDirty_ = true;
@@ -336,12 +419,23 @@ private:
     size_t backgroundRemaining_ = 0;
     void beginMapLoading();
     void frameMapLoading(gfx::Device& dev, double dt);
+    void pulseStreaming(size_t pendingVariants);
     bool mapLoading_ = false, mapJustLoaded_ = false, loadingPrimed_ = false;
     bool startupReported_ = false;
     std::chrono::steady_clock::time_point startupStarted_ = std::chrono::steady_clock::now();
     splash::SplashScreen loadingSplash_;
     bool mapSplashOff_ = false;   // game.json "splash" / "splash.mapLoading": none for map loads
     std::vector<uint16_t> loadingTypes_, warmingTypes_;
+    // Web without KHR_parallel_shader_compile (sliced loading): build option packaging.targets.web.shaderWarmup
+    // (AIVERSE_WEB_SHADER_WARMUP; URL env.AIVERSE_SHADER_WARMUP overrides) decides which model types link before the
+    // first map frame. Types left out are linked after it, one program per frame (postLoadWarmTypes_).
+    enum class ShaderWarmup : uint8_t { All, Visible, AfterFirstFrame };
+    ShaderWarmup shaderWarmup_ = ShaderWarmup::All;
+    std::vector<bool> firstViewTypes_;
+    std::vector<uint16_t> postLoadWarmTypes_;
+    bool postLoadWarming_ = false;
+    void queueLoadingWarm(uint16_t type);
+    void framePostLoadWarm(gfx::Device& dev);
     size_t loadingCursor_ = 0;
     std::chrono::steady_clock::time_point loadingStarted_;
     void fitCamera();
@@ -357,12 +451,13 @@ private:
     static Vec3 simPoint(float3 g);   // planets: picked sim-space point -> command point (1/256 units)
     GameCore& mod() { return *static_cast<GameCore*>(&sim_->module()); }
     bool groundAt(float sx, float sy, float3& out) const;
-    Entity pick(float sx, float sy) const;
+    // targets: also remembered objects (fog memory ghosts), for order targets; never for selection
+    Entity pick(float sx, float sy, bool targets = false) const;
     void selectBox(float x0, float y0, float x1, float y1, bool add);
     void selectSameType(Entity e);
     void command(uint16_t type, float sx, float sy, bool queue);
     void issue(Command c) {
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
         if(pausedPresentation_||pausedPresentationFault_)return;
 #endif
         c.player = human_;
@@ -425,8 +520,10 @@ private:
     int scriptCmd_ = -1;
     void buildOverlays(UiState& s);
     void loadDocuments();
+    bool reloadUiForPatch();   // LivePatch Kind::Ui (ClientUi.cpp)
     // ClientScript.cpp: Lua for UI documents and the game's ui/*.lua
     void initLua();
+    void openOnline();   // online.* (ClientScript.cpp)
     void runGameScript();
     void shutdownLua();
     void luaEmit(const char* name, const Json& data);   // game.on(name, fn) handlers
@@ -445,24 +542,32 @@ private:
     bool toolMouseDown(const platform::Event& e);
     bool toolMouseUp(const platform::Event& e);
     void steerPossessed();
-    // ClientTopDown.cpp: top-down heroes (rules / game.json "topDown"): sticks, buttons, keys / mouse, follow camera
-    bool topDownActive() const;
-    bool topDownTouchUi() const;
+    // ClientDirectControl.cpp: directly controlled heroes (rules / game.json "topDown"): sticks, buttons, keys / mouse, follow camera
+    bool directControlActive() const;
+    bool directControlTouchUi() const;
     void applyRtsActions(const std::vector<std::string>& actions,bool allowOrders=true);
-    void topDownTimedActions(const std::vector<std::string>& actions);
-    void topDownConfigure();
-    bool topDownEvent(const platform::Event& e, bool uiWants,
+    void directControlTimedActions(const std::vector<std::string>& actions);
+    void directControlConfigure();
+    bool directControlEvent(const platform::Event& e, bool uiWants,
                       const std::vector<std::string>& actions);   // true: consumed
-    void topDownFrame(double dt);    // input -> kCmdTopDown / kCmdTopDownAbility
-    void topDownCamera(double dt);   // after the scene is built (interpolated hero position)
-    void topDownDraw();              // screen canvas: sticks and buttons
-    void topDownPresent(double dt, float alpha);   // after sceneFromSim: local hero prediction + rollback smoothing
-    bool topDownPaused() const;      // single player: the escape preview pauses the match (rules topDown.escape.pause)
-    bool topDownPassable(Entity hero, float x, float z);
-    game::TopDownPrediction::Positions topDownPositions();   // heroes + squads (rollback hook)
-    game::TopDownControls topDown_;
-    game::TopDownPrediction tdPredict_;
-    topdown::Input tdInput_;         // the input composed this frame (prediction)
+    void directControlFrame(double dt);    // input -> kCmdDirectControl / kCmdDirectControlAbility
+    void directControlCamera(double dt);   // after the scene is built (interpolated hero position)
+    // ECS view camera (game.json "lens": {"screen": true}, cameras.json): a camera entity with an output to the
+    // screen drives the main view through its rig (e.g. Shoulder + CameraShoulderComponent = third-person view).
+    // The client binds a rig without a target to the local hero. ClientViewCamera.cpp.
+    struct ViewCameraState;
+    std::shared_ptr<ViewCameraState> viewCamera_;
+    void viewCameraLoad();
+    bool viewCameraFrame(double dt);   // true: cam_ comes from the ECS camera this frame
+    void viewCameraLook(float dx, float dy);   // InputFlow camera orbit (pixels) for the camera rig
+    void directControlDraw();              // screen canvas: sticks and buttons
+    void directControlPresent(double dt, float alpha);   // after sceneFromSim: local hero prediction + rollback smoothing
+    bool directControlPaused() const;      // single player: the escape preview pauses the match (rules directControl.escape.pause)
+    bool directControlPassable(Entity hero, float x, float z);
+    game::DirectControlPrediction::Positions directControlPositions();   // heroes + squads (rollback hook)
+    game::DirectControls directControl_;
+    game::DirectControlPrediction tdPredict_;
+    direct_control::Input tdInput_;         // the input composed this frame (prediction)
     net::RollbackSession* tdHooked_ = nullptr;
     bool tdMouseHeld_ = false, tdFireHeld_ = false;
     std::vector<bool> tdAbilityKeysHeld_;
@@ -475,10 +580,11 @@ private:
     void commerceTop(std::vector<UiItem>& top);
     bool comMenu_ = false;
     float tdClock_ = 0;                                  // seconds of top-down frames (aim-assist taps, lock marker)
-    std::vector<game::TopDown::AimCandidate> tdTargets_; // aim assist: what the hero could shoot this frame
+    std::vector<game::DirectControlAimCandidate> tdTargets_; // aim assist: what the hero could shoot this frame
     void drawToolPreview();
     // localization (presentation only: rules_ is the display copy, the sim loads its own rules)
     void applyLanguage(const std::string& tag, bool save);
+    std::vector<std::string> pickerFonts() const;   // "@font" of the other languages (language picker)
     std::string tr(std::string_view key, const i18n::Args& a = {}) const { return loc_.tr(key, a); }
 
     // Lobby.cpp
@@ -496,6 +602,9 @@ private:
     std::vector<std::string> startRuleSets_;   // game.start {ruleSets}: map "ruleSets" of the next local match
     Json startPlayers_, startDeck_;              // game.start {players, deck}: per-seat start data (StartPlayers.h)
     void startNetMatch();
+    bool netMatchData(Json& rules, Json& map, std::string& mapText, std::string& error);
+    void saveDesyncDiagnosis(uint32_t tick);   // lockstep-module: replay + desync report on a server desync
+    bool desyncSaved_ = false;
     void leaveNetMatch();
     void buildLobby(UiState& s);
     std::string mapTitle(const std::string& file, const std::string& serverTitle) const;
@@ -533,6 +642,7 @@ private:
     Rml::ElementDocument* howtoDoc_ = nullptr;
     lua_State* lua_ = nullptr;     // UI scripts (ClientScript.cpp); closed after the UI
     std::shared_ptr<bool> luaAlive_;             // async callbacks (store, ads) check it before calling Lua
+    std::unique_ptr<online::OnlineHost> online_;  // online.* for UI Lua; game.json "online" (ClientScript.cpp)
     std::map<std::string, store::Purchase> purchases_;   // by token, until the script finishes them
     Json lastResult_;                            // last match: game.lastResult(), "matchEnd" event
     bool engineMenu_ = true;                     // false: the game's screens replace menu.rml
@@ -572,6 +682,9 @@ private:
     bool lensCamerasActive_=false;
     // streamed static world (map "streamedWorld": {"async": true, ...}, docs/large-worlds.md): chunks around the camera
     std::unique_ptr<world::WorldScene> worldScene_;
+    render::SunVsmSettings sunVsmSettings_;
+    std::string sunVsmLastStatus_;
+    uint64_t sunVsmWorldEpoch_=0,sunVsmViewRevision_=0,sunVsmRigidWorldRevision_=0;
     // Shared native GameClient and Editor Play visual-only cave presentation.
     // No physics or NavMesh authority is claimed by this optional owner.
     std::unique_ptr<terraweave::caverns::CaveClientVisualHost> cavernsVisual_;
@@ -580,6 +693,7 @@ private:
     // world's Horizon adaptive presentation quality is explicitly enabled.
     Indirect<terraweave::HorizonFrameTimingBridge> horizonFrameTiming_;
     int worldRadius_ = 2;
+    Indirect<view::FogGroundHeights> fogGround_;   // relief for the optional 3D fog layer (VisibilityVolume.h)
     Indirect<render::PrismaVolumeStack> prismaVolumes_; // camera-local PRISMA presentation profiles, nonauthoritative
     Indirect<render::Prisma> prisma_;             // post-processing: game.json / map "postfx" (engine/render/Prisma.h)
     std::unique_ptr<render::LumaHost> hybridAoHost_;
@@ -611,6 +725,8 @@ private:
     bool showPortrait_ = false, portraitFailed_ = false, portraitBlank_ = false;
     void renderSelectionPortrait();
     ClientServices services_;
+    std::unique_ptr<ClientPulse> pulse_;  // presentation-only, local opt-in diagnostic session
+    ClientTelemetry telemetry_;           // opt-in device telemetry (ClientTelemetry.cpp, docs/device-telemetry.md)
     ClientGamepad gamepad_;               // pad cursor / pan / zoom / bindings (ClientGamepad.cpp)
     bool padInjecting_ = false;
     float padPanX_ = 0, padPanY_ = 0;
@@ -620,6 +736,12 @@ private:
     bool padAiming_ = false; float padOriginX_ = 0, padOriginY_ = 0;
     void drawGamepadCursor();             // social / push / links Lua tables (ClientServices.cpp)                   // Spine skeletons in UI documents (ClientSpine.cpp, agent-bw-client)
     Indirect<ClientFx> fx_;                   // particle effects (ClientFx.cpp)
+    Indirect<video::VideoSystem> video_;      // REEL: VideoSource entities, sound and in-world screens (ClientVideo.cpp)
+    void videoUpdate(float dt);               // once per frame after the view drew the scene objects
+    void videoShutdown();                     // voices and textures go before audio_ and the device
+    ClientClip::Notice clipNotice();          // clip messages on screen (the "clip" table of the language files)
+    std::vector<uint64_t> videoScreens_;      // entities whose screen is bound in view_ (sorted)
+    Indirect<ClientSplats> splats_;           // splat scans: SplatScene entities (ClientSplats.cpp, docs/splats.md)
     // fx_ through GameClient.cpp, so units that only start / stop / tune effects do not compile ClientFx.h
     int fxQuality() const;
     void setFxQuality(int quality);
@@ -633,6 +755,7 @@ private:
     void runViewScripts(float dt);
     audio::AudioEngine audio_;
     GameAudio sound_;
+    size_t speechWarned_ = 0;   // speech warnings already printed
     game::AudioScriptSound scriptSoundImpl_{audio_};   // the Lua `sound` table of view scripts and the UI Lua
     game::ScriptSound* scriptSound_ = nullptr;          // set once the audio engine is up
     std::vector<Entity> heardSelection_;  // selection when the last select sound played
@@ -665,10 +788,24 @@ private:
     std::vector<std::string> chat_;
     uint64_t netKey_ = 0;
     bool netMatch_ = false, prevSpectator_ = false;
+    bool markupNetMatch() const;
+    // Stage 50: this client holds the network match pause at the stop tick, so its MARKUP may author live edits;
+    // accepted ones go to the other players (commitNetLivePatch).
+    bool netLiveEditHold() const;
+    void commitNetLivePatch();
+    void netPauseChanged(bool paused, const std::string& text);
+    bool markupWantsNetPause_ = false;                // MARKUP on this client asked for the match pause
+    size_t netPauseNotice_ = SIZE_MAX;                // the on-screen pause notice, kept until the match resumes
 
     Screen screen_ = Screen::Menu;
+    // Before sim_: outlives the simulation whose GameCore holds buffers on its compute device.
+    std::unique_ptr<compute::ComputeRuntime> computeRuntime_;
+    void computeFrame(gfx::Device& dev, double cpuFrameMs);   // GameClient.cpp: attach to the match, re-decide paths
     std::unique_ptr<Simulation> sim_;
     std::unique_ptr<net::NetClient> net_;     // after sim_: destroyed first, so it never outlives the sim it drives
+    ClientCutscene cutscene_;                 // full-screen intro / cutscene videos, Video.Skip (ClientCutscene.h)
+    ClientClip clip_;                         // one-button clip recording (ClientClip.h); stops before audio_ goes
+    ClientVoice voice_;                       // after net_: destroyed first (its session talks through net_); ClientVoice.h
     struct CityLink;                          // a persistent city on a server (ClientCity.cpp, docs/city-server.md)
     std::shared_ptr<CityLink> city_;          // after sim_ too; reset before the simulation it shows the city in
     void cityPrepare(Json& rules, Json& map);
@@ -687,6 +824,12 @@ private:
     bool messageLogOpen_ = false;
 
     // input
+    ScreenReaderInput readerInput_;      // Ctrl+Alt+R / Ctrl+Alt+Space: screen reader on/off, read again (any screen)
+    void setupScreenReader();            // narrator -> VOCE, saved setting, UI language
+    void setScreenReader(bool on, bool save);
+    int screenReader_ = 0, boundScreenReader_ = 0;   // pause menu "Screen reader" row (0 / 1)
+    int screenReaderVoice_ = 1, boundScreenReaderVoice_ = 1, screenReaderHover_ = 1, boundScreenReaderHover_ = 1;   // main menu Accessibility
+    void saveScreenReader();
     ClientInputRouting inputShortcuts_;  // presentation-only semantic Actions -> validated Commands
     std::vector<Entity> selection_;
     std::array<std::vector<Entity>, 10> groups_;

@@ -69,14 +69,13 @@ void GameClient::runPadAction(const ClientGamepad::Action& a) {
         issue(c);
     } else if (a.what.rfind("ability:", 0) == 0) {
         // the N-th skill card of the panel (owned, active, not automatic)
-        const GameState& gs = mod().state(*sim_);
-        if (human_ >= gs.playerAbilities.size()) return;
+        if (human_ >= game::sideCount<game::SideAbilities>(w)) return;
         int left = arg(8);
-        const auto& st = gs.playerAbilities[human_];
+        const auto& st = game::sideOf<game::SideAbilities>(w, human_).list;
         for (size_t i = 0; i < rules_.playerAbilities.size() && i < st.size(); ++i) {
             if (game::scriptHudAbility(manifest_, rules_.playerAbilities[i].id)) continue;
             const PlayerAbilityDef& d = rules_.advancedEffects ? mod().playerAbilityFor(*sim_, human_, int(i)) : rules_.playerAbilities[i];
-            if (!st[i].owned || d.passive || d.autoEvery.raw > 0 || --left > 0) continue;
+            if (!st[i].owned || d.passive || d.autoEvery > Real{} || --left > 0) continue;
             if (!mod().canUsePlayerAbility(*sim_, human_, int(i))) return;
             if (d.target == TargetKind::None || d.target == TargetKind::Self || d.target == TargetKind::Player) {
                 Command c; c.type = kCmdPlayerAbility; c.param = int64_t(i); issue(c);

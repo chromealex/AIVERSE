@@ -23,12 +23,18 @@ extern "C" {
 #include <cmath>
 #include <sstream>
 
+#include "engine/ui/UiScreenReader.h"
+#include "ClientMods.h"
 #include "GameClient.h"
+#include "MatchFiles.h"
+#include "engine/net/online/OnlineLua.h"
 #include "engine/game/InitialVars.h"
 #include "engine/services/Ads.h"
 #include "engine/services/ServicesLua.h"
+#include "engine/voice/VoiceChatLua.h"
 #include "engine/services/Store.h"
 #include "engine/ui/UiLua.h"
+#include "engine/pulse/LuaScopes.h"
 
 namespace aiverse::client {
 
@@ -85,7 +91,7 @@ struct LuaApi {
             ref = LUA_NOREF;
             ui::luaPushJson(L, a);
             if (b) ui::luaPushJson(L, *b);
-            if (lua_pcall(L, b ? 2 : 1, 0, 0) != LUA_OK) {
+            if (pulse::sourcePcall(L, b ? 2 : 1, 0, pulse::SourceScopes::Kind::UiLua) != LUA_OK) {
                 std::fprintf(stderr, "[lua] %s\n", lua_tostring(L, -1));
                 lua_pop(L, 1);
             }
@@ -216,6 +222,18 @@ struct LuaApi {
     static int screen(lua_State* L) { lua_pushstring(L, client(L).screenName()); return 1; }
     static int pause(lua_State* L) { auto& c = client(L); if (c.screen_ == GameClient::Screen::Playing) c.setScreen(GameClient::Screen::Paused); return 0; }
     static int resume(lua_State* L) { auto& c = client(L); if (c.screen_ == GameClient::Screen::Paused) c.setScreen(GameClient::Screen::Playing); return 0; }
+    // game.announce(text[, interrupt]): read a message aloud when the screen reader is on -> true when read
+    static int announce(lua_State* L) {
+        lua_pushboolean(L, client(L).ui_.screenReader().announce(luaL_checkstring(L, 1), lua_toboolean(L, 2)));
+        return 1;
+    }
+    // game.screenReader([on]) -> on: the player's screen reader setting (saved when changed)
+    static int screenReader(lua_State* L) {
+        auto& c = client(L);
+        if (!lua_isnoneornil(L, 1)) c.setScreenReader(lua_toboolean(L, 1), true);
+        lua_pushboolean(L, c.ui_.screenReader().enabled());
+        return 1;
+    }
     static int menu(lua_State* L) {
         auto& c = client(L);
         if (c.netMatch_) c.leaveNetMatch(); else c.toMenu();
@@ -278,6 +296,27 @@ struct LuaApi {
         return 1;
     }
     static int touch(lua_State* L) { lua_pushboolean(L, platform::isTouchDevice()); return 1; }
+    // game.playVideo("videos/intro.mp4", {skippable = true, fit = "contain" | "cover"}) -> true | false, error.
+    // A full-screen video over everything (Video.Skip ends a skippable one); game.on("video_ended", {path, skipped}).
+    static int playVideo(lua_State* L) {
+        const std::string path = luaL_checkstring(L, 1);
+        bool skippable = true;
+        video::VideoFit fit = video::VideoFit::Contain;
+        if (lua_istable(L, 2)) {
+            lua_getfield(L, 2, "skippable");
+            if (!lua_isnil(L, -1)) skippable = lua_toboolean(L, -1) != 0;
+            lua_pop(L, 1);
+            lua_getfield(L, 2, "fit");
+            if (lua_isstring(L, -1) && std::string(lua_tostring(L, -1)) == "cover") fit = video::VideoFit::Cover;
+            lua_pop(L, 1);
+        }
+        std::string err;
+        const bool ok = client(L).cutscene_.play(path, skippable, fit, &err);
+        lua_pushboolean(L, ok);
+        if (ok) return 1;
+        lua_pushstring(L, err.c_str());
+        return 2;
+    }
     static int openUrl(lua_State* L) { lua_pushboolean(L, platform::openUrl(luaL_checkstring(L, 1))); return 1; }
     static int platformName(lua_State* L) { lua_pushstring(L, platform::name()); return 1; }
     static int preview(lua_State* L) { lua_pushboolean(L, client(L).uiPreview_); return 1; }
@@ -336,6 +375,14 @@ struct LuaApi {
         }
         if (!lua_isnoneornil(L,1)) c.playbackPaused_ = lua_toboolean(L,1);
         lua_pushboolean(L,true);
+        return 1;
+    }
+
+    // match_files.seek(tick): jump in the replay being watched; returns false when no replay is playing.
+    static int replaySeek(lua_State* L) {
+        auto& c = client(L);
+        const lua_Integer tick = luaL_checkinteger(L,1);
+        lua_pushboolean(L, tick >= 0 && tick <= lua_Integer(UINT32_MAX) && c.seekPlayback(uint32_t(tick)));
         return 1;
     }
 
@@ -511,19 +558,24 @@ void GameClient::initLua() {
         {"setLanguage", LuaApi::setLanguage}, {"name", LuaApi::name}, {"maps", LuaApi::maps}, {"start", LuaApi::start},
         {"difficulty", LuaApi::difficulty}, {"screen", LuaApi::screen}, {"pause", LuaApi::pause}, {"resume", LuaApi::resume},
         {"menu", LuaApi::menu}, {"online", LuaApi::online}, {"connect", LuaApi::connect}, {"joinBattle", LuaApi::joinBattle}, {"howto", LuaApi::howto}, {"engineMenu", LuaApi::engineMenu},
-        {"notice", LuaApi::notice}, {"safeArea", LuaApi::safeArea}, {"lastResult", LuaApi::lastResult}, {"touch", LuaApi::touch}, {"openUrl", LuaApi::openUrl},
+        {"notice", LuaApi::notice}, {"safeArea", LuaApi::safeArea}, {"lastResult", LuaApi::lastResult}, {"touch", LuaApi::touch}, {"openUrl", LuaApi::openUrl}, {"playVideo", LuaApi::playVideo},
         {"platform", LuaApi::platformName}, {"preview", LuaApi::preview}, {"time", LuaApi::time}, {"json", LuaApi::json}, {"decode", LuaApi::decode}, {"encode", LuaApi::encode},
-        {"log", LuaApi::log}});
+        {"log", LuaApi::log}, {"announce", LuaApi::announce}, {"screenReader", LuaApi::screenReader}});
     table("match_files", {{"saves",LuaApi::matchFiles<false>},{"replays",LuaApi::matchFiles<true>},
         {"save",LuaApi::matchFile<false,true>},{"load",LuaApi::matchFile<false,false>},
         {"record",LuaApi::matchFile<true,true>},{"watch",LuaApi::matchFile<true,false>},
-        {"control",LuaApi::replayControl}});
+        {"control",LuaApi::replayControl},{"seek",LuaApi::replaySeek}});
     table("storage", {{"load", LuaApi::load}, {"save", LuaApi::save}, {"erase", LuaApi::erase}});
     table("store", {{"available", LuaApi::storeAvailable}, {"provider", LuaApi::storeProvider}, {"products", LuaApi::storeProducts},
                     {"buy", LuaApi::storeBuy}, {"finish", LuaApi::storeFinish}, {"restore", LuaApi::storeRestore}});
     table("ads", {{"available", LuaApi::adsAvailable}, {"ready", LuaApi::adsReady}, {"preload", LuaApi::adsPreload},
                   {"show", LuaApi::adsShow}, {"banner", LuaApi::adsBanner}, {"enabled", LuaApi::adsEnabled}});
     services::openServicesLua(lua_, luaAlive_);   // analytics.* / privacy.* (engine/services/ServicesLua.h)
+    openOnline();   // online.* (engine/net/online/OnlineLua.h)
+#ifndef AIVERSE_CLIENT_NO_VOICE
+    voice::openVoiceLua(lua_, [this] { return voice_.session(); });   // voice.* (engine/voice/VoiceChatLua.h)
+#endif
+    openPlayerModsLua(lua_);                      // mods.* (player mods, docs/mods.md)
     lua_pushlightuserdata(lua_, this);
     lua_pushcclosure(lua_, LuaApi::log, 1);
     lua_setglobal(lua_, "print");   // print -> the client log
@@ -578,7 +630,15 @@ int GameClient::luaUiCall(lua_State* V) { return ui::luaCallAcross(V, lua_); }
 void GameClient::runGameScript() {
     if (!lua_) return;
     std::string err;
+    if (pulse_) {
+        lua_pushcfunction(lua_, pulse::uiEventCall);
+        lua_setglobal(lua_, "_aiversePulseEvent");
+    }
     if (!ui::luaRunFile(lua_, readContent, "engine/ui/lib/meta.lua", &err)) std::fprintf(stderr, "[lua] %s\n", err.c_str());
+    if (pulse_) {
+        lua_pushnil(lua_);
+        lua_setglobal(lua_, "_aiversePulseEvent");
+    }
     initScriptUi();   // ClientScriptUi.cpp: data model "script" for view scripts (before ui/main.lua: games may extend it)
     std::string text;
     if (platform::readContentFile("ui/main.lua", text) && !ui::luaRunString(lua_, text, "@ui/main.lua", &err))
@@ -587,6 +647,28 @@ void GameClient::runGameScript() {
     std::string boot = "if ui and ui.boot then ui.boot(" + std::string(uiPreview_ ? "true" : "false") + ") end";
     if (!ui::luaRunString(lua_, boot, "=boot", &err)) std::fprintf(stderr, "[lua] %s\n", err.c_str());
     if (!uiPreviewLua_.empty() && !ui::luaRunString(lua_, uiPreviewLua_, "=preview", &err)) std::fprintf(stderr, "[lua] preview: %s\n", err.c_str());
+}
+
+// online.*: accounts, cloud saves, leaderboards and matchmaking against game.json online.url (docs/online-backend.md).
+// Without online.url (or in UI previews) the table exists and online.available() is false.
+void GameClient::openOnline() {
+    online::OnlineHostConfig cfg;
+    try {
+        if (!uiPreview_) if (auto c = online::onlineConfigFromManifest(manifest_, saveDir())) cfg = *c;
+    } catch (const std::exception& e) { std::fprintf(stderr, "[online] %s\n", e.what()); }
+    online_ = std::make_unique<online::OnlineHost>(cfg);
+    online_->emit = [this](const char* name, const Json& e) { luaEmit(name, e); };
+    online_->joinBattle = [this](const std::string& ticket, const std::string& compat, std::string* why) {
+        const auto& s = online_->client().session();
+        return joinBattle(ticket, s.display, compat, why);
+    };
+    online_->matchSavePath = [this](const std::string& slot) {
+        if (!MatchFiles::validName(slot)) return std::string();
+        return (std::filesystem::path(saveDir()) / "matches" / (slot + MatchFiles::fileSuffix(false))).string();
+    };
+    // Party voice (docs/online-backend.md#parties): the party's room on the voice relay while no match runs.
+    online_->partyVoice = [this](const online::VoiceTicket* t) { voice_.setPartyTicket(t ? t->ticket : std::string()); };
+    online::openOnlineLua(lua_, *online_, luaAlive_);
 }
 
 void GameClient::shutdownLua() {   // after the UI: RmlUi's documents hold references into the state

@@ -1,9 +1,9 @@
-// AIVERSE MotionWeave — genre-neutral compiled facial Control Rig.
+// AIVERSE MotionWeave — game-independent compiled facial Control Rig.
 // Runs AFTER the sole host-owned Graph/Animator pose evaluation and BEFORE
 // worldMatrices/Renderer3D. No new animation clock or gameplay authority.
 #pragma once
 #include "engine/render/AnimationRig.h"
-#include "engine/view/ModelPoseRetarget.h"
+#include "ModelPoseRetarget.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>

@@ -2,7 +2,7 @@
 //
 // The grid is split into square chunks (chunkCells x chunkCells). Any entity
 // with an ActivityAnchor (a player, a camera rig, a vehicle, a scripted
-// region — the genre does not matter) keeps the chunks within its radius
+// region — the game does not matter) keeps the chunks within its radius
 // simulated; all other chunks are DORMANT: their weather, surface, fire and
 // local flood are frozen until an anchor comes near again. Dormant cells act
 // as walls for flood transfer (no water is lost or created at the border) and
@@ -30,7 +30,7 @@ namespace aiverse::physis {
 
 struct ActivityAnchor {
     Vec3 position{};                          // Fixed world metres (x/z used)
-    Fixed radiusMeters = Fixed::fromInt(1024);
+    Real radiusMeters = Real::fromInt(1024);
 };
 
 inline void io(Archive& a, ActiveChunks& v) {
@@ -65,7 +65,7 @@ inline void updateActiveChunks(World& world) {
     const std::int64_t chunkMeters = std::int64_t(next.chunkCells) * s.cellSizeMeters;
     world.eachExistingConst<ActivityAnchor>([&](Entity, const ActivityAnchor& a) {
         anyAnchor = true;
-        if (a.radiusMeters <= Fixed{}) return;
+        if (a.radiusMeters <= Real{}) return;
         const std::int64_t r = a.radiusMeters.floorInt() + 1;   // round up
         const std::int64_t px = a.position.x.floorInt(), pz = a.position.z.floorInt();
         const std::int64_t gx0 = std::int64_t(s.originX) * s.cellSizeMeters;
@@ -106,7 +106,7 @@ inline std::size_t activeCellCount(const World& world) {
     return n;
 }
 
-inline Entity addActivityAnchor(World& world, Vec3 position, Fixed radiusMeters) {
+inline Entity addActivityAnchor(World& world, Vec3 position, Real radiusMeters) {
     const Entity e = world.create();
     world.add<ActivityAnchor>(e, ActivityAnchor{position, radiusMeters});
     return e;

@@ -2,6 +2,7 @@
 //
 //   Backends:  Metal        -> macOS, iOS
 //              OpenGL ES 3  -> Android, Web (WebGL2), Linux (dev/CI via EGL)
+//              WebGPU       -> Web when the browser has it (webgpu/WebGPU.h, docs/webgpu.md), else WebGL2
 //              OpenGL 3.3   -> Windows (WGL)
 //              Vulkan       -> Windows, Linux, Android on request (AIVERSE_GFX / game.json "graphics"),
 //                              same GL conventions and GLSL sources (vulkan/Vulkan.h, docs/vulkan.md)
@@ -37,6 +38,8 @@
 #include <vector>
 #include "engine/gfx/GpuTimingRouter.h"
 #include "engine/gfx/GpuAllocationBudget.h"
+#include "engine/gfx/GpuBackgroundWorkBudget.h"
+#include "engine/gfx/GpuPresentationWorkBudget.h"
 
 namespace aiverse::gfx {
 
@@ -58,7 +61,8 @@ using PipelineHandle = Handle<struct PipelineTag>;
 // Bindless sampled-texture table (Vulkan descriptor indexing / Metal tier-2 argument buffer).
 using TextureTableHandle = Handle<struct TextureTableTag>;
 
-enum class Backend { Metal, GLES3, GL33, Vulkan, Cpu, Direct3D9, Direct3D11 };
+enum class Backend { Metal, GLES3, GL33, Vulkan, Cpu, Direct3D9, Direct3D11,
+                     WebGPU }; // WebGPU: web build only, engine/gfx/webgpu/WebGPU.h (async creation)
 // Pending != failed: a renderer must never infer GPU fence failure
 // from normal in-flight work or elapsed frame counters.
 enum class ResourceRetirementStatus : uint8_t {
@@ -682,6 +686,11 @@ struct PipelineDesc {
     // Exact read-only depth replay, currently native Metal/Vulkan only.
     // Callers must gate by supportsExactDepthReplay() and disable depth writes.
     bool depthEqualOnly=false;
+    // Explicit depth-only overwrite (compare ALWAYS, writes enabled). Used
+    // for a scissored depth-atlas tile clear, never by ordinary shadow draws.
+    // Requires depthTest/depthWrite/depthOnly, excludes depthEqualOnly, and
+    // is only available on backends admitting persistent depth atlases.
+    bool depthAlwaysWrite=false;
 };
 
 // Default: render to the screen. With targets: render into textures (both must match in size).
@@ -861,6 +870,10 @@ struct RayTracingStats {
     size_t accelBytes = 0, scratchBytes = 0, instanceBytes = 0;
 };
 
+// Compute timing provenance, independent of ray-tracing acceleration.
+// Unknown/virtual adapters must not be used for physical GPU calibration.
+enum class GpuExecutionKind : uint8_t { Unknown, Physical, Software, Virtual };
+
 struct DeviceInfo {
     Backend backend = Backend::GLES3;
     bool clipDepthZeroToOne = false;
@@ -873,6 +886,7 @@ struct DeviceInfo {
     bool rayTracing = false;
     bool rayTracingHardware = false;
     RayTracingLimits rayTracingLimits{};
+    GpuExecutionKind executionKind = GpuExecutionKind::Unknown;
 };
 
 struct Rect { int x = 0, y = 0, w = 0, h = 0; };
@@ -942,6 +956,9 @@ public:
     // portable Vulkan default to 16. Backends with larger binding tables
     // override this (Metal textures 0..31, samplers only 0..15).
     virtual int maxFragmentTextureSlots() const { return 16; }
+    // Raw hardware fragment sampler limit, when known. Distinct from the
+    // engine's addressable binding table; zero means not reported.
+    virtual int hardwareFragmentSamplerLimit() const { return 0; }
 
     // Resources
     virtual BufferHandle createBuffer(const BufferDesc& d) = 0;
@@ -1027,6 +1044,15 @@ public:
     // With KHR_parallel_shader_compile a bind does not wait: draws are skipped while the program builds, except
     // for requireLinkedProgram shaders and inside requireLinkedPrograms passes (PendingProgramBind.h).
     virtual void setDeferredShaderBuild(bool on) { (void)on; }
+    // True when setDeferredShaderBuild(true) is in effect on this backend: createShader returns at once and a
+    // build failure only shows later through warmPipelineColorStatus (Failed). Owners that pick between program
+    // variants by "does it link" check that status instead of forcing a blocking requireLinkedProgram build.
+    virtual bool deferredShaderBuild() const { return false; }
+    // Interactive loading only: a synchronous WebGL link cannot be preempted.
+    // Backends with parallel builds and native backends ignore this scope.
+    virtual bool needsSlicedLoadingShaderWarmup() const { return false; }
+    virtual void beginLoadingShaderWarmup(unsigned maxBlockingLinks) { (void)maxBlockingLinks; }
+    virtual void endLoadingShaderWarmup() {}
     virtual ShaderHandle createShader(const ShaderDesc& d) = 0;   // returns invalid handle on failure (see lastError())
     // Start on the device thread, then poll on that same thread. Jobs must not outlive
     // the device. Dropping a job cancels publication; backend callbacks own their data.
@@ -1114,6 +1140,11 @@ public:
     // Shared-device clients must route scope results instead of draining
     // raw backend results. The legacy editor still receives its raw tags.
     GpuScopeTimingRouter& gpuScopeTimingRouter(){return gpuScopeTimingRouter_;}
+    // Shared device-local admission for opt-in background GPU compute.
+    GpuBackgroundWorkBudget& gpuBackgroundWorkBudget(){return backgroundWorkBudget_;}
+    const GpuBackgroundWorkBudget& gpuBackgroundWorkBudget()const{return backgroundWorkBudget_;}
+    GpuPresentationWorkBudget& gpuPresentationWorkBudget(){return presentationWorkBudget_;}
+    const GpuPresentationWorkBudget& gpuPresentationWorkBudget()const{return presentationWorkBudget_;}
     std::vector<GpuTiming> takeLegacyGpuScopeTimings(){
         gpuScopeTimingRouter_.poll(*this);
         std::vector<GpuTiming> out;
@@ -1150,6 +1181,11 @@ public:
     // Storage buffers persist across frames; updateBuffer uploads in queue order.
     // Commands are between beginFrame/endFrame and outside render passes.
     virtual bool supportsCompute() const { return false; }
+    // Compute whose results stay on the GPU (sampled by later passes) or come back only through the
+    // asynchronous reads (readBufferAsync / readBufferRangeAsync / readTextureAsync) and GPU fences:
+    // no blocking readBuffer and no waitForSubmittedGpuWork. Equal to supportsCompute() where blocking
+    // reads work; WebGPU in a build without ASYNCIFY (the web game) offers only this (docs/webgpu.md, W6).
+    virtual bool supportsResidentCompute() const { return supportsCompute(); }
     virtual bool supportsStorageUniformCompute(uint32_t) const {return false;}
     virtual bool supportsGlesComputeResources(uint32_t storageBlocks,uint32_t sampledTextures) const {
         (void)storageBlocks;(void)sampledTextures;return false;
@@ -1353,6 +1389,10 @@ public:
     // Success opens a regular render pass; finish with endPass(). Failure must
     // leave the active pass unchanged and never begin a reduced/silent fallback.
     virtual bool supportsRenderTargetPasses() const { return false; }
+    // Guarantees stored single-sample depth between passes, checked draw
+    // encoding and depthAlwaysWrite support for a persistent 2D depth atlas.
+    // Does not guarantee any particular atlas size or shader permutation.
+    virtual bool supportsPersistentDepthAtlas() const { return false; }
     bool supportsExactDepthReplay() const {return info().backend==Backend::Metal||info().backend==Backend::Vulkan;}
     virtual bool beginRenderTargets(const RenderTargetPassDesc&) { return false; }
     virtual void endPass() = 0;
@@ -1519,6 +1559,8 @@ protected:
 private:
     GpuTimingRouter gpuTimingRouter_{};
     GpuScopeTimingRouter gpuScopeTimingRouter_{};
+    GpuBackgroundWorkBudget backgroundWorkBudget_{};
+    GpuPresentationWorkBudget presentationWorkBudget_{};
     std::shared_ptr<GpuAllocationBudget> allocationBudget_;
     GpuAllocationBudget transferBudget_{};
 };

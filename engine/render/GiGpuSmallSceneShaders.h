@@ -5,7 +5,11 @@
 // This deliberately starts with a bounded flat triangle list; large scenes
 // need an uploaded GPU BVH/SDF and shader-level visibility classification.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 namespace aiverse::render::gi_gpu {
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kMetalSmallScene = "";
+#else
 inline constexpr const char* kMetalSmallScene = R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -186,4 +190,5 @@ kernel void cs_main(uint jobIndex [[thread_position_in_grid]],
     output.write(float4(coefficient.z,cx.z,cy.z,cz.z),c);
 }
 )MSL";
+#endif
 } // namespace aiverse::render::gi_gpu

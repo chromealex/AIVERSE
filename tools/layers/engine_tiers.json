@@ -1,0 +1,108 @@
+{
+ "doc": "docs/architecture-layers.md#tiers-inside-the-engine",
+ "tiers": [
+  {
+   "name": "foundation",
+   "dirs": [
+    "core",
+    "pulse",
+    "data",
+    "strategy"
+   ],
+   "what": "numbers, containers, hashes, serialization"
+  },
+  {
+   "name": "formats",
+   "dirs": [
+    "meta",
+    "pack",
+    "i18n",
+    "mods"
+   ],
+   "what": "metadata, packages, localisation"
+  },
+  {
+   "name": "device",
+   "dirs": [
+    "gfx",
+    "platform",
+    "services",
+    "compute",
+    "atlas",
+    "splash"
+   ],
+   "what": "GPU API, OS/platform, input, compute dispatch"
+  },
+  {
+   "name": "simulation-core",
+   "dirs": [
+    "spatial",
+    "sim",
+    "physis",
+    "markup",
+    "experiments",
+    "neural",
+    "playtest"
+   ],
+   "what": "spatial queries, ECS simulation, environmental fields"
+  },
+  {
+   "name": "simulation",
+   "dirs": [
+    "nav",
+    "physics",
+    "mechanics",
+    "bots",
+    "systems",
+    "actor",
+    "vehicles",
+    "gameplay",
+    "scene"
+   ],
+   "what": "navigation, physics, mechanics, actors"
+  },
+  {
+   "name": "presentation",
+   "dirs": [
+    "render",
+    "bake",
+    "fx",
+    "animation",
+    "character",
+    "audio",
+    "roads",
+    "buildings",
+    "world",
+    "cables",
+    "cloth",
+    "spine",
+    "ui",
+    "video",
+    "xr",
+    "destruction",
+    "fluid"
+   ],
+   "what": "rendering, world assembly, animation, audio"
+  },
+  {
+   "name": "host",
+   "dirs": [
+    "game",
+    "net",
+    "voice",
+    "view",
+    "livepatch",
+    "grpc",
+    "agent_bridge",
+    "collab"
+   ],
+   "what": "game host, networking, views, tooling bridges"
+  }
+ ],
+ "debt": {},
+ "debt_ids": {
+  "T1": "lower tier includes the host tier (engine/game, engine/view, engine/net): move the shared type down or invert through an interface",
+  "T2": "simulation or device tier includes presentation (mostly engine/world, engine/render): split the data header from the renderer side",
+  "T3": "engine/core/Graphs.h forwards engine/nav/BestFirstSearch.h after the NAV move: switch callers to the NAV header (NAV owner)"
+ }
+}

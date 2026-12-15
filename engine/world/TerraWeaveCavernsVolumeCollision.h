@@ -2,7 +2,7 @@
 // TerraWeave Caverns Stage27: one authoritative CPU cave surface converted
 // to BOTH SpatialWorld triangles and Box3D static-mesh input.
 // Source vertices are chunk-local METRES; world authority uses integer cm.
-// No Scene::create/SpatialWorld::add here. No geometry-based game genres.
+// No Scene::create/SpatialWorld::add here. No geometry-based games.
 #include "engine/world/TerraWeaveCavernsShadowOwners.h"
 #include "engine/world/TerraWeaveCavernsMesh.h"
 #include "engine/world/TerraWeaveCavernsVolumeSnapshot.h"
@@ -81,9 +81,9 @@ inline CaveCollisionPrepared prepareCaveVolumeCollision(
             if(index>=mesh.vertices.size())
                 throw std::invalid_argument("Caverns collision bad mesh index");
             const auto [x,y,z]=toLocalCm(mesh.vertices[index]);
-            p[j]={Fixed::fromRatio(ox+x,100),
-                  Fixed::fromRatio(oy+y,100),
-                  Fixed::fromRatio(oz+z,100)};
+            p[j]={Real::fromRatio(ox+x,100),
+                  Real::fromRatio(oy+y,100),
+                  Real::fromRatio(oz+z,100)};
             const auto key=std::make_tuple(x,y,z);
             const auto found=localVertexIds.find(key);
             if(found!=localVertexIds.end())indices[j]=found->second;

@@ -23,7 +23,7 @@
 #include "engine/game/GameCore.h"
 #include "engine/game/Script.h"
 #include "engine/game/Tiles.h"
-#include "engine/game/TopDown.h"
+#include "engine/game/DirectControl.h"
 #include "engine/game/Traffic.h"
 
 using namespace aiverse;
@@ -79,13 +79,13 @@ double rssMb() {
     while (std::getline(f, line)) if (line.rfind("VmRSS:", 0) == 0) return std::atof(line.c_str() + 6) / 1024.0;
     return 0;
 }
-struct Thumbs { uint64_t next = 0; uint32_t rng = 1; topdown::Input in; };
+struct Thumbs { uint64_t next = 0; uint32_t rng = 1; direct_control::Input in; };
 uint32_t roll(uint32_t& s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
 // A wandering player: a new direction every 0.5-2.5 s, stands a fifth of the time, shoots now and then.
 bool wander(Thumbs& t, uint64_t now, uint8_t slot, Command& out) {
     if (now < t.next) return false;
     t.next = now + 500 + roll(t.rng) % 2000;
-    topdown::Input in;
+    direct_control::Input in;
     in.moveAngle = int32_t(roll(t.rng) & 0xFFFF);
     in.moveMag = roll(t.rng) % 5 ? 1000 : 0;
     in.aimAngle = in.moveAngle;
@@ -156,7 +156,7 @@ int runLoad(const Args& a) {
     const city::Stats& s = server.stats();
     size_t cars = 0, people = 0, units = 0;
     sim.world().each<game::Unit, Transform>([&](Entity, game::Unit&, Transform&) { ++units; });
-    if (auto* tr = server.module().traffic(); tr && tr->active()) if (auto* ts = tr->store(sim)) { cars = ts->cars.size(); people = ts->people.size(); }
+    if (game::trafficData(sim.world())) if (game::trafficStore(sim)) { cars = sim.world().countExisting<game::TrafficCar>(); people = sim.world().countExisting<game::TrafficPerson>(); }
     std::printf("{\"players\": %d, \"replicate\": \"%s\", \"radius\": %d, \"rate\": %d, \"seconds\": %d, \"setupMs\": %.0f, "
                 "\"stepAvgMs\": %.3f, \"stepP99Ms\": %.3f, \"stepMaxMs\": %.3f, \"broadcastAvgMs\": %.3f, \"cpuShare\": %.3f, "
                 "\"downBytesPerSec\": %.0f, \"upBytesPerSec\": %.0f, \"snapshotsPerSec\": %.1f, \"entitiesPerSnapshot\": %.1f, \"inView\": %.1f, "
@@ -313,7 +313,7 @@ int runBots(const Args& a) {
         const Vec3 at = hero.valid() ? local->world().get<Transform>(hero).pos : Vec3{};
         std::printf("{\"mirror\": true, \"shown\": %zu, \"told\": %zu, \"localUnits\": %zu, \"moving\": %zu, \"hero\": [%.1f, %.1f], \"cash\": %.0f, \"localTick\": %u}\n",
                     mirror->shown(), clients[0]->entities().size(), units, moving, at.x.toDouble(), at.z.toDouble(),
-                    Fixed::fromRaw(clients[0]->account().cash).toDouble(), unsigned(local->tick()));
+                    fromQ16(clients[0]->account().cash).toDouble(), unsigned(local->tick()));
         mirror.reset();
     }
     return ready == clients.size() ? 0 : 2;

@@ -1,9 +1,9 @@
 #pragma once
 // Native adapters for EXISTING graph owners. No duplicate A*/HPA*/flow
-// solver, no independent room topology, and no genre-specific commands.
+// solver, no independent room topology, and no game-specific commands.
 // Register only after authoritative gameplay/physics state is committed.
 #include "engine/buildings/BuildingGraphChanges.h"
-#include "engine/game/MapGrid.h"
+#include "engine/nav/MapGrid.h"
 #include "engine/data/Json.h"
 #include <algorithm>
 #include <cstdint>

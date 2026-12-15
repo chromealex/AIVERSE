@@ -39,9 +39,9 @@ namespace aiverse::bench {
 
 namespace range_detail {
 namespace lg = aiverse::lib::mechanics;
-inline Fixed fx(float v) { return Fixed::fromRaw(int64_t(std::llround(double(v) * double(Fixed::kOne)))); }
+inline Real fx(float v) { return fromQ16(int64_t(std::llround(double(v) * double(kQ16One)))); }
 inline Vec3 fx3(render::float3 v) { return {fx(v.x), fx(v.y), fx(v.z)}; }
-inline float fl(Fixed v) { return float(v.toDouble()); }
+inline float fl(Real v) { return float(v.toDouble()); }
 inline render::float3 fl3(Vec3 v) { return {fl(v.x), fl(v.y), fl(v.z)}; }
 inline render::mat4 basis(render::float3 x, render::float3 y, render::float3 z, render::float3 p) {
     render::mat4 m;
@@ -56,10 +56,10 @@ inline render::quat euler(render::float3 degrees) {
                               render::quat::axisAngle({0, 0, 1}, degrees.z * k));
 }
 
-struct TargetSpec { Vec3 base; Fixed width, height, thickness; uint32_t resetTicks; };
+struct TargetSpec { Vec3 base; Real width, height, thickness; uint32_t resetTicks; };
 struct RangeSpec {
     std::vector<TargetSpec> targets;
-    Vec3 stand{}; Fixed pickupRadius = Fixed::fromRatio(16, 10);
+    Vec3 stand{}; Real pickupRadius = Real::fromRatio(16, 10);
     Vec2 zoneMin{}, zoneMax{};
     int32_t magazine = 10, reserve = 60; uint32_t reloadTicks = 99, fireInterval = 10;
 };
@@ -76,7 +76,7 @@ public:
         for (const auto& t : spec_.targets) {
             lg::ReactiveTargetComponent c;
             c.base = t.base; c.width = t.width; c.height = t.height; c.thickness = t.thickness;
-            c.bullHeight = t.height * Fixed::fromRatio(45, 70);    // ring centre at the painted bull
+            c.bullHeight = t.height * Real::fromRatio(45, 70);    // ring centre at the painted bull
             c.ringWidth = t.width / 10;
             c.resetTicks = t.resetTicks;
             const Entity e = w.create();
@@ -84,7 +84,7 @@ public:
             ids.targets.push_back(e);
         }
         ids.shooter = w.create();
-        w.add<lg::RangeShooterInputComponent>(ids.shooter);
+        w.add<lg::RangeStationInputComponent>(ids.shooter);
         lg::StationItemComponent item;
         item.stand = spec_.stand; item.pickupRadius = spec_.pickupRadius; item.zoneMin = spec_.zoneMin; item.zoneMax = spec_.zoneMax;
         w.add<lg::StationItemComponent>(ids.shooter, item);
@@ -489,7 +489,7 @@ struct WalkRange {
         World& w = sim->world();
         while (accumulator >= 1.0 / 60.0) {
             accumulator -= 1.0 / 60.0;
-            auto* in = w.tryGet<lg::RangeShooterInputComponent>(ids.shooter);
+            auto* in = w.tryGet<lg::RangeStationInputComponent>(ids.shooter);
             const auto* session = w.resourceConst<lg::ReactiveRangeSession>();
             // Deterministic spread for the shot id this tick would take.
             const Vec2 s = lg::reactiveShotSpread(session->nextShotId, 0x6d757365756dull);
@@ -582,7 +582,7 @@ struct WalkRange {
     void present(render::float3 eye, render::float3 dir, float wallFraction, render::float3 wallNormal, int32_t ammoBefore) {
         using namespace range_detail;
         World& w = sim->world();
-        const auto& in = *w.tryGetConst<lg::RangeShooterInputComponent>(ids.shooter);
+        const auto& in = *w.tryGetConst<lg::RangeStationInputComponent>(ids.shooter);
         const bool nowHeld = w.tryGetConst<lg::StationItemComponent>(ids.shooter)->held;
         if (in.lastAction != lg::StationItemAction::None) {
             ++pickups;

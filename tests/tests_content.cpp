@@ -5,6 +5,7 @@
 #include "engine/view/game/MainCameraShake.h"
 #include "engine/i18n/GameLanguage.h"
 #include "engine/pack/PackWriter.h"
+#include "engine/pack/ProtectedKey.h"
 #include "engine/audio/Audio.h"
 #include "engine/audio/AudioMixer.h"
 #include "engine/audio/GameAudio.h"
@@ -533,6 +534,198 @@ public:
 };
 } // namespace
 
+TEST(pack_encrypted_round_trip) {
+    using namespace aiverse::pack;
+    Key key{};
+    for (size_t i = 0; i < key.size(); ++i) key[i] = uint8_t(i * 7 + 1);
+
+    PackWriter w;
+    std::string big(4000, '\0');
+    for (size_t i = 0; i < big.size(); ++i) big[i] = char('a' + (i % 7));   // compressible -> Zstd codec
+    CHECK(w.addData("rules.json", R"({"name":"secret"})"));                 // small -> Stored codec
+    CHECK(w.addData("data/big.txt", big));
+    CHECK(w.addData("data/copy.txt", big));                                 // duplicate -> shared blob
+    CHECK(w.addData("tiny.bin", std::string("\x01\x02\x03", 3)));
+
+    WriteOptions opt;
+    opt.encrypt = true;
+    opt.key = key;
+    std::string bytes, bytes2;
+    CHECK(w.writeToString(bytes, opt));
+    CHECK(w.writeToString(bytes2, opt));
+    CHECK(bytes == bytes2);                                                 // still reproducible
+
+    CHECK(bytes.find("secret") == std::string::npos);                      // plaintext not on disk
+    CHECK(bytes.find(big.substr(0, 64)) == std::string::npos);
+
+    // Correct key: every file reads back exactly.
+    auto p = Pack::open(memorySource(bytes), &key);
+    CHECK(p != nullptr);
+    if (!p) return;
+    CHECK(p->encrypted() && p->hasKey());
+    std::string out;
+    CHECK(p->read("rules.json", out, true) && out == R"({"name":"secret"})");
+    CHECK(p->read("data/big.txt", out, true) && out == big);
+    CHECK(p->read("data/copy.txt", out, true) && out == big);              // de-duplicated blob decodes
+    CHECK(p->read("tiny.bin", out, true) && out == std::string("\x01\x02\x03", 3));
+
+    // No key: the sealed table of contents does not open, so not even the file names are readable.
+    CHECK(bytes.find("rules.json") == std::string::npos && bytes.find("data/big.txt") == std::string::npos);
+    std::string why;
+    CHECK(Pack::open(memorySource(bytes), &why) == nullptr && why.find("key") != std::string::npos);
+
+    // Wrong key: the TOC seal rejects it before any file is touched.
+    Key bad = key;
+    bad[0] ^= 0xff;
+    CHECK(Pack::open(memorySource(bytes), &bad) == nullptr);
+
+    // A flipped byte in the sealed TOC (the end of the file) is caught by its MAC.
+    std::string badToc = bytes;
+    badToc[badToc.size() - 3] ^= 0x01;
+    CHECK(Pack::open(memorySource(badToc), &key) == nullptr);
+
+    // encryptToc = false (older protected packs): paths visible, data not; wrong key fails on read.
+    WriteOptions openToc = opt;
+    openToc.encryptToc = false;
+    std::string visible;
+    CHECK(w.writeToString(visible, openToc));
+    auto noKey = Pack::open(memorySource(visible));
+    CHECK(noKey && noKey->encrypted() && !noKey->hasKey());
+    CHECK(noKey && noKey->contains("rules.json"));
+    CHECK(noKey && !noKey->read("rules.json", out));
+    auto wrong = Pack::open(memorySource(visible), &bad);
+    CHECK(wrong && !wrong->read("rules.json", out));
+
+    // A flipped byte in the first blob's ciphertext is caught by the MAC on that entry.
+    std::string tampered = bytes;
+    tampered[kHeaderSize + 8] ^= 0x01;   // first blob is placed right after the 64-byte header
+    auto tp = Pack::open(memorySource(tampered), &key);
+    CHECK(tp && !tp->read("data/big.txt", out));
+}
+
+TEST(protected_key_scramble) {
+    using namespace aiverse::pack;
+    Key k{};
+    for (size_t i = 0; i < k.size(); ++i) k[i] = uint8_t(i * 13 + 5);
+    Key s = scrambleKey(k);
+    CHECK(s != k);                 // not stored as a usable constant
+    CHECK(scrambleKey(s) == k);    // symmetric: the runtime unscrambles with the same call
+    // An all-zero key still scrambles to the keystream (not zero), and back.
+    Key z{};
+    CHECK(scrambleKey(z) != z && scrambleKey(scrambleKey(z)) == z);
+    // Ordinary (unprotected) build: no key is compiled in, nothing is refused.
+    Key none{};
+    CHECK(!protectedBuildKey(none) && !isProtectedBuild() && !protectedAntiDebug());
+}
+
+TEST(protected_key_layout_and_binding) {
+    using namespace aiverse::pack;
+    // Stage 5: each build wraps the key with its own random layout (share + byte order).
+    Key k{};
+    for (size_t i = 0; i < k.size(); ++i) k[i] = uint8_t(i * 13 + 5);
+    KeyLayout a = randomKeyLayout(), b = randomKeyLayout();
+    CHECK(validKeyLayout(a) && validKeyLayout(b));
+    CHECK(a.share != b.share || a.perm != b.perm);                 // two builds, two layouts
+    Key wa = wrapBuildKey(k, a), wb = wrapBuildKey(k, b);
+    CHECK(wa != k && wb != k && wa != wb);                         // same key, different bytes in each binary
+    CHECK(unwrapBuildKey(wa, a) == k && unwrapBuildKey(wb, b) == k);
+    CHECK(unwrapBuildKey(wa, b) != k);                             // another build's layout does not open it
+    KeyLayout broken = a;
+    broken.perm[1] = broken.perm[0];                               // not a permutation
+    CHECK(!validKeyLayout(broken));
+    // Other compiled-in settings (key server URL) are masked with the layout: not readable, round trip.
+    std::string url = "https://keys.example.com/activate-with-a-long-path-over-32-bytes", masked = url;
+    maskWithLayout(reinterpret_cast<uint8_t*>(masked.data()), masked.size(), a);
+    CHECK(masked != url && masked.find("example") == std::string::npos);
+    maskWithLayout(reinterpret_cast<uint8_t*>(masked.data()), masked.size(), a);
+    CHECK(masked == url);
+
+    // Encrypted pack: TOC digest pins the exact content; unencrypted packs have none.
+    PackWriter w;
+    CHECK(w.addData("game.json", R"({"name":"bound"})"));
+    CHECK(w.addData("data/a.txt", std::string(3000, 'q')));
+    WriteOptions opt;
+    opt.encrypt = true;
+    opt.key = k;
+    std::string bytes, plain;
+    CHECK(w.writeToString(bytes, opt));
+    CHECK(w.writeToString(plain, WriteOptions{}));
+    auto p = Pack::open(memorySource(bytes), &k);
+    auto u = Pack::open(memorySource(plain));
+    CHECK(p && u);
+    if (!p || !u) return;
+    const std::array<uint8_t, 32> zero{};
+    CHECK(p->tocDigest() != zero && u->tocDigest() == zero);
+    auto again = Pack::open(memorySource(bytes), &k);              // same digest on every open
+    CHECK(again && again->tocDigest() == p->tocDigest());
+    PackWriter w2;
+    CHECK(w2.addData("game.json", R"({"name":"other"})"));
+    CHECK(w2.addData("data/a.txt", std::string(3000, 'q')));
+    std::string other;
+    CHECK(w2.writeToString(other, opt));
+    auto o = Pack::open(memorySource(other), &k);
+    CHECK(o && o->tocDigest() != p->tocDigest());                  // other content, other digest
+
+    // Ordinary build: acceptProtectedPack lets any pack through; reads still work with forced verify.
+    std::string why, out;
+    CHECK(acceptProtectedPack(*u, &why) && acceptProtectedPack(*p, &why));
+    p->setVerifyReads(true);
+    CHECK(p->read("game.json", out) && out == R"({"name":"bound"})");
+    CHECK(p->read("data/a.txt", out) && out == std::string(3000, 'q'));   // key stays usable across reads (masked)
+
+    // Buffer wipe helpers.
+    std::string secret = "plaintext";
+    wipeString(secret);
+    CHECK(secret == std::string(9, '\0'));                    // zeroed in place
+}
+
+TEST(protected_server_grant) {
+    using namespace aiverse::pack;
+    // Build side: resource key K, build secret S, build id, grant nonce.
+    Key k{}, secret{};
+    BuildId build{};
+    GrantNonce nonce{};
+    for (size_t i = 0; i < 32; ++i) { k[i] = uint8_t(i * 7 + 1); secret[i] = uint8_t(200 - i); }
+    for (size_t i = 0; i < 16; ++i) build[i] = uint8_t(i + 40);
+    for (size_t i = 0; i < 24; ++i) nonce[i] = uint8_t(i * 3);
+    ServerGrant grant{nonce, wrapServerKey(secret, build, nonce, k)};
+    CHECK(grant.wrapped != k);   // the server never holds K in the clear
+
+    // Device side: compiled secret + build + key check unwrap the grant.
+    ServerConfig cfg;
+    cfg.secret = secret; cfg.build = build; cfg.check = keyCheck(k);
+    Key out{};
+    std::string why;
+    CHECK(unlockGrant(cfg, grant, out, &why) && out == k);
+
+    // Wrong secret (another build's binary), tampered grant, other build id: rejected by the key check.
+    ServerConfig other = cfg;
+    other.secret[0] ^= 1;
+    CHECK(!unlockGrant(other, grant, out, &why) && !why.empty());
+    ServerGrant bad = grant;
+    bad.wrapped[5] ^= 0x80;
+    CHECK(!unlockGrant(cfg, bad, out, &why));
+    ServerConfig moved = cfg;
+    moved.build[0] ^= 1;
+    CHECK(!unlockGrant(moved, grant, out, &why));
+
+    // Wire format round trip and refusal of malformed / foreign answers.
+    ServerGrant parsed;
+    CHECK(parseGrant(grantJson(build, grant), build, parsed, &why));
+    CHECK(parsed.nonce == grant.nonce && parsed.wrapped == grant.wrapped);
+    CHECK(!parseGrant("{\"nonce\":\"zz\"}", build, parsed, &why));
+    CHECK(!parseGrant("{\"nonce\":\"00\",\"wrapped\":\"11\"}", build, parsed, &why));
+    BuildId foreign = build;
+    foreign[3] ^= 1;
+    CHECK(!parseGrant(grantJson(foreign, grant), build, parsed, &why));
+    // Hex helpers.
+    uint8_t two[2];
+    CHECK(fromHex("a0Ff", two, 2) && two[0] == 0xa0 && two[1] == 0xff && toHex(two, 2) == "a0ff");
+    CHECK(!fromHex("a0f", two, 2) && !fromHex("g0ff", two, 2));
+    // Ordinary build: no server mode compiled in.
+    CHECK(protectedServerConfig() == nullptr);
+}
+
 TEST(atlas_texture_library_is_transparent) {
     using namespace aiverse;
     pack::PackWriter w;
@@ -589,20 +782,20 @@ TEST(terrain_surface_height_and_slope) {
     game::MapGrid g;
     g.init(2, 2);
     g.corner = {0, 16, 32, 0, 16, 32, 0, 16, 32};     // plane rising 1 unit per cell along x
-    g.enableHeightfield(Fixed::fromInt(1));
-    CHECK(g.surfaceHeight(Fixed::fromInt(0), Fixed::fromInt(0)) == Fixed{});
-    CHECK(g.surfaceHeight(Fixed::fromRatio(1, 2), Fixed::fromRatio(3, 2)) == Fixed::fromRatio(1, 2));
-    CHECK(g.surfaceHeight(Fixed::fromRatio(5, 4), Fixed::fromInt(1)) == Fixed::fromRatio(5, 4));
-    CHECK(g.surfaceHeight(Fixed::fromInt(9), Fixed::fromInt(9)) == Fixed::fromInt(2));   // clamped to the map
-    CHECK(g.cellHeight(1, 0) == Fixed::fromRatio(3, 2));
+    g.enableHeightfield(Real::fromInt(1));
+    CHECK(g.surfaceHeight(Real::fromInt(0), Real::fromInt(0)) == Real{});
+    CHECK(g.surfaceHeight(Real::fromRatio(1, 2), Real::fromRatio(3, 2)) == Real::fromRatio(1, 2));
+    CHECK(g.surfaceHeight(Real::fromRatio(5, 4), Real::fromInt(1)) == Real::fromRatio(5, 4));
+    CHECK(g.surfaceHeight(Real::fromInt(9), Real::fromInt(9)) == Real::fromInt(2));   // clamped to the map
+    CHECK(g.cellHeight(1, 0) == Real::fromRatio(3, 2));
     CHECK(g.slope[0] == 256 && g.slope[1] == 256);       // rise 1 per cell, 1/256 units
     CHECK(g.level[1] == 1 && g.level[0] == 0);           // cliff level = floor(h / levelHeight)
-    Vec3 gr = g.gradient(Fixed::fromRatio(1, 2), Fixed::fromRatio(1, 2));
-    CHECK(gr.x == Fixed::fromInt(1) && gr.z == Fixed{});
+    Vec3 gr = g.gradient(Real::fromRatio(1, 2), Real::fromRatio(1, 2));
+    CHECK(gr.x == Real::fromInt(1) && gr.z == Real{});
     // bilinear inside a twisted cell
     g.corner = {0, 16, 0, 16, 0, 16, 0, 16, 0};
-    g.enableHeightfield(Fixed::fromInt(1));
-    CHECK(g.surfaceHeight(Fixed::fromRatio(1, 2), Fixed::fromRatio(1, 2)) == Fixed::fromRatio(1, 2));
+    g.enableHeightfield(Real::fromInt(1));
+    CHECK(g.surfaceHeight(Real::fromRatio(1, 2), Real::fromRatio(1, 2)) == Real::fromRatio(1, 2));
     CHECK(g.slope[0] >= 256);                            // steep edges count even without a gradient
 }
 
@@ -647,14 +840,14 @@ TEST(terrain_line_of_sight_behind_ridge) {
     auto sim = makeSimJson(rules, hfMap(32, 8, f, R"(,"entities":[{"type":"scout","owner":1,"pos":[5.5,4.5]},{"type":"scout","owner":2,"pos":[30.5,4.5]}])"));
     run(*sim, 1);
     auto& gs = mod(*sim).state(*sim);
-    auto vis = [&](int x) { return gs.vision[1][size_t(gs.grid.index(x, 4))] == 2; };
+    auto vis = [&](int x) { return game::sideOf<game::SideVision>(sim->world(), 1).cells[size_t(gs.grid.index(x, 4))] == 2; };
     CHECK(vis(6) && vis(10) && vis(12));                  // up to the crest
     CHECK(!vis(16) && !vis(17));                          // behind the ridge: hidden
     // the same map as plain cliff levels sees everything in range
     std::string flatRules = R"({"types": {"scout": {"move": {"speed": 2}, "sight": 14}}})";
     auto sim2 = makeSimJson(flatRules, hfMap(32, 8, f, R"(,"entities":[{"type":"scout","owner":1,"pos":[5.5,4.5]},{"type":"scout","owner":2,"pos":[30.5,4.5]}])"));
     run(*sim2, 1);
-    CHECK(mod(*sim2).state(*sim2).vision[1][size_t(gs.grid.index(17, 4))] == 2);
+    CHECK(game::sideOf<game::SideVision>(sim2->world(), 1).cells[size_t(gs.grid.index(17, 4))] == 2);
     CHECK(!mod(*sim2).state(*sim2).grid.hf);
 }
 
@@ -752,6 +945,23 @@ TEST(pack_split_budgets) {
     total.totalBudget = 100000;                                  // whole content over the limit
     PackWriter w3 = splitInputs();
     CHECK(!w3.writeSplit(base, chunks, WriteOptions{}, total, nullptr, nullptr, &err) && err.find("whole content") != std::string::npos);
+}
+
+// A file source over 2 GiB reports its full size and reads past 2 GiB (Windows long is 32-bit).
+TEST(pack_file_source_over_2gib) {
+    tfs::path p = testDir("pack_large") / "big.bin";
+    { std::ofstream f(p, std::ios::binary); }
+    const uint64_t size = (uint64_t(1) << 31) + 4096;
+    std::error_code ec;
+    tfs::resize_file(p, size, ec);   // extends without writing data (sparse on most file systems)
+    if (ec) { std::printf("  (skipped: cannot create a %llu-byte file)\n", (unsigned long long)size); return; }
+    {
+        auto src = aiverse::pack::openFileSource(p.string());
+        CHECK(src && src->size() == size);
+        uint8_t buf[16] = {1};
+        CHECK(src && src->read(size - sizeof buf, buf, sizeof buf) && buf[0] == 0);
+    }
+    tfs::remove_all(p.parent_path(), ec);
 }
 
 TEST(pack_chunk_manager_sources_cache_and_tampering) {
@@ -1324,8 +1534,8 @@ TEST(fx_chain_jump_retains_both_endpoints_after_tick_and_expires) {
     CHECK(bridge.warnings().empty());
     sim->addSystem("test.chain.presentation", [](Simulation& s) {
         SimEvent jump{game::kEvChainJump};
-        jump.pos = {Fixed::fromInt(8), {}, Fixed::fromInt(7)};
-        jump.chain = std::make_shared<ChainJumpPresentation>(ChainJumpPresentation{{Fixed::fromInt(2), {}, Fixed::fromInt(3)}, -1});
+        jump.pos = {Real::fromInt(8), {}, Real::fromInt(7)};
+        jump.chain = std::make_shared<ChainJumpPresentation>(ChainJumpPresentation{{Real::fromInt(2), {}, Real::fromInt(3)}, -1});
         s.emit(jump);
     });
     bridge.attach(*sim, 0);
@@ -1484,30 +1694,30 @@ TEST(fx_projectile_homing_arc_collide) {
     {   // homing rocket: damage arrives after the flight, not at once
         auto sim = fxSim(kFxRules, dummy(13, 10));
         Entity mage = findType(*sim, "mage", 1);
-        castAbility(*sim, mage, 0, unitAt(*sim, Fixed::fromInt(13), Fixed::fromInt(10)), {});
+        castAbility(*sim, mage, 0, unitAt(*sim, Real::fromInt(13), Real::fromInt(10)), {});
         bool launched = false;
         for (int i = 0; i < 12; ++i) { sim->step(); for (auto& ev : sim->events()) if (ev.type == game::kEvProjectileLaunch) launched = true; }
         CHECK(launched);
-        CHECK(hpAt(*sim, 13, 10) == Fixed::fromInt(1000));
+        CHECK(hpAt(*sim, 13, 10) == Real::fromInt(1000));
         run(*sim, 2.5);
-        CHECK(hpAt(*sim, 13, 10) == Fixed::fromInt(960));
+        CHECK(hpAt(*sim, 13, 10) == Real::fromInt(960));
     }
     {   // ballistic mortar: splash with falloff around the impact point
         auto sim = fxSim(kFxRules, dummy(12, 10) + dummy(13.5, 10));
         castAbility(*sim, findType(*sim, "mage", 1), 1, kNullEntity, P(12, 10));
         bool high = false;
-        for (int i = 0; i < 40; ++i) { sim->step(); sim->world().each<game::Projectile, Transform>([&](Entity, game::Projectile&, Transform& t) { if (t.pos.y > Fixed::fromInt(1)) high = true; }); }
+        for (int i = 0; i < 40; ++i) { sim->step(); sim->world().each<game::Projectile, Transform>([&](Entity, game::Projectile&, Transform& t) { if (t.pos.y > Real::fromInt(1)) high = true; }); }
         CHECK(high);                                                      // it flew an arc
-        CHECK(hpAt(*sim, 12, 10) == Fixed::fromInt(970));
-        Fixed far = sim->world().get<game::Unit>(unitAt(*sim, Fixed::fromRatio(27, 2), Fixed::fromInt(10))).hp;
-        CHECK(far > Fixed::fromInt(970) && far < Fixed::fromInt(1000));   // less at the edge
+        CHECK(hpAt(*sim, 12, 10) == Real::fromInt(970));
+        Real far = sim->world().get<game::Unit>(unitAt(*sim, Real::fromRatio(27, 2), Real::fromInt(10))).hp;
+        CHECK(far > Real::fromInt(970) && far < Real::fromInt(1000));   // less at the edge
     }
     {   // colliding lance hits the first enemy on its way
         auto sim = fxSim(kFxRules, dummy(9, 10) + dummy(12, 10));
         castAbility(*sim, findType(*sim, "mage", 1), 2, kNullEntity, P(15, 10));
         run(*sim, 2);
-        CHECK(hpAt(*sim, 9, 10) == Fixed::fromInt(975));
-        CHECK(hpAt(*sim, 12, 10) == Fixed::fromInt(1000));
+        CHECK(hpAt(*sim, 9, 10) == Real::fromInt(975));
+        CHECK(hpAt(*sim, 12, 10) == Real::fromInt(1000));
     }
 }
 
@@ -1517,51 +1727,51 @@ TEST(fx_delayed_area_channel_chain_cone_windup) {
         castAbility(*sim, findType(*sim, "mage", 1), 3, kNullEntity, P(15, 10));
         bool marker = false;
         for (int i = 0; i < 30; ++i) { sim->step(); for (auto& ev : sim->events()) if (ev.type == game::kEvAreaStart) marker = true; }
-        CHECK(marker && hpAt(*sim, 15, 10) == Fixed::fromInt(1000));
+        CHECK(marker && hpAt(*sim, 15, 10) == Real::fromInt(1000));
         run(*sim, 1.2);
-        CHECK(hpAt(*sim, 15, 10) == Fixed::fromInt(940));
+        CHECK(hpAt(*sim, 15, 10) == Real::fromInt(940));
         CHECK(sim->world().count<game::Area>() == 0);
     }
     {   // channel: ticks while channelling; a stun interrupts it
         auto sim = fxSim(kFxRules, dummy(9, 10));
         Entity mage = findType(*sim, "mage", 1);
-        castAbility(*sim, mage, 4, unitAt(*sim, Fixed::fromInt(9), Fixed::fromInt(10)), {});
+        castAbility(*sim, mage, 4, unitAt(*sim, Real::fromInt(9), Real::fromInt(10)), {});
         run(*sim, 3.5);
-        Fixed full = Fixed::fromInt(1000) - hpAt(*sim, 9, 10);
-        CHECK(full >= Fixed::fromInt(60) && full <= Fixed::fromInt(70));
+        Real full = Real::fromInt(1000) - hpAt(*sim, 9, 10);
+        CHECK(full >= Real::fromInt(60) && full <= Real::fromInt(70));
         auto sim2 = fxSim(kFxRules, dummy(9, 10));
         Entity m2 = findType(*sim2, "mage", 1);
-        castAbility(*sim2, m2, 4, unitAt(*sim2, Fixed::fromInt(9), Fixed::fromInt(10)), {});
+        castAbility(*sim2, m2, 4, unitAt(*sim2, Real::fromInt(9), Real::fromInt(10)), {});
         run(*sim2, 1.1);
         sim2->world().get<game::Buffs>(m2).stunUntil = sim2->tick() + 10;
         run(*sim2, 2.5);
-        Fixed cut = Fixed::fromInt(1000) - hpAt(*sim2, 9, 10);
-        CHECK(cut > Fixed{} && cut <= Fixed::fromInt(30));
+        Real cut = Real::fromInt(1000) - hpAt(*sim2, 9, 10);
+        CHECK(cut > Real{} && cut <= Real::fromInt(30));
     }
     {   // chain lightning: 80, 40, 20, 10 and nothing beyond the jump radius
         auto sim = fxSim(kFxRules, dummy(9, 10) + dummy(11, 10) + dummy(13, 10) + dummy(15, 10) + dummy(25, 10));
-        castAbility(*sim, findType(*sim, "mage", 1), 5, unitAt(*sim, Fixed::fromInt(9), Fixed::fromInt(10)), {});
+        castAbility(*sim, findType(*sim, "mage", 1), 5, unitAt(*sim, Real::fromInt(9), Real::fromInt(10)), {});
         run(*sim, 0.5);
-        CHECK(hpAt(*sim, 9, 10) == Fixed::fromInt(920) && hpAt(*sim, 11, 10) == Fixed::fromInt(960));
-        CHECK(hpAt(*sim, 13, 10) == Fixed::fromInt(980) && hpAt(*sim, 15, 10) == Fixed::fromInt(990));
-        CHECK(hpAt(*sim, 25, 10) == Fixed::fromInt(1000));
+        CHECK(hpAt(*sim, 9, 10) == Real::fromInt(920) && hpAt(*sim, 11, 10) == Real::fromInt(960));
+        CHECK(hpAt(*sim, 13, 10) == Real::fromInt(980) && hpAt(*sim, 15, 10) == Real::fromInt(990));
+        CHECK(hpAt(*sim, 25, 10) == Real::fromInt(1000));
     }
     {   // cone: in front only
         auto sim = fxSim(kFxRules, dummy(8, 10) + dummy(8, 13) + dummy(2, 10));
         castAbility(*sim, findType(*sim, "mage", 1), 6, kNullEntity, P(10, 10));
         run(*sim, 0.5);
-        CHECK(hpAt(*sim, 8, 10) == Fixed::fromInt(980));
-        CHECK(hpAt(*sim, 8, 13) == Fixed::fromInt(1000) && hpAt(*sim, 2, 10) == Fixed::fromInt(1000));
+        CHECK(hpAt(*sim, 8, 10) == Real::fromInt(980));
+        CHECK(hpAt(*sim, 8, 13) == Real::fromInt(1000) && hpAt(*sim, 2, 10) == Real::fromInt(1000));
     }
     {   // windup: nothing before the cast time, then the hit; backswing keeps the caster busy
         auto sim = fxSim(kFxRules, dummy(9, 10));
         Entity mage = findType(*sim, "mage", 1);
-        castAbility(*sim, mage, 7, unitAt(*sim, Fixed::fromInt(9), Fixed::fromInt(10)), {});
+        castAbility(*sim, mage, 7, unitAt(*sim, Real::fromInt(9), Real::fromInt(10)), {});
         bool windup = false;
         for (int i = 0; i < 12; ++i) { sim->step(); for (auto& ev : sim->events()) if (ev.type == game::kEvCastStart) windup = true; }
-        CHECK(windup && hpAt(*sim, 9, 10) == Fixed::fromInt(1000));
+        CHECK(windup && hpAt(*sim, 9, 10) == Real::fromInt(1000));
         run(*sim, 0.8);
-        CHECK(hpAt(*sim, 9, 10) == Fixed::fromInt(950));
+        CHECK(hpAt(*sim, 9, 10) == Real::fromInt(950));
         CHECK(sim->world().get<game::AbilityState>(mage).busyUntil > sim->tick());
     }
 }
@@ -1571,31 +1781,31 @@ TEST(fx_statuses_dot_hot_mods_flags) {
     auto sim = fx2(dummy(10, 10) + dummy(20, 10, 1) + dummy(30, 5, 1));
     World& w = sim->world();
     auto& m = mod(*sim);
-    Entity foe = unitAt(*sim, Fixed::fromInt(10), Fixed::fromInt(10)), mine = unitAt(*sim, Fixed::fromInt(20), Fixed::fromInt(10));
+    Entity foe = unitAt(*sim, Real::fromInt(10), Real::fromInt(10)), mine = unitAt(*sim, Real::fromInt(20), Real::fromInt(10));
     for (int k = 0; k < 4; ++k) { cast(*sim, 1, "poison", P(10, 10)); sim->step(); }
     run(*sim, 0.2);
     auto& st = w.get<game::Statuses>(foe).list;
     CHECK(st.size() == 1 && st[0].stacks == 3);                           // stacks capped at 3
     run(*sim, 2.05);
-    CHECK(w.get<game::Unit>(foe).hp == Fixed::fromInt(970));              // 2 ticks x 15
-    w.get<game::Unit>(mine).hp = Fixed::fromInt(500);
+    CHECK(w.get<game::Unit>(foe).hp == Real::fromInt(970));              // 2 ticks x 15
+    w.get<game::Unit>(mine).hp = Real::fromInt(500);
     cast(*sim, 1, "regen", P(20, 10));
     run(*sim, 3.5);
-    CHECK(w.get<game::Unit>(mine).hp == Fixed::fromInt(530));             // HoT 3 x 10
+    CHECK(w.get<game::Unit>(mine).hp == Real::fromInt(530));             // HoT 3 x 10
     cast(*sim, 1, "frost", P(10, 10));
     run(*sim, 0.2);
-    CHECK(m.stat(*sim, foe, game::Stat::Speed) == Fixed::fromInt(1));     // slowed by half
+    CHECK(m.stat(*sim, foe, game::Stat::Speed) == Real::fromInt(1));     // slowed by half
     cast(*sim, 2, "root", P(20, 10));
     run(*sim, 0.2);
     Vec3 before = w.get<Transform>(mine).pos;
     Command mv; mv.player = 1; mv.type = game::kCmdMove; mv.units = {mine}; mv.point = P(25, 10);
     sim->submit(mv);
     run(*sim, 1);
-    CHECK((w.get<Transform>(mine).pos - before).xz().length() < Fixed::fromRatio(1, 10));  // rooted
+    CHECK((w.get<Transform>(mine).pos - before).xz().length() < Real::fromRatio(1, 10));  // rooted
     run(*sim, 3);
-    CHECK(w.get<Transform>(mine).pos.x > before.x + Fixed::fromInt(2));   // free again
+    CHECK(w.get<Transform>(mine).pos.x > before.x + Real::fromInt(2));   // free again
     // dispel only what enemies cast: the own shield stays, the enemy frost goes
-    Entity far = unitAt(*sim, Fixed::fromInt(30), Fixed::fromInt(5));
+    Entity far = unitAt(*sim, Real::fromInt(30), Real::fromInt(5));
     cast(*sim, 1, "shield", P(30, 5));
     cast(*sim, 2, "frost", P(30, 5));
     run(*sim, 0.3);
@@ -1604,15 +1814,15 @@ TEST(fx_statuses_dot_hot_mods_flags) {
     run(*sim, 0.3);
     CHECK(w.get<game::Statuses>(far).list.size() == 1 && m.rules().statuses[w.get<game::Statuses>(far).list[0].def].id == "shielded");
     // the shield absorbs 50 damage, then breaks
-    m.dealDamage(*sim, far, Fixed::fromInt(30), 0, kNullEntity, 2);
-    CHECK(w.get<game::Unit>(far).hp == Fixed::fromInt(1000));
-    m.dealDamage(*sim, far, Fixed::fromInt(30), 0, kNullEntity, 2);
-    CHECK(w.get<game::Unit>(far).hp == Fixed::fromInt(990));
+    m.dealDamage(*sim, far, Real::fromInt(30), 0, kNullEntity, 2);
+    CHECK(w.get<game::Unit>(far).hp == Real::fromInt(1000));
+    m.dealDamage(*sim, far, Real::fromInt(30), 0, kNullEntity, 2);
+    CHECK(w.get<game::Unit>(far).hp == Real::fromInt(990));
     // invulnerable
     cast(*sim, 1, "stone", P(30, 5));
     run(*sim, 0.2);
-    m.dealDamage(*sim, far, Fixed::fromInt(100), 0, kNullEntity, 2);
-    CHECK(w.get<game::Unit>(far).hp == Fixed::fromInt(990));
+    m.dealDamage(*sim, far, Real::fromInt(100), 0, kNullEntity, 2);
+    CHECK(w.get<game::Unit>(far).hp == Real::fromInt(990));
 }
 
 TEST(fx_silence_disarm_invisibility_lifesteal_onhit) {
@@ -1620,7 +1830,7 @@ TEST(fx_silence_disarm_invisibility_lifesteal_onhit) {
     World& w = sim->world();
     auto& m = mod(*sim);
     Entity hero = findType(*sim, "hero", 1);
-    Entity archer = unitAt(*sim, Fixed::fromInt(10), Fixed::fromInt(10));
+    Entity archer = unitAt(*sim, Real::fromInt(10), Real::fromInt(10));
     cast(*sim, 2, "silence", P(6, 10));
     run(*sim, 0.2);
     CHECK(!m.canCast(*sim, hero, 0));
@@ -1641,16 +1851,16 @@ TEST(fx_silence_disarm_invisibility_lifesteal_onhit) {
     CHECK(!shot);
     // cloak: an enemy archer next to it doesn't see it as a target
     Entity mine = findType(*sim, "archer", 1);
-    Entity sneaky = unitAt(*sim, Fixed::fromInt(34), Fixed::fromInt(10));
+    Entity sneaky = unitAt(*sim, Real::fromInt(34), Real::fromInt(10));
     (void)sneaky;
     cast(*sim, 1, "cloak", P(30, 10));
     run(*sim, 0.3);
     w.get<game::Combat>(mine).target = kNullEntity;
     // vampiric archer heals from its hits
-    w.get<game::Unit>(mine).hp = Fixed::fromInt(200);
+    w.get<game::Unit>(mine).hp = Real::fromInt(200);
     cast(*sim, 1, "vamp", P(30, 10));
     run(*sim, 3);
-    CHECK(w.get<game::Unit>(mine).hp > Fixed::fromInt(200));
+    CHECK(w.get<game::Unit>(mine).hp > Real::fromInt(200));
     // invisible units can't be acquired by enemies
     Entity foeArcher = archer;
     w.get<Transform>(foeArcher).pos = P(27, 10);
@@ -1662,30 +1872,30 @@ TEST(fx_knockback_summon_teleport_resource_burn_reveal) {
     auto sim = fx2(dummy(10, 10) + dummy(12, 10) + dummy(35, 15, 1) + dummy(36, 15, 1));
     World& w = sim->world();
     auto& m = mod(*sim);
-    Entity a = unitAt(*sim, Fixed::fromInt(12), Fixed::fromInt(10));
+    Entity a = unitAt(*sim, Real::fromInt(12), Real::fromInt(10));
     cast(*sim, 1, "stomp", P(10, 10));
     run(*sim, 0.2);
-    CHECK(w.get<Transform>(a).pos.x > Fixed::fromInt(14));                   // pushed away
+    CHECK(w.get<Transform>(a).pos.x > Real::fromInt(14));                   // pushed away
     cast(*sim, 1, "pull", P(5, 10));
     run(*sim, 0.2);
-    CHECK(w.get<Transform>(a).pos.x < Fixed::fromInt(13));                   // pulled in
+    CHECK(w.get<Transform>(a).pos.x < Real::fromInt(13));                   // pulled in
     for (int k = 0; k < 3; ++k) { cast(*sim, 1, "wolves", P(20, 5)); run(*sim, 0.2); }
     CHECK(countType(*sim, "wolf", 1) == 3);                                  // summon limit
     cast(*sim, 1, "recall", P(20, 18));
     run(*sim, 0.2);
-    CHECK(dist2DTest(w.get<Transform>(unitAt(*sim, Fixed::fromInt(20), Fixed::fromInt(18))).pos, P(20, 18)) < Fixed::fromInt(2));
-    CHECK(w.get<Owner>(unitAt(*sim, Fixed::fromInt(35), Fixed::fromInt(15))).player != 1 || dist2DTest(w.get<Transform>(unitAt(*sim, Fixed::fromInt(35), Fixed::fromInt(15))).pos, P(35, 15)) > Fixed::fromInt(3));
-    Fixed g1 = stockOf(*sim, 1, "gold"), g2 = stockOf(*sim, 2, "gold");
+    CHECK(dist2DTest(w.get<Transform>(unitAt(*sim, Real::fromInt(20), Real::fromInt(18))).pos, P(20, 18)) < Real::fromInt(2));
+    CHECK(w.get<Owner>(unitAt(*sim, Real::fromInt(35), Real::fromInt(15))).player != 1 || dist2DTest(w.get<Transform>(unitAt(*sim, Real::fromInt(35), Real::fromInt(15))).pos, P(35, 15)) > Real::fromInt(3));
+    Real g1 = stockOf(*sim, 1, "gold"), g2 = stockOf(*sim, 2, "gold");
     cast(*sim, 1, "tithe", P(1, 1));
     run(*sim, 0.2);
     cast(*sim, 1, "rob", P(1, 1));
     run(*sim, 0.2);
-    CHECK(stockOf(*sim, 1, "gold") == g1 + Fixed::fromInt(90) && stockOf(*sim, 2, "gold") == g2 - Fixed::fromInt(40));
-    Entity foe = unitAt(*sim, Fixed::fromInt(10), Fixed::fromInt(10));
-    Fixed hp = w.get<game::Unit>(foe).hp;
+    CHECK(stockOf(*sim, 1, "gold") == g1 + Real::fromInt(90) && stockOf(*sim, 2, "gold") == g2 - Real::fromInt(40));
+    Entity foe = unitAt(*sim, Real::fromInt(10), Real::fromInt(10));
+    Real hp = w.get<game::Unit>(foe).hp;
     cast(*sim, 1, "burn", w.get<Transform>(foe).pos);
     run(*sim, 0.2);
-    CHECK(w.get<game::Unit>(foe).energy < Fixed::fromInt(50) && w.get<game::Unit>(foe).hp < hp - Fixed::fromInt(50));
+    CHECK(w.get<game::Unit>(foe).energy < Real::fromInt(50) && w.get<game::Unit>(foe).hp < hp - Real::fromInt(50));
     CHECK(!m.isVisible(*sim, 1, P(5, 3)));
     cast(*sim, 1, "flare", P(5, 3));
     run(*sim, 0.5);
@@ -1698,9 +1908,9 @@ TEST(fx_unit_ability_charges_levels_requires_smart) {
     auto sim = fx2(dummy(6, 10, 1, "hero") + dummy(9, 10) + dummy(7, 13, 1) + dummy(3, 3, 1, "school"));
     World& w = sim->world();
     auto& m = mod(*sim);
-    Entity hero = findType(*sim, "hero", 1), foe = unitAt(*sim, Fixed::fromInt(9), Fixed::fromInt(10));
+    Entity hero = findType(*sim, "hero", 1), foe = unitAt(*sim, Real::fromInt(9), Real::fromInt(10));
     for (int k = 0; k < 3; ++k) { castAbility(*sim, hero, 0, foe, {}); run(*sim, 0.3); }
-    CHECK(w.get<game::Unit>(foe).hp == Fixed::fromInt(980));               // two charges, the third cast fails
+    CHECK(w.get<game::Unit>(foe).hp == Real::fromInt(980));               // two charges, the third cast fails
     CHECK(!m.canCast(*sim, hero, 1));                                     // needs the tech
     Command r; r.player = 1; r.type = game::kCmdResearch; r.units = {findType(*sim, "school", 1)}; r.param = m.rules().findTech("lore");
     sim->submit(r);
@@ -1710,15 +1920,15 @@ TEST(fx_unit_ability_charges_levels_requires_smart) {
     run(*sim, 6.5);
     castAbility(*sim, hero, 0, foe, {});
     run(*sim, 0.3);
-    CHECK(w.get<game::Unit>(foe).hp == Fixed::fromInt(950));
+    CHECK(w.get<game::Unit>(foe).hp == Real::fromInt(950));
     // smart autocast heals the most wounded ally
-    Entity hurt = unitAt(*sim, Fixed::fromInt(7), Fixed::fromInt(13));
-    w.get<game::Unit>(hurt).hp = Fixed::fromInt(300);
+    Entity hurt = unitAt(*sim, Real::fromInt(7), Real::fromInt(13));
+    w.get<game::Unit>(hurt).hp = Real::fromInt(300);
     run(*sim, 1);
-    CHECK(w.get<game::Unit>(hurt).hp == Fixed::fromInt(400));
+    CHECK(w.get<game::Unit>(hurt).hp == Real::fromInt(400));
     // energy regen stat from a status
-    Fixed e0 = w.get<game::Unit>(hurt).energy;
+    Real e0 = w.get<game::Unit>(hurt).energy;
     cast(*sim, 1, "focus", w.get<Transform>(hurt).pos);
     run(*sim, 2);
-    CHECK(w.get<game::Unit>(hurt).energy >= e0 + Fixed::fromInt(5));
+    CHECK(w.get<game::Unit>(hurt).energy >= e0 + Real::fromInt(5));
 }

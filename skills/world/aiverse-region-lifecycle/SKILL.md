@@ -9,11 +9,11 @@ Use this skill when modifying or consuming real-world ECS regional ownership, st
 
 ## Locate the current APIs
 
-- `engine/world/RegionEntityLedger.h` — persistent stable IDs, owner Cells, durable tombstones, group transfers, `liveIds()`, revision-indexed `since()` and bounded `pageSince()`.
-- `engine/world/RegionEcsBridge.h` — `RegionStableIdentity`, binding and crossing detection through a canonical `RegionPositionReader`; do not synthesize redundant `Transform` for existing character or vehicle positions.
-- `engine/world/VehicleRegionTransfer.h` — complete existing `VehicleDrive` + seat/driver/passenger group validation and atomic mixed-origin owner transitions.
-- `engine/world/RegionColdStore.h` and `RegionLifecycleRuntime.h` — opt-in component dormancy and gameplay-owned hot/cold activation; **not automatically safe for all live gameplay component owners**.
-- `engine/world/RegionMoveRequests.h` — bounded persisted staging queue. `ActorHost::requestRegionMoveByStableId` is a **trusted** C++ gameplay API, not a client permission check.
+- `engine/mechanics/world/RegionEntityLedger.h` — persistent stable IDs, owner Cells, durable tombstones, group transfers, `liveIds()`, revision-indexed `since()` and bounded `pageSince()`.
+- `engine/mechanics/world/RegionEcsBridge.h` — `RegionStableIdentity`, binding and crossing detection through a canonical `RegionPositionReader`; do not synthesize redundant `Transform` for existing character or vehicle positions.
+- `engine/mechanics/world/VehicleRegionTransfer.h` — complete existing `VehicleDrive` + seat/driver/passenger group validation and atomic mixed-origin owner transitions.
+- `engine/mechanics/world/RegionColdStore.h` and `RegionLifecycleRuntime.h` — opt-in component dormancy and gameplay-owned hot/cold activation; **not automatically safe for all live gameplay component owners**.
+- `engine/mechanics/world/RegionMoveRequests.h` — bounded persisted staging queue. `ActorHost::requestRegionMoveByStableId` is a **trusted** C++ gameplay API, not a client permission check.
 - `engine/actor/ActorRegionOwnership.cpp`, `ActorRegionAdmission.cpp`, `ActorStreaming.cpp` — actual world-space host opt-in via `rules.regionOwnership={}`. Existing CharacterBody/Vehicle component data remains canonical.
 - `docs/region-entity-ledger.md`, `docs/open-world-framework.md` and the stage-specific handoffs under `docs/agent-handoffs/open-world-stage*.md`.
 
@@ -70,7 +70,7 @@ const bool caughtUp = cursor.consume(*ledger, 128,
 
 ## W1.15 dirty lifecycle observations
 
-Use `engine/world/RegionDirtyQueue.h` for deterministic, bounded,
+Use `engine/mechanics/world/RegionDirtyQueue.h` for deterministic, bounded,
 coalesced, persisted `Spawn`/`Move`/`Retire` notifications.
 Participating authoritative owners call:
 
@@ -93,7 +93,7 @@ for the pre-tick `requestRegionMoveByStableId` admission boundary.
 
 `region_dirty_queue_test` and `actor_region_lifecycle_test` contain
 authored regression assertions for the API but have not been executed
-on the required Mac/KINGSTON checkout.
+on the required Mac/BUILD_VOLUME checkout.
 
 ## W1.16 report only real cell crossings
 
@@ -127,7 +127,7 @@ Keep the old full tracked-pool reconciliation until every
 direct field writer has been covered and tests demonstrate
 save/replay/COW parity. The extended
 `actor_region_lifecycle_test` source checks boundary-only
-coalescing and rollback; **it has not run on Mac/KINGSTON**.
+coalescing and rollback; **it has not run on Mac/BUILD_VOLUME**.
 
 ## W1.17 complete grouped dirty mark preflight
 
@@ -190,7 +190,7 @@ byte layout remains identical. The
 to guard this contract.
 
 A hosted runner is not the owner's writable
-`/Volumes/KINGSTON` Mac installation. Real acceptance must
+`$BUILD_VOLUME` Mac installation. Real acceptance must
 also reconcile current main, run the merged-tree quick suite
 and record exact platform and build SHAs.
 
@@ -204,7 +204,7 @@ Relevant source targets include `region_entity_ledger_test`,
 but not executed** during W1 stages 01–14 from this environment.
 
 Compile and run on the owner's macOS worktree with build outputs on
-`/Volumes/KINGSTON/AIVERSE-builds/...`, then the merged-tree
+`$BUILD_VOLUME/AIVERSE-builds/...`, then the merged-tree
 `./run-tests.sh --quick` before proposing merge into main.
 Report exact test results, failures, branch/commit and limitations.
 Every completed stage requires its own handoff document with changed
@@ -217,13 +217,13 @@ Use World::trackComponentChanges<T>(), notifyComponentChange<T>(entity), peekCom
 
 RegionEntityLedger::Transaction is an exclusive sparse undo transaction: use its mutation methods and commit only after validation. No observers, snapshots or archive while active. COW detachment can still copy the resource. RegionDirtyQueue is persistent and coalesced, not a WAL. Restore hooks invalidate transient actor journals and seat cache.
 
-Read engine/world/RegionOwnershipDiagnostics.h via World::resourceConst<RegionOwnershipDiagnostics>() for last successful reconciliation. Experimental stream manifest flags regionDirtyOnlyLoot, regionDirtyOnlySolo and regionDirtyOnlyVehicles default off; configuration and native acceptance are unverified. Vehicle mode still scans canonical groups; do not claim scan-free transport. strictRegionJournalAudit is a development coverage check, not proof of all writers. Keep full scan default. See stage20 handoffs for limitations. No W1.20 native tests have been run.
+Read engine/mechanics/world/RegionOwnershipDiagnostics.h via World::resourceConst<RegionOwnershipDiagnostics>() for last successful reconciliation. Experimental stream manifest flags regionDirtyOnlyLoot, regionDirtyOnlySolo and regionDirtyOnlyVehicles default off; configuration and native acceptance are unverified. Vehicle mode still scans canonical groups; do not claim scan-free transport. strictRegionJournalAudit is a development coverage check, not proof of all writers. Keep full scan default. See stage20 handoffs for limitations. No W1.20 native tests have been run.
 
 MCP: call `region_ownership_diagnostics {}` in a running editor play session. It returns `available:false` when no live resource exists; it never fabricates headless metrics or mutates simulation. Native MCP build not yet verified.
 
 ## W1.28 — authoritative decision LOD (source implementation)
 
-Use `engine/world/SimulationLod.h` for a genre-independent, deterministic
+Use `engine/mechanics/world/SimulationLod.h` for a genre-independent, deterministic
 decision cadence. The opt-in root rules block is:
 
 ```json
@@ -446,7 +446,7 @@ World-space actor maps opt in through the rules block (`regionOwnership` alone k
 {"regionOwnership":{"residency":{"radius":2,"maxTransitionsPerTick":4}}}
 ```
 
-- One parser for host, MCP and Studio: `engine/world/RegionResidencyConfig.h`. MCP:
+- One parser for host, MCP and Studio: `engine/mechanics/world/RegionResidencyConfig.h`. MCP:
   `world_region_residency_get`, `world_region_residency_validate {config}`,
   `world_region_residency_set {config,expected}` (config `{enabled,radius,maxTransitionsPerTick}`).
   Studio: World Persistence → Simulation LOD tab → Region residency. Save with the server stopped.

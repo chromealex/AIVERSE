@@ -1,6 +1,6 @@
 // NEREID visual wind from an external weather/PHYSIS owner.
 // The host supplies an immutable sampled wind velocity each frame. This
-// presentation-only struct has no dependency on PHYSIS internals or genres.
+// presentation-only struct has no dependency on PHYSIS internals or games.
 #pragma once
 #include "engine/render/Math3D.h"
 #include "engine/world/nereid/NereidWater.h"
@@ -32,7 +32,7 @@ inline NereidVisualWind normalizeNereidWind(NereidVisualWind in) {
 // produces a deterministic Fixed Vec3 wind and gust. Rendering converts
 // to float only after the host's ECS read barrier.
 inline NereidVisualWind nereidVisualWindFromSample(
-        Vec3 worldWind,Fixed gust,Fixed coupling=1_fx) {
+        Vec3 worldWind,Real gust,Real coupling=1_fx) {
     return normalizeNereidWind({
         float(worldWind.x.toDouble()),
         float(worldWind.z.toDouble()),

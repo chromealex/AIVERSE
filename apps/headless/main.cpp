@@ -1,6 +1,8 @@
 // Headless runner: bot-vs-bot matches, replay recording and verification for any game project.
 //   aiverse_headless --project templates/skirmish [--map maps/valley.json] --seed 7 --record m.rpl
 //   aiverse_headless --replay m.rpl
+//   aiverse_headless --project templates/skirmish --seed 3 --playtest out/   (agent playtest run; --playtest-report out/)
+#include "engine/net/lockstep/Desync.h"
 #include "engine/platform/TemplatesDir.h"
 #include <algorithm>
 #include "engine/data/JsonCompose.h"
@@ -20,11 +22,13 @@
 #include "engine/sim/Replay.h"
 #include "engine/sim/Simulation.h"
 #include "engine/game/ComputerPlayer.h"
+#include "engine/livepatch/LuaTwinParity.h"
 #include "engine/game/GameCore.h"
 #include "engine/game/Tiles.h"
 #include "engine/game/Script.h"
 #include "engine/game/Progression.h"
 #include "engine/game/gen/MapGen.h"
+#include "engine/game/PlaytestHost.h"
 
 using namespace aiverse;
 namespace fs = std::filesystem;
@@ -74,6 +78,7 @@ static void attachScriptLog(Simulation& sim, bool quiet) {
 
 struct Args {
     std::string project = aiverse::platform::templatesDir(".") + "/skirmish", map, replay, record;
+    std::string desyncReport, desyncDiffA, desyncDiffB; uint32_t desyncAt = UINT32_MAX; int desyncDetail = 2; bool desyncState = false;   // lockstep-module L2
     std::string generate, symmetry = "auto", genOut, genParams;   // --generate PRESET: a generated map (template = the map)
     int players = 0;
     uint64_t seed = 1;
@@ -85,7 +90,7 @@ struct Args {
     uint32_t restoreAt = 0, restoreTicks = 100; // bounded forward interval, then both restoration paths
     int benchPaths = 0;   // >0: time that many path queries (HPA* vs plain A*) and exit
     int benchClear = 0;   // --bench-nav: clearance (cells) of the queries
-    Fixed benchRatio;     // --bench-ratio: hybrid maze ratio for --bench-nav (default: rules)
+    Real benchRatio;     // --bench-ratio: hybrid maze ratio for --bench-nav (default: rules)
     int benchNav = 0;     // >0: compare path modes (grid / navmesh / hybrid) on that many queries + per-tile solver report
     int benchBody = -1;
     std::string checksumLog; // --checksum-log FILE: "tick checksum" every checksum interval (tools/determinism/diff.py)
@@ -95,6 +100,14 @@ struct Args {
     int benchFlow = -1;   // -1: rules default, 0: off, 1: on (minGroup 1)   // planets: body index for --bench-paths (default: first surface body)
     bool quiet = false;
     bool dump = false;    // print every player's objects by type at the end (data debugging)
+    bool luaTwinParity = false;   // --lua-twin-parity: C++ modules against their Lua twins (LivePatch Stage 39)
+    uint64_t twinTicks = 1200;    // --twin-ticks N: ticks of the parity run
+    bool requireTwins = false;    // --require-twins: a module without native/**/<id>.twin.lua fails the run
+    // agent playtest (docs/playtest.md): --playtest DIR plays one observed bot match into DIR; --playtest-report DIR folds DIR/runs
+    std::string playtest, playtestReport;
+    int difficulty = 1;
+    double stuckSeconds = -1, deadEndSeconds = -1, idleSeconds = -1, frozenSeconds = -1;
+    bool playtestFrames = true, playtestTwin = true;
 };
 
 static void dumpTypes(Simulation& sim) {
@@ -107,8 +120,8 @@ static void dumpTypes(Simulation& sim) {
         for (auto& [k, v] : n) std::printf(" %s=%d", k.c_str(), v);
         std::printf("\n    income:");
         for (size_t r = 0; r < m->rules().resources.size(); ++r)
-            std::printf(" %s=%.2f/s", m->rules().resources[r].id.c_str(), m->state(sim).players[p.slot].income[r].toDouble());
-        std::printf("  supply %d/%d", int(m->state(sim).players[p.slot].supplyUsed.toInt()), int(m->state(sim).players[p.slot].supplyCap.toInt()));
+            std::printf(" %s=%.2f/s", m->rules().resources[r].id.c_str(), sideEconomy(sim.world(), p.slot).income[r].toDouble());
+        std::printf("  supply %d/%d", int(sideEconomy(sim.world(), p.slot).supplyUsed.toInt()), int(sideEconomy(sim.world(), p.slot).supplyCap.toInt()));
         if (!m->state(sim).grid.foundation.empty()) {
             int paved = 0;
             for (auto f : m->state(sim).grid.foundation) if (f == p.slot) ++paved;
@@ -129,7 +142,6 @@ static void dumpTypes(Simulation& sim) {
 static void status(Simulation& sim) {
     auto* m = dynamic_cast<game::GameCore*>(&sim.module());
     if (m->systems()) return;   // host systems (voxel) run without the grid state
-    auto& gs = m->state(sim);
     std::printf("  t=%4us", sim.tick() / sim.tickRate());
     for (auto& p : sim.players()) {
         int units = 0, structs = 0;
@@ -142,7 +154,7 @@ static void status(Simulation& sim) {
         std::printf(" | %-5s u=%3d s=%2d", p.name.c_str(), units, structs);
         if (garrison) std::printf(" g=%3d", garrison);
         for (size_t r = 0; r < m->rules().resources.size(); ++r)
-            std::printf(" %s=%lld", m->rules().resources[r].id.c_str(), (long long)gs.players[p.slot].stock[r].toInt());
+            std::printf(" %s=%lld", m->rules().resources[r].id.c_str(), (long long)sideEconomy(sim.world(), p.slot).stock[r].toInt());
         if (!p.alive) std::printf(" (out)");
     }
     std::printf("\n");
@@ -204,7 +216,7 @@ static int benchPaths(Simulation& sim, const Args& a) {
     return 0;
 }
 
-// Path mode comparison (docs/navmesh.md): the same random ground queries with grid A* / HPA*, the navmesh and the
+// Path mode comparison (docs/nav.md): the same random ground queries with grid A* / HPA*, the navmesh and the
 // hybrid; then, per 16x16 tile, which solver answers paths inside the tile faster, bucketed by the tile's
 // rectangles-per-cell ratio (what movement.hybrid.mazeRatio thresholds). Wall-clock numbers: diagnostics only.
 static int benchNav(Simulation& sim, const Args& a) {
@@ -215,7 +227,7 @@ static int benchNav(Simulation& sim, const Args& a) {
     if (g.surf) { std::printf("--bench-nav: flat maps only (planets keep the grid / HPA*)\n"); return 2; }
     const uint8_t layer = game::kLayerGround;
     const uint8_t keep = g.pathMode;
-    if (a.benchRatio.raw > 0) g.hybridMazeRatio = a.benchRatio;
+    if (a.benchRatio > Real{}) g.hybridMazeRatio = a.benchRatio;
     Random rng(a.seed);
     std::vector<std::pair<Vec3, Vec3>> q;
     for (int tries = 0; int(q.size()) < a.benchNav && tries < a.benchNav * 1000; ++tries) {
@@ -271,7 +283,7 @@ static int benchNav(Simulation& sim, const Args& a) {
     const double edges[] = {0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 1.01};
     Bucket buckets[9];
     std::vector<Vec3> path;
-    nav::Query nq; nq.margin = Fixed::fromRatio(1, 2); nq.yTolerance = Fixed::fromInt(1 << 20); nq.maxVisits = 4 * 16 * 16;
+    nav::Query nq; nq.margin = Real::fromRatio(1, 2); nq.yTolerance = Real::fromInt(1 << 20); nq.maxVisits = 4 * 16 * 16;
     const size_t stride = std::max<size_t>(1, tiles.tileCount() / 512);   // big maps: a sample of the tiles
     for (size_t i = 0; i < tiles.tileCount(); i += stride) {
         const auto ti = tiles.tileInfo(i);
@@ -335,7 +347,7 @@ static int benchGroup(Simulation& sim, const Args& a) {
     int type = -1;
     for (size_t t = 0; t < m->rules().types.size() && type < 0; ++t) {
         const auto& ut = m->rules().types[t];
-        if (!ut.structure && ut.speed.raw > 0 && !(ut.layer & game::kLayerAir) && !ut.weapons.empty() && ut.radius <= Fixed::fromRatio(1, 2) && !ut.worker) type = int(t);
+        if (!ut.structure && ut.speed > Real{} && !(ut.layer & game::kLayerAir) && !ut.weapons.empty() && ut.radius <= Real::fromRatio(1, 2) && !ut.worker) type = int(t);
     }
     if (type < 0) { std::printf("no unit type\n"); return 1; }
     const uint8_t layer = m->rules().types[size_t(type)].pathLayer;
@@ -367,7 +379,7 @@ static int benchGroup(Simulation& sim, const Args& a) {
     c.point = g.centerOf(goal);
     const Vec3 goalPos = c.point;
     // arrived = inside the area a crowd of this size occupies (~0.8 x 0.8 units per body) plus a margin
-    const Fixed arriveR = Fixed::fromRatio(int64_t(std::sqrt(double(a.benchGroup)) * 60) + 600, 100);
+    const Real arriveR = Real::fromRatio(int64_t(std::sqrt(double(a.benchGroup)) * 60) + 600, 100);
     sim.submit(c);
     auto clock = [] { return int64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); };
     g.clockNs = clock;
@@ -383,7 +395,7 @@ static int benchGroup(Simulation& sim, const Args& a) {
         peakPathNs = std::max(peakPathNs, g.pathNs - before);
         peakFields = std::max(peakFields, g.flowCount()); peakBytes = std::max(peakBytes, g.flowBytes());
         if (t % 20 == 0 && a.quiet == false && t % 400 == 0) {
-            Fixed sum{};
+            Real sum{};
             int alive = 0;
             for (Entity e : c.units) if (sim.world().alive(e)) { sum += (sim.world().get<Transform>(e).pos - goalPos).length(); ++alive; }
             std::printf("  t=%3us mean distance to goal %.1f\n", t / sim.tickRate(), alive ? (sum / alive).toDouble() : 0.0);
@@ -449,6 +461,87 @@ static bool verifyRestore(Simulation& sim, std::vector<game::ComputerPlayer>& bo
     return true;
 }
 
+// ---------------------------------------------------------------- agent playtest (docs/playtest.md)
+static bool writeBytes(const fs::path& p, const std::vector<uint8_t>& bytes) {
+    std::ofstream f(p, std::ios::binary);
+    f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+    return bool(f);
+}
+
+static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, const std::string& module, const std::string& rulesPath,
+                       const std::string& mapPath, const Json& rulesJson, const Json& mapJson) {
+    const fs::path dir(a.playtest);
+    fs::create_directories(dir / "frames");
+    fs::create_directories(dir / "replays");
+    fs::create_directories(dir / "runs");
+    const std::string id = fs::path(mapPath).stem().string() + "-s" + std::to_string(a.seed);
+    game::PlaytestMatchOptions o;
+    o.seconds = a.maxSeconds;
+    o.difficulty = a.difficulty;
+    o.module = module; o.rulesPath = rulesPath; o.mapPath = mapPath;
+    o.dataHash = hashGameData(rulesPath, mapPath);
+    o.observer.passiveSlots = game::passiveSlotsOfMap(mapJson);
+    if (a.stuckSeconds > 0) o.observer.stuckSeconds = a.stuckSeconds;
+    if (a.deadEndSeconds > 0) o.observer.deadEndSeconds = a.deadEndSeconds;
+    if (a.idleSeconds > 0) o.observer.idleSeconds = a.idleSeconds;
+    if (a.frozenSeconds > 0) o.observer.frozenSeconds = a.frozenSeconds;
+    o.observer.frames = a.playtestFrames;
+    if (a.playtestTwin)
+        o.makeTwin = [&]() { auto t = std::make_unique<Simulation>(cfg, makeModule(module)); t->setup(rulesJson, mapJson); return t; };
+    const fs::path partial = dir / "replays" / (id + ".partial.rpl");
+    o.onSecond = [&](Simulation& s, const Replay& rep) {
+        // progress for the driver (tools/playtest/playtest.py): the last tick before a hard crash, and a partial replay
+        std::printf("Playtest-tick: %u\n", s.tick());
+        std::fflush(stdout);
+        if (s.tick() % (s.tickRate() * 30) == 0) rep.save(partial.string());
+    };
+    auto res = game::runPlaytestMatch(sim, a.seed, o, "frames/" + id + "-");
+    for (auto& f : res.frames) writeBytes(dir / "frames" / (id + "-" + f.label + ".png"), f.png);
+    const fs::path replay = dir / "replays" / (id + ".rpl");
+    if (res.replay.save(replay.string())) res.run.set("replay", Json::string("replays/" + id + ".rpl"));
+    std::error_code ec;
+    fs::remove(partial, ec);
+    res.run.set("id", Json::string(id));
+    res.run.set("map", Json::string(fs::relative(mapPath, a.project, ec).generic_string()));
+    res.run.set("maxSeconds", Json::number(int64_t(a.maxSeconds)));
+    std::string repro = "aiverse_headless --project " + a.project + (a.map.empty() ? "" : " --map " + a.map) + " --seed " + std::to_string(a.seed) +
+                        " --max-seconds " + std::to_string(a.maxSeconds) + " --playtest " + a.playtest;
+    res.run.set("repro", Json::string(repro));
+    res.run.set("replayCommand", Json::string("aiverse_headless --replay " + (dir / "replays" / (id + ".rpl")).generic_string()));
+    std::ofstream(dir / "runs" / (id + ".json")) << res.run.dump();
+    // the runner's usual lines (tools/bots/sweep.py parses them)
+    std::printf("Result: winner=%s  %.0f game-s  commands=%lld\n", res.run.getStr("winner").c_str(), res.run["seconds"].toDouble(), (long long)res.run.getInt("commands"));
+    for (auto& p : res.run["players"].items())
+        std::printf("Player: slot=%lld name=%s team=%lld alive=%d commands=%lld\n", (long long)p.getInt("slot"), p.getStr("name").c_str(), (long long)p.getInt("team"),
+                    int(p.getBool("alive")), (long long)p.getInt("commands"));
+    std::printf("Checksum: %s\n", res.run.getStr("checksum").c_str());
+    bool failed = false;
+    for (auto& i : res.run["incidents"].items()) {
+        std::printf("Incident: %s t=%.1fs %s\n", i.getStr("kind").c_str(), i["second"].toDouble(), i.getStr("detail").c_str());
+        failed = failed || i.getBool("failure");
+    }
+    std::printf("Playtest: %s class=%s incidents=%zu frames=%zu run=%s\n", id.c_str(), playtest::classify(res.run).c_str(), res.run["incidents"].size(),
+                res.frames.size(), (dir / "runs" / (id + ".json")).generic_string().c_str());
+    return failed ? 1 : 0;
+}
+
+static int playtestReport(const Args& a) {
+    const fs::path dir(a.playtestReport);
+    std::vector<fs::path> files;
+    if (fs::is_directory(dir / "runs"))
+        for (auto& e : fs::directory_iterator(dir / "runs")) if (e.path().extension() == ".json") files.push_back(e.path());
+    std::sort(files.begin(), files.end());
+    std::vector<Json> runs;
+    for (auto& f : files) runs.push_back(Json::parseFile(f.string()));
+    if (runs.empty()) { std::fprintf(stderr, "--playtest-report: no runs in %s/runs\n", dir.generic_string().c_str()); return 2; }
+    const Json summary = playtest::summarize(runs);
+    std::ofstream(dir / "summary.json") << summary.dump();
+    std::ofstream(dir / "report.md") << playtest::reportMarkdown(summary, runs);
+    std::ofstream(dir / "report.html") << playtest::reportHtml(summary, runs);
+    std::printf("Playtest report: %s\n%s\n", (dir / "report.html").generic_string().c_str(), summary.getStr("headline").c_str());
+    return summary.getBool("failed") ? 1 : 0;
+}
+
 static int play(const Args& a) {
     Json manifest = Json::parseFile(a.project + "/game.json");
     std::string rulesPath = a.project + "/" + manifest.getStr("rules", "rules.json");
@@ -511,6 +604,7 @@ static int play(const Args& a) {
         std::fprintf(stderr, "--bench-paths/--bench-nav/--bench-group: not supported on voxel projects (no grid state)\n");
         return 2;
     }
+    if (!a.playtest.empty()) return runPlaytest(sim, a, cfg, module, rulesPath, mapPath, rulesJson, mapJson);
     if (a.benchPaths > 0) return benchPaths(sim, a);
     if (a.benchNav > 0) return benchNav(sim, a);
     if (a.benchGroup > 0) return benchGroup(sim, a);
@@ -614,22 +708,22 @@ static int play(const Args& a) {
     std::printf("Events: spawned=%d died=%d attacks=%d trained=%d built=%d gathered=%d captured=%d\n",
                 ev[game::kEvSpawned], ev[game::kEvDied], ev[game::kEvAttack], ev[game::kEvTrainDone], ev[game::kEvBuildDone],
                 ev[game::kEvGathered], ev[game::kEvCaptured]);
-    if (auto* rm = dynamic_cast<game::GameCore*>(&sim.module()); rm && rm->raid() && rm->raid()->active())   // extraction raids
-        if (auto* rs = rm->raid()->store(sim))
-            for (size_t i = 0; i < rs->players.size(); ++i)
-                std::printf("Raid receipt: %s\n", rs->receipts[i].empty() ? rm->raid()->receiptJson(sim, rs->players[i]).c_str() : rs->receipts[i].c_str());
-    if (auto* rm = dynamic_cast<game::GameCore*>(&sim.module()); rm && rm->progression() && rm->progression()->active())   // in-match progression
-        if (auto* ps = rm->progression()->store(sim))
+    if (auto* rm = dynamic_cast<game::GameCore*>(&sim.module()); rm && game::raidActive(sim.world()))   // extraction raids
+        if (game::raidStore(sim))
+            for (const auto& p : game::sidesWith<game::RaidPlayer>(static_cast<const World&>(sim.world())))
+                std::printf("Raid receipt: %s\n", p.receipt.empty() ? game::raidReceiptJson(sim, *rm, p).c_str() : p.receipt.c_str());
+    if (auto* rm = dynamic_cast<game::GameCore*>(&sim.module()); rm && game::progressionConfig(sim.world()))   // in-match progression
+        if (auto* ps = game::progressionStore(sim))
             for (auto& [player, p] : ps->perks.players) {
                 std::string perks;
                 for (auto& o : p.mods) {
-                    auto d = rm->progression()->rules().defs.perks.find(o.perk);
-                    perks += (perks.empty() ? "" : ",") + (d != rm->progression()->rules().defs.perks.end() && !d->second.key.empty() ? d->second.key : std::to_string(o.perk));
+                    auto d = game::progressionRules(sim.world())->defs.perks.find(o.perk);
+                    perks += (perks.empty() ? "" : ",") + (d != game::progressionRules(sim.world())->defs.perks.end() && !d->second.key.empty() ? d->second.key : std::to_string(o.perk));
                 }
                 uint32_t recruits = 0;
                 for (auto [slot, n] : p.recruits) if (slot > 0) recruits += n;
                 std::printf("Progression: player=%lld level=%u xp=%lld kills=%lld perks=[%s] recruits=%u orbs=%zu\n", (long long)player, p.level, (long long)p.xp,
-                            (long long)(size_t(player) < ps->kills.size() ? ps->kills[size_t(player)] : 0), perks.c_str(), recruits, ps->pickups.orbs.size());
+                            (long long)(size_t(player) < game::sideCount<game::SideProgression>(sim.world()) ? game::sideOf<game::SideProgression>(static_cast<const World&>(sim.world()), size_t(player)).kills : 0), perks.c_str(), recruits, ps->pickups.orbs.size());
             }
     if (a.dump) dumpTypes(sim);
     if (a.profile) printProfile(sim);
@@ -653,19 +747,53 @@ static int play(const Args& a) {
     return 0;
 }
 
+static std::unique_ptr<Simulation> replaySimulation(const Replay& rep) {
+    SimConfig cfg;
+    cfg.seed = rep.seed; cfg.tickRate = rep.tickRate; cfg.inputDelayTicks = rep.inputDelay;
+    auto sim = std::make_unique<Simulation>(cfg, makeModule(rep.module));
+    const std::string dir = fs::path(rep.rulesPath).parent_path().string();
+    Json map = loadMap(rep.mapPath, dir);
+    sim->setup(loadRules(rep.rulesPath, map, dir), map);
+    return sim;
+}
+
+// --replay F --desync-report OUT [--at TICK] [--detail 1|2] [--with-state]: this machine's state sections at TICK
+// (default: the end of the replay) for desync diagnosis (engine/net/lockstep/Desync.h).
+static int desyncReport(const Args& a, const Replay& rep) {
+    net::lockstep::DesyncReport r;
+    std::string err;
+    if (!net::lockstep::captureDesyncFromReplay(rep, a.desyncAt, replaySimulation, r, a.desyncDetail, a.desyncState, &err)) {
+        std::fprintf(stderr, "desync report: %s\n", err.c_str()); return 2;
+    }
+    r.label = fs::path(a.replay).filename().string();
+    if (!r.save(a.desyncReport)) { std::fprintf(stderr, "desync report: cannot write %s\n", a.desyncReport.c_str()); return 2; }
+    std::printf("Desync report: tick %u, checksum %016llx, %zu sections -> %s\n", r.tick, static_cast<unsigned long long>(r.checksum),
+                r.sections.entries.size(), a.desyncReport.c_str());
+    return 0;
+}
+
+// --desync-diff A B: which state sections differ between two reports (exit 1 when they do).
+static int desyncDiff(const Args& a) {
+    net::lockstep::DesyncReport ra, rb;
+    std::string err;
+    if (!ra.load(a.desyncDiffA, &err) || !rb.load(a.desyncDiffB, &err)) { std::fprintf(stderr, "desync diff: %s\n", err.c_str()); return 2; }
+    const auto d = net::lockstep::diffDesync(ra, rb);
+    std::printf("A: %s (tick %u, %016llx)\nB: %s (tick %u, %016llx)\n%s", ra.label.c_str(), ra.tick,
+                static_cast<unsigned long long>(ra.checksum), rb.label.c_str(), rb.tick, static_cast<unsigned long long>(rb.checksum),
+                net::lockstep::formatDesyncDiff(d).c_str());
+    if (!d.comparable) return 2;
+    return d.sections.empty() && !d.checksumsDiffer ? 0 : 1;
+}
+
 static int replay(const Args& a) {
     Replay rep;
     std::string err;
     if (!rep.load(a.replay, &err)) { std::fprintf(stderr, "replay: %s\n", err.c_str()); return 2; }
     if (hashGameData(rep.rulesPath, rep.mapPath) != rep.dataHash) { std::fprintf(stderr, "replay: data files changed\n"); return 2; }
-    SimConfig cfg;
-    cfg.seed = rep.seed; cfg.tickRate = rep.tickRate; cfg.inputDelayTicks = rep.inputDelay;
-    Simulation sim(cfg, makeModule(rep.module));
-    {
-        const std::string dir = fs::path(rep.rulesPath).parent_path().string();
-        Json map = loadMap(rep.mapPath, dir);
-        sim.setup(loadRules(rep.rulesPath, map, dir), map);
-    }
+    if (!rep.playableHere(&err)) { std::fprintf(stderr, "replay: %s\n", err.c_str()); return 2; }
+    if (!a.desyncReport.empty()) return desyncReport(a, rep);
+    auto simPtr = replaySimulation(rep);
+    Simulation& sim = *simPtr;
     for (auto& c : rep.commands) sim.submit(c);
     size_t ci = 0;
     while (sim.tick() < rep.endTick) {
@@ -681,6 +809,44 @@ static int replay(const Args& a) {
 }
 
 #include "ActorRunner.h"
+
+// LivePatch Stage 39: every project module with a Lua twin (native/**/<id>.twin.lua) against its C++, same seed and
+// bots on both sides; prints "LUA TWIN PARITY {json}" and exits 0 only when the state hash stayed equal every tick.
+static int luaTwinParity(const Args& a) {
+    Json manifest = Json::parseFile(a.project + "/game.json");
+    const std::string rulesPath = a.project + "/" + manifest.getStr("rules", "rules.json");
+    const std::string mapPath = a.project + "/" + (a.map.empty() ? manifest["maps"][size_t(0)].getStr("file") : a.map);
+    const std::string module = manifest.getStr("module", "game");
+    const Json mapJson = loadMap(mapPath, a.project);
+    const Json rulesJson = loadRules(rulesPath, mapJson, a.project);
+    std::vector<std::string> ids;
+    for (const auto& item : rulesJson["nativeModules"].items())
+        if (item.isObject() && !item.getStr("id").empty()) ids.push_back(item.getStr("id"));
+    const auto twins = livepatch::findLuaTwins(a.project, ids);
+    SimConfig cfg;
+    cfg.seed = a.seed;
+    auto make = [&] {
+        auto sim = std::make_unique<Simulation>(cfg, makeModule(module));
+        sim->setup(rulesJson, mapJson);
+        return sim;
+    };
+    std::vector<game::ComputerPlayer> bots[2];
+    bool botsReady[2] = {false, false};
+    auto drive = [&](Simulation& sim, int side) {
+        if (!botsReady[side]) {
+            for (auto& p : sim.players()) bots[side].emplace_back(p.slot, a.seed);
+            botsReady[side] = true;
+        }
+        for (auto& b : bots[side]) b.update(sim);
+    };
+    const auto report = livepatch::runLuaTwinParity(make, twins, a.twinTicks, drive);
+    const bool ok = report.ok() && (!a.requireTwins || report.missing.empty()) && !report.twinned.empty();
+    Json j = report.toJson();
+    j.set("ok", Json::fromBool(ok));
+    j.set("seed", Json::number(int64_t(a.seed)));
+    std::printf("LUA TWIN PARITY %s\n", j.dump(-1).c_str());
+    return ok ? 0 : 1;
+}
 
 int main(int argc, char** argv) {
     Args a;
@@ -699,7 +865,15 @@ int main(int argc, char** argv) {
         else if (k == "--verify-restore-at") { a.verifyRestore=true;a.restoreAt=uint32_t(std::stoul(next())); }
         else if (k == "--verify-restore-ticks") { a.verifyRestore=true;a.restoreTicks=uint32_t(std::stoul(next())); }
         else if (k == "--replay") a.replay = next();
+        else if (k == "--desync-report") a.desyncReport = next();
+        else if (k == "--at") a.desyncAt = uint32_t(std::stoul(next()));
+        else if (k == "--detail") a.desyncDetail = std::stoi(next()) >= 2 ? 2 : 1;
+        else if (k == "--with-state") a.desyncState = true;
+        else if (k == "--desync-diff") { a.desyncDiffA = next(); a.desyncDiffB = next(); }
         else if (k == "--quiet") a.quiet = true;
+        else if (k == "--lua-twin-parity") a.luaTwinParity = true;
+        else if (k == "--twin-ticks") a.twinTicks = std::stoull(next());
+        else if (k == "--require-twins") a.requireTwins = true;
         else if (k == "--profile") a.profile = true;
         else if (k == "--tick-times") a.tickTimes = next();
         else if (k == "--checksum-log") a.checksumLog = next();
@@ -707,7 +881,7 @@ int main(int argc, char** argv) {
         else if (k == "--bench-paths") a.benchPaths = std::stoi(next());
         else if (k == "--bench-nav") a.benchNav = std::stoi(next());
         else if (k == "--bench-clear") a.benchClear = std::stoi(next());
-        else if (k == "--bench-ratio") a.benchRatio = Fixed::parse(next());
+        else if (k == "--bench-ratio") a.benchRatio = Real::parse(next());
         else if (k == "--bench-body") a.benchBody = std::stoi(next());
         else if (k == "--bench-group") a.benchGroup = std::stoi(next());
         else if (k == "--bench-flow") a.benchFlow = next() == "on" ? 1 : 0;
@@ -723,11 +897,23 @@ int main(int argc, char** argv) {
         else if (k == "--symmetry") a.symmetry = next();
         else if (k == "--gen-params") a.genParams = next();
         else if (k == "--gen-out") a.genOut = next();
-        else { std::printf("usage: aiverse_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] | --replay F\n"); return 2; }
+        else if (k == "--playtest") a.playtest = next();
+        else if (k == "--playtest-report") a.playtestReport = next();
+        else if (k == "--difficulty") a.difficulty = std::stoi(next());
+        else if (k == "--stuck-seconds") a.stuckSeconds = std::stod(next());
+        else if (k == "--dead-end-seconds") a.deadEndSeconds = std::stod(next());
+        else if (k == "--idle-seconds") a.idleSeconds = std::stod(next());
+        else if (k == "--frozen-seconds") a.frozenSeconds = std::stod(next());
+        else if (k == "--no-frames") a.playtestFrames = false;
+        else if (k == "--no-twin") a.playtestTwin = false;
+        else { std::printf("usage: aiverse_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] [--lua-twin-parity [--twin-ticks N] [--require-twins]] [--playtest DIR [--difficulty 0|1|2] [--stuck-seconds S] [--dead-end-seconds S] [--idle-seconds S] [--frozen-seconds S] [--no-frames] [--no-twin]] | --playtest-report DIR | --replay F [--desync-report OUT [--at TICK] [--detail 1|2] [--with-state]] | --desync-diff A B\n"); return 2; }
     }
     if (a.verifyRestore && (!a.replay.empty() || a.benchPaths>0 || a.benchNav>0 || a.benchGroup>0 || a.maxSeconds==0)) { std::fprintf(stderr,"restore verification requires a normal match\n");return 2; }
+    if (!a.desyncDiffA.empty()) return desyncDiff(a);
+    if (!a.playtestReport.empty()) { try { return playtestReport(a); } catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; } }
     try {
         if(a.replay.empty()&&Json::parseFile(a.project+"/game.json").getStr("module","game")=="actor")return playFps(a);
+        if(a.luaTwinParity)return luaTwinParity(a);
         return a.replay.empty() ? play(a) : replay(a);
     }
     catch (const std::exception& e) { std::fprintf(stderr, "error: %s\n", e.what()); return 2; }

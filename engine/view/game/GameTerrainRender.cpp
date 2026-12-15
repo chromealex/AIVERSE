@@ -1,5 +1,6 @@
 // Chunked terrain renderer (see GameTerrainRender.h).
 #include "GameTerrainRender.h"
+#include "engine/view/FogStyle.h"
 #include "engine/view/Frustum.h"
 #include "engine/view/GridGeometry.h"
 #include "../../data/JsonCompose.h"
@@ -17,14 +18,28 @@
 #include <utility>
 #include "../../platform/Platform.h"
 #include "GameTerrainShaders.h"
+#include "GameTerrainSamplerBudget.h"
 #include "GameTerrainSurface.h"
 #include "engine/render/RtScene.h"
+#include "engine/render/SunShadowCasterPages.h"
+#include "engine/render/SunShadowSamplingShaders.h"
+#include "engine/world/NereidWaterManifest.h"
 
 namespace aiverse::game {
 
 using namespace render;
 
 namespace {
+// GLES and WebGPU (web) share the sampler-limited tiers: per-stage limits (often 16) sit below the full
+// terrain tier's count, and dynamic GI takes the compact variant.
+bool webTier(const gfx::Device& dev) {
+    return dev.info().backend == gfx::Backend::GLES3 || dev.info().backend == gfx::Backend::WebGPU;
+}
+int capTerrainTier(const gfx::Device* dev, int tier, bool detail) {
+    return dev && webTier(*dev)
+        ? terrainGlesSamplerTier(tier, dev->hardwareFragmentSamplerLimit(), detail)
+        : tier;
+}
 constexpr int kChunk = 32;
 constexpr int kApron = 12;
 constexpr int kMaxLod = 5;            // steps 1, 2, 4, 8, 16 cells
@@ -38,7 +53,8 @@ struct Hasher {
     void add(uint64_t v) { for (int i = 0; i < 8; ++i) { h ^= (v >> (i * 8)) & 0xff; h *= 1099511628211ull; } }
 };
 
-struct TU0 { float lod[4], mode[4], scale[4], cliff[4], fog[4], tint[4][4], cliffTint[4], fogColor[4], fogGrid[4], detail[4], rock[4], blend[4], pbr[4]; };
+struct TU0 { float lod[4], mode[4], scale[4], cliff[4], fog[4], tint[4][4], cliffTint[4], fogColor[4], fogGrid[4], detail[4], rock[4], blend[4], pbr[4], cover[4], coverColor[4], iceColor[4], coverLevel[4], coverBand[4];
+             view::FogStyleGpu fogStyle; };   // engine/view/FogStyle.h
 
 } // namespace
 
@@ -235,6 +251,9 @@ void TerrainRenderer::shutdown(gfx::Device& dev) {
         if (shaders_[i].valid()) dev.destroyShader(shaders_[i]);
         pipes_[i] = {}; shaders_[i] = {}; shaderFailed_[i] = false;
     }
+    for(auto& p:sunVsmTerrainPipes_){if(p.valid())dev.destroyPipeline(p);p={};}
+    for(auto& s:sunVsmTerrainShaders_){if(s.valid())dev.destroyShader(s);s={};}
+    sunVsmTerrainAttempted_.fill(false);sunVsmTerrainReceipt_.reset();
     textures_.shutdown();
     publishedSurfaceGrid_.reset();
     texW_ = texH_ = 0;
@@ -261,6 +280,8 @@ void TerrainRenderer::upload(gfx::Device& dev, const std::vector<TV>& v,
         throw std::logic_error("TerrainRenderer upload: GPU device owner mismatch");
     Lod next{};
     if(!idx.empty()) {
+        // Invalid finite-world proof does not alter ordinary terrain rendering.
+        next.sunVsmMorphBounds=sunVsmTerrainMorphBounds(v,idx);
         try {
             gfx::BufferDesc vb;
             vb.type=gfx::BufferType::Vertex;
@@ -280,6 +301,7 @@ void TerrainRenderer::upload(gfx::Device& dev, const std::vector<TV>& v,
                 throw std::runtime_error("TerrainRenderer: index upload failed");
             next.indexCount=uint32_t(idx.size());
             next.vertexCount=uint32_t(v.size());
+            if(next.sunVsmMorphBounds)next.sunVsmUploadGeneration=nextSunVsmTerrainUpload();
         }catch(...) {
             // Unpublished handles have not been submitted to any frame.
             if(next.ib.valid())dev.destroyBuffer(next.ib);
@@ -1230,6 +1252,23 @@ LegacyWaterLayout mapWaterLayout(const MapGrid& g, const TerrainLook& look,
                     }
                 cells.swap(grown);
             }
+            // terrain.water.floodMax: the surface also spans the low banks a NEREID map water rise can
+            // reach, so a flood surge covers them instead of ending at the dry-level outline. At the
+            // normal level that ground stays above the surface and hides it.
+            if (look.waterLevelMax > 0) {
+                std::vector<uint8_t> in(size_t(W * H), 0);
+                for (int c : cells) in[size_t(c)] = 1;
+                std::vector<int> open = cells;
+                while (!open.empty()) {
+                    const int c = open.back(); open.pop_back();
+                    for (auto [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
+                        const int nx = c % W + dx, ny = c / W + dy;
+                        if (!g.inside(nx, ny) || in[size_t(ny * W + nx)]) continue;
+                        if (groundAt(float(nx) + 0.5f, float(ny) + 0.5f) >= b.level + look.waterLevelMax) continue;
+                        in[size_t(ny * W + nx)] = 1; cells.push_back(ny * W + nx); open.push_back(ny * W + nx);
+                    }
+                }
+            }
             std::sort(cells.begin(), cells.end());
             b.cells = std::move(cells);
             out.bodies.push_back(std::move(b));
@@ -1295,6 +1334,11 @@ void TerrainRenderer::buildWater(gfx::Device& dev, const MapGrid& g, bool flatDi
     }
     const LegacyWaterLayout layout = legacyWaterLayout(g, flatDig);
     const bool nextWaterSheet = layout.sheet;
+    waterTop_ = layout.sheetY;   // ice default (terrain.cover.ice.top): the lowest drawn water level
+    if (!layout.sheet && !layout.bodies.empty()) {
+        waterTop_ = layout.bodies.front().level;
+        for (const auto& b : layout.bodies) waterTop_ = std::min(waterTop_, b.level);
+    }
     nereidWater_.reset();
     nereidWaterStatus_.clear();
     if (waterRenderer() == TerrainLook::WaterRenderer::Nereid) {
@@ -1335,7 +1379,7 @@ void TerrainRenderer::buildWater(gfx::Device& dev, const MapGrid& g, bool flatDi
                 size_t j = i + 1;
                 while (j < cells.size() && cells[j] == cells[j - 1] + 1 && cells[j] / W == cells[i] / W) ++j;
                 float x0f = float(cells[i] % W), x1f = float(cells[j - 1] % W + 1), z0 = float(cells[i] / W), z1 = z0 + 1;
-                // Kingston shoreline depth tint v1
+                // shoreline depth tint v1
                 auto vertex = [&](float x, float z) {
                     float distance = 3.0f;
                     for (int dz = -3; dz <= 2; ++dz) for (int dx = -3; dx <= 2; ++dx) {
@@ -1426,6 +1470,121 @@ void TerrainRenderer::updateCellTextures(gfx::Device& dev, const MapGrid& g, boo
     dev.updateTexture(splatTex_, 0, 0, W, H, splatPx_.data(), W * 4);
 }
 
+// Season cover (terrain.cover): one byte per map cell for tex3.a - bits 0..6 the amount (0..127), bit 7
+// set on water cells (drawn as ice) - from the grid fields the look names.
+namespace {
+struct CoverSources { const FieldSceneLayer* snow = nullptr; const FieldSceneLayer* ice = nullptr; };
+CoverSources coverSources(const TerrainLook::Cover& C, const std::vector<GridFieldDef>& defs,
+                          const std::vector<FieldSceneLayer>& fields) {
+    CoverSources out;
+    for (const auto& L : fields) {
+        if (L.field < 0 || size_t(L.field) >= defs.size() || !L.v || L.w <= 0 || L.h <= 0) continue;
+        const std::string& id = defs[size_t(L.field)].id;
+        if (!C.field.empty() && id == C.field) out.snow = &L;
+        if (!C.iceField.empty() && id == C.iceField) out.ice = &L;
+    }
+    return out;
+}
+} // namespace
+
+float SeasonSurface::mean(const std::vector<float>& v) const {
+    if (empty() || v.size() != snowpack.size()) return 0.0f;
+    double sum = 0;
+    for (float x : v) sum += std::isfinite(x) ? double(x) : 0.0;
+    return float(sum / double(v.size()));
+}
+
+float SeasonSurface::at(const std::vector<float>& v, float x, float z) const {
+    if (empty() || v.size() != snowpack.size() || !(cellSize > 0)) return 0.0f;
+    // cell centres sit at x0 + (i + 0.5) x cellSize
+    const float u = std::clamp((x - x0) / cellSize - 0.5f, 0.0f, float(width - 1));
+    const float w = std::clamp((z - z0) / cellSize - 0.5f, 0.0f, float(height - 1));
+    const int i0 = int(u), j0 = int(w), i1 = std::min(i0 + 1, width - 1), j1 = std::min(j0 + 1, height - 1);
+    const float fu = u - float(i0), fw = w - float(j0);
+    const auto c = [&](int i, int j) { const float f = v[size_t(j) * size_t(width) + size_t(i)]; return std::isfinite(f) ? f : 0.0f; };
+    return (c(i0, j0) * (1 - fu) + c(i1, j0) * fu) * (1 - fw) + (c(i0, j1) * (1 - fu) + c(i1, j1) * fu) * fw;
+}
+
+namespace {
+// threshold byte of the PHYSIS mode: t' = threshold - (level - mean) over 2 x range, 1..127; 0 = never covered
+inline int physisThresholdByte(float amount, float range, float deviation) {
+    if (amount <= 0.0f) return 0;
+    const float t = std::clamp(amount * range - deviation, 0.0f, 2.0f * range);
+    return 1 + int(t / (2.0f * range) * 126.0f + 0.5f);
+}
+} // namespace
+
+std::vector<uint8_t> composeSeasonCover(const TerrainLook::Cover& C, const MapGrid& g,
+                                        const std::vector<GridFieldDef>& defs,
+                                        const std::vector<FieldSceneLayer>& fields,
+                                        const SeasonSurface& surface) {
+    const size_t count = size_t(std::max(g.w, 0)) * size_t(std::max(g.h, 0));
+    if (!C.on() || !count || g.flags.size() < count) return {};
+    const CoverSources src = coverSources(C, defs, fields);
+    std::vector<uint8_t> out(count, 0);
+    // amount 0..1 of a field cell: raw / max (bounded fields), else raw / 1 (fixed) or / 100 (int)
+    const auto amount = [&](const FieldSceneLayer* L, int x, int y) -> float {
+        if (!L) return 0.0f;
+        const GridFieldDef& d = defs[size_t(L->field)];
+        const int res = std::max(1, L->res);
+        const int fx = std::min(x / res, L->w - 1), fy = std::min(y / res, L->h - 1);
+        const double raw = double(L->v[size_t(fy) * size_t(L->w) + size_t(fx)]);
+        const double hi = d.max != INT32_MAX && d.max > 0 ? double(d.max) : (d.fixed ? 65536.0 : 100.0);
+        const float a = float(raw / hi);
+        return std::isfinite(a) ? std::clamp(a, 0.0f, 1.0f) : 0.0f;
+    };
+    const float meanSnow = surface.meanSnow(), meanIce = surface.meanIce();
+    for (int y = 0; y < g.h; ++y)
+        for (int x = 0; x < g.w; ++x) {
+            const size_t i = size_t(y) * size_t(g.w) + size_t(x);
+            const bool water = (g.flags[i] & kCellWater) != 0;
+            const float a = amount(water ? src.ice : src.snow, x, y);
+            int b;
+            if (water ? C.icePhysis : C.physis) {
+                const float cx = float(x) + 0.5f, cz = float(y) + 0.5f;
+                const float deviation = surface.empty() ? 0.0f
+                    : water ? surface.iceAt(cx, cz) - meanIce : surface.snowAt(cx, cz) - meanSnow;
+                b = physisThresholdByte(a, water ? C.iceRange : C.range, deviation);
+            } else {
+                b = int(a * 127.0f + 0.5f);   // amount mode
+            }
+            out[i] = uint8_t(b | (water ? 128 : 0));
+        }
+    return out;
+}
+
+// Recomposed only when a field's presentation version, the map size, the map build or the PHYSIS pattern change.
+void TerrainRenderer::setSeasonCover(const MapGrid& g, const std::vector<GridFieldDef>* defs,
+                                     const std::vector<FieldSceneLayer>& fields, const SeasonSurface& surface) {
+    const auto& C = look_.cover;
+    coverLevel_[0] = C.physis ? surface.meanSnow() : 0.0f;
+    coverLevel_[1] = C.icePhysis ? surface.meanIce() : 0.0f;
+    if (!C.on() || !defs) { coverPx_.clear(); coverSignature_ = 0; return; }
+    const CoverSources src = coverSources(C, *defs, fields);
+    uint64_t sig = 1469598103934665603ull;
+    const auto mix = [&](uint64_t v) { sig = (sig ^ v) * 1099511628211ull; };
+    mix(uint64_t(g.w)); mix(uint64_t(g.h)); mix(globalHash_);
+    for (const FieldSceneLayer* L : {src.snow, src.ice}) {
+        mix(L ? uint64_t(L->version) + 1 : 0);
+        mix(L ? uint64_t(reinterpret_cast<uintptr_t>(L->v)) : 0);
+    }
+    // the PHYSIS pattern: each cell's deviation from the mean in steps of the threshold encoding; an even
+    // grid hashes to zeros whatever its level, so a uniform season never recomposes
+    if ((C.physis || C.icePhysis) && !surface.empty()) {
+        mix(uint64_t(surface.width)); mix(uint64_t(surface.height));
+        mix(uint64_t(int64_t(std::lround(double(surface.x0) * 16.0)))); mix(uint64_t(int64_t(std::lround(double(surface.z0) * 16.0))));
+        mix(uint64_t(int64_t(std::lround(double(surface.cellSize) * 16.0))));
+        const auto pattern = [&](const std::vector<float>& v, float mean, float range) {
+            for (float f : v) mix(uint64_t(int64_t(std::lround(double((std::isfinite(f) ? f : 0.0f) - mean) * 63.0 / double(range)))));
+        };
+        if (C.physis) pattern(surface.snowpack, coverLevel_[0], C.range);
+        if (C.icePhysis) pattern(surface.ice, coverLevel_[1], C.iceRange);
+    }
+    if (sig == coverSignature_ && !coverPx_.empty()) return;
+    coverSignature_ = sig;
+    coverPx_ = composeSeasonCover(C, g, *defs, fields, surface);
+}
+
 // Resource fields and creep: compared against the last upload, a band of rows per call (the whole
 // map when `all`), only changed rows are uploaded.
 void TerrainRenderer::updateDynamic(gfx::Device& dev, const MapGrid& g, bool all) {
@@ -1438,8 +1597,8 @@ void TerrainRenderer::updateDynamic(gfx::Device& dev, const MapGrid& g, bool all
         bool changed = false;
         for (int x = 0; x < W; ++x) {
             size_t i = size_t(y * W + x);
-            uint8_t px[4] = {0, 0, 0, 255};
-            if (g.fieldRes[i] >= 0 && g.fieldAmt[i].raw > 0) {
+            uint8_t px[4] = {0, 0, 0, i < coverPx_.size() ? coverPx_[i] : uint8_t(0)};
+            if (g.fieldRes[i] >= 0 && g.fieldAmt[i] > Real{}) {
                 float k = std::min(1.0f, float(g.fieldAmt[i].toDouble()) / 60.0f) * (0.55f + noiseOf(x, y) * 0.25f);
                 px[0] = uint8_t(std::clamp(k * 255.0f + 0.5f, 1.0f, 255.0f));
                 px[1] = uint8_t((g.fieldRes[i] % 3) * 127);
@@ -1474,29 +1633,28 @@ void TerrainRenderer::updateVision(gfx::Device& dev, const std::vector<uint8_t>&
 // ------------------------------------------------------------------ draw
 
 int TerrainRenderer::tierFor0() const {
-    if (const char* e = std::getenv("AIVERSE_TERRAIN")) { std::string v = e; return v == "low" ? 0 : v == "medium" ? 1 : 2; }
+    if (const char* e = std::getenv("AIVERSE_TERRAIN")) { std::string v = e; return capTerrainTier(dev_, v == "low" ? 0 : v == "medium" ? 1 : 2, detailOn_); }
     if (!dev_) return 2;
     const MaterialQuality q = Renderer3D::defaultMaterialQualityFor(*dev_, platform::isTouchDevice());
-    return q == MaterialQuality::Low ? 0 : q == MaterialQuality::Medium ? 1 : 2;
+    return capTerrainTier(dev_, q == MaterialQuality::Low ? 0 : q == MaterialQuality::Medium ? 1 : 2, detailOn_);
 }
 
 int TerrainRenderer::tierFor(const Renderer3D& r) const {
     if (const char* e = std::getenv("AIVERSE_TERRAIN")) {
         std::string v = e;
-        return v == "low" ? 0 : v == "medium" ? 1 : 2;
+        return capTerrainTier(dev_, v == "low" ? 0 : v == "medium" ? 1 : 2, detailOn_);
     }
     // the renderer's model material tier, capped by the device default (weak Mali / Adreno / PowerVR
     // get vertex colours, other phones splat without normal maps) - one quality switch for both
     auto tier = [](MaterialQuality q) { return q == MaterialQuality::Low ? 0 : q == MaterialQuality::Medium ? 1 : 2; };
     const int deviceTier = dev_ ? tier(Renderer3D::defaultMaterialQualityFor(*dev_, platform::isTouchDevice())) : 2;
-    return std::min(tier(r.materialQuality()), deviceTier);
+    return capTerrainTier(dev_, std::min(tier(r.materialQuality()), deviceTier), detailOn_);
 }
 
 gfx::PipelineHandle TerrainRenderer::pipeline(gfx::Device& dev, int variant, bool dynamicGi, bool compactGi) {
-    if(compactGi && (!dynamicGi || variant!=0 ||
-         dev.info().backend!=gfx::Backend::GLES3))return {};
+    if(compactGi && (!dynamicGi || variant!=0 || !webTier(dev)))return {};
     const int dbase = variant >= 3 ? 3 : 0;
-    for (int tier = variant - dbase; tier >= 0; --tier) {
+    for (int tier = capTerrainTier(&dev, variant - dbase, dbase != 0); tier >= 0; --tier) {
         const int slot = compactGi ? 12 : (dynamicGi ? 6 : 0) + dbase + tier;
         if (pipes_[slot].valid()) return pipes_[slot];
         if (shaderFailed_[slot]) continue;
@@ -1543,6 +1701,31 @@ gfx::PipelineHandle TerrainRenderer::pipeline(gfx::Device& dev, int variant, boo
     // A failed GI shader must fall back to baseline terrain, not a black
     // surface. On GLES avoid sampling a phantom tex8/tex18/tex19 source.
     return dynamicGi ? pipeline(dev, variant, false, false) : gfx::PipelineHandle{};
+}
+
+gfx::PipelineHandle TerrainRenderer::sunVsmTerrainReceiverPipeline(gfx::Device& dev,int ordinarySlot,bool split){
+    if(ordinarySlot<0||ordinarySlot>=6||
+       (dev.info().backend!=gfx::Backend::Metal&&dev.info().backend!=gfx::Backend::Vulkan)||
+       dev.maxFragmentTextureSlots()<=(split?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot))return {};
+    const size_t slot=size_t(ordinarySlot)+(split?6:0);
+    if(sunVsmTerrainAttempted_[slot])return sunVsmTerrainPipes_[slot];
+    sunVsmTerrainAttempted_[slot]=true;
+    const std::string def="#define TERRAIN_TIER "+std::to_string(ordinarySlot%3)+
+        "\n#define TERRAIN_DETAIL "+std::to_string(ordinarySlot>=3?1:0)+"\n#define TERRAIN_GL_NORMAL_ATLAS 0\n";
+    std::string vs=def+shaders::kTerrainVS,fs=def+shaders::kTerrainFS,msl=def+shaders::kTerrainMSL;
+    if(!sun_vsm_sampling_shader::injectTerrainReceiverVariant(vs,fs,msl,split))return {};
+    gfx::ShaderDesc sd;
+    sd.glslVertex=vs.c_str();sd.glslFragment=fs.c_str();sd.msl=msl.c_str();
+    sd.uniformSlots=4;sd.textureSlots=(split?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)+1;
+    sd.requireLinkedProgram=true;sd.label="native terrain sun VSM receiver";
+    auto& shader=sunVsmTerrainShaders_[slot];shader=dev.createShader(sd);
+    if(!shader.valid())return {};
+    gfx::PipelineDesc p;
+    p.shader=shader;p.attrs[0]={0,gfx::VertexFormat::Float3,0};
+    p.attrs[1]={1,gfx::VertexFormat::Float3,12};p.attrs[2]={2,gfx::VertexFormat::UByte4N,24};
+    p.attrs[3]={3,gfx::VertexFormat::Float2,28};p.attrCount=4;p.stride=sizeof(TV);
+    p.indexType=gfx::IndexType::UInt32;p.label="native terrain sun VSM receiver";
+    return sunVsmTerrainPipes_[slot]=dev.createPipeline(p);
 }
 
 // Dynamic fields and visibility are published with all other LENS owners.
@@ -1617,8 +1800,8 @@ std::shared_ptr<TerrainRenderer::PreparedFrame> TerrainRenderer::prepareFrame(
         const int y=(dynRow_+row)%H;
         for(int x=0;x<W;++x) {
             const size_t i=size_t(y)*size_t(W)+size_t(x);
-            uint8_t px[4]={0,0,0,255};
-            if(g.fieldRes[i]>=0 && g.fieldAmt[i].raw>0) {
+            uint8_t px[4]={0,0,0,i<coverPx_.size()?coverPx_[i]:uint8_t(0)};
+            if(g.fieldRes[i]>=0 && g.fieldAmt[i] > Real{}) {
                 const float k=std::min(1.0f,float(g.fieldAmt[i].toDouble())/60.0f)*
                     (0.55f+noiseOf(x,y)*0.25f);
                 px[0]=uint8_t(std::clamp(k*255.0f+0.5f,1.0f,255.0f));
@@ -1694,13 +1877,8 @@ TerrainRenderer::prepareFrameVisible(
         if(!published.valid || published.lods.empty() ||
            !frustum.visibleAABB(published.bmin,published.bmax))
             continue;
-        float3 closest=max3(published.bmin,min3(eye,published.bmax));
-        const float distance=length(closest-eye);
-        float range=look_.detailRange*4.0f/float(std::max(detailK_,1));
-        int lod=0;
-        while(lod+1<lodLevels_ && distance>=range) {
-            ++lod;range*=2.0f;
-        }
+        const float range=look_.detailRange*4.0f/float(std::max(detailK_,1));
+        const int lod=sunVsmTerrainLodChoice(eye,published.bmin,published.bmax,lodLevels_,range).level;
         if(size_t(lod)>=published.lods.size() ||
            published.lods[size_t(lod)].indexCount)
             continue;
@@ -1720,7 +1898,7 @@ TerrainRenderer::prepareFrameVisible(
     // Shader and pipeline handles are unpublished and owned by this candidate
     // until commitFrame transfers them. A lower quality tier is attempted on
     // backend compile failures, preserving the existing fallback policy.
-    const bool compactGi=camera.dynamicGiOverlayEnabled() && dev_->info().backend==gfx::Backend::GLES3 &&
+    const bool compactGi=camera.dynamicGiOverlayEnabled() && webTier(*dev_) &&
         !detailOn_ && !camera.bakedActive() && !camera.traceActive();
     const bool dynamicGi=compactGi || (camera.dynamicGiOverlayEnabled() &&
         (dev_->info().backend==gfx::Backend::Metal || dev_->info().backend==gfx::Backend::Vulkan));
@@ -1763,12 +1941,19 @@ TerrainRenderer::prepareFrameVisible(
             if(!pending->shader_.valid()) {
                 // Every backend: name the variant and the compiler log before
                 // falling back (the owner throws when no tier is left).
+                const std::string& err=dev_->lastError();
                 std::fprintf(stderr,"[terrain] staged tier %d%s shader: %s\n",tier,
-                             detailOn_?" detail":"",dev_->lastError().c_str());
-                // A link rejection is deterministic for this device and variant.
-                // Leave allocation/context failures retryable.
+                             detailOn_?" detail":"",err.c_str());
+                // A link rejection, or a compile rejection with a log, is deterministic
+                // for this device and variant: stop rebuilding (and printing) it every
+                // frame. Leave allocation/context failures (no log) retryable.
+                const auto rejected=[&err](const char* prefix,bool needLog) {
+                    const size_t n=std::char_traits<char>::length(prefix);
+                    return err.rfind(prefix,0)==0 && (!needLog || err.size()>n);
+                };
                 if(dev_->info().backend==gfx::Backend::GLES3 &&
-                   dev_->lastError().rfind("link: ",0)==0)
+                   (rejected("link: ",false) || rejected("vertex shader: ",true) ||
+                    rejected("fragment shader: ",true)))
                     shaderFailed_[slot]=true;
                 continue;
             }
@@ -1969,6 +2154,244 @@ void TerrainRenderer::drawPrepared(Renderer3D& r,const MapGrid& g,
                                    const std::vector<uint8_t>* vision) {
     drawInternal(r,g,vision,true);
 }
+bool TerrainRenderer::appendSunVsmResidentTerrainBounds(
+        SunVsmEnvelopeBuilder& envelope,const Renderer3D& r)const {
+    if(!built_||!dev_||!look_.render||!mapSurfaceEnabled_||
+       (gpuDeviceLease_.device()&&!gpuDeviceLease_.validFor(*dev_))||
+       !r.modelPacketDeviceMatches(*dev_)||chunks_.empty())return envelope.reject();
+    const auto append=[&](const Lod& l){
+        if(!l.vb.valid()||!l.ib.valid()||!l.vertexCount||!l.indexCount||
+           l.indexCount%3||!l.sunVsmMorphBounds||!l.sunVsmUploadGeneration)return envelope.reject();
+        return envelope.append(*l.sunVsmMorphBounds);
+    };
+    if(!append(apron_))return false;
+    if(hasWater_&&!envelope.append({water_.boundsMin,water_.boundsMax}))return false;
+    for(const auto& chunk:chunks_){
+        if(!chunk.valid||chunk.lods.empty())return envelope.reject();
+        bool resident=false;
+        for(const auto& lod:chunk.lods){
+            if(!lod.indexCount&&!lod.vertexCount&&!lod.vb.valid()&&!lod.ib.valid()){
+                if(lod.sunVsmMorphBounds||lod.sunVsmUploadGeneration)return envelope.reject();
+                continue;
+            }
+            if(!append(lod))return false;
+            resident=true;
+        }
+        if(!resident)return envelope.reject();
+    }
+    return true;
+}
+
+struct TerrainRenderer::SunVsmTerrainReceipt {
+    const Renderer3D* renderer=nullptr;
+    const gfx::Device* device=nullptr;
+    uint64_t revision=0,fence=0;
+    uint64_t expectedRevision=0;
+    bool stagedCandidate=false,fixedBase=false;
+    std::array<uint32_t,3> waterHandles{};
+    std::array<float,10> waterState{};
+    std::shared_ptr<const Json> nereidManifest;
+    std::vector<SunVsmCasterDraw> draws;
+};
+
+std::shared_ptr<const TerrainRenderer::SunVsmTerrainReceipt>
+TerrainRenderer::captureSunVsmPreparedTerrain(const Renderer3D& r,const MapGrid& g,
+        bool beforeFrame,const PreparedFrame* candidate,bool checkedReplay)const{
+    if(checkedReplay&&(beforeFrame||candidate||!r.sunVsmCheckedBorrowing()||
+       !r.sunVsmFixedTerrainBase()||!publishedSurfaceGrid_))return {};
+    if((!frameFieldsPrepared_&&!beforeFrame&&!checkedReplay)||(beforeFrame&&!sunVsmResidentTerrainWithLegacyWater())||
+       (beforeFrame&&!candidate&&detailOn_)||!built_||!dev_||!look_.render||!mapSurfaceEnabled_||
+       (gpuDeviceLease_.device()&&!gpuDeviceLease_.validFor(*dev_))||
+       !r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
+       !mapMatches(g.w,g.h)||mapW_<=0||mapH_<=0||lodLevels_<=0||
+       cw_!=(int64_t(mapW_)+kChunk-1)/kChunk||
+       ch_!=(int64_t(mapH_)+kChunk-1)/kChunk||
+       uint64_t(cw_)*uint64_t(ch_)!=chunks_.size()||
+       chunks_.size()>=kSunVsmMaxCasters)return {};
+    const auto eye=r.camera().eye();
+    const bool fixed=r.sunVsmFixedTerrainBase();
+    // Initial bounded lane uses fully resident ordinary terrain only.
+    if(fixed&&(detailOn_||!sunVsmFixedTerrainEye(eye)))return {};
+    const float range=detailOn_?look_.detailRange*4.f/float(std::max(detailK_,1)):look_.lodRange;
+    if(!sunVsmFinitePoint(eye)||(lodLevels_>1&&(!std::isfinite(range)||range<=0)))return {};
+    const auto fence=dev_->gpuSubmissionFence();
+    if(!fence)return {};
+    auto receipt=std::make_shared<SunVsmTerrainReceipt>();
+    receipt->renderer=&r;receipt->device=dev_;receipt->revision=publicationRevision_;receipt->fence=fence;
+    if(beforeFrame&&publicationRevision_==std::numeric_limits<uint64_t>::max())return {};
+    receipt->expectedRevision=publicationRevision_+uint64_t(beforeFrame);
+    receipt->stagedCandidate=candidate!=nullptr;receipt->fixedBase=fixed;
+    if(!sunVsmResidentTerrainWithLegacyWater())return {};
+    receipt->nereidManifest=nereidWater_;
+    if(hasWater_){
+        gfx::BufferInfo vb{},ib{};
+        const SunVsmWorldBounds waterBounds{water_.boundsMin,water_.boundsMax};
+        if(!waterBounds.valid()||!dev_->bufferInfo(water_.vb,vb)||
+           !dev_->bufferInfo(water_.ib,ib)||vb.logicalBytes<sizeof(MeshVertex)||
+           uint64_t(water_.indexCount)*sizeof(uint32_t)>ib.logicalBytes)return {};
+        receipt->waterHandles={water_.vb.id,water_.ib.id,water_.indexCount};
+        receipt->waterState={waterBounds.lo.x,waterBounds.lo.y,waterBounds.lo.z,
+            waterBounds.hi.x,waterBounds.hi.y,waterBounds.hi.z,
+            look_.waterColor.x,look_.waterColor.y,look_.waterColor.z,look_.waterColor.w};
+    }
+    if(candidate){
+        if(candidate->owner_!=this||candidate->device_!=dev_||candidate->committed_||
+           candidate->revision_!=publicationRevision_||candidate->lods_.size()>16)return {};
+        for(size_t i=0;i<candidate->lods_.size();++i){
+            const auto& item=candidate->lods_[i];
+            if(item.chunk>=chunks_.size()||item.level>=chunks_[item.chunk].lods.size()||
+               chunks_[item.chunk].lods[item.level].indexCount||!item.mesh.indexCount||
+               !item.mesh.sunVsmMorphBounds||!item.mesh.sunVsmUploadGeneration)return {};
+            for(size_t j=0;j<i;++j)if(candidate->lods_[j].chunk==item.chunk&&
+                candidate->lods_[j].level==item.level)return {};
+        }
+    }
+    receipt->draws.reserve(chunks_.size()+1);
+    const auto add=[&](const Lod& lod,const SunVsmTerrainMorphState& morph,uint64_t instance){
+        if(!lod.sunVsmMorphBounds||!lod.sunVsmUploadGeneration||!lod.vertexCount||!lod.indexCount||
+           !lod.vb.valid()||!lod.ib.valid()||!morph.valid())return false;
+        SunVsmCasterDraw d;
+        d.layout=SunVsmCasterLayout::Terrain;
+        d.vertex=lod.vb;d.index=lod.ib;d.indexCount=lod.indexCount;d.terrainVertexCount=lod.vertexCount;
+        d.sourceGeneration=d.geometryRevision=lod.sunVsmUploadGeneration;d.materialRevision=1;
+        d.instance=instance;d.terrainFence=fence;
+        d.terrainFixedBase=fixed;d.staticCaster=fixed;
+        d.terrainMorph={morph.eye.x,morph.eye.y,morph.eye.z,morph.start,morph.end};
+        if(!sunVsmSetCasterTransform(d,mat4{},lod.sunVsmMorphBounds->lo,lod.sunVsmMorphBounds->hi))return false;
+        receipt->draws.push_back(std::move(d));return true;
+    };
+    if(!add(apron_,fixed?sunVsmFixedTerrainMorph():SunVsmTerrainMorphState{eye,1e9f,2e9f},0))return {};
+    // The full published rectangular domain, not the camera frustum.
+    // Missing fine detail levels use exactly the same read-only fallback
+    // as colour; no upload or eviction is performed on this path.
+    for(size_t i=0;i<chunks_.size();++i){
+        const auto& chunk=chunks_[i];
+        const int x=int(i%size_t(cw_))*kChunk,y=int(i/size_t(cw_))*kChunk;
+        if(!chunk.valid||chunk.x0!=x||chunk.y0!=y||
+           chunk.x1!=std::min<int64_t>(mapW_,int64_t(x)+kChunk)||
+           chunk.y1!=std::min<int64_t>(mapH_,int64_t(y)+kChunk)||
+           chunk.lods.size()!=size_t(lodLevels_)||
+           !sunVsmFinitePoint(chunk.bmin)||!sunVsmFinitePoint(chunk.bmax)||
+           chunk.bmin.x>chunk.bmax.x||chunk.bmin.y>chunk.bmax.y||chunk.bmin.z>chunk.bmax.z)return {};
+        const auto choice=sunVsmTerrainLodChoice(eye,chunk.bmin,chunk.bmax,lodLevels_,range);
+        const auto meshAt=[&](int level)->const Lod&{
+            if(candidate)for(const auto& item:candidate->lods_)
+                if(item.chunk==i&&item.level==size_t(level))return item.mesh;
+            return chunk.lods[size_t(level)];
+        };
+        const int k=fixed?0:sunVsmTerrainResidentLevel(choice.level,lodLevels_,[&](int level){
+            return meshAt(level).indexCount!=0;
+        });
+        if(k<0||(!fixed&&!detailOn_&&k!=choice.level)||
+           !add(meshAt(k),fixed?sunVsmFixedTerrainMorph():choice.morph,uint64_t(i)+1))return {};
+    }
+    return receipt;
+}
+
+bool TerrainRenderer::appendSunVsmPreparedTerrainBounds(
+        SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,const MapGrid& g)const{
+    sunVsmTerrainReceipt_.reset();
+    try {
+        auto receipt=captureSunVsmPreparedTerrain(r,g);
+        if(!receipt||!appendSunVsmResidentTerrainBounds(envelope,r))return envelope.reject();
+        sunVsmTerrainReceipt_=std::move(receipt);
+        return true;
+    }catch(...){return envelope.reject();}
+}
+
+bool TerrainRenderer::sunVsmResidentTerrainWithLegacyWater()const noexcept{
+    if(!built_||!look_.render||!mapSurfaceEnabled_)return false;
+    if(nereidWater_){
+        if(hasWater_||water_.indexCount||water_.vb.valid()||water_.ib.valid()||
+           (authoredWater_&&authoredWater_!=nereidWater_))return false;
+        try{
+            const auto parsed=world::parseNereidWaterManifest(*nereidWater_);
+            for(const auto& surface:parsed.surfaces)
+                if(!render::validNereidWaterStyle(surface.style))return false;
+            return true;
+        }catch(...){return false;}
+    }
+    if(authoredWater_)return false;
+    if(!hasWater_)return !water_.indexCount&&!water_.vb.valid()&&!water_.ib.valid();
+    const auto c=look_.waterColor;
+    return water_.vb.valid()&&water_.ib.valid()&&water_.indexCount&&water_.indexCount%3==0&&
+        std::isfinite(c.x)&&std::isfinite(c.y)&&std::isfinite(c.z)&&std::isfinite(c.w)&&
+        c.w>=0.f&&c.w<.99f&&SunVsmWorldBounds{water_.boundsMin,water_.boundsMax}.valid();
+}
+bool TerrainRenderer::appendSunVsmNextTerrainBounds(
+        SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,const MapGrid& g)const{
+    sunVsmTerrainReceipt_.reset();
+    try{
+        auto receipt=captureSunVsmPreparedTerrain(r,g,true);
+        if(!receipt||!appendSunVsmResidentTerrainBounds(envelope,r))return envelope.reject();
+        sunVsmTerrainReceipt_=std::move(receipt);
+        return true;
+    }catch(...){return envelope.reject();}
+}
+
+bool TerrainRenderer::appendSunVsmCandidateBoundsImpl(
+        SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,const MapGrid& g,
+        const TerrainRenderer& source,const PreparedFrame& frame,uint64_t commitCount)const{
+    sunVsmTerrainReceipt_.reset();
+    try{
+        if(!dev_||source.dev_!=dev_||!commitCount||
+           publicationRevision_>std::numeric_limits<uint64_t>::max()-commitCount)return envelope.reject();
+        auto captured=source.captureSunVsmPreparedTerrain(r,g,true,&frame);
+        if(!captured||!source.appendSunVsmResidentTerrainBounds(envelope,r))return envelope.reject();
+        // Include newly staged fine meshes in the stable source envelope.
+        for(const auto& item:frame.lods_)
+            if(!item.mesh.sunVsmMorphBounds||!envelope.append(*item.mesh.sunVsmMorphBounds))
+                return envelope.reject();
+        auto receipt=std::make_shared<SunVsmTerrainReceipt>(*captured);
+        receipt->revision=publicationRevision_;
+        receipt->expectedRevision=publicationRevision_+commitCount;
+        sunVsmTerrainReceipt_=std::move(receipt);
+        return true;
+    }catch(...){return envelope.reject();}
+}
+bool TerrainRenderer::appendSunVsmFrameCandidateBounds(
+        SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,const MapGrid& g,
+        const std::shared_ptr<PreparedFrame>& candidate)const{
+    sunVsmTerrainReceipt_.reset();
+    if(!candidate)return envelope.reject();
+    return appendSunVsmCandidateBoundsImpl(envelope,r,g,*this,*candidate,1);
+}
+bool TerrainRenderer::appendSunVsmMapCandidateBounds(
+        SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,const MapGrid& g,
+        const std::shared_ptr<PreparedMap>& candidate)const{
+    sunVsmTerrainReceipt_.reset();
+    if(!candidate||candidate->owner_!=this||candidate->device_!=dev_||candidate->committed_||
+       candidate->revision_!=publicationRevision_||!candidate->staged_||!candidate->frame_)
+        return envelope.reject();
+    return appendSunVsmCandidateBoundsImpl(envelope,r,g,*candidate->staged_,*candidate->frame_,2);
+}
+
+bool TerrainRenderer::submitSunVsmPreparedTerrainSources(Renderer3D& r,const MapGrid& g)const{
+    const auto receipt=std::exchange(sunVsmTerrainReceipt_,{});
+    if(!r.wantsSunVsmCasterSources())return false;
+    const auto reject=[&](){r.rejectSunVsmCasterSource();return false;};
+    if(!receipt||receipt->renderer!=&r||receipt->device!=dev_||!dev_||
+       receipt->fence!=dev_->gpuSubmissionFence())return reject();
+    if(publicationRevision_!=receipt->expectedRevision||
+       ((receipt->stagedCandidate||receipt->revision!=receipt->expectedRevision)&&
+        !sunVsmResidentTerrainWithLegacyWater()))return reject();
+    try {
+        const auto current=captureSunVsmPreparedTerrain(r,g);
+        if(!current||current->fixedBase!=receipt->fixedBase||current->draws.size()!=receipt->draws.size()||
+           current->waterHandles!=receipt->waterHandles||current->waterState!=receipt->waterState||
+           current->nereidManifest!=receipt->nereidManifest)return reject();
+        // Compare exact record identity, including LOD upload, camera and
+        // thresholds. A late change or failed publication poisons the roster.
+        for(size_t i=0;i<current->draws.size();++i){
+            const auto& a=receipt->draws[i];const auto& b=current->draws[i];
+            if(a<b||b<a||a.terrainFence!=b.terrainFence)return reject();
+        }
+        for(const auto& record:current->draws)
+            if(!r.addSunVsmTerrainCasterSource(record))return reject();
+        return true;
+    }catch(...){return reject();}
+}
+
 void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
                                    const std::vector<uint8_t>* vision,
                                    bool preparedOnly) {
@@ -1990,7 +2413,19 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     // Shared, unnormalized four side-plane AABB test (clip-depth independent).
     const auto frustum=::aiverse::view::SideFrustum::fromViewProjection(r.viewProj());
     const float3 eye = r.camera().eye();
-    struct Item { Lod lod; float morphStart, morphEnd; };
+    // Do not partially switch colour LOD: certify every resident base
+    // chunk first. Missing base or detail mode retains ordinary colour.
+    const bool fixedRequested=r.sunVsmFixedTerrainBase();
+    const auto validBase=[](const Lod& l){
+        return l.vb.valid()&&l.ib.valid()&&l.vertexCount&&l.indexCount&&
+            l.indexCount%3==0&&l.sunVsmMorphBounds&&l.sunVsmUploadGeneration;
+    };
+    const bool fixed=fixedRequested&&!detailOn_&&sunVsmFixedTerrainEye(eye)&&validBase(apron_)&&
+        !chunks_.empty()&&std::all_of(chunks_.begin(),chunks_.end(),[&](const Chunk& chunk){
+            return chunk.valid&&!chunk.lods.empty()&&validBase(chunk.lods.front());
+        });
+    if(fixedRequested&&!fixed&&r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
+    struct Item { Lod lod; SunVsmTerrainMorphState morph; };
     auto items = std::make_shared<std::vector<Item>>();
     if(!preparedOnly) {
         stats_.drawn = 0;
@@ -1998,16 +2433,9 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     }
     for (auto& c : chunks_) {
         if (!c.valid || c.lods.empty() || !frustum.visibleAABB(c.bmin,c.bmax)) continue;
-        int k = 0;
-        float start = 1e9f, end = 2e9f;
-        if (lodLevels_ > 1) {
-            float3 q = max3(c.bmin, min3(eye, c.bmax));
-            float d = length(q - eye);
-            // detail mode: level 0 = one quad per detail sample up to detailRange (scaled with the sample size)
-            float range = detailOn_ ? look_.detailRange * 4.0f / float(std::max(detailK_, 1)) : look_.lodRange;
-            while (k + 1 < lodLevels_ && d >= range) { ++k; range *= 2; }
-            if (k + 1 < lodLevels_) { start = range * 0.75f; end = range; }
-        }
+        const float range=detailOn_ ? look_.detailRange * 4.0f / float(std::max(detailK_, 1)) : look_.lodRange;
+        const auto choice=sunVsmTerrainLodChoice(eye,c.bmin,c.bmax,lodLevels_,range);
+        int k=fixed?0:choice.level;
         // A secondary camera may use a coarser prebuilt level, but it may
         // not allocate/upload a new mesh while source GPU work is in flight.
         if(detailOn_ && !c.lods[size_t(k)].indexCount &&
@@ -2015,18 +2443,38 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             buildDetailLod(dev,g,c,k); // standalone legacy path only
         // Published primary and secondary camera frames are read-only.
         if(preparedOnly || stagedFields) {
-            while(k+1<lodLevels_ && !c.lods[size_t(k)].indexCount)++k;
-            if(!c.lods[size_t(k)].indexCount)
-                while(k>0 && !c.lods[size_t(k)].indexCount)--k;
+            k=sunVsmTerrainResidentLevel(k,lodLevels_,[&](int level){
+                return c.lods[size_t(level)].indexCount!=0;
+            });
+            if(k<0)continue;
         }
         if(detailOn_ && !preparedOnly)c.lastUse[size_t(k)]=frame_;
         const Lod& l = c.lods[size_t(k)];
         if (!l.indexCount) continue;
-        items->push_back({l, start, end});
+        items->push_back({l, fixed?sunVsmFixedTerrainMorph():choice.morph});
         if(!preparedOnly) {
             ++stats_.drawn;
             stats_.triangles += l.indexCount / 3;
         }
+    }
+    // Only the already committed primary prepared draw can consume this
+    // receipt. Candidate and secondary draws retain the ordinary lane.
+    bool terrainVsm=false;
+    if(r.wantsSunVsmCasterSources()){
+        const bool compatible=(!vision||vision->empty())&&!r.bakedActive()&&
+            !r.traceActive()&&!r.dynamicGiOverlayEnabled()&&!r.rayTracingSceneEnabled();
+        if(compatible&&preparedOnly&&fixed&&r.sunVsmCheckedBorrowing()){
+            // Re-enumerate the actual committed owner; never reuse the
+            // primary receipt or its draw list as the candidate proof.
+            try{
+                const auto replay=captureSunVsmPreparedTerrain(r,g,false,nullptr,true);
+                terrainVsm=replay&&replay->fixedBase;
+                if(terrainVsm)for(const auto& record:replay->draws)
+                    if(!r.addSunVsmTerrainCasterSource(record)){terrainVsm=false;break;}
+            }catch(...){terrainVsm=false;}
+        }else if(compatible&&(!fixedRequested||fixed)&&!preparedOnly&&stagedFields)
+            terrainVsm=submitSunVsmPreparedTerrainSources(r,g);
+        if(!terrainVsm)r.rejectSunVsmCasterSource();
     }
     // Generic software AO source uses the complete resident base geometry,
     // never the visible/camera-selected cut or the native reflection proxy.
@@ -2121,7 +2569,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     }
     const int tier = tierFor(r);
     const bool mobileGi = r.dynamicGiOverlayEnabled() &&
-        dev.info().backend==gfx::Backend::GLES3 &&
+        webTier(dev) &&
         !detailOn_ && !r.bakedActive() && !r.traceActive();
     const bool fullGi = r.dynamicGiOverlayEnabled() &&
         (dev.info().backend==gfx::Backend::Metal ||
@@ -2141,7 +2589,7 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
                 break;
             }
     }else pipe=pipeline(dev,desiredVariant,giRequest,mobileGi);
-    if (!pipe.valid()) return;
+    if (!pipe.valid()){if(terrainVsm)r.rejectSunVsmCasterSource();return;}
     bool giPipeline=false;
     for (int i=6;i<13;++i) if (pipes_[i].valid() && pipes_[i]==pipe)
         giPipeline=true;
@@ -2152,6 +2600,15 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     u.pbr[3]=look_.packedPbr ? 1.0f:0.0f;
     u.lod[2] = float(mapW_); u.lod[3] = float(mapH_);
     u.mode[0] = 0.05f;
+    if (look_.cover.on() && coverPx_.size() == size_t(mapW_) * size_t(mapH_)) {   // season cover (tex3.a)
+        const auto& C = look_.cover;
+        u.cover[0] = 1; u.cover[1] = C.lift; u.cover[2] = (C.iceTopSet ? C.iceTop : waterTop_ + 0.034f) + waterLift_; u.cover[3] = C.slope;
+        u.coverColor[0] = C.color.x; u.coverColor[1] = C.color.y; u.coverColor[2] = C.color.z; u.coverColor[3] = C.specular;
+        u.iceColor[0] = C.iceColor.x; u.iceColor[1] = C.iceColor.y; u.iceColor[2] = C.iceColor.z; u.iceColor[3] = C.iceSpecular;
+        u.coverLevel[0] = coverLevel_[0]; u.coverLevel[1] = coverLevel_[1];
+        u.coverLevel[2] = C.physis ? 2.0f * C.range : 0.0f; u.coverLevel[3] = C.icePhysis ? 2.0f * C.iceRange : 0.0f;
+        u.coverBand[0] = C.band[0]; u.coverBand[1] = C.band[1]; u.coverBand[2] = C.iceBand[0]; u.coverBand[3] = C.iceBand[1];
+    }
     u.mode[1] = effectiveTier >= 1 && look_.materials() ? 1.0f : 0.0f;
     u.mode[2] = effectiveTier >= 2 ? 1.0f : 0.0f;
     u.mode[3] = fog ? 1.0f : 0.0f;
@@ -2169,6 +2626,11 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     u.cliffTint[3] = cliffNrm_.valid() ? 1.0f : 0.0f;
     u.fog[0] = 120.0f / 255.0f; u.fog[1] = 235.0f / 255.0f;
     u.fogColor[0] = 8.0f / 255.0f; u.fogColor[1] = 10.0f / 255.0f; u.fogColor[2] = 14.0f / 255.0f;
+    {   // fog styles (FogStyle.h): the look from GameFog, or the old fixed default without one
+        FogLook fl = fogLook_;
+        if (!fogField_) { fl = FogLook{}; fl.explored = 120.0f / 255.0f; fl.unexplored = 235.0f / 255.0f; }
+        u.fogStyle = view::packFogStyle(fl, view::fogStyleClock(), effectiveTier < 1);
+    }
     if (fogField_) { // look from GameFog (rules / game.json "fogOfWar")
         u.fog[0] = fogLook_.explored; u.fog[1] = fogLook_.unexplored; u.fog[2] = fogLook_.gridEverywhere ? 1.0f : 0.0f;
         for (int i = 0; i < 3; ++i) { u.fogColor[i] = fogLook_.color[i]; u.fogGrid[i] = fogLook_.gridColor[i]; }
@@ -2223,9 +2685,22 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
         r.setHeightField(heightField_);
     } else r.setHeightField({});
     const auto singlePipe=pipe==pipes_[0]?pipes_[singleCompareSlot]:gfx::PipelineHandle{};
-    r.drawCustomOpaque([&r, items, u, pipe, singlePipe, apron, bindings, giPipeline, compactGi](gfx::Device& d) {
-        d.setPipeline(singlePipe.valid() && r.mobileSingleCompare()?singlePipe:pipe);
-        r.bindLitFrame();
+    gfx::PipelineHandle vsmPipe{};
+    if(terrainVsm&&r.sunVsmColourRequested_){
+        for(int i=0;i<6;++i)if(pipes_[i].valid()&&pipes_[i]==pipe){
+            vsmPipe=sunVsmTerrainReceiverPipeline(dev,i,r.sunVsmSplitRequested_);break;
+        }
+    }
+    auto colour=[&r, items, u, pipe, singlePipe, apron, bindings, giPipeline, compactGi, vsmPipe, terrainVsm](gfx::Device& d) {
+        bool virtualReceiver=false;
+        if(vsmPipe.valid()&&r.sunVsmColourResourcesCurrent()&&d.setPipelineChecked(vsmPipe)){
+            r.bindLitFrame();
+            virtualReceiver=r.bindSunVsmReceiverTextures();
+        }
+        if(!virtualReceiver){
+            d.setPipeline(singlePipe.valid() && r.mobileSingleCompare()?singlePipe:pipe);
+            r.bindLitFrame();
+        }
         if(!compactGi) {
             r.bindTrace(18);
             r.bindBakedTerrain(3, 19, 20);
@@ -2253,15 +2728,30 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             d.setUniforms(0, &uu, sizeof uu);
             d.setVertexBuffer(l.vb);
             d.setIndexBuffer(l.ib);
+            if(virtualReceiver){
+                if(d.drawIndexedChecked(l.indexCount,0,0,1,true)&&d.gpuHealthy()){
+                    ++r.sunVsmLightingStats_.terrainDraws;return;
+                }
+                // Failed checked encoding is not counted as a VSM draw.
+                ++r.sunVsmLightingStats_.pipelineFallbacks;
+                virtualReceiver=false;d.setPipeline(pipe);r.bindLitFrame();
+                d.setUniforms(0,&uu,sizeof uu);
+                d.setVertexBuffer(l.vb);d.setIndexBuffer(l.ib);
+            }
             d.drawIndexed(l.indexCount);
+            if(terrainVsm)++r.sunVsmLightingStats_.conventionalTerrainDraws;
         };
         if (apron.indexCount) drawLod(apron, 1e9f, 2e9f);
-        for (const auto& it : *items) drawLod(it.lod, it.morphStart, it.morphEnd);
-    });
+        for (const auto& it : *items) drawLod(it.lod, it.morph.start, it.morph.end);
+    };
+    if(!terrainVsm||!r.queueSunVsmTerrainOpaque(colour)){
+        if(terrainVsm)r.rejectSunVsmCasterSource();
+        r.drawCustomOpaque(std::move(colour));
+    }
     // Water was already captured as a model/mesh packet in the primary
     // view; avoid duplicating it when the secondary terrain path runs.
     if (look_.render && mapSurfaceEnabled_ && !preparedOnly && hasWater_ && water_.indexCount)
-        r.drawMeshSnapshot(water_,mat4{},look_.waterColor,kDrawNoCastShadow,0.9f);
+        r.drawMeshSnapshot(water_,mat4::translate({0,waterLift_,0}),look_.waterColor,kDrawNoCastShadow,0.9f);
     // AIVERSE_TERRAIN_STATS=1: chunks / triangles / frame time every 60 frames (stderr; perf checks on big maps)
     static const bool printStats = std::getenv("AIVERSE_TERRAIN_STATS") != nullptr;
     if (printStats && !preparedOnly) {
@@ -2324,7 +2814,7 @@ void TerrainRenderer::updateHeightField(gfx::Device& dev, const MapGrid& g) {
 
 void TerrainRenderer::drawWater(render::Renderer3D& r) {
     if (look_.render && mapSurfaceEnabled_ && hasWater_ && water_.indexCount)
-        r.drawMeshSnapshot(water_, render::mat4{}, look_.waterColor, render::kDrawNoCastShadow, .9f);
+        r.drawMeshSnapshot(water_, render::mat4::translate({0, waterLift_, 0}), look_.waterColor, render::kDrawNoCastShadow, .9f);
 }
 
 } // namespace aiverse::game

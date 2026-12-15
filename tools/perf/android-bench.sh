@@ -2,7 +2,7 @@
 # Android build + GLES / Vulkan benchmark on a device connected over USB (macOS or Linux host; Windows with
 # Git Bash: pass --out, --fast needs rsync).
 #   tools/perf/android-bench.sh [--no-build | --fast] [--project <game dir>] [--map 0] [--frames 1200]
-#                               [--cases quick|features] [--out /Volumes/KINGSTON/AIVERSE-builds/android-bench]
+#                               [--cases quick|features] [--out $BUILD_VOLUME/AIVERSE-builds/android-bench]
 # Builds aiversebuild (host), packages the project as a Release APK, installs it and runs every case
 # twice (gles, vulkan). Settings reach the game through debug.aiverse.* properties (PlatformAndroid.cpp);
 # frame times come from its "[perf]" logcat lines. Results: <out>/results.tsv, raw logs in <out>/runs/.
@@ -17,7 +17,7 @@ fi
 ROOT="$AIVERSE_BENCH_ROOT"
 XENV=""; PROFILE=""; PSEC=12; OFFCPU=""
 PROJECT=""; MAP=0; FRAMES=1200; CASES=features; BUILD=1
-OUT=/Volumes/KINGSTON/AIVERSE-builds/android-bench
+OUT=""   # default: $BUILD_VOLUME/AIVERSE-builds/android-bench (tools/env/build_volume.sh)
 while [ $# -gt 0 ]; do case "$1" in
   --no-build) BUILD=0;; --fast) BUILD=2;; --project) PROJECT="$2"; shift;; --map) MAP="$2"; shift;; --frames) FRAMES="$2"; shift;;
   --cases) CASES="$2"; shift;; --gfx) GFXLIST="$2"; shift;; --env) XENV="${XENV:-} $2"; shift;; --profile) PROFILE="$2"; shift;; --seconds) PSEC="$2"; shift;; --offcpu) OFFCPU=1;; --out) OUT="$2"; shift;; *) echo "unknown arg $1"; exit 2;; esac; shift; done
@@ -25,9 +25,19 @@ if [ -z "$PROJECT" ]; then
   # sample games are template packages (b1c578d30); only a full build needs the files
   NAME=skirmish
   if [ $BUILD = 1 ]; then
-    PY="$(command -v python3 || command -v python)"
-    # fetch_templates.py prints only the folder on stdout (progress goes to stderr)
-    TPL="${AIVERSE_TEMPLATES_DIR:-$("$PY" "$ROOT/tools/pkg/fetch_templates.py")}"
+    TPL="${AIVERSE_TEMPLATES_DIR:-}"
+    if [ -z "$TPL" ]; then
+      # First Python 3 that runs: on Windows python3 is often missing or the Microsoft Store stub (exits 9009).
+      py3='import sys; sys.exit(sys.version_info[0] < 3)'
+      if [ -n "${PYTHON:-}" ] && "$PYTHON" -c "$py3" >/dev/null 2>&1; then PY=("$PYTHON")
+      elif python3 -c "$py3" >/dev/null 2>&1; then PY=(python3)
+      elif python -c "$py3" >/dev/null 2>&1; then PY=(python)
+      elif py -3 -c "$py3" >/dev/null 2>&1; then PY=(py -3)
+      else echo "android-bench.sh: no working Python 3 (tried \$PYTHON, python3, python, py -3); set PYTHON or AIVERSE_TEMPLATES_DIR" >&2; exit 1
+      fi
+      # fetch_templates.py prints only the folder on stdout (progress goes to stderr)
+      TPL="$("${PY[@]}" "$ROOT/tools/pkg/fetch_templates.py")"
+    fi
     PROJECT="$TPL/skirmish"
     [ -f "$PROJECT/game.json" ] || { echo "cannot install the template packages (no $PROJECT/game.json)"; exit 1; }
   fi
@@ -38,7 +48,12 @@ fi
 # Git Bash: keep device paths (/data/local/tmp/...) as they are in adb arguments
 export MSYS2_ARG_CONV_EXCL="/data/"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
-case "$OUT" in /Volumes/KINGSTON/*) [ -w /Volumes/KINGSTON ] || { echo "ОШИБКА: /Volumes/KINGSTON не подключён"; exit 1; };; esac
+if [ -z "$OUT" ]; then
+  . "$ROOT/tools/env/build_volume.sh"
+  VOLUME="$(aiverse_build_volume || true)"
+  if [ -z "$VOLUME" ] || [ ! -w "$VOLUME" ]; then echo "ОШИБКА: внешний диск сборок не подключён (задайте BUILD_VOLUME или --out)"; exit 1; fi
+  OUT="$VOLUME/AIVERSE-builds/android-bench"
+fi
 mkdir -p "$OUT/runs"
 STATUS="$OUT/status.txt"
 say() { echo "== $(date +%H:%M:%S) $*"; echo "$(date +%H:%M:%S) $*" >> "$STATUS"; }

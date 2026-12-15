@@ -7,6 +7,14 @@
 #include "apps/studio-native/StudioScene.h"
 #include "apps/studio-native/StudioLightBakeJob.h"
 #include "apps/studio-native/StudioGameSurface.h"
+#include "apps/studio-native/StudioTelemetry.h"
+#include "apps/studio-native/StudioMarkupReviewedDraft.h"
+#include "apps/studio-native/StudioMarkupFrameDelivery.h"
+#include "apps/studio-native/StudioMarkupAgentRequest.h"
+#include "apps/studio-native/StudioMarkupFreshRecheck.h"
+#if !defined(NDEBUG)
+#include "apps/studio-native/StudioMarkupNativeIdentity.h"
+#endif
 #include "apps/studio-native/StudioViewportLayout.h"
 #include "apps/studio-native/StudioRenderThread.h"
 #include "apps/studio-native/StudioPreviewRenderer.h"
@@ -77,6 +85,13 @@ public:
     virtual void runInBackground(std::function<void()> work, std::function<void()> thenOnMain) = 0;
     // Dialogs. Callbacks run on the main thread; an empty path / list means cancelled.
     virtual bool confirmDiscardChanges(const std::string& title, const std::string& message, const std::string& discardLabel) = 0;
+    // Modal choice between `actions` plus Cancel: the chosen index, or -1 for Cancel. The default offers only
+    // the first action (confirmDiscardChanges), so a platform without its own dialog stays safe.
+    virtual int chooseAction(const std::string& title, const std::string& message, const std::vector<std::string>& actions) {
+        return !actions.empty() && confirmDiscardChanges(title, message, actions.front()) ? 0 : -1;
+    }
+    // Ask the main window to close through the platform's normal path (which calls confirmWindowClose again).
+    virtual void requestClose() {}
     virtual void chooseProject(std::function<void(std::string)> done) = 0;
     virtual void dictationStarted() {}
     virtual void chooseFolder(const std::string& message, const std::string& startDir, std::function<void(std::string)> done) = 0;
@@ -165,6 +180,8 @@ public:
     void openProject(const std::string& path, int64_t requestId);
     // Before the main window closes or the app quits. False: keep it open.
     bool confirmClose();
+    // Closing the main window or quitting: asks about a running build first (issue #372), then confirmClose().
+    bool confirmWindowClose();
     void cancelWizardDictation() { wizardDictation_.cancel(); }
     void shutdown();
 
@@ -180,6 +197,14 @@ public:
     void pan(double dx, double dy);
     void moveCamera(double right, double up, double forward);
     void focusSelection();
+    // Collaborative session (C5): publish this view, draw other participants, follow one participant's camera.
+    void pumpCollabPresence();
+    Json collabFollow(const Json& params);
+    std::chrono::steady_clock::time_point lastCollabPresence_{};
+    std::string collabPeersKey_;
+    uint32_t collabFollowActor_=0;
+    uint64_t collabFilesRevision_=0;
+    std::string collabFollowCamera_;
     void focusLiveSelection();
     void resetView();
     void frameAll();
@@ -226,6 +251,8 @@ public:
     void surfaceDetached(StudioSurface surface);
     void startGame(const StudioGameLaunch& plan);
     Json panelInventory_;
+    uint64_t uiAutomationRequest_=0; // editor_ui request counter
+    Json uiAutomationReport_;         // latest editor_ui outcome, filled by the owning WebView
     void stopGame();
     Json gameState(bool includeScriptErrors = false);
 
@@ -358,7 +385,7 @@ private:
     void cancelSpectraCapture(); // invalidate callback state before dropping ownership
     Json captureSpectraFrame(const Json& params); // bounded asynchronous native GPU readback
     void applyViewport(const Json& params);
-    bool handleHostMethod(const Json& req); // methods the host answers itself; false: StudioSession's
+    bool handleHostMethod(const Json& req,StudioPreviewWebOwners::View sender=0,bool senderFocused=false); // methods the host answers itself; false: StudioSession's
     void afterSessionReply(const Json& req, const Json& reply);
     // Image helpers (stb): read any image the platform or stb can decode, scale to fit, encode as a data URL.
     bool readImage(const std::filesystem::path& file, int& w, int& h, std::vector<uint8_t>& rgba);
@@ -411,6 +438,7 @@ private:
     StudioPreviewWebOwners previewWebOwners_;
     StudioPreviewPackageScopes previewPackageScopes_;
     StudioPanelInputOwners panelInputOwners_; // 2D Studio Web panels, one InputFlow per viewport
+    StudioMarkupPanelInput gameMarkupDrawing_,sceneMarkupDrawing_;
     bool panelInputProfileLoaded_=false;
     bool textureGraphWork_=false;
     std::string textureGraphScope_,textureGraphError_;
@@ -444,6 +472,55 @@ private:
     bool gamePostOverride_=false;
     std::shared_ptr<const Json> gamePostSnapshot_;
     std::unique_ptr<StudioGameSurface> game_;
+    StudioTelemetry deviceTelemetry_;   // Device Telemetry window: collection server reader (StudioTelemetry.h)
+    struct GameMarkupPreview {
+        std::string lease,id,text,png;
+        StudioMarkupInspectorGate inspectGate{};
+        StudioMarkupReviewedDraft<Json> objectReview{};
+        std::vector<std::string> scrubTerms{};
+    };
+    std::optional<GameMarkupPreview> gameMarkupPreview_;
+    std::uint64_t gameMarkupPreviewSerial_=0,gameMarkupObjectReviewSerial_=0;
+    StudioMarkupAgentReview markupAgentReview_,markupRecheckReview_,markupFreshArmReview_,markupRetentionReview_;
+    StudioMarkupFreshRecheck markupFreshRecheck_;
+    std::string saveFreshMarkupReceipt(StudioPreviewWebOwners::View sender,bool focused,const std::string& surface,
+        const GameMarkupPreview& preview,markup::FrameKey key,const std::string& captureId);
+    bool markupAgentConfirming_=false;
+#if !defined(NDEBUG)
+    std::optional<std::string> gameMarkupLaunchHash_;
+    std::string gameMarkupLaunchProject_;
+    std::optional<livepatch::Scope> gameMarkupScope_;
+    StudioPreviewWebOwners::View gameMarkupOwner_=0;
+    bool gameMarkupConfirming_=false;
+    StudioMarkupFrameDelivery gameMarkupDelivery_;
+    struct MarkupOutcomeArchive {
+        std::string project,lease,buildSha,projectHash,feedbackId,text,png;
+        markup::FrameKey before{};
+        std::uint64_t tick=0;
+        std::vector<std::string> scrubTerms;
+        std::string finalPng{},finalReviewId{};
+        markup::FrameKey finalReviewFrame{};
+    };
+    std::optional<MarkupOutcomeArchive> gameMarkupOutcomeArchive_;
+#endif
+    struct SceneMarkupSession {
+        StudioSceneDocument document;
+        std::string lease;
+        double acquisitionDeadline=0,leaseDeadline=0;
+        std::shared_ptr<SceneMarkupReadback> readback;
+        std::optional<SceneMarkupFrame> frame;
+        std::optional<GameMarkupPreview> preview;
+        SceneMarkupSelection selection;
+#if !defined(NDEBUG)
+        std::optional<markup::PixelOwnership> ownership{};
+#endif
+    };
+    std::optional<SceneMarkupSession> sceneMarkup_;
+    std::uint64_t sceneMarkupSerial_=0;
+    std::string sceneMarkupError_;
+    void closeSceneMarkup();
+    void pollSceneMarkup();
+    Json sceneMarkupCommand(const Json& params,StudioPreviewWebOwners::View sender,bool senderFocused);
     Json playReview_;
     Json agentPlayReview_;
     NativeViewportPlacement placement_{}, gamePlacement_{}, fxPlacement_{};
@@ -483,6 +560,7 @@ private:
     bool portJobActive_=false;
     std::string importedProject_;
     bool readyEmitted_ = false, projectLoading_ = false, loadingShown_ = false, surfaceSnap_ = false;
+    bool closeAfterBuild_ = false; // "Wait and close" (issue #372): close the window once the running build ends
     bool showSceneBake_=true;
     bool atlasPreviewBusy_=false;
     std::shared_ptr<StudioLightBakeFiles> bakeFiles_;

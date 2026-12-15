@@ -7,9 +7,13 @@
 // bindComputeStorageTexture(0), uniforms [[buffer(8)]] (setComputeUniforms), scene TLAS
 // [[buffer(10)]] (bindComputeAccel(0, tlas)). Grid: dispatch(width, height) -> thread (x, y).
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 
 namespace aiverse::render::rt_debug {
 
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kComputeMetal = "";
+#else
 inline constexpr const char* kComputeMetal = R"(
 #include <metal_stdlib>
 #include <metal_raytracing>
@@ -73,5 +77,6 @@ kernel void cs_main(texture2d<float, access::write> image0 [[texture(0)]],
     image0.write(float4(c, 1.0), p);
 }
 )";
+#endif
 
 } // namespace aiverse::render::rt_debug

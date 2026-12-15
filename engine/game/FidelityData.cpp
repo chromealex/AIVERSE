@@ -1,5 +1,5 @@
 // Data of the foundation / trap / group-teleport / charge mechanics (Fidelity.cpp): concrete slabs and
-// weathering (Dune II), traps (Dungeon Keeper, Stronghold, They Are Billions). The two effect kinds
+// weathering, traps. The two effect kinds
 // (addCharges, teleportGroup) are parsed with the other effects in EffectsData.cpp.
 // Every block is optional; without them a game loads and plays exactly as before.
 #include "EffectsData.h"
@@ -23,9 +23,9 @@ void loadFidelity(Rules& r, const Json& j, EffectParser& ep) {
             fr.floor = f.getFx("floor", fr.floor);
             fr.lostWithBuilding = f.getBool("lostWithBuilding", fr.lostWithBuilding);
         }
-        if (fr.startHp.raw <= 0 || fr.startHp > Fixed::fromInt(1)) fail("foundation.startHp", "must be in (0, 1]");
-        if (fr.floor.raw < 0 || fr.floor > Fixed::fromInt(1)) fail("foundation.floor", "must be in [0, 1]");
-        if (fr.decay.raw < 0) fail("foundation.decay", "must be >= 0");
+        if (fr.startHp <= Real{} || fr.startHp > Real::fromInt(1)) fail("foundation.startHp", "must be in (0, 1]");
+        if (fr.floor < Real{} || fr.floor > Real::fromInt(1)) fail("foundation.floor", "must be in [0, 1]");
+        if (fr.decay < Real{}) fail("foundation.decay", "must be >= 0");
         any = true;
     }
     size_t ti = 0;
@@ -45,7 +45,7 @@ void loadFidelity(Rules& r, const Json& j, EffectParser& ep) {
             const std::string tw = where + " trap";
             TrapDef d;
             d.radius = tr.getFx("radius", d.radius);
-            if (d.radius.raw <= 0) fail(tw, "radius must be positive");
+            if (d.radius <= Real{}) fail(tw, "radius must be positive");
             EffectDef holder;              // filter parsed like an effect's: enemy units by default
             holder.enemies = true; holder.allies = false;
             const Json& fj = tr["trigger"];

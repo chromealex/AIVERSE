@@ -642,11 +642,25 @@ void GameShoreView::init(gfx::Device& dev, const Json& shoreTypes, FileReader re
     dirty_ = true;
     try { types_ = loadShoreTypes(shoreTypes); }
     catch (const std::exception& e) { warnings_.push_back(e.what()); types_ = loadShoreTypes(Json()); }
+    // ensureKit() makes the kit for these types before the first shore is built
+    materials_.clear();
+    if (netJson_.isObject()) {   // new types: parse the network again
+        try { net_ = parseNetwork(netJson_, types_); }
+        catch (const std::exception& e) { warnings_.push_back(e.what()); net_ = Network{}; }
+    }
+}
+
+void GameShoreView::ensureKit(gfx::Device& dev) {
+    // Runs on the published owner before a candidate copies the kit. New
+    // kit handles are not drawn by anything published, so no revision bump.
+    if (!materials_.empty()) return;
+    // A kit left by an earlier failed attempt never reached a draw.
+    if (buildingKit_) retirement_.retireModel(dev, buildingKit_);
     // materials: the road kit's, then the shore kit's; the game's textures replace a surface's
     std::map<int, std::string> custom;
     for (auto& t : types_.list) for (auto& [surface, path] : t.textures) if (!custom.count(surfaceMat(surface))) custom[surfaceMat(surface)] = path;
     buildingKit_=std::make_unique<Model>();
-    materials_.assign(size_t(kShoreMatEnd), Material{});
+    std::vector<Material> materials(size_t(kShoreMatEnd), Material{});
     for (int m = 0; m < kShoreMatEnd; ++m) {
         if (m >= RV::kMatCount && m < kStone) continue;
         Image img;
@@ -664,15 +678,12 @@ void GameShoreView::init(gfx::Device& dev, const Json& shoreTypes, FileReader re
         if (m != kFoam) { mt.alpha = AlphaMode::Opaque; mt.transparent = false; }   // the road kit's verge grass is blended; shores are solid
         if (custom.count(m)) mt.baseColor = {1, 1, 1, mt.baseColor.w};
         mt.baseTex = tex;
-        materials_[size_t(m)] = mt;
+        materials[size_t(m)] = mt;
     }
     images_=std::move(buildingKit_->images);
     buildingKit_.reset();
     for(auto& img:images_)img.borrowedTexture=false;
-    if (netJson_.isObject()) {   // new types: parse the network again
-        try { net_ = parseNetwork(netJson_, types_); }
-        catch (const std::exception& e) { warnings_.push_back(e.what()); net_ = Network{}; }
-    }
+    materials_=std::move(materials);
 }
 
 void GameShoreView::inheritRuntimeStateForReload(const GameShoreView& old) {
@@ -695,6 +706,7 @@ void GameShoreView::shutdown(gfx::Device& dev) {
     if(!dev_)return;
     if(dev_!=&dev)throw std::logic_error("shore View GPU owner mismatch");
     ++stateRevision_;
+    sunVsmBuildComplete_=false;sunVsmReceipt_.reset();
     release(dev);
     for (auto& p : propModels_) retirement_.retireModel(dev,p.model);
     propModels_.clear();
@@ -757,16 +769,18 @@ void GameShoreView::buildUnpublished(gfx::Device& dev, const std::function<float
     // Invoked ONLY on a private candidate owner whose published containers
     // are empty. Do not retire or mutate the live ShoreView here.
     dirty_ = false;
+    sunVsmBuildComplete_=true;
     builtWaterY_ = waterY; builtW_ = w; builtH_ = h;
     if (net_.empty()) return;
     Geometry geom = buildGeometry(net_, w, h, types_.cellMeters);
     markOpen(geom, waterCells(net_, geom, w, h, types_.cellMeters), w, h);
+    if(!geom.issues.empty())sunVsmBuildComplete_=false;
     for (auto& i : geom.issues) warnings_.push_back(i);
     Mesher mesh(types_, net_, geom, heightAt, waterY);
     mesh.build();
     std::map<std::string, std::vector<roads::roadkit::Tri>> shapes;
     for (auto& p : mesh.props) {
-        if (!p.model.empty()) { const int k = propModel(dev, p.model); if (k >= 0) props_.push_back({k, p.xf}); continue; }
+        if (!p.model.empty()) { const int k = propModel(dev, p.model); if (k >= 0) props_.push_back({k, p.xf}); else sunVsmBuildComplete_=false; continue; }
         const float3 at = p.xf.transformPoint({0, 0, 0});
         const int64_t cx = int64_t(std::floor(at.x / float(kChunk))), cz = int64_t(std::floor(at.z / float(kChunk)));
         addShape(mesh.chunks[(cx << 32) ^ (cz & 0xffffffff)], p.shape, p.xf, 1.0f / types_.cellMeters, shapes);
@@ -775,7 +789,7 @@ void GameShoreView::buildUnpublished(gfx::Device& dev, const std::function<float
     for (auto& [key, a] : mesh.chunks) {
         if (a.empty()) continue;
         auto m = toModel("shores", a, images_, materials_);
-        if (!m) continue;
+        if (!m){sunVsmBuildComplete_=false;continue;}
         try {
             if(!uploadModel(dev,*m))
                 throw std::runtime_error("GPU Model upload returned false");
@@ -809,6 +823,7 @@ void GameShoreView::buildUnpublished(gfx::Device& dev, const std::function<float
 
 struct GameShoreView::PreparedRebuild {
     gfx::Device* device=nullptr;
+    uint64_t sourceRevision=0;
     std::unique_ptr<GameShoreView> staged;
     bool committed=false;
     ~PreparedRebuild() noexcept {
@@ -830,8 +845,11 @@ std::shared_ptr<GameShoreView::PreparedRebuild> GameShoreView::prepareRebuild(
     if(dev_!=&dev)
         throw std::logic_error("GameShoreView prepare: GPU owner mismatch");
     if(!needsVisualPreparation(waterY,w,h) && !forceGround)return {};
+    // Only a water network draws with the kit; it stays with this owner.
+    if(!net_.empty())ensureKit(dev);
     auto candidate=std::make_shared<PreparedRebuild>();
     candidate->device=&dev;
+    candidate->sourceRevision=stateRevision_;
     candidate->staged=std::make_unique<GameShoreView>();
     GameShoreView& staged=*candidate->staged;
     staged.dev_=&dev;
@@ -855,6 +873,7 @@ void GameShoreView::commitRebuild(std::shared_ptr<PreparedRebuild> candidate) no
     for(auto& p:propModels_)retirement_.retireModel(*dev_,p.model);
     propModels_.swap(staged.propModels_);
     chunks_.swap(staged.chunks_);
+    sunVsmBuildComplete_=staged.sunVsmBuildComplete_;
     transparent_.swap(staged.transparent_);
     props_.swap(staged.props_);
     warnings_.swap(staged.warnings_);
@@ -873,6 +892,7 @@ void GameShoreView::rebuild(gfx::Device& dev,
 
 void GameShoreView::drawCandidate(const std::shared_ptr<PreparedRebuild>& c,Renderer3D& r) {
     if(!c){drawPrepared(r);return;}
+    if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
     if(c->committed || c->device!=dev_)throw std::logic_error("Shore: stale candidate draw");
     c->staged->drawPrepared(r);
 }
@@ -882,7 +902,48 @@ void GameShoreView::draw(Renderer3D& r, const std::function<float(float, float)>
     if (dirty_ || waterY != builtWaterY_ || w != builtW_ || h != builtH_) rebuild(*dev_, heightAt, waterY, w, h);
     drawPrepared(r);
 }
+bool GameShoreView::captureSunVsmSurface(SunVsmSurfaceReceipt& proof,const Renderer3D& r,
+        uint64_t expectedRevision)const{
+    if(!dev_||!r.modelPacketDeviceMatches(*dev_)||!dev_->gpuHealthy()||
+       !sunVsmBuildComplete_||dirty_||
+       (active()&&chunks_.empty()&&props_.empty()))return false;
+    proof.renderer=&r;proof.device=dev_;proof.revision=expectedRevision;
+    proof.fence=dev_->gpuSubmissionFence();
+    if(!proof.fence)return false;
+    for(const auto& c:chunks_)if(!proof.add(c.get(),mat4{}))return false;
+    for(const auto& c:transparent_)if(!proof.addNoncastingBlend(c.get(),mat4{}))return false;
+    for(const auto& p:props_){
+        if(p.model<0||size_t(p.model)>=propModels_.size()||
+           !proof.add(propModels_[size_t(p.model)].model.get(),p.xf))return false;
+    }
+    return true;
+}
+bool GameShoreView::appendSunVsmBounds(SunVsmEnvelopeBuilder& envelope,const Renderer3D& r,
+        const std::shared_ptr<PreparedRebuild>& candidate)const{
+    sunVsmReceipt_.reset();
+    try{
+        const GameShoreView* source=this;
+        uint64_t expected=stateRevision_;
+        if(candidate){
+            if(candidate->device!=dev_||candidate->committed||!candidate->staged||
+               candidate->sourceRevision!=stateRevision_||
+               expected==std::numeric_limits<uint64_t>::max())return envelope.reject();
+            source=candidate->staged.get();++expected;
+        }
+        SunVsmSurfaceReceipt proof;
+        if(!source->captureSunVsmSurface(proof,r,expected)||!proof.append(envelope))return envelope.reject();
+        sunVsmReceipt_=std::move(proof);return true;
+    }catch(...){return envelope.reject();}
+}
 void GameShoreView::drawPrepared(Renderer3D& r) {
+    if(r.wantsSunVsmCasterSources()){
+        auto receipt=std::exchange(sunVsmReceipt_,{});
+        try{
+            SunVsmSurfaceReceipt current;
+            if(!receipt||!captureSunVsmSurface(current,r,stateRevision_)||!receipt->matches(current))
+                r.rejectSunVsmCasterSource();
+        }catch(...){r.rejectSunVsmCasterSource();}
+    }
     for (auto& c : chunks_) { ModelDraw d; d.model = c.get(); d.flags = kDrawStatic; r.drawModel(d); }
     for (auto& p : props_) { ModelDraw d; d.model = propModels_[size_t(p.model)].model.get(); d.world = p.xf; d.flags = kDrawStatic; r.drawModel(d); }
     for (auto& c : transparent_) { ModelDraw d; d.model = c.get(); d.flags = kDrawNoCastShadow | kDrawTransparent; r.drawModel(d); }

@@ -1,6 +1,6 @@
 #pragma once
 // Server/world-owner ECS fixed-tick adapter for procedural building riders.
-// This layer is intentionally genre neutral. It does not own network peers,
+// This layer is intentionally game-independent. It does not own network peers,
 // motor movement, physics, or the global ECS World destroy queue.
 #include "engine/buildings/BuildingCirculationEcsScene.h"
 #include <cstddef>
@@ -52,7 +52,7 @@ public:
             if(error)*error="Retirement requires an attached scene and live entity";
             return false;
         }
-        const auto* passenger=ecs.tryGet<BuildingLiftPassenger>(actor);
+        const auto* passenger=ecs.tryGetConst<BuildingLiftPassenger>(actor);
         if(passenger&&passenger->attached&&passenger->sceneId!=scene.sceneId()){
             if(error)*error="Actor belongs to a different lift scene";
             return false;

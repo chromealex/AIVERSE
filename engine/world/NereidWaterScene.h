@@ -1,9 +1,9 @@
 // NEREID: immutable water presentation snapshots with stable per-body GPU residency.
-// No gameplay mutation, native genre dependencies, or legacy RTS ownership.
+// No gameplay mutation, native game dependencies, or legacy unit ownership.
 #pragma once
 #include "engine/render/NereidSurfaceResident.h"
 #include "engine/render/NereidFlowTexture.h"
-#include "engine/world/WorldAssets.h"
+#include "engine/mechanics/world/WorldAssets.h"
 #include "engine/world/NereidRipples.h"
 #include "engine/world/NereidWindField.h"
 #include <algorithm>
@@ -267,6 +267,10 @@ public:
     }
     // 0 disables distance culling. Uses horizontal source bounds (not
     // a camera frustum); infinite oceans are always eligible.
+    // Presentation-only vertical offset of every drawn surface (metres): a game's tide or flood
+    // surge (terrain.water.levelVar). Not simulation state; queries keep the authored surfaceY.
+    void setPresentationLift(float metres) {presentationLift_=std::isfinite(metres)?std::clamp(metres,-50.0f,50.0f):0.0f;}
+    float presentationLift() const {return presentationLift_;}
     void setVisibilityRange(float metres) {
         if(!std::isfinite(metres)||metres<0 || metres>1000000)
             throw std::invalid_argument("nereid.scene: invalid visibility range");
@@ -288,7 +292,7 @@ public:
                 return &slot.source;
         return nullptr;
     }
-    std::optional<Fixed> surfaceLevelForId(uint64_t waterId)const {
+    std::optional<Real> surfaceLevelForId(uint64_t waterId)const {
         if(!waterId)return std::nullopt;
         for(const auto& slot:slots_)
             if(slot.source.id==waterId && slot.source.body.enabled &&
@@ -392,9 +396,9 @@ public:
         }
         const double dx=cx-observer->x.toDouble();
         const double dz=cz-observer->z.toDouble();
-        const auto fixed=[](double v){return Fixed::fromRaw(int64_t(std::llround(v*Fixed::kOne)));};
+        const auto fixed=[](double v){return fromQ16(int64_t(std::llround(v*kQ16One)));};
         const Vec3 point{fixed(cx),{},fixed(cz)};
-        const Fixed height=s.body.surfaceY+(s.mesh.useGrade?lib::nereid::waterGradeOffset(s.mesh.grade,point):0_fx);
+        const Real height=s.body.surfaceY+(s.mesh.useGrade?lib::nereid::waterGradeOffset(s.mesh.grade,point):0_fx);
         const double dy=height.toDouble()-observer->y.toDouble();
         const double sq=dx*dx+dy*dy+dz*dz;
         // Schmitt trigger around each boundary avoids uploads while the
@@ -735,7 +739,7 @@ public:
                 slot.flow->binding(worldOriginX,worldOriginZ):render::NereidFlowBinding{};
             const auto transform=render::mat4::translate({
                 float(basis.originX+offsetX-worldOriginX),
-                float(basis.originY-worldOriginY),
+                float(basis.originY-worldOriginY)+presentationLift_,
                 float(basis.originZ+offsetZ-worldOriginZ)});
             // A resident, matching flow texture already resolves current
             // and whitewater per fragment. Do not repeat fixed-point field
@@ -746,12 +750,12 @@ public:
                 return flowBinding.hydraulicsOrSample(style.rapidNoiseScale,[&] {
                     const auto fixed=[](double value) {
                         const double bounded=std::clamp(value,-1e10,1e10);
-                        return Fixed::fromRaw(int64_t(std::llround(
-                            bounded*Fixed::kOne)));
+                        return fromQ16(int64_t(std::llround(
+                            bounded*kQ16One)));
                     };
                     const Vec3 position{
                         fixed(x),
-                        slot.source.body.surfaceY-Fixed::fromRatio(1,10),
+                        slot.source.body.surfaceY-Real::fromRatio(1,10),
                         fixed(z)};
                     const auto& source=slot.source;
                     const Vec3 ordinary=lib::nereid::waterCurrentWithVortices(
@@ -871,6 +875,7 @@ private:
     uint32_t maxUploadsPerFrame_=2;
     size_t maxEstimatedUploadBytes_=8u*1024u*1024u;
     float visibilityRange_=0;
+    float presentationLift_=0;
     size_t nextUpload_=0;
     NereidSceneStats stats_{};
     mutable NereidSceneDrawStats drawStats_{};

@@ -1,4 +1,4 @@
-// Terrain renderer of the RTS view (GameView owns one). Static geometry in 32x32-cell chunks,
+// Terrain renderer of the unit view (GameView owns one). Static geometry in 32x32-cell chunks,
 // frustum-culled, rebuilt only when the cells a chunk depends on change (editor painting: a per-chunk
 // hash of the visual inputs). What changes during a match is read by the shader from small per-cell
 // textures instead of rebuilding the mesh: resource field amounts and creep (tint), fog of war on
@@ -28,10 +28,16 @@
 #include "../../render/TextureCache.h"
 #include "../../render/NativePresentationRetirement.h"
 #include "../../render/RenderDeviceLifetime.h"
+#include "../../render/SunShadowTerrainSource.h"
+#include <cstddef>
 #include "../../game/GameData.h"
-#include "../../game/MapGrid.h"
+#include "engine/nav/MapGrid.h"
 #include "GameTerrainDetail.h"
 #include "GameWaterNereid.h"
+#include "FieldSceneLayer.h"
+#include "SeasonSurface.h"
+#include <algorithm>
+#include <cmath>
 
 namespace aiverse::game {
 
@@ -71,6 +77,26 @@ struct TerrainLook {
     float pbrRoughness = 0.85f;
     bool render = true; // explicit authored/external ground disables only this legacy visual surface
     bool materials() const { return !layers.empty(); }
+    // Season cover (terrain.cover, docs/game-format.md § Season cover): snow on land cells, ice on water cells.
+    // Snow tints and lifts the surface by `lift` x depth; ice raises water cells to `iceTop` as a flat frozen
+    // surface. Read only: nothing here writes PHYSIS, the fields, the map or the checksum.
+    struct Cover {
+        std::string field, iceField;                                   // grid field ids ("" = none)
+        render::float3 color{0.92f, 0.94f, 0.97f}, iceColor{0.63f, 0.75f, 0.80f};
+        float lift = 0.15f, slope = 0.7f, specular = 0.08f, iceSpecular = 0.55f;
+        float iceTop = 0; bool iceTopSet = false;                      // world height; default: water level + 0.034
+        // "level": "physis" (threshold mode): how much snow / ice there is comes from PHYSIS (Surface.snowpack,
+        // Surface.ice of the cell under each map cell); the field holds a static per-cell threshold
+        // t = value / max x range, and the drawn amount is smoothstep(band[0], band[1], level - t) - the snow
+        // line of a deposition model, the freeze point of a shore. Without it the field value is the amount.
+        bool physis = false, icePhysis = false;
+        float range = 1, iceRange = 1;
+        float band[2] = {0.0f, 0.25f}, iceBand[2] = {-0.06f, 0.06f};
+        bool on() const { return !field.empty() || !iceField.empty(); }
+    } cover;
+    // terrain.water.floodMax: highest NEREID map water rise (metres, lib::nereid::MapWaterLevel) the banks are
+    // prepared for; the drawn water surfaces span the bank cells below level + floodMax.
+    float waterLevelMax = 0;
 };
 
 // Cell kinds, in the classic colour order.
@@ -83,6 +109,12 @@ LegacyWaterLayout mapWaterLayout(const MapGrid& grid, const TerrainLook& look,
                                  const std::function<float(int,int)>& cornerAt);
 
 void applyTerrainLook(TerrainLook& look,const Json& settings);
+// Season cover bytes per map cell (terrain.cover; tex3.a): bits 0..6 amount, bit 7 water cell (ice). Empty when off.
+// Threshold mode ("level": "physis"): byte 1..127 = the threshold minus the cell's deviation from the PHYSIS
+// mean, over 2 x range (the shader compares it with the mean), 0 = never covered.
+std::vector<uint8_t> composeSeasonCover(const TerrainLook::Cover& cover, const MapGrid& g,
+                                        const std::vector<GridFieldDef>& defs, const std::vector<FieldSceneLayer>& fields,
+                                        const SeasonSurface& surface = {});
 // Map key "terrainMaterial" (rows of '0'..'3', other chars = by cell kind) -> per cell layer (255 = by kind).
 std::vector<uint8_t> parseMaterialRows(const Json& rows, int w, int h);
 
@@ -128,6 +160,7 @@ public:
     void setTopologyPreparationBudgetBytes(size_t bytes) {topologyBudget_.setLimit(bytes);}
     size_t topologyPreparationBytes() const noexcept {return topologyBudget_.used();}
     class PreparedMap;
+    class PreparedFrame;
     std::shared_ptr<PreparedMap> prepareMap(
         gfx::Device& dev,const MapGrid& grid,bool flatDig);
     bool commitMap(std::shared_ptr<PreparedMap> candidate) noexcept;
@@ -139,6 +172,29 @@ public:
         return built_ && mapW_==w && mapH_==h;
     }
     uint64_t stateRevision() const noexcept {return publicationRevision_;}
+    // Resident upload bounds only: NOT a complete caster or receiver proof.
+    // Missing optional detail LODs are not certified by this query.
+    bool appendSunVsmResidentTerrainBounds(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&)const;
+    // One-shot proof for the already committed prepared terrain, including
+    // all off-camera chunks. Only this source is certified, not other GameView
+    // producers. A staged map/frame is not eligible until it is committed.
+    bool appendSunVsmPreparedTerrainBounds(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&,const MapGrid&)const;
+    bool submitSunVsmPreparedTerrainSources(render::Renderer3D&,const MapGrid&)const;
+    // Fully resident dry non-detail terrain only for the unstaged path. Preflight before the next
+    // ordinary owner frame transaction; exact draw identity must survive it.
+    bool appendSunVsmNextTerrainBounds(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&,const MapGrid&)const;
+    // Water is a separate noncasting presentation owner. Legacy mesh and
+    // immutable NEREID manifest publications cannot coexist.
+    bool sunVsmResidentTerrainWithLegacyWater()const noexcept;
+    // Inspect the exact unpublished candidate LODs without installing them
+    // or extending their lifetime beyond the existing owner transaction.
+    bool appendSunVsmFrameCandidateBounds(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&,const MapGrid&,const std::shared_ptr<PreparedFrame>&)const;
+    bool appendSunVsmMapCandidateBounds(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&,const MapGrid&,const std::shared_ptr<PreparedMap>&)const;
     bool canPrepareMap() const noexcept {
         return dev_ && built_ && texturesLoaded_;
     }
@@ -146,7 +202,6 @@ public:
     // textures. Prepare mutates no published bytes/handles; a late owner
     // preparation failure discards all new textures. Returned handles are
     // private to a PreparedFrame until the shared owner cohort commits.
-    class PreparedFrame;
     std::shared_ptr<PreparedFrame> prepareFrame(
         const MapGrid& grid,const std::vector<uint8_t>* vision,
         const std::vector<uint8_t>* filteredVisibility=nullptr);
@@ -195,8 +250,20 @@ public:
     // The drawn surface (detail when active, otherwise GameTerrainSurface.h) - GameView::heightAt.
     float surfaceAt(const MapGrid& g, float x, float z) const;
     const terrain::DetailSurface* detail() const { return detailOn_ ? &detail_ : nullptr; }
-    // Fog of war look + processed field from RtsFog (fade, blur); null = raw vision, default look.
+    // Fog of war look + processed field from GameFog (fade, blur); null = raw vision, default look.
     void setFog(const std::vector<uint8_t>* field, const FogLook& look, bool changed) { fogField_ = field; fogLook_ = look; fogFieldChanged_ = fogFieldChanged_ || changed; }
+    // Season cover of this frame (terrain.cover): the grid field layers and PHYSIS snow/ice of the scene; the
+    // per-cell bytes (tex3.a) are recomposed only when a field's version or the PHYSIS pattern (deviation from
+    // its mean) changes - an even season only moves the shader's level. No-op without terrain.cover.
+    void setSeasonCover(const MapGrid& g, const std::vector<GridFieldDef>* defs, const std::vector<FieldSceneLayer>& fields,
+                        const SeasonSurface& surface);
+    // NEREID map water rise (lib::nereid::MapWaterLevel), metres, clamped to terrain.water.floodMax.
+    void setWaterLift(float metres) {
+        waterLift_ = std::isfinite(metres) ? std::clamp(metres, -look_.waterLevelMax, look_.waterLevelMax) : 0.0f;
+    }
+    float waterLift() const { return waterLift_; }
+    // Per-cell season cover byte (bits 0..6 amount, bit 7 water/ice); empty without terrain.cover.
+    const std::vector<uint8_t>& seasonCover() const { return coverPx_; }
     const TerrainLook& look() const { return look_; }
     const render::HeightField& heightField() const { return heightField_; }   // valid after draw() on the trace tier
 
@@ -240,7 +307,15 @@ public:
 
 private:
     struct TV { render::float3 pos, nrm; uint32_t rgba; float morph[2]; };
-    struct Lod { gfx::BufferHandle vb, ib; uint32_t indexCount = 0, vertexCount = 0; };
+    static_assert(sizeof(TV)==render::kSunVsmTerrainVertexStride &&
+                  offsetof(TV,morph)==render::kSunVsmTerrainMorphOffset);
+    struct Lod {
+        gfx::BufferHandle vb, ib;
+        uint32_t indexCount = 0, vertexCount = 0;
+        // Moves with the exact uploaded handles through staged publication.
+        std::optional<render::SunVsmWorldBounds> sunVsmMorphBounds;
+        uint64_t sunVsmUploadGeneration=0;
+    };
     struct Chunk {
         int x0 = 0, y0 = 0, x1 = 0, y1 = 0;          // cell range [x0, x1)
         std::vector<Lod> lods;                       // levels mode: one
@@ -249,6 +324,14 @@ private:
         bool valid = false;
         std::vector<uint32_t> lastUse;               // detail mode: frame each LOD was last drawn (LRU)
     };
+    struct SunVsmTerrainReceipt;
+    mutable std::shared_ptr<const SunVsmTerrainReceipt> sunVsmTerrainReceipt_;
+    std::shared_ptr<const SunVsmTerrainReceipt> captureSunVsmPreparedTerrain(
+        const render::Renderer3D&,const MapGrid&,bool beforeFrame=false,
+        const PreparedFrame* candidate=nullptr,bool checkedReplay=false)const;
+    bool appendSunVsmCandidateBoundsImpl(render::SunVsmEnvelopeBuilder&,
+        const render::Renderer3D&,const MapGrid&,const TerrainRenderer&,
+        const PreparedFrame&,uint64_t commitCount)const;
     void commitMapVisible(PreparedMap& candidate) noexcept;
     bool buildInternal(gfx::Device& dev,const MapGrid& g,bool flatDig);
     void loadTextures(gfx::Device& dev);
@@ -308,11 +391,20 @@ private:
     gfx::ShaderHandle shaders_[pipelineCount];
     gfx::PipelineHandle pipes_[pipelineCount];
     bool shaderFailed_[pipelineCount] = {};
+    // Separate native receiver variants, indexed by exact ordinary tier/detail and split.
+    std::array<gfx::ShaderHandle,12> sunVsmTerrainShaders_{};
+    std::array<gfx::PipelineHandle,12> sunVsmTerrainPipes_{};
+    std::array<bool,12> sunVsmTerrainAttempted_{};
+    gfx::PipelineHandle sunVsmTerrainReceiverPipeline(gfx::Device&,int ordinarySlot,bool split);
     // per-cell textures
     gfx::TextureHandle cellTex_, dynTex_, splatTex_, visionTex_, white_, flatN_, gray_;
     std::vector<uint8_t> cellPx_, dynPx_, splatPx_, visionPx_;
     const std::vector<uint8_t>* fogField_ = nullptr;
     FogLook fogLook_;
+    std::vector<uint8_t> coverPx_;              // season cover per cell (terrain.cover), read by the dynamic texture
+    uint64_t coverSignature_ = 0;               // field versions the cover was composed from
+    float waterLift_ = 0, waterTop_ = 0;        // NEREID map water rise; lowest legacy water level (ice default)
+    float coverLevel_[2] = {0, 0};              // threshold cover levels: PHYSIS means (snow, ice)
     bool fogFieldChanged_ = true;
     int texW_ = 0, texH_ = 0, dynRow_ = 0;
     bool visionInit_ = false;

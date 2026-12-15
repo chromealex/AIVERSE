@@ -8,6 +8,7 @@
 //     (Metal stores targets top-down: px.z = 1 flips v); TDIR(d) flips a direction the same way.
 // The vertex stage is a full-screen triangle (one Float2 attribute).
 #pragma once
+#include "WebShaderSource.h"
 
 namespace aiverse::render::prisma {
 
@@ -86,13 +87,17 @@ inline const char* kShaftsPre = R"(
     RETURN(vec4(c * (m * fall), 1.0));
 )";
 
-// Radial blur towards the sun. p0 = samples, length (0..1), decay, weight; sun.xy = sun (texture uv).
+// Radial blur towards the sun. p0 = samples, length (0..1), decay, weight; sun.xy = sun (texture uv);
+// px.xy = target texel. Each pixel starts its march at its own fraction of a step (interleaved gradient noise),
+// so a long path with uniform steps gives fine noise instead of discrete copies of the mask (#477).
 inline const char* kShafts = R"(
     vec2 uv = TUV(s);
     vec2 delta = (uv - sun.xy) * (p0.y / p0.x);
+    vec2 pix = floor(s / px.xy);
+    float jitter = fract(52.9829189 * fract(dot(pix, vec2(0.06711056, 0.00583715))));
     vec3 acc = vec3(0.0);
     float illum = 1.0;
-    vec2 q = uv;
+    vec2 q = uv + delta * jitter;
     for (int i = 0; i < 64; i++) {
         if (float(i) >= p0.x) break;
         q -= delta;
@@ -111,7 +116,8 @@ inline const char* kShafts = R"(
 // focusInfo = (view-space focus distance, metric sharp interval,
 //              silhouette tolerance in world units, metric mode[0/1]).
 // Legacy branch is retained exactly for old authored game/map JSON.
-inline const char* kDepthOfFieldHelpers = R"(
+AIVERSE_WEB_SHADER_SOURCE(kDepthOfFieldHelpers,
+    R"(
 PF_FN float prismaDofViewDepth(float d, vec4 info) {
     if (info.z > 0.5) return mix(info.x,info.y,d);
     float denominator = max(info.y-d*(info.y-info.x),0.0001);
@@ -126,8 +132,9 @@ PF_FN float prismaDofCoc(float dist, vec4 focus, float intensity) {
 PF_FN float prismaDofReach(float cocPx, float offsetPx) {
     return clamp(cocPx-offsetPx+1.0,0.0,1.0);
 }
-)";
-inline const char* kDepthOfField = R"(
+)");
+AIVERSE_WEB_SHADER_SOURCE(kDepthOfField,
+    R"(
     vec2 uv = TUV(s);
     if (focusInfo.w < 0.5) {
         vec3 original = TEX0(uv).rgb;
@@ -192,7 +199,7 @@ inline const char* kDepthOfField = R"(
     }
     // Preserve source alpha: the metric pass modifies HDR RGB only.
     RETURN(vec4(sum/max(weight,0.0001),center.a));
-)";
+)");
 
 
 // Stage 23: HDR log-luminance pyramid. All pyramid targets use RGBA16F.
@@ -210,7 +217,8 @@ inline const char* kDepthOfField = R"(
 // sun.zw = bright-outlier start log2 L and smooth transition width in stops.
 // Later reduction preserves numerator/denominator rather than averaging
 // already-normalized values, so center weighting remains correct.
-inline const char* kExposureLog = R"(
+AIVERSE_WEB_SHADER_SOURCE(kExposureLog,
+    R"(
     vec2 uv = TUV(s);
     vec2 t = px.xy * 0.5;
     vec2 q0 = clamp(uv + vec2(-t.x,-t.y), vec2(0.0), vec2(1.0));
@@ -283,7 +291,7 @@ inline const char* kExposureLog = R"(
     }
     RETURN(vec4(dot(logL,weights)*0.25,
                 (weights.x+weights.y+weights.z+weights.w)*0.25,0.0,1.0));
-)";
+)");
 
 inline const char* kExposureReduce = R"(
     vec2 uv = TUV(s);
@@ -369,7 +377,8 @@ PF_FN float prismaDepthMetric(float d, vec4 info) {
 // a correctly sized/typed current-frame reactive mask was supplied.
 // Uses current frame samples only (not temporal color accumulation), so no
 // ghost-producing history reads and no persistent color state.
-inline const char* kMotionBlur = R"(
+AIVERSE_WEB_SHADER_SOURCE(kMotionBlur,
+    R"(
     vec2 uv = TUV(s);
     vec4 centerColor = TEX0(uv);
     float centerDepth = prismaDepthMetric(TEX2(uv).r,depthInfo);
@@ -438,7 +447,7 @@ inline const char* kMotionBlur = R"(
     // The canonical temporal resolve will separately write hardware depth
     // to its own history alpha, so this does not change that contract.
     RETURN(vec4(mix(sharp,blurred,strength),centerColor.a));
-)";
+)");
 
 // Stages 42–43. HDR temporal color resolve with opt-in subpixel jitter.
 // TEX0 = current linear HDR, TEX1 = previous per-camera HDR RGB + previous
@@ -464,7 +473,8 @@ PF_FN vec3 prismaHistoryExpand(vec3 c) {
     return c/max(1.0-dot(c,vec3(0.2126,0.7152,0.0722)),0.0001);
 }
 )";
-inline const char* kTemporalResolve = R"(
+AIVERSE_WEB_SHADER_SOURCE(kTemporalResolve,
+    R"(
     vec2 sampleS=clamp(s+jitter.xy,px.xy*0.5,vec2(1.0)-px.xy*0.5);
     vec2 uv=TUV(sampleS);
     bool jitteredFrame=abs(jitter.x)+abs(jitter.y)+abs(jitter.z)+abs(jitter.w)>0.0;
@@ -563,7 +573,7 @@ inline const char* kTemporalResolve = R"(
         }
     }
     RETURN(vec4(prismaHistoryExpand(resolved),depth));
-)";
+)");
 
 // FXAA (console-style, 5 taps + early out, 9 at most). px.xy = texel; p0.x = subpixel softening.
 inline const char* kFxaaHelpers = R"(
@@ -599,7 +609,8 @@ inline const char* kFxaa = R"(
 //   tilt    focus, width, falloff, -          fade    colour rgb, amount
 //   lut     size N, flipY, -, -               lbox    colour rgb, bars height
 // Textures: 0 scene, 1 bloom, 2 tilt-shift blur, 3 sun shafts, 4 LUT.
-inline const char* kCompositeHelpers = R"(
+AIVERSE_WEB_SHADER_SOURCE(kCompositeHelpers,
+    R"(
 PF_FN float pfHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 PF_FN float pfLensHash(vec2 p) {
     vec3 q=fract(vec3(p.x,p.y,p.x)*0.1031);
@@ -681,8 +692,9 @@ PF_FN float pfWaterWave(vec2 p, float t, vec4 w) {
     return w.y * (0.6 * sin(p.x * k + c) + 0.4 * sin(p.y * k * 0.71 - c * 1.3) +
                   0.25 * sin((p.x + p.y) * k * 1.9 + c * 0.7));
 }
-)";
-inline const char* kComposite = R"(
+)");
+AIVERSE_WEB_SHADER_SOURCE(kComposite,
+    R"(
     // When output-history reconstruction fails after a jittered scene frame,
     // restore stable screen-space sampling in the fallback composite.
     // graphFrame.zw remains zero on normal frames; the caller owns this
@@ -1051,6 +1063,6 @@ inline const char* kComposite = R"(
     col *= pfEdgeMask;   // lensDistortion: black outside the distorted image
     col += vec3((pfHash(s * 1931.0 + px.w) - 0.5) / 255.0);   // dither: no banding in gradients / vignette
     RETURN(vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0));
-)";
+)");
 
 } // namespace aiverse::render::postfx

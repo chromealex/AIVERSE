@@ -2,7 +2,7 @@
 #include "engine/actor/ActorModule.h"
 #include "engine/game/GameCore.h"
 #include "engine/pack/Sha256.h"
-#include "engine/world/CollisionStream.h"
+#include "engine/mechanics/world/CollisionStream.h"
 #include "tests/AlwaysCheck.h"
 #include <atomic>
 #include <chrono>
@@ -101,7 +101,7 @@ void worldSpaceAdmission() {
     actor::Input input;
     input.sequence=1;
     input.forward=1000;
-    input.yaw=Fixed::fromRatio(1,4);
+    input.yaw=Real::fromRatio(1,4);
     auto command=actor::command(1,input);
     command.tick=0;
     one->inject(command);

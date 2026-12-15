@@ -1,4 +1,4 @@
-// Localized names for RTS game data. Presentation only: apply to the client's display copy of
+// Localized names for unit game data. Presentation only: apply to the client's display copy of
 // Rules, never to the Rules the simulation runs on (names are not hashed, but keep the sim clean).
 //
 // Key scheme (no changes to rules.json needed; the "name" in data is the source-language text):
@@ -11,23 +11,14 @@
 #pragma once
 #include "GameData.h"
 #include "engine/i18n/Localization.h"
-
-#include <utility>
+#include "engine/i18n/SourceStrings.h"
 
 namespace aiverse::game {
-
-std::string mapStem(const std::string& mapFile);
 
 // Replaces every name in `rules` with its translation (or resolves "@key" names).
 void localizeRules(Rules& rules, const i18n::Localization& loc);
 
 std::string localizedPlayerName(const i18n::Localization& loc, const std::string& mapFile, size_t index,
                                 const std::string& dataName);
-
-// Every translatable data string of a game as (key, source text), in a stable order: game.json,
-// maps, then rules. Used by the aiverse_i18n tool to create/update tables.
-struct SourceString { std::string key, text, where; };
-std::vector<SourceString> collectSourceStrings(const Json& manifest, const Json& rules,
-                                               const std::vector<std::pair<std::string, Json>>& maps);
 
 } // namespace aiverse::game

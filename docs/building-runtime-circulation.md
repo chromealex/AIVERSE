@@ -23,7 +23,7 @@ NO second pathfinding engine or standalone scene physics simulator.
 - engine/buildings/BuildingLiftPlatformModel.h: creates one movable
   platform Model at zero local height, built only ONCE. Its owner updates
   the instance transform on subsequent lift position changes.
-- engine/buildings/BuildingRuntime.h: umbrella include for native
+- engine/net/buildings/BuildingRuntime.h: umbrella include for native
   client games. Dedicated servers may include the portable generator
   and circulation headers without linking Renderer3D.
 
@@ -156,3 +156,7 @@ current landing animates and both doors stay closed in transit. A service
 lift with under 2.15 m of available cabin height keeps its bare platform.
 Use `runtimeLiftPlatformModel` directly for a standalone deck. The frame is
 visual trim and does not enlarge the platform collider.
+
+### Authored BIM lift motion (opt-in)
+
+The existing BuildingLiftController also accepts explicit validated platform-bottom heights and platform pose via initializeAuthored on a fresh controller. BuildingLiftAuthoredLayout validates the synthetic imported layout and derives read-only presentation poses from that controller. Its node/door geometry is not the generated building collider/door layout. Keep the existing host authority and checkpoints; do not attach imported resources to the generated door owner without matching geometry and native acceptance. See docs/bim-ifc.md.

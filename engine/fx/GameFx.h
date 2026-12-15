@@ -1,4 +1,4 @@
-// Visual effects for the generic RTS module: turns simulation events into particle effects from
+// Visual effects for the generic unit module: turns simulation events into particle effects from
 // the game's `fx/fx.json`. Presentation only — reads the sim and never writes into it (events are
 // copied out by a read-only system at the end of each tick, exactly like GameAudio).
 //
@@ -28,9 +28,9 @@
 #include <vector>
 #include "ParticleSystem.h"
 #include "../sim/Simulation.h"
-#include "../game/GameData.h"
 
 namespace aiverse::game {
+struct Rules;
 
 struct SceneObject;
 struct ViewEffect;

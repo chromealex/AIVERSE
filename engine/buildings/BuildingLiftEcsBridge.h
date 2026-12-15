@@ -1,5 +1,5 @@
 #pragma once
-// ECS integration for AIVERSE building circulation. No FPS/RTS split:
+// ECS integration for AIVERSE building circulation. No game-module split:
 // callers choose their existing position/body component type (it needs a
 // mutable Vec3 .pos). This bridge never creates a second actor store.
 // Requires world-owner exclusive access; do not invoke from render threads.
@@ -45,12 +45,12 @@ struct BuildingLiftActorUpdate {
 
 template<class Body>
 concept BuildingPositionBody = requires(Body b) {
-    { b.pos.x } -> std::same_as<Fixed&>;
-    { b.pos.y } -> std::same_as<Fixed&>;
-    { b.pos.z } -> std::same_as<Fixed&>;
+    { b.pos.x } -> std::same_as<Real&>;
+    { b.pos.y } -> std::same_as<Real&>;
+    { b.pos.z } -> std::same_as<Real&>;
 };
-inline Fixed buildingFixedMm(int64_t mm) {
-    return Fixed::fromRatio(mm,1000);
+inline Real buildingFixedMm(int64_t mm) {
+    return Real::fromRatio(mm,1000);
 }
 template<BuildingPositionBody Body>
 class BuildingLiftEcsBridge {
@@ -78,8 +78,8 @@ public:
             return fail("Lift doors are not open at an available floor");
         const auto min=buildingLocalToWorld(pose.x0,0,pose.z0,width,depth,origin,yaw);
         const auto max=buildingLocalToWorld(pose.x1,0,pose.z1,width,depth,origin,yaw);
-        const Fixed border=buildingFixedMm(120);
-        const Fixed floor=origin.y+buildingFixedMm(pose.yMm)+buildingFixedMm(
+        const Real border=buildingFixedMm(120);
+        const Real floor=origin.y+buildingFixedMm(pose.yMm)+buildingFixedMm(
             int64_t(std::llround(double(pose.thickness)*1000.)));
         if(body->pos.x<fxMin(min.x,max.x)+border||
            body->pos.x>fxMax(min.x,max.x)-border||
@@ -96,6 +96,39 @@ public:
             ecs.add<BuildingLiftPassenger>(entity,BuildingLiftPassenger{
                 sceneId,liftFeature,snapshot.revision,true});
         if(error)error->clear();
+        return true;
+    }
+
+    // Imported geometry admission is supplied by the authoritative motor
+    // owner after checking the actual actor volume against the authored
+    // cabin/landing geometry. No generated coordinate conversion here.
+    using AuthoredAdmission=std::function<bool(Entity,const Body&,uint32_t,uint32_t)>;
+    bool boardAuthored(World& ecs,BuildingCirculationHost& host,uint64_t sceneId,
+                       Entity entity,uint32_t feature,const AuthoredAdmission& admits){
+        if(!sceneId||!entity.valid()||!ecs.alive(entity)||!admits)return false;
+        auto* body=ecs.tryGet<Body>(entity);
+        auto* marker=ecs.tryGet<BuildingLiftPassenger>(entity);
+        const auto it=host.lifts().find(feature);
+        if(!body||(marker&&marker->attached)||it==host.lifts().end())return false;
+        const auto floor=it->second.snapshot().currentFloor;
+        if(!it->second.readyAt(floor)||!admits(entity,*body,feature,floor))return false;
+        if(!host.boardRider(entity.packed(),feature,floor))return false;
+        const BuildingLiftPassenger binding{sceneId,feature,it->second.snapshot().revision,true};
+        if(marker)*marker=binding;
+        else ecs.add<BuildingLiftPassenger>(entity,binding);
+        return true;
+    }
+    bool exitAuthored(World& ecs,BuildingCirculationHost& host,uint64_t sceneId,
+                      Entity entity,uint32_t feature,uint32_t floor,const AuthoredAdmission& admits){
+        if(!sceneId||!ecs.alive(entity)||!admits)return false;
+        auto* body=ecs.tryGet<Body>(entity);
+        auto* marker=ecs.tryGet<BuildingLiftPassenger>(entity);
+        const auto it=host.lifts().find(feature);
+        if(!body||!marker||!marker->attached||marker->sceneId!=sceneId||
+           marker->liftFeature!=feature||it==host.lifts().end()||
+           !it->second.readyAt(floor)||!admits(entity,*body,feature,floor))return false;
+        if(!host.exitRider(entity.packed(),feature,floor))return false;
+        marker->attached=false;
         return true;
     }
 
@@ -127,11 +160,13 @@ public:
             const uint64_t distance=move.toYmm>=move.fromYmm
                 ? uint64_t(move.toYmm)-uint64_t(move.fromYmm)
                 : uint64_t(move.fromYmm)-uint64_t(move.toYmm);
-            if(distance>1200){
+            // Authored and generated controllers share the 1400 mm/s
+            // speed contract and at most 1000 ms per owner tick.
+            if(distance>uint64_t(lib::systems::BuildingLiftController::kSpeedMmPerSecond)){
                 report.complete=false;
                 report.error="Lift motion exceeds max one-tick travel";break;
             }
-            const Fixed delta=buildingFixedMm(move.toYmm-move.fromYmm);
+            const Real delta=buildingFixedMm(move.toYmm-move.fromYmm);
             body->pos.y+=delta;
             // The common Transform's prevPos belongs to the previous tick;
             // leave it untouched so interpolation includes the lift motion.
@@ -161,8 +196,8 @@ public:
         const auto right=buildingLocalToWorld(pose.x1,0,pose.z0-0.8f,
                                             width,depth,origin,yaw);
         (void)centre;
-        const Fixed margin=buildingFixedMm(350);
-        const Fixed landing=origin.y+buildingFixedMm(pose.yMm)+buildingFixedMm(
+        const Real margin=buildingFixedMm(350);
+        const Real landing=origin.y+buildingFixedMm(pose.yMm)+buildingFixedMm(
             int64_t(std::llround(double(pose.thickness)*1000.)));
         if(body->pos.x<fxMin(left.x,right.x)-margin||
            body->pos.x>fxMax(left.x,right.x)+margin||

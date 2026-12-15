@@ -8,8 +8,8 @@
 #include "MapGen.h"
 #include <algorithm>
 #include <array>
-#include "engine/game/MapGrid.h"
-#include "engine/game/Sphere.h"
+#include "engine/nav/MapGrid.h"
+#include "engine/spatial/CubeSphere.h"
 
 namespace aiverse::gen {
 
@@ -56,7 +56,7 @@ struct Ctx {
     Ctx(const game::Rules& r, const Json& rj) : R(r), rulesJson(rj) {}
     int ci(int x, int y) const { return y * w + x; }
     bool inside(int x, int y) const { return x >= 0 && y >= 0 && x < w && y < h; }
-    int32_t pq(const char* k, int32_t def) const { const Json& v = P[k]; return v.isNumber() ? int32_t(v.fx().raw) : def; }
+    int32_t pq(const char* k, int32_t def) const { const Json& v = P[k]; return v.isNumber() ? int32_t(q16(v.fx())) : def; }
     int pint(const char* k, int def) const { const Json& v = P[k]; return v.isNumber() ? int(v.integer(def)) : def; }
     bool pbool(const char* k, bool def) const { return P[k].type() == Json::Type::Bool ? P[k].boolean(def) : def; }
     std::string pstr(const char* k, const std::string& def) const { return P[k].isString() ? P[k].str() : def; }
@@ -99,10 +99,10 @@ std::vector<int> repairPath(const Ctx& c, const game::MapGrid& g, int ax, int ay
 Json materialRows(const Ctx& c);          // terrainMaterial rows (Null when no layer matches)
 Json heightsOut(const Ctx& c);            // levels model: fine visual heights per cell (Null when flat)
 
-// GenPlanet.cpp: one cube-sphere body (corners in kHU relative to the sea level, cells per CubeSphere cell id)
+// GenPlanet.cpp: one cube-sphere body (corners in kHU relative to the sea level, cells per spatial::CubeSphere cell id)
 struct PlanetGen {
     int N = 0;
-    game::CubeSphere S{1};
+    spatial::CubeSphere S{1};
     std::vector<int32_t> hc;              // 6 * (N+1)^2 corners
     std::vector<Vec3> dirs;               // corner directions
     std::vector<char> cell;               // per cell id: row character

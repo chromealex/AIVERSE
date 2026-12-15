@@ -1,5 +1,7 @@
 #pragma once
 // Development-only annotation model. No renderer, ECS mutation, network or filesystem ownership.
+#include "MarkupFrameKey.h"
+#include "MarkupPauseGate.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -10,19 +12,12 @@
 #include <locale>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace aiverse::markup {
 
-struct FrameKey {
-    std::uint64_t epoch{}, serial{};
-    std::uint32_t width{}, height{};
-    friend bool operator==(const FrameKey&, const FrameKey&) = default;
-    bool valid() const noexcept {
-        return epoch && serial && width && height && width <= 16384 && height <= 16384;
-    }
-};
 struct Point {
     float x{}, y{}; // normalized, top-left origin, relative to the captured image
     friend bool operator==(const Point&, const Point&) = default;
@@ -49,7 +44,24 @@ enum class Tool : std::uint8_t { Pen, Rectangle, Ellipse, Arrow };
 struct Stroke {
     Tool tool{};
     std::vector<Point> points;
+    std::string note{}; // optional per-mark instruction, one line, exported with its region
 };
+inline constexpr std::size_t MaxNoteBytes = 512;
+// One printable line: no control characters, so the exported text stays line-based.
+inline bool validNote(std::string_view v) noexcept {
+    if (v.size() > MaxNoteBytes) return false;
+    for (unsigned char c : v) if (c < 0x20 || c == 0x7f) return false;
+    return true;
+}
+inline bool hasText(std::string_view v) noexcept {
+    return v.find_first_not_of(" \t\r\n") != std::string_view::npos;
+}
+// A submission needs words: the overall comment or at least one mark note.
+inline bool hasInstruction(const std::vector<Stroke>& strokes, std::string_view comment) noexcept {
+    if (hasText(comment)) return true;
+    for (const auto& s : strokes) if (hasText(s.note)) return true;
+    return false;
+}
 struct Bounds { float left{}, top{}, right{}, bottom{}; };
 inline std::optional<Bounds> bounds(const Stroke& s) noexcept {
     if (s.points.empty() || !validPoint(s.points.front())) return {};
@@ -67,71 +79,6 @@ struct Annotation {
     FrameKey frame;
     std::vector<Stroke> strokes;
     std::string comment;
-};
-
-// Owner-thread pause lifecycle. The adapter uses the existing authoritative
-// pause controller, not a second simulation clock. Acknowledge only after the
-// host confirms that simulation is paused; capture must be requested after that.
-class PauseGate {
-public:
-    enum class Phase { Idle, AwaitPause, AwaitFrame, Drawing, AwaitResume };
-    enum class Action { Rejected, None, Pause, Capture, Resume };
-
-    Action enter(std::uint64_t epoch, bool controllable, bool alreadyPaused) noexcept {
-        if (!epoch || !controllable || phase_ != Phase::Idle) return Action::Rejected;
-        epoch_ = epoch;
-        ownsPause_ = !alreadyPaused;
-        phase_ = alreadyPaused ? Phase::AwaitFrame : Phase::AwaitPause;
-        return alreadyPaused ? Action::Capture : Action::Pause;
-    }
-    Action pauseConfirmed(std::uint64_t epoch, bool paused) noexcept {
-        if (epoch != epoch_ || phase_ != Phase::AwaitPause) return Action::Rejected;
-        if (!paused) return Action::Rejected; // caller retries/aborts, never draws
-        phase_ = Phase::AwaitFrame;
-        return Action::Capture;
-    }
-    bool frameReady(FrameKey frame, bool stillPaused) noexcept {
-        if (phase_ != Phase::AwaitFrame || !stillPaused || !frame.valid() ||
-            frame.epoch != epoch_) return false;
-        phase_ = Phase::Drawing;
-        return true;
-    }
-    bool canDraw(std::uint64_t epoch, bool stillPaused) const noexcept {
-        return phase_ == Phase::Drawing && epoch == epoch_ && stillPaused;
-    }
-    // Cancel/submit/capture failure: restore only the pause acquired by MARKUP.
-    // The host serializes external pause/resume/step while this gate is active.
-    // If pause was asynchronous, wait for its completion before calling leave.
-    Action leave(std::uint64_t epoch, bool stillPaused) noexcept {
-        if (phase_ == Phase::Idle || phase_ == Phase::AwaitResume || epoch != epoch_)
-            return Action::Rejected;
-        if (phase_ == Phase::AwaitPause && !stillPaused) return Action::Rejected;
-        if (ownsPause_ && stillPaused) {
-            phase_ = Phase::AwaitResume;
-            return Action::Resume;
-        }
-        reset();
-        return Action::None;
-    }
-    bool resumeConfirmed(std::uint64_t epoch, bool stillPaused) noexcept {
-        if (phase_ != Phase::AwaitResume || epoch != epoch_ || stillPaused) return false;
-        reset();
-        return true;
-    }
-    // Only after a failed pause request is definitively cancelled/rejected.
-    bool pauseRejected(std::uint64_t epoch) noexcept {
-        if (phase_ != Phase::AwaitPause || epoch != epoch_) return false;
-        reset(); return true;
-    }
-    // Stop/restart destroys the old authority. Never resume the new session.
-    void runtimeReplaced() noexcept { reset(); }
-    Phase phase() const noexcept { return phase_; }
-    bool blocksGameplayInput() const noexcept { return phase_ != Phase::Idle; }
-private:
-    void reset() noexcept { phase_ = Phase::Idle; epoch_ = 0; ownsPause_ = false; }
-    Phase phase_ = Phase::Idle;
-    std::uint64_t epoch_ = 0;
-    bool ownsPause_ = false;
 };
 
 // Single UI-owner thread. The host must provide a genuine captured frame key.
@@ -194,17 +141,27 @@ public:
         if (!matches(frame) || active_ || strokes_.empty()) return false;
         strokes_.pop_back(); return true;
     }
+    // Deletes one completed mark (0-based) with its note; later marks keep their order (numbers shift down).
+    bool removeStroke(FrameKey frame, std::size_t index) noexcept {
+        if (!matches(frame) || active_ || index >= strokes_.size()) return false;
+        strokes_.erase(strokes_.begin() + std::ptrdiff_t(index)); return true;
+    }
     bool setComment(FrameKey frame, std::string value) {
         if (!matches(frame) || value.size() > MaxCommentBytes ||
             value.find('\0') != std::string::npos) return false;
         comment_ = std::move(value); return true;
+    }
+    // Note for a completed mark (0-based); bounded single line, cleared with the mark.
+    bool setNote(FrameKey frame, std::size_t index, std::string value) {
+        if (!matches(frame) || index >= strokes_.size() || !validNote(value)) return false;
+        strokes_[index].note = std::move(value); return true;
     }
     const std::vector<Stroke>& strokes() const noexcept { return strokes_; }
     const std::optional<Stroke>& activeStroke() const noexcept { return active_; }
     const std::string& comment() const noexcept { return comment_; }
     std::optional<Annotation> snapshot(FrameKey frame) const {
         if (!matches(frame) || active_ || strokes_.empty() ||
-            comment_.find_first_not_of(" \t\r\n") == std::string::npos) return {};
+            !hasInstruction(strokes_, comment_)) return {};
         return Annotation{frame, strokes_, comment_};
     }
 private:
@@ -213,6 +170,28 @@ private:
     std::optional<Stroke> active_;
     std::string comment_;
 };
+// Bounding rectangle for conservative geometry and mask diagnostics.
+// Ellipses and closed pen paths use their bounds, not a shape rasterization.
+inline std::optional<Bounds> diagnosticMarkBounds(FrameKey frame,const Stroke& stroke) {
+    if(!frame.valid()||stroke.points.size()<2||stroke.points.size()>Session::MaxPoints||
+       (stroke.tool!=Tool::Pen&&stroke.points.size()!=2))return {};
+    switch(stroke.tool) {
+    case Tool::Pen:case Tool::Rectangle:case Tool::Ellipse:case Tool::Arrow:break;
+    default:return {};
+    }
+    auto b=bounds(stroke);
+    if(!b)return {};
+    if(stroke.tool==Tool::Arrow) {
+        const auto tip=stroke.points.back();
+        b=Bounds{float(tip.x-5./frame.width),float(tip.y-5./frame.height),
+                 float(tip.x+5./frame.width),float(tip.y+5./frame.height)};
+    } else if(stroke.tool==Tool::Pen) {
+        b->left-=2.f/frame.width;b->right+=2.f/frame.width;
+        b->top-=2.f/frame.height;b->bottom+=2.f/frame.height;
+    }
+    return b;
+}
+
 // Portable clipboard text; screenshot data travels as a separate attachment.
 // Context is supplied by the native capture owner, never guessed by the UI.
 // Read-only presentation snapshot. Projected entity origins are candidates,
@@ -256,7 +235,7 @@ inline std::optional<std::string> agentClipboardText(const Annotation& a,
         a.strokes.size() > Session::MaxStrokes ||
         a.comment.size() > Session::MaxCommentBytes ||
         a.comment.find('\0') != std::string::npos ||
-        a.comment.find_first_not_of(" \t\r\n") == std::string::npos) return {};
+        !hasInstruction(a.strokes, a.comment)) return {};
     if (!ctx.commit.empty() && (ctx.commit.size() != 40 ||
         ctx.commit.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)) return {};
     std::ostringstream out;
@@ -309,6 +288,8 @@ inline std::optional<std::string> agentClipboardText(const Annotation& a,
             out << " from=(" << s.points.front().x << "," << s.points.front().y
                 << ") to=(" << s.points.back().x << "," << s.points.back().y << ")";
         out << "\n";
+        if (!validNote(s.note)) return {};
+        if (hasText(s.note)) out << "  note: " << s.note << "\n";
         if(scene) {
             std::size_t count=0;
             for(const auto& e:scene->candidates) {
@@ -325,7 +306,7 @@ inline std::optional<std::string> agentClipboardText(const Annotation& a,
             if(!count) out << "  no projected origins listed (not proof of empty geometry)\n";
         }
     }
-    out << "\nDeveloper comment:\n" << a.comment << "\n";
+    out << "\nDeveloper comment:\n" << (hasText(a.comment) ? a.comment : std::string("(none; see region notes)")) << "\n";
     return out.str();
 }
 } // namespace aiverse::markup

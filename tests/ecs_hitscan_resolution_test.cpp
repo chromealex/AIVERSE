@@ -52,7 +52,7 @@ public:
             intent.delta={0_fx,0_fx,10_fx};
             intent.shotId=id;
             intent.requested=id!=5;
-            if(id==2)intent.maximumFraction=Fixed::fromRatio(1,5); // wall
+            if(id==2)intent.maximumFraction=Real::fromRatio(1,5); // wall
             if(id==3)intent.delta={}; // invalid request
             w.add<lg::HitscanIntentComponent>(shooter,intent);
         }
@@ -69,20 +69,20 @@ public:
                 require(log!=nullptr,"missing hit log");
                 // Slab collision uses truncated Fixed division; the
                 // resulting contact position inherits that same fraction.
-                const Fixed expectedFraction=3_fx/10_fx;
+                const Real expectedFraction=3_fx/10_fx;
                 require(hit.fraction==expectedFraction,
                         "wrong closest hit fraction");
                 require(hit.point.z==10_fx*expectedFraction,
                         "wrong instant impact position");
                 log->shots.push_back(hit.shotId);
-                log->sources.push_back(hit.shooter.packed());
+                log->sources.push_back(hit.firer.packed());
                 log->targets.push_back(hit.target.packed());
                 // Hitscan is instant, but its events are staged before a
                 // separate ordered ECS damage barrier.
                 auto* queue=current.world().resource<lg::DamageQueue>();
                 require(queue!=nullptr,"missing shared ECS damage queue");
                 queue->pending.push_back(
-                    {hit.target,hit.shooter,hit.shotId,25});
+                    {hit.target,hit.firer,hit.shotId,25});
             });
         lg::addDamageResolutionSystem(sim,"hitscan.damage",
             [](Simulation& current,const lg::DamageApplied& applied) {

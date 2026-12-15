@@ -1,6 +1,6 @@
 // Read-only legacy editor waterNetwork -> NEREID import bridge.
-// This adapter is allowed to depend on RTS/editor-time RtsWater; the public
-// NEREID component and sampling library are genre-independent.
+// This adapter is allowed to depend on unit/editor-time GameWater; the public
+// NEREID component and sampling library are game-independent.
 // It does NOT edit, rebake or replace map cells, shores or waterNetwork.
 #pragma once
 #include "GameWater.h"
@@ -39,7 +39,7 @@ inline std::vector<lib::nereid::WaterBodyComponent> importWaterNetworkToNereid(
        uint64_t(width)*uint64_t(height)>4194304u)
         throw std::invalid_argument("legacy water raster dimensions or cellMeters invalid");
     if(std::fabs(double(legacyCellMeters)-config.cellMeters.toDouble())>
-       1.0/double(Fixed::kOne))
+       1.0/double(kQ16One))
         throw std::invalid_argument("NEREID/legacy water cellMeters mismatch");
     const Geometry geometry=buildGeometry(network,width,height,legacyCellMeters);
     const auto wet=waterCells(network,geometry,width,height,legacyCellMeters);

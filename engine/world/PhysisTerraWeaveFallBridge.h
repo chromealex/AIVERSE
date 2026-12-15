@@ -52,9 +52,9 @@ inline std::pair<std::int32_t,std::int32_t> fractureFallDirection(
         const terraweave::RootState& root) {
     // PHYSIS force publisher clamps inputs at 200000 N; repeat the clamp
     // for trusted native callers that synthesize events directly.
-    constexpr std::int64_t cap = 200000 * Fixed::kOne;
-    const auto x = std::clamp(event.aerodynamicForceN.x.raw,-cap,cap);
-    const auto z = std::clamp(event.aerodynamicForceN.z.raw,-cap,cap);
+    constexpr std::int64_t cap = 200000 * kQ16One;
+    const auto x = std::clamp(q16(event.aerodynamicForceN.x),-cap,cap);
+    const auto z = std::clamp(q16(event.aerodynamicForceN.z),-cap,cap);
     const auto absX = x >= 0 ? x : -x;
     const auto absZ = z >= 0 ? z : -z;
     const auto maxAxis = std::max(absX, absZ);
@@ -127,15 +127,8 @@ dispatchPhysisTerraWeaveFalls(World& world, std::size_t maxEvents = 64) {
     const std::size_t missing = std::numeric_limits<std::size_t>::max();
     std::map<terraweave::AnchoredPlantId, std::size_t> requested;
     for (std::size_t i = 0; i < count; ++i) {
-        const auto packed = pending[i].entity.packed();
-        const auto bound = std::lower_bound(
-            bindingState->bindings.begin(), bindingState->bindings.end(),
-            packed, [](const NatureFallBinding& b, std::uint64_t key) {
-                return b.entityPacked < key;
-            });
-        if (bound != bindingState->bindings.end() &&
-            bound->entityPacked == packed)
-            requested.try_emplace(terraPlantId(bound->plant), missing);
+        if (const auto* bound = natureFallPlantOf(world, pending[i].entity))
+            requested.try_emplace(terraPlantId(*bound), missing);
     }
     for (std::size_t i = 0; i < terrain->rooted.size(); ++i) {
         const auto& plant = terrain->rooted[i];
@@ -160,20 +153,13 @@ dispatchPhysisTerraWeaveFalls(World& world, std::size_t maxEvents = 64) {
             ++stats.stale;
             continue;
         }
-        const auto* boundState = staged.resourceConst<NatureFallHostState>();
-        const auto packed = event.entity.packed();
-        const auto bound = std::lower_bound(
-            boundState->bindings.begin(), boundState->bindings.end(),
-            packed, [](const NatureFallBinding& b, std::uint64_t key) {
-                return b.entityPacked < key;
-            });
-        if (bound == boundState->bindings.end() ||
-            bound->entityPacked != packed) {
+        const auto* bound = natureFallPlantOf(staged, event.entity);
+        if (!bound) {
             ++stats.visited;
             ++stats.retry;
             continue;
         }
-        const auto root = requested.find(terraPlantId(bound->plant));
+        const auto root = requested.find(terraPlantId(*bound));
         if (root == requested.end() || root->second == missing) {
             ++stats.visited;
             ++stats.retry;
@@ -240,13 +226,8 @@ inline bool repairPhysisTerraWeavePlant(
         return false;
 
     const auto packed = entity.packed();
-    const auto bound = std::lower_bound(
-        ledger->bindings.begin(), ledger->bindings.end(), packed,
-        [](const NatureFallBinding& b, std::uint64_t id) {
-            return b.entityPacked < id;
-        });
-    if (bound == ledger->bindings.end() || bound->entityPacked != packed ||
-        bound->plant != NatureFallPlantId{
+    const auto* bound = natureFallPlantOf(world, entity);
+    if (!bound || *bound != NatureFallPlantId{
             repaired.anchor.speciesId,repaired.anchor.plantKey})
         return false;
 
@@ -262,8 +243,8 @@ inline bool repairPhysisTerraWeavePlant(
     const auto root = std::find_if(
         terrain->rooted.begin(), terrain->rooted.end(),
         [&](const terraweave::AnchoredPlant& plant) {
-            return plant.anchor.speciesId == bound->plant.speciesId &&
-                   plant.anchor.plantKey == bound->plant.plantKey;
+            return plant.anchor.speciesId == bound->speciesId &&
+                   plant.anchor.plantKey == bound->plantKey;
         });
     if (root == terrain->rooted.end()) return false;
 
@@ -513,7 +494,7 @@ private:
 
 // Convenience entry point for native game modules. Call at a committed
 // authoritative post-simulation barrier, AFTER all PHYSIS and TerraWeave
-// ECS systems, before Box3D::Scene::step(). No genre-specific dependencies.
+// ECS systems, before Box3D::Scene::step(). No game-specific dependencies.
 // Physics output is derived and must not feed float data back into PHYSIS.
 struct NatureFallHostBarrierResult {
     physis::NatureFractureDispatchStats delivery{};

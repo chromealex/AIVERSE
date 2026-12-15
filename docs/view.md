@@ -370,7 +370,7 @@ benchmarks, CTest and graphics validation remain **NOT RUN**.
 
 ## Shared oriented triangle normal / winding
 
-`engine/view/TriangleFacing.h` provides
+`engine/render/TriangleFacing.h` provides
 `view::orientTriangleTo(a,b,c,outwardHint)`, returning
 a normalized face normal, flip-winding flag and degenerate
 triangle status. Road meshes use it to orient local
@@ -548,7 +548,7 @@ the legacy view. Full class deletion requires an independent host
 scene/presentation adapter plus render, asset and terrain providers,
 not simply renaming the old class.
 
-A dedicated `view_rts_selection_presentation` fixture checks unit
+A dedicated `view_unit_selection_presentation` fixture checks unit
 and building radii, both Rules lookup overloads and invalid indices.
 **NOT RUN** — compiler/CTest and native RTS/editor parity remain
 to be executed.
@@ -576,7 +576,7 @@ crossing independent editor/client `GameView` instances.
 This is a **bounded architecture migration** and not full removal
 of the legacy class. To retire it, extract host-owned model/terrain
 resource providers and wire the editor/client to those providers
-and the canonical View. The dedicated `view_rts_preview_presentation`
+and the canonical View. The dedicated `view_unit_preview_presentation`
 test covers adapter data without constructing GameView. Native
 compile/CTest/visual comparison are **NOT RUN** at this stage.
 
@@ -601,7 +601,7 @@ specialized legacy renderer still chooses materials, geometry, LODs,
 skin poses, attachments and actual GPU submission. The direct editor,
 client and portrait call sites still invoke the compatibility methods.
 
-The existing `view_rts_preview_presentation` CTest source now tests
+The existing `view_unit_preview_presentation` CTest source now tests
 provider callback order, unavailable type short-circuiting and preview
 clock forwarding, with no `GameView` linkage. **NOT RUN**: source and
 CMake setup have not been compiled or executed on this stage.
@@ -2735,7 +2735,7 @@ or performance benchmarks. This source-only stage is not release validated.
 ## Stage 122 — explicit visual rig retargeting and prepared-packet frame lifecycle
 
 The canonical `aiverse::View` accepts optional `ModelLod::retarget`
-maps from `engine/view/ModelPoseRetarget.h`. An explicit, target-indexed
+maps from `engine/animation/ModelPoseRetarget.h`. An explicit, target-indexed
 mapping identifies which source animation node drives each visible
 LOD node; -1 preserves that visual node's bind TRS. Visual skeleton
 differences are supported through target bind + mapped source-local

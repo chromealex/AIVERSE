@@ -38,7 +38,20 @@ struct PluginSet {
     std::vector<std::filesystem::path> dirs;  // their folders
     std::vector<std::string> notes;           // human-readable report lines
     bool mocks = false;                       // game lists mock-store / mock-ads → compile them in
+    // game.json "voice" (voice chat, docs/voice-chat.md): microphone permission in the app manifest / Info.plist.
+    // "voice": true or {"enabled": true, "microphoneReason": "..."}; off when absent or enabled is false.
+    bool voice = false;
+    std::string microphoneReason;
+    // game.json "camera" (REEL CameraCapture, docs/video.md): camera permission in the manifest / Info.plist.
+    // "camera": true or {"enabled": true, "cameraReason": "..."}; off when absent or enabled is false.
+    bool camera = false;
+    std::string cameraReason;
 };
+
+// Default text of the iOS/macOS microphone prompt when game.json "voice" gives none.
+inline constexpr const char* kDefaultMicrophoneReason = "Talk to other players with voice chat.";
+// Default text of the iOS/macOS camera prompt when game.json "camera" gives none.
+inline constexpr const char* kDefaultCameraReason = "Use the camera in the game.";
 
 // gameJsonText: game.json; override: comma list from --plugins ("" = game.json "plugins").
 PluginSet loadPlugins(const std::filesystem::path& engine, const std::filesystem::path& project,

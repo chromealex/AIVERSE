@@ -1,4 +1,4 @@
-// PHYSIS Stage 78 — optional genre-neutral ECS environmental contacts.
+// PHYSIS Stage 78 — optional game-independent ECS environmental contacts.
 // The authoritative inputs are PHYSIS climate/wind/gravity/storm ECS fields.
 // Contact values are derived, tick-stamped outputs; no water or motion solver.
 // Consumers (AI, physics, vegetation, VFX, water presentation) read these
@@ -26,17 +26,17 @@ struct NatureContactComponent {
     Vec3 position{};
     Vec3 windVelocity{};          // m/s, includes local gusts and storms
     Vec3 gravityAcceleration{};   // m/s^2, not force in Newtons
-    Fixed temperature{};          // Celsius
-    Fixed humidity{};             // normalized
-    Fixed pressureHpa{};
-    Fixed rain{};                 // normalized; NOT water metres per tick
-    Fixed snow{};                 // normalized
-    Fixed wetness{};
-    Fixed snowpack{};             // metres of snow water equivalent
-    Fixed ice{};
-    Fixed runoffPotential{};      // normalized, not hydrologic volume
-    Fixed fire{};                 // normalized
-    Fixed quake{};                // normalized
+    Real temperature{};          // Celsius
+    Real humidity{};             // normalized
+    Real pressureHpa{};
+    Real rain{};                 // normalized; NOT water metres per tick
+    Real snow{};                 // normalized
+    Real wetness{};
+    Real snowpack{};             // metres of snow water equivalent
+    Real ice{};
+    Real runoffPotential{};      // normalized, not hydrologic volume
+    Real fire{};                 // normalized
+    Real quake{};                // normalized
     std::uint64_t climateTick = 0;
     std::uint32_t sampledSimulationTick = 0; // completed when Simulation advances
     bool hasAtmosphere = false;

@@ -1,5 +1,5 @@
 // PHYSIS Stage 23: opt-in authored-field ECS reconciliation at authoritative
-// Simulation command/tick boundaries. No editor/genre/Box3D/NEREID/Terra types.
+// Simulation command/tick boundaries. No editor/game/Box3D/NEREID/Terra types.
 // Existing installFromMap and save manifests are unchanged.
 #pragma once
 #include "PhysisFieldChangePlan.h"
@@ -63,8 +63,8 @@ inline bool validRuntimeField(const AuthoredField& a) {
         // Reusing the strict ASCII ID validator even for network payloads.
         (void)field_asset_detail::id(j);
     } catch (...) { return false; }
-    const auto in=[](Fixed x, std::int64_t lo, std::int64_t hi) {
-        return x>=Fixed::fromInt(lo) && x<=Fixed::fromInt(hi);
+    const auto in=[](Real x, std::int64_t lo, std::int64_t hi) {
+        return x>=Real::fromInt(lo) && x<=Real::fromInt(hi);
     };
     const auto vec=[&](Vec3 v, std::int64_t lo, std::int64_t hi) {
         return in(v.x,lo,hi) && in(v.y,lo,hi) && in(v.z,lo,hi);

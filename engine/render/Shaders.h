@@ -5,6 +5,7 @@
 //   sun (Lambert + Blinn specular) x contact-hardening shadow map
 //   + hemisphere ambient (sky/ground) + rim + distance fog + ACES tonemap, lighting in linear space.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 #include <string>
 #include "LightShaders.h"
 #include "NereidWakeBudgetShaders.h"
@@ -36,12 +37,12 @@ namespace aiverse::render::shaders {
     "layout(std140) uniform U0 { mat4 u_model; vec4 u_color; vec4 u_params; vec4 u_waterRipples[16]; vec4 u_waterWakeShapes[16]; vec4 u_waterWind; vec4 u_waterHydraulics; vec4 u_waterRapidColor; vec4 u_waterFlowRect; };\n" \
     "#endif\n" AIVERSE_GLSL_FRAME
 
-#define AIVERSE_MSL_FRAME \
+#define AIVERSE_MSL_FRAME AIVERSE_MSL_SOURCE( \
     "struct U1 { float4x4 viewProj; float4x4 lightViewProj; float4x4 invViewProj; float4 sunDir; float4 sunColor;\n" \
     "  float4 skyColor; float4 groundColor; float4 fog; float4 camPos; float4 shadow; float4 quality;\n" \
-    "  float4 trace0; float4 trace1; float4 trace2; float4 trace3; float4x4 sunFarViewProj; float4 sunFar; };\n"
-#define AIVERSE_MSL_BLOCKS \
-    "struct U0 { float4x4 model; float4 color; float4 params; float4 waterRipples[16]; float4 waterWakeShapes[16]; float4 waterWind; float4 waterHydraulics; float4 waterRapidColor; float4 waterFlowRect; };\n" AIVERSE_MSL_FRAME
+    "  float4 trace0; float4 trace1; float4 trace2; float4 trace3; float4x4 sunFarViewProj; float4 sunFar; };\n")
+#define AIVERSE_MSL_BLOCKS AIVERSE_MSL_SOURCE( \
+    "struct U0 { float4x4 model; float4 color; float4 params; float4 waterRipples[16]; float4 waterWakeShapes[16]; float4 waterWind; float4 waterHydraulics; float4 waterRapidColor; float4 waterFlowRect; };\n" AIVERSE_MSL_FRAME)
 
 // Traced terrain shadows (Renderer3D "trace" tier, needs U1 and the height field in slot TEX):
 // the sun ray is marched over a 16-bit height map of the whole map (R high byte, G low byte; built by
@@ -79,7 +80,7 @@ namespace aiverse::render::shaders {
     "}\n"
 #define AIVERSE_GLSL_TRACE_NONE "float terrainShadow(vec3 wpos) { return 1.0; }\n"
 
-#define AIVERSE_MSL_TRACE \
+#define AIVERSE_MSL_TRACE AIVERSE_MSL_SOURCE( \
     "static float traceHeight(constant U1& f, texture2d<float> hf, sampler hs, float2 xz) {\n" \
     "    float2 uv = (xz - f.trace0.xy) * f.trace0.zw;\n" \
     "    if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return f.trace1.x - 1.0e4;\n" \
@@ -105,7 +106,7 @@ namespace aiverse::render::shaders {
     "        d *= growth;\n" \
     "    }\n" \
     "    return 1.0 - clamp(occ, 0.0, 1.0);\n" \
-    "}\n"
+    "}\n")
 
 // Screen-space reflections (Renderer3D "trace" tier): water (ssrWater) and, with AIVERSE_MODEL_SSR,
 // glossy PBR models (ssrTrace with the material roughness). The main pass is split: opaque into a
@@ -247,7 +248,7 @@ namespace aiverse::render::shaders {
     "}\n" \
     "vec3 ssrWater(vec3 wpos, vec3 n, vec3 V, out float hit) { return ssrTrace(wpos, n, V, 0.0, hit); }\n"
 
-#define AIVERSE_MSL_SSR \
+#define AIVERSE_MSL_SSR AIVERSE_MSL_SOURCE( \
     "static float3 ssrUnproject(constant U1& f, float2 uv, float d01) {\n" \
     "    float z = (d01 - f.shadow.z) / f.shadow.y;\n" \
     "    float4 w = f.invViewProj * float4(uv * 2.0f - 1.0f, z, 1.0f);\n" \
@@ -359,7 +360,7 @@ namespace aiverse::render::shaders {
     "}\n" \
     "static float3 ssrWater(constant U1& f, texture2d<float> sc, sampler ss, depth2d<float> sdp, sampler sds, float3 wpos, float3 n, float3 V, thread float& hit) {\n" \
     "    return ssrTrace(f, sc, ss, sdp, sds, wpos, n, V, 0.0f, hit);\n" \
-    "}\n"
+    "}\n")
 
 
 // Sun shadow lookup shared by every lit shader (raw depth map in slot 0).
@@ -377,7 +378,7 @@ namespace aiverse::render::shaders {
     "               mix(step(d, sunDepth(base + vec2(0.0, t.y))), step(d, sunDepth(base + t)), f.x), f.y);\n" \
     "}\n"
 
-#define AIVERSE_MSL_SUN_FILTER \
+#define AIVERSE_MSL_SUN_FILTER AIVERSE_MSL_SOURCE( \
     "static float sunDepth(depth2d<float> sm, float2 uv) {\n" \
     "    int2 size = int2(sm.get_width(), sm.get_height());\n" \
     "    return sm.read(uint2(clamp(int2(floor(uv * float2(size))), int2(0), size - 1)));\n" \
@@ -385,7 +386,7 @@ namespace aiverse::render::shaders {
     "static float sunCompare(depth2d<float> sm, float2 uv, float d) {\n" \
     "    constexpr sampler compareSampler(coord::normalized, address::clamp_to_edge, filter::linear, compare_func::less_equal);\n" \
     "    return sm.sample_compare(compareSampler, uv, d);\n" \
-    "}\n"
+    "}\n")
 
 // AIVERSE_HW_SHADOW (GL prelude, weak mobile GPUs): tex0 is the shadow map through a compare sampler, one
 // hardware 2x2 PCF fetch per tap instead of 4 texelFetch + textureSize. No raw depth: sunDepth is a stub
@@ -547,9 +548,13 @@ namespace aiverse::render::shaders {
     "        // PCSS for a directional area light. shadowSoftness remains the maximum world radius.\n" \
     "        // Search the centre as well as the disk so narrow casters are not missed at contact.\n" \
     "        bool magnified = stablePlane && max(length(dx), length(dy)) < u_shadow.w;\n" \
+    "        // Search within six texels with 16 disk taps: a world-sized search\n" \
+    "        // on a fine local map spaces taps tens of texels apart, so thin\n" \
+    "        // casters (grass blades) are hit or missed in a fixed polygon pattern.\n" \
+    "        float searchR = min(r, u_shadow.w * 6.0);\n" \
     "        float gap = 0.0, blockers = 0.0;\n" \
-    "        for (int i = -1; i < 8; ++i) {\n" \
-    "            vec2 o = i < 0 ? vec2(0.0) : kDisk[i] * r;\n" \
+    "        for (int i = -1; i < 16; ++i) {\n" \
+    "            vec2 o = i < 0 ? vec2(0.0) : kDisk[i] * searchR;\n" \
     "            vec2 tap = uv + o;\n" \
     "            if (magnified) {\n" \
     "                vec2 moments = sunBlockerMoments(tap, d + dot(gradient, o), gradient);\n" \
@@ -569,8 +574,13 @@ namespace aiverse::render::shaders {
     "        float depthPerWorld = length(vec3(u_lightViewProj[0].z, u_lightViewProj[1].z, u_lightViewProj[2].z)) * u_shadow.y;\n" \
     "        float uvPerWorld = 0.5 * length(vec3(u_lightViewProj[0].x, u_lightViewProj[1].x, u_lightViewProj[2].x));\n" \
     "        float penumbra = (gap / max(blockers, 1.0)) / max(depthPerWorld, 1e-6) * 0.05 * uvPerWorld;\n" \
-    "        r = clamp(penumbra, min(r, u_shadow.w * 0.5), r);\n" \
-    "        if (stablePlane && diffusion <= 0.0 && r <= u_shadow.w) return sunPlaneCoverage(uv, d, gradient);\n" \
+    "        // Magnified (a texel spans several pixels): the bilinear blend of four hard tests prints each\n" \
+    "        // texel as a stair step along a blade's shadow edge. Filter at least 1.5 texels there.\n" \
+    "        r = clamp(penumbra, min(r, u_shadow.w * (magnified ? 1.5 : 0.5)), r);\n" \
+    "        // Never blur beyond the blocker search: a pixel whose search missed the caster is lit, its neighbour\n" \
+    "        // one texel closer would spread the shadow up to shadowSoftness, so the edge drew the search pattern.\n" \
+    "        r = min(r, searchR);\n" \
+    "        if (stablePlane && !magnified && diffusion <= 0.0 && r <= u_shadow.w) return sunPlaneCoverage(uv, d, gradient);\n" \
     "    }\n" \
     "    // Per-pixel rotation requires temporal resolve; without it the noise remains visible as stipple.\n" \
     "    // Without TAA use a denser tapered disk; small temporal kernels keep a fixed disk.\n" \
@@ -649,7 +659,7 @@ namespace aiverse::render::shaders {
     "    return w > 0.0 ? mix(s, sunFarShadow(wpos, n), w) : s;\n" \
     "}\nfloat shadowCascadeAt(vec3 wpos, vec3 n, float diffusion) { return shadowCascadeAt(wpos, n, diffusion, false, false); }\n"
 
-#define AIVERSE_MSL_SHADOW \
+#define AIVERSE_MSL_SHADOW AIVERSE_MSL_SOURCE( \
     AIVERSE_MSL_SUN_FILTER \
     "constant float2 kDisk[24] = {\n" \
     "    float2(-0.613, 0.617), float2(0.170, -0.040), float2(-0.299, 0.791), float2(0.645, 0.493),\n" \
@@ -778,9 +788,13 @@ namespace aiverse::render::shaders {
     "        // PCSS for a directional area light. shadowSoftness remains the maximum world radius.\n" \
     "        // Search the centre as well as the disk so narrow casters are not missed at contact.\n" \
     "        bool magnified = stablePlane && max(length(dx), length(dy)) < f.shadow.w;\n" \
+    "        // Search within six texels with 16 disk taps: a world-sized search\n" \
+    "        // on a fine local map spaces taps tens of texels apart, so thin\n" \
+    "        // casters (grass blades) are hit or missed in a fixed polygon pattern.\n" \
+    "        float searchR = min(r, f.shadow.w * 6.0);\n" \
     "        float gap = 0.0, blockers = 0.0;\n" \
-    "        for (int i = -1; i < 8; ++i) {\n" \
-    "            float2 o = i < 0 ? float2(0.0) : kDisk[i] * r;\n" \
+    "        for (int i = -1; i < 16; ++i) {\n" \
+    "            float2 o = i < 0 ? float2(0.0) : kDisk[i] * searchR;\n" \
     "            float2 tap = uv + o;\n" \
     "            if (magnified) {\n" \
     "                float2 moments = sunBlockerMoments(sm, tap, d + dot(gradient, o), gradient);\n" \
@@ -800,8 +814,13 @@ namespace aiverse::render::shaders {
     "        float depthPerWorld = length(float3(f.lightViewProj[0].z, f.lightViewProj[1].z, f.lightViewProj[2].z)) * f.shadow.y;\n" \
     "        float uvPerWorld = 0.5 * length(float3(f.lightViewProj[0].x, f.lightViewProj[1].x, f.lightViewProj[2].x));\n" \
     "        float penumbra = (gap / max(blockers, 1.0)) / max(depthPerWorld, 1e-6) * 0.05 * uvPerWorld;\n" \
-    "        r = clamp(penumbra, min(r, f.shadow.w * 0.5), r);\n" \
-    "        if (stablePlane && diffusion <= 0.0 && r <= f.shadow.w) return sunPlaneCoverage(sm, uv, d, gradient);\n" \
+    "        // Magnified (a texel spans several pixels): the bilinear blend of four hard tests prints each\n" \
+    "        // texel as a stair step along a blade's shadow edge. Filter at least 1.5 texels there.\n" \
+    "        r = clamp(penumbra, min(r, f.shadow.w * (magnified ? 1.5 : 0.5)), r);\n" \
+    "        // Never blur beyond the blocker search: a pixel whose search missed the caster is lit, its neighbour\n" \
+    "        // one texel closer would spread the shadow up to shadowSoftness, so the edge drew the search pattern.\n" \
+    "        r = min(r, searchR);\n" \
+    "        if (stablePlane && !magnified && diffusion <= 0.0 && r <= f.shadow.w) return sunPlaneCoverage(sm, uv, d, gradient);\n" \
     "    }\n" \
     "    // Receiver-only spread approximates surface fibres; it never changes caster geometry.\n" \
     "    if (diffusion > 0.0) {\n" \
@@ -862,7 +881,7 @@ namespace aiverse::render::shaders {
     "    if (c.z > 0.5) return sunFarShadow(f, wpos, n, fm);\n" \
     "    float w = smoothstep(0.9, 1.0, max(abs(c.x - 0.5), abs(c.y - 0.5)) * 2.0);\n" \
     "    return w > 0.0 ? mix(s, sunFarShadow(f, wpos, n, fm), w) : s;\n" \
-    "}\nstatic float shadowCascadeAt(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion, depth2d<float> fm) { return shadowCascadeAt(f, wpos, n, fragCoord, sm, ss, diffusion, fm, false, false); }\n"
+    "}\nstatic float shadowCascadeAt(constant U1& f, float3 wpos, float3 n, float2 fragCoord, depth2d<float> sm, sampler ss, float diffusion, depth2d<float> fm) { return shadowCascadeAt(f, wpos, n, fragCoord, sm, ss, diffusion, fm, false, false); }\n")
 
 inline const char* kLitVS =
     AIVERSE_GLSL_BLOCKS
@@ -1493,6 +1512,11 @@ inline const char* kLitFS = kLitFSStorage.c_str();
 // Assemble independent literal fragments once; MSVC limits the size of
 // a single string literal (and adjacent literal concatenation). The immutable
 // storage owns the bytes for all existing const char* consumers.
+#if defined(__EMSCRIPTEN__)
+// No Metal runtime in WebGL. Do not initialize the shared MSL source storage.
+inline const std::string kLitMSLStorage{};
+inline const char* kLitMSL = kLitMSLStorage.c_str();
+#else
 inline const std::string kLitMSLStorage = [] {
     std::string source;
     source.reserve(65536);
@@ -1841,6 +1865,7 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]], cons
     return source;
 }();
 inline const char* kLitMSL = kLitMSLStorage.c_str();
+#endif
 
 // ---------------- scene blit (trace tier) ----------------
 // Copies the opaque scene (colour + depth) from the offscreen target into the main pass, restoring
@@ -1870,6 +1895,9 @@ void main() {
     }
 }
 )";
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kBlitMSL = "";
+#else
 inline const char* kBlitMSL = R"(
 #include <metal_stdlib>
 using namespace metal;
@@ -1885,6 +1913,7 @@ fragment FOut fs_main(VOut in [[stage_in]], texture2d<float> tex0 [[texture(0)]]
     FOut o; o.color = tex0.sample(s0, in.uv); o.depth = tex1.sample(s1, in.uv); return o;
 }
 )";
+#endif
 
 // Depth-only shadow caster
 inline const char* kShadowVS =
@@ -1896,6 +1925,9 @@ void main() { gl_Position = u_lightViewProj * (u_model * vec4(a_pos, 1.0)); }
 inline const char* kShadowFS = R"(
 void main() {}
 )";
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kShadowMSL = "";
+#else
 inline const char* kShadowMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_MSL_BLOCKS
     R"(
@@ -1905,6 +1937,7 @@ vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]], constant 
     VOut o; o.pos = f.lightViewProj * (u.model * float4(in.pos, 1.0)); return o;
 }
 )";
+#endif
 
 // ---------------- colored lines / flat triangles (overlays, no lighting) ----------------
 // Only the frame block: a std140 block is active even when unused, and WebGL refuses a draw whose
@@ -1922,6 +1955,9 @@ in vec4 v_col;
 out vec4 o_color;
 void main() { o_color = rtsDisplay(v_col); }
 )";
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kColorMSL = "";
+#else
 inline const char* kColorMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_MSL_BLOCKS
     R"(
@@ -1932,6 +1968,7 @@ vertex VOut vs_main(VIn in [[stage_in]], constant U1& f [[buffer(2)]]) {
 }
 fragment float4 fs_main(VOut in [[stage_in]]) { return rtsDisplay(in.col); }
 )";
+#endif
 
 // ---------------- Dear ImGui ----------------
 // U0: mat4 proj; vec4 params (x: 1 = texture is single-channel alpha)
@@ -1956,6 +1993,9 @@ void main() {
     o_color = rtsDisplay(v_col * t);
 }
 )";
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kImGuiMSL = "";
+#else
 inline const char* kImGuiMSL = R"(
 #include <metal_stdlib>
 using namespace metal;
@@ -1972,5 +2012,6 @@ fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]],
     return rtsDisplay(in.col * t);
 }
 )";
+#endif
 
 } // namespace aiverse::render::shaders

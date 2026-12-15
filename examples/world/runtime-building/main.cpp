@@ -3,10 +3,10 @@
 // Client over loopback. No ActorHost, FPS or RTS dependencies.
 // A deterministic scripted actor stands in for the game's actual motor;
 // GPU/device acceptance is a separate native graphics test.
-#include "engine/buildings/BuildingReplicaBridge.h"
+#include "engine/net/buildings/BuildingRuntime.h"
 #include "engine/buildings/BuildingAgentNavigation.h"
 #include "engine/core/FixedMath.h"
-#include "engine/buildings/BuildingReplicaRenderScene.h"
+#include "engine/net/buildings/BuildingReplicaRenderScene.h"
 #include "engine/net/Rollback.h"
 #if defined(AIVERSE_BUILDING_PHYSIS_EXAMPLE)
 #include "engine/buildings/BuildingPhysisSceneBinding.h"
@@ -106,9 +106,10 @@ public:
 
         auto& ecs=sim.world();
         rider=ecs.create();
-        // First ECS entity is a valid packed handle of zero. Keep this
-        // explicit regression for command, checkpoint and replica paths.
-        CHECK(rider.valid()&&rider.packed()==0);
+        // The first ECS entity (packed handle zero) is the first player seat since ECS-only E1.1;
+        // it stays a valid handle. The rider follows the two seats.
+        CHECK(sim.playerEntity(1).valid()&&sim.playerEntity(1).packed()==0);
+        CHECK(rider.valid()&&rider.index==uint32_t(sim.players().size()));
         stranger=ecs.create();
         const auto feet=buildingLocalToWorld((liftPose.x0+liftPose.x1)*0.5f,
              float(liftPose.yMm)/1000.f+liftPose.thickness,
@@ -118,7 +119,7 @@ public:
         ecs.add<Transform>(stranger,Transform{away,away,{}});
         ecs.add<Owner>(rider,Owner{1});ecs.add<Owner>(stranger,Owner{2});
         buildings->setGraphMonitor(graphMonitor);
-        const Vec3 half{Fixed::fromRatio(1,4),Fixed::fromRatio(9,10),Fixed::fromRatio(1,4)};
+        const Vec3 half{Real::fromRatio(1,4),Real::fromRatio(9,10),Real::fromRatio(1,4)};
         ecs.add<BuildingPhysicalExtent>(rider,BuildingPhysicalExtent{half,true,{0_fx,half.y,0_fx}});
         ecs.add<BuildingPhysicalExtent>(stranger,BuildingPhysicalExtent{half,true,{0_fx,half.y,0_fx}});
 
@@ -131,7 +132,7 @@ public:
             d.reachable=[&sim](Entity actor,const world::Bounds& b){
                 const auto* t=sim.world().tryGetConst<Transform>(actor);
                 if(!t)return false;
-                const Fixed radius=2_fx;
+                const Real radius=2_fx;
                 return t->pos.x>=b.min.x-radius&&t->pos.x<=b.max.x+radius&&
                        t->pos.y>=b.min.y-radius&&t->pos.y<=b.max.y+radius&&
                        t->pos.z>=b.min.z-radius&&t->pos.z<=b.max.z+radius;
@@ -166,7 +167,7 @@ public:
                  float(floorHeights[floor])/1000.f+liftPose.thickness,
                  liftPose.z0-0.8f,width,depth,{},0);
             return fxAbs(t->pos.x-landing.x)<=1_fx&&fxAbs(t->pos.z-landing.z)<=1_fx&&
-                   fxAbs(t->pos.y-landing.y)<=Fixed::fromRatio(1,2);
+                   fxAbs(t->pos.y-landing.y)<=Real::fromRatio(1,2);
         };
         first.authorizeLift=[&sim](Entity actor,uint32_t,uint32_t,BuildingLiftCommandKind){
             return sim.world().alive(actor)&&sim.world().has<Owner>(actor);
@@ -239,7 +240,7 @@ static void verifyLiftTraversal(const std::string& root){
     const auto body=sim.world().get<BuildingPhysicalExtent>(actor);
     const auto center=body.centreOffset;
     auto half=body.halfExtents;
-    half.y-=Fixed::fromRatio(1,100); // skin above the floor and below the ceiling
+    half.y-=Real::fromRatio(1,100); // skin above the floor and below the ceiling
     const auto blocked=[&](Vec3 from,Vec3 to){
         return game->spatial.cast(from+center,to-from,half).hit;
     };
@@ -248,7 +249,7 @@ static void verifyLiftTraversal(const std::string& root){
     motor.move=[&](Simulation& scene, Entity e,Vec3 target,BuildingAgentMoveKind){
         const Vec3 start=scene.world().get<Transform>(e).pos;
         const auto delta=target-start;
-        const auto stride=Fixed::fromRatio(1,10);
+        const auto stride=Real::fromRatio(1,10);
         const bool reached=delta.length()<=stride;
         const Vec3 end=reached?target:start+fxNormalize(delta)*stride;
         if(blocked(start,end))return BuildingAgentMoveResult::Blocked;
@@ -286,8 +287,8 @@ static void verifyLiftTraversal(const std::string& root){
                 const auto& passenger=sim.world().get<BuildingLiftPassenger>(actor);
                 CHECK(passenger.attached&&passenger.liftFeature==access.feature);
                 const auto y=sim.world().get<Transform>(actor).pos.y;
-                const auto offset=Fixed::fromRatio(game->lift(sim).platformYmm-game->floorHeights[access.fromFloor],1000);
-                CHECK(fxAbs(y-access.board.y-offset)<Fixed::fromRatio(1,100));
+                const auto offset=Real::fromRatio(game->lift(sim).platformYmm-game->floorHeights[access.fromFloor],1000);
+                CHECK(fxAbs(y-access.board.y-offset)<Real::fromRatio(1,100));
                 CHECK(!assignBuildingAgentGoal(sim.world(),actor,1,to,from));
                 CHECK(!runtime.canBoardLift(1,access.feature,access.fromFloor));
                 CHECK(!runtime.canBoardLift(1,access.feature,access.toFloor));
@@ -314,7 +315,7 @@ static void verifyLockstep(const std::string& root){
     sim.setup(Json::object(),Json::parse(R"({"players":[{"name":"A"},{"name":"B"}]})"));
     auto& runtime=*game->buildings;
     CHECK(runtime.ready()&&runtime.lockstep());
-    game->move(sim,game->stranger,{88_fx,Fixed::fromRatio(6,25),-1_fx});
+    game->move(sim,game->stranger,{88_fx,Real::fromRatio(6,25),-1_fx});
     auto step=[&]{const auto tick=sim.tick();sim.step();CHECK(sim.tick()==tick+1);};
     auto inject=[&](std::optional<Command> c){
         CHECK(c);c->tick=sim.tick();c->seq=1;sim.inject(*c);

@@ -118,9 +118,10 @@ static void nativeWindCausesRealTreeFall(bool cow) {
     auto sim=makeCombined(cow);
     World& ecs=sim->world();
     const auto* hostState=ecs.resourceConst<host::NatureFallHostState>();
-    require(hostState && hostState->bindings.size()==1,
+    Entity tree=kNullEntity;
+    ecs.eachExistingConst<host::NatureFallPlant>([&](Entity e,const host::NatureFallPlant&){tree=e;});
+    require(hostState && ecs.countExisting<host::NatureFallPlant>()==1,
             "wind fixture missing stable root binding");
-    const Entity tree=Entity::fromPacked(hostState->bindings[0].entityPacked);
     ecs.get<pn::NatureFractureOutboxComponent>(tree) =
         pn::NatureFractureOutboxComponent{};
 
@@ -160,7 +161,7 @@ static void nativeWindCausesRealTreeFall(bool cow) {
     };
     sim->step(); // REAL PHYSIS climate/forces/nature stress/outbox sequence
     const auto events=pn::pendingNatureFractures(ecs);
-    require(events.size()==1 && events[0].aerodynamicForceN.x>Fixed{},
+    require(events.size()==1 && events[0].aerodynamicForceN.x>Real{},
             "wind did not generate one authentic PHYSIS fracture");
     const auto result=host::advanceNatureFallHostBarrier(
         ecs,bodies,reconciler,model);
@@ -205,7 +206,7 @@ static void nativeNereidFourMetreNutrientReplay(bool cow) {
     // Authored wet-weather snapshot at the PHYSIS barrier: the adapter
     // must sample these real PHYSIS ECS components, not invented rainfall.
     const Entity atmosphere=pn::cellAt(ecs,0,0);
-    ecs.get<pn::Atmosphere>(atmosphere).rain=Fixed::fromRatio(3,4);
+    ecs.get<pn::Atmosphere>(atmosphere).rain=Real::fromRatio(3,4);
     ecs.get<pn::Surface>(atmosphere).wetness=1_fx;
 
     tw::TerraWeaveEcsAuthorityConfig land;

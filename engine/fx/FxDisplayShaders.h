@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 // Display-referred additive geometry: colour remains encoded, depth is borrowed
 // from the completed scene. PRISMA owns all full-screen image processing.
 namespace aiverse::fx::display_shaders {
@@ -29,6 +30,10 @@ void main(){
     o_color=texture(tex0,v_uv)*v_color;
 }
 )";
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+// WebGL has no Metal backend. Shared shader descriptors keep a non-null placeholder.
+inline constexpr const char* kMSL = "";
+#else
 inline constexpr const char* kMSL=R"(
 #include <metal_stdlib>
 using namespace metal;
@@ -46,4 +51,5 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],
     return tex0.sample(s0,in.uv)*in.color;
 }
 )";
+#endif
 } // namespace aiverse::fx::display_shaders

@@ -1,6 +1,6 @@
 #pragma once
 // Shared ECS pressure sample and sparse, persistent local snow imprints.
-// No genre, movement, renderer, or physics-scene dependency. Host supplies
+// No game, movement, renderer, or physics-scene dependency. Host supplies
 // real contact normal loads and sampled covered areas at a completed tick.
 #include "PhysisSnowContactKernel.h"
 #include "../core/Archive.h"
@@ -131,8 +131,8 @@ inline std::optional<SnowContactPlan> planSnowContactTick(
         SnowContactColumnInput value;
         if(!reader(e,value)||!value.bulk.area||value.bulk.area>snowMaxAreaCm2||
            value.bulk.minimum>value.bulk.bulk||
-           value.bulk.bulk>value.bulk.area*uint64_t(200)*Fixed::kOne||
-           value.freshDepthRaw>uint64_t(200)*Fixed::kOne)return nullptr;
+           value.bulk.bulk>value.bulk.area*uint64_t(200)*kQ16One||
+           value.freshDepthRaw>uint64_t(200)*kQ16One)return nullptr;
         return &columns.emplace(e.packed(),snow_contact_detail::Work{value,value.bulk}).first->second;
     };
     for(const auto& r:old->remainders){

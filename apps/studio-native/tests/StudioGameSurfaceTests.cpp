@@ -2,6 +2,7 @@
 // completion fence; it must still be released before the next client starts (each GameClient owns RmlUi,
 // a process-wide singleton) instead of living on until Studio closes. No GPU or game assets needed.
 #include "apps/studio-native/StudioGameSurface.h"
+#include "apps/studio-native/StudioMarkupDraft.h"
 #include "tests/TestCheck.h"
 
 namespace {
@@ -42,6 +43,45 @@ public:
 
 int aiverseMain(int, char**) {
     using namespace aiverse::studio;
+    // Native browser draft validation and redaction use the real shared MARKUP model.
+    const StudioMarkupFrame frame{{4,12,8,4},40,std::vector<std::uint8_t>(8*4*4,17)};
+    auto request=aiverse::Json::parse(R"({"epoch":"4","serial":"12","strokes":[{"tool":"arrow","points":[[0,0],[1,1]]}],"comment":"Check secret","redactions":[[[0,0],[0.5,0.5]]],"terms":"secret"})");
+    const auto draft=studioMarkupDraft(frame,request);
+    AIVERSE_TEST_CHECK(draft.annotation.frame==frame.key&&draft.annotation.strokes.size()==1);
+    auto text=aiverse::markup::agentClipboardText(draft.annotation,{frame.key,frame.tick,{}});
+    AIVERSE_TEST_CHECK(text.has_value());
+    AIVERSE_TEST_CHECK(aiverse::markup::scrubText(*text,draft.redactions.terms()).find("secret")==std::string::npos);
+    auto image=aiverse::markup::attachmentImage(frame.key,frame.rgba,draft.annotation.strokes);
+    AIVERSE_TEST_CHECK(image.has_value());
+    aiverse::markup::applyRedactions(*image,draft.redactions.rects());
+    AIVERSE_TEST_CHECK(image->rgba[0]==0&&image->rgba[3]==255&&frame.rgba[0]==17);
+    const auto rejects=[&](const aiverse::Json& p) {
+        try{(void)studioMarkupDraft(frame,p);}catch(const std::exception&){return true;}return false;
+    };
+    auto stale=request;stale.set("serial",aiverse::Json::string("13"));
+    AIVERSE_TEST_CHECK(rejects(stale));
+    auto empty=request;empty.set("comment",aiverse::Json::string(""));
+    AIVERSE_TEST_CHECK(rejects(empty));
+    // Per-mark notes reach the export and may stand in for a blank comment.
+    auto noted=request;noted.set("comment",aiverse::Json::string(""));
+    noted.set("strokes",aiverse::Json::parse(R"([{"tool":"arrow","points":[[0,0],[1,1]],"note":"Move secret tower"},{"tool":"rectangle","points":[[0.1,0.1],[0.4,0.4]]}])"));
+    const auto notedDraft=studioMarkupDraft(frame,noted);
+    AIVERSE_TEST_CHECK(notedDraft.annotation.strokes.size()==2&&notedDraft.annotation.strokes[0].note=="Move secret tower"&&notedDraft.annotation.strokes[1].note.empty());
+    auto notedText=aiverse::markup::agentClipboardText(notedDraft.annotation,{frame.key,frame.tick,{}});
+    AIVERSE_TEST_CHECK(notedText.has_value()&&notedText->find("note: Move secret tower")!=std::string::npos);
+    AIVERSE_TEST_CHECK(aiverse::markup::scrubText(*notedText,notedDraft.redactions.terms()).find("secret")==std::string::npos);
+    auto badNote=noted;badNote.set("strokes",aiverse::Json::parse(R"([{"tool":"arrow","points":[[0,0],[1,1]],"note":7}])"));
+    AIVERSE_TEST_CHECK(rejects(badNote));
+    auto ctrlNote=noted;ctrlNote.set("strokes",aiverse::Json::parse(R"([{"tool":"arrow","points":[[0,0],[1,1]],"note":"a\u0001b"}])"));
+    AIVERSE_TEST_CHECK(rejects(ctrlNote));
+    auto longNote=noted;longNote.set("strokes",aiverse::Json::parse(std::string(R"([{"tool":"arrow","points":[[0,0],[1,1]],"note":")")+std::string(513,'x')+R"("}])"));
+    AIVERSE_TEST_CHECK(rejects(longNote));
+    auto blankNote=noted;blankNote.set("strokes",aiverse::Json::parse(R"([{"tool":"arrow","points":[[0,0],[1,1]],"note":"   "}])"));
+    AIVERSE_TEST_CHECK(rejects(blankNote));
+    auto outside=request;outside.set("strokes",aiverse::Json::parse(R"([{"tool":"pen","points":[[0,0],[1.5,1]]}])"));
+    AIVERSE_TEST_CHECK(rejects(outside));
+    auto invalid=request;invalid.set("redactions",aiverse::Json::parse(R"([[[0,0],[0,1]]])"));
+    AIVERSE_TEST_CHECK(rejects(invalid));
     StudioGameSurface game(std::make_unique<IdleFakeDevice>());
     StudioGameLaunch plan;
     plan.project = "game";

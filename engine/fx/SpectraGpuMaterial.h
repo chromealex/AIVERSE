@@ -2,6 +2,7 @@
 // It reuses render::graph::compile(), and never translates untrusted strings
 // directly into shader source. Unsupported graphs retain the complete CPU FX.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 #include "engine/render/graph/ShaderGraph.h"
 #include "engine/data/Json.h"
 #include <array>
@@ -101,7 +102,8 @@ inline bool compile(const Json& graph, const Json& inputs, Material& output,
     std::array<uint32_t,4> mapping{};
     if(!decodeSources(inputs,mapping,reason,allowBirthRandom))return false;
     try {
-        render::graph::Program compiled=render::graph::compile(graph,"particle");
+        // This cross-backend contract bounds both generated source sizes.
+        render::graph::Program compiled=render::graph::compile(graph,"particle",render::graph::SourceTarget::Both);
         if(!compiled.textures.empty() || !compiled.vertexMsl.empty() ||
            !compiled.vertexGlsl.empty() || compiled.samples>1 ||
            compiled.msl.size()>16384 || compiled.glsl.size()>16384 ||
@@ -186,7 +188,7 @@ void main(){
     if(sourceTint)s.glslFragment+="o_color*=v_liveTint;\n";
     s.glslFragment+="}\n";
 
-    s.msl=R"MSL(
+    s.msl=AIVERSE_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct U0 {float4x4 viewProj; float4 fog; float4 camPos; float4 params;
@@ -229,7 +231,7 @@ fragment half4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],
     float4 sg_color=float4(in.col),sg_particle=in.graph;
     float sg_time=0.0;
     float4 sg_input=float4(tex0.sample(s0,in.uv)*in.col);
-)MSL";
+)MSL");
     s.msl+=material.compiled.msl;
     s.msl+="return half4(("+material.compiled.outputs.at("color")+")"+(sourceTint?"*in.liveTint":"")+");\n}\n";
     if(sourceTint){

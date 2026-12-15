@@ -1,6 +1,6 @@
-// Overlay system of the RTS view: data-driven helper elements on screen and in the world (build grids,
+// Overlay system of the unit view: data-driven helper elements on screen and in the world (build grids,
 // range rings, rally lines, damage numbers, bars, HUD labels...). Definitions come from
-// RtsOverlayData (rules.json / game.json "overlays" + the built-in defaults); this class evaluates
+// GameOverlayData (rules.json / game.json "overlays" + the built-in defaults); this class evaluates
 // their conditions against the scene, the read-only simulation and the input state the client gives
 // (OverlayContext), and draws them:
 //   world pass (GameView::draw)          hairlines / flat fills through Renderer3D, textured, additive and
@@ -23,7 +23,7 @@
 #include "../../render/NativePresentationRetirement.h"
 #include "../../render/TextureCache.h"
 #include "../../sim/Simulation.h"
-#include "../../game/MapGrid.h"
+#include "engine/nav/MapGrid.h"
 #include "GameOverlayData.h"
 #include "ViewCanvas.h"
 
@@ -160,7 +160,7 @@ private:
         uint8_t owner = 0, player = 0;
         uint16_t type = kNoType, kind = 0;
         bool critical = false;
-        std::vector<std::pair<uint16_t, Fixed>> bounty;
+        std::vector<std::pair<uint16_t, Real>> bounty;
         float jx = 0, jz = 0;
     };
     struct DefState { double since = -1, lastTrue = -1; bool on = false; };

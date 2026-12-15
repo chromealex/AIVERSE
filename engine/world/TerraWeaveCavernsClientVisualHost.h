@@ -3,7 +3,7 @@
 // Opt-in scene presentation ONLY until a game world provides a real Box3D,
 // SpatialWorld and nav owner. Never ACK gameplay edits from this adapter.
 // The actual client and editor-hosted Game tab both use GameClient, so this
-// adapter is owned once per match, not by FPS/RTS genre modules.
+// adapter is owned once per match, not by game-module game modules.
 #include "engine/world/TerraWeaveCavernsSdfSpatialIndex.h"
 #include "engine/world/TerraWeaveCavernsWorldResidency.h"
 #include "engine/world/TerraWeaveCavernsStreamJobs.h"
@@ -82,7 +82,7 @@ public:
     // Caller shares the very same immutable CPU terrain plan with its
     // surface preview; no second GeometryScene or additive collar draw.
     void setPreviewRimGroup(std::shared_ptr<const CaveSurfaceGroupPlan> plan,
-            const std::map<uint64_t,Fixed>& lowerPlanes,uint32_t resolution=16,int32_t spacingCm=100){
+            const std::map<uint64_t,Real>& lowerPlanes,uint32_t resolution=16,int32_t spacingCm=100){
         if(plan==previewRimPlan_)return;
         if(!index_)throw std::logic_error("Caverns rim preview requires open world");
         std::vector<CaveOwnedRimRequest> requests;

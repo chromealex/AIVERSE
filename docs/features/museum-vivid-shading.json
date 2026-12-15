@@ -33,9 +33,9 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Metal now run (2026-12-05, M3 Ultra, main tooling b578548a7): VIVID Metal CTest (vivid_metal_gpu, vivid_metal_rhi, vivid_metal_sculpt_id, vivid_human_hair_fringe, vivid_human_appearance, vivid_metahuman_adapter, vivid_metahuman_gpu_limits) 7/7 PASS and renderbench rendered procedural busts and a figure (hair cards, fringes, eyes, SUBSURFACE skin) with no Metal pipeline errors. Earlier Linux GL/Vulkan renders in the handoff.",
+      "note": "Metal now run (recorded on 7f6090721, Apple M3 Ultra): VIVID Metal CTest 7/7 (vivid_metal_gpu, vivid_metal_rhi, vivid_metal_sculpt_id, vivid_human_hair_fringe, vivid_human_appearance, vivid_metahuman_adapter, vivid_metahuman_gpu_limits) and renderbench stills of procedural busts and a figure (hair cards, fringes, eyes, SUBSURFACE skin) with no Metal pipeline errors. Linux GL/Vulkan renders in the handoff.",
       "evidence": [
-        "docs/evidence/mac-accept-vivid-metal-b578548a7.json",
+        "docs/evidence/mac-accept-vivid-metal-7f6090721.json",
         "docs/handoffs/museum-vivid-shading-2026-11-30.md"
       ]
     },
@@ -101,9 +101,9 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Linux GL llvmpipe and Vulkan lavapipe (handoff), macOS Metal M3 Ultra (MSL of hair / eye / fringe / skin compiled, 4 stills). Not run: Android, web, Windows.",
+      "note": "Linux GL llvmpipe and Vulkan lavapipe (handoff); macOS Metal M3 Ultra (MSL of hair / eye / fringe / skin compiled, 4 stills). Not run: Android, web, Windows.",
       "evidence": [
-        "docs/evidence/mac-accept-vivid-metal-b578548a7.json"
+        "docs/evidence/mac-accept-vivid-metal-7f6090721.json"
       ]
     },
     "dependencies": {
@@ -127,9 +127,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Recorded Mac report: VIVID Metal CTest 7/7 and four renderbench stills (group, face, eyes, hair close-ups) complete with no pipeline errors.",
+      "note": "Recorded Mac report: VIVID Metal CTest 7/7 and four renderbench stills complete, no pipeline errors.",
       "evidence": [
-        "docs/evidence/mac-accept-vivid-metal-b578548a7.json"
+        "docs/evidence/mac-accept-vivid-metal-7f6090721.json"
       ]
     },
     "handoff": {
@@ -164,6 +164,6 @@
   },
   "test_reports": [
     "docs/evidence/museum-review-20261203/materials-test.json",
-    "docs/evidence/mac-accept-vivid-metal-b578548a7.json"
+    "docs/evidence/mac-accept-vivid-metal-7f6090721.json"
   ]
 }

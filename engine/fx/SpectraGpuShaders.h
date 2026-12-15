@@ -2,12 +2,14 @@
 // Paired MSL/GLSL sources have identical 64-byte particle / 40-byte vertex layouts.
 // The Vulkan/GL RHI currently does not expose compute. Never invoke on those backends.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 namespace aiverse::spectra::shaders {
 
 // Dedicated migration kernel: old allocator is read-only, candidate is
 // unpublished. A completed occupancy proof and unchanged birth epoch
 // guarantee the current alive count cannot exceed candidate capacity.
-inline constexpr const char* kCompactAllocationMetal=R"MSL(
+// AIVERSE_MSL_SOURCE (engine/gfx/MetalShaderSource.h): "" in web / size-optimised non-Apple builds
+inline constexpr const char* kCompactAllocationMetal=AIVERSE_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Particle {float4 positionAge,velocityLife,tint,size;};
@@ -45,9 +47,10 @@ kernel void cs_main(uint id [[thread_position_in_grid]],
         newCounters[6]=oldCounters[6];newCounters[7]=oldCounters[7];
     }
 }
-)MSL";
+)MSL");
 
-inline constexpr const char* kMetal = R"MSL(
+// AIVERSE_MSL_SOURCE (engine/gfx/MetalShaderSource.h): "" in web / size-optimised non-Apple builds
+inline constexpr const char* kMetal = AIVERSE_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 
@@ -801,11 +804,12 @@ kernel void cs_main(uint2 gid [[thread_position_in_grid]],
 #endif
     }
 }
-)MSL";
+)MSL");
 
 // Metal indexed-instanced billboard expansion. Buffer 0 is the compact
 // compute-written record stream, not a vertex descriptor attribute stream.
-inline constexpr const char* kProceduralBillboardMetal=R"MSL(
+// AIVERSE_MSL_SOURCE (engine/gfx/MetalShaderSource.h): "" in web / size-optimised non-Apple builds
+inline constexpr const char* kProceduralBillboardMetal=AIVERSE_MSL_SOURCE(R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 struct Record { float x,y,z,u,v; uint rgba; float g0,g1,g2,g3; };
@@ -839,10 +843,13 @@ fragment half4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],
 #endif
     return half4(c);
 }
-)MSL";
+)MSL");
 
 // Vulkan GLSL mirror of the bounded Metal ABI and dispatch modes.
 // Explicit storage/uniform layout; never sent to legacy GL backends.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kGLSL = "";
+#else
 inline constexpr const char* kGLSL = R"GLSL(#version 450
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 struct Particle {
@@ -1581,6 +1588,10 @@ void main(){
     }
 }
 )GLSL";
+#endif
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kCompactAllocationGLSL = "";
+#else
 inline constexpr const char* kCompactAllocationGLSL = R"GLSL(#version 450
 layout(local_size_x=64) in;
 struct Particle {vec4 positionAge,velocityLife,tint,size;};
@@ -1609,6 +1620,7 @@ void main(){
  if(id==0u){newCounters[0]=count;newCounters[1]=u.y-count;newCounters[2]=0u;newCounters[3]=0u;newCounters[4]=count;newCounters[5]=count;newCounters[6]=oldCounters[6];newCounters[7]=oldCounters[7];}
 }
 )GLSL";
+#endif
 inline constexpr const char* kProceduralBillboardGLSLVertex = R"GLSL(layout(std140) uniform U0 {mat4 u_viewProj;vec4 u_fog;vec4 u_camPos;vec4 u_params;vec4 u_right;vec4 u_up;vec4 u_sourceKeys[16];vec4 u_sourceTints[16];};
 layout(location=0) in vec3 a_pos;
 layout(location=1) in vec2 a_size;

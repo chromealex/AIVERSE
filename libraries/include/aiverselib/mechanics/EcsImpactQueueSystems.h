@@ -1,7 +1,7 @@
-// Deterministic ECS impact request/commit barrier for any game genre.
+// Deterministic ECS impact request/commit barrier for any game.
 // Different motion/targeting systems enqueue impacts, while the host supplies
 // armor, shields, faction, status and collision/spatial-query rules.
-// No RTS/FPS module dependency; no secondary health or projectile owner.
+// No game-module module dependency; no secondary health or projectile owner.
 #pragma once
 #include "engine/mechanics/Namespace.h"
 #include "engine/mechanics/EcsOrderedImpactSystems.h"
@@ -150,7 +150,7 @@ void addOrderedImpactResolutionSystem(Simulation& sim,std::string name,
                     request.impact,
                     [&](Entity target){directHit(current,request,target);},
                     [&](Entity target){afterDirect(current,request,target);},
-                    [&](Vec3 point,Fixed radius,auto&& visit) {
+                    [&](Vec3 point,Real radius,auto&& visit) {
                         queryArea(current,request,point,radius,
                                   std::forward<decltype(visit)>(visit));
                     },

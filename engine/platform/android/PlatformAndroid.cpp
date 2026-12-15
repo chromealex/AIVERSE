@@ -1,9 +1,12 @@
 // Android: NativeActivity (android_native_app_glue) + EGL + OpenGL ES 3.
 // Content is packed into the APK under assets/content and read through AAssetManager.
 #include "../PlatformCommon.h"
+#include "../../pulse/PlatformTiming.h"
+#include "../../pack/ProtectedKey.h"
 #include "GpuExit.h"
 #include "../Plugins.h"
 #include "../GraphicsSettings.h"
+#include "../SystemSpeech.h"
 #include "../../gfx/Gfx.h"
 #include "../../gfx/GpuTier.h"
 #if defined(AIVERSE_WITH_VULKAN)
@@ -289,7 +292,9 @@ void onCmd(android_app* app, int32_t cmd) {
         termSurface(); g_inited = false; g_clock.reset(); break;
     case APP_CMD_GAINED_FOCUS: { Event e; e.type = EventType::FocusGained; detail::dispatch(e); break; }
     case APP_CMD_LOST_FOCUS: { Event e; e.type = EventType::FocusLost; detail::dispatch(e); break; }
-    case APP_CMD_DESTROY: S.quit = true; break;
+    case APP_CMD_DESTROY:
+        __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[android] APP_CMD_DESTROY");
+        S.quit = true; break;
     default: break;
     }
 }
@@ -489,6 +494,48 @@ jstring toJString(JNIEnv* env, const std::string& s) {
 }
 } // namespace
 
+// ---- system text-to-speech for the screen reader (SystemSpeech.h, VOCE S5c): AiverseActivity -> SystemSpeech.java
+namespace {
+bool callActivityBool(const char* name, const char* sig, const std::string* text, const std::string* lang, bool flag) {
+    if (!g_app || !g_app->activity || !g_app->activity->clazz) return false;
+    JNIEnv* env = gameThreadEnv();
+    if (!env) return false;
+    jobject act = g_app->activity->clazz;
+    jclass cls = env->GetObjectClass(act);
+    jmethodID m = cls ? env->GetMethodID(cls, name, sig) : nullptr;
+    bool out = false;
+    if (m && !env->ExceptionCheck()) {
+        if (text) {
+            jstring jt = toJString(env, *text), jl = toJString(env, lang ? *lang : std::string());
+            out = env->CallBooleanMethod(act, m, jt, jl, jboolean(flag)) == JNI_TRUE;
+            env->DeleteLocalRef(jt);
+            env->DeleteLocalRef(jl);
+        } else {
+            out = env->CallBooleanMethod(act, m) == JNI_TRUE;
+        }
+    }
+    if (env->ExceptionCheck()) { env->ExceptionClear(); out = false; }   // an older activity without the methods
+    if (cls) env->DeleteLocalRef(cls);
+    return out;
+}
+} // namespace
+bool systemSpeechAvailable() { return callActivityBool("ttsAvailable", "()Z", nullptr, nullptr, false); }
+bool systemSpeak(const std::string& text, const std::string& lang, bool interrupt) {
+    if (text.empty()) return false;
+    return callActivityBool("ttsSpeak", "(Ljava/lang/String;Ljava/lang/String;Z)Z", &text, &lang, interrupt);
+}
+void systemSpeechStop() {
+    if (!g_app || !g_app->activity || !g_app->activity->clazz) return;
+    JNIEnv* env = gameThreadEnv();
+    if (!env) return;
+    jobject act = g_app->activity->clazz;
+    jclass cls = env->GetObjectClass(act);
+    if (jmethodID m = cls ? env->GetMethodID(cls, "ttsStop", "()V") : nullptr) env->CallVoidMethod(act, m);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (cls) env->DeleteLocalRef(cls);
+}
+bool systemScreenReaderActive() { return callActivityBool("screenReaderActive", "()Z", nullptr, nullptr, false); }
+
 // ---- native plugins: Java classes registered in the manifest (AiverseActivity / AiversePlugin.java)
 namespace {
 struct AndroidPluginBackend : plugins::detail::Backend {
@@ -556,7 +603,7 @@ void setClipboardText(const std::string& s) {
     if (env->ExceptionCheck()) env->ExceptionClear();
     env->DeleteLocalRef(cls);
 }
-#if !defined(NDEBUG)
+#if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 bool setClipboardPng(const std::vector<uint8_t>& png) {
     if (png.empty() || png.size()>16u*1024u*1024u) return false;
     if (!g_app || !g_app->activity) return false;
@@ -662,14 +709,14 @@ bool mountPack(const std::string& path) {
     return detail::mountPackWith(openAssetPack, path.rfind("content/", 0) == 0 ? path : "content/" + path);
 }
 
-bool readContentFile(const std::string& rel, std::string& out) {
-    if (!g_app) return false;
-    detail::ensurePacks(openAssetPack);
+static bool readOwnContentFile(const std::string& rel, std::string& out) {
     if (!state().packs.empty()) {
         if (state().packs.read(rel, out)) return true;
         detail::requestChunkFor(rel);
         if (state().packs.read(rel, out)) return true;
     }
+    // Protected build: content comes only from its own encrypted pack — no loose files that could replace it.
+    if (pack::isProtectedBuild()) return false;
     AAsset* a = AAssetManager_open(g_app->activity->assetManager, ("content/" + rel).c_str(), AASSET_MODE_BUFFER);
     if (!a) return false;
     const char* data = static_cast<const char*>(AAsset_getBuffer(a));
@@ -685,6 +732,13 @@ bool readContentFile(const std::string& rel, std::string& out) {
     if (!AAsset_isAllocated(a) && n >= 4 * page && hi > lo) madvise(reinterpret_cast<void*>(lo), hi - lo, MADV_DONTNEED);
     AAsset_close(a);
     return true;
+}
+
+bool readContentFile(const std::string& rel, std::string& out) {
+    if (!g_app) return false;
+    detail::ensurePacks(openAssetPack);
+    if (detail::overlayRead(rel, out, readOwnContentFile)) return true;   // player mods (docs/mods.md)
+    return readOwnContentFile(rel, out);
 }
 
 int run(const AppConfig& cfg, AppCallbacks cb) {
@@ -708,12 +762,13 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     g_app->onAppCmd = onCmd;
     g_app->onInputEvent = onInput;
     plugins::detail::setBackend(&g_pluginBackend);
+    const char* loopExitReason = "quit requested";
     while (!S.quit) {
         int events = 0;
         android_poll_source* src = nullptr;
         while (ALooper_pollOnce(g_inited ? 0 : -1, nullptr, &events, reinterpret_cast<void**>(&src)) >= 0) {
             if (src) src->process(g_app, src);
-            if (g_app->destroyRequested) { S.quit = true; break; }
+            if (g_app->destroyRequested) { loopExitReason = "activity destroyed"; S.quit = true; break; }
         }
         if (g_device) drainTextQueue();
         if (!g_inited || S.quit) continue;
@@ -739,17 +794,25 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         }
         const double frameStart = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         double dt = g_clock.tick(frameStart);
-        g_device->beginFrame(S.fbW, S.fbH);
-        if (g_vulkan && !g_device->gpuHealthy()) break;
+        aiverse::pulse::timed(aiverse::pulse::Phase::Begin, [&] { g_device->beginFrame(S.fbW, S.fbH); });
+        if (g_vulkan && !g_device->gpuHealthy()) { loopExitReason = "Vulkan beginFrame unhealthy"; break; }
         if (S.cb.frame) S.cb.frame(*g_device, dt);
-        g_device->endFrame();
+        aiverse::pulse::timed(aiverse::pulse::Phase::End, [&] { g_device->endFrame(); });
         // Lost devices submit no work. Do not report empty frames as FPS.
-        if (g_vulkan && !g_device->gpuHealthy()) break;
+        if (g_vulkan && !g_device->gpuHealthy()) { loopExitReason = "Vulkan endFrame unhealthy"; break; }
         if (S.cb.afterFrame) S.cb.afterFrame(*g_device);
-        if (!g_vulkan) eglSwapBuffers(g_dpy, g_surf);
+        if (!g_vulkan) aiverse::pulse::timed(aiverse::pulse::Phase::Present, [&] { eglSwapBuffers(g_dpy, g_surf); });
         const double frameEnd = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        if (g_perf.frame(frameStart, (frameEnd - frameStart) * 1000.0)) S.quit = true;
+        if (g_perf.frame(frameStart, (frameEnd - frameStart) * 1000.0)) {
+            loopExitReason = "benchmark frame limit"; S.quit = true;
+        }
     }
+    // Log directly, not through the detached stdio forwarding thread:
+    // startup failures can otherwise exit before its final messages drain.
+    __android_log_print(ANDROID_LOG_INFO, "AIVERSE",
+        "[android] game loop exit: %s; backend=%s initialized=%d destroyRequested=%d gpuError=%s",
+        loopExitReason, g_vulkan ? "vulkan" : "gles", int(g_inited),
+        int(g_app->destroyRequested), g_device ? g_device->lastError().c_str() : "no device");
     if (!detail::finishAndroidGpu(g_device.get(), [&S] {
             if (S.cb.shutdown) S.cb.shutdown();
         })) {
@@ -874,7 +937,8 @@ void android_main(android_app* app) {
     std::vector<char*> argv;
     for (auto& s : args) argv.push_back(s.data());
     argv.push_back(nullptr);
-    aiverseMain(int(args.size()), argv.data());
+    const int result = aiverseMain(int(args.size()), argv.data());
+    __android_log_print(ANDROID_LOG_INFO, "AIVERSE", "[android] aiverseMain returned %d", result);
     app->activity->vm->DetachCurrentThread();
     // NativeActivity may call android_main again in the same process when the activity is
     // recreated, but the engine and the app keep function-level statics (platform state with

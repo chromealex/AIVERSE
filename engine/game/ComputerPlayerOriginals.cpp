@@ -29,16 +29,16 @@ void ComputerPlayer::originals(Simulation& sim, GameCore& m) {
     // crews: idle units that can drive go for the nearest empty vehicle or gun
     std::vector<std::pair<Entity, Vec3>> empty;
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& tr) {
-        if (o.player == 0 && R.types[u.type].crewed && u.hp.raw > 0) empty.push_back({e, tr.pos});
+        if (o.player == 0 && R.types[u.type].crewed && u.hp > Real{}) empty.push_back({e, tr.pos});
     });
     if (!empty.empty()) {
         std::vector<Entity> claimed;
         w.each<Unit, Owner, Transform, Orders>([&](Entity e, Unit& u, Owner& o, Transform& tr, Orders& ord) {
             if (o.player != player_ || !R.types[u.type].crews || !ord.queue.empty()) return;
-            Entity best; Fixed bd = Fixed::fromInt(20);
+            Entity best; Real bd = Real::fromInt(20);
             for (auto& [v, p] : empty) {
                 if (std::find(claimed.begin(), claimed.end(), v) != claimed.end()) continue;
-                Fixed d = (p - tr.pos).xz().length();
+                Real d = (p - tr.pos).xz().length();
                 if (d < bd) { bd = d; best = v; }
             }
             if (!best.valid()) return;
@@ -50,7 +50,7 @@ void ComputerPlayer::originals(Simulation& sim, GameCore& m) {
     // structures that unlock units by upgrading in place (add-ons, hall tiers, lair): upgrade when a combat unit
     // we could otherwise train needs the result and we have none of it
     if (sim.tick() % 50 < 12) {
-        auto& eco = m.state(sim).players[player_];
+        auto& eco = sideEconomy(w, player_);
         std::vector<uint16_t> wanted;
         for (size_t ti = 0; ti < R.types.size(); ++ti) {
             const UnitType& t = R.types[ti];

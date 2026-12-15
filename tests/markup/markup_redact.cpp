@@ -36,6 +36,8 @@ int main() {
 
     check(r.setTerms(" Alice ,Project Nova,, ")&&r.terms().size()==2&&r.terms()[1]=="Project Nova","terms parsed");
     check(!r.setTerms("a"),"too-short term refused");
+    r.clearRects();
+    check(r.rects().empty()&&r.terms().size()==2,"new frame drops pixel masks but preserves text scrub terms");
     const std::string text="Alice saw it in project nova at /Users/alice/Games/x.json and C:\\Users\\a\\b.txt, "
                            "logs ~/aiverse/log.txt; mail alice@example.com; target material:1:2:3 "
                            "map maps/valley.json url https://example.com/home/page \\\\server\\share\\f";
@@ -47,6 +49,11 @@ int main() {
     check(out.find("material:1:2:3")!=std::string::npos&&out.find("maps/valley.json")!=std::string::npos&&
           out.find("https://example.com/home/page")!=std::string::npos,"logical ids, content paths and URLs kept");
     check(scrubText("/home/x",{})=="[path]","path at start");
+    check(scrubText("see file:///Users/alice/Games/x.json now",{})=="see file://[path] now","file URL path scrubbed");
+    check(scrubText("FILE:///C:/Users/alice/x.json",{})=="FILE:///[path]","file URL drive path scrubbed");
+    check(scrubText("<file:///home/alice/x>",{})=="<file://[path]>","file URL in brackets scrubbed");
+    check(scrubText("url https://bot@example.com/repo",{})=="url https://bot@example.com/repo","URL authority is not an e-mail");
+    check(scrubText("https://example.com/Users/alice",{})=="https://example.com/Users/alice","path inside a web URL kept");
     // Stage 8A performance frame: aggregation, caps, unavailable GPU.
     PerfFrame pf;pf.serial=77;pf.backend="Metal";pf.drawCalls=12;
     pf.cpu=perfAggregate({{"main.opaque",1.5},{"main.opaque",.5},{"post",2.0},{"bad\"label",-1}});

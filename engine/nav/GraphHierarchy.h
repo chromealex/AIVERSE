@@ -3,7 +3,7 @@
 // It uses the SAME engine/nav/GraphSearch.h A* implementation twice:
 // one hierarchy search, then a detailed refinement in the selected corridor.
 // On sparse/invalid corridors it falls back to the full native graph solver.
-// No RTS or Caverns-specific pathfinder implementation.
+// No owner-specific (map grid or Caverns) pathfinder implementation.
 #include "engine/nav/GraphSearch.h"
 #include <algorithm>
 #include <cstdint>

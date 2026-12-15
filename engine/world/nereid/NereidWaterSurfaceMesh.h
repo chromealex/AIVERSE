@@ -1,4 +1,4 @@
-// NEREID stage 7B: genre-neutral water presentation geometry.
+// NEREID stage 7B: game-independent water presentation geometry.
 // Pure CPU geometry; no renderer, GPU or gameplay mutation. All floats here
 // are PRESENTATION ONLY and must never feed deterministic ECS/physics.
 #pragma once
@@ -617,7 +617,7 @@ inline WaterSurfaceMesh buildWaterSurfaceMesh(
     if(options.useGrade){
         if(!validWaterRiverGrade(options.grade))return {};
         mesh.normalX=-float(options.grade.risePerMetre.x.toDouble());mesh.normalZ=-float(options.grade.risePerMetre.y.toDouble());
-        for(auto& v:mesh.vertices){const Vec3 position{Fixed::fromRaw(int64_t(std::llround((double(v.x)+options.originX)*Fixed::kOne))),{},Fixed::fromRaw(int64_t(std::llround((double(v.z)+options.originZ)*Fixed::kOne)))};v.y+=float(waterGradeOffset(options.grade,position).toDouble());}
+        for(auto& v:mesh.vertices){const Vec3 position{fromQ16(int64_t(std::llround((double(v.x)+options.originX)*kQ16One))),{},fromQ16(int64_t(std::llround((double(v.z)+options.originZ)*kQ16One)))};v.y+=float(waterGradeOffset(options.grade,position).toDouble());}
     }
     return mesh;
 }

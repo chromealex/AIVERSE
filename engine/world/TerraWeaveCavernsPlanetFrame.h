@@ -2,7 +2,7 @@
 // A planetary cave region is a rigid local chart, not a global heightfield.
 // Persist the authored anchor (body ID, face and fixed face coordinates).
 // Surface's simulation anchor is distinct from the orbit/render centre.
-#include "engine/game/Surface.h"
+#include "engine/spatial/Surface.h"
 #include "engine/core/FixedMath.h"
 #include "engine/world/TerraWeaveCavernsPlanetRegion.h"
 #include <memory>
@@ -21,10 +21,10 @@ public:
         if(body<0||size_t(body)>=surface->bodies.size())throw std::invalid_argument("Caverns planet body not found");
         const auto& def=surface->bodies[size_t(body)];
         if((def.kind!=game::BodyKind::Planet&&def.kind!=game::BodyKind::Moon)||
-           !def.hasSurface()||def.radius<=Fixed{}||def.radius>Fixed::fromInt(1500)||
-           anchor.a<Fixed{}||anchor.b<Fixed{}||anchor.a>Fixed::fromInt(def.faceSize)||anchor.b>Fixed::fromInt(def.faceSize))
+           !def.hasSurface()||def.radius<=Real{}||def.radius>Real::fromInt(1500)||
+           anchor.a<Real{}||anchor.b<Real{}||anchor.a>Real::fromInt(def.faceSize)||anchor.b>Real::fromInt(def.faceSize))
             throw std::invalid_argument("Caverns planet body or face extent");
-        const auto extent=Fixed::fromRatio(anchor.halfExtentCm,100);
+        const auto extent=Real::fromRatio(anchor.halfExtentCm,100);
         // A bounded chart stays away from the centre and adjacent body's
         // simulation namespace. Large regions need multiple owned charts.
         if(extent>def.radius/8)throw std::invalid_argument("Caverns planet chart exceeds curvature budget");
@@ -34,14 +34,14 @@ public:
         out.origin_=local;
         out.up_=fxNormalize(local);
         Vec3 east,south;
-        game::CubeSphere::faceTangents(anchor.face,out.up_,east,south);
+        spatial::CubeSphere::faceTangents(anchor.face,out.up_,east,south);
         // Face tangents on warped cube faces need not be orthogonal.
         // Construct a right-handed basis with +Y radial outward.
         out.east_=fxNormalize(east-out.up_*east.dot(out.up_));
         out.south_=fxNormalize(fxCross(out.east_,out.up_));
         out.east_=fxNormalize(fxCross(out.up_,out.south_));
-        const auto tolerance=Fixed::fromRatio(1,256);
-        const auto unit=Fixed::fromInt(1);
+        const auto tolerance=Real::fromRatio(1,256);
+        const auto unit=Real::fromInt(1);
         for(auto v:{out.east_,out.up_,out.south_})
             if(fxAbs(v.lengthSq()-unit)>tolerance)throw std::invalid_argument("Caverns planet invalid chart basis");
         if(fxAbs(out.east_.dot(out.up_))>tolerance||fxAbs(out.east_.dot(out.south_))>tolerance||
@@ -65,14 +65,14 @@ public:
         if(!game::Surface::onSphere(p)||surface_->bodyAt(p)!=body_)throw std::invalid_argument("Caverns position belongs to another body");
         return fromBody(p-game::Surface::anchor(body_));
     }
-    Vec3 toRenderWorld(Vec3 local,Fixed seconds)const{return surface_->bodyPosition(body_,seconds)+toBody(local);}
-    Vec3 fromRenderWorld(Vec3 world,Fixed seconds)const{return fromBody(world-surface_->bodyPosition(body_,seconds));}
+    Vec3 toRenderWorld(Vec3 local,Real seconds)const{return surface_->bodyPosition(body_,seconds)+toBody(local);}
+    Vec3 fromRenderWorld(Vec3 world,Real seconds)const{return fromBody(world-surface_->bodyPosition(body_,seconds));}
     static Vec3 metres(PointCm p){
         validatePoint(p);
-        return {Fixed::fromRatio(p.x,100),Fixed::fromRatio(p.y,100),Fixed::fromRatio(p.z,100)};
+        return {Real::fromRatio(p.x,100),Real::fromRatio(p.y,100),Real::fromRatio(p.z,100)};
     }
     static PointCm centimetres(Vec3 p){
-        const auto cm=[](Fixed v){const auto n=v.raw*100;return n>=0?(n+Fixed::kOne/2)/Fixed::kOne:(n-Fixed::kOne/2)/Fixed::kOne;};
+        const auto cm=[](Real v){const auto n=q16(v)*100;return n>=0?(n+kQ16One/2)/kQ16One:(n-kQ16One/2)/kQ16One;};
         PointCm out{cm(p.x),cm(p.y),cm(p.z)};validatePoint(out);return out;
     }
     bool contains(PointCm p)const noexcept{
@@ -80,7 +80,7 @@ public:
         return p.x>=-limit&&p.x<=limit&&p.y>=-limit&&p.y<=limit&&p.z>=-limit&&p.z<=limit;
     }
     void checkLocal(Vec3 p)const{
-        const auto cap=Fixed::fromRatio(anchor_.halfExtentCm,100);
+        const auto cap=Real::fromRatio(anchor_.halfExtentCm,100);
         if(fxAbs(p.x)>cap||fxAbs(p.y)>cap||fxAbs(p.z)>cap)
             throw std::out_of_range("Caverns outside planetary chart");
     }

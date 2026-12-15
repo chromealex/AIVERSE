@@ -11,6 +11,40 @@ library package (`AIVERSE::lib_*`, `AIVERSE::libraries`, `AIVERSE::MotionWeave`,
 see docs/native-modules.md). The build check has no allowlist. It fails on a **new** edge and on an
 allowlisted edge that is **gone**, so `tools/layers/allowlist.json` only shrinks.
 
+## Tiers inside the engine
+
+The top-level folders of `engine/` are ordered too (`tools/layers/engine_tiers.json`, checked by the same script):
+
+| Tier | Folders |
+|---|---|
+| foundation | core, pulse, data, strategy |
+| formats | meta, pack, i18n, mods |
+| device | gfx, platform, services, compute, atlas, splash |
+| simulation-core | spatial, sim, physis, markup, experiments, neural, playtest |
+| simulation | nav, physics, mechanics, bots, systems, actor, vehicles, gameplay, scene |
+| presentation | render, bake, fx, animation, character, audio, roads, buildings, world, cables, cloth, spine, ui, video, xr, destruction, fluid |
+| host | game, net, voice, view, livepatch, grpc, agent_bridge, collab |
+
+A folder includes only its own tier or a lower one. A new top-level engine folder must be added to a tier. The check began with
+72 inversions on 2026-12-12. All 72 are closed. Both the computed edge set and the debt list must stay empty.
+The checker rejects new edges even when run with `--update`.
+Changing a folder's tier requires a separate design agreement.
+
+For 5.0, `engine/audio/ScriptSound.h` owns the sound contract. Include `engine/view/game/ScriptSound.h`
+to register the Lua table. The `aiverse_i18n_tables` target reads source strings through
+`engine/i18n/SourceStrings.h` without linking the game host. Consumers that also localize typed rules
+keep using `aiverse_i18n` and `engine/game/Localize.h`.
+
+### 5.0 header migration
+
+Namespaces, IDs and save formats stay unchanged. Update includes directly. There are no forwarding headers.
+
+* Shared search, snapshot deltas and camera presets live in core or data. Spatial owns float vectors and surface types. NAV owns MapGrid.
+* Simulation owns the HostSystems interface and NativeState values. Registration and module behavior stay with the game host.
+* Include engine/mechanics/world for collision, streaming and region contracts. LocomotionMap lives in mechanics. Its NEREID implementation links through aiverse_world.
+* World owns persistence, snow, cave navigation and physics adapters that need world services. Network replication lives in net/buildings and net/physis.
+* View owns the camera snapshots and texture graph GPU adapter. Game presentation wiring and the Caverns planet adapters live under engine/view/game because they consume GameView. Animation owns pose retargeting. Rendering owns triangle facing.
+
 ## Debt in the allowlist
 
 | Id | What | Owner |
@@ -23,8 +57,8 @@ allowlisted edge that is **gone**, so `tools/layers/allowlist.json` only shrinks
 
 ## Rules
 
-- Do not add an edge to the allowlist to make CI pass. `--update` is for removing fixed edges or, after
-  agreement, recording debt with its id.
+- Run `python3 tools/layers/check_layers.py --update` to remove resolved dependencies. A new violation
+  fails the check before either list is written. Existing entries keep their IDs.
 - Removing an edge (an extraction stage) must also run `--update` in the same commit.
 - Genre-host debt (G*) is closed by the no-genre stages; do not fix it here in parallel with a different design.
 

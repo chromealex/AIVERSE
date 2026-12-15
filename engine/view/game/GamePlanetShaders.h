@@ -1,4 +1,4 @@
-// Planet shaders (RtsPlanetRender): cube-sphere terrain + ocean, atmosphere shell, sky (starfield + star
+// Planet shaders (GamePlanetRender): cube-sphere terrain + ocean, atmosphere shell, sky (starfield + star
 // glow). GLSL ES 3.00 bodies (backend adds #version) and MSL with the same uniform layouts.
 //
 // Terrain ("#define PLANET_TIER n" prepended: 0 vertex colours, 1+ triplanar splat + slope cliff texture):
@@ -16,18 +16,21 @@
 //   centre in the detail atlas), tex3 detail atlas (RGBA8, 3 x 2 faces of (G+1)^2 texels: rgb body-local
 //   normal, a cavity), vec4 detail (x cavity strength, y rock on slopes, zw slope range), vec4 rock (rgb)
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
+#include "../../render/WebShaderSource.h"
 #include "../../render/Shaders.h"
+#include "../FogStyle.h"
 
 namespace aiverse::game::shaders {
 
 #define AIVERSE_PLANET_GLSL_U0 \
     "layout(std140) uniform U0 { mat4 p_model; vec4 p_morph; vec4 p_body; vec4 p_opts; vec4 p_scale; vec4 p_tint[4];\n" \
-    "  vec4 p_cliff; vec4 p_cliffTint; vec4 p_water; vec4 p_fog; vec4 p_fogColor; vec4 p_atmo; vec4 p_sun; vec4 p_bakeST; vec4 p_bakeInfo; vec4 p_detail; vec4 p_rock; vec4 p_wave; vec4 p_swell; };\n"
+    "  vec4 p_cliff; vec4 p_cliffTint; vec4 p_water; vec4 p_fog; vec4 p_fogColor; vec4 p_atmo; vec4 p_sun; vec4 p_bakeST; vec4 p_bakeInfo; vec4 p_detail; vec4 p_rock; vec4 p_wave; vec4 p_swell; vec4 p_fs[7]; };\n"
 #define AIVERSE_PLANET_MSL_U0 \
     "struct PU0 { float4x4 model; float4 morph; float4 body; float4 opts; float4 scale; float4 tint[4];\n" \
-    "  float4 cliff; float4 cliffTint; float4 water; float4 fog; float4 fogColor; float4 atmo; float4 sun; float4 bakeST; float4 bakeInfo; float4 detail; float4 rock; float4 wave; float4 swell; };\n"
+    "  float4 cliff; float4 cliffTint; float4 water; float4 fog; float4 fogColor; float4 atmo; float4 sun; float4 bakeST; float4 bakeInfo; float4 detail; float4 rock; float4 wave; float4 swell; float4 fs[7]; };\n"
 
-inline const char* kPlanetVS =
+AIVERSE_WEB_SHADER_SOURCE(kPlanetVS,
     AIVERSE_PLANET_GLSL_U0 AIVERSE_NEREID_SWELL("vec3","vec4") AIVERSE_GLSL_FRAME
     R"(
 layout(location = 0) in vec3 a_pos;
@@ -72,11 +75,12 @@ void main() {
 #endif
     gl_Position = u_viewProj * vec4(wp, 1.0);
 }
-)";
+)");
 
-inline const char* kPlanetFS =
+AIVERSE_WEB_SHADER_SOURCE(kPlanetFS,
     "#ifndef PLANET_AO_REPLAY\n#define PLANET_AO_REPLAY 0\n#endif\n"
     AIVERSE_PLANET_GLSL_U0 AIVERSE_NEREID_SWELL("vec3","vec4") AIVERSE_GLSL_FRAME AIVERSE_GLSL_SHADOW AIVERSE_GLSL_LIGHTS AIVERSE_GLSL_NEREID_WAVES
+    AIVERSE_FOG_STYLE_GLSL
     R"(
 uniform mediump sampler2D tex2;
 uniform sampler2D tex5;
@@ -190,8 +194,10 @@ void main() {
         vec2 uv = v_uv;
         if (p_fogColor.w > 0.5) uv = (floor(uv * p_fog.zw) + 0.5) / p_fog.zw;
         float v = texture(tex2, uv).r;
-        float a = v < 0.5 ? mix(p_fog.y, p_fog.x, v * 2.0) : mix(p_fog.x, 0.0, (v - 0.5) * 2.0);
-        outc = mix(outc, p_fogColor.rgb, a);
+        outc = aiverseFogGrade(outc, v, p_fs[0], p_fs[1], p_fs[2], p_fs[3], p_fs[4], p_fs[5], p_fs[6]);   // FogStyle.h
+        vec4 fcv = aiverseFogCover(v, uv * p_fog.zw, gl_FragCoord.xy, true, p_fs[0], p_fs[1], p_fs[2], p_fs[3], p_fs[4], p_fs[5], p_fs[6]);
+        float a = fcv.a;
+        outc = mix(outc, fcv.rgb, a);
         alpha = mix(alpha, 1.0, a);
     }
     o_color = vec4(outc, alpha);
@@ -208,10 +214,15 @@ void main() {
     }
 #endif
 }
-)";
+)");
 
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+// WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
+inline constexpr const char* kPlanetMSL = "";
+#else
 inline const char* kPlanetMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n" AIVERSE_PLANET_MSL_U0 AIVERSE_NEREID_SWELL("float3","float4") AIVERSE_MSL_FRAME AIVERSE_MSL_SHADOW AIVERSE_MSL_LIGHTS AIVERSE_MSL_NEREID_WAVES
+    AIVERSE_FOG_STYLE_MSL
     R"(
 struct VIn { float3 pos [[attribute(0)]]; float3 nrm [[attribute(1)]]; float4 col [[attribute(2)]]; float3 morph [[attribute(3)]];
              float2 uv [[attribute(4)]]; float4 splat [[attribute(5)]];
@@ -353,8 +364,10 @@ fragment float4 fs_main(
         float2 uv = in.uv;
         if (u.fogColor.w > 0.5) uv = (floor(uv * u.fog.zw) + 0.5) / u.fog.zw;
         float v = tex2.sample(s2, uv).r;
-        float a = v < 0.5 ? mix(u.fog.y, u.fog.x, v * 2.0) : mix(u.fog.x, 0.0, (v - 0.5) * 2.0);
-        outc = mix(outc, u.fogColor.rgb, a);
+        outc = aiverseFogGrade(outc, v, u.fs[0], u.fs[1], u.fs[2], u.fs[3], u.fs[4], u.fs[5], u.fs[6]);   // FogStyle.h
+        float4 fcv = aiverseFogCover(v, uv * u.fog.zw, in.pos.xy, true, u.fs[0], u.fs[1], u.fs[2], u.fs[3], u.fs[4], u.fs[5], u.fs[6]);
+        float a = fcv.a;
+        outc = mix(outc, fcv.rgb, a);
         alpha = mix(alpha, 1.0, a);
     }
     #if PLANET_AO_REPLAY
@@ -372,6 +385,7 @@ fragment float4 fs_main(
     #endif
 }
 )";
+#endif
 
 // ---- sky: one fullscreen triangle behind everything (starfield + glow of the star), and the
 // atmosphere shell (a sphere mesh drawn with additive blending, analytic rim scattering).
@@ -382,7 +396,7 @@ fragment float4 fs_main(
 #define AIVERSE_SKY_GLSL_U0 "layout(std140) uniform U0 { mat4 s_inv; vec4 s_eye; vec4 s_star; vec4 s_starColor; };\n"
 #define AIVERSE_ATMO_GLSL_U0 "layout(std140) uniform U0 { mat4 a_model; vec4 a_body; vec4 a_shell; vec4 a_color; vec4 a_sun; };\n"
 
-inline const char* kSkyVS =
+AIVERSE_WEB_SHADER_SOURCE(kSkyVS,
     AIVERSE_SKY_GLSL_U0
     R"(
 out vec2 v_ndc;
@@ -391,9 +405,9 @@ void main() {
     v_ndc = p;
     gl_Position = vec4(p, 0.9999, 1.0);
 }
-)";
+)");
 
-inline const char* kSkyFS =
+AIVERSE_WEB_SHADER_SOURCE(kSkyFS,
     AIVERSE_SKY_GLSL_U0
     R"(
 in vec2 v_ndc;
@@ -420,8 +434,12 @@ void main() {
     col += s_starColor.rgb * s_starColor.w * (pow(g, s_star.w) * 0.6 + pow(g, s_star.w * 12.0) * 2.0);
     o_color = vec4(rtsEncodeScene(AIVERSE_HDR != 0 ? col : clamp(col, 0.0, 1.0)), 1.0);
 }
-)";
+)");
 
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+// WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
+inline constexpr const char* kSkyMSL = "";
+#else
 inline const char* kSkyMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct SU0 { float4x4 inv; float4 eye; float4 star; float4 starColor; };\n"
@@ -457,8 +475,9 @@ fragment float4 fs_main(VOut in [[stage_in]], constant SU0& u [[buffer(1)]]) {
     return float4(rtsEncodeScene(AIVERSE_HDR != 0 ? col : clamp(col, 0.0, 1.0)), 1.0);
 }
 )";
+#endif
 
-inline const char* kAtmoVS =
+AIVERSE_WEB_SHADER_SOURCE(kAtmoVS,
     AIVERSE_ATMO_GLSL_U0 AIVERSE_GLSL_FRAME
     R"(
 layout(location = 0) in vec3 a_pos;
@@ -468,11 +487,11 @@ void main() {
     v_wpos = wp.xyz;
     gl_Position = u_viewProj * wp;
 }
-)";
+)");
 
 // Optical depth of the view ray through the shell, minus the part hidden by the planet; lit by the
 // star (forward scattering towards the star, a thin bright terminator ring).
-inline const char* kAtmoFS =
+AIVERSE_WEB_SHADER_SOURCE(kAtmoFS,
     AIVERSE_ATMO_GLSL_U0 AIVERSE_GLSL_FRAME
     R"(
 in vec3 v_wpos;
@@ -498,8 +517,12 @@ void main() {
     vec3 col = a_color.rgb * (k * k * 1.4 + k * 0.25) * lit * a_shell.y + vec3(1.0, 0.75, 0.5) * fwd * k * lit * 0.5 * a_shell.y;
     o_color = vec4(col, 1.0);
 }
-)";
+)");
 
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+// WebGL has no Metal backend. Keep a non-null placeholder for shared descriptors.
+inline constexpr const char* kAtmoMSL = "";
+#else
 inline const char* kAtmoMSL =
     "#include <metal_stdlib>\nusing namespace metal;\n"
     "struct AU0 { float4x4 model; float4 body; float4 shell; float4 color; float4 sun; };\n" AIVERSE_MSL_FRAME
@@ -535,5 +558,6 @@ fragment float4 fs_main(VOut in [[stage_in]], constant AU0& u [[buffer(1)]], con
     return float4(col, 1.0);
 }
 )";
+#endif
 
 } // namespace aiverse::game::shaders

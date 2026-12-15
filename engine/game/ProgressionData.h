@@ -1,5 +1,5 @@
 // In-match progression on real units (rules "progression", docs/progression.md): the match-progression library
-// package (libraries/include/aiverselib/mechanics/{Perks,XpPickups,Summons,BattleDeck}.h) connected to the RTS
+// package (libraries/include/aiverselib/mechanics/{Perks,XpPickups,Summons,BattleDeck}.h) connected to the unit
 // simulation. Hero xp from kills and xp orbs (ground pickups with a magnet), a level curve, seeded level-up offers
 // chosen by a player command or by the bot, perk stat effects on the unit pipelines (damage, incoming damage, move
 // speed, fire interval, range, max health, splash, crits, regen), bullet modifiers (split / ricochet / fly-through
@@ -8,7 +8,7 @@
 //
 // The block keeps the library's JSON format (stats, perks, units, deck, xp, offers, summonPoints) plus engine keys;
 // the engine keys of `units[]` and `perks[]` entries are removed before the library reader sees them.
-// Runtime: RtsProgression.{h,cpp} (store, system, hooks, bot), Lua `progression`: ProgressionApi.cpp.
+// Runtime: Progression.{h,cpp} (store, system, hooks, bot), Lua `progression`: ProgressionApi.cpp.
 // A game without the block loads, plays, saves and hashes exactly as before.
 #pragma once
 #include <cstdint>
@@ -35,7 +35,7 @@ constexpr int64_t kProgBearerHero = 1, kProgBearerAlly = 2;
 struct ProgPerkExt {
     std::vector<projectile::ProjectileModifier> bullets;   // "bullet": {"modifiers": [...]} split / ricochet / flyThrough / damage / speed / radius
     int16_t onHit = -1;                                    // "onHit": effects payload applied to targets the bearer hits
-    Fixed onHitChance = Fixed::fromInt(1);
+    Real onHitChance = Real::fromInt(1);
     uint32_t everyNth = 0;                                 // "everyNth": bullet / onHit only on every Nth shot of the bearer (0: every shot)
 };
 
@@ -65,10 +65,10 @@ struct ProgressionRules {
     bool orbs = true;                          // kills drop xp orbs (false: xp straight to the killer)
     bool orbsForKiller = false;                // "orbOwner": "killer" (else anyone may collect)
     bool autoOpen = true;                      // offers open as soon as a level is banked
-    bool offerAtCircles = false;               // "offerAt": "summonPoints": offers open only while the hero stands in a circle (Drone Fall stations)
-    Fixed allyFollow = Fixed::fromInt(5);      // "squad.follow": idle allies walk back when farther from the hero
+    bool offerAtCircles = false;               // "offerAt": "summonPoints": offers open only while the hero stands in a circle (stations)
+    Real allyFollow = Real::fromInt(5);      // "squad.follow": idle allies walk back when farther from the hero
     uint32_t allyLifetime = 0;                 // "squad.lifetime" (ticks at load: seconds * tick rate later)
-    Fixed allyLifetimeSeconds{};
+    Real allyLifetimeSeconds{};
     int64_t critDamageMilli = 2000;            // base crit multiplier (critDamage stat base)
     std::vector<int64_t> bulletPerks;          // perks with bullet modifiers (ascending id), at most 6
     std::map<int64_t, ProgPerkExt> ext;        // engine keys by perk id

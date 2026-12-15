@@ -91,7 +91,7 @@ the Gradle project for Android Studio goes to `Builds/android/<Name>`. The packa
 
 The same is available in the editor: the **Build** menu. Generated iOS and Android projects are self-contained
 (engine sources and content are copied into them), so they can be handed over. For iOS on a device: open the
-project in Xcode and choose a team under Signing (or `--team <TeamID>`, or `"appleTeamId"` in game.json).
+project in Xcode and choose a team under Signing (or `--team <TeamID>`, or `"appleTeamId"` in game.json). With a team, `--install` builds the signed device app, puts it on the connected or Wi-Fi-paired iPhone and starts it (`xcrun devicectl`).
 
 Identifier, name, version, orientation and icon (`icon.png`, 1024×1024; generated if missing) are in `game.json`.
 
@@ -158,9 +158,10 @@ reproducible: identical content gives a byte-identical file; the pack's "content
 ### Split builds and content download
 
 For packaged client builds, `packaging.engineModules` can select optional native
-engine modules. Omitting the field keeps the historical defaults; an explicit
+engine modules. Since 4.1.0 omitting the field means `["auto"]`; `["all"]`
+links every optional module (the default before 4.1.0); an explicit
 empty array disables every selectable module. The supported names are
-`auto` (detect modules from project assets and settings),
+`auto` (detect modules from project assets and settings), `all` (alone: every module),
 `strata` (virtual geometry staging), `runtime-autolod` (generate missing LODs
 at runtime), `vulkan` (Windows, Linux, Android only), `spine` (Spine UI
 animation and its Lua API), `gamepad` (controller input and action bindings),
@@ -169,9 +170,38 @@ import using ufbx), `legacy-models` (runtime VOX/VXL, PLY/STL, 3DS,
 DAE, MDX/MDL, 3DO and W3D loaders), `obj` (runtime OBJ loader), `blp`
 (BLP1/BLP2 texture decoding), `city-client` (persistent city server client),
 and the simulation systems that run only when their data asks for them:
-`traffic` (rules `"traffic"`), `bw-ai` (rules `ai.controller: "bw"`),
-`encounters`, `commerce`, `careers`, `arsenal` (rules blocks of those names)
-and `mapgen` (maps or world bodies with a `"generate"` block).
+`traffic` (rules `"traffic"`),
+`encounters`, `commerce`, `careers`, `arsenal`, `progression` (rules blocks of those names)
+and `mapgen` (maps or world bodies with a `"generate"` block),
+and `computer-player` (built-in local bot strategy, not registered AI controllers).
+Two presentation modules follow the same rule: `roads` (the spline road view,
+maps with a `"roadNetwork"`; the road data used by traffic and driving stays
+linked) and `2d-view` (sprite types, a `"sprite"` block in rules `types`, and
+map `"tiles"` layers). Generated maps keep both. A client built without them
+prints a readable message and draws that data without roads or sprites/tiles.
+The built-in strategy remains enabled for any implicit, computer, generated,
+unknown or unreadable seat configuration, even with an older explicit module
+list. It can be omitted for maps whose authored seats are all explicitly
+human/empty. Dynamic local seat overrides, spectator mode with implicit
+seats, fast-forward and saved built-in bots require the module; an unsupported
+local match is rejected before publication. Recorded-command replays and
+registered AI controllers keep the shared host and archive.
+The optional `actor-systems` module is the world-space simulation host,
+selected by map data (`colliders` and `spawns`), not a genre. The shared
+world, streaming, collision and vehicle libraries remain available.
+Actor project manifests, native project code, generated maps, partial actor
+markers and unknown maps retain this module conservatively. Older explicit
+module lists keep required newly introduced progression and actor modules.
+Direct packaged CMake builds can use `-DAIVERSE_GAME_WITH_ACTOR_SYSTEMS=OFF`;
+an attempt to start a world-space match in that build fails explicitly.
+The optional `voxel-systems` module supplies the authoritative block-world
+match host and its desktop presentation. It is selected by a `voxelGame`
+rules block or the voxel project manifest. Reusable voxel world, light,
+mesh, generation and query libraries are not disabled by the match-host
+gate. `-DAIVERSE_GAME_WITH_VOXEL_SYSTEMS=OFF` rejects voxel matches explicitly.
+Unreadable or unknown rules/maps and native project code conservatively
+retain the newly gated hosts, progression, built-in AI, roads and the 2D view. Existing module
+lists retain those modules whenever evidence requires them.
 `["auto"]` selects Spine and gamepad from `game.json`, FX from project JSON
 and FX assets, model importers/BLP from source files, and the simulation systems from the
 composed rules, per-map `rules` overrides and map blocks (every JSON under
@@ -181,8 +211,20 @@ an excluded simulation system. A model with a
 conservative: unused source files may keep a loader in the build, while
 runtime-generated paths, script-only calls, city connections, Strata and
 runtime LOD generation require explicit names such as
-`["auto", "city-client"]`. The absence of `engineModules` retains the
-legacy defaults.
+`["auto", "city-client"]`. Since 4.1.0 the absence of `engineModules` means
+`["auto"]`; `auto` also links `vulkan` when `game.json` `"graphics"` asks for
+Vulkan on the target ([build size](build-size.md)).
+For Web packaging, `packaging.targets.web.exceptions` accepts `"off"` (default,
+historical small build) or `"wasm"` (native WebAssembly exception handling,
+`-fwasm-exceptions` throughout C/C++ and link). For example:
+`"packaging": {"targets": {"web": {"exceptions": "wasm"}}}`.
+This permits caught loader errors to reach existing C++ handlers, not
+uncaught exceptions. It increases binary size and may increase startup
+cost on older devices. The JS-based `-fexceptions` mode is not exposed.
+Native targets are unchanged. Repackaging without the setting resets the
+cached Web exception mode. Direct CMake builds can use
+`-DAIVERSE_WEB_EXCEPTIONS=wasm`.
+
 A target-specific
 `packaging.targets.web.engineModules` or similar overrides the shared list.
 For example, `"packaging": {"engineModules": [], "targets":
@@ -725,8 +767,10 @@ RuStore separately: `--plugins googleplay,admob` and `--plugins rustore,yandex-a
 
 ### Releases
 
-`.github/workflows/release.yml`: a `v1.2.3` tag (or a manual run with a game folder of your choice) builds every
-platform with `aiversebuild` and publishes a GitHub Release:
+`.github/workflows/game-release.yml` releases a game: copy it into the game's repository, where a `v1.2.3` tag (or a
+manual run with a game folder of your choice) builds every platform with `aiversebuild` and publishes a GitHub Release
+(in the engine repository it runs only by hand; an engine tag runs `release.yml`, which ships the engine for Windows,
+macOS universal and Linux plus the sample game for Android, the iOS Simulator and the web):
 
 | Platform | Output | Signing (repository secrets) |
 |---|---|---|
@@ -742,7 +786,7 @@ Without secrets the release still comes out: the APK is signed with a debug key,
 ### Prebuilt engine (the `builds` branch) and aiversemcp without a compiler
 
 The prebuilt editor and tools are published on the **`builds`** branch:
-`<platform>/AIVERSE-<version>-<commit>-<platform>.zip` (currently `windows` x86_64 and `macos` arm64; `linux` x86_64
+`<platform>/AIVERSE-<version>-<commit>-<platform>.zip` (currently `windows` x86_64 and `macos` universal arm64 + x86_64 from 4.1.0; `linux` x86_64
 when the integrator publishes it). Inside is an `AIVERSE/` folder with the engine sources at that commit (templates
 `templates/`, `engine/assets`, `docs/` — the MCP server reads them) and `AIVERSE/bin/` with the programs. Packaged by
 `tools/release/package_engine.py`, published by `tools/release/publish_builds.py`; the Linux package may

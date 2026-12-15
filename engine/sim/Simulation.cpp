@@ -1,5 +1,6 @@
 #include "Simulation.h"
 #include "SimulationStepTiming.h"
+#include "engine/pulse/SourceScopes.h"
 #include <chrono>
 #include <algorithm>
 #if AIVERSE_SIM_PHYSIS
@@ -21,7 +22,9 @@ void writeCommand(ByteWriter& w, const Command& c) {
     w.u32(uint32_t(c.units.size()));
     for (auto& e : c.units) w.u64(e.packed());
     w.u64(c.target.packed());
-    w.i64(c.point.x.raw); w.i64(c.point.y.raw); w.i64(c.point.z.raw);
+    // Value bits of the build's mode (Q16 raw in the deterministic mode, IEEE double in float): replays and the
+    // wire carry the exact point the simulation applied.
+    w.i64(int64_t(c.point.x.bits())); w.i64(int64_t(c.point.y.bits())); w.i64(int64_t(c.point.z.bits()));
     w.i64(c.param);
     if (!c.args.empty()) {
         w.u32(uint32_t(c.args.size()));
@@ -37,7 +40,7 @@ Command readCommand(ByteReader& r) {
     c.units.reserve(n);
     for (uint32_t i = 0; i < n && r.ok(); ++i) c.units.push_back(Entity::fromPacked(r.u64()));
     c.target = Entity::fromPacked(r.u64());
-    c.point.x = Fixed::fromRaw(r.i64()); c.point.y = Fixed::fromRaw(r.i64()); c.point.z = Fixed::fromRaw(r.i64());
+    c.point.x = realFromBits(uint64_t(r.i64())); c.point.y = realFromBits(uint64_t(r.i64())); c.point.z = realFromBits(uint64_t(r.i64()));
     c.param = r.i64();
     if (c.flags & kCmdHasArgs) {
         uint32_t na = r.u32();
@@ -50,11 +53,11 @@ Command readCommand(ByteReader& r) {
 
 Simulation::Simulation(SimConfig cfg, std::unique_ptr<GameModule> module)
     : cfg_(cfg), module_(std::move(module)), rng_(cfg.seed), tickRate_(cfg.tickRate ? cfg.tickRate : 20),
-      dt_(Fixed::fromRatio(1, tickRate_)) {}
+      dt_(Real::fromRatio(1, tickRate_)) {}
 
 void Simulation::setup(const Json& rules, const Json& map) {
     ++stateRestoreSerial_;diagnosticPauseRequested_=false;
-    players_.clear();
+    std::vector<PlayerInfo> seats;
     const Json& ps = map["players"];
     for (size_t i = 0; i < ps.size(); ++i) {
         PlayerInfo p;
@@ -64,8 +67,9 @@ void Simulation::setup(const Json& rules, const Json& map) {
         const std::string controller = ps[i].getStr("controller", controllerName(defaultController(p.slot)));
         p.controller = controller == "human" ? SeatController::Human :
                        controller == "computer" ? SeatController::Computer : SeatController::Empty;
-        players_.push_back(p);
+        seats.push_back(p);
     }
+    setPlayerSeats(seats);
     module_->setup(*this, rules, map);
 #if AIVERSE_SIM_PHYSIS
     // Shared nature simulation from data (map "physis" block), for any module.
@@ -122,11 +126,22 @@ LiveEditResult Simulation::checkLiveEdit(const LiveEdit& e)const{
     }
     case LiveEditOp::Spawn:
         if(!liveEditSpawn_)return LiveEditResult::UnknownField;
-        if(e.value.size()!=1||e.value[0]<0||e.value[0]>int64_t(players_.size()))return LiveEditResult::Malformed;
+        if(e.value.size()!=1||e.value[0]<0||e.value[0]>int64_t(players().size()))return LiveEditResult::Malformed;
         return LiveEditResult::Ok;
     case LiveEditOp::Remove:
         if(!liveEditRemove_)return LiveEditResult::UnknownField;
-        return world_.alive(e.entity)?LiveEditResult::Ok:LiveEditResult::StaleEntity;
+        if(!world_.alive(e.entity))return LiveEditResult::StaleEntity;
+        return world_.has<PlayerInfo>(e.entity)?LiveEditResult::Refused:LiveEditResult::Ok;   // seats are not removable
+    case LiveEditOp::AddComponent:
+    case LiveEditOp::RemoveComponent:
+    case LiveEditOp::SetComponent:{
+        if(!world_.alive(e.entity))return LiveEditResult::StaleEntity;
+        PersistentEcsRegistry::ComponentValue current;
+        const auto state=persistentEcs_.componentValue(world_,e.component,e.entity,current);
+        if(state==EntityComponent::Failed)return LiveEditResult::UnknownField;
+        if((e.op==LiveEditOp::AddComponent)!=(state==EntityComponent::Absent))return LiveEditResult::Refused;
+        return LiveEditResult::Ok;
+    }
     }
     return LiveEditResult::Malformed;
 }
@@ -143,6 +158,13 @@ bool Simulation::runLiveEdit(const Command& cmd,Entity* spawned){
     }
     case LiveEditOp::Remove:
         return liveEditRemove_(*this,e.entity);
+    case LiveEditOp::AddComponent:
+    case LiveEditOp::RemoveComponent:
+    case LiveEditOp::SetComponent:{
+        using Edit=PersistentEcsRegistry::ComponentEdit;
+        const Edit op=e.op==LiveEditOp::AddComponent?Edit::Add:e.op==LiveEditOp::SetComponent?Edit::Set:Edit::Remove;
+        return persistentEcs_.editComponent(world_,op,e.component,e.entity,e.bytes,&liveEditWhy_);
+    }
     }
     return false;
 }
@@ -205,7 +227,7 @@ bool Simulation::foldInstallLiveData(const std::string& target,std::string_view 
 }
 LiveEditResult Simulation::applyLiveData(std::string_view target,std::string_view payload,std::string* why){
     if(!setupComplete_)return LiveEditResult::NotReady;
-    if(sink_)return LiveEditResult::Hosted;
+    if(!liveEditsAllowed())return LiveEditResult::Hosted;
     if(!cfg_.recordCommands)return LiveEditResult::NotReady;   // the command log carries the payload
     if(const auto it=pending_.find(tick_);it!=pending_.end())
         for(const auto& c:it->second)if(!c.player)return LiveEditResult::Busy;
@@ -223,7 +245,7 @@ LiveEditResult Simulation::applyLiveData(std::string_view target,std::string_vie
     return LiveEditResult::Ok;
 }
 void Simulation::runLiveDataChunk(const Command& cmd){
-    if(cmd.player||sink_){liveDataAssembly_.reset();return;}
+    if(cmd.player||!agreedLiveEdits()){liveDataAssembly_.reset();return;}
     auto done=liveDataAssembly_.feed(cmd);
     if(!done)return;
     const auto n=events_.size();
@@ -233,8 +255,9 @@ void Simulation::runLiveDataChunk(const Command& cmd){
 }
 LiveEditResult Simulation::applyLiveEdit(const LiveEdit& edit,Entity* spawned){
     if(spawned)*spawned=kNullEntity;
+    liveEditWhy_.clear();
     if(!setupComplete_)return LiveEditResult::NotReady;
-    if(sink_)return LiveEditResult::Hosted;
+    if(!liveEditsAllowed())return LiveEditResult::Hosted;
     if(const auto it=pending_.find(tick_);it!=pending_.end())
         for(const auto& c:it->second)if(!c.player)return LiveEditResult::Busy;   // replay order must equal live order
     Command c=encodeLiveEdit(edit);
@@ -254,8 +277,78 @@ LiveEditResult Simulation::applyLiveEdit(const LiveEdit& edit,Entity* spawned){
     return LiveEditResult::Ok;
 }
 
+std::vector<Command> Simulation::boundaryLiveCommands() const{
+    std::vector<Command> out;
+    for(auto it=executed_.rbegin();it!=executed_.rend()&&it->tick==tick_;++it)
+        if(!it->player&&it->type==kLiveEditCommand)out.push_back(*it);
+    std::reverse(out.begin(),out.end());
+    return out;
+}
+LiveEditResult Simulation::applyAgreedLiveCommands(const std::vector<Command>& cmds){
+    if(!setupComplete_)return LiveEditResult::NotReady;
+    if(!agreedLiveEdits())return LiveEditResult::Hosted;
+    if(!cfg_.recordCommands)return LiveEditResult::NotReady;
+    if(cmds.empty())return LiveEditResult::Malformed;
+    for(const auto& c:cmds)if(c.player||c.type!=kLiveEditCommand)return LiveEditResult::Malformed;
+    if(const auto it=pending_.find(tick_);it!=pending_.end())
+        for(const auto& c:it->second)if(!c.player)return LiveEditResult::Busy;
+    // The same calls, in the same order, as stepWithInput runs them at the start of this tick.
+    const auto eventCount=events_.size();
+    bool ok=true;
+    liveDataAssembly_.reset();
+    const auto refusalsBefore=liveDataReplayRefusals_;
+    uint32_t seq=seqByPlayer_[0];
+    for(const auto& in:cmds){
+        Command c=in;c.tick=tick_;c.seq=++seq;c.flags&=uint8_t(~kCmdHasArgs);
+        if(isLiveDataCommand(c))runLiveDataChunk(c);
+        else{liveDataAssembly_.reset();ok=runLiveEdit(c,nullptr)&&ok;world_.flush();}
+        executed_.push_back(std::move(c));
+    }
+    liveDataAssembly_.reset();
+    seqByPlayer_[0]=seq;
+    events_.resize(eventCount);
+    world_.flush();
+    if(liveDataReplayRefusals_!=refusalsBefore)ok=false;
+    return ok?LiveEditResult::Ok:LiveEditResult::Refused;
+}
+
+void Simulation::setPlayerSeats(const std::vector<PlayerInfo>& seats) {
+    PlayerRoster roster;
+    if (const auto* old = world_.resourceConst<PlayerRoster>()) roster = *old;
+    for (size_t i = seats.size(); i < roster.bySlot.size(); ++i) world_.destroy(roster.bySlot[i]);
+    roster.bySlot.resize(std::min(roster.bySlot.size(), seats.size()));
+    for (size_t i = 0; i < seats.size(); ++i) {
+        if (i < roster.bySlot.size() && world_.alive(roster.bySlot[i])) {
+            if (auto* info = world_.tryGet<PlayerInfo>(roster.bySlot[i])) { *info = seats[i]; continue; }
+            world_.add<PlayerInfo>(roster.bySlot[i], seats[i]);
+            continue;
+        }
+        const Entity e = world_.create();
+        world_.add<PlayerInfo>(e, seats[i]);
+        if (i < roster.bySlot.size()) roster.bySlot[i] = e; else roster.bySlot.push_back(e);
+    }
+    world_.setResource<PlayerRoster>(std::move(roster));
+}
+
+bool Simulation::restorePlayerSeatsAfterLoad(const std::vector<PlayerInfo>& seats) {
+    const auto* r = world_.resourceConst<PlayerRoster>();
+    if (!r || r->bySlot.size() != seats.size()) return false;
+    for (size_t i = 0; i < seats.size(); ++i) {
+        auto* info = world_.alive(r->bySlot[i]) ? world_.tryGet<PlayerInfo>(r->bySlot[i]) : nullptr;
+        if (!info) return false;
+        *info = seats[i];
+    }
+    return true;
+}
+
+Entity Simulation::playerEntity(uint8_t slot) const {
+    const auto* r = world_.resourceConst<PlayerRoster>();
+    return r && slot >= 1 && slot <= r->bySlot.size() ? r->bySlot[slot - 1] : kNullEntity;
+}
+
 PlayerInfo* Simulation::player(uint8_t slot) {
-    return slot >= 1 && slot <= players_.size() ? &players_[slot - 1] : nullptr;
+    const Entity e = playerEntity(slot);
+    return e.valid() ? world_.tryGet<PlayerInfo>(e) : nullptr;
 }
 
 bool Simulation::allied(uint8_t a, uint8_t b) {
@@ -286,6 +379,46 @@ void Simulation::present(std::vector<SimEvent> events) {
 
 void Simulation::step() { (void)stepWithInput({}); }
 
+void Simulation::runSystem(System& s) {
+    // Includes access auditing when enabled. The existing per-step profiler
+    // remains independent and, unlike this scope, also measures world.flush().
+    pulse::SourceScopes::System observation(s.name);
+    if (!accessAuditOn_ || !s.declared) { s.fn(*this); return; }
+    accessAuditScratch_.clear();
+    world_.setAccessAudit(&accessAuditScratch_);
+    try { s.fn(*this); } catch (...) { world_.setAccessAudit(nullptr); throw; }
+    world_.setAccessAudit(nullptr);
+    std::vector<AccessId> seen;
+    auto report = [&](AccessId id, bool resource) {
+        const AccessId key = resource ? (id | 0x80000000u) : id;
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) return;
+        seen.push_back(key);
+        if (accessViolations_.size() < 4096) accessViolations_.push_back({s.name, id, resource, tick_});
+    };
+    for (AccessId id : accessAuditScratch_.components)
+        if (!s.access.mayWrite(id)) report(id, false);
+    for (AccessId id : accessAuditScratch_.resources)
+        // resource<T>() cannot tell a read from a write: a declared read or write covers it.
+        if (!s.access.mayWriteResource(id) && !SystemAccess::contains(s.access.resourceReads, id)) report(id, true);
+}
+
+std::vector<std::vector<size_t>> Simulation::dependencyWaves() const {
+    std::vector<std::vector<size_t>> waves;
+    for (size_t i = 0; i < systems_.size(); ++i) {
+        const auto& s = systems_[i];
+        bool joins = s.declared && !waves.empty();
+        if (joins) {
+            for (size_t j : waves.back()) {
+                const auto& o = systems_[j];
+                if (!o.declared || accessConflicts(o.access, s.access)) { joins = false; break; }
+            }
+        }
+        if (joins) waves.back().push_back(i);
+        else waves.push_back({i});
+    }
+    return waves;
+}
+
 bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
     if(!readyToStep())return false;
     using Clock = std::chrono::steady_clock;
@@ -304,13 +437,22 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
             return a.player != b.player ? a.player < b.player : a.seq < b.seq;
         });
         liveDataAssembly_.reset();
+        // Stage 50: live commands this client already applied at this tick's boundary (its own MARKUP edit, or one
+        // relayed by the server) come again in the confirmed input of the tick: run them once.
+        std::vector<Command> boundary=boundaryLiveCommands();
+        size_t boundaryAt=0;
         for (auto& c : cmds) {
+            if(c.type==kLiveEditCommand&&!c.player&&boundaryAt<boundary.size()&&sameLiveCommand(c,boundary[boundaryAt])){
+                ++boundaryAt;
+                continue;   // ran at the boundary and is recorded already
+            }
             const auto shared=sharedCommands_.find(c.type);
             if(isLiveDataCommand(c))runLiveDataChunk(c);   // Stage 33: chunks of one reload, applied at the last
             else if(c.type==kLiveEditCommand){
                 // Replay of a LivePatch object edit: same writer, same tick; never forwarded to the module,
-                // never from a player, never in a networked session; its events are dropped as in the live path.
-                if(!c.player&&!sink_){const auto n=events_.size();(void)runLiveEdit(c,nullptr);events_.resize(n);world_.flush();}
+                // never from a player, and in a networked session only when the session agrees on live edits
+                // (Stage 50); its events are dropped as in the live path.
+                if(!c.player&&agreedLiveEdits()){const auto n=events_.size();(void)runLiveEdit(c,nullptr);events_.resize(n);world_.flush();}
             }
             else if(shared!=sharedCommands_.end())shared->second(*this,c);
             else module_->applyCommand(*this, c);
@@ -325,13 +467,13 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
         profNs_.resize(systems_.size(), 0);
         for (size_t i = 0; i < systems_.size(); ++i) {
             const int64_t t0 = profClock_();
-            systems_[i].fn(*this);
+            runSystem(systems_[i]);
             world_.flush();
             profNs_[i] += profClock_() - t0;
         }
     } else {
         for (auto& s : systems_) {
-            s.fn(*this);
+            runSystem(s);
             world_.flush();
         }
     }
@@ -366,7 +508,7 @@ void Simulation::saveState(SimSnapshot& out) {
     out.tick = tick_;
     out.pending = pending_;
     out.executedCount = executed_.size();
-    out.players = players_;
+    out.players.clear();   // the player entities travel with the World
     out.seqByPlayer = seqByPlayer_;
     out.liveData.clear();
     for (const auto& [target, slot] : liveData_) out.liveData.emplace(target, slot.current);
@@ -379,7 +521,7 @@ void Simulation::loadState(const SimSnapshot& in) {
     tick_ = in.tick;
     pending_ = in.pending;
     if (executed_.size() > in.executedCount) executed_.resize(in.executedCount);
-    players_ = in.players;
+    if (!in.players.empty()) setPlayerSeats(in.players);
     seqByPlayer_ = in.seqByPlayer;
     events_.clear();
     accumulator_ = 0.0;
@@ -397,10 +539,13 @@ void Simulation::loadState(const SimSnapshot& in) {
 namespace {
 constexpr uint32_t kSaveMagic = 0x56535452;   // "RTSV"
 // Version 5 adds projectile programs/weapon identity; version 4 remains readable.
-// Version 7 (agent-bw-skills): skill objects (Area goal / arrived / deaths, Pulled pool); 4..6 remain readable.
-// Version 8 (agent-bw-skills): effect budgets, transfers (Transfer pool), status groups, loadout slots.
-// Version 9: the RTS module's frozen match outcome (a load after the match end restored no result: bots stopped).
-constexpr uint32_t kSaveVersion = 13; // v11: seat controllers; v12: edited terrain; v13: projectile origin and optional terrain.
+// Version 7: skill objects (Area goal / arrived / deaths, Pulled pool); 4..6 remain readable.
+// Version 8: effect budgets, transfers (Transfer pool), status groups, loadout slots.
+// Version 9: the unit module's frozen match outcome (a load after the match end restored no result: bots stopped).
+constexpr uint32_t kSaveVersion = 17; // v11: seat controllers; v12: edited terrain; v13: projectile origin and optional terrain; v14: async unit path requests;
+                                      // v15: numeric mode byte after the tick rate, written by float-mode builds only (deterministic builds keep <= 14).
+                                      // v16: fog memory (GameState::fogMemory, Order::remembered), written only while a match uses it.
+                                      // v17: pipelined avoidance plan (Mobile::plan), only with rules movement.avoidanceTiming "pipelined".
 void hashControllers(Hasher& h, const std::vector<PlayerInfo>& players) {
     for (const auto& p : players) if (p.controller != defaultController(p.slot)) {
         h.u32(0x53454154); h.u32(p.slot); h.u32(uint32_t(p.controller));
@@ -421,15 +566,19 @@ void io(Archive& a, PlayerInfo& p) {
 std::string Simulation::serialize() {
     std::string out;
     Archive a(&out);
-    const bool nondefaultSeats = std::any_of(players_.begin(), players_.end(), [](const auto& p) {
+    std::vector<PlayerInfo> seats = players().toVector();
+    const bool nondefaultSeats = std::any_of(seats.begin(), seats.end(), [](const auto& p) {
         return p.controller != defaultController(p.slot);
     });
     uint32_t magic = kSaveMagic, version = nondefaultSeats ? 11u : (persistentEcs_.empty() ? 9 : 10), rate = tickRate_;
     version = std::max(version,module_->minimumSaveVersion(*this));
+    if (!kDeterministicSimulation) version = std::max(version, 15u);  // float saves record their numeric mode
     if(version>kSaveVersion)return {};
     a.formatVersion=version;
     uint64_t seed = cfg_.seed, st = rng_.state(), inc = rng_.increment();
-    a(magic, version, seed, rate, tick_, st, inc, players_, pending_, executed_, seqByPlayer_);
+    a(magic, version, seed, rate);
+    if (version >= 15) { uint8_t mode = uint8_t(kNumericMode); a(mode); }
+    a(tick_, st, inc, seats, pending_, executed_, seqByPlayer_);
     World::EntityState es = world_.entityState();
     a(es.gens, es.alive, es.free, es.pendingDestroy);
     if (!module_->serializeState(*this, a)) return {};
@@ -449,6 +598,15 @@ bool Simulation::deserialize(const std::string& bytes, std::string* err) {
     if(version<4 || version>kSaveVersion)
         return fail("save state version "+std::to_string(version)+", reads 4.."+std::to_string(kSaveVersion));
     if(rate!=tickRate_)return fail("tick rate differs");
+    if (version >= 15) {
+        uint8_t mode = 0xFF; a(mode);
+        if (!a.ok() || mode > uint8_t(NumericMode::Float)) return fail("not a save state");
+        a.numericMode = NumericMode(mode);
+    } else a.numericMode = NumericMode::Deterministic;
+    // A deterministic build cannot read Real fields stored as IEEE doubles (Fixed fields look the same in both
+    // modes); a float build converts a deterministic save exactly.
+    if (kDeterministicSimulation && a.numericMode == NumericMode::Float)
+        return fail("save state was made by a float-mode build; this build is deterministic (fixed point)");
     if (version == 11) {
         Archive legacy = a;
         if (deserializeArchive(a, version, err)) return true;
@@ -479,7 +637,7 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
     if(!a.ok())return fail("truncated save state");
     if(!World::validEntityState(es))
         return fail("invalid entity allocator state");
-    if(players.size()!=players_.size())
+    if(players.size()!=this->players().size())
         return fail("player count differs (load into simulation set up from same map)");
 
     // Disk load is infrequent; prioritize strong failure recovery over a
@@ -488,7 +646,6 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
     const World oldWorld=world_;
     const Random oldRng=rng_;
     const uint32_t oldTick=tick_;
-    const auto oldPlayers=players_;
     const auto oldPending=pending_;
     const auto oldExecuted=executed_;
     const auto oldSeq=seqByPlayer_;
@@ -501,7 +658,6 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
         world_=oldWorld;
         rng_=oldRng;
         tick_=oldTick;
-        players_=oldPlayers;
         pending_=oldPending;
         executed_=oldExecuted;
         seqByPlayer_=oldSeq;
@@ -515,11 +671,13 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
     try {
         tick_=tick;
         rng_.restore(st,inc);
-        players_=std::move(players);
         pending_=std::move(pending);
         executed_=std::move(executed);
         seqByPlayer_=std::move(seq);
         world_.restoreEntityState(std::move(es));
+        // The save's allocator state was made with the same player entities (set up from the same map); the
+        // archived seats are written back into them.
+        if(!restorePlayerSeatsAfterLoad(players))return restore("player entities differ from the save state");
         events_.clear();
         accumulator_=0.0;
         if(!module_->serializeState(*this,a) || !a.ok())
@@ -538,7 +696,9 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
         module_->hashArchivedState(*this, original, a.moduleHashVersion);
         if (sourceHash.migrated) sourceHash.hash(original);
         else persistentEcs_.hash(world_, original);
-        if (original.value() != savedChecksum)
+        // A save converted from the other numeric mode hashes differently by construction (Q47.16 vs IEEE bits),
+        // so its stored checksum only proves integrity of a same-mode load.
+        if (a.numericMode == kNumericMode && original.value() != savedChecksum)
             return restore(sourceHash.migrated ? "original checksum mismatch during native ECS migration"
                                                : "state checksum mismatch after loading (different rules or map?)");
         ++stateRestoreSerial_;diagnosticPauseRequested_=false;
@@ -551,14 +711,24 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
 
 Hasher Simulation::checksumHeader(bool liveDataMarks) const {
     Hasher h;
+    hashHeader(h, liveDataMarks);
+    return h;
+}
+
+void Simulation::hashHeader(Hasher& h, bool liveDataMarks) const {
+    h.section("sim.tick");
     h.u32(tick_);
+    h.section("sim.rng");
     h.u64(rng_.state());
-    for (auto& p : players_) { h.u32(p.slot); h.u32(p.team); h.u32(p.alive ? 1 : 0); }
-    hashControllers(h, players_);
+    h.section("sim.players");
+    const std::vector<PlayerInfo> seats = players().toVector();
+    for (auto& p : seats) { h.u32(p.slot); h.u32(p.team); h.u32(p.alive ? 1 : 0); }
+    h.section("sim.controllers");
+    hashControllers(h, seats);
     // Reloaded live data (Stage 33) that differs from the setup state; nothing for games that never reloaded.
+    h.section("sim.liveData");
     if (liveDataMarks) for (const auto& [target, slot] : liveData_)
         if (slot.current != slot.base) { h.u32(0x4c444154); h.str(target); h.u64(slot.hash); }
-    return h;
 }
 
 // Save-state load: the World and module state already match the end of the log; the owners' non-World data is
@@ -603,6 +773,20 @@ uint64_t Simulation::checksum() {
     module_->hashState(*this, h);
     persistentEcs_.hash(world_,h);
     return h.value();
+}
+
+HashSections Simulation::checksumSections(int detail, bool captureValues) {
+    HashSections out;
+    out.detail = detail;
+    out.captureValues = captureValues;
+    Hasher h(out);
+    hashHeader(h, true);
+    h.section("module");
+    module_->hashState(*this, h);
+    h.section("ecs.persistent");
+    persistentEcs_.hash(world_, h);
+    h.finishSections();
+    return out;
 }
 
 uint64_t Simulation::stateChecksum() {

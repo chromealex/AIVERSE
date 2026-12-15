@@ -1,6 +1,6 @@
 // TerraWeave sparse terrain authoring and camera-adaptive visual geometry.
 // Gameplay owns ONE EarthworksLayer; the editor supplies authored occupancy.
-// All world coordinates are signed centimetres and no RTS/FPS map dimensions
+// All world coordinates are signed centimetres and no game-module map dimensions
 // are consulted. Collision remains at a stable separate resolution.
 #pragma once
 #include "engine/world/TerraWeaveTerrainPatch.h"
@@ -282,13 +282,13 @@ inline TerrainPatch bakeSparseTerrainVisual(
     // Rebuild them from stitched heights without altering Earthworks/collision.
     patch.collision.clear();
     patch.collision.reserve(size_t(n-1)*(n-1)*2u);
-    const Vec3 origin{Fixed::fromInt(int64_t(view.cell.x)*chunkMetres),
-                      {},Fixed::fromInt(int64_t(view.cell.z)*chunkMetres)};
+    const Vec3 origin{Real::fromInt(int64_t(view.cell.x)*chunkMetres),
+                      {},Real::fromInt(int64_t(view.cell.z)*chunkMetres)};
     const auto point=[&](uint32_t x,uint32_t z){
         return origin+Vec3{
-            Fixed::fromRatio(int64_t(x)*chunkMetres,n-1),
-            Fixed::fromRatio(patch.heightsCm[size_t(z)*n+x],100),
-            Fixed::fromRatio(int64_t(z)*chunkMetres,n-1)};
+            Real::fromRatio(int64_t(x)*chunkMetres,n-1),
+            Real::fromRatio(patch.heightsCm[size_t(z)*n+x],100),
+            Real::fromRatio(int64_t(z)*chunkMetres,n-1)};
     };
     for(uint32_t z=0;z+1<n;++z)
         for(uint32_t x=0;x+1<n;++x){

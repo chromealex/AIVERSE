@@ -9,6 +9,9 @@ local ctx = rmlui.contexts["main"]
 
 -- ------------------------------------------------------------------ events
 local handlers = {}
+-- Optional host observer for individual callbacks. Keep the original pcall in
+-- yieldable coroutines and when there is no standalone diagnostic session.
+local pulseEvent = _aiversePulseEvent
 
 function game.on(event, fn)
     handlers[event] = handlers[event] or {}
@@ -26,7 +29,8 @@ function game._emit(event, data)
     local list = handlers[event]
     if not list then return end
     for _, fn in ipairs({table.unpack(list)}) do   -- a copy: handlers may unsubscribe themselves
-        local ok, err = pcall(fn, data)
+        local call = pulseEvent and not coroutine.isyieldable() and pulseEvent or pcall
+        local ok, err = call(fn, data)
         if not ok then print("event " .. event .. ": " .. tostring(err)) end
     end
 end
@@ -390,6 +394,22 @@ end
 local function leave(name)
     call(hooks[name] and hooks[name].close, docs[name])
     game._emit("close", {screen = name})
+end
+
+-- LivePatch Kind::Ui (docs/livepatch.md): the client reloads every loaded screen after a UI file changed. The
+-- stack, popups and params stay; the open hook of the visible screen runs again on its new document.
+function ui._reload()
+    local names = {}
+    for name in pairs(docs) do names[#names + 1] = name end
+    for _, name in ipairs(names) do
+        docs[name]:Close()
+        docs[name], shown[name] = nil, nil
+        local d = ctx:LoadDocument("engine/ui/screens/" .. name .. ".rml")
+        if d then docs[name] = d else print("ui: reload failed for ui/screens/" .. name .. ".rml") end
+    end
+    apply()
+    local top = current()
+    if top and docs[top] then call(hooks[top] and hooks[top].open, params[top] or {}, docs[top]) end
 end
 
 -- ui.screen(name, {open = fn(params, doc), close = fn(doc), back = fn() -> true when handled})

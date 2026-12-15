@@ -2,6 +2,7 @@
 #include "engine/world/TerraWeaveForestManifest.h"
 #include "engine/render/WindRigModel.h"
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include "AlwaysCheck.h"
 #include <cstdint>
@@ -65,9 +66,60 @@ void manifestBotanical() {
     } catch (const std::exception&) { unknown = true; }
     AIVERSE_TEST_CHECK(unknown);
 }
+
+// Native manifest parser: finite authored cells are independent of observer
+// residency, and final landscape providers revoke/rebuild the raw catalog.
+void manifestFiniteSunVsm(){
+    using aiverse::Json;
+    using aiverse::world::forestSceneFromManifest;
+    const auto manifest=Json::parse(R"({"terraweaveForest":{
+        "hierarchicalWind":true,"retainLumaCasterGeometry":true,
+        "explicitRigidLod":true,"lumaImpostorCasters":true,
+        "asynchronous":false,"chunkSizeCm":400,"radiusChunks":0,
+        "maxResidentChunks":1,"spacingCm":200,"densityPermille":1000,
+        "reliefCm":0,"sunVsmFinite":{"cells":[[-1,0],[0,0]],"maxLocalWindPermille":50},
+        "species":[{"id":91,"branches":4,"minHeightCm":240,"maxHeightCm":260,
+                    "trunkRadiusCm":12,"leafRadiusCm":35,"biomeMask":127}]
+    }})");
+    auto scene=forestSceneFromManifest(manifest);
+    AIVERSE_TEST_CHECK(scene&&scene->hasSunVsmFiniteDomain());
+    AIVERSE_TEST_CHECK(scene->settings().sunVsmMaxLocalWind&&
+        std::abs(*scene->settings().sunVsmMaxLocalWind-.05f)<.000001f);
+    scene->setHeightSource([](int64_t,int64_t){return 123;});
+    AIVERSE_TEST_CHECK(scene->refreshSunVsmFiniteDomain());
+    scene->streamAt({-200,200});
+    AIVERSE_TEST_CHECK(scene->stats().chunks==1&&scene->stats().instances==4);
+    for(const auto& v:flatten(*scene))
+        AIVERSE_TEST_CHECK(v.xCm<0&&v.heightCm==123);
+    scene->streamAt({200,200});
+    AIVERSE_TEST_CHECK(scene->stats().chunks==1&&scene->stats().instances==4);
+    for(const auto& v:flatten(*scene))
+        AIVERSE_TEST_CHECK(v.xCm>=0&&v.heightCm==123);
+    scene->streamAt({600,200});
+    AIVERSE_TEST_CHECK(scene->stats().chunks==0&&scene->visibleBatches().empty());
+
+    auto rejects=[](const char* finite,const char* policy){
+        const std::string json=std::string("{\"terraweaveForest\":{")+
+            policy+",\"sunVsmFinite\":"+finite+
+            ",\"species\":[{\"id\":92,\"branches\":4}]}}";
+        bool refused=false;
+        try{(void)forestSceneFromManifest(Json::parse(json));}
+        catch(const aiverse::JsonError&){refused=true;}
+        AIVERSE_TEST_CHECK(refused);
+    };
+    const char* qualified=R"("hierarchicalWind":true,"retainLumaCasterGeometry":true,"explicitRigidLod":true,"lumaImpostorCasters":true)";
+    rejects(R"({"cells":[[0,0]],"maxLocalWindPermille":50})",R"("hierarchicalWind":false)");
+    rejects(R"({"cells":[],"maxLocalWindPermille":50})",qualified);
+    rejects(R"({"cells":[[0,0]],"maxLocalWindPermille":1001})",qualified);
+    rejects(R"({"cells":[[0,0]],"maxLocalWindPermille":0.5})",qualified);
+    rejects(R"({"cells":[[0,0]]})",qualified);
+    rejects(R"({"cells":[[0.5,0]],"maxLocalWindPermille":50})",qualified);
+    rejects(R"({"cells":[[0,0],[0,0]],"maxLocalWindPermille":50})",qualified);
+}
 }
 int main() {
     manifestBotanical();
+    manifestFiniteSunVsm();
     ForestSceneSettings settings;
     settings.chunkSizeCm = 2400;
     settings.radiusChunks = 0;
@@ -133,6 +185,39 @@ int main() {
     scene.setPlacementFilter({});
     scene.streamAt({600, 600});
     AIVERSE_TEST_CHECK(scene.stats().instances > 0);
+
+    // Local recruited lookup outside the resident patch, full identity-order
+    // fallback, half-open boundaries and removal/replacement lifecycle.
+    std::vector<FoliageInstance> recruits;
+    for(uint64_t i=0;i<64;++i){
+        FoliageInstance plant;
+        plant.key=100+i;plant.speciesId=77;
+        plant.xCm=100000+int64_t(i)*4800;plant.zCm=-100000;
+        recruits.push_back(plant);
+    }
+    recruits[1].xCm=recruits[0].xCm+20;
+    scene.setRecruitedPlants(recruits);
+    const RectCm local{99999,-100001,100021,-99999};
+    const auto picked=scene.treesInRect(local);
+    AIVERSE_TEST_CHECK(picked.size()==2&&picked[0].key==100&&picked[1].key==101);
+    const auto nearest=scene.nearestTreeAt(100010,-100000,100);
+    AIVERSE_TEST_CHECK(nearest&&nearest->key==100);
+    const auto all=scene.treesInRect({90000,-110000,500000,-90000});
+    AIVERSE_TEST_CHECK(all.size()==recruits.size());
+    AIVERSE_TEST_CHECK(scene.treesInRect({100000,-100000,100020,-99999}).size()==1);
+    bool overflow=false;
+    try{(void)scene.treesInRect(local,1);}catch(const std::length_error&){overflow=true;}
+    AIVERSE_TEST_CHECK(overflow);
+    scene.removeTree({100,77});
+    const auto next=scene.nearestTreeAt(100010,-100000,100);
+    AIVERSE_TEST_CHECK(next&&next->key==101);
+    scene.restoreTree({100,77});
+    recruits[0].xCm=800000;
+    scene.setRecruitedPlants(recruits);
+    AIVERSE_TEST_CHECK(scene.treesInRect(local).size()==1);
+    const auto moved=scene.nearestTreeAt(800000,-100000,1);
+    AIVERSE_TEST_CHECK(moved&&moved->key==100);
+    scene.setRecruitedPlants({});
 
     scene.setHeightSource([](int64_t, int64_t) -> int32_t {
         return INT32_MAX;

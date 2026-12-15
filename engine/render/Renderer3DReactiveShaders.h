@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 #include <string>
 // PRISMA reactive coverage for translucent rigid, animated and mesh draws.
 // Stage 63's cutout variant reproduces rigid-model alpha texture cutoffs,
@@ -37,6 +38,9 @@ void main() {
     o_color = vec4(params.z,0.0,0.0,1.0);
 }
 )";
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kMSL = "";
+#else
 inline const char* kMSL = R"(
 #include <metal_stdlib>
 using namespace metal;
@@ -65,6 +69,7 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],
     return float4(u.params.z,0.0,0.0,1.0);
 }
 )";
+#endif
 
 // Rigid alpha-cutout / dissolving geometry: unlike the conservative
 // untextured fallback, replay the actual base alpha threshold, UV transform,
@@ -151,6 +156,9 @@ void main() {
     o_color=vec4(params.z,0.0,0.0,1.0);
 }
 )";
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kCutoutMSL = "";
+#else
 inline const char* kCutoutMSL = R"(
 #include <metal_stdlib>
 using namespace metal;
@@ -224,6 +232,7 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]],
     return float4(u.params.z,0.0,0.0,1.0);
 }
 )";
+#endif
 
 // The normal motion shader stays unchanged. Only the REACTIVE variant
 // gets UV/vertex-alpha/current deformed model coordinates. For animated
@@ -345,6 +354,10 @@ void main() {
 // If a future motion shader changes its ABI, refuse to create a broken
 // shader silently. The caller's existing pipeline remains unchanged.
 inline std::string animatedMsl(const char* motionMsl, bool baked) {
+#if defined(__EMSCRIPTEN__)
+    (void)motionMsl;(void)baked;
+    return {};
+#else
     if (!motionMsl) return {};
     std::string code(motionMsl);
     const auto replaceOnce = [&](const std::string& from,
@@ -450,6 +463,7 @@ fragment float4 fs_main(VOut in [[stage_in]],
 }
 )";
     return code;
+#endif
 }
 
 // Dither and actor-aperture patterns are copied from ModelShaders.

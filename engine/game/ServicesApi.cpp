@@ -4,7 +4,7 @@
 #include "Internal.h"
 #include "ServiceState.h"
 #include "Traffic.h"
-#include "TopDown.h"
+#include "DirectControl.h"
 #include "Driving.h"
 
 namespace aiverse::game::script {
@@ -14,7 +14,7 @@ namespace {
 bool aliveArg(lua_State* L, Vm& vm, int idx, Entity& e) {
     return argEntity(L, idx, e) && vm.sim->world().alive(e);
 }
-bool trafficOn(Vm& vm) { Traffic* t = vm.module ? vm.module->traffic() : nullptr; return t && t->active() && vm.sim; }
+bool trafficOn(Vm& vm) { return vm.module && vm.sim && trafficData(vm.sim->world()); }
 void pushOpt(lua_State* L, Entity e) { if (e.valid()) pushEntity(L, e); else lua_pushnil(L); }
 
 // services.custody(player) -> phase, car | nil, deliveries   (phase: 0 free, 1 cuffed, 2 walked, 3 boarding, 4 driven, 5 delivered)
@@ -22,7 +22,7 @@ int sCustody(lua_State* L, Vm& vm) {
     int64_t p;
     if (!argInt(L, vm, 1, p, "player")) return -1;
     const ServiceLedger* l = trafficOn(vm) ? vm.sim->world().resource<ServiceLedger>() : nullptr;
-    const CustodyPlayer* c = l && p >= 0 && size_t(p) < l->players.size() ? &l->players[size_t(p)] : nullptr;
+    const CustodyPlayer* c = l && p > 0 && p < 256 ? vm.sim->world().tryGetConst<CustodyPlayer>(vm.sim->playerEntity(uint8_t(p))) : nullptr;
     lua_pushinteger(L, c ? c->phase : 0); pushOpt(L, c ? c->car : kNullEntity); lua_pushinteger(L, c ? c->deliveries : 0);
     return 3;
 }
@@ -93,7 +93,7 @@ int sPassenger(lua_State* L, Vm& vm) {
 int sCitizen(lua_State* L, Vm& vm) {
     int64_t id;
     if (!argInt(L, vm, 1, id, "citizen")) return -1;
-    TrafficStore* st = trafficOn(vm) ? vm.module->traffic()->store(*vm.sim) : nullptr;
+    TrafficStore* st = trafficOn(vm) ? trafficStore(*vm.sim) : nullptr;
     if (!st || id < 0 || size_t(id) >= st->citizens.size()) { lua_pushnil(L); return 1; }
     const TrafficCitizen& c = st->citizens[size_t(id)];
     lua_pushboolean(L, c.held); lua_pushboolean(L, c.off); lua_pushinteger(L, c.journey);
@@ -122,7 +122,7 @@ int sBoard(lua_State* L, Vm& vm) {
 }
 // services.walk(e, request, x, z): a claimed person walks the sidewalks to (x, z); request: a new positive number per walk
 int sWalk(lua_State* L, Vm& vm) {
-    Entity e; int64_t r; Fixed x, z;
+    Entity e; int64_t r; Real x, z;
     if (!argInt(L, vm, 2, r, "request") || !argFx(L, vm, 3, x, "x") || !argFx(L, vm, 4, z, "z")) return -1;
     if (auto* p = passengerOf(L, vm, e)) { p->walkRequest = int32_t(std::clamp<int64_t>(r, 0, INT32_MAX)); p->walkX = x; p->walkZ = z; }
     return 0;
@@ -162,7 +162,7 @@ int sHold(lua_State* L, Vm& vm) {
 int sSetCitizen(lua_State* L, Vm& vm) {
     int64_t id, j;
     if (!argInt(L, vm, 1, id, "citizen") || !argInt(L, vm, 4, j, "journey")) return -1;
-    TrafficStore* st = trafficOn(vm) ? vm.module->traffic()->store(*vm.sim) : nullptr;
+    TrafficStore* st = trafficOn(vm) ? trafficStore(*vm.sim) : nullptr;
     if (!st || id < 0 || size_t(id) >= st->citizens.size()) return 0;
     TrafficCitizen& c = st->citizens[size_t(id)];
     c.held = lua_toboolean(L, 2); c.off = lua_toboolean(L, 3); c.journey = uint8_t(std::clamp<int64_t>(j, 0, 2));
@@ -172,9 +172,9 @@ int sSetCitizen(lua_State* L, Vm& vm) {
 int sControl(lua_State* L, Vm& vm) {
     int64_t p;
     if (!argInt(L, vm, 1, p, "player")) return -1;
-    TopDown* td = vm.module ? vm.module->topDown() : nullptr;
-    TopDownStore* st = td && td->active() ? td->store(*vm.sim) : nullptr;
-    if (st && p > 0 && size_t(p) < st->pilots.size()) st->pilots[size_t(p)].controlHeld = lua_toboolean(L, 2);
+    const DirectControlRules* td = vm.module ? directControlRules(vm.sim->world()) : nullptr;
+    DirectControlStore* st = td ? directControlStore(*vm.sim) : nullptr;
+    if (st && p > 0 && size_t(p) < sideCount<DirectControlPilot>(vm.sim->world())) sideOf<DirectControlPilot>(vm.sim->world(), size_t(p)).controlHeld = lua_toboolean(L, 2);
     return 0;
 }
 

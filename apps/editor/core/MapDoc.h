@@ -142,10 +142,17 @@ public:
     void reset(int w, int h);
     // load/save resolve terrain.cornersFile against the game folder (parent of maps/), see cornersPath()
     bool load(const std::string& file, std::string* err);
+    // Compare the main document only. Sidecars have independent baselines.
+    bool matchesSavedMap(const std::string& bytes) const;
     // Detached preview only: bounded project-relative reads, no history IO.
     static std::shared_ptr<const MapDoc> loadPreview(const std::filesystem::path& project,
                                                     const std::string& relativeMap,std::string* err);
     bool loadJson(const Json& j, std::string* err);
+    // Parses map JSON (the toJson() shape) without touching this document or its history.
+    static bool parseJson(const Json& j, MapData& out, std::string* err);
+    // Replaces the data as an edit made elsewhere (collaborative session): no undo snapshot, history kept,
+    // marks dirty and bumps the revision. Not allowed inside a compound edit.
+    void replaceData(MapData&& d);
     bool save(const std::string& file, std::string* err);
     // Prepare map outputs on a detached owner; no live writes.
     std::vector<ProjectFileEdit> stageExistingSave(const std::filesystem::path& project);
@@ -158,7 +165,9 @@ public:
     void finishAtomicSave(){dirty=false;historyPersistenceWarning_.clear();}
     // Big maps carry their corners as terrain.cornersFile + an in-memory terrain.cornersBlob (what the
     // simulation loader reads); save() writes the blob to the .r16 file and never into the JSON.
-    Json toJson() const;
+    // withGrids=false leaves out the flat-map grid layers (terrain rows/levels/heights/corners/detail, field
+    // and region rows): the collaborative session carries those as tiles (MapCollab.h).
+    Json toJson(bool withGrids = true) const;
     std::string cornersFileName() const;                                          // relative, e.g. maps/big.r16
     std::string detailFileName() const;                                           // maps/<map>.detail.r16
     std::string bodyCornersFileName(const DocBody& b) const;                      // maps/<map>.<body>.r16

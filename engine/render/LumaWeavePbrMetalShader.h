@@ -5,10 +5,22 @@
 // Output RGB is ALREADY reflected direct light (diffuse + GGX specular).
 // Never multiply this output by material albedo in HDR composition again.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 #include "GiGpuBvhMetalShader.h"
 #include "LumaWeaveMetalCommon.h"
 #include "LumaWeaveMetalScreenCommon.h"
 
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#define AIVERSE_MSL_LUMAWEAVE_PBR_REFLECTED ""
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR ""
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_STATUS ""
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA ""
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_ALPHA_STATUS ""
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF ""
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS ""
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF ""
+#define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS ""
+#else
 #define AIVERSE_MSL_LUMAWEAVE_PBR_REFLECTED \
     "static float3 lumaPbrReflected(LumaLight l,float3 p,float3 n,float3 v,\n" \
     "                               float3 base,float metallic,float rough) {\n" \
@@ -42,7 +54,7 @@
     "    const float G=(ndl/(ndl*(1.0f-k)+k))*\n" \
     "                  (ndv/(ndv*(1.0f-k)+k));\n" \
     "    const float3 F0=mix(float3(.04f),base,metallic);\n" \
-    "    const float3 F=F0+(1.0f-F0)*pow(1.0f-vdh,5.0f);\n" \
+    "    const float3 F=F0+(1.0f-F0)*pow(max(1.0f-vdh,0.0f),5.0f);\n" \
     "    const float3 diffuse=base*(1.0f-metallic)*(1.0f-F)*\n" \
     "                         (1.0f/3.141592653589793f);\n" \
     "    const float3 specular=(D*G*F)/max(4.0f*ndl*ndv,1e-5f);\n" \
@@ -331,3 +343,4 @@
 #define AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS \
     "\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n" \
     AIVERSE_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF
+#endif

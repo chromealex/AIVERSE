@@ -19,7 +19,7 @@
 #include "../../data/Json.h"
 #include "../../render/Math3D.h"
 #include "../../render/Renderer3D.h"
-#include "../../game/MapGrid.h"
+#include "engine/nav/MapGrid.h"
 
 namespace aiverse::game {
 
@@ -52,7 +52,7 @@ ShadowDraw shadowDrawFor(SpriteShadowMode mode, render::ShadowQuality q, bool st
 struct GroundSurface {
     const MapGrid* grid = nullptr;
     float levelHeight = 1.5f;
-    bool tiles = false;          // 2D tile map: flat cells (RtsTileView), else the terrain mesh
+    bool tiles = false;          // 2D tile map: flat cells (GameTileView), else the terrain mesh
 };
 // Ground triangles (world, 3 points each) of the cells overlapping [minX, maxX] x [minZ, maxZ].
 void surfaceTriangles(const GroundSurface& s, float minX, float minZ, float maxX, float maxZ, std::vector<render::float3>& out);

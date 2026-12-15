@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 #include "../data/Json.h"
-#include "CameraPresets.h"
+#include "engine/data/CameraPresets.h"
 #include "Math3D.h"
 #include "engine/gameplay/Camera.h"
 
@@ -75,7 +75,7 @@ inline bool applyOverheadCamera(const CameraOverhead& c, Camera& cam, float view
     return true;
 }
 
-// ---- follow (topDown.camera, a map's "camera")
+// ---- follow (directControl.camera, a map's "camera")
 struct CameraFollowSettings {
     float pitch = 58, yaw = 0;       // degrees (yaw 0: north up)
     float distance = 20, minDistance = 10, maxDistance = 40;

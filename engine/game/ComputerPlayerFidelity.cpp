@@ -1,5 +1,5 @@
 // Computer player for foundations and traps (Fidelity.cpp): keeps a few concrete cells paved ahead of the
-// next building (Dune II) and sets traps at the front of the base. Like the rest of the AI it only submits
+// next building and sets traps at the front of the base. Like the rest of the AI it only submits
 // Commands; where things go is decided by findAutoSpot (GameCore::spotScoreFidelity).
 #include "ComputerPlayer.h"
 #include <algorithm>
@@ -11,11 +11,11 @@ void ComputerPlayer::fidelity(Simulation& sim, GameCore& m) {
     World& w = sim.world();
     const Rules& R = m.rules();
     GameState& gs = m.state(sim);
-    if (player_ >= gs.players.size()) return;
-    auto& eco = gs.players[player_];
+    if (player_ >= sideEconomySlots(w)) return;
+    auto& eco = sideEconomy(w, player_);
     auto rich = [&](const UnitType& t, int times, int extra) {
         for (auto& a : t.cost)
-            if (eco.stock[a.res] < a.value * times + Fixed::fromInt(extra)) return false;
+            if (eco.stock[a.res] < a.value * times + Real::fromInt(extra)) return false;
         return true;
     };
     auto pending = [&](auto pred) {

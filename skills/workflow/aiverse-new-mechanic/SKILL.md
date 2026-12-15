@@ -8,6 +8,8 @@ description: Implement any AIVERSE mechanic as composable genre-independent ECS 
 **Mandatory:** read `AGENTS.md` (universal ECS mechanic contract) and
 `docs/ecs-mechanic-composition.md` before writing feature code. These rules
 supersede the old RTS-only instructions.
+Also binding: the ECS-only rule in `docs/agents/contracts/architecture-common.md`
+(data in components, logic in systems, no game objects or object hierarchies, ever).
 
 1. **Coordinate branches and handoff.** Find the current integration branch
    and existing agent work. Never rewrite another agent's files without
@@ -25,7 +27,11 @@ supersede the old RTS-only instructions.
    settings validation. A mechanic does not live in a monolithic
    `State::actors`, `GameCore` field, global singleton or render object.
 4. **Implement reusable systems.** Each system provides one feature/stage
-   with explicit component/resource Read/Write access and a deterministic
+   with explicit component/resource Read/Write access, registered as
+   `sim.addSystem(SystemAccess::named(...).read<..>().write<..>(), fn)`
+   (`engine/sim/SystemAccess.h`; prove it with `sim.setAccessAudit(true)` and an
+   empty `accessViolations()` in the test; CTest `ecs_only_engine` rejects new
+   undeclared systems), and a deterministic
    execution order. Missing components mean the Entity does not participate.
    Use a deterministic deferred command/event barrier for creation,
    destruction, damage, shared RNG and other order-dependent side effects.
@@ -53,7 +59,7 @@ supersede the old RTS-only instructions.
    a standalone native consumer. Add invalid configuration, lifecycle,
    actor/entity generation, deterministic event ordering, snapshot/rollback,
    serialisation/replay and cross-worker checksum tests. Existing
-   `tests/ecs_cross_genre_mechanics_test.cpp` is the pattern.
+   `tests/ecs_cross_host_mechanics_test.cpp` is the pattern.
 9. **Expose in Editor and data.** Add generic component metadata,
    inspector editing of authored state, hierarchy/selection and appropriate
    UI or presentation hooks. No genre-hardcoded editor rendering if the

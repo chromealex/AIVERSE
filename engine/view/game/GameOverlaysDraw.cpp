@@ -683,7 +683,7 @@ bool GameOverlays::resolveTo(const OverlayDef& d, const Inst& in, float3& out) c
                 const Order& ord = od->queue.front();
                 if (ord.target.valid()) if (auto* tt = w->tryGet<Transform>(ord.target)) { out = toF(tt->pos); return true; }
                 out = toF(ord.point);
-                return ord.point.x.raw != 0 || ord.point.z.raw != 0;
+                return ord.point.x != Real{} || ord.point.z != Real{};
             }
         return false;
     }
@@ -855,7 +855,7 @@ void GameOverlays::flush(Renderer3D& r) {
     const gfx::BufferHandle buffer=vb_;
     const bool prepared=preparingFrame_;
     if(prepared)dev_->updateBuffer(buffer,snapshot->data(),bytes);
-    r.drawCustom([snapshot,commands=std::move(commands),vp,buffer,bytes,prepared](gfx::Device& dev) {
+    r.queueSunVsmGameplayOverlay([snapshot,commands=std::move(commands),vp,buffer,bytes,prepared](gfx::Device& dev) {
         if(!prepared)dev.updateBuffer(buffer,snapshot->data(),bytes);
         for(const auto& cmd:commands) {
             dev.setPipeline(cmd.pipe);

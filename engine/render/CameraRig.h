@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <unordered_map>
 
 namespace aiverse::render {
@@ -46,7 +47,7 @@ inline quat cameraEcsRotation(const Rotation& r) {
     return qnormalize(quat{float(r.x.toDouble()),float(r.y.toDouble()),float(r.z.toDouble()),float(r.w.toDouble())});
 }
 inline CameraFollowSettings cameraFollowSettings(const CameraFollowComponent& f) {
-    auto v=[](Fixed x){return float(x.toDouble());};
+    auto v=[](Real x){return float(x.toDouble());};
     CameraFollowSettings c;
     c.pitch=v(f.pitch);c.yaw=v(f.yaw);c.distance=v(f.distance);
     c.minDistance=v(f.minDistance);c.maxDistance=v(f.maxDistance);
@@ -83,6 +84,13 @@ class CameraRigEvaluator {
     const World* source_=nullptr;
 public:
     lib::gameplay::camera::SweepQuery shoulderSweep;
+    // Host inputs of a heading-follow Shoulder rig (CameraShoulderComponent::headingResponse > 0) for this frame:
+    // look input in pixels (InputFlow camera orbit; scaled by orbitSensitivity) and whether the target moves.
+    float shoulderLookX=0, shoulderLookY=0;
+    bool shoulderMoving=true;
+    // Optional: resolves rig targets that live in another ECS world (a presentation camera world following a
+    // simulation entity). Returns false when the target is gone. Position in render space, forward = +Z of the target.
+    std::function<bool(Entity,float3& position,float3& forward)> targetResolver;
     void reset(){source_=nullptr;state_.clear();}
     void forget(Entity e){state_.erase(e.packed());}
 
@@ -110,7 +118,12 @@ public:
                                    rig->mode==CameraRigMode::FirstPerson ||
                                    rig->mode==CameraRigMode::Shoulder;
             quat targetRotation{};
-            if (needsTarget) {
+            if (needsTarget && targetResolver) {
+                float3 forward{0,0,1};
+                if (!targetResolver(rig->target,target,forward)) return true;
+                const float yawRad=std::atan2(forward.x,forward.z);
+                targetRotation=quat::axisAngle({0,1,0},yawRad);
+            } else if (needsTarget) {
                 const auto* xf=world.tryGetConst<WorldTransform>(rig->target);
                 if (!xf) return true; // no implicit target at world origin
                 target=cameraEcsPos(xf->position,renderOrigin);
@@ -163,7 +176,7 @@ public:
                 auto& body=cached.shoulder;
                 if(cached.shoulderTarget!=rig->target){body.reset();cached.shoulderTarget=rig->target;}
                 body.enabled=true;
-                body.left=rig->offset.x<Fixed{};
+                body.left=rig->offset.x<Real{};
                 body.profile.shoulder=std::abs(float(rig->offset.x.toDouble()));
                 body.profile.height=float(rig->offset.y.toDouble());
                 body.profile.distance=std::max(.1f,float(rig->distance.toDouble()));
@@ -171,8 +184,29 @@ public:
                 const auto forward=targetRotation.rotate({0,0,1});
                 constexpr float tau=6.28318530718f;
                 Camera result=view.camera;
-                if(!body.evaluate(target,(std::atan2(forward.x,forward.z)+float(rig->yaw.toDouble()))/tau,
-                                  float(rig->pitch.toDouble())/tau,dt,shoulderSweep,result)) {
+                const auto* sc=world.tryGetConst<CameraShoulderComponent>(view.entity);
+                if(sc) {   // third-person view settings (CameraShoulderComponent)
+                    auto& p=body.profile;
+                    p.minDistance=std::min(float(sc->minDistance.toDouble()),p.distance);
+                    p.probeRadius=float(sc->probeRadius.toDouble());
+                    p.minPitch=float(sc->minPitch.toDouble());p.maxPitch=float(sc->maxPitch.toDouble());
+                    p.pitch=float(sc->pitch.toDouble());
+                    p.pullInResponse=float(sc->pullInResponse.toDouble());p.pushOutResponse=float(sc->pushOutResponse.toDouble());
+                    p.angleResponse=float(sc->angleResponse.toDouble());p.headingResponse=float(sc->headingResponse.toDouble());
+                    p.recenterAfter=float(sc->recenterAfter.toDouble());p.recenterResponse=float(sc->recenterResponse.toDouble());
+                    p.returnWhileMoving=sc->returnWhileMoving;
+                    if(sc->fov>Real{})p.fov=float(sc->fov.toDouble());
+                    else p.fov=view.camera.fovY/kCameraDeg;
+                }
+                const bool heading=sc && sc->headingResponse>Real{};
+                const float sens=sc?float(sc->orbitSensitivity.toDouble()):0.f,tilt=sc?float(sc->pitchSensitivity.toDouble()):0.f;
+                const bool ok=heading
+                    ? body.evaluateHeading(target,(std::atan2(forward.x,forward.z)+float(rig->yaw.toDouble()))/tau,
+                                           -shoulderLookX*sens,shoulderLookY*tilt,shoulderMoving,dt,shoulderSweep,result)
+                    : body.evaluate(target,(std::atan2(forward.x,forward.z)+float(rig->yaw.toDouble()))/tau,
+                                    float(rig->pitch.toDouble())/tau,dt,shoulderSweep,result);
+                shoulderLookX=shoulderLookY=0;
+                if(!ok) {
                     desired=target+float3{0,body.profile.height,0};
                     orientation=cameraLookRotation(desired,desired+forward);
                 } else {

@@ -11,6 +11,7 @@
 // Modes (RtDebugView): 1 instance (userId colour), 2 hit distance, 3 visibility mask class,
 // 4 primitive. Miss: dark blue gradient. Pixel (x, y): y = 0 is the top row.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 
 namespace aiverse::render::rt_debug {
 
@@ -22,6 +23,9 @@ struct Uniforms {
 };
 static_assert(sizeof(Uniforms) == 112);
 
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kComputeGlsl = "";
+#else
 inline constexpr const char* kComputeGlsl = R"(
 layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
 layout(set = 0, binding = 0, rgba8) uniform writeonly image2D image0;
@@ -84,8 +88,12 @@ void main() {
     imageStore(image0, ivec2(p), vec4(c, 1.0));
 }
 )";
+#endif
 
 // Full-screen display of the debug image (GLSL ES 3.00 bodies + MSL). Texture row 0 = top.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kBlitVertex = "";
+#else
 inline constexpr const char* kBlitVertex = R"(
 layout(location = 0) in vec2 a_pos;
 out vec2 v_uv;
@@ -94,12 +102,20 @@ void main() {
     gl_Position = vec4(a_pos, 0.0, 1.0);
 }
 )";
+#endif
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kBlitFragment = "";
+#else
 inline constexpr const char* kBlitFragment = R"(
 uniform sampler2D tex0;
 in vec2 v_uv;
 out vec4 o_color;
 void main() { o_color = vec4(texture(tex0, v_uv).rgb, 1.0); }
 )";
+#endif
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kBlitMetal = "";
+#else
 inline constexpr const char* kBlitMetal = R"(
 #include <metal_stdlib>
 using namespace metal;
@@ -115,5 +131,6 @@ fragment float4 fs_main(VOut in [[stage_in]], texture2d<float> tex0 [[texture(0)
     return float4(tex0.sample(samp, in.uv).rgb, 1.0);
 }
 )";
+#endif
 
 } // namespace aiverse::render::rt_debug

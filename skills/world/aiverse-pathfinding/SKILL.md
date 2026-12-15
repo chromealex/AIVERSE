@@ -1,6 +1,6 @@
 ---
 name: aiverse-pathfinding
-description: Use AIVERSE pathfinding (grid A*/HPA*, flow fields, navmesh, hybrid) from any project or native module.
+description: Use AIVERSE pathfinding (grid A*/HPA*, flow fields, navmesh, composite) from any project or native module.
 ---
 
 # AIVERSE navigation
@@ -11,9 +11,10 @@ Resolve paths relative to the engine root. Read `libraries/catalog.json`,
 ## Select and integrate
 
 - Layer: **simulation**. Current coverage: Existing pathfinding and flow fields.
-- Read `docs/pathfinding.md` as the current API authority. No Lua implementation is required.
-- Any-angle paths: rules or map `movement.pathfinding: "navmesh"` (flat maps) uses the genre-independent `engine/nav` mesh (`docs/navmesh.md`); grid A*/HPA* stay the fallback and the default.
-- Big or mixed maps: `movement.pathfinding: "hybrid"` (HPA* cluster graph, navmesh in open clusters, grid A* in maze clusters, flow fields on the same graph). Measure a map with `aiverse_headless --bench-nav N` before choosing.
+- Read `docs/nav.md` as the current API authority. No Lua implementation is required.
+- Engine algorithms live in the NAV library (`engine/nav`, `aiverse::nav`); load the `aiverse-nav` skill before adding or changing a search, flow field, funnel or avoidance solver.
+- Any-angle paths: rules or map `movement.pathfinding: "navmesh"` (flat maps) uses the genre-independent `engine/nav` mesh (`docs/nav.md`); grid A*/HPA* stay the fallback and the default.
+- Big or mixed maps: `movement.pathfinding: "composite"` (deprecated name `"hybrid"`): the NAV composite planner with a region per HPA* cluster, navmesh in open clusters, grid A* in maze clusters, flow fields on the same graph. Measure a map with `aiverse_headless --bench-nav N` before choosing.
 - Reuse movement commands; do not move entities from view scripts. Test blocked goals, arrival and planets separately.
 - Use the existing C++ engine API documented in the source above. This reference entry is not a standalone library target.
 - Use `examples/native/libraries` as a compiling project-local example.
@@ -62,7 +63,7 @@ For cave volume paths, read `skills/world/aiverse-terraweave-caverns/SKILL.md`,
 ## Stage42 — shared 3D graph solvers and ECS path following (2026-11-24)
 
 Read `engine/nav/GraphSearch.h`, `engine/nav/GraphHierarchy.h`,
-`engine/nav/CaveEcsRouteFollow.h`,
+`engine/world/CaveEcsRouteFollow.h`,
 `engine/world/TerraWeaveCavernsGraphSolvers.h`,
 `engine/world/TerraWeaveCavernsNativeNavSolver.h`, and
 `engine/world/TerraWeaveCavernsRuntimeFrame.h`.
@@ -77,9 +78,9 @@ Read `engine/nav/GraphSearch.h`, `engine/nav/GraphHierarchy.h`,
 
 ## Stage43 — fixed-tick ECS repath, NEREID/PHYSIS and caches (2026-11-24)
 
-Read `engine/nav/CaveSimulationNavigation.h`,
-`engine/nav/CaveMovementPhysics.h`,
-`engine/nav/CavePathQueryCache.h`,
+Read `engine/world/CaveSimulationNavigation.h`,
+`engine/world/CaveMovementPhysics.h`,
+`engine/world/CavePathQueryCache.h`,
 `engine/world/TerraWeaveCavernsNavigationEnvironment.h`,
 `engine/world/TerraWeaveCavernsNativeNavMeshCache.h`, and
 `docs/agent-handoffs/caverns-stage43-2026-11-24.md`.
@@ -93,7 +94,7 @@ Read `engine/nav/CaveSimulationNavigation.h`,
 
 ## Stage44 — ActorHost single-motor cave steering, regional graph and Flow/HPA caches (2026-11-24)
 
-Historical integration, superseded by Stage 45. Use the motor-neutral steering API in `engine/nav/CaveEcsSteering.h` for current code.
+Historical integration, superseded by Stage 45. Use the motor-neutral steering API in `engine/world/CaveEcsSteering.h` for current code.
 
 Read the preserved Stage 44 handoff for the retired ActorHost adapter. The shared headers include
 `engine/nav/GraphRegionCache.h`,
@@ -117,11 +118,11 @@ See `docs/agent-handoffs/caverns-stage44-2026-11-24.md`.
 
 **Supersedes Stage44 ActorHost guidance.** All Stage44 modifications to `engine/actor/ActorModule.cpp` and `ActorModule.h` were reverted to the Stage43 versions; the Stage 44 ActorHost steering header was removed. The ActorHost-specific Stage45 collision catalog/commit headers were also deleted. **Do not include actor/FPS or create a second character motor in Caverns or common navigation.** Use `engine/world/TerraWeaveCavernsSpatialRevisionOwner.h` as a generic bounded, versioned SpatialWorld candidate owner: prepare the entire collision scene in a private copy and publish only with actual native world quiescence. It is independent of genre/actor ECS schema and does not imply Box3D/NavMesh/GPU owners committed.
 
-`engine/nav/CaveEcsSteering.h` adds `CaveSteeringRequest` and `prepareCaveSteering`: ECS outputs a versioned desired-motion intent, not a position. The *actual project movement controller* consumes the intent and remains the sole physics position owner. `installCaveSteeringSystem` is an opt-in fixed-tick producer. `nav::installCaveRepathSimulation` registers path persistence, deterministic repath and rollback handling WITHOUT installing the Transform mover. Projects choosing the old direct Transform follower can still opt into `installCaveNavigationSimulation`; they MUST NOT register both movement consumers for the same entity. Keep custom algorithms via `CavePathRouter` and geometry via the immutable SDF provider. Read `docs/agent-handoffs/caverns-stage45-2026-11-24.md` for limits; native compilation/tests still deferred.
+`engine/world/CaveEcsSteering.h` adds `CaveSteeringRequest` and `prepareCaveSteering`: ECS outputs a versioned desired-motion intent, not a position. The *actual project movement controller* consumes the intent and remains the sole physics position owner. `installCaveSteeringSystem` is an opt-in fixed-tick producer. `nav::installCaveRepathSimulation` registers path persistence, deterministic repath and rollback handling WITHOUT installing the Transform mover. Projects choosing the old direct Transform follower can still opt into `installCaveNavigationSimulation`; they MUST NOT register both movement consumers for the same entity. Keep custom algorithms via `CavePathRouter` and geometry via the immutable SDF provider. Read `docs/agent-handoffs/caverns-stage45-2026-11-24.md` for limits; native compilation/tests still deferred.
 
 ## Stage46 — motor-neutral ECS integration (2026-11-24)
 
-Use `nav::installCaveMotorNavigationBefore(sim, hooks, position, motorSystem, maxEntities)` from `engine/nav/CaveEcsSteering.h` after the real movement system is registered, or `CaveGameplayRuntimeFrame::installMotorNavigationInSimulation`. The installer inserts repath and steering in that order immediately before the uniquely named existing motor and rejects duplicate navigation installation. No actor module, new motor, or position/velocity writer is created. `CaveWorldPositionSource` reads an optional signed-centimetre point from the current const ECS World and entity; do not capture component pointers across rollback. `readCaveTransformPosition` is the default for direct Transform following only; custom positions need no Transform component or collision callback for route search. Actual movement/contact checks remain with the motor.
+Use `nav::installCaveMotorNavigationBefore(sim, hooks, position, motorSystem, maxEntities)` from `engine/world/CaveEcsSteering.h` after the real movement system is registered, or `CaveGameplayRuntimeFrame::installMotorNavigationInSimulation`. The installer inserts repath and steering in that order immediately before the uniquely named existing motor and rejects duplicate navigation installation. No actor module, new motor, or position/velocity writer is created. `CaveWorldPositionSource` reads an optional signed-centimetre point from the current const ECS World and entity; do not capture component pointers across rollback. `readCaveTransformPosition` is the default for direct Transform following only; custom positions need no Transform component or collision callback for route search. Actual movement/contact checks remain with the motor.
 
 Use `assignCaveMotorGoal` on an already authorized command/tick to create the route intent, follower and steering request; `cancelCaveMotorGoal` clears intent, `reportCaveMotorBlocked` invalidates the request and queues repath on matching epochs. Consume `caveMotorRequest` only after the producer has run this tick and only against the same committed provider. A missing request means no cave steering. Dynamic-obstacle cache invalidation remains the existing authority's responsibility. Each tick clears old requests, including those outside the rotating deterministic steering budget, missing route, canceled goal, and unavailable published source. Both SDF and environment revisions must match, and waypoint count and coordinates are bounded. If the budget is below entity count, only that tick's selected slots receive movement intent. Restoration invalidates derived caches without rewriting restored persistent route/intent/request bytes; the next tick validates epochs before movement. The component schema versions are unchanged. The authoritative runtime accessor `gameplayNavigationSource()` refuses reads while closed, quarantined or pending nav invalidations. This is an opt-in generic host integration API, not proof of a game-specific motor connection or native world publication. Never use the visual-only preview or lockstep relay as gameplay authority.
 

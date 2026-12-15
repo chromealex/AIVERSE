@@ -1,4 +1,5 @@
 // Metal backend (macOS, iOS). Compiled as Objective-C++ with ARC (-fobjc-arc).
+#include "../../pulse/PlatformTiming.h"
 #include "../Gfx.h"
 #include "MetalIndirectInstances.h"
 #include "../ColorSpace.h"
@@ -158,6 +159,9 @@ public:
         queue_ = [device_ newCommandQueue];
         frameSemaphore_ = dispatch_semaphore_create(kFramesInFlight);
         info_.backend = Backend::Metal;
+#if !TARGET_OS_SIMULATOR
+        info_.executionKind = device_ ? GpuExecutionKind::Physical : GpuExecutionKind::Unknown;
+#endif
         info_.clipDepthZeroToOne = true;
         info_.renderTargetFlipY = true;
         info_.name = std::string("Metal ") + device_.name.UTF8String;
@@ -1973,6 +1977,9 @@ public:
         pipeline.icbPbrEncoder = encoder;
     }
     PipelineHandle createPipeline(const PipelineDesc& d) override {
+        if (d.depthAlwaysWrite && (!d.depthOnly || !d.depthTest || !d.depthWrite || d.depthEqualOnly)) {
+            error_ = "Metal pipeline: invalid depth-only overwrite state"; return {};
+        }
         if (d.colorAttachmentCount < 1 || d.colorAttachmentCount > kMaxRenderTargetColors) {
             error_ = "Metal pipeline: color attachment count must be 1..4";
             return {};
@@ -1999,13 +2006,15 @@ public:
         if (!p.state) { ++*shaderAssets_->failureCounter(); error_ = std::string("pipeline: ") + (err ? err.localizedDescription.UTF8String : "?"); std::fprintf(stderr,"[metal-assets] pipeline failed: %s\n",error_.c_str()); if(shaderAssets_->strict())MetalShaderAssets::requiredFailure("pipeline archive miss"); return {}; }
         shaderAssets_->remember(pd);   // runtime pipeline cache (background; no-op with a packaged archive)
         MTLDepthStencilDescriptor* dd = [MTLDepthStencilDescriptor new];
-        dd.depthCompareFunction = d.depthTest ? (d.depthEqualOnly?MTLCompareFunctionEqual:MTLCompareFunctionLessEqual) : MTLCompareFunctionAlways;
+        dd.depthCompareFunction = d.depthTest && !d.depthAlwaysWrite ? (d.depthEqualOnly?MTLCompareFunctionEqual:MTLCompareFunctionLessEqual) : MTLCompareFunctionAlways;
         dd.depthWriteEnabled = d.depthWrite ? YES : NO;
         p.depth = [device_ newDepthStencilStateWithDescriptor:dd];
         prepareIcbPbrPipeline(p, s);
         return {pipelines_.add(p)};
     }
     PipelineJob createPipelineAsync(const PipelineDesc& d) override {
+        if (d.depthAlwaysWrite && (!d.depthOnly || !d.depthTest || !d.depthWrite || d.depthEqualOnly))
+            return Device::createPipelineAsync(d);
         if (d.colorAttachmentCount < 1 || d.colorAttachmentCount > kMaxRenderTargetColors) {
             return Device::createPipelineAsync(d);
         }
@@ -2018,7 +2027,7 @@ public:
         auto result=std::make_shared<Result>();
         result->value.desc=d; result->value.desc.label=nullptr;
         MTLDepthStencilDescriptor* depth=[MTLDepthStencilDescriptor new];
-        depth.depthCompareFunction=d.depthTest ? (d.depthEqualOnly?MTLCompareFunctionEqual:MTLCompareFunctionLessEqual) : MTLCompareFunctionAlways;
+        depth.depthCompareFunction=d.depthTest && !d.depthAlwaysWrite ? (d.depthEqualOnly?MTLCompareFunctionEqual:MTLCompareFunctionLessEqual) : MTLCompareFunctionAlways;
         depth.depthWriteEnabled=d.depthWrite;
         result->value.depth=[device_ newDepthStencilStateWithDescriptor:depth];
         const auto failures=shaderAssets_->failureCounter();
@@ -2348,7 +2357,7 @@ public:
     void beginFrameInternal(int w,int h,bool present) {
         captureIndirectUniforms_ = supportsMultiDrawIndirect();
         fbW_ = w; fbH_ = h;
-        dispatch_semaphore_wait(frameSemaphore_, DISPATCH_TIME_FOREVER);
+        aiverse::pulse::timed(aiverse::pulse::Phase::FrameSlot, [&] { return dispatch_semaphore_wait(frameSemaphore_, DISPATCH_TIME_FOREVER); });
         (void)transientGpuBudget();
         deliverBufferReads();
         deliverDepthReads();
@@ -2970,6 +2979,7 @@ public:
     }
     void setBindingCacheEnabled(bool enabled) override {if(enabled!=bindingCacheEnabled_){bindingCacheEnabled_=enabled;clearBindings();}}
     bool supportsRenderTargetPasses() const override { return true; }
+    bool supportsPersistentDepthAtlas() const override { return true; }
 
     bool beginRenderTargets(const RenderTargetPassDesc& desc) override {
         if (!validateRenderTargetPassDesc(desc) || !cmd_ || enc_ || compute_ || gpuIcbEncoder_) {
@@ -4923,7 +4933,7 @@ private:
     id<CAMetalDrawable> acquireDrawable() {
         if (!drawable_ && drawablePending_) {
             drawablePending_ = false;
-            drawable_ = [layer_ nextDrawable];
+            drawable_ = aiverse::pulse::timed(aiverse::pulse::Phase::Drawable, [&] { return [layer_ nextDrawable]; });
         }
         return drawable_;
     }

@@ -28,7 +28,15 @@ int main(){try {
         for(const auto& op:catalog()) {
             if(!supports(op,domain))continue;
             auto test=g;Json n=Json::object();n.set("id",Json::string("test"));n.set("op",Json::string(op.id));n.set("texture",Json::string(std::string_view(op.id).starts_with("sampleRadiance")?"@radiance":"textures/test.png"));n.set("value",Json::parse("[0.1,0.2,0.3,1]"));Json ins=Json::array();for(int i=0;i<op.inputs;++i)ins.push(Json::string("input"));n.set("inputs",ins);test.find("nodes")->push(n);test.find("outputs")->set("color",Json::string("test"));
-            auto c=compile(test);require(c.glsl.find("sg_n1")!=std::string::npos,"GLSL node missing");require(c.msl.find("sg_n1")!=std::string::npos,"MSL node missing");
+            auto c=compile(test,domain,SourceTarget::Both);
+            auto web=compile(test,domain,SourceTarget::GlslOnly);
+            require(c.glsl.find("sg_n1")!=std::string::npos,"GLSL node missing");
+            require(c.msl.find("sg_n1")!=std::string::npos,"MSL node missing");
+            require(web.glsl==c.glsl&&web.msl.empty()&&web.vertexMsl.empty(),"GLSL-only source mismatch");
+            require(web.outputs==c.outputs&&web.textures==c.textures&&web.nodes==c.nodes&&
+                    web.samples==c.samples&&web.linearRadianceSlots==c.linearRadianceSlots&&
+                    web.usesVirtualTexture==c.usesVirtualTexture&&web.minQuality==c.minQuality,
+                    "source selection changed graph metadata");
         }
     }
     Json g=Json::parse(R"({"version":1,"domain":"material","nodes":[{"id":"multiply","op":"multiply","inputs":["c","c"]},{"id":"c","op":"constant","value":[0.2,0.4,0.8,1]}],"outputs":{"color":"multiply","roughness":"c"}})");
@@ -70,7 +78,10 @@ int main(){try {
     auto stage=makeDefault("material");
     auto displacement=Json::parse(R"({"id":"offset","op":"constant","value":[0,0.2,0,0]})");
     stage.find("nodes")->push(displacement);stage.find("outputs")->set("vertexOffset",Json::string("offset"));
-    auto stages=compile(stage);
+    auto stages=compile(stage,"material",SourceTarget::Both);
+    auto webStages=compile(stage,"material",SourceTarget::GlslOnly);
+    require(webStages.vertexGlsl==stages.vertexGlsl&&webStages.glsl==stages.glsl&&
+            webStages.vertexMsl.empty()&&webStages.msl.empty(),"GLSL-only vertex mismatch");
     require(stages.vertexGlsl.find("sg_n1")!=std::string::npos,"vertex output not compiled");
     require(stages.glsl.find("sg_n1")==std::string::npos,"vertex-only nodes leaked into fragment");
     stage.find("outputs")->set("vertexOffset",Json::string("input"));rejects(stage);
@@ -112,5 +123,35 @@ int main(){try {
     Json effect=Json::object();effect.set("type",Json::string("shaderGraph"));effect.set("graph",makeDefault("postfx"));
     auto e=render::parsePostFxEffect(effect,true);require(render::postFxEffectJson(e)["graph"]==effect["graph"],"postfx round trip");
     effect.set("graph",makeDefault("material"));auto invalid=render::parsePostFxEffect(effect,false,&errors);require(!invalid.enabled,"invalid postfx must be disabled");
+    // Stage 42: custom code node. One source, GLSL and MSL emitted from the parsed AST, never copied text.
+    {
+        auto ex=Json::parse(R"JSON({"version":1,"domain":"material","nodes":[{"id":"uv","op":"uv"},{"id":"t","op":"time"},
+            {"id":"x","op":"expression","inputs":["uv","t"],"expr":"mix(vec4(1,0.2,0,1), vec4(0,0.4,1,1), smoothstep(0.3, 0.7, fract(a.x*8 + sin(b*2)*0.25))) * (1 - 0.5*step(0.5, mod(a.y*8, 1)))"}],
+            "outputs":{"color":"x"}})JSON");
+        const auto p=compile(ex);
+        require(p.nodes==3&&p.glsl.find("smoothstep(")!=std::string::npos&&p.msl.find("float4(")!=std::string::npos,"expression not emitted");
+        require(p.glsl.find("mix(")!=std::string::npos&&p.msl.find("vec4")==std::string::npos,"expression backend types");
+        require(p.glsl.find("8.00000000")!=std::string::npos,"numbers are re-printed");
+        auto at2=ex;at2.find("nodes")->at(2).set("expr",Json::string("atan2(a.y, a.x).x + length(a) + dot(a,b) + pow(a, 2) + tan(a) + sqrt(a) + log2(a) + exp(a) + saturate(a) + normalize(a) + clamp(a,b,a) + min(a,b) + max(a,b) + abs(-a) + sign(a) + floor(a) + ceil(a) + cos(pi*a) + a.rgba + a.wzyx + vec4(a) + 1e-3 + .5"));
+        const auto p2=compile(at2);
+        require(p2.msl.find("atan2(")!=std::string::npos&&p2.glsl.find("atan(")!=std::string::npos,"atan2 per backend");
+        // Rejections: unknown names/functions, raw shader syntax, unconnected inputs, limits, bad swizzles.
+        for(const char* bad:{"a; discard","foo(a)","texture(a, a.xy)","sg_uv","c","a.xyz","a.q","#define x","a +","(a","a)","vec4(a,b)","1e9","a[0]","a == b","gl_FragColor","",
+                              "while","a ? b : a"}){
+            auto g=at2;g.find("nodes")->at(2).set("expr",Json::string(bad));rejects(g);
+        }
+        auto deep=at2;std::string nest;for(int i=0;i<40;++i)nest+="(";nest+="a";for(int i=0;i<40;++i)nest+=")";
+        deep.find("nodes")->at(2).set("expr",Json::string(nest));rejects(deep);
+        auto big=at2;std::string sum="a";for(int i=0;i<300;++i)sum+="+a";big.find("nodes")->at(2).set("expr",Json::string(sum));rejects(big);
+        auto five=ex;five.find("nodes")->at(2).set("inputs",Json::parse(R"(["uv","t","uv","t","uv"])"));rejects(five);
+        auto none=ex;none.find("nodes")->at(2).set("inputs",Json::array());none.find("nodes")->at(2).set("expr",Json::string("vec4(0.2, 0.6, 0.9, 1) * (0.5 + 0.5*sin(time))"));
+        require(compile(none).glsl.find("sg_time")!=std::string::npos,"expression without inputs");
+        // Disconnected expression nodes are still validated.
+        auto loose=makeDefault("material");auto node=Json::object();node.set("id",Json::string("loose"));node.set("op",Json::string("expression"));
+        node.set("inputs",Json::array());node.set("expr",Json::string("nope(1)"));loose.find("nodes")->push(node);rejects(loose);
+        // Every domain and the vertex stage.
+        for(const char* d:{"postfx","particle"}){auto g=ex;g.set("domain",Json::string(d));require(compile(g).glsl.find("smoothstep(")!=std::string::npos,"expression domain");}
+        auto vtx=ex;vtx.find("outputs")->set("vertexOffset",Json::string("x"));require(!compile(vtx).vertexGlsl.empty(),"expression feeds a vertex output");
+    }
     std::cout<<"shader graph compiler/domain/round-trip tests passed\n";return 0;
 }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}}

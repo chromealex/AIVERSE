@@ -1,6 +1,11 @@
 #pragma once
 // Exact integer texel gathers from host-owned depth-tested tile attachments.
 namespace aiverse::render::macro {
+// WebGL has neither native compute backend. Keep non-null source interfaces.
+#if defined(__EMSCRIPTEN__)
+inline constexpr const char* kTileCaptureMetal="";
+inline constexpr const char* kTileCaptureVulkan="";
+#else
 inline constexpr const char* kTileCaptureMetal=R"MSL(#include <metal_stdlib>
 using namespace metal;
 struct ResolveSample {
@@ -55,7 +60,9 @@ kernel void cs_main(device ResolveSample* samples [[buffer(0)]],
     samples[id]=captureSample(p,id,baseColor,baseMeta,candColor,candMeta);
 }
 )MSL";
-inline constexpr const char* kTileCaptureVulkan=R"GLSL(#version 450
+// TextureResources compute body: the Vulkan backend prepends #version 450
+// (VkCompute.cpp contract). A second #version fails glslang on every device.
+inline constexpr const char* kTileCaptureVulkan=R"GLSL(
 layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
 layout(set=0,binding=4) uniform sampler2D baseColor;
 layout(set=0,binding=5) uniform sampler2D baseMeta;
@@ -110,4 +117,5 @@ void main(){
     samples.data[id]=captureSample(args.p,id);
 }
 )GLSL";
+#endif
 } // namespace aiverse::render::macro

@@ -27,7 +27,7 @@ struct CustodyCar {
     uint32_t since = 0;                      // tick the phase began
     bool wasDisabled = false, wasPossessed = false;
     bool doorOpen = false;                   // presentation: the rear door is open
-    Fixed doorX{}, doorZ{}, entryX{}, entryZ{};
+    Real doorX{}, doorZ{}, entryX{}, entryZ{};
     std::vector<std::pair<Entity, uint8_t>> crewHeld;   // crew it froze: 1 = was free, 2 = was already disabled
     friend void io(Archive& a, CustodyCar& c) {
         using aiverse::io;
@@ -56,7 +56,7 @@ struct ServicePassenger {
     bool aboard = false;
     bool seen = false;                       // the pedestrian system saw him claimed last tick
     int32_t walkRequest = 0, walkResult = 0, walkDone = 0;
-    Fixed walkX{}, walkZ{};
+    Real walkX{}, walkZ{};
     friend void io(Archive& a, ServicePassenger& p) {
         using aiverse::io;
         io(a, p.claim); io(a, p.aboard); io(a, p.seen); io(a, p.walkRequest); io(a, p.walkResult); io(a, p.walkDone);
@@ -72,8 +72,8 @@ struct CarryCar {
     bool owned = false;                      // the patient is this vehicle's until delivered
     uint8_t phase = kCarryNone;
     uint32_t since = 0;
-    Fixed carriedX{}, carriedZ{}, facingX{}, facingZ{};   // presentation: where the stretcher is, which way it faces
-    Fixed entranceX{}, entranceZ{}, destinationX{}, destinationZ{};
+    Real carriedX{}, carriedZ{}, facingX{}, facingZ{};   // presentation: where the stretcher is, which way it faces
+    Real entranceX{}, entranceZ{}, destinationX{}, destinationZ{};
     bool wardFound = false;                  // a ward (traffic.services.<id>.wards) was found to drive to
     friend void io(Archive& a, CarryCar& c) {
         using aiverse::io;
@@ -86,7 +86,7 @@ struct CarryCar {
 struct CarryResult {
     Entity car = kNullEntity, patient = kNullEntity;
     bool delivered = false;                  // false: given up (patient lost, crew short); exit = where he lies
-    Fixed exitX{}, exitZ{};
+    Real exitX{}, exitZ{};
     uint32_t tick = 0;
     friend void io(Archive& a, CarryResult& r) {
         using aiverse::io; io(a, r.car); io(a, r.patient); io(a, r.delivered); io(a, r.exitX); io(a, r.exitZ); io(a, r.tick);
@@ -115,21 +115,26 @@ struct VehicleDoor {
     int8_t open = 0;
     friend void io(Archive& a, VehicleDoor& d) { using aiverse::io; io(a, d.open); }
 };
-// World resource: per player (index = player slot) and totals.
+// What a held player sees: a component on the player's seat entity (ECS-only E1.4; custodyOf()).
 struct CustodyPlayer {
     uint8_t phase = kHeldNone;
     Entity car = kNullEntity;
     uint32_t deliveries = 0;
     friend void io(Archive& a, CustodyPlayer& p) { using aiverse::io; io(a, p.phase); io(a, p.car); io(a, p.deliveries); }
 };
+// World resource: service totals.
 struct ServiceLedger {
-    std::vector<CustodyPlayer> players;
     uint32_t custodyDelivered = 0, carryDelivered = 0;
     uint32_t dispatchReused = 0;             // calls answered by a vehicle already out (not from a station)
     std::vector<CarryResult> carried;        // the last minute's ends of carries, oldest first
-    CustodyPlayer& player(size_t slot) { if (players.size() <= slot) players.resize(slot + 1); return players[slot]; }
-    friend void io(Archive& a, ServiceLedger& l) { using aiverse::io; io(a, l.players); io(a, l.custodyDelivered); io(a, l.carryDelivered); io(a, l.dispatchReused); io(a, l.carried); }
+    friend void io(Archive& a, ServiceLedger& l) { using aiverse::io; io(a, l.custodyDelivered); io(a, l.carryDelivered); io(a, l.dispatchReused); io(a, l.carried); }
 };
+// The held-player record on a seat entity, created on first use (null: no such seat).
+inline CustodyPlayer* custodyOf(World& w, Entity seat) {
+    if (!w.alive(seat)) return nullptr;
+    if (auto* c = w.tryGet<CustodyPlayer>(seat)) return c;
+    return &w.add<CustodyPlayer>(seat);
+}
 inline ServiceLedger& serviceLedger(World& w) {
     if (auto* l = w.resource<ServiceLedger>()) return *l;
     return w.setResource<ServiceLedger>();

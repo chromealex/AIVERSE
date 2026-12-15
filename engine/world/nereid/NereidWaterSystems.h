@@ -1,4 +1,4 @@
-// AIVERSE NEREID -- opt-in ECS sampling; no FPS/RTS or rendering coupling.
+// AIVERSE NEREID -- opt-in ECS sampling; no game-module or rendering coupling.
 #pragma once
 #include "NereidCascadeFlow.h"
 #include "NereidRiverGrade.h"
@@ -33,7 +33,7 @@ inline void considerWaterCandidate(WaterSample& sample,Entity entity,
     sample.bottomY=body.bottomY;
     sample.flow=waterCurrentWithVortices(body,geometry,field,vortices,position);
     sample.priority=body.priority;
-    sample.depth=fxClamp(body.surfaceY-position.y,Fixed{},body.surfaceY-body.bottomY);
+    sample.depth=fxClamp(body.surfaceY-position.y,Real{},body.surfaceY-body.bottomY);
     sample.found=true;
     sample.submerged=position.y<body.surfaceY && position.y>=body.bottomY;
 }

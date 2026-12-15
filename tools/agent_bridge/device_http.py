@@ -19,6 +19,7 @@ ROUTES = {
     "/v1/local-patch": ("record_local_patch", ("feedback_id", "patch_id", "kind", "target", "payload",
                                                "status", "receipt"), True),
     "/v1/patch-state": ("patch_state", ("patch_id",), True),
+    "/v1/module": ("get_module", ("patch_id", "sha256"), True),
 }
 # Optional request fields, appended in this order when present (Stage 36: the owner's chosen option).
 OPTIONAL = {"/v1/receipt": ("option",)}
@@ -114,7 +115,16 @@ class DeviceHandler(BaseHTTPRequestHandler):
             args = [data[k] for k in fields] + [data[k] for k in optional if k in data]
             if authenticated:
                 auth = self.headers.get("Authorization", "")
-                if not auth.startswith("Bearer ") or self.server.store.identity(auth[7:])["role"] != "device":
+                try:
+                    identity = self.server.store.identity(auth[7:]) if auth.startswith("Bearer ") else None
+                except BridgeError:
+                    identity = None
+                if identity is None:
+                    # Unknown, expired or replaced device token: 401 tells a device that restored a saved
+                    # session to forget it and pair again (auto-pairing); nothing else is revealed.
+                    self.send_json(401, {"error":"unauthorized"})
+                    return
+                if identity["role"] != "device":
                     raise BridgeError("unauthorized")
                 args.insert(0, auth[7:])
             result = getattr(self.server.store, method)(*args)

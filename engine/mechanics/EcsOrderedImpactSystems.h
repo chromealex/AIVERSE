@@ -1,7 +1,7 @@
-// Ordered, genre-independent impact dispatch over ECS entity identities.
+// Ordered, game-independent impact dispatch over ECS entity identities.
 // A motion system (kinematic, ballistic or hitscan) decides WHEN a hit occurs;
 // the game's damage policy decides HOW armor, shields and effects are applied.
-// No physics world or genre-specific Unit/Actor representation is required.
+// No physics world or game-specific Unit/Actor representation is required.
 #pragma once
 #include "engine/mechanics/Namespace.h"
 #include "engine/sim/Simulation.h"
@@ -17,7 +17,7 @@ struct OrderedProjectileImpact {
     Entity source=kNullEntity;
     Entity target=kNullEntity;
     Vec3 point{};
-    Fixed damage{}, splashRadius{};
+    Real damage{}, splashRadius{};
 };
 
 // DirectHit: void(Entity) -- called exactly once, including for missing targets.
@@ -28,7 +28,7 @@ struct OrderedProjectileImpact {
 //
 // Deliberately resolves direct damage, on-hit staging, then area candidates
 // for EACH projectile in the caller's ECS traversal order. Do not batch all
-// direct hits before all area hits: doing so changes legacy RTS callbacks,
+// direct hits before all area hits: doing so changes legacy unit callbacks,
 // status/shield absorption, and same-tick damage ordering.
 template<class DirectHit,class AfterDirect,class QueryArea,
          class CanSplash,class SplashHit>
@@ -41,7 +41,7 @@ inline void resolveOrderedProjectileImpact(
         SplashHit&& splashHit) {
     directHit(impact.target);
     afterDirect(impact.target);
-    if(impact.splashRadius<=Fixed{})return;
+    if(impact.splashRadius<=Real{})return;
     queryArea(impact.point,impact.splashRadius,[&](Entity candidate) {
         // Exactly one direct target; never double-apply it through area damage.
         if(candidate==impact.target || !canSplash(candidate))return;

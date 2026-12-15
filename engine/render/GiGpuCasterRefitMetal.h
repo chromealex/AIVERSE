@@ -5,6 +5,7 @@
 // an encoded receipt alone cannot certify GPU status or native parity.
 // A GPU consumer must require the complete bit and no error/unknown bits.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 #include "GiGpuCasterRefitTopology.h"
 #include "GiGpuCasterStatus.h"
 #include "GiGpuCasterStatusTail.h"
@@ -129,6 +130,9 @@ struct alignas(16) GiGpuCasterExpandUniforms {
     std::array<uint32_t,4> span{};  // primitive first vertex, vertex count
 };
 static_assert(sizeof(GiGpuCasterExpandUniforms)==96);
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kGiGpuCasterExpandMsl = "";
+#else
 inline constexpr const char* kGiGpuCasterExpandMsl=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -158,6 +162,10 @@ kernel void cs_main(device Tri* tris [[buffer(0)]],device const uint* vertices [
     tris[p.range.z+id]=result;
 }
 )MSL";
+#endif
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kGiGpuCasterRefitMsl = "";
+#else
 inline constexpr const char* kGiGpuCasterRefitMsl=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -188,6 +196,7 @@ kernel void cs_main(device const Tri* tris [[buffer(0)]],device Node* nodes [[bu
     if(index==0u)atomic_fetch_or_explicit(status,0x80000000u,memory_order_relaxed);
 }
 )MSL";
+#endif
 struct GiGpuCasterCandidateBuffers {gfx::BufferHandle triangles{},nodes{},status{};};
 struct GiGpuCasterCandidateReceipt {
     uint64_t frameSerial=0,fence=0,sceneToken=0,geometryRevision=0;

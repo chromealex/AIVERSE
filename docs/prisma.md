@@ -4234,7 +4234,7 @@ Shaders of the multi-pass effects live in `engine/render/PrismaShadersExtra.h`
 | `screenSpaceReflections` | High | 1 full-size pass | depth-buffer ray march in equal screen steps with per-pixel/per-frame jitter + crossing bisection (2026-11-29, see below); surfaces chosen by reconstructed normal (`minNormalY`), Schlick fresnel, edge/distance fade, cone `roughness` |
 | `lensFlare` | Medium+ | bright pass, ghosts + halo, blur at size/4 (High: /2) | composite adds it before tone mapping; `dirt` multiplies flare **and bloom** by a dirt texture (`dirtTexture`, PNG) or procedural smudges |
 | `smaa` | Medium+ | edges, weights, blend after the composite (display-referred) | SMAA 1x (luma edges, orthogonal search, corner rounding; no diagonals), lookup textures `third_party/smaa` (MIT); replaces FXAA when both are listed |
-| `lensDistortion` | Low+ | composite | barrel (+) / pincushion (-), Panini (half-FOV from the frame's inverse view-projection), zoom `scale`, chromatic fringe; black outside |
+| `lensDistortion` | Low+ | composite | barrel (+) / pincushion (-), Panini (half-FOV from the frame's inverse view-projection), zoom `scale` (or `autoScale`: the smallest zoom that fills the corners for barrel distortion), chromatic fringe; black outside |
 | `anamorphicStreaks` | Medium+ | bright pass + 3–4 horizontal blurs at w/4 x h/8 | tinted streaks added before tone mapping |
 | `halation` | Medium+ | bright pass + separable blur at size/2 | warm glow around bright edges |
 | `heatHaze` | Low+ | composite | animated refraction (`amplitude` px, `scale`, `speed`, `screenTop`); plus up to 4 shockwave rings per view from `Prisma::setShockwaves(viewId, waves)` (world centre, radius, thickness, strength) |
@@ -4646,3 +4646,19 @@ Use `Prisma::MacroFocusSettings::bokehBudget = macro::MacroBokehBudget::Automati
 Stage 19B8b13: opt-in MACRO lens Automatic bokeh now consumes fresh distinct scoped whole-view GPU timings through existing Prisma::acceptViewGpuTiming, with authored bokehTargetGpuMs default 16.67 (0 disables, positive clamped 4..50). Native extent/quality ceiling remains authoritative. Lower one step 48->24->12 after three consecutive samples above 115% target; raise one step after twelve below 80%, four accepted-sample cooldown after either transition. Deadband clears streaks, duplicate tokens do not advance, gaps/stale/invalid samples clear streaks and hold current cap; cold seed baselines existing sequence, no timing initially retains extent budget. Explicit maximum/economy/legacy/uniform bypass; fixed-focus and autofocus share only the CPU policy, not history. Per-view state commits only on successful gather, invalidated on skip/cut/resize/policy change, retired with view. Freshness requires nonzero completed fence at host readout within 8 completed-fence increments; not actual query submission age. No CPU timing fallback, nested queries, new shader uniforms or GPU allocations. CPU hysteresis/guard tests and actual native renderer integration with injected synthetic timing values on real fences authored. Stats distinguish extent ceiling, effective cap, fresh consumed whole-view timing and pressure limitation, not measured bokeh cost. Native build, shader compilation, physical GPU and catalog NOT RUN.
 
 `Prisma::MacroFocusSettings::bokehTargetGpuMs = 16.67f` targets total scoped view GPU work, not the lens alone; `0.f` restores extent-only Automatic. Only already completed host-fed samples participate. After a successful pass, `macroFocusBokehCeiling`, `macroFocusBokehTapLimit`, `macroFocusBokehTimingAdaptive`, `macroFocusBokehTimingUsed`, `macroFocusBokehTimingLimited` and `macroFocusBokehGpuMs` describe actual encoded policy and the newly consumed sample, if any. Changes are discrete and hysteretic, not cross-faded between quality caps. Without fresh timing an existing reduction is held until valid recovery or reset.
+
+## MARKUP motion-reactive diagnostics (in progress)
+
+Debug MARKUP may read the already encoded primary motion-reactive RGBA8 attachment between its render pass and PRISMA consumption. It never forces or changes the pass. The red channel is reported as conservative suppression weights with exact frame identity and native dimensions; it is not an opacity or ownership buffer. The initial route is Metal only; native acceptance pending. See [MARKUP Stage 11C](markup.md#stage-11c-existing-prisma-motion-reactive-evidence-source-implementation).
+
+### MARKUP Stage 11D — frame-scoped execution report
+
+`Prisma::ViewEffectReport` now records the device frame serial, resolved output dimensions and the existing composite encoding flag. MARKUP copies the primary view report only after the actual resolve, checks the view ID, changed sequence and capture identity, and exports bounded catalog-ID execution states. This observes the existing owner; it neither adds GPU passes nor measures per-pixel attribution. Native integration verification pending. See `docs/markup.md`.
+
+## Sun shafts off screen (#477, 2026-12-12)
+
+`kShafts` starts each pixel's radial march at its own fraction of a step (interleaved gradient noise), so a long
+path towards a far off-screen source gives fine noise instead of discrete copies of a bright mask.
+`shaftsOffscreenFade` (PrismaData) scales shaft visibility: full within NDC 1.3, zero at NDC 5.2 for a sun in
+front of the camera but far to the side; |w| keeps it continuous, so top-down cameras with the sun above and
+behind keep full shafts. <!-- internal:start -->Handoff `docs/handoffs/prisma-stage-sun-shafts-offscreen.md`.<!-- internal:end -->

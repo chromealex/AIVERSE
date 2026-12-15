@@ -10,7 +10,7 @@
 #include "engine/view/VisibilityField.h"
 #include "engine/render/NativeMeshBatch.h"
 #include "engine/render/FramePublicationEpoch.h"
-#include "engine/render/CameraModelSnapshot.h"
+#include "engine/view/CameraModelSnapshot.h"
 #include "engine/render/CameraPostFxPool.h"
 #include "engine/render/CameraFrameRecorder.h"
 #include "engine/render/OwnerPrepareCommit.h"
@@ -47,20 +47,20 @@ extern "C" {
 #include "../engine/roads/RoadNet.h"   // agent-roads
 #include "engine/game/ScriptIeee.h"
 #include "engine/game/Tiles.h"
-#include "engine/game/Sphere.h"
+#include "engine/spatial/CubeSphere.h"
 #include <algorithm>
 
 
 // ---------------- Fixed ----------------
 TEST(fixed_basic_arithmetic) {
-    Fixed a = Fixed::fromInt(3), b = Fixed::fromRatio(1, 2);
-    CHECK((a + b) == Fixed::fromRatio(7, 2));
-    CHECK((a * b) == Fixed::fromRatio(3, 2));
-    CHECK((a / b) == Fixed::fromInt(6));
-    CHECK((-a * b) == Fixed::fromRatio(-3, 2));
-    CHECK((Fixed::fromInt(-7) / Fixed::fromInt(2)) == Fixed::fromRatio(-7, 2));
-    CHECK(Fixed::fromRatio(-7, 2).toInt() == -3);   // trunc toward zero
-    CHECK(Fixed::fromRatio(-7, 2).floorInt() == -4);
+    Real a = Real::fromInt(3), b = Real::fromRatio(1, 2);
+    CHECK((a + b) == Real::fromRatio(7, 2));
+    CHECK((a * b) == Real::fromRatio(3, 2));
+    CHECK((a / b) == Real::fromInt(6));
+    CHECK((-a * b) == Real::fromRatio(-3, 2));
+    CHECK((Real::fromInt(-7) / Real::fromInt(2)) == Real::fromRatio(-7, 2));
+    CHECK(Real::fromRatio(-7, 2).toInt() == -3);   // trunc toward zero
+    CHECK(Real::fromRatio(-7, 2).floorInt() == -4);
 }
 
 TEST(fixed_trig_turns) {
@@ -69,41 +69,65 @@ TEST(fixed_trig_turns) {
     for (int64_t r = -70000; r <= 140000; r += 37) {
         const double a = double(r) / 65536.0 * 6.283185307179586;
         const int es = int(std::llround(std::sin(a) * 65536.0)), ec = int(std::llround(std::cos(a) * 65536.0));
-        worst = std::max(worst, std::abs(int(fxSinTurns(Fixed::fromRaw(r)).raw) - es));
-        worst = std::max(worst, std::abs(int(fxCosTurns(Fixed::fromRaw(r)).raw) - ec));
+        worst = std::max(worst, std::abs(int(q16(fxSinTurns(fromQ16(r)))) - es));
+        worst = std::max(worst, std::abs(int(q16(fxCosTurns(fromQ16(r)))) - ec));
     }
     CHECK(worst <= 3);
-    CHECK(fxSinTurns(Fixed::fromRatio(1, 4)) == Fixed::fromInt(1));
-    CHECK(fxCosTurns(Fixed::fromRatio(1, 2)) == Fixed::fromInt(-1));
+    CHECK(fxSinTurns(Real::fromRatio(1, 4)) == Real::fromInt(1));
+    CHECK(fxCosTurns(Real::fromRatio(1, 2)) == Real::fromInt(-1));
     // atan2 in all quadrants and scales
     int worstA = 0;
     for (int i = 0; i < 360; i += 7)
         for (int64_t scale : {int64_t(3), int64_t(65536), int64_t(65536) * 900}) {
             const double a = i * 3.141592653589793 / 180.0;
-            const Fixed x = Fixed::fromRaw(std::llround(std::cos(a) * double(scale)));
-            const Fixed y = Fixed::fromRaw(std::llround(std::sin(a) * double(scale)));
-            if (x.raw == 0 && y.raw == 0) continue;
-            double expect = std::atan2(double(y.raw), double(x.raw)) / 6.283185307179586 * 65536.0;
-            const int got = int(fxAtan2Turns(y, x).raw);
+            const Real x = fromQ16(std::llround(std::cos(a) * double(scale)));
+            const Real y = fromQ16(std::llround(std::sin(a) * double(scale)));
+            if (x == Real{} && y == Real{}) continue;
+            double expect = std::atan2(double(q16(y)), double(q16(x))) / 6.283185307179586 * 65536.0;
+            const int got = int(q16(fxAtan2Turns(y, x)));
             int d = std::abs(got - int(std::llround(expect)));
             d = std::min(d, 65536 - d);
             if (scale > 3) worstA = std::max(worstA, d);
         }
     CHECK(worstA <= 3);
-    CHECK(fxAtan2Turns(Fixed{}, Fixed{}) == Fixed{});
-    CHECK(fxAtan2Turns(Fixed{}, Fixed::fromInt(-5)) == Fixed::fromRatio(1, 2));
-    CHECK(std::abs(int(fxAsinTurns(Fixed::fromInt(1)).raw) - 16384) <= 2);
-    CHECK(std::abs(int(fxAcosTurns(Fixed{}).raw) - 16384) <= 2);
-    const Vec3 n = fxNormalize(Vec3{Fixed::fromInt(3), Fixed{}, Fixed::fromInt(4)});
-    CHECK(std::abs(int(n.x.raw) - 39322) <= 2 && std::abs(int(n.z.raw) - 52429) <= 2);
+    CHECK(fxAtan2Turns(Real{}, Real{}) == Real{});
+    CHECK(fxAtan2Turns(Real{}, Real::fromInt(-5)) == Real::fromRatio(1, 2));
+    CHECK(std::abs(int(q16(fxAsinTurns(Real::fromInt(1)))) - 16384) <= 2);
+    CHECK(std::abs(int(q16(fxAcosTurns(Real{}))) - 16384) <= 2);
+    const Vec3 n = fxNormalize(Vec3{Real::fromInt(3), Real{}, Real::fromInt(4)});
+    CHECK(std::abs(int(q16(n.x)) - 39322) <= 2 && std::abs(int(q16(n.z)) - 52429) <= 2);
 }
 
 TEST(fixed_parse_is_float_free) {
     bool ok = false;
-    CHECK(Fixed::parse("1.5", &ok) == Fixed::fromRatio(3, 2) && ok);
-    CHECK(Fixed::parse("-0.25", &ok) == Fixed::fromRatio(-1, 4) && ok);
-    CHECK(Fixed::parse("42", &ok) == Fixed::fromInt(42) && ok);
-    Fixed::parse("1e5", &ok); CHECK(!ok);
+    CHECK(Real::parse("1.5", &ok) == Real::fromRatio(3, 2) && ok);
+    CHECK(Real::parse("-0.25", &ok) == Real::fromRatio(-1, 4) && ok);
+    CHECK(Real::parse("42", &ok) == Real::fromInt(42) && ok);
+    Real::parse("1e5", &ok); CHECK(!ok);
+}
+
+TEST(fixed_parse_range) {
+    // The integer part has 47 bits: the largest values still parse exactly.
+    bool ok = false;
+    CHECK(Fixed::parse("140737488355327", &ok).raw == (INT64_MAX >> 16) << 16 && ok);
+    CHECK(Fixed::parse("-140737488355327", &ok).raw == -((INT64_MAX >> 16) << 16) && ok);
+    CHECK(Fixed::parse("140737488355327.99999", &ok).raw == INT64_MAX && ok);
+    CHECK(Fixed::parse("0.0000001", &ok).raw == 0 && ok);
+    CHECK(Fixed::parse("1.99999999999", &ok).raw == 2 * Fixed::kOne && ok);
+    CHECK(Fixed::parse("-3.0000076", &ok).raw == -(3 * Fixed::kOne) && ok);
+    // Out of range: rejected (callers turn !ok into their own error), never wrapped.
+    for (const char* big : {"12345678901234567890", "140737488355328", "140737488355328.", "-140737488355328",
+                            "140737488355327.9999924", "99999999999999999999999999999.5"}) {
+        ok = true;
+        const Fixed f = Fixed::parse(big, &ok);
+        CHECK(!ok && (f.raw == INT64_MAX || f.raw == -INT64_MAX));
+    }
+    bool threw = false;
+    try { (void)Json::parse("[12345678901234567890]")[0].integer(); } catch (const JsonError&) { threw = true; }
+    CHECK(threw);
+    threw = false;
+    try { (void)Json::parse(R"({"": 140737488355328})")[""].fx(); } catch (const JsonError&) { threw = true; }
+    CHECK(threw == kDeterministicSimulation);   // the Q47.16 range limit exists only in the deterministic mode
 }
 
 TEST(fixed_sqrt) {
@@ -165,7 +189,7 @@ TEST(ecs_deferred_destroy_during_iteration) {
 TEST(json_parse) {
     Json j = Json::parse(R"({ // comment
         "a": 1.25, "b": [1, 2, 3], "c": {"d": "x\ny"}, "e": true, "f": null })");
-    CHECK(j.getFx("a") == Fixed::fromRatio(5, 4));
+    CHECK(j.getFx("a") == Real::fromRatio(5, 4));
     CHECK(j["b"].size() == 3 && j["b"][2].integer() == 3);
     CHECK(j["c"].getStr("d") == "x\ny");
     CHECK(j.getBool("e"));
@@ -176,13 +200,23 @@ TEST(json_parse) {
     CHECK(threw);
 }
 
+TEST(json_unicode_escape) {
+    CHECK(Json::parse(R"("Aé€€")").str() == "A\xC3\xA9\xE2\x82\xAC\xE2\x82\xAC");
+    // Every \u escape needs exactly four hex digits; anything else is a JsonError, never another exception.
+    for (const char* bad : {R"("\u;000)", R"("\u;000")", R"("\u1;00")", R"("\u 041")", R"("\u+041")", R"("\u0x41")", R"("\u12")"}) {
+        bool threw = false;
+        try { Json::parse(bad); } catch (const JsonError&) { threw = true; }
+        CHECK(threw);
+    }
+}
+
 // ---------------- Commands / replays ----------------
 TEST(command_serialization_roundtrip) {
     Command c;
     c.tick = 77; c.player = 3; c.flags = kCmdQueue; c.type = 9; c.seq = 12;
     c.units = {Entity{1, 2}, Entity{5, 0}};
     c.target = Entity{8, 1};
-    c.point = {Fixed::fromRatio(-3, 2), Fixed::fromInt(0), Fixed::fromInt(7)};
+    c.point = {Real::fromRatio(-3, 2), Real::fromInt(0), Real::fromInt(7)};
     c.param = -42;
     ByteWriter w; writeCommand(w, c);
     ByteReader r(w.buf.data(), w.buf.size());
@@ -196,12 +230,21 @@ TEST(command_serialization_roundtrip) {
 TEST(aiverse_rules_load) {
     game::Rules r = game::loadRules(Json::parseFile(kSkirmish + "/rules.json"));
     CHECK(r.findType("peasant") >= 0 && r.findType("townhall") >= 0);
-    CHECK(r.types[size_t(r.findType("archer"))].weapons[0].projectileSpeed > Fixed{});
+    CHECK(r.types[size_t(r.findType("archer"))].weapons[0].projectileSpeed > Real{});
     CHECK(r.damageMult(uint16_t(std::find(r.damageTypes.begin(), r.damageTypes.end(), "siege") - r.damageTypes.begin()),
-                       uint16_t(std::find(r.armorTypes.begin(), r.armorTypes.end(), "fortified") - r.armorTypes.begin())) == Fixed::parse("1.6"));
+                       uint16_t(std::find(r.armorTypes.begin(), r.armorTypes.end(), "fortified") - r.armorTypes.begin())) == Real::parse("1.6"));
     bool threw = false;
     try { game::loadRules(Json::parse(R"({"types":{"a":{"produces":["nope"]}}})")); } catch (const std::exception&) { threw = true; }
     CHECK(threw);
+    // module blocks: null is no block; anything else that is not an object (e.g. the JSON stored as a string) is an error
+    for (const char* block : {"encounters", "topDown", "arsenal", "careers", "commerce"}) {
+        game::loadRules(Json::parse(std::string(R"({"types": {"u": {"health": {"max": 10}}}, ")") + block + R"(": null})"));
+        for (const char* bad : {R"("{\"bosses\": {}}")", "false", "[]", "3"}) {
+            std::string what;
+            try { game::loadRules(Json::parse(std::string(R"({"types": {"u": {"health": {"max": 10}}}, ")") + block + "\": " + bad + "}")); } catch (const std::exception& e) { what = e.what(); }
+            CHECK(what == std::string(block) + ": expected an object");
+        }
+    }
 }
 
 TEST(aiverse_pathfinding_avoids_water) {
@@ -216,15 +259,75 @@ TEST(aiverse_pathfinding_avoids_water) {
     CHECK(usedGap);
 }
 
+// The map grid's path request queue (NAV PathRequestQueue): completions in priority order within the per-tick
+// budget, aging, repeats from the cache, and every completion equal to a direct findPath at that tick (also after
+// a block drops the cache). Flat small, flat HPA* (>= 256 cells wide) maps.
+TEST(map_path_requests) {
+    for (int big = 0; big < 2; ++big) {
+        game::MapGrid g;
+        const int W = big ? 260 : 64, H = big ? 120 : 48;
+        g.init(W, H);
+        uint32_t s = 77u + uint32_t(big);
+        auto rnd = [&](uint32_t n) { s = s * 1664525u + 1013904223u; return (s >> 8) % n; };
+        for (int k = 0; k < W * H / 40; ++k) g.flags[size_t(g.index(int(rnd(uint32_t(W))), int(rnd(uint32_t(H)))))] = game::kCellWater;
+        for (int x = 4; x < W - 4; ++x) if (x % 23) g.flags[size_t(g.index(x, H / 2))] = game::kCellWater;
+        const uint32_t budget = 150;
+        g.pathRequests().configure({budget, 4, 64, 2});
+        struct Q { Vec3 a, b; int32_t pr; bool soft; int clear; };
+        std::vector<Q> qs;
+        for (int k = 0; k < 30; ++k) {
+            const Vec3 a = g.cellCenter(int(rnd(uint32_t(W))), int(rnd(uint32_t(H)))), b = g.cellCenter(int(rnd(uint32_t(W))), int(rnd(uint32_t(H))));
+            qs.push_back({a, b, int32_t(rnd(3)), k % 9 == 4, k % 3});
+            if (k % 5 == 2) qs.push_back({a, b, int32_t(rnd(3)), false, k % 3});   // repeat of the same request
+        }
+        std::map<uint32_t, size_t> idOf;
+        for (size_t i = 0; i < qs.size(); ++i) idOf[g.requestPath(qs[i].a, qs[i].b, game::kLayerGround, qs[i].pr, 0, 40000, qs[i].clear, qs[i].soft)] = i;
+        size_t done = 0, cached = 0, blocked = 0, spread = 0, running = 0;
+        for (uint64_t tick = 1; done < qs.size() && tick < 5000; ++tick) {
+            if (tick == 4) { g.block(W / 2 - 3, H / 2 - 6, 6, 12, 1); ++blocked; }
+            const auto out = g.servePathRequests(tick);
+            for (const auto& [id, i] : idOf) running += g.pathRequests().status(id) == nav::PathRequestStatus::Running;
+            for (const auto& c : out) {
+                const auto& q = qs[idOf.at(c.id)];
+                std::vector<Vec3> want;
+                const bool found = g.findPath(q.a, q.b, game::kLayerGround, want, 40000, q.clear, q.soft);
+                CHECK(c.found == found && c.result == want);
+                cached += c.cached;
+                spread += c.work > budget && !q.soft;   // a search spread over several ticks
+                CHECK(!(c.cached && q.soft));
+                CHECK(g.pathRequests().status(c.id) == nav::PathRequestStatus::Unknown);
+            }
+            done += out.size();
+        }
+        CHECK(done == qs.size() && g.pathRequests().pending() == 0 && g.pathRequests().active() == 0);
+        CHECK(cached > 0 && blocked == 1 && spread > 0 && running > 0);
+        // priority order within a tick and aging across ticks (one search in flight, unlimited budget)
+        g.pathRequests().configure({1u << 30, 2, 0, 1});
+        const uint32_t lo = g.requestPath(qs[0].a, qs[0].b, game::kLayerGround, 0, 1000);
+        const uint32_t hi = g.requestPath(qs[1].a, qs[1].b, game::kLayerGround, 1, 1000);
+        auto first = g.servePathRequests(1000);
+        CHECK(first.size() == 2 && first[0].id == hi && first[1].id == lo);
+        const uint32_t young = g.requestPath(qs[2].a, qs[2].b, game::kLayerGround, 1, 1004);
+        const uint32_t old = g.requestPath(qs[3].a, qs[3].b, game::kLayerGround, 0, 1000);   // 0 + 4 / 2 = 2 > 1
+        auto second = g.servePathRequests(1004);
+        CHECK(second.size() == 2 && second[0].id == old && second[1].id == young);
+        // cancel a running search
+        g.pathRequests().configure({5, 2, 0, 1});
+        const uint32_t far = g.requestPath(g.cellCenter(1, 1), g.cellCenter(W - 2, H - 2), game::kLayerGround, 0, 2000);
+        g.servePathRequests(2000);
+        CHECK(g.pathRequests().status(far) == nav::PathRequestStatus::Running);
+        CHECK(g.pathRequests().cancel(far) && g.pathRequests().status(far) == nav::PathRequestStatus::Unknown);
+    }
+}
+
 TEST(aiverse_train_and_gather) {
     auto sim = makeSim(kSkirmish, "maps/valley.json", 1);
     World& w = sim->world();
-    auto& gs = mod(*sim).state(*sim);
     int gold = mod(*sim).rules().findResource("gold");
-    Fixed before = gs.players[1].stock[size_t(gold)];
+    Real before = sideEconomy(w, 1).stock[size_t(gold)];
     Entity hall = findType(*sim, "townhall", 1), worker = findType(*sim, "peasant", 1), mine;
     w.each<game::ResourceStock, Transform>([&](Entity e, game::ResourceStock&, Transform& t) {
-        if (!mine.valid() && mod(*sim).rules().types[w.get<game::Unit>(e).type].id == "goldmine" && t.pos.x < Fixed::fromInt(20)) mine = e;
+        if (!mine.valid() && mod(*sim).rules().types[w.get<game::Unit>(e).type].id == "goldmine" && t.pos.x < Real::fromInt(20)) mine = e;
     });
     Command g; g.player = 1; g.type = game::kCmdGather; g.units = {worker}; g.target = mine;
     sim->submit(g);
@@ -234,7 +337,7 @@ TEST(aiverse_train_and_gather) {
     int peasants = 0;
     w.each<game::Unit, Owner>([&](Entity, game::Unit& u, Owner& o) { if (o.player == 1 && mod(*sim).rules().types[u.type].id == "peasant") ++peasants; });
     CHECK(peasants == 6);
-    CHECK(gs.players[1].stock[size_t(gold)] > before - Fixed::fromInt(75)); // gathered more than the peasant cost
+    CHECK(sideEconomy(w, 1).stock[size_t(gold)] > before - Real::fromInt(75)); // gathered more than the peasant cost
 }
 
 TEST(construction_shared_grid_preview) {
@@ -243,11 +346,11 @@ TEST(construction_shared_grid_preview) {
     type.footprintH = 3;
     for (int i = -3; i <= 3; ++i) {
         for (int delta : {-1, 0, 1}) {
-            const auto edge = Fixed::fromInt(i);
-            const Vec3 cursor{edge + Fixed::fromRaw(Fixed::kOne / 2 + delta), {}, edge + Fixed::fromRaw(delta)};
+            const auto edge = Real::fromInt(i);
+            const Vec3 cursor{edge + fromQ16(kQ16One / 2 + delta), {}, edge + fromQ16(delta)};
             const auto snapped = game::GameCore::snapToFootprint(type, cursor);
-            CHECK(snapped.x == Fixed::fromInt(i + (delta >= 0)));
-            CHECK(snapped.z == edge + Fixed::fromRaw(delta < 0 ? -Fixed::kOne / 2 : Fixed::kOne / 2));
+            CHECK(snapped.x == Real::fromInt(i + (delta >= 0)));
+            CHECK(snapped.z == edge + fromQ16(delta < 0 ? -kQ16One / 2 : kQ16One / 2));
             int x, y;
             game::GameCore::footprintAt(type, snapped, x, y);
             CHECK(x == i - (delta < 0) && y == i - 1 - (delta < 0));
@@ -269,7 +372,7 @@ TEST(construction_shared_grid_preview) {
     CHECK(!grid.areaBuildable(0, 0, 260, 3));
     grid.slope.back() = 0;
     grid.fieldRes.back() = 0;
-    grid.fieldAmt.back() = Fixed::fromInt(1);
+    grid.fieldAmt.back() = Real::fromInt(1);
     CHECK(!grid.areaBuildable(0, 0, 260, 3));
 }
 
@@ -281,7 +384,7 @@ TEST(construction_demo_placement) {
         const auto index = uint16_t(core.rules().findType(id));
         const auto& type = core.rules().types.at(index);
         auto position = [&](int x, int z) {
-            return core.snapToFootprint(type, {Fixed::fromInt(x), {}, Fixed::fromInt(z)});
+            return core.snapToFootprint(type, {Real::fromInt(x), {}, Real::fromInt(z)});
         };
         CHECK(!core.canPlace(*sim, 1, index, position(6, 6)));
         CHECK(!core.canPlace(*sim, 1, index, position(16, 8)));
@@ -311,7 +414,7 @@ TEST(construction_recheck_after_preview) {
     const auto farm = uint16_t(core.rules().findType("farm"));
     const auto& type = core.rules().types[farm];
     const auto before = sim->checksum();
-    const auto centre = core.snapToFootprint(type, {Fixed::fromInt(16), {}, Fixed::fromInt(30)});
+    const auto centre = core.snapToFootprint(type, {Real::fromInt(16), {}, Real::fromInt(30)});
     CHECK(core.canPlace(*sim, 1, farm, centre));
     CHECK(before == sim->checksum());
     Command order;
@@ -339,7 +442,7 @@ TEST(aiverse_build_structure) {
     Entity worker = findType(*sim, "peasant", 1);
     Command c; c.player = 1; c.type = game::kCmdBuild; c.units = {worker};
     c.param = mod(*sim).rules().findType("farm");
-    c.point = {Fixed::fromInt(16), Fixed{}, Fixed::fromInt(30)};
+    c.point = {Real::fromInt(16), Real{}, Real::fromInt(30)};
     sim->submit(c);
     for (int i = 0; i < 20 * 40; ++i) sim->step();
     Entity farm = findType(*sim, "farm", 1);
@@ -368,7 +471,7 @@ TEST(aiverse_garrison_send_and_capture) {
     Entity home, target;
     w.each<game::Garrison, Owner, Transform>([&](Entity e, game::Garrison&, Owner& o, Transform& t) {
         if (o.player == 1) home = e;
-        if (o.player == 0 && t.pos.x < Fixed::fromInt(11) && t.pos.z > Fixed::fromInt(15)) target = e; // r_a, 8 defenders
+        if (o.player == 0 && t.pos.x < Real::fromInt(11) && t.pos.z > Real::fromInt(15)) target = e; // r_a, 8 defenders
     });
     w.get<game::Garrison>(home).count = 40;
     Command c; c.player = 1; c.type = game::kCmdSend; c.units = {home}; c.target = target; c.param = 50;
@@ -491,15 +594,15 @@ TEST(mech_field_harvest_and_regrow) {
     auto sim = makeSimJson(rules, flatMap(32, 16, R"(,"fields":[{"resource":"ore","center":[20,8],"radius":2,"amount":50}],
         "entities":[{"type":"refinery","owner":1,"pos":[6,8]},{"type":"harvester","owner":1,"pos":[9,8]},{"type":"refinery","owner":2,"pos":[28,2]}])"));
     auto& g = mod(*sim).state(*sim).grid;
-    Fixed fieldBefore{};
+    Real fieldBefore{};
     for (auto a : g.fieldAmt) fieldBefore += a;
-    Command c; c.player = 1; c.type = game::kCmdSmart; c.units = {findType(*sim, "harvester", 1)}; c.point = {Fixed::fromInt(20), Fixed{}, Fixed::fromInt(8)};
+    Command c; c.player = 1; c.type = game::kCmdSmart; c.units = {findType(*sim, "harvester", 1)}; c.point = {Real::fromInt(20), Real{}, Real::fromInt(8)};
     sim->submit(c);
     run(*sim, 40);
-    CHECK(stockOf(*sim, 1, "ore") >= Fixed::fromInt(40));        // at least one full load delivered
-    Fixed fieldAfter{};
+    CHECK(stockOf(*sim, 1, "ore") >= Real::fromInt(40));        // at least one full load delivered
+    Real fieldAfter{};
     for (auto a : g.fieldAmt) fieldAfter += a;
-    CHECK(fieldAfter < fieldBefore + Fixed::fromInt(200));        // harvested (regrowth is capped per cell)
+    CHECK(fieldAfter < fieldBefore + Real::fromInt(200));        // harvested (regrowth is capped per cell)
 }
 
 TEST(mech_power_deficit_slows_and_disables) {
@@ -512,11 +615,11 @@ TEST(mech_power_deficit_slows_and_disables) {
       }})";
     auto sim = makeSimJson(rules, flatMap(24, 12, R"(,"entities":[{"type":"plant","owner":1,"pos":[3,3]},{"type":"tower","owner":1,"pos":[8,3]},{"type":"tower","owner":1,"pos":[10,3]},{"type":"dummy","owner":2,"pos":[20,8]}])"));
     run(*sim, 1);
-    auto& eco = mod(*sim).state(*sim).players[1];
-    CHECK(eco.productionMult == Fixed::fromRatio(1, 2));
+    auto& eco = sideEconomy(sim->world(), 1);
+    CHECK(eco.productionMult == Real::fromRatio(1, 2));
     Entity tower = findType(*sim, "tower", 1);
     CHECK(sim->world().get<game::Unit>(tower).flags & game::kUnitDisabled);
-    CHECK(stockOf(*sim, 1, "power") == Fixed::fromInt(-6));       // provided - used
+    CHECK(stockOf(*sim, 1, "power") == Real::fromInt(-6));       // provided - used
 }
 
 TEST(mech_progressive_cost_stalls_without_income) {
@@ -529,14 +632,14 @@ TEST(mech_progressive_cost_stalls_without_income) {
       }})";
     auto sim = makeSimJson(rules, flatMap(24, 12, R"(,"entities":[{"type":"commander","owner":1,"pos":[4,6]},{"type":"commander","owner":2,"pos":[20,6]}])"));
     Command c; c.player = 1; c.type = game::kCmdBuild; c.units = {findType(*sim, "commander", 1)}; c.param = mod(*sim).rules().findType("lab");
-    c.point = {Fixed::fromInt(8), Fixed{}, Fixed::fromInt(6)};
+    c.point = {Real::fromInt(8), Real{}, Real::fromInt(6)};
     sim->submit(c);
     run(*sim, 30);
     Entity lab = findType(*sim, "lab", 1);
     CHECK(lab.valid());
     auto* con = sim->world().tryGet<game::Construction>(lab);
     CHECK(con != nullptr);                                         // stalled: only 10 of 100 metal available
-    CHECK(con && con->progress <= Fixed::fromRatio(11, 100) && con->progress >= Fixed::fromRatio(9, 100));
+    CHECK(con && con->progress <= Real::fromRatio(11, 100) && con->progress >= Real::fromRatio(9, 100));
 }
 
 TEST(mech_cliffs_need_ramps) {
@@ -556,11 +659,11 @@ TEST(mech_cliffs_need_ramps) {
     CHECK(!g.canStep(11, 2, 12, 2, game::kLayerGround));         // cliff edge
     CHECK(g.canStep(11, 10, 12, 10, game::kLayerGround));        // ramp
     Entity m = findType(*sim, "marine", 1);
-    Command c; c.player = 1; c.type = game::kCmdMove; c.units = {m}; c.point = {Fixed::fromInt(18), Fixed{}, Fixed::fromInt(2)};
+    Command c; c.player = 1; c.type = game::kCmdMove; c.units = {m}; c.point = {Real::fromInt(18), Real{}, Real::fromInt(2)};
     sim->submit(c);
     run(*sim, 20);
     Vec3 p = sim->world().get<Transform>(m).pos;
-    CHECK((p - Vec3{Fixed::fromInt(18), Fixed{}, Fixed::fromInt(2)}).xz().length() < Fixed::fromInt(2)); // arrived via the ramp
+    CHECK((p - Vec3{Real::fromInt(18), Real{}, Real::fromInt(2)}).xz().length() < Real::fromInt(2)); // arrived via the ramp
     CHECK(mod(*sim).levelAt(*sim, p) == 1);
 }
 
@@ -578,11 +681,11 @@ TEST(mech_sidebar_and_morph) {
     Command t; t.player = 1; t.type = game::kCmdTrain; t.units = {yard}; t.param = mod(*sim).rules().findType("barracks");
     sim->submit(t);
     Command b; b.player = 1; b.type = game::kCmdBuild; b.units = {findType(*sim, "drone", 1)}; b.param = mod(*sim).rules().findType("pool");
-    b.point = {Fixed::fromInt(10), Fixed{}, Fixed::fromInt(12)};
+    b.point = {Real::fromInt(10), Real{}, Real::fromInt(12)};
     sim->submit(b);
     run(*sim, 3);
     CHECK(sim->world().get<game::Production>(yard).ready == mod(*sim).rules().findType("barracks"));
-    Command pl; pl.player = 1; pl.type = game::kCmdPlace; pl.units = {yard}; pl.point = {Fixed::fromInt(10), Fixed{}, Fixed::fromInt(5)};
+    Command pl; pl.player = 1; pl.type = game::kCmdPlace; pl.units = {yard}; pl.point = {Real::fromInt(10), Real{}, Real::fromInt(5)};
     sim->submit(pl);
     run(*sim, 5);
     CHECK(countType(*sim, "barracks", 1) == 1);
@@ -610,7 +713,7 @@ TEST(mech_hero_levels_and_stun) {
     run(*sim, 10);
     CHECK(!sim->world().alive(grunt));
     CHECK(sim->world().get<game::Hero>(hero).level == 2);
-    CHECK(mod(*sim).stat(*sim, hero, game::Stat::MaxHp) == Fixed::fromInt(550));
+    CHECK(mod(*sim).stat(*sim, hero, game::Stat::MaxHp) == Real::fromInt(550));
 }
 
 static const char* kLaneRules = R"({
@@ -634,11 +737,11 @@ TEST(mech_lane_autobuild_waves_score) {
     sim->submit(c);
     run(*sim, 5);
     CHECK(countType(*sim, "barracks", 1) == 1);                  // placed automatically next to the core
-    CHECK(stockOf(*sim, 1, "crystal") < Fixed::fromInt(100));
+    CHECK(stockOf(*sim, 1, "crystal") < Real::fromInt(100));
     Entity br = findType(*sim, "barracks", 1);
     Vec3 bp = sim->world().get<Transform>(br).pos, cp = sim->world().get<Transform>(findType(*sim, "core", 1)).pos;
-    CHECK((bp - cp).xz().length() < Fixed::fromInt(8));
-    CHECK(bp.z > cp.z - Fixed::fromInt(1));                      // behind the core (away from the enemy)
+    CHECK((bp - cp).xz().length() < Real::fromInt(8));
+    CHECK(bp.z > cp.z - Real::fromInt(1));                      // behind the core (away from the enemy)
     run(*sim, 6);
     CHECK(countType(*sim, "trooper", 1) == 2);                   // first wave released at t=10s
     Command up; up.player = 1; up.type = game::kCmdUpgrade; up.units = {br}; up.param = mod(*sim).rules().findType("barracks2");
@@ -673,8 +776,8 @@ TEST(mech_triggers) {
       ]})";
     auto sim = makeSimJson(rules, flatMap(32, 12, R"(,"areas":{"relic":[26,4,4,4]},"entities":[{"type":"hq","owner":1,"pos":[2,2]},{"type":"scout","owner":1,"pos":[4,6]},{"type":"hq","owner":2,"pos":[29,10]}])"));
     run(*sim, 5.2);
-    CHECK(stockOf(*sim, 1, "gold") == Fixed::fromInt(10) && stockOf(*sim, 2, "gold") == Fixed::fromInt(10));
-    Command c; c.player = 1; c.type = game::kCmdMove; c.units = {findType(*sim, "scout", 1)}; c.point = {Fixed::fromInt(28), Fixed{}, Fixed::fromInt(6)};
+    CHECK(stockOf(*sim, 1, "gold") == Real::fromInt(10) && stockOf(*sim, 2, "gold") == Real::fromInt(10));
+    Command c; c.player = 1; c.type = game::kCmdMove; c.units = {findType(*sim, "scout", 1)}; c.point = {Real::fromInt(28), Real{}, Real::fromInt(6)};
     sim->submit(c);
     bool message = false;
     for (int i = 0; i < 20 * 15 && sim->result() == 0; ++i) {
@@ -696,11 +799,11 @@ TEST(mech_regions_claim) {
     auto sim = makeSimJson(rules, flatMap(24, 8, ",\"regions\":{\"rows\":[" + regions + "]},\"entities\":[{\"type\":\"hall\",\"owner\":1,\"pos\":[3,3]},{\"type\":\"hall\",\"owner\":2,\"pos\":[21,3]}]"));
     auto& gs = mod(*sim).state(*sim);
     CHECK(gs.regionCount == 3 && gs.regionOwner[0] == 1 && gs.regionOwner[2] == 2);
-    Command c; c.player = 1; c.type = game::kCmdClaim; c.point = {Fixed::fromInt(12), Fixed{}, Fixed::fromInt(4)};
+    Command c; c.player = 1; c.type = game::kCmdClaim; c.point = {Real::fromInt(12), Real{}, Real::fromInt(4)};
     sim->submit(c);
     run(*sim, 1);
     CHECK(gs.regionOwner[1] == 1);
-    CHECK(stockOf(*sim, 1, "food") == Fixed::fromInt(200));
+    CHECK(stockOf(*sim, 1, "food") == Real::fromInt(200));
     Command c2 = c; c2.player = 2; // no longer free
     sim->submit(c2);
     run(*sim, 1);
@@ -967,6 +1070,63 @@ TEST(pack_rejects_corruption) {
     auto p = openPackBytes(flip);
     std::string out;
     CHECK(p && !p->read("data.json", out));                         // zstd checksum catches it
+}
+
+// Sizes from the header and TOC are checked against what the zstd bytes can decode to before
+// anything is allocated (fuzzing found 1.5 GiB and 1 TiB allocations from 400-byte packs).
+TEST(pack_rejects_sizes_its_data_cannot_hold) {
+    using namespace aiverse::pack;
+    auto put64 = [](std::string& s, size_t at, uint64_t v) { for (int i = 0; i < 8; ++i) s[at + i] = char(uint8_t(v >> (8 * i))); };
+    auto get64 = [](const std::string& s, size_t at) { uint64_t v = 0; for (int i = 7; i >= 0; --i) v = v << 8 | uint8_t(s[at + i]); return v; };
+    std::string err;
+
+    // Header claims a 1.5 GiB raw TOC for a zstd TOC of a few hundred bytes.
+    PackWriter many;
+    for (int i = 0; i < 20; ++i) many.addData("units/unit" + std::to_string(i) + ".json", std::string(100, char('a' + i)));
+    std::string toc;
+    CHECK(many.writeToString(toc, WriteOptions{}));
+    CHECK(uint8_t(toc[8]) & kFlagTocZstd);
+    put64(toc, 32, 0x5e0000c7);
+    CHECK(!openPackBytes(toc, &err) && err == "corrupt TOC size");
+
+    // A zstd entry claims a 1 TiB raw size; the TOC hash is fixed up so only the size is wrong.
+    PackWriter one;
+    one.addData("data.json", std::string(20000, 'x'));
+    std::string entry;
+    CHECK(one.writeToString(entry, WriteOptions{}));
+    CHECK(!(uint8_t(entry[8]) & kFlagTocZstd));
+    const size_t tocOff = size_t(get64(entry, 16)), tocRaw = size_t(get64(entry, 32));
+    CHECK(uint8_t(entry[tocOff + 38]) == uint8_t(Codec::Zstd));
+    put64(entry, tocOff + 16, uint64_t(1) << 40);
+    put64(entry, 40, hashBytes(entry.data() + tocOff, tocRaw));
+    CHECK(!openPackBytes(entry, &err) && err == "corrupt entry size");
+
+    // Real data near zstd's best ratio still opens and reads.
+    PackWriter zeros;
+    const std::string big(size_t(16) << 20, '\0');
+    zeros.addData("zeros.bin", big);
+    std::string good;
+    CHECK(zeros.writeToString(good, WriteOptions{}));
+    auto p = openPackBytes(good, &err);
+    std::string out;
+    CHECK(p && p->find("zeros.bin")->codec == Codec::Zstd && p->read("zeros.bin", out, true) && out == big);
+}
+
+// A v2 chunk table offset near 2^64 must not wrap the bounds check. The TOC holds no entries,
+// 3 zero bytes and 255 valid chunk records, so a wrapped check that reads the chunk count from
+// the byte before the TOC buffer would accept the pack instead of failing.
+TEST(pack_v2_chunk_table_offset_cannot_wrap) {
+    using namespace aiverse::pack;
+    std::string toc(3, '\0');
+    for (int i = 0; i < 255; ++i) toc += std::string(8 + 32, '\0') + "\x01" + std::string(1, '\0') + "c";
+    std::string bytes = "RPAK" + std::string(kHeaderSize - 4, '\0');
+    auto put = [&](size_t at, uint64_t v, int n) { for (int i = 0; i < n; ++i) bytes[at + i] = char(uint8_t(v >> (8 * i))); };
+    put(4, kPackVersionSplit, 4);
+    put(16, kHeaderSize, 8); put(24, toc.size(), 8); put(32, toc.size(), 8); put(40, hashBytes(toc.data(), toc.size()), 8);
+    put(56, ~uint64_t(0), 8);                                       // chunk table offset 2^64 - 1
+    bytes += toc;
+    std::string err;
+    CHECK(!openPackBytes(bytes, &err) && err == "corrupt chunk table");
 }
 
 TEST(pack_paths_and_ignore_rules) {
@@ -1331,7 +1491,7 @@ TEST(build_button_checks_only_immediate_cost) {
         auto sim = makeSimJson(rules.dump(), flatMap(12, 12, ""));
         auto& core = mod(*sim);
         const int goldSlot = core.rules().findResource("gold");
-        core.state(*sim).players[1].stock[size_t(goldSlot)] = Fixed::fromInt(gold);
+        sideEconomy(sim->world(), 1).stock[size_t(goldSlot)] = Real::fromInt(gold);
         const auto before = sim->checksum();
         int missing = -1;
         CHECK(core.canAffordBuildStart(*sim, 1, core.rules().findType("tower"), &missing) == expected);
@@ -1536,6 +1696,43 @@ TEST(unpacker_manifests_are_validated) {
     tfs::remove_all(d, ec);
 }
 
+TEST(unpacker_extract_refuses_paths_outside_the_output) {
+    // A third-party .rpak is untrusted: an entry path with "..", a root or a drive must not be
+    // written outside the output folder, and extract must fail before it writes anything.
+    using namespace aiverse::pack;
+    tfs::path d = testDir("extract_traversal");
+    UnpackerRegistry reg;
+    const UnpackerInfo* u = reg.byName("rpak");
+    CHECK(u && u->builtin);
+    std::vector<std::pair<std::string, tfs::path>> cases = {
+        {"../escape1.txt", d / "escape1.txt"},
+        {"sub/../../escape2.txt", d / "escape2.txt"},
+    };
+#if defined(_WIN32)
+    cases.push_back({(d / "escape3.txt").string(), d / "escape3.txt"});   // drive-absolute replaces the base
+#endif
+    for (size_t i = 0; u && i < cases.size(); ++i) {
+        PackWriter w;
+        std::string err;
+        CHECK(w.addData("ok.txt", "ok", &err) && w.addData(cases[i].first, "evil", &err));
+        const tfs::path archive = d / ("evil" + std::to_string(i) + ".rpak");
+        CHECK(w.write(archive.string(), WriteOptions{}, nullptr, &err));
+        CHECK(!reg.extract(*u, archive.string(), (d / "out").string(), &err));
+        CHECK(err.find("unsafe entry path") != std::string::npos);
+        CHECK(!tfs::exists(cases[i].second));
+        CHECK(!tfs::exists(d / "out" / "ok.txt"));   // nothing written at all
+        std::error_code rec;
+        tfs::remove_all(d / "out", rec);
+    }
+    PackWriter w;
+    std::string err;
+    CHECK(w.addData("a/b..c.txt", "ok", &err) && w.write((d / "good.rpak").string(), WriteOptions{}, nullptr, &err));
+    CHECK(u && reg.extract(*u, (d / "good.rpak").string(), (d / "out").string(), &err));
+    CHECK(tfs::exists(d / "out" / "a" / "b..c.txt"));
+    std::error_code ec;
+    tfs::remove_all(d, ec);
+}
+
 TEST(unpacker_plugins_import_synthetic_archives) {
     using namespace aiverse::pack;
     if (!havePython()) { std::printf("  (python3 not found: plugin tests skipped)\n"); return; }
@@ -1695,9 +1892,9 @@ TEST(importer_dune2_rules_and_synthetic_scenario) {
     if (loaded) {
         CHECK(countType(*sim, "const_yard", 1) == 1 && countType(*sim, "windtrap", 2) == 1 && countType(*sim, "trike", 1) == 1);
         CHECK(countType(*sim, "wall", 2) == 1 && countType(*sim, "spice_bloom", 0) == 1);
-        Fixed spice{};
+        Real spice{};
         for (auto a : mod(*sim).state(*sim).grid.fieldAmt) spice += a;
-        CHECK(spice > Fixed{});                                       // Field= became a spice field
+        CHECK(spice > Real{});                                       // Field= became a spice field
         run(*sim, 20);
         CHECK(sim->result() == 0);                                   // Ordos still has units: no instant win
     }
@@ -1745,14 +1942,14 @@ TEST(mech_dungeon_dig_and_claim) {
     CHECK(g.dig[size_t(g.index(10, 6))] == 2 && !g.passable(10, 6, game::kLayerGround));   // gold vein, solid
     CHECK(g.territory[size_t(g.index(4, 6))] == 1 && g.territory[size_t(g.index(8, 6))] == 0); // start radius around the heart
     int before = m.territoryOf(*sim, 1);
-    Fixed gold = stockOf(*sim, 1, "gold");
+    Real gold = stockOf(*sim, 1, "gold");
     sim->submit(rectCmd(1, game::kCmdDig, 10, 5, 2, 3, 0));
     sim->submit(rectCmd(2, game::kCmdDig, 12, 5, 1, 1, 0));                                   // B's mark is not A's job
     run(*sim, 60);
     CHECK(g.dig[size_t(g.index(10, 6))] == 0 && g.passable(10, 6, game::kLayerGround));      // dug out
     CHECK(g.dig[size_t(g.index(11, 5))] == 0 && g.dig[size_t(g.index(11, 7))] == 0);
     CHECK(g.dig[size_t(g.index(12, 5))] != 0);                                                // only own marks
-    CHECK(stockOf(*sim, 1, "gold") == gold + Fixed::fromInt(150));                            // vein yield
+    CHECK(stockOf(*sim, 1, "gold") == gold + Real::fromInt(150));                            // vein yield
     CHECK(m.territoryOf(*sim, 1) > before + 10);                                              // claimed the pocket and the tunnel
     CHECK(g.territory[size_t(g.index(9, 6))] == 1 && g.territory[size_t(g.index(11, 6))] == 1);
     std::vector<Vec3> path;                                                                   // pathfinding sees the tunnel
@@ -1773,13 +1970,13 @@ TEST(mech_dungeon_rooms_portal_recruit) {
     Entity portal = findType(*sim, "portal", 1);
     CHECK(portal.valid());                                    // claimed when the imp claimed the floor next to it
     CHECK(countType(*sim, "goblin", 1) == 0);                 // no lair: nothing is attracted
-    Fixed gold = stockOf(*sim, 1, "gold");
+    Real gold = stockOf(*sim, 1, "gold");
     sim->submit(rectCmd(1, game::kCmdPaintRoom, 1, 3, 2, 2, m.rules().findRoom("lair")));
     sim->submit(rectCmd(1, game::kCmdPaintRoom, 15, 3, 2, 2, m.rules().findRoom("lair"))); // not own floor: ignored
     run(*sim, 0.5);
     CHECK(m.roomCellsOf(*sim, 1, m.rules().findRoom("lair")) == 4);
-    CHECK(stockOf(*sim, 1, "gold") == gold - Fixed::fromInt(40));
-    CHECK(gs.players[1].supplyCap == Fixed::fromInt(4));       // lair capacity per cell
+    CHECK(stockOf(*sim, 1, "gold") == gold - Real::fromInt(40));
+    CHECK(sideEconomy(sim->world(), 1).supplyCap == Real::fromInt(4));       // lair capacity per cell
     run(*sim, 12);
     int goblins = countType(*sim, "goblin", 1);
     CHECK(goblins >= 1 && goblins <= 4);                       // recruited up to the lair capacity
@@ -1792,23 +1989,22 @@ TEST(mech_dungeon_rooms_portal_recruit) {
 TEST(mech_dungeon_needs_work_and_leaving) {
     auto sim = makeSimJson(kDungeonRules, dungeonMap(R"(,{"type":"portal","owner":1,"pos":[8,9]},{"type":"goblin","owner":1,"pos":[6,4]})"));
     auto& m = mod(*sim);
-    auto& gs = m.state(*sim);
     sim->submit(rectCmd(1, game::kCmdPaintRoom, 1, 3, 2, 2, m.rules().findRoom("lair")));
     sim->submit(rectCmd(1, game::kCmdPaintRoom, 1, 7, 2, 2, m.rules().findRoom("hatchery")));
     sim->submit(rectCmd(1, game::kCmdPaintRoom, 5, 3, 2, 2, m.rules().findRoom("library")));
     run(*sim, 4);
-    CHECK(stockOf(*sim, 1, "research") > Fixed{});            // works in the library when idle
-    CHECK(stockOf(*sim, 1, "food") > Fixed{});                // hatchery produces food per cell
-    Fixed gold = stockOf(*sim, 1, "gold");
+    CHECK(stockOf(*sim, 1, "research") > Real{});            // works in the library when idle
+    CHECK(stockOf(*sim, 1, "food") > Real{});                // hatchery produces food per cell
+    Real gold = stockOf(*sim, 1, "gold");
     run(*sim, 6);
     Entity gob = findType(*sim, "goblin", 1);
     CHECK(gob.valid());
-    CHECK(stockOf(*sim, 1, "gold") <= gold - Fixed::fromInt(30)); // payday
+    CHECK(stockOf(*sim, 1, "gold") <= gold - Real::fromInt(30)); // payday
     auto& nd = sim->world().get<game::Needs>(gob);
-    CHECK(nd.hunger < Fixed::fromInt(1));                      // ate in the hatchery
-    CHECK(nd.happiness > Fixed::fromRatio(9, 10));
+    CHECK(nd.hunger < Real::fromInt(1));                      // ate in the hatchery
+    CHECK(nd.happiness > Real::fromRatio(9, 10));
     // unpaid wages make it unhappy; it walks out through the portal
-    gs.players[1].stock[size_t(m.rules().findResource("gold"))] = Fixed{};
+    game::sideEconomy(sim->world(), 1).stock[size_t(m.rules().findResource("gold"))] = Real{};
     bool left = false;
     for (int i = 0; i < 20 * 20 && !left; ++i) { sim->step(); for (auto& ev : sim->events()) if (ev.type == game::kEvCreatureLeft && ev.a == gob) left = true; }
     CHECK(left);
@@ -1819,47 +2015,46 @@ TEST(mech_dungeon_needs_work_and_leaving) {
 TEST(mech_dungeon_hand_slap_possess) {
     auto sim = makeSimJson(kDungeonRules, dungeonMap(R"(,{"type":"goblin","owner":1,"pos":[6,4]},{"type":"goblin","owner":2,"pos":[18,4]})"));
     auto& m = mod(*sim);
-    auto& gs = m.state(*sim);
     World& w = sim->world();
     Entity gob = findType(*sim, "goblin", 1), enemy = findType(*sim, "goblin", 2);
     run(*sim, 0.5);
     Command pick; pick.player = 1; pick.type = game::kCmdPickUp; pick.units = {gob, enemy};
     sim->submit(pick);
     run(*sim, 0.2);
-    CHECK(gs.hand[1].size() == 1 && (w.get<game::Unit>(gob).flags & game::kUnitInHand));
+    CHECK(game::sideOf<game::SideHand>(w, 1).units.size() == 1 && (w.get<game::Unit>(gob).flags & game::kUnitInHand));
     CHECK(!(w.get<game::Unit>(enemy).flags & game::kUnitInHand));
-    Command mv; mv.player = 1; mv.type = game::kCmdMove; mv.units = {gob}; mv.point = {Fixed::fromInt(2), Fixed{}, Fixed::fromInt(8)};
+    Command mv; mv.player = 1; mv.type = game::kCmdMove; mv.units = {gob}; mv.point = {Real::fromInt(2), Real{}, Real::fromInt(8)};
     sim->submit(mv);                                           // units in the hand ignore orders
     sim->submit(rectCmd(1, game::kCmdDrop, 16, 4, 1, 1, 0));    // not own floor: refused
     run(*sim, 0.5);
-    CHECK(gs.hand[1].size() == 1);
+    CHECK(game::sideOf<game::SideHand>(w, 1).units.size() == 1);
     sim->submit(rectCmd(1, game::kCmdDrop, 2, 8, 1, 1, 0));
     run(*sim, 0.2);
-    CHECK(gs.hand[1].empty() && !(w.get<game::Unit>(gob).flags & game::kUnitInHand));
-    CHECK((w.get<Transform>(gob).pos - Vec3{Fixed::fromRatio(5, 2), Fixed{}, Fixed::fromRatio(17, 2)}).xz().length() < Fixed::fromInt(1));
-    Fixed speed = m.stat(*sim, gob, game::Stat::Speed);
+    CHECK(game::sideOf<game::SideHand>(w, 1).units.empty() && !(w.get<game::Unit>(gob).flags & game::kUnitInHand));
+    CHECK((w.get<Transform>(gob).pos - Vec3{Real::fromRatio(5, 2), Real{}, Real::fromRatio(17, 2)}).xz().length() < Real::fromInt(1));
+    Real speed = m.stat(*sim, gob, game::Stat::Speed);
     Command slap; slap.player = 1; slap.type = game::kCmdSlap; slap.units = {gob};
     sim->submit(slap);
     run(*sim, 0.2);
-    CHECK(w.get<game::Unit>(gob).hp == Fixed::fromInt(95));
+    CHECK(w.get<game::Unit>(gob).hp == Real::fromInt(95));
     CHECK(m.stat(*sim, gob, game::Stat::Speed) > speed);
-    CHECK(w.get<game::Needs>(gob).happiness < Fixed::fromInt(1));
+    CHECK(w.get<game::Needs>(gob).happiness < Real::fromInt(1));
     // possession: direct steering, AI-style orders ignored
     Command pos; pos.player = 1; pos.type = game::kCmdPossess; pos.units = {gob};
     sim->submit(pos);
     run(*sim, 0.2);
-    CHECK(gs.possessed[1] == gob && (w.get<game::Unit>(gob).flags & game::kUnitPossessed));
-    Fixed x0 = w.get<Transform>(gob).pos.x;
+    CHECK(game::sideOf<game::SidePossessed>(w, 1).unit == gob && (w.get<game::Unit>(gob).flags & game::kUnitPossessed));
+    Real x0 = w.get<Transform>(gob).pos.x;
     for (int i = 0; i < 20; ++i) {
-        Command d; d.player = 1; d.type = game::kCmdDirect; d.point = {Fixed::fromInt(1), Fixed{}, Fixed{}};
+        Command d; d.player = 1; d.type = game::kCmdDirect; d.point = {Real::fromInt(1), Real{}, Real{}};
         sim->submit(d);
         sim->step();
     }
-    CHECK(w.get<Transform>(gob).pos.x > x0 + Fixed::fromInt(2));
+    CHECK(w.get<Transform>(gob).pos.x > x0 + Real::fromInt(2));
     Command rel; rel.player = 1; rel.type = game::kCmdPossess;
     sim->submit(rel);
     run(*sim, 0.2);
-    CHECK(!gs.possessed[1].valid() && !(w.get<game::Unit>(gob).flags & game::kUnitPossessed));
+    CHECK(!game::sideOf<game::SidePossessed>(w, 1).unit.valid() && !(w.get<game::Unit>(gob).flags & game::kUnitPossessed));
 }
 
 TEST(campaign_guard_needs_awareness_before_targeting_and_capture) {
@@ -1932,6 +2127,32 @@ TEST(campaign_fight_wounds_survive_retreat_and_save) {
     CHECK(w.get<game::CampaignFight>(fighter).penaltyMilli > 0);
 }
 
+// Numeric mode (docs/numeric-mode.md): save version 15 records the mode after the tick rate. A deterministic build
+// writes its usual <= 14 layout (unchanged bytes) and refuses a float save before reading its body.
+TEST(save_numeric_mode_header) {
+    auto sim = makeSimJson(std::string(kDungeonRules), dungeonMap(""));
+    run(*sim, 0.2);
+    const std::string save = sim->serialize();
+    CHECK(save.size() > 20);
+    auto u32At = [&](size_t at) { uint32_t v = 0; for (int i = 0; i < 4; ++i) v |= uint32_t(uint8_t(save[at + i])) << (8 * i); return v; };
+    if (kDeterministicSimulation) CHECK(u32At(4) <= 14);
+    auto tagged = [&](uint8_t mode) {
+        std::string s = save;
+        if (u32At(4) < 15) { s[4] = 15; s[5] = s[6] = s[7] = 0; s.insert(s.begin() + 20, char(mode)); }
+        else s[20] = char(mode);
+        return s;
+    };
+    // The body of a v15 save carries every newer field, so only the header checks are exercised on a rewritten
+    // older save: an unknown mode byte is not a save, a float tag is refused before the body is read.
+    std::string err;
+    CHECK(!sim->deserialize(tagged(7), &err) && err == "not a save state");
+    if (kDeterministicSimulation) {
+        CHECK(!sim->deserialize(tagged(uint8_t(NumericMode::Float)), &err));
+        CHECK(err.find("float-mode build") != std::string::npos);
+    }
+    CHECK(sim->deserialize(save, &err));
+}
+
 // ------------------------------------------------------------------ territory war (State.io style)
 
 static const char* kTerritoryRules = R"({
@@ -1962,7 +2183,7 @@ TEST(mech_territory_front_line_and_contested_cells) {
     auto& m = mod(*sim);
     auto& g = m.state(*sim).grid;
     CHECK(m.territoryOf(*sim, 1) == 64 && m.territoryOf(*sim, 2) == 32 && m.state(*sim).territoryTotal == 192);
-    Command mv; mv.player = 1; mv.type = game::kCmdMove; mv.units = {findType(*sim, "soldier", 1)}; mv.point = {Fixed::fromRatio(23, 2), Fixed{}, Fixed::fromRatio(7, 2)};
+    Command mv; mv.player = 1; mv.type = game::kCmdMove; mv.units = {findType(*sim, "soldier", 1)}; mv.point = {Real::fromRatio(23, 2), Real{}, Real::fromRatio(7, 2)};
     sim->submit(mv);
     run(*sim, 8);
     CHECK(g.territory[size_t(g.index(8, 4))] == 1 && g.territory[size_t(g.index(10, 4))] == 1 && g.territory[size_t(g.index(11, 3))] == 1);
@@ -1994,17 +2215,16 @@ TEST(mech_player_abilities_and_tech_levels) {
         R"({"type":"town","owner":1,"pos":[3,4]},{"type":"town","owner":2,"pos":[21,4]},{"type":"soldier","owner":2,"pos":[12,4]},{"type":"soldier","owner":2,"pos":[12.5,5]},{"type":"barracks","owner":1,"pos":[6,4]})",
         "AAAAAAAAAAAABBBBBBBBBBBB"));
     auto& m = mod(*sim);
-    auto& gs = m.state(*sim);
-    gs.players[1].stock[0] = Fixed::fromInt(300);
-    Command a; a.player = 1; a.type = game::kCmdPlayerAbility; a.param = 0; a.point = {Fixed::fromInt(12), Fixed{}, Fixed::fromRatio(9, 2)};
+    sideEconomy(sim->world(), 1).stock[0] = Real::fromInt(300);
+    Command a; a.player = 1; a.type = game::kCmdPlayerAbility; a.param = 0; a.point = {Real::fromInt(12), Real{}, Real::fromRatio(9, 2)};
     CHECK(m.canUsePlayerAbility(*sim, 1, 0));
     sim->submit(a);
     run(*sim, 0.2);
     CHECK(countType(*sim, "soldier", 2) == 0);
-    CHECK(gs.playerAbilities[1][0].charges == 0 && !m.canUsePlayerAbility(*sim, 1, 0));
-    Fixed money = stockOf(*sim, 1, "money");
+    CHECK(game::sideOf<game::SideAbilities>(sim->world(), 1).list[0].charges == 0 && !m.canUsePlayerAbility(*sim, 1, 0));
+    Real money = stockOf(*sim, 1, "money");
     run(*sim, 3.5);
-    CHECK(gs.playerAbilities[1][0].charges == 1 && stockOf(*sim, 1, "money") == money - Fixed::fromInt(20)); // rearmed for a cost
+    CHECK(game::sideOf<game::SideAbilities>(sim->world(), 1).list[0].charges == 1 && stockOf(*sim, 1, "money") == money - Real::fromInt(20)); // rearmed for a cost
     // repeatable tech: 3 levels, cost 10, 20, 30, effects compound
     Entity br = findType(*sim, "barracks", 1);
     int drill = m.rules().findTech("drill");
@@ -2013,10 +2233,10 @@ TEST(mech_player_abilities_and_tech_levels) {
         sim->submit(r);
         run(*sim, 1);
     }
-    CHECK(gs.players[1].researched[size_t(drill)] == 3);
-    CHECK(stockOf(*sim, 1, "money") == money - Fixed::fromInt(20 + 60));
+    CHECK(sideEconomy(sim->world(), 1).researched[size_t(drill)] == 3);
+    CHECK(stockOf(*sim, 1, "money") == money - Real::fromInt(20 + 60));
     Entity sol = findType(*sim, "soldier", 1);
-    CHECK(sol.valid() && m.stat(*sim, sol, game::Stat::Damage) == Fixed::parse("3.375"));
+    CHECK(sol.valid() && m.stat(*sim, sol, game::Stat::Damage) == Real::parse("3.375"));
 }
 
 // ------------------------------------------------------------------ settlers economy (Knights and Merchants style)
@@ -2052,25 +2272,25 @@ TEST(mech_settlers_chain_carriers_roads) {
         {"type":"serf","owner":1,"pos":[6,9]},{"type":"serf","owner":1,"pos":[7,9]},{"type":"store","owner":2,"pos":[29,2]}])"));
     auto& m = mod(*sim);
     World& w = sim->world();
-    CHECK(stockOf(*sim, 1, "planks") == Fixed::fromInt(10));           // starting goods are in the storehouse
-    CHECK(w.get<game::Inventory>(findType(*sim, "store", 1)).have[size_t(m.rules().findResource("planks"))] == Fixed::fromInt(10));
+    CHECK(stockOf(*sim, 1, "planks") == Real::fromInt(10));           // starting goods are in the storehouse
+    CHECK(w.get<game::Inventory>(findType(*sim, "store", 1)).have[size_t(m.rules().findResource("planks"))] == Real::fromInt(10));
     Entity wc = findType(*sim, "woodcutter", 1), saw = findType(*sim, "sawmill", 1), store = findType(*sim, "store", 1);
     sim->submit(connectCmd(*sim, {wc}));                                 // the sawmill stays off the road network
     run(*sim, 20);
     CHECK(m.roadConnected(*sim, wc, store) && !m.roadConnected(*sim, saw, store));
-    CHECK(stockOf(*sim, 1, "stone") < Fixed::fromInt(20));               // roads cost stone
-    CHECK(stockOf(*sim, 1, "wood") >= Fixed::fromInt(2));                 // wood hauled to the store
-    CHECK(w.get<game::Inventory>(saw).have[size_t(m.rules().findResource("wood"))] == Fixed{}); // unconnected: no deliveries
+    CHECK(stockOf(*sim, 1, "stone") < Real::fromInt(20));               // roads cost stone
+    CHECK(stockOf(*sim, 1, "wood") >= Real::fromInt(2));                 // wood hauled to the store
+    CHECK(w.get<game::Inventory>(saw).have[size_t(m.rules().findResource("wood"))] == Real{}); // unconnected: no deliveries
     sim->submit(connectCmd(*sim, {saw}));
-    Fixed planks = stockOf(*sim, 1, "planks");
+    Real planks = stockOf(*sim, 1, "planks");
     run(*sim, 30);
     CHECK(m.roadConnected(*sim, saw, store));
     CHECK(stockOf(*sim, 1, "planks") > planks);                          // wood -> planks -> store
     int trees = countType(*sim, "tree", 0);
     CHECK(trees == 2);
-    Fixed left{};
+    Real left{};
     w.each<game::ResourceStock>([&](Entity, game::ResourceStock& rs) { left += rs.amount; });
-    CHECK(left < Fixed::fromInt(100));                                    // raw producer depletes the trees
+    CHECK(left < Real::fromInt(100));                                    // raw producer depletes the trees
 }
 
 TEST(mech_settlers_construction_materials_and_recruits) {
@@ -2081,19 +2301,19 @@ TEST(mech_settlers_construction_materials_and_recruits) {
     auto& m = mod(*sim);
     World& w = sim->world();
     Command b; b.player = 1; b.type = game::kCmdBuild; b.units = {findType(*sim, "builder", 1)}; b.param = m.rules().findType("woodcutter");
-    b.point = {Fixed::fromInt(12), Fixed{}, Fixed::fromInt(7)};
+    b.point = {Real::fromInt(12), Real{}, Real::fromInt(7)};
     sim->submit(b);
     run(*sim, 2);
     Entity site = findType(*sim, "woodcutter", 1);
     CHECK(site.valid() && w.has<game::Construction>(site));
-    CHECK(stockOf(*sim, 1, "gold") == Fixed::fromInt(90));               // coins paid at once, planks delivered
-    CHECK(stockOf(*sim, 1, "planks") == Fixed::fromInt(10));
+    CHECK(stockOf(*sim, 1, "gold") == Real::fromInt(90));               // coins paid at once, planks delivered
+    CHECK(stockOf(*sim, 1, "planks") == Real::fromInt(10));
     run(*sim, 3);
     CHECK(w.has<game::Construction>(site));                              // no road yet: nothing delivered, no progress past 0
     sim->submit(connectCmd(*sim, {site}));
     run(*sim, 25);
     CHECK(countType(*sim, "woodcutter", 1) == 1);                         // built once the planks arrived
-    CHECK(stockOf(*sim, 1, "planks") == Fixed::fromInt(8));
+    CHECK(stockOf(*sim, 1, "planks") == Real::fromInt(8));
     // soldiers are made from a recruit plus a sword
     Entity br = findType(*sim, "barracks", 1);
     Command t; t.player = 1; t.type = game::kCmdTrain; t.units = {br}; t.param = m.rules().findType("soldier");
@@ -2101,15 +2321,15 @@ TEST(mech_settlers_construction_materials_and_recruits) {
     sim->submit(t);                                                      // second one: no recruit left
     run(*sim, 2);
     CHECK(countType(*sim, "soldier", 1) == 1 && countType(*sim, "recruit", 1) == 0);
-    CHECK(stockOf(*sim, 1, "sword") == Fixed::fromInt(1));
+    CHECK(stockOf(*sim, 1, "sword") == Real::fromInt(1));
     // food: no food in the store -> the soldier starves
     Entity sol = findType(*sim, "soldier", 1);
     run(*sim, 5);
-    CHECK(w.get<game::Unit>(sol).hp < Fixed::fromInt(100));
-    m.addResource(*sim, 1, uint16_t(m.rules().findResource("food")), Fixed::fromInt(5));
-    CHECK(stockOf(*sim, 1, "food") == Fixed::fromInt(5));
+    CHECK(w.get<game::Unit>(sol).hp < Real::fromInt(100));
+    m.addResource(*sim, 1, uint16_t(m.rules().findResource("food")), Real::fromInt(5));
+    CHECK(stockOf(*sim, 1, "food") == Real::fromInt(5));
     run(*sim, 4);
-    CHECK(stockOf(*sim, 1, "food") < Fixed::fromInt(5));                  // ate at the inn
+    CHECK(stockOf(*sim, 1, "food") < Real::fromInt(5));                  // ate at the inn
 }
 
 // ------------------------------------------------------------------ Mushroom Wars 2 lanes
@@ -2138,7 +2358,7 @@ TEST(mech_lanes_generated_and_followed) {
     Entity a, b;
     w.each<game::Garrison, Owner, Transform>([&](Entity e, game::Garrison&, Owner& o, Transform& t) {
         if (o.player == 1) a = e;
-        if (o.player == 0 && t.pos.x > Fixed::fromInt(20)) b = e;
+        if (o.player == 0 && t.pos.x > Real::fromInt(20)) b = e;
     });
     auto lanes = m.lanesBetween(*sim, a, b);
     CHECK(lanes.size() == 4 && gs.lanes[size_t(lanes[0])].offset == 0);
@@ -2149,7 +2369,7 @@ TEST(mech_lanes_generated_and_followed) {
             int cx = gs.grid.cellX(p.x), cy = gs.grid.cellY(p.z);
             if (cx >= 15 && cx <= 16 && cy >= 4 && cy <= 11) clear = false;  // never through the rock
         }
-        if (L.offset != 0 && (L.points[L.points.size() / 2] - gs.lanes[size_t(lanes[0])].points[gs.lanes[size_t(lanes[0])].points.size() / 2]).xz().length() > Fixed::fromRatio(3, 10)) apart = true;
+        if (L.offset != 0 && (L.points[L.points.size() / 2] - gs.lanes[size_t(lanes[0])].points[gs.lanes[size_t(lanes[0])].points.size() / 2]).xz().length() > Real::fromRatio(3, 10)) apart = true;
     }
     CHECK(clear && apart);
     Command c; c.player = 1; c.type = game::kCmdSend; c.units = {a}; c.target = b; c.param = 50;
@@ -2204,13 +2424,13 @@ TEST(mech_rvo_corridor_pass_through_idle_units) {
     auto play = [&]() {
         auto sim = makeSimJson(rules, map);
         Entity mover;
-        sim->world().each<game::Unit, Owner, Transform>([&](Entity e, game::Unit&, Owner& o, Transform& t) { if (o.player == 1 && t.pos.x < Fixed::fromInt(5)) mover = e; });
-        Command c; c.player = 1; c.type = game::kCmdMove; c.units = {mover}; c.point = {Fixed::fromRatio(35, 2), Fixed{}, Fixed::fromRatio(5, 2)};
+        sim->world().each<game::Unit, Owner, Transform>([&](Entity e, game::Unit&, Owner& o, Transform& t) { if (o.player == 1 && t.pos.x < Real::fromInt(5)) mover = e; });
+        Command c; c.player = 1; c.type = game::kCmdMove; c.units = {mover}; c.point = {Real::fromRatio(35, 2), Real{}, Real::fromRatio(5, 2)};
         sim->submit(c);
         uint32_t arrived = 0;
         for (int i = 0; i < 20 * 15 && !arrived; ++i) {
             sim->step();
-            if ((sim->world().get<Transform>(mover).pos - c.point).xz().length() < Fixed::fromRatio(6, 10)) arrived = sim->tick();
+            if ((sim->world().get<Transform>(mover).pos - c.point).xz().length() < Real::fromRatio(6, 10)) arrived = sim->tick();
         }
         return std::pair{arrived, sim->checksum()};
     };

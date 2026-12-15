@@ -12,7 +12,9 @@
     "engine/render/Renderer3DReflect.cpp",
     "apps/renderbench/Bench.h",
     "tests/render/reflection_probes_gpu.cpp",
-    "docs/agent-handoffs/mac-acceptance-dec05-round1.md"
+    "docs/agent-handoffs/mac-acceptance-dec05-round1.md",
+    "apps/renderbench/main.cpp",
+    "docs/agent-handoffs/mac-acceptance-dec05-round2.md"
   ],
   "traits": {
     "editable": false,
@@ -23,7 +25,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Round 2 fixes (feature/mac-acceptance-r2-dec05): Renderer3D prepares the NEREID dual fresh-reflection pipeline (and the asynchronous Metal HDR variant) once a tagged water surface has been reflected, instead of at the first transition frame, which fell back on Metal (round 1: \"required dual frame fell back at 4\"); renderbench dual validation holds the last warm-up frame (<= 600) until that pipeline is warm and reports nereidDualWarmHoldFrames; reflection_probes_gpu reports and fails from its shutdown callback because the macOS run loop never returns to main (round 1 exited 0 without a verdict); rt_subsurface_check.py accepts a JSON field object. Syntax-checked here (clang -fsyntax-only on Renderer3D.cpp, Renderer3DReflect.cpp, reflection_probes_gpu.cpp); Metal run pending (job 67).",
+      "note": "Round 2 fixes (feature/mac-acceptance-r2-dec05): Renderer3D prepares the NEREID dual fresh-reflection pipeline (and the asynchronous Metal HDR variant) once a tagged water surface has been reflected, instead of at the first transition frame, which fell back on Metal (round 1: \"required dual frame fell back at 4\"); renderbench dual validation holds the last warm-up frame (<= 600) until that pipeline is warm and reports nereidDualWarmHoldFrames; reflection_probes_gpu reports and fails from its shutdown callback because the macOS run loop never returns to main (round 1 exited 0 without a verdict); rt_subsurface_check.py accepts a JSON field object. Syntax-checked here (clang -fsyntax-only on Renderer3D.cpp, Renderer3DReflect.cpp, reflection_probes_gpu.cpp); Metal run pending (job 67). Round 3 (feature/mac-acceptance-r3-dec06): renderbench collects retired renderer programs and targets at the frame boundary (apps/renderbench/main.cpp), like the client, Studio and editor hosts; job 67 showed every up-transition dual frame falling back while retired reflection pairs piled up.",
       "evidence": [
         "docs/agent-handoffs/mac-acceptance-dec05-round1.md"
       ]
@@ -109,7 +111,8 @@
       "note": "Stage handoffs.",
       "evidence": [
         "docs/agent-handoffs/mac-acceptance-dec05-initial.md",
-        "docs/agent-handoffs/mac-acceptance-dec05-round1.md"
+        "docs/agent-handoffs/mac-acceptance-dec05-round1.md",
+        "docs/agent-handoffs/mac-acceptance-dec05-round2.md"
       ]
     },
     "documentation": {

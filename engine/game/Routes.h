@@ -1,7 +1,9 @@
 // Runtime state of authored routes, row groups and the multiscreen view (Routes.cpp; data in RoutesData.h).
 #pragma once
 #include <cstdint>
+#include <array>
 #include <map>
+#include <memory>
 #include <vector>
 #include "../core/ECS.h"
 #include "RoutesData.h"
@@ -15,7 +17,7 @@ struct SendGroup {
     Entity from = kNullEntity, to = kNullEntity;
     uint8_t owner = 0;
     int need = 0, spawned = 0;
-    Fixed rowDist{};
+    Real rowDist{};
     bool flying = false;
     uint8_t payer = 0;                      // 0: owner; else the garrison's owner pays (hypnotised send captured by the caster)
 };
@@ -24,26 +26,26 @@ struct SendGroup {
 // random diagonal offset, and the end fade the offset and the view use.
 struct RouteWalk {
     Vec3 base{};
-    Fixed jitter{};
-    Fixed alpha = Fixed::fromInt(1);
+    Real jitter{};
+    Real alpha = Real::fromInt(1);
 };
 
 // Query for units walking routes / lanes.
 struct WalkerQuery {
     Vec3 pos{};
-    Fixed range{};                           // x radius
-    Fixed aspect = Fixed::fromInt(1);        // z radius = range x aspect (isometric maps: 0.5)
+    Real range{};                           // x radius
+    Real aspect = Real::fromInt(1);        // z radius = range x aspect (isometric maps: 0.5)
     uint8_t owner = 0;                       // walkers hostile to this player are returned
-    Fixed minFromEnds{};                     // skip walkers closer than this to either route end
+    Real minFromEnds{};                     // skip walkers closer than this to either route end
     Vec3 facing{};                           // with sectorCos > -1: only walkers inside the forward sector
-    Fixed sectorCos = Fixed::fromInt(-1);    // cos of the half angle (30 deg sector: cos 15 deg = 0.9659); -1 = all around
+    Real sectorCos = Real::fromInt(-1);    // cos of the half angle (30 deg sector: cos 15 deg = 0.9659); -1 = all around
 };
 
 struct RouteState {
     bool active = false;                    // map routes / screen or rules lanes.groups: then saved and hashed
     std::vector<Entity> ends;               // 2 per route: current from / to garrison (re-resolved at the route ends)
     std::vector<int32_t> laneRoute;         // per GameState::lanes entry: the route it was built from
-    std::vector<Fixed> laneScale;           // per lane: its length / length of line 0 (rows stay abreast)
+    std::vector<Real> laneScale;           // per lane: its length / length of line 0 (rows stay abreast)
     std::vector<uint8_t> laneFlying;        // per lane: 1 = a flying route
     std::vector<uint8_t> routeOpen;         // per route: no blocker alive and both ends present
     std::map<uint64_t, RouteWalk> walks;    // entity (packed) -> walker on a route
@@ -51,5 +53,22 @@ struct RouteState {
     uint32_t signature = 0;                 // ends / blockers the lanes were built for
     Vec3 screenCenter{};                    // current screen center
 };
+
+// Authored routes and the multiscreen view of a match, read-only after setup (map "routes" / "screen"). The world
+// resource RoutesConfig holds it only when the map has routes or a screen; routesData(w) gives an empty one otherwise.
+struct RoutesData {
+    std::vector<RouteDef> defs;                                  // map "routes"
+    std::vector<std::vector<std::vector<Vec2>>> lines;          // per route: its sub-splines (buildRouteLines)
+    std::vector<Vec3> anchors;                                   // 2 per route: the end positions (first / last control point)
+    std::vector<std::vector<Entity>> blockers;                   // per route: entities that close it while alive
+    std::vector<std::vector<std::pair<Entity, std::array<Real, 21>>>> coverage;   // per route: tower -> covered length per range step
+    ScreenDef screen;                                            // map "screen"
+};
+struct RoutesConfig { std::shared_ptr<const RoutesData> data; };
+inline const RoutesData& routesData(const World& w) {
+    static const RoutesData kNone;
+    const RoutesConfig* c = w.resourceConst<RoutesConfig>();
+    return c && c->data ? *c->data : kNone;
+}
 
 } // namespace aiverse::game

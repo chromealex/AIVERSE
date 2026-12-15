@@ -44,6 +44,8 @@
 #include "engine/render/EnvironmentIblGpu.h"
 #include "engine/render/ExrTexture.h"
 #include "apps/studio-native/StudioLightingPreview.h"
+#include "engine/render/SunShadowCascadeSettings.h"
+#include "engine/render/SunShadowRigidPose.h"
 #include "engine/render/GiModelGeometry.h"
 #include "apps/editor/SceneRenderable.h"
 #include "apps/studio-native/StudioVisualPicking.h"
@@ -536,7 +538,7 @@ bake::CapturedBake StudioScene::collectLightBake(const editor::MapDoc& doc,const
         const int type = rules.findType(doc.data.entities[size_t(index)].type);
         if (type >= 0) {
             const auto& unit = rules.types[size_t(type)];
-            if ((!unit.structure && unit.speed > Fixed{}) || (unit.layer & game::kLayerAir)) continue;
+            if ((!unit.structure && unit.speed > Real{}) || (unit.layer & game::kLayerAir)) continue;
         }
         const auto& model = *instance.model;
         bake::CapturedBake::Draw draw;
@@ -905,9 +907,10 @@ void StudioScene::syncSceneBake(const std::string& project,const std::string& ma
     }
 }
 std::unique_ptr<render::Model> StudioScene::loadContentModel(const std::string& projectPath,const std::string& asset) {
-    if(asset.rfind("content/",0)!=0 || asset.size()>512 || projectPath.empty())return nullptr;
-    auto read=[&projectPath](const std::string& name,std::string& out){
-        return name.rfind("content/",0)==0&&readPreviewAsset(projectPath,name,out);
+    const bool typeMesh=asset.starts_with("models/");
+    if((!asset.starts_with("content/")&&!typeMesh) || asset.size()>512 || projectPath.empty())return nullptr;
+    auto read=[&projectPath,typeMesh](const std::string& name,std::string& out){
+        return (name.starts_with("content/")||(typeMesh&&name.starts_with("models/")))&&readPreviewAsset(projectPath,name,out);
     };
     try {
         auto model=render::loadModel(asset,read);
@@ -2462,8 +2465,8 @@ bool StudioScene::planetBrushPoint(double x,double y,double w,double h,const edi
     const int index=doc.data.findBody(body);
     if(index<0 || dot(hit,hit)<1e-8f)return false;
     const auto unit=normalize(hit);
-    game::CubeSphere cube(planetPreview_->faceSize);
-    int face;Fixed a,b;
+    spatial::CubeSphere cube(planetPreview_->faceSize);
+    int face;Real a,b;
     cube.faceFromDir({StudioPlanetPreview::fixed(unit.x),StudioPlanetPreview::fixed(unit.y),StudioPlanetPreview::fixed(unit.z)},face,a,b);
     elevation=StudioPlanetPreview::height(doc.data.bodies[size_t(index)],face,float(a.toDouble()),float(b.toDouble()),baseTerrainView_);
     return true;
@@ -3308,7 +3311,7 @@ Json StudioScene::focusCoordinates(float x,float y,float z,float distance,const 
         const float side=float(planetPreview_->faceSize);
         const auto a=StudioPlanetPreview::fixed(std::clamp(x,0.f,side));
         const auto b=StudioPlanetPreview::fixed(std::clamp(z,0.f,side));
-        game::CubeSphere cube(planetPreview_->faceSize);
+        spatial::CubeSphere cube(planetPreview_->faceSize);
         const auto up=normalize(StudioPlanetPreview::f3(cube.dirFromFace(face,a,b)));
         // The mesh is radial. Casting from its center excludes intersections
         // with the back hemisphere, even when the cell lies on a triangle edge.
@@ -3393,7 +3396,7 @@ Json StudioScene::pickCaveGlobe(float x,float y,float width,float height,const e
     if(!hit)return out;
     out.set("hit",Json::fromBool(true));out.set("body",Json::string(globeBody_));
     out.set("face",Json::number(int64_t(hit->face)));
-    out.set("aQ16",Json::number(hit->a.raw));out.set("bQ16",Json::number(hit->b.raw));
+    out.set("aQ16",Json::number(q16(hit->a)));out.set("bQ16",Json::number(q16(hit->b)));
     out.set("regionId",Json::string(hit->regionId));
     out.set("mapRevisionText",Json::string(std::to_string(doc.revision)));
     return out;
@@ -3426,7 +3429,8 @@ void StudioScene::renderCaveGlobe(int width,int height,const editor::MapDoc& doc
     camera_.target={0,0,0};camera_.distance=std::clamp(camera_.distance,12.f,100.f);
     tween_.active=false;
     beginMapOutput(width,height);StudioFrameScope scope{*device_};
-    renderer_.beginScene(viewCamera(),width,height);
+    const auto view=viewCamera();
+    renderer_.beginScene(view,width,height);
     renderer_.clearDynamicGiOverlay();
     renderer_.lighting=render::Lighting{};
     renderer_.lighting.sunIntensity=1.2f;renderer_.lighting.skyColor={.44f,.53f,.68f};
@@ -3440,7 +3444,7 @@ void StudioScene::renderCaveGlobe(int width,int height,const editor::MapDoc& doc
     gfx::PassDesc pass;pass.clearColor[0]=.025f;pass.clearColor[1]=.035f;pass.clearColor[2]=.06f;pass.clearColor[3]=1.f;
     setMapOutput(pass);
     renderer_.render(pass,&antialiasing_);renderer_.resolvePostFx();
-    readMapOutput();
+    readMapOutput(view);
     globeReady_=globe_.has_value()&&globeMesh_.vb.valid()&&globeMesh_.ib.valid();
     ++framesDrawn_;
 }
@@ -3641,7 +3645,7 @@ std::optional<float3> StudioScene::natureGroundPoint(float x,float y,float width
     if(!std::isfinite(t))return {};
     return origin+direction*t;
 }
-static void drawFieldOutline(Renderer3D& renderer,Vec3 center,Fixed radius,physis::DebugColor c) {
+static void drawFieldOutline(Renderer3D& renderer,Vec3 center,Real radius,physis::DebugColor c) {
     const float r=float(radius.toDouble()), y=float(center.y.toDouble());
     const auto point=[&](int i){
         const float angle=float(i%48)*6.28318530718f/48.f;
@@ -3722,8 +3726,8 @@ Json StudioScene::drawNature(int width,int height,StudioNaturePreview& state,con
         drawHeatmapTiles(renderer_,state.overlay.tiles,state.overlay.alpha);
         overlayTiles=int(state.overlay.tiles.size());
         if (state.overlay.drawVolumes) {
-            editor::eachPhysisOverlayVolume(source,view.display.tick(),[&](Vec3 center,Fixed radius,physis::DebugColor c){
-                if (overlayVolumes>=32 || radius<=Fixed{}) return;
+            editor::eachPhysisOverlayVolume(source,view.display.tick(),[&](Vec3 center,Real radius,physis::DebugColor c){
+                if (overlayVolumes>=32 || radius<=Real{}) return;
                 drawFieldOutline(renderer_,center,radius,c);
                 ++overlayVolumes;
             });
@@ -3740,7 +3744,7 @@ Json StudioScene::drawNature(int width,int height,StudioNaturePreview& state,con
     stats.set("overlayTiles",Json::number(int64_t(overlayTiles)));
     const auto& forestTiles = view.forest.tiles();
     const auto toPoint = [](const auto& v) {
-        const auto metres = [](float f) { return Fixed::fromRatio(std::llround(f * 100.), 100); };
+        const auto metres = [](float f) { return Real::fromRatio(std::llround(f * 100.), 100); };
         return aiverse::Vec3{metres(v.x), metres(v.y), metres(v.z)};
     };
     const auto start = toPoint(renderer_.cameraPos());
@@ -3893,6 +3897,41 @@ void StudioScene::frameSpectraDock(int framebufferWidth,int framebufferHeight) {
     while(fxFrameProvenance_->size()>64)fxFrameProvenance_->pop_front();
     // StudioFrameScope closes the native pass and frame on owner thread.
 }
+void StudioScene::requestMapCapture(const StudioSceneDocument& document,editor::SceneScreenshotOptions options,gfx::Device::CaptureFn callback) {
+    if(!callback)return;
+    auto ticket=mapCaptureSlot_.acquire();
+    if(!ticket){callback(0,0,{});return;}
+    mapCapture_=MapCapture{document,std::move(options),
+        [ticket,callback=std::move(callback)](int w,int h,std::vector<std::uint8_t> rgba) mutable {
+            StudioCaptureSlot::Complete complete{ticket};
+            callback(w,h,std::move(rgba));
+        },ticket,{}};
+}
+void StudioScene::cancelMapCapture() {
+    // Only an unsubmitted request can release immediately. An accepted
+    // readback retains its own lease until the native callback completes.
+    if(mapCapture_) {
+        StudioCaptureSlot::Complete complete{mapCapture_->ticket};
+        mapCapture_.reset();
+    }
+}
+bool StudioScene::requestMarkupMapCapture(const StudioSceneDocument& document,int w,int h,
+                                         std::shared_ptr<SceneMarkupReadback> result) {
+    if(!result||!document.epoch||w<2||h<2||!StudioMarkupFrame::validKey(
+        {document.epoch,1,std::uint32_t(w),std::uint32_t(h)})||mapCaptureSlot_.busy())return false;
+    editor::SceneScreenshotOptions options;
+    options.width=w;options.height=h;options.clean=false;
+    requestMapCapture(document,options,[result](int width,int height,std::vector<std::uint8_t> rgba){
+        result->finish(width,height,std::move(rgba));
+    });
+    if(!mapCapture_)return false;
+    mapCapture_->markup=std::move(result);
+    lastFrameSignature_=0;settleFrames_=30;
+    return true;
+}
+void StudioScene::cancelMarkupMapCapture(const std::shared_ptr<SceneMarkupReadback>& result) {
+    if(mapCapture_&&mapCapture_->markup==result)cancelMapCapture();
+}
 void StudioScene::renderMapOutput(const StudioSceneDocument& document,int width,int height,const std::function<void(int,int)>& draw) {
     if(!mapCapture_ || mapCapture_->document!=document){draw(width,height);return;}
     auto request=std::move(*mapCapture_);
@@ -3943,11 +3982,34 @@ void StudioScene::beginMapOutput(int width,int height) {
 void StudioScene::setMapOutput(gfx::PassDesc& pass) const {
     if(captureOutput_){pass.colorTarget=captureColor_;pass.depthTarget=captureDepth_;}
 }
-void StudioScene::readMapOutput() {
+#if !defined(NDEBUG)
+void StudioScene::tagMarkupModel(render::ModelDraw& draw,const std::string& id,const editor::MapDoc& doc) {
+    if(!captureOutput_||!captureOutput_->markup)return;
+    draw.markupAuthoredToken=captureOutput_->markupRoster.token(id,
+        [&](const std::string& uid){return doc.findEntity(uid)>=0;});
+}
+void StudioScene::armMarkupAuthoredCapture() {
+    if(captureOutput_&&captureOutput_->markup&&!captureOutput_->markupRoster.empty())
+        renderer_.requestMarkupAuthoredCapture(captureOutput_->document.epoch,captureWidth_,captureHeight_);
+}
+#endif
+void StudioScene::readMapOutput(const render::Camera& submittedCamera) {
     if(!captureOutput_)return;
     device_->endPass();
+    if(captureOutput_->markup) {
+        const auto eye=submittedCamera.eye(),target=submittedCamera.target;
+        const SceneMarkupCamera camera{{eye.x,eye.y,eye.z},{target.x,target.y,target.z},
+            submittedCamera.fovY,submittedCamera.zNear,submittedCamera.zFar,submittedCamera.ortho};
+        std::shared_ptr<markup::OpaqueMetadataReadback> ownership;
+#if !defined(NDEBUG)
+        if(!captureOutput_->markupRoster.empty())ownership=renderer_.takeMarkupOpaqueCapture();
+#endif
+        if(!captureOutput_->markup->begin(captureOutput_->document,device_->frameSerial(),
+                                          captureWidth_,captureHeight_,camera,
+                                          std::move(captureOutput_->markupRoster),std::move(ownership)))return;
+    }
     if(device_->captureTexture(captureColor_,captureOutput_->callback)){
-        if(strictPreviewAssets_)previewCaptureCamera_=viewCamera();
+        if(strictPreviewAssets_)previewCaptureCamera_=submittedCamera;
         captureOutput_->callback={};
     }
 }
@@ -3981,6 +4043,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     static const StudioFacialPreviewBinding kNoFacialBinding{};
     const StudioFacialPreviewBinding& facialBinding=facialBindingIn?*facialBindingIn:kNoFacialBinding;
     const std::string& projectRoot=projectPath;
+    sunVsmPreviewStatus_.clear();
     renderer_.setBakedLighting(nullptr);
     // Project changes invalidate runtime particle buffers and preview input
     // so a previous project's effect can never render in the new Scene.
@@ -4587,6 +4650,22 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     const auto& activeLights=activeLights_;
     const auto& day=weatherEnvironment_?weatherDay_:day_;
     const Json& lightingSource=doc.data.extra["lighting"];
+    SunVsmSettings sunVsm;
+    try{sunVsm=parseSunVsmSettings(lightingSource);}
+    catch(const std::exception&){sunVsmPreviewStatus_="invalid settings; conventional";}
+    // The clean capture already suppresses editor overlays. Reuse its
+    // existing PBR document representation only for an explicitly opted-in
+    // finite static map; do not silently substitute imported assets.
+    const bool sunPreviewGeometry=sunVsm.enabled()&&cleanMapOutput()&&!useLighting&&
+        !map.worldSpace&&!map.planet()&&!planetaryChart&&!sparseTerrain&&!caveAuthored&&
+        !bakedScene&&showTerrain&&!modelsPending_&&hidden_.empty()&&
+        drag_.id.empty()&&map.roads.empty()&&!(staticScenery_&&staticScenery_->loaded)&&
+        !cavernsPreview_.visible()&&mapWater_.configuredSurfaces()==0&&
+        nereid_.configuredSurfaces()==0;
+    if(sunVsmPreviewGeometry_!=sunPreviewGeometry){
+        sunVsmPreviewGeometry_=sunPreviewGeometry;
+        lightingRevision_=std::numeric_limits<uint64_t>::max();
+    }
     Lighting environment=weatherEnvironment_.value_or(studioMapEnvironment(doc,day));
     const bool lightingForced=lightingRevision_==std::numeric_limits<uint64_t>::max();
     const bool lightingDue=lightingForced || continuousRedraw_ || now-lastDocChange_>=std::chrono::milliseconds(200) ||
@@ -4600,8 +4679,9 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             releaseModel(*device_,*lightingModel_);lightingModel_.reset();
         }
         lightingRevision_=doc.revision;
+        ++localShadowWorldEpoch_; // independent of undo/reopen document revision
         lightingStatus_="Preview geometry · GI: off · Direct: standard";
-        if(!planetaryChart&&(useLighting || fpsProject)) {
+        if(!planetaryChart&&(useLighting || fpsProject || sunPreviewGeometry)) {
             std::set<std::string> modelIds;
             for(const auto& instance:modelInstances_)modelIds.insert(instance.id);
             lightingModel_=studioLightingPreview(doc,fpsProject,levelHeight,modelIds,
@@ -4767,7 +4847,57 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     if(!planetaryChart&&(!lightingRuntime_.direct || !lightingRuntime_.direct->enabled))
         for(const auto& light:activeLights)renderer_.lights.add(light);
     lightingRuntime_.update(*device_,renderer_,view.target);
+    // Only the single shared preview model is certified here. Imported
+    // instances, drag previews, alternate terrain and FX remain on rays.
+    if(lightingRuntime_.direct&&lightingRuntime_.direct->localShadowRequested()){
+        const bool complete=aoCoverage&&legacyLightingGeometry&&lightingModel_&&
+            modelInstances_.empty()&&drag_.id.empty()&&mapWater_.configuredSurfaces()==0&&
+            nereid_.configuredSurfaces()==0&&!spectraPreview_->active()&&!spectraSources_.animated();
+        SunVsmWorldBounds envelope;
+        SunVsmEnvelopeBuilder proof;
+        const bool bounded=complete&&proof.append({lightingModel_->boundsMin,lightingModel_->boundsMax})&&proof.finish(envelope);
+        lightingRuntime_.requestLocalShadows(renderer_,envelope,localShadowWorldEpoch_,bounded);
+    }
     if(lightingRuntime_.indirect || lightingRuntime_.direct)lightingStatus_=lightingRuntime_.status();
+
+    // Only the exact clean PBR preview draw is admitted. No shadow owner
+    // is inferred from authoring intent, camera visibility or a GI mesh.
+    bool sunVsmSubmitted=false;
+    std::optional<Renderer3D::ScopedModelRenderPolicyOverride> sunVsmPolicy;
+    if(sunVsm.enabled()){
+        sunVsmPreviewStatus_="uncertified preview; conventional";
+        const bool complete=sunPreviewGeometry&&aoCoverage&&lightingModel_&&
+            !mapSelectionOutline()&&!spectraPreview_->active()&&!spectraSources_.animated()&&
+            !spectraSources_.hasVolumes()&&!spectraSources_.hasVolumetricDepth()&&
+            !lightingRuntime_.direct&&!lightingRuntime_.indirect&&
+            renderer_.windRigDebugView()==render::wind::WindDebugView::Off;
+        SunVsmWorldBounds envelope,part;
+        SunVsmEnvelopeBuilder proof;
+        // Every imported instance must use its actual ordinary rigid draw.
+        // Overrides and graph presentation remain outside this narrow route.
+        bool bounded=complete&&localShadowWorldEpoch_&&modelInstances_.size()<=4096&&
+            sunVsmOpaqueRigidPreviewBounds(*lightingModel_,part)&&proof.append(part);
+        if(bounded)for(const auto& instance:modelInstances_){
+            if(!instance.model||instanceMaterials_.count(instance.id)||
+               instanceTeams_.count(instance.id)||
+               (graphPresentation_&&graphPresentation_->materials(*instance.model,instance.id,nullptr))||
+               !sunVsmOpaqueRigidPreviewBounds(*instance.model,instance.world,part)||!proof.append(part)){
+                bounded=false;break;
+            }
+        }
+        if(bounded&&proof.finish(envelope)){
+            if(renderer_.shadowQuality()==ShadowQuality::High&&device_->supportsPersistentDepthAtlas()&&
+               (device_->info().backend==gfx::Backend::Metal||device_->info().backend==gfx::Backend::Vulkan)){
+                auto policy=renderer_.modelRenderPolicyOverrides();
+                policy.multiDraw=policy.gpuAuthored=policy.lod=false;
+                sunVsmPolicy.emplace(renderer_,policy);
+                sunVsmSubmitted=renderer_.setSunVsmSourceBounds(envelope.lo,envelope.hi)&&
+                    renderer_.requestSunVsmLighting(localShadowWorldEpoch_,0,sunVsm.split(),sunVsm.pageJobs);
+                sunVsmPreviewStatus_=sunVsmSubmitted?"requested":"renderer refused; conventional";
+                if(!sunVsmSubmitted)sunVsmPolicy.reset();
+            }else sunVsmPreviewStatus_="unsupported device or quality; conventional";
+        }
+    }
 
     if(staticScenery_ && staticScenery_->loaded && !cavernsPreview_.isolate() && !planetaryChart)
     {
@@ -4789,7 +4919,9 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     const float h = float(std::max(map.h, 1));
     if(lightingModel_&&!cavernsPreview_.isolate()) {
         // Shared lit preview geometry (terrain + document proxies) owned by the lighting runtime.
-        ModelDraw draw;draw.model=lightingModel_.get();renderer_.drawModel(draw);
+        ModelDraw draw;draw.model=lightingModel_.get();
+        draw.sunVsmStaticCaster=sunVsmSubmitted;
+        renderer_.drawModel(draw);
     }
     if(showTerrain&&!cavernsPreview_.isolate()){
     if(lightingModel_) {
@@ -4851,6 +4983,25 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     selectedId_=selectedId;
     selectedPivotValid_=false;
     selectedBoxValid_=false;
+    // Collaborative session: each participant's camera as a small frustum looking at its target.
+    if(!cleanMapOutput())for(const auto& m:collabMarks_){
+        if(!m.hasCamera)continue;
+        const uint32_t c=rgba(m.rgb[0],m.rgb[1],m.rgb[2],235);
+        const float3 eye{m.eye[0],m.eye[1],m.eye[2]},at{m.target[0],m.target[1],m.target[2]};
+        const float3 d=at-eye;const float len=std::sqrt(dot(d,d));
+        if(!(len>1e-3f))continue;
+        const float3 f=d*(1.0f/len);
+        float3 r=cross(f,float3{0,1,0});const float rl=std::sqrt(dot(r,r));
+        r=rl>1e-4f?r*(1.0f/rl):float3{1,0,0};
+        const float3 u=cross(r,f);
+        const float s=std::clamp(len*0.06f,0.25f,3.0f);
+        const float3 base=eye+f*(s*1.6f);
+        const float3 q[4]={base+(r+u*0.6f)*s,base+(r*-1.0f+u*0.6f)*s,base+(r*-1.0f-u*0.6f)*s,base+(r-u*0.6f)*s};
+        for(int i=0;i<4;++i){renderer_.line(eye,q[i],c);renderer_.line(q[i],q[(i+1)%4],c);}
+        renderer_.line(base,at,rgba(m.rgb[0],m.rgb[1],m.rgb[2],110));
+        const float t=s*0.5f;
+        renderer_.line(at-float3{t,0,0},at+float3{t,0,0},c);renderer_.line(at-float3{0,0,t},at+float3{0,0,t},c);
+    }
     if(!planetaryChart)for(auto& cached:proxyDraws_) {
         const auto& entity=proxies[cached.proxy];
         if(hidden_.count(entity.id))continue;
@@ -4866,22 +5017,36 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 for(int i=0;i<8;++i)if(!(i&axis))
                     renderer_.line(corners[i],corners[i|axis],rgba(72,195,213));
         }
+        // Collaborative session: objects other participants have selected, boxed in their colours
+        // (slightly inflated per participant so two people on one object both show).
+        if(!collabMarks_.empty() && !cleanMapOutput()){
+            float grow=0.02f;
+            for(const auto& m:collabMarks_){
+                if(std::find(m.selection.begin(),m.selection.end(),entity.id)==m.selection.end())continue;
+                const float3 pad{grow,grow,grow};grow+=0.04f;
+                const auto lo=entity.boundsMin-pad,hi=entity.boundsMax+pad;
+                float3 corners[8];
+                for(int i=0;i<8;++i)corners[i]=preview.transformPoint({i&1?hi.x:lo.x,i&2?hi.y:lo.y,i&4?hi.z:lo.z});
+                const uint32_t c=rgba(m.rgb[0],m.rgb[1],m.rgb[2],240);
+                for(int axis:{1,2,4})for(int i=0;i<8;++i)if(!(i&axis))renderer_.line(corners[i],corners[i|axis],c);
+            }
+        }
         if(entity.id==selectedId) {
             selectedOrientedCollider_=entity.orientedCollider;
             selectedPivot_=(entity.light||entity.orientedCollider)?entity.center:float3{entity.center.x,entity.boundsMin.y,entity.center.z};
             selectedPivotValid_=true;selectedIsLight_=entity.light;
             selectedAxesValid_=false;
         }
-        if(cached.water || cached.hasModel)continue;
-        // Authored entities use their full Transform (3D rotation, per-axis scale).
-        mat4 world=cached.world;
-        const mat4& frame=cached.frame;
-        if(entity.id==selectedId && !entity.light) {
+        // The proxy and loaded mesh share the document frame. Resolve the
+        // handles before skipping proxies that already have a rendered model.
+        if(entity.id==selectedId && !entity.light && !cached.water) {
+            const mat4& frame=cached.frame;
             for(int a=0;a<3;++a){const float3 axis=frame.transformDir({a==0?1.f:0.f,a==1?1.f:0.f,a==2?1.f:0.f});
                 const float l=std::sqrt(dot(axis,axis));selectedAxes_[a]=l>1e-6f?axis*(1.0f/l):float3{a==0?1.f:0.f,a==1?1.f:0.f,a==2?1.f:0.f};}
             selectedAxesValid_=true;
         }
-        world=preview*world;
+        if(cached.water || cached.hasModel)continue;
+        mat4 world=preview*cached.world;
         if(entity.id==selectedId && !entity.light) captureSelectedBox(world,{-.5f,-.5f,-.5f},{.5f,.5f,.5f});
         // Mesh Renderer with a built-in primitive: sphere, or an assigned material,
         // draws a PBR primitive Model; plain default cubes keep the cheap proxy path.
@@ -4889,6 +5054,9 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             render::ModelDraw draw;draw.model=cached.primitive;draw.world=world;draw.materials=&cached.materials;
             if(mapSelectionOutline() && (entity.id==selectedId||selection_.count(entity.id)))draw.outline={.25f,.62f,1.0f,.035f};
             else if(!cleanMapOutput() && entity.id==hover_)draw.outline={.62f,.8f,1.0f,.02f};
+#if !defined(NDEBUG)
+            tagMarkupModel(draw,entity.id,doc);
+#endif
             renderer_.drawModel(draw);
             continue;
         }
@@ -4921,12 +5089,21 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
             draw.materials=&custom->second.materials;
         if(graphPresentation_&&instance.model)draw.materials=graphPresentation_->materials(*instance.model,instance.id,draw.materials);
         if(auto team=instanceTeams_.find(instance.id);team!=instanceTeams_.end())draw.team=team->second;
+        if(sunVsmSubmitted){
+            SunVsmWorldBounds actual;
+            if(draw.materials||!draw.model||!sunVsmOpaqueRigidPreviewBounds(*draw.model,draw.world,actual))
+                renderer_.rejectSunVsmCasterSource();
+            else draw.sunVsmStaticCaster=true;
+        }
         if(mapSelectionOutline() && instance.id!=selectedId && selection_.count(instance.id))draw.outline={.25f,.62f,1.0f,.035f};
         else if(!cleanMapOutput() && instance.id!=selectedId && instance.id==hover_)draw.outline={.62f,.8f,1.0f,.02f};
         if(instance.id==selectedId) {
             if(!cleanMapOutput())draw.outline={.25f,.62f,1.0f,.035f};
             if(instance.model)captureSelectedBox(draw.world,instance.model->boundsMin,instance.model->boundsMax);
         }
+#if !defined(NDEBUG)
+        tagMarkupModel(draw,instance.id,doc);
+#endif
         renderer_.drawModel(draw);
         // Skeleton debug view: parts as lines (depth colour, mask brightness),
         // displaced by the same reference math as the GPU.
@@ -5242,13 +5419,20 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     const auto* previousReport = post_.effectReport(post_.viewId());
     const auto previousSequence = previousReport ? previousReport->sequence : 0;
     setMapOutput(pass);
+#if !defined(NDEBUG)
+    armMarkupAuthoredCapture();
+#endif
     renderer_.render(pass,useLighting?lightingRuntime_.pipeline(post_):static_cast<PostProcess*>(&post_));
+    if(sunVsmSubmitted){
+        const auto& stats=renderer_.sunVsmLightingStats();
+        sunVsmPreviewStatus_=stats.admitted?"binding ready":"pending or fallback";
+    }
     // Renderer3D keeps the HDR scene pass open; GPU/CPU FX draw here,
     // before PRISMA resolves it and before the frame/pass are retired.
     if(spectraPreview_->active())spectraPreview_->draw(&renderer_);
     spectraSources_.draw(&renderer_);
     renderer_.resolvePrisma();
-    readMapOutput();
+    readMapOutput(view);
     const auto* report = post_.effectReport(post_.viewId());
     if (report && report->sequence != previousSequence) {
         prismaReportProject_ = projectPath;
@@ -5256,7 +5440,8 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
     } else prismaReportProject_.clear();
     spectraSources_.finish();
     lightingRuntime_.finishHybridAo(renderer_);
-    if(lightingRuntime_.hybridAo.requested())lightingStatus_=lightingRuntime_.status();
+    if(lightingRuntime_.hybridAo.requested()||
+       (lightingRuntime_.direct&&lightingRuntime_.direct->localShadowRequested()))lightingStatus_=lightingRuntime_.status();
     lightingRuntime_.presented();
 
     if(lodDiagnostics_&&++diagnosticFrames_%120==0){
@@ -5696,10 +5881,10 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
                     const int face=int(at.getInt("face",-1));
                     const auto x=at["x"].fx(),y=at["y"].fx();
                     const int n=planetPreview_->faceSize;
-                    if(face>=0&&face<6&&x>=Fixed{}&&y>=Fixed{}&&x<=Fixed::fromInt(n)&&y<=Fixed::fromInt(n)){
-                        game::CubeSphere cube(n);const auto dir=cube.dirFromFace(face,x,y);
-                        int canonical;Fixed ca,cb;cube.faceFromDir(dir,canonical,ca,cb);
-                        Vec3 east,south;game::CubeSphere::faceTangents(canonical,dir,east,south);
+                    if(face>=0&&face<6&&x>=Real{}&&y>=Real{}&&x<=Real::fromInt(n)&&y<=Real::fromInt(n)){
+                        spatial::CubeSphere cube(n);const auto dir=cube.dirFromFace(face,x,y);
+                        int canonical;Real ca,cb;cube.faceFromDir(dir,canonical,ca,cb);
+                        Vec3 east,south;spatial::CubeSphere::faceTangents(canonical,dir,east,south);
                         const auto& bodyDoc=doc.data.bodies[size_t(body)];
                         const float height=StudioPlanetPreview::height(bodyDoc,face,float(x.toDouble()),float(y.toDouble()),baseTerrainView_);
                         const auto position=StudioPlanetPreview::f3(dir)*(planetPreview_->radius+height);
@@ -5728,6 +5913,9 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
             if(auto team=instanceTeams_.find(instance.id);team!=instanceTeams_.end())draw.team=team->second;
             if(mapSelectionOutline() && (instance.id==selectedId||selection_.count(instance.id)))draw.outline={.25f,.62f,1.f,.035f};
             else if(!cleanMapOutput() && instance.id==hover_)draw.outline={.62f,.8f,1.f,.02f};
+#if !defined(NDEBUG)
+            tagMarkupModel(draw,instance.id,doc);
+#endif
             renderer_.drawModel(draw);
         }
         for(const auto& marker:planetPreview_->markers){
@@ -6300,7 +6488,7 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
             }
         }
         if(!cleanMapOutput() && planetDragPlacement_.isObject()){
-            game::CubeSphere cube(planetPreview_->faceSize);
+            spatial::CubeSphere cube(planetPreview_->faceSize);
             const auto dir=StudioPlanetPreview::f3(cube.dirFromFace(int(planetDragPlacement_.getInt("face")),
                 planetDragPlacement_["x"].fx(),planetDragPlacement_["y"].fx()));
             const auto eye=view.eye();
@@ -6318,12 +6506,12 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
         const auto north=cross(up,east);
         const float angle=std::min(3.1415f,brushRadius_*1.5707963f/planetPreview_->faceSize);
         const auto& body=doc.data.bodies[size_t(doc.data.findBody(planetPreview_->bodyId))];
-        game::CubeSphere cube(body.faceSize);
+        spatial::CubeSphere cube(body.faceSize);
         float3 previous{};
         for(int i=0;i<=64;++i){
             const float phase=i*6.2831853f/64;
             const auto dir=up*std::cos(angle)+(east*std::cos(phase)+north*std::sin(phase))*std::sin(angle);
-            int face;Fixed a,b;
+            int face;Real a,b;
             cube.faceFromDir({StudioPlanetPreview::fixed(dir.x),StudioPlanetPreview::fixed(dir.y),StudioPlanetPreview::fixed(dir.z)},face,a,b);
             const auto point=dir*(planetPreview_->radius+StudioPlanetPreview::height(body,face,float(a.toDouble()),float(b.toDouble()),baseTerrainView_)+.05f);
             if(i)renderer_.line(previous,point,rgba(120,200,255,230));
@@ -6339,9 +6527,12 @@ void StudioScene::framePlanet(int width,int height,const editor::MapDoc& doc,con
     gfx::PassDesc pass;pass.clearColor[0]=.038f;pass.clearColor[1]=.064f;pass.clearColor[2]=.098f;pass.clearColor[3]=1;
     const bool authoredPost=post_.enabled() && (!gamePostSettings_.isNull() || !mapPostSettings_.isNull());
     setMapOutput(pass);
+#if !defined(NDEBUG)
+    armMarkupAuthoredCapture();
+#endif
     renderer_.render(pass,authoredPost?static_cast<PostProcess*>(&post_):&antialiasing_);
     renderer_.resolvePostFx();
-    readMapOutput();
+    readMapOutput(view);
     if (authoredPost && post_.effectReport(post_.viewId())) {
         prismaReportProject_=projectPath;prismaReportMap_=doc.path;
     } else prismaReportProject_.clear();

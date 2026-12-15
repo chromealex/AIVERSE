@@ -2,6 +2,10 @@
 // explicit-receiver and future screen-space LumaWeave compute shaders.
 // The GI BVH is defined once by GiGpuBvhMetalShader.h, not here.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+#define AIVERSE_MSL_LUMAWEAVE_COMMON ""
+#else
 #define AIVERSE_MSL_LUMAWEAVE_COMMON \
     "\n" \
     "struct LumaLight {\n" \
@@ -94,3 +98,4 @@
     "static float3 lumaR2(uint n) {\n" \
     "    return fract(float3(.5f)+float3(.8191725134f,.6710436067f,.5497004779f)*float(n));\n" \
     "}\n"
+#endif

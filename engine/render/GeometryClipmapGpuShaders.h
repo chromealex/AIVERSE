@@ -2,6 +2,7 @@
 // Production PBR, shadow receiving, GI and motion receivers remain separate
 // integration work. Colour and depth pipelines share exact vertex geometry.
 #pragma once
+#include "engine/gfx/MetalShaderSource.h"
 namespace aiverse::render::shaders {
 
 inline constexpr const char* kGeometryClipmapVS=R"GLSL(
@@ -70,6 +71,9 @@ void main() {
 
 inline constexpr const char* kGeometryClipmapDepthFS="void main() {}\n";
 
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kGeometryClipmapMSL="";
+#else
 inline constexpr const char* kGeometryClipmapMSL=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -127,6 +131,7 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]) {
 }
 #endif
 )MSL";
+#endif
 
 // Transition blocks use the same diagnostic fragment shader and depth
 // convention as the regular lattice. Integer reconstruction preserves
@@ -151,6 +156,9 @@ void main() {
 }
 )GLSL";
 
+#if !AIVERSE_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
+inline constexpr const char* kGeometryClipmapTransitionMSL="";
+#else
 inline constexpr const char* kGeometryClipmapTransitionMSL=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
@@ -181,5 +189,6 @@ fragment float4 fs_main(VOut in [[stage_in]],constant U0& u [[buffer(1)]]) {
 }
 #endif
 )MSL";
+#endif
 
 } // namespace aiverse::render::shaders

@@ -1,0 +1,25 @@
+{
+  "fogOfWar": {
+    "mode": "none"
+  },
+  "types": {
+    "post": {
+      "name": "Post",
+      "stance": "passive",
+      "structure": true,
+      "health": {
+        "max": 100
+      },
+      "view": {
+        "height": 0.8
+      }
+    }
+  },
+  "victory": {
+    "mode": "survive",
+    "seconds": 86400
+  },
+  "terrain": {
+    "model": "heightfield"
+  }
+}

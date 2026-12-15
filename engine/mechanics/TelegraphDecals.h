@@ -1,7 +1,6 @@
 #pragma once
 #include "engine/mechanics/Namespace.h"
-// Presentation (float OK, never fed back into the sim): ground triangles for a TelegraphView, the way Drone Fall's
-// TelegraphProgressCircle/Cone/Line modules draw a background shape plus a fill that grows with the windup
+// Presentation (float OK, never fed back into the sim): ground triangles for a TelegraphView, drawn as a background shape plus a fill that grows with the windup
 // (circle and ring fill outward from the centre, cone from the apex, line from its start). Vertices are
 // x, y, z, rgba (0xRRGGBBAA) in world units: one ViewGroundVertex each for GameGroundCanvas, or a Lua
 // view.draw_ground() vertex list (docs/scripting.md). Own and enemy colours as TelegraphColorConfig.
@@ -13,7 +12,7 @@ namespace aiverse::lib::mechanics {
 struct DecalVertex {float x=0,y=0,z=0;uint32_t rgba=0xffffffffu;};
 struct TelegraphColors {uint32_t ownBack=0x3366ff40u,ownFill=0x3366ffa0u,enemyBack=0xff333340u,enemyFill=0xff3333b0u;};
 namespace detail {
-inline float decalF(Fixed v){return float(v.toDouble());}
+inline float decalF(Real v){return float(v.toDouble());}
 inline void decalSector(std::vector<DecalVertex>& out,float cx,float cz,float y,float yaw,float half,float r0,float r1,uint32_t c,int segments){
     // yaw in turns, 0 faces +Z, +X right: direction (sin, cos).
     const float tau=6.28318530718f;int n=std::max(3,int(std::ceil(segments*half*2.f)));

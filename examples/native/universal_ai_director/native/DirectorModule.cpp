@@ -20,7 +20,7 @@ bool computer(Simulation& sim,std::uint8_t slot){
 }
 bool owns(const World& w,Entity e,std::uint8_t player){
     const auto* o=w.tryGetConst<Owner>(e);const auto* u=w.tryGetConst<g::Unit>(e);
-    return w.alive(e)&&o&&o->player==player&&u&&u->hp.raw>0&&
+    return w.alive(e)&&o&&o->player==player&&u&&u->hp > Real{}&&
         !(u->flags&(g::kUnitOffMap|g::kUnitPossessed|g::kUnitUnderConstruction));
 }
 class DirectorLab final:public g::NativeModule{
@@ -29,13 +29,13 @@ public:
         using namespace ai_data;
         keys(config,"directorLab",{"director","negotiators","challengeType","spawnCell"});
         auto directorConfig=readAiDirectorConfig(required(config,"directorLab","director"));
-        const auto* encounter=game.encounters();
+        const auto* encounter=g::encounterConfig(sim.world());
         if(game.systems()||game.state(sim).grid.surf||!game.rules().scriptedAI||
-           !game.rules().mech.diplomacy||!encounter||!encounter->active()||
-           encounter->rules().maxWaveRestTicks<restTicks||!computer(sim,participant)||
+           !game.rules().mech.diplomacy||!encounter||
+           encounter->rules.maxWaveRestTicks<restTicks||!computer(sim,participant)||
            !computer(sim,ally)||!computer(sim,enemy))
             fail("directorLab","requires scripted computer seats, encounter pacing and alliance capability");
-        const auto& placed=game.mapPlaced();
+        const auto& placed=g::mapPlaced(sim.world());
         if(placed.size()!=4)fail("directorLab","expected observer, participant, ally and opponent anchors");
         const auto anchor=placed[1],partner=placed[2],opponent=placed[3];
         auto& world=sim.world();
@@ -50,7 +50,7 @@ public:
         if(cell.size()!=2||type<0||std::size_t(type)>=game.rules().types.size())
             fail("directorLab","invalid challenge content");
         const auto& unitType=game.rules().types[type];
-        if(unitType.structure||unitType.speed.raw<=0||unitType.weapons.empty())
+        if(unitType.structure||unitType.speed <= Real{}||unitType.weapons.empty())
             fail("directorLab","challenge must be a mobile armed unit");
         const auto& grid=game.state(sim).grid;
         const auto x=u32(cell[0],"directorLab.spawnCell.x",0,grid.w-1);
@@ -79,8 +79,8 @@ public:
                 if(computer(current,participant)&&owns(w,anchor,participant)){
                     const auto* u=static_cast<const World&>(w).tryGetConst<g::Unit>(anchor);
                     const auto maximum=game.stat(current,anchor,g::Stat::MaxHp);
-                    if(u&&maximum.raw>0){
-                        const auto health=std::clamp<int64_t>((u->hp/maximum*Fixed::fromInt(1000)).floorInt(),0,1000);
+                    if(u&&maximum > Real{}){
+                        const auto health=std::clamp<int64_t>((u->hp/maximum*Real::fromInt(1000)).floorInt(),0,1000);
                         const auto* progress=static_cast<const World&>(w).resourceConst<Progress>();
                         // Health is the actual observation, not a scripted
                         // tick threshold. Active challenge raises pressure.
@@ -118,9 +118,9 @@ public:
         });
         sim.addSystem("demo.ai.director.dispatch",[director,anchor,partner,&game](Simulation& current){
             auto& w=current.world();
-            auto* p=w.resource<Progress>();auto* owner=game.encounters();
-            if(!p||!owner)return;
-            (void)dispatchAiDirectorEncounter(current,director,*owner,participant,restTicks,restEvent,challengeEvent,
+            auto* p=w.resource<Progress>();
+            if(!p||!g::encounterConfig(w))return;
+            (void)dispatchAiDirectorEncounter(current,director,participant,restTicks,restEvent,challengeEvent,
                 [&](const World& read,Entity e,std::uint8_t seat,std::uint64_t cue){
                     if(e!=director||seat!=participant||!computer(current,participant)||
                        !owns(read,anchor,participant))return false;
@@ -142,8 +142,8 @@ public:
         });
         sim.addSystem("demo.ai.director.content",[director,anchor,spawnPoint,type,&game](Simulation& current){
             auto& w=current.world();auto* p=w.resource<Progress>();
-            auto* cursor=w.resource<AiOwnerEventCursor>();auto* owner=game.encounters();
-            if(!p||!cursor||!owner)return;
+            auto* cursor=w.resource<AiOwnerEventCursor>();
+            if(!p||!cursor||!g::encounterConfig(w))return;
             const auto batch=consumeAiOwnerEvents(current,*cursor,4096,
                 [&](const World& read,const SimEvent& ev)->std::optional<AiOwnerEvent>{
                     if(ev.type!=g::kEvNative||ev.player!=participant||ev.a!=director||
@@ -162,7 +162,7 @@ public:
                 if(p->challengeRequests!=UINT32_MAX)++p->challengeRequests;
                 if(p->spawned>=maxChallenges||w.alive(p->challenge)||!computer(current,enemy)||
                    !computer(current,participant)||!owns(w,anchor,participant)||
-                   !game.hostile(current,enemy,participant)||!owner->waveChallengeAllowed(current,participant))continue;
+                   !game.hostile(current,enemy,participant)||!g::encWaveChallengeAllowed(current,participant))continue;
                 const auto& grid=game.state(current).grid;
                 if(!grid.passableAt(spawnPoint,game.rules().types[type].pathLayer))continue;
                 // Authored spawn point, additionally refuse overlap with any
@@ -170,7 +170,7 @@ public:
                 bool occupied=false;
                 static_cast<const World&>(w).eachExistingConst<Transform>([&](Entity e,const Transform& tr){
                     if(w.alive(e)&&static_cast<const World&>(w).tryGetConst<g::Unit>(e)&&
-                       (tr.pos-spawnPoint).xz().length()<Fixed::fromInt(2))occupied=true;
+                       (tr.pos-spawnPoint).xz().length()<Real::fromInt(2))occupied=true;
                 });
                 if(occupied)continue;
                 const auto e=game.spawn(current,uint16_t(type),enemy,spawnPoint);
