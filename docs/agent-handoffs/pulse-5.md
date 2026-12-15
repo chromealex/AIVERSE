@@ -369,3 +369,30 @@ The newly updated upstream 05b3d99f36 reproduces the error with both
 tools/migrate/ProjectMigrate.cpp and tools/speech/say.cpp in the upstream
 CMake configuration. Next guard those targets without changing editor
 or CLI behavior and rerun the full suite.
+
+### Accepted PULSE investigation scope for main
+
+59a3b363aa5a61710e5cf13ea86d72c1aba96587 incorporates upstream 05b3d99f36
+and resolves the upstream export_configure failure in CMakeLists.txt.
+Only create aiverse_project_migrate for tests, tools or editor core. Check
+for tools/speech/say.cpp in the desktop-only provider condition. With
+upstream CMake and test inputs the nine-path export previously failed for
+both missing files. It now configures. The existing Release cache initially
+had no speech target. Regeneration succeeded and both tools, Studio, client,
+MCP and the focused targets built.
+
+Mac ./run-tests.sh --quick --debug-info none --jobs 10 --ctest-jobs 4 using
+the branch Debug tree passed 980 of 987 in 1254.52 s, seven skipped, no
+failures. Skips: museum_range_assets, prisma_compositor_metal,
+material_technique_frame, model_triplanar_frame, video_clip_ops,
+quake3_bsp_frame and lens_metal_frame. All 17 PULSE tests, project_migrate,
+export_configure, editor_shell_command and sun_vsm_renderer_casters_metal passed.
+Release PULSE 19/19 and site check 292 entries, see
+docs/evidence/pulse-5-main-export.json. The five 5.0.0 diagnostics roadmap
+items cover the implemented tools. Device evidence in pulse-5-devices.json
+distinguishes OS and backend coverage. Physical Android and hardware Vulkan
+remain open under pulse-device-validation. No idle reference installed.
+
+The next upstream change f369ac6cef only modifies VideoEncoderAndroid.cpp.
+It is outside the Mac targets. Preserve this change in the squash parent.
+Verify Site publication and bilingual pages after the push.
