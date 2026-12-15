@@ -145,6 +145,8 @@
     "tests/pulse/test_reproduce.py",
     "tests/pulse/test_resolve.py",
     "tests/pulse/test_survey.py",
+    "tests/pulse/web-pre.js",
+    "tests/pulse/web.mjs",
     "tools/layers/engine_tiers.json",
     "tools/mcp/audit_registry.py",
     "tools/pulse/analyze.py",

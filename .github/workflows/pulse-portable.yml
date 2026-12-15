@@ -87,3 +87,27 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash tests/pulse/android.sh run
+
+  web-game:
+    name: PULSE in a running HTML5 game
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/pkg/fetch_templates.py
+      - uses: mymindstorm/setup-emsdk@v14
+        with: { version: 6.0.13 }
+      - name: Build the instrumented web client
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+          emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF \
+            -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_WEB_PRE_JS="$PWD/tests/pulse/web-pre.js"
+          cmake --build build/web --target aiverse_client --parallel 4
+      - name: Read and analyze cold and repeat Chromium captures
+        run: |
+          npm install --no-save playwright@1.48.2
+          npx playwright install --with-deps chromium
+          node tests/pulse/web.mjs build/web web-pulse-smoke
