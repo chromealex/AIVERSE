@@ -26,6 +26,10 @@
     "docs/evidence/gaussian-splat-scenes-g7b-edit.log.txt",
     "docs/agent-handoffs/gaussian-splat-scenes-g7b-edit.md",
     "docs/handoff/studio-html5/gaussian-splat-g7b-edit-2026-12-16.md",
+    "docs/evidence/gaussian-splat-scenes-g6d-light.json",
+    "docs/evidence/gaussian-splat-scenes-g6d-light.log.txt",
+    "docs/agent-handoffs/gaussian-splat-scenes-g6d-light.md",
+    "docs/handoff/studio-html5/gaussian-splat-g6d-light-2026-12-16.md",
     "CMakeLists.txt",
     "engine/render/GltfRead.h",
     "docs/handoff/studio-html5/gaussian-splat-gltf-2026-12-16.md",
@@ -252,6 +256,7 @@
     ]
   },
   "test_reports": [
+    "docs/evidence/gaussian-splat-scenes-g6d-light.json",
     "docs/evidence/gaussian-splat-scenes-g7b-edit.json",
     "docs/evidence/gaussian-splat-scenes-g4b-stream.json",
     "docs/evidence/gaussian-splat-scenes-g6c-proxy.json",
