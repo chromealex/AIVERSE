@@ -5,6 +5,7 @@
   "changed_paths": [
     "examples/destruction/building_demo.cpp",
     "tests/render/compute_gpu_destruction_fixture.h",
+    "engine/fluid/LiquaZone.h",
     "docs/agents/feature-policy.json"
   ],
   "traits": {
@@ -16,7 +17,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "examples/destruction/building_demo.cpp: buildFrameBuilding() no longer declares the unused 'top' (gcc -Wunused-variable). tests/render/compute_gpu_destruction_fixture.h: the seed loop binds by const reference (gcc -Wrange-loop-construct). Both broke the Linux gcc -Werror build on main.",
+      "note": "examples/destruction/building_demo.cpp: buildFrameBuilding() no longer declares the unused 'top' (gcc -Wunused-variable). tests/render/compute_gpu_destruction_fixture.h: the seed loop binds by const reference (gcc -Wrange-loop-construct). Both broke the Linux gcc -Werror build on main. engine/fluid/LiquaZone.h: liquaZoneWater() no longer declares an unused LiquaZoneWater (clang -Wunused-variable, LIQUA F12).",
       "evidence": [
         "docs/agent-handoffs/shatter-gcc-werror-initial.md"
       ]
