@@ -340,3 +340,39 @@ path in changed_paths. Existing owner statuses and reports are unchanged.
 Recheck all manifests against the PULSE landing. The owner authorized
 the squash with the existing roadmap conflicts, pending owner checks and
 stale path reports disclosed. No checker or baseline was relaxed.
+
+### 2026-12-15 · merged-tree acceptance and exceptions
+
+Main at ddc49fadb6 already includes PULSE and its site frames.
+The final combined Mac Debug quick ran on
+146d1db53109706b1522ad9aae256bd65334c162 with 6 build jobs, 4 CTest
+jobs and debug info disabled. CTest took 1386.34 s. Of 988 tests,
+981 passed including all 17 PULSE cases, 0 failed and 7 skipped.
+The skipped tests were museum_range_assets, video_clip_ops,
+material_technique_frame, model_triplanar_frame, prisma_compositor_metal,
+quake3_bsp_frame and lens_metal_frame. See
+docs/evidence/engine-layers-5-merged-mac.json and its paired log.
+
+92e84a4c15b7b7c05e3c6a33d0a32fd09b010d69 corrected the NEREID evidence path.
+afb8e5bc3f95774477d816a6ce79dd2808f8de5a updated the roadmap and live feed.
+The comparison to the full quick found identical non-documentation inputs.
+The landing check ran 9 focused CTests against that build, 9 layer regressions,
+the architecture and catalog checks, runtime flags and the site validator
+(292 entries, 0 errors). See docs/evidence/engine-layers-5-landing.json.
+Both layer exception sets are empty. No new ECS or numeric debt.
+
+The authorized exception is limited to inherited readiness and report issues.
+The strict review on 92e84a4c15 found 202 done/pending roadmap mismatches and
+two duplicate roadmap records. The tracked API review found no uncovered API.
+The 13 manifests with moved paths and 5 additional API owner reviews retain
+their check statuses and historical test reports. Their check_feature.py
+--ready output is in docs/evidence/engine-layers-5-owner-readiness.log.txt
+(55 unfinished checks, 38 stale report comparisons and 1 Windows report
+whose tested commit is only on a local integration branch). The owner teams
+must rerun their own checks before declaring those features ready.
+No release readiness or physical device result is claimed.
+
+[CI for the tested source](https://github.com/chromealex/AIVERSE/actions/runs/49637942306)
+passed layer checks, Steam plugins and Web with Chromium at review time.
+The remaining platform matrix was still pending. Follow the individual jobs
+for final results. Verify the Site deployment against the squash on main.

@@ -47,12 +47,17 @@
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/engine-layers-5-integration.json",
     "docs/evidence/engine-layers-5-integration.log.txt",
+    "docs/evidence/engine-layers-5-landing.json",
+    "docs/evidence/engine-layers-5-landing.log.txt",
     "docs/evidence/engine-layers-5-mac.json",
     "docs/evidence/engine-layers-5-mac.log.txt",
+    "docs/evidence/engine-layers-5-merged-mac.json",
+    "docs/evidence/engine-layers-5-merged-mac.log.txt",
     "docs/evidence/engine-layers-5-mingw.json",
     "docs/evidence/engine-layers-5-mingw.log.txt",
     "docs/evidence/engine-layers-5-ndk.json",
     "docs/evidence/engine-layers-5-ndk.log.txt",
+    "docs/evidence/engine-layers-5-owner-readiness.log.txt",
     "docs/evidence/engine-layers-5-sync-mac.json",
     "docs/evidence/engine-layers-5-sync-mac.log.txt",
     "docs/evidence/engine-layers-5-zero-mac.json",
@@ -60,8 +65,11 @@
     "docs/evidence/engine-layers-pulse-5-combined.json",
     "docs/evidence/engine-layers-pulse-5-combined.log.txt",
     "docs/features/bim-ifc.json",
+    "docs/features/compute-profiler.json",
     "docs/features/engine-layers-5.json",
+    "docs/features/gameplay-lua-to-cpp.json",
     "docs/features/locomotion-map-contacts.json",
+    "docs/features/nereid-gcc13-arm64-build.json",
     "docs/features/nereid-ocean-acceptance.json",
     "docs/features/open-world-mixed-residency.json",
     "docs/features/projectile-impact-height.json",
@@ -69,6 +77,8 @@
     "docs/features/secret-state-transport.json",
     "docs/features/selection-voice-order.json",
     "docs/features/shatter-destruction.json",
+    "docs/features/structure-upgrade-appearance.json",
+    "docs/features/studio-runtime-debugger.json",
     "docs/features/windows-msvc-portability.json",
     "docs/features/world-authoritative-simulation-lod.json",
     "docs/features/world-cold-component-advancement.json",
@@ -238,7 +248,6 @@
     "engine/systems/voxelticks/VoxelTicksPersistence.h",
     "engine/vehicles/DurableRaceState.h",
     "engine/vehicles/DurableVehicleComponents.h",
-    "engine/video/android/VideoEncoderAndroid.cpp",
     "engine/view/CameraModelSnapshot.h",
     "engine/view/ModelComposition.h",
     "engine/view/ModelPoseRetarget.h",
@@ -509,13 +518,14 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Mac quick passed 981 tests, seven skips. Windows client and PULSE cross-compiled with MinGW. ARM64 codec checked for four NDK API levels. Final CI matrix pending.",
+      "status": "pass",
+      "note": "Header and build portability checks passed on macOS, MinGW (client and PULSE cross-compilation), ARM64 Android NDK (codec at API 24/26/28/35) and Web (Chromium CI). Scope excludes device execution, MSVC and the remaining CI jobs. See the handoff for run 49637942306.",
       "evidence": [
         "docs/evidence/engine-layers-5-zero-mac.json",
         "docs/evidence/engine-layers-5-ndk.json",
         "docs/evidence/engine-layers-5-mingw.json",
-        "docs/evidence/engine-layers-pulse-5-combined.json"
+        "docs/evidence/engine-layers-pulse-5-combined.json",
+        "docs/evidence/engine-layers-5-merged-mac.json"
       ]
     },
     "dependencies": {
@@ -543,10 +553,12 @@
     },
     "tests": {
       "status": "pass",
-      "note": "7/7 focused Mac CTests passed. The integration suite is tracked separately.",
+      "note": "Mac quick on 146d1db531 passed 981 tests with 7 skips and 0 failures. All 17 PULSE tests passed. After updating the site feed, 9 focused CTests and 9 layer tests passed on afb8e5bc3f.",
       "evidence": [
         "tests/layers_subsystems_test.py",
-        "docs/evidence/engine-layers-5-zero-mac.json"
+        "docs/evidence/engine-layers-5-zero-mac.json",
+        "docs/evidence/engine-layers-5-landing.json",
+        "docs/evidence/engine-layers-5-merged-mac.json"
       ]
     },
     "handoff": {
@@ -577,6 +589,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/engine-layers-5-zero-mac.json"
+    "docs/evidence/engine-layers-5-landing.json"
   ]
 }
