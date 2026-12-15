@@ -4,6 +4,8 @@
   "owner": "liqua",
   "changed_paths": [
     "apps/editor/core/LiquaOps.cpp",
+    "apps/studio-native/CMakeLists.txt",
+    "apps/studio-native/tests/StudioLiquaTests.cpp",
     "docs/agent-handoffs/liqua-lattice-boltzmann-initial.md",
     "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agents/feature-policy.json",

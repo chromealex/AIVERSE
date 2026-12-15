@@ -37,3 +37,10 @@ Follow-up: run the device suites and Studio. Add sorted particle bins before
 raising limits, then affine APIC transfer and saved scene solver selection.
 No APIC matrices, heat, SDF, open volumes or bodies supported by this FLIP path.
 No automatic GPU runner. The existing PBF solver and map schema stay the default.
+
+### F15 plan · 2026-12-16
+
+Resynced main 5e16bb0805 in 5c1760faf06726f8dc265746e78298e06528a288.
+No newer solver branch found. Persist the solver in maps and simulation saves,
+keep legacy volumes on PBF and verify FLIP and lattice preview in a native
+StudioSession workflow including undo, redo, save and reopen. Tests pending.
