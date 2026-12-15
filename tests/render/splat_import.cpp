@@ -2,6 +2,7 @@
 // and v4 (zstd). Files are written by this test with the reference encodings, so no binary
 // fixtures are checked in. Also checks the axis conversion against covariance and SH evaluation.
 #include "engine/render/splat/SplatAspl.h"
+#include "engine/render/splat/SplatConvert.h"
 #include "engine/render/splat/SplatImport.h"
 #include "../TestCheck.h"
 #include "engine/data/Json.h"
@@ -380,6 +381,39 @@ void testAxisConversion() {
 
 // G4 .aspl: round trip through the writer and importSplats, compressed and stored, against the source
 // cloud in chunk draw order; header validation; chunk spheres contain the decoded splats.
+void testConversion() {
+    SplatImportResult scan;
+    scan.ok = true;
+    auto& c = scan.cloud;
+    c.resize(4, 1);
+    c.position = {-1, 0, 2, 1, 3, 5, 2, -7, 5, 3, 6, 9};
+    c.scale.assign(12, 0.5f);
+    c.opacity = {1, 0.5f, 0.25f, 1};
+    for (size_t i = 0; i < 4; ++i) {
+        c.rotation[i*4+3] = 1;
+        c.shRest[i*9] = float(i);
+    }
+    scan.chunks.resize(1);
+    SplatConvertOptions edit;
+    std::string error;
+    AIVERSE_TEST_CHECK(prepareSplatConversion(scan, edit, error) && scan.chunks.size() == 1);
+    edit.crop = {{1, -8, 0}, {3, 6, 9}, true};
+    edit.minOpacity = 0.5f;
+    edit.alignGround = true;
+    edit.scale = 2;
+    AIVERSE_TEST_CHECK(prepareSplatConversion(scan, edit, error));
+    AIVERSE_TEST_CHECK(scan.chunks.empty() && scan.dropped == 2 && c.count == 2 && c.sizesConsistent());
+    AIVERSE_TEST_CHECK(c.position == std::vector<float>({-2, 0, -4, 2, 6, 4}));
+    AIVERSE_TEST_CHECK(c.scale[1] == 1 && c.shRest[0] == 1 && c.shRest[9] == 3 && c.opacity[0] == 0.5f);
+    edit.scale = -1;
+    AIVERSE_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
+    edit.scale = 1;
+    edit.crop.hi[0] = 0;
+    AIVERSE_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
+    edit.crop.hi[0] = 1;
+    AIVERSE_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
+}
+
 void testAspl() {
     const auto refs = makeRefs(1000);
     const auto ply = writePly(refs, 3, "binary_little_endian", false);
@@ -619,6 +653,7 @@ void testGltf() {
 int main() {
     testGltf();
     testAspl();
+    testConversion();
     testPly();
     testDotSplat();
     testSpz();

@@ -111,6 +111,21 @@ with tempfile.TemporaryDirectory() as tmp:
         check(c1.get("Other") == {"a": 1} and c1.get("SplatScene", {}).get("lodBias") == 0 and
               c1.get("SplatScene", {}).get("path") == "scans/garden.aspl", f"existing {c1}")
 
+    edit = {"path": "scans/garden.aspl", "out": "scans/cropped.aspl", "crop": [-1, -3, -1, 1, 4, 1],
+            "scale": 2, "minOpacity": 0.1, "alignGround": True}
+    cropped, bounds, duplicate, backwards, empty, negative, malformed = workspace_stdio.run(mcp, project, [
+        ("splat_convert", edit), ("splat_info", {"path": edit["out"]}), ("splat_convert", edit),
+        ("splat_convert", {**edit, "out": "bad.aspl", "crop": [1, 0, 0, -1, 0, 0]}),
+        ("splat_convert", {**edit, "out": "bad.aspl", "crop": [50, 50, 50, 90, 90, 90]}),
+        ("splat_convert", {**edit, "out": "bad.aspl", "scale": -2}),
+        ("splat_convert", {**edit, "out": "bad.aspl", "crop": [0, 1, 2]})])
+    check(0 < cropped.get("filtered", 0) < 40000 and cropped.get("splats") == bounds.get("splats"), "filtered count")
+    bb = bounds.get("bounds", {})
+    check(bb and abs(bb["min"][1]) < 0.001 and all(abs(bb["min"][k] + bb["max"][k]) < 0.001
+          and bb["max"][k] <= 2.001 for k in (0, 2)), "centred crop with grounded base")
+    check(all("failure" in r for r in [duplicate, backwards, empty, negative, malformed]) and
+          not (project / "bad.aspl").exists(), "invalid edits and existing output refused")
+
     # A glTF sidecar scan and ordinary mesh share a folder. The first extension appears after
     # a >4K metadata block to exercise the scan list's bounded-memory probe.
     scan = project / "scans"

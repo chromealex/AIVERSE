@@ -41,6 +41,7 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `a
 - `splat_list` - scan files in the open game with formats and sizes.
 - `splat_info {"path"}` - format, splats, dropped, SH degree, bounds, chunks, warnings.
 - `splat_convert {"path", "out": "scans/x.aspl", "max_sh", "compress"}` - write .aspl.
+  For edits choose a new output. Optional `crop:[xMin,yMin,zMin,xMax,yMax,zMax]` filters centres in engine metres. `minOpacity` removes faint samples. `alignGround:true` centres the retained X/Z bounds and moves their lowest centre to Y=0. `scale` then rescales positions and radii uniformly. Reopen the result and bake its proxy.
 - `splat_preview {"path", "yaw", "pitch", "distance", "width", "height", "out"?}` - CPU picture (base64 PNG or file).
 - `splat_proxy {"path", "cell", "minOpacity", "minSplats", "out": "scans/x_proxy.obj"}` - bake the proxy surface.
   Use a new `scans/x.proxy.json` for one static mesh. Load with `physics::Scene::staticCopy` and `nav::staticMeshSceneTriangles` → `nav::NavMeshBuilder::build`. Use matching scan coordinates, inspect gaps and overhangs, and increase cell size if the vertex limit is reached.
@@ -49,4 +50,4 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `a
 
 ## Studio
 
-Window **Scans** (Look workspace): file list, contents, orbit preview, Convert to .aspl, Bake collision and navigation, Place on the map.
+Window **Scans** (Look workspace): file list, contents, orbit preview, Save new .aspl (crop, clean, align, scale), Bake collision and navigation, Place on the map.

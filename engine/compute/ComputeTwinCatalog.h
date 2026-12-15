@@ -193,6 +193,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt) \
     X("render.splat_project", "render", "engine/render/splat/SplatProject.h", "engine/render/splat/GpuSplatProject.h", Tolerance) \
     X("render.splat_chunk_order", "render", "engine/render/splat/SplatChunks.h", "", Exempt) \
+    X("render.splat_convert", "render", "engine/render/splat/SplatConvert.h", "", Exempt) \
     X("render.splat_gltf", "render", "engine/render/splat/SplatGltf.cpp", "", Exempt) \
     X("render.splat_proxy_scene", "render", "engine/render/splat/SplatProxyScene.h", "", Exempt) \
     X("render.splat_proxy", "render", "engine/render/splat/SplatProxy.h", "engine/render/splat/GpuSplatProxy.h", Tolerance) \

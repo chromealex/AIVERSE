@@ -7,6 +7,7 @@
 
 #include "engine/render/CameraPng.h"
 #include "engine/render/splat/SplatAspl.h"
+#include "engine/render/splat/SplatConvert.h"
 #include "engine/render/splat/SplatImport.h"
 #include "engine/render/splat/SplatPreview.h"
 #include "engine/render/splat/SplatProxyScene.h"
@@ -37,7 +38,47 @@ fs::path resolveIn(const Workspace& ws, const std::string& rel) {
     const fs::path p(rel);
     if (p.is_absolute() || p.has_root_name()) throw std::runtime_error("path must be relative to the game folder");
     for (const auto& part : p) if (part == "..") throw std::runtime_error("path must stay inside the game folder");
-    return (ws.project.dir.empty() ? fs::path(ws.engineDir) : fs::path(ws.project.dir)) / p;
+    const auto root = fs::path(ws.project.dir.empty() ? ws.engineDir : ws.project.dir);
+    std::error_code ec;
+    const auto local = fs::relative(root / p, root, ec);
+    if (ec || local.empty() || local.is_absolute() || *local.begin() == "..")
+        throw std::runtime_error("path must stay inside the project");
+    return root / p;
+}
+
+void createScanFile(const fs::path& out, const void* data, size_t size) {
+    fs::create_directories(out.parent_path());
+#ifdef _WIN32
+    FILE* file = _wfopen(out.c_str(), L"wbx");
+#else
+    FILE* file = std::fopen(out.c_str(), "wbx");
+#endif
+    if (!file) throw std::runtime_error("cannot create scan asset (choose an unused name)");
+    const size_t written = std::fwrite(data, 1, size, file);
+    if (std::fclose(file) != 0 || written != size) {
+        std::error_code ec;
+        fs::remove(out, ec);
+        throw std::runtime_error("cannot write scan asset");
+    }
+}
+
+sp::SplatConvertOptions conversion(const Json& p) {
+    sp::SplatConvertOptions edit;
+    if (p.has("crop")) {
+        const auto& box = p["crop"];
+        if (!box.isArray() || box.size() != 6) throw std::runtime_error("crop must have six numbers");
+        for (size_t i = 0; i < 6; ++i) {
+            if (!box[i].isNumber()) throw std::runtime_error("crop must have six numbers");
+            (i < 3 ? edit.crop.lo : edit.crop.hi)[i % 3] = float(box[i].toDouble());
+        }
+        edit.crop.valid = true;
+    }
+    if (p.has("alignGround") && p["alignGround"].type() != Json::Type::Bool)
+        throw std::runtime_error("alignGround must be a boolean");
+    edit.alignGround = p.getBool("alignGround");
+    if (p.has("minOpacity")) edit.minOpacity = float(p["minOpacity"].toDouble(-1));
+    if (p.has("scale")) edit.scale = float(p["scale"].toDouble(-1));
+    return edit;
 }
 
 std::vector<uint8_t> readAll(const fs::path& path, const std::string& shown) {
@@ -167,23 +208,34 @@ void registerSplatOps(Workspace& ws) {
 
     ws.registerOp({"splat_convert",
         "Convert a splat scan (.ply/.splat/.spz/.aspl/.gltf/.glb) to the engine's own .aspl (chunked draw order, quantized, zstd "
-        "when this build has it): smaller files and chunk culling/LOD without a load-time sort. max_sh drops SH bands.",
+        "when this build has it): smaller files and chunk culling/LOD without a load-time sort. max_sh drops SH bands. "
+        "Optionally filter centres in engine metres, clean low opacity, centre the base and scale. Edits require a new file.",
         Json::parse(R"({"properties": {"path": {"type": "string"}, "out": {"type": "string", "description": "e.g. scans/room.aspl"},
+            "crop": {"type":"array","items":{"type":"number"},"minItems":6,"maxItems":6,"description":"xMin,yMin,zMin,xMax,yMax,zMax"},
+            "minOpacity":{"type":"number","minimum":0,"maximum":1},"alignGround":{"type":"boolean"},"scale":{"type":"number","exclusiveMinimum":0},
             "max_sh": {"type": "integer", "minimum": 0, "maximum": 3}, "compress": {"type": "boolean"}}, "required": ["path", "out"]})"),
         [&ws](const Json& p) {
-            const auto r = load(ws, p.getStr("path"), int(p.getInt("max_sh", sp::kMaxShDegree)));
+            const auto edit = conversion(p);
+            auto r = load(ws, p.getStr("path"), int(p.getInt("max_sh", sp::kMaxShDegree)));
             const fs::path out = resolveIn(ws, p.getStr("out"));
             if (lowerExt(out) != ".aspl") throw std::runtime_error("out must be a .aspl file");
             sp::SplatAsplWriteOptions wo;
             wo.compress = p.getBool("compress", true) && sp::splatAsplCanCompress();
             std::vector<uint8_t> bytes;
             std::string err;
-            if (!sp::writeSplatAspl(r.cloud, bytes, &err, wo)) throw std::runtime_error(err);
-            fs::create_directories(out.parent_path());
-            std::ofstream f(out, std::ios::binary | std::ios::trunc);
-            if (!f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size())))
-                throw std::runtime_error("cannot write " + p.getStr("out"));
+            const uint32_t before = r.cloud.count;
+            if (!sp::prepareSplatConversion(r, edit, err) || !sp::writeSplatAspl(r.cloud, bytes, &err, wo))
+                throw std::runtime_error(err);
+            if (edit.active()) {
+                createScanFile(out, bytes.data(), bytes.size());
+            } else {
+                fs::create_directories(out.parent_path());
+                std::ofstream f(out, std::ios::binary | std::ios::trunc);
+                if (!f.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size())))
+                    throw std::runtime_error("cannot write " + p.getStr("out"));
+            }
             Json o = Json::object();
+            o.set("filtered", Json::number(int64_t(before - r.cloud.count)));
             o.set("out", Json::string(p.getStr("out")));
             o.set("splats", Json::number(int64_t(r.cloud.count)));
             o.set("sh_degree", Json::number(int64_t(r.cloud.shDegree)));
@@ -263,22 +315,7 @@ void registerSplatOps(Workspace& ws) {
                 const fs::path out = resolveIn(ws, p.getStr("out"));
                 if (scene) {
                     const std::string data = sp::splatProxyScene(m).dump(-1);
-                    const auto root = fs::path(ws.project.dir.empty() ? ws.engineDir : ws.project.dir);
-                    const auto rel = fs::relative(out.parent_path(), root);
-                    if (rel.empty() || *rel.begin() == "..") throw std::runtime_error("out must stay inside the project");
-                    fs::create_directories(out.parent_path());
-#ifdef _WIN32
-                    FILE* file = _wfopen(out.c_str(), L"wbx");
-#else
-                    FILE* file = std::fopen(out.c_str(), "wbx");
-#endif
-                    if (!file) throw std::runtime_error("cannot create proxy file (choose an unused name)");
-                    const size_t written = std::fwrite(data.data(), 1, data.size(), file);
-                    if (std::fclose(file) != 0 || written != data.size()) {
-                        std::error_code ec;
-                        fs::remove(out, ec);
-                        throw std::runtime_error("cannot write proxy file");
-                    }
+                    createScanFile(out, data.data(), data.size());
                     o.set("out", Json::string(p.getStr("out")));
                     return o;
                 }

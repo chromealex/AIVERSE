@@ -19,7 +19,7 @@ float in both numeric modes, and GPU twins are checked against the CPU reference
 | G4 | Chunks (256 splats, Morton order, importance inside), chunk frustum culling and LOD in the projection twin, `.aspl` format, `splatconv` | native loose-file streaming implemented (Vulkan, GLES and Metal projection tested) |
 | G5 | `SplatScene` component, map document, game client draw, MCP `splat_*`, Studio **Scans** window, skill `aiverse-splats`, demo `demos/splat-scene` | done (Linux client frame on Vulkan; Studio window typechecked, not captured) |
 | G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | depth, proxy, light done (Vulkan, GLES; Metal fixture passed) |
-| G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | static glTF/GLB import and guide implemented, crop and alignment tools pending |
+| G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | static glTF/GLB import and guide implemented, crop by centre bounds, opacity cleanup, base alignment and scale implemented |
 | G8 | Example scene, web demo, Mac/Android measurements, devlog | planned |
 
 ## Data model
@@ -99,9 +99,36 @@ This is asset import coverage, not a reference glTF compositor.
 3. Put it in the game's scans folder. Open **Scans**, inspect the count and bounds,
    and orbit the preview. Check orientation and the measured distance. Adjust the
    placement scale and rotation before saving the map.
-4. Use **Convert to .aspl** or `splatconv scans/room.glb scans/room.aspl --json`.
+4. Use **Save new .aspl** or `splatconv scans/room.glb scans/room.aspl --json`.
    Inspect warnings and compare the preview with the original. Ship the converted
    asset and check collisions separately using the baked proxy.
+
+### Crop, clean and align (G7b)
+
+In **Scans → Convert scan** enable **Crop to bounds (m)** to edit the six
+coordinates. The filter keeps centres inside or on the box in engine
+axes. Set minimum opacity between 0 and 1 to remove faint samples.
+**Center base at origin** centres X and Z on the retained bounding box
+and moves the lowest retained centre to Y=0. Positive uniform scale
+then changes both positions and Gaussian radii. For a tilted floor adjust
+the authored SplatScene rotation separately. Alignment uses the bounds
+and does not estimate a floor plane. A low outlier should be cropped first.
+
+```sh
+splatconv scans/room.glb scans/detail.aspl --crop -1 -3 -1 1 4 1 --min-opacity 0.1 --align-ground --scale 2
+```
+
+The same `splat_convert` parameters are
+`{"path":"scans/room.glb","out":"scans/detail.aspl","crop":[-1,-3,-1,1,4,1],"minOpacity":0.1,"alignGround":true,"scale":2}`.
+The response includes the number filtered out. Edits require a new output
+file. Empty results and invalid bounds are refused before writing. Load the
+new scan in **Scans** to review the result and bake a matching proxy.
+
+Native tools call `prepareSplatConversion` in `SplatConvert.h` on a disposable
+import before `writeSplatAspl`. The conversion preserves relative order and
+colour coefficients. It drops obsolete chunks and the writer rebuilds them.
+`render.splat_convert` is exempt because filtering and unit conversion are
+one-time file preparation. The runtime reads the final asset.
 
 ## GPU twins
 
@@ -247,7 +274,7 @@ copies its pools) and never in a map keyed by entity. Three systems with declare
 MCP (`apps/editor/core/SplatOps.cpp`): `splat_list`, `splat_info`, `splat_convert` (to `.aspl`), `splat_preview`
 (CPU picture from an orbit, `SplatPreview.h`, base64 PNG or a file) and `splat_place` (new object at x,z or an
 existing one by id/index; other components are kept; undo and activity feed as for entity edits). Studio window
-**Scans** (Look workspace) shows the same: file list, contents, orbit preview, Convert to .aspl, Place on the map.
+**Scans** (Look workspace) shows the same: file list, contents, orbit preview, Save new .aspl, Bake collision and navigation, Place on the map.
 
 Demo: `demos/splat-scene` (a synthetic 40 000-splat garden from `tools/splat/make_demo_scan.py`, converted with
 `splatconv --max-sh 0`, 543 KB, with a soldier standing in it). Run:

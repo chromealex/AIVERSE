@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MapPin, PackageCheck, RefreshCw } from 'lucide-react';
-import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioEmptyState, StudioInput, StudioPanel, StudioSelect } from '../ui';
+import { StudioAlert, StudioBadge, StudioButton, StudioCheckbox, StudioEmptyState, StudioInput, StudioPanel, StudioSection, StudioSelect } from '../ui';
 import { invoke } from '../bridge';
 import './ToolPanel.css';
 import './SplatPanel.css';
@@ -28,6 +28,11 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
   const [info, setInfo] = useState<Info | null>(null);
   const [picture, setPicture] = useState<Picture | null>(null);
   const [cell, setCell] = useState(0.25);
+  const [crop, setCrop] = useState<string[] | null>(null);
+  const [alignGround, setAlignGround] = useState(false);
+  const [opacity, setOpacity] = useState('0');
+  const [scale, setScale] = useState('1');
+  const [saving, setSaving] = useState(false);
   const [stream, setStream] = useState(false);
   const [baking, setBaking] = useState(false);
   const [yaw, setYaw] = useState(30);
@@ -57,9 +62,14 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
   useEffect(() => { if (projectPath) void refresh(); }, [projectPath, refresh]);
 
   useEffect(() => {
-    setInfo(null); setPicture(null); setNote('');
+    setInfo(null); setPicture(null); setNote(''); setError('');
+    setCrop(null); setOpacity('0'); setScale('1'); setAlignGround(false);
     if (!path) return;
-    op(projectPath, 'splat_info', { path }).then(setInfo).catch(e => setError(message(e)));
+    let cancelled = false;
+    op(projectPath, 'splat_info', { path }).then(next => {
+      if (!cancelled) setInfo(next);
+    }).catch(e => { if (!cancelled) setError(message(e)); });
+    return () => { cancelled = true; };
   }, [projectPath, path]);
 
   const show = useCallback(async () => {
@@ -74,14 +84,25 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
 
   useEffect(() => { if (info) void show(); }, [info, show]);
 
+  const edited = crop !== null || alignGround || Number(opacity) !== 0 || Number(scale) !== 1;
+  const valid = opacity !== '' && Number(opacity) >= 0 && Number(opacity) <= 1 &&
+    Number(scale) > 0 && Number.isFinite(Number(scale)) && (!crop || crop.every((value, i) =>
+      value !== '' && Number.isFinite(Number(value)) && (i >= 3 || Number(value) <= Number(crop[i + 3]))));
+
   async function convert() {
-    if (!path) return;
-    const out = path.replace(/\.[^.]+$/, '') + (stream ? '.stream.aspl' : '.aspl');
+    if (!path || saving || !valid) return;
+    const stem = path.replace(/\.[^.]+$/, '') + (edited ? '.edited' : '') + (stream ? '.stream' : '');
+    let out = stem + '.aspl';
+    for (let n = 2; files.some(f => f.path === out); n++) out = stem + '.' + n + '.aspl';
+    setSaving(true);
+    setNote('');
     try {
-      const r = await op(projectPath, 'splat_convert', { path, compress: !stream, out: out === path ? out.replace(/\.aspl$/, '_v2.aspl') : out });
-      setNote(`Saved ${r.out}: ${megabytes(r.bytes_in)} → ${megabytes(r.bytes_out)}`);
+      const r = await op(projectPath, 'splat_convert', { path, out, compress: !stream, alignGround,
+        minOpacity: Number(opacity), scale: Number(scale), ...(crop ? { crop: crop.map(Number) } : {}) });
+      setNote(`Saved ${r.out} with ${r.splats.toLocaleString()} splats (${r.filtered} removed, ${megabytes(r.bytes_out)})`);
       await refresh();
     } catch (e) { setError(message(e)); }
+    finally { setSaving(false); }
   }
 
   async function bake() {
@@ -109,7 +130,7 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
 
   return <StudioPanel title="Scans" subtitle="Gaussian splat scans of the game: contents, preview, .aspl, place on the map" className="spl">
     <div className="spl__row">
-      <label className="spl__file">File<StudioSelect value={path} onChange={e => setPath(e.target.value)} disabled={!files.length}>
+      <label className="spl__file">File<StudioSelect value={path} onChange={e => setPath(e.target.value)} disabled={!files.length || saving || baking}>
         {!files.length && <option value="">No .ply / .splat / .spz / .aspl / .gltf / .glb scans in the game</option>}
         {files.map(f => <option key={f.path} value={f.path}>{f.path} ({f.format}, {megabytes(f.bytes)})</option>)}
       </StudioSelect></label>
@@ -130,9 +151,34 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
     {info && <div className="spl__row">
       <input className="spl__orbit" type="range" min={-180} max={180} value={yaw} aria-label="Turn" onChange={e => setYaw(Number(e.target.value))}/>
       <input className="spl__orbit" type="range" min={-80} max={80} value={pitch} aria-label="Tilt" onChange={e => setPitch(Number(e.target.value))}/>
-      <StudioCheckbox label="Store uncompressed for streaming" checked={stream} onChange={e => setStream(e.target.checked)}/>
-      <StudioButton onClick={() => void convert()} disabled={info.format === 'aspl' && !stream}><PackageCheck size={14}/> Convert to .aspl</StudioButton>
     </div>}
+    {info && <StudioSection title="Convert scan">
+      <div className="spl__row">
+        <StudioCheckbox label="Crop to bounds (m)" disabled={!info.bounds} checked={crop !== null} onChange={e => {
+          const b = info.bounds;
+          setCrop(e.target.checked && b ? [...b.min.map(v => String(v - 0.0001)), ...b.max.map(v => String(v + 0.0001))] : null);
+        }}/>
+        <StudioCheckbox label="Center base at origin" checked={alignGround} onChange={e => setAlignGround(e.target.checked)}/>
+      </div>
+      {crop && ['Min X', 'Min Y', 'Min Z', 'Max X', 'Max Y', 'Max Z'].map((label, i) =>
+        <label key={label} className="spl__file">{label}
+          <StudioInput type="number" step="any" value={crop[i]} onChange={e =>
+            setCrop(crop.map((v, j) => i === j ? e.target.value : v))}/>
+        </label>)}
+      <div className="spl__row">
+        <label className="spl__file">Min opacity<StudioInput type="number" min={0} max={1} step={0.05} value={opacity}
+          onChange={e => setOpacity(e.target.value)}/></label>
+        <label className="spl__file">Scale<StudioInput type="number" min={0} step="any" value={scale}
+          onChange={e => setScale(e.target.value)}/></label>
+      </div>
+      {!valid && <StudioAlert tone="warning">Check bounds, opacity (0–1) and positive scale.</StudioAlert>}
+      <div className="spl__row">
+        <StudioCheckbox label="Store uncompressed for streaming" checked={stream} onChange={e => setStream(e.target.checked)}/>
+        <StudioButton onClick={() => void convert()} disabled={saving || !valid || (info.format === 'aspl' && !stream && !edited)}>
+          <PackageCheck size={14}/>{saving ? 'Saving…' : 'Save new .aspl'}
+        </StudioButton>
+      </div>
+    </StudioSection>}
     {info && <div className="spl__row">
       <label className="spl__file">Proxy cell (m)<StudioInput className="spl__num" type="number" step={0.05} min={0.01} max={10}
         value={cell} onChange={e => setCell(Number(e.target.value))}/></label>
