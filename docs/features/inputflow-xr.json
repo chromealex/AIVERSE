@@ -20,7 +20,14 @@
     "engine/platform/input/XrInput.h",
     "skills/ui/aiverse-input/SKILL.md",
     "tests/libraries/CMakeLists.txt",
-    "tests/libraries/inputflow_xr_tests.cpp"
+    "tests/libraries/inputflow_xr_tests.cpp",
+    "apps/studio-web/src/panels/ContextBindingWarnings.tsx",
+    "apps/studio-web/src/panels/ProjectToolPanels.css",
+    "tests/studio_plugins/input_context_warnings.py",
+    "docs/studio-html5-parity.md",
+    "docs/handoff/studio-html5/input-context-warnings-5.md",
+    "docs/evidence/inputflow-xr-contexts.json",
+    "docs/evidence/inputflow-xr-contexts.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -66,7 +73,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Studio Web Input panel lists xrButton/xrAxis codes, hand selector and 'Use XR defaults'; tsc --noEmit passed; native Studio build not run.",
+      "note": "Studio Web Input panel lists xrButton/xrAxis codes, hand selector and 'Use XR defaults'; tsc --noEmit passed; native Studio build not run. Next, restore same-context conflict warnings for inactive XR.UI through the native InputFlow bridge.",
       "evidence": [
         "apps/studio-web/src/panels/ProjectToolPanels.tsx"
       ]
@@ -150,8 +157,14 @@
       "aiverse-input"
     ],
     "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "studio_panels": [
+      "input"
+    ],
+    "studio_methods": [
+      "studio.inputConflicts",
+      "studio.inputGet",
+      "studio.inputSet"
+    ]
   },
   "test_reports": [
     "docs/evidence/inputflow-xr-stage69-linux.json"
