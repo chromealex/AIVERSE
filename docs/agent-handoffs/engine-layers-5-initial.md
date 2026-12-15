@@ -249,3 +249,12 @@ the dependency, repository, manifest, native and mock checks intact.
 4fcd4aa8c7d18d3acdabfcff1eb0c1295d901e4f incorporates main through
 ff137d8b2f including project migration support. Site check passed 291
 entries. The full Mac suite is still running on the earlier candidate.
+
+### 2026-12-15 · Android plugin isolation
+
+5a6a22496d0a00ed76cb65cc7fe122224ecf6b80 updates
+.github/scripts/check-plugin-isolation.py. Every generated build now
+requires all three Android platform classes in addition to precisely
+the selected plugin classes. Local export check passed 23/23 plugin
+sets with the Mac aiversebuild binary from the 197db15c1c build.
+No SDK or runtime changes. Repeat with the current exporter in CI.
