@@ -250,3 +250,45 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
 - Lava: melt = smoothstep(0.62, 0.9, hot + fbm jitter) glows throughout; below it a dark crust with thin broken
   Voronoi cracks (fbm-warped, width 0.015 + 0.09 hot, masked by fbm). Value-noise fbm added (GLSL + MSL).
 - Evidence: liqua_* + compute_gpu ctests 11/11 on Linux; frames docs/devlog/media/2026-12-15-liqua-edges-lava/.
+
+### F11 open bounds (2026-12-15, user: "ограниченное пространство ... можем сделать неограниченным?")
+- `LiquaParams::open` + `limitLo/limitHi`: no six walls (CPU `boundaries()` and GPU `lqBoundaries` skip them,
+  GPU constant slot 6 = open flag). Positions stay relative to `boxLo` (kernel units); the clamp range is the limit
+  plus one kernel length, `removeOutsideLimit()` (ECS step and `liquaRun`) removes what is past the limit and counts
+  it in `LiquaVolume::lost`. Limit checked against `kLiquaOpenReach` (grid points within ±2^30).
+- Neighbours: SPATIUM `GpuNeighborGrid` hashed mode (origin.w = 1, dims {table,1,1,table}); its query filters by
+  exact cell coordinates, so results are independent of the table size and bit-exact with
+  `gpuNeighborReference`. No change to engine/spatial. Table grows with the particle count
+  (`neighborParamsFor(n)`: 1024 doubling up to 2n, below kGpuNeighborMaxCells/2); the batched stepper reserves
+  for the batch's maximum count and retries when the table outgrows the reservation.
+- Data: `"bounds": "box"|"open"`, `"limit"` (open only, must contain the box), `render.walls` refused with open.
+  GameCore: no limit -> map size, y box-16 .. box+64. Terrain SDF over the limit's x/z, y from the lowest ground.
+  Game view: open volumes are not clipped to their box.
+- Persistence: `liqua.volume` v2 (open, limits, lost); v1 saves migrate.
+- Tests: liqua_cpu `testOpen` (open == far-walled box by hash in fixed mode, dam spreads, run-off removed, bad
+  limit refused, float too); liqua_data (errors, open slope: SDF spans the limit, liquid leaves the box, removed at
+  the limit, none below ground; open puddle in a Simulation: save/load + checksum); compute_gpu `runOpenBatched`
+  (hashed grid, batched substeps with emitters, bit-identical, reserve retry exercised).
+- Not done: floating origin recentring, sleeping still particles, a faster CPU hashed reference (std::map).
+- Next (user asked): particles only in a zone around the camera, NEREID heightfield beyond (spawn from the
+  heightfield, give volume back on exit, seam blend; view-only under lockstep).
+
+### F12 particle zone near the camera (2026-12-15, user: "у камеры делать частицы, а дальше просто меш?")
+- Solver: `LiquaParams::zone` (open only) + zoneX/Z/Radius/Top/Bottom. Boundary: floor plane and the cylinder side
+  below zoneTop (the rim = water surface + h) through the same boundary-density table as walls (ghost water at rest),
+  plus a hard clamp in `clampBox` (floor + side to radius - particleRadius). GPU twin: constants 123..127
+  (kLqZone), `lqBoundaries` zone branch and `kZoneClamp` in Predict and Apply. `setZone` moves it without
+  reconfiguring; `setState` clamps to the box only (saved particles may sit just past a moved zone).
+- `LiquaZone.h`: `BasicLiquaZone<S>` / `liquaZoneUpdate<S>` (template so the view can run a FloatReal copy):
+  give back particles past radius - particleRadius + h/64 below the rim, past radius + margin above it, or 2 h
+  below the floor; fill lattice cells (spacing * h, world-aligned) that entered the zone, skipping ground (SDF);
+  water from the highest-priority NEREID body covering the centre or `level`; floor = max(body bottom, top - depth).
+  `installZones(sim)` adds the system "liqua.zone" and component "liqua.zone" v1; NEREID hand-over skips zoned
+  volumes. liqua.volume v3 (zone params), v1/v2 migrate.
+- Data `"zone"`; `follow: camera` volumes are skipped by GameCore and run by `GameLiquidCameraZones` in GameView
+  (water = the map's NEREID presentation manifest, ground = view heightAt, 20 ticks/s, at most 3 ticks per frame).
+  Fixed zones: GameCore spawns WaterBodyComponents from `nereidWater.surfaces` when `terrainWaterSource` is set.
+- Tests: liqua_data (errors, round trip, still pond keeps 100% of its water over 40 ticks, moving zone fills ahead /
+  gives back behind, zone over a NEREID body in a Simulation with save/load checksum), compute_gpu `runZoneBatched`
+  (moving zone, batched substeps, bit-identical), liqua_mcp zone preview.
+- Limits: still water only (no NEREID flow carried in), surface ~0.1 m below the mesh level, camera zones CPU only.

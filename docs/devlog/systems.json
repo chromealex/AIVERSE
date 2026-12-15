@@ -3076,6 +3076,68 @@
           "date": "2026-12-14"
         },
         {
+          "id": "liqua-open-bounds",
+          "status": "done",
+          "target": "4.2.0",
+          "title": "LIQUA: жидкость без границ",
+          "titleEn": "LIQUA: liquid without bounds",
+          "text": "Объём жидкости может быть открытым: без стенок контейнера она течёт по рельефу и телам куда угодно, соседи ищутся в хэш-сетке без ограничения размера, а частицы за пределом карты удаляются. Детерминированный режим и GPU-двойник совпадают бит в бит.",
+          "textEn": "A liquid volume can be open: without container walls it flows over the terrain and bodies wherever they let it, neighbours are found in a hashed grid with no size limit, and particles past the map limit are removed. Deterministic mode and the GPU twin match bit for bit.",
+          "displaySystem": "liqua",
+          "date": "2026-12-15"
+        },
+        {
+          "id": "liqua-camera-zone",
+          "status": "done",
+          "target": "4.2.0",
+          "title": "LIQUA: частицы у камеры, дальше меш NEREID",
+          "titleEn": "LIQUA: particles near the camera, NEREID mesh beyond",
+          "text": "Вокруг камеры вода становится объёмной жидкостью из частиц, дальше остаётся поверхностью NEREID; зона заполняется впереди и отдаёт воду сзади, край растворяется в меше. Зона у камеры только для вида, зона с фиксированным центром детерминирована и с GPU-двойником.",
+          "textEn": "Around the camera water becomes volumetric particle liquid, beyond it stays a NEREID surface; the zone fills ahead and gives water back behind, and its edge fades into the mesh. The camera zone is view-only; a fixed zone is deterministic with a GPU twin.",
+          "displaySystem": "liqua",
+          "date": "2026-12-15"
+        },
+        {
+          "id": "liqua-flip-apic",
+          "status": "planned",
+          "target": "5.0.0",
+          "title": "LIQUA: FLIP/APIC — частицы плюс сетка",
+          "titleEn": "LIQUA: FLIP/APIC — particles plus a grid",
+          "text": "Второй решатель объёмной воды: частицы переносят воду, а давление считается на сетке, поэтому вода не сжимается и не пружинит, а на тот же объём нужно меньше частиц. Как в киношных симуляциях. GPU-двойник, детерминированный и float режимы, те же сцены, MCP и Studio, что у LIQUA.",
+          "textEn": "A second volumetric water solver: particles carry the water and pressure is solved on a grid, so water does not compress or bounce and the same volume needs fewer particles, as in film simulations. GPU twin, deterministic and float modes, the same scenes, MCP and Studio as LIQUA.",
+          "displaySystem": "liqua"
+        },
+        {
+          "id": "liqua-shallow-water",
+          "status": "planned",
+          "target": "5.0.0",
+          "title": "Динамическая вода на поле высот (мелкая вода)",
+          "titleEn": "Dynamic heightfield water (shallow water)",
+          "text": "Вода как сетка высот и скоростей, которая течёт по рельефу: озёра, затопления, прорыв дамбы, реки, которые меняют уровень. Очень дешёвая, поэтому считает воду на всю карту; частицы LIQUA остаются там, где вода летит или льётся, и передают объём в поле и обратно. GPU-двойник, детерминированный режим для lockstep.",
+          "textEn": "Water as a grid of heights and velocities that flows over the terrain: lakes, floods, dam breaks, rivers whose level changes. Very cheap, so it covers the whole map; LIQUA particles stay where water flies or pours and hand volume to the field and back. GPU twin, deterministic mode for lockstep.",
+          "displaySystem": "liqua"
+        },
+        {
+          "id": "liqua-mesh-surface",
+          "status": "planned",
+          "target": "5.0.0",
+          "title": "LIQUA: поверхность жидкости мешем вместо сфер",
+          "titleEn": "LIQUA: a meshed liquid surface instead of spheres",
+          "text": "Поверхность строится из частиц настоящим мешем: marching cubes по полю плотности с анизотропными ядрами, на GPU каждый кадр. Нет шариков и зернистости по краям, правильные преломление, тени и отражения, меш виден в любом проходе рендера.",
+          "textEn": "The surface is built from the particles as a real mesh: marching cubes over a density field with anisotropic kernels, on the GPU every frame. No spheres or grain at the edges, correct refraction, shadows and reflections, and the mesh is visible to every render pass.",
+          "displaySystem": "liqua"
+        },
+        {
+          "id": "liqua-lattice-boltzmann",
+          "status": "planned",
+          "target": "5.0.0",
+          "title": "Жидкость решёткой Больцмана (LBM)",
+          "titleEn": "Lattice Boltzmann liquid (LBM)",
+          "text": "Ещё один сеточный способ считать жидкость и газ: каждая клетка решётки хранит распределение скоростей, шаг полностью локальный и хорошо ложится на GPU. Для закрытых объёмов, течений вокруг препятствий и дыма; в 3D дорог по памяти, поэтому для ограниченных областей.",
+          "textEn": "Another grid method for liquid and gas: every lattice cell keeps a distribution of velocities, the step is fully local and suits the GPU. For enclosed volumes, flow around obstacles and smoke; costly in memory in 3D, so for bounded regions.",
+          "displaySystem": "liqua"
+        },
+        {
           "id": "liqua-heatpass-unused-pi",
           "status": "done",
           "date": "2026-12-13",
@@ -5615,6 +5677,16 @@
           "titleEn": "HTML5 Studio only: the old editor goes",
           "text": "Когда все инструменты перенесены в HTML5 Studio, старый редактор на ImGui удаляется из движка.",
           "textEn": "Once every tool has moved to HTML5 Studio, the old ImGui editor is removed from the engine."
+        },
+        {
+          "id": "modeling-fur",
+          "status": "done",
+          "title": "FUR — шерсть на поверхности модели",
+          "titleEn": "FUR — coats on model surfaces",
+          "text": "Шерсть на поверхности модели в моделировании: редактирование по узлам, запечённый подшёрсток, LOD и пример бурого медведя для ПК и мобильных.",
+          "textEn": "Coats on model surfaces in modeling: per-node editing, a baked undercoat, LOD support and a brown bear sample for PC and mobile.",
+          "target": "4.2.0",
+          "date": "2026-12-15"
         }
       ],
       "enablesEn": [
@@ -7714,6 +7786,16 @@
           "titleEn": "SPLAT: the LOD splat count of a short last chunk no longer clamps with min > max",
           "text": "Последний чанк облака держит count % 256 сплатов. При 1–15 сплатах число сохраняемых сплатов LOD считалось через clamp с минимумом 16 больше максимума: неопределённое поведение на CPU (в отладочной сборке MSVC assert) и в GLSL-двойнике. Теперь min(max(x, 16), ccount): короткий чанк сохраняет все сплаты, для остальных чанков результат прежний.",
           "textEn": "The last chunk of a cloud holds count % 256 splats. With 1 to 15 splats the LOD keep count was computed with clamp whose minimum 16 exceeded the maximum: undefined behaviour on the CPU (an assert in MSVC Debug builds) and in the GLSL twin. It is now min(max(x, 16), ccount): a short chunk keeps all of its splats, and every other chunk gets the same result as before."
+        },
+        {
+          "id": "texture-graph-catalog-exit-lifetime",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "Граф текстур: каталог операций не уничтожается при выходе, отменённая фоновая выпечка больше не читает освобождённую память",
+          "titleEn": "Texture graph: the op catalog survives exit, so a cancelled background bake no longer reads freed memory",
+          "text": "Фоновая выпечка текстур LivePatch (CpuTextureJob) после отмены продолжает работать в отсоединённом потоке. Если процесс в это время завершался, статический каталог операций графа уже был уничтожен, и поток читал освобождённую память (ThreadSanitizer: heap-use-after-free). Каталог теперь живёт до конца процесса.",
+          "textEn": "A cancelled LivePatch background texture bake (CpuTextureJob) keeps running on a detached thread. When the process exited meanwhile, the static texture graph op catalog was already destroyed and the thread read freed memory (ThreadSanitizer: heap-use-after-free). The catalog now lives until the process ends."
         }
       ],
       "core": true,

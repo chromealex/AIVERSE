@@ -17,6 +17,7 @@
 #include "engine/fluid/LiquaData.h"
 #include "engine/fluid/LiquaInstall.h"
 #include "engine/fluid/LiquaGpuStep.h"
+#include "engine/world/NereidWaterManifest.h"
 #include "engine/world/nereid/NereidWaterSystems.h"
 #include <algorithm>
 #include <cstdlib>
@@ -76,14 +77,10 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     env_->setup(sim, *this, rulesJson, mapIn);
     driving_ = std::make_unique<Driving>();   // vehicles the hero drives (rules "driving"); nothing without the block
     driving_->setup(sim, *this, rulesJson);
-    commerce_ = std::make_unique<Commerce>();   // premises, businesses, the bank (rules "commerce"); nothing without the block
-    commerce_->setup(sim, *this, rulesJson, mapIn);
-    career_ = std::make_unique<Career>();   // career ladders (rules "careers"); nothing without the block
-    career_->setup(sim, *this, rulesJson);
-    prompts_ = std::make_unique<Prompts>();   // script choice menus (rules "prompts"); nothing without the key
-    prompts_->setup(sim, *this, rulesJson);
-    sensors_ = std::make_unique<Sensors>();     // radar, sonar, jammers, stealth, underwater (type keys); nothing without them
-    sensors_->setup(sim, *this, rulesJson);
+    setupCommerce(sim, *this, rulesJson, mapIn);   // premises, businesses, the bank (rules "commerce"); nothing without the block
+    setupCareers(sim, rulesJson);   // career ladders (rules "careers"); nothing without the block
+    setupPrompts(sim, rulesJson);   // script choice menus (rules "prompts": PromptStore resource); nothing without the key
+    setupSensors(sim, *this, rulesJson);   // radar, sonar, jammers, stealth, underwater (SensorRules resource); nothing without them
     fieldOps_ = std::make_unique<FieldOps>();   // repair / reclaim / stockpiles / ambient income ... ; nothing without the blocks
     fieldOps_->setup(sim, *this, rulesJson, mapIn);
     driving_->loadMap(sim, mapIn, rulesJson["roadTypes"]);   // bridges and tunnels as second levels (map "decks", spline roads)
@@ -149,7 +146,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     sim.addSystem("weapons", [this](Simulation& s) { sysWeapons(s); });
     sim.addSystem("projectiles", [this](Simulation& s) { sysProjectiles(s); });
     if (encounters_->active()) sim.addSystem("encounters", [this](Simulation& s) { encounters_->tick(s); });   // Encounters.cpp: bosses, mobs, telegraph strikes
-    if (commerce_->active()) sim.addSystem("commerce", [this](Simulation& s) { commerce_->tick(s); });   // Commerce.cpp: days and weeks
+    if (commerceRules(sim.world())) sim.addSystem("commerce", [this](Simulation& s) { tickCommerce(s, *this); });   // Commerce.cpp: days and weeks
     if (raid_->active()) sim.addSystem("raid", [this](Simulation& s) { raid_->tick(s); });   // Raid.cpp: sees raiders at 0 hp
     if (progression_->active()) sim.addSystem("progression", [this](Simulation& s) { progression_->tick(s); });   // Progression.cpp: kills at 0 hp -> xp orbs
     if (env_->active()) sim.addSystem("environment", [this](Simulation& s) { env_->tick(s); });   // Environment.cpp (games with an environment only)
@@ -223,7 +220,10 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
     std::vector<fluid::LiquaVolumeDesc> volumes;
     std::string err;
     if (!fluid::liquaParseSection(map["liqua"], volumes, err)) throw std::runtime_error(err);
-    if (volumes.empty()) return;
+    // "zone": {"follow": "camera"} volumes are view-only (the game view runs them around its camera, GameLiquids.h):
+    // the authoritative simulation never depends on where a player looks.
+    auto viewOnly = [](const fluid::LiquaVolumeDesc& v) { return v.zone && v.zoneCamera; };
+    if (std::all_of(volumes.begin(), volumes.end(), viewOnly)) return;
     // Substeps run where the host's compute policy says (CPU or the GPU twin, same result in the deterministic mode).
     fluid::install(sim, [this]() -> fluid::LiquaSubstep {
         if (!compute_.policy && !compute_.profiler) return {};
@@ -243,11 +243,25 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
             return true;
         };
     });
-    const bool nereid = std::any_of(volumes.begin(), volumes.end(), [](const fluid::LiquaVolumeDesc& v) { return v.nereid; });
+    const bool nereid = std::any_of(volumes.begin(), volumes.end(), [&](const fluid::LiquaVolumeDesc& v) { return v.nereid && !viewOnly(v); });
     if (nereid) {
         const auto ids = sim.persistentEcs().componentIds();
         if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
         fluid::installNereidHandover(sim);
+    }
+    // Particle zones (LiquaZone.h) read the NEREID bodies of the map's authored water ("terrainWaterSource":
+    // "nereidWater"): the same surfaces the view draws, so the particles meet the mesh at its level.
+    const bool zones = std::any_of(volumes.begin(), volumes.end(), [&](const fluid::LiquaVolumeDesc& v) { return v.zone && !viewOnly(v); });
+    if (zones) {
+        const auto ids = sim.persistentEcs().componentIds();
+        if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
+        fluid::installZones(sim);
+        if (map.getStr("terrainWaterSource") == "nereidWater" && map["nereidWater"]["surfaces"].isArray()) {
+            Json root = Json::object();
+            root.set("nereidWater", map["nereidWater"]);
+            for (const auto& surface : world::parseNereidWaterManifest(root).surfaces)
+                sim.world().add<lib::nereid::WaterBodyComponent>(sim.world().create(), surface.body);
+        }
     }
     // Liquid time follows game time: a tick runs `substeps` solver steps of 1/(tickRate * substeps) s. Without an
     // authored "substeps" the count keeps the step near 1/120 s (6 at 20 ticks/s).
@@ -255,13 +269,15 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
     const Json& authored = map["liqua"]["volumes"];
     for (size_t i = 0; i < volumes.size(); ++i) {
         auto& v = volumes[i];
+        if (viewOnly(v)) continue;
         if (authored[i]["substeps"].isNull()) v.substeps = std::clamp((120u + rate / 2) / rate, 1u, 8u);
         v.params.dt = Real::fromRatio(1, int64_t(rate) * int64_t(v.substeps));
+        fluid::liquaDefaultLimit(v, map);   // "bounds": "open" without a "limit": the map's extents
         // "terrain": true: the map's ground (heightfield or planet surface) is the volume's static boundary
         if (v.terrain) v.sdf = fluid::liquaHeightSdf(v.params, [&](Real x, Real z) { return groundHeight(sim, Vec3{x, Real{}, z}); });
     }
     for (const auto& v : volumes)
-        if (fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
+        if (!viewOnly(v) && fluid::liquaSpawn(sim.world(), v, nereid).volume == kNullEntity)
             throw std::runtime_error("liqua.volumes " + v.id + ": the solver refuses these parameters");
 }
 
@@ -1281,10 +1297,10 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
     if (cmd.type >= 32768) { native_.command(*this, sim, cmd); return; }   // native modules (never the two hero ids)
     if (cmd.type == kCmdRaid) { if (raid_ && raid_->active()) raid_->command(sim, cmd); return; }   // Raid.cpp
     if (progression_ && progression_->command(sim, cmd)) return;   // kCmdProgression (Progression.cpp)
-    if (prompts_ && prompts_->command(sim, cmd)) return;     // kCmdPrompt (Prompts.cpp)
+    if (promptCommand(sim, *this, cmd)) return;     // kCmdPrompt (Prompts.cpp)
     if (fieldOps_ && fieldOps_->command(sim, cmd)) return;   // kCmdRepair / kCmdReclaim / kCmdSelfDestruct (FieldOps.cpp)
-    if (career_ && career_->command(sim, cmd)) return;       // kCmdCareer (Career.cpp)
-    if (commerce_ && commerce_->command(sim, cmd)) return;   // kCmdCommerce (Commerce.cpp)
+    if (careerCommand(sim, cmd)) return;       // kCmdCareer (Career.cpp)
+    if (commerceCommand(sim, *this, cmd)) return;   // kCmdCommerce (Commerce.cpp)
     if (driving_ && driving_->command(sim, cmd)) return;   // kCmdDirectControlEnter (Driving.cpp)
     if (arsenal_ && arsenal_->command(sim, cmd)) return;   // kCmdDirectControlWeapon (Arsenal.cpp)
     const bool queue = cmd.flags & kCmdQueue;
@@ -1995,11 +2011,11 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     h.section("game.driving");
     if (driving_ && driving_->active()) driving_->hash(sim, h);   // games with rules "driving" only
     h.section("game.commerce");
-    if (commerce_ && commerce_->active()) commerce_->hash(sim, h);   // games with rules "commerce" only
+    hashCommerce(sim, h);   // games with rules "commerce" only
     h.section("game.career");
-    if (career_ && career_->active()) career_->hash(sim, h);         // games with rules "careers" only
+    hashCareers(sim, h);         // games with rules "careers" only
     h.section("game.prompts");
-    if (prompts_ && prompts_->active()) prompts_->hash(sim, h);      // games with rules "prompts" only
+    hashPrompts(sim, h);      // games with rules "prompts" only
     h.section("game.fieldOps");
     if (fieldOps_ && fieldOps_->active()) fieldOps_->hash(sim, h);   // games with field operations only
     h.section("game.arsenal");
