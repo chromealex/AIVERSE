@@ -65,6 +65,19 @@ python3 -I -B tools/pulse/diagnose.py --capture "$TRACE" --project "$PROJECT" --
   eight distinct tags total per frame. Earlier catch-up ticks and network payloads are omitted.
   An empty list cannot rule out activity.
 
+### Finish a browser capture while the game runs
+
+In a trusted HTML5 test build set `AIVERSE_PULSE_CAPTURE` to a new file in MEMFS
+and `AIVERSE_PULSE_WEB_FRAMES` to 1–1,800 before main. Use threshold zero and no replay route.
+After that many completed gameplay intervals, the client finishes the recording once and
+keeps playing. Menu and startup intervals do not advance the count but occupy ring slots.
+A route owns its own stop condition. A positive threshold cannot be combined with a frame limit.
+
+See [the test pre-js](../tests/pulse/web-pre.js) and [the Chromium reader](../tests/pulse/web.mjs).
+The fixture uses 16 gameplay frames. Wait for `[pulse] web capture ready`, then read the file
+from the same tab before navigating away. MEMFS is volatile. Closing the page loses its contents.
+The reader is test-only. No trace goes to a server and no capture option is read from the URL.
+
 ## Find the place and situation
 
 `lostMs` sums positive excess above the frame budget (default 1000/60 ms). Percentiles use nearest rank.
@@ -100,7 +113,7 @@ equivalent gameplay. GPU p95 deltas require full coverage.
 **Never add overlapping times.** GPU execution can overlap host work. `AIVERSE_PULSE_GPU=1` requests
 asynchronous whole-frame samples on Metal and Vulkan. GameClient keeps at most eight requests outstanding
 and does not force a wait. For a dedicated GL33 or GLES3 run, `AIVERSE_PULSE_GPU=isolated` opts into an
-exclusive elapsed query. Other timer users can prevent sampling. The isolated trace uses
+exclusive elapsed query. A zero elapsed result stays unmeasured. Other timer users can prevent sampling. The isolated trace uses
 `ctx.serialDomain=callback`. On Linux and Windows, add `--isolated-gl` to both survey and reproduction
 to request this mode and `--gfx gl`. Without it, the tool uses `1` and preserves backend selection.
 A missing `gpuMode` in older surveys means `1`. The mode records a request. Check actual `gpuSamples`.
@@ -304,7 +317,7 @@ four-row skirmish example in `pulse-ci/baseline` under the runner's external bui
 On a trusted runner, both `AIVERSE_MAC_RUNNER` and `AIVERSE_PULSE_REGRESSION` must be `1`.
 The PULSE job reads the reference on main or explicit dispatch of `codex/pulse-5-investigations`.
 It runs two fresh surveys. The pose job's update option cannot approve PULSE data.
-[Portable tests](../.github/workflows/pulse-portable.yml) cover Linux, Windows and WebAssembly
+[Portable tests](../.github/workflows/pulse-portable.yml) cover Linux, Windows, the Android emulator and WebAssembly
 subsets. Performance and timer availability still require device measurements.
 
 ### Measure callback overhead

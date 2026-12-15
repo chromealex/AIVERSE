@@ -15,6 +15,9 @@ per-tick detail or compute twin selection. A 4.2 capture may lack these observat
    on both survey and reproduction. Check gpuSamples. For crash investigation set AIVERSE_PULSE_RECOVERY
    to a fresh native directory and use recent.jsonl if shutdown could not save the capture. Follow the route, then
    exit normally. Record the device, map, build, quality, warm-up, route and intended FPS separately.
+   For a trusted HTML5 build use the pre-js fixture in tests/pulse/web-pre.js. Select a fresh MEMFS
+   file and AIVERSE_PULSE_WEB_FRAMES (1–1800) with zero threshold and no route. Wait for the web
+   capture ready message and read the file in the same tab before closing it. No persistent recovery.
 2. Start with pulse_summary (fps, cellSize, limit). Verify coverage and captureSha256 before each drill-down.
    With no MCP use `python3 tools/pulse/analyze.py "$AIVERSE_PULSE_CAPTURE" --limit 5`.
 3. Rank lost time with pulse_hotspots and pulse_situations. Inspect worstFrame with pulse_frame (frame).
