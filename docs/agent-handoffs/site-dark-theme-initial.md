@@ -153,3 +153,16 @@ Roadmap refresh 2d3d2aa74cc76450dac5113fbe6c1a8c4e10a962 includes main d9ffc3519
 Source 9f92f6395f21496f4c5b3fdfff63d1d69f410918 synchronized with f60abfa90bb2b041317cee841d5c96bbc7b51dd8. Unchanged website sources. Full site rebuilt with 290 entries and zero errors, 42 Chromium cases, 72 header dimensions and two WebKit cases passed. Privacy scan passed across 2976 inputs including 148 archive members. Last Mac quick log on the prior base ended after 116 tests when the build volume disconnected. No Mac success claim. Next check push and Pages.
 
 Prepublication sync bd66dad5434907ad2b4c77116fec184f450e6927 with main 0d03acf6626a6a360a2c4eb050af8d91d58d54b6. Rebuilt live data, site check passed. The owner authorized immediate publication before completion of Mac quick and accepted existing main errors only if the website adds none. Compare both error sets before push and confirm deployment.
+
+## Website deployed
+
+Main squash ff137d8b2f084486d67b70801299884e3af1bdf6, Pages commit
+6eed0712704d3176a4c317fa0038fba83648046c. The user authorized immediate publication
+without waiting for Mac quick and permitted only existing main errors. Strict audit
+and --ready reported 205 pre-existing errors and zero new ones. Clean main site
+check passed, 290 entries. [Site](https://github.com/chromealex/AIVERSE/actions/runs/49618039003)
+and [Pages](https://github.com/chromealex/AIVERSE/actions/runs/49618443615) succeeded.
+After deployment, Chromium at 390 px confirmed that dark mode persisted from the
+Russian homepage to English docs and from Russian docs to the English devlog.
+Switching back to system restored light in both checks. No website deployment steps remain.
+The earlier interrupted Mac run is not a pass and no complete Mac run is claimed for this squash.
