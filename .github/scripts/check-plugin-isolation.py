@@ -67,7 +67,8 @@ for chosen in cases:
     check(registry == {n for n in chosen if plugins.get(n, {}).get("android", {}).get("classes")},
           f"{label}: manifest registry {sorted(registry)}")
     java = {str(p.relative_to(main / "java"))[:-5].replace("/", ".") for p in (main / "java").rglob("*.java")}
-    java -= {"com.aiverse.platform.AiverseActivity", "com.aiverse.platform.AiversePlugin"}
+    java -= {"com.aiverse.platform.AiverseActivity", "com.aiverse.platform.AiversePlugin",
+             "com.aiverse.platform.SystemSpeech"}   # engine template classes, not plugin code
     check(java == want_cls, f"{label}: Java classes {sorted(java)} != {sorted(want_cls)}")
     for d in want_deps:
         check(d in gradle, f"{label}: missing dependency {d}")
