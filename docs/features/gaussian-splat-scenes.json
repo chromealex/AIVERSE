@@ -8,6 +8,10 @@
     "engine/render/splat/SplatProxyScene.h",
     "engine/nav/StaticMeshScene.h",
     "tests/render/splat_proxy_scene.cpp",
+    "docs/evidence/gaussian-splat-scenes-g6c-proxy.json",
+    "docs/evidence/gaussian-splat-scenes-g6c-proxy.log.txt",
+    "docs/agent-handoffs/gaussian-splat-scenes-g6c-proxy.md",
+    "docs/handoff/studio-html5/gaussian-splat-g6c-proxy-2026-12-16.md",
     "CMakeLists.txt",
     "engine/render/GltfRead.h",
     "docs/handoff/studio-html5/gaussian-splat-gltf-2026-12-16.md",
@@ -232,6 +236,7 @@
     ]
   },
   "test_reports": [
+    "docs/evidence/gaussian-splat-scenes-g6c-proxy.json",
     "docs/evidence/gaussian-splat-scenes-g7-gltf.json",
     "docs/evidence/gaussian-splat-scenes-g2-import.json",
     "docs/evidence/gaussian-splat-scenes-g2-project.json",
