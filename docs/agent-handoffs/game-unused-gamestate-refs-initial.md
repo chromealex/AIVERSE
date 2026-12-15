@@ -1,6 +1,7 @@
 # game-unused-gamestate-refs — initial handoff
 
-Branch `fix/game-unused-gamestate-refs`, base `main` at 9d23c4e3f2. Code commit: 8149918a13.
+Branch `fix/game-unused-gamestate-refs`, base `main` at 9d23c4e3f2, main fc5d7d187c merged in. Code commits: 8149918a13, then
+the `.inc` tests and `showType`, then a26666e1cf (headless format).
 
 ## Problem
 
@@ -19,17 +20,20 @@ engine/game/Traffic.cpp:136:16: error: unused variable 'gs' [-Werror,-Wunused-va
 ```
 
 Seen in Linux CI with clang (address sanitizer build, 58 errors in `aiverse_game` and `aiverse_editor_core` before
-ninja stopped). A scan of the whole tree finds 67 such declarations: `engine/game` (58 in 20 files),
+ninja stopped). A scan of the whole tree finds 69 such declarations: `engine/game` (58 in 20 files),
 `apps/editor/core/Workspace.cpp`, `apps/client/ClientActions.cpp`, `apps/client/ClientGamepadHost.cpp`,
-`apps/headless/main.cpp`, `games/bunker-wars/native/bw-ai/BwAISkills.cpp`, `tests/tests.cpp` (4) and
-`tests/tests_view.cpp`.
+`apps/headless/main.cpp`, `games/bunker-wars/native/bw-ai/BwAISkills.cpp`, `tests/tests.cpp` (4), `tests/tests_view.cpp`,
+`tests/tests_modes.inc` and `tests/tests_skillobjects.inc`.
 
 ## Change
 
-- The 67 declarations are deleted. One of them was the init-statement of an `if`
+- The 69 declarations are deleted. One of them was the init-statement of an `if`
   (`engine/game/GameCore.cpp`): `if (auto* gs = w.resource<GameState>(); owner < sideEconomySlots(w))` becomes
   `if (owner < sideEconomySlots(w))`.
-- No local that fed only these declarations is left unused (checked by a scan of each changed function).
+- `showType` in `engine/game/Traffic.cpp` used its `GameHost& m` parameter only for the deleted line; the parameter is
+  removed (one caller, same file), otherwise clang stops on `-Wunused-parameter`.
+- `apps/headless/main.cpp`: E1.2 also changed the printed stock to `int64_t` with `%lld`, which fails `-Wformat` on Linux
+  (`int64_t` is `long` there); the value is cast to `long long`.
 
 `World::resource<T>()` is not a pure accessor: it notes the resource in the access audit and makes a copy-on-write copy
 when the resource is shared. These functions therefore no longer note `GameState` in the access audit and no longer force

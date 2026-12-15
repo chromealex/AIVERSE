@@ -11,6 +11,8 @@
     "games/bunker-wars/native/bw-ai/BwAISkills.cpp",
     "tests/tests.cpp",
     "tests/tests_view.cpp",
+    "tests/tests_modes.inc",
+    "tests/tests_skillobjects.inc",
     "docs/agents/feature-policy.json"
   ],
   "traits": {
@@ -22,7 +24,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "67 local GameState references (gs = state(sim) or world.resource<GameState>()) that no statement reads any more after the side-component migration (E1.2, E1.3) are removed. Clang reports them as -Wunused-variable, which -Werror turns into build errors in engine/game, the editor core, the client, headless, bunker-wars and the game tests.",
+      "note": "69 local GameState references (gs = state(sim) or world.resource<GameState>()) that no statement reads any more after the side-component migration (E1.2, E1.3) are removed. Clang reports them as -Wunused-variable, which -Werror turns into build errors in engine/game, the editor core, the client, headless, bunker-wars and the game tests.",
       "evidence": [
         "docs/agent-handoffs/game-unused-gamestate-refs-initial.md"
       ]
