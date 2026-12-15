@@ -18,6 +18,7 @@
     "apps/client/GameClient.h",
     "apps/editor/core/PulseOps.h",
     "apps/editor/core/Workspace.cpp",
+    "apps/studio-native/StudioTools.h",
     "docs/agent-handoffs/pulse-analysis.md",
     "docs/agent-handoffs/pulse-client.md",
     "docs/agent-handoffs/pulse-initial.md",
@@ -38,23 +39,26 @@
     "tests/pulse/client.cpp",
     "tests/pulse/pipeline.py",
     "tests/pulse/recorder.cpp",
+    "tests/pulse/route.cpp",
     "tests/pulse/test_analysis.py",
+    "tests/pulse/test_experiment.py",
     "tools/layers/engine_tiers.json",
     "tools/mcp/audit_registry.py",
     "tools/pulse/analyze.py",
+    "tools/pulse/experiment.py",
     "tools/pulse/query.py",
     "tools/skills/catalog.py"
   ],
   "traits": {
     "editable": false,
     "simulation": false,
-    "visible": false,
+    "visible": true,
     "runtime": true
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Standalone GameClient and CLI/MCP analysis verified with synthetic frames and local game capture on Mac.",
+      "status": "not_run",
+      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md",
         "docs/evidence/pulse-metal-host.json"
@@ -69,24 +73,24 @@
       ]
     },
     "native_api": {
-      "status": "pass",
-      "note": "Public C++20 standalone header with ring wrap, trigger, late GPU and manual stop coverage.",
+      "status": "not_run",
+      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
       "evidence": [
         "tests/pulse/recorder.cpp",
         "docs/agent-handoffs/pulse-recorder.md"
       ]
     },
     "skill": {
-      "status": "pass",
-      "note": "339 entries validated. Catalog test and strict audit passed.",
+      "status": "not_run",
+      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
       "evidence": [
         "skills/verification/aiverse-pulse/SKILL.md",
         "skills/catalog.json"
       ]
     },
     "mcp": {
-      "status": "pass",
-      "note": "All five operations registered, exercised via stdio tools/call and negative cases. Full frame details agreed between CLI and MCP for two real frames.",
+      "status": "not_run",
+      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md",
         "docs/evidence/pulse-metal-host.json"
@@ -94,7 +98,7 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "Interactive Performance workspace is planned for the subsequent Studio stage.",
+      "note": "PULSE profiler panel, spatial coverage, events and comparison in progress.",
       "evidence": []
     },
     "inspector": {
@@ -103,8 +107,8 @@
       "evidence": []
     },
     "persistence": {
-      "status": "pass",
-      "note": "Cold JSONL export and decode with no change to authoritative saves.",
+      "status": "not_run",
+      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
       "evidence": [
         "tests/pulse/pipeline.py",
         "tests/pulse/client.cpp"
@@ -145,16 +149,16 @@
       ]
     },
     "examples": {
-      "status": "pass",
-      "note": "Captured a real template route at one camera view on Metal and exercised the native synthetic fixture.",
+      "status": "not_run",
+      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md",
         "docs/evidence/pulse-metal-host.json"
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Release CTest 5/5, Debug tools-off 4/4. Committed Release fixture and MCP pipeline rerun under evidence.py.",
+      "status": "not_run",
+      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md",
         "docs/evidence/pulse-metal-host.json"
@@ -169,15 +173,15 @@
       ]
     },
     "documentation": {
-      "status": "pass",
-      "note": "Local recording and MCP query guide including causal limits. README check passed.",
+      "status": "not_run",
+      "note": "New stage: route replay, ABBA and Studio. Prior evidence covers capture only.",
       "evidence": [
         "docs/pulse.md"
       ]
     },
     "publishing": {
-      "status": "not_applicable",
-      "note": "This stage adds local diagnostic tools only. No change to rendered content or Studio UI.",
+      "status": "not_run",
+      "note": "Real game and Studio frames required for the devlog. Editor work has no web demo.",
       "evidence": []
     }
   },
@@ -195,7 +199,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/pulse-metal-host.json"
-  ]
+  "test_reports": []
 }
