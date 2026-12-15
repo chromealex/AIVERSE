@@ -83,6 +83,7 @@ struct ClientClip::Impl {
     }
     bool start(audio::AudioEngine& audio, std::string path, const Notice& notice) {
         stopReplay();   // one recording at a time: the replay memory resumes after this clip
+        if (announcePending && capture.pumpFinish(&last)) announce(notice);   // the previous clip may finish just now
         video::ClipConfig c = config;
         c.replaySeconds = 0;
         c.path = std::move(path);
@@ -228,7 +229,10 @@ void ClientClip::frame(gfx::Device& device, audio::AudioEngine& audio, double dt
     else if (!replayWanted && m.replay.recording()) m.stopReplay();
     if (m.replay.recording()) {
         const int64_t t = m.clockUs();
-        if (m.envReplay > 0 && !m.envPath.empty() && !m.replayAsked && m.replaySaved == 0 && m.envSeconds > 0 && double(t) >= m.envSeconds * 1e6) {
+        // A slow start (the match still loading, a window in the background) may hold no picture yet when the time
+        // comes: wait for the first ones, at most 30 s more, rather than save nothing.
+        const bool held = m.replay.status().frames > 0 || double(t) >= (m.envSeconds + 30) * 1e6;
+        if (m.envReplay > 0 && !m.envPath.empty() && !m.replayAsked && m.replaySaved == 0 && m.envSeconds > 0 && double(t) >= m.envSeconds * 1e6 && held) {
             m.replayAsked = m.replay.saveReplay(m.envPath);
             if (!m.replayAsked && m.envQuit) platform::requestQuit();
         }

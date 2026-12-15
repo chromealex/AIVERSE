@@ -137,7 +137,7 @@ TEST(world_tree_describes_every_component_pool) {
     // RTS v9 saves intentionally touch only the 67 kPools (65 legacy + the two vehicle-system pools).
     constexpr size_t kOptInHierarchyComponents = 3;
     // The Simulation's own player seat pool (PlayerInfo, ECS-only E1) is not an editor world component.
-    CHECK(pv.sim()->world().poolCount() + kOptInHierarchyComponents == n + Simulation::kCorePools);
+    CHECK(pv.sim()->world().poolCount() + kOptInHierarchyComponents == n + Simulation::kCorePools + game::kSideComponentCount + game::kModuleComponentCount);   // per-side and per-unit module components (ECS-only E1/E2)
     CHECK(editor::worldComponents().size() == n && editor::findWorldComponent("unit") >= 0 && editor::findWorldComponent("Гарнизон") >= 0);
     fs::remove_all(root);
 }
@@ -678,7 +678,7 @@ TEST(planet_territory_claims_and_dig_cross_seams) {
                     if (n >= 0 && !seen[size_t(n)] && g.territory[size_t(n)] == 1) { seen[size_t(n)] = 1; q.push_back(n); }
                 }
             CHECK(int(q.size()) == t1);
-            CHECK(m.state(*sim).territoryCells[1] == t1);
+            CHECK(game::sideOf<game::SideTerritory>(sim->world(), 1).cells == t1);
         }
         return sim->checksum();
     };
@@ -934,7 +934,7 @@ TEST(project_file_create_resolve_migrate) {
     CHECK(findProjectFile(dir) == file.string());
     ProjectFile pf;
     CHECK(readProjectFile(file.string(), pf, &err));
-    CHECK(pf.format == 1 && pf.name == "Моя стратегия" && pf.manifest == "game.json" && pf.engine == engineVersion() && pf.created.size() == 10);
+    CHECK(pf.format == kProjectFormat && kProjectFormat == 5 && pf.name == "Моя стратегия" && pf.manifest == "game.json" && pf.engine == engineVersion() && pf.created.size() == 10);
     CHECK(!engineVersion().empty() && engineVersion() != "0.0.0");
     // the recent list remembers the file
     auto recent = recentProjects();
@@ -976,6 +976,10 @@ TEST(project_file_create_resolve_migrate) {
         CHECK(ws.openGame(old.string(), &err));
         CHECK(ws.project.file == (fs::weakly_canonical(old) / "Old Game.aiverse").string());
         CHECK(fs::exists(old / "Old Game.aiverse") && !fs::exists(old / "Old Game.rtsproj"));
+        {   // not migrated yet: legacy format until project_migrate / aiversebuild --migrate (build/project-migrate-5)
+            ProjectFile opf;
+            CHECK(readProjectFile((old / "Old Game.aiverse").string(), opf, &err) && opf.format == kLegacyProjectFormat);
+        }
         bool created = true;
         CHECK(fs::weakly_canonical(ensureProjectFile(old.string(), &created)) == fs::weakly_canonical(ws.project.file) && !created);   // macOS: /var -> /private/var
         // and the .aiverse path opens the project (double-click / argv / MCP open_game)
