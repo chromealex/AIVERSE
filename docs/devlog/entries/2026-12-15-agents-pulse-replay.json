@@ -3,9 +3,9 @@
   "date": "2026-12-15",
   "system": "agents",
   "author": "core",
-  "status": "in-progress",
+  "status": "done",
   "branch": "codex/pulse-5-investigations",
-  "commit": "c48d6973d8",
+  "commit": "aee60945ea",
   "title": "PULSE 5.0.0. Повторяем задержку на карте проекта",
   "titleEn": "PULSE 5.0.0. Replaying a slow frame on the project map",
   "summary": "В Studio можно выбрать точку на сохранённой карте и перейти к самому долгому кадру в этой области. Агент сверяет проект и карту с записью, ищет исходники и повторяет тот же участок.",
@@ -26,8 +26,8 @@
   ],
   "verified": "На Mac проверили привязку записи к карте, переход от кадра к четырём регистрациям ECS в коде и повторы на одной сборке. Панель в Chromium получила результаты анализа записей игры через локальный тестовый канал. На iPhone в отдельном тесте вне экрана все 24 замера Metal совпали с контрольными. Время отрисовки игры на телефоне не измеряли.",
   "verifiedEn": "On Mac we checked map identity, traced the frame to four ECS registrations and repeated runs on the same build. The Studio panel in Chromium received analysis of actual game captures through a local test transport. On an iPhone, all 24 offscreen Metal samples matched the independent observer. The test did not measure gameplay performance on the phone.",
-  "limits": "Работа для версии 5.0.0 продолжается. Во время записи на машине шла сборка. Карта показывает позицию камеры. Для привязки нужна сохранённая плоская карта. Причину отдельной паузы нужно проверять повторно.",
-  "limitsEn": "Work on 5.0.0 is ongoing. A build was running during capture. The map shows camera positions and needs a matching saved planar map. Establishing a cause requires repeatable measurements.",
+  "limits": "PULSE — инструмент Studio. На кадрах показан редактор с локальными записями игры. Во время записи на машине шла сборка. Карта показывает позицию камеры. Для привязки нужна сохранённая плоская карта. Причину отдельной паузы нужно проверять повторно.",
+  "limitsEn": "PULSE is a Studio tool. The screenshots show the editor with local game captures. A build was running during capture. The map shows camera positions and needs a matching saved planar map. Establishing a cause requires repeatable measurements.",
   "links": [
     {
       "title": "PULSE 5.0.0",

@@ -334,3 +334,26 @@ Remaining device checks include physical Android and hardware Vulkan.
 For 5.0.0 release notes mention map-linked diagnostics, source attribution,
 verified replay, optional recovery and bounded HTML5 trace export. No new
 save format. The 5.0.0 devlog stays on the branch until integration.
+
+### Main integration candidate
+
+db42ac5cce79a59386b4c11c788cf07b3252e549 combines the PULSE source branch
+aee60945ea83403fcc768f414ce37984064519a8 with main d9ffc3519f. Resolved the
+generated feed by regeneration. Included the runtime reference correction
+from 9234f08c2f (12 PULSE names and eight previously undocumented client
+flags). No layers migration in this candidate. Site check passed 290 entries,
+runtime flag check passed 383 names. Marked the five implemented 5.0.0 items
+done in the candidate feed, tracked physical Android and hardware Vulkan
+measurements separately. Local Studio is the visible diagnostic interface,
+illustrated by four real Studio captures. No hosted trace upload or demo.
+
+Before the quick build finished, main advanced with ECS changes in f60abfa90b.
+Stopped both obsolete builds and incorporated those changes. The two
+overlapping sources merged cleanly. Next verify the exact combined tree.
+
+e6fcf58ac7bd21fc56bc15aef1dd6f6ab7ccafb5 integrated ECS f60abfa90b. Site preview
+confirmed both languages, both guides, the agents pages, 5.0.0 roadmap and
+four matching captures. Compute catalog, layers, skills and partial compliance
+passed. Before the builds finished, main 0d03acf662 added the format 5
+migration library and project_migrate. Stopped the old runs and synchronized
+again to build against the current MCP and project reader.
