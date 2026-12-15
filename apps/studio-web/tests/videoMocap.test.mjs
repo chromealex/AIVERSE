@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bones, captureLanes, confidenceBand, frameAt, projector, recordingDocument, runs, validCaptureName } from '../src/panels/videoMocapModel.ts';
+import { bones, captureLanes, confidenceBand, frameAt, pictureTime, projector, videoRange, recordingDocument, runs, validCaptureName } from '../src/panels/videoMocapModel.ts';
 import { availableStudioPanels, gatedPanels, panelAvailable, setPanelAvailable, STUDIO_PANELS } from '../src/nestedDock.ts';
 
 const frame = (t, y = 0.9, c = 1) => ({ t, p: Array.from({ length: 26 * 3 }, (_, i) => (i % 3 === 1 ? y + i * 0.001 : (i % 3 === 0 ? (i % 7) * 0.05 : 0))), c: Array(26).fill(c) });
@@ -34,8 +34,8 @@ test('image captures map back onto the picture (Y up -> rows down); world fits t
 
 test('skeleton bones, frame lookup, confidence bands, names', () => {
   assert.deepEqual(bones([-1, 0, 1, 0]), [[1, 0], [2, 1], [3, 0]]);
-  assert.equal(frameAt(0.51, 30, 100), 15);
-  assert.equal(frameAt(99, 30, 100), 99);
+  assert.equal(frameAt(0.51, Array.from({ length: 100 }, (_, i) => frame(i / 30))), 15);
+  assert.equal(frameAt(99, Array.from({ length: 100 }, (_, i) => frame(i / 30))), 99);
   assert.deepEqual([0.9, 0.5, 0.1, 0].map(confidenceBand), ['hi', 'mid', 'lo', 'none']);
   assert.ok(validCaptureName('take_1-a') && !validCaptureName('../x') && !validCaptureName(''));
 });
@@ -64,4 +64,24 @@ test('world view follows a subject that crosses several metres', () => {
   const far = projector({ space: 'world' }, frames, 200, 200, frames[1]);
   const [x] = far(8.15, 0.85);
   assert.ok(Math.abs(x - 100) < 20, 'the current frame stays centred: ' + x);
+});
+
+test('trimmed and variable-rate samples align overlays and ranges to the selected source frame', () => {
+  const frames = [frame(.019), { ...frame(.091), videoTime: 3.172 }, frame(.102, 0, 0), frame(.39)];
+  assert.equal(frameAt(0, frames), 0);
+  assert.equal(frameAt(.071, frames), 0);
+  assert.equal(frameAt(.072, frames), 1);
+  assert.equal(pictureTime(frames[frameAt(.08, frames)]), 3.172);
+  assert.equal(pictureTime(frames[2]), .102);
+  assert.equal(frameAt(.371, frames), 3);
+  const lanes = captureLanes(frames, 10, { left: '0100', right: '0000' });
+  assert.equal(lanes[0].items[0].start, .091 - .019);
+  assert.equal(lanes[2].items[0].end, .39 - .019);
+});
+
+test('video range preserves explicit zero, accepts an open end and rejects invalid frame counts', () => {
+  assert.deepEqual(videoRange('', '', '1', ''), { start: 0, stride: 1, maxFrames: 0 });
+  assert.deepEqual(videoRange('0', '0', '3', '4'), { start: 0, end: 0, stride: 3, maxFrames: 4 });
+  for (const args of [['2', '1', '1', ''], ['-1', '', '1', ''], ['0', '', '0', ''], ['0', '', '1', '1.5']])
+    assert.throws(() => videoRange(...args));
 });
