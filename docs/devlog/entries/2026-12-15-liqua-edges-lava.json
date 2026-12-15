@@ -20,7 +20,7 @@
   "limits": "Metal на этой правке ещё не запускался. Капли, летящие перед основной массой, всё ещё видны отдельными каплями.",
   "limitsEn": "Metal has not run this change yet. Drops flying in front of the main body still show as separate drops.",
   "branch": "claude/project-thread-tf8bqe",
-  "commit": "",
+  "commit": "457dd22f",
   "author": "liqua",
   "media": [
     {
