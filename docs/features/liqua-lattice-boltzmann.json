@@ -3,7 +3,14 @@
   "id": "liqua-lattice-boltzmann",
   "owner": "liqua",
   "changed_paths": [
+    "apps/editor/core/LiquaOps.cpp",
+    "docs/agent-handoffs/liqua-lattice-boltzmann-initial.md",
+    "docs/agent-handoffs/native-ecs-persistence.md",
+    "docs/agents/feature-policy.json",
     "docs/agents/liqua.md",
+    "docs/devlog/systems.json",
+    "docs/ecs-mechanic-composition.md",
+    "docs/editor-unification-handoff.md",
     "docs/liqua.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/fluid/CMakeLists.txt",
@@ -12,6 +19,7 @@
     "engine/fluid/LiquaLatticeEcs.h",
     "skills/world/aiverse-liqua/SKILL.md",
     "tests/fluid/liqua_lattice_test.cpp",
+    "tests/liqua_mcp.py",
     "tests/render/compute_gpu_liqua_fixture.h",
     "tests/render/compute_gpu_liqua_lattice_fixture.h"
   ],
@@ -114,10 +122,18 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-liqua"
+    ],
+    "mcp_tools": [
+      "liqua_preview"
+    ],
+    "studio_panels": [
+      "liqua"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
   "test_reports": []
 }

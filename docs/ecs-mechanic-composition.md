@@ -453,3 +453,10 @@ Native Studio supplies a Workspace callback for existing AI graph replacement. I
 
 ### Optional AI organization governance
 Use `BehaviorOrganizationEcs.h` on an existing AI blackboard entity. Register the persistent governance component in setup and author bounded offices with topological IDs, permission masks and occupants. Membership remains the existing blackboard reference. Governance is independent of transform Parent and game Ownership; succession uses group election policy, group plans remain recommendations, and existing Tasks/ReservationBook retain claims. Shared Organization credits admit autonomous appointment proposals through the common command stamp; explicit owner lifecycle edits handle vacancies, delegation and revocation. Live generation/chain checks deny absent members. See `skills/ai/aiverse-behavior/SKILL.md` and stage handoff. Source only, verification pending.
+
+### LIQUA pressure flow
+
+Call `fluid::installLattice(sim)` once in setup and add initialized `fluid::LiquaLattice`
+components to entities. The system writes only those components in simulation.fluid.
+The `liqua.lattice` v1 archive restores population and obstacle state, independent
+of particle volumes. See `docs/liqua.md` for the opt-in device runner contract.

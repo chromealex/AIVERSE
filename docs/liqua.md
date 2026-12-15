@@ -127,3 +127,51 @@ Bodies: add `LiquaBodyLink` (sphere or box) to an entity with a `WorldTransform`
   in a game it handles a few thousand particles per tick (about 1 ms per 1000 particles per step in the float mode,
   several times that in the deterministic mode).
 - One splat radius per frame in the game view: the largest `render.radius` of the visible volumes.
+
+## Bounded lattice flow (5.0, F13)
+
+Use the D3Q19 lattice to probe low-speed, single-phase flow through a sealed volume.
+One simulation tick advances one lattice interval. Coordinates are zero-based, with x
+varying fastest. The sides and static solid cells reflect incoming populations. Choose
+a positive BGK relaxation rate up to 1. Smaller rates increase viscosity.
+A failed init or seed leaves the prior state unchanged.
+
+```cpp
+#include "engine/fluid/LiquaLatticeEcs.h"
+
+void installPulse(aiverse::Simulation& sim) {
+    using namespace aiverse;
+    using namespace aiverse::fluid;
+    installLattice(sim);  // once in setup, including before restoring a save
+    LiquaLattice box;
+    if (!latticeInit(box, {9, 5, 3})) return;
+    box.solid[4 + 9 * (2 + 5)] = 1;
+    if (!latticeSeed(box, 2 + 9 * (2 + 5), Real::fromRatio(11, 10))) return;
+    const auto id = sim.world().create();
+    sim.world().add<LiquaLattice>(id, std::move(box));
+}
+```
+
+Seed density in [0.5, 1.5], speed up to 0.1 cell per tick. Read density, momentum and
+velocity with `latticeMoments(box.cells[i])` on fluid cells. The ECS component holds
+19 populations and one solid flag per cell, up to 131072 cells. The CPU pass reuses
+a second population array. Saves contain the shape, rate, solid flags and populations.
+
+The same pulse can be run with `liqua_preview` using this complete argument object.
+
+```json
+{"lattice":{"size":[9,5,3],"source":[2,2,1],"probe":[3,2,1],"solid":[[4,2,1]],"steps":1}}
+```
+
+Inspect the probe density and velocity, total fluid mass and state hash. The default probe
+is the source cell. Defaults are 8 steps, density 1.1 at the source, 1 elsewhere, and
+omega 1. Preview accepts 0 to 256 steps, up to 128 per axis, 32768 cells and 1048576
+cell updates. Supply this argument alone. The preview creates no scene data.
+
+For device execution, initialize `GpuLiquaLattice<S>` from `engine/fluid/GpuLiquaLattice.h`,
+upload `latticePack(box.cells)` and the uint32 solid mask, encode `step` during a compute
+frame with a distinct same-size output, then swap buffers. Call `shutdown` before device
+teardown. An optional `installLattice` runner may return true only after populating the
+entire result from that tick. Returning false uses the original input on the CPU.
+This stage models pressure and flow only. Smoke transport, free surfaces, map authoring
+and rendering are outside the current lattice implementation.
