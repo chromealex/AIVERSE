@@ -280,3 +280,19 @@ of this branch. Retained the object files. Two Debug targets relinked with
 -Wl,-dead_strip,-x shrank from 100 and 69 MiB to 6 and 37 MiB.
 Release retry succeeded using its normal linker settings. Next check the
 compact Debug suite and the independent Release surveys.
+
+### Compute catalog and first full Debug run
+
+After a space-related stop at 97 percent, the compact Debug build completed.
+The guard interrupted CTest at 217 tests. Running the same build with
+--quick --no-build --ctest-jobs 4 completed in 1386.42 s with 2 failed of 986.
+compute_twin_catalog identified missing PULSE host-only registrations.
+collab_studio_tests failed at tests/collab/collab_studio_map_tests.cpp:229
+checking a same-size file rewrite with the original timestamp.
+No change to the collaboration subsystem. All 17 PULSE CTests passed.
+
+79146b2df7e6c60dd124b3d75c0f750888f4a3c1 adds the four existing diagnostic
+exemptions to engine/compute/ComputeTwinCatalog.h and updates docs/features/pulse.json.
+The catalog checker passed 203 algorithms. Both previously failing tests passed
+three consecutive isolated runs each (--repeat until-fail:3). Next rerun the full
+quick gate and refresh the evidence against this corrected tree.
