@@ -376,7 +376,9 @@ export interface StudioPluginRuntimeInfo {
     trust: 'trusted' | 'sandboxed'; permissions: string[];
     /** JS operations the plugin declares (contributes.ops); MCP reaches them while the plugin runs. */
     ops?: string[];
-    /** Digests of the UI module and style: a running plugin restarts when they change, even with the same version. */
+    /** The native loader admits only compatible minimum declarations. Omitted on older hosts. */
+    minApiVersion?: string; engineApiVersion?: string;
+    /** Digests and declared minimum API, including Dev mode edits with an unchanged package version. */
     revision?: string;
     /** What activate(studio) did in the Studio page (reported by the page; agent link calls only). */
     page?: { state: string; error: string } }[];
@@ -1392,7 +1394,7 @@ export interface StudioResult {
   'studio.pluginWindows': StudioPluginWindow[];
   'studio.pluginWindow': { html: string; version: string };
   'studio.pluginRuntime': StudioPluginRuntimeInfo;
-  'studio.pluginModule': { version: string; script: string; style: string };
+  'studio.pluginModule': { version: string; revision?: string; script: string; style: string };
   'studio.pluginOpClaim': { granted: boolean };
   'studio.pluginOpReply': { ok: boolean };
   'studio.pluginRuntimeReport': { ok: boolean };

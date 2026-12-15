@@ -32,9 +32,25 @@ Roadmap items: `build/api-version-policy`, `build/project-migrate-5` (plan: [rel
 | MCP | `initialize` result: `serverInfo.version` (engine version) and `serverInfo.apiVersion` | shared |
 | Native modules | `engine/game/NativeAbi.h`: `kNativeModuleAbi`, entry `aiverse_native_module_abi_v1` | own number until E4 (`ecs/native-lua-api-v2`) moves modules to components; then the shared version |
 | Lua | no version reported yet | E4 adds it (shared version) |
-| Studio plugins | `studio.apiVersion` = 1 (`apps/studio-web/src/pluginHost.ts`) | moves to the shared version in 5.0, with a manifest field for the minimum API |
+| Studio plugins | `studio.engineApiVersion` and `studio.apiVersion` for packages declaring `minApiVersion` | shared, legacy numeric contract preserved |
 | Saves | `kSaveVersion` (17 in 4.2) in `engine/sim/Simulation.cpp` | data format, not API: 5.0 refuses 4.x saves (no converter) |
 | Replays | replay header version | data format: 5.0 refuses 4.x replays |
+
+## Studio plugin compatibility
+
+In a Studio plugin manifest, declare the oldest shared API your code uses, for example
+`"minApiVersion": "5.0"`. Use two unsigned decimal components without leading zeros.
+The package manager checks the syntax. Before loading native or UI code the host checks
+`apiCompatible` using the same API version as MCP. A 5.2 host admits a 5.0 plugin and
+rejects a 5.3 or 4.0 requirement. A rejected plugin has a reason in `studio_plugin_runtime`
+and its script cannot be requested. Other independent packages remain usable.
+
+Trusted and sandboxed plugins receive the host's shared version string in
+`studio.engineApiVersion`. With a declared minimum, `studio.apiVersion` is the same
+string. With no declaration, `studio.apiVersion` retains numeric `1` for legacy
+code. API declarations do not change the plugin ABI, privileges or package version.
+An older Studio host may predate this field. Check for `studio.engineApiVersion`
+before using new members if supporting older hosts.
 
 ## Project migration
 
