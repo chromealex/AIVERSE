@@ -2368,10 +2368,18 @@ if(AIVERSE_BUILD_TOOLS AND NOT EMSCRIPTEN)
             # Pose performance regression tool (tools/perf/pose_regress.py) against a fake renderbench.
             add_test(NAME perf_pose_regress COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/perf/pose_regress_test.py)
             set_tests_properties(perf_pose_regress PROPERTIES SKIP_RETURN_CODE 77)
+            # WGSL pack recorder picks a Python that runs (tools/webgpu/record_pack.sh); stubs only, skips without bash
+            add_test(NAME webgpu_record_pack_python COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web/webgpu_record_pack_python_test.py)
+            set_tests_properties(webgpu_record_pack_python PROPERTIES SKIP_RETURN_CODE 77)
+            # Android bench picks a Python 3 that runs (tools/perf/android-bench.sh); stubs only, no device, skips without bash
+            add_test(NAME perf_android_bench_python COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/perf/android_bench_python_test.py)
+            set_tests_properties(perf_android_bench_python PROPERTIES SKIP_RETURN_CODE 77)
         endif()
         find_program(AIVERSE_NODE_FOR_TESTS node)
         if(AIVERSE_NODE_FOR_TESTS)   # web smoke test failure hints (tools/web/smoke.mjs, #484); no browser needed
             add_test(NAME web_smoke_hints COMMAND ${AIVERSE_NODE_FOR_TESTS} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web/smoke_hints_test.mjs)
+            # Chromium flags of the WebGPU browser tools per OS (tools/webgpu/chrome_flags.mjs)
+            add_test(NAME webgpu_chrome_flags COMMAND ${AIVERSE_NODE_FOR_TESTS} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web/webgpu_chrome_flags_test.mjs)
         endif()
     endif()
 endif()
@@ -4078,6 +4086,12 @@ endif()
 # Project-local C++ module build selection (no graphics or game execution).
 if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     add_test(NAME native_project_build COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_project_build.py ${CMAKE_COMMAND})
+    # The game's WGSL pack ships next to index.html, not inside content.rpak (aiversebuild --estimate, no toolchain).
+    if(TARGET aiversebuild)
+        add_test(NAME aiversebuild_content_skips_wgslpack COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/build/content_pack_wgslpack_test.py $<TARGET_FILE:aiversebuild>)
+        set_tests_properties(aiversebuild_content_skips_wgslpack PROPERTIES TIMEOUT 600 LABELS "Build")
+    endif()
 endif()
 
 # builds-branch tooling: index.json, and a packaged aiversemcp run from an unpacked tools-only Linux zip

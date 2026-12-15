@@ -1182,6 +1182,17 @@
           "textEn": "One button in the game or in Studio records the picture and game sound to MP4 with the platform's hardware encoder. The last seconds of play can also be saved after the fact.",
           "date": "2026-12-12",
           "displaySystem": "reel"
+        },
+        {
+          "id": "clip-restart-while-finishing",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "Новый клип сразу после остановки не портит предыдущий файл в браузере",
+          "titleEn": "A clip started right after a stop no longer spoils the previous file in the browser",
+          "text": "В веб-сборке кодер WebCodecs дописывает файл клипа ещё несколько кадров после остановки. Если в это время снова нажать запись, новый клип заменял незаконченный: первый файл оставался без индекса moov (не воспроизводится) и не предлагался к скачиванию, хотя статус был ok. Теперь новый клип в эти кадры не начинается, игрок видит сообщение «the previous clip is still finishing», а первый файл дописывается и сохраняется.",
+          "textEn": "In the web build the WebCodecs encoder completes a clip file a few frames after the stop. Pressing record again in that window replaced the unfinished clip: the first file was left without its moov index (it does not play) and was never offered for download, although its status said ok. A new clip now does not start in those frames, the player sees \"the previous clip is still finishing\", and the first file is completed and saved.",
+          "displaySystem": "reel"
         }
       ],
       "taglineEn": "Cameras and cinematic frames",
@@ -2811,6 +2822,16 @@
           "text": "Реплей открывается на любом тике: перемотка назад и вперёд, состояние симуляции на тике с компонентами и значениями, входы игроков. Для двух прогонов одного матча (или двух машин по трассе чексумм) показывается первый расходящийся тик, сущность, компонент и значение. Проверка, что откат снапшота и сохранение воспроизводят прогон. Окно Studio, MCP-операции и skill.",
           "textEn": "A replay opens at any tick: rewind and step, the simulation state there with components and values, player inputs. For two runs of one match (or two machines via a checksum trace) it shows the first divergent tick, entity, component and value. A check that snapshot restores and saves reproduce the run. Studio window, MCP operations and a skill.",
           "displaySystem": "time-travel"
+        },
+        {
+          "id": "online-reply-int-no-throw",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "Странные числа в ответе онлайн-сервера не роняют кадр клиента",
+          "titleEn": "Odd numbers in an online server reply no longer break the client frame",
+          "text": "Целые поля ответов онлайн-сервера (слот матчмейкинга, размер группы, ревизия сохранения и другие) читались так, что число с экспонентой (1e2) или целое вне int64 бросало исключение из pump(), то есть из кадра клиента; остаток пачки ответов терялся, а опрос матчмейкинга останавливался навсегда. Теперь такое поле читается как значение по умолчанию, а в Lua слишком большое целое приходит как число с плавающей точкой.",
+          "textEn": "Integer fields of online server replies (matchmaking slot, party size, save revision and others) were read so that a number with an exponent (1e2) or an integer outside int64 threw out of pump(), that is out of the client frame; the rest of the reply batch was lost and matchmaking polling stopped for good. Such a field now reads as its default, and in Lua an integer that is too large arrives as a float."
         }
       ],
       "name": "Сеть и сервер",
@@ -3340,6 +3361,26 @@
           "titleEn": "Native API and Lua v2 on components",
           "text": "Нативные модули игр и Lua работают с компонентами и запросами к миру, без доступа к игровому ядру. Модули старого API движок отказывается загружать и объясняет почему.",
           "textEn": "Native game modules and Lua work with components and world queries, without access to the game core. The engine refuses modules built for the old API and says why."
+        },
+        {
+          "id": "system-access-stage-default",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "ECS: поле stageName в SystemAccess с инициализатором по умолчанию, тесты ECS снова собираются в clang",
+          "titleEn": "ECS: SystemAccess::stageName has a default initializer, so the ECS tests build with clang again",
+          "text": "Поле stageName добавлено в конец SystemAccess без инициализатора по умолчанию. Тесты ECS, которые инициализируют SystemAccess агрегатно без этого поля, не собирались в clang с -Werror (missing-field-initializers). Теперь у поля есть инициализатор по умолчанию, и все прежние агрегатные инициализации допустимы без правок тестов.",
+          "textEn": "The stageName field was added at the end of SystemAccess without a default initializer. ECS tests that aggregate-initialize SystemAccess without that field failed to build with clang and -Werror (missing-field-initializers). The field now has a default initializer, so every existing aggregate initialization stays valid without test edits."
+        },
+        {
+          "id": "game-unused-gamestate-refs",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "Игровой код: удалены неиспользуемые ссылки на GameState после переноса данных сторон в компоненты, сборка clang с -Werror снова проходит",
+          "titleEn": "Game code: GameState references left unused by the side-component migration are removed, so the clang -Werror build passes again",
+          "text": "После переноса экономики и данных сторон в компоненты (E1.2, E1.3) в 67 местах осталась локальная ссылка gs на GameState, которую больше никто не читает. Clang считает это ошибкой при -Werror (unused-variable), и engine/game, ядро редактора, клиент, headless, bunker-wars и тесты игры не собирались. Ссылки удалены; эти системы больше не обращаются к ресурсу GameState.",
+          "textEn": "After side economies and per-side match data moved to components (E1.2, E1.3), 67 places kept a local GameState reference gs that nothing reads. Clang treats it as an error under -Werror (unused-variable), so engine/game, the editor core, the client, headless, bunker-wars and the game tests failed to build. The references are removed; those systems no longer touch the GameState resource."
         }
       ],
       "group": "simulation"
@@ -4599,6 +4640,16 @@
           "text": "Эффекты, эмбиент и адаптивная музыка по словам на русском или английском: встроенные провайдеры работают в любой сборке без сети, внешние модели подключаются через провайдер и запекаются в файлы. Звук для наушников с задержкой между ушами и эффектом Доплера, правка звука в MARKUP на паузе, панель Sound Generator в Studio.",
           "textEn": "Effects, ambience and adaptive music from words in English or Russian: built-in providers run in any build without a network, external models plug in as providers and are baked into files. Headphone 3D sound with a per-ear delay and Doppler, sound edits in MARKUP on pause, a Sound Generator panel in Studio.",
           "date": "2026-12-13"
+        },
+        {
+          "id": "speech-test-portable-sleep",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "Тест нейронной речи: пауза через std::this_thread вместо nanosleep, тест снова собирается в MinGW",
+          "titleEn": "Neural speech test: waits with std::this_thread instead of nanosleep, so it builds with MinGW again",
+          "text": "Тест нейронных голосов ждал асинхронный результат через POSIX nanosleep, которого нет в MinGW, и сборка под Windows (MinGW) падала. Теперь пауза делается через std::this_thread::sleep_for с тем же интервалом 5 мс.",
+          "textEn": "The neural voice test waited for the asynchronous result with POSIX nanosleep, which MinGW does not declare, so the MinGW build failed. It now waits with std::this_thread::sleep_for, with the same 5 ms interval."
         }
       ],
       "group": "interaction"
@@ -5886,6 +5937,16 @@
       ],
       "roadmap": [
         {
+          "id": "content-pack-skip-wgslpack",
+          "status": "done",
+          "date": "2026-12-14",
+          "target": "4.2.0",
+          "title": "WGSL-пак игры не попадает в content.rpak",
+          "titleEn": "The game's WGSL pack stays out of content.rpak",
+          "text": "Пак шейдеров WebGPU (webgpu/shaders.wgslpack) уже лежит рядом с index.html и скачивается только на WebGPU, но aiversebuild клал его ещё и в content.rpak, который через index.data получает каждый посетитель. Теперь пак контента его пропускает, и россыпь контента в desktop- и mobile-сборках с --no-pack тоже: на skirmish это около 82 КБ сжатых данных (757 КБ без сжатия) меньше в index.data.",
+          "textEn": "The WebGPU shader pack (webgpu/shaders.wgslpack) already ships next to index.html and is fetched only on WebGPU, but aiversebuild also put it into content.rpak, which every visitor downloads with index.data. The content pack now leaves it out, and so does the loose content copy of desktop and mobile --no-pack builds: about 82 KB stored (757 KB raw) less in index.data on the skirmish build."
+        },
+        {
           "id": "site-system-catalog",
           "status": "done",
           "target": null,
@@ -5897,8 +5958,8 @@
         },
         {
           "id": "release-packages-all-platforms",
-          "status": "done",
-          "date": "2026-12-14",
+          "status": "in-progress",
+          "date": "2026-12-12",
           "target": "4.1.0",
           "title": "Релиз по тегу: движок под Apple Silicon, примеры для Android, iOS и веба",
           "titleEn": "Release from a tag: the engine for Apple Silicon, samples for Android, iOS and the web",
@@ -6974,8 +7035,7 @@
         },
         {
           "id": "cloud-build",
-          "status": "done",
-          "date": "2026-12-14",
+          "status": "in-progress",
           "target": "4.2.0",
           "title": "Облачная сборка из Studio без своего Mac и SDK",
           "titleEn": "Cloud builds from Studio without your own Mac or SDKs",
@@ -7003,42 +7063,6 @@
           "titleEn": "Engine refactor: one copy of shared algorithms and layer checks",
           "text": "Воксельная песочница вынесена из движка в games/; одна копия хэшей, CRC-32/PNG/base64/SHA-256, сплайнов Catmull-Rom и пула потоков; ярусы папок движка и каталог флагов AIVERSE_* проверяются в CI; одна таблица имён клавиш для InputFlow.",
           "textEn": "The voxel sandbox moved out of the engine into games/; one copy of the hashes, CRC-32/PNG/base64/SHA-256, Catmull-Rom splines and the worker pool; engine folder tiers and the AIVERSE_* flag catalog are checked in CI; one key-name table for InputFlow."
-        },
-        {
-          "id": "api-version-policy",
-          "status": "planned",
-          "target": "5.0.0",
-          "title": "Одна версия API и правила устаревания",
-          "titleEn": "One API version and deprecation rules",
-          "text": "Нативный API, Lua, операции MCP и плагины Studio получают общий номер версии. После 5.0 API меняется несовместимо только в мажорных версиях, а устаревшее сначала помечается предупреждением.",
-          "textEn": "The native API, Lua, MCP operations and Studio plugins share one version number. After 5.0 the API breaks only in major versions, and anything deprecated first shows a warning."
-        },
-        {
-          "id": "project-migrate-5",
-          "status": "planned",
-          "target": "5.0.0",
-          "title": "Перевод проектов 4.x на формат 5",
-          "titleEn": "Migrating 4.x projects to format 5",
-          "text": "Команда aiversebuild migrate и мастер в Studio переводят проект 4.x в формат 5 и показывают отчёт об изменениях. Шаблоны, примеры и пакеты каталога переводятся тем же инструментом. Сохранения 4.x в 5.0 не загружаются.",
-          "textEn": "The aiversebuild migrate command and a Studio wizard convert a 4.x project to format 5 and report what changed. Templates, examples and catalog packages are converted by the same tool. 4.x saves do not load in 5.0."
-        },
-        {
-          "id": "legacy-removal-5",
-          "status": "planned",
-          "target": "5.0.0",
-          "title": "Удаление устаревших флагов и старых имён",
-          "titleEn": "Removing legacy flags and old names",
-          "text": "Уходят флаги старых путей, старые имена целей сборки, правил и контекстов ввода, а также запасной ввод мимо InputFlow. Перевод проекта заменяет старые имена сам.",
-          "textEn": "Legacy path flags, old build target, rules and input context names, and the fallback input path outside InputFlow are removed. Project migration replaces the old names itself."
-        },
-        {
-          "id": "engine-layers-clean",
-          "status": "planned",
-          "target": "5.0.0",
-          "title": "Слои движка без обратных зависимостей",
-          "titleEn": "Engine layers without reverse dependencies",
-          "text": "Все обратные зависимости между слоями движка убраны, и проверка слоёв запрещает новые.",
-          "textEn": "All reverse dependencies between engine layers are removed, and the layer check forbids new ones."
         }
       ],
       "group": "delivery"
@@ -7618,6 +7642,78 @@
           "titleEn": "GPU twins also checked on WebGPU",
           "text": "Тесты GPU-двойников запускаются на Vulkan, GLES, Metal и WebGPU из одного тела шейдера. Алгоритмы, перенесённые при переходе на ECS, получают двойников.",
           "textEn": "GPU twin tests run on Vulkan, GLES, Metal and WebGPU from one shader body. Algorithms moved during the ECS migration get twins."
+        },
+        {
+          "id": "webgpu-pack-quality-tiers",
+          "status": "done",
+          "date": "2026-12-14",
+          "target": "4.2.0",
+          "title": "WGSL-пакет содержит программы всех уровней качества, телефон не уходит на WebGL2 при первом шаге governor",
+          "titleEn": "The WGSL pack holds the programs of every quality tier, so a phone stays on WebGPU when the governor steps down",
+          "text": "WGSL-пакет содержит программы всех уровней качества, телефон не уходит на WebGL2 при первом шаге governor.",
+          "textEn": "record_pack.sh recorded only the start quality tier: headless desktop Chromium never makes the adaptive quality governor step down. On a phone that steps down the page met programs missing from the pack and reloaded on WebGL2. Ladder runs under ?adaptive-fake-ms now walk the whole ladder."
+        },
+        {
+          "id": "webgpu-tools-windows-flags",
+          "status": "done",
+          "date": "2026-12-14",
+          "target": "4.2.0",
+          "title": "Запись WGSL-пакета и WebGPU smoke работают на Windows",
+          "titleEn": "WGSL pack recording and the WebGPU smoke test work on Windows",
+          "text": "record_misses.mjs и smoke.mjs запускали headless Chromium с ANGLE на Vulkan, а на Windows так не находится адаптер WebGPU, и record_pack.sh ничего не записывал. Теперь флаги берутся из одного модуля: на Windows ANGLE на D3D11 с FXC, на остальных системах ANGLE на Vulkan.",
+          "textEn": "record_misses.mjs and smoke.mjs launched headless Chromium with ANGLE on Vulkan, which gives no WebGPU adapter on Windows, so record_pack.sh recorded nothing there. The flags now come from one module: ANGLE on D3D11 with FXC on Windows, ANGLE on Vulkan elsewhere."
+        },
+        {
+          "id": "webgpu-record-pack-python",
+          "status": "done",
+          "date": "2026-12-14",
+          "target": "4.2.0",
+          "title": "Запись WGSL-пакета находит рабочий Python на Windows",
+          "titleEn": "The WGSL pack recorder finds a working Python on Windows",
+          "text": "record_pack.sh вызывал python3, который на Windows часто отсутствует или оказывается заглушкой Microsoft Store, и шаг упаковки падал. Теперь берётся первый работающий интерпретатор из $PYTHON, python3, python и py -3, а если ни один не запускается, скрипт останавливается с понятным сообщением.",
+          "textEn": "record_pack.sh called python3, which on Windows is often missing or the Microsoft Store stub, so the pack step failed. It now uses the first interpreter that runs among $PYTHON, python3, python and py -3, and stops with a clear message if none runs."
+        },
+        {
+          "id": "webgpu-abort-pack-fetch",
+          "status": "done",
+          "date": "2026-12-14",
+          "target": "4.2.0",
+          "title": "Откат на WebGL2 прерывает загрузку пака WGSL",
+          "titleEn": "Falling back to WebGL2 aborts the WGSL pack download",
+          "text": "Страница, которая просит WebGPU, качает shaders.wgslpack параллельно с запросом адаптера. Если адаптера нет, он отклонён политикой устройств или устройство не создалось, страница уходит на WebGL2, но загрузка пака (757 КБ на сборке skirmish) продолжалась и копировалась в кучу wasm. Теперь запрос прерывается сразу при отказе от WebGPU. Выигрыш только в трафике и памяти: на Galaxy J5 и Lenovo Tab M10 время старта не изменилось.",
+          "textEn": "A page that asks for WebGPU downloads shaders.wgslpack in parallel with the adapter request. With no adapter, an adapter declined by the device policy or a failed device request the page falls back to WebGL2, but the pack download (757 KB on the skirmish build) kept running and was copied into the wasm heap. The request is now aborted as soon as the page gives up on WebGPU. The gain is traffic and memory only: on a Galaxy J5 and a Lenovo Tab M10 startup time did not change."
+        },
+        {
+          "id": "web-webgl2-single-sample-canvas",
+          "status": "done",
+          "date": "2026-12-14",
+          "target": "4.2.0",
+          "title": "Холст WebGL2 без MSAA, как на нативе и в WebGPU",
+          "titleEn": "Single-sample WebGL2 canvas, as on native and WebGPU",
+          "text": "Веб-клиент просил у WebGL2 холст с 4x MSAA, но при включённой постобработке PRISMA сцена рисуется в собственную цель без MSAA, так что сглаживание доставалось только итоговой картинке и UI, а края 3D оставались ступенчатыми. Теперь холст однократной выборки, как бэкбуферы Android и Windows и холст WebGPU. На Lenovo Tab M10 (PowerVR GE8320) skirmish идёт на 7,5% быстрее (19,45 → 20,9 кадра/с); на Galaxy S7 и J5 без изменений, на iPad реже кадры дольше 20 мс. Проекты без постобработки теряют MSAA в вебе, как и на нативе.",
+          "textEn": "The web client asked WebGL2 for a 4x MSAA canvas, but with PRISMA post-processing active the scene is drawn into its own single-sample target, so the MSAA only covered the final composite and UI while 3D edges stayed stair-stepped. The canvas is now single-sample, like the Android and Windows backbuffers and the WebGPU canvas. On a Lenovo Tab M10 (PowerVR GE8320) skirmish runs 7.5% faster (19.45 to 20.9 fps); a Galaxy S7 and J5 are unchanged, and an iPad has fewer frames over 20 ms. Projects with no active post-processing lose MSAA on the web, as on native."
+        },
+        {
+          "id": "client-splats-unused-field",
+          "displaySystem": "splats",
+          "status": "done",
+          "date": "2026-12-14",
+          "target": "4.2.0",
+          "title": "SPLAT: клиент снова собирается в Release на clang",
+          "titleEn": "SPLAT: the client builds again in clang Release",
+          "text": "Поле auditReported_ в ClientSplats используется только отладочной проверкой доступа, поэтому в Release-сборках clang с -Werror падал на -Wunused-private-field (веб-сборка клиента). Поле помечено [[maybe_unused]], поведение не меняется.",
+          "textEn": "The auditReported_ field in ClientSplats is used only by the debug access audit, so clang Release builds with -Werror stopped on -Wunused-private-field (the client web build). The field is marked [[maybe_unused]]; behaviour is unchanged."
+        },
+        {
+          "id": "splat-lod-clamp-small-chunk",
+          "displaySystem": "splats",
+          "status": "done",
+          "date": "2026-12-15",
+          "target": "4.2.0",
+          "title": "SPLAT: число сплатов LOD в коротком последнем чанке без clamp с min > max",
+          "titleEn": "SPLAT: the LOD splat count of a short last chunk no longer clamps with min > max",
+          "text": "Последний чанк облака держит count % 256 сплатов. При 1–15 сплатах число сохраняемых сплатов LOD считалось через clamp с минимумом 16 больше максимума: неопределённое поведение на CPU (в отладочной сборке MSVC assert) и в GLSL-двойнике. Теперь min(max(x, 16), ccount): короткий чанк сохраняет все сплаты, для остальных чанков результат прежний.",
+          "textEn": "The last chunk of a cloud holds count % 256 splats. With 1 to 15 splats the LOD keep count was computed with clamp whose minimum 16 exceeded the maximum: undefined behaviour on the CPU (an assert in MSVC Debug builds) and in the GLSL twin. It is now min(max(x, 16), ccount): a short chunk keeps all of its splats, and every other chunk gets the same result as before."
         },
         {
           "id": "texture-graph-catalog-exit-lifetime",
