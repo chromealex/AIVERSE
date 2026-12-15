@@ -104,3 +104,13 @@ Hosted matrix 49557140838 passed on 0ca7a6a022. Release CTest passed 18/18 befor
 this CLI refinement. All eight MCP operations registered. Real survey and frame hashes
 matched across four lanes. The MCP replay report returned the recorded match mode.
 Next repeat the checks and review rendered media before recording the final evidence.
+
+### 5.0.0 devlog preview
+
+763f4f588912b9b386105e27b685f94f0a3601e0 adds docs/devlog/entries/2026-12-15-agents-pulse-replay.json,
+docs/devlog/media/2026-12-15-agents-pulse-replay/01.png through 04.png and the generated
+docs/devlog/live files. The reviewed screenshots show a real Studio map, frame 192,
+Lua frame 63 and the four repeats. See docs/agent-handoffs/pulse-studio.md for
+native and Chromium test boundaries. Site feed and check passed. The public 5.0.0
+plan remains in progress. This preview is part of the development branch only.
+Next verify the branch records, callback pairs and portable jobs.
