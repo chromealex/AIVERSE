@@ -17,6 +17,7 @@
 #include "engine/fluid/LiquaData.h"
 #include "engine/fluid/LiquaInstall.h"
 #include "engine/fluid/LiquaGpuStep.h"
+#include "engine/world/NereidWaterManifest.h"
 #include "engine/world/nereid/NereidWaterSystems.h"
 #include <algorithm>
 #include <cstdlib>
@@ -221,6 +222,10 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
     std::vector<fluid::LiquaVolumeDesc> volumes;
     std::string err;
     if (!fluid::liquaParseSection(map["liqua"], volumes, err)) throw std::runtime_error(err);
+    // "zone": {"follow": "camera"} volumes are view-only (the game view runs them around its camera, GameLiquids.h):
+    // the authoritative simulation never depends on where a player looks.
+    volumes.erase(std::remove_if(volumes.begin(), volumes.end(), [](const fluid::LiquaVolumeDesc& v) { return v.zone && v.zoneCamera; }),
+                  volumes.end());
     if (volumes.empty()) return;
     // Substeps run where the host's compute policy says (CPU or the GPU twin, same result in the deterministic mode).
     fluid::install(sim, [this]() -> fluid::LiquaSubstep {
@@ -246,6 +251,20 @@ void GameCore::setupLiquids(Simulation& sim, const Json& map) {
         const auto ids = sim.persistentEcs().componentIds();
         if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
         fluid::installNereidHandover(sim);
+    }
+    // Particle zones (LiquaZone.h) read the NEREID bodies of the map's authored water ("terrainWaterSource":
+    // "nereidWater"): the same surfaces the view draws, so the particles meet the mesh at its level.
+    const bool zones = std::any_of(volumes.begin(), volumes.end(), [](const fluid::LiquaVolumeDesc& v) { return v.zone; });
+    if (zones) {
+        const auto ids = sim.persistentEcs().componentIds();
+        if (std::find(ids.begin(), ids.end(), "nereid.water_body") == ids.end()) lib::nereid::registerNereidWaterPersistence(sim);
+        fluid::installZones(sim);
+        if (map.getStr("terrainWaterSource") == "nereidWater" && map["nereidWater"]["surfaces"].isArray()) {
+            Json root = Json::object();
+            root.set("nereidWater", map["nereidWater"]);
+            for (const auto& surface : world::parseNereidWaterManifest(root).surfaces)
+                sim.world().add<lib::nereid::WaterBodyComponent>(sim.world().create(), surface.body);
+        }
     }
     // Liquid time follows game time: a tick runs `substeps` solver steps of 1/(tickRate * substeps) s. Without an
     // authored "substeps" the count keeps the step near 1/120 s (6 at 20 ticks/s).
