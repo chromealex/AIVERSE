@@ -357,7 +357,8 @@ void Traffic::setup(Simulation& sim, GameHost& m, const Json& rulesJson, const J
     sim.registerPersistentComponent<ServiceHold>("traffic.service_hold", 1);
     sim.registerPersistentComponent<ServiceCrew>("traffic.service_crew", 1);
     sim.registerPersistentComponent<CrossingWait>("traffic.crossing_wait", 1);   // PedestrianVehicles.inc
-    sim.registerPersistentResource<ServiceLedger>("traffic.service_ledger", 1);
+    sim.registerPersistentComponent<CustodyPlayer>("traffic.custody_player", 1);   // on seat entities (ECS-only E1.4)
+    sim.registerPersistentResource<ServiceLedger>("traffic.service_ledger", 2);   // v2: held players moved to CustodyPlayer
     noParking_.clear();
     for (const Json& r : mapBlock["noParking"].items()) {   // map traffic.noParking: rectangles in cells
         if (!r.isArray() || r.size() != 4) throw std::runtime_error("traffic.noParking: expected [x0, z0, x1, z1] rectangles");
@@ -709,7 +710,7 @@ void Traffic::focus(Simulation& sim, std::vector<Vec2>& out) const {
     auto* ts = td && td->active() ? td->store(sim) : nullptr;
     if (!ts) return;
     World& w = sim.world();
-    for (auto& p : ts->pilots) if (p.hero.valid() && w.alive(p.hero)) out.push_back(v2(w.get<Transform>(p.hero).pos));
+    for (auto& p : allSides<DirectControlPilot>(w)) if (p.hero.valid() && w.alive(p.hero)) out.push_back(v2(w.get<Transform>(p.hero).pos));
 }
 
 namespace {

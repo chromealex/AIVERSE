@@ -320,3 +320,44 @@ neutral slot's value is the `NeutralSideOf<T>` resource. A feature is active aft
 Access with `sideOf<T>(w, slot)`. Save streams and hashes keep the old slot-ordered layout through
 `gatherSides(w, &T::member)` / `scatterSides`. `Save.cpp` touches the side pools (`kSideComponentCount`).
 New per-side match data: add a `Side*` component, never a per-slot vector in a resource.
+
+## ECS-only migration E1.4: per-slot module stores are components (2026-12-15)
+`CareerStore::players` → `SideCareer`, `PromptStore::players` → `SidePrompt` (dense, `assignSides`/`sideOf`).
+`RaidStore::players`/`receipts` → `RaidPlayer` component (with `receipt`) only on the seats of raid players;
+`ServiceLedger::players` → `CustodyPlayer` on the held player's seat, created on first use by `custodyOf(w, seat)`
+(persistent component `traffic.custody_player`, ledger v2). Sparse access: `sideIf<T>(w, slot)` (null for slot 0 or a
+seat without T) and `sidesWith<T>(w)` (seats with T in slot order). The Career, Prompts and Raid save streams and
+hashes keep their former layout. `Save.cpp kSidePoolList` lists SideCareer, SidePrompt and RaidPlayer
+(`kSideComponentCount` = 13).
+
+## ECS-only migration E1.5: more per-slot lists are components (2026-12-15)
+`EnvState::fogSeen` → `SideFogSeen` (Environment.h), `MechState::decks` → `SideDeck`, `MechState::allyRequest`
+→ `SideAllyRequests{to}` (row of the old [a][b] matrix on side a), `ProgressionStore::magnet`/`kills` →
+`SideProgression` (Progression.h). The Mech, Environment and Progression save streams and hashes keep their former
+slot-ordered layout (`Save.cpp ioMech` takes the World for that). `kSideComponentCount` = 17.
+
+## ECS-only migration E1.6: match-mode state per side is a component (2026-12-15)
+`ModesState` per-slot lists (zone, ruleOn, level, decayTimer, lastStock, lastGain, stats, abilityUses, outcome)
+are one `SideMatch` component on the seat entities (ModesData.h), neutral side in `NeutralSideOf<SideMatch>`.
+Active when the rules have modes (`sideCount<SideMatch>` > 0; was `stats.empty()`). `ioModesState` and
+`hashModes` keep the former layouts ([slot], [rule * slots + slot], [levels entry][slot], [slot][stat]).
+`kSideComponentCount` = 18.
+
+## ECS-only migration E1.7: hero pilots are components on the seats (2026-12-15)
+`DirectControlStore::pilots` → `DirectControlPilot` component on every seat entity (neutral slot 0 in
+`NeutralSideOf<DirectControlPilot>`); `DirectControlStore` stays as the active marker. Access with
+`sideOf<DirectControlPilot>(w, slot)` / `sideCount`; dense loops over all slots with `allSides<T>(w)` (GameState.h).
+Hash and save keep the slot order. `kSideComponentCount` = 19. E1 is complete; the strategic layer
+(`Strategic::treasury_`, an object outside the World) moves to E3, trigger fired/edge to E5, Commerce to E2.
+
+## ECS-only migration E2.1: field-operation unit state is components (2026-12-15)
+`FieldOpsStore` sorted lists `selfDestruct`, `stocks`, `runs` → `FieldSelfDestruct`, `FieldStockpile`,
+`FieldAttackRun` components on the units; the store keeps only the wind. Order-sensitive passes, hashes and saves use
+`entitiesByIndex<T>(w)` (entity index order = the old sorted order) and `ioByIndex<T>(a, w, fields)` (GameState.h).
+`Save.cpp kModulePoolList` counts module per-unit pools (`kModuleComponentCount`). New per-unit module state: a
+component, never a "sorted by entity" vector in a store.
+
+## ECS-only migration E2.2: encounter bosses, adds and mobs are components (2026-12-15)
+`EncounterStore::bosses/adds/mobs` (sorted by packed handle) → `EncBossState`, `EncAdd{boss, phase, wave}`,
+`EncMobState` components on the units, without the mirrored `entity` field; the store keeps casts and the schedule.
+Ticks, hash and save walk them with `entitiesByPacked<T>(w)` (the former order). `kModuleComponentCount` = 6.

@@ -97,9 +97,14 @@ void io(Archive& a, MechState::Objective& x) { a(x.id, x.text, x.state, x.player
 void io(Archive& a, MechState::Dialog& x) { a(x.speaker, x.portrait, x.voice, x.text, x.duration); }
 void io(Archive& a, Bounty& x) { a(x.pos, x.target, x.player, x.res, x.reward); }
 void io(Archive& a, RoundUnit& x) { a(x.owner, x.type, x.pos); }
-void io(Archive& a, MechState& x) {
-    a(x.prices, x.groundItems, x.decks, x.allyRequest, x.cyclePhase, x.nextGroup, x.objectives, x.dialogs, x.nextMission, x.missionResult,
+// Decks and alliance requests are SideDeck / SideAllyRequests components (ECS-only E1.5); the stream keeps the former slot-ordered list.
+void ioMech(Archive& a, World& w, MechState& x) {
+    auto decks = gatherSides(w, &SideDeck::abilities);
+    auto allyRequest = gatherSides(w, &SideAllyRequests::to);
+    a(x.prices, x.groundItems, decks, allyRequest, x.cyclePhase, x.nextGroup, x.objectives, x.dialogs, x.nextMission, x.missionResult,
       x.cover, x.bounties, x.roundPhase, x.roundIndex, x.phaseEnd, x.roundSnapshot, x.beltRes, x.beltAmt, x.beltProg, x.beltPlan, x.turnPlayer, x.turnIndex, x.turnStart);
+    if (!a.writing() && a.ok() && (!scatterSides(w, std::move(decks), &SideDeck::abilities) ||
+                                   !scatterSides(w, std::move(allyRequest), &SideAllyRequests::to))) a.fail();
 }
 void io(Archive& a, Suppression& x) { a(x.value); }
 void io(Archive& a, Belt& x) { a(x.dir); }
@@ -184,7 +189,8 @@ void ioState(Archive& a, World& w, GameState& s) {
     // Side economies live on the side entities (ECS-only E1.2); the stream keeps the former slot-ordered list.
     std::vector<PlayerEconomy> sides;
     if (a.writing()) for (const auto& e : sideEconomies(static_cast<const World&>(w))) sides.push_back(e);
-    a(s.mech, s.mechActive, sides);
+    ioMech(a, w, s.mech);
+    a(s.mechActive, sides);
     if (!a.writing()) {
         if (sides.size() != sideEconomySlots(w)) { a.fail(); return; }
         // A save from before seat entities (ECS-only E1) has units at these indices.
@@ -269,11 +275,18 @@ using kPools = PoolList<Transform, Owner, Unit, Orders, Mobile, Combat, Cargo, P
                         Pulled, Transfer, vehicles::VehicleDrive, vehicles::VehicleOccupant>;
 // save version 7 appended Pulled, 8 Transfer; the vehicle system (engine/vehicles) appended VehicleDrive and
 // VehicleOccupant (keep new pools at the end; saves written before them do not load)
-// Per-side components on the seat entities, saved by ioState (ECS-only E1.2/E1.3).
+// Per-side components on the seat entities, saved by ioState (ECS-only E1.2/E1.3) and by the Career, Prompts and Raid
+// module streams (E1.4).
 using kSidePoolList = PoolList<PlayerEconomy, SideVision, SideVisibleCells, SideFogMemory, SideAutoBuilt, SideTerritory,
-                               SideRoomCells, SideHand, SidePossessed, SideAbilities>;
+                               SideRoomCells, SideHand, SidePossessed, SideAbilities, SideCareer, SidePrompt, RaidPlayer,
+                               SideFogSeen, SideDeck, SideAllyRequests, SideProgression, SideMatch,
+                               DirectControlPilot>;
 constexpr size_t kSidePools = kSidePoolList::count;
 static_assert(kSidePools == kSideComponentCount);
+// Per-unit components of the game modules (ECS-only E2), saved by the module streams in entity index order.
+using kModulePoolList = PoolList<FieldSelfDestruct, FieldStockpile, FieldAttackRun, EncBossState, EncAdd, EncMobState>;
+constexpr size_t kModulePools = kModulePoolList::count;
+static_assert(kModulePools == kModuleComponentCount);
 constexpr size_t kPoolsBefore7 = kPools::count - 4, kPoolsBefore8 = kPools::count - 3;
 } // namespace
 
@@ -292,6 +305,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
         // every component type the world has must be in kPools (+1: the GameState resource is not a pool)
         kPools::touch(w);   // creates the listed pools that don't exist yet
         kSidePoolList::touch(w);
+        kModulePoolList::touch(w);
     }
     uint32_t pools = uint32_t(kPools::count);
     // The high bit versions the module hash independently of the outer save and
@@ -307,7 +321,7 @@ bool GameCore::serializeState(Simulation& sim, Archive& a) {
     pools &= ~cadenceHash;
     // Native C++ extra pools are allowed only when registered for deterministic persistence.
     // Simulation-owned pools (player seats) are saved by the Simulation itself.
-    if (a.writing() && w.poolCount() != kPools::count + kSidePools + sim.persistentEcs().componentCount() + Simulation::kCorePools) return false;
+    if (a.writing() && w.poolCount() != kPools::count + kSidePools + kModulePools + sim.persistentEcs().componentCount() + Simulation::kCorePools) return false;
     const size_t expect = a.writing() ? kPools::count : a.formatVersion < 7 ? kPoolsBefore7 : a.formatVersion < 8 ? kPoolsBefore8 : kPools::count;
     if (!a.writing() && pools != expect) { a.fail(); return false; }
     kPools::run(a, w, expect);
