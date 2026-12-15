@@ -1,0 +1,32 @@
+{
+  "id": "2026-12-15-release-packages-4-2-0",
+  "date": "2026-12-15",
+  "system": "build",
+  "title": "Релиз 4.2.0 по тегу",
+  "summary": "Тег v4.2.0 собрал релиз: движок для Windows, Linux и macOS (universal), сэмпл Iron and Gold для iOS Simulator и web. Android-сэмпл собран из кода тега с исправлением манифеста и загружен отдельно.",
+  "body": [
+    "Перед тегом полный Mac gate на релизном коммите прошёл зелёным: быстрый набор тестов, проверки SHATTER, Metal-двойники и сборка Studio. Аппаратные проверки, для которых нет устройств (XR-шлем, ARCore Depth, WebGPU в Firefox и Android Chrome, Windows и Android для REEL), перечислены в заметках к релизу как известные ограничения.",
+    "В прогоне на v4.2.0 Android-сборка упала: в шаблоне AndroidManifest.xml с этапа AR для телефонов в XML-комментарии стояло «--», и Gradle отказывался разбирать манифест. Комментарий исправлен, теперь все XML-файлы сгенерированного проекта проходят xmllint."
+  ],
+  "status": "done",
+  "verified": "Mac gate r453 на 5d29655ded зелёный. release.yml 49591992330 на v4.2.0: info, engine-linux, engine-windows и web прошли успешно. Android-манифест сгенерированного проекта skirmish после исправления 0a9d123ee проходит xmllint.",
+  "limits": "Android APK и AAB для 4.2.0 собраны на Маке из кода тега с исправлением 0a9d123ee.",
+  "branch": "claude/project-thread-y726n4",
+  "commit": "5d29655ded",
+  "author": "build",
+  "media": [],
+  "links": [
+    {
+      "title": "GitHub release v4.2.0",
+      "href": "https://github.com/chromealex/AIVERSE/releases/tag/v4.2.0"
+    }
+  ],
+  "titleEn": "Release 4.2.0 from a tag",
+  "summaryEn": "The v4.2.0 tag built the release: the engine for Windows, Linux and macOS (universal) and the Iron and Gold sample for the iOS Simulator and the web. The Android sample was built from the tag's code with the manifest fix and uploaded separately.",
+  "bodyEn": [
+    "Before the tag, the full Mac gate on the release commit passed: the quick test suite, the SHATTER checks, the Metal twins and the Studio build. Hardware checks we have no devices for (an XR headset, ARCore Depth, WebGPU in Firefox and Android Chrome, Windows and Android for REEL) are listed in the release notes as known limitations.",
+    "In the v4.2.0 run the Android build failed: since the phone-AR stage, the AndroidManifest.xml template had \"--\" inside an XML comment, and Gradle refused to parse the manifest. The comment is fixed, and every XML file of a generated project now passes xmllint."
+  ],
+  "verifiedEn": "Mac gate r453 on 5d29655ded green. release.yml run 49591992330 on v4.2.0: info, engine-linux, engine-windows and web succeeded. The generated skirmish project's Android manifest passes xmllint after fix 0a9d123ee.",
+  "limitsEn": "The 4.2.0 Android APK and AAB were built on the Mac from the tag's code plus fix 0a9d123ee."
+}
