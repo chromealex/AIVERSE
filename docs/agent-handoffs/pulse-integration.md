@@ -218,3 +218,23 @@ performance, platforms and publishing as expected. Strict audit_compliance.py --
 reported 205 findings including PULSE pending checks, unrelated pending roadmap items and duplicate
 inputflow/xr-ar and render/rt-shading-complete mappings. Do not integrate into main until resolved.
 Keep this branch and the staged history. No change to public site until main.
+
+### 5.0.0 release card · 2026-12-15
+
+Branch feature/aiv20261215_pulse, source 64a841eb936ac45ef4f4c4c3c64e6c50b89e7f0e.
+The previous check covered the general roadmap and missed the release card filter.
+Set target 5.0.0 on the four agents/PULSE items in docs/devlog/systems.json, clarified
+their Russian and English titles and regenerated docs/devlog/live/site.json. Three in progress,
+device and endurance tests planned. No application, save or API change.
+
+python3.12 -B tools/site/build.py feed, check (285 entries, 0 errors), and build --out "$BUILD_ROOT/site"
+passed. Verified the four entries, target and statuses in the generated feed and the next-5.0.0
+section of releases.html for all nine languages, including exact Russian and English titles.
+First file-count assertion also counted the en/ redirect. Checked that redirect separately, then
+verified the nine actual language pages.
+Reran tools/agents/evidence.py --id pulse-release-plan-500 on the clean source revision with
+the same external build and real Studio fixture as above. 11 analysis, 8 experiment and 3 pipeline
+tests passed along with recorder, client, route and native Studio session. See
+docs/evidence/pulse-release-plan-500.json, its .log.txt and docs/features/pulse.json.
+No public deployment, main update or merged-tree gate. The source branch is for review.
+Next synchronize with the latest main for integration and complete outstanding readiness checks.

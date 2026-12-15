@@ -62,6 +62,8 @@
     "docs/evidence/pulse-capture-analysis.log.txt",
     "docs/evidence/pulse-metal-host.json",
     "docs/evidence/pulse-metal-host.log.txt",
+    "docs/evidence/pulse-release-plan-500.json",
+    "docs/evidence/pulse-release-plan-500.log.txt",
     "docs/features/pulse.json",
     "docs/handoff/studio-html5/pulse-profiler.md",
     "docs/pulse.md",
@@ -95,7 +97,7 @@
       "note": "Mac client captured and replayed a 361-frame flight. Completed two ABBA series with route, tick, event and setting checks.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md",
-        "docs/evidence/pulse-5-investigation.json"
+        "docs/evidence/pulse-release-plan-500.json"
       ]
     },
     "architecture": {
@@ -110,7 +112,7 @@
       "status": "pass",
       "note": "C++20 recorder, client adapter, camera pose and replay refusal checks passed in Debug and Release.",
       "evidence": [
-        "docs/evidence/pulse-5-investigation.json",
+        "docs/evidence/pulse-release-plan-500.json",
         "tests/pulse/route.cpp"
       ]
     },
@@ -126,7 +128,7 @@
       "status": "pass",
       "note": "All six PULSE operations among 705 registered. Verified real frames, route and experiment summary through tools/call.",
       "evidence": [
-        "docs/evidence/pulse-5-investigation.json",
+        "docs/evidence/pulse-release-plan-500.json",
         "docs/agent-handoffs/pulse-integration.md"
       ]
     },
@@ -136,7 +138,7 @@
       "evidence": [
         "docs/agent-handoffs/pulse-studio.md",
         "docs/agent-handoffs/pulse-integration.md",
-        "docs/evidence/pulse-5-investigation.json"
+        "docs/evidence/pulse-release-plan-500.json"
       ]
     },
     "inspector": {
@@ -148,7 +150,7 @@
       "status": "pass",
       "note": "Versioned camera pose round-trip and refusal on different render size. Older traces still readable. No game save changes.",
       "evidence": [
-        "docs/evidence/pulse-5-investigation.json",
+        "docs/evidence/pulse-release-plan-500.json",
         "docs/agent-handoffs/pulse-route.md"
       ]
     },
@@ -198,7 +200,7 @@
       "status": "pass",
       "note": "Release 8/8 and Debug 6/6 focused CTests. Reran native and Python cases on the clean integrated checkout.",
       "evidence": [
-        "docs/evidence/pulse-5-investigation.json",
+        "docs/evidence/pulse-release-plan-500.json",
         "docs/agent-handoffs/pulse-integration.md"
       ]
     },
@@ -221,7 +223,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Three bilingual entries and five real frames in branch. Local build passed. Public site follows main only. Desktop diagnostic panel has no standalone game demo.",
+      "note": "All four PULSE items target 5.0.0 in the live feed and all nine local releases pages. Three entries and five captures in branch. Deployment follows main.",
       "evidence": [
         "docs/agent-handoffs/pulse-integration.md",
         "docs/devlog/entries/2026-12-15-agents-pulse-studio.json",
@@ -250,6 +252,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/pulse-5-investigation.json"
+    "docs/evidence/pulse-release-plan-500.json"
   ]
 }
