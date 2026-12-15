@@ -1,0 +1,137 @@
+{
+  "schema": 1,
+  "id": "liqua-flip-apic",
+  "owner": "liqua",
+  "changed_paths": [
+    "apps/editor/core/LiquaOps.cpp",
+    "docs/agent-handoffs/liqua-flip-apic.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/liqua.md",
+    "docs/devlog/systems.json",
+    "docs/features/liqua-flip-apic.json",
+    "docs/liqua.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/fluid/CMakeLists.txt",
+    "engine/fluid/GpuLiquaFlip.h",
+    "engine/fluid/LiquaData.h",
+    "engine/fluid/LiquaFlip.h",
+    "skills/world/aiverse-liqua/SKILL.md",
+    "tests/fluid/liqua_flip_test.cpp",
+    "tests/liqua_mcp.py",
+    "tests/render/compute_gpu_liqua_fixture.h",
+    "tests/render/compute_gpu_liqua_flip_fixture.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending F14 implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-liqua"
+    ],
+    "mcp_tools": [
+      "liqua_preview"
+    ],
+    "studio_panels": [
+      "liqua"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
