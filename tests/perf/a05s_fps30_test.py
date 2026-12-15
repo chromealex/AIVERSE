@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Exercise the Android measurement protocol without a connected device."""
+import contextlib
+import io
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "perf"))
+import a05s_fps30 as probe
+
+
+def window(fps=40, p99=28, backend="gles", t=None):
+    stamp = "" if t is None else f"{1700000000+t}.000 "
+    return (stamp + f"[perf] window backend={backend} frames={5 * fps} fps={fps:.1f} "
+            f"wall_ms avg={1000/fps:.2f} p50=25.00 p95=26.00 p99={p99:.2f} max=50.00")
+
+
+class Scoring(unittest.TestCase):
+    def measure(self, *rows):
+        steady, _, _ = probe.parse([window(10, 500)] * 2 + list(rows), "gles")
+        return probe.score(steady)
+
+    def test_warmup_and_boundary(self):
+        result = self.measure(window(30, 100), window(60), "[perf] summary")
+        self.assertEqual(result["fps30"], "pass")
+        self.assertEqual(result["mean_fps"], 45)
+        self.assertEqual(result["min_5s_fps"], 30)
+        self.assertEqual(result["worst_p99_ms"], 100)
+        self.assertEqual(len(result["windows"]), 2)
+
+    def test_minimum_and_stalls(self):
+        self.assertEqual(self.measure(window())["fps30"], "insufficient")
+        self.assertEqual(self.measure(window(29), window(60))["fps30"], "fail")
+        self.assertEqual(self.measure(window(60, 100.01), window())["fps30"], "fail")
+
+    def test_late_first_frame(self):
+        lines = ["1700000008.000 [loading] first map frame in 8000.0 ms"]
+        steady, first, _ = probe.parse(lines + [window(t=t) for t in (5, 10, 15, 20, 25)], "gles")
+        self.assertEqual(first, 8000)
+        self.assertEqual(len(steady), 2)
+        with self.assertRaises(probe.ProbeError):
+            probe.parse(lines * 2, "gles")
+
+    def test_mixed_invalid_and_short(self):
+        for bad in (window(backend="vulkan"), window().replace("frames=200", "frames=180"),
+                    window().replace("fps=40.0", "fps=60.0"), "[perf] window bad"):
+            with self.subTest(bad=bad), self.assertRaises(probe.ProbeError):
+                self.measure(window(), bad)
+
+    def test_installed_reference(self):
+        path = ROOT / "docs" / "evidence" / "a05s-fps30-baseline.json"
+        records = json.loads(path.read_text(encoding="utf-8"))["measurements"]
+        self.assertTrue({"gles", "vulkan"}.issubset({r["api"] for r in records}))
+        self.assertTrue({"pass", "fail"}.issubset({r["fps30"] for r in records}))
+        for result in records:
+            self.assertIn(result["scene"], probe.PACKAGES)
+            self.assertIn(result["api"], ("gles", "vulkan"))
+            self.assertEqual(len(result["windows"]), 5)
+            for key, value in probe.score(result["windows"]).items():
+                self.assertEqual(result[key], value)
+
+    def test_no_log_text_in_output(self):
+        for row, expected in ((window(), 0), ("[perf] window SECRET", 2)):
+            log = "\n".join(["SECRET", row] * 4)
+            buf = io.StringIO()
+            with patch.object(sys, "argv", ["probe", "--stdin", "--api", "gles"]), \
+                    patch.object(sys, "stdin", io.StringIO(log)), patch.object(probe.signal, "signal"), \
+                    contextlib.redirect_stdout(buf):
+                self.assertEqual(probe.main(), expected)
+            self.assertNotIn("SECRET", buf.getvalue())
+            json.loads(buf.getvalue())
+
+
+class Device(unittest.TestCase):
+    def setUp(self):
+        self.props = dict.fromkeys(probe.KEYS, "")
+        self.launches = []
+        self.running = ""
+        self.log = "\n".join(["[loading] first map frame in 743.1 ms",
+                              "[gfx] screen 2400x1080, render 1200x540"] + [window()] * 7)
+        for obj, name, fn in ((probe, "shell", self.shell), (probe, "condition", self.condition),
+                              (probe.time, "sleep", lambda _: None)):
+            mock = patch.object(obj, name, fn)
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def shell(self, *args, **kwargs):
+        if args == ("getprop", "ro.product.model"):
+            return "SM-A057F"
+        if args[0] == "getprop":
+            return self.props[args[1]]
+        if args[0] == "setprop":
+            self.assertIn(args[1], probe.KEYS)
+            self.props[args[1]] = args[2]
+            return ""
+        if args[0] == "pidof":
+            return self.running
+        pkg = probe.PACKAGES["castle"]
+        target = pkg + "/.Activity"
+        if args == ("cmd", "package", "resolve-activity", "--brief", pkg):
+            return target
+        if args == ("date", "+%s"):
+            return "1700000000"
+        if args == ("am", "start", "-W", "-n", target):
+            self.assertEqual(self.props[probe.KEYS[1]], "AIVERSE_PERF_LOG=5")
+            self.launches.append("start")
+            self.running = "42"
+            return "Status: ok"
+        if args == ("am", "force-stop", pkg):
+            self.assertEqual(self.running, "42")
+            self.launches.append("stop")
+            self.running = ""
+            return ""
+        self.fail("unexpected Android command")
+
+    def condition(self, command):
+        if command.startswith("dumpsys power "):
+            return "mWakefulness=Awake"
+        if command.startswith("dumpsys window policy "):
+            return "showing=false"
+        if command.startswith("dumpsys package "):
+            return "versionCode=1\nversionName=0.1.0\nlastUpdateTime=2026-12-06"
+        self.assertTrue(command.startswith(
+            "logcat -b main -d -v epoch -T 1700000000.000 --pid=42 -s AIVERSE:I | grep "))
+        if isinstance(self.log, BaseException):
+            raise self.log
+        return self.log
+
+    def test_measure_and_restore(self):
+        row = probe.sample("castle", "gles")
+        self.assertEqual(row["fps30"], "pass")
+        self.assertEqual(row["render"], [1200, 540])
+        self.assertEqual(row["first_map_ms"], 743.1)
+        self.assertEqual(len(row["windows"]), 5)
+        self.assertEqual(self.launches, ["start", "stop"])
+        self.assertFalse(any(self.props.values()))
+
+    def test_no_map_no_pass(self):
+        self.log = "\n".join([window()] * 7)
+        self.assertEqual(probe.sample("castle", "gles")["fps30"], "unverified_map")
+
+    def test_do_not_take_over(self):
+        self.props[probe.KEYS[-1]] = "occupied"
+        with self.assertRaises(probe.ProbeError):
+            probe.sample("castle", "gles")
+        self.assertEqual(self.props[probe.KEYS[-1]], "occupied")
+        self.props[probe.KEYS[-1]] = ""
+        self.running = "13"
+        with self.assertRaises(probe.ProbeError):
+            probe.sample("castle", "gles")
+        self.assertEqual(self.running, "13")
+        self.assertFalse(self.launches)
+
+    def test_locked_or_unknown_display(self):
+        with patch.object(probe, "condition", side_effect=["mWakefulness=Awake", "showing=true"]):
+            with self.assertRaises(probe.ProbeError):
+                probe.sample("castle", "gles")
+        self.assertFalse(any(self.props.values()))
+        self.assertFalse(self.launches)
+
+    def test_partial_property_failure(self):
+        def fail_second(*args):
+            if args[:2] == ("setprop", probe.KEYS[1]) and args[2]:
+                raise probe.ProbeError("write rejected")
+            return self.shell(*args)
+        with patch.object(probe, "shell", fail_second), self.assertRaises(probe.ProbeError):
+            with probe.temporary(["first", "second"]):
+                self.fail("unexpected launch")
+        self.assertFalse(any(self.props.values()))
+
+    def test_cleanup_if_interrupted(self):
+        self.log = KeyboardInterrupt()
+        with self.assertRaises(KeyboardInterrupt):
+            probe.sample("castle", "gles")
+        self.assertEqual(self.launches, ["start", "stop"])
+        self.assertFalse(any(self.props.values()))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -14,6 +14,7 @@
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
+    "docs/evidence/a05s-fps30-baseline.json",
     "docs/features/a05s-30fps.json",
     "docs/nereid/ocean-lod.md",
     "engine/gfx/vulkan/GfxVulkan.cpp",
@@ -43,7 +44,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 1: exact lite NEREID mobile program (opt-in). Stage 2: QualityGovernor resolution rung + platform::setRenderScaleFactor (Android). Stage 3: Vulkan on mobile GPUs takes the mobile GLSL path (host prelude in the Vulkan backend, Renderer3D::mobileGlslBackend), fewer descriptor-set rewrites. Device numbers pending.",
+      "note": "Stage 1: exact lite NEREID mobile program (opt-in). Stage 2: QualityGovernor resolution rung + platform::setRenderScaleFactor (Android). Stage 3: Vulkan on mobile GPUs takes the mobile GLSL path (host prelude in the Vulkan backend, Renderer3D::mobileGlslBackend), fewer descriptor-set rewrites. Stage 5 adds a test-only device probe and guards the Vulkan-only helper in GLES-only builds. Current device acceptance pending.",
       "evidence": [
         "engine/render/NereidMobileLite.h"
       ]
