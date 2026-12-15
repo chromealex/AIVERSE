@@ -248,3 +248,17 @@ Retain existing stage records, run no pre-merge tests and do not infer readiness
 No change to the default gameplay or save format.
 
 Scope f3b252a3fad2529e209152c957b2d56cf966832a on feature/aiv20261215_pulse updated docs/features/pulse.json, docs/devlog/{systems.json,live/site.json} and this log. Regenerated feed. Tests deferred until main as requested. Next integrate the recorder, analysis, survey CLI and Studio.
+
+### Survey and regression tooling · 2026-12-15
+
+Implementation d00f70f411c406e9f5d408310655dc341554432c on feature/aiv20261215_pulse, includes analysis f7e893f772
+(see pulse-history-analysis.md). CMakeLists.txt, tools/pulse/{experiment,query,survey,regression,overhead}.py,
+tests/pulse/{pipeline,test_survey,test_regression}.py, apps/editor/core/PulseOps.h,
+apps/studio-native/{StudioTools.h,tests/StudioSessionTests.cpp}, tools/mcp/audit_registry.py,
+.github/workflows/perf-regress.yml, docs/{,ru/}pulse.md and skills/verification/aiverse-pulse/SKILL.md.
+Local survey uses 1–32 alternating camera strips and exports the measured segment only in survey.json.
+pulse_survey_report only reads the selected report. Exact profile and camera/event checks precede
+CI comparison. The opt-in Mac job requires a maintained baseline. The overhead tool measures Mac host
+callback windows. GPU-TWIN: exempt — bounded offline CLI, trace I/O and summary comparisons.
+No simulation or save changes. Tests and builds deferred until main per user instruction.
+Next integrate client and Studio, then capture post-merge results and follow site publication.
