@@ -1,7 +1,8 @@
 #pragma once
 // Closed-box FLIP using the LIQUA particle store. Grid values are derived scratch,
 // in kernel units. Cell i owns its three high faces. Exterior normal velocity is zero.
-#include "LiquaEcs.h"
+#include "Liqua.h"
+#include <algorithm>
 
 namespace aiverse::fluid {
 
@@ -23,6 +24,11 @@ template<class S> struct FlipWork {
 };
 
 template<class S> inline std::array<S,3> flipAxes(BasicVec3<S> v) { return {v.x,v.y,v.z}; }
+
+template<class S> inline bool flipWater(const BasicLiquaMaterial<S>& m) {
+    return !m.solidifies && m.viscosity == S::fromRatio(1,50) && m.cohesion == S{} &&
+           m.diffusion == S{} && m.coolRate == S{} && m.yieldSpeed == S{} && m.hotTemp <= m.coldTemp;
+}
 
 template<class S> inline bool flipGrid(const BasicLiquaSolver<S>& solver, FlipGrid& grid) {
     if (!solver.configured() || solver.params().open || !solver.bodies().empty() ||
@@ -46,8 +52,7 @@ template<class S> inline bool flipGrid(const BasicLiquaSolver<S>& solver, FlipGr
         const auto x = flipAxes(solver.positions()[j]);
         if (solver.materials()[j] >= kLiquaMaxMaterials) return false;
         const auto& m = solver.params().materials[solver.materials()[j]];
-        if (m.solidifies || m.viscosity != S::fromRatio(1,50) || m.cohesion != S{} ||
-            m.diffusion != S{} || m.coolRate != S{} || m.yieldSpeed != S{} || m.hotTemp > m.coldTemp) return false;
+        if (!flipWater(m)) return false;
         for (uint32_t a=0; a<3; ++a)
             if (!(x[a] >= S{} && x[a] < S::fromInt(grid.size[a]))) return false;
     }
@@ -145,8 +150,8 @@ template<class S> inline bool flipStep(BasicLiquaSolver<S>& solver, FlipWork<S>&
 
 // Host opt-in via install(sim,...). Restore pre-batch positions and velocities on
 // refusal. The existing stepVolumes hook then drops appended particles and rewinds emitters.
-inline LiquaSubstep flipSubstep(FlipWork<Real>& work) {
-    return [&work](Entity, LiquaSolver& s, uint32_t n, const auto& before) {
+inline auto flipSubstep(FlipWork<Real>& work) {
+    return [&work](auto, LiquaSolver& s, uint32_t n, const auto& before) {
         FlipGrid g;
         if (!flipGrid(s,g)) return false;
         auto& x = work.rollbackX;

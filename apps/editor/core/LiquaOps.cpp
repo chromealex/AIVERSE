@@ -43,6 +43,7 @@ Json vec(double x, double y, double z) {
 Json summary(const LiquaVolumeDesc& d) {
     Json j = Json::object();
     j.set("id", Json::string(d.id));
+    j.set("solver", Json::string(d.flip ? "flip" : "pbf"));
     Json mats = Json::array();
     for (uint32_t i = 0; i < d.materialCount; ++i) mats.push(Json::string(d.presets[i].empty() ? "water" : d.presets[i]));
     j.set("materials", std::move(mats));
@@ -147,7 +148,7 @@ Json latticePreview(const Json& params) {
     return r;
 }
 
-const char* kVolumeSchema = R"({"type":"object","description":"A LIQUA volume as in the map's liqua.volumes (docs/liqua.md): id, box {lo,hi}, h, spacing, substeps, iterations, gravity, ambient, density, materials [{preset, overrides}], fills [{lo,hi,material,temperature}], emitters [{position,velocity,radius,material,temperature}], drains [{lo,hi}], nereid, terrain (the game map's ground is a boundary; ignored by the headless preview), bounds box|open (open: no container walls, the liquid flows over the whole map; box only anchors where fills and emitters start; neighbour search is hashed so the area is unbounded), limit {lo,hi} (open only: particles leaving it are removed; default the map's extents), zone {radius, depth, margin, center [x,z], level, follow fixed|camera} (open only: particles only in a cylinder around center or, in the game view, the camera; filled from the NEREID water there (the map's nereidWater surfaces) or from level; fills and emitters not allowed; camera zones are view-only and never touch the simulation), render {radius, resolution auto|full|half, walls (box only)}."})";
+const char* kVolumeSchema = R"({"type":"object","description":"A LIQUA volume as in the map's liqua.volumes (docs/liqua.md): id, solver pbf (default) or flip (closed water box aligned to h), box {lo,hi}, h, spacing, substeps, iterations, gravity, ambient, density, materials [{preset, overrides}], fills [{lo,hi,material,temperature}], emitters [{position,velocity,radius,material,temperature}], drains [{lo,hi}], nereid, terrain (the game map's ground is a boundary; ignored by the headless preview), bounds box|open (open: no container walls, the liquid flows over the whole map; box only anchors where fills and emitters start; neighbour search is hashed so the area is unbounded), limit {lo,hi} (open only: particles leaving it are removed; default the map's extents), zone {radius, depth, margin, center [x,z], level, follow fixed|camera} (open only: particles only in a cylinder around center or, in the game view, the camera; filled from the NEREID water there (the map's nereidWater surfaces) or from level; fills and emitters not allowed; camera zones are view-only and never touch the simulation), render {radius, resolution auto|full|half, walls (box only)}."})";
 } // namespace
 
 void registerLiquaOps(Workspace& ws) {
@@ -272,9 +273,10 @@ void registerLiquaOps(Workspace& ws) {
             }
             const double seconds = p.has("seconds") ? p["seconds"].toDouble(1) : 1;
             if (!(seconds >= 0 && seconds <= 10)) throw std::runtime_error("liqua_preview: seconds 0..10");
-            const auto solver = p.has("solver") ? p.getStr("solver") : "pbf";
+            const auto solver = p.has("solver") ? p.getStr("solver") : (d.flip ? "flip" : "pbf");
             const int ticks = int(seconds * 60 + 0.5);
             if (solver != "flip" && solver != "pbf") throw std::runtime_error("liqua_preview: unknown solver");
+            d.flip = solver == "flip";
             LiquaRunStats st;
             if (solver == "flip") {
                 if (d.params.open || d.terrain || d.materialCount != 1 || ticks < 1 || ticks > 60)
@@ -290,7 +292,7 @@ void registerLiquaOps(Workspace& ws) {
                 if (!st.steps) throw std::runtime_error("liqua_preview: invalid flip volume");
             } else st = liquaRun(d,ticks);
             Json r = Json::object();
-            if (p.has("solver")) r.set("solver", Json::string(solver));
+            r.set("solver", Json::string(solver));
             r.set("id", Json::string(d.id));
             r.set("seconds", Json::number(seconds, 3));
             r.set("steps", Json::number(int64_t(st.steps)));

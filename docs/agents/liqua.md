@@ -326,3 +326,13 @@ gather trades traversal time for deterministic results. Keep the product cap in
 `flipGrid` until a sorted particle index replaces this gather. Use `liqua_flip`,
 the shared GPU fixtures (Fixed exact and float absolute 2e-5 in kernel units)
 and `tests/liqua_mcp.py`. See `docs/agent-handoffs/liqua-flip-apic.md`.
+
+## F15 · Native Studio and solver persistence
+
+`liqua.volume` v4 persists flip and solverBlocked. The v1–3 readers restore PBF.
+Use `install(sim)` for scene-controlled FLIP. Explicit FLIP volumes run the CPU
+reference, with reuse of the simulation scratch. Refused batches are restored
+and paused for a retry without advancing emitters or tick counters. The existing
+host hook remains the PBF execution path. Map `volume.solver` selects pbf or flip.
+A preview override never edits that field. Keep `liqua_flip`, `tests/liqua_mcp.py`
+and `studio_liqua_session` together for mutation and save/reopen coverage.

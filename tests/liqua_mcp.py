@@ -132,6 +132,19 @@ with tempfile.TemporaryDirectory() as tmp:
     assert sample["hash"] != payload(rf[4])["hash"] and sample["particles"] == payload(rf[4])["particles"]
     assert all(error(r) for r in rf[5:8]) and payload(rf[1]) == payload(rf[8])
     print("liqua mcp: repeatable FLIP, PBF comparison, bounds and invalid solver passed")
+    saved = run(project, [call("map_open", file=mapfile),
+                          call("liqua_set", volume=dict(flip, solver="flip")),
+                          call("liqua_get", id="jet"), call("undo"), call("liqua_get", id="jet"),
+                          call("redo"), call("map_save")])
+    assert payload(saved[2])["solver"] == "flip" and error(saved[4]), saved
+    reopened = run(project, [call("map_open", file=mapfile), call("liqua_preview", id="jet", seconds=0.1),
+                             call("liqua_preview", id="jet", solver="pbf", seconds=0.1),
+                             call("liqua_set", volume=dict(flip, solver="flip", bounds="open")),
+                             call("liqua_set", volume=dict(flip, solver="flip", materials=[{"preset": "oil"}])),
+                             call("liqua_get", id="jet")])
+    assert payload(reopened[1]) == sample and payload(reopened[2])["solver"] == "pbf"
+    assert error(reopened[3]) and error(reopened[4]) and payload(reopened[5])["solver"] == "flip"
+    print("liqua mcp: saved FLIP, undo, redo, reload, preview override, invalid scenes passed")
     lattice = {"size": [9, 5, 3], "steps": 1, "source": [2, 2, 1], "probe": [3, 2, 1], "solid": [[4, 2, 1]]}
     r5 = run(project, [call("map_open", file=mapfile), call("liqua_list"),
                        call("liqua_preview", lattice=lattice), call("liqua_preview", lattice=lattice),

@@ -176,11 +176,15 @@ entire result from that tick. Returning false uses the original input on the CPU
 This stage models pressure and flow only. Smoke transport, free surfaces, map authoring
 and rendering are outside the current lattice implementation.
 
-## FLIP preview (5.0, F14)
+## FLIP water volumes (5.0, F14–F15)
 
-Run this closed water box with `liqua_preview`. Change `solver` to `pbf` to compare
-the existing particle solver, which remains the default. The experiment leaves
-the map unchanged. The solver selection is local to this call.
+Use `liqua_set` with the inner `volume` and add `"solver": "flip"` inside the volume
+to save the selection on the map. Omitting the field uses PBF. In Studio open
+Liquids, select the set operation and edit the volume JSON. Inspect the active
+method with `liqua_list` or the full saved description with `liqua_get`.
+Undo, redo, save and reopen keep the chosen method. When using `liqua_preview`,
+the outer `solver` argument temporarily overrides the volume selection. Change
+it to `pbf` to compare the particle solver without editing the map.
 
 ```json
 {
@@ -212,10 +216,13 @@ void installWater(aiverse::Simulation& sim, aiverse::fluid::FlipWork<aiverse::Re
 }
 ```
 
-Keep one scratch object alive per simulation. Register the same hook on load.
-A host that selects this hook uses FLIP for supported water volumes. Unsupported
-batches, including body and SDF interaction, roll back and use the standard PBF
-path. For explicit control call `flipStep(solver, scratch, iterations)` directly and
+For maps with a saved solver, use ordinary `install(sim)` to honor each selection.
+The example hook above opts a host into FLIP even for unmarked eligible volumes.
+Keep one scratch object alive per simulation and reinstall the same hook on load.
+A refused custom hook batch rolls back and uses the standard PBF path. An explicitly
+marked FLIP volume instead pauses with `solverBlocked` when a batch is refused
+(for example a dynamic body is attached). Remove the incompatible input to resume.
+The v4 archive stores the choice and blocked flag. Versions 1 through 3 resume as PBF. For explicit control call `flipStep(solver, scratch, iterations)` directly and
 check its return value. The default pressure projection uses 24 damped Jacobi
 iterations, configurable from 1 through 64. Empty cells have atmospheric pressure.
 For GPU execution upload `flipPack(solver)` and initialize `GpuLiquaFlip<S>`. Supply

@@ -94,3 +94,11 @@ A run of the same solver on identical input should reproduce its deterministic h
 The selection applies only to the preview. Keep terrain, lava, open water and rigid
 bodies on the existing particle path. See `docs/liqua.md` for the native opt-in hook,
 the grid budget and a complete example. Affine APIC transfers are still pending.
+
+### Save a solver on the map
+
+In `liqua_set`, put `"solver":"flip"` inside `volume` for a supported closed water
+box. The same field in a map volume survives load and save. Omit it for PBF.
+Use `liqua_get` and `liqua_list` to inspect the choice. A top-level `solver` in
+`liqua_preview` still overrides the method for a single run. Native Studio uses
+the Liquids operation panel. Unsupported authoring input leaves the map intact.

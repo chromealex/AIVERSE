@@ -1,5 +1,6 @@
 #include "engine/fluid/LiquaFlip.h"
 #include "engine/fluid/LiquaInstall.h"
+#include "engine/fluid/LiquaData.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 
@@ -69,9 +70,10 @@ struct Host final : GameModule {
     Entity id;
     std::string name() const override { return "flip"; }
     void setup(Simulation& s, const Json&, const Json&) override {
-        install(s,[this]{ return flipSubstep(work); });
+        install(s);
         LiquaVolume v;
         v.solver = dam<Real>();
+        v.flip = true;
         id = s.world().create();
         s.world().add<LiquaVolume>(id,std::move(v));
     }
@@ -88,12 +90,44 @@ int main() {
     b.setup(Json::object(),Json::object());
     a.step();
     auto& host = static_cast<Host&>(a.module());
-    AIVERSE_TEST_CHECK(!host.work.pressure.empty());
+    const auto& volume = a.world().get<LiquaVolume>(host.id);
+    auto check = dam<Real>();
+    AIVERSE_TEST_CHECK(flipStep(check,host.work) && flipStep(check,host.work));
+    AIVERSE_TEST_CHECK(volume.steps == 2 && volume.flip && !volume.solverBlocked && check.hash() == volume.solver.hash());
     AIVERSE_TEST_CHECK(b.deserialize(a.serialize()));
     for (int t=0; t<8; ++t) {
         a.step(); b.step();
         AIVERSE_TEST_CHECK(a.checksum() == b.checksum());
     }
+    std::string bytes;
+    Archive write(&bytes);
+    auto oldVolume = volume;
+    ioLiquaVolume<3>(write,oldVolume);
+    AIVERSE_TEST_CHECK(write.ok());
+    Archive read(bytes);
+    oldVolume.solverBlocked = true;
+    ioLiquaVolumeV3(read,oldVolume);
+    AIVERSE_TEST_CHECK(read.ok() && !oldVolume.flip && !oldVolume.solverBlocked && oldVolume.solver.hash() == volume.solver.hash());
+    auto& active = a.world().get<LiquaVolume>(host.id);
+    auto config = active.solver.params();
+    config.materials[0] = liquaPreset<Real>(LiquaPreset::Oil);
+    AIVERSE_TEST_CHECK(active.solver.configure(config));
+    const auto priorTicks = active.steps, hash = active.solver.hash();
+    a.step();
+    AIVERSE_TEST_CHECK(active.solverBlocked && active.steps == priorTicks && hash == active.solver.hash());
+    config.materials[0] = liquaPreset<Real>(LiquaPreset::Water);
+    AIVERSE_TEST_CHECK(active.solver.configure(config));
+    a.step();
+    AIVERSE_TEST_CHECK(!active.solverBlocked && active.steps == priorTicks + 2);
+    LiquaVolumeDesc d;
+    std::string error;
+    const auto doc = Json::parse(R"({"id":"jet","solver":"flip","box":{"lo":[0,0,0],"hi":[0.6,0.5,0.4]},
+              "fills":[{"lo":[0,0,0],"hi":[0.2,0.4,0.4]}]})");
+    AIVERSE_TEST_CHECK(liquaParseVolume(doc,d,error) && d.flip && liquaVolumeJson(d).getStr("solver")=="flip");
+    const auto scene = liquaRun(d,6);
+    AIVERSE_TEST_CHECK(scene.particles == 256 && scene.steps == 12);
+    d.flip = false;
+    AIVERSE_TEST_CHECK(liquaRun(d,6).hash != scene.hash);
     auto s = dam<Real>();
     const auto old = s.hash();
     auto params = s.params();
@@ -105,5 +139,5 @@ int main() {
         if (t) AIVERSE_TEST_CHECK(test.addParticle({}, {}, 1));
     }));
     AIVERSE_TEST_CHECK(test.removeParticle(288) && test.hash() == prior && s.hash() == old);
-    std::puts("liqua flip ECS: persistent volume, continuation and refused batch rollback PASS");
+    std::puts("liqua flip ECS: scene selection, v3 migration, v4 continuation, refused batch rollback and retry PASS");
 }

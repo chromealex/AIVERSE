@@ -1,4 +1,5 @@
 #pragma once
+#include <stdexcept>
 // LIQUA scene data: the "liqua" section of a map / scene JSON, its validation, the round trip back to JSON (Studio,
 // MCP) and spawning of the ECS entities (volume, emitters, drains, NEREID hand-over). Numbers are read from their
 // JSON literals into Real (exact decimal parsing in the deterministic mode), never through a platform float.
@@ -48,6 +49,7 @@ struct LiquaVolumeDesc {
     std::vector<LiquaFillDesc> fills;
     std::vector<BasicLiquaEmitter<Real>> emitters;
     std::vector<LiquaDrainDesc> drains;
+    bool flip = false;      // closed water box, explicit FLIP
     bool nereid = false;
     bool terrain = false;    // the host turns its ground into `sdf` (liquaHeightSdf) before spawning
     BasicLiquaSdf<Real> sdf; // static geometry the liquid flows over (empty: none); not part of the JSON
@@ -131,6 +133,9 @@ inline bool liquaParseVolume(const Json& j, LiquaVolumeDesc& d, std::string& err
     if (!j.isObject()) { err = "volume: expected an object"; return false; }
     d.id = j["id"].str();
     if (!detail::validId(d.id)) { err = "id: 1-48 characters of A-Z a-z 0-9 _ -"; return false; }
+    const auto solver = j.has("solver") ? j.getStr("solver") : "pbf";
+    if (solver != "pbf" && solver != "flip") { err = "solver: pbf | flip"; return false; }
+    d.flip = solver == "flip";
     auto& p = d.params;
     if (!readVec(j["box"]["lo"], p.boxLo, "box.lo", err) || !readVec(j["box"]["hi"], p.boxHi, "box.hi", err)) return false;
     p.h = liquaJsonReal(j["h"], p.h);
@@ -246,6 +251,15 @@ inline bool liquaParseVolume(const Json& j, LiquaVolumeDesc& d, std::string& err
         d.zone = true;
         if (!d.fills.empty() || !d.emitters.empty()) { err = "zone: a zone volume is filled from its water, no fills or emitters"; return false; }
     }
+    if (d.flip) {
+        LiquaSolver check;
+        FlipGrid grid;
+        if (d.terrain || p.open || d.materialCount != 1 || d.presets[0] != "water" ||
+            !flipWater(p.materials[0]) || !check.configure(p) || !flipGrid(check,grid)) {
+            err = "solver: flip needs one water material and a closed bounded box aligned to h";
+            return false;
+        }
+    }
     return true;
 }
 
@@ -254,6 +268,7 @@ inline Json liquaVolumeJson(const LiquaVolumeDesc& d) {
     const auto& p = d.params;
     Json j = Json::object();
     j.set("id", Json::string(d.id));
+    if (d.flip) j.set("solver", Json::string("flip"));
     Json box = Json::object(); box.set("lo", vecJson(p.boxLo)); box.set("hi", vecJson(p.boxHi)); j.set("box", std::move(box));
     j.set("h", liquaRealJson(p.h));
     j.set("spacing", liquaRealJson(p.spacing));
@@ -359,6 +374,7 @@ inline void liquaDefaultLimit(LiquaVolumeDesc& d, const Json& map) {
 inline bool liquaBuildVolume(const LiquaVolumeDesc& d, LiquaVolume& vol) {
     vol = LiquaVolume{};
     vol.substeps = d.substeps;
+    vol.flip = d.flip;
     if (!vol.solver.configure(d.params) || !vol.solver.setSdf(d.sdf)) return false;
     for (const auto& f : d.fills) vol.solver.fillBox(f.lo, f.hi, f.material, f.temperature);
     if (!d.sdf.values.empty()) {   // fills stop at the static geometry: no particle starts inside the ground
@@ -369,6 +385,10 @@ inline bool liquaBuildVolume(const LiquaVolumeDesc& d, LiquaVolume& vol) {
             Vec3 n;
             return s.sampleSdf((w - d.params.boxLo) * invH, dist, n) && dist < s.params().particleRadius;
         });
+    }
+    if (d.flip) {
+        FlipGrid grid;
+        return !d.terrain && d.materialCount == 1 && flipWater(d.params.materials[0]) && flipGrid(vol.solver,grid);
     }
     return true;
 }
@@ -521,7 +541,11 @@ template<class Step> inline LiquaRunStats liquaRunWith(const LiquaVolumeDesc& d,
 }
 
 inline LiquaRunStats liquaRun(const LiquaVolumeDesc& d, int ticks) {
-    return liquaRunWith(d,ticks,[](LiquaSolver& s){ s.step(); });
+    if (!d.flip) return liquaRunWith(d,ticks,[](LiquaSolver& s){ s.step(); });
+    FlipWork<Real> work;
+    return liquaRunWith(d,ticks,[&](LiquaSolver& s) {
+        if (!flipStep(s,work)) throw std::runtime_error("FLIP refused the preview batch");
+    });
 }
 
 } // namespace aiverse::fluid
