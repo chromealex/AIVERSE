@@ -292,3 +292,19 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   gives back behind, zone over a NEREID body in a Simulation with save/load checksum), compute_gpu `runZoneBatched`
   (moving zone, batched substeps, bit-identical), liqua_mcp zone preview.
 - Limits: still water only (no NEREID flow carried in), surface ~0.1 m below the mesh level, camera zones CPU only.
+
+## F13 · Local D3Q19 lattice · 5.0 in progress
+
+`liqua-lattice-boltzmann` is separate from the particle solver. The entity holds the
+only authoritative post-collision state. `liqua.lattice` v1 runs in simulation.fluid
+and serializes no derived buffers. Lattice units, closed stationary boundaries, BGK
+relaxation in (0,1]. Each cell pulls its previous neighbours or opposite populations
+at walls. Restore rounded momentum on axial directions and remaining mass at rest.
+If collision would produce negative populations keep the streamed distribution.
+Both arithmetic paths must match that rule in `GpuLiquaLattice.h`. The catalog twin
+`fluid.liqua_lattice` uses three buffers, one dispatch, no atomic operations.
+Fixture acceptance compares all populations at every tick, bitwise for Fixed and
+absolute error at most 2e-5 for FloatReal. Check `liqua_lattice`, the shared GPU
+fixture and `tests/liqua_mcp.py`. A probe via `liqua_preview` has stricter limits than
+native runtime. It cannot change a map, NEREID water, an AETHER field or PBF particles.
+See `docs/agent-handoffs/liqua-lattice-boltzmann-initial.md` before extending it.

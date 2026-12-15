@@ -117,6 +117,19 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "zone" in error(r4[2]), r4[2]
     zp = payload(r4[3])
     assert zp["zoneSpawned"] > 500 and zp["particles"] * 10 >= zp["zoneSpawned"] * 9, zp
+    lattice = {"size": [9, 5, 3], "steps": 1, "source": [2, 2, 1], "probe": [3, 2, 1], "solid": [[4, 2, 1]]}
+    r5 = run(project, [call("map_open", file=mapfile), call("liqua_list"),
+                       call("liqua_preview", lattice=lattice), call("liqua_preview", lattice=lattice),
+                       call("liqua_preview", lattice=dict(lattice, source=[4, 2, 1])),
+                       call("liqua_preview", lattice=dict(lattice, size=[128, 128, 128])),
+                       call("liqua_preview", lattice=dict(lattice, probe=[3.5, 1, 1])),
+                       call("liqua_preview", lattice=lattice, seconds=1), call("liqua_list")])
+    sample = payload(r5[2])
+    assert sample == payload(r5[3]) and sample["solver"] == "D3Q19"
+    assert sample["velocity"][0] > 0 and abs(float(sample["mass"]) - 134.1) < 1e-4, sample
+    assert all("lattice" in error(r) for r in r5[4:8])
+    assert payload(r5[1]) == payload(r5[8]), "preview must leave the map unchanged"
+    print("liqua mcp: bounded lattice flow, deterministic hash, probe, invalid inputs and no map mutation passed")
     print(f"liqua mcp: zone pond, {zp['zoneSpawned']} spawned from its level, {zp['particles']} after 0.5 s")
     print(f"liqua mcp: preset table, set/list/get, validation, preview hash {a['hash']} "
           f"({a['particles']} particles, emitted {a['emitted']}), undo/redo, save/reload, delete passed")

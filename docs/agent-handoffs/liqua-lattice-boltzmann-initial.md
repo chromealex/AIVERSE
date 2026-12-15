@@ -1,0 +1,35 @@
+# LIQUA bounded lattice flow
+
+## 2026-12-16 · F13 plan
+
+Owner LIQUA. Continued claude/project-thread-tf8bqe at 457306395f993280b0993ccd8b1caa513bf919ba.
+Merge bd7d163f7e23a93fabe6139b27aa7bd771fcee0e retained main's F12 Clang fix and Metal verification.
+The merged tree matched 7801d63e4ed630f5ea8826b25b5687ffc54d5609 exactly.
+The roadmap and manifest cover a local D3Q19 low-speed fluid on an entity, solid obstacle
+bounce-back, numeric-mode-aware reference, GPU kernel and deterministic continuation.
+The existing particle volumes, AETHER and NEREID remain independent. No new visual effects.
+See docs/features/liqua-lattice-boltzmann.json for paths. Tests NOT RUN at planning.
+Next implement conservative collision, parity and opt-in native registration.
+
+## 2026-12-16 · F13 · claude/project-thread-tf8bqe
+
+Plan 54977c5760f1e20df3237cb367c5d1fad741e91b. Implementation 763cc8683b9aedd3b3455a1e71cd0e9533fddfe5.
+The manifest in `docs/features/liqua-lattice-boltzmann.json` lists paths.
+Native `engine/fluid/LiquaLattice.h`, `LiquaLatticeEcs.h` and `GpuLiquaLattice.h`
+implement an opt-in, bounded, low-speed D3Q19 pressure lattice. Stationary wall and
+obstacle reflection. The system writes its own persistent component once per tick.
+`apps/editor/core/LiquaOps.cpp` accepts read-only lattice probes through `liqua_preview`.
+
+- Five CTests passed via `./run-tests.sh --no-build --build-dir "$D/mac" --filter "^(liqua_lattice|liqua_ecs|liqua_cpu|liqua_nereid|liqua_data)$"`.
+  The recorded rerun excludes the unrelated long particle CPU test. See `docs/evidence/liqua-lattice-f13-mac.json` and `docs/evidence/liqua-lattice-f13-mac.log.txt`.
+- Device fixture built separately via the existing `tests/render/compute_gpu_metal.mm`
+  harness, selecting just `runLiquaLattice` with both scalars. No divergence for 24
+  Fixed steps and 2.48455e-7 peak absolute population error for 6 float steps.
+  Vulkan SPIR-V and GLES 3.1 syntax compiled for both scalar modes. Device runs pending.
+- Rebuilt `LiquaOps.cpp` and linked a standalone MCP server against matching existing
+  libraries. Registry and `tests/liqua_mcp.py` passed. No live Studio UI verification.
+- Layer, numeric mode, ECS, twin catalog and skill audits passed. No quick gate or CI.
+
+Next run the full GPU fixtures on Vulkan and GLES, verify Studio round trip and extend
+the flow field to smoke transport. The host can supply a runner. No default automatic
+device selection, interactive visualization or map object yet. Roadmap remains in progress.

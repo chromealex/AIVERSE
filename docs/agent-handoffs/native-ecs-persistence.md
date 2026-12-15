@@ -182,3 +182,10 @@ over a newer version. No green CI logs means no passing-CI claim.
 - **Fix:** const accessor permits read-only World queries on const Simulation without casting or weakening the fixture's contract; keeps mutable accessor unchanged. No ECS state ownership, save format, checksums, gameplay behavior or network wire changes.
 - **Checks actually executed:** inspected latest branch `Simulation.h` and native fixture via GitHub; source edit committed. Local Mac Studio compilation after this change, CTest, full unified test runner and CI: **NOT RUN** by this agent; successful build not claimed.
 - **Next exact step:** on Mac Studio, `git pull --ff-only` and `./run-tests.sh --quick` to rebuild all native test executables. Then `./run-tests.sh` if CTest passes. Capture **first compiler or test assertion failure** and add the next handoff entry. The previous model sidecar `Json::Type::Bool` fix and Debug/assert-enabled test runner changes are already in this branch.
+
+### 2026-12-16 · LIQUA F13 · 763cc8683b9aedd3b3455a1e71cd0e9533fddfe5
+
+`engine/fluid/LiquaLatticeEcs.h` registers `liqua.lattice` v1 only when requested.
+`tests/fluid/liqua_lattice_test.cpp` passed access audit, CPU fallback, save/load
+continuation, snapshot rewind and truncated archive rejection. See `docs/evidence/liqua-lattice-f13-mac.json`.
+Next exercise a host-supplied device runner across a save/load boundary.

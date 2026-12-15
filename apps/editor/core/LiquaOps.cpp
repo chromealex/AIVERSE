@@ -3,6 +3,7 @@
 // engine's own parser, undoable through the map history, and a deterministic headless preview.
 #include "Workspace.h"
 #include "engine/fluid/LiquaData.h"
+#include "engine/fluid/LiquaLattice.h"
 #include <stdexcept>
 
 namespace aiverse::editor {
@@ -70,6 +71,79 @@ Json summary(const LiquaVolumeDesc& d) {
     LiquaVolume vol;
     if (liquaBuildVolume(d, vol)) j.set("particles", Json::number(int64_t(vol.solver.size())));
     return j;
+}
+
+// A read-only native lattice experiment. The same liqua_preview schema drives the Studio Liquids panel.
+uint32_t latticeInteger(const Json& j, uint32_t minimum, uint32_t maximum, const char* field) {
+    // Decimal integer spelling only. Avoid rounding fractional coordinates into an adjacent cell.
+    if (!j.isNumber() || j.numberLiteral().find_first_not_of("0123456789") != std::string::npos ||
+        j.integer(-1) < minimum || j.integer(-1) > maximum)
+        throw std::runtime_error(std::string("liqua_preview: invalid lattice.") + field);
+    return uint32_t(j.integer());
+}
+LatticeSize latticeTriplet(const Json& j, LatticeSize bounds, uint32_t minimum, const char* field) {
+    if (!j.isArray() || j.size() != 3)
+        throw std::runtime_error(std::string("liqua_preview: expected three integers for lattice.") + field);
+    LatticeSize result{};
+    for (size_t i = 0; i < 3; ++i) result[i] = latticeInteger(j[i],minimum,bounds[i],field);
+    return result;
+}
+
+Json latticePreview(const Json& params) {
+    const auto& spec = params["lattice"];
+    if (!spec.isObject() || params.has("volume") || params.has("id") || params.has("seconds"))
+        throw std::runtime_error("liqua_preview: supply lattice alone");
+    const auto size = latticeTriplet(spec["size"], {128,128,128}, 1, "size");
+    const uint32_t n = latticeCells(size);
+    const uint32_t steps = spec.has("steps") ? latticeInteger(spec["steps"],0,256,"steps") : 8;
+    if (!n || n > 32768 || n * steps > 1048576)
+        throw std::runtime_error("liqua_preview: lattice exceeds 32768 cells or 1048576 cell updates");
+    const Real omega = spec.has("omega") ? spec["omega"].fx() : Real::fromInt(1);
+    LiquaLattice g;
+    if (!latticeInit(g,size,omega)) throw std::runtime_error("liqua_preview: lattice.omega must be in (0,1]");
+    auto index = [&](const Json& j, const char* field) {
+        const auto xyz = latticeTriplet(j, {size[0]-1,size[1]-1,size[2]-1},0,field);
+        return xyz[0] + size[0] * (xyz[1] + size[1] * xyz[2]);
+    };
+    if (spec.has("solid")) {
+        const auto& solid = spec["solid"];
+        if (!solid.isArray() || solid.size() >= n)
+            throw std::runtime_error("liqua_preview: lattice.solid must leave fluid cells");
+        for (const auto& cell : solid.items()) {
+            auto& flag = g.solid[index(cell,"solid")];
+            if (flag) throw std::runtime_error("liqua_preview: duplicate lattice.solid cell");
+            flag = 1;
+        }
+    }
+    const auto source = index(spec["source"],"source");
+    const auto probe = spec.has("probe") ? index(spec["probe"],"probe") : source;
+    const auto density = spec.has("density") ? spec["density"].fx() : Real::fromRatio(11,10);
+    if (!latticeSeed(g,source,density) || g.solid[probe])
+        throw std::runtime_error("liqua_preview: lattice.source and probe must be fluid, density in [0.5,1.5]");
+    std::vector<LatticeCell<Real>> scratch;
+    for (uint32_t tick = 0; tick < steps; ++tick) latticeStep(g,scratch);
+    const auto sample = latticeMoments(g.cells[probe]);
+    const auto v = sample.velocity();
+    Real mass{};
+    Hasher hash;
+    for (auto extent : g.size) hash.u32(extent);
+    hash.fx(g.omega);
+    for (uint32_t i = 0; i < n; ++i) {
+        hash.u32(g.solid[i]);
+        for (Real pop : g.cells[i]) {
+            if (!g.solid[i]) mass += pop;
+            hash.fx(pop);
+        }
+    }
+    auto r = Json::object();
+    r.set("solver",Json::string("D3Q19"));
+    r.set("steps",Json::number(int64_t(steps)));
+    r.set("cells",Json::number(int64_t(n)));
+    r.set("mass",liquaRealJson(mass));
+    r.set("density",liquaRealJson(sample.density));
+    r.set("velocity",vec(v.x.toDouble(),v.y.toDouble(),v.z.toDouble()));
+    r.set("hash",Json::string(std::to_string(hash.value())));
+    return r;
 }
 
 const char* kVolumeSchema = R"({"type":"object","description":"A LIQUA volume as in the map's liqua.volumes (docs/liqua.md): id, box {lo,hi}, h, spacing, substeps, iterations, gravity, ambient, density, materials [{preset, overrides}], fills [{lo,hi,material,temperature}], emitters [{position,velocity,radius,material,temperature}], drains [{lo,hi}], nereid, terrain (the game map's ground is a boundary; ignored by the headless preview), bounds box|open (open: no container walls, the liquid flows over the whole map; box only anchors where fills and emitters start; neighbour search is hashed so the area is unbounded), limit {lo,hi} (open only: particles leaving it are removed; default the map's extents), zone {radius, depth, margin, center [x,z], level, follow fixed|camera} (open only: particles only in a cylinder around center or, in the game view, the camera; filled from the NEREID water there (the map's nereidWater surfaces) or from level; fills and emitters not allowed; camera zones are view-only and never touch the simulation), render {radius, resolution auto|full|half, walls (box only)}."})";
@@ -167,12 +241,25 @@ void registerLiquaOps(Workspace& ws) {
         "Run one liquid volume headless for some seconds (default 1, at most 10; 60 ticks per second) with its emitters "
         "and drains, without touching the map or a running game. Reports particles, emitted, drained, frozen (solid "
         "lava), mean and max height, horizontal extent, max speed, mean temperature and a state hash (equal hashes = "
-        "identical result in the deterministic numeric mode); lost = particles that left an open volume's limit; zoneSpawned / zoneReturned = a zone volume filled from its level / given back. Pass id (a map volume) or volume (unsaved JSON).",
+        "identical result in the deterministic numeric mode); lost = particles that left an open volume's limit; zoneSpawned / zoneReturned = a zone volume filled from its level / given back. Pass id (a map volume) or volume (unsaved JSON). "
+        "Alternatively pass lattice alone to probe flow from one pressure pulse in a sealed D3Q19 grid, "
+        "with static obstacles, up to 32768 cells and 1048576 updates. Returns mass, density and velocity.",
         Json::parse(std::string(R"({"type":"object","properties":{"id":{"type":"string"},"volume":)") + kVolumeSchema +
-                    R"(,"seconds":{"type":"number","minimum":0,"maximum":10}}})"),
+                    R"(,"seconds":{"type":"number","minimum":0,"maximum":10},"lattice":{
+                      "type":"object","description":"Closed D3Q19 pressure pulse. Coordinates are zero-based cells.",
+                      "required":["size","source"],"properties":{
+                        "size":{"type":"array","items":{"type":"integer","minimum":1,"maximum":128},"minItems":3,"maxItems":3},
+                        "source":{"type":"array","items":{"type":"integer","minimum":0},"minItems":3,"maxItems":3},
+                        "probe":{"type":"array","items":{"type":"integer","minimum":0},"minItems":3,"maxItems":3},
+                        "solid":{"type":"array","items":{"type":"array","items":{"type":"integer","minimum":0},"minItems":3,"maxItems":3}},
+                        "steps":{"type":"integer","minimum":0,"maximum":256},
+                        "omega":{"type":"number","exclusiveMinimum":0,"maximum":1},
+                        "density":{"type":"number","minimum":0.5,"maximum":1.5}
+                      }}}})"),
         [&ws](const Json& p) {
             LiquaVolumeDesc d;
             std::string err;
+            if (p.has("lattice")) return latticePreview(p);
             if (p.has("volume")) {
                 if (!liquaParseVolume(p["volume"], d, err)) throw std::runtime_error("liqua_preview: " + err);
             } else {

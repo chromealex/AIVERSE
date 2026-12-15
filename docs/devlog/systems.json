@@ -3132,7 +3132,7 @@
         },
         {
           "id": "liqua-lattice-boltzmann",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.0.0",
           "title": "Жидкость решёткой Больцмана (LBM)",
           "titleEn": "Lattice Boltzmann liquid (LBM)",

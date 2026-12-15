@@ -73,3 +73,14 @@ if (aiverse::fluid::liquaParseSection(map["liqua"], vols, err))
   GPU twins compute_gpu_vulkan / compute_gpu_gles / compute_gpu_metal; frames liqua_render_vulkan / liqua_render_gles /
   liqua_render_metal.
 - Visible changes need real captured frames; never claim an unrun backend.
+
+## Probe a sealed flow on a lattice (5.0)
+
+For low-speed pressure flow through stationary obstacles, call `liqua_preview` with
+`{"lattice":{"size":[9,5,3],"source":[2,2,1],"probe":[3,2,1],"solid":[[4,2,1]],"steps":1}}`.
+Use three zero-based integer coordinates per point. Keep the probe and source in
+fluid. Vary `steps` between 0 and 256, verify mass stays constant within numeric
+precision and compare probe density and velocity. Omit id, volume and seconds.
+This experiment never edits scene volumes. Use `installLattice` once during native
+setup and add `LiquaLattice` to an entity to persist the grid. See `docs/liqua.md`
+for bounds, rates and the GPU path. Continue to use particle volumes for free surfaces.
