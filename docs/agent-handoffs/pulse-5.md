@@ -205,3 +205,19 @@ removes inherited engine overrides. The explicit Linux --isolated-gl path must t
 set AIVERSE_GLES_GPU_TIMING=1 itself before the backend initializes. Tests verify both
 discovery and replay launches, including absence outside opt-in. The survey, reproduction,
 regression and baseline suites passed 4 + 5 + 6 + 7. Next run Linux Mesa backend checks.
+
+### Device regressions and repeat visits
+
+Integrated device fixtures 3a322216a5 (tests/pulse/device_timing.h, gl_device.cpp,
+vulkan_device.cpp), 07044a5216 (tests/pulse/ios_metal.mm, ios_metal.py,
+tests/extra-test-suites.txt) and browser checks 2a9062926b (tests/pulse/web.mjs).
+The accompanying device and web handoffs include the source revisions. Native
+Metal delivered all 24 tags on physical iPhone and simulator, with zero when off.
+The physical diagnostic app was removed and its absence confirmed. The CGL
+hardware checks retained 10, 15 and 11 positive rows across three 32-interval runs.
+On the small web host, a second visit transferred zero WASM and packaged data bytes.
+
+f381383e05f7ec92679d4f74b60514e89099e26e registers opt-in offscreen tests in
+CMakeLists.txt, .github/workflows/pulse-portable.yml and docs/features/pulse.json.
+Workflow YAML and Node script syntax passed. Run both Mesa fixtures, an opt-in
+Mac CTest and the complete HTML5 game before counting these as platform results.
