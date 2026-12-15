@@ -38,6 +38,7 @@ class Experiment(unittest.TestCase):
             "--frames", "72", "--warmup", "20"])
         self.order = []
         self.alter = None
+        self.startup_pose = False
         client = mock.patch("experiment.subprocess.run", side_effect=self.fake_client)
         client.start()
         self.addCleanup(client.stop)
@@ -45,6 +46,7 @@ class Experiment(unittest.TestCase):
     def fake_client(self, command, *, env, cwd, stdin, stdout, stderr, timeout):
         self.assertEqual(command[1:], ["--project", str(self.root.resolve()), "--map", "0",
                                         "--spectate", "--size", "960x540"])
+        self.assertEqual(env["AIVERSE_SEED"], str(self.opts.seed))
         self.assertEqual(env["AIVERSE_BACKGROUND"], "1")
         self.assertEqual(env["AIVERSE_NO_FOCUS"], "1")
         self.assertEqual(env["AIVERSE_ADAPTIVE"], "off")
@@ -73,6 +75,9 @@ class Experiment(unittest.TestCase):
             for i in range(70 if replay else 72):
                 ms = (22, 14, 12, 24)[current-1] if 20 <= i < 70 else 1000
                 row = sample(i, ms)
+                if self.startup_pose:
+                    row["startup"] = i == 0
+                    row["ctx"]["events"] = ["first_view"] if i == 1 else []
                 row["ctx"][self.opts.setting] = LEVELS.index(level)
                 if replay:
                     row["ctx"]["routeFrame"] = row["f"]
@@ -84,9 +89,10 @@ class Experiment(unittest.TestCase):
         return subprocess.CompletedProcess(command, 0)
 
     def test_order_warmup_and_readback(self):
-        with mock.patch.dict(os.environ, {"AIVERSE_SHADOWS": "medium", "AIVERSE_SCREENSHOT": "unused"}):
+        with mock.patch.dict(os.environ, {"AIVERSE_SEED": "999", "AIVERSE_SHADOWS": "medium", "AIVERSE_SCREENSHOT": "unused"}):
             result = run(self.opts)
         self.assertEqual(self.order, ["high", "off", "off", "high"])
+        self.assertEqual(result["seed"], "1")
         self.assertEqual(result["confidence"], "descriptive")
         self.assertEqual(result["runs"][0]["summary"]["frames"], 50)
         self.assertEqual(result["runs"][0]["summary"]["peakMs"], 22)
@@ -101,6 +107,17 @@ class Experiment(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             run(self.opts)
         self.assertEqual(len(self.order), 4)
+
+    def test_startup_pose_is_validated_but_not_measured(self):
+        self.startup_pose = True
+        result = run(self.opts)
+        self.assertEqual(result["runs"][0]["summary"]["frames"], 49)
+        self.assertEqual(result["runs"][0]["firstFrame"], 23)
+        self.opts.out = self.root / "wrong start"
+        self.order.clear()
+        with mock.patch("experiment._fly", return_value=([(1, 0, 10, 45, 0), (40, 0, 10, 45, 0)], 40)):
+            with self.assertRaisesRegex(ValueError, "pose at frame 2"):
+                run(self.opts)
 
     def test_recorded_route_and_postfx(self):
         self.opts.setting = "postfx"
@@ -148,7 +165,7 @@ class Experiment(unittest.TestCase):
                 self.assertFalse((self.opts.out / "report.json").exists())
 
     def test_refuse_arbitrary_options_before_launch(self):
-        for field, value in (("setting", "PATH"), ("a", "off"), ("b", "unknown"), ("frames", 1801),
+        for field, value in (("setting", "PATH"), ("a", "off"), ("b", "unknown"), ("frames", 1801), ("seed", 0), ("seed", 1 << 64),
                              ("route", ROUTE + ";bad"), ("route", ROUTE.replace("@40", "@0")),
                              ("timeout", 0), ("warmup", -1), ("size", "0x0")):
             with self.subTest(field=field), mock.patch.object(self.opts, field, value):

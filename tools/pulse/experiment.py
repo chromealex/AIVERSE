@@ -51,14 +51,14 @@ def _fly(text, frames):
     return poses, int(duration)
 
 
-def _capture(path, map_index):
+def _capture(path, map_index, *, startup_views=None):
     if path.is_symlink() or not path.is_file():
         raise ValueError("missing or unsafe capture")
     with path.open("rb") as stream:
         raw = stream.read(MAX_BYTES + 1)
     if len(raw) > MAX_BYTES or raw.count(b"\n") + int(not raw.endswith(b"\n")) > 32768:
         raise ValueError("capture exceeds 16 MiB or 32768 lines")
-    samples, _ = _read(io.BytesIO(raw))
+    samples, _ = _read(io.BytesIO(raw), startup_views=startup_views)
     if len(samples) > 1801:
         raise ValueError("capture exceeds the client ring capacity")
     for i, frame in enumerate(samples):
@@ -114,7 +114,7 @@ def run(args):
         raise ValueError("choose two different levels for one supported setting")
     frames = args.frames if args.frames is not None else (1800 if args.capture else 390)
     if (not 2 <= frames <= 1800 or not 0 <= args.warmup < frames or not 0 <= args.map <= 65535
-            or not 1 <= args.timeout <= 3600 or not 1 <= args.fps <= 1000):
+            or not 1 <= args.seed <= (1 << 64) - 1 or not 1 <= args.timeout <= 3600 or not 1 <= args.fps <= 1000):
         raise ValueError("invalid experiment bounds")
     if not re.fullmatch(r"[1-9][0-9]{0,3}x[1-9][0-9]{0,3}", args.size):
         raise ValueError("expected a positive WxH size")
@@ -122,12 +122,12 @@ def run(args):
     # Retain platform and driver variables, never inherit an unrelated capture,
     # debug override, scripted input or recording destination from the caller.
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("AIVERSE_")}
-    env.update(AIVERSE_NO_FOCUS="1", AIVERSE_BACKGROUND="1", AIVERSE_AUDIO="off",
+    env.update(AIVERSE_SEED=str(args.seed), AIVERSE_NO_FOCUS="1", AIVERSE_BACKGROUND="1", AIVERSE_AUDIO="off",
                AIVERSE_SPLASH="off", AIVERSE_EXIT_AFTER_FRAMES=str(frames),
                AIVERSE_PULSE_THRESHOLD_MS="0", AIVERSE_PULSE_GPU="1",
                AIVERSE_ADAPTIVE="off", AIVERSE_PRISMA_ADAPTIVE="0")
     runs = []
-    report = {"schema": 1, "order": "ABBA", "confidence": "descriptive", "runs": runs,
+    report = {"schema": 1, "seed": str(args.seed), "order": "ABBA", "confidence": "descriptive", "runs": runs,
               "clientSha256": _digest(client), "gameJsonSha256": _digest(project / "game.json"),
               "frames": frames, "size": args.size, "map": args.map, "warmup": args.warmup,
               "fps": args.fps, "setting": args.setting, "a": args.a, "b": args.b}
@@ -156,7 +156,8 @@ def run(args):
             raise ValueError(f"client failed in run {index} with status {child.returncode}")
         if not capture.is_file():
             raise ValueError(f"no completed recording from run {index}, check project, route and client support")
-        samples, digest = _capture(capture, args.map)
+        startup_views = []
+        samples, digest = _capture(capture, args.map, startup_views=startup_views)
         if args.capture:
             _check_match(original, samples, replay=True)
         else:
@@ -164,7 +165,14 @@ def run(args):
             samples = [f for f in samples if f["f"] < frames]
             if not samples or samples[-1]["f"] != frames - 1:
                 raise ValueError("truncated capture")
-            _verify_fly(samples, fly)
+            # GameClient can draw the first scripted pose while the map is
+            # still marked as starting. Validate it without charging startup
+            # to the measured run. Never infer an offset from a bad pose.
+            if startup_views and (len(startup_views) != 1
+                                  or startup_views[0]["f"] + 1 != samples[0]["f"]
+                                  or startup_views[0]["ctx"].get("region") != f"map.{args.map}"):
+                raise ValueError("unexpected startup camera sequence")
+            _verify_fly(startup_views + samples, fly)
         if len(samples) - args.warmup < 30:
             raise ValueError("need at least 30 measured frames after warm-up")
         if reference is None:
@@ -209,6 +217,7 @@ def parser():
     route = cli.add_mutually_exclusive_group(required=True)
     route.add_argument("--route", help="programmatic AIVERSE_CAM_FLY path")
     route.add_argument("--capture", type=Path, help="PULSE recording with complete v1 camera poses")
+    cli.add_argument("--seed", type=int, default=1, help="fixed GameClient match seed, use the source seed for replay")
     cli.add_argument("--map", type=int, default=0)
     cli.add_argument("--frames", type=int, help="callback limit (390 for fly-through, 1800 for replay)")
     cli.add_argument("--warmup", type=int, default=30, help="initial gameplay samples to exclude")

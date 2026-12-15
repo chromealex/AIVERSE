@@ -131,7 +131,7 @@ def _unique(pairs):
     return result
 
 
-def _read(source):
+def _read(source, *, startup_views=None):
     frames, gpu = {}, {}
     serials, gpu_counts = Counter(), Counter()
     stream = open(source, "rb") if isinstance(source, (str, os.PathLike)) else nullcontext(source)
@@ -158,6 +158,8 @@ def _read(source):
                         serials[frame["serial"]] += 1
             except (KeyError, ValueError, RecursionError, OverflowError):
                 raise ValueError(f"invalid PULSE row at line {index}") from None
+    if startup_views is not None:
+        startup_views.extend(f for f in frames.values() if f["startup"] and "pose" in f["ctx"])
     samples = [f for f in frames.values() if not f["startup"]]
     if not samples:
         raise ValueError("trace has no measured frames after startup")

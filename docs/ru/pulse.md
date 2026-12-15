@@ -65,6 +65,9 @@ python3 -I -B tools/pulse/experiment.py --client "$CLIENT" --project "$PROJECT" 
 python3 -I -B tools/pulse/experiment.py --client "$CLIENT" --project "$PROJECT" --out "$BUILD_ROOT/repeat" --setting postfx --a high --b off --capture "$BUILD_ROOT/trial/1-A.jsonl"
 ```
 
+Для всех запусков значение AIVERSE_SEED по умолчанию равно 1. При ручной записи задайте AIVERSE_SEED
+и передайте то же положительное число через --seed при повторе. Иначе могут измениться события матча.
+Положение камеры в момент загрузки карты проверяется и исключается из расчёта времени.
 Поддерживаются shadows и postfx с уровнями off, low, medium и high. Подберите --map и --size
 по исходной записи. По умолчанию это карта 0 и окно 960x540. Первые 30 игровых кадров исключаются,
 после них нужно ещё хотя бы 30. Для первого вида задайте --warmup 0. При повторе записи --frames
@@ -80,7 +83,7 @@ python3 -I -B tools/pulse/experiment.py --client "$CLIENT" --project "$PROJECT" 
 
 ```sh
 unset AIVERSE_CAM_FLY
-AIVERSE_PULSE_ROUTE="$BUILD_ROOT/trial/1-A.jsonl" AIVERSE_PULSE_CAPTURE="$BUILD_ROOT/replay.jsonl" "$CLIENT" --project "$PROJECT" --map 0 --spectate --size 960x540
+AIVERSE_SEED=1 AIVERSE_PULSE_ROUTE="$BUILD_ROOT/trial/1-A.jsonl" AIVERSE_PULSE_CAPTURE="$BUILD_ROOT/replay.jsonl" "$CLIENT" --project "$PROJECT" --map 0 --spectate --size 960x540
 ```
 
 Нужна запись обычной орбитальной камеры с ctx.pose версии 1, первым видом first_view и максимум 1801 игровым

@@ -88,6 +88,9 @@ python3 -I -B tools/pulse/experiment.py --client "$CLIENT" --project "$PROJECT" 
 python3 -I -B tools/pulse/experiment.py --client "$CLIENT" --project "$PROJECT" --out "$BUILD_ROOT/repeat" --setting postfx --a high --b off --capture "$BUILD_ROOT/trial/1-A.jsonl"
 ```
 
+The runner fixes AIVERSE_SEED to 1 by default. When recording manually, set AIVERSE_SEED explicitly
+and pass that positive integer as --seed on replay. A different seed can change the event sequence.
+A scripted starting pose drawn during map loading is validated and excluded from timing.
 Use --map and --size to match the capture. The default viewport is 960x540. Levels for shadows or postfx
 are off, low, medium and high. The tool excludes the first 30 gameplay samples by default and requires
 30 more. Use --warmup 0 to investigate the first view. On a scripted flight the final readback is excluded.
@@ -104,7 +107,7 @@ To replay once with no quality override use the same project and render size.
 
 ```sh
 unset AIVERSE_CAM_FLY
-AIVERSE_PULSE_ROUTE="$BUILD_ROOT/trial/1-A.jsonl" AIVERSE_PULSE_CAPTURE="$BUILD_ROOT/replay.jsonl" "$CLIENT" --project "$PROJECT" --map 0 --spectate --size 960x540
+AIVERSE_SEED=1 AIVERSE_PULSE_ROUTE="$BUILD_ROOT/trial/1-A.jsonl" AIVERSE_PULSE_CAPTURE="$BUILD_ROOT/replay.jsonl" "$CLIENT" --project "$PROJECT" --map 0 --spectate --size 960x540
 ```
 
 Only standard orbit cameras with complete version 1 ctx.pose can be replayed. Keep the first_view

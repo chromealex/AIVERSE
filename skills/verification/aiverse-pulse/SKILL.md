@@ -25,7 +25,7 @@ For per-system simulation tick profiling or compute twin selection use the exist
    Verify the map and build separately. sameObservedRoute in pulse_compare checks ordered camera poses.
    Missing pose coverage means unknown. Keep first_view in the recording for a repeatable camera path.
 6. For a trusted local project run the ABBA example in docs/pulse.md. Use --capture for a recorded route or
-   --route for a scripted flight. Change only shadows or postfx. Discard partial sets. Select report.json via
+   --route for a scripted flight. Match --seed to the original AIVERSE_SEED (runner default 1). Change only shadows or postfx. Discard partial sets. Select report.json via
    AIVERSE_PULSE_EXPERIMENT and read pulse_experiment_report with no arguments. Check reportSha256,
    both B-minus-A pairs, repeat variation, GPU coverage and image quality before making a recommendation.
    A camera replay does not restore simulation state. Never start a game through a remote request.
