@@ -63,3 +63,27 @@ jobs:
           python -B tests/pulse/test_diagnose.py
           python -B tests/pulse/test_overhead.py
           python -B tests/pulse/test_baseline.py
+
+  android:
+    name: Android emulator (native PULSE tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the native test executables for the emulator
+        run: bash tests/pulse/android.sh build
+      - name: Enable KVM for the hosted emulator
+        run: |
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+      - name: Run capture, route, recovery and trace analysis
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tests/pulse/android.sh run
