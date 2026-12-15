@@ -262,3 +262,15 @@ CI comparison. The opt-in Mac job requires a maintained baseline. The overhead t
 callback windows. GPU-TWIN: exempt — bounded offline CLI, trace I/O and summary comparisons.
 No simulation or save changes. Tests and builds deferred until main per user instruction.
 Next integrate client and Studio, then capture post-merge results and follow site publication.
+
+### Delivery for main · 2026-12-15
+
+Integrated 8f2a44fa3a5db00be7834c6467cff0746d82abfc on feature/aiv20261215_pulse, incorporating bba57e9487.
+Recorder 032797f948 (pulse-memory.md), analysis f7e893f772 (pulse-history-analysis.md),
+Studio 7ad98520f0 (pulse-studio.md), automation d00f70f411. See docs/features/pulse.json for
+the complete path list. Preserved both feature registrations in docs/agents/feature-policy.json
+and regenerated docs/devlog/live from the merged systems and entries. Four items targeting 5.0.0
+record implementation delivery. No engine version bump, save changes or release publication.
+New tests and current builds NOT RUN before integration at the user's request. Previous devlog
+evidence covers the earlier captures only. Next run focused native, Python, survey and Studio
+checks on main and confirm the Site workflow. Real devices beyond the local Mac need separate evidence.
