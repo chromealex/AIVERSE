@@ -1,0 +1,146 @@
+# AIVERSE 5.0 engine layers
+
+## 2026-12-15 · build / engine-layers-clean
+
+Branch `feature/aiv20261215_layers5` from `545f42b40731f2a9ccc3a00dd937facccb9950b7`.
+The release line is still 4.2.0. Hold this work for 5.0.
+Scope and exact paths are in `docs/features/engine-layers-5.json`.
+Keep the existing audio and localization interfaces. Move the sound contract below
+the Lua binding and isolate source extraction from game rules. Make layer updates
+refuse new dependencies before writing either list. No tier changes, save or API breaks.
+Baseline `python3 tools/layers/check_layers.py` passed with 72 listed inversions.
+Acceptance requires two fewer exceptions, negative update tests, native localization
+and Lua speech checks. Implementation tests NOT RUN at planning time.
+
+Plan commit `ff9512604714d51666903f4f0abba3b8cefcec2e` updates the manifest,
+this record, docs/agents/feature-policy.json, docs/devlog/systems.json and
+docs/devlog/live/site.json. Both `python3 tools/site/build.py feed` and
+`python3 tools/site/build.py check` passed (287 entries, zero errors).
+CI NOT RUN. Next implement the two extractions and guard in the listed files.
+
+## 2026-12-15 · first two host dependencies
+
+Branch `feature/aiv20261215_layers5`, implementation and tested SHA
+`a3c18320f2e7462510a3baa786366eee91dabeab`. The roadmap stays in progress.
+Exact paths are in `docs/features/engine-layers-5.json`.
+
+- `engine/audio/ScriptSound.h` owns the pure sound contract used by AudioScriptSound.
+  The Lua registration declaration stays in `engine/view/game/ScriptSound.h`.
+  Code relying on its transitive inclusion via AudioScriptSound must include the
+  view header explicitly, as in `tests/speech/speech_lua_test.cpp`.
+- `engine/i18n/SourceStrings.{h,cpp}` owns mapStem and collectSourceStrings.
+  `engine/game/Localize.{h,cpp}` retains the typed rules adapter. The CLI and
+  ProjectLocalization read the same JSON keys and do not need GameData.
+  CMake keeps the aiverse_i18n target for existing consumers. Manual static
+  archive links must include aiverse_i18n_tables too. No save or Lua API changes.
+  GPU-TWIN: exempt — infrequent project JSON and string processing.
+- `tools/layers/check_layers.py --update` validates before writing either list.
+  Only two T1 entries were removed from `tools/layers/engine_tiers.json`.
+  No tier assignments changed. See `docs/architecture-layers.md`.
+
+Mac Debug, AppleClang, Unix Makefiles, portable paths. D is the external task
+build root and B its mac configuration. The first generation overlapped edits
+to CMakeLists.txt. Interrupted that stale build, regenerated using
+`cmake -S . -B "$B" -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug -DAIVERSE_DEBUG_INFO=lines -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_FETCH_TEMPLATES=OFF -DAIVERSE_PORTABLE_PATHS=ON`.
+Built with `cmake --build "$B" --parallel 6 --target aiverse_i18n_text_tests aiverse_i18n_tool aiverse_speech_lua_tests`.
+`cmake --build "$B" --target aiverse_i18n/fast --parallel 6` compiled and archived
+the game adapter only. No compiler warnings in the focused logs.
+
+On the clean code commit, `python3 tools/agents/evidence.py` recorded the commands in
+`docs/evidence/engine-layers-5-mac.json` and results in `docs/evidence/engine-layers-5-mac.log.txt`.
+`./run-tests.sh --no-build --build-dir "$B" --filter "^(engine_layers|i18n_text|speech_lua)$"`
+passed 3/3. Summary retained under `$B/test-reports/20261215-142221-66618/summary.txt`.
+The Python layer suite also passed directly (9 tests), including refusal of new layer
+and tier edges while resolving old ones. Speech Lua passed 7 checks. The CLI and text
+test link only i18n_tables, engine and text among AIVERSE libraries. Engine table check
+had 0 errors and 123 warnings (102 equal to English, 21 missing translations of three
+net.markup keys across seven languages). Language files unchanged. Site check passed
+with 287 entries. Layer, registry and ECS checks passed.
+
+CI, full client, merged Mac quick gate and non-Mac targets NOT RUN. No 4.2 release
+note or publication. Hold for the 5.0 line. Remaining inversions total 70
+(29 T1, 40 T2, 1 T3). Next isolate the game audio adapter from the mixer after
+reviewing its ECS debt and selection-voice coverage. Retest on the combined tree.
+
+### Strict audit follow-up
+
+On `1759ed563f`, `python3 tools/agents/check_feature.py docs/features/engine-layers-5.json --ready`
+and `python3 tools/agents/audit_compliance.py --base origin/main --format json` failed with
+202 repository roadmap errors. Compared the sorted errors with feature_policy.roadmap_report
+on base 545f42b407 (all prior manifests unchanged). Identical lists, 200 done items with
+pending checks and two duplicate mappings (inputflow/xr-ar, render/rt-shading-complete).
+The individual manifest validator with ready and Git verification passed. Path coverage
+matches the diff exactly. The partial audit passed. No policy or historical record
+was relaxed. Resolve upstream registry inconsistencies before integration.
+
+### 2026-12-15 · release baseline sync
+
+On the same branch, `29af6861bf820e696b0da05a056e90b74601d7c8` incorporates
+`5d29655ded9aa1a75eaf228b0662e85fbe1fb5b3`. Main now targets 5.0.0.
+The release changes include CMakeLists.txt, docs/agents/feature-policy.json,
+docs/devlog/systems.json and the generated feed. Resolved the site.json conflict
+by rerunning `python3 tools/site/build.py feed`. No additional API or save changes.
+
+Repeated the above CMake configuration, focused builds, adapter archive and filtered
+runner with the updated version. 3/3 tests passed. Summary retained under `$B/test-reports/20261215-142955-87630/summary.txt`.
+See the current report
+`docs/evidence/engine-layers-5-sync-mac.json` and corresponding log. The previous
+report describes the earlier CMake version only. The new base has one additional
+pending manifest for engine-release-420. CI and the merged quick gate remain NOT RUN.
+Keep the roadmap open for the remaining 70 inversions and resolve upstream
+registry inconsistencies before requesting integration.
+
+### 2026-12-15 · remaining inversions
+
+Sync commit `969551ed569dcf577304859636dc4eb7c2565a48` on
+`feature/aiv20261215_layers5` incorporates main through ECS E3.5
+`b2f7fd0500`. Resolved the generated site.json via tools/site/build.py feed.
+Site check passed (288 entries), check_layers.py passed with 70 outstanding.
+Full tests NOT RUN at sync. No interface changes in the sync itself.
+
+Next remove all 70 entries for build/engine-layers-clean. Extract shared value
+types and protocols, keep NEREID contact parsing in the world library, and
+relocate game-specific presentation glue, persistence and networking adapters
+to their consuming layer. Keep algorithms, serialization and tier definitions
+unchanged. Check paths, IDs and deterministic behavior on the combined tree.
+
+### 2026-12-15 · zero tier inversions
+
+Stage 3dcd5fde1215e3c29d29c451a6a7526b6a68e9a0 closes the last 70 entries.
+See docs/features/engine-layers-5.json for the path list and docs/architecture-layers.md
+for the new owners. The original 65 paths retired by this stage have no remaining
+includes. No changes to tier order, state layout, wire formats or algorithms.
+The locomotion implementation now links via aiverse_world. The new view keys
+identify GPU requests, GI chunks, collider intervals, regions and entrances.
+
+Mac checks on this stage: tools/layers/check_layers.py 0 edges / 0 debt,
+tests/layers_subsystems_test.py 9 passed, ECS 364 existing hits with none new,
+numeric mode 67 fixed representation and 1476 bridge uses, GPU catalog 200 entries,
+registry 49 areas, catalog 339 skills. Built aiverse_world and aiverse_actor.
+An initial standalone syntax probe used the wrong TriangleBvh suffix and omitted
+the Box3D include directory. Correcting the command resolved both. The public
+engine/net/buildings/BuildingRuntime.h umbrella exposes a pre-existing const
+World read error in engine/buildings/BuildingActorLifecycleTick.h. Fix that
+read and compile the umbrella in examples/world/runtime-building/main.cpp.
+The combined PULSE quick suite is still pending. No platform or release sign-off.
+
+### 2026-12-15 · native building umbrella and focused verification
+
+d17d26b236ff2b9484d1572c7635ef2bcef33120 changes the const World lookup
+in engine/buildings/BuildingActorLifecycleTick.h. The example in
+examples/world/runtime-building/main.cpp now consumes the public umbrella
+engine/net/buildings/BuildingRuntime.h. Both Clang syntax checks passed.
+The locomotion evidence now points to tests/actor, and old manifests
+whose historical path list was their only link to this change are untouched.
+
+Mac Debug builds completed for aiverse_world, aiverse_actor, aiverse_game_audio,
+aiverse_game_fx, aiverse_world_tests, aiverse_ecs_native_persistence_test,
+aiverse_library_delta_tests, aiverse_library_voxel_tests, aiverse_speech_lua_tests,
+aiverse_i18n_text_tests and aiverse_i18n_tool. The last two game adapters
+were compiled as static archives via the Make fast targets.
+docs/evidence/engine-layers-5-zero-mac.json records the 7/7 CTest run,
+standalone memory and time probes, registry and site checks. Localization
+reported 123 warnings, zero errors. Partial feature audit passed 14 manifests.
+Next run the full merged quick suite and strict readiness checks. Other
+platforms are unverified on this branch. Do not mark the roadmap delivered
+until integration passes.

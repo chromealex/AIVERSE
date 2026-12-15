@@ -7269,7 +7269,7 @@
         },
         {
           "id": "engine-layers-clean",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.0.0",
           "title": "Слои движка без обратных зависимостей",
           "titleEn": "Engine layers without reverse dependencies",

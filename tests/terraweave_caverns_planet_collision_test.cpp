@@ -1,10 +1,10 @@
 // Real native scenes, no GPU required for the baseline lifecycle.
-#include "engine/world/TerraWeaveCavernsPlanetCollisionBinding.h"
-#include "engine/world/TerraWeaveCavernsPlanetRuntimeFrame.h"
-#include "engine/physics/TerraWeaveCavernsPlanetMotorBridge.h"
-#include "engine/world/TerraWeaveCavernsPlanetGiPublication.h"
-#include "engine/world/TerraWeaveCavernsPlanetNativeHost.h"
-#include "engine/physics/TerraWeaveCavernsNativeCheckpoint.h"
+#include "engine/view/caverns/TerraWeaveCavernsPlanetCollisionBinding.h"
+#include "engine/view/caverns/TerraWeaveCavernsPlanetRuntimeFrame.h"
+#include "engine/view/caverns/TerraWeaveCavernsPlanetMotorBridge.h"
+#include "engine/view/caverns/TerraWeaveCavernsPlanetGiPublication.h"
+#include "engine/view/caverns/TerraWeaveCavernsPlanetNativeHost.h"
+#include "engine/view/caverns/TerraWeaveCavernsNativeCheckpoint.h"
 #include <stdexcept>
 #include <iostream>
 using namespace aiverse;
