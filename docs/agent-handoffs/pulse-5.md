@@ -192,3 +192,7 @@ cannot establish the duration. They now leave gaps in isolated capture only.
 The C++20 standalone recovery and client tests passed under -Wall -Wextra -Werror.
 The focused recovery check places a zero between two positive timings and verifies
 the matching serial is missing. Next compare against hardware and Mesa backends.
+
+67ef8c313475a4acb9f62f65e72045e17dcb9b88 updates docs/pulse.md, docs/ru/pulse.md and
+skills/verification/aiverse-pulse/SKILL.md. Catalog check passed (339 skills) and site
+check passed (287 entries). Next verify native ES timing opt-in and web gameplay.
