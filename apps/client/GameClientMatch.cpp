@@ -118,14 +118,9 @@ bool GameClient::openMatchFile(const std::string& slot, bool replay) {
 
 // GPU-TWIN: exempt — local diagnostic launch and MatchFiles I/O.
 bool GameClient::autostartPulseReplay(const std::filesystem::path& path, size_t map) {
-    std::error_code ec;
-    if (netMatch_ || city_ || sim_ || map >= maps_.size() || !path.is_absolute() ||
-        !std::filesystem::is_regular_file(std::filesystem::symlink_status(path, ec)) ||
-        (path.extension() != ".rpl" && path.extension() != MatchFiles::fileSuffix(true)) ||
-        !MatchFiles::validName(path.stem().string())) return false;
-    const auto slot = path.extension() == ".rpl" ? path.filename() : path.stem();
+    if (netMatch_ || city_ || sim_ || map >= maps_.size()) return false;
     MatchFile file;
-    if (!MatchFiles::read(path.parent_path(), slot.string(), true, file, error_) ||
+    if (!MatchFiles::readLocalReplay(path, std::getenv("AIVERSE_PULSE_REPLAY_SHA256"), file, error_) ||
         !file.replay.playableHere(&error_)) return false;
     return startMatchFile(file, true, map);
 }
