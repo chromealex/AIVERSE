@@ -3,6 +3,8 @@
   "id": "gaussian-splat-scenes",
   "owner": "render",
   "changed_paths": [
+    "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
+    "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.log.txt",
     "docs/agent-handoffs/gaussian-splat-scenes-g6e-placement-first-run.md",
     "docs/evidence/gaussian-splat-scenes-g6e-placement.json",
     "docs/evidence/gaussian-splat-scenes-g6e-placement.log.txt",
@@ -119,26 +121,37 @@
       "evidence": []
     },
     "architecture": {
-      "status": "not_run",
+      "status": "pass",
       "note": "SplatScene holds the scan configuration on the entity. The presentation client and editor reuse splatSceneWorld. Static proxy export reads a separate initial ECS world without stepping or mutating the open scene. No runtime simulation derives state from live splats.",
-      "evidence": []
+      "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
+        "engine/render/splat/SplatComponents.h",
+        "apps/client/ClientSplats.cpp",
+        "apps/editor/core/SplatOps.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
+      "status": "pass",
       "note": "G6e adds splatSceneWorld and placement-aware splatProxyScene. Public API: SplatCloud.h, SplatImport.h, SplatAspl.h, SplatChunks.h, SplatRenderer.h, SplatRenderer3D.h (drawSplats), SplatComponents.h (SplatScene ECS component), SplatSceneDocument.h, SplatPreview.h. G6d adds splatLightBake. G4b adds streamSplatAspl. G7b adds SplatConvertOptions and prepareSplatConversion. G7 adds SplatFormat::Gltf and SplatImportOptions::readBuffer. G6c: splatProxyScene and nav::staticMeshSceneTriangles. G6: SplatRenderer::setDepthAlphaCut, SplatProxy.h (buildSplatProxy, SplatProxyGrid::heightAt, splatProxyMesh), GpuSplatProxy.h. SplatLight.h (splatLightProbeCpu, splatLightIrradiance), GpuSplatLight.h.",
-      "evidence": []
+      "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
+        "tests/render/splat_proxy_scene.cpp",
+        "tests/render/splat_scene.cpp"
+      ]
     },
     "skill": {
       "status": "pass",
       "note": "skills/visuals/aiverse-splats/SKILL.md registered in tools/skills/catalog.py; catalog check OK (339 skills).",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "skills/visuals/aiverse-splats/SKILL.md"
       ]
     },
     "mcp": {
       "status": "pass",
-      "note": "splat_list, splat_info, splat_convert, splat_preview, splat_proxy, splat_light, splat_place registered in aiversemcp and exercised end to end by tests/render/splat_ops.py (CTest splat_ops).",
+      "note": "Seven scan tools registered. tests/render/splat_ops.py verified map placement, conversions, ambient and static outputs through aiversemcp on Mac.",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
         "docs/evidence/gaussian-splat-scenes-g6d-light.json",
         "docs/evidence/gaussian-splat-scenes-g6b-ops.json",
@@ -149,6 +162,7 @@
       "status": "not_run",
       "note": "Scans now offers map placement selection for static proxy output. Native dispatch, project scope, stale document refusal and emitted world-space asset verified. Visual window acceptance pending.",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
         "docs/evidence/gaussian-splat-scenes-g6d-light.json"
       ]
@@ -160,8 +174,9 @@
     },
     "persistence": {
       "status": "pass",
-      "note": "SplatScene archive round trip + schema registration (splat_scene); map components.SplatScene saved by map_save and reloaded (splat_ops); GameCore map load draws it in the client.",
+      "note": "SplatScene schema round trip and map save passed. MCP reopened a saved project before baking. The placed mesh is an independent, explicitly loaded static asset.",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
         "docs/evidence/gaussian-splat-scenes-g5-scene.json",
         "docs/evidence/gaussian-splat-scenes-g5-ops.json"
@@ -174,25 +189,32 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Offscreen Metal at 960x540, 40k garden, 10 warmups and 60 submit-and-wait samples. In-client and Android timing still open. splat garden GPU 40000 at 960x540, covered=154075 warmup=10 samples=60 submit+wait median_ms=8.3631 p95_ms=11.1943",
+      "note": "Offscreen Metal at 960x540, 40k garden, debug x86_64. Wall time includes command submission and GPU completion. In-client and Android timing still open. splat garden GPU 40000 at 960x540, covered=154075 warmup=10 samples=60 submit+wait median_ms=8.97073 p95_ms=16.486",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json"
       ]
     },
     "platforms": {
       "status": "not_run",
       "note": "Vulkan (lavapipe) and GLES 3.1 (llvmpipe): projection/sort, draw, depth from alpha and proxy twin verified in the cloud; Renderer3D frame and AiverseGame client frame on Vulkan; Mac Metal fixture passed; WebGL2 uses the CPU path (browser NOT RUN).",
-      "evidence": []
+      "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
+      "status": "pass",
       "note": "aiverse_splat links aiverse_zstd_dec (existing; full aiverse_zstd in host builds for the .aspl writer) and a static stb_image zlib copy; no new third-party code.",
-      "evidence": []
+      "evidence": [
+        "CMakeLists.txt",
+        "docs/agent-handoffs/gaussian-splat-scenes-g6e-placement.md"
+      ]
     },
     "headless": {
       "status": "pass",
       "note": "MCP ops run in headless aiversemcp (--no-editor); splat_preview draws on the CPU.",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
         "docs/evidence/gaussian-splat-scenes-g5-ops.json"
       ]
@@ -201,6 +223,7 @@
       "status": "pass",
       "note": "demos/splat-scene: synthetic 40k-splat garden + soldier, real client frame on Vulkan (lavapipe) via AIVERSE_SCREENSHOT. Metal scan-only frame captured at 960x540.",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.png",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
         "docs/evidence/gaussian-splat-scenes-g5-client.json",
@@ -208,9 +231,10 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Initial G6e combined run failed the compute catalog check. Register the per-placement control exemption and repeat verification.",
+      "status": "pass",
+      "note": "The G6e Mac run passed four CTests, the Metal fixture and garden, MCP, CLI, native Studio and TypeScript/Vite. Platform and visual acceptance remain separate. The initial missing catalog row and earlier reports are preserved as history.",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
         "docs/evidence/gaussian-splat-scenes-g6d-light.json",
         "docs/evidence/gaussian-splat-scenes-g7b-edit.json",
@@ -242,8 +266,10 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Per-stage records through G8 including limitations and pending runtime checks.",
+      "note": "Per-stage records through G8 and G6e including pending acceptance and compatibility limits.",
       "evidence": [
+        "docs/agent-handoffs/gaussian-splat-scenes-g6e-placement.md",
+        "docs/handoff/studio-html5/gaussian-splat-g6e-placement-2026-12-16.md",
         "docs/agent-handoffs/gaussian-splat-scenes-g8-metal.md",
         "docs/agent-handoffs/gaussian-splat-scenes-g6.md"
       ]
@@ -282,6 +308,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/gaussian-splat-scenes-g8-metal.json"
+    "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json"
   ]
 }
