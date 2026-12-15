@@ -95,3 +95,76 @@ xcrun --sdk iphonesimulator clang++ -target arm64-apple-ios17.0-simulator -isysr
 )
 python3 -I -B analyze.py simulator.jsonl >sim-report.json
 ```
+
+## Metal frame tags on iOS · 5.0.0 development
+
+Harness 184998281c34644cc0b573a5e53e636ef9491340 on codex/pulse-map-420.
+Engine, client and analyzer c3c6c1da20937849a1b13501798e02cd0bfe2ecb
+from codex/pulse-5-investigations. No engine edits in this stage. Sources
+for the isolated builds came from git archive on the external build volume.
+The iPhone binary used the same tests/pulse/ios_metal.mm source as the
+simulator rerun, differing only by a final blank line and platform selection.
+The iPhone compiler used the individual object builds before the Python runner
+was added. The runner's device build was subsequently checked separately.
+
+tests/pulse/ios_metal.mm uses the unmodified engine/gfx/metal/GfxMetal.mm,
+engine/gfx/GpuTimingRouter.h and apps/client/ClientPulse.h. Both runs clear a
+512 by 512 RGBA8 target to alternating red and green and blit one pixel per
+command buffer. Both check every delivered pixel, positive Metal timestamps
+and empty outstanding queues at shutdown. A second subscriber requests a tag
+for each of the same command buffers. Its timestamps come from the same
+backend clock and independently check routing. The 25th callback closes the
+24th start-to-start interval. No synthetic final interval is added.
+
+| Environment | Valid pixel checks per run | Observer timestamps per run | PULSE GPU tags on | PULSE GPU tags off | Tagged GPU p95 |
+| --- | --- | --- | --- | --- | --- |
+| iOS 26.2 Simulator, arm64 | 25/25 | 25/25 | 24/24 | 0/24 | 0.201125 ms |
+| Physical iPhone, arm64 | 25/25 | 25/25 | 24/24 | 0/24 | 0.816500 ms |
+
+Both reports used tools/pulse/analyze.py. tests/pulse/ios_metal.py matched
+every recorded GPU value with the observer by frame serial. Maximum absolute
+error on each final run was zero at the written precision, with a threshold
+below 1e-8 ms. These tiny offscreen runs establish command execution and
+GPU tag delivery only. They do not measure scene FPS, display pacing,
+pass-specific GPU scopes, sustained load, thermal effects or profiling cost.
+
+The initial standalone link lacked Fixed and plugin dependencies. The first
+control run missed its observer poll because the PULSE subscriber was off.
+The harness now polls at shutdown in both modes. The full rerun passed.
+The runner also rejected copies containing an altered timestamp, an extra
+tag with PULSE GPU recording off, and a failed application status. The
+15 tests in tests/test_unified_runner.py passed. The unqualified harness
+command printed SKIP as intended. No full repository gate was executed by
+this worktree for this stage. The integrator owns the merged-tree gate.
+
+On the authorized physical run a read-only details request established device
+availability after the initial inventory showed a disconnected tunnel. A new
+random bundle identifier was checked for absence twice before installation.
+A compatible existing local wildcard development profile was used. No account
+registration or setting changes. The single temporary app returned status zero.
+Only its status and four diagnostic outputs were retrieved. A targeted uninstall
+succeeded and a fresh exact bundle query including all apps confirmed absence.
+The temporary signed app, profile copy and device inventories were discarded.
+No physical-device installation or signing operations are in the test runner.
+
+### Repeat the focused smoke
+
+Apple Silicon Mac, Xcode with iOS SDK 26.2 in this run, a mounted writable
+BUILD_VOLUME, deployment target iOS 17 and a stopped compatible iPhone simulator.
+Run on the integration tree with the harness and engine stages present.
+
+```sh
+AIVERSE_PULSE_IOS_METAL=1 python3 -I -B tests/pulse/ios_metal.py
+python3 -I -B tests/pulse/ios_metal.py --build-device
+python3 -I -B tests/pulse/ios_metal.py --verify "$EXPORTED_RESULTS"
+python3 -B tests/test_unified_runner.py
+```
+
+The first command builds sequentially and runs headlessly on a stopped simulator
+which is shut down after the check. The second only compiles an iPhoneOS executable.
+The third checks existing exported results, including status.txt when supplied.
+The device host uses a single UIKit scene, no interactive controls and an initially
+empty application Documents directory. Physical deployment is outside this runner.
+Keep device-specific credentials, identifiers, temporary packages and raw data
+out of the repository. Next check a representative scene separately for performance
+claims. No publication or release in this stage.
