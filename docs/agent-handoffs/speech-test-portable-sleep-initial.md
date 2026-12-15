@@ -22,12 +22,15 @@ Seen in Linux CI, Windows MinGW (cross, Wine) job, on main.
 
 The build itself, then the `speech_neural` ctest.
 
-Linux CI (MinGW cross with Wine, and gcc; `aiverse_speech_neural_tests`, ctest `speech_neural`): pending.
+Linux CI on the fork: MinGW (cross, Wine) builds `aiverse_speech_neural_tests`; gcc builds it and ctest `speech_neural`
+passes (0.07 s). The changed wait loop is in `realModelTest`, which runs only when a voice model is given; CI has none, so
+the loop itself was compiled, not executed.
 
 ## Not run
 
+- The real-model path (needs a Piper / VITS model).
 - Windows MSVC, macOS, iOS, Android, web; the Mac quick gate.
 
 ## Next step
 
-Linux CI result; review; squash into main.
+Review; squash into main.
