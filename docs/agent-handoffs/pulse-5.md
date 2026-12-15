@@ -249,3 +249,17 @@ On Mac the Release build passed 18 PULSE tests and then 19 with
 AIVERSE_PULSE_GPU_TESTS enabled. GL retained seven positive rows in that run.
 Next sync the 5.0.0 development base, check the regenerated site and record
 quick suite and idle performance results. No release publication in this stage.
+
+### 5.0.0 development base
+
+c8f6ef2272444c87585bec982d7e64935b69cdf4 brings the updated release metadata
+and upstream changes from 5d29655ded9aa1a75eaf228b0662e85fbe1fb5b3 into this
+branch. Regenerated docs/devlog/live/site.json and the daily entry from sources.
+Verified the release target, both systems' entries, all five PULSE items and
+288 site entries with zero errors. No feature changes on main.
+
+The pre-sync quick build stopped at 90 percent to protect remaining space on
+the build volume. CTest did not start. Removed only two generated PULSE site
+previews. Retrying the quick suite and Release consumers with the same caches
+and the 4.2 default AIVERSE_VIDEO_MOCAP enabled. Next record the results and
+run idle Mac Metal checks after the build load clears.
