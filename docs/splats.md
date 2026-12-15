@@ -14,13 +14,13 @@ float in both numeric modes, and GPU twins are checked against the CPU reference
 |---|---|---|
 | G0 | Roadmap item, plan, manifest, this document | done |
 | G1 | `SplatCloud`, importers for `.ply`, `.splat`, `.spz` | done (CPU, tests) |
-| G2 | Projection (EWA) + depth keys, CPU reference and GPU twin; sort via `GpuRadixSort` | done (Vulkan, GLES parity; Metal not run) |
-| G3 | Splat draw in `Renderer3D::drawCustom` (GPU path + CPU path for devices without compute, e.g. WebGL2) | done (Vulkan, GLES pixels; Renderer3D frame on Vulkan; Metal not run) |
-| G4 | Chunks (256 splats, Morton order, importance inside), chunk frustum culling and LOD in the projection twin, `.aspl` format, `splatconv` | done except streaming (Vulkan, GLES; Metal not run) |
+| G2 | Projection (EWA) + depth keys, CPU reference and GPU twin; sort via `GpuRadixSort` | done (Vulkan, GLES parity; Metal fixture passed) |
+| G3 | Splat draw in `Renderer3D::drawCustom` (GPU path + CPU path for devices without compute, e.g. WebGL2) | done (Vulkan, GLES pixels; Renderer3D frame on Vulkan; Metal fixture passed) |
+| G4 | Chunks (256 splats, Morton order, importance inside), chunk frustum culling and LOD in the projection twin, `.aspl` format, `splatconv` | native loose-file streaming implemented (Vulkan, GLES and Metal projection tested) |
 | G5 | `SplatScene` component, map document, game client draw, MCP `splat_*`, Studio **Scans** window, skill `aiverse-splats`, demo `demos/splat-scene` | done (Linux client frame on Vulkan; Studio window typechecked, not captured) |
-| G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | depth, proxy, light done (Vulkan, GLES; Metal not run) |
-| G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | static glTF/GLB import and guide implemented, crop and alignment tools pending |
-| G8 | Example scene, web demo, Mac/Android measurements, devlog | planned |
+| G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | depth, proxy, light done (Vulkan, GLES; Metal fixture passed) |
+| G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | static glTF/GLB import and guide implemented, crop by centre bounds, opacity cleanup, base alignment and scale implemented |
+| G8 | Example scene, web demo, Mac/Android measurements, devlog | synthetic garden, offscreen Metal frame and measurement available. Android and web demo pending |
 
 ## Data model
 
@@ -99,9 +99,36 @@ This is asset import coverage, not a reference glTF compositor.
 3. Put it in the game's scans folder. Open **Scans**, inspect the count and bounds,
    and orbit the preview. Check orientation and the measured distance. Adjust the
    placement scale and rotation before saving the map.
-4. Use **Convert to .aspl** or `splatconv scans/room.glb scans/room.aspl --json`.
+4. Use **Save new .aspl** or `splatconv scans/room.glb scans/room.aspl --json`.
    Inspect warnings and compare the preview with the original. Ship the converted
    asset and check collisions separately using the baked proxy.
+
+### Crop, clean and align (G7b)
+
+In **Scans → Convert scan** enable **Crop to bounds (m)** to edit the six
+coordinates. The filter keeps centres inside or on the box in engine
+axes. Set minimum opacity between 0 and 1 to remove faint samples.
+**Center base at origin** centres X and Z on the retained bounding box
+and moves the lowest retained centre to Y=0. Positive uniform scale
+then changes both positions and Gaussian radii. For a tilted floor adjust
+the authored SplatScene rotation separately. Alignment uses the bounds
+and does not estimate a floor plane. A low outlier should be cropped first.
+
+```sh
+splatconv scans/room.glb scans/detail.aspl --crop -1 -3 -1 1 4 1 --min-opacity 0.1 --align-ground --scale 2
+```
+
+The same `splat_convert` parameters are
+`{"path":"scans/room.glb","out":"scans/detail.aspl","crop":[-1,-3,-1,1,4,1],"minOpacity":0.1,"alignGround":true,"scale":2}`.
+The response includes the number filtered out. Edits require a new output
+file. Empty results and invalid bounds are refused before writing. Load the
+new scan in **Scans** to review the result and bake a matching proxy.
+
+Native tools call `prepareSplatConversion` in `SplatConvert.h` on a disposable
+import before `writeSplatAspl`. The conversion preserves relative order and
+colour coefficients. It drops obsolete chunks and the writer rebuilds them.
+`render.splat_convert` is exempt because filtering and unit conversion are
+one-time file preparation. The runtime reads the final asset.
 
 ## GPU twins
 
@@ -185,7 +212,7 @@ that, with LOD off, the visible set equals the plain layout's. `SplatRenderer::s
 a chunk keeps everything once its sphere is 16 px in radius; <= 0 disables LOD). On the test scan seen
 from 40 m, bias 1 draws 37% of the splats at 38 dB PSNR against all of them; up close it draws all.
 Not yet: compaction of culled splats before the sort (the radix sort still runs over every splat),
-streaming of chunks from disk.
+camera-driven eviction of distant pages.
 
 ## `.aspl` format and `splatconv` (G4)
 
@@ -200,6 +227,28 @@ returns the chunk table (`SplatImportResult::chunks`) so `SplatRenderer::upload(
 "$BUILD_ROOT/splatconv" room.ply            # -> room.aspl
 "$BUILD_ROOT/splatconv" room.spz out.aspl --max-sh 1 --json
 ```
+
+### Progressive loading (G4b)
+
+For large local scans, choose **Store uncompressed for streaming** in Scans,
+pass `--no-compress` to splatconv or set `"compress":false` on splat_convert.
+This preserves the v1 layout. `streamSplatAspl(fileBytes, read, options,
+firstPage, chunksPerPage)` validates the envelope, then reads ranges from
+the table and the six attribute streams. The default 256 chunks per page
+hold at most 65,536 splats. The reader accepts 1–4,096 chunks per page.
+It passes the first usable page to the caller if the scan spans multiple
+pages and the first page contains valid samples. Read failures return
+an error. A single zstd stream returns std::nullopt for regular import.
+
+ClientSplats uses this reader on the existing worker for loose .aspl files
+on native desktop builds. As soon as a first page is available, the draw
+system can display it while the rest is loading. It replaces that partial
+draw with one complete, globally sorted draw. This bounds encoded staging
+memory and reads each source byte once. The complete decoded cloud and
+final GPU buffers still need to fit. This is not a view-dependent cache.
+Protected builds, mounted packs, mods, Android and web continue through
+the platform content reader. The test compares all attributes and chunk
+ranges with ordinary import, including a short last page and SH reduction.
 
 ## Scenes with scans (G5)
 
@@ -225,7 +274,7 @@ copies its pools) and never in a map keyed by entity. Three systems with declare
 MCP (`apps/editor/core/SplatOps.cpp`): `splat_list`, `splat_info`, `splat_convert` (to `.aspl`), `splat_preview`
 (CPU picture from an orbit, `SplatPreview.h`, base64 PNG or a file) and `splat_place` (new object at x,z or an
 existing one by id/index; other components are kept; undo and activity feed as for entity edits). Studio window
-**Scans** (Look workspace) shows the same: file list, contents, orbit preview, Convert to .aspl, Place on the map.
+**Scans** (Look workspace) shows the same: file list, contents, orbit preview, Save new .aspl, Bake collision and navigation, Place on the map.
 
 Demo: `demos/splat-scene` (a synthetic 40 000-splat garden from `tools/splat/make_demo_scan.py`, converted with
 `splatconv --max-sh 0`, 543 KB, with a soldier standing in it). Run:
@@ -254,10 +303,103 @@ splat adds its colour (sRGB approximated by gamma 2) over its opacity-weighted s
 beyond the full sphere are normalised; occlusion between splats is ignored. GPU twin `GpuSplatLight.h`
 (`render.splat_light`, 4096 strided lanes summed on the host in the same order). MCP `splat_light {"path", "at"}`.
 
-Still open in G6: shadows of meshes on the scan, and wiring the results in: the proxy into physics/navigation
-(today data and an OBJ the game can load as a collision model), the probe into the renderer's ambient.
+### Static collision and navigation (G6c)
+
+In Studio **Scans**, choose the cell size and **Bake collision and navigation**.
+The file beside the scan ends in `.proxy.json`. To choose another name use
+`splat_proxy {"path":"scans/garden.aspl","cell":0.25,"out":"scans/garden.proxy.json"}`.
+This mode requires a new file to avoid overwriting existing project JSON.
+`splatProxyScene(splatProxyMesh(grid))` in `SplatProxyScene.h` writes one
+static mesh in scan space. Increase the cell size for assets above the Scene
+limit of 65,536 vertices or 131,072 triangles. Check the heights and holes,
+especially under tree canopies. This is a top surface and cannot represent
+stacked floors. Use a collision asset authored separately for those.
+
+Load the same saved bytes for both consumers. The host supplies the
+generation bounds, cell size and agent dimensions in `nav::GenConfig cfg`.
+Use `engine/nav/StaticMeshScene.h` and, with optional AIVERSE::physics,
+`engine/physics/Scene.h`.
+
+```cpp
+auto doc = Json::parse(bytes);
+auto geometry = nav::staticMeshSceneTriangles(doc);
+nav::NavMeshBuilder navmesh;
+std::string error;
+if (!navmesh.build(cfg, geometry, {}, &error)) throw JsonError(error);
+auto collision = physics::Scene::staticCopy(doc);
+```
+
+The NAV reader accepts one static mesh with baked coordinates. Place the
+scan at identity or bake the same transform into its collision coordinates.
+Loading the geometry, mapping bodies to entities and stepping physics remain
+explicit host actions. Never regenerate collision per frame or from live GPU
+state. Only asset I/O is exempt in render.splat_proxy_scene and
+nav.static_mesh_scene. Projection, proxy scatter and navigation generation
+use the existing twin implementations. See `tests/render/splat_proxy_scene.cpp`
+for navigation across a gap, ray queries and contact with a falling sphere.
+
+### Ambient probe for the map (G6d)
+
+For a small static space with consistent lighting, orient the scan with
+world axes and save the map. In **Scans → Map lighting**, choose **Bake
+ambient for this map**. It samples the centre of the scan bounds and
+creates one map-wide L1 ambient probe. Reload the map in the game to see
+it. This estimate ignores occlusion. Keep the regular baker for multiple
+rooms, directional variation across the map, shadow masks and lightmaps.
+
+For MCP, read `lightbake_get`. If `bake.exists` is false, supply its exact
+`bake.folder` as `bakeFolder` to `splat_light`, optionally with the probe
+position in scan coordinates. For the garden the call is
+`{"path":"scans/garden.aspl","at":[2.5,1,0],"bakeFolder":"maps/garden.bake"}`.
+Omit `bakeFolder` for the original read-only query. Existing directories,
+unsaved maps, mismatched paths, and baked-only lights are refused. Those
+lights need the complete scene bake to keep their contributions.
+
+`splatLightBake` in `SplatLightBake.h` packages the twelve coefficients as
+a 1×1×1 indirect `bake::LightmapData`. The usual `saveLightmapData` writes
+`probes.bin` and publishes `lightmap.json` last. GameClient's existing
+`configureBakedLighting` reads these through `loadLightmapData`. The native
+Studio regression checks this loader and evaluates the restored probe.
+The serialization step alone is exempt under render.splat_light_bake.
+The estimator keeps its existing CPU reference and GPU twin.
+
+Still open in G6: shadows of meshes on the scan, automatically aligning proxy
+instances with placed scans and verifying the ambient contribution in a game frame.
+
+## Timing the garden on Metal
+
+Use the Mac test configuration with `-DAIVERSE_SPATIUM_METAL_GPU_TESTS=ON`.
+From the repository root, point `BUILD_ROOT` to the configured build directory.
+
+```sh
+cmake --build "$BUILD_ROOT" --target aiverse_splat_gpu_metal
+mkdir -p "$BUILD_ROOT/captures"
+AIVERSE_SPLAT_GARDEN=demos/splat-scene/scans/garden.aspl \
+AIVERSE_SPLAT_CAPTURE="$BUILD_ROOT/captures" \
+"$BUILD_ROOT/aiverse_splat_gpu_metal"
+```
+
+The optional garden workload renders just the scan from a fixed camera at
+960×540. Each frame includes preparation, command encoding, submission and
+waiting for GPU completion. The fixture discards 10 warmup frames and reports
+the median and 95th percentile of 60 wall-clock samples. Loading, upload,
+readback and PNG encoding are outside the timer. The separate capture checks
+GPU usage and coverage before writing `splat-garden.png`. Use the workload to
+compare like builds and hardware. It does not measure game FPS or GPU time alone.
 
 ## Tests
+
+The Metal fixture on Mac measured 50.52 dB for the GPU draw, 50.47 dB for
+the quantised .aspl round trip and 51.34 dB for the depth probe. On the
+200,000-splat proxy fixture every height and count matched the CPU. These
+are offscreen comparisons. In-client timing and visual acceptance remain open.
+
+`splat_studio` exercises the native Scans tool group against a temporary copy
+of the garden. The group exposes the seven scan actions used in the panel
+and rules_list for entity types. Scans requests must target the open project.
+The native preview returns image bytes and refuses file output. The MCP
+preview still accepts an output path.
+
 
 `splat_import` (label `SPLAT`): writes PLY (three encodings, SH degrees 0/1/3), `.splat`, SPZ
 v2/v3 (gzip, stored blocks) and v4 (zstd raw blocks) with the reference encodings, decodes them

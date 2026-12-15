@@ -3,8 +3,36 @@
   "id": "gaussian-splat-scenes",
   "owner": "render",
   "changed_paths": [
+    "docs/evidence/gaussian-splat-scenes-g8-metal.json",
+    "docs/evidence/gaussian-splat-scenes-g8-metal.log.txt",
+    "docs/evidence/gaussian-splat-scenes-g8-metal.png",
     "docs/evidence/gaussian-splat-scenes-g7-gltf.json",
     "docs/evidence/gaussian-splat-scenes-g7-gltf.log.txt",
+    "engine/render/splat/SplatProxyScene.h",
+    "engine/nav/StaticMeshScene.h",
+    "tests/render/splat_proxy_scene.cpp",
+    "docs/evidence/gaussian-splat-scenes-g6c-proxy.json",
+    "docs/evidence/gaussian-splat-scenes-g6c-proxy.log.txt",
+    "docs/agent-handoffs/gaussian-splat-scenes-g6c-proxy.md",
+    "docs/handoff/studio-html5/gaussian-splat-g6c-proxy-2026-12-16.md",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-native/CMakeLists.txt",
+    "engine/platform/ContentStream.h",
+    "engine/platform/PlatformCommon.cpp",
+    "docs/evidence/gaussian-splat-scenes-g4b-stream.json",
+    "docs/evidence/gaussian-splat-scenes-g4b-stream.log.txt",
+    "docs/agent-handoffs/gaussian-splat-scenes-g4b-stream.md",
+    "docs/handoff/studio-html5/gaussian-splat-g4b-stream-2026-12-16.md",
+    "docs/evidence/gaussian-splat-scenes-g7b-edit.json",
+    "docs/evidence/gaussian-splat-scenes-g7b-edit.log.txt",
+    "docs/agent-handoffs/gaussian-splat-scenes-g7b-edit.md",
+    "docs/handoff/studio-html5/gaussian-splat-g7b-edit-2026-12-16.md",
+    "docs/evidence/gaussian-splat-scenes-g6d-light.json",
+    "docs/evidence/gaussian-splat-scenes-g6d-light.log.txt",
+    "docs/agent-handoffs/gaussian-splat-scenes-g6d-light.md",
+    "docs/handoff/studio-html5/gaussian-splat-g6d-light-2026-12-16.md",
     "CMakeLists.txt",
     "engine/render/GltfRead.h",
     "docs/handoff/studio-html5/gaussian-splat-gltf-2026-12-16.md",
@@ -14,7 +42,6 @@
     "docs/devlog/systems.json",
     "docs/devlog/live/site.json",
     "skills/catalog.json",
-
     "docs/splats.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/render/splat/GpuSplatProject.h",
@@ -22,6 +49,7 @@
     "engine/render/splat/SplatAspl.h",
     "engine/render/splat/SplatChunks.h",
     "engine/render/splat/SplatCloud.h",
+    "engine/render/splat/SplatConvert.h",
     "engine/render/splat/SplatImport.cpp",
     "engine/render/splat/SplatImport.h",
     "engine/render/splat/SplatProject.h",
@@ -30,6 +58,7 @@
     "engine/render/splat/SplatRenderer3D.h",
     "engine/render/splat/SplatSpz.cpp",
     "tests/render/splat_gpu_fixture.h",
+    "docs/agent-handoffs/gaussian-splat-scenes-g8-metal.md",
     "tests/render/splat_gpu_gles.cpp",
     "tests/render/splat_gpu_metal.mm",
     "tests/render/splat_gpu_vulkan.cpp",
@@ -69,6 +98,7 @@
     "engine/render/splat/GpuSplatProxy.h",
     "docs/agent-handoffs/gaussian-splat-scenes-g6.md",
     "engine/render/splat/SplatLight.h",
+    "engine/render/splat/SplatLightBake.h",
     "engine/render/splat/GpuSplatLight.h"
   ],
   "traits": {
@@ -80,7 +110,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "G7 static glTF/GLB import and capture guide implemented. G1-G6(depth, proxy) of G0-G8 done: importers; projection + sort twin; draw (GPU + CPU path); chunks/LOD; .aspl; SplatScene, client draw, MCP, Studio Scans; depth from alpha; proxy surface and light probe with GPU twins. Open: mesh shadows on scans, wiring proxy/probe into physics/nav/ambient, chunk streaming, G7 cleanup/alignment tools and G8 (docs/splats.md).",
+      "note": "G8 adds an optional Metal garden workload and frame. G6d optional map ambient export via the existing light baker. G7b crop, opacity cleanup and ground alignment during conversion. G4b: progressive loose .aspl. Restored missing Scans native panel routing. G6c opt-in static collision and NAV bake implemented. G7 static glTF/GLB import and capture guide implemented. G1-G6(depth, proxy) of G0-G8 done: importers; projection + sort twin; draw (GPU + CPU path); chunks/LOD; .aspl; SplatScene, client draw, MCP, Studio Scans; depth from alpha; proxy surface and light probe with GPU twins. Open: mesh shadows on scans, automatic proxy placement, visual ambient acceptance, camera-driven eviction, Android measurement and web demo (docs/splats.md).",
       "evidence": []
     },
     "architecture": {
@@ -90,12 +120,12 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Public API: SplatCloud.h, SplatImport.h, SplatAspl.h, SplatChunks.h, SplatRenderer.h, SplatRenderer3D.h (drawSplats), SplatComponents.h (SplatScene ECS component), SplatSceneDocument.h, SplatPreview.h. G7 adds SplatFormat::Gltf and SplatImportOptions::readBuffer. G6: SplatRenderer::setDepthAlphaCut, SplatProxy.h (buildSplatProxy, SplatProxyGrid::heightAt, splatProxyMesh), GpuSplatProxy.h. SplatLight.h (splatLightProbeCpu, splatLightIrradiance), GpuSplatLight.h.",
+      "note": "Public API: SplatCloud.h, SplatImport.h, SplatAspl.h, SplatChunks.h, SplatRenderer.h, SplatRenderer3D.h (drawSplats), SplatComponents.h (SplatScene ECS component), SplatSceneDocument.h, SplatPreview.h. G6d adds splatLightBake. G4b adds streamSplatAspl. G7b adds SplatConvertOptions and prepareSplatConversion. G7 adds SplatFormat::Gltf and SplatImportOptions::readBuffer. G6c: splatProxyScene and nav::staticMeshSceneTriangles. G6: SplatRenderer::setDepthAlphaCut, SplatProxy.h (buildSplatProxy, SplatProxyGrid::heightAt, splatProxyMesh), GpuSplatProxy.h. SplatLight.h (splatLightProbeCpu, splatLightIrradiance), GpuSplatLight.h.",
       "evidence": []
     },
     "skill": {
       "status": "pass",
-      "note": "skills/visuals/aiverse-splats/SKILL.md registered in tools/skills/catalog.py; catalog generate/check OK (333 skills).",
+      "note": "skills/visuals/aiverse-splats/SKILL.md registered in tools/skills/catalog.py; catalog check OK (339 skills).",
       "evidence": [
         "skills/visuals/aiverse-splats/SKILL.md"
       ]
@@ -104,14 +134,19 @@
       "status": "pass",
       "note": "splat_list, splat_info, splat_convert, splat_preview, splat_proxy, splat_light, splat_place registered in aiversemcp and exercised end to end by tests/render/splat_ops.py (CTest splat_ops).",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g8-metal.json",
+        "docs/evidence/gaussian-splat-scenes-g6d-light.json",
         "docs/evidence/gaussian-splat-scenes-g6b-ops.json",
         "tests/render/splat_ops.py"
       ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Studio window Scans (Look workspace) over studio.op splat_*: tsc --noEmit clean, dock tests 96/96; window not captured in a running Studio yet.",
-      "evidence": []
+      "note": "Studio window Scans (Look workspace) over studio.op splat_*: native dispatcher, typecheck and Vite passed. Visual window acceptance remains open.",
+      "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g8-metal.json",
+        "docs/evidence/gaussian-splat-scenes-g6d-light.json"
+      ]
     },
     "inspector": {
       "status": "not_run",
@@ -122,6 +157,7 @@
       "status": "pass",
       "note": "SplatScene archive round trip + schema registration (splat_scene); map components.SplatScene saved by map_save and reloaded (splat_ops); GameCore map load draws it in the client.",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g8-metal.json",
         "docs/evidence/gaussian-splat-scenes-g5-scene.json",
         "docs/evidence/gaussian-splat-scenes-g5-ops.json"
       ]
@@ -133,12 +169,14 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Offscreen Metal at 960x540, 40k garden, 10 warmups and 60 submit-and-wait samples. In-client and Android timing still open. splat garden GPU 40000 at 960x540, covered=154075 warmup=10 samples=60 submit+wait median_ms=8.3631 p95_ms=11.1943",
+      "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g8-metal.json"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Vulkan (lavapipe) and GLES 3.1 (llvmpipe): projection/sort, draw, depth from alpha and proxy twin verified in the cloud; Renderer3D frame and AiverseGame client frame on Vulkan; Metal NOT RUN; WebGL2 uses the CPU path (browser NOT RUN).",
+      "note": "Vulkan (lavapipe) and GLES 3.1 (llvmpipe): projection/sort, draw, depth from alpha and proxy twin verified in the cloud; Renderer3D frame and AiverseGame client frame on Vulkan; Mac Metal fixture passed; WebGL2 uses the CPU path (browser NOT RUN).",
       "evidence": []
     },
     "dependencies": {
@@ -150,21 +188,30 @@
       "status": "pass",
       "note": "MCP ops run in headless aiversemcp (--no-editor); splat_preview draws on the CPU.",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g8-metal.json",
         "docs/evidence/gaussian-splat-scenes-g5-ops.json"
       ]
     },
     "examples": {
       "status": "pass",
-      "note": "demos/splat-scene: synthetic 40k-splat garden + soldier, real client frame on Vulkan (lavapipe) via AIVERSE_SCREENSHOT.",
+      "note": "demos/splat-scene: synthetic 40k-splat garden + soldier, real client frame on Vulkan (lavapipe) via AIVERSE_SCREENSHOT. Metal scan-only frame captured at 960x540.",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g8-metal.png",
+        "docs/evidence/gaussian-splat-scenes-g8-metal.json",
         "docs/evidence/gaussian-splat-scenes-g5-client.json",
         "docs/evidence/gaussian-splat-scenes-g5-client.png"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "splat_import (incl. .aspl round trip), splat_project (incl. chunk invariants, conservative culling); splat_gpu_vulkan and splat_gpu_gles: parity in 4 views x plain/chunked/LOD layouts, gather bit-exact, pixels vs CPU rasterizer (46.7 dB), LOD quality, .aspl render; Vulkan Renderer3D LDR/HDR frame PASS; splat_gpu_metal not run. G5: splat_scene and splat_ops PASS; client frame of demos/splat-scene. G6: depth-from-alpha probe test and proxy twin parity (32k scan, 200k random) identical on Vulkan/GLES; splat_scene proxy closed-form; splat_ops proxy OBJ. Light probe twin identical on Vulkan/GLES at 3 points; closed-form probe tests.",
+      "note": "G8 report covers this revision on Mac. Prior Vulkan and GLES runs below and earlier Mac stage logs are historical. G7 glTF and GLB, crop and alignment, G6d saved map lighting and Studio native routing verified on Mac. G8 adds opt-in garden capture. splat_import (incl. .aspl round trip), splat_project (incl. chunk invariants, conservative culling); splat_gpu_vulkan and splat_gpu_gles: parity in 4 views x plain/chunked/LOD layouts, gather bit-exact, pixels vs CPU rasterizer (46.7 dB), LOD quality, .aspl render; Vulkan Renderer3D LDR/HDR frame PASS; splat_gpu_metal passed on Mac, including proxy and probe. G4b streamed .aspl parity and G6c NAV and Box3D contact passed. G5: splat_scene and splat_ops PASS; client frame of demos/splat-scene. G6: depth-from-alpha probe test and proxy twin parity (32k scan, 200k random) identical on Vulkan/GLES; splat_scene proxy closed-form; splat_ops proxy OBJ. Light probe twin identical on Vulkan/GLES at 3 points; closed-form probe tests.",
       "evidence": [
+        "docs/evidence/gaussian-splat-scenes-g8-metal.json",
+        "docs/evidence/gaussian-splat-scenes-g6d-light.json",
+        "docs/evidence/gaussian-splat-scenes-g7b-edit.json",
+        "docs/evidence/gaussian-splat-scenes-g4b-stream.json",
+        "docs/evidence/gaussian-splat-scenes-g6c-proxy.json",
+        "docs/evidence/gaussian-splat-scenes-g7-gltf.json",
         "docs/evidence/gaussian-splat-scenes-g2-import.json",
         "docs/evidence/gaussian-splat-scenes-g2-project.json",
         "docs/evidence/gaussian-splat-scenes-g2-gpu-vulkan.json",
@@ -190,8 +237,9 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Per-stage handoffs G1-G6 in docs/agent-handoffs/gaussian-splat-scenes-*.md.",
+      "note": "Per-stage records through G8 including limitations and pending runtime checks.",
       "evidence": [
+        "docs/agent-handoffs/gaussian-splat-scenes-g8-metal.md",
         "docs/agent-handoffs/gaussian-splat-scenes-g6.md"
       ]
     },
@@ -229,16 +277,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/gaussian-splat-scenes-g7-gltf.json",
-    "docs/evidence/gaussian-splat-scenes-g2-import.json",
-    "docs/evidence/gaussian-splat-scenes-g2-project.json",
-    "docs/evidence/gaussian-splat-scenes-g2-gpu-vulkan.json",
-    "docs/evidence/gaussian-splat-scenes-g2-gpu-gles.json",
-    "docs/evidence/gaussian-splat-scenes-g3-gpu-vulkan.json",
-    "docs/evidence/gaussian-splat-scenes-g3-gpu-gles.json",
-    "docs/evidence/gaussian-splat-scenes-g4-import.json",
-    "docs/evidence/gaussian-splat-scenes-g4-project.json",
-    "docs/evidence/gaussian-splat-scenes-g4-gpu-vulkan.json",
-    "docs/evidence/gaussian-splat-scenes-g4-gpu-gles.json"
+    "docs/evidence/gaussian-splat-scenes-g8-metal.json"
   ]
 }

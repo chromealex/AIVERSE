@@ -2,6 +2,7 @@
 // and v4 (zstd). Files are written by this test with the reference encodings, so no binary
 // fixtures are checked in. Also checks the axis conversion against covariance and SH evaluation.
 #include "engine/render/splat/SplatAspl.h"
+#include "engine/render/splat/SplatConvert.h"
 #include "engine/render/splat/SplatImport.h"
 #include "../TestCheck.h"
 #include "engine/data/Json.h"
@@ -380,6 +381,39 @@ void testAxisConversion() {
 
 // G4 .aspl: round trip through the writer and importSplats, compressed and stored, against the source
 // cloud in chunk draw order; header validation; chunk spheres contain the decoded splats.
+void testConversion() {
+    SplatImportResult scan;
+    scan.ok = true;
+    auto& c = scan.cloud;
+    c.resize(4, 1);
+    c.position = {-1, 0, 2, 1, 3, 5, 2, -7, 5, 3, 6, 9};
+    c.scale.assign(12, 0.5f);
+    c.opacity = {1, 0.5f, 0.25f, 1};
+    for (size_t i = 0; i < 4; ++i) {
+        c.rotation[i*4+3] = 1;
+        c.shRest[i*9] = float(i);
+    }
+    scan.chunks.resize(1);
+    SplatConvertOptions edit;
+    std::string error;
+    AIVERSE_TEST_CHECK(prepareSplatConversion(scan, edit, error) && scan.chunks.size() == 1);
+    edit.crop = {{1, -8, 0}, {3, 6, 9}, true};
+    edit.minOpacity = 0.5f;
+    edit.alignGround = true;
+    edit.scale = 2;
+    AIVERSE_TEST_CHECK(prepareSplatConversion(scan, edit, error));
+    AIVERSE_TEST_CHECK(scan.chunks.empty() && scan.dropped == 2 && c.count == 2 && c.sizesConsistent());
+    AIVERSE_TEST_CHECK(c.position == std::vector<float>({-2, 0, -4, 2, 6, 4}));
+    AIVERSE_TEST_CHECK(c.scale[1] == 1 && c.shRest[0] == 1 && c.shRest[9] == 3 && c.opacity[0] == 0.5f);
+    edit.scale = -1;
+    AIVERSE_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
+    edit.scale = 1;
+    edit.crop.hi[0] = 0;
+    AIVERSE_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
+    edit.crop.hi[0] = 1;
+    AIVERSE_TEST_CHECK(!prepareSplatConversion(scan, edit, error));
+}
+
 void testAspl() {
     const auto refs = makeRefs(1000);
     const auto ply = writePly(refs, 3, "binary_little_endian", false);
@@ -399,6 +433,45 @@ void testAspl() {
         const SplatImportResult r = importSplats("scan.aspl", file);
         AIVERSE_TEST_CHECK(r.ok && r.format == SplatFormat::Aspl && r.cloud.count == c.count && r.cloud.shDegree == c.shDegree);
         AIVERSE_TEST_CHECK(r.chunks.size() == order.chunks.size());
+        size_t bytesRead = 0, largest = 0, previews = 0;
+        auto read = [&](uint64_t offset, void* dst, size_t size) {
+            if (offset > file.size() || size > file.size() - offset) return false;
+            std::memcpy(dst, file.data() + offset, size);
+            bytesRead += size;
+            largest = std::max(largest, size);
+            return true;
+        };
+        auto preview = [&](SplatImportResult&& page) {
+            ++previews;
+            AIVERSE_TEST_CHECK(bytesRead < file.size() && page.ok && page.cloud.count == kSplatChunkSize);
+            AIVERSE_TEST_CHECK(std::equal(page.cloud.position.begin(), page.cloud.position.end(), r.cloud.position.begin()));
+        };
+        auto streamed = streamSplatAspl(file.size(), read, {}, preview, 1);
+        if (compress && splatAsplCanCompress()) {
+            AIVERSE_TEST_CHECK(!streamed && previews == 0 && bytesRead == 64);
+        } else {
+            AIVERSE_TEST_CHECK(streamed && streamed->ok && previews == 1 && bytesRead == file.size());
+            AIVERSE_TEST_CHECK(largest <= kSplatChunkSize * 45);
+            const auto& a = streamed->cloud;
+            AIVERSE_TEST_CHECK(a.position == r.cloud.position && a.scale == r.cloud.scale && a.rotation == r.cloud.rotation);
+            AIVERSE_TEST_CHECK(a.opacity == r.cloud.opacity && a.shDc == r.cloud.shDc && a.shRest == r.cloud.shRest);
+            AIVERSE_TEST_CHECK(streamed->chunks.size() == r.chunks.size());
+            for (size_t j = 0; j < r.chunks.size(); ++j) {
+                AIVERSE_TEST_CHECK(streamed->chunks[j].first == r.chunks[j].first);
+                AIVERSE_TEST_CHECK(streamed->chunks[j].count == r.chunks[j].count);
+                AIVERSE_TEST_CHECK(streamed->chunks[j].radius == r.chunks[j].radius);
+            }
+            SplatImportOptions reduced;
+            reduced.maxShDegree = 0;
+            const auto small = streamSplatAspl(file.size(), read, reduced, {}, 3);
+            AIVERSE_TEST_CHECK(small && small->ok && small->cloud.shRest.empty() && small->cloud.position == a.position);
+            const auto failed = streamSplatAspl(file.size(), [&](uint64_t offset, void* dst, size_t size) {
+                return offset + size < file.size() && read(offset, dst, size);
+            }, {}, {}, 1);
+            AIVERSE_TEST_CHECK(failed && !failed->ok && !failed->error.empty());
+            AIVERSE_TEST_CHECK(!streamSplatAspl(file.size() - 1, read)->ok);
+            AIVERSE_TEST_CHECK(!streamSplatAspl(file.size(), read, {}, {}, 0)->ok);
+        }
         if (compress && splatAsplCanCompress()) AIVERSE_TEST_CHECK(file.size() * 3 < ply.size());
         std::printf("splat aspl %s: %zu splats, PLY %zu bytes -> %zu bytes\n", compress ? "zstd" : "stored", size_t(c.count),
                     ply.size(), file.size());
@@ -580,6 +653,7 @@ void testGltf() {
 int main() {
     testGltf();
     testAspl();
+    testConversion();
     testPly();
     testDotSplat();
     testSpz();
