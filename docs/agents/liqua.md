@@ -224,3 +224,29 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   render device, and gfx has no cross-device buffers; the CPU stays the authority (drains, NEREID, saves,
   checksums), so the state is read back anyway and the render upload is 16 bytes per particle per frame. It needs the
   sim to step on the render device (or shared buffers) first; left for later.
+
+### F10 look pass (2026-12-14, user: "красивой ... зернистость видно ... шейдер реалистичным")
+
+- Composite normals over a step of half a splat radius (min 1, max 6 px): 1-pixel differences of the RGBA16F depth
+  drew contour bands. Smoothing: narrow-range filter, neighbours clamped to d + 1.5 r, radius 2.5 splat px, 6 passes.
+- Refraction of the opaque scene through `Renderer3D::requestOpaqueCapture()` / `opaqueCaptureColor()` (main view
+  only; reuses NEREID's opaque capture). Water: Beer-Lambert by thickness, Fresnel sky, two-lobe specular.
+- Thickness overlap correction `liquaThicknessScale(spacing, radius)` (cfg.z); metaball-like edge from a 13-tap
+  thickness average (lone splats shrink to droplets).
+- Surface cut to the volumes' boxes (`setClipBoxes`, U0.boxes[16], count in ref.z): depth and thickness splats
+  clip their chord to the nearest box, so liquid meets glass/floor flat. Glass floor slab moved under the box
+  (it z-fought with the ground).
+- Opaque materials: world-space Voronoi plates (`cells`): lava crust with cracks widening with temperature and a
+  dark red..yellow ramp (replaces per-particle seed spots); mud gets soft colour variation.
+- Evidence: liqua_* + compute_gpu ctests on Linux (Vulkan lavapipe, GLES llvmpipe); frames from AiverseGame with
+  AIVERSE_CAM close-ups in `docs/devlog/media/2026-12-14-liqua-look/`. MSL updated in lockstep; Mac Metal PASS on 826a2a04 (liqua_render_metal, compute_gpu_metal).
+
+### F10b edges and lava (2026-12-15, user: "края жидкости всё ещё сферами", "лава вообще странная")
+
+- Surface alpha is now coverage (depth pass writes 1, valid depth = r > 0). Each smoothing pass also blurs coverage
+  (sigma 0.35 splat px, so about 0.6 after three rounds) and fills empty pixels with the gaussian mean of valid
+  neighbours' depth; the composite cuts at bilinear coverage 0.5 and anti-aliases 0.5..0.62. Thickness edge removed.
+- Temperature (g) smoothed with the depth weights (same material only): no per-particle discs on lava crust.
+- Lava: melt = smoothstep(0.62, 0.9, hot + fbm jitter) glows throughout; below it a dark crust with thin broken
+  Voronoi cracks (fbm-warped, width 0.015 + 0.09 hot, masked by fbm). Value-noise fbm added (GLSL + MSL).
+- Evidence: liqua_* + compute_gpu ctests 11/11 on Linux; frames docs/devlog/media/2026-12-15-liqua-edges-lava/.

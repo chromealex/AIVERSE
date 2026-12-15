@@ -101,18 +101,6 @@
  "engine/game/AIControllers.h": {
   "virtual_sim": 5
  },
- "engine/game/Arsenal.h": {
-  "entity_store": 1
- },
- "engine/game/Encounters.h": {
-  "entity_store": 3
- },
- "engine/game/Environment.h": {
-  "entity_store": 1
- },
- "engine/game/FieldOps.h": {
-  "entity_store": 3
- },
  "engine/game/GameCore.cpp": {
   "undeclared_system": 42
  },
@@ -134,17 +122,8 @@
  "engine/game/Planets.cpp": {
   "undeclared_system": 1
  },
- "engine/game/Progression.h": {
-  "entity_store": 1
- },
- "engine/game/Raid.h": {
-  "entity_store": 1
- },
  "engine/game/ScriptHooks.h": {
   "virtual_sim": 4
- },
- "engine/game/Traffic.h": {
-  "entity_store": 3
  },
  "engine/game/Vision.cpp": {
   "entity_store": 1
@@ -268,9 +247,6 @@
  },
  "engine/world/MorphEcs.h": {
   "undeclared_system": 1
- },
- "engine/world/PhysisNatureFallHost.h": {
-  "entity_store": 1
  },
  "engine/world/PhysisPlanetSnowContacts.h": {
   "undeclared_system": 1

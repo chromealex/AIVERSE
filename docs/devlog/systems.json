@@ -425,6 +425,16 @@
           "titleEn": "Studio terrain editor: height brushes, materials, vegetation, edits on pause",
           "text": "Общее ядро кистей рельефа и материалов в движке с GPU-двойником, кисть растительности и объектов (плотность, интервал, уклон, высота, поворот и масштаб, стирание), те же операции для агента через MCP и правка рельефа на паузе в MARKUP без пересборки.",
           "textEn": "One terrain and material brush kernel in the engine with a GPU twin, a vegetation and objects brush (density, spacing, slope, height, rotation and scale, erase), the same operations for agents through MCP, and terrain edits on pause in MARKUP without a rebuild."
+        },
+        {
+          "id": "terrain-season-cover",
+          "status": "in-progress",
+          "date": "2026-12-14",
+          "target": "4.2.0",
+          "title": "Сезонный покров рельефа: снег на земле и лёд на воде из полей карты, подъём воды по переменной",
+          "titleEn": "Seasonal terrain cover: snow on land and ice on water from grid fields, water level from a variable",
+          "text": "terrain.cover рисует снег (подъём вершин, рваные края) и лёд (ровная замёрзшая поверхность) из двух полей карты, которые пишет симуляция; в пороговом режиме поле хранит постоянный порог клетки, а сезон задаёт одна переменная. terrain.water.levelVar поднимает воду (обычная сетка и NEREID) для приливов и паводков.",
+          "textEn": "terrain.cover draws snow (lifted vertices, ragged edges) and ice (a flat frozen surface) from two grid fields the simulation writes; in threshold mode the field keeps a static per-cell threshold and one variable drives the season. terrain.water.levelVar raises the water (legacy mesh and NEREID) for tides and floods."
         }
       ],
       "taglineEn": "Procedural terrain and nature",
@@ -4565,8 +4575,8 @@
           "target": "4.2.0",
           "title": "Синтез речи: голоса персонажей с синхронными губами",
           "titleEn": "Speech synthesis: character voices with synced lips",
-          "text": "Любой персонаж говорит из текста прямо в движке, без сети и без записей: русский и английский, голоса с пресетами и сидом на каждого NPC, реплики из диалогов и LLM. Губы VIVID двигаются точно по фонемам, субтитры подсвечивают слова вовремя. У синтеза есть GPU-двойник, а для главных героев можно запечь голос внешней моделью.",
-          "textEn": "Any character speaks from text right in the engine, with no network and no recordings: Russian and English, voice presets plus a per-NPC seed, lines from dialogues and LLMs. VIVID lips follow the phonemes exactly and subtitles highlight each word on time. The synthesizer has a GPU twin, and lead characters can bake a voice from an external model.",
+          "text": "Любой персонаж говорит из текста прямо в движке, без сети и без записей: русский и английский, голоса с пресетами и сидом на каждого NPC, реплики из диалогов и LLM. Губы VIVID двигаются точно по фонемам, субтитры подсвечивают слова вовремя. У синтеза есть GPU-двойник, а живой нейроголос Piper звучит прямо на устройстве или запекается заранее.",
+          "textEn": "Any character speaks from text right in the engine, with no network and no recordings: Russian and English, voice presets plus a per-NPC seed, lines from dialogues and LLMs. VIVID lips follow the phonemes exactly and subtitles highlight each word on time. The synthesizer has a GPU twin, and a lifelike Piper neural voice runs right on the device or is baked ahead.",
           "displaySystem": "voce"
         },
         {

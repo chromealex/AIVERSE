@@ -540,7 +540,7 @@ void GameClient::updateUi() {
         if (planet()) minimap_->updatePlanet(*dev_, *view_, *scene_, rules_, !spectator_);
         else {
         const bool haveQuad = groundAt(0, 0, q[0]) && groundAt(W, 0, q[1]) && groundAt(W, H, q[2]) && groundAt(0, H, q[3]);
-        minimap_->update(*dev_, gs, rules_, *scene_, spectator_ ? nullptr : &gs.vision[human_], q, haveQuad, &view_->overlays().minimapMarks());
+        minimap_->update(*dev_, gs, rules_, *scene_, spectator_ ? nullptr : &game::sideOf<game::SideVision>(sim_->world(), human_).cells, q, haveQuad, &view_->overlays().minimapMarks());
         }
         const float side = s.touch ? 150.0f : 190.0f;
         const int imageWidth = std::max(1, minimap_->width()), imageHeight = std::max(1, minimap_->height());
@@ -607,7 +607,7 @@ void GameClient::beginBuildPlacement(uint16_t type) {
 
 void GameClient::buildTopBar(UiState& s) {
     auto& gs = mod().state(*sim_);
-    const auto& eco = gs.players[spectator_ ? 1 : human_];
+    const auto& eco = sideEconomy(sim_->world(), spectator_ ? 1 : human_);
     for (size_t r = 0; r < rules_.resources.size(); ++r) {
         const auto& rd = rules_.resources[r];
         UiItem it;
@@ -937,7 +937,7 @@ void GameClient::buildCommandCard(UiState& s) {
             bindCardKey(a, rules_.types[p].hotkey);
             sec.actions.push_back(a);
         }
-        const auto& eco = mod().state(*sim_).players[human_];
+        const auto& eco = sideEconomy(sim_->world(), human_);
         for (uint16_t k : t0.researches) {
             const TechDef& tech = rules_.techs[k];
             if (eco.researched[k]) continue;

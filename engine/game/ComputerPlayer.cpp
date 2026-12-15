@@ -46,7 +46,7 @@ void ComputerPlayer::updateBuiltin(Simulation& sim, GameCore& module) {
     if (std::find(gs->wavePlayers.begin(), gs->wavePlayers.end(), player_) != gs->wavePlayers.end()) return; // scripted side
     if (Progression* pg = m->progression(); pg && pg->active()) { Command c; if (pg->botCommand(sim, player_, c)) send(sim, c); }   // level-up offers (Progression.cpp)
     if (auto* enc = m->encounters(); enc && enc->active() && enc->monsterPlayer(player_)) return;   // monsters: driven by Encounters.cpp
-    if (Raid* raid = m->raid(); raid && raid->active() && raid->store(sim)->find(player_)) { raidBotThink(sim, *m, player_); return; }   // RaidBot.cpp
+    if (Raid* raid = m->raid(); raid && raid->active() && raid->store(sim) && sideIf<RaidPlayer>(sim.world(), player_)) { raidBotThink(sim, *m, player_); return; }   // RaidBot.cpp
     bool hasGarrisons = false, hasOther = false;
     sim.world().each<Unit, Owner>([&](Entity e, Unit& u, Owner& o) {
         if (o.player != player_) return;
@@ -115,7 +115,7 @@ bool ComputerPlayer::build(Simulation& sim, GameCore& m, uint16_t type, int dept
     const UnitType& bt = R.types[type];
     if (!m.requirementsMet(sim, player_, bt.requires_) && depth < 2) {
         // build a missing structure requirement first (mill before farms)
-        auto& eco = m.state(sim).players[player_];
+        auto& eco = sideEconomy(w, player_);
         for (auto& rq : bt.requires_)
             if (!rq.tech && rq.index != type && eco.typeCountAll[rq.index] == 0 && R.types[rq.index].structure) return build(sim, m, rq.index, depth + 1);
         return false;
@@ -208,7 +208,7 @@ void ComputerPlayer::special(Simulation& sim, GameCore& m) {
     World& w = sim.world();
     const Rules& R = m.rules();
     GameState& gs = m.state(sim);
-    auto& eco = gs.players[player_];
+    auto& eco = sideEconomy(w, player_);
     int structures = 0;
     w.each<Unit, Owner>([&](Entity, Unit& u, Owner& o) { if (o.player == player_ && R.types[u.type].structure) ++structures; });
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& tr) {
@@ -261,7 +261,7 @@ void ComputerPlayer::special(Simulation& sim, GameCore& m) {
         }
         // regions that must be seen before they can be claimed: one unit at a time walks into the nearest unseen
         // neighbouring region (else the bot stays boxed in its first region for the whole match)
-        if (R.regions.requireExplored && player_ < gs.vision.size() && !gs.vision[player_].empty() && hasHome_) {
+        if (R.regions.requireExplored && player_ < game::sideCount<game::SideVision>(w) && !game::sideOf<game::SideVision>(w, player_).cells.empty() && hasHome_) {
             const MapGrid& g = gs.grid;
             int pick = -1;
             Real pd{};
@@ -271,7 +271,7 @@ void ComputerPlayer::special(Simulation& sim, GameCore& m) {
                 for (uint16_t n : gs.regionAdj[size_t(ri)]) if (gs.regionOwner[n] == player_) adj = true;
                 const Vec3 c = gs.regionCenter[size_t(ri)];
                 const int cell = g.cellOf(c);
-                if (!adj || cell < 0 || gs.vision[player_][size_t(cell)] != 0) continue;
+                if (!adj || cell < 0 || game::sideOf<game::SideVision>(w, player_).cells[size_t(cell)] != 0) continue;
                 const Real d = dist(c, home_);
                 if (pick < 0 || d < pd) { pick = ri; pd = d; }
             }
@@ -296,7 +296,7 @@ void ComputerPlayer::special(Simulation& sim, GameCore& m) {
     // saves up for it, so costly skills get used too.
     if (R.advancedEffects && !R.playerAbilities.empty() && sim.tick() >= lastSkillTick_ + 30) {
         const size_t n = R.playerAbilities.size();
-        auto& states = gs.playerAbilities[player_];
+        auto& states = game::sideOf<game::SideAbilities>(w, player_).list;
         auto affordable = [&](const PlayerAbilityDef& a, bool reserve) {
             for (auto& c : a.cost) {
                 Real cap = eco.cap[c.res] > Real{} ? eco.cap[c.res] : R.resources[c.res].storage;
@@ -335,7 +335,7 @@ void ComputerPlayer::special(Simulation& sim, GameCore& m) {
             const int goal = int((start + n / 2) % n);   // a random skill to save up for if it is out of reach
             for (size_t k = 0; k < n; ++k)
                 if (tryCast(int((start + k) % n), true)) break;
-            if (sim.tick() != lastSkillTick_ && player_ < gs.playerAbilities.size() && size_t(goal) < states.size()) {
+            if (sim.tick() != lastSkillTick_ && player_ < game::sideCount<game::SideAbilities>(w) && size_t(goal) < states.size()) {
                 const PlayerAbilityDef& a = m.playerAbilityFor(sim, player_, goal);
                 if (states[size_t(goal)].owned && !a.passive && a.autoEvery == Real{} && !a.cost.empty() && !affordable(a, true)) {
                     savingFor_ = goal; savingUntil_ = sim.tick() + 20 * 25;
@@ -399,7 +399,7 @@ void ComputerPlayer::special(Simulation& sim, GameCore& m) {
 void ComputerPlayer::economy(Simulation& sim, GameCore& m) {
     World& w = sim.world();
     const Rules& R = m.rules();
-    auto& eco = m.state(sim).players[player_];
+    auto& eco = sideEconomy(w, player_);
     std::vector<int> count(R.types.size(), 0);
     std::vector<Entity> idleWorkers;
     int workers = 0, building = 0;
@@ -928,7 +928,7 @@ void ComputerPlayer::dungeon(Simulation& sim, GameCore& m) {
     if (diggers && !R.diggables.empty() && player_ >= 1 && player_ <= 8) {
         const uint8_t bit = uint8_t(1u << (player_ - 1));
         // what a cell pays is worth nothing while those resources sit at their cap (gold full: dig toward the enemy)
-        const auto& ecoD = gs.players[player_];
+        const auto& ecoD = sideEconomy(w, player_);
         auto pays = [&](size_t i) {
             const auto& y = R.diggables[g.dig[i] - 1u].yields;
             for (auto& a : y) {
@@ -965,7 +965,7 @@ void ComputerPlayer::dungeon(Simulation& sim, GameCore& m) {
         if (marked < 4) {
             // tunnel to a portal nobody owns first; the enemy keep only once the dungeon can fight (a
             // computer player digs for gold and rooms early, and breaks into the enemy later)
-            const auto& eco = gs.players[player_];
+            const auto& eco = sideEconomy(w, player_);
             const bool aggressive = sim.tick() >= uint32_t(8 * 60 * sim.tickRate()) || eco.supplyUsed >= Real::fromInt(10);
             Vec3 goal = home;
             bool found = false;
@@ -1058,7 +1058,7 @@ void ComputerPlayer::dungeon(Simulation& sim, GameCore& m) {
             for (auto& [room, cells] : t.attract.rooms) want[room] = std::max(want[room], cells + 2);
             if (t.needs.sleep.room >= 0) want[size_t(t.needs.sleep.room)] = std::max(want[size_t(t.needs.sleep.room)], 9);
         }
-        auto& eco = gs.players[player_];
+        auto& eco = sideEconomy(w, player_);
         for (size_t r = 0; r < R.rooms.size(); ++r) {
             // capacity rooms grow with the population
             if (R.rooms[r].supply > Real{} && eco.supplyUsed + Real::fromInt(2) >= eco.supplyCap && eco.supplyCap < R.supplyCap)
@@ -1129,7 +1129,7 @@ void ComputerPlayer::settlers(Simulation& sim, GameCore& m) {
             if (count[ti] && R.types[ti].recipe.enabled) for (auto& a : R.types[ti].recipe.out) produced |= 1u << a.res;
         // one of each kind before the second of any (the fewest first); a missing kind within reach (half its
         // cost at hand) is saved for instead of a second of a cheaper one (a trading post never came otherwise)
-        auto& eco = m.state(sim).players[player_];
+        auto& eco = sideEconomy(w, player_);
         for (int pass = 0; pass < 2; ++pass) {
             std::vector<std::pair<int, size_t>> order;
             for (size_t ti = 0; ti < R.types.size(); ++ti) {
@@ -1345,7 +1345,7 @@ Real ComputerPlayer::structureDps(const Rules& R, const UnitType& u, const UnitT
 ComputerPlayer::SiegeGoal ComputerPlayer::siegeGoal(Simulation& sim, GameCore& m, const std::vector<int>& count) {
     World& w = sim.world();
     const Rules& R = m.rules();
-    auto& eco = m.state(sim).players[player_];
+    auto& eco = sideEconomy(w, player_);
     SiegeGoal goal;
     int target = -1;
     w.each<Unit, Owner>([&](Entity, Unit& u, Owner& o) {

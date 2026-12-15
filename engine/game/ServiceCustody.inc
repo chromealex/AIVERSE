@@ -15,7 +15,7 @@ if(sv.answers==kIncidentCrime && inc && (c.task==kTaskCrewOut||c.task==kTaskWork
   const auto*cc=w.tryGet<CustodyCar>(c.e);
   if(alive(prisoner)){auto&u=w.get<Unit>(prisoner);u.flags&=~kUnitInCargo;if(cc&&cc->wasPossessed)u.flags|=kUnitPossessed;if(!(cc&&cc->wasDisabled)&&!dead)u.flags&=~kUnitDisabled;
    w.remove<InCustody>(prisoner);if(auto*sp=w.tryGet<ServicePassenger>(prisoner)){sp->claim=0;sp->aboard=false;}}
-  for(auto&pl:ledger.players)if(pl.car==c.e){pl.phase=kHeldNone;}
+  w.each<CustodyPlayer>([&](Entity,CustodyPlayer&pl){if(pl.car==c.e)pl.phase=kHeldNone;});
   restoreCrew();w.remove<CustodyCar>(c.e);};
  if(!alive(prisoner)||c.crew.empty()) {release();finish(sim,st,c,false);continue;}
  if(!state&&!dead&&offenderArmed(sim,prisoner)){
@@ -31,8 +31,8 @@ if(sv.answers==kIncidentCrime && inc && (c.task==kTaskCrewOut||c.task==kTaskWork
   auto move=[&](Entity e,Vec3 q){if(auto*o=w.tryGet<Orders>(e))o->queue.clear();if(sim.tick()%10==0||!w.get<Mobile>(e).moving)m_->moveTo(sim,e,q,Real::fromRatio(12,100));};
   for(auto e:c.crew){auto&u=w.get<Unit>(e);auto&held=custody().crewHeld;bool known=false;for(auto&h:held)known=known||h.first==e;
    if(!known)held.push_back({e,uint8_t((u.flags&kUnitDisabled)?2:1)});u.flags|=kUnitDisabled;if(auto*a=w.tryGet<Combat>(e)){a->target=kNullEntity;a->chargeTarget=kNullEntity;}if(auto*o=w.tryGet<Orders>(e))o->queue.clear();}
-  uint8_t player=0;if(auto*td=m_->directControl())if(auto*store=td->store(sim))for(size_t p=1;p<store->pilots.size();++p)if(store->pilots[p].hero==prisoner)player=uint8_t(p);
-  auto playerPhase=[&](uint8_t p){if(player){auto&pl=ledger.player(player);pl.phase=p;pl.car=c.e;}};
+  uint8_t player=0;if(auto*td=m_->directControl())if(auto*store=td->store(sim))for(size_t p=1;p<sideCount<DirectControlPilot>(sim.world());++p)if(sideOf<DirectControlPilot>(sim.world(), p).hero==prisoner)player=uint8_t(p);
+  auto playerPhase=[&](uint8_t p){if(player)if(auto*pl=custodyOf(w,sim.playerEntity(player))){pl->phase=p;pl->car=c.e;}};
   if(!state){
    c.task=kTaskCrewOut;
    if(!close(lead,at,Real::fromRatio(9,10))){move(lead,at);continue;}
@@ -96,8 +96,8 @@ if(sv.answers==kIncidentCrime && inc && (c.task==kTaskCrewOut||c.task==kTaskWork
     const uint16_t original=dead?w.get<StandIn>(prisoner).original:0;
     release();
     if(player){
-     if(dead){auto replacement=m_->spawn(sim,original,player,exit);if(replacement.valid()){w.get<Unit>(replacement).flags|=kUnitPossessed;auto&p=m_->directControl()->store(sim)->pilots[player];p.hero=replacement;p.heroType=original;p.home=exit;p.input={};p.vel={};silentRemove(sim,prisoner);}}
-     auto&pl=ledger.player(player);pl.phase=kHeldNone;pl.car=kNullEntity;++pl.deliveries;
+     if(dead){auto replacement=m_->spawn(sim,original,player,exit);if(replacement.valid()){w.get<Unit>(replacement).flags|=kUnitPossessed;auto&p=sideOf<DirectControlPilot>(sim.world(), player);p.hero=replacement;p.heroType=original;p.home=exit;p.input={};p.vel={};silentRemove(sim,prisoner);}}
+     if(auto*pl=custodyOf(w,sim.playerEntity(player))){pl->phase=kHeldNone;pl->car=kNullEntity;++pl->deliveries;}
     }else silentRemove(sim,prisoner);
     if(alive(prisoner))w.remove<StandIn>(prisoner);++ledger.custodyDelivered;resolve(sim,st,*inc);finish(sim,st,c,true);
    }

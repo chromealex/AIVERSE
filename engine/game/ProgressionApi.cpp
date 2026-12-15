@@ -73,7 +73,7 @@ int pPlayer(lua_State* L, Vm& vm) {
     if (auto need = lg::xpToNext(R.defs, R.perk, p->level)) { lua_pushinteger(L, *need); lua_setfield(L, -2, "xp_to_next"); }
     pushFx(L, Real::fromRatio(lg::levelProgressMilli(R.defs, R.perk, *p), 1000)); lua_setfield(L, -2, "progress");
     lua_pushinteger(L, lg::availableLevels(R.defs, R.perk, *p)); lua_setfield(L, -2, "levels");
-    lua_pushinteger(L, slot < st.kills.size() ? st.kills[slot] : 0); lua_setfield(L, -2, "kills");
+    lua_pushinteger(L, slot < sideCount<SideProgression>(vm.sim->world()) ? sideOf<SideProgression>(vm.sim->world(), slot).kills : 0); lua_setfield(L, -2, "kills");
     lua_pushboolean(L, p->offer.open); lua_setfield(L, -2, "offer_open");
     if (Entity h = pg->heroOf(*vm.sim, slot); h.valid()) { pushEntity(L, h); lua_setfield(L, -2, "hero"); }
     lua_newtable(L);
@@ -187,7 +187,7 @@ int pStat(lua_State* L, Vm& vm) {
 int pUnit(lua_State* L, Vm& vm) {
     Progression* pg = progOf(vm);
     Entity e;
-    const ProgUnit* pu = pg && argEntity(L, 1, e) ? pg->store(*vm.sim)->find(e) : nullptr;
+    const ProgUnit* pu = pg && argEntity(L, 1, e) ? (pg->store(*vm.sim) ? vm.sim->world().tryGet<ProgUnit>(e) : nullptr) : nullptr;
     if (!pu) { lua_pushnil(L); return 1; }
     lua_createtable(L, 0, 3);
     lua_pushinteger(L, pu->player); lua_setfield(L, -2, "player");
@@ -246,8 +246,7 @@ int pClose(lua_State* L, Vm& vm) {
 int pMagnet(lua_State* L, Vm& vm) {
     Progression* pg; uint8_t slot; const lg::PlayerProgress* p;
     if (!needProg(vm, pg) || !playerArg(L, vm, 1, pg, slot, p)) return -1;
-    auto& m = pg->store(*vm.sim)->magnet;
-    if (slot < m.size()) m[slot] = 1;
+    if (slot < sideCount<SideProgression>(vm.sim->world())) sideOf<SideProgression>(vm.sim->world(), slot).magnet = 1;
     return 0;
 }
 int pSpawnOrb(lua_State* L, Vm& vm) {
