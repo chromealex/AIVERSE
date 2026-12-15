@@ -92,6 +92,7 @@
     "docs/devlog/media/2026-12-15-agents-pulse-studio/06.png",
     "docs/devlog/media/2026-12-15-agents-pulse/01.jpg",
     "docs/devlog/systems.json",
+    "docs/evidence/pulse-5-devices.json",
     "docs/evidence/pulse-5-integrated.json",
     "docs/evidence/pulse-5-integrated.log.txt",
     "docs/evidence/pulse-5-investigation.json",
@@ -181,11 +182,12 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "New browser export pending validation. The earlier integrated evidence covers the native workflow.",
+      "status": "pass",
+      "note": "Native recorder, replay, recovery and browser export checked. The full HTML5 client produced 16 playable intervals per visit in Chromium.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-integrated.json"
+        "docs/evidence/pulse-5-integrated.json",
+        "docs/evidence/pulse-5-devices.json"
       ]
     },
     "architecture": {
@@ -264,11 +266,12 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "PULSE 5.0.0 platform follow-up. Verify bounded browser capture before tab shutdown, Android emulator recording, offscreen GPU timing and idle-device baseline stability. Hardware matrix pending.",
+      "note": "Physical iPhone and simulator Metal, Mac GL and Metal, software GLES and Vulkan, hosted Linux, Windows, WASM and Android emulator subsets, and full HTML5 gameplay checked. Physical Android and hardware Vulkan remain untested.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-5-integrated.json",
-        "docs/agent-handoffs/pulse-mobile-checks.md"
+        "docs/agent-handoffs/pulse-mobile-checks.md",
+        "docs/evidence/pulse-5-devices.json"
       ]
     },
     "dependencies": {
@@ -300,10 +303,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "18 Release and 16 Debug PULSE CTests and hosted matrix on 49138af65d. No merged-tree quick result claimed.",
+      "note": "19 Release PULSE CTests including opt-in GL on macOS and all six jobs of 49563156215 passed. See the stage log for full-suite status.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
-        "docs/evidence/pulse-5-integrated.json"
+        "docs/evidence/pulse-5-integrated.json",
+        "docs/evidence/pulse-5-devices.json"
       ]
     },
     "handoff": {
