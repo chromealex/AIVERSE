@@ -82,6 +82,10 @@ def gpu_mode(data):
 def environment(options, frames):
     env = client_environment(int(options["seed"]), frames)
     env["AIVERSE_PULSE_GPU"] = gpu_mode(options)
+    # PlatformLinux can select GLES instead of desktop GL. The extension
+    # timer must be enabled before device creation, including on each replay.
+    if env["AIVERSE_PULSE_GPU"] == "isolated" and sys.platform == "linux":
+        env["AIVERSE_GLES_GPU_TIMING"] = "1"
     if "replaySha256" in options:
         env["AIVERSE_PULSE_REPLAY_SHA256"] = options["replaySha256"]
     return env

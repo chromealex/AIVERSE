@@ -30,6 +30,8 @@ class Survey(unittest.TestCase):
         self.assertNotIn("AIVERSE_PULSE_ROUTE", env)
         self.assertNotIn("AIVERSE_PULSE_REPLAY_SHA256", env)
         self.assertEqual(env["AIVERSE_PULSE_GPU"], "isolated" if self.opts.isolated_gl else "1")
+        self.assertEqual(env.get("AIVERSE_GLES_GPU_TIMING"),
+                         "1" if self.opts.isolated_gl and sys.platform == "linux" else None)
         self.assertEqual(command[8:], ["--gfx", "gl"] if self.opts.isolated_gl else [])
         capture = Path(env["AIVERSE_PULSE_CAPTURE"])
         reverse = capture.name == "lane-01.jsonl"

@@ -116,6 +116,8 @@ and does not force a wait. For a dedicated GL33 or GLES3 run, `AIVERSE_PULSE_GPU
 exclusive elapsed query. A zero elapsed result stays unmeasured. Other timer users can prevent sampling. The isolated trace uses
 `ctx.serialDomain=callback`. On Linux and Windows, add `--isolated-gl` to both survey and reproduction
 to request this mode and `--gfx gl`. Without it, the tool uses `1` and preserves backend selection.
+On Linux this also enables `AIVERSE_GLES_GPU_TIMING=1`. Set it before a manual native GLES run.
+The driver must support `GL_EXT_disjoint_timer_query`.
 A missing `gpuMode` in older surveys means `1`. The mode records a request. Check actual `gpuSamples`.
 
 Only a unique nonzero serial on each side joins a GPU result to a frame. Check `gpuMissing`,
