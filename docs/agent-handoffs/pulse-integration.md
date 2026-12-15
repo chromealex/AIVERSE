@@ -154,3 +154,32 @@ Verified both language versions of the roadmap, agents devblog and docs-pulse pl
 First real client ABBA correctly refused the mismatched start (initial fly pose was in startup).
 Accounting for the recorded pose exposed divergent train_started events at frame 84 from independent
 clock seeds. Use the existing client seed override in every run and retain strict matching.
+
+### Controlled flights · 2026-12-15
+
+Plan 1bafd80d28559c179fe6644d269d4cd0d461f3f8 on feature/aiv20261215_pulse updated
+docs/devlog/{systems.json,live/site.json}, docs/features/pulse.json and this handoff. Desktop fix
+06d138827d with f9f548e0ae, see pulse-studio-economy.md. Before that fix, the full Studio build failed
+at playerCounts. Client and server linked. Implementation 3303d716e83ad0392e80ac099bbca07179d0bf9b
+changes tools/pulse/{analyze,experiment}.py, tests/pulse/test_experiment.py, docs/{,ru/}pulse.md
+and skills/verification/aiverse-pulse/SKILL.md. The seed option is additive. No simulation or save changes.
+The first attempted ABBA refused frame 31 because frame 30 (startup) already displayed the initial camera.
+The second refused the changed game events at frame 84. Now validate the actual startup pose without
+timing it and set the built-in AIVERSE_SEED override, default 1. Event checks stay strict.
+Eight synthetic experiment tests passed. Ran the two commands in docs/pulse.md on Mac arm64 Metal,
+skirmish map 0 at 960x540, both high vs off, seed 1. No forced cache reset. Concurrent native build,
+two repeats per setting, no inference about production performance.
+
+- Scripted camera, shadows. Each run 329 measured frames after warm-up, all GPU matched. P95 B minus A
+  in ms -0.318667 and -0.121292, controls A +0.166375, B +0.363750. GPU -0.667125 and -0.499958.
+- Replayed first A capture, postfx. Each run 331 measured frames after warm-up, all GPU matched. P95
+  -0.010708 and -0.049041, controls A +0.163125, B +0.124792. GPU -0.143 and -0.046.
+- 800x450 replay of the 960x540 capture was rejected, no output. Two separate screenshot runs of the
+  scripted path with AIVERSE_EXIT_AFTER_FRAMES=119, AIVERSE_SEED=1, AIVERSE_SHADOWS high and off.
+  At frame 119 the recorded poses matched and tick was 29. Visually inspected both shots, tree and
+  roof shadow appearance differs. No claim of equivalent quality.
+
+Added docs/devlog/entries/2026-12-15-agents-pulse-route.json, matching media 01.jpg and 02.jpg,
+docs/devlog/live/{entries/2026-12-15,site}.json and docs/features/pulse.json. Site check 285 entries,
+zero errors. Next verify native Studio staging, generated pages, real reports over MCP and clean evidence.
+CI, merged-tree Mac quick gate and other platforms NOT RUN. No main merge or release.
