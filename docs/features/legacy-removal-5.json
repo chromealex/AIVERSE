@@ -39,10 +39,12 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "L1 removed deprecated CMake aliases and Vulkan pass experiment overrides. More legacy names remain on the roadmap. L2 planned for project-owned InputFlow assets and profiles.",
+      "note": "L1 retired build aliases and two Vulkan experiment flags. L2 migrates project-local InputFlow data. Runtime fallback removal is pending.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
-        "docs/evidence/legacy-removal-5.json"
+        "docs/evidence/legacy-removal-5.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "architecture": {
@@ -50,15 +52,19 @@
       "note": "Reuses the project migration owner. Vulkan uses the established wide pass dependency and depth store defaults.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
-        "docs/evidence/legacy-removal-5.json"
+        "docs/evidence/legacy-removal-5.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "migrateProject and reviewProject handle six legacy link forms and nested actor names.",
+      "note": "migrateProject and reviewProject handle six legacy link forms, nested actor names and InputFlow v1 project contexts.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
-        "docs/evidence/legacy-removal-5.json"
+        "docs/evidence/legacy-removal-5.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "skill": {
@@ -75,7 +81,9 @@
       "note": "Real MCP checked project_migrate with three legacy target names and conflicts before writes.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
-        "docs/evidence/legacy-removal-5.json"
+        "docs/evidence/legacy-removal-5.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "studio": {
@@ -83,7 +91,9 @@
       "note": "Linked native Studio confirmed the reviewed changes and reopened the migrated project.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
-        "docs/evidence/legacy-removal-5.json"
+        "docs/evidence/legacy-removal-5.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "inspector": {
@@ -93,10 +103,12 @@
     },
     "persistence": {
       "status": "pass",
-      "note": "Checks exact CMake and rules text, idempotence and rejection without writes.",
+      "note": "Exact CMake, rules and input text, duplicate name conflicts and second-run byte stability verified.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
-        "docs/evidence/legacy-removal-5.json"
+        "docs/evidence/legacy-removal-5.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "graphs": {
@@ -140,15 +152,19 @@
       "note": "Old CMake, generator expressions and nested actor rules in project_migrate_test.cpp.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
-        "docs/evidence/legacy-removal-5.json"
+        "docs/evidence/legacy-removal-5.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "Mac planner, updated MCP and Studio acceptance, Vulkan syntax and runtime flag catalog.",
+      "note": "Mac planner and CLI, fps_survival template copy, standalone MCP and linked Studio, Vulkan syntax, runtime flag catalog and site check.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
-        "docs/evidence/legacy-removal-5.json"
+        "docs/evidence/legacy-removal-5.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "handoff": {
@@ -156,7 +172,9 @@
       "note": "Separate stage notes with exact SHA and remaining runtime dependencies.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
-        "docs/evidence/legacy-removal-5.json"
+        "docs/evidence/legacy-removal-5.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "documentation": {
@@ -189,6 +207,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/legacy-removal-5.json"
+    "docs/evidence/legacy-removal-5-input.json"
   ]
 }

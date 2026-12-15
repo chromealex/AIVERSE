@@ -93,7 +93,9 @@
       "note": "Native tools/call project_migrate dry run, conflict, apply and idempotence in an isolated profile. Linked Studio rechecked the opened project.",
       "evidence": [
         "docs/agent-handoffs/studio-5-acceptance.md",
-        "docs/evidence/studio-5-acceptance.json"
+        "docs/evidence/studio-5-acceptance.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "studio": {
@@ -101,7 +103,9 @@
       "note": "Mac WebView: deferred, reopened from Project, rejected changed files, confirmed and reopened format 5.",
       "evidence": [
         "docs/agent-handoffs/studio-5-acceptance.md",
-        "docs/evidence/studio-5-acceptance.json"
+        "docs/evidence/studio-5-acceptance.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "inspector": {
@@ -164,7 +168,9 @@
         "docs/agent-handoffs/project-migrate-5-studio.md",
         "docs/evidence/project-migrate-5-studio.json",
         "docs/evidence/api-version-policy-plugins.json",
-        "docs/evidence/studio-5-acceptance.json"
+        "docs/evidence/studio-5-acceptance.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "handoff": {
@@ -173,7 +179,9 @@
       "evidence": [
         "docs/agent-handoffs/project-migrate-5-initial.md",
         "docs/agent-handoffs/project-migrate-5-studio.md",
-        "docs/agent-handoffs/studio-5-acceptance.md"
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "documentation": {
@@ -211,6 +219,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/studio-5-acceptance.json"
+    "docs/evidence/legacy-removal-5-input.json"
   ]
 }

@@ -77,7 +77,9 @@
       "note": "Native and linked tools/call studio_plugin_runtime checked negotiated API, startup state and rejection of incompatible packages.",
       "evidence": [
         "docs/agent-handoffs/studio-5-acceptance.md",
-        "docs/evidence/studio-5-acceptance.json"
+        "docs/evidence/studio-5-acceptance.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "studio": {
@@ -85,7 +87,9 @@
       "note": "Mac WebView: actual trusted and sandboxed API calls, legacy numeric contract, future minimum rejected.",
       "evidence": [
         "docs/agent-handoffs/studio-5-acceptance.md",
-        "docs/evidence/studio-5-acceptance.json"
+        "docs/evidence/studio-5-acceptance.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "inspector": {
@@ -149,7 +153,9 @@
       "evidence": [
         "docs/agent-handoffs/api-version-policy-plugins.md",
         "docs/evidence/api-version-policy-plugins.json",
-        "docs/evidence/studio-5-acceptance.json"
+        "docs/evidence/studio-5-acceptance.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "handoff": {
@@ -158,7 +164,9 @@
       "evidence": [
         "docs/agent-handoffs/api-version-policy-plugins.md",
         "docs/evidence/api-version-policy-plugins.json",
-        "docs/agent-handoffs/studio-5-acceptance.md"
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "documentation": {
@@ -192,6 +200,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/studio-5-acceptance.json"
+    "docs/evidence/legacy-removal-5-input.json"
   ]
 }
