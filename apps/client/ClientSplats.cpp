@@ -21,7 +21,11 @@ std::shared_ptr<const SplatImportResult> loadScan(const std::string& path) {
         r->error = "cannot read the scan file";
         return r;
     }
-    *r = importSplats(path, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()));
+    SplatImportOptions options;
+    options.readBuffer = [&](const std::string& rel, std::string& data) {
+        return platform::readContentFile(path.substr(0, path.find_last_of("/\\") + 1) + rel, data);
+    };
+    *r = importSplats(path, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()), options);
     return r;
 }
 } // namespace

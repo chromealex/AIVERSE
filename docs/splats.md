@@ -1,9 +1,9 @@
-# Gaussian splat scenes (4.2.0)
+# Gaussian splat scenes (5.0.0)
 
 Scenes from scans: capture a place with a phone, train or export a 3D Gaussian splat file in any
 common scanner or trainer, and place the photoreal scan in a scene next to ordinary models,
 characters, lights and shadows. Roadmap item `gaussian-splat-scenes` (system "Render and
-materials", target 4.2.0); feature manifest `docs/features/gaussian-splat-scenes.json`.
+materials", target 5.0.0); feature manifest `docs/features/gaussian-splat-scenes.json`.
 
 Splats are presentation data. They never feed authoritative ECS state, so all splat maths is
 float in both numeric modes, and GPU twins are checked against the CPU reference by tolerance.
@@ -19,7 +19,7 @@ float in both numeric modes, and GPU twins are checked against the CPU reference
 | G4 | Chunks (256 splats, Morton order, importance inside), chunk frustum culling and LOD in the projection twin, `.aspl` format, `splatconv` | done except streaming (Vulkan, GLES; Metal not run) |
 | G5 | `SplatScene` component, map document, game client draw, MCP `splat_*`, Studio **Scans** window, skill `aiverse-splats`, demo `demos/splat-scene` | done (Linux client frame on Vulkan; Studio window typechecked, not captured) |
 | G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | depth, proxy, light done (Vulkan, GLES; Metal not run) |
-| G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | planned |
+| G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | static glTF/GLB import and guide implemented, crop and alignment tools pending |
 | G8 | Example scene, web demo, Mac/Android measurements, devlog | planned |
 
 ## Data model
@@ -59,16 +59,55 @@ const SplatCloud& cloud = r.cloud;                      // engine space, invalid
 | `.splat` | extension, size multiple of 32 | RDF | 32 bytes per splat, 8-bit colour/opacity/rotation |
 | `.spz` v1-3 | gzip magic | RUB | single gzip stream (inflated by the static stb copy in `SplatSpz.cpp`) |
 | `.spz` v4 | `NGSP` magic | RUB | one zstd frame per attribute stream (runtime zstd decoder); SH degree 4 cut to 3; extensions ignored with a warning |
+| `.glb` / `.gltf` | KHR_gaussian_splatting | RUB | GLB binary, base64 and relative external buffers |
 
 A mesh `.ply` (no Gaussian properties) is not a splat file: `detectSplatFormat` returns
 `Unknown` and the model importer keeps handling it. Compressed (chunked) PLY from SuperSplat is
 refused with a readable error until G7. Options: `convertToEngineAxes`, `maxShDegree`,
 `dropInvalid`, `maxSplats` (hostile-header guard, default 2^26).
 
+### glTF and GLB scans
+
+Export the static scan using the Khronos [KHR_gaussian_splatting extension](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_gaussian_splatting).
+Use a POINTS primitive with the ellipse kernel. Ordinary mesh primitives remain model data.
+The importer visits the default scene (or the first scene), bakes the node hierarchy
+and gathers indexed and non-indexed scan primitives into one cloud. A file without scenes
+uses its root nodes, or each mesh once if it has no nodes. External buffers must be relative
+to the scan folder. `SplatImportOptions::readBuffer` receives the decoded relative name.
+The CLI, client and Studio provide readers. In-memory callers can omit it for GLB or base64.
+
+The decoder handles float and permitted integer attributes, interleaved views, sparse
+overrides and complete RGB SH bands through degree 3. It validates count and byte ranges
+before allocating the cloud. It uses the engine JSON reader, base64 decoder, glTF component
+reader and TRS decomposition. Under non-uniform scale, the ellipsoid's transformed
+covariance is re-factored using the existing 3D eigensolver. Each SH band rotates with
+the node. These are one-time import operations (`render.splat_gltf`, GPU-TWIN exempt).
+No new draw pass, simulation state, or serialized scene field is introduced.
+
+Limitations: the converter takes the static pose. It rejects skinned scans, morph targets,
+shear, mirrored transforms, unsupported required extensions and mixed color spaces.
+It preserves the source SH numeric values. For display sRGB it warns that the engine
+uses a linear rendering pipeline. The existing renderer still sorts by view depth.
+This is asset import coverage, not a reference glTF compositor.
+
+### Capture and check a room
+
+1. Walk slowly around stationary surfaces with overlapping views. Include floor and
+   ceiling features, keep exposure stable, and measure one visible distance for scale.
+2. Remove isolated points and moving subjects in the capture tool. Export the scan
+   in metres with +Y up, preferably as one self-contained GLB with linear Rec.709 colors.
+3. Put it in the game's scans folder. Open **Scans**, inspect the count and bounds,
+   and orbit the preview. Check orientation and the measured distance. Adjust the
+   placement scale and rotation before saving the map.
+4. Use **Convert to .aspl** or `splatconv scans/room.glb scans/room.aspl --json`.
+   Inspect warnings and compare the preview with the original. Ship the converted
+   asset and check collisions separately using the baked proxy.
+
 ## GPU twins
 
 | Id | CPU reference | GPU twin | Check |
 |---|---|---|---|
+| `render.splat_gltf` | `SplatGltf.cpp` | — | Exempt. Load-time file decoding and static node transforms. |
 | import / decode | `SplatImport.cpp`, `SplatSpz.cpp` | — | outside the twin rule (file I/O) |
 | `render.splat_project` (G2) | `SplatProject.h` | `GpuSplatProject.h` | Tolerance |
 | gather (G3) | `gatherSplatsCpu` (`SplatRender.h`) | gather kernel in `GpuSplatProject.h` (same catalog row) | BitExact (permutation) |

@@ -5,7 +5,7 @@ import { invoke } from '../bridge';
 import './ToolPanel.css';
 import './SplatPanel.css';
 
-// Scans (Gaussian splatting): the game's scan files (.ply / .splat / .spz / .aspl), what is inside them (splats, SH
+// Scans (Gaussian splatting): the game's scan files (.ply / .splat / .spz / .aspl / .gltf / .glb), what is inside them (splats, SH
 // degree, bounds, chunks), a CPU preview you can orbit, conversion to the engine's .aspl and placing a scan on the
 // map as an object with components.SplatScene (drawn by the game client). Ops: splat_* (apps/editor/core/SplatOps.cpp).
 // Guide: docs/splats.md.
@@ -94,7 +94,7 @@ export default function SplatPanel({ projectPath }: { projectPath: string }) {
   return <StudioPanel title="Scans" subtitle="Gaussian splat scans of the game: contents, preview, .aspl, place on the map" className="spl">
     <div className="spl__row">
       <label className="spl__file">File<StudioSelect value={path} onChange={e => setPath(e.target.value)} disabled={!files.length}>
-        {!files.length && <option value="">No .ply / .splat / .spz / .aspl scans in the game</option>}
+        {!files.length && <option value="">No .ply / .splat / .spz / .aspl / .gltf / .glb scans in the game</option>}
         {files.map(f => <option key={f.path} value={f.path}>{f.path} ({f.format}, {megabytes(f.bytes)})</option>)}
       </StudioSelect></label>
       <StudioButton variant="ghost" aria-label="Refresh the list" onClick={() => void refresh()}><RefreshCw size={14}/></StudioButton>

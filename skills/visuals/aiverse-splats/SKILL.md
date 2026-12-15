@@ -1,6 +1,6 @@
 ---
 name: aiverse-splats
-description: Put a scanned real place (Gaussian splatting scan .ply/.splat/.spz/.aspl) into an AIVERSE game or tool - import, convert to .aspl, preview, place on the map with components.SplatScene, draw with SplatRenderer between beginScene and render, chunk culling and LOD, depth from alpha, proxy surface for collision.
+description: Put a scanned real place (Gaussian splatting scan .ply/.splat/.spz/.aspl/.gltf/.glb) into an AIVERSE game or tool - import, convert to .aspl, preview, place on the map with components.SplatScene, draw with SplatRenderer between beginScene and render, chunk culling and LOD, depth from alpha, proxy surface for collision.
 ---
 
 # Scenes from scans (Gaussian splats)
@@ -13,7 +13,7 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `a
 | Need | Use |
 |---|---|
 | A scan in a game map, no code | the placed object's `components.SplatScene` in the map: `{"path": "scans/room.aspl", "offset": [0, 0, 0], "rotation": [yaw, pitch, roll], "scale": 1, "lodBias": 1}` (`SplatSceneDocument.h`); the game client draws it (`apps/client/ClientSplats.cpp`). Only `path` is required |
-| Read a scan file | `importSplats(name, bytes, options)` (`SplatImport.h`): .ply (3DGS), .splat, .spz (v2-v4), .aspl; axes converted to engine RUB, SH capped by `maxShDegree` |
+| Read a scan file | `importSplats(name, bytes, options)` (`SplatImport.h`): .ply (3DGS), .splat, .spz (v2-v4), .aspl, .gltf/.glb (KHR_gaussian_splatting); axes converted to engine RUB, SH capped by `maxShDegree` |
 | Ship a scan | convert to `.aspl` (`SplatAspl.h`, CLI `tools/splat/splatconv.cpp`, MCP `splat_convert`): chunked draw order, quantized, zstd; 5-10x smaller than PLY |
 | Draw in your own renderer loop | `SplatRenderer` (`SplatRenderer.h`): `init(device)`, `upload(instance, cloud, false, &chunks)`, then `drawSplats(renderer3D, sr, instance, model)` (`SplatRenderer3D.h`) after `beginScene`, before `render` |
 | ECS component in code | `SplatScene` (`SplatComponents.h`, schema `aiverse.splat.scene` v1, integers: mm, milli-degrees, permille) + `splatSceneLocal(s)` for the local transform |
@@ -29,7 +29,9 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `a
 2. Keep scans relative to the game content; absolute paths and `..` are refused at map load and in MCP.
 3. Prefer `.aspl` in shipped games: it loads without a sort and carries the chunk table for culling and LOD.
    `lodBias` 0 draws every splat; higher drops low-importance splats of far chunks first.
-4. Mesh `.ply` files belong to the model importer (`ModelPly.cpp`); `detectSplatFormat` tells them apart.
+4. For glTF, export a static KHR_gaussian_splatting scene (POINTS, ellipse). Bundle external buffers
+   under the scan directory or embed them. Check warnings with `splat_info` and convert to .aspl before shipping.
+   Ordinary glTF models stay with the model importer. Mesh `.ply` files belong to the model importer (`ModelPly.cpp`); `detectSplatFormat` tells them apart.
 5. A new splat algorithm needs a GPU twin (Vulkan/GLES/Metal from one body) checked against the CPU reference by
    a stated tolerance; load-time code is exempt with a `GPU-TWIN: exempt` comment and a catalog row.
 

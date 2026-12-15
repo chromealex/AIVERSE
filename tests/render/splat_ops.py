@@ -102,6 +102,31 @@ with tempfile.TemporaryDirectory() as tmp:
         check(c1.get("Other") == {"a": 1} and c1.get("SplatScene", {}).get("lodBias") == 0 and
               c1.get("SplatScene", {}).get("path") == "scans/garden.aspl", f"existing {c1}")
 
+    # A glTF sidecar scan and ordinary mesh share a folder. The first extension appears after
+    # a >4K metadata block to exercise the scan list's bounded-memory probe.
+    scan = project / "scans"
+    (scan / "mesh.gltf").write_text('{"asset":{"version":"2.0"},"meshes":[]}')
+    binary = struct.pack("<14f", 1, 2, 3, 0, 0, 0, 1, .2, .3, .4, .9, .1, .2, .3)
+    (scan / "room data.bin").write_bytes(binary)
+    ext = "KHR_gaussian_splatting"
+    attrs = {"POSITION": 0, ext+":ROTATION": 1, ext+":SCALE": 2, ext+":OPACITY": 3, ext+":SH_DEGREE_0_COEF_0": 4}
+    source = {"asset": {"version": "2.0", "generator": "a" * 5100}, "extensionsUsed": [ext],
+              "buffers": [{"uri": "room%20data.bin", "byteLength": len(binary)}],
+              "bufferViews": [{"buffer": 0, "byteLength": len(binary), "byteStride": len(binary)}],
+              "accessors": [{"type": shape, "componentType": 5126, "count": 1, "bufferView": 0, "byteOffset": off}
+                            for shape, off in zip(["VEC3", "VEC4", "VEC3", "SCALAR", "VEC3"], [0, 12, 28, 40, 44])],
+              "meshes": [{"primitives": [{"mode": 0, "attributes": attrs, "extensions":
+                          {ext: {"kernel": "ellipse", "colorSpace": "lin_rec709_display"}}}]}]}
+    (scan / "room.gltf").write_text(json.dumps(source))
+    args = {"path": "scans/room.gltf"}
+    listed, scan_info, converted, stored = workspace_stdio.run(mcp, project, [
+        ("splat_list", {}), ("splat_info", args), ("splat_convert", {**args, "out": "scans/room.aspl"}),
+        ("splat_info", {"path": "scans/room.aspl"})])
+    gltfs = [s["path"] for s in listed.get("scans", []) if s["format"] == "gltf"]
+    check(gltfs == ["scans/room.gltf"], f"glTF discovery {gltfs}")
+    check(scan_info.get("bounds", {}).get("min") == [1, 2, 3], f"glTF sidecar {scan_info}")
+    check(converted.get("splats") == stored.get("splats") == 1, f"glTF conversion {converted} {stored}")
+
 if fails:
     for f in fails:
         print("FAIL", f)

@@ -1,4 +1,4 @@
-// splatconv: converts a Gaussian splat scan (.ply, .splat, .spz, .aspl) into the engine's .aspl format
+// splatconv: converts a Gaussian splat scan (.ply, .splat, .spz, .aspl, glTF/GLB) into the engine's .aspl format
 // (engine axes, chunk draw order, quantised, zstd), see docs/splats.md.
 //
 //   splatconv <scan> [out.aspl] [--no-compress] [--max-sh N] [--json]
@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <filesystem>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -18,7 +19,7 @@ using namespace aiverse::render::splat;
 
 namespace {
 int usage() {
-    std::fprintf(stderr, "usage: splatconv <scan.ply|.splat|.spz|.aspl> [out.aspl] [--no-compress] [--max-sh N] [--json]\n");
+    std::fprintf(stderr, "usage: splatconv <scan.ply|.splat|.spz|.aspl|.gltf|.glb> [out.aspl] [--no-compress] [--max-sh N] [--json]\n");
     return 2;
 }
 std::string jsonEscape(const std::string& s) {
@@ -56,6 +57,12 @@ int main(int argc, char** argv) {
     const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     SplatImportOptions options;
     options.maxShDegree = maxSh;
+    options.readBuffer = [&](const std::string& rel, std::string& data) {
+        std::ifstream sidecar(std::filesystem::path(in).parent_path() / rel, std::ios::binary);
+        if (!sidecar) return false;
+        data.assign(std::istreambuf_iterator<char>(sidecar), {});
+        return !sidecar.bad();
+    };
     const SplatImportResult r = importSplats(in, bytes, options);
     if (!r.ok) { std::fprintf(stderr, "splatconv: %s\n", r.error.c_str()); return 1; }
     std::vector<uint8_t> aspl;
