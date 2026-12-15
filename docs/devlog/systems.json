@@ -5725,6 +5725,38 @@
       ],
       "roadmap": [
         {
+          "id": "pulse",
+          "status": "in-progress",
+          "title": "PULSE 5.0.0. Поиск просадок в игре",
+          "titleEn": "PULSE 5.0.0 game performance diagnostics",
+          "text": "Запись вокруг медленного кадра, разбивка по месту, направлению камеры и событиям. Сравнение двух записей.",
+          "textEn": "Capture around a slow frame, group by place, camera direction and events, and compare two traces."
+        },
+        {
+          "id": "pulse-investigation",
+          "status": "planned",
+          "title": "PULSE. Проверка причин",
+          "titleEn": "PULSE investigation",
+          "text": "Повтор сценария и контрольные эксперименты с проверкой качества.",
+          "textEn": "Reproduce scenarios and run controlled experiments with quality checks."
+        },
+        {
+          "id": "pulse-studio",
+          "status": "planned",
+          "title": "PULSE в Studio",
+          "titleEn": "PULSE in Studio",
+          "text": "Карта покрытия, временная шкала и автоматический обход карты.",
+          "textEn": "Coverage, timeline and automated map traversal."
+        },
+        {
+          "id": "pulse-devices",
+          "status": "planned",
+          "title": "PULSE. Длительные тесты и устройства",
+          "titleEn": "PULSE device and endurance tests",
+          "text": "Расход памяти, профилирование устройств и поиск регрессий в CI.",
+          "textEn": "Memory tracking, device profiling and regression isolation in CI."
+        },
+        {
           "id": "native-simulation-checks",
           "status": "done",
           "title": "Диагностика C++-модулей перед проверкой симуляции",
