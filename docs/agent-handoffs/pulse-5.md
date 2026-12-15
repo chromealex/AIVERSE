@@ -169,3 +169,12 @@ for trusted test builds. Count accepted gameplay intervals only and let the matc
 Reuse the native recorder and exclusive publisher. No URL switch, user input, upload or
 persistent project change. Verify the emitted file in a real browser and exercise the
 native recorder limits. The physical-device matrix remains separate from emulator checks.
+
+### Browser completion
+
+Plan 338735316bbbb501f3e47392306e80c82733d2a5 updates the recovery item, feed and manifest.
+50ced52f2767c00dc2f73ccd32abedb109637d08 adds the explicit gameplay limit to apps/client/ClientPulse.h and the Emscripten
+after-frame publisher in apps/client/GameClient.cpp. tests/pulse/client.cpp checks startup,
+interleaved menu intervals, exclusive publication and invalid settings. The standalone
+C++20 client test passed locally with -Wall -Wextra -Werror. Android and all three existing
+portable jobs passed in 49560615119 before the new assertion. Next run the game in Chromium.
