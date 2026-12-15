@@ -118,15 +118,25 @@ embedded UI: 0 failures
 - The notices script itself only runs on POSIX (`os.uname`, `/` paths). Its inventory check was replayed on Windows with the same logic: 49 entries, 0 failures.
 - `aiverse_ui_viewport_tests` logs one RmlUi debug assert: "RenderInterface is being destroyed, but it is still actively referenced". It comes from the multi-layer part of the test: a further layer's renderer is destroyed after `RemoveContext` while RmlUi still holds its render manager. The assert, `HasRenderManager` and `UiLayer::shutdown` are unchanged from 6.1, so this is believed to be pre-existing. A 6.1 build was not run to confirm it.
 
-## Not run or pending
+## Linux, MinGW and web CI (fork, with the then-open build fixes for main merged in)
 
-- Linux clang ASan+UBSan (`ctest -R "ui|rml"`), MinGW, and the web smoke test: pending, the reviewer runs them.
+- Linux clang with AddressSanitizer + UndefinedBehaviorSanitizer, full build, `ctest -R "(ui|rml|notices)"`: 31 of 31 pass
+  (including `aiverse_ui_viewport_tests`, `ui_sprites`, `ui_sprites_mcp`, `ui_constructor_review`), no sanitizer report.
+- Linux gcc, full build with `-Werror`, same ctest selection: 31 of 31 pass.
+- Windows MinGW (cross, Wine): full build passes; `aiverse_tests` under Wine: 279958 checks, 0 failed.
+- Web (Emscripten): build and web smoke test in Chromium pass. Size against the same CI build of main 4dda601c6e:
+  `index.wasm` 15 324 057 -> 15 374 973 bytes (+50 916, +0.33 %; gzip -9 +18 097, +0.30 %); `index.data` and `index.js`
+  unchanged. The growth is RmlUi's own new code (RCSS variables in `ElementStyle`, colour functions, touch handling in
+  `Context`, the box-shadow cache): reachable, so LTO keeps it.
+
+## Not run
+
+- `tests/notices/notices_test.py` on Linux: it runs in the upstream `ci.yml`, not in the fork's verify run.
 - macOS, iOS, Android: not run.
 - Not compiled locally: `aiverse_editor` (`GameHud.cpp`), the library showcase, studio-native, `demos/xr-room`, `aiverse_app_rml_compile`. `AIVERSE_BUILD_EDITOR` and `AIVERSE_BUILD_LIBRARY_SHOWCASE` are off by default, so CI may not compile those two either. All `Rml::` names those files use exist in the 6.3 headers; member calls were not checked.
 - The `@font-face` overload compiles but no test uses it. The Lua empty-value change (local change 4) has no test, as before.
-- Engine code includes the RmlUi headers without `SYSTEM`, so new header warnings under `-Werror` are ruled out only for MSVC.
 - 6.3's layout changes (scroll container area, dp-scaled form controls) were not checked visually in the main menu, lobby or modals.
 
 ## Next step
 
-Run the pending CI, look at the main menu, lobby and modals on a touch device, then open the PR.
+Review; squash into main. A look at the main menu, lobby and modals on a touch device is still open.

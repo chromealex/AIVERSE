@@ -81,7 +81,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC built and tested locally. Linux clang ASan+UBSan, MinGW and the web smoke test are pending; macOS, iOS and Android not run. See the handoff.",
+      "note": "Windows MSVC built and tested locally. Linux CI: clang ASan+UBSan and gcc -Werror full builds, UI/RmlUi ctest 31 of 31 each; MinGW full build and aiverse_tests under Wine pass; web build and smoke pass (wasm +0.33 %). macOS, iOS and Android not run. See the handoff.",
       "evidence": [
         "docs/agent-handoffs/rmlui-6-3-initial.md"
       ]
@@ -112,7 +112,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Branch commits, changed paths, test runs and pending checks are recorded.",
+      "note": "Branch commits, changed paths, test runs and open checks are recorded.",
       "evidence": [
         "docs/agent-handoffs/rmlui-6-3-initial.md"
       ]
