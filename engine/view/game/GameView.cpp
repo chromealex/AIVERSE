@@ -40,6 +40,9 @@
 
 namespace aiverse::game {
 // Accessors of the parts held through Indirect<T> (GameView.h forward-declares their types).
+void GameView::setAdaptiveStrataTriangleBudget(uint64_t triangles) {
+    geometryScene_->setAdaptiveStrataTriangleBudget(triangles);
+}
 void GameView::setGpuDeviceLease(render::RenderDeviceLifetime::Lease lease) {
     gpuDeviceLease_=std::move(lease);
     terrain_->setGpuDeviceLease(gpuDeviceLease_);
@@ -2299,7 +2302,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                 std::snprintf(line,sizeof line,
                     "[strata] enabled=%d instances=%zu staged=%u portableSources=%u autoStrata=%u autoLod=%u failures=%u "
                     "draws/frame=%.2f clusters/frame=%.1f fallbacks/frame=%.2f cameraModelTris/frame=%.0f shadowModelTris/frame=%.0f drawCalls/frame=%.1f "
-                    "cooked=%u cookStale=%u cookWritten=%u stageMs=%.0f cookReadMs=%.0f buildMs=%.0f strataTris/frame=%.0f frameMs=%.2f fps=%.1f errorScale=%.2f rssMB=%.0f strataCpuMB=%.0f selectionGpuMB=%.1f",
+                    "cooked=%u cookStale=%u cookWritten=%u stageMs=%.0f cookReadMs=%.0f buildMs=%.0f strataTris/frame=%.0f triangleTarget=%llu frameMs=%.2f fps=%.1f errorScale=%.2f rssMB=%.0f strataCpuMB=%.0f selectionGpuMB=%.1f",
                     int(geometryScene_->strataPortableRenderingEnabled()),geometryScene_->instanceCount(),
                     unsigned(g.strataSources),unsigned(g.strataPortableSources),unsigned(g.strataAutoStrataSources),
                     unsigned(g.strataAutoLodSources),unsigned(g.strataFailures),
@@ -2307,7 +2310,8 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                     double(g.strataPortableFallbacks-stats.lastFallbacks)/samples,stats.tris/samples,stats.shadowTris/samples,stats.calls/samples,
                     unsigned(g.strataCookedSources),unsigned(g.strataCookStaleSources),unsigned(g.strataCookWrittenSources),
                     double(g.strataStageMs),double(g.strataCookedLoadMs),double(g.strataBuildMs),
-                    double(g.strataPortableTriangles-stats.lastTris)/samples,frameMs,frameMs>0?1000.0/frameMs:0.0,double(g.strataErrorScale),processResidentMB(),
+                    double(g.strataPortableTriangles-stats.lastTris)/samples,
+                    static_cast<unsigned long long>(geometryScene_->strataTriangleBudget()),frameMs,frameMs>0?1000.0/frameMs:0.0,double(g.strataErrorScale),processResidentMB(),
                     double(g.strataIndexBytes-std::min(g.strataIndexBytes,g.strataArchivedCpuIndexBytesFreed)+g.strataCompressedCpuIndexBytes+g.strataNodes*52ull+g.strataMeshlets*20ull)/1048576.0,double(g.strataSelectionGpuBytes)/1048576.0);
 #if defined(__ANDROID__)
                 __android_log_print(ANDROID_LOG_INFO,"AIVERSE","%s",line);

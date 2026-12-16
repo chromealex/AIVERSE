@@ -177,7 +177,7 @@ def strata_metrics(lines):
             continue
         row = dict(re.findall(
             r"\b(enabled|instances|staged|portableSources|autoStrata|autoLod|failures|"
-            r"strataTris/frame|errorScale|cooked|cookStale|"
+            r"strataTris/frame|triangleTarget|errorScale|cooked|cookStale|"
             r"cameraModelTris/frame|shadowModelTris/frame|drawCalls/frame|draws/frame|fallbacks/frame)"
             r"=([0-9]{1,10}(?:\.[0-9]{1,2})?)(?=\s|$)", line))
         if {"enabled", "instances", "strataTris/frame"} <= row.keys():
@@ -226,7 +226,10 @@ def verified_geometry(stats):
 
 
 def sample(scene, api, strata_log=False, triangle_budget=None, candidate=False, diagnostic=None,
-           recooked=False):
+           recooked=False, extended=False):
+    if extended and (not recooked or strata_log or diagnostic or triangle_budget is not None):
+        raise ProbeError("extended run requires the default recooked scene")
+    required_windows = 18 if extended else 7
     if recooked and (candidate or scene not in RECOOKED):
         raise ProbeError("invalid recooked candidate")
     if (strata_log and scene == "skirmish") or (diagnostic is not None and
@@ -247,7 +250,7 @@ def sample(scene, api, strata_log=False, triangle_budget=None, candidate=False, 
         raise ProbeError("unexpected launcher")
     gfx = "gl" if api == "gles" else "vulkan"
     values = ["--map 0 --spectate --gfx " + gfx, "AIVERSE_PERF_LOG=5",
-              "AIVERSE_EXIT_AFTER_FRAMES=1900", "AIVERSE_SEED=3", "AIVERSE_GFX=" + gfx]
+              "AIVERSE_EXIT_AFTER_FRAMES=" + ("10000" if extended else "1900"), "AIVERSE_SEED=3", "AIVERSE_GFX=" + gfx]
     if scene != "skirmish":
         values += ["AIVERSE_STRATA=on"]
         if diagnostic:
@@ -278,22 +281,24 @@ def sample(scene, api, strata_log=False, triangle_budget=None, candidate=False, 
                 raise ProbeError("test process did not start")
             # No device-wide dumps. Restrict on-device to this PID, launch,
             # tag and numeric diagnostic lines. No files or screen capture.
-            extra = "|\\[strata\\] enabled=|\\[quality\\] (down|up): shadows " if strata_log else ""
+            extra = "|\\[strata\\] enabled=" if strata_log else ""
+            if strata_log or extended:
+                extra += "|\\[quality\\] (down|up): shadows "
             command = ("logcat -b main -d -v epoch -T " + stamp + ".000 --pid=" + process +
                        " -s AIVERSE:I | grep -E '\\[perf\\] (window|summary)|\\[loading\\] first map frame|\\[gfx\\] screen " + extra + "'")
             while time.monotonic() - started < 190:
                 time.sleep(2)
                 lines = condition(command).splitlines()
-                # Older APKs can continue running after seven full windows.
+                # Wait past the first possible quality recovery on extended runs.
                 count = sum("[perf] window" in line for line in lines)
-                if ((count >= 7 and (not strata_log or complete_trace(lines))) or
+                if ((count >= required_windows and (not strata_log or complete_trace(lines))) or
                         any("[perf] summary" in line for line in lines)):
                     break
                 if not count and time.monotonic() - started > 35:
                     raise ProbeError("no PerfLog window in 35 seconds")
                 if pid(package) != process:
                     lines = condition(command).splitlines()
-                    if (sum("[perf] window" in line for line in lines) < 7 and
+                    if (sum("[perf] window" in line for line in lines) < required_windows and
                             not any("[perf] summary" in line for line in lines)):
                         raise ProbeError("missing PerfLog summary")
                     break
@@ -306,8 +311,13 @@ def sample(scene, api, strata_log=False, triangle_budget=None, candidate=False, 
                           strata_requested=scene != "skirmish", strata_log=strata_log,
                           triangle_budget=triangle_budget, diagnostic=diagnostic,
                           comparison_only=bool(diagnostic or strata_log or triangle_budget is not None))
-            if strata_log:
+            if extended:
+                result["extended"] = True
+                if len(steady) < required_windows - 2:
+                    result["fps30"] = "insufficient"
+            if strata_log or extended:
                 result["quality_steps"] = quality_steps(lines)
+            if strata_log:
                 stats = result["strata"] = strata_metrics(lines)
                 if not verified_geometry(stats):
                     result["fps30"] = "unverified_strata"
@@ -331,11 +341,16 @@ def main():
     build = parser.add_mutually_exclusive_group()
     build.add_argument("--candidate", action="store_true", help="select the isolated original-content package")
     build.add_argument("--recooked", action="store_true", help="select the isolated recooked sphere package")
+    parser.add_argument("--extended", action="store_true",
+                        help="observe 18 five-second windows on the unmodified recooked run")
     parser.add_argument("--require-results-step", action="store_true",
                         help="also require a measured quality step on the recooked results screen")
     parser.add_argument("--diagnostic", choices=DIAGNOSTICS,
                         help="triage only, excluded from the full scene acceptance")
     args = parser.parse_args()
+    if args.extended and (not args.recooked or args.strata_log or args.diagnostic or
+                          args.require_results_step or args.triangle_budget is not None):
+        parser.error("--extended needs --recooked without diagnostics or quality overrides")
     if args.require_results_step:
         if not args.recooked or args.diagnostic or args.triangle_budget is not None:
             parser.error("--require-results-step needs --recooked without quality overrides")
@@ -361,7 +376,7 @@ def main():
             result = dict(score(steady), api=args.api, source="baseline")
         else:
             result = sample(args.scene, args.api, args.strata_log, args.triangle_budget, args.candidate,
-                            args.diagnostic, args.recooked)
+                            args.diagnostic, args.recooked, args.extended)
     except (ProbeError, KeyboardInterrupt) as exc:
         print(json.dumps({"fps30": "error", "reason": str(exc) or "interrupted"}))
         return 2

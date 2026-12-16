@@ -54,6 +54,7 @@
 #include <vector>
 
 #include "engine/render/TextureCache.h"
+#include "engine/render/StrataTriangleBudget.h"
 #include "engine/render/GlobalGeometryPool.h"
 #include "ClientSplash.h"
 #include "ClientPulse.h"
@@ -1892,6 +1893,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             static bool shadowsSet = false;
             if (!shadowsSet && !geometryShadows) { r3d_->setShadowQuality(render::ShadowQuality::Off); shadowsSet = true; }
         }
+        if (!presentationOnly && (screen_ == Screen::Playing || screen_ == Screen::Over))
+            view_->setAdaptiveStrataTriangleBudget(render::strata::adaptiveTriangleTarget(
+                quality_, int(renderW), int(renderH)));
         r3d_->beginScene(renderCam,renderW,renderH);
 #if defined(AIVERSE_AR_PROBE)
         try { clientArProbeDraw(dev, *r3d_); } catch (...) {}   // AR device check: camera picture behind the scene
