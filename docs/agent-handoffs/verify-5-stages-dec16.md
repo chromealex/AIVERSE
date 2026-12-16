@@ -366,3 +366,25 @@ and online JSON with non-ASCII text, release the SQLite handles before
 fixture cleanup, provide software OpenGL for two real game launches and
 keep the recording deadline inside the existing CTest limit. No media
 from a camera. Recheck all four on Mac and rerun the Windows job in CI.
+
+Planning commit 2bdf3cd96eb956911c02bcdccf10293c7a2182d8, implementation
+and test revision 7322652fd88c7c5cbee41d20d7f98b72326d92b3.
+
+- `tests/online/online_backend_test.py` closes the SQLite handles on every
+  exit before temporary directory cleanup. `tests/online_mcp.py` reads
+  game.json once with the project's UTF-8 encoding.
+- `tools/speech/bake_lines.py`, `tests/speech/fake_tts_provider.py` and
+  `tests/speech/speech_mcp.py` use explicit UTF-8 for provider text, the
+  JSON response and the Cyrillic fixture.
+- `tools/mcp/workspace_stdio.py` reads UTF-8. `tests/video/video_clip_ops.py`
+  gives the two Windows launches 540 s inside CTest's 600 s limit. Other
+  runs retain the 60 s deadline. No assertions removed.
+- `.github/workflows/ci.yml` supplies app-local Mesa for the Windows test
+  step. A missing GL 3.3 context would bring up a blocking dialog. The
+  old log confirms a 60 s timeout, not which code path blocked. Verified
+  the pinned archive digest and inspected imports of the two x64 DLLs.
+  No system deployment and no library added to game packaging.
+- Mac CTest with PYTHONIOENCODING=cp1252:strict, 4/4 passed in 50.36 s
+  (`docs/evidence/combined-5-win-fixtures.json`). 45 clip pictures,
+  replay 31 pictures and 1.033 s. This exercises the subprocess encoding,
+  not Windows filesystem semantics. Next run the MSVC CI job and Mac quick.
