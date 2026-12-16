@@ -517,6 +517,10 @@
    "area": "apps/client",
    "summary": ""
   },
+  "AIVERSE_LIQUA_MESH": {
+   "area": "engine/view",
+   "summary": ""
+  },
   "AIVERSE_LIVEPATCH_MODULES": {
    "area": "apps/client",
    "summary": ""
@@ -684,6 +688,14 @@
   "AIVERSE_MARKUP_E2E_ROLLBACK": {
    "area": "apps/client",
    "summary": "optional: check the exact rollback instead"
+  },
+  "AIVERSE_MARKUP_HOST_FIXTURE": {
+   "area": "apps/client",
+   "summary": ""
+  },
+  "AIVERSE_MARKUP_TRACE_FIXTURE": {
+   "area": "apps/client",
+   "summary": ""
   },
   "AIVERSE_MATERIALS": {
    "area": "engine/render",
@@ -1426,14 +1438,6 @@
    "summary": ""
   },
   "AIVERSE_VK_CACHE_DIR": {
-   "area": "engine/gfx",
-   "summary": ""
-  },
-  "AIVERSE_VK_DEPS": {
-   "area": "engine/gfx",
-   "summary": ""
-  },
-  "AIVERSE_VK_DEPTH_STORE": {
    "area": "engine/gfx",
    "summary": ""
   },
