@@ -103,5 +103,10 @@ are preserved.
 
 Steps edit files as text, so comments and formatting stay. Build outputs (`Builds/`, `build/`), hidden folders and
 `node_modules` are never touched. A conflict (for example both `"royale"` and `"lastStanding"` in one map) is
-reported as an error and nothing is written. The report also lists notices: 4.x saves and replays do not load in
-5.0. Later 5.0 stages add their own steps here (renamed rules and input contexts) as they remove the old names.
+reported as an error and nothing is written. Saves and replays from 4.x cannot be opened in 5.0.
+
+Studio previews, the CLI and MCP list files that use retired E4.2 gameplay hooks.
+The scan covers native `kHook*` and `kNativeHook*` identifiers and Lua twin hook definitions.
+See the [full list](breaking-changes-5.0.md) and [component and event replacements](native-modules.md#gameplay-data-50-replaces-the-gameplay-hooks).
+The migration leaves source files unchanged. Port them manually and rerun the preview.
+The notice remains visible on format 5 projects until the old hooks are removed.

@@ -465,13 +465,42 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
     std::map<fs::path, std::string> edits;
     std::map<fs::path, std::string> originals;
     bool topDownSeen = false;
+    // E4.2 (docs/native-modules.md "Gameplay data"): native hooks and Lua twin hook functions are retired; they need
+    // a hand port to components, so the migration only names the files.
+    std::vector<std::string> retiredHookFiles;
+    static const char* const kRetiredNative[] = {"kHookSpeed", "kHookSend", "kHookDamage", "kHookDeath", "kHookAssault",
+                                                 "kHookDefeat", "kNativeHookGarrison", "kNativeHookUpgrade"};
+    static const char* const kRetiredLua[] = {"unit_speed", "allow_send", "damage", "unit_died", "assault", "allow_defeat",
+                                              "garrison_growth", "upgrade_order"};
 
     for (const fs::path& p : projectFiles(root, rep)) {
         const bool json = hasExt(p, ".json");
-        if (!json && p.filename() != "CMakeLists.txt" && !hasExt(p, ".cmake")) continue;
+        const bool lua = hasExt(p, ".lua");
+        const bool source = lua || hasExt(p, ".cpp") || hasExt(p, ".h") || hasExt(p, ".hpp") || hasExt(p, ".cc");
+        if (!source && !json && p.filename() != "CMakeLists.txt" && !hasExt(p, ".cmake")) continue;
         std::string text;
         if (!readText(p, text)) {
             rep.errors.push_back("Cannot read " + rel(root, p));
+            continue;
+        }
+        if (source) {
+            bool hit = false;
+            if (lua) {
+                for (const char* f : kRetiredLua) {
+                    const std::string fn = std::string("function ") + f;
+                    for (size_t at = text.find(fn); at != std::string::npos && !hit; at = text.find(fn, at + 1)) {
+                        const size_t end = at + fn.size();
+                        hit = end < text.size() && (text[end] == '(' || text[end] == ' ');
+                    }
+                    if (hit) break;
+                }
+            } else {
+                for (const char* h : kRetiredNative) {
+                    std::string probe = text;
+                    if (replaceIdentifier(probe, h, h)) { hit = true; break; }
+                }
+            }
+            if (hit) retiredHookFiles.push_back(rel(root, p));
             continue;
         }
         if (json && *p.lexically_relative(root).begin() == "input") {
@@ -546,6 +575,15 @@ static MigrationReport runMigration(const fs::path& in, bool dryRun, const std::
         if (topDownSeen)
             rep.notices.push_back("rules \"topDown\" keeps its name in this build; a later 5.0 step renames it and "
                                   "`aiversebuild --migrate` will then rename it in the project too");
+    }
+
+    if (!retiredHookFiles.empty()) {
+        std::string list;
+        for (const auto& f : retiredHookFiles) list += (list.empty() ? "" : ", ") + f;
+        rep.notices.push_back("retired gameplay hooks (native kHook* / Lua twin hook functions) in " + list +
+                              ": write the components SpeedModifier, SendGate, DamageTaken, DefeatGuard, GarrisonGrowthMod, "
+                              "UpgradeModifier and read kEvDied / kEvRemoved / kEvAssault instead (docs/native-modules.md, "
+                              "\"Gameplay data\"); this is a hand port");
     }
 
     if (!rep.errors.empty() || (dryRun && !review)) return rep;

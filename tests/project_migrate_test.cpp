@@ -63,7 +63,12 @@ int main() {
     put(root / "maps/plain.json", R"({"size": [8, 8], "note": "royale"})");
     put(root / "rules.json", R"({"topDown": {"respawn": 3}})");
     put(root / "native/CMakeLists.txt", "aiverse_native_module(m SOURCES m.cpp LINK aiverse_fps)\n");
+    put(root / "native/m.cpp", "uint32_t hooks() const override { return kHookSpeed | kHookDeath; }\n");
+    put(root / "scripts/twin.lua", "function unit_speed (u, s) return s end\nfunction unit_speeds() end\n");
+    put(root / "scripts/clean.lua", "function unit_speeds() end -- not a retired hook\n");
     put(root / "Builds/web/maps/arena.json", R"({"royale": {}})");   // build output: never touched
+    const std::string nativeBefore = slurp(root / "native/m.cpp");
+    const std::string luaBefore = slurp(root / "scripts/twin.lua");
     const std::string arenaBefore = slurp(root / "maps/arena.json");
     const std::string plainBefore = slurp(root / "maps/plain.json");
 
@@ -78,7 +83,9 @@ int main() {
         sawProject |= c.step == "project-file" && c.file == "Old Game.aiverse";
     }
     CHECK(sawMap && sawCmake && sawProject);
-    CHECK(dry.notices.size() == 2);   // 4.x saves; rules topDown
+    CHECK(dry.notices.size() == 3);   // 4.x saves; rules topDown; retired hooks
+    CHECK(dry.notices[2].find("native/m.cpp, scripts/twin.lua") != std::string::npos &&
+          dry.notices[2].find("clean.lua") == std::string::npos);
     CHECK(slurp(root / "maps/arena.json") == arenaBefore && migrate::projectFormat(root) == 4);   // dry run wrote nothing
     const auto reviewed = migrate::reviewProject(root, "5.0.0");
     CHECK(reviewed.report.toJson().dump() == dry.toJson().dump());
@@ -107,7 +114,14 @@ int main() {
     CHECK(migrate::projectFormat(root) == 5);
 
     migrate::MigrationReport again = migrate::migrateProject(root, false, "5.0.0");
-    CHECK(again.errors.empty() && again.fromFormat == 5 && again.changes.empty() && again.notices.empty());
+    CHECK(again.errors.empty() && again.fromFormat == 5 && again.changes.empty() && again.notices.size() == 1);   // hooks stay until ported
+
+    CHECK(slurp(root / "native/m.cpp") == nativeBefore && slurp(root / "scripts/twin.lua") == luaBefore);
+    CHECK(done.notices == dry.notices && !again.notices.empty() && again.notices.front() == dry.notices.back());
+    put(root / "native/m.cpp", "uint32_t hooks() const override { return kNativeHookCommand | kHookScene; }\n");
+    put(root / "scripts/twin.lua", "function unit_speeds() end\n");
+    const auto ported = migrate::reviewProject(root, "5.0.0");
+    CHECK(ported.report.errors.empty() && ported.report.notices.empty() && ported.edits.empty());
 
     // ---- conflicts block every write; newer projects and non-projects are refused
     put(root / "maps/both.json", R"({"royale": {}, "lastStanding": {}})");
