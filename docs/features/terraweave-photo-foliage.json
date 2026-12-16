@@ -41,11 +41,13 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "In-memory and file APIs for the desktop tool. Native verification pending.",
+      "status": "pass",
+      "note": "Desktop C++ bake round-tripped through loadModel. The file adapter exported a real JPEG and refused an existing destination.",
       "evidence": [
         "tools/terrain/PhotoFoliage.h",
-        "tests/terraweave_photo_foliage.cpp"
+        "tests/terraweave_photo_foliage.cpp",
+        "docs/terrain/AGENT_HANDOFF.md",
+        "docs/evidence/terraweave-photo-foliage-b5dd669d6a.json"
       ]
     },
     "skill": {
@@ -93,14 +95,15 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "One-off host bake, bounded raster. Runtime cost and peak memory still to measure.",
+      "note": "One 3103 by 2903 JPEG produced a 6926596-byte pack model and 36/24/4 triangles. Peak memory, runtime frame cost and platform budgets pending.",
       "evidence": [
-        "docs/terrain/vegetation-authoring.md"
+        "docs/terrain/vegetation-authoring.md",
+        "docs/terrain/AGENT_HANDOFF.md"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Desktop host only so far. GPU and cross-platform validation pending.",
+      "note": "Mac arm64 Debug host passed. No runtime GPU, other desktop or mobile evidence.",
       "evidence": [
         "docs/terrain/vegetation-authoring.md"
       ]
@@ -113,10 +116,12 @@
       ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "CPU-only model round trip pending.",
+      "status": "pass",
+      "note": "The CPU fixture loads the GLB and WindRig sidecar without a window or graphics device.",
       "evidence": [
-        "tests/terraweave_photo_foliage.cpp"
+        "tests/terraweave_photo_foliage.cpp",
+        "docs/terrain/AGENT_HANDOFF.md",
+        "docs/evidence/terraweave-photo-foliage-b5dd669d6a.json"
       ]
     },
     "examples": {
@@ -127,17 +132,20 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Focused native test authored. Full release gate pending.",
+      "status": "pass",
+      "note": "Mac arm64 Debug CTest terraweave_photo_foliage passed 1/1. This report covers a direct build of the same test. Visual, Studio and full Mac checks remain open.",
       "evidence": [
-        "tests/terraweave_photo_foliage.cpp"
+        "tests/terraweave_photo_foliage.cpp",
+        "docs/terrain/AGENT_HANDOFF.md",
+        "docs/evidence/terraweave-photo-foliage-b5dd669d6a.json"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Planning recorded. Implementation evidence follows the code commit.",
+      "status": "pass",
+      "note": "The terrain handoff records planning and implementation SHAs, executed commands, outcomes, limitations and the next step.",
       "evidence": [
-        "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
+        "docs/agent-handoffs/terraweave-photo-foliage-initial.md",
+        "docs/terrain/AGENT_HANDOFF.md"
       ]
     },
     "documentation": {
@@ -163,5 +171,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/terraweave-photo-foliage-b5dd669d6a.json"
+  ]
 }

@@ -4518,3 +4518,58 @@ No API or save changes. Python 3.10 could not parse the site renderer. With Pyth
 0 errors. `python3 tools/agents/check_feature.py docs/features/terraweave-photo-foliage.json`
 reported 0 structural errors. CI and native tests NOT RUN for planning. Next add the local
 photo bake to the existing vegetation exporter and test glTF reload.
+
+## 2026-12-16 — offline photo prototype, 5.1.0 in progress
+
+Branch `feature/aiv510_photo_foliage`, code and verification SHA
+`b5dd669d6a7a7692ca131696d0f7486dcd3ed049` on top of planning handoff `bc396233cb`.
+
+- `tools/terrain/PhotoFoliage.{h,cpp}`, `tools/terrain/vegetation.cpp`, `CMakeLists.txt` and
+  `tests/terraweave_photo_foliage.cpp` add desktop target `aiverse_photo_foliage`, in-memory
+  `bakePhotoFoliage` and file adapter `exportPhotoFoliage`. The existing exporter accepts
+  `--photo IMAGE --out NEW_DIR [--height-cm 70] [--threshold 48]` as a separate input mode.
+  The output is one GLB with shared embedded textures and three authored tiers, its WindRig
+  sidecar and a catalog v1 plants array. No changes to earlier exports, project formats,
+  simulation or saves. The mask uses Modeling's existing classifier and connected components,
+  the geometry uses AtlasMesh. GPU-TWIN: exempt — bounded one-off authoring bake.
+- Updated `docs/terrain/vegetation-authoring.md`, `skills/world/aiverse-terra-vegetation/SKILL.md`,
+  `tools/skills/catalog.py`, `skills/catalog.json` and `docs/features/terraweave-photo-foliage.json`.
+- Mac arm64 Debug. The original build running during edits linked new CLI code with stale CMake
+  dependencies and failed on the missing export function. Direct AppleClang rebuild against
+  the built libraries passed the native fixture. The command-line smoke checks covered PNG alpha,
+  plain JPEG, repeatability, overwrite refusal, empty, corrupt and oversized images, invalid
+  options and limits. A 4096 × 1024 source produced a cropped 2025 × 500 texture.
+- Real input smoke test with [Amada44's flower photo](https://commons.wikimedia.org/wiki/File:Flower_on_white_Background.jpg)
+  ([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)), local test only.
+  `--photo photo-real-qa.jpg --out real-flower --height-cm 15` converted the 3103 × 2903
+  JPEG to a 6,926,596-byte GLB, 36/24/4 triangles. Independent GLB and PNG inspection
+  found two 1758 × 1758 images, a transparent corner, opaque centre and 53 visible pixels
+  on the bottom row. No photograph or derivative included in the repository.
+- Python 3.12 `tools/skills/catalog.py generate` and `check`, `tools/skills/audit.py --strict`,
+  `tests/skills/catalog_test.py`, `tools/agents/check_contracts.py`, `tools/layers/check_layers.py`
+  and `tools/agents/audit_compliance.py --base origin/main --allow-partial` passed. Live data
+  compared to origin/main after removing the new roadmap item was identical.
+- Build settings with `B="$BUILD_ROOT/aiv510_photo_foliage/mac"`, `TMPDIR="$B/tmp"`,
+  `CLANG_MODULE_CACHE_PATH="$B/modules"`, `CCACHE_DIR="$B/ccache"`, `PYTHONDONTWRITEBYTECODE=1`,
+  `AIVERSE_BACKGROUND=1`. The first Make invocation across CMake regeneration built the CLI
+  but had no rule for the newly added test. A fresh invocation used the regenerated targets.
+  CMake CLI produced byte-identical GLB, sidecar and catalog on the real JPEG.
+
+```sh
+cmake -S . -B "$B" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Debug -DAIVERSE_DEBUG_INFO=none \
+  -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_TOOLS=ON -DAIVERSE_BUILD_STUDIO_HTML5=OFF \
+  -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_FETCH_TEMPLATES=OFF -DAIVERSE_PORTABLE_PATHS=ON \
+  -DCMAKE_OSX_ARCHITECTURES=arm64
+cmake --build "$B" --target aiverse_terraweave_vegetation aiverse_terraweave_photo_foliage_test --parallel 10
+ctest --test-dir "$B" --output-on-failure -R '^terraweave_photo_foliage$' --no-tests=error
+```
+
+Both CMake targets built without warnings. CTest passed 1/1 in 0.27 s (0.40 s total).
+The clean-commit report `docs/evidence/terraweave-photo-foliage-b5dd669d6a.json` and matching
+log cover the direct AppleClang build of the same native test (`$B/tmp/test`).
+`tools/agents/check_feature.py docs/features/terraweave-photo-foliage.json --ready` correctly
+blocks release. This is a whole-silhouette card approximation with a luminance normal map
+and scalar backlighting. No per-part generation, complex matte correction or volumetric buds.
+Studio, MCP, scene renders, platform GPU checks, CI, full Mac quick suite and publication NOT RUN.
+Next expose the same bake through a project-contained native import with editable mask preview
+and an undoable palette insertion. Keep the 5.1.0 entry in progress.
