@@ -55,7 +55,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_CITY_SEATS` | apps/client | `apps/client/ClientCity.cpp` |  |
 | `AIVERSE_CITY_TICKET` | apps/client | `apps/client/ClientCity.cpp` |  |
 | `AIVERSE_CLIENT_PROFILE` | apps/client | `apps/client/GameClient.cpp` |  |
-| `AIVERSE_CLIP` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp` | Output path for a client video recording. |
+| `AIVERSE_CLIP` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp`, `engine/gfx/metal/GfxMetal.mm` | Output path for a client video recording. |
 | `AIVERSE_CLIP_FPS` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp` | Target recording frame rate, at least one frame per second. |
 | `AIVERSE_CLIP_QUIT` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp` | Exit the client after recording finishes. |
 | `AIVERSE_CLIP_REPLAY` | apps/client | `apps/client/ClientClip.cpp`, `apps/editor/core/VideoOps.cpp` | Keep the requested number of seconds of replay video for clip export. |
@@ -78,7 +78,7 @@ Studio option or a command-line switch over a new environment variable, and give
 | `AIVERSE_EDITOR_PROFILE` | apps/editor | `apps/editor/EditorProfile.h` |  |
 | `AIVERSE_EDITOR_SCENE_CACHE` | apps/editor | `apps/editor/Editor.cpp` |  |
 | `AIVERSE_ENGINE_DIR` | engine/platform | `engine/platform/EngineDir.h` |  |
-| `AIVERSE_EXIT_AFTER_FRAMES` | engine/platform | `apps/client/ClientClip.cpp`, `apps/client/ClientCutscene.cpp`, `apps/client/ClientVideo.cpp` (+10) |  |
+| `AIVERSE_EXIT_AFTER_FRAMES` | engine/platform | `apps/client/ClientClip.cpp`, `apps/client/ClientCutscene.cpp`, `apps/client/ClientVideo.cpp` (+11) |  |
 | `AIVERSE_EXPERIMENTAL_ICB_MIXED_PBR` | engine/render | `engine/render/Renderer3DModels.cpp` |  |
 | `AIVERSE_EXPERIMENTAL_ICB_MIXED_VT` | engine/render | `engine/render/Renderer3DModels.cpp` |  |
 | `AIVERSE_EXPERIMENTAL_ICB_PER_COMMAND_PBR` | engine/gfx | `engine/gfx/metal/GfxMetal.mm`, `engine/render/Renderer3DModels.cpp` |  |

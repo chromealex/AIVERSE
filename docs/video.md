@@ -154,8 +154,11 @@ picture from its middle and the client log. `clip_list` lists those clips, newes
 "Record a clip" (seconds, map) and selects the new clip in its file list. Tools set `AIVERSE_CLIP=<path>` (record from
 the first frame; with `AIVERSE_CLIP_WAIT_MATCH=1` from the first frame of a match), `AIVERSE_CLIP_SECONDS`,
 `AIVERSE_CLIP_FPS`, `AIVERSE_CLIP_QUIT=1` (quit once the clip is saved). In capture runs (`AIVERSE_EXIT_AFTER_FRAMES`) the clip
-runs on game time (1/60 s per frame) and encodes in the frame, so it is the same on every machine; those runs have
-no sound (`AIVERSE_AUDIO=off`).
+runs on game time (1/60 s per frame) and encodes in the frame. For an explicit offline clip or replay,
+Metal keeps drawables readable and waits for the submitted pixel copy before the next game step.
+The wait uses the backend timeout. Interactive recording and standalone screenshots stay asynchronous.
+Use `AIVERSE_AUDIO=off` for picture-only runs. Validate `video_clip_ops` with the game client next to
+MCP, both with the default drawable acquisition and with `AIVERSE_METAL_LATE_DRAWABLE=1`.
 
 **Native API.**
 
