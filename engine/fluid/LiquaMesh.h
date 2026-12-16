@@ -7,7 +7,6 @@
 #include <array>
 #include <cmath>
 #include <span>
-#include <utility>
 #include <vector>
 
 namespace aiverse::fluid {
@@ -62,7 +61,7 @@ inline constexpr uint32_t edgeOf(uint32_t a, uint32_t b) {
     return (a^b)==1 ? k/2 : (a^b)==2 ? 4+(k&1)+2*(k>>2) : 8+k;
 }
 using Case = std::array<uint32_t,11>;
-inline constexpr Case triangulate(uint32_t code) {
+inline Case triangulate(uint32_t code) {
     constexpr uint32_t faces[6][4] = {{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3},{0,2,3,1},{4,5,7,6}};
     auto inside = [code](uint32_t c) { return code & (1u<<c); };
     uint32_t next[12]{}, used = 0;
@@ -85,17 +84,6 @@ inline constexpr Case triangulate(uint32_t code) {
     }
     return row;
 }
-// Static topology is shared by the CPU and GPU. No third-party case data.
-// Give each row its own constexpr evaluation budget on MSVC.
-template<std::size_t I>
-inline constexpr Case caseRow = triangulate(static_cast<uint32_t>(I));
-
-template<std::size_t... I>
-constexpr auto makeCases(std::index_sequence<I...>) {
-    return std::array<Case,sizeof...(I)>{caseRow<I>...};
-}
-inline constexpr auto cases = makeCases(std::make_index_sequence<256>{});
-
 inline render::float3 world(const LiquaMeshGrid& g, uint32_t i) {
     return g.origin + render::float3{float(i%g.nx),float((i/g.nx)%g.ny),float(i/(g.nx*g.ny))}*g.step;
 }
@@ -116,7 +104,16 @@ inline LiquaMeshSample sample(render::float3 x, std::span<const LiquaMeshParticl
 }
 } // namespace mesh_detail
 
-inline constexpr const auto& liquaMeshCases() { return mesh_detail::cases; }
+// One immutable table for CPU extraction and GPU upload. Build it on first
+// use since MSVC can reject even a single row during constant evaluation.
+inline const auto& liquaMeshCases() {
+    static const std::array<mesh_detail::Case,256> cases = [] {
+        std::array<mesh_detail::Case,256> table{};
+        for (uint32_t i = 0; i < table.size(); ++i) table[i] = mesh_detail::triangulate(i);
+        return table;
+    }();
+    return cases;
+}
 
 struct LiquaMesh {
     std::vector<LiquaMeshVertex> vertices;
@@ -162,6 +159,7 @@ inline bool buildLiquaMesh(const LiquaMeshGrid& g, std::span<const LiquaMeshPart
     for (uint32_t i = 0; i < n; ++i) field[i] = sample(world(g,i), particles);
     out.vertices.assign(3*n, {});
     out.cells.assign(n, {});
+    const auto& cases = liquaMeshCases();
     const uint32_t stride[] = {1,g.nx,g.nx*g.ny};
     auto off = [&](uint32_t k) { return (k&1) + ((k>>1)&1)*g.nx + (k>>2)*g.nx*g.ny; };
     for (uint32_t i = 0; i < n; ++i) {
