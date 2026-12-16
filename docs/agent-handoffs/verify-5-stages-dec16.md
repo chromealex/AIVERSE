@@ -119,3 +119,21 @@ MSVC was building and both Apple jobs queued. Run 49677887728 on
 0eabb63f67 incorporates the fix and main 7e311614fe. See
 docs/agent-handoffs/pulse-5.md. Next repeat the complete Mac check
 after the external compiler load falls and inspect CI on the corrected code.
+
+## PULSE fix verification and skill audit failure
+
+The exact nav_sparse_hierarchy binary that previously timed out passed
+in 176.66 s after the concurrent suite exited, with 432 routes and the
+original 240 s limit. The subsequent complete build at
+904183760b1613f8a53b87749703cbe21366fa22 used the same sources as
+0eabb63f67. With four CTest workers nav_sparse_hierarchy passed in 148.44 s.
+docs/evidence/combined-5-synced-dec16.json records 989 passed, 7 skipped,
+1 failed in 1523.48 s. The only failure was the external SDK reference
+in the GENESIS skill from main. The code targets and PULSE recovery passed.
+
+GitHub run 49677887728 on 0eabb63f67: the same skill_audit error was
+the sole failure among 1000 tests per Linux job 153019134856 (arm64),
+153019134961 (x64 GCC) and 153019134967 (x64 clang). PULSE passed on all
+three. See docs/agent-handoffs/genesis-sdk-reference.md for correction
+c8bea7ab0be1a663d89c98cc36cf097a68b5ba08. Next retest the skill and full
+combined tree, including the A05s results screen update and ECS E4.0.
