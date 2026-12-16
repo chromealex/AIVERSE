@@ -41,3 +41,23 @@ The partial audit passed. The strict audit still has 210 inherited
 diagnostics and four diagnostics for publication, its dependent checks
 and the premature done state. Next, capture the client window, verify
 the devlog and run current CI and the combined Mac quick gate.
+
+### Client capture on Mac
+
+Commit 293be00adcae5f0a641006a195936660cc23134f adds the bilingual
+`docs/devlog/entries/2026-12-16-ui-howto-menu.json`, engine capture,
+feed and status records. Built aiverse_client in Release at
+4461d4808258f5fb70787ba8cc633ae8b7c40a3c. With AIVERSE_BACKGROUND=1,
+AIVERSE_EXIT_AFTER_FRAMES=900 and AIVERSE_SCREENSHOT set, the Mac Metal
+client used the mushrooms template and --lang ru --size 1280x800 --howto.
+The first 240-frame Russian capture still had the splash. Frame 900
+shows the entire help dialog above the dimmed menu. The PNG encoded
+by tools/visual/compare.py has identical RGB pixels to the client PPM.
+The separate English skirmish capture showed missing arrow glyphs and
+was not selected. No phone or paused match capture.
+
+Site check passed for 295 entries. Only this unmerged feature's new row
+is in progress. Published release history remains unchanged. Partial
+audit passed, strict audit reported 210 inherited and three publication
+diagnostics. Sync main, check site publication after integration and
+verify the complete combined Mac tree.
