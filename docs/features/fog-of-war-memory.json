@@ -204,7 +204,8 @@
         "docs/evidence/combined-5-capture-dec16.json",
         "docs/evidence/combined-5-windows-dec16.json",
         "docs/evidence/combined-5-f21-retest.json",
-        "docs/evidence/combined-5-clock-view.json"
+        "docs/evidence/combined-5-clock-view.json",
+        "docs/evidence/combined-5-sync-view.json"
       ]
     },
     "handoff": {
@@ -250,6 +251,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-clock-view.json"
+    "docs/evidence/combined-5-sync-view.json"
   ]
 }

@@ -164,7 +164,8 @@
         "docs/evidence/combined-5-browser-verified.json",
         "docs/evidence/combined-5-capture-dec16.json",
         "docs/evidence/combined-5-clock-platforms.json",
-        "docs/evidence/combined-5-clock-view.json"
+        "docs/evidence/combined-5-clock-view.json",
+        "docs/evidence/combined-5-sync-view.json"
       ]
     },
     "handoff": {
@@ -199,6 +200,6 @@
   },
   "test_reports": [
     "docs/evidence/combined-5-clock-platforms.json",
-    "docs/evidence/combined-5-clock-view.json"
+    "docs/evidence/combined-5-sync-view.json"
   ]
 }

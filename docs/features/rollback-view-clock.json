@@ -124,7 +124,8 @@
         "docs/evidence/combined-5-clock-view.json",
         "docs/evidence/combined-5-clock-host.json",
         "docs/evidence/combined-5-627-f22.json",
-        "docs/evidence/combined-5-627-network.json"
+        "docs/evidence/combined-5-627-network.json",
+        "docs/evidence/combined-5-sync-view.json"
       ]
     },
     "handoff": {
@@ -155,6 +156,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/combined-5-627-network.json"
+    "docs/evidence/combined-5-627-network.json",
+    "docs/evidence/combined-5-sync-view.json"
   ]
 }

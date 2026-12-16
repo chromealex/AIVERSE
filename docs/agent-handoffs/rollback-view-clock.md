@@ -105,3 +105,10 @@ passed all 129 checks including input arriving late, half rate, pause and
 backlog. Both modes in ecs_cow_rollback_session_test passed too. See
 docs/evidence/combined-5-627-network.json and its .log.txt. The earlier
 Lua and hosted view results cover their original commits only.
+
+## Rebuilt view tests after the shared clock change
+
+At 31216e4135fbb57646d7114e37e3ce5f11493f81, all six rebuilt view, selection,
+memory and geometry cases passed again, 91 checks. The new Lua case
+contributed 17. See docs/evidence/combined-5-sync-view.json and .log.txt.
+The linked client after the sync is a separate check.
