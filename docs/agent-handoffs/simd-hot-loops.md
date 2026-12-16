@@ -207,3 +207,7 @@ The stage 3 sphere grid header in e281cf2f4e3e3b281e896bc5e2e91577bd3e31bd repea
 Sync a5a1429e211c75e7d6ca0f8b6a0b0169f1129786 retains the upstream sphere kernel, its tests and benchmark records.
 
 a6dd468d42e10a1258eb31acf494a90c610bddd8 fixed the sphere near collision. GCC 16.2.0 accepted both the Windows-first test and Session.cpp. The following AppleClang scalar-only check failed on the unused block parameter at line 249. The block lambda always receives the current cell index. Use its existing capture by reference for that index and rerun both scalar and vector checks, preserving all warning flags.
+
+### Integration with main e281cf2f4e, 2026-12-17
+
+The stage 3 update at e281cf2f4e3e3b281e896bc5e2e91577bd3e31bd is retained. 94e76c6c49776268b8c2c36a3218ed5dfeccdc8a reads the current cell through the existing reference capture in engine/nav/GridStepMasks.h. No dispatch condition, mask expression or warning settings changed. ef1b9072def83011ab483374f08b0b66dd8ba0f1 records docs/evidence/simd-sphere-50.json. MinGW GCC 16.2.0 accepted Windows headers first and compiled Session.cpp. All five strict navigation and four scripting compiles passed. Navigation parity passed 1800 NEON, 1800 WASM SIMD128 and 1200 scalar WASM runs. Spatial, grid, neighbor, catalog, layers, site, runtime flags, readiness and strict audit passed. The previous Mac quick at 050e5ae9a1 predates the new main and cannot cover this revision. Require fresh CI and Mac quick.
