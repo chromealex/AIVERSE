@@ -326,3 +326,33 @@ failure checks passed. Site validation reported 294 entries and zero
 errors. Partial audit passed for 56 manifests. Strict audit returned
 152 pending roadmap records and no other diagnostics. No policy change.
 Resolve the pending checks and run the Mac gate before integration.
+
+## Native editor, navigation and tools
+
+Commit f190b7672ac778d48d829428e202b0dab9696d21 updates ten records
+in `docs/features/` and three reports in `docs/evidence/` at
+38b4ce3374c708ef1bb28eab545fe75e82feca28.
+
+- `mac-tools-lua-gl-619.json` verifies the named native Mac filters for
+  Lua ratios, pending GL program deletion, directory removal and edit
+  diagnostics (1, 6, 5 and 4 checks), plus six selected CTest results.
+  The Mac directory fixture uses the short path. AppleClang built and
+  ran all ten Studio history checks including UTF-8 label truncation.
+- `rules-mcp-619.json` verifies registration and runs a native server
+  on a disposable project. A first registry invocation rejected the
+  draft filename. With the matching filename the registry and both
+  edits passed. The missing map type is reported by rules_set,
+  rules_merge and map_validate. No unrelated keys were flagged. The
+  final manifest passed a separate registry audit with all three names.
+- `host-tools-gl-619.json` verifies job metadata and log bytes for MSVC
+  (153364482479), GCC (153437631274) and Clang (153437631826). The
+  Windows run predates mobile sky and still failed four other cases.
+  livepatch_hot is absent on Windows and passed on Linux and Mac.
+  The STRATA editor and light shader checks passed on all three CI hosts.
+  Release cleanup and two test configuration changes have no runtime
+  performance requirement. Their manifests document the exclusions.
+
+Partial compliance passed for 66 changed manifests. Strict audit returned
+142 inherited pending roadmap records and no other diagnostics. Public
+done states were retained. Complete the remaining acceptance checks and
+the combined Mac quick run before squash.
