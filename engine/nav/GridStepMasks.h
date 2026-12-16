@@ -142,7 +142,7 @@ inline void gridStepMasks(const GridStepPlanes& g, uint8_t* out, int x0, int y0,
         int x = x0;
         if (y > 0 && y < g.h - 1 && be != SimdBackend::Scalar) {
             for (; x <= x1 && x < 1; ++x) out[y * g.w + x] = gridStepMaskRef(g, x, y);
-            const int end = std::min(x1 + 1, g.w - 1);
+            [[maybe_unused]] const int end = std::min(x1 + 1, g.w - 1);  // Only compiled SIMD cases use the row limit.
             switch (be) {
 #if defined(AIVERSE_SIMD_SSE2)
                 case SimdBackend::Avx2:   // 16 byte lanes are enough here; the SSE2 rows serve AVX2 machines
