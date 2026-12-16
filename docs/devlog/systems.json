@@ -437,6 +437,15 @@
           "textEn": "terrain.cover draws snow (lifted vertices, ragged edges) and ice (a flat frozen surface) from two grid fields the simulation writes; in threshold mode the field keeps a static per-cell threshold and one variable drives the season. terrain.water.levelVar raises the water (legacy mesh and NEREID) for tides and floods."
         },
         {
+          "id": "terraweave-photo-foliage",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Растительность по одной фотографии",
+          "titleEn": "Foliage from a single photo",
+          "text": "Создавать по снимку растение с текстурами, маской ветра и уровнями детализации. Сохранять его в палитре Studio, переносить между проектами и смешивать несколько видов одним мазком кисти.",
+          "textEn": "Turn one photo into a textured plant with wind masks and levels of detail. Save it to the Studio palette, reuse it across projects and paint a mix of species in one stroke."
+        },
+        {
           "id": "living-ecosystem-traits",
           "status": "planned",
           "target": "5.1.0",

@@ -1,0 +1,25 @@
+# TerraWeave photo foliage delivery record
+
+Branch `feature/aiv510_photo_foliage` starts at `25a0faacfc5449aeab361aedf61a7bbc0989a699`.
+Roadmap `terraweave/terraweave-photo-foliage` targets 5.1.0. No changes to the next release or tags.
+[Workflow reference](https://shazoo.ru/2026/12/15/195655/entuziast-s-pomoshhiu-gpt-63-astra-sozdal-plagin-dlia-unity-kotoryi-prevrashhaet-odno-foto-rasteniia-v-gotovuiu-rastitelnost-dlia-igr).
+
+## Scope and acceptance
+
+1. Offline import. The existing Arbor and meadow exporter builds procedural species from presets.
+   It lacks a photo input. Extend it to bake one upright isolated plant into a portable glTF
+   prototype with a ground pivot, UVs, cutout, normals, descending geometry budgets and a
+   WindRig sidecar. Verify reload, image bounds, empty masks and overwrite refusal.
+2. Part authoring. Preview and correct a difficult matte, separate leaves and petals, add
+   volumetric buds and per-part wind and transmission. Compare close, medium and far views
+   under backlight and wind. Keep cloud services optional with explicit consent before upload.
+3. Studio and MCP. Reuse the same native bake and project asset paths for import, inspection
+   and a reusable palette. Reopen in another project without the source photo. Extend the
+   existing InputFlow vegetation brush and terrain_scatter for weighted species, density per
+   square metre, spacing, scale, yaw, tilt, slope and altitude. Test undo, redo, save and
+   reopen, with explicit surface support checks and no duplicate world state.
+4. Verify platform, memory and frame budgets, real captures, demo and merged-tree Mac gate.
+
+The bake uses existing glTF, material, LOD and wind consumers. It has no dependency on the
+meadow generator or terrain editor manifest. Neither runtime simulation nor saves change.
+Planning only. Native tests NOT RUN. Next implement the offline path in tools/terrain.
