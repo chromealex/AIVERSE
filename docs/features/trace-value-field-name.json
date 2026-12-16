@@ -1,0 +1,129 @@
+{
+  "schema": 1,
+  "id": "trace-value-field-name",
+  "owner": "markup",
+  "changed_paths": [
+    "engine/sim/ExecutionTrace.h",
+    "engine/markup/MarkupCauses.h",
+    "tests/markup/markup_causes.cpp",
+    "tests/markup/markup_causes_game.cpp",
+    "docs/agents/feature-policy.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "ExecutionTrace::Value::raw is now words in engine/sim/ExecutionTrace.h, engine/markup/MarkupCauses.h and the two MARKUP tests.",
+      "evidence": [
+        "docs/agent-handoffs/trace-value-field-name-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The fix changes the existing platform owner in place.",
+      "evidence": [
+        "docs/agent-handoffs/trace-value-field-name-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API change.",
+      "evidence": [
+        "docs/agent-handoffs/trace-value-field-name-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "No Studio surface changes.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "A field rename.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux gcc and clang: see the handoff. Windows, macOS, iOS, Android and Web not run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/trace-value-field-name-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No recorded test report in the repository. numeric_mode_debt, markup_causes and markup_causes_game on Linux: see the handoff.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/trace-value-field-name-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The code comment at the change states the rule.",
+      "evidence": [
+        "docs/agent-handoffs/trace-value-field-name-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No capture or web demo was made for this fix.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

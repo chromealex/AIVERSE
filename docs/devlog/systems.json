@@ -12007,6 +12007,16 @@
       },
       "roadmap": [
         {
+          "id": "trace-value-field-name",
+          "status": "in-progress",
+          "date": "2026-12-17",
+          "target": "5.0.0",
+          "title": "Проверка числового режима снова проходит: поле трассировки больше не похоже на внутренности чисел",
+          "titleEn": "The execution trace value field no longer trips the fixed-point check",
+          "text": "Проверка числового режима снова проходит: поле трассировки больше не похоже на внутренности чисел.",
+          "textEn": "The numeric mode check counts every use of a field called raw as fixed-point code. The new execution trace stored its inspector values in a field with that name, so the check failed. The field is now called words."
+        },
+        {
           "id": "markup-causal-chains",
           "status": "in-progress",
           "target": "5.0.0",
