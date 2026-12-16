@@ -9,6 +9,8 @@ using namespace aiverse::render;
 using namespace aiverse::gfx;
 #define CHECK(c) do{if(!(c)){std::fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#c);std::exit(1);}}while(0)
 struct DeviceProbe final:Device {
+    int textureSlots=16;
+    int maxFragmentTextureSlots()const override{return textureSlots;}
     DeviceInfo deviceInfo=desktop();std::string error="injected failure",vs,fs,msl;
     static DeviceInfo desktop(){DeviceInfo i;i.backend=Backend::GL33;return i;} // GLES3 is the mobile path (mobile limit below)
     float budget[4]={},options[4]={};
@@ -224,13 +226,26 @@ int main(int argc,char** argv){
         CHECK(physicalSkyMobileLimit(true,false,0).quality==0&&!physicalSkyMobileLimit(false,false,2).godRays);
         PhysicalSkySettings rays;rays.enabled=true;rays.godRays=true;rays.coverage=.6f;
         PostFrame view;view.width=640;view.height=360;view.lighting.sunDir={.2f,-.7f,-.3f};
-        DeviceProbe desk;PhysicalSky deskSky;
-        CHECK(deskSky.draw(desk,view,rays,2,0,{1},{2},{3},{4},{1}));
-        CHECK(desk.options[0]==1&&desk.budget[0]==12&&desk.budget[3]==16);
-        DeviceProbe phone;phone.deviceInfo.backend=Backend::GLES3;PhysicalSky phoneSky;
-        CHECK(phoneSky.draw(phone,view,rays,2,0,{1},{2},{3},{4},{1}));
-        CHECK(phone.options[0]==0&&phone.budget[0]==8&&phone.budget[1]==24&&phone.budget[3]==8);
-        deskSky.shutdown(desk);phoneSky.shutdown(phone);
+        auto checkBudget=[&](Backend backend,const char* name,int slots,bool limited){
+            DeviceProbe device;
+            device.deviceInfo.backend=backend;
+            device.deviceInfo.name=name;
+            device.textureSlots=slots;
+            PhysicalSky sky;
+            CHECK(sky.draw(device,view,rays,2,0,{1},{2},{3},{4},{1}));
+            CHECK(device.options[0]==(limited?0:1));
+            CHECK(device.budget[0]==(limited?8:12));
+            CHECK(device.budget[1]==(limited?24:48));
+            CHECK(device.budget[3]==(limited?8:16));
+            CHECK(rays.godRays);
+            sky.shutdown(device);
+        };
+        checkBudget(Backend::GL33,"",16,false);
+        checkBudget(Backend::GLES3,"",16,true);
+        checkBudget(Backend::Vulkan,"Adreno 610",32,true);
+        checkBudget(Backend::Vulkan,"GeForce",32,false);
+        checkBudget(Backend::WebGPU,"",16,true);
+        checkBudget(Backend::WebGPU,"",17,false);
     }
     std::puts("Physical sky configuration, quality, GPU lifetime and failure checks passed");
 }
