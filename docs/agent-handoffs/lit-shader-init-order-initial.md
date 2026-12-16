@@ -28,3 +28,19 @@ macOS and Metal, the Mac quick gate, iOS, Android, the full CTest.
 
 Review; squash into main. `SpectraVolumeGpuShaders.h` and `SpectraVolumeRenderShaders.h` use the same two-variable pattern;
 no failure was seen there and they are not changed here.
+
+### Mac verification, 2026-12-16
+
+Commit e819a0fe48d5674be4b83388652fd7d6daf9a23e updates
+`docs/features/lit-shader-init-order.json`.
+At abc54ac86e034063eb560f7ac88d5df0abdaeee6 the Mac AppleClang
+probe `docs/evidence/lit-shader-mac-629.json` compared both dumped shader
+sources with cec3f65ba5. The 94,255 GLSL bytes and 74,086 MSL bytes matched
+exactly. The two storage runs took 248.551 and 171.982 ms including startup
+and file writes. The VSM sampling test and depth atlas mock also passed.
+No physical GPU or timing improvement claim.
+
+Partial audit against cec3f65ba5 passed. The strict audit has the 210
+inherited diagnostics plus four related to the pending publication,
+its dependent checks and the done roadmap row. Verify release evidence,
+current CI and the combined Mac quick run before squash.
