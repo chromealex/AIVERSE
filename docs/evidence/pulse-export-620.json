@@ -1,0 +1,11 @@
+{
+  "sha": "e9a7b411dd5acb4cfaebfac859edd5ca4a7fa4f3",
+  "argv": [
+    "bash",
+    "-c",
+    "set -eo pipefail\npython3 -B tools/skills/catalog.py check\npython3 -B tools/layers/check_layers.py\npython3 -B tools/compute/check_twin_catalog.py .\npython3 -B tools/flags/runtime_flags.py\npython3.12 -B tools/site/build.py check\npython3 -B tests/build/export_configure_test.py\npython3 -B tools/mcp/audit_registry.py \"$PULSE_BUILD/aiversemcp\" --engine . --feature-manifest docs/features/pulse.json | tail -4\ncd \"$PULSE_BUILD\"\nctest --no-tests=error -R \"^pulse_\" | grep -E \"Test +#|tests passed|Total Test time\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/pulse-export-620.log.txt",
+  "sha256": "00f9d78800a80d4c6be86a9c88124a35b2e886bd4aa59eb0c21195c71d37a4a6"
+}

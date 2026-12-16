@@ -183,7 +183,9 @@
     "tools/pulse/reproduce.py",
     "tools/pulse/resolve.py",
     "tools/pulse/survey.py",
-    "tools/skills/catalog.py"
+    "tools/skills/catalog.py",
+    "docs/evidence/pulse-export-620.json",
+    "docs/evidence/pulse-export-620.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -318,7 +320,8 @@
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-5-main-export.json",
-        "docs/evidence/pulse-5-devices.json"
+        "docs/evidence/pulse-5-devices.json",
+        "docs/evidence/pulse-export-620.json"
       ]
     },
     "handoff": {
@@ -376,6 +379,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/pulse-5-main-export.json"
+    "docs/evidence/pulse-export-620.json"
   ]
 }
