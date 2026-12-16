@@ -7403,6 +7403,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "lit-shader-init-order",
+          "status": "done",
+          "date": "2026-12-16",
+          "target": "5.0.0",
+          "title": "Рендерер на Windows больше не остаётся без основного шейдера в части сборок",
+          "titleEn": "Windows: some builds no longer start without the main lit shader",
+          "text": "Рендерер на Windows больше не остаётся без основного шейдера в части сборок.",
+          "textEn": "The text of the lit shader and the pointer to it were two global variables, and MSVC could initialize them in the wrong order. The renderer then got garbage instead of the shader and did not start. Both are now set up in one step."
+        },
+        {
           "id": "webgpu-tools-relative-dir",
           "status": "done",
           "date": "2026-12-14",
