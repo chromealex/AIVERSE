@@ -190,6 +190,9 @@ inline PlanetForestPipelineConfig parsePlanetForestConfig(const Json& json,const
         s.matureTicks=uint64_t(number(item,"matureTicks",120000,1,1000000000));
         s.lifespanTicks=uint64_t(number(item,"lifespanTicks",2400000,2,1000000000));
         s.seedIntervalTicks=uint64_t(number(item,"seedIntervalTicks",24000,1,1000000000));
+        s.inheritancePermille=uint32_t(number(item,"inheritancePermille",0,0,1000));
+        s.variationPermille=uint32_t(number(item,"variationPermille",0,0,500));
+        s.minSoilWaterPermille=uint32_t(number(item,"minSoilWaterPermille",150,0,1000));
         s.seedSpreadCm=uint32_t(number(item,"seedSpreadCm",700,50,20000));
         s.shadeDeathTicks=uint64_t(number(item,"shadeDeathTicks",240000,1,1000000000));
         s.floodDeathTicks=uint64_t(number(item,"floodDeathTicks",80000,1,1000000000));

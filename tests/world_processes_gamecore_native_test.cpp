@@ -43,6 +43,7 @@
 #include "engine/data/JsonCompose.h"
 #include "tests/AlwaysCheck.h"
 #include "examples/native/world_processes/planet-demo/native/PlanetDemoModule.h"
+#include "engine/platform/TemplatesDir.h"
 #include <cstdint>
 #include <iostream>
 #include <memory>
@@ -51,8 +52,13 @@
 using namespace aiverse;
 namespace g=aiverse::game;
 namespace wp=aiverse::lib::worldprocess;
+static std::string sourceRoot(){
+    if(*AIVERSE_SOURCE_DIR)return AIVERSE_SOURCE_DIR;
+    if(const auto* root=std::getenv("AIVERSE_SOURCE_DIR");root && *root)return root;
+    return ".";
+}
 static Json baseMap(){
-    return Json::parseFile(std::string(AIVERSE_TEMPLATES_DIR)+"/mushrooms/maps/duel.json");
+    return Json::parseFile(platform::templatesDir(sourceRoot())+"/mushrooms/maps/duel.json");
 }
 static Json mapWithProcesses(){
     Json m=baseMap();
@@ -78,7 +84,7 @@ static Json mapWithProcesses(){
     return m;
 }
 static std::unique_ptr<Simulation> make(const Json& map,bool enable){
-    Json rules=readComposedJson(std::string(AIVERSE_TEMPLATES_DIR)+
+    Json rules=readComposedJson(platform::templatesDir(sourceRoot())+
                                  "/mushrooms/rules.json",fileReader());
     std::vector<g::NativeDefinition> modules;
     if(enable){
@@ -875,7 +881,7 @@ static void checkPlanetTerrainWater(){
 }
 #if defined(AIVERSE_PLANET_FOREST_PHYSICS_HOST)
 static void checkScheduledPlanetForestPhysics(){
-    const std::string root=std::string(AIVERSE_SOURCE_DIR)+"/examples/native/world_processes/planet-demo";
+    const std::string root=sourceRoot()+"/examples/native/world_processes/planet-demo";
     auto map=Json::parseFile(root+"/maps/planet.json");
     auto rules=Json::parseFile(root+"/rules.json");
     rules.set("terrain",Json::parse(R"({"model":"heightfield"})"));
@@ -918,12 +924,12 @@ static void checkScheduledPlanetForestPhysics(){
 }
 #endif
 static void checkScheduledPlanetForest(){
-    const std::string root=std::string(AIVERSE_SOURCE_DIR)+"/examples/native/world_processes/planet-demo";
+    const std::string root=sourceRoot()+"/examples/native/world_processes/planet-demo";
     auto map=Json::parseFile(root+"/maps/planet.json");
     auto rules=Json::parseFile(root+"/rules.json");
     rules.set("terrain",Json::parse(R"({"model":"heightfield"})"));
     rules.member("nativeModules").at(0).member("config").set("planetForest",Json::parse(
-        R"({"growthInterval":2,"decayInterval":3,"nutrientInterval":4,"species":[{"id":1,"matureTicks":2,"lifespanTicks":20,"seedIntervalTicks":2}],"plants":[{"entity":"local_slot","species":1,"key":1}],"weather":[{"entity":"local_slot","x":0,"z":0,"coverageMetres":64}]})"));
+        R"({"growthInterval":2,"decayInterval":3,"nutrientInterval":4,"species":[{"id":1,"matureTicks":2,"lifespanTicks":20,"seedIntervalTicks":2,"inheritancePermille":800,"variationPermille":100}],"plants":[{"entity":"local_slot","species":1,"key":1}],"weather":[{"entity":"local_slot","x":0,"z":0,"coverageMetres":64}]})"));
     std::vector<g::NativeDefinition> defs{examples::planet_processes::definition()};
     Simulation sim(SimConfig{1,20,0,true},std::make_unique<g::GameCore>(std::move(defs)));
     sim.setup(rules,map);
@@ -933,6 +939,9 @@ static void checkScheduledPlanetForest(){
     SimSnapshot saved;sim.saveState(saved);
     sim.step();sim.step();
     AIVERSE_TEST_CHECK(sim.world().resourceConst<wp::PlanetForestPipelineState>()->lastSuccess==2);
+    const auto* ecology=sim.world().resourceConst<terraweave::ForestEcologyResource>();
+    AIVERSE_TEST_CHECK(ecology && ecology->version==2 && !ecology->plants.empty());
+    AIVERSE_TEST_CHECK(ecology->plants.front().lineage.established);
     const auto hash=sim.checksum();
     sim.loadState(saved);sim.step();sim.step();
     AIVERSE_TEST_CHECK(sim.checksum()==hash);
@@ -1841,7 +1850,7 @@ static void checkPlanetStudioDiagnostics(){
     AIVERSE_TEST_CHECK(!plane.has("topology"));
 }
 static void checkGameCorePlanetTerrainPersistence(){
-    const std::string root=std::string(AIVERSE_SOURCE_DIR)+"/examples/native/world_processes/planet-demo";
+    const std::string root=sourceRoot()+"/examples/native/world_processes/planet-demo";
     const Json map=Json::parseFile(root+"/maps/planet.json");
     Json rules=Json::parseFile(root+"/rules.json");
     rules.set("terrain",Json::parse(R"({"model":"heightfield"})"));
@@ -2003,7 +2012,7 @@ static void checkPlanetCurrentDrift(){
 }
 static void checkScheduledPlanetBanks(){
     namespace nw=aiverse::lib::nereid;
-    const std::string root=std::string(AIVERSE_SOURCE_DIR)+"/examples/native/world_processes/planet-demo";
+    const std::string root=sourceRoot()+"/examples/native/world_processes/planet-demo";
     auto map=Json::parseFile(root+"/maps/planet.json");
     auto rules=Json::parseFile(root+"/rules.json");
     rules.set("terrain",Json::parse(R"({"model":"heightfield"})"));
@@ -2030,7 +2039,7 @@ static void checkScheduledPlanetBanks(){
     AIVERSE_TEST_CHECK(sim.checksum()==hash);
 }
 static void checkAuthoredPlanetDemo(){
-    const std::string root=std::string(AIVERSE_SOURCE_DIR)+"/examples/native/world_processes/planet-demo";
+    const std::string root=sourceRoot()+"/examples/native/world_processes/planet-demo";
     const Json map=Json::parseFile(root+"/maps/planet.json");
     const Json rules=Json::parseFile(root+"/rules.json");
     const auto create=[&](){

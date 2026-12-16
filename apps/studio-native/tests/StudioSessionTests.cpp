@@ -19,6 +19,7 @@
 #include "apps/studio-native/StudioAgentHistoryPolicy.h"
 #include "apps/studio-native/StudioAssetCatalog.h"
 #include "apps/studio-native/StudioPlanetForestDocument.h"
+#include "apps/studio-native/StudioPlanetForestSnapshot.h"
 #include "apps/studio-native/StudioMaterialPublicationJournal.h"
 #include "apps/editor/core/ProjectAssetWriteLock.h"
 #include <iostream>
@@ -973,6 +974,35 @@ void planetWorldProcessAuthoringWorkflow(){
         Json request=Json::object();request.set("id",Json::number(int64_t(1)));
         request.set("method",Json::string(method));request.set("params",Json::parse(params));return session.dispatch(request);
     };
+    {
+        namespace tw=aiverse::terraweave;
+        aiverse::game::Surface surface;
+        aiverse::game::BodyDef planet;
+        planet.id="terra";planet.radius=Real::fromInt(64);planet.faceSize=8;
+        surface.bodies.push_back(planet);surface.build();
+        aiverse::World ecs;
+        tw::TerraWeaveAuthorityResource roots;
+        tw::AnchoredPlant sapling;
+        sapling.anchor.speciesId=1;sapling.anchor.plantKey=17;
+        sapling.anchor.roots=tw::defaultRootProfile(tw::PlantHabit::Tree);
+        sapling.environment.matureTicks=210;
+        roots.rooted={sapling};
+        ecs.setResource<tw::TerraWeaveAuthorityResource>(roots);
+        ecs.setResource<evolve::PlanetRootDeliveryResource>();
+        std::vector<evolve::PlanetRootBinding> bindings{{{1,17},"terra",surface.cellCenter(surface.gridCell(0,0,2,3))}};
+        AIVERSE_TEST_CHECK(evolve::setPlanetRootBindings(ecs,surface,bindings));
+        AIVERSE_TEST_CHECK(evolve::initializePlanetDeadwood(ecs,surface));
+        tw::ForestEcologyResource eco;eco.version=2;
+        tw::ForestEcologyPlantState record;record.id={1,17};record.recruited=true;
+        record.lineage={UINT64_MAX,2,1050,930,true};
+        eco.plants.push_back(record);
+        ecs.setResource<tw::ForestEcologyResource>(eco);
+        const auto snapshot=studio::sampleStudioPlanetForest(ecs,surface,10);
+        const auto& row=snapshot["plants"][0];
+        AIVERSE_TEST_CHECK(row.getStr("parentKey")=="18446744073709551615");
+        AIVERSE_TEST_CHECK(row.getStr("matureTicks")=="210" && row.getBool("established"));
+        AIVERSE_TEST_CHECK(row.getInt("generation")==2 && row.getInt("waterFactor")==930);
+    }
     const auto forest=call("studio.planetForest");
     Json badPlant=Json::object();badPlant.set("mapPath",forest["result"]["mapPath"]);
     badPlant.set("expectedRevision",forest["result"]["revision"]);
@@ -984,12 +1014,13 @@ void planetWorldProcessAuthoringWorkflow(){
     AIVERSE_TEST_CHECK(!forest.has("error")&&forest["result"].getBool("available"));
     Json forestPatch=Json::object();forestPatch.set("mapPath",forest["result"]["mapPath"]);
     forestPatch.set("expectedRevision",forest["result"]["revision"]);
-    forestPatch.set("forest",Json{});
+    forestPatch.set("forest",Json::parse(R"({"species":[{"id":1,"inheritancePermille":800,"variationPermille":100,"minSoilWaterPermille":300}],"plants":[]})"));
     forestPatch.set("catalog",Json::parse(R"({"species":[{"id":1,"preset":"oak"}]})"));
     const auto depth=session.workspace().map.undoDepth();
     AIVERSE_TEST_CHECK(!call("studio.planetForestSet",forestPatch.dump(-1).c_str()).has("error"));
     AIVERSE_TEST_CHECK(session.workspace().map.undoDepth()==depth+1);
     AIVERSE_TEST_CHECK(session.workspace().map.data.worldExtra["terraweaveForest"]["species"].size()==1);
+    AIVERSE_TEST_CHECK(call("studio.planetForest")["result"]["forest"]==forestPatch["forest"]);
     AIVERSE_TEST_CHECK(call("studio.planetForestSet",forestPatch.dump(-1).c_str()).has("error"));
     AIVERSE_TEST_CHECK(!call("studio.undo").has("error")&&!session.workspace().map.data.worldExtra.has("terraweaveForest"));
     AIVERSE_TEST_CHECK(!call("studio.redo").has("error")&&session.workspace().map.data.worldExtra.has("terraweaveForest"));

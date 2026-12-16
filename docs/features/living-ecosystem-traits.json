@@ -3,7 +3,24 @@
   "id": "living-ecosystem-traits",
   "owner": "terraweave",
   "changed_paths": [
-    "engine/world/TerraWeaveForestEcology.h"
+    "CMakeLists.txt",
+    "apps/studio-native/StudioPlanetForestSnapshot.h",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-web/src/panels/PlanetForestPanel.tsx",
+    "apps/studio-web/src/types.ts",
+    "docs/agents/contracts/workflow-parallel.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/terraweave.md",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/terrain/AGENT_HANDOFF.md",
+    "docs/terrain/forest-inheritance.md",
+    "engine/world/TerraWeaveForestEcology.h",
+    "libraries/include/aiverselib/world/WorldProcessesPlanetForestPipeline.h",
+    "skills/world/aiverse-evolve/SKILL.md",
+    "tests/editor/planet_forest_mcp.py",
+    "tests/terraweave_review_fixes_test.cpp",
+    "tests/world_processes_gamecore_native_test.cpp"
   ],
   "traits": {
     "editable": true,
@@ -18,9 +35,12 @@
       "evidence": []
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "TerraWeave remains the sole authority. Per-birth and first-site decisions use existing climate and seed events.",
+      "evidence": [
+        "engine/world/TerraWeaveForestEcology.h",
+        "docs/agents/terraweave.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
@@ -28,14 +48,18 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "EVOLVE authoring guide updated and skills audit passed.",
+      "evidence": [
+        "skills/world/aiverse-evolve/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified species fields, invalid inputs, history and file round trip over stdio.",
+      "evidence": [
+        "tests/editor/planet_forest_mcp.py"
+      ]
     },
     "studio": {
       "status": "not_run",
@@ -53,24 +77,27 @@
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "status": "not_applicable",
+      "note": "Species fields use the existing forest document. No graph node or graph editing.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "note": "Large forest timing and memory benchmarks pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "note": "Mac development build only. Other platforms unverified.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses existing planetary geometry, ECS archive and Studio document operations. No new packages.",
+      "evidence": [
+        "engine/world/TerraWeaveForestEcology.h",
+        "libraries/include/aiverselib/world/WorldProcessesPlanetForestPipeline.h"
+      ]
     },
     "headless": {
       "status": "not_run",
@@ -78,9 +105,11 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "Sample species with a short lifecycle and instructions for Play.",
+      "evidence": [
+        "docs/terrain/forest-inheritance.md"
+      ]
     },
     "tests": {
       "status": "not_run",
@@ -93,13 +122,15 @@
       "evidence": []
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "Includes defaults, units, migration and example.",
+      "evidence": [
+        "docs/terrain/forest-inheritance.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "note": "Public demo and release site pending main integration.",
       "evidence": []
     }
   },
@@ -116,7 +147,9 @@
       "rules"
     ],
     "studio_methods": [
-      "studio.planetForest"
+      "studio.planetForest",
+      "studio.planetForestSet",
+      "studio.planetForestLive"
     ]
   },
   "test_reports": []

@@ -64,7 +64,16 @@ def main():
                 call('open_game', dict(game=str(project)))
                 call('map_open', dict(file='maps/scene.json'))
                 assert read()['available'] and read()['moduleEnabled']
-                configured = edit('planet_forest_set', forest=dict(species=[dict(id=1)], plants=[]),
+                traits = dict(id=1, inheritancePermille=800, variationPermille=100, minSoilWaterPermille=300)
+                original = read()
+                for field, invalid in [('inheritancePermille', 1001), ('variationPermille', 501),
+                                       ('minSoilWaterPermille', -1)]:
+                    call('planet_forest_set', dict(mapPath=original['mapPath'],
+                         expectedRevision=original['revision'],
+                         forest=dict(species=[{**traits, field: invalid}], plants=[]),
+                         catalog=None), error=True)
+                    assert read() == original
+                configured = edit('planet_forest_set', forest=dict(species=[traits], plants=[]),
                                   catalog=dict(species=[dict(id=1, preset='oak')]))
                 assert configured['changed'] and configured['override']
                 before = read()
@@ -100,6 +109,7 @@ def main():
                 call('redo')
                 assert all(p['key'] != marker_key for p in plants())
                 saved = read()['forest']
+                assert saved['species'][0] == traits
                 call('map_save')
                 call('map_open', dict(file='maps/scene.json'))
                 assert read()['forest'] == saved
