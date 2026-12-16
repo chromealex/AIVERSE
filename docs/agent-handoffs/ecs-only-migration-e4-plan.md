@@ -22,10 +22,22 @@ Audit findings 3.1 (NativeModule: ~25 virtual hooks taking `GameCore&`, module s
   (rules, operations), allowed by the rule.
 - E4.1b Typed module state (open choice put to the user: keep `NativeState` as the module's world resource, or typed
   components with reflection for saves / inspector / Lua twins). Until decided, `NativeStore` stays.
-- E4.2 Gameplay hooks become data read by the engine systems: speed modifiers, damage scaling / immunity, send and
-  defeat rules, garrison growth, upgrade rules as components or resources that module systems write; unit deaths,
-  assaults and damage are events in the tick's event list (already emitted) that module systems read. The Lua twin
-  adapter maps the same names onto those data.
+- E4.2 Gameplay hooks become data that module systems write and engine systems read (saved, hashed components;
+  written in a module's setup take effect at once, written in its tick from the next tick). Lua twins write the same
+  data. Design:
+  - kHookSpeed -> `SpeedModifier{add, mul}` on the unit, read by `GameCore::stat` for Speed.
+  - kHookSend -> `SendGate{refuseIncoming, refuseOutgoing}` on a structure, read by `canSend` / send command / bots.
+  - kHookDamage -> `DamageTaken{mul}` on the target, read by `dealDamage` (0 = immune, no hit).
+  - kHookDeath, kHookAssault -> the events already emitted (`kEvDied`; silent removals get their own event;
+    `kEvAssault`), read in the module's tick.
+  - kHookDefeat -> `DefeatGuard` on the side entity, read by match modes and the Lua `defeat`.
+  - kNativeHookGarrison -> `GarrisonGrowthMod{rate, cap}` on the structure (rate replaces the default factor:
+    1 owned / 0 neutral; cap >= 0 replaces the maximum).
+  - kNativeHookUpgrade -> `UpgradeModifier{cost, time, replaceType, refuse}` on the structure.
+  - kNativeHookCommand (filterCommand) -> E4.2b: the command phase becomes declared systems (commands of the tick in a
+    `CommandQueue` resource; filter systems, then the apply system), which also removes the last undeclared mutation
+    path outside systems.
+  - kHookScene -> presentation entities with E7.
 - E4.3 Lua: per-entity state of handlers moves to `ScriptData` components, timers and "inside area" sets to
   components; scripts change the world only through the script systems (finding 3.2).
 - E4.4 AI controllers: `AIController` / `AIControllerConfig` hierarchy → controller kind as data (config resource)
