@@ -410,3 +410,21 @@ The feature's strict validation including Git evidence passed. Repository
 with 205 on the base, no new errors. The removed issue was PULSE.
 No release tag or device benchmark reference change. Site workflow to check
 after the 5.0.0 main squash.
+
+### First checkpoint integration, 2026-12-16
+
+Commit 582cd04eaa30e82c7c2db3b7a8b7025d84284024 updates
+`docs/features/pulse.json` with `docs/evidence/pulse-export-620.json`
+and its log. The previous report stays in the history and in the evidence
+lists for earlier work. On e9a7b411dd5acb4cfaebfac859edd5ca4a7fa4f3,
+the Mac build from 42516ebad4 (only records changed) passed 17/17 PULSE
+tests in 62.44 s, including recovery and the MCP integration. Catalog,
+layers, GPU twin catalog, flags, site, exported source configuration and
+tool registry checks passed. The registry check alone verifies registration.
+No new physical device acceptance was performed in this step.
+
+Partial audit against cec3f65ba5 passed for both manifests. Strict audit
+retains 208 pending roadmap entries and two duplicate mappings from main.
+Before squash, resolve those in #619, verify Windows and repeat the full Mac
+quick run on the combined tree. See `pulse-first-checkpoint-initial.md` for
+the timing failures on 42516ebad4 and isolated retests.
