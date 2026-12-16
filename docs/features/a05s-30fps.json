@@ -13,12 +13,14 @@
     "docs/agent-handoffs/a05s-30fps-stage5.md",
     "docs/agent-handoffs/a05s-30fps-stage6.md",
     "docs/agent-handoffs/a05s-30fps-stage7.md",
+    "docs/agent-handoffs/a05s-30fps-stage8.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
     "docs/evidence/a05s-fps30-baseline.json",
     "docs/evidence/a05s-fps30-stage6-device.json",
     "docs/evidence/a05s-fps30-stage7-device.json",
+    "docs/evidence/a05s-fps30-stage8-device.json",
     "docs/features/a05s-30fps.json",
     "docs/nereid/ocean-lod.md",
     "engine/gfx/vulkan/GfxVulkan.cpp",
@@ -48,7 +50,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 1: exact lite NEREID mobile program (opt-in). Stage 2: QualityGovernor resolution rung + platform::setRenderScaleFactor (Android). Stage 3: Vulkan on mobile GPUs takes the mobile GLSL path (host prelude in the Vulkan backend, Renderer3D::mobileGlslBackend), fewer descriptor-set rewrites. Stage 5 adds a test-only device probe and guards the Vulkan-only helper in GLES-only builds. Stage 6 compares the same content on the current engine with optional STRATA triangle limits. Stage 7 checks current APKs for rejected cooked hierarchies before measuring geometry budgets. Device acceptance pending.",
+      "note": "Stage 1: exact lite NEREID mobile program (opt-in). Stage 2: QualityGovernor resolution rung + platform::setRenderScaleFactor (Android). Stage 3: Vulkan on mobile GPUs takes the mobile GLSL path (host prelude in the Vulkan backend, Renderer3D::mobileGlslBackend), fewer descriptor-set rewrites. Stage 5 adds a test-only device probe and guards the Vulkan-only helper in GLES-only builds. Stage 6 compares the same content on the current engine with optional STRATA triangle limits. Stage 7 checks current APKs for rejected cooked hierarchies before measuring geometry budgets. Stage 8 checks frame-time governor sampling on a still-rendered results screen. Device acceptance pending.",
       "evidence": [
         "engine/render/NereidMobileLite.h",
         "tools/perf/a05s_fps30.py",
