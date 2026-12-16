@@ -67,3 +67,7 @@ it. The roadmap row is `in-progress` again: the publishing check is open, so
 Checked: `tools/site/build.py check` and `tools/agents/check_feature.py`, 0
 errors. NOT RUN: builds and tests on the merged tree, left to CI.
 Next: CI and the Mac quick run on the merged tree, then squash.
+
+### Integration with main e281cf2f4e, 2026-12-17
+
+9042890fa8640097a1cab77fe3951c9d18b84f58 incorporates e281cf2f4e3e3b281e896bc5e2e91577bd3e31bd. No changes to the release tool fix. Repeated the Mac tests with the fixture temporary directory both under and outside the fixture home. Both passed in 0.588 and 0.390 seconds. 3ea2a5b7df8e89892a35b6f15bacb2bda8fdf8b2 records docs/evidence/release-home-temp-623-50.json. Site check passed 310 entries, feature readiness and strict audit passed. Combined Mac quick and CI still required.
