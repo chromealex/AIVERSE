@@ -41,3 +41,7 @@ For a single upright bloom, allow an artist-defined split as a percentage of the
 height. Fit a separate rounded flower head to horizontal mask spans, preserve the lower
 stem/leaf cutout, and verify three decreasing budgets and independent wind and transmission.
 Keep the unsplit mode as the default for foliage, branched flowers and grass.
+
+Metal review found background holes on the rounded head. Use an opaque material on
+the closed shell, preserve the lower cutout and verify the resulting image on the
+same map with calm and moving wind.

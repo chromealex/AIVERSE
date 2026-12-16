@@ -103,6 +103,24 @@ void appendTier(render::Model& model, const atlas::Image& image, const std::vect
     mesh.primitives.push_back(part);
 }
 
+// GPU-TWIN: exempt — offline texture preparation. The closed flower and the masked
+// lower cards share a texture. Keep alpha intact, but extend the nearest pigment
+// across gaps that an opaque triangle may sample along a serrated petal edge.
+void extendBloomColor(atlas::Image& color, int rows) {
+    for (int y = 0; y < rows; ++y) {
+        int previous = -1;
+        for (int x = 0; x <= color.width; ++x) {
+            if (x != color.width && !color.px(x, y)[3]) continue;
+            if (x == color.width && previous < 0) break;
+            for (int i = previous + 1; i < x; ++i) {
+                const int nearest = previous < 0 || (x != color.width && x - i < i - previous) ? x : previous;
+                std::copy_n(color.px(nearest, y), 3, color.px(i, y));
+            }
+            previous = x;
+        }
+    }
+}
+
 // GPU-TWIN: exempt — bounded offline authoring of at most 13 rings per tier.
 // Revolve the upper silhouette around each row centre. The rear repeats front pigment.
 void appendBloom(render::Model& model, const atlas::Image& image, float rootX, float height,
@@ -119,8 +137,20 @@ void appendBloom(render::Model& model, const atlas::Image& image, float rootX, f
         while (left < image.width && !image.px(left, iy)[3]) ++left;
         while (right >= 0 && !image.px(right, iy)[3]) --right;
         if (right < left) throw std::invalid_argument("Flower head has a gap. Adjust bloom height or mask.");
-        const float centre = (left + right + 1) * .5f;
-        const float radius = (right - left + 1) * .5f;
+        // Smooth jagged outer petal tips over the local ring interval.
+        float centre = (left + right + 1) * .5f;
+        float radius = (right - left + 1) * .5f;
+        const int half = split / (2 * rows);
+        for (const int offset : {-half, half}) {
+            const int sample = std::clamp(iy + offset, 0, split - 1);
+            int l = 0, r = image.width - 1;
+            while (l < image.width && !image.px(l, sample)[3]) ++l;
+            while (r >= 0 && !image.px(r, sample)[3]) --r;
+            if (l <= r) {
+                centre += (l + r - left - right) * .125f;
+                radius += (r - l - right + left) * .125f;
+            }
+        }
         const bool pole = row == 0 || row == rows;
         // A single pole closes each end without zero-area triangles.
         for (int i = 0; i < (pole ? 1 : sides); ++i) {
@@ -128,9 +158,9 @@ void appendBloom(render::Model& model, const atlas::Image& image, float rootX, f
             const float c = std::cos(angle), s = std::sin(angle);
             const float x = centre + (pole ? 0.f : radius * c);
             render::ModelVertex v;
-            v.pos = {(x - rootX) * unit, (image.height - y) * unit, pole ? 0.f : radius * s * unit};
+            v.pos = {(x - rootX) * unit, (image.height - y) * unit, pole ? 0.f : radius * s * unit * .65f};
             v.nrm = pole ? render::float3{0, row ? -1.f : 1.f, 0} :
-                render::normalize(render::float3{c, 1.f - 2.f * row / rows, s});
+                render::normalize(render::float3{c, 1.f - 2.f * row / rows, s / .65f});
             v.uv = {std::clamp(x, left + .5f, right + .5f) / image.width, (iy + .5f) / image.height};
             model.vertices.push_back(v);
         }
@@ -257,6 +287,7 @@ PhotoFoliagePack bakePhotoFoliage(const std::string& encodedImage, PhotoFoliageS
             throw std::invalid_argument("Select at least three pixels for the flower head and two for the stem.");
         auto petals = material;
         petals.name = "Bloom";
+        petals.alpha = render::AlphaMode::Opaque;
         petals.thinTransmission = .55f;
         model.materials.push_back(petals);
         auto lower = quad;
@@ -281,10 +312,12 @@ PhotoFoliagePack bakePhotoFoliage(const std::string& encodedImage, PhotoFoliageS
     node.name = "Plant";
     node.mesh = 0;
     render::generateTangents(model.vertices, model.indices, 0, uint32_t(model.indices.size()));
+    const int originalHeight = color.height;
     // Keep the pivot, mesh and wind weights independent of texture resolution.
     if (std::max(color.width, color.height) > settings.textureSize)
         color = branding::fitContain(color, settings.textureSize, settings.textureSize);
     auto normal = detailNormals(color);
+    if (split) extendBloomColor(color, (color.height * split + originalHeight - 1) / originalHeight);
     auto& albedo = model.images.emplace_back();
     albedo.name = "Plant cutout";
     albedo.repeat = false;

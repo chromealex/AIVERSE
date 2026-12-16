@@ -136,6 +136,11 @@ void bloom() {
         return true;
     }, &warnings);
     AIVERSE_TEST_CHECK(model && warnings.empty() && model->materials.size() == 2 && model->meshes.size() == 3);
+    AIVERSE_TEST_CHECK(model->materials[0].alpha == render::AlphaMode::Mask);
+    AIVERSE_TEST_CHECK(model->materials[1].alpha == render::AlphaMode::Opaque);
+    const auto& color = model->images.at(size_t(model->materials[1].baseTex));
+    const auto hole = size_t((5 * 22 + 7) * 4);
+    AIVERSE_TEST_CHECK(color.rgba.at(hole) == 36 && color.rgba.at(hole + 3) == 0);
     AIVERSE_TEST_CHECK(model->materials[1].thinTransmission > model->materials[0].thinTransmission);
     const auto catalog = Json::parse(pack.catalog);
     const int totals[] = {358, 84, 20};

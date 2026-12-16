@@ -179,7 +179,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Studio editor tool. Native captures and main release publication pending.",
+      "note": "Studio editor tool. First native capture found bloom alpha holes. Repeat after correction before publication.",
       "evidence": [
         "docs/devlog/systems.json"
       ]
