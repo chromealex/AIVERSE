@@ -48,7 +48,9 @@
     "docs/evidence/simd-direct-include-mac.json",
     "docs/evidence/simd-direct-include-mac.log.txt",
     "docs/evidence/simd-headers-mac-wasm.json",
-    "docs/evidence/simd-headers-mac-wasm.log.txt"
+    "docs/evidence/simd-headers-mac-wasm.log.txt",
+    "docs/evidence/simd-flag-stage2.json",
+    "docs/evidence/simd-flag-stage2.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -129,12 +131,13 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Parity PASS: x86-64 GCC and Clang (scalar/SSE2/AVX2), AArch64 GCC and Clang under qemu (NEON), WASM with and without -msimd128 under node; web client built with -msimd128 started in Chromium (cold 4.37 s, repeat 4.01 s, 0 errors). Native Mac/Android runs NOT RUN (requested after landing).",
+      "note": "Parity PASS: x86-64 GCC and Clang (scalar/SSE2/AVX2), AArch64 GCC and Clang under qemu (NEON), WASM with and without -msimd128 under node; web client built with -msimd128 started in Chromium (cold 4.37 s, repeat 4.01 s, 0 errors). Native Mac/Android runs NOT RUN (requested after landing). On d3d7941893 the isolated header and runtime flag checks passed. Native Mac arm64 NEON and WASM SIMD128 and scalar parity passed for spatial queries, grid kernels and navigation step masks. Hosted CI and combined Mac quick are separate pending checks.",
       "evidence": [
         "docs/evidence/simd-hot-loops-parity.json",
         "docs/agent-handoffs/simd-hot-loops.md",
         "docs/evidence/simd-direct-include-mac.json",
-        "docs/evidence/simd-headers-mac-wasm.json"
+        "docs/evidence/simd-headers-mac-wasm.json",
+        "docs/evidence/simd-flag-stage2.json"
       ]
     },
     "dependencies": {
@@ -161,12 +164,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "CTest SIMD/SPATIUM/NAV (78) and library tests; tools/simd/run_parity.sh over all reachable backends.",
+      "note": "CTest SIMD/SPATIUM/NAV (78) and library tests; tools/simd/run_parity.sh over all reachable backends. On d3d7941893 the isolated header and runtime flag checks passed. Native Mac arm64 NEON and WASM SIMD128 and scalar parity passed for spatial queries, grid kernels and navigation step masks. Hosted CI and combined Mac quick are separate pending checks.",
       "evidence": [
         "docs/evidence/simd-hot-loops-ctest.json",
         "docs/evidence/simd-hot-loops-parity.json",
         "docs/evidence/simd-direct-include-mac.json",
-        "docs/evidence/simd-headers-mac-wasm.json"
+        "docs/evidence/simd-headers-mac-wasm.json",
+        "docs/evidence/simd-flag-stage2.json"
       ]
     },
     "handoff": {
@@ -199,7 +203,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/simd-hot-loops-stage2.json",
-    "docs/evidence/simd-hot-loops-stage2-ctest.json"
+    "docs/evidence/simd-flag-stage2.json"
   ]
 }
