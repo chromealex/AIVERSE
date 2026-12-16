@@ -11,7 +11,9 @@
     "docs/features/site-feed-row-lines.json",
     "docs/agent-handoffs/site-feed-row-lines-initial.md",
     "docs/evidence/site-feed-634-mac.json",
-    "docs/evidence/site-feed-634-mac.log.txt"
+    "docs/evidence/site-feed-634-mac.log.txt",
+    "docs/evidence/site-feed-634-50.json",
+    "docs/evidence/site-feed-634-50.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -78,8 +80,10 @@
     },
     "platforms": {
       "status": "not_applicable",
-      "note": "Site tooling; no engine build is affected.",
-      "evidence": []
+      "note": "Site tooling; no engine build is affected. On b6ed88ddd9 the site check passed 310 entries, 11 Python cases passed and one optional mobile sky case was skipped. Chromium passed in nine languages. A three-way merge preserved both independent changes across 64 systems.",
+      "evidence": [
+        "docs/evidence/site-feed-634-50.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -100,9 +104,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused feed checks on Mac at 06bd31f150. All 11 Python tests and 42 browser checks passed. The two independent roadmap changes merged cleanly and both parsed rows survived. Full Mac quick is a separate pending integration requirement.",
+      "note": "Focused feed checks on Mac at 06bd31f150. All 11 Python tests and 42 browser checks passed. The two independent roadmap changes merged cleanly and both parsed rows survived. Full Mac quick is a separate pending integration requirement. On b6ed88ddd9 the site check passed 310 entries, 11 Python cases passed and one optional mobile sky case was skipped. Chromium passed in nine languages. A three-way merge preserved both independent changes across 64 systems.",
       "evidence": [
-        "docs/evidence/site-feed-634-mac.json"
+        "docs/evidence/site-feed-634-mac.json",
+        "docs/evidence/site-feed-634-50.json"
       ]
     },
     "handoff": {
@@ -134,6 +139,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/site-feed-634-mac.json"
+    "docs/evidence/site-feed-634-50.json"
   ]
 }
