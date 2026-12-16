@@ -74,3 +74,7 @@ it. The roadmap row is `in-progress` again: the publishing check is open, so
 Checked: `tools/site/build.py check` and `tools/agents/check_feature.py`, 0
 errors. NOT RUN: builds and tests on the merged tree, left to CI.
 Next: CI and the Mac quick run on the merged tree, then squash.
+
+### Integration with main e281cf2f4e, 2026-12-17
+
+7af636dd08a0ad5e0d639df2274799c8329a2b12 incorporates e281cf2f4e3e3b281e896bc5e2e91577bd3e31bd. Recompiled both Mac dynamic modules. The loader rejected ABI 1 with the expected version mismatch and instantiated ABI 2. cf074d023e41d1ce9c5639458ac1ae5f2898c53d records docs/evidence/native-abi-mac-621-50.json. Observed timings include storage delays under concurrent builds and are not benchmark claims. Site check passed 310 entries, feature readiness and strict audit passed. Combined Mac quick and CI still required.
