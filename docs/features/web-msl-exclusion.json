@@ -251,10 +251,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Syntax check of all 156 changed files with g++ -std=c++20, with and without -D__EMSCRIPTEN__: identical results to main. Web wasm size not measured here.",
+      "status": "pass",
+      "note": "An adjacent-literal probe compiled with both compilers. AppleClang retained the Metal marker in the object and em++ 6.0.13 excluded it. Both static assertions and both Chromium smoke steps passed. No size measurement.",
       "evidence": [
-        "docs/agent-handoffs/web-msl-exclusion-initial.md"
+        "docs/agent-handoffs/web-msl-exclusion-initial.md",
+        "docs/evidence/metal-source-619.json",
+        "docs/evidence/web-build-619.json"
       ]
     },
     "handoff": {
@@ -283,5 +285,8 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/metal-source-619.json",
+    "docs/evidence/web-build-619.json"
+  ]
 }

@@ -72,10 +72,11 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Windows MSVC (Ninja and Visual Studio generators) built locally with PCH; Linux gcc, MinGW, web and Android built on fork CI without PCH. macOS not run. See the handoff.",
+      "status": "pass",
+      "note": "Windows MSVC with the Visual Studio generator. The Linux x64 GCC run passed the same targets without the MSVC PCH. No fresh Ninja measurement.",
       "evidence": [
-        "docs/agent-handoffs/build-msvc-shared-pch-initial.md"
+        "docs/agent-handoffs/build-msvc-shared-pch-initial.md",
+        "docs/evidence/host-builds-619.json"
       ]
     },
     "dependencies": {
@@ -96,10 +97,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No new test: existing tests are the check (aiverse_tests fixed_, json_, ecs_ and ctest physical_units, coordinate_frames, time_series on the MSVC PCH build). See the handoff. No test report file is recorded.",
+      "status": "pass",
+      "note": "MSVC compiled cmake_pch.cxx and built aiverse_pch. physical_units, coordinate_frames, time_series and aiverse_tests passed.",
       "evidence": [
-        "docs/agent-handoffs/build-msvc-shared-pch-initial.md"
+        "docs/agent-handoffs/build-msvc-shared-pch-initial.md",
+        "docs/evidence/host-builds-619.json"
       ]
     },
     "handoff": {
@@ -128,5 +130,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/host-builds-619.json"
+  ]
 }

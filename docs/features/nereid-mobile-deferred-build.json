@@ -98,10 +98,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Web smoke (with and without KHR_parallel_shader_compile) runs in CI on main; device timing not re-measured here.",
+      "status": "pass",
+      "note": "WebGL2 smoke passed in headless Chromium both with default settings and with KHR_parallel_shader_compile disabled. No new device timing or visual parity claim.",
       "evidence": [
-        "docs/agent-handoffs/nereid-mobile-deferred-build-initial.md"
+        "docs/agent-handoffs/nereid-mobile-deferred-build-initial.md",
+        "docs/evidence/web-build-619.json"
       ]
     },
     "handoff": {
@@ -130,5 +131,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/web-build-619.json"
+  ]
 }

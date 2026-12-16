@@ -71,10 +71,12 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Local Windows MSVC Release: both tests now run and pass. Fork CI on Linux x64 gcc passes. macOS and MinGW not run. See the handoff.",
+      "status": "pass",
+      "note": "Focused AppleClang Mac run with unchanged test sources. The full aiverse_tests suite also passed on Windows MSVC and Linux x64 GCC, which report suite totals only. The individual MSVC check count comes from the original handoff.",
       "evidence": [
-        "docs/agent-handoffs/unity-vfx-tests-windows-initial.md"
+        "docs/agent-handoffs/unity-vfx-tests-windows-initial.md",
+        "docs/evidence/host-builds-619.json",
+        "docs/evidence/focused-mac-619.json"
       ]
     },
     "dependencies": {
@@ -95,10 +97,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Local MSVC Release aiverse_tests fx_unity_importer: 0 checks before (both skipped), 33 checks and 0 failed after. Passes in fork CI on Linux x64 gcc; see the handoff. No test report file is recorded.",
+      "status": "pass",
+      "note": "Both fx_unity_importer cases ran on Mac and passed all 33 checks. The original Windows handoff records 0 checks before the fix and 33 after it.",
       "evidence": [
-        "docs/agent-handoffs/unity-vfx-tests-windows-initial.md"
+        "docs/agent-handoffs/unity-vfx-tests-windows-initial.md",
+        "docs/evidence/host-builds-619.json",
+        "docs/evidence/focused-mac-619.json"
       ]
     },
     "handoff": {
@@ -127,5 +131,8 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/host-builds-619.json",
+    "docs/evidence/focused-mac-619.json"
+  ]
 }

@@ -70,9 +70,11 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Linux CI x64 clang and arm64 gcc: the eight ECS tests build and pass; x64 gcc: four of them build and pass; Windows, macOS, iOS, Android and web not run; Mac quick gate not run.",
-      "evidence": []
+      "status": "pass",
+      "note": "Windows MSVC and Linux x64 GCC at cce5bab9e3. Only the listed targets are claimed. Four other Windows tests failed.",
+      "evidence": [
+        "docs/evidence/host-builds-619.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -92,10 +94,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "The test is the build: eight existing ECS tests failed to compile with -Werror on main (clang and gcc); with the fix Linux CI x64 clang and arm64 gcc build and pass all eight.",
+      "status": "pass",
+      "note": "All eight affected ECS targets passed on both hosts. The report lists each result for COW parallel, experiments, guarded failure, guarded parallel, guarded world, simulation bridge, wave executor and wave replay.",
       "evidence": [
-        "docs/agent-handoffs/system-access-stage-default-initial.md"
+        "docs/agent-handoffs/system-access-stage-default-initial.md",
+        "docs/evidence/host-builds-619.json"
       ]
     },
     "handoff": {
@@ -125,5 +128,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/host-builds-619.json"
+  ]
 }

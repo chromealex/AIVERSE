@@ -73,10 +73,12 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Local Windows MSVC and fork CI on Linux (gcc, clang, clang ASan+UBSan); macOS not run. See the handoff.",
+      "status": "pass",
+      "note": "Focused AppleClang Mac run with unchanged test sources. The full aiverse_tests suite also passed on Windows MSVC and Linux x64 GCC, which report suite totals only.",
       "evidence": [
-        "docs/agent-handoffs/fixed-parse-range-initial.md"
+        "docs/agent-handoffs/fixed-parse-range-initial.md",
+        "docs/evidence/host-builds-619.json",
+        "docs/evidence/focused-mac-619.json"
       ]
     },
     "dependencies": {
@@ -97,10 +99,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "New aiverse_tests case fixed_parse_range fails before the fix and passes after it; existing Fixed tests unchanged; see the handoff. No test report file is recorded.",
+      "status": "pass",
+      "note": "fixed_parse_range passed all 14 checks on Mac.",
       "evidence": [
-        "docs/agent-handoffs/fixed-parse-range-initial.md"
+        "docs/agent-handoffs/fixed-parse-range-initial.md",
+        "docs/evidence/host-builds-619.json",
+        "docs/evidence/focused-mac-619.json"
       ]
     },
     "handoff": {
@@ -129,5 +133,8 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/host-builds-619.json",
+    "docs/evidence/focused-mac-619.json"
+  ]
 }
