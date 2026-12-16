@@ -1664,6 +1664,16 @@
       ],
       "roadmap": [
         {
+          "id": "sun-vsm-zero-weight-tap",
+          "status": "done",
+          "date": "2026-12-16",
+          "target": "5.0.0",
+          "title": "Тень солнца не пропадает на границе страницы из-за округления на NVIDIA",
+          "titleEn": "Sun shadows no longer drop out at a page edge because of NVIDIA rounding",
+          "text": "Тень солнца не пропадает на границе страницы из-за округления на NVIDIA.",
+          "textEn": "GLSL division is not correctly rounded, so a shadow filter tap with zero weight could get a tiny positive one and ask for a shadow page that is not resident. The filter now skips taps with a negligible weight."
+        },
+        {
           "id": "lightbake-extensions",
           "status": "done",
           "date": "2026-12-03",
