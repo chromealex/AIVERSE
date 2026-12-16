@@ -840,3 +840,13 @@ rebuild of the standalone branch, CI, Vulkan or GLES run in this stage.
 Next, rebuild `aiverse_lens_metal_frame` in the combined checkout and
 repeat the opt-in command there. Keep the integrated Mac gate and any
 cross-platform decisions with the integrator.
+
+### 2026-12-16 — fog manifest follow-up
+
+Commit `0efb45f81fe16771ad8ca3301f1c020bded04f08` on
+`codex/fix-5-lens-fog-replay` records the isolated Metal results above in
+`docs/features/fog-of-war-memory.json`. All previous check statuses and
+report references are unchanged. No further code, API or save changes.
+`python3 tools/agents/check_feature.py docs/features/fog-of-war-memory.json`
+passed structural validation with zero errors. CI and full Mac acceptance
+remain with the integrator. Attach the new integrated report after that run.
