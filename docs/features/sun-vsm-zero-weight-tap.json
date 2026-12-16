@@ -4,7 +4,9 @@
   "owner": "lighting",
   "changed_paths": [
     "engine/render/SunShadowSamplingShaders.h",
-    "docs/agents/feature-policy.json"
+    "docs/agents/feature-policy.json",
+    "docs/evidence/sun-vsm-mac-626-50.json",
+    "docs/evidence/sun-vsm-mac-626-50.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -97,9 +99,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The Mac sun_vsm_sampling and depth atlas mock passed. The initial handoff records the before and after results for sun_vsm_depth_atlas_vulkan on NVIDIA and an additional lavapipe pass.",
+      "note": "The Mac sun_vsm_sampling and depth atlas mock passed. The initial handoff records the before and after results for sun_vsm_depth_atlas_vulkan on NVIDIA and an additional lavapipe pass. At a38f62ad29 sun_vsm_sampling and sun_vsm_depth_atlas passed on Mac. This covers the sampling logic and mock atlas, not NVIDIA hardware.",
       "evidence": [
-        "docs/evidence/sun-vsm-mac-626.json"
+        "docs/evidence/sun-vsm-mac-626.json",
+        "docs/evidence/sun-vsm-mac-626-50.json"
       ]
     },
     "handoff": {
@@ -129,6 +132,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/sun-vsm-mac-626.json"
+    "docs/evidence/sun-vsm-mac-626-50.json"
   ]
 }
