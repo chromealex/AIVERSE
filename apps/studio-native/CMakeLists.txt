@@ -527,6 +527,10 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
     add_test(NAME pulse_studio COMMAND aiverse_studio_session_tests --pulse "${PROJECT_SOURCE_DIR}")
     set_tests_properties(pulse_studio PROPERTIES LABELS "EDITOR")
     add_test(NAME studio_session COMMAND aiverse_studio_session_tests)
+    if(Python3_EXECUTABLE AND TARGET aiversemcp)
+        add_test(NAME terraweave_photo_studio COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/terraweave_photo_mcp.py
+            $<TARGET_FILE:aiversemcp> ${PROJECT_SOURCE_DIR} $<TARGET_FILE:aiverse_studio_session_tests>)
+    endif()
     set_tests_properties(studio_session PROPERTIES LABELS "EDITOR" ENVIRONMENT "AIVERSE_AGENT_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}/session-test-agent-link")
 endif()
 

@@ -7614,7 +7614,11 @@ void StudioHost::afterSessionReply(const Json& req, const Json& reply) {
         mapSnapshot_.reset(); rulesSnapshot_.reset();
     }
     if(method=="studio.materialCreate"||method=="studio.materialsToFiles"||method=="studio.materialPatch"||
-       (method=="studio.op"&&req["params"].getStr("op")=="shader_graph_apply"))sendEvent("assets.changed","");
+       (method=="studio.op"&&(req["params"].getStr("op")=="shader_graph_apply" ||
+                              req["params"].getStr("op")=="terraweave_photo_import")))sendEvent("assets.changed","");
+    if(method=="studio.projectHistoryStep" || method=="studio.rulesSet" ||
+       (method=="studio.op" && req["params"].getStr("op")=="terraweave_photo_import"))
+        sendEvent("rules.changed","");
     if (method == "studio.materialPreview") {
         materialSurface_.error.clear();
         sendEvent("material.preview", req["params"].getStr("name"));

@@ -34,7 +34,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
                          "timetravel_trace_write", "timetravel_trace_compare", "timetravel_restore_check", "timetravel_close"}},
         {"pulse_profiler", {"pulse_summary", "pulse_hotspots", "pulse_situations", "pulse_frame", "pulse_compare", "pulse_experiment_report", "pulse_survey_report", "pulse_reproduction_report"}},
         {"feature_readiness", {"feature_readiness_get", "feature_readiness_query", "feature_readiness_status_get", "feature_readiness_refresh"}},
-        {"terrain", {"terraweave_clipmap_get", "terraweave_clipmap_set", "map_info", "planet_info", "terrain_sculpt", "terraweave_sparse_paint", "terrain_level", "terrain_height", "terrain_heights", "terrain_paint",
+        {"terrain", {"terraweave_photo_preview", "terraweave_photo_import", "terraweave_clipmap_get", "terraweave_clipmap_set", "map_info", "planet_info", "terrain_sculpt", "terraweave_sparse_paint", "terrain_level", "terrain_height", "terrain_heights", "terrain_paint",
                      "terraweave_meadow_get", "terraweave_meadow_set", "terrain_paint_material", "terrain_material", "terrain_layer_tiling", "terrain_detail", "heightmap_import", "heightmap_export"}},
         {"caverns", {"terraweave_caverns_paint","terraweave_caverns_pick"}},
         {"water", {"water_types", "water_network", "water_set", "water_delete", "water_shores", "water_bake", "nereid_water_state"}},
@@ -119,6 +119,7 @@ inline bool studioToolAllowed(const std::string& op) {
 // Ops that never change the project or the map: the panel runs them without an undo step or a
 // document refresh.
 inline bool studioToolReadOnly(const std::string& op) {
+    if (op=="terraweave_photo_preview") return true;
     if(op=="balance_curve_study"||op=="balance_curve_evaluate"||op=="balance_curve_trial"||op=="balance_curve_catalog")return true;
     if(op=="animation_graph_edit"||op=="animation_graph_preview"||op=="animation_ragdoll_generate"||op=="animation_root_motion_generate")return true;
     if(op=="editor_select"||op=="ai_policy_train")return true;

@@ -4408,6 +4408,9 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if(params.has("expectedProject") && params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("Studio operation project changed; reload before retrying");
             if (op.rfind("feature_readiness_",0)!=0 && ws_.project.dir.empty()) throw std::runtime_error("Open a project first");
+            if ((op=="terraweave_photo_preview" || op=="terraweave_photo_import") &&
+                (params.getStr("expectedProject")!=ws_.project.dir || stroking_))
+                throw std::runtime_error("Finish the stroke and refresh the current project before importing.");
             if(op.starts_with("pulse_") && params.getStr("expectedProject")!=ws_.project.dir)
                 throw std::runtime_error("PULSE requires the current project");
             if((op=="graph_debug_session"||op=="graph_runtime_probe"||op=="graph_live_snapshot"||op=="graph_live_watch"||op=="graph_live_profile"||op=="graph_gpu_profile") && params.getStr("expectedProject")!=ws_.project.dir)

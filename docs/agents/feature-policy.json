@@ -1652,6 +1652,11 @@
         "engine/render/PrismaCompositor.h"
       ]
     },
+    "terraweave-photo-foliage": {
+      "requires": [],
+      "roadmap": {"system": "terraweave", "id": "terraweave-photo-foliage"},
+      "api_paths": ["tools/terrain/PhotoFoliage.h"]
+    },
     "terraweave-meadow-grass": {
       "requires": [],
       "roadmap": {
