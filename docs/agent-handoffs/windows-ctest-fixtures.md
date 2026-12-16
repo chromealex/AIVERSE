@@ -208,3 +208,9 @@ test results. Run the new hosted jobs and the complete Mac quick suite
 before integration. No test threshold or test selection has changed.
 
 At a0e7ab3955c0d50fecff4f2bff87abbe00f36885 preserved the Windows workflow, speech, MCP, clip tests and database lifetime changes in d43151bdffd221e29178d9a7059c2a99e1f1d7a2. Only tools/online/server.py and tests/online/online_backend_test.py now differ outside the delivery records. The remaining delta covers bounded request draining for HTTP 415. The updated roadmap and feature record track this reduced scope. Regenerated the feed and verified the diff. Repeat the boundary checks and live probe after the documentation sync. New Windows and Mac quick verification pending.
+
+### Integration with main 08bcf4323d, 2026-12-17
+
+3514dc5aab73fa5518919ed1355ecf2331dd79c4 integrates 08bcf4323df35bcc79960bf6eb946b77d1edd8e0. 05b0c4b7d718567ed0e63167c87f7eab7051e3d5 records docs/evidence/windows-415-50.json with the direct POST and PUT checks and 100/100 HTTP 415 responses on Mac. [Windows MSVC](https://github.com/chromealex/AIVERSE/actions/runs/49874506842/job/153693349171) at a533df0d9e63a4800c2966c2a6269f3958b34888 finished successfully, zero failures out of 986 CTest cases. Confirmed speech_mcp (0.92 s), online_backend (5.16 s), online_mcp (0.64 s) and video_clip_ops (262.89 s). The HTTP server and rejected_body_checks are identical. The newer SQLite connection cleanup is retained from 5.0.
+
+1cc7bd0f47ffc92faf20fc541d1b5b2cba997ac8 records that scoped result. Feature readiness and strict audit passed. Verify the full updated tree in CI and Mac quick before squash.
