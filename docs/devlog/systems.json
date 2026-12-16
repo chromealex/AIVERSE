@@ -3751,6 +3751,16 @@
       ],
       "roadmap": [
         {
+          "id": "editor-test-script-pools",
+          "status": "in-progress",
+          "date": "2026-12-17",
+          "target": "5.0.0",
+          "title": "Тест дерева мира в редакторе снова проходит после переноса состояния скриптов в компоненты",
+          "titleEn": "The editor world tree test counts the script component pools",
+          "text": "Тест дерева мира в редакторе снова проходит после переноса состояния скриптов в компоненты.",
+          "textEn": "The 5.0 integration moved script timers and area membership into components. The editor test did not count these two pools and failed. The count is now a named constant that the save code checks at build time."
+        },
+        {
           "id": "fixed-parse-range",
           "status": "done",
           "date": "2026-12-09",
