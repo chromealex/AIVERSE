@@ -14,11 +14,19 @@
     "docs/evidence/simd-hot-loops-ctest.log.txt",
     "docs/evidence/simd-hot-loops-parity.json",
     "docs/evidence/simd-hot-loops-parity.log.txt",
+    "docs/evidence/simd-hot-loops-stage2.json",
+    "docs/evidence/simd-hot-loops-stage2.log.txt",
+    "docs/evidence/simd-hot-loops-stage2-ctest.json",
+    "docs/evidence/simd-hot-loops-stage2-ctest.log.txt",
     "docs/features/simd-hot-loops.json",
     "docs/features/spatium-adaptive-queries.json",
     "docs/simd.md",
     "engine/core/simd/Simd.h",
     "engine/core/simd/StrictFp.h",
+    "engine/game/MapGrid.cpp",
+    "engine/game/MapGridSphere.cpp",
+    "engine/nav/GridStepMasks.h",
+    "engine/nav/MapGrid.h",
     "engine/spatial/SpatialPredicates.h",
     "engine/spatial/SpatialSimd.h",
     "engine/spatial/TemporalVisibilityTypes.h",
@@ -29,6 +37,7 @@
     "skills/core/aiverse-simd/SKILL.md",
     "skills/workflow/aiverse-new-feature/SKILL.md",
     "tests/simd/grid_simd_tests.cpp",
+    "tests/simd/nav_step_mask_tests.cpp",
     "tests/simd/simd_bench.cpp",
     "tests/simd/spatial_query_simd_tests.cpp",
     "tools/simd/run_parity.sh",
@@ -50,11 +59,12 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Shared SIMD layer (SSE2, AVX2 at run time, NEON, WASM SIMD128, scalar) and stage-1 kernels: SPATIUM flat query batch, grid propagate and morphology rows.",
+      "note": "Shared SIMD layer (SSE2, AVX2 at run time, NEON, WASM SIMD128, scalar) and stage-1 kernels: SPATIUM flat query batch, grid propagate and morphology rows. Stage 2: grid A* step masks (GridStepMasks.h) cached by MapGrid and read by flatSteps.",
       "evidence": [
         "engine/core/simd/Simd.h",
         "engine/spatial/SpatialSimd.h",
-        "libraries/include/aiverselib/algorithms/GridSimd.h"
+        "libraries/include/aiverselib/algorithms/GridSimd.h",
+        "engine/nav/GridStepMasks.h"
       ]
     },
     "architecture": {
@@ -110,7 +120,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "aiverse_simd_bench scalar vs each backend, results checked equal before timing: SPATIUM frustum scan 5.9x AVX2 / 5.7x WASM, grid propagate 9-37x, dilate ~21x (docs/simd.md table).",
+      "note": "aiverse_simd_bench scalar vs each backend, results checked equal before timing: SPATIUM frustum scan 5.9x AVX2 / 5.7x WASM, grid propagate 9-37x, dilate ~21x (docs/simd.md table). Stage 2: 16 headless matches 62.1 s -> 49.5 s simulation time (1.26x) with equal checksums.",
       "evidence": [
         "docs/simd.md",
         "tests/simd/simd_bench.cpp",
@@ -119,7 +129,7 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Mac arm64 NEON and WASM with and without SIMD passed on 0e3bd50942. No kernel changes. Earlier x86 and browser measurements are recorded in the stage 1 handoff. No new Android or x86 run.",
+      "note": "Parity PASS: x86-64 GCC and Clang (scalar/SSE2/AVX2), AArch64 GCC and Clang under qemu (NEON), WASM with and without -msimd128 under node; web client built with -msimd128 started in Chromium (cold 4.37 s, repeat 4.01 s, 0 errors). Native Mac/Android runs NOT RUN (requested after landing).",
       "evidence": [
         "docs/evidence/simd-hot-loops-parity.json",
         "docs/agent-handoffs/simd-hot-loops.md",
@@ -136,7 +146,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Headless matches (skirmish, wildfire, planets, fourages, seed 7) give equal checksums with AIVERSE_SIMD=scalar and auto.",
+      "note": "Headless matches (skirmish, wildfire, planets, fourages, seed 7) give equal checksums with AIVERSE_SIMD=scalar and auto. Stage 2: 16 matches (8 templates x 2 seeds) equal checksums before/after; aiverse_tests path golden 0 mismatches.",
       "evidence": [
         "docs/agent-handoffs/simd-hot-loops.md"
       ]
@@ -151,7 +161,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused header isolation, 386 runtime flags, layer checks, catalog, site and native NEON plus WASM scalar and SIMD parity passed on 0e3bd50942. Full Mac quick and CI remain pending. The initial local probe lacked em++ on PATH. The second probe used Emscripten 3.1.74.",
+      "note": "CTest SIMD/SPATIUM/NAV (78) and library tests; tools/simd/run_parity.sh over all reachable backends.",
       "evidence": [
         "docs/evidence/simd-hot-loops-ctest.json",
         "docs/evidence/simd-hot-loops-parity.json",
@@ -189,7 +199,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/simd-direct-include-mac.json",
-    "docs/evidence/simd-headers-mac-wasm.json"
+    "docs/evidence/simd-hot-loops-stage2.json",
+    "docs/evidence/simd-hot-loops-stage2-ctest.json"
   ]
 }
