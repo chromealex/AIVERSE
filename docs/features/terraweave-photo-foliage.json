@@ -74,7 +74,7 @@
     },
     "inspector": {
       "status": "not_run",
-      "note": "Editable mask, scale and wind inspection pending.",
+      "note": "Next verify offline mask review, corrected alpha import and texture limits. Studio inspection pending.",
       "evidence": [
         "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
       ]

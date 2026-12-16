@@ -13,6 +13,9 @@ asset came from Terra or a scene-local placeholder before changing parameters.
 
 For an upright isolated plant, use the desktop tool `aiverse_terraweave_vegetation --photo plant.png --out new-plant --height-cm 70`.
 An alpha PNG or plain-background JPEG/PNG needs no external PBR pack or service.
+For mask review add `--mode preview` and inspect the resulting `preview.png`. After
+editing alpha, bake that PNG into a fresh directory with `--mask alpha`. Use
+`--texture-size 512` for a smaller pack and check the stem at the intended distance.
 Keep the GLB and its WindRig sidecar together. Read the mask notes in `catalog.json`,
 inspect root placement and test the three tiers. This bakes crossed cards with
 estimated detail normals. Separate petals, automatic scene placement and a Studio

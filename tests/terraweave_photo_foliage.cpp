@@ -29,7 +29,14 @@ std::string fixture(bool alpha, bool plant = true) {
 
 void roundTrip(bool alpha) {
     const auto png = fixture(alpha);
+    const auto preview = previewPhotoFoliage(png);
+    render::Image review;
+    AIVERSE_TEST_CHECK(render::decodeTextureGraphRaster(preview, 32 * 48, review));
+    AIVERSE_TEST_CHECK(review.width == 32 && review.height == 48);
+    AIVERSE_TEST_CHECK(review.rgba[3] == 0 && review.rgba[(9 * 32 + 12) * 4 + 3] == 0);
+    AIVERSE_TEST_CHECK(review.rgba[(43 * 32 + 9) * 4 + 3] == 255);
     const auto pack = bakePhotoFoliage(png, {120, 48});
+    AIVERSE_TEST_CHECK(pack.glb == bakePhotoFoliage(preview, {120, 48, 2048, "alpha"}).glb);
     AIVERSE_TEST_CHECK(pack.glb == bakePhotoFoliage(png, {120, 48}).glb);
     const auto catalog = Json::parse(pack.catalog);
     const auto& plant = catalog["plants"][size_t(0)];
@@ -83,6 +90,40 @@ void roundTrip(bool alpha) {
     }
 }
 
+void textureBudget() {
+    // A small correction below the automatic 1% alpha threshold.
+    std::vector<uint8_t> pixels(512 * 320 * 4, 255);
+    pixels[(24 * 512 + 24) * 4 + 3] = 0;
+    const auto png = modeling::encodeRgbaPng(pixels, 512, 320);
+    const auto full = bakePhotoFoliage(png, {70, 48, 2048, "alpha"});
+    const auto small = bakePhotoFoliage(png, {70, 48, 256, "alpha"});
+    AIVERSE_TEST_CHECK(full.wind == small.wind);
+    const auto load = [](const PhotoFoliagePack& pack) {
+        return render::loadModel("plant.glb", [&](const std::string& path, std::string& out) {
+            if (path == "plant.glb") out = pack.glb;
+            else if (path == "plant.glb.wind.json") out = pack.wind;
+            else return false;
+            return true;
+        });
+    };
+    const auto a = load(full), b = load(small);
+    AIVERSE_TEST_CHECK(a && b && a->indices == b->indices && a->vertices.size() == b->vertices.size());
+    AIVERSE_TEST_CHECK(a->images.at(0).width == 512 && a->images.at(0).rgba.at((24 * 512 + 24) * 4 + 3) == 0);
+    const auto& material = b->materials.at(0);
+    for (int id : {material.baseTex, material.normalTex}) {
+        const auto& image = b->images.at(size_t(id));
+        if (image.width != 256 || image.height != 160)
+            std::cerr << "Unexpected texture " << id << " size " << image.width << "x" << image.height << '\n';
+        AIVERSE_TEST_CHECK(image.width == 256 && image.height == 160);
+    }
+    for (size_t i = 0; i < a->vertices.size(); ++i) {
+        const auto& x = a->vertices[i];
+        const auto& y = b->vertices[i];
+        AIVERSE_TEST_CHECK(x.pos.x == y.pos.x && x.pos.y == y.pos.y && x.pos.z == y.pos.z);
+        AIVERSE_TEST_CHECK(x.uv.x == y.uv.x && x.uv.y == y.uv.y && x.color == y.color);
+    }
+}
+
 void mustReject(const std::string& image, PhotoFoliageSettings settings = {}) {
     try { (void)bakePhotoFoliage(image, settings); }
     catch (const std::invalid_argument&) { return; }
@@ -93,10 +134,13 @@ void mustReject(const std::string& image, PhotoFoliageSettings settings = {}) {
 int main() {
     roundTrip(true);
     roundTrip(false);
+    textureBudget();
+    mustReject(fixture(false), {70, 48, 333});
+    mustReject(fixture(false), {70, 48, 512, "invalid"});
     mustReject("invalid");
     mustReject(fixture(false, false));
     mustReject(fixture(true, false));
     mustReject(fixture(true), {0, 48});
     mustReject(fixture(false), {70, 256});
-    std::cout << "Photo foliage PNG alpha and color, cutout, normals, wind, LOD and negative cases passed.\n";
+    std::cout << "Photo foliage preview, texture budget, PNG alpha and color, cutout, normals, wind, LOD and negative cases passed.\n";
 }

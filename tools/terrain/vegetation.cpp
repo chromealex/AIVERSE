@@ -28,6 +28,7 @@ static int photoOption(const std::string& value) {
 static int photoCommand(int argc, char** argv) {
     fs::path source, output;
     PhotoFoliageSettings settings;
+    bool preview = false;
     std::set<std::string> seen;
     for (int i = 1; i < argc; i += 2) {
         const std::string key = argv[i];
@@ -37,11 +38,15 @@ static int photoCommand(int argc, char** argv) {
         else if (key == "--out") output = value;
         else if (key == "--height-cm") settings.heightCm = photoOption(value);
         else if (key == "--threshold") settings.threshold = photoOption(value);
-        else throw std::invalid_argument("Photo mode accepts --photo, --out, --height-cm and --threshold.");
+        else if (key == "--mask") settings.maskMode = value;
+        else if (key == "--texture-size") settings.textureSize = photoOption(value);
+        else if (key == "--mode" && (value == "preview" || value == "bake")) preview = value == "preview";
+        else throw std::invalid_argument("Expected --photo, --out, --height-cm, --threshold, --mask, --texture-size or --mode preview|bake.");
     }
     if (source.empty() || output.empty()) throw std::invalid_argument("Use --photo IMAGE --out NEW_DIR.");
-    exportPhotoFoliage(source, output, settings);
-    std::cout << "Wrote plant.glb, plant.glb.wind.json and catalog.json.\n";
+    exportPhotoFoliage(source, output, settings, preview);
+    if (preview) std::cout << "Wrote preview.png.\n";
+    else std::cout << "Wrote plant.glb, plant.glb.wind.json and catalog.json.\n";
     return 0;
 }
 

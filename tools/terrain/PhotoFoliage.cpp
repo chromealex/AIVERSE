@@ -108,15 +108,23 @@ std::string windSidecar(float height) {
     spec.member("skeleton").at(0).member("tip").at(1) = Json::number(double(height), 4);
     return spec.dump();
 }
-} // namespace
+struct Selection {
+    atlas::Image image;
+    modeling::Silhouette mask;
+};
 
 // GPU-TWIN: exempt — bounded one-off authoring bake, no per-frame work.
 // Foreground classification reuses modeling.silhouette_match and its existing GPU twin.
-PhotoFoliagePack bakePhotoFoliage(const std::string& encodedImage, PhotoFoliageSettings settings) {
+Selection selectPlant(const std::string& encodedImage, PhotoFoliageSettings settings) {
     if (settings.heightCm < 1 || settings.heightCm > 1000)
         throw std::invalid_argument("Plant height must be 1..1000 cm.");
     if (settings.threshold < 1 || settings.threshold > 255)
         throw std::invalid_argument("Background threshold must be 1..255.");
+    if (settings.textureSize != 256 && settings.textureSize != 512 &&
+        settings.textureSize != 1024 && settings.textureSize != kMaxTexture)
+        throw std::invalid_argument("Texture size must be 256, 512, 1024 or 2048.");
+    if (settings.maskMode != "auto" && settings.maskMode != "color" && settings.maskMode != "alpha")
+        throw std::invalid_argument("Mask must be auto, color or alpha.");
     render::Image decoded;
     if (!render::decodeTextureGraphRaster(encodedImage, 4096u * 4096u, decoded))
         throw std::invalid_argument("Expected a PNG or JPEG up to 4096 pixels per side and 16 MiB.");
@@ -128,7 +136,22 @@ PhotoFoliagePack bakePhotoFoliage(const std::string& encodedImage, PhotoFoliageS
     }
     auto options = Json::object();
     options.set("threshold", Json::number(int64_t(settings.threshold)));
-    const auto mask = modeling::extractSilhouette(image.rgba, image.width, image.height, options);
+    options.set("mode", Json::string(settings.maskMode));
+    auto mask = modeling::extractSilhouette(image.rgba, image.width, image.height, options);
+    return {std::move(image), std::move(mask)};
+}
+} // namespace
+
+std::string previewPhotoFoliage(const std::string& encodedImage, PhotoFoliageSettings settings) {
+    auto [image, mask] = selectPlant(encodedImage, settings);
+    // Keep source RGB under the transparent pixels so the artist can restore missed leaves.
+    for (size_t i = 0; i < mask.mask.size(); ++i)
+        if (!mask.mask[i]) image.rgba[4 * i + 3] = 0;
+    return modeling::encodeRgbaPng(image.rgba, image.width, image.height);
+}
+
+PhotoFoliagePack bakePhotoFoliage(const std::string& encodedImage, PhotoFoliageSettings settings) {
+    auto [image, mask] = selectPlant(encodedImage, settings);
     auto color = cutout(image, mask);
     // Centre on the stem at the soil line, even when the crown leans to one side.
     float rootX = 0;
@@ -164,6 +187,9 @@ PhotoFoliagePack bakePhotoFoliage(const std::string& encodedImage, PhotoFoliageS
     node.name = "Plant";
     node.mesh = 0;
     render::generateTangents(model.vertices, model.indices, 0, uint32_t(model.indices.size()));
+    // Keep the pivot, mesh and wind weights independent of texture resolution.
+    if (std::max(color.width, color.height) > settings.textureSize)
+        color = branding::fitContain(color, settings.textureSize, settings.textureSize);
     auto normal = detailNormals(color);
     auto& albedo = model.images.emplace_back();
     albedo.name = "Plant cutout";
@@ -179,6 +205,8 @@ PhotoFoliagePack bakePhotoFoliage(const std::string& encodedImage, PhotoFoliageS
     plant.set("heightCm", Json::number(int64_t(settings.heightCm)));
     plant.set("mask", Json::string(mask.classify.alphaMode ? "alpha" : "color"));
     plant.set("threshold", Json::number(int64_t(settings.threshold)));
+    plant.set("textureWidth", Json::number(int64_t(color.width)));
+    plant.set("textureHeight", Json::number(int64_t(color.height)));
     auto triangles = Json::array(), notes = Json::array();
     for (const auto& mesh : model.meshes)
         triangles.push(Json::number(int64_t(mesh.primitives.front().indexCount / 3)));
@@ -188,7 +216,7 @@ PhotoFoliagePack bakePhotoFoliage(const std::string& encodedImage, PhotoFoliageS
     return {modeling::exportGlb(model), windSidecar(height), catalog.dump()};
 }
 
-void exportPhotoFoliage(const fs::path& source, const fs::path& output, PhotoFoliageSettings settings) {
+void exportPhotoFoliage(const fs::path& source, const fs::path& output, PhotoFoliageSettings settings, bool previewOnly) {
     std::error_code error;
     if (output.empty() || fs::exists(output, error) || error)
         throw std::invalid_argument("Expected a new, accessible output directory.");
@@ -198,7 +226,10 @@ void exportPhotoFoliage(const fs::path& source, const fs::path& output, PhotoFol
     std::string bytes(size_t(size), '\0');
     input.seekg(0);
     if (!input.read(bytes.data(), std::streamsize(bytes.size()))) throw std::runtime_error("Cannot read photo.");
-    const auto pack = bakePhotoFoliage(bytes, settings);
+    PhotoFoliagePack pack;
+    std::string preview;
+    if (previewOnly) preview = previewPhotoFoliage(bytes, settings);
+    else pack = bakePhotoFoliage(bytes, settings);
     if (!fs::create_directories(output, error) || error) throw std::runtime_error("Expected a new output directory.");
     auto write = [&](const char* name, const std::string& data) {
         std::ofstream file(output / name, std::ios::binary);
@@ -207,12 +238,16 @@ void exportPhotoFoliage(const fs::path& source, const fs::path& output, PhotoFol
         if (!file) throw std::runtime_error("Cannot write plant pack.");
     };
     try {
+        if (previewOnly) {
+            write("preview.png", preview);
+            return;
+        }
         write("plant.glb", pack.glb);
         write("plant.glb.wind.json", pack.wind);
         write("catalog.json", pack.catalog);
     } catch (...) {
         std::error_code ignored;
-        for (auto name : {"plant.glb", "plant.glb.wind.json", "catalog.json"}) fs::remove(output / name, ignored);
+        for (auto name : {"plant.glb", "plant.glb.wind.json", "catalog.json", "preview.png"}) fs::remove(output / name, ignored);
         fs::remove(output, ignored);
         throw;
     }

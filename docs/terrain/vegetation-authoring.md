@@ -39,6 +39,22 @@ RGB distance threshold (1–255, default 48) if the background survives, or lowe
 if pale flowers disappear. Small disconnected parts can be lost. Inspect the mask
 notes in the catalog and use a transparent source for busy backgrounds.
 
+To review the mask before building a mesh, run the first command below. Edit the
+alpha of `review/preview.png` in a PNG editor if needed, then run the second command.
+
+```sh
+aiverse_terraweave_vegetation --photo poppy.jpg --mode preview --out review --threshold 48
+aiverse_terraweave_vegetation --photo review/preview.png --mask alpha --texture-size 512 --out models/edited --height-cm 65
+```
+
+Preview retains the working frame and writes only the transparent PNG. Pixels removed
+by the mask keep their RGB in the file. Choose `--mask alpha` for corrected transparency
+even below 1%, `color` for background detection or `auto` for the default heuristic.
+The same small-component filter runs on reimport. Check narrow stems at the final size.
+`--texture-size` limits the longest side of both cropped textures to 256, 512, 1024
+or 2048 pixels (default). It never enlarges them. Geometry, pivot and wind weights
+are computed before this reduction.
+
 Use a new directory. Copy the whole folder to reuse the asset in another project.
 
 - `plant.glb` stores a single two-sided cutout material, one color texture and a
@@ -49,10 +65,10 @@ Use a new directory. Copy the whole folder to reuse the asset in another project
 - `plant.glb.wind.json` binds a root-to-tip branch mask through the normal model loader.
   The host supplies [wind](../wind-masks.md). Loading the GLB alone gives a static plant.
 - `catalog.json` records the relative file names, mask mode, threshold, physical height,
-  notes and triangle counts under `plants`. No source path, service key or photo is required at runtime.
+  texture dimensions, notes and triangle counts under `plants`. No source path, service key or photo is required at runtime.
 
 The host target `aiverse_photo_foliage` exposes `aiverse::terrain_export::bakePhotoFoliage`
-for in-memory input and `exportPhotoFoliage` for files in `tools/terrain/PhotoFoliage.h`.
+and `previewPhotoFoliage` for in-memory input and `exportPhotoFoliage` for files in `tools/terrain/PhotoFoliage.h`.
 Run CTest `terraweave_photo_foliage` to round-trip through the engine model loader.
 GPU-TWIN: exempt — bounded one-off authoring bake with no per-frame work.
 Classification uses the existing `modeling.silhouette_match` kernel. No simulation data changes.

@@ -23,3 +23,9 @@ Roadmap `terraweave/terraweave-photo-foliage` targets 5.1.0. No changes to the n
 The bake uses existing glTF, material, LOD and wind consumers. It has no dependency on the
 meadow generator or terrain editor manifest. Neither runtime simulation nor saves change.
 Planning only. Native tests NOT RUN. Next implement the offline path in tools/terrain.
+
+## Mask review and export size
+
+Reuse silhouette extraction for an offline transparent PNG preview. Allow the artist to
+correct alpha externally and reimport it explicitly. Cap output textures after mesh
+creation. Compare ground pivot, UVs, LODs, wind and model size across resolutions.
