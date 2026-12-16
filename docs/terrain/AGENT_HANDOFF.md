@@ -4604,3 +4604,10 @@ Implementation `d24247db51d92ad394abea6b18ed4eae3fa3ce92` on `feature/aiv510_pho
 The [stage report](../agent-handoffs/terraweave-photo-studio-510.md) records the affected
 files, timed real-photo bake, WebKit form inspection, standalone MCP and native session
 verification. CTest passed 3/3. Next verify desktop rendering and track remaining release checks.
+
+### Metal follow-up
+
+`2e3540c8a91ffbf7971610ba3b98baca7677ab7f` fixed holes on closed flower heads.
+[Checks and exact paths](../agent-handoffs/terraweave-photo-studio-510.md#metal-verification-and-correction)
+include a clean CTest rerun (3/3), Metal frames of the corrected assets, limits
+and next checks before main.

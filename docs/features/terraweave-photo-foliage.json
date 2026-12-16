@@ -61,7 +61,7 @@
         "tools/terrain/PhotoFoliage.h",
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-studio-d24247db51.json"
+        "docs/evidence/terraweave-photo-studio-2e3540c8a9.json"
       ]
     },
     "skill": {
@@ -124,9 +124,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac arm64 Debug host passed. No runtime GPU, other desktop or mobile evidence.",
+      "note": "Mac arm64 Debug native sessions and Metal captures passed with 35 instances and 53 wind parts. Other platform checks outstanding.",
       "evidence": [
-        "docs/terrain/vegetation-authoring.md"
+        "docs/terrain/vegetation-authoring.md",
+        "docs/agent-handoffs/terraweave-photo-studio-510.md"
       ]
     },
     "dependencies": {
@@ -142,7 +143,7 @@
       "evidence": [
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-studio-d24247db51.json"
+        "docs/evidence/terraweave-photo-studio-2e3540c8a9.json"
       ]
     },
     "examples": {
@@ -158,7 +159,7 @@
       "evidence": [
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-studio-d24247db51.json",
+        "docs/evidence/terraweave-photo-studio-2e3540c8a9.json",
         "docs/agent-handoffs/terraweave-photo-studio-510.md"
       ]
     },
@@ -179,9 +180,10 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Studio editor tool. First native capture found bloom alpha holes. Repeat after correction before publication.",
+      "note": "Desktop editor tool. Verified local Metal captures after fixing bloom coverage. Public devlog frames and publication pending before main.",
       "evidence": [
-        "docs/devlog/systems.json"
+        "docs/devlog/systems.json",
+        "docs/agent-handoffs/terraweave-photo-studio-510.md"
       ]
     }
   },
@@ -204,6 +206,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/terraweave-photo-studio-d24247db51.json"
+    "docs/evidence/terraweave-photo-studio-2e3540c8a9.json"
   ]
 }

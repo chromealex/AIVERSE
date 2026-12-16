@@ -87,3 +87,43 @@ other platforms and site publication NOT RUN. Next verify actual rendering befor
 - tools/terrain/PhotoFoliage.cpp
 - tools/terrain/PhotoFoliage.h
 - tools/terrain/vegetation.cpp
+
+## Metal verification and correction
+
+On `2e3540c8a91ffbf7971610ba3b98baca7677ab7f` the changed files are
+`tools/terrain/PhotoFoliage.cpp`, `tests/terraweave_photo_foliage.cpp`,
+`docs/features/terraweave-photo-foliage.json` and
+`docs/agent-handoffs/terraweave-photo-foliage-initial.md`.
+Mac arm64 Debug CTest passed all three photo tests again in 26.19 s.
+The registry audit passed. See the clean rerun in
+`docs/evidence/terraweave-photo-studio-2e3540c8a9.json`.
+Meadow MCP passed during the earlier regression run. The general studio_session
+fixture first timed out waiting for its local agent and passed in 94.47 s with
+the system temporary directory for test projects. The app build reported existing
+unused captures in GameClientLivePatch.cpp and WKProcessPool deprecations in
+StudioPreviewPackageWindow.h.
+
+The initial Metal capture exposed holes in the closed flower head. The importer
+now uses an opaque bloom, extends pigment beneath alpha in the flower region,
+smooths ring extents and reduces depth. The leaf and stem material still uses
+alpha masking. Reimported through the updated standalone MCP. The unchanged
+Studio Metal renderer loaded both models from the saved map and captured seven
+1280 × 800 frames with AIVERSE_STUDIO_WIND_SHOTS, including calm, two wind
+states, part IDs, depth, weights and skeleton. The diagnostic reported 35 rigged
+instances, 53 parts and two models. The same 82% split and camera no longer
+showed holes. For this large flower 90% reduced stray petal fragments below
+the split further. Put the line below the petals. If fragments remain, isolate
+a longer stem or correct the PNG before import. Narrow stalks and side views
+can still reveal the crossed cards.
+
+Local-only 90% check, 120 cm, 512 px, camera `8 0.6 8 7.5 0.25 0.30`.
+The original photo and derived frames stay outside the repository. SHA-256
+of the native PPMs in the directory recorded by `$B/photo-frame-name.txt`:
+
+- 0-calm.ppm `3f110cb96af65a828e7b5461828ed403ccb2245343d095aff2ee8b52df0624c8`
+- 1-wind-a.ppm `61ae93cd273f771df8fdcda869f81a3e3801160ebbed8c990326b700113df88a`
+- 3-parts.ppm `3d29d2165aaa173a447c6c108fbb990797a121b7cc7a034056d912bd05aa0584`
+
+No public site update for this development branch. Before main, provide
+publication-ready Studio frames, validate frame budgets and other target
+platforms, and run the merged-tree Mac quick suite.
