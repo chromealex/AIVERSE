@@ -118,7 +118,7 @@ def main():
             if stdin:
                 stdin = stdin.replace("{markup}", text)
             try:
-                r = subprocess.run(cmd, input=(stdin.replace("{text}", say) if stdin else None), text=True,
+                r = subprocess.run(cmd, input=(stdin.replace("{text}", say) if stdin else None), encoding="utf-8", errors="replace",
                                    capture_output=True, cwd=game, timeout=prov.get("timeoutSeconds", 120))
                 code, err = r.returncode, r.stderr
             except (OSError, subprocess.TimeoutExpired) as e:
@@ -136,8 +136,9 @@ def main():
         if not a.dry_run and out_dir.exists():
             (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     if a.json:
+        # JSON travels through a pipe to the native host, even on legacy code pages.
         print(json.dumps({"lines": report, "baked": made, "kept": kept, "failed": failed, "dryRun": a.dry_run,
-                          "voices": sorted(voices), "providers": sorted(providers)}, ensure_ascii=False))
+                          "voices": sorted(voices), "providers": sorted(providers)}))
     else:
         print(f"baked {made}, kept {kept}, failed {failed}")
     return 1 if failed else 0

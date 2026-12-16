@@ -5,6 +5,7 @@
   "changed_paths": [
     "tests/speech/speech_mcp.py",
     "tests/speech/fake_tts_provider.py",
+    "tools/speech/bake_lines.py",
     "tests/online_mcp.py",
     "tests/online/online_backend_test.py",
     "tests/video/video_clip_ops.py",
