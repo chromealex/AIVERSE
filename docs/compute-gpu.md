@@ -550,6 +550,12 @@ The final word of the existing 32-byte GPU note carries the increment. Regenerat
 the WGSL pack for the new kernel. Old scores still load, but generated waveforms
 may differ from earlier versions. Stored recordings are unaffected.
 
+The 112-byte instrument record still contains three parameter vectors followed by
+four vectors of harmonic amplitudes. Select a named vector first, then its lane.
+On a physical GLES device a dynamic array index inside a struct function parameter
+returned silent tones even though the same kernel produced the correct noise.
+The comparison rejects non-finite samples before computing error or PSNR.
+
 ## Volumetric liquids (LIQUA)
 
 `engine/fluid/GpuLiqua.h` (`GpuLiquaSolver`) is the twin of one substep of the Position Based Fluids solver in

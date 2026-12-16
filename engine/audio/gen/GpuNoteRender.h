@@ -55,10 +55,13 @@ inline GpuScorePack gpuPackScore(const Score& s) {
     return p;
 }
 
+// Four contiguous vectors follow the three instrument parameter vectors.
+static_assert(kMaxHarmonics == 16 && sizeof(PackedInstrument) == 7 * 16);
+
 namespace gpu_note_render_detail {
 inline constexpr char kDecl[] = R"S(
 struct GNote { uvec4 a; float freq; float velocity; float pan; uint increment; };
-struct GInst { vec4 adsr; vec4 motion; vec4 mix; vec4 amps[4]; };
+struct GInst { vec4 adsr; vec4 motion; vec4 mix; vec4 amp0; vec4 amp1; vec4 amp2; vec4 amp3; };
 float gnHash(uint seed,uint local){
     uint h=seed^(local*0x9E3779B9u);
     h^=h>>16u;h*=0x7FEB352Du;
@@ -98,7 +101,9 @@ float gnVoice(GInst g,uint local,uint gate,uint seed,float freq,float velocity,f
         float k=1.0+float(i)*step;
         if(k*freq>=nyquist)break;
         float q=k*ph;
-        tone+=g.amps[i/4][i%4]*sin(6.28318530718*(q-floor(q)));
+        // Some GLES drivers read zero for dynamically indexed arrays inside a struct parameter.
+        vec4 amps=i<4?g.amp0:(i<8?g.amp1:(i<12?g.amp2:g.amp3));
+        tone+=amps[i%4]*sin(6.28318530718*(q-floor(q)));
     }
     float n=g.mix.x;
     float raw=n>0.0?(1.0-n)*tone+n*gnHash(seed,local):tone;
