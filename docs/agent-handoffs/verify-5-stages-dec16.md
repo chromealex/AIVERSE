@@ -186,3 +186,35 @@ the same-camera primary and replay comparison with 31529 channel
 differences over tolerance. See docs/evidence/combined-5-metal-opt-in.json
 for the failed command. Check the first prepared fog surface before
 publication and repeat the original comparison unchanged.
+
+## Combined evidence index
+
+The current Mac, Studio, scan and WebGPU reports cover commit
+a161f048004c58eaf3fca736879996d721f20a4e. The tests field in each
+manifest identifies the matching cases. Earlier notes about platforms,
+performance and standalone runs refer to their original revisions.
+The following reports have changed inputs. They remain in the repository
+and in the tests evidence lists for historical comparison. No earlier
+device result or skipped test is counted as a pass on the combined tree.
+The active reports describe the verification performed on this revision.
+All open, failed and unrun checks retain their status.
+
+- a05s-30fps — `docs/evidence/a05s-fps30-stage9.json`
+- api-version-policy — `docs/evidence/legacy-removal-5-input.json`
+- gaussian-splat-scenes — `docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json`
+- gpu-twins-webgpu — `docs/evidence/webgpu-twin-checks.json`, `docs/evidence/webgpu-pack-extend.json`, `docs/evidence/combined-5-browser-retry.json`
+- inputflow-xr — `docs/evidence/inputflow-xr-contexts.json`
+- legacy-removal-5 — `docs/evidence/legacy-removal-5-input.json`
+- liqua-flip-apic — `docs/evidence/liqua-mesh-f19-mac.json`, `docs/evidence/combined-5-browser-retry.json`
+- liqua-lattice-boltzmann — `docs/evidence/liqua-mesh-f19-mac.json`, `docs/evidence/combined-5-browser-retry.json`
+- liqua-mesh-surface — `docs/evidence/liqua-mesh-f19-mac.json`, `docs/evidence/combined-5-browser-retry.json`
+- liqua-shallow-water — `docs/evidence/liqua-mesh-f19-mac.json`, `docs/evidence/combined-5-browser-retry.json`
+- project-migrate-5 — `docs/evidence/legacy-removal-5-input.json`
+- pulse — `docs/evidence/pulse-5-main-export.json`, `docs/evidence/pulse-first-checkpoint.json`
+- reel-video — `docs/evidence/reel-video-v1-linux.json`, `docs/evidence/reel-video-v2a-linux.json`, `docs/evidence/reel-video-v2b-demo-linux.json`, `docs/evidence/reel-video-v2b-linux.json`, `docs/evidence/reel-video-v3-linux.json`, `docs/evidence/reel-video-v4a-linux.json`, `docs/evidence/reel-video-v4b-linux.json`, `docs/evidence/reel-video-v5-merged-linux.json`, `docs/evidence/reel-android-sync.json`, `docs/evidence/reel-strict-mp4.json`
+- terrain-season-cover — `docs/evidence/terrain-season-metal.json`
+- video-mocap — `docs/evidence/video-mocap-c12-file-mac.json`
+- xr-ar-session — `docs/evidence/xr-5-attached.json`
+- xr-inspectors — `docs/evidence/xr-5-attached.json`
+- xr-native-ar — `docs/evidence/xr-5-native.json`
+- xr-tools — `docs/evidence/xr-5-attached.json`

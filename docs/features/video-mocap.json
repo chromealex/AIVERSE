@@ -198,7 +198,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac C12 file-only tests passed. Rotated MOV, REEL demo, timestamp persistence and range refusals, synthetic solver tests, Metal twins, nine Studio tests, CLI and declared registry. Device workflow not run. Earlier evidence is historical.",
+      "note": "Mac C12 file-only tests passed. Rotated MOV, REEL demo, timestamp persistence and range refusals, synthetic solver tests, Metal twins, nine Studio tests, CLI and declared registry. Device workflow not run. Earlier evidence is historical. Mac a161f04800 passed animation_video_mocap_ops, animation_video_mocap_estimate. See the combined handoff for scope and historical reports.",
       "evidence": [
         "docs/evidence/video-mocap-c12-file-mac.json",
         "docs/evidence/video-mocap-c8-merged-linux.json",
@@ -211,7 +211,9 @@
         "docs/evidence/video-mocap-c4-merged-linux.json",
         "docs/evidence/video-mocap-c5-merged-linux.json",
         "docs/evidence/video-mocap-c6-merged-linux.json",
-        "docs/evidence/video-mocap-c7-merged-linux.json"
+        "docs/evidence/video-mocap-c7-merged-linux.json",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json"
       ]
     },
     "handoff": {
@@ -263,6 +265,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/video-mocap-c12-file-mac.json"
+    "docs/evidence/combined-5-verified-dec16.json"
   ]
 }

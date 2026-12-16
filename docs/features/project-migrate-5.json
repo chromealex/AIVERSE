@@ -163,14 +163,17 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused Mac native migration, StudioSession migration, Web bridge, TypeScript and Studio tools. See handoff for one skipped test and scope. Clean Mac MCP, WebView and panel regression run on 8fde4a8bad.",
+      "note": "Focused Mac native migration, StudioSession migration, Web bridge, TypeScript and Studio tools. See handoff for one skipped test and scope. Clean Mac MCP, WebView and panel regression run on 8fde4a8bad. Mac a161f04800 passed project_migrate. See the combined handoff for scope and historical reports.",
       "evidence": [
         "docs/agent-handoffs/project-migrate-5-studio.md",
         "docs/evidence/project-migrate-5-studio.json",
         "docs/evidence/api-version-policy-plugins.json",
         "docs/evidence/studio-5-acceptance.json",
         "docs/agent-handoffs/legacy-removal-5-input.md",
-        "docs/evidence/legacy-removal-5-input.json"
+        "docs/evidence/legacy-removal-5-input.json",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json",
+        "docs/evidence/combined-5-studio-proof-1216.json"
       ]
     },
     "handoff": {
@@ -219,6 +222,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/legacy-removal-5-input.json"
+    "docs/evidence/combined-5-verified-dec16.json",
+    "docs/evidence/combined-5-studio-proof-1216.json"
   ]
 }

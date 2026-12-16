@@ -155,10 +155,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "29 probe tests, 7 isolated QualityGovernor cases (263 checks) and 6 focused STRATA CTests passed. Full integrated Mac and CI gates remain separate.",
+      "note": "29 probe tests, 7 isolated QualityGovernor cases (263 checks) and 6 focused STRATA CTests passed. Full integrated Mac and CI gates remain separate. Mac a161f04800 passed perf_a05s_fps30, strata_portable. See the combined handoff for scope and historical reports.",
       "evidence": [
         "tests/perf/a05s_fps30_test.py",
-        "docs/evidence/a05s-fps30-stage9.json"
+        "docs/evidence/a05s-fps30-stage9.json",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json",
+        "docs/evidence/combined-5-browser-verified.json"
       ]
     },
     "handoff": {
@@ -192,6 +195,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/a05s-fps30-stage9.json"
+    "docs/evidence/combined-5-verified-dec16.json",
+    "docs/evidence/combined-5-browser-verified.json"
   ]
 }

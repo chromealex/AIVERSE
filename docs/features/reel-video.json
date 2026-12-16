@@ -264,10 +264,20 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "video_core, video_ffmpeg_interop, compute_gpu_vulkan video twins, video_player (incl. stalled mixer, VideoSource document, host.open), video_ops (MCP incl. preview/list), studio-web typecheck + test:web pass on Linux; device runs pending. 2026-12-16: Android platform, rolling replay and FFmpeg timing checks plus Mac video_clip and video_player passed.",
+      "note": "video_core, video_ffmpeg_interop, compute_gpu_vulkan video twins, video_player (incl. stalled mixer, VideoSource document, host.open), video_ops (MCP incl. preview/list), studio-web typecheck + test:web pass on Linux; device runs pending. 2026-12-16: Android platform, rolling replay and FFmpeg timing checks plus Mac video_clip and video_player passed. Mac a161f04800 passed video_clip, video_player, video_ffmpeg_interop. See the combined handoff for scope and historical reports.",
       "evidence": [
         "docs/evidence/reel-video-v2b-linux.json",
-        "docs/evidence/reel-android-sync.json"
+        "docs/evidence/reel-android-sync.json",
+        "docs/evidence/reel-video-v1-linux.json",
+        "docs/evidence/reel-video-v2a-linux.json",
+        "docs/evidence/reel-video-v2b-demo-linux.json",
+        "docs/evidence/reel-video-v3-linux.json",
+        "docs/evidence/reel-video-v4a-linux.json",
+        "docs/evidence/reel-video-v4b-linux.json",
+        "docs/evidence/reel-video-v5-merged-linux.json",
+        "docs/evidence/reel-strict-mp4.json",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json"
       ]
     },
     "handoff": {
@@ -316,15 +326,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/reel-video-v1-linux.json",
-    "docs/evidence/reel-video-v2a-linux.json",
-    "docs/evidence/reel-video-v2b-demo-linux.json",
-    "docs/evidence/reel-video-v2b-linux.json",
-    "docs/evidence/reel-video-v3-linux.json",
-    "docs/evidence/reel-video-v4a-linux.json",
-    "docs/evidence/reel-video-v4b-linux.json",
-    "docs/evidence/reel-video-v5-merged-linux.json",
-    "docs/evidence/reel-android-sync.json",
-    "docs/evidence/reel-strict-mp4.json"
+    "docs/evidence/combined-5-verified-dec16.json"
   ]
 }

@@ -132,11 +132,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native PHYSIS serialization and Metal readbacks at three quality tiers. Combined CMake gate outstanding.",
+      "note": "Native PHYSIS serialization and Metal readbacks at three quality tiers. Mac a161f04800 passed season_cover_frame. See the combined handoff for scope and historical reports.",
       "evidence": [
         "docs/evidence/terrain-season-metal.json",
         "tests/physis_integration_test.cpp",
-        "tests/render/season_cover_frame.cpp"
+        "tests/render/season_cover_frame.cpp",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json"
       ]
     },
     "handoff": {
@@ -171,6 +173,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/terrain-season-metal.json"
+    "docs/evidence/combined-5-verified-dec16.json"
   ]
 }

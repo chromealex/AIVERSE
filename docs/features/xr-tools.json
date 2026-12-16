@@ -136,13 +136,16 @@
     },
     "tests": {
       "status": "pass",
-      "note": "xr_tools: GCC -Werror -pedantic in Fixed and float modes; root ctest xr_ 9/9.",
+      "note": "xr_tools: GCC -Werror -pedantic in Fixed and float modes; root ctest xr_ 9/9. Mac a161f04800 passed xr_tools, xr_mcp_recording. See the combined handoff for scope and historical reports.",
       "evidence": [
         "tests/xr/xr_tools_tests.cpp",
         "docs/evidence/xr-tools-x10b-linux.json",
         "docs/evidence/xr-5-native.json",
         "docs/agent-handoffs/xr-5-native.md",
-        "docs/evidence/xr-5-attached.json"
+        "docs/evidence/xr-5-attached.json",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json",
+        "docs/evidence/combined-5-studio-proof-1216.json"
       ]
     },
     "handoff": {
@@ -185,6 +188,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/xr-5-attached.json"
+    "docs/evidence/combined-5-verified-dec16.json",
+    "docs/evidence/combined-5-studio-proof-1216.json"
   ]
 }

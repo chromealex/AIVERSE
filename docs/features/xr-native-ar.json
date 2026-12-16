@@ -133,7 +133,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "xr_ar_native_mapping and xr_ar_probe PASS (Fixed and float); ctest xr_ 13/13; XR room ?ar-preview camera background PASS in headless Chromium.",
+      "note": "xr_ar_native_mapping and xr_ar_probe PASS (Fixed and float); ctest xr_ 13/13; XR room ?ar-preview camera background PASS in headless Chromium. Mac a161f04800 passed xr_ar_native_mapping, xr_ar_probe. See the combined handoff for scope and historical reports.",
       "evidence": [
         "tests/xr/ar_native_mapping_tests.cpp",
         "tests/xr/ar_probe_tests.cpp",
@@ -141,7 +141,10 @@
         "docs/evidence/xr-ar-probe-x8b-linux.json",
         "docs/evidence/xr-ar-camera-background-x8d-web.json",
         "docs/evidence/xr-5-native.json",
-        "docs/agent-handoffs/xr-5-native.md"
+        "docs/agent-handoffs/xr-5-native.md",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json",
+        "docs/evidence/combined-5-studio-proof-1216.json"
       ]
     },
     "handoff": {
@@ -176,6 +179,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/xr-5-native.json"
+    "docs/evidence/combined-5-verified-dec16.json",
+    "docs/evidence/combined-5-studio-proof-1216.json"
   ]
 }

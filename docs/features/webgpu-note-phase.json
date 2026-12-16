@@ -106,9 +106,12 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native Metal and Chrome WebGPU audio fixtures meet 0.002 and 70 dB. Browser suite 21/21 with locally refreshed WGSL.",
+      "note": "Native Metal and Chrome WebGPU audio fixtures meet 0.002 and 70 dB. Browser suite 21/21 with locally refreshed WGSL. Mac a161f04800 passed webgpu_twin_results. See the combined handoff for scope and historical reports.",
       "evidence": [
-        "docs/evidence/webgpu-note-phase.json"
+        "docs/evidence/webgpu-note-phase.json",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json",
+        "docs/evidence/combined-5-browser-verified.json"
       ]
     },
     "handoff": {
@@ -138,6 +141,8 @@
     "studio_methods": []
   },
   "test_reports": [
+    "docs/evidence/combined-5-verified-dec16.json",
+    "docs/evidence/combined-5-browser-verified.json",
     "docs/evidence/webgpu-note-phase.json"
   ]
 }

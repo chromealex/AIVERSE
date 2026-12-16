@@ -159,12 +159,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac planner and CLI, fps_survival template copy, standalone MCP and linked Studio, Vulkan syntax, runtime flag catalog and site check.",
+      "note": "Mac planner and CLI, fps_survival template copy, standalone MCP and linked Studio, Vulkan syntax, runtime flag catalog and site check. Mac a161f04800 passed project_migrate. See the combined handoff for scope and historical reports.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
         "docs/evidence/legacy-removal-5.json",
         "docs/agent-handoffs/legacy-removal-5-input.md",
-        "docs/evidence/legacy-removal-5-input.json"
+        "docs/evidence/legacy-removal-5-input.json",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json",
+        "docs/evidence/combined-5-studio-proof-1216.json"
       ]
     },
     "handoff": {
@@ -207,6 +210,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/legacy-removal-5-input.json"
+    "docs/evidence/combined-5-verified-dec16.json",
+    "docs/evidence/combined-5-studio-proof-1216.json"
   ]
 }

@@ -115,9 +115,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution.",
+      "note": "CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution. Mac a161f04800 passed liqua_mesh. See the combined handoff for scope and historical reports.",
       "evidence": [
-        "docs/evidence/liqua-mesh-f19-mac.json"
+        "docs/evidence/liqua-mesh-f19-mac.json",
+        "docs/evidence/combined-5-browser-retry.json",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json",
+        "docs/evidence/combined-5-studio-proof-1216.json",
+        "docs/evidence/combined-5-browser-verified.json"
       ]
     },
     "handoff": {
@@ -149,7 +154,8 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/liqua-mesh-f19-mac.json",
-    "docs/evidence/combined-5-browser-retry.json"
+    "docs/evidence/combined-5-verified-dec16.json",
+    "docs/evidence/combined-5-studio-proof-1216.json",
+    "docs/evidence/combined-5-browser-verified.json"
   ]
 }

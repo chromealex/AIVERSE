@@ -108,10 +108,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Five pack tests, runner regressions, positive and negative Chrome cases and all 21 groups with the corrected audio fixture passed.",
+      "note": "Five pack tests, runner regressions, positive and negative Chrome cases and all 21 groups with the corrected audio fixture passed. Mac a161f04800 passed webgpu_pack_extend, webgpu_twin_results. See the combined handoff for scope and historical reports.",
       "evidence": [
         "docs/evidence/webgpu-twin-checks.json",
-        "docs/evidence/webgpu-pack-extend.json"
+        "docs/evidence/webgpu-pack-extend.json",
+        "docs/evidence/combined-5-browser-retry.json",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json",
+        "docs/evidence/combined-5-browser-verified.json"
       ]
     },
     "handoff": {
@@ -142,8 +146,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/webgpu-twin-checks.json",
-    "docs/evidence/webgpu-pack-extend.json",
-    "docs/evidence/combined-5-browser-retry.json"
+    "docs/evidence/combined-5-verified-dec16.json",
+    "docs/evidence/combined-5-browser-verified.json"
   ]
 }
