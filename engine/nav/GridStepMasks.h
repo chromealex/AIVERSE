@@ -246,22 +246,22 @@ inline void sphereStepMasks(const SphereStepPlanes& p, uint8_t* out, int first, 
     const SimdBackend be = aiverse::simd::simdResolve(backend);
     int c = first;
     constexpr int B = step_simd_detail::kSphereBlock;
-    auto block = [&](int at) -> bool {   // false: no vector path for this backend in this build
+    auto block = [&]() -> bool {   // false: no vector path for this backend in this build
         switch (be) {
 #if defined(AIVERSE_SIMD_SSE2)
             case SimdBackend::Avx2:   // 16 byte lanes; the SSE2 blocks serve AVX2 machines
-            case SimdBackend::Sse2: step_simd_detail::sphereBlock<step_simd_detail::VSse2>(p, out, at); return true;
+            case SimdBackend::Sse2: step_simd_detail::sphereBlock<step_simd_detail::VSse2>(p, out, c); return true;
 #endif
 #if defined(AIVERSE_SIMD_NEON)
-            case SimdBackend::Neon: step_simd_detail::sphereBlock<step_simd_detail::VNeon>(p, out, at); return true;
+            case SimdBackend::Neon: step_simd_detail::sphereBlock<step_simd_detail::VNeon>(p, out, c); return true;
 #endif
 #if defined(AIVERSE_SIMD_WASM128)
-            case SimdBackend::Wasm128: step_simd_detail::sphereBlock<step_simd_detail::VWasm>(p, out, at); return true;
+            case SimdBackend::Wasm128: step_simd_detail::sphereBlock<step_simd_detail::VWasm>(p, out, c); return true;
 #endif
             default: return false;
         }
     };
-    while (be != SimdBackend::Scalar && c + B <= last && block(c)) c += B;
+    while (be != SimdBackend::Scalar && c + B <= last && block()) c += B;
     for (; c < last; ++c) out[c] = sphereStepMaskRef(p, c);
 }
 
