@@ -30,3 +30,17 @@ macOS, the Mac quick gate, the full CTest. `livepatch_hot` does not exist on Win
 ## Next step
 
 Review; squash into main.
+
+### Main sync, 2026-12-16
+
+Commit 6790c027370c42b33db9eb29999ea989ee5b7c99 brings main cec3f65ba5 into
+a2ef8e8f12efecc7255d18c115278131bc0e66f6. Verified that docs/agents/feature-policy.json
+and docs/devlog/systems.json preserve the PR records and add the PhysicalSky
+entry unchanged. Regenerated docs/devlog/live with python3 tools/site/build.py
+feed. The site check passed 294 entries with no errors. The partial compliance
+audit against origin/main passed. No runtime edits were made to resolve conflicts.
+
+The earlier loader probe applies to a2ef8e8f12. The larger Linux x64 GCC job failed the PULSE first-checkpoint test, tracked separately in #620. No loader source or ABI change in this sync.
+
+Before integration, verify strict readiness, CI and the Mac quick gate against
+the current merged tree.
