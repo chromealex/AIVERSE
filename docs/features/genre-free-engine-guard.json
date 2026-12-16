@@ -80,7 +80,7 @@
       "note": "Python checker executed on macOS, with a prior Linux run in the handoff. No device or renderer dependencies.",
       "evidence": [
         "docs/agent-handoffs/genre-free-engine-guard-initial.md",
-        "docs/evidence/layer-and-genre-checks.json"
+        "docs/evidence/layers-main-619.json"
       ]
     },
     "dependencies": {
@@ -105,7 +105,7 @@
       "note": "The repository baseline and neutral fixture passed. The two deliberately invalid inputs were rejected.",
       "evidence": [
         "docs/agent-handoffs/genre-free-engine-guard-initial.md",
-        "docs/evidence/layer-and-genre-checks.json"
+        "docs/evidence/layers-main-619.json"
       ]
     },
     "handoff": {
@@ -136,6 +136,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/layer-and-genre-checks.json"
+    "docs/evidence/layers-main-619.json"
   ]
 }

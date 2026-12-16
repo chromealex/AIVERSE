@@ -71,12 +71,9 @@
       "evidence": []
     },
     "platforms": {
-      "status": "pass",
-      "note": "The content pack estimate and loose copy source check passed on macOS and Linux x64 (Clang and GCC), in addition to the original Windows MSVC run. No full loose copy export.",
-      "evidence": [
-        "docs/agent-handoffs/content-pack-skip-wgslpack-initial.md",
-        "docs/evidence/host-and-ci-619.json"
-      ]
+      "status": "not_run",
+      "note": "Run on Windows (MSVC) only. The change is portable C++ in a host tool; Linux and macOS not run.",
+      "evidence": []
     },
     "dependencies": {
       "status": "pass",
@@ -130,6 +127,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/host-and-ci-619.json"
+    "docs/evidence/content-pack-skip-wgslpack-tests-main2.json"
   ]
 }

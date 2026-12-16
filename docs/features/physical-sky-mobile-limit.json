@@ -48,7 +48,7 @@
       "note": "The renderer and sky public headers match the base. Existing draw calls keep their authored settings.",
       "evidence": [
         "tests/render/physical_sky.cpp",
-        "docs/evidence/sky-policy-feed-619.json"
+        "docs/evidence/sky-internal-policy-616.json"
       ]
     },
     "skill": {
@@ -94,13 +94,12 @@
       ]
     },
     "platforms": {
-      "status": "pass",
-      "note": "On Android Adreno 610, ten GLES3 HDR readbacks matched Low. The same source passed physical_sky and lighting_lighting_luma_mobile_fallback on Mac in a full quick run. Six CPU device probes cover the policy branches. No physical Vulkan or WebGPU result is claimed.",
+      "status": "not_run",
+      "note": "Ten Adreno 610 GLES3 HDR readbacks matched the Low reference on Android. Six CPU device probes passed. No physical Vulkan, WebGPU or desktop reruns.",
       "evidence": [
         "docs/handoffs/prisma-stage-mobile-sky-616.md",
-        "docs/evidence/sky-policy-feed-619.json",
-        "docs/agent-handoffs/physical-sky-mobile-limit-initial.md",
-        "docs/evidence/published-walk-sky-619.json"
+        "docs/evidence/sky-internal-policy-616.json",
+        "docs/agent-handoffs/physical-sky-mobile-limit-initial.md"
       ]
     },
     "dependencies": {
@@ -108,7 +107,7 @@
       "note": "Uses existing renderer and graphics headers. No extra link target is needed for backend selection.",
       "evidence": [
         "engine/render/Renderer3D.h",
-        "docs/evidence/sky-policy-feed-619.json"
+        "docs/evidence/sky-internal-policy-616.json"
       ]
     },
     "headless": {
@@ -128,7 +127,7 @@
       "status": "pass",
       "note": "Standalone AppleClang device probe passed with mobile and desktop cases on macOS.",
       "evidence": [
-        "docs/evidence/sky-policy-feed-619.json",
+        "docs/evidence/sky-internal-policy-616.json",
         "tests/render/physical_sky.cpp",
         "docs/agent-handoffs/physical-sky-mobile-limit-initial.md"
       ]
@@ -150,14 +149,13 @@
       ]
     },
     "publishing": {
-      "status": "pass",
-      "note": "Site run 49799735763 passed on cec3f65ba5. The published English and Russian feeds reference the committed Android GLES3 capture. The PNG matches byte for byte. The owner excluded a standalone demo from this review. No demo publication is claimed.",
+      "status": "not_run",
+      "note": "Bilingual devlog and device capture staged. Standalone web demo and site publication pending.",
       "evidence": [
         "docs/handoffs/prisma-stage-mobile-sky-616.md",
         "docs/agent-handoffs/physical-sky-mobile-limit-initial.md",
         "docs/devlog/media/2026-12-16-lighting-mobile-sky/01.png",
-        "docs/devlog/entries/2026-12-16-lighting-mobile-sky.json",
-        "docs/evidence/published-walk-sky-619.json"
+        "docs/devlog/entries/2026-12-16-lighting-mobile-sky.json"
       ]
     }
   },
@@ -170,7 +168,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/sky-policy-feed-619.json",
-    "docs/evidence/published-walk-sky-619.json"
+    "docs/evidence/sky-internal-policy-616.json"
   ]
 }

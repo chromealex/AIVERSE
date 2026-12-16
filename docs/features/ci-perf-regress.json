@@ -116,11 +116,10 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "The fake renderbench regression passed on macOS. This exercises the baseline, image and timing checks without measuring a physical GPU.",
+      "status": "not_run",
+      "note": "perf_pose_regress (tests/perf/pose_regress_test.py) with a fake renderbench: no implicit baseline, explicit update, identical pass, image change and p95 regression fail. Run directly (see handoff); no test report file recorded.",
       "evidence": [
-        "docs/agent-handoffs/ci-perf-regress-stage1-2026-12-12.md",
-        "docs/evidence/pose-regress-sky-sync.json"
+        "docs/agent-handoffs/ci-perf-regress-stage1-2026-12-12.md"
       ]
     },
     "handoff": {
@@ -128,8 +127,7 @@
       "note": "docs/agent-handoffs/ci-perf-regress-stage1-2026-12-12.md",
       "evidence": [
         "docs/agent-handoffs/ci-perf-regress-stage1-2026-12-12.md",
-        "docs/agent-handoffs/ci-perf-regress-stage2-2026-12-13.md",
-        "docs/agent-handoffs/verification-records-2026-12-16.md"
+        "docs/agent-handoffs/ci-perf-regress-stage2-2026-12-13.md"
       ]
     },
     "documentation": {
@@ -153,7 +151,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/pose-regress-sky-sync.json"
-  ]
+  "test_reports": []
 }

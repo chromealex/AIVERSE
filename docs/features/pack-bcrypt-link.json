@@ -67,11 +67,9 @@
       "evidence": []
     },
     "platforms": {
-      "status": "pass",
-      "note": "Verified on Windows MSVC. Other hosts do not use the WIN32 link branch.",
-      "evidence": [
-        "docs/evidence/host-builds-619.json"
-      ]
+      "status": "not_run",
+      "note": "Windows MSVC build in the handoff; other platforms do not take the WIN32 branch.",
+      "evidence": []
     },
     "dependencies": {
       "status": "pass",
@@ -91,11 +89,9 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "The MSVC log confirms that aiverse_pack built and aiversebuild linked to an executable.",
-      "evidence": [
-        "docs/evidence/host-builds-619.json"
-      ]
+      "status": "not_run",
+      "note": "Build fix; the build is listed in the handoff; no test report file is recorded.",
+      "evidence": []
     },
     "handoff": {
       "status": "pass",
@@ -123,7 +119,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/host-builds-619.json"
-  ]
+  "test_reports": []
 }

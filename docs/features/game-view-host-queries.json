@@ -80,12 +80,10 @@
       "evidence": []
     },
     "platforms": {
-      "status": "pass",
-      "note": "Linux x64 GCC and Clang builds. Mac checked the genre guard.",
+      "status": "not_run",
+      "note": "Linux only; Mac quick gate not run.",
       "evidence": [
-        "docs/agent-handoffs/game-view-host-queries-initial.md",
-        "docs/evidence/host-tools-gl-619.json",
-        "docs/evidence/mac-tools-lua-gl-619.json"
+        "docs/agent-handoffs/game-view-host-queries-initial.md"
       ]
     },
     "dependencies": {
@@ -106,12 +104,10 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "Both Linux builds produced the game and game view libraries. genre_free_engine passed on Linux and Mac. No manual overlay inspection.",
+      "status": "not_run",
+      "note": "aiverse_game_view builds and genre_free_engine passes on Linux; no automated check of the clip overlay, not looked at on screen; Mac not run.",
       "evidence": [
-        "docs/agent-handoffs/game-view-host-queries-initial.md",
-        "docs/evidence/host-tools-gl-619.json",
-        "docs/evidence/mac-tools-lua-gl-619.json"
+        "docs/agent-handoffs/game-view-host-queries-initial.md"
       ]
     },
     "handoff": {
@@ -142,8 +138,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/host-tools-gl-619.json",
-    "docs/evidence/mac-tools-lua-gl-619.json"
-  ]
+  "test_reports": []
 }

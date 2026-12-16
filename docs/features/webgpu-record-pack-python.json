@@ -69,12 +69,9 @@
       "evidence": []
     },
     "platforms": {
-      "status": "pass",
-      "note": "The stubbed record_pack Python selection test passed on macOS and Linux x64 (Clang and GCC jobs), alongside the original Windows Git Bash run. This exercises the launcher without a browser.",
-      "evidence": [
-        "docs/agent-handoffs/webgpu-record-pack-python-initial.md",
-        "docs/evidence/host-and-ci-619.json"
-      ]
+      "status": "not_run",
+      "note": "Run on Windows with Git Bash only. On Linux and macOS python3 is still tried first; those platforms not run.",
+      "evidence": []
     },
     "dependencies": {
       "status": "pass",
@@ -127,6 +124,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/host-and-ci-619.json"
+    "docs/evidence/webgpu-record-pack-python-tests-main3.json"
   ]
 }

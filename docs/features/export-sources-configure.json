@@ -74,12 +74,9 @@
       "evidence": []
     },
     "platforms": {
-      "status": "pass",
-      "note": "Export configure passed on macOS (11 paths) and Linux x64 (Clang and GCC). This test uses symlinks on Unix hosts. No Windows configure claimed.",
-      "evidence": [
-        "docs/agent-handoffs/export-sources-configure.md",
-        "docs/evidence/host-and-ci-619.json"
-      ]
+      "status": "not_run",
+      "note": "Configure checked on Linux (GCC, with Vulkan); the CTest runs on Linux and macOS CI, not on Windows (symlinked tree).",
+      "evidence": []
     },
     "dependencies": {
       "status": "pass",
@@ -133,6 +130,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/host-and-ci-619.json"
+    "docs/evidence/export-configure-d9000102.json"
   ]
 }
