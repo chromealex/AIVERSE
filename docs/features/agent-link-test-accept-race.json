@@ -9,7 +9,9 @@
     "docs/features/agent-link-test-accept-race.json",
     "docs/agent-handoffs/agent-link-test-accept-race-initial.md",
     "docs/evidence/agent-link-mac-635.json",
-    "docs/evidence/agent-link-mac-635.log.txt"
+    "docs/evidence/agent-link-mac-635.log.txt",
+    "docs/evidence/agent-link-mac-635-50.json",
+    "docs/evidence/agent-link-mac-635-50.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -75,11 +77,12 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Author reports 360/360 on local Windows MSVC. Mac passed 20/20. Hosted platform verification is pending.",
+      "status": "pass",
+      "note": "Focused editor_agent_link passed on Windows MSVC (job 153695189087) and Linux arm64 GCC (153695188996) at a2f9fc8f28. Both jobs failed elsewhere. At 89c0b87372 the test, Net.cpp and Net.h are byte-identical to that revision and passed 20/20 more times with AppleClang. Windows 360/360 is author-reported. Combined Mac quick and CI pending.",
       "evidence": [
         "docs/evidence/agent-link-mac-635.json",
-        "docs/agent-handoffs/agent-link-test-accept-race-initial.md"
+        "docs/agent-handoffs/agent-link-test-accept-race-initial.md",
+        "docs/evidence/agent-link-mac-635-50.json"
       ]
     },
     "dependencies": {
@@ -101,9 +104,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "On a2f9fc8f28 AppleClang built the existing test directly with Net.cpp and warnings as errors. All 20 consecutive runs passed. The full Mac integration suite remains pending.",
+      "note": "On a2f9fc8f28 AppleClang built the existing test directly with Net.cpp and warnings as errors. All 20 consecutive runs passed. The full Mac integration suite remains pending. The focused test passed 20/20 again at 89c0b87372.",
       "evidence": [
-        "docs/evidence/agent-link-mac-635.json"
+        "docs/evidence/agent-link-mac-635.json",
+        "docs/evidence/agent-link-mac-635-50.json"
       ]
     },
     "handoff": {
@@ -135,6 +139,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/agent-link-mac-635.json"
+    "docs/evidence/agent-link-mac-635-50.json"
   ]
 }
