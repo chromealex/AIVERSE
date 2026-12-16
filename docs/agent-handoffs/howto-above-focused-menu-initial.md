@@ -74,3 +74,7 @@ in 1.19 seconds. Commit 2ed4bd70ccf897af40f1aec68fc95904b596a5a0 updates
 strict diagnostics concern pending publication. The frame is from the
 previous revision. Check the combined Mac gate, CI and publication before
 calling the feature delivered.
+
+### Integration with main e281cf2f4e, 2026-12-17
+
+7ecfa238e79915877a8d8c2ff8028316479003c8 incorporates e281cf2f4e3e3b281e896bc5e2e91577bd3e31bd. Preserved the two sets of site entries. Site validation passed for 311 entries. Rebuilt the Mac Release viewport target. Its CTest passed in 1.00 s. 2e95861bbd9ecb500683b3a668ffc064a6718b19 records docs/evidence/howto-menu-sync-625-50.json. Partial audit passed. Three strict diagnostics remain around publication and readiness. The earlier capture remains historical. Current hosted CI and combined Mac quick are pending.
