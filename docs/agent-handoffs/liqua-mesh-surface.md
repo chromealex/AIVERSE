@@ -70,3 +70,37 @@ See `docs/evidence/liqua-mesh-f20-constexpr.json` and its log.
 `docs/features/liqua-mesh-surface.json` remains partial.
 No Windows execution, GPU rerun, full Mac gate or publication here.
 Next rerun the failing MSVC job on the integration commit.
+
+## F21 · plan · MSVC failure after F20
+
+Branch `claude/project-thread-tf8bqe` at
+`46e56c4689ea97f8ca282dfaf2cb1928fa310669` includes main `1bd874ccf6`.
+MSVC run 49713610776 job 153139880268 failed on `5e741cf615` with C2131
+at the first case. F20 addressed a Clang step limit but did not solve
+the Windows failure. Remove required constant evaluation. Reuse a single
+immutable function-local table for CPU and GPU uploads and verify the
+full table with an independent F19 digest. Existing extraction algorithm,
+GPU code, flags and in-progress roadmap status remain unchanged.
+
+## F21 · one shared topology table
+
+Plan `108ddc241b4f95331715ea193d0ca921b4616cd6`.
+Implementation `8bd31fa32aeedec22edee46933b87c4244155ef6`.
+`engine/fluid/LiquaMesh.h` initializes the immutable local static once
+in `liquaMeshCases()`. CPU extraction takes the reference outside the
+node loop. GPU upload already uses the same accessor. The generator no
+longer requires constant evaluation and the F20 templates were removed.
+
+`tests/fluid/liqua_mesh_test.cpp` uses FNV-1a 64 over the 256 rows in
+mask order, including all 11 words per row in little-endian byte order.
+The digest `0x1b98dd534e406d66` was generated separately from F19
+`4f544f0cc1217a501560b3e6fcabb44cb9f81f96`. In both numeric modes a
+two-translation-unit check with the GPU fixture saw one table address
+and all 2816 values matched a direct dump of the original exactly.
+Clang at 10000 constexpr steps ran both CPU tests, 350 vertices and
+696 triangles, closed and aspect 1.595. MinGW compiled both CPU test
+objects and checked the GPU fixture syntax in each mode.
+See `docs/evidence/liqua-mesh-f21-portability.json` and its log.
+`docs/features/liqua-mesh-surface.json` remains partial.
+No Windows execution, GPU rerun, full Mac gate or publication here.
+Next rerun the failing MSVC job on the integration commit.

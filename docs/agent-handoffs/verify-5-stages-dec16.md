@@ -293,3 +293,20 @@ The fog sample native tick and the shared compute catalog differ from
 the earlier fog and mesh reports. They remain in tests.evidence, including
 the Clang and MinGW equality checks for 256 rows in both numeric modes.
 No device or publishing gate is closed by this Mac result.
+
+## Second Windows diagnosis
+
+The 49713610776 run on 5e741cf615 passed 12 jobs plus the comparison
+of five checksum files. Job 153199250294 compared Linux arm64 GCC and
+x64 GCC and Clang, macOS arm64, and Windows MinGW. MSVC job 153139880268
+still failed during compilation. C2131 now occurred while instantiating
+caseRow<0>. Reducing the number of constant evaluation steps alone could
+not resolve the issue. No MSVC checksum was available.
+
+The F21 change 8bd31fa32aeedec22edee46933b87c4244155ef6 uses a single
+immutable table initialized on first use and removes the templates.
+See docs/evidence/liqua-mesh-f21-portability.json for source comparisons
+and tests/fluid/liqua_mesh_test.cpp for the F19 reference hash. All 2816
+words matched. The migration merge 583dac5621 includes main 1bd874ccf6
+and preserves E4.2 manual-port notices alongside project preview and
+confirmation. Next repeat the full matrix on this combined source.

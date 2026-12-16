@@ -20,7 +20,9 @@
     "tests/render/compute_gpu_liqua_fixture.h",
     "tests/render/compute_gpu_liqua_mesh_fixture.h",
     "docs/evidence/liqua-mesh-f20-constexpr.json",
-    "docs/evidence/liqua-mesh-f20-constexpr.log.txt"
+    "docs/evidence/liqua-mesh-f20-constexpr.log.txt",
+    "docs/evidence/liqua-mesh-f21-portability.json",
+    "docs/evidence/liqua-mesh-f21-portability.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -89,7 +91,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open. Chrome WebGPU on Metal verified in the 21-family run including the new LIQUA kernels. Native Vulkan/GLES device checks remain open. MinGW cross-compile passed. Native MSVC CI rerun and device acceptance pending.",
+      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open. Chrome WebGPU on Metal verified in the 21-family run including the new LIQUA kernels. Native Vulkan/GLES device checks remain open. F20 still failed MSVC at caseRow<0>. F21 MinGW cross-compile passed. Native MSVC CI rerun and device acceptance pending.",
       "evidence": [
         "docs/evidence/combined-5-browser-retry.json"
       ]
@@ -117,7 +119,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution. Mac a161f04800 passed liqua_mesh. See the combined handoff for scope and historical reports. F20 verifies all 256 original rows on Clang at 10000 constexpr steps and MinGW. CPU geometry passed in both numeric modes. F19 Metal evidence is historical. MSVC rerun pending. 5e741cf615. The full Mac candidate passed all 256 cases and produced a closed mesh with 350 vertices and 696 triangles.",
+      "note": "CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution. Mac a161f04800 passed liqua_mesh. See the combined handoff for scope and historical reports. F21 checked all 2816 words against F19 and one shared table across CPU and GPU fixture translation units. CPU geometry passed in both numeric modes. MinGW cross-compile passed. Native MSVC CI pending.",
       "evidence": [
         "docs/evidence/liqua-mesh-f19-mac.json",
         "docs/evidence/combined-5-browser-retry.json",
@@ -127,12 +129,13 @@
         "docs/evidence/combined-5-browser-verified.json",
         "docs/evidence/liqua-mesh-f20-constexpr.json",
         "tests/fluid/liqua_mesh_test.cpp",
-        "docs/evidence/combined-5-windows-dec16.json"
+        "docs/evidence/combined-5-windows-dec16.json",
+        "docs/evidence/liqua-mesh-f21-portability.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "F19 implementation and F20 Windows portability evidence with remaining work.",
+      "note": "F21 replaces required constexpr generation with one shared local static and records the F19 topology checks.",
       "evidence": [
         "docs/agent-handoffs/liqua-mesh-surface.md"
       ]
@@ -159,6 +162,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/combined-5-windows-dec16.json"
+    "docs/evidence/liqua-mesh-f21-portability.json"
   ]
 }

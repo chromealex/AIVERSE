@@ -12,9 +12,18 @@ static void check(bool valid, const char* message) {
 }
 
 static void testCases() {
+    const auto& cases = liquaMeshCases();
+    static_assert(sizeof(cases) == 256 * 11 * sizeof(uint32_t));
+    // F19 (4f544f0cc1): FNV-1a over all 2816 words, including unused slots,
+    // serialized least significant byte first regardless of host endianness.
+    uint64_t hash = 14695981039346656037ull;
+    for (const auto& row : cases)
+        for (uint32_t value : row)
+            for (unsigned shift = 0; shift < 32; shift += 8)
+                hash = (hash ^ ((value >> shift) & 255u)) * 1099511628211ull;
+    check(hash == 0x1b98dd534e406d66ull,"marching cubes table differs from F19");
     for (uint32_t code = 0; code < 256; ++code) {
-        const auto& row = liquaMeshCases()[code];
-        check(row == mesh_detail::triangulate(code),"table row does not match cube mask");
+        const auto& row = cases[code];
         check(row[0] <= 10,"triangle budget");
         uint32_t covered = 0;
         for (uint32_t j = 1; j <= row[0]; ++j) {
