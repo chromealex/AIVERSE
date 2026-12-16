@@ -32,30 +32,14 @@ def check(ok, why):
 
 
 with tempfile.TemporaryDirectory() as tmp:
-    # On a hosted Windows runner a missing WGL context opens a blocking
-    # dialog. Only this test gets the verified Mesa driver and local copies
-    # of the two executables. Keep the packaged client directory untouched.
-    if sys.platform == "win32" and (mesa := os.environ.get("AIVERSE_CLIP_TEST_MESA")):
-        tools = Path(tmp) / "tools"
-        tools.mkdir()
-        original = Path(mcp)
-        for binary in (original, original.with_name("AiverseGame.exe")):
-            shutil.copy2(binary, tools)
-        for dll in ("opengl32.dll", "libgallium_wgl.dll"):
-            shutil.copy2(Path(mesa) / dll, tools)
-        mcp = str(tools / original.name)
-        os.environ["GALLIUM_DRIVER"] = "llvmpipe"
-        os.environ["AIVERSE_GFX"] = "gl"
     project = Path(tmp) / "video-screen"
     shutil.copytree(Path(source) / "demos" / "video-screen", project)
-    # Two real client launches share the 600 s CTest budget. Leave a minute
-    # for result checks, ffprobe and cleanup after the batch.
     out = workspace_stdio.run(mcp, project, [
         ("clip_record", {"seconds": 1.5, "map": 0, "width": 480, "height": 270, "out": "captures/clips/match"}),
         ("clip_list", {}),
         ("clip_record", {"seconds": 1, "out": "../outside"}),
         ("clip_record", {"seconds": 3, "replay_seconds": 1, "map": 0, "width": 320, "height": 180, "out": "captures/clips/replay"}),
-    ], timeout=540)
+    ], timeout=540 if sys.platform == "win32" else 60)  # Two software GL runs within CTest's 600 s budget.
     rec, listed, outside, replay = out[:4]
     check("failure" not in rec, f"clip_record failed: {str(rec)[:600]}")
     path = rec.get("path", "")
@@ -65,6 +49,10 @@ with tempfile.TemporaryDirectory() as tmp:
     # 1.5 s at 30 fps; a platform encoder may still hold the last picture when the clip stops (Mac: 44).
     check(44 <= rec.get("frames", 0) <= 45, f"clip pictures {rec.get('frames')}")
     check(any("[clip] saved" in line for line in rec.get("log", [])), f"client log {rec.get('log')}")
+    if sys.platform == "darwin":
+        # A three-frame drawable queue must not turn a 30 Hz offline capture into 20 Hz.
+        check(any("[clip] saved" in line and "(0 dropped, 0 slots without a game frame)" in line
+                  for line in rec.get("log", [])), "Metal game-clock readback missed a frame")
     png = base64.b64decode(rec.get("png_base64", ""))
     check(png[:8] == b"\x89PNG\r\n\x1a\n", "middle picture is a PNG")
     if png[:8] == b"\x89PNG\r\n\x1a\n":

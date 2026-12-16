@@ -71,6 +71,9 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--json", action="store_true", help="print one JSON report (Studio / MCP speech_lines, speech_bake)")
     a = ap.parse_args()
+    if a.json:
+        # The native MCP host reads UTF-8 bytes even on legacy Windows code pages.
+        sys.stdout.reconfigure(encoding="utf-8")
     game = pathlib.Path(a.game).resolve()   # providers run in the game folder: {out} must not be relative to ours
     bank = read_json(game / "audio.json", {})
     voices = {n: v for n, v in bank.get("speech", {}).get("voices", {}).items() if v.get("baked")}
@@ -118,8 +121,8 @@ def main():
             if stdin:
                 stdin = stdin.replace("{markup}", text)
             try:
-                r = subprocess.run(cmd, input=(stdin.replace("{text}", say) if stdin else None), encoding="utf-8", errors="replace",
-                                   capture_output=True, cwd=game, timeout=prov.get("timeoutSeconds", 120))
+                r = subprocess.run(cmd, input=(stdin.replace("{text}", say) if stdin else None), text=True,
+                                   encoding="utf-8", errors="replace", capture_output=True, cwd=game, timeout=prov.get("timeoutSeconds", 120))
                 code, err = r.returncode, r.stderr
             except (OSError, subprocess.TimeoutExpired) as e:
                 code, err = -1, str(e)
@@ -136,9 +139,8 @@ def main():
         if not a.dry_run and out_dir.exists():
             (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     if a.json:
-        # JSON travels through a pipe to the native host, even on legacy code pages.
         print(json.dumps({"lines": report, "baked": made, "kept": kept, "failed": failed, "dryRun": a.dry_run,
-                          "voices": sorted(voices), "providers": sorted(providers)}))
+                          "voices": sorted(voices), "providers": sorted(providers)}, ensure_ascii=False))
     else:
         print(f"baked {made}, kept {kept}, failed {failed}")
     return 1 if failed else 0

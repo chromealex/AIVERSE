@@ -12,7 +12,7 @@ def run(binary, project, edits, *, timeout=60):
         requests.append({"id":i,"method":"tools/call","params":{"name":name,"arguments":args}})
     proc=subprocess.run([binary,"--no-editor","--port","0","--engine",str(root)],
         input="".join(json.dumps({"jsonrpc":"2.0",**r})+"\n" for r in requests),
-        text=True,capture_output=True,timeout=timeout,check=True)
+        text=True,encoding="utf-8",capture_output=True,timeout=timeout,check=True)
     by_id={row["id"]:row for line in proc.stdout.splitlines() if line.startswith("{") and "id" in (row:=json.loads(line))}
     def payload(i):
         result=by_id[i].get("result",{})

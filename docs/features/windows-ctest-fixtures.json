@@ -3,14 +3,7 @@
   "id": "windows-ctest-fixtures",
   "owner": "build",
   "changed_paths": [
-    ".github/workflows/ci.yml",
-    "tests/speech/speech_mcp.py",
-    "tests/speech/fake_tts_provider.py",
-    "tools/speech/bake_lines.py",
-    "tests/online_mcp.py",
     "tests/online/online_backend_test.py",
-    "tests/video/video_clip_ops.py",
-    "tools/mcp/workspace_stdio.py",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/devlog/live/site.json",
@@ -27,7 +20,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "UTF-8 speech provider I/O, JSON escaping on stdout, explicit fixture encodings, deterministic database cleanup and an opt-in timeout for the clip test. Follow-up for a Windows disconnect while delivering HTTP 415.",
+      "note": "After sending HTTP 415 the server drains at most the declared body within one second. Oversized requests still return 413. Other Windows fixes shipped independently in 5.0.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md"
       ]
@@ -89,10 +82,9 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "Windows clip CI uses two test-only Mesa DLLs from mesa-dist-win 26.3.1, with the archive checked by SHA-256. No installed system driver or package dependency.",
+      "note": "Uses the existing Python HTTP handler, buffered reads and a monotonic deadline. No package or workflow changes relative to 5.0.",
       "evidence": [
-        ".github/workflows/ci.yml",
-        "docs/evidence/clip-ci-driver-622.json"
+        "tools/online/server.py"
       ]
     },
     "headless": {
