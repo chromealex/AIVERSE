@@ -163,3 +163,5 @@ Synchronized d43151bdffd221e29178d9a7059c2a99e1f1d7a2 at 2a9c281d65c9071b217d841
 ### Scalar-only header build, 2026-12-17
 
 At d7470df03b6c9d81e95a88258c6b8e2eb699ffce the scalar Emscripten 6.0.13 syntax check of tests/simd/nav_step_mask_tests.cpp failed with -O3 -std=c++20 -Wall -Wextra -Wpedantic -Werror. The end variable at engine/nav/GridStepMasks.h line 145 only has readers inside backend-specific cases. This also blocked the #619 ScriptEngine check at 46751b97cd0de8af2f4b4497f375716d8c248b36. Verify the fix with strict scalar and vector compiles, optional scripting configurations and the full SIMD parity script. Keep the existing algorithms, warning policy and tests.
+
+Plan 9274689d9ea4cae953c2aff8d44e0dbf21417573 updates the existing SIMD roadmap and delivery record. The unmodified navigation test failed in default WASM and passed with -msimd128. Use the same warning flags for both after the change.
