@@ -12,3 +12,21 @@ unchanged. Bind the existing view.visual_position reader to the interpolated
 and predicted scene, excluding invisible and remembered positions. Test
 20 Hz ticks at 60 Hz render cadence, rate changes, waits and corrections,
 plus Lua camera samples and visibility. Publish no external project code.
+
+## Engine patch
+
+Plan 9ac1b4b324bc86953ca9f5ff75229ab02df38f0a. Implementation
+e64e49eb30b2a3aa81ccfb7cb0dcf38b2ad631d1. The patch for
+engine/net/Rollback.h, apps/client/GameClient.cpp, engine/view/game/GameView.h,
+tests/net_tests.cpp, tests/tests_script_commands.cpp, docs/lockstep.md and
+docs/scripting.md applied cleanly to the corresponding Git blobs from
+v4.2.0. No release build or third-party game was run. The separate branch
+build was superseded by testing in the 5.0 tree as requested.
+
+Integration 4bed13e8bcf7fe2b838c614cb3541a23d7c8e7b2 and
+691db3bee72e3d8c1ec416c6f852b570a6bcbcb0, feed
+735fe847385e82131d19c2f0dd397353d1fec0b2. The two net_render_alpha
+tests passed 129 checks in the 5.0 Mac executable. The first compute
+catalog check caught an unregistered exemption for the presentation lookup.
+The follow-up registers it in engine/compute/ComputeTwinCatalog.h.
+Next run the Lua fixture, client build and platform tests on the combined tree.
