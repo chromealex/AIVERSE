@@ -229,3 +229,40 @@ With the original base affc2c4b13, audit_compliance.py --base origin/main
 roadmap records and four diagnostics for walk-regression-poses publication
 and its dependent. The next step is to sync the PhysicalSky squash, recheck
 report freshness and retain any outstanding publication and platform gaps.
+
+### Main sync, 2026-12-16
+
+Report refresh 8677de38d08dfb71c9b2328867cd80eea6624890 follows 7cd8f184d6cb7cec48db5e4e7fd263e0a85be082. Verified that docs/agents/feature-policy.json
+and docs/devlog/systems.json preserve the PR records and add the PhysicalSky
+entry unchanged. Regenerated docs/devlog/live with python3 tools/site/build.py
+feed. The site check passed 294 entries with no errors. The partial compliance
+audit against origin/main passed. No runtime edits were made to resolve conflicts.
+
+The merge commit is 7cd8f184d6cb7cec48db5e4e7fd263e0a85be082, with
+65104f4916b4611dfe842638194b203adb02812a as its first parent.
+The follow-up above refreshes five reports tested at 7cd8f184d6. The site
+feed, docs/agents/lighting.md and engine/render/Renderer3D.cpp changed
+in main. The first strict audit correctly flagged five stale reports.
+
+- Repeated the original commands for windows-commands-sky-sync,
+  pose-regress-sky-sync, walk-poses-sky-sync and walk-hosts-sky-sync.
+  All passed. This checks the earlier image files and their provenance.
+- Rebuilt aiverse_renderbench with em++ 6.0.13 in the existing WALK_WEB
+  build with three workers. The linker warned about pthread memory growth.
+  Set NODE_PATH for Playwright 1.48.2 and CHROMIUM to the browser executable.
+  The command in docs/evidence/web-walk-sky-sync.json serves that build
+  locally. It uses tools/web/smoke.mjs and adds the no-KHR init script
+  from platform/web/smoke.mjs to a temporary copy for the second pair.
+  Default cold and repeat visits took 25.305 and 6.978 seconds. Without
+  KHR_parallel_shader_compile they took 14.211 and 6.764 seconds.
+  All four visits reached an isolated 640 x 360 WebGL2 canvas with zero
+  errors on Chrome 159 and SwiftShader. These timings under concurrent
+  load do not establish a performance improvement or GPU parity.
+- After refreshing, all 42 manifests passed partial compliance. No stale
+  reports remain in the audit. Strict compliance still reports 166 pending
+  roadmap records plus four diagnostics for the unpublished standalone
+  walk demo and the dependency on it. No status or gate policy was changed
+  to suppress a diagnostic.
+
+Before integration, verify strict readiness, CI and the Mac quick gate against
+the current merged tree.
