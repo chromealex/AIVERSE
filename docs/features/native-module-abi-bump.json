@@ -65,14 +65,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Not measured: one constant that is compared when a library loads.",
-      "evidence": []
+      "status": "pass",
+      "note": "A single Mac load attempt including file I/O, hashing, staging and dynamic loading took 165.613 ms for rejection and 195.509 ms for successful creation. These measurements do not isolate comparison cost. The version changes one constant and adds no allocations, per-frame work or GPU work.",
+      "evidence": [
+        "docs/evidence/native-abi-mac-621.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Linux gcc and clang pass in CI. macOS not run. Windows has no livepatch_hot test.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac AppleClang with two local dynamic libraries. The initial handoff records the Linux loader tests. No new Windows loader test.",
+      "evidence": [
+        "docs/evidence/native-abi-mac-621.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -92,9 +96,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No recorded test report in the repository. CI runs are linked in the handoff: Linux gcc and clang: livepatch_hot, livepatch_native, mods_logic. A temporary old-layout library is accepted with ABI 1 and refused with ABI 2 (Linux clang).",
-      "evidence": []
+      "status": "pass",
+      "note": "The real loader refused a module built with the ABI 1 header from cec3f65ba5 for the exact version mismatch reason. A module built from the same probe with ABI 2 produced a valid instance, id and version.",
+      "evidence": [
+        "docs/evidence/native-abi-mac-621.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -122,5 +128,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/native-abi-mac-621.json"
+  ]
 }
