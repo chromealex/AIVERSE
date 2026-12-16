@@ -4,7 +4,9 @@
   "owner": "render",
   "changed_paths": [
     "engine/render/Shaders.h",
-    "docs/agents/feature-policy.json"
+    "docs/agents/feature-policy.json",
+    "docs/evidence/lit-shader-mac-629-50.json",
+    "docs/evidence/lit-shader-mac-629-50.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -97,9 +99,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The storage test dumped GLSL and MSL from the pre-change header at cec3f65ba5 and this branch. Both pairs matched byte for byte. sun_vsm_sampling and the depth atlas mock also passed.",
+      "note": "The storage test dumped GLSL and MSL from the pre-change header at cec3f65ba5 and this branch. Both pairs matched byte for byte. sun_vsm_sampling and the depth atlas mock also passed. At 35aac1beb6 the shader storage test produced identical GLSL (94255 bytes) and MSL (74086 bytes) before and after the change. Sun VSM sampling and mock atlas tests also passed.",
       "evidence": [
-        "docs/evidence/lit-shader-mac-629.json"
+        "docs/evidence/lit-shader-mac-629.json",
+        "docs/evidence/lit-shader-mac-629-50.json"
       ]
     },
     "handoff": {
@@ -129,6 +132,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/lit-shader-mac-629.json"
+    "docs/evidence/lit-shader-mac-629-50.json"
   ]
 }
