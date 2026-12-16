@@ -2785,6 +2785,16 @@
           "textEn": "apps/server/Dockerfile copied the templates/ folder, which left the repository when the sample games moved to the package catalog, so docker build stopped with \"/templates\": not found. The build stage now installs skirmish and mushrooms with tools/pkg/fetch_templates.py and the image takes them from there, readable by the server user."
         },
         {
+          "id": "rollback-view-clock",
+          "status": "in-progress",
+          "date": "2026-12-16",
+          "target": "5.0.0",
+          "title": "Плавное движение и слежение камеры в сетевом матче",
+          "titleEn": "Smooth motion and camera tracking in network matches",
+          "text": "Клиент использует долю тика сетевого сеанса для отрисовки. Lua-камера может следить за видимой позицией героя между тиками.",
+          "textEn": "The client uses the network session’s tick fraction for rendering. Lua cameras can follow the visible hero position between ticks."
+        },
+        {
           "id": "lockstep-module",
           "status": "done",
           "date": "2026-12-12",

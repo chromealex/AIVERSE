@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "id": "rollback-view-clock",
+  "owner": "network",
+  "changed_paths": [
+    "engine/net/Rollback.h",
+    "apps/client/GameClient.cpp",
+    "engine/view/game/GameView.h",
+    "tests/net_tests.cpp",
+    "tests/tests_script_commands.cpp",
+    "docs/scripting.md",
+    "docs/lockstep.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/agent-handoffs/rollback-view-clock.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Presentation timing and an existing read-only Lua query only. No changes to the mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Presentation timing and an existing read-only Lua query only. No changes to the studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Presentation timing and an existing read-only Lua query only. No changes to the inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Presentation timing and an existing read-only Lua query only. No changes to the persistence surface.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Presentation timing and an existing read-only Lua query only. No changes to the graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Presentation timing and an existing read-only Lua query only. No changes to the headless surface.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending network presentation regression checks.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
