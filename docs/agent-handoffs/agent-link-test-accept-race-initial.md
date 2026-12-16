@@ -25,3 +25,14 @@ Linux, macOS and the Mac quick gate.
 ## Next step
 
 Review; squash into main.
+
+## Mac verification, 2026-12-16
+
+At a2f9fc8f2815757935eb1d1883e1f946101b1819 AppleClang built
+tests/editor/agent_link_tests.cpp with apps/editor/core/Net.cpp
+in C++20 with warnings as errors. All 20 consecutive executions
+passed using a dedicated temporary directory. No source changes
+to Net.cpp. The result is recorded in docs/evidence/agent-link-mac-635.json
+and its companion log at d9fec158a4f84dc807312135f32d50c309f4e452.
+The feature manifest passes partial compliance. Hosted verification
+and the combined Mac quick run are pending. Recheck CI before squash.
