@@ -4,9 +4,15 @@
   "owner": "terraweave",
   "changed_paths": [
     "CMakeLists.txt",
+    "docs/agents/contracts/workflow-parallel.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
     "docs/terrain/vegetation-authoring.md",
+    "skills/catalog.json",
     "skills/world/aiverse-terra-vegetation/SKILL.md",
     "tests/terraweave_photo_foliage.cpp",
+    "tools/skills/catalog.py",
     "tools/terrain/PhotoFoliage.cpp",
     "tools/terrain/PhotoFoliage.h",
     "tools/terrain/vegetation.cpp"
@@ -20,97 +26,139 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "The first host bake targets isolated plants. Part extraction, volumetric buds and palette integration are pending.",
+      "evidence": [
+        "tools/terrain/PhotoFoliage.cpp",
+        "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Host-only adapter over Modeling silhouette, AtlasMesh, GLB and WindRig. No simulation or scene state.",
+      "evidence": [
+        "tools/terrain/PhotoFoliage.cpp",
+        "CMakeLists.txt"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "In-memory and file APIs for the desktop tool. Native verification pending.",
+      "evidence": [
+        "tools/terrain/PhotoFoliage.h",
+        "tests/terraweave_photo_foliage.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Catalog and strict audit passed. Russian photo query selects the vegetation workflow.",
+      "evidence": [
+        "skills/catalog.json",
+        "skills/world/aiverse-terra-vegetation/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Import operation and live registry audit pending.",
+      "evidence": [
+        "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native import, preview and reusable palette pending.",
+      "evidence": [
+        "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
+      ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Editable mask, scale and wind inspection pending.",
+      "evidence": [
+        "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
+      ]
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "GLB, WindRig sidecar and catalog. Second-project and Studio reopen checks pending.",
+      "evidence": [
+        "tools/terrain/PhotoFoliage.cpp"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "not_applicable",
+      "note": "Consumes the built-in WindRig graph. No editable graph format or graph operations introduced.",
+      "evidence": [
+        "docs/terrain/vegetation-authoring.md"
+      ]
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "One-off host bake, bounded raster. Runtime cost and peak memory still to measure.",
+      "evidence": [
+        "docs/terrain/vegetation-authoring.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Desktop host only so far. GPU and cross-platform validation pending.",
+      "evidence": [
+        "docs/terrain/vegetation-authoring.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses existing host libraries only. No online provider or additional runtime dependency.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "CPU-only model round trip pending.",
+      "evidence": [
+        "tests/terraweave_photo_foliage.cpp"
+      ]
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Photo command and native API usage in the authoring guide. Studio sample pending.",
+      "evidence": [
+        "docs/terrain/vegetation-authoring.md"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Focused native test authored. Full release gate pending.",
+      "evidence": [
+        "tests/terraweave_photo_foliage.cpp"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Planning recorded. Implementation evidence follows the code commit.",
+      "evidence": [
+        "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Desktop usage, constraints, pack contents and limitations documented.",
+      "evidence": [
+        "docs/terrain/vegetation-authoring.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Roadmap in progress for 5.1.0. Captures and demo pending.",
+      "evidence": [
+        "docs/devlog/systems.json"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-terra-vegetation"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []

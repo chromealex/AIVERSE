@@ -9,6 +9,16 @@ packages: vegetation-pbr, terrain-pbr
 Use with `skills/workflow/aiverse-terra-first/SKILL.md`. Determine whether the visible
 asset came from Terra or a scene-local placeholder before changing parameters.
 
+## Plant from one photo
+
+For an upright isolated plant, use the desktop tool `aiverse_terraweave_vegetation --photo plant.png --out new-plant --height-cm 70`.
+An alpha PNG or plain-background JPEG/PNG needs no external PBR pack or service.
+Keep the GLB and its WindRig sidecar together. Read the mask notes in `catalog.json`,
+inspect root placement and test the three tiers. This bakes crossed cards with
+estimated detail normals. Separate petals, automatic scene placement and a Studio
+import action are pending. See [vegetation authoring](../../../docs/terrain/vegetation-authoring.md).
+Run CTest `terraweave_photo_foliage` for the CPU import and reload path.
+
 ## Trees
 
 Reuse `engine/world/TerraWeaveArbor.h`, `engine/world/TerraWeaveArborMesh.h` and

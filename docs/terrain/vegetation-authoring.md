@@ -20,6 +20,45 @@ Meadow grass (species mix, tufts with gaps, macro dry/lush fields, seed heads
 and flowers) is an opt-in `"meadow"` block: see [grass-meadow.md](grass-meadow.md).
 The ground snapshot accepts a top-level `"meadow"` and a per-patch override.
 
+## One plant from a photo (5.1.0 preview)
+
+Build the desktop target `aiverse_terraweave_vegetation` with tools and tests enabled.
+Photograph a single upright plant on a contrasting, plain background. Leave a margin
+around the leaves and show the stem down to the soil line. Crop out the pot and shadows.
+Alternatively supply a transparent PNG. Orient the pixels upright before import.
+
+```sh
+aiverse_terraweave_vegetation --photo poppy.jpg --out models/poppy --height-cm 65 --threshold 48
+```
+
+The source must be a PNG or JPEG up to 16 MiB and 4096 pixels per side. The bake
+resizes to at most 2048 pixels per side before extracting the silhouette. Height is
+1–1000 cm (default 70). Modeling uses alpha when more than 1% of the pixels have
+alpha below 128. Otherwise it estimates the background from the border. Raise the
+RGB distance threshold (1–255, default 48) if the background survives, or lower it
+if pale flowers disappear. Small disconnected parts can be lost. Inspect the mask
+notes in the catalog and use a transparent source for busy backgrounds.
+
+Use a new directory. Copy the whole folder to reuse the asset in another project.
+
+- `plant.glb` stores a single two-sided cutout material, one color texture and a
+  tangent-space normal map derived from luminance. A scalar thin transmission of
+  0.35 approximates backlighting. The bottom row of the silhouette anchors the plant.
+  Three crossed cards use the atlas hull up close, two use it below 128 projected
+  pixels and two rectangular cards take over below 32. All tiers share the textures.
+- `plant.glb.wind.json` binds a root-to-tip branch mask through the normal model loader.
+  The host supplies [wind](../wind-masks.md). Loading the GLB alone gives a static plant.
+- `catalog.json` records the relative file names, mask mode, threshold, physical height,
+  notes and triangle counts under `plants`. No source path, service key or photo is required at runtime.
+
+The host target `aiverse_photo_foliage` exposes `aiverse::terrain_export::bakePhotoFoliage`
+for in-memory input and `exportPhotoFoliage` for files in `tools/terrain/PhotoFoliage.h`.
+Run CTest `terraweave_photo_foliage` to round-trip through the engine model loader.
+GPU-TWIN: exempt — bounded one-off authoring bake with no per-frame work.
+Classification uses the existing `modeling.silhouette_match` kernel. No simulation data changes.
+The first bake approximates a whole plant. It does not infer hidden surfaces, individual
+leaves or volumetric buds. Studio palette import and mixed brush integration remain pending.
+
 ## Host exporter
 
 Build target `aiverse_terraweave_vegetation`. Example:
