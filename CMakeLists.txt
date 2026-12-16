@@ -5971,6 +5971,39 @@ if(AIVERSE_BUILD_STRATA)
         aiverse_strata_gpu_culling aiverse_strata_render_routing
         aiverse_strata_portable)
     target_compile_definitions(aiverse_runtime PRIVATE AIVERSE_STRATA_STAGING_ENABLED=1)
+    option(AIVERSE_STRATA_PREFILTER_BENCHMARK "Measure STRATA selection on a physical GPU" OFF)
+    if(AIVERSE_STRATA_PREFILTER_BENCHMARK)
+        # Keep this diagnostic runnable with the Android toolchain and desktop tests disabled.
+        add_executable(aiverse_strata_spatial_benchmark
+            tests/render/strata_spatial_benchmark.cpp
+            engine/render/StrataGpuScene.cpp engine/render/StrataGpuCulling.cpp
+            engine/render/GlobalGeometryPool.cpp engine/render/Geometry.cpp
+            engine/render/StrataView.cpp engine/data/Json.cpp
+            engine/core/Fixed.cpp engine/core/FixedMath.cpp)
+        target_include_directories(aiverse_strata_spatial_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_compile_features(aiverse_strata_spatial_benchmark PRIVATE cxx_std_20)
+        if(AIVERSE_PLATFORM STREQUAL "macos")
+            enable_language(OBJCXX)
+            target_sources(aiverse_strata_spatial_benchmark PRIVATE
+                tests/render/strata_spatial_benchmark_metal.mm engine/gfx/metal/GfxMetal.mm)
+            set_source_files_properties(tests/render/strata_spatial_benchmark_metal.mm
+                PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+            target_link_libraries(aiverse_strata_spatial_benchmark PRIVATE Threads::Threads
+                "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+        elseif(TARGET aiverse_gfx_vulkan)
+            target_link_libraries(aiverse_strata_spatial_benchmark PRIVATE aiverse_gfx_vulkan)
+            if(ANDROID)
+                target_link_libraries(aiverse_strata_spatial_benchmark PRIVATE android log)
+            endif()
+        else()
+            message(FATAL_ERROR "The STRATA prefilter benchmark requires macOS Metal or Vulkan")
+        endif()
+        if(AIVERSE_BUILD_TESTS AND NOT CMAKE_CROSSCOMPILING)
+            add_test(NAME strata_spatial_benchmark COMMAND aiverse_strata_spatial_benchmark)
+            set_tests_properties(strata_spatial_benchmark PROPERTIES
+                LABELS "STRATA;SPATIUM;GPU" TIMEOUT 300 RUN_SERIAL TRUE)
+        endif()
+    endif()
     if(AIVERSE_BUILD_TESTS)
         add_executable(aiverse_strata_builder_tests tests/render/strata_builder.cpp)
         target_link_libraries(aiverse_strata_builder_tests PRIVATE aiverse_strata_builder)
