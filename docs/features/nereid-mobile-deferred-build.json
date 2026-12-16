@@ -99,10 +99,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "WebGL2 smoke passed in headless Chromium both with default settings and with KHR_parallel_shader_compile disabled. No new device timing or visual parity claim.",
+      "note": "After the PhysicalSky merge, the rebuilt 640x360 walk example reached WebGL2 on cold and repeat visits with default settings and with KHR_parallel_shader_compile hidden using the CI hook. Chrome on Mac, SwiftShader, no page errors. This checks startup only. No new device timing or water parity claim.",
       "evidence": [
         "docs/agent-handoffs/nereid-mobile-deferred-build-initial.md",
-        "docs/evidence/web-build-619.json"
+        "docs/evidence/web-walk-sky-sync.json"
       ]
     },
     "handoff": {
@@ -132,6 +132,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/web-build-619.json"
+    "docs/evidence/web-walk-sky-sync.json"
   ]
 }
