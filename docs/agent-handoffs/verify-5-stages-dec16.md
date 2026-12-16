@@ -166,3 +166,14 @@ All video inputs were fixtures. No live capture was performed.
 Actions run 49693348833 targets this SHA. Check the separate client test
 and the outstanding platform jobs, then refresh evidence links. This is
 a verification branch. It does not declare 5.0 ready.
+
+## Separate game client check
+
+On 64d0e210cfebaf7c0186705c0b008f50bec7e133 the game client and MCP
+were built together with the same code as a161f04800. The previously
+skipped video_clip_ops failed twice. See the failed record
+docs/evidence/combined-5-client-mcp.json. For a requested 1.5 s at 30 FPS,
+tests/video/video_clip_ops.py saw 29 and 30 frames instead of 44 or 45.
+A third run using the same operation reported 30 frames, zero dropped
+by the encoder and 28 missed slots. Investigate host frame delivery on
+Metal with the existing game clock and retain the original assertions.
