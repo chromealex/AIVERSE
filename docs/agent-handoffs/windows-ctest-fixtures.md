@@ -98,3 +98,17 @@ Mac verification
 
 Next, inspect the Windows run on the refreshed branch. A rendering
 or codec failure must still fail the test.
+
+### Main sync, 2026-12-16
+
+Commit 26643a04f2a8fe2a005de2f4134bba4411c4b50d brings main cec3f65ba5 into
+cd56e425300a2f8e7d2d814863e3a08dad747725. Verified that docs/agents/feature-policy.json
+and docs/devlog/systems.json preserve the PR records and add the PhysicalSky
+entry unchanged. Regenerated docs/devlog/live with python3 tools/site/build.py
+feed. The site check passed 294 entries with no errors. The partial compliance
+audit against origin/main passed. No runtime edits were made to resolve conflicts.
+
+The first Mac attempt at 1c07d8b968 timed out only in nav_sparse_hierarchy. The second at cd56e42530 passed that test in 168.06 seconds with two CTest workers. Neither run covers this new main. No thresholds or test selection changed.
+
+Before integration, verify strict readiness, CI and the Mac quick gate against
+the current merged tree.
