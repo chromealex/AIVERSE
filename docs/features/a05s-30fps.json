@@ -25,6 +25,7 @@
     "docs/evidence/a05s-fps30-stage9-device.json",
     "docs/features/a05s-30fps.json",
     "docs/nereid/ocean-lod.md",
+    "engine/compute/ComputeTwinCatalog.h",
     "engine/gfx/vulkan/GfxVulkan.cpp",
     "engine/gfx/vulkan/VkDevice.h",
     "engine/gfx/vulkan/VkDraw.cpp",
@@ -67,10 +68,11 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Scalar host control reuses QualityGovernor and the existing GeometryScene selector. No new GPU algorithm.",
+      "note": "Scalar host control reuses QualityGovernor and the existing GeometryScene selector. No new GPU algorithm. The compute catalog records render.strata_triangle_budget as exempt.",
       "evidence": [
         "engine/render/StrataTriangleBudget.h",
-        "docs/a05s-fps30.md"
+        "docs/a05s-fps30.md",
+        "engine/compute/ComputeTwinCatalog.h"
       ]
     },
     "native_api": {

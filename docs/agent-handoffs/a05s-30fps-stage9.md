@@ -50,3 +50,15 @@ regenerated `docs/devlog/live/site.json` and `docs/features/a05s-30fps.json`
 remain in progress. Next check the full scene matrix, especially prior
 Vulkan skirmish and cold castle misses. Full integrated Mac, CI, push,
 publication and main integration were outside this stage.
+
+## Catalog correction
+
+Commit `7eb1719d1b0fe4da0357eb10522da4891bf264e3` updates
+`engine/compute/ComputeTwinCatalog.h` and `docs/features/a05s-30fps.json`.
+The guard identified the missing registration for the scalar per-view
+policy in `engine/render/StrataTriangleBudget.h`. Added the existing
+exemption as `render.strata_triangle_budget`.
+`python3 tools/compute/check_twin_catalog.py` now passes with 205
+algorithms, 90 exemptions and 39 support headers. Structural manifest
+check passed. No rebuild or device access in this correction.
+Next run the same guard on the integration tree.
