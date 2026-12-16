@@ -650,3 +650,12 @@ twin catalog and numeric checks passed. See the JSON and log under
 docs/evidence/combined-5-audio-webgpu-refresh. The test pack contains
 196 programs in 193 modules (1,854,610 bytes). Regenerate and verify the
 distribution pack before shipping. Keep the device and release gates open.
+
+## REEL refresh after the shared compute documentation change
+
+On d7bdb607de17aaba00f9dd81c8a8d234f423bbde the rebuilt Mac target
+aiverse_video_clip_test passed video_clip in 12.96 seconds. See
+docs/evidence/combined-5-reel-final.json and its log. The reel-video
+manifest also points to the video-color group in the combined browser run.
+The earlier session report remains in the history. Native Windows playback
+and the overall platform matrix are still open.
