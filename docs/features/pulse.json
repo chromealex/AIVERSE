@@ -314,7 +314,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Forced schedule, 50 Mac repetitions and client passed. On 0eabb63f67, pulse_recovery passed in Linux GCC x64 job 153019134961, GCC arm64 job 153019134856 and Clang x64 job 153019134967. All three jobs separately failed skill_audit. Mac a161f04800 passed pulse_client, pulse_recovery. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed pulse_recovery. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed pulse_recovery. Earlier results remain in the evidence history.",
+      "note": "Focused Mac retest after the network clock change passed pulse_recovery. Previous evidence follows with its original scope. Forced schedule, 50 Mac repetitions and client passed. On 0eabb63f67, pulse_recovery passed in Linux GCC x64 job 153019134961, GCC arm64 job 153019134856 and Clang x64 job 153019134967. All three jobs separately failed skill_audit. Mac a161f04800 passed pulse_client, pulse_recovery. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed pulse_recovery. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed pulse_recovery. Earlier results remain in the evidence history.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-5-main-export.json",
@@ -323,7 +323,8 @@
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
         "docs/evidence/combined-5-capture-dec16.json",
-        "docs/evidence/combined-5-f21-retest.json"
+        "docs/evidence/combined-5-f21-retest.json",
+        "docs/evidence/combined-5-clock-platforms.json"
       ]
     },
     "handoff": {
@@ -381,6 +382,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-f21-retest.json"
+    "docs/evidence/combined-5-clock-platforms.json"
   ]
 }

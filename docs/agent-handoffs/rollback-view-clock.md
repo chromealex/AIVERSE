@@ -47,3 +47,23 @@ The site check passed for 294 entries. No layer inversions were detected.
 These are selected cases and do not certify device performance or Mac quick.
 The separate nav_sparse_hierarchy retry timed out at 240.35 seconds.
 Next verify the rebuilt Lua follow-camera, visibility guards and client.
+
+## Lua and visibility checks, 865a08f9a4accc2106c9f3ef263c0c9439a34697
+
+Rebuilt aiverse_tests. See docs/evidence/combined-5-clock-view.json and
+its .log.txt. All 91 checks passed across six tests. The new Lua case
+covers five interpolation fractions, a final position offset, x/z/y order,
+absence of a reader, generation mismatch, hidden, remembered and blip targets,
+and invariant simulation state. The remaining cases cover existing Lua camera
+and selection behavior, fog memory and the adaptive STRATA budget.
+The navigation executable finished successfully outside CTest in 410.84 s
+(168.37 user, 2.30 system), with 432 valid routes and 48 unreachable queries.
+Both CTest timeouts remain failures. No timeout or acceptance threshold changed.
+
+New focused reports replace stale primary references only for the cases
+listed under checks.tests in the affected feature manifests. Prior reports
+remain linked as historical evidence, including device, browser and Studio
+results. These checks do not certify new platform coverage. This Mac quick
+configuration has standalone client disabled, so the standalone target was
+unavailable. Build the shared GameClient via aiverse_hosted_view_tests and
+aiverse_client_controls_frame, then verify both with CTest.

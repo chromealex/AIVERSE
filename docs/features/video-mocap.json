@@ -210,7 +210,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "C12 timeline follow-up on a8a15d26b1 passed 12 MIMIC and 8 Motion Director tests, TSX range callbacks and TypeScript. Mac C12 file-only tests passed. Rotated MOV, REEL demo, timestamp persistence and range refusals, synthetic solver tests, Metal twins, nine Studio tests, CLI and declared registry. Device workflow not run. Earlier evidence is historical. Mac a161f04800 passed animation_video_mocap_ops, animation_video_mocap_estimate. See the combined handoff for scope and historical reports. The integrated build passed 536 Web tests, TypeScript, native file-only checks and paused overlay comparison.",
+      "note": "Focused Mac retest after the network clock change passed eight animation_video_mocap file tests. Previous evidence follows with its original scope. C12 timeline follow-up on a8a15d26b1 passed 12 MIMIC and 8 Motion Director tests, TSX range callbacks and TypeScript. Mac C12 file-only tests passed. Rotated MOV, REEL demo, timestamp persistence and range refusals, synthetic solver tests, Metal twins, nine Studio tests, CLI and declared registry. Device workflow not run. Earlier evidence is historical. Mac a161f04800 passed animation_video_mocap_ops, animation_video_mocap_estimate. See the combined handoff for scope and historical reports. The integrated build passed 536 Web tests, TypeScript, native file-only checks and paused overlay comparison.",
       "evidence": [
         "docs/evidence/video-mocap-c12-scrub-mac.json",
         "docs/evidence/video-mocap-c12-file-mac.json",
@@ -227,7 +227,8 @@
         "docs/evidence/video-mocap-c7-merged-linux.json",
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
-        "docs/evidence/combined-5-studio-scrub.json"
+        "docs/evidence/combined-5-studio-scrub.json",
+        "docs/evidence/combined-5-clock-platforms.json"
       ]
     },
     "handoff": {
@@ -281,6 +282,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-studio-scrub.json"
+    "docs/evidence/combined-5-clock-platforms.json"
   ]
 }

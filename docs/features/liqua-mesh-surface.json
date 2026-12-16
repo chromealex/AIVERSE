@@ -120,7 +120,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution. Mac a161f04800 passed liqua_mesh. See the combined handoff for scope and historical reports. F21 checked all 2816 words against F19 and one shared table across CPU and GPU fixture translation units. CPU geometry passed in both numeric modes. MinGW cross-compile passed. Native MSVC CI pending. On 01ece50cb2, Mac passed liqua_mesh. Earlier results remain in the evidence history.",
+      "note": "Focused Mac retest after the network clock change passed liqua_mesh. Previous evidence follows with its original scope. CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution. Mac a161f04800 passed liqua_mesh. See the combined handoff for scope and historical reports. F21 checked all 2816 words against F19 and one shared table across CPU and GPU fixture translation units. CPU geometry passed in both numeric modes. MinGW cross-compile passed. Native MSVC CI pending. On 01ece50cb2, Mac passed liqua_mesh. Earlier results remain in the evidence history.",
       "evidence": [
         "docs/evidence/liqua-mesh-f19-mac.json",
         "docs/evidence/combined-5-browser-retry.json",
@@ -132,7 +132,8 @@
         "tests/fluid/liqua_mesh_test.cpp",
         "docs/evidence/combined-5-windows-dec16.json",
         "docs/evidence/liqua-mesh-f21-portability.json",
-        "docs/evidence/combined-5-f21-retest.json"
+        "docs/evidence/combined-5-f21-retest.json",
+        "docs/evidence/combined-5-clock-platforms.json"
       ]
     },
     "handoff": {
@@ -164,6 +165,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/combined-5-f21-retest.json"
+    "docs/evidence/combined-5-clock-platforms.json"
   ]
 }

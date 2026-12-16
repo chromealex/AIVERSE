@@ -132,14 +132,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native PHYSIS serialization and Metal readbacks at three quality tiers. Mac a161f04800 passed season_cover_frame. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed season_cover_frame. Earlier results remain in the evidence history.",
+      "note": "Focused Mac retest after the network clock change passed season_cover_frame. Previous evidence follows with its original scope. Native PHYSIS serialization and Metal readbacks at three quality tiers. Mac a161f04800 passed season_cover_frame. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed season_cover_frame. Earlier results remain in the evidence history.",
       "evidence": [
         "docs/evidence/terrain-season-metal.json",
         "tests/physis_integration_test.cpp",
         "tests/render/season_cover_frame.cpp",
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
-        "docs/evidence/combined-5-capture-dec16.json"
+        "docs/evidence/combined-5-capture-dec16.json",
+        "docs/evidence/combined-5-clock-platforms.json"
       ]
     },
     "handoff": {
@@ -174,6 +175,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/combined-5-capture-dec16.json"
+    "docs/evidence/combined-5-clock-platforms.json"
   ]
 }

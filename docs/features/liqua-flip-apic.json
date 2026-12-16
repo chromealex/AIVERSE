@@ -148,7 +148,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Six focused CTests, native StudioSession, standalone MCP, Metal in both modes, GLSL compilation and static audits. Mac a161f04800 passed liqua_flip. See the combined handoff for scope and historical reports.",
+      "note": "Focused Mac retest after the network clock change passed liqua_flip. Previous evidence follows with its original scope. Six focused CTests, native StudioSession, standalone MCP, Metal in both modes, GLSL compilation and static audits. Mac a161f04800 passed liqua_flip. See the combined handoff for scope and historical reports.",
       "evidence": [
         "docs/evidence/liqua-apic-f17-mac.json",
         "docs/evidence/liqua-mesh-f19-mac.json",
@@ -156,7 +156,8 @@
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
         "docs/evidence/combined-5-studio-proof-1216.json",
-        "docs/evidence/combined-5-browser-verified.json"
+        "docs/evidence/combined-5-browser-verified.json",
+        "docs/evidence/combined-5-clock-platforms.json"
       ]
     },
     "handoff": {
@@ -198,8 +199,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-verified-dec16.json",
-    "docs/evidence/combined-5-studio-proof-1216.json",
-    "docs/evidence/combined-5-browser-verified.json"
+    "docs/evidence/combined-5-clock-platforms.json"
   ]
 }

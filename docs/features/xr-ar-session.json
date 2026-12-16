@@ -135,7 +135,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "xr_ar_session: GCC -Werror -pedantic in Fixed and float modes, Clang; root ctest xr_ 6/6. Mac a161f04800 passed xr_ar_session. See the combined handoff for scope and historical reports.",
+      "note": "Focused Mac retest after the network clock change passed xr_ar_session. Previous evidence follows with its original scope. xr_ar_session: GCC -Werror -pedantic in Fixed and float modes, Clang; root ctest xr_ 6/6. Mac a161f04800 passed xr_ar_session. See the combined handoff for scope and historical reports.",
       "evidence": [
         "tests/xr/ar_session_tests.cpp",
         "docs/evidence/xr-ar-session-x7-linux.json",
@@ -144,7 +144,8 @@
         "docs/evidence/xr-5-attached.json",
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
-        "docs/evidence/combined-5-studio-proof-1216.json"
+        "docs/evidence/combined-5-studio-proof-1216.json",
+        "docs/evidence/combined-5-clock-platforms.json"
       ]
     },
     "handoff": {
@@ -183,7 +184,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/combined-5-verified-dec16.json",
-    "docs/evidence/combined-5-studio-proof-1216.json"
+    "docs/evidence/combined-5-clock-platforms.json"
   ]
 }
