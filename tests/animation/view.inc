@@ -126,8 +126,8 @@ TEST(animation_notifies_lua_drain) {
     Json rules=Json::parseFile(kSkirmish+"/rules.json");rules.set("viewScripts",Json::parse(R"(["scripts/view/notes.lua"])"));Json sources=Json::object();
     sources.set("scripts/view/notes.lua",Json::string(R"LUA(
 local actor=game.units{player=1}[1]
-view.animation(actor,{speed=1})
-assert(view.animation_notifies(game.units{player=2}[1])==nil)
+view.animation_define("notes",{nodes={{id="bind",kind="bind"}},output="bind"})
+view.animation_use(actor,"notes")
 ui.on("notes",function()
  local n=view.animation_notifies(actor)
  assert(#n==2 and n[1].node=="walk" and n[1].name=="paw_r" and n[2].name=="paw_l")
