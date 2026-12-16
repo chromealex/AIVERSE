@@ -109,6 +109,14 @@ message(STATUS "AIVERSE platform: ${AIVERSE_PLATFORM}")
 # any target so engine, third-party and client objects share the LTO format. OFF restores -O3 without LTO.
 if(EMSCRIPTEN)
     option(AIVERSE_WEB_OPTIMIZE_SIZE "Web Release: -Oz and LTO" ON)
+    # SIMD rule (docs/simd.md, 2026-12-16): WebAssembly SIMD128 for the engine's vector kernels (AIVERSE_SIMD_WASM128)
+    # and the compiler's own vectorization. Compile and link (LTO generates code at link time). Every browser since
+    # 2023 runs it (Safari 16.4+); OFF builds the scalar fallback for older browsers.
+    option(AIVERSE_WEB_SIMD "Web: WebAssembly SIMD128 (-msimd128)" ON)
+    if(AIVERSE_WEB_SIMD)
+        add_compile_options(-msimd128)
+        add_link_options(-msimd128)
+    endif()
     # WebXR sessions (roadmap xr-ar X9b): opt-in so web games without XR keep their startup size. aiversebuild turns it
     # on when game.json enables XR; the runtime then compiles engine/xr/WebXrHost.cpp and links
     # engine/platform/web/webxr.js as --pre-js. Set before any target so every translation unit sees the same API.
@@ -3356,7 +3364,7 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_DESKTOP)
         endif()
     endif()
     if(Python3_Interpreter_FOUND)
-        foreach(part survey regression reproduce resolve diagnose baseline overhead)
+        foreach(part survey regression reproduce resolve diagnose baseline overhead autotune)
             add_test(NAME pulse_${part} COMMAND "${Python3_EXECUTABLE}" -B
                      "${CMAKE_CURRENT_SOURCE_DIR}/tests/pulse/test_${part}.py")
         endforeach()
@@ -6403,6 +6411,7 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     add_test(NAME tool_playtest COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/playtest/test_playtest.py)   # agent playtest driver (docs/playtest.md)
     add_test(NAME tool_determinism_diff COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/determinism/test_diff.py)
     add_test(NAME tool_screenshot_compare COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/visual/test_compare.py)
+    add_test(NAME tool_difficulty_curve COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_CURRENT_SOURCE_DIR}/tools/balance/test_curve.py)
     add_test(NAME tool_economy_model COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/balance/test_economy_model.py)
     add_test(NAME tool_store_composite COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/store/test_composite.py)
     # Terminal build monitor: warnings/errors parser, pinned diagnostic UI and logs.
@@ -8348,6 +8357,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/mods_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(mods_mcp PROPERTIES LABELS "MCP;MODS" TIMEOUT 300
         ENVIRONMENT "AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")
+    add_test(NAME difficulty_curve_mcp COMMAND ${Python3_EXECUTABLE} -B
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/difficulty_curve_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+    set_tests_properties(difficulty_curve_mcp PROPERTIES LABELS "MCP" TIMEOUT 90 ENVIRONMENT "AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")
     add_test(NAME playtest_mcp COMMAND ${Python3_EXECUTABLE}   # agent playtest: playtest_run / playtest_report_get (docs/playtest.md)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/playtest_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(playtest_mcp PROPERTIES LABELS "MCP" TIMEOUT 600 ENVIRONMENT "AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")
@@ -8788,6 +8800,22 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_compile_options(${_spatium_parity} PRIVATE -ffp-contract=off)
         endforeach()
     endif()
+    # SIMD rule (docs/simd.md): every compiled backend against the scalar reference, bit for bit.
+    add_executable(aiverse_simd_spatial_query_tests tests/simd/spatial_query_simd_tests.cpp)
+    target_include_directories(aiverse_simd_spatial_query_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_simd_spatial_query_tests PRIVATE cxx_std_20)
+    add_test(NAME simd_spatial_query COMMAND aiverse_simd_spatial_query_tests)
+    add_executable(aiverse_simd_grid_tests tests/simd/grid_simd_tests.cpp)
+    target_include_directories(aiverse_simd_grid_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_simd_grid_tests PRIVATE cxx_std_20)
+    add_test(NAME simd_grid COMMAND aiverse_simd_grid_tests)
+    set_tests_properties(simd_spatial_query simd_grid PROPERTIES LABELS "SIMD" TIMEOUT 120)
+    # Before/after timings of the SIMD kernels (diagnostic, not thresholds; still fails on a parity mismatch).
+    add_executable(aiverse_simd_bench tests/simd/simd_bench.cpp)
+    target_include_directories(aiverse_simd_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_simd_bench PRIVATE cxx_std_20)
+    add_test(NAME simd_bench COMMAND aiverse_simd_bench)
+    set_tests_properties(simd_bench PROPERTIES LABELS "SIMD;Performance" TIMEOUT 300 RUN_SERIAL TRUE)
     # Timings are diagnostic measurements, not fixed speedup thresholds.
     add_executable(aiverse_spatium_performance_bench tests/libraries/spatium_performance_bench.cpp)
     target_include_directories(aiverse_spatium_performance_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
