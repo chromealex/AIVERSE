@@ -55,3 +55,4 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `a
 ## Studio
 
 Window **Scans** (Look workspace): file list, contents, orbit preview, Save new .aspl (crop, clean, align, scale), Bake collision and navigation, Bake ambient for this map, Place on the map.
+Select a placed scan in the Hierarchy and use **Inspector → Gaussian scan** to edit offset in metres, yaw/pitch/roll in degrees, scale, LOD bias or visibility. Save the map. After moving a scan, refresh the placement and rebake any world-space proxy.

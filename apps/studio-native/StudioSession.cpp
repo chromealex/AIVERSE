@@ -66,6 +66,7 @@
 #include <charconv>
 #include "engine/world/WorldPersistenceDiagnostics.h"
 #include "engine/mechanics/world/SimulationLod.h"
+#include "engine/render/splat/SplatSceneDocument.h"
 #include "libraries/include/aiverselib/mechanics/SpectraSourceDocument.h"
 #include <cctype>
 #include <cmath>
@@ -304,6 +305,68 @@ Json genericField(const std::string& key,const Json& value) {
     else if(value.boolean(false)==value.boolean(true)){r.set("type",str("boolean"));r.set("value",value);}
     else {r.set("type",str("text"));r.set("value",str(value.dump(-1)));}
     return r;
+}
+// Numeric Inspector keys map to the same document the game and splat_place read.
+// Rotation is authored as yaw, pitch, roll, not Euler X/Y/Z.
+namespace scans = render::splat;
+struct ScanField {
+    const char* key;
+    const char* label;
+    const char* member;
+    int axis;
+    double minimum, maximum;
+};
+constexpr ScanField scanFields[] = {
+    {"offsetX", "Offset X (m)", "offset", 0, -1e6, 1e6},
+    {"offsetY", "Offset Y (m)", "offset", 1, -1e6, 1e6},
+    {"offsetZ", "Offset Z (m)", "offset", 2, -1e6, 1e6},
+    {"yaw", "Yaw (deg)", "rotation", 0, -3600, 3600},
+    {"pitch", "Pitch (deg)", "rotation", 1, -3600, 3600},
+    {"roll", "Roll (deg)", "rotation", 2, -3600, 3600},
+    {"scale", "Scale", "scale", -1, .001, 1000},
+    {"lodBias", "LOD bias", "lodBias", -1, 0, 1000},
+};
+Json scanInspector(const Json& source, const Json& scope) {
+    const auto doc = scans::writeSplatSceneDocument(scans::readSplatSceneDocument(source));
+    Json fields = Json::array();
+    fields.push(readOnly(prop("path", "Scan file", "text", doc["path"])));
+    for (const auto& spec : scanFields) {
+        const auto& member = doc[spec.member];
+        auto field = numericProp(spec.key, spec.label, spec.axis < 0 ? member : member[size_t(spec.axis)]);
+        field.set("min", Json::number(spec.minimum, 3));
+        field.set("max", Json::number(spec.maximum, 3));
+        field.set("step", Json::number(.001, 3));
+        fields.push(std::move(field));
+    }
+    fields.push(prop("visible", "Visible", "boolean", doc["visible"]));
+    auto result = component(scans::kSplatSceneDocumentKey, "Gaussian scan", fields,
+        "Rebake the collision and navigation proxy after moving or scaling the scan.");
+    result.set("scope", scope);
+    return result;
+}
+Json editScanPlacement(const Json& source, const Json& values) {
+    const auto before = scans::readSplatSceneDocument(source);
+    auto doc = scans::writeSplatSceneDocument(before);
+    for (const auto& [key, value] : values.members()) {
+        if (key == "visible") {
+            doc.set(key, value);
+            continue;
+        }
+        const auto field = std::find_if(std::begin(scanFields), std::end(scanFields),
+            [&](const ScanField& spec) { return key == spec.key; });
+        if (field == std::end(scanFields)) throw std::runtime_error("Unknown or read-only scan property");
+        if (field->axis < 0) doc.set(field->member, value);
+        else doc.member(field->member).at(size_t(field->axis)) = value;
+    }
+    const auto after = scans::readSplatSceneDocument(doc);
+    if (after == before) return source;
+    // Keep unedited optional fields and project extensions exactly as authored.
+    const auto canonical = scans::writeSplatSceneDocument(after);
+    const auto original = scans::writeSplatSceneDocument(before);
+    Json edited = source;
+    for (const auto& [key, value] : canonical.members())
+        if (original[key] != value) edited.set(key, value);
+    return edited;
 }
 // Validate map-object references against current authored components, not a
 // runtime entity index or an untrusted browser list. Duplicate target IDs fail.
@@ -610,6 +673,14 @@ Json StudioSession::inspectorFor(const std::string& entityId) const {
             components.push(component("Unit","Unit",unit));
             for(const auto& [name,value]:comps.members()) {
                 if(name=="Transform"||name=="StaticModel")continue;
+                if (name == scans::kSplatSceneDocumentKey) {
+                    try {
+                        components.push(scanInspector(value, graphDocumentScope()));
+                        continue;
+                    } catch (const std::runtime_error&) {
+                        // Malformed authoring remains inspectable via the generic read-only fields.
+                    }
+                }
                 if(name=="SpectraSource"){
                     Json fields=Json::array();
                     fields.push(prop("effect","Effect","text",value["effect"]));
@@ -6347,7 +6418,27 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 for(const auto& id:targets)if(locked_.contains(id)||hidden_.contains(id))throw std::runtime_error("Transform requires editable entity");
             }
             const std::string componentId=params.getStr("componentId");
-            if(componentId=="BoxCollider" || componentId=="OrientedBoxCollider"){
+            if (componentId == scans::kSplatSceneDocumentKey) {
+                if (!sameDocumentScope(params["scope"], graphDocumentScope()))
+                    throw std::runtime_error("Map changed. Reload scan properties.");
+                std::map<size_t, Json> updates;
+                std::set<size_t> seen;
+                for (const auto& target : targets) {
+                    const size_t index = size_t(indexFor(target));
+                    if (target != nodeId(ws_.map, editor::DocumentEntityRef::mapEntity(index)) ||
+                        locked_.contains(target) || hidden_.contains(target) || !seen.insert(index).second)
+                        throw std::runtime_error("Expected distinct editable scan entities");
+                    const auto& source = ws_.map.data.entities.at(index).extra["components"][componentId];
+                    auto edited = editScanPlacement(source, values);
+                    if (edited != source) updates.emplace(index, std::move(edited));
+                }
+                if (!updates.empty()) {
+                    ws_.map.beginEdit();
+                    for (auto& [index, edited] : updates)
+                        ws_.map.data.entities[index].extra.member("components").set(componentId, std::move(edited));
+                    ws_.map.touched();
+                }
+            } else if(componentId=="BoxCollider" || componentId=="OrientedBoxCollider"){
                 if(!ws_.map.data.worldSpace || !sameDocumentScope(params["scope"],graphDocumentScope()))
                     throw std::runtime_error("Map changed. Reload collider properties.");
                 Json staged=ws_.map.toJson();
@@ -6458,6 +6549,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if (entityId.empty()) throw std::runtime_error("Missing document entity ID");
             const std::string key = params.getStr("key");
             const Json& value = params["value"];
+            if (params.getStr("componentId") == scans::kSplatSceneDocumentKey)
+                throw std::runtime_error("Scan edits require scoped studio.setProperties");
             if(params.getStr("componentId")=="SpectraSource"){
                 const int index=indexFor(entityId);
                 auto candidate=ws_.map.data.entities.at(size_t(index));

@@ -19,6 +19,7 @@ float in both numeric modes, and GPU twins are checked against the CPU reference
 | G4 | Chunks (256 splats, Morton order, importance inside), chunk frustum culling and LOD in the projection twin, `.aspl` format, `splatconv` | native loose-file streaming implemented (Vulkan, GLES and Metal projection tested) |
 | G5 | `SplatScene` component, map document, game client draw, MCP `splat_*`, Studio **Scans** window, skill `aiverse-splats`, demo `demos/splat-scene` | done (Linux client frame on Vulkan; Studio window typechecked, not captured) |
 | G6 | Depth from alpha, proxy surface (height grid + mesh, GPU twin), light probe from a scan (L1 SH, GPU twin), MCP `splat_proxy` / `splat_light`; mesh shadows on scans still open | G6e aligns exported static meshes to selected map placements. Depth, proxy, light done (Vulkan, GLES; Metal fixture passed) |
+| G6f | Edit placement, scale, LOD bias and visibility of a placed scan through Studio Inspector | native fields implemented. Verify with StudioSessionTests --splats and the garden demo |
 | G7 | glTF `KHR_gaussian_splatting`, crop / cleanup / align tools, capture guide | static glTF/GLB import and guide implemented, crop by centre bounds, opacity cleanup, base alignment and scale implemented |
 | G8 | Example scene, web demo, Mac/Android measurements, devlog | synthetic garden, offscreen Metal frame and measurement available. Android and web demo pending |
 
@@ -279,6 +280,22 @@ existing one by id/index; other components are kept; undo and activity feed as f
 Demo: `demos/splat-scene` (a synthetic 40 000-splat garden from `tools/splat/make_demo_scan.py`, converted with
 `splatconv --max-sh 0`, 543 KB, with a soldier standing in it). Run:
 `AiverseGame --project demos/splat-scene --map 0`.
+
+### Edit a placed scan in Studio (G6f)
+
+Select the object in the Hierarchy and open **Inspector → Gaussian scan**.
+Edit offsets in metres, yaw, pitch and roll in degrees, uniform scale, LOD bias
+or visibility. A zero LOD bias disables LOD. The file path is read-only.
+Use **Scans** or `splat_place` to place an asset. Save the map to keep edits.
+Moving or hiding a scan does not update a baked collision or navigation asset.
+Refresh **Scans** and choose the visible placement again before rebaking.
+
+The existing Inspector uses `studio.inspect` and `studio.setProperties` with
+the current project, map, epoch and revision. It validates each selected
+entity with `readSplatSceneDocument` before applying any changes. A paste
+is one Undo step. The component retains the same integer units and schema.
+Malformed scans remain read-only. This is document editing with existing
+widgets, without physical input mappings, bulk computation or new GPU work.
 
 ## Depth from alpha and the proxy surface (G6)
 

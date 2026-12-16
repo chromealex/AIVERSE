@@ -1350,6 +1350,64 @@ void splatWorkflow(const char* engine) {
         params.set("op", Json::string("splat_preview"));
         params.member("params").set("out", Json::string("scans/preview.png"));
         AIVERSE_TEST_CHECK(session.dispatch(request).has("error") && !fs::exists(root/"scans/preview.png"));
+
+        auto call = [&](const char* method, Json args = Json::object()) {
+            Json message = Json::object();
+            message.set("id", Json::number(int64_t(3)));
+            message.set("method", Json::string(method));
+            message.set("params", std::move(args));
+            return session.dispatch(message);
+        };
+        auto scan = [&] { return session.workspace().map.data.entities.at(0).extra["components"]["SplatScene"]; };
+        const auto before = scan();
+        const auto selected = call("studio.inspect", Json::parse(R"({"entityId":"entity:0"})"));
+        Json component;
+        for (const auto& item : selected["result"]["components"].items())
+            if (item.getStr("id") == "SplatScene") component = item;
+        AIVERSE_TEST_CHECK(component["scope"].isObject() && component["properties"].size() == 10);
+        for (const auto& field : component["properties"].items()) {
+            const auto key = field.getStr("key");
+            AIVERSE_TEST_CHECK(field.getBool("editable") == (key != "path"));
+            if (key == "visible") AIVERSE_TEST_CHECK(field.getBool("value"));
+        }
+
+        auto edit = Json::parse(R"({"entityId":"entity:0","componentId":"SplatScene"})");
+        edit.set("values", Json::parse(R"({"scale":2})"));
+        AIVERSE_TEST_CHECK(call("studio.setProperties", edit).has("error"));
+        edit.set("scope", component["scope"]);
+        for (const auto* invalid : {R"({"scale":0})", R"({"scale":2,"yaw":3601})", R"({"visible":1})",
+                                    R"({"lodBias":-1})", R"({"offsetZ":"1"})", R"({"path":"scans/other.aspl"})"}) {
+            edit.set("values", Json::parse(invalid));
+            AIVERSE_TEST_CHECK(call("studio.setProperties", edit).has("error") && scan() == before);
+        }
+        edit.set("values", Json::parse(R"({"offsetX":1.125,"offsetY":-0.25,"offsetZ":3,"yaw":90,"pitch":-15,"roll":8,"scale":2,"lodBias":0,"visible":false})"));
+        auto batch = edit;
+        batch.set("entityIds", Json::parse(R"(["entity:0","entity:1"])"));
+        AIVERSE_TEST_CHECK(call("studio.setProperties", batch).has("error") && scan() == before);
+        AIVERSE_TEST_CHECK(!call("studio.setProperties", edit).has("error"));
+        const auto changed = scan();
+        AIVERSE_TEST_CHECK(changed.getStr("path") == before.getStr("path") && !changed.getBool("visible", true));
+        AIVERSE_TEST_CHECK(changed["scale"].toDouble() == 2 && changed["lodBias"].toDouble() == 0);
+        AIVERSE_TEST_CHECK(changed["offset"][0].toDouble() == 1.125 && changed["offset"][1].toDouble() == -.25 &&
+                          changed["offset"][2].toDouble() == 3 && changed["rotation"][0].toDouble() == 90 &&
+                          changed["rotation"][1].toDouble() == -15 && changed["rotation"][2].toDouble() == 8);
+        AIVERSE_TEST_CHECK(call("studio.setProperties", edit).has("error")); // stale revision
+        AIVERSE_TEST_CHECK(!call("studio.undo").has("error") && scan() == before);
+        AIVERSE_TEST_CHECK(!call("studio.redo").has("error") && scan() == changed);
+        params.set("op", Json::string("splat_proxy"));
+        params.set("params", Json::parse(R"({"path":"scans/garden.aspl","out":"scans/stale.proxy.json"})"));
+        params.member("params").set("placement", Json::string(token));
+        AIVERSE_TEST_CHECK(session.dispatch(request).has("error") && !fs::exists(root/"scans/stale.proxy.json"));
+        AIVERSE_TEST_CHECK(!call("studio.save").has("error"));
+    }
+    {
+        studio::StudioSession reopened(engine, root.string());
+        const auto& entities = reopened.workspace().map.data.entities;
+        const auto& saved = entities.at(0).extra["components"]["SplatScene"];
+        AIVERSE_TEST_CHECK(saved.getStr("path") == "scans/garden.aspl" && saved["scale"].toDouble() == 2 &&
+                          saved["lodBias"].toDouble() == 0 && !saved.getBool("visible", true) &&
+                          saved["offset"][0].toDouble() == 1.125 && saved["rotation"][1].toDouble() == -15);
+        AIVERSE_TEST_CHECK(entities.size() == 2 && entities[1].type == "soldier");
     }
     removeFixtureRoot(root);
 }

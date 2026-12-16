@@ -106,7 +106,11 @@
     "engine/render/splat/SplatLightBake.h",
     "engine/render/splat/GpuSplatLight.h",
     "docs/agent-handoffs/gaussian-splat-scenes-g6e-placement.md",
-    "docs/handoff/studio-html5/gaussian-splat-g6e-placement-2026-12-16.md"
+    "docs/handoff/studio-html5/gaussian-splat-g6e-placement-2026-12-16.md",
+    "docs/evidence/gaussian-splat-scenes-g6f.json",
+    "docs/evidence/gaussian-splat-scenes-g6f.log.txt",
+    "docs/agent-handoffs/gaussian-splat-scenes-g6f.md",
+    "docs/handoff/studio-html5/gaussian-splat-g6f-2026-12-16.md"
   ],
   "traits": {
     "editable": true,
@@ -171,10 +175,9 @@
     },
     "inspector": {
       "status": "not_run",
-      "note": "Selecting the garden entity displayed its SplatScene path, offset, rotation, scale and lodBias in the generic Inspector. The fields are read-only. Dedicated editing remains open.",
+      "note": "G6f native Inspector checks passed on the integration base with the patch. The garden test verified all nine editable fields, read-only path, stale scope and placement refusal, atomic undo, redo, save and reopen. A WebView capture of the new controls is pending.",
       "evidence": [
-        "docs/evidence/combined-5-studio-scrub.json",
-        "docs/evidence/combined-5-studio-inspect.png"
+        "docs/evidence/gaussian-splat-scenes-g6f.json"
       ]
     },
     "persistence": {
@@ -237,7 +240,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused Mac retest after the network clock change passed five splat tests. Previous evidence follows with its original scope. The G6e Mac run passed four CTests, the Metal fixture and garden, MCP, CLI, native Studio and TypeScript/Vite. Platform and visual acceptance remain separate. The initial missing catalog row and earlier reports are preserved as history. Mac a161f04800 passed splat_proxy_scene, splat_ops. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed splat_proxy_scene, splat_ops. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed splat_proxy_scene, splat_ops. Earlier results remain in the evidence history.",
+      "note": "G6f checked native edits, invalid requests, scope, Undo, Redo and save/reopen on 76d1b48ce4 with both patched translation units. Focused Mac retest after the network clock change passed five splat tests. Previous evidence follows with its original scope. The G6e Mac run passed four CTests, the Metal fixture and garden, MCP, CLI, native Studio and TypeScript/Vite. Platform and visual acceptance remain separate. The initial missing catalog row and earlier reports are preserved as history. Mac a161f04800 passed splat_proxy_scene, splat_ops. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed splat_proxy_scene, splat_ops. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed splat_proxy_scene, splat_ops. Earlier results remain in the evidence history.",
       "evidence": [
         "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
@@ -274,7 +277,8 @@
         "docs/evidence/combined-5-capture-dec16.json",
         "docs/evidence/combined-5-f21-retest.json",
         "docs/evidence/combined-5-studio-scrub.json",
-        "docs/evidence/combined-5-clock-platforms.json"
+        "docs/evidence/combined-5-clock-platforms.json",
+        "docs/evidence/gaussian-splat-scenes-g6f.json"
       ]
     },
     "handoff": {
@@ -317,7 +321,9 @@
       "splats"
     ],
     "studio_methods": [
-      "studio.op"
+      "studio.op",
+      "studio.inspect",
+      "studio.setProperties"
     ]
   },
   "test_reports": [

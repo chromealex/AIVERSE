@@ -20,6 +20,10 @@ To time the 40,000-splat scan by itself, follow the
 [offscreen Metal instructions](../../docs/splats.md#timing-the-garden-on-metal).
 The game command above also draws the placed character and map.
 
+In Studio select the scan in the Hierarchy and open **Inspector → Gaussian scan**.
+Set **Offset Y (m)** to 0.25, undo, redo, save and reopen the project.
+The garden moves up by a quarter metre. The soldier and scan file stay intact.
+
 For a collision and navigation mesh aligned with the garden, select the
 scan object under **Bake coordinates** in **Scans** before baking. The
 1×1 footprint snaps the authored (10, 7) to (10.5, 7.5). The exported
