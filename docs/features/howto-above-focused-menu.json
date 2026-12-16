@@ -6,7 +6,9 @@
     "engine/assets/ui/howto.rml",
     "tests/ui_viewport.cpp",
     "CMakeLists.txt",
-    "docs/agents/feature-policy.json"
+    "docs/agents/feature-policy.json",
+    "docs/evidence/howto-menu-sync-625-50.json",
+    "docs/evidence/howto-menu-sync-625-50.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -99,9 +101,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The Release viewport suite passed on Mac. It checks the closed document lets the pointer through and the open document wins the hit test above a focused menu. The initial handoff records the before and after results on Windows.",
+      "note": "The Release viewport suite passed on Mac. It checks the closed document lets the pointer through and the open document wins the hit test above a focused menu. The initial handoff records the before and after results on Windows. At 7ecfa238e7 the rebuilt Mac Release viewport target passed its CTest in 1.00 second.",
       "evidence": [
-        "docs/evidence/howto-menu-sync-625.json"
+        "docs/evidence/howto-menu-sync-625.json",
+        "docs/evidence/howto-menu-sync-625-50.json"
       ]
     },
     "handoff": {
@@ -134,6 +137,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/howto-menu-sync-625.json"
+    "docs/evidence/howto-menu-sync-625-50.json"
   ]
 }
