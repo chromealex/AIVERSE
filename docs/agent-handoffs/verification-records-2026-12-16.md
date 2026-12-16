@@ -356,3 +356,32 @@ Partial compliance passed for 66 changed manifests. Strict audit returned
 142 inherited pending roadmap records and no other diagnostics. Public
 done states were retained. Complete the remaining acceptance checks and
 the combined Mac quick run before squash.
+
+## MinGW, MotionWeave and browser tools
+
+Commit ca28db24432a2bf06417d0b057444a2a27205ee0 updates four
+`docs/features/` records with four reports under `docs/evidence/`.
+The tested revision was 98a9ad8cb9d18e17ca6d828a836b456a9c194990.
+
+- `mingw-wine-619.json` verifies the [MinGW build and Wine tests](https://github.com/chromealex/AIVERSE/actions/runs/49802371052/job/153437631069).
+  The job used the checked toolchain and passed 279,964 checks. The change
+  only affects toolchain search paths and carries no runtime budget.
+- `motion-metrics-mac-619.json` checks the native Mac locomotion review
+  tool from 42516ebad4. A directory at the output filename triggered the
+  expected error message and exit code 1. The successful run wrote valid
+  metrics JSON and three nonempty CSVs.
+- `optional-user-scripts-619.json` compiles ScriptEngine.cpp with warnings
+  as errors in the default configuration and with optional modules off.
+  The first manual command lacked StdLua.h. After generating it with the
+  normal CMake script both AppleClang and Emscripten 6.0.13 passed both
+  configurations. No packaged runtime or performance claim.
+- `relative-web-paths-619.json` verifies the real walk build in Chrome
+  through record_misses.mjs. A symlinked browser exited before creating a
+  page. Launching the installed browser directly with SwiftShader worked.
+  The relative and absolute runs reached observed frames 73 and 66 with
+  no page errors or reported 404s. The backend label was unknown in both
+  cases. This verifies path serving only.
+
+Partial audit passed for 70 manifests. Strict audit returned 138 pending
+roadmap records without other diagnostics. Retain the published statuses,
+continue the remaining verification and run the merged Mac gate before squash.
