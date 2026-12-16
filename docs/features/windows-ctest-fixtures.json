@@ -111,7 +111,8 @@
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md",
         "docs/evidence/windows-main-622.json",
-        "docs/evidence/windows-http-415-622.json"
+        "docs/evidence/windows-http-415-622.json",
+        "docs/evidence/windows-415-simd-622.json"
       ]
     },
     "handoff": {
@@ -141,6 +142,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/windows-http-415-622.json"
+    "docs/evidence/windows-415-simd-622.json"
   ]
 }
