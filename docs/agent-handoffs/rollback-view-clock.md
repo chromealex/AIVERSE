@@ -30,3 +30,20 @@ tests passed 129 checks in the 5.0 Mac executable. The first compute
 catalog check caught an unregistered exemption for the presentation lookup.
 The follow-up registers it in engine/compute/ComputeTwinCatalog.h.
 Next run the Lua fixture, client build and platform tests on the combined tree.
+
+## Focused Mac checks on the combined source
+
+Catalog fix 6d547c4d81f57a8b310f85a20284af71785e3b36, integration
+e7ae84216ed67f05faba40bd4de8fc83f72e2f76. The catalog guard passed
+with 218 entries. The eight-file code, tests, catalog and documentation
+patch (including source change ea0ee8d60001c47d9fb66f02f3d82002efbacf03)
+also passed git apply --check on the v4.2.0 blobs. The tag is unchanged.
+
+At fa2b075b8f10a56fff168777c1ff949d66598747, docs/evidence/combined-5-clock-platforms.json
+and its .log.txt record 129 network assertions and 47/47 focused CTests,
+including XR mapping, Studio plugins, migration, file mocap, LIQUA,
+splat scenes, season cover, video, camera behavior and PULSE recovery.
+The site check passed for 294 entries. No layer inversions were detected.
+These are selected cases and do not certify device performance or Mac quick.
+The separate nav_sparse_hierarchy retry timed out at 240.35 seconds.
+Next verify the rebuilt Lua follow-camera, visibility guards and client.
