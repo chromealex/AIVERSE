@@ -87,11 +87,10 @@
       ]
     },
     "platforms": {
-      "status": "pass",
-      "note": "Mac CPU reference and earlier WebGL2 SwiftShader shader verification in the handoff. No new GPU timing or Metal and phone rendering claim.",
+      "status": "not_run",
+      "note": "Shader body verified in WebGL2 (SwiftShader); Metal and phones not run.",
       "evidence": [
-        "docs/handoffs/prisma-stage-sun-shafts-offscreen.md",
-        "docs/evidence/view-regressions-619.json"
+        "docs/handoffs/prisma-stage-sun-shafts-offscreen.md"
       ]
     },
     "dependencies": {
@@ -114,11 +113,10 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "prisma_sun_shafts_offscreen_fade passed all 48 checks in aiverse_tests on Mac.",
+      "status": "not_run",
+      "note": "prisma_sun_shafts_offscreen_fade passes built standalone; aiverse_tests not built here.",
       "evidence": [
-        "docs/handoffs/prisma-stage-sun-shafts-offscreen.md",
-        "docs/evidence/view-regressions-619.json"
+        "docs/handoffs/prisma-stage-sun-shafts-offscreen.md"
       ]
     },
     "handoff": {
@@ -149,7 +147,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/view-regressions-619.json"
-  ]
+  "test_reports": []
 }

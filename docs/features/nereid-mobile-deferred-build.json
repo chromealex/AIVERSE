@@ -98,11 +98,10 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "After the PhysicalSky merge, the rebuilt 640x360 walk example reached WebGL2 on cold and repeat visits with default settings and with KHR_parallel_shader_compile hidden using the CI hook. Chrome on Mac, SwiftShader, no page errors. This checks startup only. No new device timing or water parity claim.",
+      "status": "not_run",
+      "note": "Web smoke (with and without KHR_parallel_shader_compile) runs in CI on main; device timing not re-measured here.",
       "evidence": [
-        "docs/agent-handoffs/nereid-mobile-deferred-build-initial.md",
-        "docs/evidence/web-walk-sky-sync.json"
+        "docs/agent-handoffs/nereid-mobile-deferred-build-initial.md"
       ]
     },
     "handoff": {
@@ -131,7 +130,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/web-walk-sky-sync.json"
-  ]
+  "test_reports": []
 }

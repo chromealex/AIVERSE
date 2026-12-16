@@ -10,7 +10,9 @@
     "docs/features/genre-free-engine-guard.json",
     "docs/no-genre-split-audit.md",
     "tools/genre/check_engine_genre_free.py",
-    "tools/genre/engine_genre_debt.json"
+    "tools/genre/engine_genre_debt.json",
+    "docs/evidence/v50-simd-layers-619.json",
+    "docs/evidence/v50-simd-layers-619.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -102,11 +104,12 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The repository baseline and neutral fixture passed. The two deliberately invalid inputs were rejected.",
+      "note": "The repository baseline and neutral fixture passed. The two deliberately invalid inputs were rejected. Repeated on the 5.0 tree at 46751b97cd with the same successful result.",
       "evidence": [
         "docs/agent-handoffs/genre-free-engine-guard-initial.md",
         "docs/evidence/layers-main-619.json",
-        "docs/evidence/simd-layers-619.json"
+        "docs/evidence/simd-layers-619.json",
+        "docs/evidence/v50-simd-layers-619.json"
       ]
     },
     "handoff": {
@@ -137,6 +140,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/simd-layers-619.json"
+    "docs/evidence/v50-simd-layers-619.json"
   ]
 }

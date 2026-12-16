@@ -73,12 +73,10 @@
       ]
     },
     "platforms": {
-      "status": "pass",
-      "note": "Mac AppleClang selected test. Linux GCC and Clang passed the full suite.",
+      "status": "not_run",
+      "note": "Fork CI on Linux x64 gcc: red without the fix (SIGFPE), green with the fix. Windows MSVC, Linux clang, MinGW, Linux arm64 and macOS were not run. See the handoff.",
       "evidence": [
-        "docs/agent-handoffs/core-ratio-zero-denominator-initial.md",
-        "docs/evidence/mac-tools-lua-gl-619.json",
-        "docs/evidence/host-tools-gl-619.json"
+        "docs/agent-handoffs/core-ratio-zero-denominator-initial.md"
       ]
     },
     "dependencies": {
@@ -89,11 +87,9 @@
       ]
     },
     "headless": {
-      "status": "pass",
-      "note": "The Lua regression executed without a window in the native Mac test runner.",
-      "evidence": [
-        "docs/evidence/mac-tools-lua-gl-619.json"
-      ]
+      "status": "not_run",
+      "note": "The script library runs in the simulation; the new test runs it without a window.",
+      "evidence": []
     },
     "examples": {
       "status": "not_applicable",
@@ -101,12 +97,10 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "script_core_ratio_zero_denominator passed its full assertion in aiverse_tests. The initial handoff records the original Linux SIGFPE.",
+      "status": "not_run",
+      "note": "New test script_core_ratio_zero_denominator in tests/tests_world.cpp checks core.ratio(1, 2) == fx(\"0.5\") and that pcall(core.ratio, 1, 0) fails. It fails in fork CI on Linux x64 gcc without the fix (aiverse_tests ***Exception: Numerical) and passes with the fix; see the handoff. No test report file is recorded.",
       "evidence": [
-        "docs/agent-handoffs/core-ratio-zero-denominator-initial.md",
-        "docs/evidence/mac-tools-lua-gl-619.json",
-        "docs/evidence/host-tools-gl-619.json"
+        "docs/agent-handoffs/core-ratio-zero-denominator-initial.md"
       ]
     },
     "handoff": {
@@ -135,8 +129,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/mac-tools-lua-gl-619.json",
-    "docs/evidence/host-tools-gl-619.json"
-  ]
+  "test_reports": []
 }

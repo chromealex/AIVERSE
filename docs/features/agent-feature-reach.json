@@ -19,7 +19,9 @@
     "docs/agent-handoffs/agent-feature-reach-initial.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
-    "skills/workflow/aiverse-game-wizard/SKILL.md"
+    "skills/workflow/aiverse-game-wizard/SKILL.md",
+    "docs/evidence/v50-simd-wizard-619.json",
+    "docs/evidence/v50-simd-wizard-619.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -108,11 +110,12 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The catalog regression and catalog check passed on macOS. AppleClang accepted WizardAgent.cpp in C++20 syntax-only mode. No live Studio session.",
+      "note": "The catalog regression and catalog check passed on macOS. AppleClang accepted WizardAgent.cpp in C++20 syntax-only mode. No live Studio session. Repeated on the 5.0 tree at 46751b97cd with the same successful result.",
       "evidence": [
         "docs/agent-handoffs/agent-feature-reach-initial.md",
         "docs/evidence/catalog-wizard-210.json",
-        "docs/evidence/simd-wizard-619.json"
+        "docs/evidence/simd-wizard-619.json",
+        "docs/evidence/v50-simd-wizard-619.json"
       ]
     },
     "handoff": {
@@ -145,6 +148,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/simd-wizard-619.json"
+    "docs/evidence/v50-simd-wizard-619.json"
   ]
 }

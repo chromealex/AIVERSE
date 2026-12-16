@@ -73,12 +73,9 @@
       ]
     },
     "platforms": {
-      "status": "pass",
-      "note": "Mac CPU regression and Linux GCC and Clang suite results. Earlier phone and browser results are in the initial handoff. No new device claim.",
-      "evidence": [
-        "docs/evidence/mac-tools-lua-gl-619.json",
-        "docs/evidence/host-tools-gl-619.json"
-      ]
+      "status": "not_run",
+      "note": "Run: desktop Chrome (web client), Safari on an iPhone 8 and an iPad, Chrome and Firefox on a Galaxy S7 and a Galaxy J5, fork CI Linux x64 gcc. The Windows MSVC packaged client builds and runs 30 frames but does not take the new path (deferred builds are on only for GLES3). Not run: device shutdown with names still kept, clang, MinGW, macOS, native Android, desktop Firefox and Safari. The errors were seen only in desktop Chrome (WebGL2); the abort was not seen on phones or in Firefox.",
+      "evidence": []
     },
     "dependencies": {
       "status": "pass",
@@ -98,12 +95,9 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "All six assertions in gl_pending_program_delete passed on Mac.",
-      "evidence": [
-        "docs/evidence/mac-tools-lua-gl-619.json",
-        "docs/evidence/host-tools-gl-619.json"
-      ]
+      "status": "not_run",
+      "note": "New CPU test gl_pending_program_delete in tests/tests_view.cpp passes in fork CI on Linux x64 gcc; see the handoff. No test report file is recorded.",
+      "evidence": []
     },
     "handoff": {
       "status": "pass",
@@ -131,8 +125,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/mac-tools-lua-gl-619.json",
-    "docs/evidence/host-tools-gl-619.json"
-  ]
+  "test_reports": []
 }

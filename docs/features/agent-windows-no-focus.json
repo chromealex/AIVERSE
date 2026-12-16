@@ -30,7 +30,9 @@
     "tools/flags/runtime_flags.json",
     "tools/importers/unity_ui/test_import.py",
     "tools/mcp/main.cpp",
-    "tools/renderbench/run.py"
+    "tools/renderbench/run.py",
+    "docs/evidence/v50-simd-windows-619.json",
+    "docs/evidence/v50-simd-windows-619.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -132,12 +134,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "All 24 window presence checks passed in a standalone AppleClang driver.",
+      "note": "All 24 window presence checks passed in a standalone AppleClang driver. Repeated on the 5.0 tree at 46751b97cd with the same successful result.",
       "evidence": [
         "tests/tests_editor.cpp",
         "docs/agent-handoffs/agent-windows-no-focus-2026-12-12.md",
         "docs/evidence/window-main-619.json",
-        "docs/evidence/simd-windows-619.json"
+        "docs/evidence/simd-windows-619.json",
+        "docs/evidence/v50-simd-windows-619.json"
       ]
     },
     "handoff": {
@@ -172,6 +175,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/simd-windows-619.json"
+    "docs/evidence/v50-simd-windows-619.json"
   ]
 }

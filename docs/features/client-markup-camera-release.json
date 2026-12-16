@@ -67,11 +67,9 @@
       "evidence": []
     },
     "platforms": {
-      "status": "pass",
-      "note": "WebGL2 under headless Chromium with default settings and with KHR_parallel_shader_compile disabled. No native Release claim.",
-      "evidence": [
-        "docs/evidence/linux-web-regressions-619.json"
-      ]
+      "status": "not_run",
+      "note": "Web Release (Emscripten 6.0.13) built locally with the change; Windows, Linux, Android, macOS and iOS Release were not built.",
+      "evidence": []
     },
     "dependencies": {
       "status": "pass",
@@ -91,11 +89,9 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "Emscripten 6.0.13 built the Release client with warnings treated as errors. Both Chromium smoke tests passed.",
-      "evidence": [
-        "docs/evidence/linux-web-regressions-619.json"
-      ]
+      "status": "not_run",
+      "note": "Build fix only; the Release web client was built and run on devices (see the handoff); no test report file is recorded.",
+      "evidence": []
     },
     "handoff": {
       "status": "pass",
@@ -123,7 +119,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/linux-web-regressions-619.json"
-  ]
+  "test_reports": []
 }

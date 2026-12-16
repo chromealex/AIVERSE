@@ -75,12 +75,9 @@
       ]
     },
     "platforms": {
-      "status": "pass",
-      "note": "Focused AppleClang Mac run with unchanged test sources. The full aiverse_tests suite also passed on Windows MSVC and Linux x64 GCC, which report suite totals only.",
-      "evidence": [
-        "docs/evidence/host-builds-619.json",
-        "docs/evidence/focused-mac-619.json"
-      ]
+      "status": "not_run",
+      "note": "Windows MSVC aiverse_tests; web (Emscripten 3.1.74) measured on devices with the code commit on an older main; see the handoff. Linux and macOS were not run.",
+      "evidence": []
     },
     "dependencies": {
       "status": "pass",
@@ -100,12 +97,10 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "The network-only case passed 16 checks, the road and shore partial-kit cases passed 8 each and the ghost road case passed 4 on Mac.",
+      "status": "not_run",
+      "note": "tests/tests_script_commands.cpp road_and_shore_kits_are_generated_only_for_a_network and the two partial-kit tests run in aiverse_tests on Windows MSVC (results in the handoff); the owner's Mac gate has not run.",
       "evidence": [
-        "docs/agent-handoffs/lazy-road-shore-kits-initial.md",
-        "docs/evidence/host-builds-619.json",
-        "docs/evidence/focused-mac-619.json"
+        "docs/agent-handoffs/lazy-road-shore-kits-initial.md"
       ]
     },
     "handoff": {
@@ -134,8 +129,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/host-builds-619.json",
-    "docs/evidence/focused-mac-619.json"
-  ]
+  "test_reports": []
 }

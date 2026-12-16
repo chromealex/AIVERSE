@@ -67,11 +67,10 @@
       "evidence": []
     },
     "platforms": {
-      "status": "pass",
-      "note": "Linux x64 GCC and Clang at 42516ebad4, with warnings treated as errors. No new device run.",
+      "status": "not_run",
+      "note": "Linux gcc/clang pass; Windows not affected by this warning; macOS not run (Mac quick gate asked of the project owner). Fork CI and local results are recorded in the handoff; no in-repo test report.",
       "evidence": [
-        "docs/agent-handoffs/liqua-heatpass-unused-pi-initial.md",
-        "docs/evidence/linux-web-regressions-619.json"
+        "docs/agent-handoffs/liqua-heatpass-unused-pi-initial.md"
       ]
     },
     "dependencies": {
@@ -92,11 +91,10 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "Both warning-as-error builds and aiverse_tests passed. This change only removes an unused constant.",
+      "status": "not_run",
+      "note": "Linux gcc and clang build with -Werror and aiverse_tests passes on both. Fork CI and local results are recorded in the handoff; no in-repo test report.",
       "evidence": [
-        "docs/agent-handoffs/liqua-heatpass-unused-pi-initial.md",
-        "docs/evidence/linux-web-regressions-619.json"
+        "docs/agent-handoffs/liqua-heatpass-unused-pi-initial.md"
       ]
     },
     "handoff": {
@@ -125,7 +123,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/linux-web-regressions-619.json"
-  ]
+  "test_reports": []
 }

@@ -70,12 +70,9 @@
       "evidence": []
     },
     "platforms": {
-      "status": "pass",
-      "note": "The Node flag regression passed on macOS and Linux x64 (Clang and GCC jobs) for win32, linux, darwin and custom flags. Windows adapter selection was tested in the original Chromium run. No new GPU capture.",
-      "evidence": [
-        "docs/agent-handoffs/webgpu-tools-windows-flags-initial.md",
-        "docs/evidence/host-and-ci-619.json"
-      ]
+      "status": "not_run",
+      "note": "Checked on Windows with Node and Playwright Chromium; Linux keeps the same flags as before (ANGLE on Vulkan); macOS and Linux not run.",
+      "evidence": []
     },
     "dependencies": {
       "status": "pass",
@@ -128,6 +125,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/host-and-ci-619.json"
+    "docs/evidence/webgpu-tools-windows-flags-tests-main2.json"
   ]
 }

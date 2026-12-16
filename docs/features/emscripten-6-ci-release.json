@@ -71,11 +71,9 @@
       ]
     },
     "platforms": {
-      "status": "pass",
-      "note": "WebGL2 in headless Chromium with default settings and with KHR_parallel_shader_compile disabled. No release artifacts were published.",
-      "evidence": [
-        "docs/evidence/web-build-619.json"
-      ]
+      "status": "not_run",
+      "note": "Web only. The fork verify workflow built the web target with 6.0.13 and ran the Chromium smoke; see the PR body.",
+      "evidence": []
     },
     "dependencies": {
       "status": "pass",
@@ -95,11 +93,9 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "The Emscripten 6.0.13 build and both headless Chromium smoke steps passed at cce5bab9e3.",
-      "evidence": [
-        "docs/evidence/web-build-619.json"
-      ]
+      "status": "not_run",
+      "note": "No test changes; the web smoke test of the CI web job covers the toolchain.",
+      "evidence": []
     },
     "handoff": {
       "status": "pass",
@@ -127,7 +123,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/web-build-619.json"
-  ]
+  "test_reports": []
 }
