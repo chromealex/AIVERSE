@@ -514,3 +514,50 @@ was verified locally and on device. No APK was installed. The fixture
 removed its traces, and the temporary executable and directory were removed.
 No camera, microphone, user media or gameplay was accessed. The historical
 emulator report is unchanged.
+
+## 5.0 work allocation, 16 December
+
+The public release feed at main cec3f65ba5 has 28 rows, of which eight are
+done. The table covers the 20 remaining rows plus five entries unique to the
+verification tree at 24ef557b85634104a7d9404d7cea575aba5e5748 and four
+additional rows from the active tuning integration at bf91897ea7. The
+assignment is a queue. Only the current steps are running. Preserve upstream
+ownership, especially across PRs #620, #621, #622 and #627.
+
+| 5.0 roadmap ID | Queue or existing owner | Next check or delivery |
+|---|---|---|
+| liqua-flip-apic | LIQUA | Compare both transfers with the native GPU implementations |
+| liqua-shallow-water | LIQUA | Check flood parity and NEREID routing |
+| liqua-mesh-surface | LIQUA | Check geometry on hardware, retain rendered integration as open |
+| liqua-lattice-boltzmann | LIQUA | Verify lattice and smoke on native GPU backends |
+| gpu-twins-webgpu | LIQUA | Keep browser evidence separate from native GPU tests |
+| terrain-season-cover | LIQUA | Review remaining device and quality coverage with the terrain owner |
+| api-version-policy | Studio | Fix plugin bundle contents and test native activation |
+| project-migrate-5 | Studio | Verify the migration flow on linked Windows and Linux hosts |
+| legacy-removal-5 | Studio | Verify compatibility notices and remaining old names |
+| imgui-editor-removal | Studio | Track Studio-only parity before retiring any editor entry point |
+| video-mocap | Studio | Test files only, preserve sampled final frame and overlay coverage |
+| genesis-sdk-reference | Studio | Maintain SDK and skill validation |
+| webgpu-note-phase | Studio | Verify documentation and browser tooling |
+| gaussian-splat-scenes | Scans and XR | Edit scan properties in the document and check persistence and undo |
+| xr-ar | Scans and XR | Preserve runtime, device and inspector gates separately |
+| reel-video-playback | Scans and XR | Verify remaining platform playback and synchronization |
+| reel-clip-recording | Scans and XR | Retain native encoder and in-game acceptance checks |
+| physical-sky-mobile-limit | Scans and XR | #616 landed. Track remaining hardware coverage without duplicating code |
+| ecs-only-migration | ECS owner, Studio liaison | Continue after E4.2b in the existing ECS thread |
+| native-lua-api-v2 | ECS owner, Studio liaison | Check #621 and remaining Lua migration independently |
+| renderer3d-split | ECS owner, Scans liaison | Coordinate with E7 presentation ownership |
+| pulse-device-validation | Integration | Physical Vulkan tags verified, compare in-game samples next |
+| a05s-30fps | Integration | Preserve the stage 9 sphere result and retest cold castle and skirmish |
+| rollback-view-clock | Integration | Keep Lua binding and reconcile the clock with #627 |
+| ci-windows-5 | Integration | Track #622 and rerun 49807207754 on the combined code |
+| pulse-autotune-lod-textures | Tuning owner | Continue the existing tuning acceptance pass |
+| difficulty-curve-editor | Tuning owner | Confirm Studio editing and application of measured presets |
+| difficulty-profiles | Tuning owner | Verify campaign profiles and checkpoints |
+| markup-causal-chains | Integration | Follow 52a76e2efc, preserve the base MARKUP dependency and verify a packaged host |
+
+Working branches for the three delegated queues were synchronized with
+main cec3f65ba5 at 8a962b6f33, 0aa01cdb92 and 48a764f7fd respectively.
+The integration reports in this handoff predate their next changes.
+The separate 5.1 plan remains with the tuning owner. This table changes
+no public status and makes no release readiness claim.
