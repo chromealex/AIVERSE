@@ -169,3 +169,7 @@ Plan 9274689d9ea4cae953c2aff8d44e0dbf21417573 updates the existing SIMD roadmap 
 ### Integration with main 08bcf4323d, 2026-12-17
 
 0a54db9c42c128635879bc77e4801d0975f0f0ea marks only the backend-specific row limit in engine/nav/GridStepMasks.h as potentially unused. The step mask calculation is unchanged. No warning flags were altered. dd1343a4b756b497a69d46c98334d45096c5b021 records docs/evidence/simd-scalar-header-50.json. Five navigation syntax checks and four ScriptEngine configurations passed with strict AppleClang and Emscripten 6.0.13 warnings. The parity matrix, runtime flags, standalone headers, layers, catalog, site, feature readiness and strict audit passed. Combined Mac quick and CI pending.
+
+### MinGW Windows header order, 2026-12-17
+
+MinGW jobs 153804563360 and 153789568957 both failed in engine/nav/GridStepMasks.h at lines 99 and 101 when compiling engine/net/authority/Session.cpp. At f1ae3be08da08ea7f5895e7cb6c4ccba4d85e486 GCC 16.2.0 preprocessing windows.h defined near as an empty macro. Compiling tests/simd/nav_step_mask_tests.cpp with -include windows.h reproduced both errors. Rename only the local mask and repeat the Windows include-order regression plus the strict matrix. The existing roadmap covers this grid kernel.
