@@ -50,3 +50,7 @@ At 4accedfddc the Android emulator smoke failed on launch. The log shows
 a configuration change and APP_CMD_DESTROY before initialization, then
 aiverseMain returned 0. No crash trace was present. Check the new CI
 run, native acceptance, a live browser match and the Mac gate.
+
+### 5.0 network regression, 2026-12-17
+
+0de9830107032d98d5f27cdfe9c98824305be72f merged 08bcf4323df35bcc79960bf6eb946b77d1edd8e0. d26490fdbd92fa25977662616810511590e2b897 records docs/evidence/network-pong-50.json. Six network cases passed 184 checks including the new interpolation controls. The full Mac Debug aiverse_net_tests run then failed one of 1,175 checks at tests/net_tests.cpp line 639. net_server_decides_when_nobody_reports passed three isolated runs (5/5 each). The suite shared a replay directory. The previous 1264-byte replay and this 1840-byte replay had identical filesystem modification times, and verifyLatestReplay chose the first. Isolate each case and repeat the entire suite. No change to production timeouts, match decisions, replay format or the clock.
