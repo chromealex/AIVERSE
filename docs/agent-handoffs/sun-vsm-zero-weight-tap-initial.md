@@ -42,3 +42,15 @@ Partial audit passed. Strict audit returned 210 inherited diagnostics,
 four publication and readiness diagnostics and an owner update required
 for SunShadowSamplingShaders.h. Record the shared filter change in the
 virtual sun shadow maps owner without asserting general GPU acceptance.
+
+### Shared VSM ownership
+
+Commit a72c244da4f28888d1d230e6919788e7b44ac1bd records the exact
+filter threshold and the two CPU checks in
+`docs/features/virtual-sun-shadow-maps.json`. All owner readiness states
+are unchanged. Partial audit passed for both manifests. The API ownership
+diagnostic is resolved. Strict audit now reports 251 diagnostics including
+the outstanding shared owner checks, publication and inherited roadmap
+issues. The sampling check cannot certify the renderer, authoring, devices
+or the rest of the owner. Complete that work and verify the full merged
+Mac tree and CI before squash.
