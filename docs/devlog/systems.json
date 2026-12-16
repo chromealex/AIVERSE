@@ -2795,6 +2795,16 @@
           "textEn": "apps/server/Dockerfile copied the templates/ folder, which left the repository when the sample games moved to the package catalog, so docker build stopped with \"/templates\": not found. The build stage now installs skirmish and mushrooms with tools/pkg/fetch_templates.py and the image takes them from there, readable by the server user."
         },
         {
+          "id": "lockstep-render-alpha",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Плавное движение между сетевыми тиками",
+          "titleEn": "Smooth motion between lockstep ticks",
+          "text": "Использовать остаток времени сетевой сессии для отрисовки промежуточных кадров. При ожидании подтверждения не выходить за последнюю известную позицию.",
+          "textEn": "Interpolate frames using the time left in the network session. Hold the latest known position while waiting for confirmation.",
+          "displaySystem": "network"
+        },
+        {
           "id": "lockstep-module",
           "status": "done",
           "date": "2026-12-12",
