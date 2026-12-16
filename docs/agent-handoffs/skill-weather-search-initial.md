@@ -68,3 +68,16 @@ The earlier Mac quick gate passed 981 tests with 7 skips and no failures at 86d4
 
 Before integration, verify strict readiness, CI and the Mac quick gate against
 the current merged tree.
+
+### 2026-12-16, verification after the site feed changed
+
+Commit a2b6cf06b72fa543a75fa6bb47277dab0486a944 refreshes the report
+for 2e5815ff1ef48aa5d555487ded1844bbac18b5c1. The updated main changes
+docs/devlog/live/site.json, a declared feature input. Repeated python3
+tests/skills/catalog_test.py with tools/agents/evidence.py on a clean
+checkout. All seven log entries in docs/evidence/weather-search-sky-sync.log.txt
+passed, including the weather routing and intent corpus regressions.
+[Linux GCC](https://github.com/chromealex/AIVERSE/actions/runs/49802399044/job/153437722500)
+passed skill_catalog and skill_routing. Its sole failure in 992 tests was
+pulse_recovery, tracked in #620. Another job failed during package download
+with HTTP 504. Next, check the fresh CI, strict readiness and merged Mac gate.
