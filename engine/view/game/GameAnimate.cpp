@@ -462,6 +462,11 @@ void GameView::animate(EntityAnim& st, const SceneObject& o, float dt, const Map
         }
         if(st.graph.hasContacts()&&grid&&o.body==-1)p.environment=animationEnvironment(o,st,ch,*grid);
         st.graph.update(dt);
+        if (control)   // clip notifies for the view scripts (view.animation_notifies): sounds and effects, never gameplay
+            for (const auto& n : st.graph.notifies()) {
+                if (control->notifies.size() >= EntityAnimationEntry::kNotifyKeep) control->notifies.erase(control->notifies.begin());
+                control->notifies.push_back({n.node, n.name});
+            }
         if (updatePose || st.pose.empty()) st.graph.evaluate(st.pose);
         if(control){control->state=st.graph.state();control->contacts=st.graph.contactReport();control->locomotion=st.graph.locomotionReport();if(!st.graph.healthy())control->error=st.graph.error();}
     } else if (!st.genericViewPose && !m.clips.empty()) {

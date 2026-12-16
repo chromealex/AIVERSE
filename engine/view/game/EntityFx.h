@@ -10,6 +10,8 @@
 #include <cmath>
 #include <cstdint>
 #include <unordered_map>
+#include <string>
+#include <vector>
 #include "../../render/AnimationGraph.h"
 
 namespace aiverse::game {
@@ -50,6 +52,11 @@ struct EntityAnimationEntry {
     render::AnimationParameters parameters;
     render::AnimationContactReport contacts;
     render::SurfaceLocomotionReport locomotion;
+    // Clip notifies of the entity's graph since the view script last read them (view.animation_notifies):
+    // {node, name}, oldest first; the view keeps at most kNotifyKeep so an unread entity does not grow.
+    struct Notify { std::string node, name; };
+    std::vector<Notify> notifies;
+    static constexpr size_t kNotifyKeep = 64;
     float goneFor = -1;
 };
 
