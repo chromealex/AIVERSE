@@ -72,6 +72,7 @@
     "docs/agent-handoffs/pulse-studio.md",
     "docs/agent-handoffs/pulse-web-cache.md",
     "docs/agent-handoffs/pulse-web-harness.md",
+    "docs/agent-handoffs/tuning-compute-merged-mac.md",
     "docs/agent-handoffs/unified-test-runner.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/entries/2026-12-15-agents-pulse-replay.json",
@@ -124,6 +125,8 @@
     "docs/evidence/pulse-release-plan-500.log.txt",
     "docs/evidence/pulse-target-420.json",
     "docs/evidence/pulse-target-420.log.txt",
+    "docs/evidence/tuning-compute-merged-mac.json",
+    "docs/evidence/tuning-compute-merged-mac.log.txt",
     "docs/features/pulse.json",
     "docs/handoff/studio-html5/difficulty-pulse-5.md",
     "docs/handoff/studio-html5/pulse-profiler.md",
@@ -325,7 +328,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac focused checks of the current balance and PULSE changes. Historical release checks remain in their original handoffs.",
+      "note": "Mac focused checks of the current balance and PULSE changes. Historical release checks remain in their original handoffs. Rechecked on the local squash candidate. CMake targets rebuilt from the combined tree. Workspace probes reused the arm64 source branch executable.",
       "evidence": [
         "docs/agent-handoffs/detail-curve-mac.md",
         "docs/handoff/studio-html5/difficulty-pulse-5.md",
@@ -334,7 +337,10 @@
         "docs/evidence/pulse-5-main-export.json",
         "docs/evidence/detail-curve-integration.json",
         "docs/agent-handoffs/detail-curve-integration.md",
-        "docs/evidence/detail-curve-server.json"
+        "docs/evidence/detail-curve-server.json",
+        "docs/evidence/tuning-compute-merged-mac.json",
+        "docs/evidence/tuning-compute-merged-mac.log.txt",
+        "docs/agent-handoffs/tuning-compute-merged-mac.md"
       ]
     },
     "handoff": {
@@ -392,6 +398,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/detail-curve-server.json"
+    "docs/evidence/tuning-compute-merged-mac.json"
   ]
 }

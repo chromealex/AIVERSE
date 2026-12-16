@@ -18,6 +18,7 @@
     "docs/agent-handoffs/detail-curve-mac.md",
     "docs/agent-handoffs/detail-curve-plan.md",
     "docs/agent-handoffs/difficulty-curve-editor-initial.md",
+    "docs/agent-handoffs/tuning-compute-merged-mac.md",
     "docs/agents/feature-policy.json",
     "docs/application-packages.md",
     "docs/devlog/live/site.json",
@@ -32,6 +33,8 @@
     "docs/evidence/detail-curve-study.json",
     "docs/evidence/detail-curve-study.log.txt",
     "docs/evidence/detail-curve-wide.png",
+    "docs/evidence/tuning-compute-merged-mac.json",
+    "docs/evidence/tuning-compute-merged-mac.log.txt",
     "docs/features/difficulty-curve-editor.json",
     "docs/handoff/studio-html5/difficulty-pulse-5.md",
     "skills/verification/aiverse-balance-lab/SKILL.md",
@@ -149,7 +152,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac focused checks of the current balance and PULSE changes. Historical release checks remain in their original handoffs.",
+      "note": "Mac focused checks of the current balance and PULSE changes. Historical release checks remain in their original handoffs. Rechecked on the local squash candidate. CMake targets rebuilt from the combined tree. Workspace probes reused the arm64 source branch executable.",
       "evidence": [
         "docs/agent-handoffs/detail-curve-mac.md",
         "docs/handoff/studio-html5/difficulty-pulse-5.md",
@@ -159,7 +162,10 @@
         "docs/evidence/detail-curve-heroes.json",
         "docs/evidence/detail-curve-search.json",
         "docs/evidence/detail-curve-study.json",
-        "docs/evidence/detail-curve-server.json"
+        "docs/evidence/detail-curve-server.json",
+        "docs/evidence/tuning-compute-merged-mac.json",
+        "docs/evidence/tuning-compute-merged-mac.log.txt",
+        "docs/agent-handoffs/tuning-compute-merged-mac.md"
       ]
     },
     "handoff": {
@@ -203,6 +209,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/detail-curve-server.json"
+    "docs/evidence/tuning-compute-merged-mac.json"
   ]
 }

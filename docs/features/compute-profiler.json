@@ -36,6 +36,7 @@
     "docs/agent-handoffs/compute-profiler-c5a.md",
     "docs/agent-handoffs/compute-profiler-initial.md",
     "docs/agent-handoffs/compute-tuning-metal.md",
+    "docs/agent-handoffs/tuning-compute-merged-mac.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/systems.json",
@@ -56,6 +57,8 @@
     "docs/evidence/compute-profiler/studio-switches.png",
     "docs/evidence/compute-tuning-metal.json",
     "docs/evidence/compute-tuning-metal.log.txt",
+    "docs/evidence/tuning-compute-merged-mac.json",
+    "docs/evidence/tuning-compute-merged-mac.log.txt",
     "docs/features/compute-profiler.json",
     "docs/handoff/studio-html5/compute-tuning-metal.md",
     "docs/vulkan.md",
@@ -211,12 +214,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac hardware Metal bench, game ORCA, Studio session, catalog, TypeScript and dock tests. Linux reports retained for historical context.",
+      "note": "Mac hardware Metal bench, game ORCA, Studio session, catalog, TypeScript and dock tests. Linux reports retained for historical context. Rechecked on the local squash candidate. CMake targets rebuilt from the combined tree. Workspace probes reused the arm64 source branch executable.",
       "evidence": [
         "docs/evidence/compute-profiler-linux-gpu.json",
         "docs/evidence/compute-profiler-studio-web.json",
         "docs/evidence/compute-tuning-metal.json",
-        "docs/evidence/compute-tuning-metal.log.txt"
+        "docs/evidence/compute-tuning-metal.log.txt",
+        "docs/evidence/tuning-compute-merged-mac.json",
+        "docs/evidence/tuning-compute-merged-mac.log.txt",
+        "docs/agent-handoffs/tuning-compute-merged-mac.md"
       ]
     },
     "handoff": {
@@ -260,6 +266,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/compute-tuning-metal.json"
+    "docs/evidence/tuning-compute-merged-mac.json"
   ]
 }
