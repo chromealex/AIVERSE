@@ -100,3 +100,22 @@ tests/render/splat_proxy_scene.cpp, tests/video/video_clip_test.cpp and
 tests/render/compute_gpu_liqua_fixture.h included in separate translation
 units. The 10 checks are compile coverage only. Next verify the combined
 Mac tree, retain evidence from the first revision and check CI separately.
+
+## Mac run on 221504fe33a15c592e61b183a79631491ae8121c
+
+docs/evidence/combined-5-late-dec16.json records 989 passed, 7 skipped,
+one timeout in 997 tests in 1395.53 s. The new LIQUA mesh and exchange,
+WebGPU pack extension, splat proxy placement, clip and input tests ran
+in the combined tree. tool_playtest passed in 3.82 s. nav_sparse_hierarchy
+hit its 240 s timeout after 240.84 s. A separate invocation during concurrent
+builds timed out as well. The same test passed on d22de2c3a6 in 200.06 s.
+The test, navigation and fixed math sources did not change between them.
+No timeout, assertion or test selection has been relaxed.
+
+Previous GitHub run 49663552458 on d22de2c3a6 recorded nine successes,
+including Android emulator, Web, MinGW, Linux arm64 and Linux x64 clang.
+Linux x64 GCC failed pulse_recovery. The next run superseded it while
+MSVC was building and both Apple jobs queued. Run 49677887728 on
+0eabb63f67 incorporates the fix and main 7e311614fe. See
+docs/agent-handoffs/pulse-5.md. Next repeat the complete Mac check
+after the external compiler load falls and inspect CI on the corrected code.
