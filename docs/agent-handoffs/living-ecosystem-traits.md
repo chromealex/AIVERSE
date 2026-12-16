@@ -1,0 +1,11 @@
+# Living ecosystem traits for 5.1.0
+
+Implementation `ae2f42d428edd36547abf4e7a9f43b7ffb5e7b30` on feature/aiv510_ecosystem_traits. See [authoring](../terrain/forest-inheritance.md), [typed evidence](../evidence/ecosystem-traits-ae2f42d428.json) and [Studio checks](../handoff/studio-html5/510-ecosystem-traits.md).
+
+The new fields are opt-in. The shared lifecycle owns maturation and inherited water needs, and Planet Forest maps those fields onto existing species. The first active site sample fixes maturity. Later weather still drives appearance, stress, eligibility and mortality. This models one-parent lineages for rooted woody plants. The saved lineage starts at the first opt-in evaluation for legacy roots. No simulated pedigree for cosmetic grass.
+
+Initial portable GameCore build failed because the test assumed a baked template path. It now resolves installed packages with the platform helper and CTest supplies runtime locations. The cold MCP initialize timed out once. Repeating the original test passed, including invalid input, history, save and reopen. CTest terraweave_review_fixes and world_processes_gamecore_native_test passed. The former covers two generations, 96 vs 183 ticks, drought threshold 459, legacy state and a corrupt factor. The latter covers ECS rollback.
+
+Before main, measure high-population performance, run cross-platform and merged-tree gates, verify representative live forest visuals and complete release publishing. No public release or main integration in this stage.
+
+The first native Studio edit failed on the disabled-module fixture. See [Studio checks](../handoff/studio-html5/510-ecosystem-traits.md) for the next step.
