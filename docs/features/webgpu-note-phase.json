@@ -20,7 +20,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Host-rounded phase increment and unsigned wrap in CPU and GPU voice evaluation.",
+      "note": "Host-rounded phase increment and unsigned wrap in CPU and GPU voice evaluation. Named amplitude vectors restore nonzero GLES harmonics without changing the instrument stride.",
       "evidence": [
         "engine/audio/gen/NoteRenderMath.h",
         "engine/audio/gen/GpuNoteRender.h"
@@ -80,10 +80,11 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Metal and Chrome WebGPU verified. Native Vulkan and GLES device runs outstanding.",
+      "status": "pass",
+      "note": "On 72c2592143 all 25 audio cases passed on each backend. Physical Android Vulkan and GLES measured at most 0.000372 peak error and at least 108.3 dB PSNR. Native Metal measured 0.000266 and 111.1 dB. Chrome WebGPU on Metal measured 0.000357 and 108.7 dB with a refreshed one-kernel pack.",
       "evidence": [
-        "docs/evidence/webgpu-note-phase.json"
+        "docs/agent-handoffs/webgpu-note-phase-android.md",
+        "docs/evidence/webgpu-note-phase-android.json"
       ]
     },
     "dependencies": {
@@ -97,7 +98,8 @@
       "status": "pass",
       "note": "sound_gen_core passed without an audio device.",
       "evidence": [
-        "docs/evidence/webgpu-note-phase.json"
+        "docs/evidence/webgpu-note-phase.json",
+        "docs/evidence/webgpu-note-phase-android.json"
       ]
     },
     "examples": {
@@ -107,12 +109,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Native Metal and Chrome WebGPU audio fixtures meet 0.002 and 70 dB. Browser suite 21/21 with locally refreshed WGSL. Mac a161f04800 passed webgpu_twin_results. See the combined handoff for scope and historical reports.",
+      "note": "Current 72c2592143 passed 100 comparisons across four backends, non-finite rejection, sound_gen_core and numeric and twin audits. Chrome ran only audio-notes on the refreshed kernel. Previous reports cover the earlier revision. Native Metal and Chrome WebGPU audio fixtures meet 0.002 and 70 dB. Browser suite 21/21 with locally refreshed WGSL. Mac a161f04800 passed webgpu_twin_results. See the combined handoff for scope and historical reports.",
       "evidence": [
         "docs/evidence/webgpu-note-phase.json",
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
-        "docs/evidence/combined-5-browser-verified.json"
+        "docs/evidence/combined-5-browser-verified.json",
+        "docs/evidence/webgpu-note-phase-android.json"
       ]
     },
     "handoff": {
@@ -143,8 +146,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/combined-5-verified-dec16.json",
-    "docs/evidence/combined-5-browser-verified.json",
-    "docs/evidence/webgpu-note-phase.json"
+    "docs/evidence/webgpu-note-phase-android.json"
   ]
 }
