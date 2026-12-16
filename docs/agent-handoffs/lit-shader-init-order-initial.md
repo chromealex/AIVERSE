@@ -57,3 +57,7 @@ it. The roadmap row is `in-progress` again: the publishing check is open, so
 Checked: `tools/site/build.py check` and `tools/agents/check_feature.py`, 0
 errors. NOT RUN: builds and tests on the merged tree, left to CI.
 Next: CI and the Mac quick run on the merged tree, then squash.
+
+### Integration with main e281cf2f4e, 2026-12-17
+
+35aac1beb6e27805fa58dd8bd58a575aa301965a preserves the source storage fix against e281cf2f4e3e3b281e896bc5e2e91577bd3e31bd. Recompiled the before and after probes. GLSL (94,255 bytes) and MSL (74,086 bytes) were byte-identical. Both VSM checks passed. 47165ad7ee43b11a684379cc7d214d277b0fab08 records the hashes and timings in docs/evidence/lit-shader-mac-629-50.json. Site validation and partial audit passed. Three strict diagnostics remain around publication and readiness. No new capture or publication claimed. Verify Windows, CI and merged Mac quick.
