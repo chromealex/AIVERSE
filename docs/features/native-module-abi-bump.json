@@ -4,7 +4,9 @@
   "owner": "ecs",
   "changed_paths": [
     "engine/game/NativeAbi.h",
-    "docs/agents/feature-policy.json"
+    "docs/agents/feature-policy.json",
+    "docs/evidence/native-abi-mac-621-50.json",
+    "docs/evidence/native-abi-mac-621-50.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -97,9 +99,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The real loader refused a module built with the ABI 1 header from cec3f65ba5 for the exact version mismatch reason. A module built from the same probe with ABI 2 produced a valid instance, id and version.",
+      "note": "The real loader refused a module built with the ABI 1 header from cec3f65ba5 for the exact version mismatch reason. A module built from the same probe with ABI 2 produced a valid instance, id and version. At 7af636dd08 the Mac loader rejected an ABI 1 module with the expected version mismatch and instantiated the ABI 2 module.",
       "evidence": [
-        "docs/evidence/native-abi-mac-621.json"
+        "docs/evidence/native-abi-mac-621.json",
+        "docs/evidence/native-abi-mac-621-50.json"
       ]
     },
     "handoff": {
@@ -129,6 +132,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/native-abi-mac-621.json"
+    "docs/evidence/native-abi-mac-621-50.json"
   ]
 }
