@@ -11,7 +11,9 @@
     "docs/evidence/skill-weather-search-443.log.txt",
     "docs/features/skill-weather-search.json",
     "tests/skills/catalog_test.py",
-    "tools/skills/intents.json"
+    "tools/skills/intents.json",
+    "docs/evidence/weather-50-617.json",
+    "docs/evidence/weather-50-617.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -111,7 +113,8 @@
       "evidence": [
         "docs/evidence/weather-search-main-617.json",
         "docs/agent-handoffs/skill-weather-search-initial.md",
-        "docs/evidence/weather-simd-617.json"
+        "docs/evidence/weather-simd-617.json",
+        "docs/evidence/weather-50-617.json"
       ]
     },
     "handoff": {
@@ -144,6 +147,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/weather-simd-617.json"
+    "docs/evidence/weather-50-617.json"
   ]
 }
