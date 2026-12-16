@@ -604,3 +604,11 @@ aiverse_hosted_view_tests, project_migrate, studio_plugin_manager,
 studio_bundle_tools, studio_plugin_loader, studio_plugin_op_calls and
 studio_frame_policy. See docs/evidence/combined-5-sync-host.json and log.
 Next check the combined garden and the Windows and Linux package workflows.
+
+## Inspector repeat on 8845fdc3f3f88e06a4243e0b69be995bfd3400b3
+
+Verified the two StudioSession translation units against the G6f test
+inputs byte for byte. The G6f session executable passed --splats on the
+combined synthetic garden. The isolated package tool, seven F22 runner checks
+and site check (295 entries) also passed. See the combined-5-inspector-sync
+report in docs/evidence. The new Inspector still needs a visual WebView check.
