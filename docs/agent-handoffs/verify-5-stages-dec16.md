@@ -218,3 +218,39 @@ All open, failed and unrun checks retain their status.
 - xr-inspectors — `docs/evidence/xr-5-attached.json`
 - xr-native-ar — `docs/evidence/xr-5-native.json`
 - xr-tools — `docs/evidence/xr-5-attached.json`
+
+## Combined capture checks
+
+Tested 1da6f21ff6a8aab3ff49ef2461d421abf8e4baf6 after REEL 8886780e17
+and the LENS correction 65c0299a52. The only source differences from
+a161f04800 are engine/gfx/metal/GfxMetal.mm, engine/view/VisibilityField.h,
+engine/view/VisibilityField.cpp, engine/view/game/GameView.cpp and
+tests/video/video_clip_ops.py. See docs/evidence/combined-5-capture-dec16.json
+and its companion log for the exact commands.
+
+Rebuilt the game client, MCP and LENS test before the Mac quick build.
+Ran the 997 tests in 1592.31 s with four test workers. 995 passed and
+none failed. museum_range_assets and quake3_bsp_frame skipped because
+their external fixture paths were unavailable. The other five earlier
+skips all passed. LENS primary versus replay had zero differences over
+the existing tolerance. A separate camera changed 25920 channels.
+REEL delivered 45/45 pictures. The stricter game-clock assertion and
+late drawable run passed, as did 50 PULSE repetitions and three Metal
+terrain tiers. No camera device, microphone or user media was used.
+
+Reports below describe earlier revisions. Their links are retained under
+tests.evidence. The new record covers the cases named in each manifest.
+This run did not repeat Android phone measurements, the linked Studio
+application suite, the separate splat benchmark or WebGPU device parity.
+Those results retain their original revision identifiers. No platform
+or readiness status is advanced on the strength of the Mac run.
+
+- a05s-30fps — `docs/evidence/combined-5-verified-dec16.json`, `docs/evidence/combined-5-browser-verified.json`
+- api-version-policy — `docs/evidence/combined-5-verified-dec16.json`, `docs/evidence/combined-5-studio-proof-1216.json`
+- fog-of-war-memory — `docs/evidence/fog-of-war-memory-linux-26d6ad17.json`, `docs/evidence/fog-of-war-memory-full-2838a2b0.json`, `docs/evidence/fog-of-war-3d-linux-12a0535b.json`, `docs/evidence/fog-of-war-3d-bank-linux-9a3990e5.json`, `docs/evidence/fog-of-war-3d-shroud-linux-5bfd57da.json`, `docs/evidence/fog-of-war-3d-relief-linux-35d0e85b.json`
+- gaussian-splat-scenes — `docs/evidence/combined-5-verified-dec16.json`, `docs/evidence/combined-5-studio-proof-1216.json`, `docs/evidence/combined-5-splats-proof-dec16.json`
+- legacy-removal-5 — `docs/evidence/combined-5-verified-dec16.json`, `docs/evidence/combined-5-studio-proof-1216.json`
+- project-migrate-5 — `docs/evidence/combined-5-verified-dec16.json`, `docs/evidence/combined-5-studio-proof-1216.json`
+- pulse — `docs/evidence/combined-5-verified-dec16.json`
+- reel-video — `docs/evidence/combined-5-verified-dec16.json`
+- terrain-season-cover — `docs/evidence/combined-5-verified-dec16.json`

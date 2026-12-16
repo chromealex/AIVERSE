@@ -190,7 +190,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Linux: full aiverse_tests 279884 checks, 0 failed at 2838a2b0; focused fog_memory/vision/visib/save + numeric mode debt ok at 26d6ad17. 3D fog at 12a0535b: fog (141 checks), visib, vision, local_fog (mask uniforms, flag per volume), numeric mode: ok. Real Vulkan frames of the 3D layer (lavapipe, PRISMA High + HDR forced); adaptive quality drops it on slow frames as designed. 3D bank shape at 9a3990e5: fog, visib, local_fog, numeric mode ok; real Vulkan frames + camera pan video. Shroud style at 5bfd57da: fog (144 checks), visib, local_fog, numeric mode ok; real Vulkan frames + video. With AIVERSE_LENS_METAL_VALIDATE=1, lens_metal_frame failed on 49e4aae998 with 31,529 RGBA channels outside the tolerance of 2. Applying 65c0299a52 to that source and relinking the two affected objects gave zero mismatches, 25,920 changed channels for the other view and 38,713 nonuniform channels. All three repeats matched.",
+      "note": "Linux: full aiverse_tests 279884 checks, 0 failed at 2838a2b0; focused fog_memory/vision/visib/save + numeric mode debt ok at 26d6ad17. 3D fog at 12a0535b: fog (141 checks), visib, vision, local_fog (mask uniforms, flag per volume), numeric mode: ok. Real Vulkan frames of the 3D layer (lavapipe, PRISMA High + HDR forced); adaptive quality drops it on slow frames as designed. 3D bank shape at 9a3990e5: fog, visib, local_fog, numeric mode ok; real Vulkan frames + camera pan video. Shroud style at 5bfd57da: fog (144 checks), visib, local_fog, numeric mode ok; real Vulkan frames + video. With AIVERSE_LENS_METAL_VALIDATE=1, lens_metal_frame failed on 49e4aae998 with 31,529 RGBA channels outside the tolerance of 2. Applying 65c0299a52 to that source and relinking the two affected objects gave zero mismatches, 25,920 changed channels for the other view and 38,713 nonuniform channels. All three repeats matched. On 1da6f21ff6, Mac passed lens_metal_frame, camera_model_snapshot. Earlier results remain in the evidence history.",
       "evidence": [
         "docs/evidence/fog-of-war-memory-linux-26d6ad17.json",
         "docs/evidence/fog-of-war-memory-full-2838a2b0.json",
@@ -199,7 +199,9 @@
         "docs/evidence/fog-of-war-3d-shroud-linux-5bfd57da.json",
         "docs/evidence/fog-of-war-3d-relief-linux-35d0e85b.json",
         "tests/render/lens_metal_frame.cpp",
-        "docs/agent-handoffs/lens-native-validation-2026-11-20.md"
+        "docs/agent-handoffs/lens-native-validation-2026-11-20.md",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-capture-dec16.json"
       ]
     },
     "handoff": {
@@ -245,11 +247,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/fog-of-war-memory-linux-26d6ad17.json",
-    "docs/evidence/fog-of-war-memory-full-2838a2b0.json",
-    "docs/evidence/fog-of-war-3d-linux-12a0535b.json",
-    "docs/evidence/fog-of-war-3d-bank-linux-9a3990e5.json",
-    "docs/evidence/fog-of-war-3d-shroud-linux-5bfd57da.json",
-    "docs/evidence/fog-of-war-3d-relief-linux-35d0e85b.json"
+    "docs/evidence/combined-5-capture-dec16.json"
   ]
 }
