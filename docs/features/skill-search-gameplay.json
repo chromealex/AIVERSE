@@ -134,11 +134,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "catalog_test.py passes; encounters tests + event names pass in a driver against the Linux Release libs (110 checks). Full aiverse_tests not built here.",
+      "status": "pass",
+      "note": "The six catalog sections passed locally. Linux x64 Clang and GCC passed both skill_catalog and the full aiverse_tests target including tests_editor.cpp at matching sources. No interactive editor session.",
       "evidence": [
         "docs/agent-handoffs/skill-search-gameplay-initial.md",
-        "docs/agent-handoffs/skill-search-gameplay-stage2.md"
+        "docs/agent-handoffs/skill-search-gameplay-stage2.md",
+        "docs/evidence/host-and-ci-619.json"
       ]
     },
     "handoff": {
@@ -172,5 +173,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/host-and-ci-619.json"
+  ]
 }
