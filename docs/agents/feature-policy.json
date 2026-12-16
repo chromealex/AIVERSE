@@ -1,6 +1,11 @@
 {
   "schema": 1,
   "features": {
+    "api-version-policy": {"requires": [], "roadmap": {"system": "build", "id": "api-version-policy"}, "api_paths": ["engine/core/ApiVersion.h", "apps/studio-web/src/types.ts"]},
+    "legacy-removal-5": {"requires": ["project-migrate-5"], "roadmap": {"system": "build", "id": "legacy-removal-5"}, "api_paths": ["tools/migrate/ProjectMigrate.h"]},
+    "gpu-twins-webgpu": {"requires": ["compute-gpu-twins", "webgpu-web"], "roadmap": {"system": "render", "id": "gpu-twins-webgpu"}, "api_paths": []},
+    "webgpu-note-phase": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "audio", "id": "webgpu-note-phase"}, "api_paths": []},
+    "genesis-sdk-reference": {"requires": [], "roadmap": {"system": "agents", "id": "genesis-sdk-reference"}, "api_paths": []},
     "engine-layers-5": {"requires": [], "roadmap": {"system": "build", "id": "engine-layers-clean"}, "api_paths": ["engine/i18n/SourceStrings.h", "engine/audio/ScriptSound.h"]},
     "pulse": {"requires": [], "roadmap": {"system": "agents", "id": "pulse"}, "api_paths": ["engine/pulse/Recorder.h"]},
     "shatter-gcc-werror": {"requires": [], "roadmap": {"system": "physics", "id": "shatter-gcc-werror"}, "api_paths": []},

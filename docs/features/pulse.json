@@ -313,8 +313,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "First checkpoint fixed after Linux GCC job 152968418917. Forced schedule passed, Mac recovery 50/50 and client passed. Linux GCC rerun pending.",
+      "status": "pass",
+      "note": "Forced schedule, 50 Mac repetitions and client passed. On 0eabb63f67, pulse_recovery passed in Linux GCC x64 job 153019134961, GCC arm64 job 153019134856 and Clang x64 job 153019134967. All three jobs separately failed skill_audit.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-5-main-export.json",

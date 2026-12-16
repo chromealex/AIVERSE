@@ -34,3 +34,28 @@ REEL tests/video/video_clip_test.cpp --require-mp4 passed with 60 pictures,
 mixer click at 1.000 s, and a 74-picture rolling replay with flash and click
 at 0.000 s. The player and tests/pulse/recovery.cpp passed. All media was
 synthetic. No camera, microphone, publication, or Windows execution.
+
+## December 16 integration checks
+
+GENESIS manifest 6c74131abf5c0d007645a597591bc3ce3ac375a3 and policy
+8df212fa1229bde015bdab2cc794ab963e25725b cover the corrected SDK guide,
+the shared plugin API, legacy migration, the WebGPU twin suite and the
+audio fixture. See docs/agents/feature-policy.json, docs/devlog/systems.json,
+docs/devlog/live/site.json and docs/features/pulse.json. The two small
+repairs remain open until integration. Legacy removal needs the migration
+tool. WebGPU comparison needs the web client and twin fixtures. The note
+test uses the shared twin infrastructure. The API policy and external SDK
+link repair have no feature prerequisites.
+
+On 0eabb63f67da1fa053a462632d23b2dda56f8eb4, Actions 49677887728 reported
+pulse_recovery passing on x64 GCC (153019134961), arm64 GCC (153019134856)
+and x64 Clang (153019134967). Each Linux suite still failed skill_audit.
+After the SDK fix on 622b912152c58118dcddb53c2d14ac03bc53e115, 10/10
+focused Mac cases passed in 14.58 s, including skill_audit, its parser,
+PULSE, tool_playtest, WebGPU pack extension, LIQUA, splats and video.
+
+Structural and partial compliance passed on 21 manifests. Site check
+reported 294 entries with no errors. GENESIS strict readiness still
+reports 208 roadmap entries with unfinished checks and two duplicate
+links in the shared registry. Repeat full Mac and platform tests on the
+combined A05s branch. Keep unverified capabilities open.
