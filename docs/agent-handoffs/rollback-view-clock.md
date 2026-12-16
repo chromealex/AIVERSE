@@ -67,3 +67,16 @@ results. These checks do not certify new platform coverage. This Mac quick
 configuration has standalone client disabled, so the standalone target was
 unavailable. Build the shared GameClient via aiverse_hosted_view_tests and
 aiverse_client_controls_frame, then verify both with CTest.
+
+## Linked client, 688a52ec2a6d9bf10311ba9cd46d71c1d32111dc
+
+The configured Mac targets aiverse_hosted_view_tests and
+aiverse_client_controls_frame built the shared GameClient.cpp. Both CTests
+passed in 23.63 s. See docs/evidence/combined-5-clock-host.json and its
+.log.txt. These cover the client host and controls. The dedicated Lua and
+network cases above verify the intermediate positions and clock behavior.
+
+The concurrent network PR #627 for issue #624 implements the same bounded
+fraction as renderAlpha(). Keep one implementation when integrating that PR.
+Its COW regression and the Lua reader here have different coverage. Do not
+attribute the external game script or a live match capture to either branch.
