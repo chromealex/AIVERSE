@@ -15,9 +15,7 @@
     "docs/handoffs/prisma-stage-mobile-sky-616.md",
     "docs/physical-sky.md",
     "engine/render/PhysicalSky.cpp",
-    "engine/render/PhysicalSky.h",
     "engine/render/Renderer3D.cpp",
-    "engine/render/Renderer3D.h",
     "tests/render/physical_sky.cpp",
     "engine/render/MobileGlslPolicy.h"
   ],
@@ -40,16 +38,17 @@
       "status": "pass",
       "note": "Reuses the shared mobile GLSL backend classifier. The change only selects existing quality budgets.",
       "evidence": [
-        "engine/render/Renderer3D.h",
-        "engine/render/PhysicalSky.h"
+        "engine/render/MobileGlslPolicy.h",
+        "engine/render/Renderer3D.cpp",
+        "engine/render/PhysicalSky.cpp"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "The test uses the existing draw API and the new physicalSkyMobileLimit helper without changing caller-owned settings.",
+      "note": "The renderer and sky public headers match the base. Existing draw calls keep their authored settings.",
       "evidence": [
         "tests/render/physical_sky.cpp",
-        "docs/evidence/physical-sky-adreno-followup.json"
+        "docs/evidence/sky-internal-policy-616.json"
       ]
     },
     "skill": {
@@ -99,7 +98,7 @@
       "note": "Ten Adreno 610 GLES3 HDR readbacks matched the Low reference on Android. Six CPU device probes passed. No physical Vulkan, WebGPU or desktop reruns.",
       "evidence": [
         "docs/handoffs/prisma-stage-mobile-sky-616.md",
-        "docs/evidence/physical-sky-adreno-followup.json",
+        "docs/evidence/sky-internal-policy-616.json",
         "docs/agent-handoffs/physical-sky-mobile-limit-initial.md"
       ]
     },
@@ -108,7 +107,7 @@
       "note": "Uses existing renderer and graphics headers. No extra link target is needed for backend selection.",
       "evidence": [
         "engine/render/Renderer3D.h",
-        "docs/evidence/physical-sky-adreno-followup.json"
+        "docs/evidence/sky-internal-policy-616.json"
       ]
     },
     "headless": {
@@ -128,7 +127,7 @@
       "status": "pass",
       "note": "Standalone AppleClang device probe passed with mobile and desktop cases on macOS.",
       "evidence": [
-        "docs/evidence/physical-sky-adreno-followup.json",
+        "docs/evidence/sky-internal-policy-616.json",
         "tests/render/physical_sky.cpp",
         "docs/agent-handoffs/physical-sky-mobile-limit-initial.md"
       ]
@@ -169,6 +168,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/physical-sky-adreno-followup.json"
+    "docs/evidence/sky-internal-policy-616.json"
   ]
 }

@@ -62,3 +62,26 @@ Keep the existing physical-sky-mobile-limit roadmap item in progress.
 Move the common predicate into an internal renderer policy, retain
 the out-of-line Renderer3D entry point, and test the draw output on
 all six configurations. Compare real Android HDR readbacks again.
+
+## Internal policy verification
+
+Plan `38f7e934f5`, implementation `385ee3d039c369e997f444bf3ee174d8743fb27b`.
+The original public headers match main byte for byte. The shared predicate
+in engine/render/MobileGlslPolicy.h now serves both Renderer3D.cpp and
+PhysicalSky.cpp. The public Renderer3D symbol remains out of line.
+The tests in tests/render/physical_sky.cpp exercise the internal limit
+and check the draw uniforms at the WebGPU boundary and on GLES, GL and
+Vulkan. No schema, runtime toggle or GPU algorithm changes.
+
+AppleClang C++20 syntax check of Renderer3D.cpp passed. Built the
+standalone probe with the source list in the earlier CPU report.
+SKY_CHECK in docs/evidence/sky-internal-policy-616.json is that binary.
+The test and the public-header comparison passed on the clean commit.
+Rebuilt the Android driver against this tree and repeated the same
+two warmups and ten HDR comparisons. All ten had maximum RGB error
+zero. Draw plus glFinish ranged from 689.04 to 695.19 ms. The raw
+readback (3,686,400 bytes) matched the earlier capture byte for byte.
+SHA-256 `2287b19576c74371f6ced06f5a4516b7f77c6ff5a727bcff83b848c5c040af2d`.
+
+Next, verify CI and repeat the Mac gate on the exact new tree.
+Physical Vulkan, WebGPU and demo publication remain outstanding.
