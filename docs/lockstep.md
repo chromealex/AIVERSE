@@ -7,6 +7,19 @@ and adds the numeric-mode guard, desync diagnosis, client recording and replay s
 
 Include `engine/net/lockstep/Lockstep.h`; link `AIVERSE::lockstep`. Skill: `skills/network/aiverse-lockstep`.
 
+## Interpolating a network frame
+
+After advancing the attached session, use `RollbackSession::renderAlpha()` to
+interpolate from the previous tick to the current tick. Read it on every
+rendered frame, including updates that return zero steps. At 20 ticks per
+second and 60 frames per second the first two fractions are 1/3 and 2/3.
+The fraction follows the paced network clock and saturates at 1 while
+waiting for confirmation or catching up. It is presentation data only.
+
+`Simulation::alpha()` tracks time consumed through `Simulation::advance()`.
+Local play and replay use that clock. A rollback session drives individual
+steps and keeps its own remainder.
+
 ## When to use it
 
 | Game | Mode | Numeric mode |

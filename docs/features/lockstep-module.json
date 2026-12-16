@@ -86,14 +86,16 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "L1-L5: numeric-mode guard (RollbackSession/NetClient/Server refuse a float build, compatibility key, Replay v2), per-section state hashes and desync reports, client match recording, replay keyframes, in-client desync diagnosis, Lockstep.h facade, AIVERSE::lockstep, game.json multiplayer.mode check, MCP, Studio panel. Existing session/server/replay code reused, not rewritten.",
+      "note": "L1-L5: numeric-mode guard (RollbackSession/NetClient/Server refuse a float build, compatibility key, Replay v2), per-section state hashes and desync reports, client match recording, replay keyframes, in-client desync diagnosis, Lockstep.h facade, AIVERSE::lockstep, game.json multiplayer.mode check, MCP, Studio panel. Existing session/server/replay code reused, not rewritten. Online rendering reads the paced session remainder between network ticks. The local simulation and replay still use their own accumulators.",
       "evidence": [
         "engine/net/lockstep/Lockstep.h",
         "engine/net/LockstepMode.h",
         "engine/net/lockstep/Desync.h",
         "engine/net/lockstep/MatchRecord.h",
         "engine/sim/ReplayKeyframes.h",
-        "docs/evidence/lockstep-module-net-2026-12-12.json"
+        "docs/evidence/lockstep-module-net-2026-12-12.json",
+        "engine/net/Rollback.cpp",
+        "apps/client/GameClient.cpp"
       ]
     },
     "architecture": {
@@ -106,11 +108,13 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "engine/net/lockstep/Lockstep.h (facade), ProjectMultiplayer.h, Desync.h, MatchRecord.h, engine/net/LockstepMode.h, engine/sim/ReplayKeyframes.h, Hasher::section, Simulation::checksumSections, RollbackSession::confirmedChecksums, Replay v2.",
+      "note": "engine/net/lockstep/Lockstep.h (facade), ProjectMultiplayer.h, Desync.h, MatchRecord.h, engine/net/LockstepMode.h, engine/sim/ReplayKeyframes.h, Hasher::section, Simulation::checksumSections, RollbackSession::confirmedChecksums, Replay v2. RollbackSession::renderAlpha() exposes a bounded presentation fraction.",
       "evidence": [
         "engine/net/lockstep/Lockstep.h",
         "engine/core/Hash.h",
-        "engine/sim/Replay.h"
+        "engine/sim/Replay.h",
+        "engine/net/Rollback.cpp",
+        "apps/client/GameClient.cpp"
       ]
     },
     "skill": {
@@ -161,10 +165,12 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Normal checksums unchanged: section() returns before any work and dynamic names are built only in a sectioned pass (no allocation). Sectioned passes and desync replays run only on demand. Measured: skirmish desync report at tick 4000 (612 sections) and full replay run in well under a second on Linux x64; keyframes bounded (11 of max 16 in the test). No per-tick cost added to RollbackSession except appending sent checksums (one pair per checksumInterval).",
+      "note": "Normal checksums unchanged: section() returns before any work and dynamic names are built only in a sectioned pass (no allocation). Sectioned passes and desync replays run only on demand. Measured: skirmish desync report at tick 4000 (612 sections) and full replay run in well under a second on Linux x64; keyframes bounded (11 of max 16 in the test). No per-tick cost added to RollbackSession except appending sent checksums (one pair per checksumInterval). The network frame reads the existing clock with one multiplication and a clamp. No additional storage or per-entity work.",
       "evidence": [
         "docs/agent-handoffs/lockstep-module-L2-2026-12-12.md",
-        "docs/evidence/lockstep-module-net-2026-12-12.json"
+        "docs/evidence/lockstep-module-net-2026-12-12.json",
+        "engine/net/Rollback.cpp",
+        "apps/client/GameClient.cpp"
       ]
     },
     "platforms": {
