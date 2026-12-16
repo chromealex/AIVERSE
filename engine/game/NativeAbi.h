@@ -9,8 +9,8 @@
 
 namespace aiverse::game {
 
-// Bump when NativeModule's virtual interface or NativeState changes.
-inline constexpr uint32_t kNativeModuleAbi = 1;
+// Bump when NativeModule's virtual interface or NativeState changes (2: the gameplay hooks were removed, ECS-only E4.2).
+inline constexpr uint32_t kNativeModuleAbi = 2;
 
 #define AIVERSE_ABI_STR2(x) #x
 #define AIVERSE_ABI_STR(x) AIVERSE_ABI_STR2(x)
