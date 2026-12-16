@@ -70,10 +70,11 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Web (Emscripten 6.0.13) in local syntax check and fork run of the GameCore packaged optional modules workflow; see the handoff. Native builds not run for this change.",
+      "status": "pass",
+      "note": "Mac AppleClang and Emscripten 6.0.13, both configurations on each. No packaged game run.",
       "evidence": [
-        "docs/agent-handoffs/gamecore-no-user-scripts-unneeded-initial.md"
+        "docs/agent-handoffs/gamecore-no-user-scripts-unneeded-initial.md",
+        "docs/evidence/optional-user-scripts-619.json"
       ]
     },
     "dependencies": {
@@ -94,10 +95,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Fork run of the GameCore packaged optional modules workflow, recorded in the handoff. No test report file is recorded.",
+      "status": "pass",
+      "note": "Generated the Lua header and compiled ScriptEngine.cpp with -O3 -Wall -Wextra -Wpedantic -Werror -fsyntax-only in the default configuration and with user scripts, actor and voxel systems disabled.",
       "evidence": [
-        "docs/agent-handoffs/gamecore-no-user-scripts-unneeded-initial.md"
+        "docs/agent-handoffs/gamecore-no-user-scripts-unneeded-initial.md",
+        "docs/evidence/optional-user-scripts-619.json"
       ]
     },
     "handoff": {
@@ -126,5 +128,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/optional-user-scripts-619.json"
+  ]
 }

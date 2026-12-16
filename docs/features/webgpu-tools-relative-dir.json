@@ -68,9 +68,11 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Checked on Windows with Node and Playwright Chromium; macOS and Linux not run, the change is path.resolve only.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac Node and Playwright with Chrome and SwiftShader. The walk uses different console messages from the game client. The backend label was unknown. No WebGPU or smoke.mjs claim.",
+      "evidence": [
+        "docs/evidence/relative-web-paths-619.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -90,9 +92,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "record_misses.mjs run with a relative --dir on a real web build: before the fix the page got 404 and the run printed misses 0 / settled unknown; after it the page loaded (first menu frame logged, settled webgl2). smoke.mjs has the same two lines and was not run. Results are recorded in the handoff; no in-repo test report.",
-      "evidence": []
+      "status": "pass",
+      "note": "The real walk build served by record_misses.mjs advanced through multiple frames with both relative and absolute directory arguments. No resource failure, 404 or page error was reported.",
+      "evidence": [
+        "docs/evidence/relative-web-paths-619.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -120,5 +124,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/relative-web-paths-619.json"
+  ]
 }
