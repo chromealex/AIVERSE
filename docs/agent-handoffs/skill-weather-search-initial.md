@@ -14,3 +14,30 @@ in the world over time”, catalog.search ranked PHYSIS 13th. The CLI returns
 Use the shared glossary to return PHYSIS first in English and Russian and
 exercise intent, search and plan. Keep presentation and unsupported service
 requests out of the new intent. Regression tests pending.
+
+## 2026-12-16 · Regression coverage and delivery
+
+- Plan commit `21af590fd38ec12296e7c886b40ef7c04777bc83` added the agents roadmap
+  in `docs/devlog/systems.json`, regenerated `docs/devlog/live/site.json`,
+  registered `docs/agents/feature-policy.json` and started the feature manifest.
+- Tested commit `24d2de51ca403682eabcc08b456dad67bb2dbf3c` adds one glossary entry
+  in `tools/skills/intents.json` and extends `tests/skills/catalog_test.py`.
+  No score, cutoff, recipe, native API, MCP schema or save format changed.
+  The new phrases describe weather simulation. Visual showers and gusts can
+  still use the presentation timeline. Prefix matching remains heuristic.
+- The new assertion failed on the reported phrase before the glossary edit.
+  `python3 tools/agents/evidence.py --id skill-weather-search-443 -- python3 tests/skills/catalog_test.py`
+  then passed on the clean implementation commit. All nine positive requests
+  select PHYSIS first with only that root in plan. Three negatives avoid the
+  new intent. See `docs/evidence/skill-weather-search-443.json` and its log.
+- On macOS, `cmake -S tests/meta -B "$BUILD_ROOT/aiv443-weather-search" -DCMAKE_BUILD_TYPE=Debug`
+  followed by `./run-tests.sh --no-build --build-dir "$BUILD_ROOT/aiv443-weather-search" --filter "^skill_(catalog|routing)$"`
+  passed 2/2. Summary and logs remain in the build tree under test-reports.
+  `python3 tools/skills/catalog.py check` validated 339 skills and 27 intents.
+  `python3 tools/skills/audit.py --strict` returned zero errors and warnings.
+  `python3 tools/site/build.py check` checked 293 entries with zero errors.
+- NOT RUN here: full private corpus (unavailable), live Studio/MCP, native
+  rendering, Android and web (no runtime changes). CI pending PR creation.
+  Next, review the change and run the merged-tree Mac quick gate before
+  squash. Keep #443 open for the wider discovery work. For 5.0.0, note the
+  improved discovery of weather simulation in Russian and English.
