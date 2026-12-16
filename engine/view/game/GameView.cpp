@@ -2194,12 +2194,14 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             if(vision && !vision->empty()) {
                 const bool low=r.shadowQuality()==ShadowQuality::Off ||
                     r.shadowQuality()==ShadowQuality::Low;
-                if(hasTerrain_ && !tiles && terrain_->shaderFog()) {
-                    if(!surfaceLease)terrain_->setFog(&fog_->field(),fog_->look(),fogFieldChanged);
-                    fog_->draw(r,time,low,true);   // past the map edge only (endless fog)
-                }else if(surfaceLease)
-                    fog_->drawCandidate(surfaceLease->fogSheet.get(),surfaceLease->fogUpdate.get(),r,time,low);
-                else fog_->draw(r,time,low);
+                const bool outsideOnly=hasTerrain_ && !tiles && terrain_->shaderFog();
+                if(surfaceLease) {
+                    // Replay sees the sheet published below. Queue that same candidate even for edge-only fog.
+                    fog_->drawCandidate(surfaceLease->fogSheet.get(),surfaceLease->fogUpdate.get(),r,time,low,outsideOnly);
+                }else{
+                    if(outsideOnly)terrain_->setFog(&fog_->field(),fog_->look(),fogFieldChanged);
+                    fog_->draw(r,time,low,outsideOnly);
+                }
             }
             publication.mark(Epoch::Fog);
         });
