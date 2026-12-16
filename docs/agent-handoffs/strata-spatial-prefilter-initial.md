@@ -50,3 +50,17 @@ result is implied. Other builds ran during sampling, so repeat before
 tuning thresholds. Keep the existing renderer and fallback. Revisit when
 a production STRATA draw owner can provide representative workloads.
 The merged-tree quick gate remains pending.
+
+### Main sync, 2026-12-16
+
+Commit be8c9f7dd6d604a5e4e9ce12d0c53ad2d1932d90 brings main cec3f65ba5 into
+eb28089459bd6659ab50df0000bdb56c217a23a7. Verified that docs/agents/feature-policy.json
+and docs/devlog/systems.json preserve the PR records and add the PhysicalSky
+entry unchanged. Regenerated docs/devlog/live with python3 tools/site/build.py
+feed. The site check passed 294 entries with no errors. The partial compliance
+audit against origin/main passed. No runtime edits were made to resolve conflicts.
+
+No benchmark, selection algorithm or production path changed in this sync. Keep the prefilter opt-in. The earlier GPU measurements are scoped to 700805412e.
+
+Before integration, verify strict readiness, CI and the Mac quick gate against
+the current merged tree.
