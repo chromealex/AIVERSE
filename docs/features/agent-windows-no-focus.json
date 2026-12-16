@@ -131,18 +131,20 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "window_presence_no_focus_and_background unit test in aiverse_tests; see handoff for the run.",
+      "status": "pass",
+      "note": "All 24 window presence checks passed in a standalone AppleClang driver.",
       "evidence": [
         "tests/tests_editor.cpp",
-        "docs/agent-handoffs/agent-windows-no-focus-2026-12-12.md"
+        "docs/agent-handoffs/agent-windows-no-focus-2026-12-12.md",
+        "docs/evidence/window-presence-and-export.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Stage handoff with commands and next steps.",
       "evidence": [
-        "docs/agent-handoffs/agent-windows-no-focus-2026-12-12.md"
+        "docs/agent-handoffs/agent-windows-no-focus-2026-12-12.md",
+        "docs/agent-handoffs/verification-records-2026-12-16.md"
       ]
     },
     "documentation": {
@@ -168,5 +170,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/window-presence-and-export.json"
+  ]
 }
