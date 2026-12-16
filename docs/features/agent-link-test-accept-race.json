@@ -4,7 +4,12 @@
   "owner": "build",
   "changed_paths": [
     "tests/editor/agent_link_tests.cpp",
-    "docs/agents/feature-policy.json"
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/features/agent-link-test-accept-race.json",
+    "docs/agent-handoffs/agent-link-test-accept-race-initial.md",
+    "docs/evidence/agent-link-mac-635.json",
+    "docs/evidence/agent-link-mac-635.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -71,8 +76,11 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Windows MSVC: the test passes. Linux and macOS not run.",
-      "evidence": []
+      "note": "Author reports 360/360 on local Windows MSVC. Mac passed 20/20. Hosted platform verification is pending.",
+      "evidence": [
+        "docs/evidence/agent-link-mac-635.json",
+        "docs/agent-handoffs/agent-link-test-accept-race-initial.md"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -92,9 +100,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No recorded test report in the repository. Commands and results: see the handoff.",
-      "evidence": []
+      "status": "pass",
+      "note": "On a2f9fc8f28 AppleClang built the existing test directly with Net.cpp and warnings as errors. All 20 consecutive runs passed. The full Mac integration suite remains pending.",
+      "evidence": [
+        "docs/evidence/agent-link-mac-635.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -111,9 +121,11 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "No capture or web demo was made for this fix.",
-      "evidence": []
+      "status": "not_applicable",
+      "note": "Only the test synchronizes with the second client. Production code, UI and public behavior are unchanged.",
+      "evidence": [
+        "tests/editor/agent_link_tests.cpp"
+      ]
     }
   },
   "integrations": {
@@ -122,5 +134,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/agent-link-mac-635.json"
+  ]
 }
