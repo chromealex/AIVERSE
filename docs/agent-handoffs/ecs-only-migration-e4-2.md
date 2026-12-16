@@ -29,7 +29,7 @@ Branch `claude/project-thread-pmoarn`. Plan: `ecs-only-migration-e4-plan.md`.
 ## Evidence (Linux container, build-rel)
 - Full build (973 steps) build_rc=0; aiverse_tests 280063 checks, 0 failed (after the inspector / test fixes; the
   first run found 3 failures: the inspector did not describe the new pools, and an assumption about kEvRemoved).
-- CTest first run 957/959 (aiverse_tests before the fixes; skill_audit is main's genesis path).
+- CTest after the fixes: 958/959; the one failure is skill_audit (main's genesis skill path, not this work).
 - lua_port_parity 33/33 with the access audit, baseline digests unchanged.
 
 ## Next
