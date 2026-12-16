@@ -81,3 +81,16 @@ passed, including the weather routing and intent corpus regressions.
 passed skill_catalog and skill_routing. Its sole failure in 992 tests was
 pulse_recovery, tracked in #620. Another job failed during package download
 with HTTP 504. Next, check the fresh CI, strict readiness and merged Mac gate.
+
+### Integration with main 25a0faacfc, 2026-12-16
+
+Sync 7938478c3cc9584ca81bc16a8eebb51a7ac6b4c retains the new acceptance
+links and the weather search record and regenerates the feed. Site data
+passed for 298 entries. The old report was stale because the feed changed.
+7bb124faec0218d5919898667094f444ad430b7b refreshes
+`docs/features/skill-weather-search.json` and
+`docs/evidence/weather-search-main-617.json`. All catalog regression
+groups passed, including the intent corpus. Both --ready and strict audit
+passed with zero errors. The broader questions in #443 were independently
+answered on main. Verify current CI and the exact combined Mac tree before
+squash.
