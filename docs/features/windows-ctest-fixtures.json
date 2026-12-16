@@ -83,7 +83,7 @@
       "note": "Windows MSVC at cd56e42530 with the same workflow and fixtures passed the four regressions including Mesa clip recording. Repeated Mac Debug live clip and replay and both MCP checks passed on the synced checkout.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md",
-        "docs/evidence/windows-msvc-622.json"
+        "docs/evidence/windows-main-622.json"
       ]
     },
     "dependencies": {
@@ -109,7 +109,7 @@
       "note": "Windows MSVC passed 963 tests, skipped 17 and failed none. The four named tests ran, including video_clip_ops in 193.78 seconds. On Mac the scoped staging probe, real clip, cp1252 speech and online MCP passed.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md",
-        "docs/evidence/windows-msvc-622.json"
+        "docs/evidence/windows-main-622.json"
       ]
     },
     "handoff": {
@@ -139,6 +139,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/windows-msvc-622.json"
+    "docs/evidence/windows-main-622.json"
   ]
 }
