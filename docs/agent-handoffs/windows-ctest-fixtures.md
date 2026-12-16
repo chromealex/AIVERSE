@@ -112,3 +112,26 @@ The first Mac attempt at 1c07d8b968 timed out only in nav_sparse_hierarchy. The 
 
 Before integration, verify strict readiness, CI and the Mac quick gate against
 the current merged tree.
+
+### 2026-12-16, hosted MSVC CTest and refreshed fixture evidence
+
+Commit 3ad1381b68710e678134d1bcf51d6aa216441464 updates the two pending
+fixture checks after testing cde6689ef545a9309819b8cb9475ccf30abbe182.
+[Hosted Windows job](https://github.com/chromealex/AIVERSE/actions/runs/49796406730/job/153417098042)
+at cd56e425300a2f8e7d2d814863e3a08dad747725 used identical workflow,
+test and tool files. Its build, Mesa preparation, CTest and bot matches
+passed. Of 980 CTest entries, 963 passed and 17 were skipped. All four
+affected tests ran. The clip case took 193.78 seconds. This records the
+test steps only, independently of the packaging result.
+
+The Mac quick run at cd56e42530 failed only sun_vsm_renderer_casters_metal,
+which timed out at 180.15 seconds. The isolated CTest repeat passed in
+123.17 seconds. Neither result establishes the final merged-tree Mac gate.
+
+[Commands](../evidence/windows-msvc-622.json) and
+[log](../evidence/windows-msvc-622.log.txt). Repeated the Mac driver
+staging, live clip, speech and online MCP probes using MESA_CHECK_DIR
+and MCP_TEST_BIN as above. Verified the hosted SHA, steps and CTest log
+against GitHub. All four scenarios passed. The strict check for this
+manifest now reports only the 210 inherited registry diagnostics on
+cec3f65ba5. Next, check the synced CI and full Mac gate before squash.
