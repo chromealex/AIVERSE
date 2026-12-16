@@ -205,3 +205,5 @@ c14e9c89e99fdf514640496a9232ec9249c17d19 renames the local mask in engine/nav/Gr
 The stage 3 sphere grid header in e281cf2f4e3e3b281e896bc5e2e91577bd3e31bd repeats the near macro collision in stepLanes at lines 204 and 205. Confirmed with MinGW GCC 16.2.0, -include windows.h and the stage 3 test translation unit. Rename the sphere local as for the flat path and repeat all compiles and parity checks. Keep upstream stage 3 measurements as historical evidence.
 
 Sync a5a1429e211c75e7d6ca0f8b6a0b0169f1129786 retains the upstream sphere kernel, its tests and benchmark records.
+
+a6dd468d42e10a1258eb31acf494a90c610bddd8 fixed the sphere near collision. GCC 16.2.0 accepted both the Windows-first test and Session.cpp. The following AppleClang scalar-only check failed on the unused block parameter at line 249. The block lambda always receives the current cell index. Use its existing capture by reference for that index and rerun both scalar and vector checks, preserving all warning flags.
