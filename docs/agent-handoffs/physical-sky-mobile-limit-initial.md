@@ -7,3 +7,48 @@ An initial manual link omitted JSON and failed. Linking with Json, Fixed and
 FixedMath passed the existing tests/render/physical_sky.cpp probe on macOS.
 Next, cover the Vulkan and WebGPU branches of the same backend policy,
 record the results and preserve authored settings and native interfaces.
+
+## Independent GLES3 readback on Galaxy A05s
+
+Tested `bdde905cfc0173ac241f36ba7d796bb91f3f494f`. The real capture
+and bilingual devlog were added at `65cb183bef5dfd2ea413ad9ae6ce5dac4aea99cf`. The six backend
+uniform probes were rerun with AppleClang after feed generation. See
+`docs/evidence/physical-sky-adreno-followup.json` for that CPU test.
+
+Device run with an external test driver compiled with NDK 27, arm64 API 28,
+C++20 and -O2. Used the pbuffer Context from
+`tests/render/gles_capture_lens_prisma.cpp` with the production GfxGL device
+and PhysicalSky.cpp. This is a standalone sky pass. No installed game,
+swapchain, display compositor or other app content was captured.
+
+Cleared the source and depth, used independent RGBA16F and depth targets
+at 640 × 360, 1 radian vertical field of view, camera (0,1.8,0) looking
+at (0,2.1,-1), normalized sun (0.42,0.25,-1), sun color (1,0.92,0.84),
+intensity 1 and a frozen 12 s clock. Alternated quality 2 with shafts
+requested and quality 1 without shafts. After two warmups all ten HDR
+readbacks were finite and nonuniform, with an absolute per-channel
+error limit of 0.001. The request retained its authored shaft flag.
+Every result matched the first measured image exactly. The CPU wall
+interval covers draw and glFinish, excluding readback. The elapsed time
+of about 0.7 seconds is a remaining performance limitation.
+
+```text
+renderer=Adreno (TM) 610
+frame=2 draw_wait_ms=696.51 min=0.0001 max=17.0469 error=0.00000
+frame=3 draw_wait_ms=698.90 min=0.0001 max=17.0469 error=0.00000
+frame=4 draw_wait_ms=700.30 min=0.0001 max=17.0469 error=0.00000
+frame=5 draw_wait_ms=699.36 min=0.0001 max=17.0469 error=0.00000
+frame=6 draw_wait_ms=703.78 min=0.0001 max=17.0469 error=0.00000
+frame=7 draw_wait_ms=701.52 min=0.0001 max=17.0469 error=0.00000
+frame=8 draw_wait_ms=698.43 min=0.0001 max=17.0469 error=0.00000
+frame=9 draw_wait_ms=698.19 min=0.0001 max=17.0469 error=0.00000
+frame=10 draw_wait_ms=698.01 min=0.0001 max=17.0469 error=0.00000
+frame=11 draw_wait_ms=699.27 min=0.0001 max=17.0469 error=0.00000
+```
+
+The [capture](../devlog/media/2026-12-16-lighting-mobile-sky/01.png)
+uses the first measured frame, flipped to top-down order, the engine
+tone curve and sRGB encoding through CameraPng. PNG SHA-256
+`5a737de7a342314700110854329395fd57460a28d2f70c0138e9d1dc2a0cb4eb`.
+The site check passed. A standalone web demo, physical Vulkan and
+WebGPU checks, and Mac quick on the final tree remain pending.
