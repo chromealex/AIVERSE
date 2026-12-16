@@ -41,3 +41,16 @@ requests out of the new intent. Regression tests pending.
   Next, review the change and run the merged-tree Mac quick gate before
   squash. Keep #443 open for the wider discovery work. For 5.0.0, note the
   improved discovery of weather simulation in Russian and English.
+
+### Pre-push checks
+
+At `e12517142a07ac21c53f6f842230fd269232efe2`,
+`python3 tools/agents/check_feature.py docs/features/skill-weather-search.json --ready`
+and `python3 tools/agents/audit_compliance.py --base origin/main` both reported
+210 errors. Compared the complete error multiset with feature_policy.readiness_errors
+using the base policy, roadmap and skill catalog from Git and the unchanged base
+manifests. All 210 were present on the base, with zero additions or removals.
+208 completed roadmap entries have pending checks and two mappings are duplicated
+(inputflow/xr-ar and render/rt-shading-complete). The new manifest passed individual
+validation including provenance. The audit with `--allow-partial` passed. Strict
+repository readiness remains blocked. No unrelated policy entries were changed.
