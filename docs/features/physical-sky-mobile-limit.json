@@ -18,7 +18,8 @@
     "engine/render/PhysicalSky.h",
     "engine/render/Renderer3D.cpp",
     "engine/render/Renderer3D.h",
-    "tests/render/physical_sky.cpp"
+    "tests/render/physical_sky.cpp",
+    "engine/render/MobileGlslPolicy.h"
   ],
   "traits": {
     "editable": false,

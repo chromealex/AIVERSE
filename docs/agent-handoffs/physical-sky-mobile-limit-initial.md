@@ -52,3 +52,13 @@ tone curve and sRGB encoding through CameraPng. PNG SHA-256
 `5a737de7a342314700110854329395fd57460a28d2f70c0138e9d1dc2a0cb4eb`.
 The site check passed. A standalone web demo, physical Vulkan and
 WebGPU checks, and Mac quick on the final tree remain pending.
+
+## Keep the public renderer headers stable
+
+At `5ee8f18a12e4725bb9d5f183e6963a1ecf2561c2` the shared headers
+introduced an inline renderer definition and exposed the sky clamp to
+all clients. The strict audit raised five cross-feature API obligations.
+Keep the existing physical-sky-mobile-limit roadmap item in progress.
+Move the common predicate into an internal renderer policy, retain
+the out-of-line Renderer3D entry point, and test the draw output on
+all six configurations. Compare real Android HDR readbacks again.
