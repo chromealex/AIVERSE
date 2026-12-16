@@ -16,93 +16,117 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Isolated opt-in Release comparison of three selection paths.",
+      "evidence": [
+        "tests/render/strata_spatial_benchmark.cpp",
+        "CMakeLists.txt"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses existing GPU owners and CPU reference. No draw or simulation changes.",
+      "evidence": [
+        "tests/render/strata_spatial_benchmark.cpp"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No public engine API changes.",
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Standalone diagnostic with no new authoring capability.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No editor operations.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No Studio controls.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No editable component.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Only synthetic in-memory inputs.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph assets.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "48 CPU and GPU median pairs from 15 measured rounds after six warmups.",
+      "evidence": [
+        "docs/evidence/strata-spatial-gpus-545.json",
+        "docs/agent-handoffs/strata-spatial-prefilter-initial.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Release arm64 runs on M3 Ultra Metal and Galaxy A05s Vulkan.",
+      "evidence": [
+        "docs/evidence/strata-spatial-gpus-545.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing engine sources and platform graphics libraries only.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Runs offscreen and checks readbacks without a game scene.",
+      "evidence": [
+        "tests/render/strata_spatial_benchmark.cpp",
+        "docs/evidence/strata-spatial-gpus-545.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Build and execution instructions for both backends.",
+      "evidence": [
+        "docs/agents/strata.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "All 1,008 selections matched the reference and expected count.",
+      "evidence": [
+        "docs/evidence/strata-spatial-gpus-545.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Records tested commit, methodology, limitations and next step.",
+      "evidence": [
+        "docs/agent-handoffs/strata-spatial-prefilter-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Updated migration stages 20 and 21 and STRATA owner notes.",
+      "evidence": [
+        "docs/spatium-migration.md",
+        "docs/agents/strata.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Internal diagnostic with no user-visible output.",
+      "status": "not_applicable",
       "evidence": []
     }
   },
@@ -112,5 +136,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/strata-spatial-gpus-545.json"
+  ]
 }
