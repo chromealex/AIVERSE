@@ -131,3 +131,21 @@ docs/evidence/simd-direct-include-mac.json and simd-headers-mac-wasm.json
 with logs. Feature readiness and strict audit against 67f600ec70 passed.
 Next check hosted CI, including the complete library suite, and run
 the full merged-tree Mac quick gate before squash.
+
+### Integration with main 482ab96959, 2026-12-16
+
+Main added the same initializer_list include during stage 2.
+d3d79418939f3e463ee2713b5ac27ad0323855b4 preserves the upstream
+implementation, test files and build settings byte for byte. The
+remaining change registers AIVERSE_SIMD in tools/flags/runtime_flags.json
+and updates the generated documentation and delivery records.
+
+15a8a2d99659269bf64bc292df04a464e4177217 records the test run at
+d3d7941893 in docs/evidence/simd-flag-stage2.json and its companion log.
+On native NEON and WASM SIMD128, each run passed 40104 spatial checks,
+1200 grid cases and 1200 navigation mask cases. The WASM scalar build
+passed 26736 spatial checks, 600 grid cases and 800 mask cases.
+Four isolated headers compiled and all 386 runtime flags validated.
+Feature readiness and strict audit passed. The separate ARM64 View
+assertion in the earlier CI run remains under investigation. Recheck
+the current hosted jobs and combined Mac quick before squash.
