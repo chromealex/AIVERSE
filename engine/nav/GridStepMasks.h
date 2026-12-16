@@ -201,8 +201,8 @@ template <class O>
 inline typename O::V stepLanes(bool levelRule, typename O::V la, typename O::V ra, typename O::V pb, typename O::V lb, typename O::V rb) {
     if (!levelRule) return pb;
     const auto one = O::splat(1);
-    const auto near = O::bor(O::band(O::eq(O::sub(la, lb), one), O::gt(la, lb)), O::band(O::eq(O::sub(lb, la), one), O::gt(lb, la)));
-    return O::band(pb, O::bor(O::eq(la, lb), O::band(near, O::bor(ra, rb))));
+    const auto adjacentLevels = O::bor(O::band(O::eq(O::sub(la, lb), one), O::gt(la, lb)), O::band(O::eq(O::sub(lb, la), one), O::gt(lb, la)));
+    return O::band(pb, O::bor(O::eq(la, lb), O::band(adjacentLevels, O::bor(ra, rb))));
 }
 constexpr int kSphereBlock = 64;
 // Cells [c0, c0 + kSphereBlock): gather, then 16 lanes at a time.
