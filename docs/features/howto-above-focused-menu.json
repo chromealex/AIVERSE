@@ -68,16 +68,16 @@
     },
     "performance": {
       "status": "pass",
-      "note": "The complete Release viewport suite took 2.57 s on Mac. The change is a static stacking order declaration with no extra document, script, per-frame allocation or GPU pass. The suite timing is not a frame-time estimate.",
+      "note": "The rebuilt Release viewport suite took 1.19 s on Mac. The change is a static stacking order declaration with no extra document, script, per-frame allocation or GPU pass. The suite timing is not a frame-time estimate.",
       "evidence": [
-        "docs/evidence/howto-menu-mac-625.json"
+        "docs/evidence/howto-menu-sync-625.json"
       ]
     },
     "platforms": {
       "status": "pass",
       "note": "Mac Release and the original Windows result. This is a document hit test with the shipped RML and theme. No new Android, iOS or Web device test.",
       "evidence": [
-        "docs/evidence/howto-menu-mac-625.json"
+        "docs/evidence/howto-menu-sync-625.json"
       ]
     },
     "dependencies": {
@@ -101,7 +101,7 @@
       "status": "pass",
       "note": "The Release viewport suite passed on Mac. It checks the closed document lets the pointer through and the open document wins the hit test above a focused menu. The initial handoff records the before and after results on Windows.",
       "evidence": [
-        "docs/evidence/howto-menu-mac-625.json"
+        "docs/evidence/howto-menu-sync-625.json"
       ]
     },
     "handoff": {
@@ -134,6 +134,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/howto-menu-mac-625.json"
+    "docs/evidence/howto-menu-sync-625.json"
   ]
 }
