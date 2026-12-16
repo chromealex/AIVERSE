@@ -11,6 +11,8 @@
     "docs/evidence/liqua-mesh-f19-mac.log.txt",
     "docs/evidence/liqua-mesh-f20-constexpr.json",
     "docs/evidence/liqua-mesh-f20-constexpr.log.txt",
+    "docs/evidence/liqua-mesh-f21-portability.json",
+    "docs/evidence/liqua-mesh-f21-portability.log.txt",
     "docs/features/liqua-mesh-surface.json",
     "docs/liqua.md",
     "engine/compute/ComputeTwinCatalog.h",
@@ -89,7 +91,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "MinGW cross-compile passed. Native MSVC CI rerun and device acceptance pending.",
+      "note": "F20 still failed MSVC at caseRow<0>. F21 MinGW cross-compile passed. Native MSVC CI rerun and device acceptance pending.",
       "evidence": []
     },
     "dependencies": {
@@ -115,15 +117,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "F20 verifies all 256 original rows on Clang at 10000 constexpr steps and MinGW. CPU geometry passed in both numeric modes. F19 Metal evidence is historical. MSVC rerun pending.",
+      "note": "F21 checked all 2816 words against F19 and one shared table across CPU and GPU fixture translation units. CPU geometry passed in both numeric modes. MinGW cross-compile passed. Native MSVC CI pending.",
       "evidence": [
-        "docs/evidence/liqua-mesh-f20-constexpr.json",
+        "docs/evidence/liqua-mesh-f21-portability.json",
         "tests/fluid/liqua_mesh_test.cpp"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "F20 still failed MSVC at caseRow<0>. F21 will initialize the shared table once on first use and check all words against F19.",
+      "note": "F21 replaces required constexpr generation with one shared local static and records the F19 topology checks.",
       "evidence": [
         "docs/agent-handoffs/liqua-mesh-surface.md"
       ]
@@ -150,6 +152,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/liqua-mesh-f20-constexpr.json"
+    "docs/evidence/liqua-mesh-f21-portability.json"
   ]
 }
