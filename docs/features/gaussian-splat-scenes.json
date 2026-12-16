@@ -159,18 +159,23 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Scans now offers map placement selection for static proxy output. Native dispatch, project scope, stale document refusal and emitted world-space asset verified. Visual window acceptance pending.",
+      "status": "pass",
+      "note": "Mac StudioSession passed the scan operations and project ownership checks. Native WebView showed a 480 pixel preview of the 40,000 point garden, bounds, 157 chunks and placement controls.",
       "evidence": [
         "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
-        "docs/evidence/gaussian-splat-scenes-g6d-light.json"
+        "docs/evidence/gaussian-splat-scenes-g6d-light.json",
+        "docs/evidence/combined-5-studio-scrub.json",
+        "docs/evidence/combined-5-studio-scans.png"
       ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "Scans exposes file and placement details. Dedicated entity Inspector workflow has not been verified.",
-      "evidence": []
+      "note": "Selecting the garden entity displayed its SplatScene path, offset, rotation, scale and lodBias in the generic Inspector. The fields are read-only. Dedicated editing remains open.",
+      "evidence": [
+        "docs/evidence/combined-5-studio-scrub.json",
+        "docs/evidence/combined-5-studio-inspect.png"
+      ]
     },
     "persistence": {
       "status": "pass",
@@ -267,7 +272,8 @@
         "docs/evidence/combined-5-studio-proof-1216.json",
         "docs/evidence/combined-5-splats-proof-dec16.json",
         "docs/evidence/combined-5-capture-dec16.json",
-        "docs/evidence/combined-5-f21-retest.json"
+        "docs/evidence/combined-5-f21-retest.json",
+        "docs/evidence/combined-5-studio-scrub.json"
       ]
     },
     "handoff": {
@@ -314,6 +320,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-f21-retest.json"
+    "docs/evidence/combined-5-studio-scrub.json"
   ]
 }

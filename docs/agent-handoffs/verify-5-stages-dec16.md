@@ -415,3 +415,41 @@ MOV. At duration 0.13333 s and 15.00004 fps the range stopped at
 MIMIC source branch and check against decoded frames after scrubbing,
 switching files and reopening the recorded captures. Also check the
 garden thumbnail and SplatScene fields on an isolated demo copy.
+
+## MIMIC and Scans in the native Studio window
+
+Integration revision 20f9d7b64ae5821ed4f3a9b904843fbd6be48638 takes the
+web-only changes from a8a15d26b1cee14ba5d36fae02a176c2597a8fe6 and its
+4d191cb1933ddcbe064416dc95d58864ff9e35e4 record. The original branch
+merged main at d0d503d8b2 before work. The integration keeps its tested
+C++ baseline. No runtime or workflow files changed since ec9974923c.
+
+Updated apps/studio-web/src/panels/SequencerTimeline.tsx,
+VideoMocapPanel.tsx and videoMocapModel.ts, apps/studio-web/tests/videoMocap.test.mjs,
+docs/video-mocap.md and the video-mocap manifest. See
+docs/agent-handoffs/video-mocap-c12-scrub.md for the model tests.
+
+Evidence in docs/evidence/combined-5-studio-scrub.json and
+docs/evidence/combined-5-studio-{cut-end,scans,inspect}.png.
+The first setup hit a 90 s timeout under disk contention. The first
+bundle staging omitted the editor type catalog. Staging the existing
+editor and engine resources and retrying completed the build with
+a Vite chunk-size warning. TypeScript and all 536 Web tests passed.
+A fresh isolated copy used the existing StudioAcceptance host and the
+newly built web bundle. The MIMIC owner code matches that host's
+previous native check. The Studio shell was not rebuilt from scratch.
+
+To reproduce, use the isolated profile and reviewer plugin pattern of
+tests/studio_plugins/project_compatibility.py with a copy of
+demos/splat-scene. Generate two 15-frame MOVs with the REEL test writer
+(96 by 64 at 90 degrees, 128 by 80 at 0 degrees) and the test SimCC
+model from tests/animation/video_mocap_ops.py. Save three pictures
+per capture starting at 0.081 s with stride 2. In Video mocap visit
+samples 1, 2, 1, 3 and switch source. The reviewer compared each SVG
+image with mocap_frame at the stored videoTime. Last pose at 0.13 s
+selects 0.233333 s from the source. No camera or microphone used.
+The native Scans preview loaded the 40k garden. Selecting entity 0
+showed the generic read-only SplatScene properties. Path detection
+includes input values since the reference is inside a disabled field.
+Dedicated property editing, real model timing and device validation
+remain open. Repeat Mac quick and review the remote platform logs.
