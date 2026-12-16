@@ -135,3 +135,28 @@ and MCP_TEST_BIN as above. Verified the hosted SHA, steps and CTest log
 against GitHub. All four scenarios passed. The strict check for this
 manifest now reports only the 210 inherited registry diagnostics on
 cec3f65ba5. Next, check the synced CI and full Mac gate before squash.
+
+## Main 25a0faacfc
+
+The Mac quick run at b6664a1b88e2e6e30b997bb2602d5a3b0e1773ff
+(tree b5b1a6d47d2362a076886e40dc5fa712a8f49d2f) passed all three
+stages. CTest took 3045.41 s, with 981 passes, seven skips and no
+failures. The previously timed-out Metal caster test passed in 156.36 s.
+Main changed while this run was in progress.
+
+Sync ac7b74b64eb48673e5ec5e55d036a1a761b7cfa9 preserves the receipt
+for each main roadmap row, adds the Windows test entry and regenerates
+the feed. Site validation passed for 298 entries. At that revision the
+Windows workflow and fixture sources still matched job 153417098042.
+Commit 43ec37fab2ee14807704a8ec089e7e9fa3156f72 updates
+`docs/features/windows-ctest-fixtures.json` with
+`docs/evidence/windows-main-622.json` and its log.
+
+The first video run could not find a client beside a symlinked MCP
+binary. A separate copy of the Mac Debug server from b6664a1b88 next
+to the Release client from 4461d48082 ran both clips, speech and online
+MCP successfully. These binaries predate the latest main. This checks
+the fixtures independently of the combined Mac gate. No global DLL
+changes. Both strict feature readiness and audit against 25a0faacfc
+passed with zero errors. Verify CI and the combined Mac quick run before
+squash.
