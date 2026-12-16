@@ -124,10 +124,11 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Linux cloud only; Mac quick gate not run.",
+      "status": "pass",
+      "note": "Linux x64 GCC and Clang at 42516ebad4, with warnings treated as errors. No new device run. The tests exercise templates and packages, without opening Studio.",
       "evidence": [
-        "docs/agent-handoffs/studio-template-kits-initial.md"
+        "docs/agent-handoffs/studio-template-kits-initial.md",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "dependencies": {
@@ -150,10 +151,11 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Library app tests, CLI checks, catalog checks and studio_template_kits pass on Linux; Mac CTest not run.",
+      "status": "pass",
+      "note": "studio_template_kits, aiverse_app_tests, aiverse_app_meta_tests, genre_free_engine and skill_catalog passed with both compilers. The initial handoff records separate CLI and native consumer results.",
       "evidence": [
-        "docs/agent-handoffs/studio-template-kits-initial.md"
+        "docs/agent-handoffs/studio-template-kits-initial.md",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "handoff": {
@@ -186,5 +188,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/linux-web-regressions-619.json"
+  ]
 }

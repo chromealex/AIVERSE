@@ -76,10 +76,11 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Windows MSVC Debug and Linux CI results are recorded in the handoff; macOS not run (Mac quick gate asked of the project owner). No in-repo test report.",
+      "status": "pass",
+      "note": "Linux x64 GCC and Clang at 42516ebad4, with warnings treated as errors. No new device run. Android capture timing and the earlier frame offset are outside these checks.",
       "evidence": [
-        "docs/agent-handoffs/reel-capture-game-clock-initial.md"
+        "docs/agent-handoffs/reel-capture-game-clock-initial.md",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "dependencies": {
@@ -100,10 +101,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "New video_player check testCaptureGameClock: with audioClock off the picture position equals the sum of game time and is the same whether the mixer rendered no sound, a little or a lot. video_demo_frames is the end-to-end case. Results are recorded in the handoff; no in-repo test report.",
+      "status": "pass",
+      "note": "video_player, including testCaptureGameClock, and the end-to-end video_demo_frames passed with both compilers.",
       "evidence": [
-        "docs/agent-handoffs/reel-capture-game-clock-initial.md"
+        "docs/agent-handoffs/reel-capture-game-clock-initial.md",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "handoff": {
@@ -132,5 +134,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/linux-web-regressions-619.json"
+  ]
 }

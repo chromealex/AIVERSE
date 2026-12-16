@@ -73,10 +73,12 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "New test passes in fork CI on Linux; other platforms not run. See the handoff.",
+      "status": "pass",
+      "note": "Mac AppleClang with a named test filter. Linux GCC and Clang also passed the full aiverse_tests suite.",
       "evidence": [
-        "docs/agent-handoffs/field-view-colors-bounds-initial.md"
+        "docs/agent-handoffs/field-view-colors-bounds-initial.md",
+        "docs/evidence/view-regressions-619.json",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "dependencies": {
@@ -97,10 +99,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "New test field_view_unusable_colors_keep_preset in tests/tests_view.cpp: fails in fork CI before the fix, passes after; see the handoff. No test report file is recorded.",
+      "status": "pass",
+      "note": "field_view_unusable_colors_keep_preset passed both checks on Mac. See the initial handoff for the failure before the correction.",
       "evidence": [
-        "docs/agent-handoffs/field-view-colors-bounds-initial.md"
+        "docs/agent-handoffs/field-view-colors-bounds-initial.md",
+        "docs/evidence/view-regressions-619.json",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "handoff": {
@@ -129,5 +133,8 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/view-regressions-619.json",
+    "docs/evidence/linux-web-regressions-619.json"
+  ]
 }

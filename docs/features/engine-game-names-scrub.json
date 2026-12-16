@@ -157,10 +157,11 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Linux build of aiverse_game and aiverse_game_view only; Mac quick gate not run.",
+      "status": "pass",
+      "note": "Linux x64 GCC and Clang at 42516ebad4, with warnings treated as errors. No new device run.",
       "evidence": [
-        "docs/agent-handoffs/engine-game-names-scrub-initial.md"
+        "docs/agent-handoffs/engine-game-names-scrub-initial.md",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "dependencies": {
@@ -181,10 +182,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "genre_free_engine passes; engine game targets compile; CTest not run.",
+      "status": "pass",
+      "note": "Both compilers built libaiverse_game.a and libaiverse_game_view.a. genre_free_engine and aiverse_tests passed.",
       "evidence": [
-        "docs/agent-handoffs/engine-game-names-scrub-initial.md"
+        "docs/agent-handoffs/engine-game-names-scrub-initial.md",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "handoff": {
@@ -213,5 +215,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/linux-web-regressions-619.json"
+  ]
 }

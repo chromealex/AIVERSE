@@ -80,9 +80,11 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Linux CI x64 clang and x64 gcc (full build, -Werror): builds, aiverse_tests and nine ECS tests pass; Windows, macOS, iOS, Android and web not run; Mac quick gate not run.",
-      "evidence": []
+      "status": "pass",
+      "note": "Linux x64 GCC and Clang at 42516ebad4, with warnings treated as errors. No new device run.",
+      "evidence": [
+        "docs/evidence/linux-web-regressions-619.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -102,10 +104,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "The build is the test (clang -Werror). aiverse_tests and the ECS guarded, wave, replay and parallel tests pass on the change in Linux CI with clang and gcc (10/10 each).",
+      "status": "pass",
+      "note": "Both builds passed aiverse_tests and nine ECS targets, covering guarded failure, parallel and world, COW parallel, wave execution and replay, experiments, simulation bridge and system access.",
       "evidence": [
-        "docs/agent-handoffs/game-unused-gamestate-refs-initial.md"
+        "docs/agent-handoffs/game-unused-gamestate-refs-initial.md",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "handoff": {
@@ -134,5 +137,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/linux-web-regressions-619.json"
+  ]
 }

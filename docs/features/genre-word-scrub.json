@@ -352,10 +352,11 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Linux only; Mac quick gate not run.",
+      "status": "pass",
+      "note": "Linux x64 GCC and Clang at 42516ebad4, with warnings treated as errors. No new device run.",
       "evidence": [
-        "docs/agent-handoffs/genre-word-scrub-initial.md"
+        "docs/agent-handoffs/genre-word-scrub-initial.md",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "dependencies": {
@@ -376,10 +377,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Comment-only change; aiverse_game, aiverse_game_view, aiverse_fps, aiverse_tests and library_building_features rebuilt on Linux (see handoff). Mac quick gate not run.",
+      "status": "pass",
+      "note": "Both compilers built the game and game view libraries. genre_free_engine, library_building_features and aiverse_tests passed after the comment changes.",
       "evidence": [
-        "docs/agent-handoffs/genre-word-scrub-initial.md"
+        "docs/agent-handoffs/genre-word-scrub-initial.md",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "handoff": {
@@ -410,5 +412,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/linux-web-regressions-619.json"
+  ]
 }

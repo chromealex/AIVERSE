@@ -72,9 +72,11 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Clang Release builds are affected. CI web (Emscripten Release -Werror) build + Chromium smoke and linux-clang build of aiverse_client passed (fork runs 49395647779, 49395653009). macOS and iOS (also clang, likely the same warning in Release) not run; Mac quick gate not run.",
-      "evidence": []
+      "status": "pass",
+      "note": "Linux x64 Clang and Emscripten 6.0.13 with WebGL2 in Chromium. No iOS measurement.",
+      "evidence": [
+        "docs/evidence/linux-web-regressions-619.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -94,9 +96,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No automated test beyond the -Werror build itself. The CI web and linux-clang builds of aiverse_client passed (fork run 49395647779).",
-      "evidence": []
+      "status": "pass",
+      "note": "The Linux Clang client build and Web Release build passed with warnings treated as errors. Both headless Chromium smoke tests passed.",
+      "evidence": [
+        "docs/evidence/linux-web-regressions-619.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -125,5 +129,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/linux-web-regressions-619.json"
+  ]
 }
