@@ -79,3 +79,7 @@ including the reference and count checks. The CPU winner was plain in
 Vulkan, plain took 160.47 / 262.81 microseconds CPU / GPU and reuse took
 1655.52 / 249.90. No production dispatch is enabled. Both readiness and
 strict audit passed. Verify current CI and merged Mac gate before squash.
+
+### Integration with main 08bcf4323d, 2026-12-17
+
+At e73b49d6a9ac423d0f53edbb76fdb22f6c6f6511 rebuilt the Release benchmark targets in the existing Mac and Android build trees after the changes to CMakeLists.txt. Repeated the physical M3 Ultra Metal and Galaxy A05s Vulkan runs. All 1,008 selections matched the CPU oracle and count checks. 2f0eea739697675cacede5cb6dd6af47ed933103 records 48 median pairs in docs/evidence/strata-gpus-50-618.json and its companion log. Plain selection won CPU 16/16 and GPU 15/16. With 1,024 offscreen on Vulkan, plain took 158.33 / 260.83 microseconds CPU / GPU. Reuse took 1657.50 / 247.29. The savings of 13.54 microseconds on the GPU cost 1499.17 microseconds of additional CPU encoding. Keep diagnostic selection opt-in. Feature readiness and strict audit passed. Combined Mac quick and CI pending.
