@@ -30,3 +30,7 @@ manifest. No broad acceptance status was changed. Verify Linux ARM64 GCC
 and the combined Mac gate and complete the owner checks before squash.
 
 Merged d43151bdffd221e29178d9a7059c2a99e1f1d7a2 at 486c2f4bab5046732c8861e26bcdfb2f52b3aed5. Evidence commit de1e98561799fb0b23b82a96a7a6d11e3a5baecf records docs/evidence/frustum-arm64-50.json. Repeated the same AppleClang matrix on both contraction settings. Each passed the unchanged View test, 2025 integer and 51005 plane cases and 40104 NEON comparisons. Layer and site checks passed. Partial audit passed. The same 37 strict diagnostics remain. Linux ARM64 GCC and the full Mac run are pending.
+
+### Integration with main 08bcf4323d, 2026-12-16
+
+Reconciled the generated feed with 08bcf4323df35bcc79960bf6eb946b77d1edd8e0 at 6cc92f71b4d7866fe2696120a6221ce0e782bb38. The original tests are unchanged. Repeated the six AppleClang runs from docs/evidence/frustum-arm64-50b.json in 3850d2b4e1019278ddbeee1312fcebbf46b3c4d5, all passed. Layers and site passed. Partial audit passed. Feature readiness reports 18 errors and strict audit reports 37 for the full SPATIUM scope. Keep this branch in draft pending the owner checks, Linux ARM64 CI and the combined Mac gate.
