@@ -15,93 +15,123 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The constructor waits for the worker to enter its first wait before returning.",
+      "evidence": [
+        "apps/client/ClientPulseRecovery.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Setup handshake only. No disk wait in the frame path. Diagnostic snapshots remain client-owned.",
+      "evidence": [
+        "apps/client/ClientPulseRecovery.h",
+        "docs/agent-handoffs/pulse-first-checkpoint-initial.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "ClientPulse enableRecovery and the recovery writer keep their call signatures and file format.",
+      "evidence": [
+        "apps/client/ClientPulseRecovery.h",
+        "tests/pulse/recovery.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "An internal synchronization fix. The existing PULSE recovery recipe remains valid.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No changes to capture analysis or tools.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No changes to diagnostics UI.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No editable component.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Checkpoint format and crash recovery semantics are unchanged. The test reads the first complete frame.",
+      "evidence": [
+        "tests/pulse/recovery.cpp"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph assets.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "One startup handshake. No new per-frame lock, allocation or I/O. Four workers completed 1,000 recovery processes in 4.39 s on a busy Mac. This measures the test harness, not frame rate.",
+      "evidence": [
+        "docs/evidence/pulse-first-checkpoint-stress.json",
+        "apps/client/ClientPulseRecovery.h"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native macOS AppleClang Release and ThreadSanitizer verified. WebAssembly excludes the writer. Linux, Windows and mobile reruns pending.",
+      "evidence": [
+        "docs/agent-handoffs/pulse-first-checkpoint-initial.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing PULSE recorder and C++ synchronization primitives only.",
+      "evidence": [
+        "apps/client/ClientPulseRecovery.h"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The fixture runs without a window or graphics device.",
+      "evidence": [
+        "tests/pulse/recovery.cpp",
+        "docs/evidence/pulse-first-checkpoint-stress.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The one-frame case shows setup, one offer, shutdown and checkpoint verification.",
+      "evidence": [
+        "tests/pulse/recovery.cpp"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "1,000 stress runs, ten ThreadSanitizer runs and the related client, recorder and 19 analysis tests passed on macOS.",
+      "evidence": [
+        "docs/evidence/pulse-first-checkpoint-stress.json",
+        "docs/agent-handoffs/pulse-first-checkpoint-initial.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Records reproduction, changes, test provenance and remaining platforms.",
+      "evidence": [
+        "docs/agent-handoffs/pulse-first-checkpoint-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The capture guide documents the existing recovery behavior. The handoff describes startup synchronization.",
+      "evidence": [
+        "docs/pulse.md",
+        "docs/agent-handoffs/pulse-first-checkpoint-initial.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Internal diagnostic writer with no visible interface change.",
       "evidence": []
     }
   },
@@ -111,5 +141,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/pulse-first-checkpoint-stress.json"
+  ]
 }

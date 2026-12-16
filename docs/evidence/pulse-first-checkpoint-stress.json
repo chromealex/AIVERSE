@@ -1,0 +1,11 @@
+{
+  "sha": "f52890b567871fc2c400f70bd8b4b74d26a896ff",
+  "argv": [
+    "python3",
+    "-c",
+    "import concurrent.futures,os,subprocess,time\nfrom pathlib import Path\np=Path(os.environ[\"PULSE_TEST_DIR\"])\ndef check(i):\n r=subprocess.run([p/\"test\"],cwd=p,capture_output=True,timeout=20)\n if r.returncode:raise RuntimeError(\"recovery failed on run \"+str(i))\n return 1\nt=time.monotonic()\nwith concurrent.futures.ThreadPoolExecutor(4) as e:\n print(\"passed\",sum(e.map(check,range(1000))),\"workers 4 elapsed seconds\",round(time.monotonic()-t,2))"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/pulse-first-checkpoint-stress.log.txt",
+  "sha256": "c70e15279b0e5658c3506ce558945a63285afe7770e4ec9b8efec4573bbfe182"
+}
