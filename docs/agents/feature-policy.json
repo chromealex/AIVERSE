@@ -1592,6 +1592,7 @@
       "roadmap": {"system": "studio", "id": "accept-modeling-library"},
       "api_paths": ["libraries/include/aiverselib/modeling/Modeling.h", "libraries/include/aiverselib/modeling/Inspector.h"]
     },
+    "agent-link-test-accept-race": {"requires": [], "roadmap": {"system": "build", "id": "agent-link-test-accept-race"}, "api_paths": []},
     "modeling-joints": {
       "requires": ["modeling-library"],
       "roadmap": {"system": "studio", "id": "accept-modeling-joints"},

@@ -7400,6 +7400,16 @@
       ],
       "roadmap": [
         {
+          "id": "agent-link-test-accept-race",
+          "status": "in-progress",
+          "date": "2026-12-16",
+          "target": "5.0.0",
+          "title": "Тест editor_agent_link больше не падает случайно на медленной машине",
+          "titleEn": "The editor_agent_link test no longer fails at random on a slow machine",
+          "text": "Тест editor_agent_link больше не падает случайно на медленной машине.",
+          "textEn": "The test waited until the server drops a client that sends too much, but the wait ended at once, because the server had not accepted that client yet. The test now waits for the connection first."
+        },
+        {
           "id": "content-pack-skip-wgslpack",
           "status": "done",
           "date": "2026-12-14",
