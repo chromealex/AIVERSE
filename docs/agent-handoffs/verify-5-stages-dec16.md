@@ -177,3 +177,12 @@ tests/video/video_clip_ops.py saw 29 and 30 frames instead of 44 or 45.
 A third run using the same operation reported 30 frames, zero dropped
 by the encoder and 28 missed slots. Investigate host frame delivery on
 Metal with the existing game clock and retain the original assertions.
+
+## Opt-in frame checks
+
+On f403adb774 the opt-in frame tests passed for material techniques,
+triplanar mapping and the PRISMA compositor. The LENS frame failed
+the same-camera primary and replay comparison with 31529 channel
+differences over tolerance. See docs/evidence/combined-5-metal-opt-in.json
+for the failed command. Check the first prepared fog surface before
+publication and repeat the original comparison unchanged.
