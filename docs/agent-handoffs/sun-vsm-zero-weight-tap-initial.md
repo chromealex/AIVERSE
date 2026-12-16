@@ -67,3 +67,7 @@ it. The roadmap row is `in-progress` again: the publishing check is open, so
 Checked: `tools/site/build.py check` and `tools/agents/check_feature.py`, 0
 errors. NOT RUN: builds and tests on the merged tree, left to CI.
 Next: CI and the Mac quick run on the merged tree, then squash.
+
+### Integration with main e281cf2f4e, 2026-12-17
+
+a38f62ad29880306e2e53d828bc93df776febb08 preserves the sampling fix and integrates e281cf2f4e3e3b281e896bc5e2e91577bd3e31bd. Recompiled sun_vsm_sampling and sun_vsm_depth_atlas on Mac and both passed. The second fixture uses a mock atlas. 9b3b6a7941b4676065453e7a24bd8947f42b3470 records docs/evidence/sun-vsm-mac-626-50.json. Site check passed 310 entries, partial audit passed. Strict audit reports 40 diagnostics including publication and outstanding virtual-sun-shadow-maps checks. Physical NVIDIA validation, CI and combined Mac quick remain pending.
