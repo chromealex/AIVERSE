@@ -123,17 +123,20 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "catalog_test.py passes with the intent block; aiversemcp end-to-end stdio calls of skill_intent, skill_search and skill_read succeed (see the handoff). No test report file is recorded.",
+      "status": "pass",
+      "note": "Catalog tests and four real MCP stdio checks passed on macOS using a previously built Debug server with the tested checkout as its engine root. The editor was disabled.",
       "evidence": [
-        "docs/agent-handoffs/agent-onboarding-discovery-initial.md"
+        "docs/agent-handoffs/agent-onboarding-discovery-initial.md",
+        "docs/evidence/catalog-wizard-210.json",
+        "docs/evidence/discovery-mcp-210.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Stage handoff written.",
       "evidence": [
-        "docs/agent-handoffs/agent-onboarding-discovery-initial.md"
+        "docs/agent-handoffs/agent-onboarding-discovery-initial.md",
+        "docs/agent-handoffs/verification-records-2026-12-16.md"
       ]
     },
     "documentation": {
@@ -164,5 +167,8 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/catalog-wizard-210.json",
+    "docs/evidence/discovery-mcp-210.json"
+  ]
 }

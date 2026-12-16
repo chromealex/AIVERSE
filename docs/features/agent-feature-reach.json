@@ -107,17 +107,19 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "tests/skills/catalog_test.py passed and WizardAgent.cpp passes g++ -fsyntax-only, see the handoff. No test report file is recorded; Mac quick gate pending.",
+      "status": "pass",
+      "note": "The catalog regression and catalog check passed on macOS. AppleClang accepted WizardAgent.cpp in C++20 syntax-only mode. No live Studio session.",
       "evidence": [
-        "docs/agent-handoffs/agent-feature-reach-initial.md"
+        "docs/agent-handoffs/agent-feature-reach-initial.md",
+        "docs/evidence/catalog-wizard-210.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Initial handoff written.",
       "evidence": [
-        "docs/agent-handoffs/agent-feature-reach-initial.md"
+        "docs/agent-handoffs/agent-feature-reach-initial.md",
+        "docs/agent-handoffs/verification-records-2026-12-16.md"
       ]
     },
     "documentation": {
@@ -141,5 +143,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/catalog-wizard-210.json"
+  ]
 }
