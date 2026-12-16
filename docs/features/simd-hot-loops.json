@@ -52,7 +52,9 @@
     "docs/evidence/simd-flag-stage2.json",
     "docs/evidence/simd-flag-stage2.log.txt",
     "docs/evidence/simd-flag-50.json",
-    "docs/evidence/simd-flag-50.log.txt"
+    "docs/evidence/simd-flag-50.log.txt",
+    "docs/evidence/simd-flag-50b.json",
+    "docs/evidence/simd-flag-50b.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -133,14 +135,15 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Parity PASS: x86-64 GCC and Clang (scalar/SSE2/AVX2), AArch64 GCC and Clang under qemu (NEON), WASM with and without -msimd128 under node; web client built with -msimd128 started in Chromium (cold 4.37 s, repeat 4.01 s, 0 errors). Native Mac/Android runs NOT RUN (requested after landing). On d3d7941893 the isolated header and runtime flag checks passed. Native Mac arm64 NEON and WASM SIMD128 and scalar parity passed for spatial queries, grid kernels and navigation step masks. Hosted CI and combined Mac quick are separate pending checks. On 2a9c281d65 the registry validated 387 flags, including the 5.0 LIQUA and MARKUP entries. All four standalone headers compiled and NEON, WASM SIMD128 and WASM scalar passed spatial, grid, navigation mask and neighbor parity.",
+      "note": "Parity PASS: x86-64 GCC and Clang (scalar/SSE2/AVX2), AArch64 GCC and Clang under qemu (NEON), WASM with and without -msimd128 under node; web client built with -msimd128 started in Chromium (cold 4.37 s, repeat 4.01 s, 0 errors). Native Mac/Android runs NOT RUN (requested after landing). On d3d7941893 the isolated header and runtime flag checks passed. Native Mac arm64 NEON and WASM SIMD128 and scalar parity passed for spatial queries, grid kernels and navigation step masks. Hosted CI and combined Mac quick are separate pending checks. On 2a9c281d65 the registry validated 387 flags, including the 5.0 LIQUA and MARKUP entries. All four standalone headers compiled and NEON, WASM SIMD128 and WASM scalar passed spatial, grid, navigation mask and neighbor parity. The full focused matrix passed again at 6e8c33b2b7 after the 5.0 documentation change.",
       "evidence": [
         "docs/evidence/simd-hot-loops-parity.json",
         "docs/agent-handoffs/simd-hot-loops.md",
         "docs/evidence/simd-direct-include-mac.json",
         "docs/evidence/simd-headers-mac-wasm.json",
         "docs/evidence/simd-flag-stage2.json",
-        "docs/evidence/simd-flag-50.json"
+        "docs/evidence/simd-flag-50.json",
+        "docs/evidence/simd-flag-50b.json"
       ]
     },
     "dependencies": {
@@ -167,14 +170,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "CTest SIMD/SPATIUM/NAV (78) and library tests; tools/simd/run_parity.sh over all reachable backends. On d3d7941893 the isolated header and runtime flag checks passed. Native Mac arm64 NEON and WASM SIMD128 and scalar parity passed for spatial queries, grid kernels and navigation step masks. Hosted CI and combined Mac quick are separate pending checks. On 2a9c281d65 the registry validated 387 flags, including the 5.0 LIQUA and MARKUP entries. All four standalone headers compiled and NEON, WASM SIMD128 and WASM scalar passed spatial, grid, navigation mask and neighbor parity.",
+      "note": "CTest SIMD/SPATIUM/NAV (78) and library tests; tools/simd/run_parity.sh over all reachable backends. On d3d7941893 the isolated header and runtime flag checks passed. Native Mac arm64 NEON and WASM SIMD128 and scalar parity passed for spatial queries, grid kernels and navigation step masks. Hosted CI and combined Mac quick are separate pending checks. On 2a9c281d65 the registry validated 387 flags, including the 5.0 LIQUA and MARKUP entries. All four standalone headers compiled and NEON, WASM SIMD128 and WASM scalar passed spatial, grid, navigation mask and neighbor parity. The full focused matrix passed again at 6e8c33b2b7 after the 5.0 documentation change.",
       "evidence": [
         "docs/evidence/simd-hot-loops-ctest.json",
         "docs/evidence/simd-hot-loops-parity.json",
         "docs/evidence/simd-direct-include-mac.json",
         "docs/evidence/simd-headers-mac-wasm.json",
         "docs/evidence/simd-flag-stage2.json",
-        "docs/evidence/simd-flag-50.json"
+        "docs/evidence/simd-flag-50.json",
+        "docs/evidence/simd-flag-50b.json"
       ]
     },
     "handoff": {
@@ -207,6 +211,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/simd-flag-50.json"
+    "docs/evidence/simd-flag-50b.json"
   ]
 }
