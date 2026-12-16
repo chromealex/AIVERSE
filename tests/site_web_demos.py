@@ -1,6 +1,7 @@
 """Verify first deployment and reuse of published binary and mixed-newline assets."""
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 import subprocess
@@ -22,6 +23,13 @@ class LiveFeed(unittest.TestCase):
         self.assertEqual(json.loads(text), systems)
         for row in systems[0]['roadmap']:
             self.assertIn(json.dumps(row, separators=(',', ':')), [line.rstrip(',') for line in text.split('\n')])
+
+
+class MobileSky(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("AIVERSE_SKY_WEB_DIR"), "requires a built mobile sky demo")
+    def test_webgl_pixels(self):
+        script = Path(__file__).resolve().parent / "render" / "physical_sky_web.cjs"
+        subprocess.run(["node", str(script)], check=True, timeout=180)
 
 
 class WebDemoPublication(unittest.TestCase):
