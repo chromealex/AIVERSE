@@ -64,3 +64,26 @@ All runs below used clean source at the commit above.
 
 Next, verify browser and native walk execution and check Mac quick on
 the actual integration tree. Keep unrelated records and gates unchanged.
+
+## Independent roadmap entries
+
+Commit `15cac459c8b34551b711f2cba979cc70cfa1b7c0` updates the mappings in
+`docs/agents/feature-policy.json`, the bilingual roadmap in
+`docs/devlog/systems.json` and the generated `docs/devlog/live/site.json`.
+The original XR overview still owns InputFlow XR. Fourteen separate
+entries follow the stages in `docs/agents/xr.md` from OpenXR input
+through the sample room. Each uses the overview's display system and
+5.0.0 target. The Mac render verification in
+`docs/agent-handoffs/mac-acceptance-dec05-round2.md` gets its own ongoing
+item under render. Its checks extend beyond the completed glass shading
+item. All fifteen new items are in progress. Existing statuses, API
+paths, dependencies and validation rules remain unchanged.
+
+Checked unique feature mappings and one corresponding roadmap entry per
+new ID. Regenerated the feed. Site check passed (293 entries), compute
+catalog passed (204 algorithms) and numeric mode check passed. The first
+strict audit found zero duplicate mappings and 198 pending roadmap records.
+The regenerated site data also made two reports stale. Reran their exact
+commands at the commit above. The new logs in `docs/evidence`
+(windows-commands-roadmap and pose-regress-roadmap) match the previous
+logs byte for byte. Continue with the remaining evidence before integration.

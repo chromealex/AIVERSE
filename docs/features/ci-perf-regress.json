@@ -120,7 +120,7 @@
       "note": "The fake renderbench regression passed on macOS. This exercises the baseline, image and timing checks without measuring a physical GPU.",
       "evidence": [
         "docs/agent-handoffs/ci-perf-regress-stage1-2026-12-12.md",
-        "docs/evidence/pose-regress-210.json"
+        "docs/evidence/pose-regress-roadmap.json"
       ]
     },
     "handoff": {
@@ -154,6 +154,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/pose-regress-210.json"
+    "docs/evidence/pose-regress-roadmap.json"
   ]
 }

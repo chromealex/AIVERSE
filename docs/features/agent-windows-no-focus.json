@@ -136,7 +136,7 @@
       "evidence": [
         "tests/tests_editor.cpp",
         "docs/agent-handoffs/agent-windows-no-focus-2026-12-12.md",
-        "docs/evidence/window-presence-and-export.json"
+        "docs/evidence/windows-commands-roadmap.json"
       ]
     },
     "handoff": {
@@ -171,6 +171,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/window-presence-and-export.json"
+    "docs/evidence/windows-commands-roadmap.json"
   ]
 }
