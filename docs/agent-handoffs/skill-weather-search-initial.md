@@ -54,3 +54,17 @@ manifests. All 210 were present on the base, with zero additions or removals.
 (inputflow/xr-ar and render/rt-shading-complete). The new manifest passed individual
 validation including provenance. The audit with `--allow-partial` passed. Strict
 repository readiness remains blocked. No unrelated policy entries were changed.
+
+### Main sync, 2026-12-16
+
+Commit 22352964dee7677dd046891eb8bd3d29b4a7e0c1 brings main cec3f65ba5 into
+d2a437ef3b2fcee5c48eb581859f7e9376c7b6a3. Verified that docs/agents/feature-policy.json
+and docs/devlog/systems.json preserve the PR records and add the PhysicalSky
+entry unchanged. Regenerated docs/devlog/live with python3 tools/site/build.py
+feed. The site check passed 294 entries with no errors. The partial compliance
+audit against origin/main passed. No runtime edits were made to resolve conflicts.
+
+The earlier Mac quick gate passed 981 tests with 7 skips and no failures at 86d4b4ed14. The new main includes a renderer change and needs a fresh gate. The earlier skill corpus and MCP results remain scoped to d2a437ef3b.
+
+Before integration, verify strict readiness, CI and the Mac quick gate against
+the current merged tree.
