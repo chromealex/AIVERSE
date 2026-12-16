@@ -128,7 +128,9 @@
       "evidence": [
         "docs/agent-handoffs/agent-onboarding-discovery-initial.md",
         "docs/evidence/catalog-wizard-210.json",
-        "docs/evidence/discovery-mcp-210.json"
+        "docs/evidence/discovery-mcp-210.json",
+        "docs/evidence/simd-wizard-619.json",
+        "docs/evidence/simd-discovery-619.json"
       ]
     },
     "handoff": {
@@ -168,7 +170,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/catalog-wizard-210.json",
-    "docs/evidence/discovery-mcp-210.json"
+    "docs/evidence/simd-wizard-619.json",
+    "docs/evidence/simd-discovery-619.json"
   ]
 }

@@ -136,7 +136,8 @@
       "evidence": [
         "tests/tests_editor.cpp",
         "docs/agent-handoffs/agent-windows-no-focus-2026-12-12.md",
-        "docs/evidence/window-main-619.json"
+        "docs/evidence/window-main-619.json",
+        "docs/evidence/simd-windows-619.json"
       ]
     },
     "handoff": {
@@ -171,6 +172,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/window-main-619.json"
+    "docs/evidence/simd-windows-619.json"
   ]
 }

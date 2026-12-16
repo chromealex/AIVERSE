@@ -105,7 +105,8 @@
       "note": "The repository baseline and neutral fixture passed. The two deliberately invalid inputs were rejected.",
       "evidence": [
         "docs/agent-handoffs/genre-free-engine-guard-initial.md",
-        "docs/evidence/layers-main-619.json"
+        "docs/evidence/layers-main-619.json",
+        "docs/evidence/simd-layers-619.json"
       ]
     },
     "handoff": {
@@ -136,6 +137,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/layers-main-619.json"
+    "docs/evidence/simd-layers-619.json"
   ]
 }

@@ -111,7 +111,8 @@
       "note": "The catalog regression and catalog check passed on macOS. AppleClang accepted WizardAgent.cpp in C++20 syntax-only mode. No live Studio session.",
       "evidence": [
         "docs/agent-handoffs/agent-feature-reach-initial.md",
-        "docs/evidence/catalog-wizard-210.json"
+        "docs/evidence/catalog-wizard-210.json",
+        "docs/evidence/simd-wizard-619.json"
       ]
     },
     "handoff": {
@@ -144,6 +145,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/catalog-wizard-210.json"
+    "docs/evidence/simd-wizard-619.json"
   ]
 }

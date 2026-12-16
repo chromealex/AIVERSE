@@ -135,11 +135,12 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The six catalog sections passed locally. Linux x64 Clang and GCC passed both skill_catalog and the full aiverse_tests target including tests_editor.cpp at matching sources. No interactive editor session.",
+      "note": "On 3a0a5878ab all six catalog sections passed, 340 skills and 26 intents validated, and WizardAgent.cpp passed AppleClang syntax checking. The earlier Linux results remain historical. No interactive editor run.",
       "evidence": [
         "docs/agent-handoffs/skill-search-gameplay-initial.md",
         "docs/agent-handoffs/skill-search-gameplay-stage2.md",
-        "docs/evidence/host-and-ci-619.json"
+        "docs/evidence/host-and-ci-619.json",
+        "docs/evidence/simd-wizard-619.json"
       ]
     },
     "handoff": {
@@ -174,6 +175,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/host-and-ci-619.json"
+    "docs/evidence/simd-wizard-619.json"
   ]
 }
