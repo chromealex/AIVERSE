@@ -160,3 +160,21 @@ the fixtures independently of the combined Mac gate. No global DLL
 changes. Both strict feature readiness and audit against 25a0faacfc
 passed with zero errors. Verify CI and the combined Mac quick run before
 squash.
+
+## HTTP 415 delivery on Windows, 2026-12-16
+
+At a3dfff6ca441a6f23a928d23e12d945584012a6a the
+[MSVC run](https://github.com/chromealex/AIVERSE/actions/runs/49839846248/job/153570449131)
+passed speech_mcp (0.79 s), online_mcp (0.79 s) and video_clip_ops
+(262.14 s). online_backend failed at the text/plain POST with WinError
+10053 reading the response status. Check bounded consumption of the
+rejected request body in tools/online/server.py with a deterministic
+regression and keep the original live 415 assertion. Do not retry the POST.
+
+The first Mac quick run hit a host stall and timed out in skill_library_isolation
+(4454.18 s). The second passed that test in 358.61 s and the main unit
+suite in 1963.86 s. It timed out in nav_sparse_hierarchy at 240.13 s
+and animation_video_mocap_ops received one frame instead of three.
+Both runs were stopped after failure. The Android emulator job recorded
+APP_CMD_DESTROY before initialization and a zero return code, with an
+empty crash log. Recheck all three platforms on the updated revision.

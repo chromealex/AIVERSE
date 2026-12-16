@@ -7466,8 +7466,8 @@
           "target": "5.0.0",
           "title": "Тесты речи, сетевой игры и видеозаписи на Windows",
           "titleEn": "Speech, online and clip tests on Windows",
-          "text": "Тесты читают и пишут JSON в UTF-8 и закрывают базы SQLite до очистки временных папок. Проверка записи двух роликов учитывает время запуска клиента.",
-          "textEn": "Tests read and write UTF-8 JSON and close SQLite connections before deleting temporary folders. The two-clip test accounts for client startup time."
+          "text": "Тесты читают и пишут JSON в UTF-8 и закрывают базы SQLite до очистки временных папок. Проверка записи двух роликов учитывает время запуска клиента. Проверяем доставку ответа HTTP 415 в Windows.",
+          "textEn": "Tests read and write UTF-8 JSON and close SQLite connections before deleting temporary folders. The two-clip test accounts for client startup time. Windows coverage includes delivery of HTTP 415 responses."
         },
         {
           "id": "ci-main-stable",
