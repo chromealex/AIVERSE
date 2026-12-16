@@ -1185,6 +1185,10 @@
    "area": "engine/render",
    "summary": ""
   },
+  "AIVERSE_SIMD": {
+   "area": "engine/core",
+   "summary": "caps the SIMD backend: auto|scalar|sse2|avx2|neon|wasm128 (default auto)"
+  },
   "AIVERSE_SIM_SPEED": {
    "area": "apps/client",
    "summary": ""
