@@ -59,3 +59,22 @@ reported 294 entries with no errors. GENESIS strict readiness still
 reports 208 roadmap entries with unfinished checks and two duplicate
 links in the shared registry. Repeat full Mac and platform tests on the
 combined A05s branch. Keep unverified capabilities open.
+
+## A05s combined candidate
+
+Tested a161f048004c58eaf3fca736879996d721f20a4e. See
+docs/evidence/combined-5-browser-verified.json and its paired log.
+WebGPU tools, render fixtures, compute kernels, fluid and audio sources
+match 0eabb63f67. The catalog now also lists the per-view STRATA control.
+Reused the browser fixture build and rebuilt its WGSL pack from the
+existing modules. It matched the 195-program reference byte for byte.
+
+Chrome on Apple Metal passed 21/21 groups with no skips or missing shaders.
+LIQUA flood matched 385 masks in each mode. D3Q19, FLIP and APIC matched
+exactly in deterministic mode. Maximum float error was 6.51e-7 or less
+for those three solvers. Mesh topology matched, with maximum coordinate
+error 3.10e-6 or less. Five pack cases and 29 A05s tool tests passed.
+Six translation units including the new triangle policy passed syntax
+checks on both Android arm64 and MinGW. These compile checks do not
+measure Windows or Android GPU rendering. Next check platform CI and the
+native Mac suite before integration. No pack published.
