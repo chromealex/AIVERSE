@@ -99,10 +99,11 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Compiled the native walk translation unit and ran the three standalone tests on Mac. Previous Chromium capture recorded in the initial handoff. Native end-to-end execution and a fresh web run remain pending.",
+      "status": "pass",
+      "note": "All four native Mac poses matched in job 153186761220 at matching renderbench sources. Chrome WebGL2 on Mac passed first and repeat startup. All four 120-frame captures matched byte for byte. Two views differed at 30 frames. See the handoff for both runs.",
       "evidence": [
-        "docs/agent-handoffs/walk-regression-poses-initial.md"
+        "docs/agent-handoffs/verification-records-2026-12-16.md",
+        "docs/evidence/walk-hosts-619.json"
       ]
     },
     "dependencies": {
@@ -129,7 +130,9 @@
       "note": "Standalone walk_start and geometry_inputs passed. The recipe checker handled 10 valid recipes and found 16 errors in the negative fixture.",
       "evidence": [
         "docs/agent-handoffs/walk-regression-poses-initial.md",
-        "docs/evidence/walk-poses-verification.json"
+        "docs/evidence/walk-poses-verification.json",
+        "docs/evidence/walk-hosts-619.json",
+        "docs/agent-handoffs/verification-records-2026-12-16.md"
       ]
     },
     "handoff": {
@@ -165,6 +168,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/walk-poses-verification.json"
+    "docs/evidence/walk-poses-verification.json",
+    "docs/evidence/walk-hosts-619.json"
   ]
 }
