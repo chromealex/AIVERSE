@@ -110,7 +110,8 @@
       "note": "Catalog regression passed on the implementation commit. Both selected CTests passed on macOS.",
       "evidence": [
         "docs/evidence/weather-search-main-617.json",
-        "docs/agent-handoffs/skill-weather-search-initial.md"
+        "docs/agent-handoffs/skill-weather-search-initial.md",
+        "docs/evidence/weather-simd-617.json"
       ]
     },
     "handoff": {
@@ -143,6 +144,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/weather-search-main-617.json"
+    "docs/evidence/weather-simd-617.json"
   ]
 }
