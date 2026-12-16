@@ -75,11 +75,12 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Windows MSVC at cd56e42530 with the same workflow and fixtures passed the four regressions including Mesa clip recording. Repeated Mac Debug live clip and replay and both MCP checks passed on the synced checkout. A subsequent Windows job at a3dfff6ca4 lost the HTTP 415 reply. Verification of the fix is pending.",
+      "status": "pass",
+      "note": "Windows MSVC job 153693349171 at a533df0d9e completed successfully. Zero failed out of 986, including explicit passes for online_backend, online_mcp, speech_mcp and video_clip_ops. The earlier a3dfff6ca4 disconnect is documented in the handoff. The HTTP handler and rejected_body_checks are identical on 3514dc5aab. With the updated 5.0 database fixtures, Mac passed POST and PUT boundaries plus 100 loopback HTTP 415 responses without retries. Full CI on the synced tree and combined Mac quick are pending.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md",
-        "docs/evidence/windows-main-622.json"
+        "docs/evidence/windows-main-622.json",
+        "docs/evidence/windows-415-50.json"
       ]
     },
     "dependencies": {
@@ -100,8 +101,8 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Windows MSVC failed on a3dfff6ca4. Checking the fix on Windows and running the Mac quick suite are still pending. At bb76da5d19 the direct body checks, 100 live 415 responses, speech_mcp, online_backend and online_mcp passed on Mac. See the handoff for the earlier Windows runs. With the 5.0 database fixtures at 3514dc5aab the Mac POST and PUT boundary cases and 100 loopback HTTP 415 responses passed without retries. The combined Windows and Mac runs are pending.",
+      "status": "pass",
+      "note": "Windows MSVC job 153693349171 at a533df0d9e completed successfully. Zero failed out of 986, including explicit passes for online_backend, online_mcp, speech_mcp and video_clip_ops. The earlier a3dfff6ca4 disconnect is documented in the handoff. The HTTP handler and rejected_body_checks are identical on 3514dc5aab. With the updated 5.0 database fixtures, Mac passed POST and PUT boundaries plus 100 loopback HTTP 415 responses without retries. Full CI on the synced tree and combined Mac quick are pending.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md",
         "docs/evidence/windows-main-622.json",
