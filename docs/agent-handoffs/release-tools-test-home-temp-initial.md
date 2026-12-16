@@ -24,3 +24,17 @@ Linux, macOS, the Mac quick gate.
 ## Next step
 
 Review; squash into main.
+
+### Main sync, 2026-12-16
+
+Commit 8137e11c0c9615c3a5f11e2fe25c4220cc91a1a9 brings main cec3f65ba5 into
+2f075de97b8ca6968a67c312b16d5821943fc301. Verified that docs/agents/feature-policy.json
+and docs/devlog/systems.json preserve the PR records and add the PhysicalSky
+entry unchanged. Regenerated docs/devlog/live with python3 tools/site/build.py
+feed. The site check passed 294 entries with no errors. The partial compliance
+audit against origin/main passed. No runtime edits were made to resolve conflicts.
+
+The earlier test with both temporary-directory placements applies to 2f075de97b. The larger Linux x64 GCC job failed the PULSE first-checkpoint test, tracked separately in #620. No release utility source change in this sync.
+
+Before integration, verify strict readiness, CI and the Mac quick gate against
+the current merged tree.
