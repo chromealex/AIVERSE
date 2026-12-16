@@ -13,7 +13,8 @@ static void check(bool valid, const char* message) {
 
 static void testCases() {
     for (uint32_t code = 0; code < 256; ++code) {
-        const auto& row = mesh_detail::cases[code];
+        const auto& row = liquaMeshCases()[code];
+        check(row == mesh_detail::triangulate(code),"table row does not match cube mask");
         check(row[0] <= 10,"triangle budget");
         uint32_t covered = 0;
         for (uint32_t j = 1; j <= row[0]; ++j) {
