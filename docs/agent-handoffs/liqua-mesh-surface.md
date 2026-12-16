@@ -38,3 +38,14 @@ full Mac suite, CI or publication in this stage. Existing splats stay
 the default. Next bin particles for large grids, integrate the device
 buffers with scene submission and the water material, then verify colour,
 depth, refraction, shadow and reflection passes on real devices.
+
+## F20 · plan · Windows constexpr portability
+
+Branch `claude/project-thread-tf8bqe` at
+`8dc8e212b1404abc71fd94ae588134fe17670570` includes main `3835d6acd6`.
+MSVC C2131 in `engine/fluid/LiquaMesh.h` on run 49693348833,
+job 153072640209, commit `a161f04800`. Evaluate each of the 256 cases
+independently, preserve the CPU and GPU table and check all rows against
+the original output with a low Clang constexpr step budget and MinGW.
+Internal portability correction only. Roadmap `liqua-mesh-surface`
+remains in progress. No shader, compiler flag or public API changes.

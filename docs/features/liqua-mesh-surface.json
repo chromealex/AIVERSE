@@ -120,7 +120,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "F19 implementation, evidence and remaining work.",
+      "note": "F19 implementation and evidence. F20 checks Windows constexpr table generation while preserving the CPU and GPU topology.",
       "evidence": [
         "docs/agent-handoffs/liqua-mesh-surface.md"
       ]
