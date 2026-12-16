@@ -7,7 +7,7 @@
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
-    "docs/evidence/weather-search-sky-sync.json",
+    "docs/evidence/weather-search-main-617.json",
     "docs/evidence/skill-weather-search-443.log.txt",
     "docs/features/skill-weather-search.json",
     "tests/skills/catalog_test.py",
@@ -47,7 +47,7 @@
       "evidence": [
         "tests/skills/catalog_test.py",
         "skills/world/aiverse-physis/SKILL.md",
-        "docs/evidence/weather-search-sky-sync.json"
+        "docs/evidence/weather-search-main-617.json"
       ]
     },
     "mcp": {
@@ -109,7 +109,7 @@
       "status": "pass",
       "note": "Catalog regression passed on the implementation commit. Both selected CTests passed on macOS.",
       "evidence": [
-        "docs/evidence/weather-search-sky-sync.json",
+        "docs/evidence/weather-search-main-617.json",
         "docs/agent-handoffs/skill-weather-search-initial.md"
       ]
     },
@@ -143,6 +143,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/weather-search-sky-sync.json"
+    "docs/evidence/weather-search-main-617.json"
   ]
 }
