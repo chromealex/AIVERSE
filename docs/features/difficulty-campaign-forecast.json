@@ -204,6 +204,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/detail-curve-server.json"
+    "docs/evidence/tuning-compute-quick-mac.json"
   ]
 }

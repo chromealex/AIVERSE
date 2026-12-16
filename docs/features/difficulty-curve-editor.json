@@ -209,6 +209,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/tuning-compute-merged-mac.json"
+    "docs/evidence/tuning-compute-quick-mac.json"
   ]
 }
