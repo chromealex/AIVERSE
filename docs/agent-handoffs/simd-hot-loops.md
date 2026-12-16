@@ -149,3 +149,9 @@ Four isolated headers compiled and all 386 runtime flags validated.
 Feature readiness and strict audit passed. The separate ARM64 View
 assertion in the earlier CI run remains under investigation. Recheck
 the current hosted jobs and combined Mac quick before squash.
+
+### Integration with main d43151bdff, 2026-12-16
+
+Synchronized d43151bdffd221e29178d9a7059c2a99e1f1d7a2 at 2a9c281d65c9071b217d8415508d1e5b169db430. Preserved main's registry and added the four absent entries for SIMD, LIQUA and the two MARKUP fixtures in tools/flags/runtime_flags.json. Regenerated docs/runtime-flags.md. No net change to engine, apps, CMake or tests.
+
+9db05186408993885a3d0fc0ef32472afc18131e records docs/evidence/simd-flag-50.json and docs/features/simd-hot-loops.json. Verified 387 flags, all four independent headers, scalar override and NEON auto-selection. Native NEON and WASM SIMD128 each passed 40,104 spatial checks and 1,200 runs each for grid and navigation masks. WASM scalar passed 26,736 spatial checks, 600 grid runs and 800 mask runs. Neighbor parity passed on all three. Layers, skills, site check, feature readiness and strict audit passed. Combined Mac quick and CI remain pending.
