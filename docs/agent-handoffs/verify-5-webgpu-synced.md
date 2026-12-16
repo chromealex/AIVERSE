@@ -18,3 +18,19 @@ docs/agent-handoffs/verify-5-stages-dec16.md.
 
 Next combine with the Mac quick, Studio and scan results from the same
 source revision. Keep unfinished device and visual checks open.
+
+## Native fixtures on 150358f839981e31f92993066c1a74ee1ecc49fc
+
+docs/evidence/combined-5-season-reel.json captures the run. Verified that
+0eabb63f67, 150358f839 and the Mac build at 904183760b differ only under
+docs. Ran the corresponding executables after their targets were built.
+PHYSIS integration passed. At low, medium and high quality on Metal the
+snow test changed 28800 land pixels and no lake pixels, ice changed
+28800 lake pixels and no land pixels. The thaw output was byte-identical
+to bare terrain on every tier. The paths are in the terrain-season-cover
+manifest. A web demo, Studio tools and performance checks remain open.
+
+REEL tests/video/video_clip_test.cpp --require-mp4 passed with 60 pictures,
+mixer click at 1.000 s, and a 74-picture rolling replay with flash and click
+at 0.000 s. The player and tests/pulse/recovery.cpp passed. All media was
+synthetic. No camera, microphone, publication, or Windows execution.
