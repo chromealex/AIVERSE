@@ -203,3 +203,5 @@ c14e9c89e99fdf514640496a9232ec9249c17d19 renames the local mask in engine/nav/Gr
 ### 5.0 stage 3 follow-up, 2026-12-17
 
 The stage 3 sphere grid header in e281cf2f4e3e3b281e896bc5e2e91577bd3e31bd repeats the near macro collision in stepLanes at lines 204 and 205. Confirmed with MinGW GCC 16.2.0, -include windows.h and the stage 3 test translation unit. Rename the sphere local as for the flat path and repeat all compiles and parity checks. Keep upstream stage 3 measurements as historical evidence.
+
+Sync a5a1429e211c75e7d6ca0f8b6a0b0169f1129786 retains the upstream sphere kernel, its tests and benchmark records.
