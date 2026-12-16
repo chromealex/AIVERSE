@@ -408,3 +408,21 @@ builds before promoting them.
 The final diff changes 54 manifests. Strict audit and check_feature.py
 --ready each reported zero errors for those 54. No release or roadmap
 status was modified. Current CI and merged Mac quick remain pending.
+
+### Integration with main 67f600ec70, 2026-12-16
+
+Sync 3a0a5878ab5d80de2adf988e52d29a23eb094138 preserves the new SIMD
+entry and all upstream roadmap decisions. On this tree all six catalog
+sections passed, 340 skills and 26 intents validated, and WizardAgent.cpp
+passed syntax checking. With a prebuilt Mac Debug MCP executable from
+ed9f4e53b0 and this checkout as engine root, the four discovery calls
+passed with the editor disabled. The standalone window and packaging
+checks passed 24 + 4 + 7 assertions. The layer and genre checks passed
+and the negative fixtures were rejected.
+
+e0568d0d11ce74790b70553d834e2e5e997eecb1 refreshes the five affected
+manifests in docs/features and their simd-{wizard,discovery,windows,layers}-619
+records in docs/evidence. All 54 manifests passed --ready, partial and
+strict compliance with zero errors. No platform or interactive Studio
+results were inferred. The combined Mac quick run and current CI remain
+to be checked before integration.
