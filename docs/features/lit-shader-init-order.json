@@ -65,14 +65,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Not measured: the same text is built once at start-up, as before.",
-      "evidence": []
+      "status": "pass",
+      "note": "Storage tests including process start and file writes took 248.551 ms before and 171.982 ms after in one Mac run. No speedup is inferred. The same 94,255 GLSL bytes and 74,086 MSL bytes are assembled once. No new per-frame allocation or GPU work.",
+      "evidence": [
+        "docs/evidence/lit-shader-mac-629.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Windows MSVC, MinGW, Linux gcc and clang: the shader tests pass. macOS, iOS and Android not run.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac AppleClang on the actual C++ sources. The initial handoff records MSVC, MinGW and Linux results. No physical Metal, Android or iOS draw was tested here.",
+      "evidence": [
+        "docs/evidence/lit-shader-mac-629.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -92,9 +96,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No recorded test report in the repository. sun_vsm_renderer_casters_vulkan on Windows: see the handoff.",
-      "evidence": []
+      "status": "pass",
+      "note": "The storage test dumped GLSL and MSL from the pre-change header at cec3f65ba5 and this branch. Both pairs matched byte for byte. sun_vsm_sampling and the depth atlas mock also passed.",
+      "evidence": [
+        "docs/evidence/lit-shader-mac-629.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -122,5 +128,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/lit-shader-mac-629.json"
+  ]
 }
