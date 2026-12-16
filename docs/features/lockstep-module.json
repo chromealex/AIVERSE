@@ -72,7 +72,10 @@
     "tests/net_tests.cpp",
     "tools/aiversebuild/main.cpp",
     "tools/mcp/audit_registry.py",
-    "tools/skills/catalog.py"
+    "tools/skills/catalog.py",
+    "docs/devlog/live/site.json",
+    "docs/agent-handoffs/network-pong-rtt.md",
+    "engine/net/NetClient.h"
   ],
   "traits": {
     "editable": true,
@@ -207,12 +210,13 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage handoffs L1, L2, L3 and final.",
+      "note": "Stage handoffs L1, L2, L3 and final. Follow-up for #631, network-pong-rtt.",
       "evidence": [
         "docs/agent-handoffs/lockstep-module-L1-2026-12-12.md",
         "docs/agent-handoffs/lockstep-module-L2-2026-12-12.md",
         "docs/agent-handoffs/lockstep-module-L3-2026-12-12.md",
-        "docs/agent-handoffs/lockstep-module-L4-L5-2026-12-12.md"
+        "docs/agent-handoffs/lockstep-module-L4-L5-2026-12-12.md",
+        "docs/agent-handoffs/network-pong-rtt.md"
       ]
     },
     "documentation": {
