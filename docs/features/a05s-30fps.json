@@ -67,10 +67,10 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Stage 5 is an offline host-side measurement tool using the existing Android PerfLog owner. No renderer or simulation policy change.",
+      "note": "Scalar host control reuses QualityGovernor and the existing GeometryScene selector. No new GPU algorithm.",
       "evidence": [
-        "tools/perf/a05s_fps30.py",
-        "engine/platform/android/PlatformAndroid.cpp"
+        "engine/render/StrataTriangleBudget.h",
+        "docs/a05s-fps30.md"
       ]
     },
     "native_api": {
@@ -110,14 +110,15 @@
     },
     "performance": {
       "status": "fail",
-      "note": "Governor sampling on results restored. Sphere default minima 17.3 GLES and 14.3 Vulkan, below 30. Explicit target and trace rows are comparisons only.",
+      "note": "Automatic sphere budgets verified on A05s. The full scene matrix remains open, including prior Vulkan skirmish misses. Explicit target and trace rows are comparisons only.",
       "evidence": [
         "docs/evidence/a05s-fps30-baseline.json",
         "docs/a05s-fps30.md",
         "docs/agent-handoffs/a05s-30fps-stage4.md",
         "docs/evidence/a05s-fps30-stage6-device.json",
         "docs/evidence/a05s-fps30-stage7-device.json",
-        "docs/evidence/a05s-fps30-stage8-device.json"
+        "docs/evidence/a05s-fps30-stage8-device.json",
+        "docs/evidence/a05s-fps30-stage9-device.json"
       ]
     },
     "platforms": {
@@ -126,7 +127,8 @@
       "evidence": [
         "docs/agent-handoffs/a05s-30fps-stage5.md",
         "docs/agent-handoffs/a05s-30fps-stage7.md",
-        "docs/agent-handoffs/a05s-30fps-stage8.md"
+        "docs/agent-handoffs/a05s-30fps-stage8.md",
+        "docs/agent-handoffs/a05s-30fps-stage9.md"
       ]
     },
     "dependencies": {
@@ -151,25 +153,26 @@
     },
     "tests": {
       "status": "pass",
-      "note": "26 tests passed, including the results screen transition and numeric replay. Full integrated Mac and CI gates remain separate.",
+      "note": "29 probe tests, 7 isolated QualityGovernor cases (263 checks) and 6 focused STRATA CTests passed. Full integrated Mac and CI gates remain separate.",
       "evidence": [
         "tests/perf/a05s_fps30_test.py",
-        "docs/evidence/a05s-fps30-stage8.json"
+        "docs/evidence/a05s-fps30-stage9.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 8 records results-screen sampling and the remaining automatic fps30 gap.",
+      "note": "Stage 9 records adaptive STRATA targets, extended runs, explicit limits and remaining frame-rate gaps.",
       "evidence": [
         "docs/agent-handoffs/a05s-30fps-stage5.md",
         "docs/agent-handoffs/a05s-30fps-stage6.md",
         "docs/agent-handoffs/a05s-30fps-stage7.md",
-        "docs/agent-handoffs/a05s-30fps-stage8.md"
+        "docs/agent-handoffs/a05s-30fps-stage8.md",
+        "docs/agent-handoffs/a05s-30fps-stage9.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "Stage 8 checks the results-screen governor in addition to the fresh hardware results.",
+      "note": "Stage 9 documents adaptive geometry targets and extended device measurements.",
       "evidence": [
         "docs/a05s-fps30.md"
       ]
@@ -187,6 +190,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/a05s-fps30-stage8.json"
+    "docs/evidence/a05s-fps30-stage9.json"
   ]
 }
