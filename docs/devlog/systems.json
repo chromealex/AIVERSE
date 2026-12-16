@@ -5338,6 +5338,16 @@
       },
       "roadmap": [
         {
+          "id": "ui-debugger-on-demand",
+          "status": "in-progress",
+          "date": "2026-12-16",
+          "target": "5.0.0",
+          "title": "Отладчик интерфейса больше не занимает время кадра, пока его не открыли",
+          "titleEn": "The UI debugger no longer costs frame time until it is opened",
+          "text": "Отладчик интерфейса больше не занимает время кадра, пока его не открыли.",
+          "textEn": "The RmlUi debugger was created at every start, and its hidden windows were updated every frame. After the update to RmlUi 6.3 this took about 1 ms of CPU time per frame on a weak Android tablet. The debugger is now created on the first F8."
+        },
+        {
           "id": "ui-touch-scroll",
           "status": "done",
           "date": "2026-12-13",
