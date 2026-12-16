@@ -9,3 +9,7 @@ Initial portable GameCore build failed because the test assumed a baked template
 Before main, measure high-population performance, run cross-platform and merged-tree gates, verify representative live forest visuals and complete release publishing. No public release or main integration in this stage.
 
 The first native Studio edit failed on the disabled-module fixture. See [Studio checks](../handoff/studio-html5/510-ecosystem-traits.md) for the next step.
+
+### Verification d40675508fbf2adeb9c56a5861c3c2e7748c4d5a
+
+Enabled world_processes in the test project in `apps/studio-native/tests/StudioSessionTests.cpp` and tested repeatable birth variation in `tests/terraweave_review_fixes_test.cpp`. Mac Studio built. All four CTests passed together (terraweave_review_fixes, world_processes_gamecore_native_test, planet_forest_mcp_stdio, studio_session). During evidence recording the GameCore template override hid a Studio fixture. Unsetting those variables before Studio restored the normal CTest environment. All four passed again, recorded in `docs/evidence/ecosystem-traits-d40675508f.json`. Next verify live visuals and performance before main.

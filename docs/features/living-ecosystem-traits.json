@@ -30,9 +30,13 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "Seeded founder traits, one-time site response, partial inheritance, drought stress and two generations tested.",
+      "evidence": [
+        "engine/world/TerraWeaveForestEcology.h",
+        "tests/terraweave_review_fixes_test.cpp",
+        "docs/evidence/ecosystem-traits-d40675508f.json"
+      ]
     },
     "architecture": {
       "status": "pass",
@@ -43,9 +47,12 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "The same bounded lifecycle is exercised by native and planetary tests.",
+      "evidence": [
+        "engine/world/TerraWeaveForestEcology.h",
+        "docs/evidence/ecosystem-traits-d40675508f.json"
+      ]
     },
     "skill": {
       "status": "pass",
@@ -62,19 +69,30 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native map edit, undo and redo with three traits. Verified the web form in WebKit.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "apps/studio-web/src/panels/PlanetForestPanel.tsx",
+        "docs/handoff/studio-html5/510-ecosystem-traits.md"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "The ECS snapshot and WebKit display retain the full unsigned parent key, generation, maturity and factors.",
+      "evidence": [
+        "apps/studio-native/StudioPlanetForestSnapshot.h",
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/handoff/studio-html5/510-ecosystem-traits.md"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "Legacy v1 byte size and load, v2 saved birth and replay, invalid factor rejection and planetary rollback verified.",
+      "evidence": [
+        "tests/terraweave_review_fixes_test.cpp",
+        "docs/evidence/ecosystem-traits-d40675508f.json"
+      ]
     },
     "graphs": {
       "status": "not_applicable",
@@ -100,9 +118,12 @@
       ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "Headless GameCore stepped the opt-in map and reproduced the checksum.",
+      "evidence": [
+        "tests/world_processes_gamecore_native_test.cpp",
+        "docs/evidence/ecosystem-traits-d40675508f.json"
+      ]
     },
     "examples": {
       "status": "pass",
@@ -112,14 +133,20 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "Focused native and MCP evidence. Studio and web checks recorded separately.",
+      "evidence": [
+        "docs/evidence/ecosystem-traits-d40675508f.json",
+        "docs/handoff/studio-html5/510-ecosystem-traits.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage, checks, ownership and remaining validation recorded.",
+      "evidence": [
+        "docs/terrain/AGENT_HANDOFF.md",
+        "docs/agent-handoffs/living-ecosystem-traits.md"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -152,5 +179,7 @@
       "studio.planetForestLive"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/ecosystem-traits-d40675508f.json"
+  ]
 }
