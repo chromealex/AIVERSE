@@ -107,3 +107,7 @@ docs/evidence/weather-simd-617.* and updates the manifest. Both
 --ready and strict compliance returned zero errors. The Windows job
 153574047597 at cd8f80aacb failed only the four tests tracked in #622.
 Verify hosted CI and Mac quick on the final tree before squash.
+
+### Integration with main 08bcf4323d, 2026-12-17
+
+0ff98730afd45aef0d99363bdee5f33cff5553d0 incorporates 08bcf4323df35bcc79960bf6eb946b77d1edd8e0. Preserved all upstream catalog and policy entries. Site validation passed for 310 entries. All seven catalog checks passed including weather routing in tests/skills/catalog_test.py. The catalog validated 340 skills and 27 intents. 390eab0b88e4aafc78d1e78f01c571a3dd3f9683 records docs/evidence/weather-50-617.json and the log in the skill-weather-search manifest. Feature readiness and strict audit passed. Verify hosted CI and combined Mac quick before squash.
