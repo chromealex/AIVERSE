@@ -192,3 +192,17 @@ On Mac 100/100 real loopback requests received HTTP 415 without retries.
 speech_mcp, online_backend and online_mcp passed in 53.42 s combined.
 See docs/evidence/windows-http-415-622.json. Recheck after merging the
 SIMD changes and require a hosted Windows result for the new version.
+
+### Integration with main 67f600ec70, 2026-12-16
+
+523d511b157f907ab36a95a39be38f37a77898ce retains the first HTTP
+verification. Merge 521957eb7d016c97867d96623a2b687a8c652dc3 keeps
+both roadmap entries and the new upstream SIMD policy. On this tree
+the boundary regression and 100 loopback requests passed again, as
+did the skill catalog (340 skills) and site validation (298 entries).
+4b4cc23db2a7c622e33ecfe74ebcd1ca9b1edf45 records this in
+docs/evidence/windows-415-simd-622.json, its log and
+docs/features/windows-ctest-fixtures.json. Partial compliance passed.
+Strict validation reports five diagnostics for the pending Windows and
+test results. Run the new hosted jobs and the complete Mac quick suite
+before integration. No test threshold or test selection has changed.
