@@ -129,7 +129,17 @@
   },
   "integrations": {
     "skills": [],
-    "mcp_tools": [],
+    "mcp_tools": [
+      "speech_lines",
+      "speech_bake",
+      "speech_preview",
+      "online_project_get",
+      "online_project_set",
+      "online_server_config_get",
+      "online_server_config_set",
+      "clip_record",
+      "clip_list"
+    ],
     "studio_panels": [],
     "studio_methods": []
   },
