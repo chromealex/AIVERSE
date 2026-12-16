@@ -7299,6 +7299,16 @@
           "textEn": "The voxel sandbox moved out of the engine into games/; one copy of the hashes, CRC-32/PNG/base64/SHA-256, Catmull-Rom splines and the worker pool; engine folder tiers and the AIVERSE_* flag catalog are checked in CI; one key-name table for InputFlow."
         },
         {
+          "id": "ci-windows-5",
+          "status": "in-progress",
+          "date": "2026-12-16",
+          "target": "5.0.0",
+          "title": "Проверка записи клипов, речи и сетевой игры в Windows",
+          "titleEn": "Clip recording, speech and online tests on Windows",
+          "text": "На машине без видеокарты тест записывает клип и повтор через программный OpenGL. Проверяем русские реплики, чтение проекта и закрытие баз после сетевой игры.",
+          "textEn": "On a runner without a GPU, record a clip and replay with software OpenGL. Verify Russian speech lines, project decoding and database cleanup after online play."
+        },
+        {
           "id": "api-version-policy",
           "status": "in-progress",
           "target": "5.0.0",

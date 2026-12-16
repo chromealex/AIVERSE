@@ -356,3 +356,13 @@ No completion status changed.
 - liqua-mesh-surface — `docs/evidence/liqua-mesh-f21-portability.json`
 - pulse — `docs/evidence/combined-5-capture-dec16.json`
 - reel-video — `docs/evidence/combined-5-reel-clock.json`, `docs/evidence/combined-5-capture-dec16.json`
+
+## Windows CI follow-up, 2026-12-16
+
+Build owner, `codex/verify-5-stages-1216`, roadmap `build/ci-windows-5`.
+MSVC compiled 9fa709de4be5b8a791dae22d3859f9a2f0c27f44 in run
+49732923699. Four of 988 CTests failed. Preserve the checks for speech
+and online JSON with non-ASCII text, release the SQLite handles before
+fixture cleanup, provide software OpenGL for two real game launches and
+keep the recording deadline inside the existing CTest limit. No media
+from a camera. Recheck all four on Mac and rerun the Windows job in CI.

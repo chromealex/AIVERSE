@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "ci-windows-5",
+  "owner": "build",
+  "changed_paths": [
+    ".github/workflows/ci.yml",
+    "tests/online/online_backend_test.py",
+    "tests/online_mcp.py",
+    "tests/speech/speech_mcp.py",
+    "tests/speech/fake_tts_provider.py",
+    "tests/video/video_clip_ops.py",
+    "tools/mcp/workspace_stdio.py",
+    "tools/speech/bake_lines.py",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/agent-handoffs/verify-5-stages-dec16.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Awaiting the Windows portability checks recorded in the integration handoff.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Awaiting the Windows portability checks recorded in the integration handoff.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the native api surface.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Awaiting the Windows portability checks recorded in the integration handoff.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the persistence surface.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the performance surface.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Awaiting the Windows portability checks recorded in the integration handoff.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Awaiting the Windows portability checks recorded in the integration handoff.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the headless surface.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Awaiting the Windows portability checks recorded in the integration handoff.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Awaiting the Windows portability checks recorded in the integration handoff.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Awaiting the Windows portability checks recorded in the integration handoff.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

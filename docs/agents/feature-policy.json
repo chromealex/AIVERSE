@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "ci-windows-5": {"requires": [], "roadmap": {"system": "build", "id": "ci-windows-5"}, "api_paths": []},
     "api-version-policy": {"requires": [], "roadmap": {"system": "build", "id": "api-version-policy"}, "api_paths": ["engine/core/ApiVersion.h", "apps/studio-web/src/types.ts"]},
     "legacy-removal-5": {"requires": ["project-migrate-5"], "roadmap": {"system": "build", "id": "legacy-removal-5"}, "api_paths": ["tools/migrate/ProjectMigrate.h"]},
     "gpu-twins-webgpu": {"requires": ["compute-gpu-twins", "webgpu-web"], "roadmap": {"system": "render", "id": "gpu-twins-webgpu"}, "api_paths": []},
