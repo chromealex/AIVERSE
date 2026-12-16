@@ -149,7 +149,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac standalone loader, manager, frame policy, op calls, bundled tools, skills, tsc, 108 dock and 22 bridge tests. Clean Mac MCP, WebView and panel regression run on 8fde4a8bad. Mac a161f04800 passed studio_plugin_loader, studio_plugin_manager. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed studio_plugin_manager, studio_plugin_loader. Earlier results remain in the evidence history.",
+      "note": "Mac standalone loader, manager, frame policy, op calls, bundled tools, skills, tsc, 108 dock and 22 bridge tests. Clean Mac MCP, WebView and panel regression run on 8fde4a8bad. Mac a161f04800 passed studio_plugin_loader, studio_plugin_manager. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed studio_plugin_manager, studio_plugin_loader. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed studio_plugin_manager, studio_plugin_loader. Earlier results remain in the evidence history.",
       "evidence": [
         "docs/agent-handoffs/api-version-policy-plugins.md",
         "docs/evidence/api-version-policy-plugins.json",
@@ -159,7 +159,8 @@
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
         "docs/evidence/combined-5-studio-proof-1216.json",
-        "docs/evidence/combined-5-capture-dec16.json"
+        "docs/evidence/combined-5-capture-dec16.json",
+        "docs/evidence/combined-5-f21-retest.json"
       ]
     },
     "handoff": {
@@ -204,6 +205,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-capture-dec16.json"
+    "docs/evidence/combined-5-f21-retest.json"
   ]
 }

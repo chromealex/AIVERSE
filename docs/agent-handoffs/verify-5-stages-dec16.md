@@ -325,3 +325,34 @@ The same serial test immediately passed in isolation in 103.20 s with
 the original timeout. The earlier three full runs took 144.59, 172.67
 and 165.25 s for this test. No assertion, timeout or scheduling change
 was made. Repeat the entire quick suite with the same binaries.
+
+## F21 and E4.2 full Mac retest
+
+The repeat at 01ece50cb219fb3c9c7bb75cace51c2df1fef449 had identical
+code, configuration and test binaries to 9fa709de4be5b8a791dae22d3859f9a2f0c27f44.
+Only the timeout record and its handoff were added. The command in
+docs/evidence/combined-5-f21-retest.json verifies that source comparison.
+The build was reused. CTest took 1519.00 s. 995 cases passed, none failed.
+museum_range_assets and quake3_bsp_frame still lacked external data.
+sun_vsm_renderer_casters_metal passed in 144.80 s with its original
+180-second timeout. The earlier failed run remains in the history.
+
+The F19 reference hash matched, with 350 vertices and 696 triangles
+for the particle fixture. LENS compared equal within tolerance, the
+other camera changed 25920 channels and the game client delivered 45
+pictures. Both offline capture modes, the strict MP4 path, the three
+Metal terrain tiers and 50 more PULSE recovery runs passed. The previous
+device and Studio app tests retain their original scope. No live capture.
+
+Seven manifests below had touched paths after E4.2 or the LIQUA change.
+Their previous records remain available under tests.evidence. The
+current Mac run covers the cases listed in the individual test notes.
+No completion status changed.
+
+- api-version-policy — `docs/evidence/combined-5-capture-dec16.json`
+- fog-of-war-memory — `docs/evidence/combined-5-windows-dec16.json`
+- gaussian-splat-scenes — `docs/evidence/combined-5-capture-dec16.json`
+- legacy-removal-5 — `docs/evidence/combined-5-capture-dec16.json`
+- liqua-mesh-surface — `docs/evidence/liqua-mesh-f21-portability.json`
+- pulse — `docs/evidence/combined-5-capture-dec16.json`
+- reel-video — `docs/evidence/combined-5-reel-clock.json`, `docs/evidence/combined-5-capture-dec16.json`

@@ -159,7 +159,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac planner and CLI, fps_survival template copy, standalone MCP and linked Studio, Vulkan syntax, runtime flag catalog and site check. Mac a161f04800 passed project_migrate. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed project_migrate. Earlier results remain in the evidence history.",
+      "note": "Mac planner and CLI, fps_survival template copy, standalone MCP and linked Studio, Vulkan syntax, runtime flag catalog and site check. Mac a161f04800 passed project_migrate. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed project_migrate. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed project_migrate. Earlier results remain in the evidence history.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
         "docs/evidence/legacy-removal-5.json",
@@ -168,7 +168,8 @@
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
         "docs/evidence/combined-5-studio-proof-1216.json",
-        "docs/evidence/combined-5-capture-dec16.json"
+        "docs/evidence/combined-5-capture-dec16.json",
+        "docs/evidence/combined-5-f21-retest.json"
       ]
     },
     "handoff": {
@@ -211,6 +212,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-capture-dec16.json"
+    "docs/evidence/combined-5-f21-retest.json"
   ]
 }
