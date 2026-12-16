@@ -508,3 +508,12 @@ unaffected. `engine/gfx/GlesShaderPrelude.h` now declares `highp` for both sampl
 compute prelude already did. Checked on llvmpipe GLES with the GENESIS wild scene: AO-on/AO-off ratio
 over bare ground went from row-banded (row std 0.015) to flat (0.0002), matching Vulkan. CTest
 `gles_compute_source` checks the prelude.
+
+### Mobile sky policy implementation (2026-12-16)
+
+The mobile GLSL predicate lives in `engine/render/MobileGlslPolicy.h`.
+Renderer3D keeps its original out-of-line entry point. PhysicalSky uses
+the same predicate directly, preserving the standalone test link and both
+public headers. The reported sub-0.2 s pass came from the original scene.
+A separate 640 × 360 GLES3 pbuffer run measured roughly 0.7 s including
+glFinish. The workloads and timing boundaries differ.

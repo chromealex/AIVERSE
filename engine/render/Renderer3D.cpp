@@ -2,6 +2,7 @@
 #include <atomic>
 #include "LodDebugPalette.h"
 #include "Renderer3D.h"
+#include "MobileGlslPolicy.h"
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
 #include "engine/markup/MarkupReactiveReadback.h"
 #endif
@@ -67,6 +68,10 @@ void put3(float* d, float3 v, float w) { d[0] = v.x; d[1] = v.y; d[2] = v.z; d[3
 } // namespace
 
 // ============================== Renderer3D ==============================
+
+bool Renderer3D::mobileGlslBackend(const gfx::Device& dev) {
+    return detail::mobileGlslBackend(dev);
+}
 
 // Virtual shadow maps (sun and local): Metal, Vulkan and WebGPU's desktop tier (W6f).
 bool Renderer3D::vsmBackend(const gfx::Device& dev) {

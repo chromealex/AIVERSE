@@ -1,4 +1,5 @@
 #include "engine/render/PhysicalSky.h"
+#include "engine/render/MobileGlslPolicy.h"
 #include "engine/render/Renderer3D.h"
 #include <cstdio>
 #include <cstdlib>
@@ -221,6 +222,7 @@ int main(int argc,char** argv){
     // Mobile GPUs: no god rays and at most the Low budget (a Medium pass with shafts took 1.8 s on an
     // Adreno 610 and lost the GL context). Desktop keeps the authored shafts and the asked quality.
     {
+        using aiverse::render::detail::physicalSkyMobileLimit;
         const auto d=physicalSkyMobileLimit(false,true,3),m=physicalSkyMobileLimit(true,true,3);
         CHECK(d.godRays&&d.quality==3&&!m.godRays&&m.quality==1);
         CHECK(physicalSkyMobileLimit(true,false,0).quality==0&&!physicalSkyMobileLimit(false,false,2).godRays);

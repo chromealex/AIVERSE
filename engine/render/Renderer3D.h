@@ -22,7 +22,6 @@
 #include <vector>
 #include <deque>
 #include "../gfx/Gfx.h"
-#include "../gfx/GpuTier.h"
 #include "../gfx/VirtualTextureFeedbackPass.h"
 #include "Lights.h"
 #include "QualityGovernor.h"
@@ -991,14 +990,7 @@ public:
     // GLSL backends whose mobile shader path (single shadow compare, NEREID mobile water program) applies:
     // GLES3, and Vulkan on a mobile GPU family (GpuTier.h isMobileGpu). Vulkan on the Galaxy A05s ran the
     // desktop path (4-tap manual shadow filter, terrain shadow march) at a quarter of the GLES frame rate.
-    // Inline (no Renderer3D.cpp link) so PhysicalSky and its unit test can use the same gate.
-    static bool mobileGlslBackend(const gfx::Device& dev) {
-        const gfx::Backend b = dev.info().backend;
-        // WebGPU on the web takes the WebGL2 tiers (16 fragment samplers, web budgets) unless its desktop tier is
-        // on (docs/webgpu.md W6f: ?webgputier=desktop on an adapter that binds more than 16 textures per stage).
-        return b == gfx::Backend::GLES3 || (b == gfx::Backend::WebGPU && dev.maxFragmentTextureSlots() <= 16) ||
-               (b == gfx::Backend::Vulkan && gfx::isMobileGpu(dev.info().name));
-    }
+    static bool mobileGlslBackend(const gfx::Device& dev);
     static bool vsmBackend(const gfx::Device& dev);
     // True only when the optional program exists and the current quality permits it.
     bool nereidWaveLodActive() const { return mobileWaveLod_ && mobileBlendPipe_.valid() && mobileSingleCompare(); }
