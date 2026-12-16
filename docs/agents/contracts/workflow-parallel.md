@@ -2,6 +2,20 @@
 
 Extracted verbatim from the previous root AGENTS.md; original section numbering and repository-root-relative paths remain intentional. Follow cross-references via the root routing table. These rules are binding, not optional guidance.
 
+## Version branches
+
+Prepare every release in a shared branch named exactly after its version, for example
+`5.1.0`. Reserve the `v` prefix for release tags such as `v5.1.0`. Do not use `release/5.1.0`.
+Fetch first. Reuse the published version branch. When starting a version, the integrator
+creates the missing branch from current `origin/main` and publishes it on `origin`.
+
+For each task assigned to `X.Y.Z`, use a separate feature branch and worktree based on
+`origin/X.Y.Z`. Target the PR at `X.Y.Z`, including for fixes and work started before
+the version branch existed. Check the diff against the version branch before integration.
+Squash each completed task into that branch and retain the original branch and handoffs.
+Only the MAIN integrator squashes the complete version into `main` after the feature
+checks and Mac quick gate on the exact combined tree. A version branch alone is no release.
+
 ## Finish before starting: WIP limit, priorities, main gate (owner rule, 2026-11-21)
 
 The status of every capability area is `docs/genre-implementation.json` (`planned` / `partial` / `core`, with the
@@ -16,7 +30,7 @@ The status of every capability area is `docs/genre-implementation.json` (`planne
   (`--build-dir $BUILD_ROOT/<branch>`) on the merged tree; the handoff records the SHA, the
   pass count and every failure with its owner. A failure inherited from `main` is named, not hidden.
 - **Squash into `main`:** after resolving conflicts and passing the main gate on the exact combined tree,
-  integrate each completed feature or integration branch as one commit in `main` (`git merge --squash` followed
+  integrate the verified version branch or unversioned integration branch as one commit in `main` (`git merge --squash` followed
   by a commit, or GitHub's **Squash and merge**). Include all intended code, tests, docs and handoffs in that
   commit. Do not use a regular merge or fast-forward that imports the branch's stage-by-stage history into
   `main`. Keep the source branch's separate implementation and handoff commits unchanged; do not rebase or
@@ -66,7 +80,7 @@ Several agents work at the same time. **Each agent works in its own branch/workt
 its area. Need to change a file outside your area? Keep the change minimal, additive, and say so in
 the commit message; prefer adding a new file over editing a shared one.
 
-**Branch names:** `feature/aiv<number>_<feature_name>` — `<number>` is the task number,
+**Individual task branch names:** `feature/aiv<number>_<feature_name>` — `<number>` is the task number,
 `<feature_name>` is short snake_case (e.g. `feature/aiv142_city_traffic`). Do not name new branches
 `agent-...` or `codex/...`; those in the area table below are existing branches and keep their names.
 The worktree folder follows the branch: `.worktrees/feature/aiv142_city_traffic`.
