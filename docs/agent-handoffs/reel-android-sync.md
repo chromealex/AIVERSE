@@ -77,3 +77,24 @@ readback can last three game frames. The original CTest expects 44 or 45.
 Keep ordinary real-time capture asynchronous. Verify the existing
 clip_record and replay operations with early and late drawable acquisition.
 Use only demos/video-screen in temporary projects.
+
+## Metal frame delivery
+
+Implementation 8886780e172c74e1a47b83eb4a0ee8bbae13180b updates
+engine/gfx/metal/GfxMetal.mm, tests/video/video_clip_ops.py,
+docs/runtime-flags.md and docs/video.md. The explicit game-time clip
+mode keeps Metal drawables readable. Only a submitted offline readback
+can hold the next step while the completion handler copies pixels.
+The ordinary asynchronous recording path and UI readability flag remain
+independent. No idle barrier or change to the frame-count tolerance.
+
+Integration 49e4aae99855468d0b3333d9a198ebd88c0af481 built the real
+client, MCP and clip test. With AIVERSE_METAL_LATE_DRAWABLE=0 and =1,
+video_clip_ops passed on demos/video-screen. Each 480x270 recording had
+45 H.264 frames at 30 Hz over 1.5 s, zero dropped and zero missed.
+Each replay had 31 pictures covering 1.033 s. The strict MP4 test also
+passed with 60 pictures, mixer click at 1.000 s, and 74 replay pictures
+with the first flash and click at 0.000 s. See the integration record
+docs/evidence/combined-5-reel-clock.json. Real-time device recording
+and timeout injection were not repeated. Next verify the combined
+Mac client and the other Apple target in CI.
