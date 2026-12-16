@@ -50,3 +50,13 @@ Per-cell 8-direction step masks for grid A*, built with vector rows (passable + 
 cached per layer and invalidated on every grid edit (writers outside MapGrid such as Settlers, MechWorld, Dungeon must
 invalidate explicitly), with a parity test mask == canStep on random maps and equal match checksums. Then
 visionFlatFast, game GridFields diffusion (integer, lockstep) and NoiseSimd WASM.
+
+## CI follow-up on 67f600ec70bdb2fa0ddcb474bcec596bf4272d1b
+
+AppleClang reproduced both missing initializer_list errors in
+engine/core/simd/Simd.h by including GridSimd.h alone, as in
+[Linux Clang](https://github.com/chromealex/AIVERSE/actions/runs/49882479905/job/153721729228).
+The runtime flag audit reported 385 entries and one error, the missing
+AIVERSE_SIMD environment variable. Add the direct standard include,
+register the existing cap, regenerate the flags reference, rerun
+header isolation and check native parity. No kernel changes planned.

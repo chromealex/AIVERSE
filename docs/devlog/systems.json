@@ -12244,8 +12244,8 @@
           "target": "5.1.0",
           "title": "SIMD в горячих циклах CPU",
           "titleEn": "SIMD in hot CPU loops",
-          "text": "Векторные пути SSE2/AVX2/NEON/WebAssembly SIMD для пространственных запросов, сеток и полей с тем же результатом бит-в-бит, что и скалярный код.",
-          "textEn": "SSE2, AVX2, NEON and WebAssembly SIMD paths for spatial queries, grids and fields that return the same bits as the scalar code."
+          "text": "Векторные пути SSE2/AVX2/NEON/WebAssembly SIMD для пространственных запросов, сеток и полей с тем же результатом бит-в-бит, что и скалярный код. Для сравнения можно выбрать скалярный режим через AIVERSE_SIMD=scalar.",
+          "textEn": "SSE2, AVX2, NEON and WebAssembly SIMD paths for spatial queries, grids and fields that return the same bits as the scalar code. Set AIVERSE_SIMD=scalar to compare against the reference."
         }
       ]
     },

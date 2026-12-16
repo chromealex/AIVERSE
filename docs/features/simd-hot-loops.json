@@ -32,7 +32,10 @@
     "tests/simd/simd_bench.cpp",
     "tests/simd/spatial_query_simd_tests.cpp",
     "tools/simd/run_parity.sh",
-    "tools/skills/catalog.py"
+    "tools/skills/catalog.py",
+    "docs/devlog/live/site.json",
+    "docs/runtime-flags.md",
+    "tools/flags/runtime_flags.json"
   ],
   "traits": {
     "editable": false,
@@ -141,8 +144,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "CTest SIMD/SPATIUM/NAV (78) and library tests; tools/simd/run_parity.sh over all reachable backends.",
+      "status": "not_run",
+      "note": "Stage 1 reports remain historical. Standalone headers and runtime flag validation fail on 67f600ec70. Recheck both and rerun SIMD parity.",
       "evidence": [
         "docs/evidence/simd-hot-loops-ctest.json",
         "docs/evidence/simd-hot-loops-parity.json"
