@@ -175,3 +175,7 @@ Plan 9274689d9ea4cae953c2aff8d44e0dbf21417573 updates the existing SIMD roadmap 
 MinGW jobs 153804563360 and 153789568957 both failed in engine/nav/GridStepMasks.h at lines 99 and 101 when compiling engine/net/authority/Session.cpp. At f1ae3be08da08ea7f5895e7cb6c4ccba4d85e486 GCC 16.2.0 preprocessing windows.h defined near as an empty macro. Compiling tests/simd/nav_step_mask_tests.cpp with -include windows.h reproduced both errors. Rename only the local mask and repeat the Windows include-order regression plus the strict matrix. The existing roadmap covers this grid kernel.
 
 At b3406d5253dcfca34046bf3fc68e8f9462a9d2c5 the isolated Windows header order failure is recorded. Keep the platform macros intact.
+
+### Integration with main 08bcf4323d, 2026-12-17
+
+c14e9c89e99fdf514640496a9232ec9249c17d19 renames the local mask in engine/nav/GridStepMasks.h to adjacentLevels. MinGW GCC 16.2.0 accepted the unchanged nav_step_mask_tests.cpp with -include windows.h and produced a Windows object for engine/net/authority/Session.cpp. 9bad6cbe45ef45cf766f44f6e7c2711b93e2a3ae records the commands in docs/evidence/simd-mingw-50.json. The nine strict Mac and Emscripten 6.0.13 syntax checks, standalone headers, parity matrix, runtime flags, layers, catalog, site, feature readiness and strict audit all passed. This is cross-compilation evidence. Hosted Windows execution, CI and combined Mac quick pending.
