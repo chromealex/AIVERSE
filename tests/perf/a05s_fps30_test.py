@@ -79,6 +79,37 @@ class Scoring(unittest.TestCase):
             for key, value in probe.score(result["windows"]).items():
                 self.assertEqual(result[key], value)
 
+    def test_current_engine_and_cook_replay(self):
+        path = ROOT / "docs" / "evidence" / "a05s-fps30-stage7-device.json"
+        records = json.loads(path.read_text(encoding="utf-8"))["measurements"]
+        defaults = {(r["scene"], r["api"]) for r in records
+                    if r["source"] == "candidate" and not r["comparison_only"]}
+        self.assertEqual(defaults, {(scene, api) for scene in probe.PACKAGES for api in ("gles", "vulkan")})
+        self.assertEqual({r["api"] for r in records if r["source"] == "recooked" and not r["comparison_only"]},
+                         {"gles", "vulkan"})
+        stale, fresh = [], []
+        for result in records:
+            self.assertEqual(result["installed_version"], "0.1.0.6")
+            self.assertEqual(result["version_code"], 60001)
+            self.assertGreaterEqual(len(result["windows"]), 2)
+            expected = probe.score(result["windows"])
+            if result["strata_log"]:
+                stats = result["strata"]
+                if not probe.verified_geometry(stats):
+                    expected["fps30"] = "unverified_strata"
+                if result["scene"] == "spheres":
+                    self.assertEqual(stats["instances"], 20)
+                    (stale if result["source"] == "candidate" else fresh).append(stats)
+            for key, value in expected.items():
+                self.assertEqual(result[key], value)
+        self.assertTrue(stale and fresh)
+        for stats in stale:
+            self.assertEqual((stats["cookStale"], stats["cooked"], stats["strataTris/frame"]), (4, 0, 0))
+            self.assertEqual(stats["autoLod"], 4)
+        for stats in fresh:
+            self.assertEqual((stats["cookStale"], stats["cooked"]), (0, 4))
+            self.assertTrue(probe.verified_geometry(stats))
+
     def test_no_log_text_in_output(self):
         for row, expected in ((window(), 0), ("[perf] window SECRET", 2)):
             log = "\n".join(["SECRET", row] * 4)
@@ -212,11 +243,67 @@ class Device(unittest.TestCase):
 
     def test_strata_trace_is_numeric_only(self):
         self.assertEqual(probe.sample("castle", "gles", True)["fps30"], "unverified_strata")
-        self.log += "\n[strata] enabled=1 instances=20 strataTris/frame=278000 errorScale=3.10 SECRET"
+        self.log += ("\n[strata] enabled=1 instances=20 strataTris/frame=278000 errorScale=3.10"
+                     " failures=0 cooked=4 cookStale=0 fallbacks/frame=0.00 SECRET")
         measured = probe.sample("castle", "gles", True)
         self.assertEqual(measured["strata"]["strataTris/frame"], 278000)
         self.assertEqual(measured["fps30"], "pass")
         self.assertNotIn("SECRET", json.dumps(measured))
+
+    def test_reject_stale_or_partial_geometry(self):
+        for counters in ("cookStale=1 cooked=3 fallbacks/frame=0.00", "cookStale=0 cooked=0 fallbacks/frame=0.00",
+                         "cookStale=0 cooked=4 fallbacks/frame=0.01", "cooked=4", ""):
+            with self.subTest(counters=counters):
+                log = self.log + ("\n[strata] enabled=1 instances=20 strataTris/frame=85100 failures=0 "
+                                  "staged=3 autoLod=1 autoStrata=3 portableSources=3 ") + counters
+                with patch.object(self, "log", log):
+                    result = probe.sample("castle", "gles", True)
+                self.assertEqual(result["strata"]["autoLod"], 1)
+                self.assertEqual(result["fps30"], "unverified_strata")
+                self.assertFalse(any(self.props.values()))
+
+    def test_only_bounded_governor_transitions(self):
+        self.log += ("\n[quality] down: shadows 1 lights 2 materials 0 resolution 0.667"
+                     " (window 57.4 ms, best 23.2 ms, previous step +10%) SECRET"
+                     "\n[quality] down: shadows 100 SECRET")
+        result = probe.sample("castle", "gles", True)
+        self.assertEqual(result["quality_steps"], [dict(direction="down", shadows=1, lights=2,
+                                                        materials=0, scale=0.667, window_ms=57.4)])
+        self.assertNotIn("SECRET", json.dumps(result))
+        self.assertFalse(any(self.props.values()))
+
+    def test_slow_fallback_waits_for_real_counters(self):
+        short = "\n".join(["[loading] first map frame in 3500.0 ms"] + [window(3, 380)] * 7)
+        long = short + ("\n" + window(3, 380)) * 14
+        full = long + ("\n[strata] enabled=1 instances=20 staged=0 autoLod=4 autoStrata=0"
+                       " failures=0 strataTris/frame=0 cooked=0 cookStale=4 fallbacks/frame=0.00"
+                       " cameraModelTris/frame=8990200 shadowModelTris/frame=12982504")
+        self.assertFalse(probe.complete_trace(short.splitlines()))
+        self.assertTrue(probe.complete_trace(full.splitlines()))
+        self.assertTrue(probe.complete_trace([window(3)] * 24))
+        outputs = iter([short, long, full])
+
+        def gradual(command):
+            return next(outputs) if command.startswith("logcat ") else self.condition(command)
+        with patch.object(probe, "condition", gradual):
+            result = probe.sample("castle", "gles", True)
+        self.assertEqual(result["strata"]["cookStale"], 4)
+        self.assertEqual(result["strata"]["cameraModelTris/frame"], 8990200)
+        self.assertEqual(result["fps30"], "unverified_strata")
+        self.assertEqual(len(result["windows"]), 19)
+        self.assertFalse(any(self.props.values()))
+
+    def test_recooked_uses_separate_sphere_package(self):
+        self.expected_package = probe.RECOOKED["spheres"]
+        self.assertNotIn(self.expected_package, (*probe.PACKAGES.values(), *probe.CANDIDATES.values()))
+        with patch.object(probe, "metadata", return_value={"installed_version": "0.1.0.6", "version_code": 60001}):
+            row = probe.sample("spheres", "gles", recooked=True)
+        self.assertEqual(row["source"], "recooked")
+        self.assertFalse(row["comparison_only"])
+        self.assertFalse(any(self.props.values()))
+        for scene, candidate in (("skirmish", False), ("castle", False), ("spheres", True)):
+            with self.assertRaises(probe.ProbeError):
+                probe.sample(scene, "gles", candidate=candidate, recooked=True)
 
     def test_locked_or_unknown_display(self):
         with patch.object(probe, "condition", side_effect=["mWakefulness=Awake", "showing=true"]):
