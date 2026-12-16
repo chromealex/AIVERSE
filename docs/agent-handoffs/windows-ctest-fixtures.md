@@ -33,3 +33,35 @@ Mac tests with Debug tools and a prebuilt MCP server
   bake_lines.py process still writes raw Cyrillic JSON to a locale-dependent
   stream and encodes the provider input with the host locale. Next, fix
   those two pipe boundaries and rerun. Windows and Mac quick pending.
+
+## 2026-12-16, speech provider and live video
+
+Commit 72f0f912f5bb62e83340b3b04f1ce63ae24bf355 on codex/windows-ctest-fixtures
+updates tools/speech/bake_lines.py. Provider text uses UTF-8. JSON stdout
+escapes non-ASCII characters so a Windows pipe can transport the same
+decoded strings. Files on disk stay UTF-8. The provider test decodes
+the input bytes explicitly. No change to MCP schemas or game formats.
+
+The [Windows check on #617](https://github.com/chromealex/AIVERSE/actions/runs/49749747641/job/153257932069)
+also failed just these four tests. That run did not contain the fixes.
+
+Mac verification on the source commit above
+- docs/evidence/windows-ctest-fixtures-repeat.json records the exact
+  commands with TEST_BIN and AIVERSE_TEMPLATES_DIR pointing to the Debug
+  tools and templates for 320d6b6c44 (matching native sources). MCP_TEST_BIN
+  was an existing Debug server with a game client. AIVERSE_PYTHON selected
+  Python 3. No cache sharing or rebuild of the GUI editor.
+- A cold server startup hit the unmodified wait_port limit again on
+  the first recording attempt. After running aiverse_server --help,
+  the full online backend test passed including in-process party data.
+  Both MCP tests passed, including speech with PYTHONIOENCODING=cp1252.
+  Registry and strict skill audits passed. The Python probe checked
+  the default and opt-in timeout and compiled all seven changed scripts.
+- A separate run of python3 -B tests/video/video_clip_ops.py
+  "$MCP_TEST_BIN" . passed with a real game client. ffprobe reported H.264
+  with 45 video frames at 480 by 270 and AAC. The replay contained
+  31 frames and lasted 1.033 s. The unchanged out-of-project rejection
+  also passed. Site check passed with 293 entries.
+
+Next, check all four CTest results on a Windows runner. Native MSVC
+and the merged-tree Mac quick gate have not been verified on this branch.

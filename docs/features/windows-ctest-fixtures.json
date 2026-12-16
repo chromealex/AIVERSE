@@ -24,15 +24,15 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Planned Windows and Mac fixture verification.",
+      "status": "pass",
+      "note": "UTF-8 speech provider I/O, JSON escaping on stdout, explicit fixture encodings, deterministic database cleanup and an opt-in timeout for the clip test.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md"
       ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Planned Windows and Mac fixture verification.",
+      "status": "pass",
+      "note": "Python tooling and test harness changes only. Native APIs, MCP operation schemas, stored JSON and game behavior are unchanged.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md"
       ]
@@ -79,14 +79,15 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Planned Windows and Mac fixture verification.",
+      "note": "Mac Debug tools passed the four regressions. Hosted Windows MSVC run still pending.",
       "evidence": [
-        "docs/agent-handoffs/windows-ctest-fixtures.md"
+        "docs/agent-handoffs/windows-ctest-fixtures.md",
+        "docs/evidence/windows-ctest-fixtures-repeat.json"
       ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Planned Windows and Mac fixture verification.",
+      "status": "pass",
+      "note": "Uses the existing standard library, workspace runner and system tests. No additional dependency.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md"
       ]
@@ -102,22 +103,23 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Planned Windows and Mac fixture verification.",
+      "status": "pass",
+      "note": "On Mac the server, speech MCP under cp1252, online MCP, registry and skills passed. A separate live clip test passed for both recording and replay.",
       "evidence": [
-        "docs/agent-handoffs/windows-ctest-fixtures.md"
+        "docs/agent-handoffs/windows-ctest-fixtures.md",
+        "docs/evidence/windows-ctest-fixtures-repeat.json"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Planned Windows and Mac fixture verification.",
+      "status": "pass",
+      "note": "Recorded each source revision and the Mac test outcomes.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md"
       ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Planned Windows and Mac fixture verification.",
+      "status": "pass",
+      "note": "The handoff describes reproduction, platform coverage and remaining limits.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md"
       ]
@@ -134,5 +136,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/windows-ctest-fixtures-repeat.json"
+  ]
 }
