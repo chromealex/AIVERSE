@@ -9,7 +9,9 @@
     "docs/devlog/live/site.json",
     "docs/features/windows-ctest-fixtures.json",
     "docs/agent-handoffs/windows-ctest-fixtures.md",
-    "tools/online/server.py"
+    "tools/online/server.py",
+    "docs/evidence/windows-415-50.json",
+    "docs/evidence/windows-415-50.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -99,12 +101,13 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Windows MSVC failed on a3dfff6ca4. Checking the fix on Windows and running the Mac quick suite are still pending. At bb76da5d19 the direct body checks, 100 live 415 responses, speech_mcp, online_backend and online_mcp passed on Mac. See the handoff for the earlier Windows runs.",
+      "note": "Windows MSVC failed on a3dfff6ca4. Checking the fix on Windows and running the Mac quick suite are still pending. At bb76da5d19 the direct body checks, 100 live 415 responses, speech_mcp, online_backend and online_mcp passed on Mac. See the handoff for the earlier Windows runs. With the 5.0 database fixtures at 3514dc5aab the Mac POST and PUT boundary cases and 100 loopback HTTP 415 responses passed without retries. The combined Windows and Mac runs are pending.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md",
         "docs/evidence/windows-main-622.json",
         "docs/evidence/windows-http-415-622.json",
-        "docs/evidence/windows-415-simd-622.json"
+        "docs/evidence/windows-415-simd-622.json",
+        "docs/evidence/windows-415-50.json"
       ]
     },
     "handoff": {
@@ -134,6 +137,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/windows-415-simd-622.json"
+    "docs/evidence/windows-415-50.json"
   ]
 }
