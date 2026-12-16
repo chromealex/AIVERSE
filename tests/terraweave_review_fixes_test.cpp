@@ -504,6 +504,18 @@ void ecologyInheritance() {
     CHECK(roots.front().environment.matureTicks==183);
     CHECK(state.plants.front().lineage==parent);
     const auto maturity=roots.front().environment.matureTicks;
+    const auto established=state;
+    const auto dryPopulation=roots;
+    const auto variedBirth=step(maturity,1000);
+    CHECK(variedBirth.born.size()==1);
+    const auto variedId=variedBirth.born.front().id;
+    const auto varied=state.plants[state.plants.front().id==variedId?0:1].lineage;
+    CHECK(varied.maturityFactor!=parent.maturityFactor || varied.waterFactor!=parent.waterFactor);
+    state=established;roots=dryPopulation;
+    const auto repeated=step(maturity,1000);
+    CHECK(repeated.born.size()==1 && repeated.born.front().id==variedId);
+    CHECK(state.plants[state.plants.front().id==variedId?0:1].lineage==varied);
+    state=established;roots=dryPopulation;
     s.variationPermille=0;
     CHECK(step(maturity-1,1000).born.empty());
     auto birth=step(maturity,1000);

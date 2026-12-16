@@ -961,7 +961,7 @@ void planetWorldProcessAuthoringWorkflow(){
     const auto root=fs::canonical(fs::temp_directory_path())/("studio-planet-wp-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     const auto project=root/"fixture";fs::create_directories(project/"maps");
     fixtureFile(project/"game.json")<<R"({"module":"game","rules":"rules.json","maps":[{"file":"maps/scene.json"}]})";
-    fixtureFile(project/"rules.json")<<R"({"types":{"tree":{"health":{"max":100}}}})";
+    fixtureFile(project/"rules.json")<<R"({"types":{"tree":{"health":{"max":100}}},"nativeModules":[{"id":"world_processes","config":{}}]})";
     fixtureFile(project/"maps/scene.json")<<R"({"players":[{"name":"Blue","team":1},{"name":"Red","team":2}],
         "world":{"start":"terra","bodies":[{"id":"terra","kind":"planet","radius":64,"faceSize":8},
         {"id":"moon","kind":"moon","radius":32,"faceSize":4},{"id":"sun","kind":"star","radius":100}]},
@@ -1011,7 +1011,7 @@ void planetWorldProcessAuthoringWorkflow(){
     const auto beforePlant=session.workspace().map.undoDepth();
     AIVERSE_TEST_CHECK(call("studio.planetForestPlant",badPlant.dump(-1).c_str()).has("error"));
     AIVERSE_TEST_CHECK(session.workspace().map.undoDepth()==beforePlant);
-    AIVERSE_TEST_CHECK(!forest.has("error")&&forest["result"].getBool("available"));
+    AIVERSE_TEST_CHECK(!forest.has("error")&&forest["result"].getBool("available")&&forest["result"].getBool("moduleEnabled"));
     Json forestPatch=Json::object();forestPatch.set("mapPath",forest["result"]["mapPath"]);
     forestPatch.set("expectedRevision",forest["result"]["revision"]);
     forestPatch.set("forest",Json::parse(R"({"species":[{"id":1,"inheritancePermille":800,"variationPermille":100,"minSoilWaterPermille":300}],"plants":[]})"));
