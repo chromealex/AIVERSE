@@ -181,3 +181,51 @@ and corner matched. Back-wall changed 1.27% (38.38 dB) and left-wall 0.76%
 startup took 13.469 and 8.537 seconds in the latter run. Other builds ran
 concurrently. These are local software-rendering observations only.
 Next, provide the standalone site demo before marking publication complete.
+
+## Hosted builds and focused cases, 2026-12-16
+
+Commit 411fe24f7d4563af1ad9c121968c63ac98b688ec updates 25 existing
+records. It changes only platforms, tests and test_reports in those manifests.
+Tested revision cce5bab9e3e262cf063a54dc85184947b6b61c21. Each JSON under
+docs/evidence contains the command for tools/agents/evidence.py and the digest
+of its adjacent log. The reporting commands check previously executed tests.
+
+- [Windows MSVC](https://github.com/chromealex/AIVERSE/actions/runs/49781113300/job/153364482479)
+  compiled the PCH, linked aiversebuild and built the process, interest and
+  navigation targets. The job failed four other cases (online_backend,
+  online_mcp, speech_mcp and video_clip_ops) out of 980. The report
+  host-builds-619.json checks 32 specific passing CTest results on Windows and
+  [Linux x64 GCC](https://github.com/chromealex/AIVERSE/actions/runs/49781113300/job/153364482489).
+  The Linux run had no failures in 992. No fresh sanitizer measurements.
+- [Web](https://github.com/chromealex/AIVERSE/actions/runs/49781113300/job/153364482123)
+  built with Emscripten 6.0.13 and passed Chromium smoke with the default
+  options and with parallel shader compilation disabled (web-build-619.json).
+  For both hosted reports, download each job log via gh api with
+  --allow-escape-sequences to CI_LOG_DIR as job-<id>.log. The probes check the
+  head, job and step metadata and compare the log bytes with GitHub.
+- metal-source-619.json compiles a marker with AppleClang and em++ 6.0.13
+  and checks its presence in only the native object. No size claim.
+- focused-mac-619.json verifies the following commands on Mac arm64 in
+  the clean checkout of 39652de4781b3f79080ad5b765e470ec949a43f1 with
+  its own quick build. Outside docs, that tree differs only in the PULSE
+  client writer and its standalone test. The tests below use identical sources.
+  Mac individual check counts do not establish Windows-specific behavior.
+  See the original handoffs for the MinGW file seek, MSVC resume and Python
+  importer before-and-after observations.
+
+```sh
+for t in fixed_parse_range json_unicode_escape game_wizard_plan_picks_a_template_by_the_idea game_wizard_makes_a_playable_project ui_spare_buffers road_and_shore_kits_are_generated_only_for_a_network road_view_partial_gpu_kit_retains_ownership_until_idle_recovery shore_view_partial_gpu_kit_retains_ownership_until_idle_recovery road_kit_is_generated_for_a_ghost_without_a_network pack_file_source_over_2gib fx_unity_importer; do
+  "$MAC_BUILD/aiverse_tests" "$t" >"$FOCUSED_LOG_DIR/$t.log" 2>&1 || exit 1
+done
+"$MAC_BUILD/aiverse_remote_tests" >"$FOCUSED_LOG_DIR/remote.log" 2>&1
+```
+
+All eleven filters passed, including 33 checks in the two Unity importer cases
+and two checks reading past 2 GiB. The remote suite passed 112 checks including
+the large resume case with no skips. Detailed counts are in the log.
+
+With the original base affc2c4b13, audit_compliance.py --base origin/main
+--allow-partial passed 42 manifests. Strict audit returned 166 pending
+roadmap records and four diagnostics for walk-regression-poses publication
+and its dependent. The next step is to sync the PhysicalSky squash, recheck
+report freshness and retain any outstanding publication and platform gaps.
