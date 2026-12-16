@@ -188,14 +188,25 @@ def strata_metrics(lines):
 QUALITY = re.compile(
     r"\[quality\] (down|up): shadows ([0-3]) lights ([0-3]) materials (-1|[0-2]) "
     r"resolution ([01]\.\d{3}) \(window (\d{1,5}\.\d) ms,"
+    r"(?: best \d{1,10}\.\d ms, previous step [+-]\d{1,8}%\) screen=(playing|results)(?=\s|$))?"
 )
 
 
 def quality_steps(lines):
     """Only recorded transitions. An empty list does not prove a locked governor."""
     return [dict(direction=m[1], shadows=int(m[2]), lights=int(m[3]), materials=int(m[4]),
-                 scale=float(m[5]), window_ms=float(m[6]))
+                 scale=float(m[5]), window_ms=float(m[6]), **({"screen": m[7]} if m[7] else {}))
             for line in lines if (m := QUALITY.search(line))]
+
+
+def results_step(result):
+    """Regression check for the heavy post-match sphere fixture. FPS is scored separately."""
+    if (result.get("first_map_ms") is None or not verified_geometry(result.get("strata"))
+            or len(result.get("windows", [])) < 2):
+        return "unverified"
+    observed = any(step.get("screen") == "results" and step["direction"] == "down"
+                   and step["window_ms"] > 0 for step in result.get("quality_steps", []))
+    return "pass" if observed else "fail"
 
 
 def complete_trace(lines):
@@ -320,9 +331,15 @@ def main():
     build = parser.add_mutually_exclusive_group()
     build.add_argument("--candidate", action="store_true", help="select the isolated original-content package")
     build.add_argument("--recooked", action="store_true", help="select the isolated recooked sphere package")
+    parser.add_argument("--require-results-step", action="store_true",
+                        help="also require a measured quality step on the recooked results screen")
     parser.add_argument("--diagnostic", choices=DIAGNOSTICS,
                         help="triage only, excluded from the full scene acceptance")
     args = parser.parse_args()
+    if args.require_results_step:
+        if not args.recooked or args.diagnostic or args.triangle_budget is not None:
+            parser.error("--require-results-step needs --recooked without quality overrides")
+        args.strata_log = True
     if args.diagnostic and args.scene not in ("castle", "spheres"):
         parser.error("--diagnostic requires --scene castle or spheres")
     if args.recooked and args.scene not in RECOOKED:
@@ -348,8 +365,10 @@ def main():
     except (ProbeError, KeyboardInterrupt) as exc:
         print(json.dumps({"fps30": "error", "reason": str(exc) or "interrupted"}))
         return 2
+    if args.require_results_step:
+        result["results_step"] = results_step(result)
     print(json.dumps(result, sort_keys=True, allow_nan=False))
-    return 0 if result["fps30"] == "pass" else 1
+    return 0 if result["fps30"] == "pass" and result.get("results_step", "pass") == "pass" else 1
 
 
 if __name__ == "__main__":

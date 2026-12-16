@@ -1547,6 +1547,11 @@ void GameClient::frame(gfx::Device& dev, double dt) {
             cam_.distance += (d - cam_.distance) * k;
             screenFramed_ = true;
         }
+    }
+
+    // Results keep drawing the same 3D world after simulation ticks stop.
+    // Sample that frame cost too, without advancing gameplay or sampling paused menus.
+    if (sim_ && (screen_ == Screen::Playing || screen_ == Screen::Over)) {
         if (quality_.update(dt)) { // too slow for these tiers: step down (keeps the pause menu in sync)
             r3d_->setShadowQuality(ShadowQuality(quality_.shadows()));
             r3d_->lights.setQuality(aiverse::render::LightQuality(quality_.lights()));
@@ -1556,16 +1561,19 @@ void GameClient::frame(gfx::Device& dev, double dt) {
                 matQuality_ = boundMatQuality_ = quality_.materials();
             }
             if (quality_.resolutionSteps() > 0) platform::setRenderScaleFactor(quality_.resolutionScale());
-            std::printf("[quality] %s: shadows %d lights %d materials %d resolution %.3f (window %.1f ms, best %.1f ms, previous step %+.0f%%)\n",
+            std::printf("[quality] %s: shadows %d lights %d materials %d resolution %.3f (window %.1f ms, best %.1f ms, previous step %+.0f%%) screen=%s\n",
                         quality_.lastChangeDown() ? "down" : "up", quality_.shadows(), quality_.lights(),
                         quality_.materials(), double(quality_.resolutionScale()), double(quality_.windowMeanMs()), double(quality_.bestFrameMs()),
-                        quality_.hasStepGain() ? double(quality_.lastStepGainPct()) : 0.0);
+                        quality_.hasStepGain() ? double(quality_.lastStepGainPct()) : 0.0,
+                        screen_ == Screen::Over ? "results" : "playing");
             std::fflush(stdout);
             // post effects follow non-VSM quality steps (back up with them), but keep the cheap look (low)
             if (!hostPostQuality_ && prismaBase_ != render::PrismaQuality::Off)
                 prisma_->setQuality(render::PrismaQuality(std::max(1, int(prismaBase_) - quality_.netNonVsmStepsDown())));
         }
+    }
 
+    if (sim_ && screen_ == Screen::Playing) {
         if (!playback_ && (!hostFrozen || singleStep)) {
             steerPossessed();
             directControlFrame(singleStep ? 1.0 / sim_->tickRate() : dt);

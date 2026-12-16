@@ -110,6 +110,28 @@ class Scoring(unittest.TestCase):
             self.assertEqual((stats["cookStale"], stats["cooked"]), (0, 4))
             self.assertTrue(probe.verified_geometry(stats))
 
+    def test_results_screen_device_regression(self):
+        path = ROOT / "docs" / "evidence" / "a05s-fps30-stage8-device.json"
+        records = json.loads(path.read_text(encoding="utf-8"))["measurements"]
+        before, = [r for r in records if r["build"] == "diagnostic"]
+        frames = before["state_samples"]
+        self.assertEqual(frames[0][:3], [1, 0, 0])
+        self.assertEqual(frames[1][:3], [2, 1, 2])
+        self.assertGreaterEqual(frames[-1][0], 300)
+        self.assertTrue(all(f[1:] == [1, 2, 0, 2, 0, 0, 0] for f in frames[1:]))
+        self.assertEqual(probe.results_step(before), "fail")
+        after, = [r for r in records if r.get("results_step")]
+        self.assertEqual(probe.results_step(after), "pass")
+        self.assertEqual(after["results_step"], "pass")
+        self.assertEqual(before["strata"]["instances"], after["strata"]["instances"])
+        self.assertEqual(after["strata"]["cooked"], 4)
+        self.assertGreater(after["strata"]["shadowModelTris/frame"], 0)
+        self.assertLess(after["render"][0], before["render"][0])
+        self.assertEqual({r["api"] for r in records if not r["comparison_only"]}, {"gles", "vulkan"})
+        for result in records:
+            for key, value in probe.score(result["windows"]).items():
+                self.assertEqual(result[key], value)
+
     def test_no_log_text_in_output(self):
         for row, expected in ((window(), 0), ("[perf] window SECRET", 2)):
             log = "\n".join(["SECRET", row] * 4)
@@ -271,6 +293,44 @@ class Device(unittest.TestCase):
                                                         materials=0, scale=0.667, window_ms=57.4)])
         self.assertNotIn("SECRET", json.dumps(result))
         self.assertFalse(any(self.props.values()))
+
+    def test_results_step_needs_real_postmatch_feedback(self):
+        message = ("[quality] down: shadows 1 lights 2 materials 0 resolution 0.667"
+                   " (window 57.4 ms, best 23.2 ms, previous step +10%) screen=results")
+        stats = dict(enabled=1, instances=20, failures=0, cooked=4, cookStale=0,
+                     **{"strataTris/frame": 740000, "fallbacks/frame": 0})
+        base = dict(first_map_ms=4000, windows=[[100, 20, 50, 95]] * 2, strata=stats)
+        self.assertEqual(probe.results_step(base), "fail")
+        for log in (message.replace("results", "playing"), message.replace("results", "resultsSecret"),
+                    message.replace("down", "up"), message.replace("57.4", "0.0")):
+            steps = probe.quality_steps([log])
+            self.assertNotIn("Secret", json.dumps(steps))
+            self.assertEqual(probe.results_step(dict(base, quality_steps=steps)), "fail")
+        measured = dict(base, quality_steps=probe.quality_steps([message]))
+        self.assertEqual(probe.results_step(measured), "pass")
+        self.assertEqual(probe.results_step(dict(measured, first_map_ms=None)), "unverified")
+        self.assertEqual(probe.results_step(dict(measured, strata=dict(stats, cookStale=1))), "unverified")
+        self.assertEqual(probe.results_step(dict(measured, windows=[])), "unverified")
+
+    def test_live_results_gate_keeps_fps_independent(self):
+        self.expected_package = probe.RECOOKED["spheres"]
+        self.log += ("\n[strata] enabled=1 instances=20 strataTris/frame=278000"
+                     " failures=0 cooked=4 cookStale=0 fallbacks/frame=0.00")
+        args = ["probe", "--scene", "spheres", "--recooked", "--api", "gles", "--require-results-step"]
+        for expected, rc in (("fail", 1), ("pass", 0)):
+            out = io.StringIO()
+            with patch.object(sys, "argv", args), patch.object(probe.signal, "signal"), \
+                    patch.object(probe, "metadata", return_value={"installed_version": "0.1.0.6",
+                                                                 "version_code": 60001}), \
+                    contextlib.redirect_stdout(out):
+                self.assertEqual(probe.main(), rc)
+            record = json.loads(out.getvalue())
+            self.assertEqual(record["results_step"], expected)
+            self.assertTrue(record["comparison_only"])
+            self.assertEqual(record["fps30"], "pass")
+            self.assertFalse(any(self.props.values()))
+            self.log += ("\n[quality] down: shadows 1 lights 2 materials 0 resolution 0.667"
+                         " (window 57.4 ms, best 23.2 ms, previous step +10%) screen=results")
 
     def test_slow_fallback_waits_for_real_counters(self):
         short = "\n".join(["[loading] first map frame in 3500.0 ms"] + [window(3, 380)] * 7)
