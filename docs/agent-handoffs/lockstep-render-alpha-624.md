@@ -81,3 +81,14 @@ docs/features/lockstep-module.json and docs/evidence/lockstep-*-627.
 - A live two-browser match, all platforms, publication and the full
   Mac quick run are still pending. Recheck source-dependent reports
   after the upstream SIMD integration.
+
+### Integration with main 67f600ec70, 2026-12-16
+
+Handoff 59c77a5c7263c13b0ef7ee43936358723c275edd covers the Mac run
+on ed9f4e53b0. Sync 05632e0803bd0a571dafc3e67c9e1ca3dbd4557c preserves
+the SIMD changes and regenerates docs/devlog/live/site.json. Site
+validation passed for 298 entries. Partial compliance passed. Strict
+compliance reports 32 diagnostics including platform coverage, publishing,
+and stale reports after the CMake and feed changes. The test records above
+are evidence for ed9f4e53b0 only. Repeat on the final tree, including
+the live match and Mac quick, before requesting integration.
