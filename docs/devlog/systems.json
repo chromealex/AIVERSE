@@ -850,6 +850,15 @@
       ],
       "roadmap": [
         {
+          "id": "strata-spatial-prefilter",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Измерение предварительного отбора STRATA на GPU",
+          "titleEn": "Measure STRATA spatial filtering on GPUs",
+          "text": "Сравнить отбор кластеров с пространственным фильтром SPATIUM и без него на Metal и Vulkan при разной доле видимых объектов.",
+          "textEn": "Compare cluster selection with and without the SPATIUM prefilter on Metal and Vulkan across different visible fractions."
+        },
+        {
           "id": "strata-metal-mesh",
           "status": "done",
           "title": "Подготовка STRATA в редакторе и групповой запуск Mesh Shaders на Metal",

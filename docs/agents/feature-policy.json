@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "strata-spatial-prefilter": {"requires": [], "roadmap": {"system": "strata", "id": "strata-spatial-prefilter"}, "api_paths": []},
     "engine-layers-5": {"requires": [], "roadmap": {"system": "build", "id": "engine-layers-clean"}, "api_paths": ["engine/i18n/SourceStrings.h", "engine/audio/ScriptSound.h"]},
     "pulse": {"requires": [], "roadmap": {"system": "agents", "id": "pulse"}, "api_paths": ["engine/pulse/Recorder.h"]},
     "shatter-gcc-werror": {"requires": [], "roadmap": {"system": "physics", "id": "shatter-gcc-werror"}, "api_paths": []},
