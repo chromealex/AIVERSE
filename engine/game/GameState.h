@@ -390,6 +390,8 @@ inline constexpr size_t kSideComponentCount = 19;
 // ArsenalCrate (Arsenal.h), TrafficCar, TrafficPerson, TrafficUsedCar (Traffic.h),
 // ModePointStats (ModesData.h).
 inline constexpr size_t kModuleComponentCount = 14;
+// ScriptTimers, ScriptAreaMembership (Script.h; Save.cpp kScriptPools).
+inline constexpr size_t kScriptComponentCount = 2;
 
 struct GameState {
     MechState mech;                           // agent-mech global state (Mech.h)
