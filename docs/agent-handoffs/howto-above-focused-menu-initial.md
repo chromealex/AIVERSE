@@ -26,3 +26,18 @@ Linux, macOS, iOS, Android, web, the Mac quick gate. No new device check with th
 ## Next step
 
 Review; squash into main.
+
+### Mac hit tests, 2026-12-16
+
+Commit d66698466ce4ab06500664017bdaca43ae921632 updates
+`docs/features/howto-above-focused-menu.json`.
+At 719caec4486b83f0328e809698943613cfa5d0e5 the Release Mac viewport suite
+passed twice in 9.85 and 2.57 seconds. The latter is recorded in
+`docs/evidence/howto-menu-mac-625.json`. This checks the focused menu
+with the actual RML and theme and checks the closed overlay for pointer
+pass-through. No phone run or standalone demo is claimed.
+
+The partial audit passed. The strict audit still has 210 inherited
+diagnostics and four diagnostics for publication, its dependent checks
+and the premature done state. Next, capture the client window, verify
+the devlog and run current CI and the combined Mac quick gate.
