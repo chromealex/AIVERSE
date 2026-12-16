@@ -111,7 +111,8 @@
       "evidence": [
         "docs/evidence/roadmap-acceptance-mac.json",
         "tests/site_web_demos.py",
-        "tests/site_live_parity.mjs"
+        "tests/site_live_parity.mjs",
+        "docs/evidence/tuning-main-mac.json"
       ]
     },
     "handoff": {
@@ -146,6 +147,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/roadmap-acceptance-mac.json"
+    "docs/evidence/tuning-main-mac.json"
   ]
 }

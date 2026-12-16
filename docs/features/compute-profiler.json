@@ -222,7 +222,8 @@
         "docs/evidence/compute-tuning-metal.log.txt",
         "docs/evidence/tuning-compute-merged-mac.json",
         "docs/evidence/tuning-compute-merged-mac.log.txt",
-        "docs/agent-handoffs/tuning-compute-merged-mac.md"
+        "docs/agent-handoffs/tuning-compute-merged-mac.md",
+        "docs/evidence/tuning-main-mac.json"
       ]
     },
     "handoff": {
@@ -266,6 +267,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/tuning-compute-merged-mac.json"
+    "docs/evidence/tuning-main-mac.json"
   ]
 }

@@ -186,7 +186,9 @@
         "docs/agent-handoffs/difficulty-search.md",
         "docs/handoff/studio-html5/difficulty-search.md",
         "docs/evidence/detail-curve-study.json",
-        "docs/evidence/detail-curve-server.json"
+        "docs/evidence/detail-curve-server.json",
+        "docs/evidence/roadmap-acceptance-mac.json",
+        "docs/evidence/tuning-main-mac.json"
       ]
     },
     "handoff": {
@@ -242,6 +244,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/roadmap-acceptance-mac.json"
+    "docs/evidence/tuning-main-mac.json"
   ]
 }

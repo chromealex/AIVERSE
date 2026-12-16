@@ -100,7 +100,9 @@
       "status": "pass",
       "note": "Five consecutive Debug runs passed on macOS with the merged build.",
       "evidence": [
-        "docs/evidence/collab-studio-file-tick-mac.json"
+        "docs/evidence/collab-studio-file-tick-mac.json",
+        "docs/evidence/roadmap-acceptance-mac.json",
+        "docs/evidence/tuning-main-mac.json"
       ]
     },
     "handoff": {
@@ -130,6 +132,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/roadmap-acceptance-mac.json"
+    "docs/evidence/tuning-main-mac.json"
   ]
 }

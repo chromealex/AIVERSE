@@ -143,7 +143,9 @@
         "docs/evidence/detail-curve-server.json",
         "docs/evidence/tuning-compute-merged-mac.json",
         "docs/evidence/tuning-compute-merged-mac.log.txt",
-        "docs/agent-handoffs/tuning-compute-merged-mac.md"
+        "docs/agent-handoffs/tuning-compute-merged-mac.md",
+        "docs/evidence/roadmap-acceptance-mac.json",
+        "docs/evidence/tuning-main-mac.json"
       ]
     },
     "handoff": {
@@ -175,6 +177,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/roadmap-acceptance-mac.json"
+    "docs/evidence/tuning-main-mac.json"
   ]
 }

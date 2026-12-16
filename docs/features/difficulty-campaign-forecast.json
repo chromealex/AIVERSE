@@ -158,7 +158,9 @@
       "evidence": [
         "docs/evidence/detail-curve-study.json",
         "docs/evidence/detail-curve-study.log.txt",
-        "docs/evidence/detail-curve-server.json"
+        "docs/evidence/detail-curve-server.json",
+        "docs/evidence/roadmap-acceptance-mac.json",
+        "docs/evidence/tuning-main-mac.json"
       ]
     },
     "handoff": {
@@ -204,6 +206,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/roadmap-acceptance-mac.json"
+    "docs/evidence/tuning-main-mac.json"
   ]
 }

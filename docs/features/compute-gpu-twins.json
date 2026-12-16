@@ -151,7 +151,8 @@
         "docs/evidence/compute-gpu-twins-s10-vulkan.json",
         "docs/evidence/compute-gpu-twins-s10-gles.json",
         "docs/evidence/compute-twins-tuning-mac.log.txt",
-        "docs/evidence/compute-twins-tuning-mac.json"
+        "docs/evidence/compute-twins-tuning-mac.json",
+        "docs/evidence/tuning-main-mac.json"
       ]
     },
     "handoff": {
@@ -194,7 +195,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/compute-tuning-metal.json",
-    "docs/evidence/compute-twins-tuning-mac.json"
+    "docs/evidence/tuning-main-mac.json"
   ]
 }
