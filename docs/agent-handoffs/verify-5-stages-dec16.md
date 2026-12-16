@@ -388,3 +388,16 @@ and test revision 7322652fd88c7c5cbee41d20d7f98b72326d92b3.
   (`docs/evidence/combined-5-win-fixtures.json`). 45 clip pictures,
   replay 31 pictures and 1.033 s. This exercises the subprocess encoding,
   not Windows filesystem semantics. Next run the MSVC CI job and Mac quick.
+
+## Mac run after the Windows fixture changes
+
+Revision ec9974923c9ec7984f0a57248b39155e91967053 includes the
+verification updates in 851cedb09a3b83706f055d9ec680643c43d74ce8 and
+the explicit MCP operation list in docs/features/ci-windows-5.json.
+The local quick run took 2074.09 s, 993 passed, 2 skipped for external
+assets (museum_range_assets, quake3_bsp_frame), 2 timed out. The
+60.52 s editor_shell_command and 180.65 s sun_vsm_renderer_casters_metal
+timeouts make this a failed run. All four Windows regressions passed
+on Mac. The two independent Metal checks passed before the suite.
+See docs/evidence/combined-5-win-tests.json. Rerun the affected tests
+in isolation and repeat the suite without changing any limits.
