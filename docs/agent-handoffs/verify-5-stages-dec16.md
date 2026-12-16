@@ -270,3 +270,26 @@ docs/agent-handoffs/liqua-mesh-surface.md and
 docs/evidence/liqua-mesh-f20-constexpr.json. The two compiler checks
 compare all 256 rows in both numeric modes. Repeat the Mac and CI checks
 including the latest REEL and fog changes. Windows acceptance is pending.
+
+## Mac verification of the Windows portability change
+
+Tested 5e741cf6158a31d58c6a235bccf0ad155c2df29e, including E4.1 and the
+per-row LIQUA table initialization. The paired files
+docs/evidence/combined-5-windows-dec16.json and
+docs/evidence/combined-5-windows-dec16.log.txt record the local Mac run
+for this fix. Windows execution is tracked separately in Actions 49713610776.
+
+The game client, MCP server, LIQUA mesh and LENS frame targets built.
+The mesh test checked 256 cases, 350 vertices, 696 triangles, a closed
+surface and aspect 1.595. The LENS frame had zero mismatching channels
+over tolerance, and a different camera changed 25920 channels. The late
+drawable run passed the 45-frame assertion. The full Mac quick build
+and 997-test run took 1797.32 s in CTest, with 995 passes, no failures
+and the same two external fixture skips (museum_range_assets and
+quake3_bsp_frame). All three Metal terrain tiers, the strict MP4 path
+and 50 additional PULSE runs passed. No live camera used.
+
+The fog sample native tick and the shared compute catalog differ from
+the earlier fog and mesh reports. They remain in tests.evidence, including
+the Clang and MinGW equality checks for 256 rows in both numeric modes.
+No device or publishing gate is closed by this Mac result.

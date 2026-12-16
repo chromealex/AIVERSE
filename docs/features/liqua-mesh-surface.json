@@ -117,7 +117,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution. Mac a161f04800 passed liqua_mesh. See the combined handoff for scope and historical reports. F20 verifies all 256 original rows on Clang at 10000 constexpr steps and MinGW. CPU geometry passed in both numeric modes. F19 Metal evidence is historical. MSVC rerun pending.",
+      "note": "CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution. Mac a161f04800 passed liqua_mesh. See the combined handoff for scope and historical reports. F20 verifies all 256 original rows on Clang at 10000 constexpr steps and MinGW. CPU geometry passed in both numeric modes. F19 Metal evidence is historical. MSVC rerun pending. 5e741cf615. The full Mac candidate passed all 256 cases and produced a closed mesh with 350 vertices and 696 triangles.",
       "evidence": [
         "docs/evidence/liqua-mesh-f19-mac.json",
         "docs/evidence/combined-5-browser-retry.json",
@@ -126,7 +126,8 @@
         "docs/evidence/combined-5-studio-proof-1216.json",
         "docs/evidence/combined-5-browser-verified.json",
         "docs/evidence/liqua-mesh-f20-constexpr.json",
-        "tests/fluid/liqua_mesh_test.cpp"
+        "tests/fluid/liqua_mesh_test.cpp",
+        "docs/evidence/combined-5-windows-dec16.json"
       ]
     },
     "handoff": {
@@ -158,6 +159,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/liqua-mesh-f20-constexpr.json"
+    "docs/evidence/combined-5-windows-dec16.json"
   ]
 }
