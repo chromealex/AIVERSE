@@ -6191,6 +6191,16 @@
           "textEn": "A game build copies only part of the engine, and the root CMakeLists.txt referenced tools and tests outside it, so exports failed to configure. Such targets are now added only when their files exist, the actor client is part of the export, and the export_configure test checks the export configure in CI."
         },
         {
+          "id": "windows-ctest-fixtures",
+          "status": "in-progress",
+          "date": "2026-12-16",
+          "target": "5.0.0",
+          "title": "Тесты речи, сетевой игры и видеозаписи на Windows",
+          "titleEn": "Speech, online and clip tests on Windows",
+          "text": "Тесты читают и пишут JSON в UTF-8 и закрывают базы SQLite до очистки временных папок. Проверка записи двух роликов учитывает время запуска клиента.",
+          "textEn": "Tests read and write UTF-8 JSON and close SQLite connections before deleting temporary folders. The two-clip test accounts for client startup time."
+        },
+        {
           "id": "ci-main-stable",
           "status": "done",
           "date": "2026-12-14",

@@ -1,0 +1,136 @@
+{
+  "schema": 1,
+  "id": "windows-ctest-fixtures",
+  "owner": "build",
+  "changed_paths": [
+    "tests/speech/speech_mcp.py",
+    "tests/online_mcp.py",
+    "tests/online/online_backend_test.py",
+    "tests/video/video_clip_ops.py",
+    "tools/mcp/workspace_stdio.py",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/devlog/live/site.json",
+    "docs/features/windows-ctest-fixtures.json",
+    "docs/agent-handoffs/windows-ctest-fixtures.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Planned Windows and Mac fixture verification.",
+      "evidence": [
+        "docs/agent-handoffs/windows-ctest-fixtures.md"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Planned Windows and Mac fixture verification.",
+      "evidence": [
+        "docs/agent-handoffs/windows-ctest-fixtures.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Test harness only. No change to the native api surface.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Test harness only. No change to the skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Test harness only. No change to the mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Test harness only. No change to the studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Test harness only. No change to the inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Test harness only. No change to the persistence surface.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Test harness only. No change to the graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Test harness only. No change to the performance surface.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Planned Windows and Mac fixture verification.",
+      "evidence": [
+        "docs/agent-handoffs/windows-ctest-fixtures.md"
+      ]
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Planned Windows and Mac fixture verification.",
+      "evidence": [
+        "docs/agent-handoffs/windows-ctest-fixtures.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Test harness only. No change to the headless surface.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Test harness only. No change to the examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Planned Windows and Mac fixture verification.",
+      "evidence": [
+        "docs/agent-handoffs/windows-ctest-fixtures.md"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Planned Windows and Mac fixture verification.",
+      "evidence": [
+        "docs/agent-handoffs/windows-ctest-fixtures.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Planned Windows and Mac fixture verification.",
+      "evidence": [
+        "docs/agent-handoffs/windows-ctest-fixtures.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Test harness only. No change to the publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
