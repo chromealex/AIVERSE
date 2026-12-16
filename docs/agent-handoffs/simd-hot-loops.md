@@ -60,3 +60,25 @@ The runtime flag audit reported 385 entries and one error, the missing
 AIVERSE_SIMD environment variable. Add the direct standard include,
 register the existing cap, regenerate the flags reference, rerun
 header isolation and check native parity. No kernel changes planned.
+
+Plan 8041721a0687b84dcf677426cba546bc69aa3670 records both failures
+and the existing runtime cap in the roadmap. At
+0e3bd509429ad71b61630875303e09f97b0187d5 the shared header directly
+includes initializer_list. tools/flags/runtime_flags.json registers
+AIVERSE_SIMD and docs/runtime-flags.md is regenerated. No change to
+kernel code, dispatch, feature flags or compiler options.
+
+AppleClang compiled Simd.h, GridSimd.h, GridFields.h and SpatialSimd.h
+individually as C++20 with warnings as errors. Auto selected NEON and
+the scalar override selected scalar. The runtime flag check found
+386 flags and zero problems. Layer, site and catalog checks passed.
+Native NEON and WASM SIMD128 each passed 40,104 spatial checks and
+1,200 grid runs. The WASM scalar build passed 26,736 spatial checks
+and 600 grid runs. The first run had no em++ on PATH. The second used
+Emscripten 3.1.74. No new timings or claims about x86 or Android.
+
+3a5274fc201115f00e3cecd209d8d335ac59d47e includes the manifest and
+docs/evidence/simd-direct-include-mac.json and simd-headers-mac-wasm.json
+with logs. Feature readiness and strict audit against 67f600ec70 passed.
+Next check hosted CI, including the complete library suite, and run
+the full merged-tree Mac quick gate before squash.
