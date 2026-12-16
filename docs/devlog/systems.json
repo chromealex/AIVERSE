@@ -435,6 +435,16 @@
           "titleEn": "Seasonal terrain cover: snow on land and ice on water from grid fields, water level from a variable",
           "text": "terrain.cover рисует снег (подъём вершин, рваные края) и лёд (ровная замёрзшая поверхность) из двух полей карты, которые пишет симуляция; в пороговом режиме поле хранит постоянный порог клетки, а сезон задаёт одна переменная. terrain.water.levelVar поднимает воду (обычная сетка и NEREID) для приливов и паводков.",
           "textEn": "terrain.cover draws snow (lifted vertices, ragged edges) and ice (a flat frozen surface) from two grid fields the simulation writes; in threshold mode the field keeps a static per-cell threshold and one variable drives the season. terrain.water.levelVar raises the water (legacy mesh and NEREID) for tides and floods."
+        },
+        {
+          "id": "terrain-ground-cover",
+          "status": "in-progress",
+          "date": "2026-12-16",
+          "target": "5.0.0",
+          "title": "Подлесок в игровом виде: папоротники, трава, мох и кусты по слоям рельефа",
+          "titleEn": "Game-view ground cover: ferns, grass, moss and shrubs per terrain layer",
+          "text": "terrain.groundCover раскладывает авторские модели подлеска по слоям рельефа вокруг камеры: детерминированно по клеткам, чанками, без теней; радиус сжимается вместе с уровнем материалов на слабых устройствах.",
+          "textEn": "terrain.groundCover scatters authored undergrowth models per terrain layer around the camera: deterministic per cell, in chunks, without shadows; the radius shrinks with the material tier on weak devices."
         }
       ],
       "taglineEn": "Procedural terrain and nature",

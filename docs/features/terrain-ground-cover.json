@@ -1,0 +1,152 @@
+{
+  "schema": 1,
+  "id": "terrain-ground-cover",
+  "owner": "render",
+  "changed_paths": [
+    "engine/view/game/GameGroundCoverConfig.h",
+    "engine/view/game/GameGroundCover.h",
+    "engine/view/game/GameGroundCover.cpp",
+    "engine/view/game/GameTerrainLook.cpp",
+    "engine/view/game/GameTerrainRender.h",
+    "engine/view/game/GameView.h",
+    "engine/view/game/GameView.cpp",
+    "apps/editor/core/TerrainDetailOps.cpp",
+    "tests/view/ground_cover.cpp",
+    "CMakeLists.txt",
+    "docs/game-format.md",
+    "skills/world/aiverse-terrain/SKILL.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "GameGroundCover streams per-layer models around the camera; rendered in the Taiga demo (Linux client, Mesa llvmpipe).",
+      "evidence": [
+        "docs/evidence/terrain-ground-cover-taiga.jpg"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "View-only presentation owned by GameView like terrain detail; no simulation state; placements are a pure function of map + config. GPU-TWIN: exempt (streaming control path, per-chunk hashing of at most 6 chunks a frame; drawing is GPU instancing).",
+      "evidence": [
+        "docs/agent-handoffs/terrain-ground-cover-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "game::parseGroundCover / groundCoverCell (GameGroundCoverConfig.h), GameView::groundCover().",
+      "evidence": [
+        "engine/view/game/GameGroundCoverConfig.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "skills/world/aiverse-terrain documents terrain.groundCover.",
+      "evidence": [
+        "skills/world/aiverse-terrain/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "terrain_ground_cover op sets or clears terrain.groundCover and returns parse warnings.",
+      "evidence": [
+        "apps/editor/core/TerrainDetailOps.cpp"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Studio reaches it through the terrain_ground_cover MCP op; no dedicated panel yet.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Editable through manifest JSON; no inspector field yet.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Persisted as game.json/rules terrain.groundCover JSON; nothing runtime to save.",
+      "evidence": [
+        "docs/game-format.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph authoring surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "llvmpipe 1280x760: about +28 ms a frame at radius 30 in the Taiga forest; radius shrinks with the material tier. No real GPU measurement yet.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux GLES (llvmpipe) only; web via the Taiga CI smoke pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses existing render::loadModel/uploadModel and retirement; no new third-party code.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Presentation only; headless builds skip GameView.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Taiga demo (AIVERSE-Demo-Bear) authors four kinds.",
+      "evidence": [
+        "docs/evidence/terrain-ground-cover-taiga.jpg"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "aiverse_ground_cover_tests: parsing, warnings, determinism, density, ranges.",
+      "evidence": [
+        "docs/evidence/terrain-ground-cover-2026-12-16.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Initial handoff with SHA and evidence.",
+      "evidence": [
+        "docs/agent-handoffs/terrain-ground-cover-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "docs/game-format.md Ground cover section.",
+      "evidence": [
+        "docs/game-format.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Devlog entry after merge.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-terrain"
+    ],
+    "mcp_tools": [
+      "terrain_ground_cover"
+    ],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/terrain-ground-cover-2026-12-16.json"
+  ]
+}
