@@ -254,3 +254,19 @@ or readiness status is advanced on the strength of the Mac run.
 - pulse — `docs/evidence/combined-5-verified-dec16.json`
 - reel-video — `docs/evidence/combined-5-verified-dec16.json`
 - terrain-season-cover — `docs/evidence/combined-5-verified-dec16.json`
+
+## MSVC constant evaluation
+
+GitHub Actions 49693348833 tested a161f048004c58eaf3fca736879996d721f20a4e.
+Twelve platform and owner jobs passed. Job 153136555438 compared identical
+checksums from Linux arm64 GCC, Linux x64 GCC and Clang, macOS arm64 and
+Windows MinGW. MSVC did not produce a checksum. The only failing job,
+153072640209, reported C2131 in engine/fluid/LiquaMesh.h at the initializer
+of the 256-row table. No other compiler error appeared in its log.
+
+The existing LIQUA branch merged main 3835d6acd6 before correction
+4cda693e442d39b71536b48647b4e299fc9f6845. Test details and limits are in
+docs/agent-handoffs/liqua-mesh-surface.md and
+docs/evidence/liqua-mesh-f20-constexpr.json. The two compiler checks
+compare all 256 rows in both numeric modes. Repeat the Mac and CI checks
+including the latest REEL and fog changes. Windows acceptance is pending.

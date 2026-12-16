@@ -7,6 +7,7 @@
 #include <array>
 #include <cmath>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace aiverse::fluid {
@@ -85,11 +86,15 @@ inline constexpr Case triangulate(uint32_t code) {
     return row;
 }
 // Static topology is shared by the CPU and GPU. No third-party case data.
-inline constexpr auto cases = [] {
-    std::array<Case,256> table{};
-    for (uint32_t i = 0; i < 256; ++i) table[i] = triangulate(i);
-    return table;
-}();
+// Give each row its own constexpr evaluation budget on MSVC.
+template<std::size_t I>
+inline constexpr Case caseRow = triangulate(static_cast<uint32_t>(I));
+
+template<std::size_t... I>
+constexpr auto makeCases(std::index_sequence<I...>) {
+    return std::array<Case,sizeof...(I)>{caseRow<I>...};
+}
+inline constexpr auto cases = makeCases(std::make_index_sequence<256>{});
 
 inline render::float3 world(const LiquaMeshGrid& g, uint32_t i) {
     return g.origin + render::float3{float(i%g.nx),float((i/g.nx)%g.ny),float(i/(g.nx*g.ny))}*g.step;

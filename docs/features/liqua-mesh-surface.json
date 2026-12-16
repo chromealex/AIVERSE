@@ -18,7 +18,9 @@
     "skills/world/aiverse-liqua/SKILL.md",
     "tests/fluid/liqua_mesh_test.cpp",
     "tests/render/compute_gpu_liqua_fixture.h",
-    "tests/render/compute_gpu_liqua_mesh_fixture.h"
+    "tests/render/compute_gpu_liqua_mesh_fixture.h",
+    "docs/evidence/liqua-mesh-f20-constexpr.json",
+    "docs/evidence/liqua-mesh-f20-constexpr.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -87,7 +89,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open. Chrome WebGPU on Metal verified in the 21-family run including the new LIQUA kernels. Native Vulkan/GLES device checks remain open.",
+      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open. Chrome WebGPU on Metal verified in the 21-family run including the new LIQUA kernels. Native Vulkan/GLES device checks remain open. MinGW cross-compile passed. Native MSVC CI rerun and device acceptance pending.",
       "evidence": [
         "docs/evidence/combined-5-browser-retry.json"
       ]
@@ -115,19 +117,21 @@
     },
     "tests": {
       "status": "pass",
-      "note": "CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution. Mac a161f04800 passed liqua_mesh. See the combined handoff for scope and historical reports.",
+      "note": "CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution. Mac a161f04800 passed liqua_mesh. See the combined handoff for scope and historical reports. F20 verifies all 256 original rows on Clang at 10000 constexpr steps and MinGW. CPU geometry passed in both numeric modes. F19 Metal evidence is historical. MSVC rerun pending.",
       "evidence": [
         "docs/evidence/liqua-mesh-f19-mac.json",
         "docs/evidence/combined-5-browser-retry.json",
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
         "docs/evidence/combined-5-studio-proof-1216.json",
-        "docs/evidence/combined-5-browser-verified.json"
+        "docs/evidence/combined-5-browser-verified.json",
+        "docs/evidence/liqua-mesh-f20-constexpr.json",
+        "tests/fluid/liqua_mesh_test.cpp"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "F19 implementation, evidence and remaining work.",
+      "note": "F19 implementation and F20 Windows portability evidence with remaining work.",
       "evidence": [
         "docs/agent-handoffs/liqua-mesh-surface.md"
       ]
@@ -154,8 +158,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/combined-5-verified-dec16.json",
-    "docs/evidence/combined-5-studio-proof-1216.json",
-    "docs/evidence/combined-5-browser-verified.json"
+    "docs/evidence/liqua-mesh-f20-constexpr.json"
   ]
 }
