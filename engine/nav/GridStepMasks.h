@@ -96,9 +96,9 @@ inline typename O::V step16(const GridStepPlanes& g, int a, int off) {
     const V la = O::ld(g.level + a), lb = O::ld(g.level + a + off);
     const V one = O::splat(1);
     // |la-lb| == 1 exactly: the wrapped byte difference is 1 and the order is right (rules out a true difference of 255)
-    const V near = O::bor(O::band(O::eq(O::sub(la, lb), one), O::gt(la, lb)), O::band(O::eq(O::sub(lb, la), one), O::gt(lb, la)));
+    const V adjacentLevels = O::bor(O::band(O::eq(O::sub(la, lb), one), O::gt(la, lb)), O::band(O::eq(O::sub(lb, la), one), O::gt(lb, la)));
     const V ramp = O::bor(O::ld(g.ramp + a), O::ld(g.ramp + a + off));
-    return O::band(pass, O::bor(O::eq(la, lb), O::band(near, ramp)));
+    return O::band(pass, O::bor(O::eq(la, lb), O::band(adjacentLevels, ramp)));
 }
 // Interior row segment [x0, x1) of row y (1 <= y <= h-2, 1 <= x0, x1 <= w-1). Returns the first x not written.
 template <class O>
