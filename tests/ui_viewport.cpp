@@ -2,6 +2,8 @@
 #include "engine/ui/UiLayer.h"
 #include "apps/client/UiModel.h"
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <RmlUi/Core.h>
 #include <map>
 class UiTestDevice final : public aiverse::gfx::Device {
@@ -130,6 +132,29 @@ int main() {
               "style attribute drops custom properties and var() shorthands it no longer lists");
         vd->Close(); ui.update();
     } else check(false,"style-vars document");
+    // The shipped "How to play" window stays above a menu that took the focus (RmlUi pulls focused documents to the front)
+    {
+        for(const char* name:{"howto.rml","theme.rcss"}) {
+            std::ifstream in(std::string(AIVERSE_UI_ASSETS)+"/"+name,std::ios::binary);
+            files[std::string("ui/")+name]=std::string(std::istreambuf_iterator<char>(in),{});
+        }
+        files["ui/menu-under.rml"]="<rml><head><style>body{position:absolute;left:0;top:0;right:0;bottom:0;} #open{display:block;width:100%;height:100%;}</style></head><body><button id='open'/></body></rml>";
+        auto* menu=ui.loadDocument("menu-under.rml"); auto* howto=ui.loadDocument("howto.rml");
+        check(menu && howto,"menu and How to play documents");
+        if(menu && howto) {
+            menu->Show(); howto->Show(); ui.update();
+            const Rml::Vector2f middle(ui.context()->GetDimensions().x*.5f,ui.context()->GetDimensions().y*.5f);
+            auto top=[&]{ auto* e=ui.context()->GetElementAtPoint(middle); return e?e->GetOwnerDocument():nullptr; };
+            check(top()==menu,"a closed How to play window lets the pointer through");
+            menu->GetElementById("open")->Focus();
+            auto open=bound; open.hasHowto=open.howtoOpen=true;
+            aiverse::client::syncUiState(c.GetModelHandle(),bound,open); ui.update();
+            check(top()==howto,"How to play opens above the focused menu");
+            auto closed=bound; closed.howtoOpen=false;
+            aiverse::client::syncUiState(c.GetModelHandle(),bound,closed);
+            menu->Close(); howto->Close(); ui.update();
+        }
+    }
     check(testScreenReader(ui)==0,"screen reader");
     ui.setViewport(800,600,1); ui.update();
     check(testTouchScroll(ui)==0,"touch scrolling");
