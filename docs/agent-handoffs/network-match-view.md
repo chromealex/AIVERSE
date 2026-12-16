@@ -45,3 +45,7 @@ for 298 entries. Partial audit passed for both manifests. Strict audit
 returned 38 diagnostics including stale Lockstep and local-order-feedback
 reports. Verify native acceptance, live match startup and cleanup, CI
 and the combined Mac gate before squash.
+
+### Integration with main 08bcf4323d, 2026-12-17
+
+0d5abc539ad45940138e9f05212b8bf0f8b07a00 incorporates 08bcf4323df35bcc79960bf6eb946b77d1edd8e0. Retained the entire view_visual_position_follows_presented_unit case in tests/tests_script_commands.cpp alongside view_match_script_lifetime. No change to the new client controls. AppleClang C++20 syntax checks for apps/client/Lobby.cpp and apps/client/GameClientMatch.cpp passed. Regenerated the feed. Site validation passed for 310 entries. Partial audit passed. Strict audit still reports 38 diagnostics for lockstep-module and local-order-feedback, including outdated reports and Studio acceptance. Earlier focused Lua results describe their own SHA. Repeat on the combined tree and verify live startup, CI and full Mac quick before integration.
