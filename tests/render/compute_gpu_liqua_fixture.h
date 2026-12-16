@@ -362,7 +362,9 @@ inline void runZoneBatched(gfx::Device& d) {
 }
 } // namespace liqua
 
-inline void runLiqua(gfx::Device& d) {
+// The normal suite still runs each supported subset. The focused native
+// check requires all four storage buffers before entering these fixtures.
+inline void runLiqua5(gfx::Device& d) {
     if (spatial::gpuKernelSupported(d, 2)) {
         runLiquaFlood<Fixed>(d);
         runLiquaFlood<FloatReal>(d);
@@ -376,6 +378,10 @@ inline void runLiqua(gfx::Device& d) {
         runLiquaFlip<Fixed>(d);
         runLiquaFlip<FloatReal>(d);
     }
+}
+
+inline void runLiqua(gfx::Device& d) {
+    runLiqua5(d);
     using namespace aiverse::fluid;
     if (!GpuLiquaSolver::supported(d)) { std::cout << "COMPUTE GPU liqua SKIP\n"; return; }
     {

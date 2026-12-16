@@ -364,3 +364,39 @@ samples per axis, 65536 particles and 2²⁵ sample-particle pairs. A view
 must handle refusal, for example by retaining the current splat renderer.
 Production binning, resident draws without readback, material routing,
 shadows, reflection and refraction integration and frame captures are open.
+
+## Native LIQUA 5.0 GPU checks
+
+The shared compute runners accept `--liqua-5` to execute just the LIQUA 5.0
+fixtures. Running without arguments keeps the full suite. On Linux, configure
+a test-enabled build with Vulkan, EGL and GLES 3.1 or later. Then run
+
+```sh
+cmake --build "$BUILD_DIR" --target aiverse_compute_gpu_vulkan aiverse_compute_gpu_gles
+python3 tools/compute/check_liqua_gpu.py "$BUILD_DIR"
+```
+
+The checker selects a surfaceless EGL context for GLES. Both processes must
+return zero, identify the requested backend and report all nine comparisons.
+A missing backend, exit 77, a skipped or repeated fixture, a malformed error
+or a threshold violation fails the check. This explicit command leaves the
+regular CTest exclusions unchanged. Mesa results describe the tested driver.
+Device results require execution on the target hardware.
+
+For macOS, configure with `AIVERSE_SPATIUM_METAL_GPU_TESTS=ON`, build
+`aiverse_compute_gpu_metal` and pass the binary directory and `--metal`
+to the same checker. For a native ARM64 Android harness, invoke the Vulkan
+and GLES runners with `--liqua-5` on the device. Both use offscreen contexts.
+The test requires no game, APK, screen capture or input.
+
+| Fixture | Required comparison |
+|---|---|
+| NEREID flood port | Exact selection of 385 masks in each mode |
+| D3Q19 and smoke | 105 cells, 24 exact fixed steps and 6 float steps within 2e-5 |
+| Anisotropic marching cubes | 184 active edges, exact index topology, combined position and normal error at most 2e-4 |
+| FLIP and APIC | Each uses 288 particles, 12 exact fixed steps and 4 float steps within 2e-5 |
+
+[The F22 report](evidence/liqua-gpu-f22-device.json) contains the numeric
+results from Galaxy A05s Vulkan and GLES and macOS Metal. The flood fixture
+covers intake selection. The full NEREID simulation, frame passes and game
+performance require separate acceptance.

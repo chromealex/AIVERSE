@@ -3,12 +3,20 @@
   "id": "liqua-mesh-surface",
   "owner": "liqua",
   "changed_paths": [
+    "docs/agent-handoffs/liqua-gpu-f22.md",
     "docs/agent-handoffs/liqua-mesh-surface.md",
     "docs/agents/feature-policy.json",
     "docs/agents/liqua.md",
     "docs/devlog/systems.json",
+    "docs/evidence/liqua-gpu-f22-device.json",
+    "docs/evidence/liqua-gpu-f22.json",
+    "docs/evidence/liqua-gpu-f22.log.txt",
     "docs/evidence/liqua-mesh-f19-mac.json",
     "docs/evidence/liqua-mesh-f19-mac.log.txt",
+    "docs/evidence/liqua-mesh-f20-constexpr.json",
+    "docs/evidence/liqua-mesh-f20-constexpr.log.txt",
+    "docs/evidence/liqua-mesh-f21-portability.json",
+    "docs/evidence/liqua-mesh-f21-portability.log.txt",
     "docs/features/liqua-mesh-surface.json",
     "docs/liqua.md",
     "engine/compute/ComputeTwinCatalog.h",
@@ -16,13 +24,15 @@
     "engine/fluid/GpuLiquaMesh.h",
     "engine/fluid/LiquaMesh.h",
     "skills/world/aiverse-liqua/SKILL.md",
+    "tests/fluid/liqua_gpu_runner_test.py",
     "tests/fluid/liqua_mesh_test.cpp",
+    "tests/render/compute_gpu_fixture.h",
+    "tests/render/compute_gpu_gles.cpp",
     "tests/render/compute_gpu_liqua_fixture.h",
     "tests/render/compute_gpu_liqua_mesh_fixture.h",
-    "docs/evidence/liqua-mesh-f20-constexpr.json",
-    "docs/evidence/liqua-mesh-f20-constexpr.log.txt",
-    "docs/evidence/liqua-mesh-f21-portability.json",
-    "docs/evidence/liqua-mesh-f21-portability.log.txt"
+    "tests/render/compute_gpu_metal.mm",
+    "tests/render/compute_gpu_vulkan.cpp",
+    "tools/compute/check_liqua_gpu.py"
   ],
   "traits": {
     "editable": false,
@@ -61,17 +71,17 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
+      "note": "F19 is native opt-in. View passes, authoring and visual acceptance remain open.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
+      "note": "F19 is native opt-in. View passes, authoring and visual acceptance remain open.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
+      "note": "F19 is native opt-in. View passes, authoring and visual acceptance remain open.",
       "evidence": []
     },
     "persistence": {
@@ -81,20 +91,22 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
+      "note": "F19 is native opt-in. View passes, authoring and visual acceptance remain open.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
+      "note": "F19 is native opt-in. View passes, authoring and visual acceptance remain open.",
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "F21 passed MSVC, MinGW cross-compilation, Linux GCC and Mac mesh tests. Chrome WebGPU on Metal verified in the 21-family run. Native Vulkan and GLES devices, rendered integration, authoring and visual acceptance remain open.",
+      "status": "pass",
+      "note": "F22 passed this compute fixture on physical Galaxy A05s Vulkan and GLES and macOS Metal. Linux execution and full-game acceptance remain separate. Chrome WebGPU on Metal also passed the 21-family run. Native checks cover the compute fixtures only.",
       "evidence": [
         "docs/evidence/combined-5-browser-retry.json",
-        "docs/evidence/combined-5-ci-windows-linux.json"
+        "docs/evidence/combined-5-ci-windows-linux.json",
+        "docs/evidence/liqua-gpu-f22-device.json",
+        "docs/evidence/liqua-gpu-f22.json"
       ]
     },
     "dependencies": {
@@ -120,7 +132,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused Mac retest after the network clock change passed liqua_mesh. Previous evidence follows with its original scope. CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution. Mac a161f04800 passed liqua_mesh. See the combined handoff for scope and historical reports. F21 checked all 2816 words against F19 and one shared table across CPU and GPU fixture translation units. CPU geometry passed in both numeric modes. MinGW cross-compile passed. Native MSVC CI pending. On 01ece50cb2, Mac passed liqua_mesh. Earlier results remain in the evidence history.",
+      "note": "F22 passed the dedicated GPU fixtures on Galaxy A05s Vulkan and GLES and Mac Metal. Focused Mac retest after the network clock change passed liqua_mesh. Previous evidence follows with its original scope. CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution. Mac a161f04800 passed liqua_mesh. See the combined handoff for scope and historical reports. F21 checked all 2816 words against F19 and one shared table across CPU and GPU fixture translation units. CPU geometry passed in both numeric modes. MinGW cross-compile passed. Native MSVC CI pending. On 01ece50cb2, Mac passed liqua_mesh. Earlier results remain in the evidence history.",
       "evidence": [
         "docs/evidence/liqua-mesh-f19-mac.json",
         "docs/evidence/combined-5-browser-retry.json",
@@ -133,14 +145,17 @@
         "docs/evidence/combined-5-windows-dec16.json",
         "docs/evidence/liqua-mesh-f21-portability.json",
         "docs/evidence/combined-5-f21-retest.json",
-        "docs/evidence/combined-5-clock-platforms.json"
+        "docs/evidence/combined-5-clock-platforms.json",
+        "docs/evidence/liqua-gpu-f22.json",
+        "docs/evidence/liqua-gpu-f22-device.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "F21 replaces required constexpr generation with one shared local static and records the F19 topology checks.",
+      "note": "F21 replaces required constexpr generation with one shared local static and records the F19 topology checks. F22 records successful Galaxy A05s Vulkan and GLES and macOS Metal parity.",
       "evidence": [
-        "docs/agent-handoffs/liqua-mesh-surface.md"
+        "docs/agent-handoffs/liqua-mesh-surface.md",
+        "docs/agent-handoffs/liqua-gpu-f22.md"
       ]
     },
     "documentation": {
@@ -152,7 +167,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
+      "note": "F19 is native opt-in. View passes, authoring and visual acceptance remain open.",
       "evidence": []
     }
   },

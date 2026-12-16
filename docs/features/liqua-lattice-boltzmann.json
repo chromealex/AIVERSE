@@ -6,6 +6,7 @@
     "apps/editor/core/LiquaOps.cpp",
     "apps/studio-native/CMakeLists.txt",
     "apps/studio-native/tests/StudioLiquaTests.cpp",
+    "docs/agent-handoffs/liqua-gpu-f22.md",
     "docs/agent-handoffs/liqua-lattice-boltzmann-initial.md",
     "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agents/feature-policy.json",
@@ -15,6 +16,9 @@
     "docs/editor-unification-handoff.md",
     "docs/evidence/liqua-apic-f17-mac.json",
     "docs/evidence/liqua-apic-f17-mac.log.txt",
+    "docs/evidence/liqua-gpu-f22-device.json",
+    "docs/evidence/liqua-gpu-f22.json",
+    "docs/evidence/liqua-gpu-f22.log.txt",
     "docs/evidence/liqua-lattice-f13-mac.json",
     "docs/evidence/liqua-lattice-f13-mac.log.txt",
     "docs/evidence/liqua-mesh-f19-mac.json",
@@ -31,10 +35,16 @@
     "engine/fluid/LiquaLattice.h",
     "engine/fluid/LiquaLatticeEcs.h",
     "skills/world/aiverse-liqua/SKILL.md",
+    "tests/fluid/liqua_gpu_runner_test.py",
     "tests/fluid/liqua_lattice_test.cpp",
     "tests/liqua_mcp.py",
+    "tests/render/compute_gpu_fixture.h",
+    "tests/render/compute_gpu_gles.cpp",
     "tests/render/compute_gpu_liqua_fixture.h",
-    "tests/render/compute_gpu_liqua_lattice_fixture.h"
+    "tests/render/compute_gpu_liqua_lattice_fixture.h",
+    "tests/render/compute_gpu_metal.mm",
+    "tests/render/compute_gpu_vulkan.cpp",
+    "tools/compute/check_liqua_gpu.py"
   ],
   "traits": {
     "editable": false,
@@ -112,11 +122,13 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Mac CPU and Metal passed. Vulkan and GLES compile only. Device coverage pending. Chrome WebGPU on Metal verified in the 21-family run including the new LIQUA kernels. Native Vulkan/GLES device checks remain open.",
+      "status": "pass",
+      "note": "F22 passed this compute fixture on physical Galaxy A05s Vulkan and GLES and macOS Metal. Linux execution and full-game acceptance remain separate. Chrome WebGPU on Metal also passed the 21-family run. Native checks cover the compute fixtures only.",
       "evidence": [
         "docs/evidence/liqua-apic-f17-mac.json",
-        "docs/evidence/combined-5-browser-retry.json"
+        "docs/evidence/combined-5-browser-retry.json",
+        "docs/evidence/liqua-gpu-f22-device.json",
+        "docs/evidence/liqua-gpu-f22.json"
       ]
     },
     "dependencies": {
@@ -144,7 +156,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused Mac retest after the network clock change passed liqua_lattice. Previous evidence follows with its original scope. Six focused CTests, native StudioSession, standalone MCP, Metal in both modes, GLSL compilation and static audits. Mac a161f04800 passed liqua_lattice. See the combined handoff for scope and historical reports.",
+      "note": "F22 passed the dedicated GPU fixtures on Galaxy A05s Vulkan and GLES and Mac Metal. Focused Mac retest after the network clock change passed liqua_lattice. Previous evidence follows with its original scope. Six focused CTests, native StudioSession, standalone MCP, Metal in both modes, GLSL compilation and static audits. Mac a161f04800 passed liqua_lattice. See the combined handoff for scope and historical reports.",
       "evidence": [
         "docs/evidence/liqua-apic-f17-mac.json",
         "docs/evidence/liqua-mesh-f19-mac.json",
@@ -153,14 +165,17 @@
         "docs/evidence/combined-5-verified-dec16.json",
         "docs/evidence/combined-5-studio-proof-1216.json",
         "docs/evidence/combined-5-browser-verified.json",
-        "docs/evidence/combined-5-clock-platforms.json"
+        "docs/evidence/combined-5-clock-platforms.json",
+        "docs/evidence/liqua-gpu-f22.json",
+        "docs/evidence/liqua-gpu-f22-device.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Implementation SHA, exact test scope and remaining steps recorded.",
+      "note": "Implementation SHA, exact test scope and remaining steps recorded. F22 records successful Galaxy A05s Vulkan and GLES and macOS Metal parity.",
       "evidence": [
-        "docs/agent-handoffs/liqua-lattice-boltzmann-initial.md"
+        "docs/agent-handoffs/liqua-lattice-boltzmann-initial.md",
+        "docs/agent-handoffs/liqua-gpu-f22.md"
       ]
     },
     "documentation": {
