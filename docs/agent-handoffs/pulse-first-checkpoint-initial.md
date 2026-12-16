@@ -85,3 +85,22 @@ ctest --test-dir "$MAC_BUILD" -R '^(playtest_headless|pulse_recovery)$' --output
 
 The previous full pass covers the older tree. Next, repeat the complete
 Mac gate when competing builds finish, then check CI and strict compliance.
+
+### Integration with main 25a0faacfc, 2026-12-16
+
+474cee032c2d991ad669c7f9acf23db0e6ea3c6e integrates the upstream
+balance and PULSE changes into 3fe22ec966. The conflict in
+docs/features/pulse.json preserves the upstream evidence and earlier
+export report. The generated feed includes both sets of roadmap items.
+
+18533c5e618f6493c5a25063f2aa2a3f96c3112a records the new Mac results in
+docs/evidence/pulse-synced-620.json and its companion log, and updates
+docs/features/pulse.json. On 474cee032c a full Debug rebuild completed
+after a host stall. All 18 pulse_ CTests passed in 43.17 s. The exported
+source configuration, MCP registry, catalog, layers, compute twins,
+runtime flags and site checks passed. Both feature manifests passed
+--ready and strict compliance returned zero errors on 18533c5e61.
+The earlier hosted GCC failure was an HTTP 504. The previous MSVC run
+failed the four tests tracked in #622. On #621 the GCC run without
+this fix failed pulse_recovery. Next, check CI on the updated PR and
+run the complete Mac quick suite against the final combined tree.
