@@ -87,3 +87,44 @@ The regenerated site data also made two reports stale. Reran their exact
 commands at the commit above. The new logs in `docs/evidence`
 (windows-commands-roadmap and pose-regress-roadmap) match the previous
 logs byte for byte. Continue with the remaining evidence before integration.
+
+## Host tests and CI comparison, 2026-12-16
+
+Record commit `45f8a89ed8019dcebefe2a50eca702b2d7eb76ce` on
+`feature/aiv210_evidence` adds `docs/evidence/host-and-ci-619.json`
+and its log at `eb76d63ef1ac284b9e0dc967fbbd3c892a18fa0b`.
+It updates seven files in `docs/features/`. No code, API, save format,
+validation rule or roadmap status changes. Older reports remain in
+`docs/evidence/` as historical results.
+
+- android-bench-python, webgpu-record-pack-python, webgpu-tools-windows-flags,
+  content-pack-skip-wgslpack and export-sources-configure passed locally
+  on Mac. The two Python selection tests use stubs and the flags test
+  uses Node. The pack test used an already linked Mac aiversebuild from
+  320d6b6c44 with matching sources, without reusing its CMake cache.
+  The export test configured 11 symlinked paths. Windows results are
+  historical. No fresh Windows build or loose copy export.
+- skill-search-gameplay passed all six catalog sections locally.
+  The full aiverse_tests target includes tests/tests_editor.cpp.
+  That target, skill_catalog and all five host tests passed in both
+  [Clang](https://github.com/chromealex/AIVERSE/actions/runs/49753943690/job/153271944833)
+  and [GCC](https://github.com/chromealex/AIVERSE/actions/runs/49753943690/job/153271946596).
+  Each Linux x64 job reported zero failures out of 992 on 9dbdaecc.
+  That tree combined 320d6b6c44 with affc2c4b13 and differs from the base
+  only in citation metadata. This result is scoped to the named jobs.
+- web-exceptions-test-err-aborted passed the
+  [original browser job](https://github.com/chromealex/AIVERSE/actions/runs/48562974965/job/149209994076)
+  for 05c95a3562 on #383 in both off and wasm modes. The current browser
+  script matches the squash f047f857d2. Node syntax passed locally.
+  No new browser session.
+
+The JSON records the exact command. Set AIVERSEBUILD to the matching
+executable and CI_LOGS to a folder containing the three raw GitHub job
+logs as job-<id>.log. Each download uses the Actions jobs logs endpoint.
+Only test names and results are in the recorded log. The historical CI
+comparison depends on upstream log retention.
+
+Partial audit passed for 17 manifests. Strict audit returned 191 pending
+roadmap records plus six diagnostics for walk-regression-poses and its
+dependent ci-perf-regress. Next, check the missing real walk demo,
+publication and host coverage before integration.
