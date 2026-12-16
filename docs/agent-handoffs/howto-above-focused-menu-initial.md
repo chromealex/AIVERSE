@@ -61,3 +61,16 @@ is in progress. Published release history remains unchanged. Partial
 audit passed, strict audit reported 210 inherited and three publication
 diagnostics. Sync main, check site publication after integration and
 verify the complete combined Mac tree.
+
+### Integration with main 25a0faacfc, 2026-12-16
+
+25a8ad6650476674ebfa77e4269d00022e8762e4 preserves both roadmap records,
+the new acceptance links and the devlog feed. Site validation passed
+with 299 entries. The old report was stale after CMakeLists.txt changed.
+Rebuilt the Release viewport target in the same Mac tree. The test passed
+in 1.19 seconds. Commit 2ed4bd70ccf897af40f1aec68fc95904b596a5a0 updates
+`docs/features/howto-above-focused-menu.json` with
+`docs/evidence/howto-menu-sync-625.json`. Partial audit passed. The three
+strict diagnostics concern pending publication. The frame is from the
+previous revision. Check the combined Mac gate, CI and publication before
+calling the feature delivered.
