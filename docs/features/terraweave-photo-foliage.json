@@ -38,11 +38,12 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Bounded cutout and optional revolved bloom with a separate wind node and material. Individual hidden petals are approximated.",
+      "status": "pass",
+      "note": "The photo and portable pack workflows, optional single rounded bloom, lean and mixed brush passed native tests. Hidden petals are approximated.",
       "evidence": [
         "tools/terrain/PhotoFoliage.cpp",
-        "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
+        "docs/agent-handoffs/terraweave-photo-foliage-initial.md",
+        "docs/agent-handoffs/terraweave-photo-studio-510.md"
       ]
     },
     "architecture": {
@@ -60,7 +61,7 @@
         "tools/terrain/PhotoFoliage.h",
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-foliage-5c91fc4d10.json"
+        "docs/evidence/terraweave-photo-studio-d24247db51.json"
       ]
     },
     "skill": {
@@ -72,33 +73,37 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Native preview, import and copied-pack support. Registry and standalone verification pending.",
+      "status": "pass",
+      "note": "Built registry audit and standalone MCP preview, import, palette history, mixed placement and copied pack tests passed.",
       "evidence": [
         "apps/editor/core/PhotoFoliageOps.cpp",
-        "tests/terraweave_photo_mcp.py"
+        "tests/terraweave_photo_mcp.py",
+        "docs/agent-handoffs/terraweave-photo-studio-510.md"
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Terrain Vegetation palette, preview and weighted scatter. Native session verification pending.",
+      "status": "pass",
+      "note": "StudioSession dispatched real operations, discovered the asset and painted a mixed stroke. WebKit component check used a test bridge.",
       "evidence": [
         "apps/studio-web/src/panels/PhotoFoliage.tsx",
-        "apps/studio-native/tests/StudioSessionTests.cpp"
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/agent-handoffs/terraweave-photo-studio-510.md"
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Offline PNG review, alpha reimport and texture limits verified. Studio inspection pending.",
+      "status": "pass",
+      "note": "Verified mask, threshold, split and lean controls in WebKit. Native session checked preview and read-back of rules and assets.",
       "evidence": [
-        "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
+        "docs/agent-handoffs/terraweave-photo-foliage-initial.md",
+        "docs/agent-handoffs/terraweave-photo-studio-510.md"
       ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "GLB, WindRig sidecar and catalog. Second-project and Studio reopen checks pending.",
+      "status": "pass",
+      "note": "Map and type survived save and session reopen. A copied model, catalog and WindRig loaded in a second project without the photo.",
       "evidence": [
-        "tools/terrain/PhotoFoliage.cpp"
+        "tools/terrain/PhotoFoliage.cpp",
+        "docs/agent-handoffs/terraweave-photo-studio-510.md"
       ]
     },
     "graphs": {
@@ -110,10 +115,11 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "One 3103 by 2903 JPEG produced 6926596 bytes at the default cap and 765888 at 512, both with 36/24/4 triangles. Peak memory, runtime frame cost and platform budgets pending.",
+      "note": "Timed 3103 × 2903 JPEG on Mac arm64 Debug. 512 px output took 3.79 s and 483770368 bytes maximum RSS. Runtime GPU frame cost unverified.",
       "evidence": [
         "docs/terrain/vegetation-authoring.md",
-        "docs/terrain/AGENT_HANDOFF.md"
+        "docs/terrain/AGENT_HANDOFF.md",
+        "docs/agent-handoffs/terraweave-photo-studio-510.md"
       ]
     },
     "platforms": {
@@ -136,7 +142,7 @@
       "evidence": [
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-foliage-5c91fc4d10.json"
+        "docs/evidence/terraweave-photo-studio-d24247db51.json"
       ]
     },
     "examples": {
@@ -148,11 +154,12 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac arm64 Debug CTest terraweave_photo_foliage passed 1/1. This report covers the same CMake test binary on the clean commit. Visual, Studio and full Mac checks remain open.",
+      "note": "Mac arm64 Debug CTest passed 3/3. Reran native, standalone MCP and Studio session fixtures on the clean commit.",
       "evidence": [
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-foliage-5c91fc4d10.json"
+        "docs/evidence/terraweave-photo-studio-d24247db51.json",
+        "docs/agent-handoffs/terraweave-photo-studio-510.md"
       ]
     },
     "handoff": {
@@ -172,7 +179,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Roadmap in progress for 5.1.0. Captures and demo pending.",
+      "note": "Studio editor tool. Native captures and main release publication pending.",
       "evidence": [
         "docs/devlog/systems.json"
       ]
@@ -197,6 +204,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/terraweave-photo-foliage-5c91fc4d10.json"
+    "docs/evidence/terraweave-photo-studio-d24247db51.json"
   ]
 }

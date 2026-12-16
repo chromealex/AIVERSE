@@ -4597,3 +4597,10 @@ Changes in `tools/terrain/PhotoFoliage.{h,cpp}`, `tools/terrain/vegetation.cpp`,
 
 After syncing the version rules at `5c91fc4d10310d8ec88e12879d5e4259ad0d9447`, the native binary passed again.
 See `docs/evidence/terraweave-photo-foliage-5c91fc4d10.json`. No source changes.
+
+## Studio photo plants, 5.1.0
+
+Implementation `d24247db51d92ad394abea6b18ed4eae3fa3ce92` on `feature/aiv510_photo_foliage`.
+The [stage report](../agent-handoffs/terraweave-photo-studio-510.md) records the affected
+files, timed real-photo bake, WebKit form inspection, standalone MCP and native session
+verification. CTest passed 3/3. Next verify desktop rendering and track remaining release checks.
