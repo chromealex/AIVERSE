@@ -5,7 +5,7 @@ import { invoke } from '../bridge';
 import type { StudioPanel as PanelId } from '../nestedDock';
 import SequencerTimeline from './SequencerTimeline';
 import {
-  bones, captureLanes, confidenceBand, frameAt, joint, pictureTime, projector, videoRange, recordingDocument, validCaptureName,
+  bones, captureLanes, captureScale, confidenceBand, frameAt, joint, pictureTime, projector, videoRange, recordingDocument, validCaptureName,
   type CaptureFrameData, type CaptureSummary, type Contacts, type RecordedPicture,
 } from './videoMocapModel';
 import './ToolPanel.css';
@@ -85,6 +85,7 @@ export default function VideoMocapPanel({ projectPath, showPanel }: { projectPat
     } catch (e) { if (request === openReq.current) setError(message(e)); }
   };
 
+  const scale = useMemo(() => captureScale(loaded?.frames ?? []), [loaded]);
   // Playback at the capture's own rate.
   useEffect(() => {
     if (!playing || !loaded) return;
@@ -92,13 +93,13 @@ export default function VideoMocapPanel({ projectPath, showPanel }: { projectPat
     let id = 0;
     const tick = () => {
       const t = (performance.now() - start) / 1000;
-      if (t >= loaded.summary.duration) { setTime(loaded.summary.duration); setPlaying(false); return; }
+      if (t >= scale.duration) { setTime(scale.duration); setPlaying(false); return; }
       setTime(t); id = requestAnimationFrame(tick);
     };
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, loaded]);
+  }, [playing, loaded, scale]);
 
   const summary = loaded?.summary;
   const frameIndex = loaded ? frameAt(time, loaded.frames) : 0;
@@ -191,7 +192,7 @@ export default function VideoMocapPanel({ projectPath, showPanel }: { projectPat
             <h4>Capture</h4>
             <dl className="vm__facts">
               <dt>Source</dt><dd>{summary.meta?.detected ?? summary.source}{summary.meta?.estimator ? ' · ' + summary.meta.estimator : ''}</dd>
-              <dt>Rate</dt><dd>{fmt(summary.fps, 1)} fps · {fmt(summary.duration)} s</dd>
+              <dt>Rate</dt><dd>{fmt(summary.fps, 1)} fps · {fmt(scale.duration)} s</dd>
               {summary.meta?.start !== undefined && <><dt>Source range</dt><dd>{summary.meta.start} s – {summary.meta.end === undefined ? 'end' : summary.meta.end + ' s'} · step {summary.meta.stride ?? 1}</dd></>}
               <dt>Steps</dt><dd>{summary.meta?.steps?.length ? summary.meta.steps.join(' → ') : 'none yet'}</dd>
               <dt>Face</dt><dd>{summary.face ? 'blendshape track' : 'no'}</dd>
@@ -202,9 +203,10 @@ export default function VideoMocapPanel({ projectPath, showPanel }: { projectPat
           </div>
         </div>
         <div className="vm__transport">
-          <StudioButton size="sm" variant="primary" onClick={() => { if (time >= summary.duration) setTime(0); setPlaying(!playing); }}>{playing ? <Pause size={13}/> : <Play size={13}/>}{playing ? 'Pause' : 'Play'}</StudioButton>
+          <StudioButton size="sm" variant="primary" onClick={() => { if (time >= scale.duration) setTime(0); setPlaying(!playing); }}>{playing ? <Pause size={13}/> : <Play size={13}/>}{playing ? 'Pause' : 'Play'}</StudioButton>
         </div>
-        <SequencerTimeline label={'Capture ' + summary.name} lanes={lanes} duration={summary.duration} fps={summary.fps} time={time} selection={null}
+        <SequencerTimeline label={'Capture ' + summary.name} lanes={lanes} duration={scale.duration} fps={summary.fps} time={time}
+          samples={{ ...scale, value: frameIndex }} selection={null}
           onScrub={t => { setPlaying(false); setTime(t); }} onSelect={sel => { if (sel) { const item = lanes.find(l => l.id === sel.lane)?.items[sel.item]; if (item) { setPlaying(false); setTime(item.start); } } }}/>
 
         <StudioSection title="Clean up">

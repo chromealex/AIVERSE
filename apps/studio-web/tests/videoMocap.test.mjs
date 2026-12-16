@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bones, captureLanes, confidenceBand, frameAt, pictureTime, projector, videoRange, recordingDocument, runs, validCaptureName } from '../src/panels/videoMocapModel.ts';
+import { bones, captureLanes, captureScale, confidenceBand, frameAt, pictureTime, projector, videoRange, recordingDocument, runs, validCaptureName } from '../src/panels/videoMocapModel.ts';
 import { availableStudioPanels, gatedPanels, panelAvailable, setPanelAvailable, STUDIO_PANELS } from '../src/nestedDock.ts';
 
 const frame = (t, y = 0.9, c = 1) => ({ t, p: Array.from({ length: 26 * 3 }, (_, i) => (i % 3 === 1 ? y + i * 0.001 : (i % 3 === 0 ? (i % 7) * 0.05 : 0))), c: Array(26).fill(c) });
@@ -84,4 +84,49 @@ test('video range preserves explicit zero, accepts an open end and rejects inval
   assert.deepEqual(videoRange('0', '0', '3', '4'), { start: 0, end: 0, stride: 3, maxFrames: 4 });
   for (const args of [['2', '1', '1', ''], ['-1', '', '1', ''], ['0', '', '0', ''], ['0', '', '1', '1.5']])
     assert.throws(() => videoRange(...args));
+});
+
+test('trimmed MOV at stride two reaches the third picture even when fps and duration round down', () => {
+  const frames = [[.019, .1], [.08567, .166666], [.15233, .233333]].map(([t, videoTime]) => ({ ...frame(t), videoTime }));
+  assert.ok(.13333 * 15.00004 < 2, 'the previous range could not land on frame index 2');
+  const scale = captureScale(frames);
+  assert.equal(scale.max, 2);
+  assert.equal(scale.duration, .15233 - .019);
+  for (const i of [0, 1, 2, 1, 0, scale.max]) {
+    const time = scale.timeAt(i);
+    assert.equal(frameAt(time, frames), i);
+    assert.equal(scale.positionAt(time), i / 2);
+    assert.equal(pictureTime(frames[frameAt(time, frames)]), frames[i].videoTime);
+  }
+  assert.equal(scale.timeAt(scale.max).toFixed(2), '0.13');
+  assert.equal(pictureTime(frames[frameAt(scale.duration, frames)]), .233333);
+});
+
+test('each step and lane position uses the saved samples across short and long intervals', () => {
+  const frames = [.01, .0100005, .15, .16, 1.1].map(t => frame(t));
+  const scale = captureScale(frames);
+  frames.forEach(({ t }, i) => {
+    assert.equal(scale.timeAt(i), t - frames[0].t);
+    assert.equal(frameAt(scale.timeAt(i), frames), i);
+    assert.equal(scale.positionAt(scale.timeAt(i)), i / scale.max);
+  });
+  assert.equal(scale.timeAt(1.7), scale.timeAt(2));
+  assert.equal(scale.timeAt(-1), 0);
+  assert.equal(scale.timeAt(10), scale.duration);
+  const mid = (scale.timeAt(3) + scale.duration) / 2;
+  assert.equal(frameAt(mid, frames), 3);
+  assert.ok(Math.abs(scale.positionAt(mid) - .875) < 1e-12);
+  const lane = captureLanes(frames, 29.97, { left: '00110', right: '00000' })[0];
+  assert.equal(scale.positionAt(lane.items[0].start), .5);
+  assert.equal(scale.positionAt(lane.items[0].end), 1);
+});
+
+test('single-pose and empty takes have no extra step', () => {
+  for (const frames of [[], [frame(2.45)]]) {
+    const scale = captureScale(frames);
+    assert.equal(scale.max, 0);
+    assert.equal(scale.duration, 0);
+    assert.equal(scale.timeAt(1), 0);
+    assert.equal(scale.positionAt(0), 0);
+  }
 });

@@ -13,6 +13,7 @@
     "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
     "apps/studio-web/src/panels/VideoMocapPanel.css",
     "apps/studio-web/src/panels/VideoMocapPanel.tsx",
+    "apps/studio-web/src/panels/SequencerTimeline.tsx",
     "apps/studio-web/src/panels/videoMocapModel.ts",
     "apps/studio-web/src/windowGroups.ts",
     "apps/studio-web/tests/motionDirector.test.mjs",
@@ -87,7 +88,11 @@
     "docs/handoff/studio-html5/video-mocap-c12-file-2026-12-16.md",
     "demos/video-screen/videos/reel-demo.mov",
     "docs/evidence/video-mocap-c12-file-mac.json",
-    "docs/evidence/video-mocap-c12-file-mac.log.txt"
+    "docs/evidence/video-mocap-c12-file-mac.log.txt",
+    "docs/agent-handoffs/video-mocap-c12-scrub.md",
+    "docs/handoff/studio-html5/video-mocap-c12-scrub-2026-12-16.md",
+    "docs/evidence/video-mocap-c12-scrub-mac.json",
+    "docs/evidence/video-mocap-c12-scrub-mac.log.txt"
   ],
   "traits": {
     "editable": true,
@@ -135,8 +140,9 @@
     },
     "studio": {
       "status": "not_run",
-      "note": "File range controls, variable-rate timeline and exact paused overlay. Nine model tests, TypeScript and Vite passed. Visual window and device acceptance remain open.",
+      "note": "The integer range selects all saved poses, including the final frame on a trimmed variable-rate track. TSX callbacks passed. Native WebView and device verification remain separate.",
       "evidence": [
+        "docs/evidence/video-mocap-c12-scrub-mac.json",
         "docs/evidence/video-mocap-c12-file-mac.json",
         "docs/evidence/video-mocap-c9-merged-linux.json"
       ]
@@ -198,8 +204,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac C12 file-only tests passed. Rotated MOV, REEL demo, timestamp persistence and range refusals, synthetic solver tests, Metal twins, nine Studio tests, CLI and declared registry. Device workflow not run. Earlier evidence is historical. Mac a161f04800 passed animation_video_mocap_ops, animation_video_mocap_estimate. See the combined handoff for scope and historical reports.",
+      "note": "C12 timeline follow-up on a8a15d26b1 passed 12 MIMIC and 8 Motion Director tests, TSX range callbacks and TypeScript. Mac C12 file-only tests passed. Rotated MOV, REEL demo, timestamp persistence and range refusals, synthetic solver tests, Metal twins, nine Studio tests, CLI and declared registry. Device workflow not run. Earlier evidence is historical. Mac a161f04800 passed animation_video_mocap_ops, animation_video_mocap_estimate. See the combined handoff for scope and historical reports.",
       "evidence": [
+        "docs/evidence/video-mocap-c12-scrub-mac.json",
         "docs/evidence/video-mocap-c12-file-mac.json",
         "docs/evidence/video-mocap-c8-merged-linux.json",
         "docs/evidence/video-mocap-c8-flag-off-linux.json",
@@ -220,6 +227,8 @@
       "status": "pass",
       "note": "Through C12, including the file-only Mac report, native API, editor and Studio changes and open acceptance checks.",
       "evidence": [
+        "docs/agent-handoffs/video-mocap-c12-scrub.md",
+        "docs/handoff/studio-html5/video-mocap-c12-scrub-2026-12-16.md",
         "docs/agent-handoffs/video-mocap-c12-file.md",
         "docs/handoff/studio-html5/video-mocap-c12-file-2026-12-16.md",
         "docs/evidence/video-mocap-c10-merged-linux.json"
@@ -265,6 +274,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-verified-dec16.json"
+    "docs/evidence/video-mocap-c12-scrub-mac.json"
   ]
 }

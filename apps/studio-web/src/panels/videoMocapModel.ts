@@ -23,14 +23,32 @@ export function bones(parents: number[]): [number, number][] {
 
 /** The playhead starts at the first saved frame. The source movie can have irregular timestamps. */
 export function frameAt(time: number, frames: CaptureFrameData[]): number {
-  const t = time + (frames[0]?.t ?? 0);
+  const first = frames[0]?.t ?? 0;
+  const tolerance = Number.EPSILON * Math.max(1, Math.abs(first), Math.abs(time));
   let lo = 0, hi = frames.length;
   while (lo < hi) {
     const mid = Math.floor((lo + hi) / 2);
-    if (frames[mid].t <= t + 1e-6) lo = mid + 1;
+    if (frames[mid].t - first <= time + tolerance) lo = mid + 1;
     else hi = mid;
   }
   return Math.max(0, lo - 1);
+}
+
+/** An integer range keeps every saved pose reachable, including a rounded or irregular last interval.
+ *  Interpolate ruler ticks and lane boundaries between the same sample positions as the thumb. */
+export function captureScale(frames: CaptureFrameData[]) {
+  const max = Math.max(0, frames.length - 1);
+  const first = frames[0]?.t ?? 0;
+  const timeAt = (index: number) => (frames[Math.max(0, Math.min(max, Math.round(index)))]?.t ?? first) - first;
+  const duration = timeAt(max);
+  const positionAt = (time: number) => {
+    if (time <= 0) return 0;
+    if (time >= duration) return 1;
+    const i = frameAt(time, frames);
+    const start = timeAt(i), end = timeAt(i + 1);
+    return (i + (end > start ? (time - start) / (end - start) : 0)) / max;
+  };
+  return { max, duration, timeAt, positionAt };
 }
 
 /** Older captures and external keypoints have no per-picture timestamp. */

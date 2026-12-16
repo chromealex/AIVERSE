@@ -54,7 +54,11 @@ Validation and timestamp serialization are I/O and control work, exempt
 from a GPU twin. The kernels and their tolerances are unchanged.
 
 When paused, Studio retrieves the picture for the selected pose even on
-variable-rate movies. The timeline starts at the first saved pose. Playback
+variable-rate movies. The timeline starts at the first saved pose. The ruler
+steps through saved poses in order. With the slider focused, use the arrow
+keys to advance or go back one pose. The counter starts at 1 and the time
+comes from the saved timestamps, so steps may span different intervals.
+Playback
 hides the still picture while the skeleton advances. For external keypoints
 and older tracks without source timestamps, the overlay uses `t`. Re-estimate
 old trimmed tracks to recover their original file alignment.
