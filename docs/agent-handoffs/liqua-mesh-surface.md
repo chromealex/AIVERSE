@@ -49,3 +49,24 @@ independently, preserve the CPU and GPU table and check all rows against
 the original output with a low Clang constexpr step budget and MinGW.
 Internal portability correction only. Roadmap `liqua-mesh-surface`
 remains in progress. No shader, compiler flag or public API changes.
+
+## F20 · Windows constexpr portability
+
+Plan `a92d3cbe336d81a301e05551d2851fa213095ed1`.
+Implementation `4cda693e442d39b71536b48647b4e299fc9f6845`.
+`engine/fluid/LiquaMesh.h` now evaluates each case independently before
+assembling the unchanged array with an index sequence. No shader, project
+flag or geometry changes. `tests/fluid/liqua_mesh_test.cpp` compares each
+public table row with direct triangulation of the same mask.
+
+Clang with `-fconstexpr-steps=10000` rejected the original initializer at
+case 31. The original table compiled at the default budget provided 256
+reference rows. Each row, including unused entries, was emitted as an
+independent static assertion against the new table. Clang at 10000 steps
+and MinGW x86_64 passed all 256 comparisons and the layout check in both
+numeric modes. Both MinGW CPU test objects compiled. Both Mac CPU tests
+passed with 350 vertices, 696 triangles, closed and aspect 1.595.
+See `docs/evidence/liqua-mesh-f20-constexpr.json` and its log.
+`docs/features/liqua-mesh-surface.json` remains partial.
+No Windows execution, GPU rerun, full Mac gate or publication here.
+Next rerun the failing MSVC job on the integration commit.

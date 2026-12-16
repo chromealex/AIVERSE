@@ -9,6 +9,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/liqua-mesh-f19-mac.json",
     "docs/evidence/liqua-mesh-f19-mac.log.txt",
+    "docs/evidence/liqua-mesh-f20-constexpr.json",
+    "docs/evidence/liqua-mesh-f20-constexpr.log.txt",
     "docs/features/liqua-mesh-surface.json",
     "docs/liqua.md",
     "engine/compute/ComputeTwinCatalog.h",
@@ -87,7 +89,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open.",
+      "note": "MinGW cross-compile passed. Native MSVC CI rerun and device acceptance pending.",
       "evidence": []
     },
     "dependencies": {
@@ -113,14 +115,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "CPU manifold checks and Metal parity. SPIR-V and GLES syntax, no non-Metal device execution.",
+      "note": "F20 verifies all 256 original rows on Clang at 10000 constexpr steps and MinGW. CPU geometry passed in both numeric modes. F19 Metal evidence is historical. MSVC rerun pending.",
       "evidence": [
-        "docs/evidence/liqua-mesh-f19-mac.json"
+        "docs/evidence/liqua-mesh-f20-constexpr.json",
+        "tests/fluid/liqua_mesh_test.cpp"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "F19 implementation and evidence. F20 checks Windows constexpr table generation while preserving the CPU and GPU topology.",
+      "note": "F19 implementation and F20 Windows portability evidence with remaining work.",
       "evidence": [
         "docs/agent-handoffs/liqua-mesh-surface.md"
       ]
@@ -147,6 +150,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/liqua-mesh-f19-mac.json"
+    "docs/evidence/liqua-mesh-f20-constexpr.json"
   ]
 }
