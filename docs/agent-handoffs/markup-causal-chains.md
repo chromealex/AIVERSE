@@ -299,3 +299,7 @@ The strict branch audit has 26 diagnostics, also covering ECS-only migration,
 stale Studio simulation profiler evidence and compute-profiler API coverage
 for the twin catalog. The added-line privacy scan and `git diff --check`
 passed. No integration gate or release action attempted.
+
+### Numeric guard on the 5.0 trace value, 2026-12-17
+
+At e281cf2f4e3e3b281e896bc5e2e91577bd3e31bd the numeric_mode_debt check reports three uses of the diagnostic integer array as Fixed representation accesses. The numeric checker explicitly recommends a descriptive name for non-Fixed fields. Update the trace observation and display code and the direct regression consumers. Keep the integer element type, width, order and all comparisons. Run the numeric guard and the MARKUP fixtures with float and deterministic builds. Do not edit the numeric baseline.

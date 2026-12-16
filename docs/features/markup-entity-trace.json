@@ -204,8 +204,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Fresh arm64 Mac reports after sync to 67f600ec70. Cached numeric tests, Pulse generations, 50 Bridge unit tests and five-tool SDK audit passed. Rebuilt client entry point and GameClient against cached Debug libraries. Two pauses, seven actual Lua writes to Unit.hp at one generation, local-only repro, exact idempotent SDK readback of task and both PNGs, late Metal drawable and packaged Controls passed. The candidate is projected, not certified pixel ownership. Prerequisite readiness remains independent.",
+      "status": "not_run",
+      "note": "Fresh arm64 Mac reports after sync to 67f600ec70. Cached numeric tests, Pulse generations, 50 Bridge unit tests and five-tool SDK audit passed. Rebuilt client entry point and GameClient against cached Debug libraries. Two pauses, seven actual Lua writes to Unit.hp at one generation, local-only repro, exact idempotent SDK readback of task and both PNGs, late Metal drawable and packaged Controls passed. The candidate is projected, not certified pixel ownership. Prerequisite readiness remains independent. The 5.0 numeric debt check reports three trace array accesses as Fixed operations. Verify the diagnostic field rename in both numeric modes.",
       "evidence": [
         "docs/evidence/markup-causal-mac.json",
         "docs/evidence/markup-causal-mac.log.txt",
