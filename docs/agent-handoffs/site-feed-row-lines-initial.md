@@ -31,3 +31,20 @@ Engine builds and the Mac quick gate: no engine code changed.
 ## Next step
 
 Review; squash into main.
+
+### Integration with main 67f600ec70, 2026-12-16
+
+The author synchronized with main at 06bd31f1502a7192c6892f1b618248345e4eb6c5.
+On Mac, tests/site_web_demos.py passed 11 tests. The 64 systems survived
+a JSON round trip. git merge-file returned a conflict for the one-line
+layout and produced both inserted rows for the new format. The parsed
+result matched the expected systems. Site validation reported 298 entries
+and zero errors. A local site build and tests/site_live_parity.mjs passed
+42 Chromium checks in nine languages. No remote site was published.
+
+ec4057dd8914e26b360f9d935a0cf1c6ccc159d9 records that run in
+docs/evidence/site-feed-634-mac.json and its companion log, and updates
+docs/features/site-feed-row-lines.json. The change only affects serialization.
+Feature readiness, partial and strict compliance returned zero errors.
+Full Mac quick and CI on the final candidate remain pending. Older
+branches still need to regenerate the feed once after integration.
