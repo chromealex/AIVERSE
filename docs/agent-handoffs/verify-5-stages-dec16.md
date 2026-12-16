@@ -585,3 +585,22 @@ docs/agent-handoffs/liqua-gpu-f22.md for the earlier device results.
 The LIQUA agent continued to MARKUP after finishing F22. The CI run on
 e7ae84216e predates this main sync. Next recheck net, Lua and linked hosts
 with the same Simulation headers, then combine the Studio and scan work.
+
+## Studio integration and post-sync client verification
+
+23349c641e401017d96ab752644d0b3fc77be55c incorporated the isolated Studio
+plugin package and migration checks from 4881b1188d76b163609d3ecc52913133b8e90c27
+and the 1a9a42fed2e298711cd7fba32c600fb1fcc77b97 handoff. The source change
+covers apps/editor/core/StudioPlugin.cpp, apps/studio-native/win/StudioWindows.cmake,
+tests/studio_plugins/bundle_tools.py and project_compatibility.py, plus the
+existing Studio validation and HTML5 workflows.
+
+fe7d7dd37f89de86bb9bba11d5273bf49733e177 incorporated the two Inspector
+changesets ae31e2706b1ceb2d33b456d1b81f4486dc7d7e54 and
+7db41ee051ee26db75aa43ffd7a4668ffccb3c91, preserving the previous
+Scans reports. Rebuilt the Mac loader and tested the linked client
+after the main sync. All eight CTests passed, including client_controls_frame,
+aiverse_hosted_view_tests, project_migrate, studio_plugin_manager,
+studio_bundle_tools, studio_plugin_loader, studio_plugin_op_calls and
+studio_frame_policy. See docs/evidence/combined-5-sync-host.json and log.
+Next check the combined garden and the Windows and Linux package workflows.
