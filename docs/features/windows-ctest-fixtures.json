@@ -3,6 +3,7 @@
   "id": "windows-ctest-fixtures",
   "owner": "build",
   "changed_paths": [
+    ".github/workflows/ci.yml",
     "tests/speech/speech_mcp.py",
     "tests/speech/fake_tts_provider.py",
     "tools/speech/bake_lines.py",
@@ -79,7 +80,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac Debug tools passed the four regressions. Hosted Windows MSVC run still pending.",
+      "note": "Windows job 153348982293 passed speech and both online tests. The video batch timed out after 540 seconds. Recheck with the isolated software OpenGL driver.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md",
         "docs/evidence/windows-ctest-fixtures-repeat.json"
@@ -87,7 +88,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "Uses the existing standard library, workspace runner and system tests. No additional dependency.",
+      "note": "Windows clip CI uses two test-only Mesa DLLs from mesa-dist-win 26.3.1, with the archive checked by SHA-256. No installed system driver or package dependency.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md"
       ]
@@ -103,8 +104,8 @@
       "evidence": []
     },
     "tests": {
-      "status": "pass",
-      "note": "On Mac the server, speech MCP under cp1252, online MCP, registry and skills passed. A separate live clip test passed for both recording and replay.",
+      "status": "not_run",
+      "note": "Previous Mac results are historical. Recheck clip fixture setup and actual playback.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md",
         "docs/evidence/windows-ctest-fixtures-repeat.json"
@@ -136,7 +137,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/windows-ctest-fixtures-repeat.json"
-  ]
+  "test_reports": []
 }

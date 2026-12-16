@@ -32,6 +32,20 @@ def check(ok, why):
 
 
 with tempfile.TemporaryDirectory() as tmp:
+    # On a hosted Windows runner a missing WGL context opens a blocking
+    # dialog. Only this test gets the verified Mesa driver and local copies
+    # of the two executables. Keep the packaged client directory untouched.
+    if sys.platform == "win32" and (mesa := os.environ.get("AIVERSE_CLIP_TEST_MESA")):
+        tools = Path(tmp) / "tools"
+        tools.mkdir()
+        original = Path(mcp)
+        for binary in (original, original.with_name("AiverseGame.exe")):
+            shutil.copy2(binary, tools)
+        for dll in ("opengl32.dll", "libgallium_wgl.dll"):
+            shutil.copy2(Path(mesa) / dll, tools)
+        mcp = str(tools / original.name)
+        os.environ["GALLIUM_DRIVER"] = "llvmpipe"
+        os.environ["AIVERSE_GFX"] = "gl"
     project = Path(tmp) / "video-screen"
     shutil.copytree(Path(source) / "demos" / "video-screen", project)
     # Two real client launches share the 600 s CTest budget. Leave a minute
