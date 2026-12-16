@@ -6,7 +6,12 @@
     "tools/site/build.py",
     "tests/site_web_demos.py",
     "docs/devlog/live/site.json",
-    "docs/agents/feature-policy.json"
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/features/site-feed-row-lines.json",
+    "docs/agent-handoffs/site-feed-row-lines-initial.md",
+    "docs/evidence/site-feed-634-mac.json",
+    "docs/evidence/site-feed-634-mac.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -94,9 +99,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No recorded test report in the repository. Commands and results: see the handoff.",
-      "evidence": []
+      "status": "pass",
+      "note": "Focused feed checks on Mac at 06bd31f150. All 11 Python tests and 42 browser checks passed. The two independent roadmap changes merged cleanly and both parsed rows survived. Full Mac quick is a separate pending integration requirement.",
+      "evidence": [
+        "docs/evidence/site-feed-634-mac.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -113,9 +120,11 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "No capture or web demo was made for this fix.",
-      "evidence": []
+      "status": "not_applicable",
+      "note": "Internal JSON serialization change with no new user-facing capability or visual change. Chromium compared the live and generated views in nine languages. No deployment claimed.",
+      "evidence": [
+        "docs/evidence/site-feed-634-mac.json"
+      ]
     }
   },
   "integrations": {
@@ -124,5 +133,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/site-feed-634-mac.json"
+  ]
 }
