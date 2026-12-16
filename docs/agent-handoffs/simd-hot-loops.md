@@ -155,3 +155,7 @@ the current hosted jobs and combined Mac quick before squash.
 Synchronized d43151bdffd221e29178d9a7059c2a99e1f1d7a2 at 2a9c281d65c9071b217d8415508d1e5b169db430. Preserved main's registry and added the four absent entries for SIMD, LIQUA and the two MARKUP fixtures in tools/flags/runtime_flags.json. Regenerated docs/runtime-flags.md. No net change to engine, apps, CMake or tests.
 
 9db05186408993885a3d0fc0ef32472afc18131e records docs/evidence/simd-flag-50.json and docs/features/simd-hot-loops.json. Verified 387 flags, all four independent headers, scalar override and NEON auto-selection. Native NEON and WASM SIMD128 each passed 40,104 spatial checks and 1,200 runs each for grid and navigation masks. WASM scalar passed 26,736 spatial checks, 600 grid runs and 800 mask runs. Neighbor parity passed on all three. Layers, skills, site check, feature readiness and strict audit passed. Combined Mac quick and CI remain pending.
+
+### Integration with main 08bcf4323d, 2026-12-16
+
+6e8c33b2b702c929877807287498fe95c104ea5b regenerated the feed after 08bcf4323df35bcc79960bf6eb946b77d1edd8e0. The previous report covered an older AGENTS.md and site.json. Repeated the full focused matrix and recorded docs/evidence/simd-flag-50b.json at c0094a44728ddc63ed7a4940d49c332a35abd6d9. All 387 flags, standalone headers, scalar override, layers, skills, site and all three parity configurations passed with the same counts as at 2a9c281d65. Feature readiness and strict audit passed. Combined Mac quick and CI remain pending.
