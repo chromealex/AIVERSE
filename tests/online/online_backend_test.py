@@ -12,6 +12,7 @@ Usage: online_backend_test.py --client aiverse_online_tests --battle aiverse_bat
 """
 import argparse
 import base64
+from contextlib import ExitStack, closing
 import hashlib
 import json
 import os
@@ -119,10 +120,11 @@ class FakeControl(threading.Thread):
                 conn.sendall((mac + ' ' + answer + '\n').encode())
 
 
-def party_checks(tmp, cfg, voice_tool):
+def party_checks(tmp, cfg, voice_tool, connections):
     """Party matchmaking in process with a controllable clock: seating, member drop-out, leadership, voice tickets."""
     clock = [1_000_000]
-    svc = online.Online(online.database(tmp / 'parties.sqlite'), online.parse_config(cfg), clock=lambda: clock[0],
+    parties = connections.enter_context(closing(online.database(tmp / 'parties.sqlite')))
+    svc = online.Online(parties, online.parse_config(cfg), clock=lambda: clock[0],
                         voice_tool=voice_tool, voice_key_file=tmp / 'relay.key')
     compat = '1.0|protocol:3|map:squad'
     t = [svc.guest({'device': 'p%031d' % i}, None)[1] for i in range(6)]
@@ -175,7 +177,8 @@ def party_checks(tmp, cfg, voice_tool):
     check(svc.db.execute('SELECT COUNT(*) FROM parties').fetchone()[0] == 0, 'empty party closed')
     # Without "voice" (or without the relay key) the server says why.
     quiet = {k: v for k, v in cfg.items() if k != 'voice'}
-    svc2 = online.Online(online.database(tmp / 'quiet.sqlite'), online.parse_config(quiet))
+    quiet_db = connections.enter_context(closing(online.database(tmp / 'quiet.sqlite')))
+    svc2 = online.Online(quiet_db, online.parse_config(quiet))
     g = svc2.guest({'device': 'q' * 32}, None)[1]
     svc2.party_create({}, g['token'])
     try:
@@ -184,15 +187,13 @@ def party_checks(tmp, cfg, voice_tool):
     except online.ApiError as e:
         check(e.code == 'disabled', 'voice off')
     # Schema 1 databases migrate to 2 (parties) in place.
-    import sqlite3
     old = tmp / 'schema1.sqlite'
-    db = online.meta_server.database(old)
-    db.execute('CREATE TABLE online_schema (version INTEGER PRIMARY KEY)')
-    db.executescript((online.ROOT / 'tools/online/db/001_online.sql').read_text())
-    db.execute('INSERT INTO online_schema VALUES(1)')
-    db.commit()
-    db.close()
-    db = online.database(old)
+    with closing(online.meta_server.database(old)) as db:
+        db.execute('CREATE TABLE online_schema (version INTEGER PRIMARY KEY)')
+        db.executescript((online.ROOT / 'tools/online/db/001_online.sql').read_text())
+        db.execute('INSERT INTO online_schema VALUES(1)')
+        db.commit()
+    db = connections.enter_context(closing(online.database(old)))
     check(db.execute('SELECT MAX(version) FROM online_schema').fetchone()[0] == 2 and
           'party' in [r[1] for r in db.execute('PRAGMA table_info(match_requests)')], 'migration 1 -> 2')
     print('online parties (in process): ok')
@@ -208,7 +209,9 @@ def main():
     a = p.parse_args()
     config_checks()
     procs = []
-    with tempfile.TemporaryDirectory() as tmp:
+    # SQLite context managers finish transactions but leave the file open.
+    # Close all in-process handles before Windows removes the temporary tree.
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as connections:
         tmp = Path(tmp)
         for name in ('server.key', 'control.key'):
             (tmp / name).write_text(subprocess.run([a.battle, 'keygen'], capture_output=True, text=True, check=True).stdout)
@@ -305,9 +308,10 @@ def main():
                     pr.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     pr.kill()
+                    pr.wait()
 
         # Battle reports -> ratings, through a signed control channel (in process, a fake control port with one report).
-        db2 = online.database(tmp / 'reports.sqlite')
+        db2 = connections.enter_context(closing(online.database(tmp / 'reports.sqlite')))
         fake = FakeControl(bytes.fromhex((tmp / 'control.key').read_text().strip()), [])
         fake.start()
         cfg['queues'][0]['servers'] = [{'address': '127.0.0.1:1', 'control': '127.0.0.1:%d' % fake.port}]
@@ -328,7 +332,7 @@ def main():
         fake.reports = [{'matchId': reqs[1]['match'], 'result': 1, 'consensus': True, 'desync': True, 'aborted': False}]
         svc.collect_reports()
         check(db2.execute('SELECT state FROM matches WHERE id=?', (reqs[1]['match'],)).fetchone()[0] == 'void', 'desync voids')
-        party_checks(tmp, cfg, a.voice)
+        party_checks(tmp, cfg, a.voice, connections)
     print('online_backend: ok')
 
 

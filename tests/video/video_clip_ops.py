@@ -34,12 +34,14 @@ def check(ok, why):
 with tempfile.TemporaryDirectory() as tmp:
     project = Path(tmp) / "video-screen"
     shutil.copytree(Path(source) / "demos" / "video-screen", project)
+    # Two real client launches share the 600 s CTest budget. Leave a minute
+    # for result checks, ffprobe and cleanup after the batch.
     out = workspace_stdio.run(mcp, project, [
         ("clip_record", {"seconds": 1.5, "map": 0, "width": 480, "height": 270, "out": "captures/clips/match"}),
         ("clip_list", {}),
         ("clip_record", {"seconds": 1, "out": "../outside"}),
         ("clip_record", {"seconds": 3, "replay_seconds": 1, "map": 0, "width": 320, "height": 180, "out": "captures/clips/replay"}),
-    ])
+    ], timeout=540)
     rec, listed, outside, replay = out[:4]
     check("failure" not in rec, f"clip_record failed: {str(rec)[:600]}")
     path = rec.get("path", "")
