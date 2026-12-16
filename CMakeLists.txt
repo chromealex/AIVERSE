@@ -4994,6 +4994,8 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     endif()
     target_compile_definitions(aiverse_world_processes_gamecore_native_test PRIVATE AIVERSE_SOURCE_DIR="${AIVERSE_BAKED_SOURCE_DIR}")
     add_test(NAME world_processes_gamecore_native_test COMMAND aiverse_world_processes_gamecore_native_test)
+    set_tests_properties(world_processes_gamecore_native_test PROPERTIES
+        ENVIRONMENT "AIVERSE_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR};AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")
     add_executable(aiverse_terraweave_caverns_planet_authority_test
         tests/terraweave_caverns_planet_authority_test.cpp)
     target_link_libraries(aiverse_terraweave_caverns_planet_authority_test PRIVATE aiverse_game aiverse_world)

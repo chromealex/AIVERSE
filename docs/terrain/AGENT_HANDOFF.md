@@ -4611,3 +4611,11 @@ verification. CTest passed 3/3. Next verify desktop rendering and track remainin
 [Checks and exact paths](../agent-handoffs/terraweave-photo-studio-510.md#metal-verification-and-correction)
 include a clean CTest rerun (3/3), Metal frames of the corrected assets, limits
 and next checks before main.
+
+## 5.1.0 growth and inheritance
+
+Planning `e4f6b8d72db8749fd9a1d60654d4cd5868bbe312`, implementation `ae2f42d428edd36547abf4e7a9f43b7ffb5e7b30`. Extend advanceForestEcology in `engine/world/TerraWeaveForestEcology.h`, Planet Forest pipeline and Studio. See [stage handoff](../agent-handoffs/living-ecosystem-traits.md) for paths, limitations and next steps. Native TerraWeave, planetary GameCore and MCP tests passed on Mac. Cross-platform performance and release validation pending.
+
+### Verification d40675508fbf2adeb9c56a5861c3c2e7748c4d5a
+
+Enabled world_processes in the test project in `apps/studio-native/tests/StudioSessionTests.cpp` and tested repeatable birth variation in `tests/terraweave_review_fixes_test.cpp`. Mac Studio built. All four CTests passed together (terraweave_review_fixes, world_processes_gamecore_native_test, planet_forest_mcp_stdio, studio_session). During evidence recording the GameCore template override hid a Studio fixture. Unsetting those variables before Studio restored the normal CTest environment. All four passed again, recorded in `docs/evidence/ecosystem-traits-d40675508f.json`. Next verify live visuals and performance before main.

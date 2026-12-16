@@ -11,6 +11,11 @@ const cadence:NumSpec[]=[['growthInterval','Growth interval (ticks)',32,1,100000
 const ecology:NumSpec[]=[['id','Species ID',1,1,1000000],['matureTicks','Maturity (ticks)',120000,1,1000000000],['lifespanTicks','Lifespan (ticks)',2400000,2,1000000000],['seedIntervalTicks','Seed interval (ticks)',24000,1,1000000000],['seedSpreadCm','Seed spread (cm)',700,50,20000],['shadeDeathTicks','Shade death (ticks)',240000,1,1000000000],['floodDeathTicks','Flood death (ticks)',80000,1,1000000000],['droughtDeathTicks','Drought death (ticks)',240000,1,1000000000]];
 const profile:NumSpec[]=[['id','Species ID',1,1,1000000],['prototypeSeed','Prototype seed',1,0,2147483647],['minHeightCm','Min height (cm)',800,100,100000],['maxHeightCm','Max height (cm)',1500,100,100000]];
 const custom:NumSpec[]=[['trunkRadiusCm','Trunk radius (cm)',24,1,10000],['branches','Branches',22,0,256],['leafRadiusCm','Leaf radius (cm)',95,0,100000],['whorlSize','Whorl size',0,0,8]];
+const inheritance:NumSpec[]=[
+  ['inheritancePermille','Parent contribution (‰)',0,0,1000],
+  ['variationPermille','Variation per generation (‰)',0,0,500],
+  ['minSoilWaterPermille','Minimum soil water (‰)',150,0,1000],
+];
 function Numbers({data,specs,change}:{data:ForestRecord;specs:NumSpec[];change:(patch:ForestRecord)=>void}){
   return <>{specs.map(([key,label,def,min,max])=><label className="pf-row" key={key}><span>{label}</span><input className="au-input" type="number" min={min} max={max} step={1} value={data[key]===undefined?'':String(data[key])} placeholder={String(def)} onChange={e=>change({[key]:e.target.value===''?undefined:Number(e.target.value)})}/></label>)}</>;
 }
@@ -130,6 +135,11 @@ export default function PlanetForestPanel({historyVersion,onChanged}:{historyVer
     <fieldset disabled={busy||armed||armPending} className="rules__group"><legend>Ecology species</legend>
       {species.map((row,i)=><details key={i} open={i===0}><summary>Species {String(row.id??i+1)}</summary>
         <Numbers data={row} specs={ecology} change={p=>patch('species',i,p)}/>
+        <details open={Number(row.inheritancePermille)>0}>
+          <summary>Growth and inheritance</summary>
+          <p className="pf-note">Set parent contribution above zero to enable inheritance. Try 800‰ with 100‰ variation. Low light, water or nutrients at rooting delay maturity without changing inherited traits.</p>
+          <Numbers data={row} specs={inheritance} change={p=>patch('species',i,p)}/>
+        </details>
         <label className="pf-row"><span>Collision</span><select className="au-input" value={!row.naturalFallBody?'none':object(row.naturalFallBody).fromArbor?'arbor':'capsule'} onChange={e=>editForest({...forest,species:species.map((r,j)=>j===i?collisionMode(r,e.target.value):r)})}><option value="none">None / external owner</option><option value="arbor">ARBOR trunk</option><option value="capsule">Manual capsule</option></select></label>
         {!!row.naturalFallBody&&<Numbers data={object(row.naturalFallBody)} specs={[...(object(row.naturalFallBody).fromArbor?[]:[['radiusCm','Radius (cm)',15,2,100000],['halfHeightCm','Half height (cm)',200,2,100000]] as NumSpec[]),['density','Density',600,1,1000000],['frictionPermille','Friction (‰)',500,0,10000]]} change={p=>patch('species',i,{naturalFallBody:{...object(row.naturalFallBody),...p}})}/>}
         <button onClick={()=>editForest(removeRow(forest,'species',i))}>Remove species</button>
@@ -179,7 +189,12 @@ export default function PlanetForestPanel({historyVersion,onChanged}:{historyVer
       {live&&!live.active&&<p className="pf-note">Start local Play with the current saved planetary map.</p>}
       {live?.active&&<><p>Tick {live.tick} · plants {live.plantCount} · dead {live.deadCount} · fallen {live.fallenCount} · spent {live.spentCount} · physical {live.physicalCount} · pending {live.pendingCount}</p>
       <p>{live.focusBody||'All bodies'} · sampled {(live.plants??[]).length} / {live.focusPlantCount??live.plantCount??0} plants; summary counts are global.</p>{live.cameraPrioritized&&<p className="pf-note">Camera priority · {live.viewCandidates??0} near-view candidates (estimated, not exact occlusion).</p>}{live.truncated&&<p className="pf-note">Sample limited by the shared diagnostic budget.</p>}{(live.windZonesCapped||live.stormsCapped)&&<p className="pf-note">Wind field sample capped; local zones or storms omitted.</p>}
-      {(live.plants??[]).map(p=><details key={p.species+':'+p.key}><summary>{p.body} · {p.species}:{p.key} · {p.spent?'spent':p.harvested?'harvested':p.physical?'physical':p.pending?'pending':p.fallen?'fallen':p.dead?'dead':'standing'}</summary><p>Cell {p.cell} · age {p.ageTicks} · root support {p.supportPermille}‰</p><p>Size {p.sizePermille??'—'}‰ · foliage {p.foliagePermille??'—'}‰ · exposed roots {p.exposedCm??'—'} cm</p><p>PHYSIS {p.climateTick??'—'} · tangent wind {p.windLocal?.map(v=>v.toFixed(2)).join(' / ')??'—'} m/s · season {p.seasonPermille??'—'}‰</p><p>Storm contribution {p.stormWindLocal?.map(v=>v.toFixed(2)).join(' / ')??'—'} m/s</p><p>Wood {p.remainingUnits??'—'} / {p.initialUnits??'—'} · motion tick {p.motionTick??'—'} {p.awake?'· awake':''}</p></details>)}</>}
+      {(live.plants??[]).map(p=><details key={p.species+':'+p.key}><summary>{p.body} · {p.species}:{p.key} · {p.spent?'spent':p.harvested?'harvested':p.physical?'physical':p.pending?'pending':p.fallen?'fallen':p.dead?'dead':'standing'}</summary><p>Cell {p.cell} · age {p.ageTicks} · root support {p.supportPermille}‰</p>
+        {p.generation!==undefined&&<>
+          <p>Generation {p.generation} · {p.generation===0?'founder':'parent '+p.parentKey} · {p.established?'maturity at '+p.matureTicks+' ticks':'awaiting site sample'}</p>
+          <p>Inherited factors · time to maturity {p.maturityFactor}‰ · water requirement {p.waterFactor}‰</p>
+        </>}
+        <p>Size {p.sizePermille??'—'}‰ · foliage {p.foliagePermille??'—'}‰ · exposed roots {p.exposedCm??'—'} cm</p><p>PHYSIS {p.climateTick??'—'} · tangent wind {p.windLocal?.map(v=>v.toFixed(2)).join(' / ')??'—'} m/s · season {p.seasonPermille??'—'}‰</p><p>Storm contribution {p.stormWindLocal?.map(v=>v.toFixed(2)).join(' / ')??'—'} m/s</p><p>Wood {p.remainingUnits??'—'} / {p.initialUnits??'—'} · motion tick {p.motionTick??'—'} {p.awake?'· awake':''}</p></details>)}</>}
     </fieldset>
   </section>;
 }
