@@ -447,7 +447,7 @@
         },
         {
           "id": "living-ecosystem-traits",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.1.0",
           "title": "Рост и наследование в экосистемах",
           "titleEn": "Growth and inheritance in ecosystems",

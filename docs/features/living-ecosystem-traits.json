@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "living-ecosystem-traits",
+  "owner": "terraweave",
+  "changed_paths": [
+    "engine/world/TerraWeaveForestEcology.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Planned for the rooted forest lifecycle and Planet Forest integration.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-evolve"
+    ],
+    "mcp_tools": [
+      "planet_forest_get",
+      "planet_forest_set",
+      "studio_planet_forest_live"
+    ],
+    "studio_panels": [
+      "rules"
+    ],
+    "studio_methods": [
+      "studio.planetForest"
+    ]
+  },
+  "test_reports": []
+}

@@ -1652,6 +1652,11 @@
         "engine/render/PrismaCompositor.h"
       ]
     },
+    "living-ecosystem-traits": {
+      "requires": [],
+      "roadmap": {"system": "terraweave", "id": "living-ecosystem-traits"},
+      "api_paths": ["engine/world/TerraWeaveForestEcology.h"]
+    },
     "terraweave-photo-foliage": {
       "requires": [],
       "roadmap": {"system": "terraweave", "id": "terraweave-photo-foliage"},
