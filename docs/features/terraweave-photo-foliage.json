@@ -47,7 +47,7 @@
         "tools/terrain/PhotoFoliage.h",
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-foliage-0ca3d270aa.json"
+        "docs/evidence/terraweave-photo-foliage-5c91fc4d10.json"
       ]
     },
     "skill": {
@@ -121,7 +121,7 @@
       "evidence": [
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-foliage-0ca3d270aa.json"
+        "docs/evidence/terraweave-photo-foliage-5c91fc4d10.json"
       ]
     },
     "examples": {
@@ -137,7 +137,7 @@
       "evidence": [
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-foliage-0ca3d270aa.json"
+        "docs/evidence/terraweave-photo-foliage-5c91fc4d10.json"
       ]
     },
     "handoff": {
@@ -172,6 +172,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/terraweave-photo-foliage-0ca3d270aa.json"
+    "docs/evidence/terraweave-photo-foliage-5c91fc4d10.json"
   ]
 }

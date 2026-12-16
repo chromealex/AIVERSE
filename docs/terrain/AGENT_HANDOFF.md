@@ -4594,3 +4594,6 @@ Changes in `tools/terrain/PhotoFoliage.{h,cpp}`, `tools/terrain/vegetation.cpp`,
 - Skill catalog check and strict audit passed. Studio editing, runtime captures,
   platform budgets, CI and full Mac quick gate NOT RUN. Next integrate the shared
   preview and bake with project-local Studio assets and undoable palette insertion.
+
+After syncing the version rules at `5c91fc4d10310d8ec88e12879d5e4259ad0d9447`, the native binary passed again.
+See `docs/evidence/terraweave-photo-foliage-5c91fc4d10.json`. No source changes.
