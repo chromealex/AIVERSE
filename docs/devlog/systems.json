@@ -4588,6 +4588,16 @@
       },
       "roadmap": [
         {
+          "id": "howto-above-focused-menu",
+          "status": "done",
+          "date": "2026-12-16",
+          "target": "5.0.0",
+          "title": "Окно «Как играть» открывается поверх меню и паузы",
+          "titleEn": "How to play opens above the main menu and the pause modal",
+          "text": "Окно «Как играть» открывается поверх меню и паузы.",
+          "textEn": "RmlUi pulls the document of a focused element to the front, so pressing the How to play button in the menu raised the menu above the window it opened. The window now has its own z-index and stays on top."
+        },
+        {
           "id": "ui-touch-scroll",
           "status": "done",
           "date": "2026-12-13",
