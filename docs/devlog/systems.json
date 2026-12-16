@@ -4589,7 +4589,7 @@
       "roadmap": [
         {
           "id": "howto-above-focused-menu",
-          "status": "done",
+          "status": "in-progress",
           "date": "2026-12-16",
           "target": "5.0.0",
           "title": "Окно «Как играть» открывается поверх меню и паузы",

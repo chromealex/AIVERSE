@@ -120,8 +120,11 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "No capture or web demo was made for this fix.",
-      "evidence": []
+      "note": "Bilingual devlog and a verified 1280 by 800 Mac Metal frame of the shipped menu are staged. Site publication awaits integration. No separate demo was requested.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-16-ui-howto-menu.json",
+        "docs/devlog/media/2026-12-16-ui-howto-menu/01.png"
+      ]
     }
   },
   "integrations": {
