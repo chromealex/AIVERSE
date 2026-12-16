@@ -7136,21 +7136,23 @@
         },
         {
           "id": "pulse-autotune",
-          "status": "in-progress",
+          "status": "done",
           "target": null,
           "title": "PULSE подбирает настройки под устройство",
           "titleEn": "PULSE device quality tuning",
           "text": "Сравнить варианты на одном маршруте и подобрать максимальное качество в заданных пределах времени кадра и памяти. Проверить результат до применения.",
-          "textEn": "Compare settings along one route and select the highest quality within frame time and memory limits. Review before applying."
+          "textEn": "Compare settings along one route and select the highest quality within frame time and memory limits. Review before applying.",
+          "date": "2026-12-16"
         },
         {
           "id": "pulse-autotune-lod-textures",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "PULSE подбирает LOD и качество текстур",
           "titleEn": "PULSE tuning for LOD and texture quality",
           "text": "Сравнивайте уровни детализации геометрии и параметры текстур на одном маршруте. Учитывайте время кадра, расход памяти и видимые изменения на контрольных кадрах.",
-          "textEn": "Compare geometry detail levels and texture settings along the same route. Check frame time, memory use and visible changes in matched frames."
+          "textEn": "Compare geometry detail levels and texture settings along the same route. Check frame time, memory use and visible changes in matched frames.",
+          "date": "2026-12-16"
         },
         {
           "id": "accept-agent-feature-reach",
@@ -8596,7 +8598,7 @@
         },
         {
           "id": "collab-studio-file-tick-test",
-          "status": "in-progress",
+          "status": "done",
           "date": "2026-12-16",
           "title": "Проверка сохранений COLLAB с одинаковой меткой времени",
           "titleEn": "Testing COLLAB saves with identical timestamps",
@@ -8605,12 +8607,13 @@
         },
         {
           "id": "roadmap-acceptance",
-          "status": "in-progress",
+          "status": "done",
           "target": null,
           "title": "Поставка и приёмка в роадмапе",
           "titleEn": "Delivery and verification on the roadmap",
           "text": "Даты поставки сохраняются в истории. Для каждой функции отдельно видно, какие проверки ещё предстоят. Длинные списки можно развернуть.",
-          "textEn": "The roadmap keeps delivery dates and lists outstanding checks separately for each feature. Expand long lists to see every item."
+          "textEn": "The roadmap keeps delivery dates and lists outstanding checks separately for each feature. Expand long lists to see every item.",
+          "date": "2026-12-16"
         },
         {
           "id": "accept-games-bunker-wars-ai",
@@ -10679,48 +10682,53 @@
         },
         {
           "id": "difficulty-curve",
-          "status": "in-progress",
+          "status": "done",
           "target": null,
           "title": "Балансировка по кривой сложности",
           "titleEn": "Difficulty curve balancing",
           "text": "Задайте кривую или правила сложности. По результатам матчей с ботами балансировщик подберёт настройки уровней и покажет отклонения от цели.",
-          "textEn": "Specify a difficulty curve or rules. Select level settings from bot match results and inspect deviations from target."
+          "textEn": "Specify a difficulty curve or rules. Select level settings from bot match results and inspect deviations from target.",
+          "date": "2026-12-16"
         },
         {
           "id": "difficulty-curve-editor",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "Визуальный редактор кривой сложности в Studio",
           "titleEn": "Visual difficulty curve editor in Studio",
           "text": "Рисуйте кривую сложности по уровням или задавайте допустимые диапазоны. Сравнивайте цель с результатами матчей ботов и проверяйте предложенные настройки перед применением.",
-          "textEn": "Draw a difficulty curve across levels or set acceptable ranges. Compare targets with bot match outcomes and review suggested presets before applying them."
+          "textEn": "Draw a difficulty curve across levels or set acceptable ranges. Compare targets with bot match outcomes and review suggested presets before applying them.",
+          "date": "2026-12-16"
         },
         {
           "id": "difficulty-profiles",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "Шаблоны сложности и адаптация к игроку",
           "titleEn": "Difficulty templates and player adaptation",
           "text": "Подбирайте разрешённые параметры по зеркальным матчам, учитывайте силу игрока и находите сложные участки и зависимость от прокачки на тепловой карте.",
-          "textEn": "Fit allowed parameter combinations using mirrored trials, account for player power and inspect difficulty and progression sensitivity on a heatmap."
+          "textEn": "Fit allowed parameter combinations using mirrored trials, account for player power and inspect difficulty and progression sensitivity on a heatmap.",
+          "date": "2026-12-16"
         },
         {
           "id": "difficulty-telemetry",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.1.0",
           "title": "Балансировка по телеметрии",
           "titleEn": "Telemetry-guided balancing",
           "text": "Сравнивайте серверные сводки первых попыток с целевой кривой, проверяйте изменения в A/B-тестах и откатывайте их.",
-          "textEn": "Compare server summaries of first attempts with targets, test proposed changes in A/B experiments and roll them back."
+          "textEn": "Compare server summaries of first attempts with targets, test proposed changes in A/B experiments and roll them back.",
+          "date": "2026-12-16"
         },
         {
           "id": "difficulty-campaign-forecast",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.1.0",
           "title": "Прогноз прохождения кампании",
           "titleEn": "Campaign completion forecast",
           "text": "Оценивайте до релиза прохождение по этапам, повторы, время игры и дефицит ресурсов.",
-          "textEn": "Estimate completion by stage, retries, play time and resource shortages before launch."
+          "textEn": "Estimate completion by stage, retries, play time and resource shortages before launch.",
+          "date": "2026-12-16"
         },
         {
           "id": "accept-traversal-presentation",
