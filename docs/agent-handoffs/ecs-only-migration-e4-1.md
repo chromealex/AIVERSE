@@ -28,8 +28,8 @@ Branch `claude/project-thread-pmoarn`, stage commit `e9e63bac`. Plan: `ecs-only-
 
 ## Evidence (Linux container, build-rel, full rebuild 1190 steps, build_rc=0)
 - `aiverse_lua_port_parity_test --expect tests/lua_port/baseline.txt`: PASS, 33 outcomes, no access violations.
-- CTest (`-E "vulkan|gles|metal|net_tests"`): 957/959; failures: `skill_audit` (main's genesis skill path,
-  not this work) and `ecs_only_engine` during the run, which passes when rerun alone (3.3 s).
+- CTest (`-E "vulkan|gles|metal|net_tests"`): 958/959; the one failure is `skill_audit` (main's genesis skill names
+  a missing path `plugins/genesis/src/*.cpp`, not this work).
 - aiverse_tests with the declarations: 280061 checks, 0 failed (also 280061/0 in the discovery run before them).
 - aiverse_studio built from the squash tree (see landing commit).
 
