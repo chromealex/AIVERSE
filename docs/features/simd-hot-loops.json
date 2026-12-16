@@ -35,7 +35,11 @@
     "tools/skills/catalog.py",
     "docs/devlog/live/site.json",
     "docs/runtime-flags.md",
-    "tools/flags/runtime_flags.json"
+    "tools/flags/runtime_flags.json",
+    "docs/evidence/simd-direct-include-mac.json",
+    "docs/evidence/simd-direct-include-mac.log.txt",
+    "docs/evidence/simd-headers-mac-wasm.json",
+    "docs/evidence/simd-headers-mac-wasm.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -115,10 +119,12 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Parity PASS: x86-64 GCC and Clang (scalar/SSE2/AVX2), AArch64 GCC and Clang under qemu (NEON), WASM with and without -msimd128 under node; web client built with -msimd128 started in Chromium (cold 4.37 s, repeat 4.01 s, 0 errors). Native Mac/Android runs NOT RUN (requested after landing).",
+      "note": "Mac arm64 NEON and WASM with and without SIMD passed on 0e3bd50942. No kernel changes. Earlier x86 and browser measurements are recorded in the stage 1 handoff. No new Android or x86 run.",
       "evidence": [
         "docs/evidence/simd-hot-loops-parity.json",
-        "docs/agent-handoffs/simd-hot-loops.md"
+        "docs/agent-handoffs/simd-hot-loops.md",
+        "docs/evidence/simd-direct-include-mac.json",
+        "docs/evidence/simd-headers-mac-wasm.json"
       ]
     },
     "dependencies": {
@@ -144,11 +150,13 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Stage 1 reports remain historical. Standalone headers and runtime flag validation fail on 67f600ec70. Recheck both and rerun SIMD parity.",
+      "status": "pass",
+      "note": "Focused header isolation, 386 runtime flags, layer checks, catalog, site and native NEON plus WASM scalar and SIMD parity passed on 0e3bd50942. Full Mac quick and CI remain pending. The initial local probe lacked em++ on PATH. The second probe used Emscripten 3.1.74.",
       "evidence": [
         "docs/evidence/simd-hot-loops-ctest.json",
-        "docs/evidence/simd-hot-loops-parity.json"
+        "docs/evidence/simd-hot-loops-parity.json",
+        "docs/evidence/simd-direct-include-mac.json",
+        "docs/evidence/simd-headers-mac-wasm.json"
       ]
     },
     "handoff": {
@@ -181,7 +189,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/simd-hot-loops-parity.json",
-    "docs/evidence/simd-hot-loops-ctest.json"
+    "docs/evidence/simd-direct-include-mac.json",
+    "docs/evidence/simd-headers-mac-wasm.json"
   ]
 }
