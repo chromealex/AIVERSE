@@ -94,3 +94,14 @@ of PR #627, cf28df0a740d44cb4b205f396edf310a1765e498. Use renderAlpha
 as the only API, retain the Lua callback and 60-frame validation. Keep
 the original PR branch and delivery history intact. Rebuild the COW case
 and both network presentation tests after the sync.
+
+## Post-sync network regressions
+
+89c3bd0e4a74a83282f10bdac98e4460f95d20e6 planned convergence.
+76d1b48ce4b0b8690b7bee7a83fe17ec8a6ba20f replaced the local name with
+the renderAlpha implementation and the extra snapshot test from PR #627.
+At 129cd08ddbab741d7b23b41909127ec1794e44e2 the rebuilt Mac aiverse_net_tests
+passed all 129 checks including input arriving late, half rate, pause and
+backlog. Both modes in ecs_cow_rollback_session_test passed too. See
+docs/evidence/combined-5-627-network.json and its .log.txt. The earlier
+Lua and hosted view results cover their original commits only.

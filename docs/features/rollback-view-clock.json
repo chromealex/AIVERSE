@@ -118,12 +118,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac regression tests passed 129 network assertions and 17 direct Lua follow-target checks. No external game was used. The linked Mac GameClient passed client_controls_frame and aiverse_hosted_view_tests.",
+      "note": "After E4.2b and PR #627 the network assertions and COW regression passed. Earlier runs follow with their original scope. Mac regression tests passed 129 network assertions and 17 direct Lua follow-target checks. No external game was used. The linked Mac GameClient passed client_controls_frame and aiverse_hosted_view_tests.",
       "evidence": [
         "docs/evidence/combined-5-clock-platforms.json",
         "docs/evidence/combined-5-clock-view.json",
         "docs/evidence/combined-5-clock-host.json",
-        "docs/evidence/combined-5-627-f22.json"
+        "docs/evidence/combined-5-627-f22.json",
+        "docs/evidence/combined-5-627-network.json"
       ]
     },
     "handoff": {
@@ -154,8 +155,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/combined-5-clock-platforms.json",
-    "docs/evidence/combined-5-clock-view.json",
-    "docs/evidence/combined-5-clock-host.json"
+    "docs/evidence/combined-5-627-network.json"
   ]
 }
