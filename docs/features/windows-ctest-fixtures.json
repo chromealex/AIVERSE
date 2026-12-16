@@ -107,10 +107,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Windows MSVC passed 963 tests, skipped 17 and failed none. The four named tests ran, including video_clip_ops in 193.78 seconds. On Mac the scoped staging probe, real clip, cp1252 speech and online MCP passed. A subsequent Windows job at a3dfff6ca4 lost the HTTP 415 reply. Verification of the fix is pending.",
+      "note": "Windows MSVC failed on a3dfff6ca4. Checking the fix on Windows and running the Mac quick suite are still pending. At bb76da5d19 the direct body checks, 100 live 415 responses, speech_mcp, online_backend and online_mcp passed on Mac. See the handoff for the earlier Windows runs.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md",
-        "docs/evidence/windows-main-622.json"
+        "docs/evidence/windows-main-622.json",
+        "docs/evidence/windows-http-415-622.json"
       ]
     },
     "handoff": {
@@ -140,6 +141,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/windows-main-622.json"
+    "docs/evidence/windows-http-415-622.json"
   ]
 }

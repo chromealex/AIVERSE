@@ -178,3 +178,17 @@ and animation_video_mocap_ops received one frame instead of three.
 Both runs were stopped after failure. The Android emulator job recorded
 APP_CMD_DESTROY before initialization and a zero return code, with an
 empty crash log. Recheck all three platforms on the updated revision.
+
+Plan 6f7f8274275e03c94a7dc6cb41018409a747fe45 covers the newly
+observed HTTP disconnect. At bb76da5d198964f5bea2306f64064654b4580bd6
+tools/online/server.py sends the same 415 before draining at most the
+declared, size-checked body. The total read budget is one second and
+the connection closes afterwards. No JSON decode or route executes.
+The pre-existing 413 limit still fires before reading an oversized body.
+
+The new POST and PUT assertions in tests/online/online_backend_test.py
+failed on the old handler with unread bytes. Both passed on the fix.
+On Mac 100/100 real loopback requests received HTTP 415 without retries.
+speech_mcp, online_backend and online_mcp passed in 53.42 s combined.
+See docs/evidence/windows-http-415-622.json. Recheck after merging the
+SIMD changes and require a hosted Windows result for the new version.
