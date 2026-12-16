@@ -206,3 +206,5 @@ docs/features/windows-ctest-fixtures.json. Partial compliance passed.
 Strict validation reports five diagnostics for the pending Windows and
 test results. Run the new hosted jobs and the complete Mac quick suite
 before integration. No test threshold or test selection has changed.
+
+At a0e7ab3955c0d50fecff4f2bff87abbe00f36885 preserved the Windows workflow, speech, MCP, clip tests and database lifetime changes in d43151bdffd221e29178d9a7059c2a99e1f1d7a2. Only tools/online/server.py and tests/online/online_backend_test.py now differ outside the delivery records. The remaining delta covers bounded request draining for HTTP 415. The updated roadmap and feature record track this reduced scope. Regenerated the feed and verified the diff. Repeat the boundary checks and live probe after the documentation sync. New Windows and Mac quick verification pending.
