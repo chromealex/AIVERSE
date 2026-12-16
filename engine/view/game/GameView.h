@@ -185,6 +185,13 @@ struct GameScene {
     // view.entity_fx overrides (scale, opacity, colour) by entity; null = none (EntityFx.h)
     std::shared_ptr<EntityFxStore> entityFx;
     std::vector<SceneObject> objects;
+    // GPU-TWIN: exempt — single follow-target lookup in the host's current presentation frame.
+    const SceneObject* visibleObject(Entity target) const {
+        if (!target.valid()) return nullptr;
+        for (const auto& o : objects)
+            if (o.entity == target && o.visible && !o.remembered && !o.blip) return &o;
+        return nullptr;
+    }
     std::vector<lib::nereid::SwellFrame> planetSwells;
     PlanetForestVisualSnapshot planetForest;
     PlanetForestMotionHistory planetForestMotion;

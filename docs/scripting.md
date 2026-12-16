@@ -702,6 +702,30 @@ finite values). The world scene and `view.to_screen` use the resulting camera in
 (OpenWar: `scripts/view/openwar/camera.lua`, Unity's ArmyMapView). Presentation only; the client applies it, the
 editor Game view does not yet. Test: `openwar_player_colors_flat_lighting_view_camera`.
 
+During the game client's `view.on_frame`, `view.visual_position(hero)` returns
+the current scene position as Lua numbers in **x, z, y** order, including
+interpolation and local prediction. It returns `nil` when unavailable, hidden,
+remembered or only a radar contact. `game.pos(hero)` still reads simulation
+coordinates. For a hero using the Mobile component's velocity, use this
+inside your view callback with the current hero handle.
+
+```lua
+local x, z = view.visual_position(hero)
+if not x then return end
+local vx, vz = game.velocity(hero)
+local lead = 0.1  -- seconds
+if vx then
+    x, z = x + lead * fx.num(vx), z + lead * fx.num(vz)
+end
+view.set_camera{x = x, z = z}
+```
+
+If movement uses a custom velocity, sample `game.pos(hero)` only when
+`game.tick()` changes. Divide the displacement by the elapsed tick count
+over `game.tick_rate()`. Hold this velocity between ticks and reset the
+sample on a target change, a teleport or a rewind. Use the visual position
+as the camera origin on every frame.
+
 ### Screen canvas (view scripts)
 
 `view.to_screen(x, z [, y])` returns `sx, sy, onScreen`: the window point (logical points, top-left origin) of a world

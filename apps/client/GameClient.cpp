@@ -1054,7 +1054,17 @@ void GameClient::runViewScripts(float dt) {
         viewScripts_.setCamera(vc);
     }
     viewScripts_.setScreen(screen_ == Screen::Paused ? "paused" : screen_ == Screen::Over ? "over" : "playing");   // view.screen()
+    // Sample after interpolation and local prediction, only while this frame is current.
+    viewScripts_.setVisualPositionReader([this](uint64_t key, render::float3& p) {
+        const Entity e = Entity::fromPacked(key);
+        if (!sim_->world().alive(e)) return false;
+        const auto* object = scene_->visibleObject(e);
+        if (!object) return false;
+        p = planet() ? view_->objectViewPos(*object, 0.f) : object->pos;
+        return true;
+    });
     viewScripts_.update(*sim_, dt);
+    viewScripts_.setVisualPositionReader({});
     if (std::vector<Entity> requested; viewScripts_.takeSelectionRequest(requested)) {
         selection_.clear();
         for (Entity e : requested)
@@ -1496,7 +1506,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     voice_.sync(net_.get(), &audio_);   // voice chat follows the online connection (lobby rooms and matches)
     voice_.update(dt);
     if (netAdvanced && sim_) {
-        alpha = float(sim_->alpha());
+        // updateNet advances the session clock even on frames without a new tick.
+        alpha = float(net_->session()->alpha());
         processEvents();
         if (sim_->result() != 0 && screen_ != Screen::Over) setScreen(Screen::Over);
     }
