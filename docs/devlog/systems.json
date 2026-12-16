@@ -5915,6 +5915,15 @@
           "textEn": "docs/agents/using-aiverse.md and a project rules template, consumer_check.py; an intent glossary (contact shadows, darken corners, wet floor, golden hour, HDR in browser...) in skill search, catalog.py intent and MCP skill_intent / skill_search / skill_read; sun shadows vs contact shadows vs AO with a WebGL2 table in the PRISMA skill; a close-up wall guide (#443, #479, #482, #483)."
         },
         {
+          "id": "skill-weather-search",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Поиск симуляции погоды по описанию",
+          "titleEn": "Find weather simulation by describing its effects",
+          "text": "Связать запросы о влиянии дождя, снега и ветра на мир с навыком PHYSIS в поиске и планировщике.",
+          "textEn": "Route requests about rain, snow and wind affecting the world to PHYSIS in skill search and planning."
+        },
+        {
           "id": "skill-search-gameplay",
           "status": "done",
           "date": "2026-12-12",
