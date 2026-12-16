@@ -2795,6 +2795,15 @@
           "textEn": "apps/server/Dockerfile copied the templates/ folder, which left the repository when the sample games moved to the package catalog, so docker build stopped with \"/templates\": not found. The build stage now installs skirmish and mushrooms with tools/pkg/fetch_templates.py and the image takes them from there, readable by the server user."
         },
         {
+          "id": "network-match-view",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Сценарии отображения и освещение сетевого матча",
+          "titleEn": "View scripts and lighting in network matches",
+          "text": "Загружать сценарии отображения и освещение карты для игроков и наблюдателей. Очищать состояние интерфейса и скриптов при выходе.",
+          "textEn": "Load view scripts and map lighting for players and spectators. Release match UI and script state on exit."
+        },
+        {
           "id": "lockstep-module",
           "status": "done",
           "date": "2026-12-12",
