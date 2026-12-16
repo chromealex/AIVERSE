@@ -10713,7 +10713,7 @@
         {
           "id": "difficulty-telemetry",
           "status": "done",
-          "target": "5.1.0",
+          "target": "5.0.0",
           "title": "Балансировка по телеметрии",
           "titleEn": "Telemetry-guided balancing",
           "text": "Сравнивайте серверные сводки первых попыток с целевой кривой, проверяйте изменения в A/B-тестах и откатывайте их.",
@@ -10723,7 +10723,7 @@
         {
           "id": "difficulty-campaign-forecast",
           "status": "done",
-          "target": "5.1.0",
+          "target": "5.0.0",
           "title": "Прогноз прохождения кампании",
           "titleEn": "Campaign completion forecast",
           "text": "Оценивайте до релиза прохождение по этапам, повторы, время игры и дефицит ресурсов.",
