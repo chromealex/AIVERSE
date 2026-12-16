@@ -277,12 +277,13 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Diagnostic capture checks passed on Mac Metal and GL, physical iPhone and simulator Metal, software GLES and Vulkan, Windows and Linux test subsets, Android emulator, WASM and HTML5 gameplay. Scope and measurements in pulse-5-devices.json. Physical Android and hardware Vulkan are NOT RUN, tracked separately as pulse-device-validation. No device performance certification.",
+      "note": "Diagnostic capture checks passed on Mac Metal and GL, physical iPhone and simulator Metal, software GLES and Vulkan, Windows and Linux test subsets, Android emulator, WASM and HTML5 gameplay. Scope and measurements in pulse-5-devices.json. Physical Galaxy A05s Vulkan offscreen checks passed three times with 96/96 matching frame tags. In-game timing parity remains open under pulse-device-validation. No device performance certification.",
       "evidence": [
         "docs/agent-handoffs/pulse-5.md",
         "docs/evidence/pulse-5-main-export.json",
         "docs/agent-handoffs/pulse-mobile-checks.md",
-        "docs/evidence/pulse-5-devices.json"
+        "docs/evidence/pulse-5-devices.json",
+        "docs/evidence/combined-5-pulse-a05s.json"
       ]
     },
     "dependencies": {
@@ -324,7 +325,8 @@
         "docs/evidence/combined-5-verified-dec16.json",
         "docs/evidence/combined-5-capture-dec16.json",
         "docs/evidence/combined-5-f21-retest.json",
-        "docs/evidence/combined-5-clock-platforms.json"
+        "docs/evidence/combined-5-clock-platforms.json",
+        "docs/evidence/combined-5-pulse-a05s.json"
       ]
     },
     "handoff": {
@@ -382,6 +384,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-clock-platforms.json"
+    "docs/evidence/combined-5-clock-platforms.json",
+    "docs/evidence/combined-5-pulse-a05s.json"
   ]
 }

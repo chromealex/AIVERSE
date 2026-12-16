@@ -494,3 +494,23 @@ are outside this CI revision. Run 49807207754 targets the combined source
 e7ae84216ed67f05faba40bd4de8fc83f72e2f76. The data in docs/features for
 ci-windows-5, legacy-removal-5, api-version-policy, project-migrate-5,
 liqua-mesh-surface, reel-video and video-mocap distinguishes that scope.
+
+## PULSE hardware validation on d5ed6a5b8075d69fa92b3293488c02b662e2d01d
+
+See docs/evidence/combined-5-pulse-a05s.json and its .log.txt. The Galaxy
+A05s (Android API 35, ARM64) reported physical Vulkan. Each of three
+offscreen runs checked the pixel, matched all 32 GPU intervals to frame
+serials and an independent timing subscriber, and verified router teardown.
+All 96 durations were positive. Peaks were 3.787969, 3.787187 and 3.797500 ms.
+This is a fixed offscreen workload. Gameplay comparison remains open.
+
+Built tests/pulse/vulkan_device.cpp, engine/platform/PluginJson.cpp and
+the ten engine/gfx/vulkan source files from this tree using the Android
+NDK API 26 arm64 clang++ driver, C++20, O2, NDEBUG, AIVERSE_NUMERIC_FLOAT,
+AIVERSE_STRIP_FOREIGN_SHADERS, AIVERSE_WITH_VULKAN, ENABLE_OPT and static
+libc++. Linked the existing ARM64 glslang and SPIRV-Tools archives after
+checking that the vendored inputs match 42f3b4af2c. The test binary hash
+was verified locally and on device. No APK was installed. The fixture
+removed its traces, and the temporary executable and directory were removed.
+No camera, microphone, user media or gameplay was accessed. The historical
+emulator report is unchanged.
