@@ -133,6 +133,17 @@ int main() {
     check(testScreenReader(ui)==0,"screen reader");
     ui.setViewport(800,600,1); ui.update();
     check(testTouchScroll(ui)==0,"touch scrolling");
+    {   // The RmlUi debugger exists only after F8: its hidden documents would be updated every frame.
+        auto debugDocuments=[&]{
+            int n=0; auto* root=ui.context()->GetRootElement();
+            for(int i=0;i<root->GetNumChildren();++i) n+=root->GetChild(i)->GetId().rfind("rmlui-debug",0)==0;
+            return n;
+        };
+        check(debugDocuments()==0,"no debugger documents before the first toggle");
+        ui.toggleDebugger(); ui.update(); ui.render();
+        check(debugDocuments()>0,"toggle creates the debugger");
+        ui.toggleDebugger(); ui.update();
+    }
     // X6c: further layers (several in-world panels): own context, size, documents and input on the first layer's RmlUi.
     {
         aiverse::ui::UiLayer panel;
