@@ -80,3 +80,17 @@ The concurrent network PR #627 for issue #624 implements the same bounded
 fraction as renderAlpha(). Keep one implementation when integrating that PR.
 Its COW regression and the Lua reader here have different coverage. Do not
 attribute the external game script or a live match capture to either branch.
+
+## Integration follow-up
+
+Network handoff 24ef557b85634104a7d9404d7cea575aba5e5748. Main cec3f65ba5
+synchronized at 63789f80e58bc9febb7a7f1fb8fbcc0c95670bf2 using the reviewed
+merge 0aa01cdb92. The resulting tree passed the site check (295 entries),
+24 manifest structure checks and diff whitespace validation. Earlier Mac
+results predate this sync.
+
+Adopt the exact session owner and COW regression from the reviewed source
+of PR #627, cf28df0a740d44cb4b205f396edf310a1765e498. Use renderAlpha
+as the only API, retain the Lua callback and 60-frame validation. Keep
+the original PR branch and delivery history intact. Rebuild the COW case
+and both network presentation tests after the sync.

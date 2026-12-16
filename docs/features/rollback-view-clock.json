@@ -13,7 +13,9 @@
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
     "docs/agent-handoffs/rollback-view-clock.md",
-    "engine/compute/ComputeTwinCatalog.h"
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/net/Rollback.cpp",
+    "tests/ecs_cow_rollback_session_test.cpp"
   ],
   "traits": {
     "editable": false,
@@ -41,8 +43,8 @@
       ]
     },
     "native_api": {
-      "status": "pass",
-      "note": "RollbackSession::alpha is a const query. The existing Lua visual_position callback returns x, z, y or nil.",
+      "status": "not_run",
+      "note": "Align with the renderAlpha API in PR #627 and preserve the Lua presentation query.",
       "evidence": [
         "engine/net/Rollback.h",
         "apps/client/GameClient.cpp",
