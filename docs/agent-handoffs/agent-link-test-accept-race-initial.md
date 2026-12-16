@@ -4,7 +4,7 @@ Branch `fix/agent-link-test-race`, base `main` at 25a0faacfc. Code commit d90e57
 
 ## Problem
 
-`editor_agent_link` failed once in the Windows MSVC job of #621: `agent_link failed line 119: server.clients() == 1`.
+`editor_agent_link` failed in the Windows MSVC jobs of #621 and #625, at least in #621 with `agent_link failed line 119: server.clients() == 1`.
 The test connects a second client, sends an over-long line from a thread and polls while `server.clients() != 1`. The
 server accepts connections only inside `poll()`, so before the first poll the count is still 1 and the loop ends at once.
 The whole check then depends on the 100 ms `settle` that follows.

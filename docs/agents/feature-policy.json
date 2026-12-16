@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "simd-hot-loops": {"requires": [], "roadmap": {"system": "compute", "id": "simd-hot-loops"}, "api_paths": []},
     "roadmap-acceptance": {"requires": [], "roadmap": {"system": "build", "id": "roadmap-acceptance"}, "api_paths": []},
     "difficulty-telemetry": {"requires": ["difficulty-profiles"], "roadmap": {"system": "gameplay", "id": "difficulty-telemetry"}, "api_paths": []},
     "difficulty-campaign-forecast": {"requires": ["difficulty-profiles"], "roadmap": {"system": "gameplay", "id": "difficulty-campaign-forecast"}, "api_paths": []},
@@ -1592,7 +1593,6 @@
       "roadmap": {"system": "studio", "id": "accept-modeling-library"},
       "api_paths": ["libraries/include/aiverselib/modeling/Modeling.h", "libraries/include/aiverselib/modeling/Inspector.h"]
     },
-    "agent-link-test-accept-race": {"requires": [], "roadmap": {"system": "build", "id": "agent-link-test-accept-race"}, "api_paths": []},
     "modeling-joints": {
       "requires": ["modeling-library"],
       "roadmap": {"system": "studio", "id": "accept-modeling-joints"},
@@ -2809,6 +2809,7 @@
       },
       "api_paths": []
     },
+    "agent-link-test-accept-race": {"requires": [], "roadmap": {"system": "build", "id": "agent-link-test-accept-race"}, "api_paths": []},
     "export-sources-configure": {
       "requires": [],
       "roadmap": {
