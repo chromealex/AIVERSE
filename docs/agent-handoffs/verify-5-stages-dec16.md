@@ -466,3 +466,12 @@ rewrite with preserved mtime. Concurrent observations included multiple
 CTest processes and 61 to 95 compiler processes on 28 logical CPUs.
 These observations do not establish the cause of each failure.
 Retry when compiler pressure eases, retaining all limits and assertions.
+
+## Pre-interpolation run, 875430fc5933b32094ac312e193cde9b6112e724
+
+The retry in docs/evidence/combined-5-quiet.json and its .log.txt ran seven
+CTest cases successfully before nav_sparse_hierarchy timed out at 240.63 s.
+After the requested inclusion of network interpolation this older run was
+interrupted (exit 130). The individual Studio, REEL and LENS checks in
+the report passed. This is a failed, incomplete gate. Repeat against the
+combined source and retain the earlier evidence.
