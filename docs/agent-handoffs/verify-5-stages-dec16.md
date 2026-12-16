@@ -137,3 +137,32 @@ the sole failure among 1000 tests per Linux job 153019134856 (arm64),
 three. See docs/agent-handoffs/genesis-sdk-reference.md for correction
 c8bea7ab0be1a663d89c98cc36cf097a68b5ba08. Next retest the skill and full
 combined tree, including the A05s results screen update and ECS E4.0.
+
+## A05s and combined Mac retest
+
+Candidate a161f048004c58eaf3fca736879996d721f20a4e includes the A05s budget
+acb7d6b3539c20ee2751162af476e284afb16874 and its catalog entry
+7eb1719d1b0fe4da0357eb10522da4891bf264e3. See
+docs/agent-handoffs/a05s-30fps-stage9.md for measured runs on the phone.
+The improved sphere result does not cover cold castle and skirmish on Vulkan.
+
+On that candidate the external Mac quick build with six build and four test
+workers passed. CTest reported 990 passes, 7 skips and no failures in
+1469.40 s. See docs/evidence/combined-5-verified-dec16.json and its paired
+log. The seven skips were museum_range_assets, video_clip_ops,
+material_technique_frame, model_triplanar_frame, prisma_compositor_metal,
+quake3_bsp_frame and lens_metal_frame. The standard configuration did not
+build a game client for video_clip_ops. Neither that test nor any of the
+other skips counts as a pass.
+
+The GENESIS audit, tool_playtest, nav_sparse_hierarchy and pulse_recovery
+passed. There were 50 additional successful PULSE recovery runs. Native
+Metal at three quality levels changed only the expected 28800 pixels of
+land or water, then restored the original frame byte for byte. H.264 and
+AAC passed the required MP4 path with a 60-frame clip and 74-frame replay.
+The mixer click landed at 1.000 s, the replay flash and click at 0.000 s.
+All video inputs were fixtures. No live capture was performed.
+
+Actions run 49693348833 targets this SHA. Check the separate client test
+and the outstanding platform jobs, then refresh evidence links. This is
+a verification branch. It does not declare 5.0 ready.
