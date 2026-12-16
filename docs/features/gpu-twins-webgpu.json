@@ -108,14 +108,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Five pack tests, runner regressions, positive and negative Chrome cases and all 21 groups with the corrected audio fixture passed. Mac a161f04800 passed webgpu_pack_extend, webgpu_twin_results. See the combined handoff for scope and historical reports.",
+      "note": "Five pack tests, runner regressions, positive and negative Chrome cases and all 21 groups with the corrected audio fixture passed. Mac a161f04800 passed webgpu_pack_extend, webgpu_twin_results. See the combined handoff for scope and historical reports. On 3ea3931a92 the rebuilt browser runner passed all 21 groups on Chrome WebGPU with a local 196-program pack, zero skips and zero misses. The distribution pack remains pending.",
       "evidence": [
         "docs/evidence/webgpu-twin-checks.json",
         "docs/evidence/webgpu-pack-extend.json",
         "docs/evidence/combined-5-browser-retry.json",
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
-        "docs/evidence/combined-5-browser-verified.json"
+        "docs/evidence/combined-5-browser-verified.json",
+        "docs/evidence/combined-5-audio-webgpu-refresh.json"
       ]
     },
     "handoff": {
@@ -147,6 +148,7 @@
   },
   "test_reports": [
     "docs/evidence/combined-5-verified-dec16.json",
-    "docs/evidence/combined-5-browser-verified.json"
+    "docs/evidence/combined-5-browser-verified.json",
+    "docs/evidence/combined-5-audio-webgpu-refresh.json"
   ]
 }

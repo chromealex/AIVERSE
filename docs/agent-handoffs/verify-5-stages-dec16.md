@@ -629,3 +629,24 @@ on its existing branch, including main sync 746ff62fc2 and Q16 generator
 compatibility 7f7ae6b468. Its own 50 Agent Bridge cases and both numeric
 modes passed. The base MARKUP dependency and packaged client checks remain
 open. It is separate from this integration and its CI.
+
+## Audio parity and combined browser verification
+
+Integration 3ea3931a921f2979d9dbd557cf2309d671fdadc4 incorporates
+72c2592143a43e464987d346cee817f262c130d8 and its hardware record
+060d349e4b7e12ecff8c71b6f2fbe4dfda7ec951. The four explicit vectors in
+engine/audio/gen/GpuNoteRender.h preserve the 112-byte layout and avoid
+the GLES harmonic indexing failure. tests/render/compute_gpu_audio_fixture.h
+rejects non-finite output. See docs/compute-gpu.md and the 25 comparisons
+per backend in docs/evidence/webgpu-note-phase-android.json. Vulkan, GLES,
+Metal and Chrome WebGPU all passed the unchanged error and PSNR limits.
+
+On the combined tree the rebuilt aiverse_compute_gpu_web runner used a
+local pack extended with ec8bf24f4312a828. All 21 groups passed on Chrome
+WebGPU over Metal with zero skips and zero misses. The synthetic chunked
+case reached 0.000357 maximum error and 108.7 dB. The long chunked case
+reached 2.09e-07 and 146.9 dB. Pack extension, browser flags, runner results,
+twin catalog and numeric checks passed. See the JSON and log under
+docs/evidence/combined-5-audio-webgpu-refresh. The test pack contains
+196 programs in 193 modules (1,854,610 bytes). Regenerate and verify the
+distribution pack before shipping. Keep the device and release gates open.
