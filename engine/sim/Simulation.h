@@ -400,9 +400,23 @@ public:
     // the mutable World access of each declared system and reports every component or resource it changed without
     // declaring it as written. Undeclared systems are not audited (they are counted as debt instead).
     void setAccessAudit(bool on) { accessAuditOn_ = on; }
+    // Declared access of the command phase (ECS-only E4.2b): the game module's command handling runs as the system
+    // "commands" before the tick systems; without a declaration it is undeclared (audited only by discovery).
+    void setCommandAccess(SystemAccess access) {
+        access.name = "commands";
+        commandSystem_.access = std::move(access);
+        commandSystem_.declared = true;
+    }
+    const SystemAccess* commandAccess() const { return commandSystem_.declared ? &commandSystem_.access : nullptr; }
     bool accessAudit() const { return accessAuditOn_; }
     const std::vector<SystemAccessViolation>& accessViolations() const { return accessViolations_; }
     void clearAccessViolations() { accessViolations_.clear(); }
+    // Access discovery (tools; never changes the simulation): while on, step() records the World access of every
+    // system, declared or not, by system name. AIVERSE_ECS_ACCESS_DISCOVERY=<file> turns it on for every Simulation
+    // and appends one JSON line per system to <file> when the Simulation ends (tools/ecs/declare_access.py).
+    void setAccessDiscovery(bool on) { accessDiscovery_.on = on; }
+    bool accessDiscovery() const { return accessDiscovery_.on; }
+    const std::map<std::string, DiscoveredAccess>& discoveredAccess() const { return accessDiscovery_.systems; }
     // Replaces every system's function by wrap(name, fn) (e.g. a gate that skips gameplay systems).
     template <class F> void wrapSystems(F&& wrap) { invalidateProfileWindow(); for (auto& s : systems_) s.fn = wrap(s.name, std::move(s.fn)); }
     // Profiling (tools only, never affects the simulation): with a clock set, step() adds each system's
@@ -464,6 +478,7 @@ private:
     void hashHeader(Hasher& h, bool liveDataMarks) const;
     struct System { std::string name; SystemFn fn; SystemAccess access; bool declared = false; };
     void runSystem(System& s);
+    System commandSystem_{"commands", {}, SystemAccess::named("commands"), false};
 
     SimConfig cfg_;
     std::unique_ptr<GameModule> module_;
@@ -478,6 +493,25 @@ private:
     std::vector<System> systems_;
     bool accessAuditOn_ = false;
     WorldAccessAudit accessAuditScratch_;
+    struct AccessDiscoveryLog {
+        bool on = false;
+        std::string file;   // AIVERSE_ECS_ACCESS_DISCOVERY: written by the destructor
+        std::map<std::string, DiscoveredAccess> systems;
+        std::map<AccessId, const char*> names;
+        AccessDiscoveryLog();
+        AccessDiscoveryLog(AccessDiscoveryLog&& o) noexcept
+            : on(o.on), file(std::move(o.file)), systems(std::move(o.systems)), names(std::move(o.names)) { o.file.clear(); }
+        AccessDiscoveryLog& operator=(AccessDiscoveryLog&& o) noexcept {
+            if (this != &o) { flush(); on = o.on; file = std::move(o.file); systems = std::move(o.systems);
+                              names = std::move(o.names); o.file.clear(); }
+            return *this;
+        }
+        AccessDiscoveryLog(const AccessDiscoveryLog&) = delete;
+        AccessDiscoveryLog& operator=(const AccessDiscoveryLog&) = delete;
+        ~AccessDiscoveryLog() { flush(); }
+        void flush();
+    };
+    AccessDiscoveryLog accessDiscovery_;
     std::vector<SystemAccessViolation> accessViolations_;
     std::vector<SystemFn> stateRestoredHooks_;
     std::vector<SystemFn> setupCompletedHooks_;

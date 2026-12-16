@@ -2,6 +2,11 @@
 #include "SimulationStepTiming.h"
 #include "engine/pulse/SourceScopes.h"
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#if defined(__GNUG__)
+#include <cxxabi.h>
+#endif
 #include <algorithm>
 #if AIVERSE_SIM_PHYSIS
 #include "engine/physis/PhysisAutoInstall.h"
@@ -377,17 +382,70 @@ void Simulation::present(std::vector<SimEvent> events) {
         if (sys.name.size() >= 8 && sys.name.compare(sys.name.size() - 8, 8, ".collect") == 0) sys.fn(*this);
 }
 
+Simulation::AccessDiscoveryLog::AccessDiscoveryLog() {
+    if (const char* f = std::getenv("AIVERSE_ECS_ACCESS_DISCOVERY"); f && *f) { on = true; file = f; }   // tools/ecs/declare_access.py
+}
+
+void Simulation::AccessDiscoveryLog::flush() {
+    if (file.empty() || systems.empty()) return;
+    auto typeName = [&](AccessId id) {
+        const auto it = names.find(id);
+        std::string n = it == names.end() || !it->second ? "#" + std::to_string(id) : it->second;
+#if defined(__GNUG__)
+        int status = 0;
+        if (char* dm = abi::__cxa_demangle(n.c_str(), nullptr, nullptr, &status)) {
+            if (status == 0) n = dm;
+            std::free(dm);
+        }
+#endif
+        return n;
+    };
+    auto list = [&](const std::vector<AccessId>& ids) {
+        std::vector<std::string> v;
+        for (AccessId id : ids) v.push_back(typeName(id));
+        std::sort(v.begin(), v.end());
+        std::string out = "[";
+        for (size_t i = 0; i < v.size(); ++i) out += (i ? ",\"" : "\"") + v[i] + "\"";
+        return out + "]";
+    };
+    std::string text;
+    for (const auto& [name, d] : systems)
+        text += "{\"system\":\"" + name + "\",\"declared\":" + (d.declared ? "true" : "false") +
+                ",\"runs\":" + std::to_string(d.runs) + ",\"structural\":" + (d.structural ? "true" : "false") +
+                ",\"reads\":" + list(d.reads) + ",\"writes\":" + list(d.writes) +
+                ",\"resourceReads\":" + list(d.resourceReads) + ",\"resourceWrites\":" + list(d.resourceWrites) + "}\n";
+    if (std::FILE* f = std::fopen(file.c_str(), "ab")) { std::fwrite(text.data(), 1, text.size(), f); std::fclose(f); }
+    file.clear();
+}
+
 void Simulation::step() { (void)stepWithInput({}); }
 
 void Simulation::runSystem(System& s) {
     // Includes access auditing when enabled. The existing per-step profiler
     // remains independent and, unlike this scope, also measures world.flush().
     pulse::SourceScopes::System observation(s.name);
-    if (!accessAuditOn_ || !s.declared) { s.fn(*this); return; }
+    const bool audit = accessAuditOn_ && s.declared;
+    if (!audit && !accessDiscovery_.on) { s.fn(*this); return; }
     accessAuditScratch_.clear();
     world_.setAccessAudit(&accessAuditScratch_);
     try { s.fn(*this); } catch (...) { world_.setAccessAudit(nullptr); throw; }
     world_.setAccessAudit(nullptr);
+    if (accessDiscovery_.on) {
+        DiscoveredAccess& d = accessDiscovery_.systems[s.name];
+        auto merge = [](std::vector<AccessId>& into, const std::vector<uint32_t>& ids) {
+            for (uint32_t id : ids) if (!SystemAccess::contains(into, id)) into.push_back(id);
+        };
+        merge(d.writes, accessAuditScratch_.components);
+        merge(d.reads, accessAuditScratch_.reads);
+        merge(d.resourceWrites, accessAuditScratch_.resources);
+        merge(d.resourceReads, accessAuditScratch_.resourceReads);
+        d.structural = d.structural || accessAuditScratch_.structural;
+        d.declared = s.declared;
+        ++d.runs;
+        for (const auto& [id, name] : accessAuditScratch_.names) accessDiscovery_.names.try_emplace(id, name);
+    }
+    if (!audit) return;
+    for (const auto& [id, name] : accessAuditScratch_.names) AccessTypeNames::note(id, name);   // readable violations
     std::vector<AccessId> seen;
     auto report = [&](AccessId id, bool resource) {
         const AccessId key = resource ? (id | 0x80000000u) : id;
@@ -441,24 +499,30 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
         // relayed by the server) come again in the confirmed input of the tick: run them once.
         std::vector<Command> boundary=boundaryLiveCommands();
         size_t boundaryAt=0;
-        for (auto& c : cmds) {
-            if(c.type==kLiveEditCommand&&!c.player&&boundaryAt<boundary.size()&&sameLiveCommand(c,boundary[boundaryAt])){
-                ++boundaryAt;
-                continue;   // ran at the boundary and is recorded already
+        // ECS-only E4.2b: the command phase runs as the system "commands" with the access the game module declared
+        // (setCommandAccess), audited and measured like every tick system.
+        commandSystem_.fn = [&](Simulation&) {
+            for (auto& c : cmds) {
+                if(c.type==kLiveEditCommand&&!c.player&&boundaryAt<boundary.size()&&sameLiveCommand(c,boundary[boundaryAt])){
+                    ++boundaryAt;
+                    continue;   // ran at the boundary and is recorded already
+                }
+                const auto shared=sharedCommands_.find(c.type);
+                if(isLiveDataCommand(c))runLiveDataChunk(c);   // Stage 33: chunks of one reload, applied at the last
+                else if(c.type==kLiveEditCommand){
+                    // Replay of a LivePatch object edit: same writer, same tick; never forwarded to the module,
+                    // never from a player, and in a networked session only when the session agrees on live edits
+                    // (Stage 50); its events are dropped as in the live path.
+                    if(!c.player&&agreedLiveEdits()){const auto n=events_.size();(void)runLiveEdit(c,nullptr);events_.resize(n);world_.flush();}
+                }
+                else if(shared!=sharedCommands_.end())shared->second(*this,c);
+                else module_->applyCommand(*this, c);
+                if(!isLiveDataCommand(c))liveDataAssembly_.reset();   // a reload's chunks are consecutive
+                if (cfg_.recordCommands) executed_.push_back(std::move(c));
             }
-            const auto shared=sharedCommands_.find(c.type);
-            if(isLiveDataCommand(c))runLiveDataChunk(c);   // Stage 33: chunks of one reload, applied at the last
-            else if(c.type==kLiveEditCommand){
-                // Replay of a LivePatch object edit: same writer, same tick; never forwarded to the module,
-                // never from a player, and in a networked session only when the session agrees on live edits
-                // (Stage 50); its events are dropped as in the live path.
-                if(!c.player&&agreedLiveEdits()){const auto n=events_.size();(void)runLiveEdit(c,nullptr);events_.resize(n);world_.flush();}
-            }
-            else if(shared!=sharedCommands_.end())shared->second(*this,c);
-            else module_->applyCommand(*this, c);
-            if(!isLiveDataCommand(c))liveDataAssembly_.reset();   // a reload's chunks are consecutive
-            if (cfg_.recordCommands) executed_.push_back(std::move(c));
-        }
+        };
+        runSystem(commandSystem_);
+        commandSystem_.fn = nullptr;
         liveDataAssembly_.reset();
         world_.flush();
     }
@@ -542,10 +606,12 @@ constexpr uint32_t kSaveMagic = 0x56535452;   // "RTSV"
 // Version 7: skill objects (Area goal / arrived / deaths, Pulled pool); 4..6 remain readable.
 // Version 8: effect budgets, transfers (Transfer pool), status groups, loadout slots.
 // Version 9: the unit module's frozen match outcome (a load after the match end restored no result: bots stopped).
-constexpr uint32_t kSaveVersion = 17; // v11: seat controllers; v12: edited terrain; v13: projectile origin and optional terrain; v14: async unit path requests;
+constexpr uint32_t kSaveVersion = 18; // v11: seat controllers; v12: edited terrain; v13: projectile origin and optional terrain; v14: async unit path requests;
                                       // v15: numeric mode byte after the tick rate, written by float-mode builds only (deterministic builds keep <= 14).
                                       // v16: fog memory (GameState::fogMemory, Order::remembered), written only while a match uses it.
                                       // v17: pipelined avoidance plan (Mobile::plan), only with rules movement.avoidanceTiming "pipelined".
+                                      // v18: gameplay data pools (SpeedModifier, SendGate, DamageTaken, DefeatGuard, GarrisonGrowthMod,
+                                      //      UpgradeModifier; ECS-only E4.2), only while game code uses them.
 void hashControllers(Hasher& h, const std::vector<PlayerInfo>& players) {
     for (const auto& p : players) if (p.controller != defaultController(p.slot)) {
         h.u32(0x53454154); h.u32(p.slot); h.u32(uint32_t(p.controller));

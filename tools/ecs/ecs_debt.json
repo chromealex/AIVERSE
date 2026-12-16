@@ -95,20 +95,14 @@
  "engine/game/AIControllers.h": {
   "virtual_sim": 5
  },
- "engine/game/GameCore.cpp": {
-  "undeclared_system": 42
- },
  "engine/game/GameCore.h": {
   "entity_store": 1
  },
  "engine/game/GameHost.h": {
   "virtual_sim": 25
  },
- "engine/game/Native.cpp": {
-  "undeclared_system": 1
- },
  "engine/game/Native.h": {
-  "virtual_sim": 26
+  "virtual_sim": 18
  },
  "engine/game/Planets.cpp": {
   "undeclared_system": 1
