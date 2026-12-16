@@ -48,3 +48,7 @@ docs/features/site-feed-row-lines.json. The change only affects serialization.
 Feature readiness, partial and strict compliance returned zero errors.
 Full Mac quick and CI on the final candidate remain pending. Older
 branches still need to regenerate the feed once after integration.
+
+### Integration with main 08bcf4323d, 2026-12-17
+
+At b6ed88ddd93e31b5289ea6dc15a2f4dac475e8fa kept both the new MobileSky case and the LiveFeed case in tests/site_web_demos.py. Regenerated docs/devlog/live/site.json against 08bcf4323df35bcc79960bf6eb946b77d1edd8e0. Evidence 20d3b30aca33b95b94c91a2294ba6d2c62d96b6e (docs/evidence/site-feed-634-50.json) records 11 Python passes, one optional MobileSky skip without a built demo, site validation of 310 entries, and all 42 Chromium checks across nine languages. The 64-system feed round-tripped. A three-way merge of unrelated rows conflicted in the old format and preserved both edits in the new format. Feature readiness and strict audit passed. Combined Mac quick and CI pending.
