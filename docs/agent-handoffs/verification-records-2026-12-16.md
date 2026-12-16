@@ -426,3 +426,9 @@ records in docs/evidence. All 54 manifests passed --ready, partial and
 strict compliance with zero errors. No platform or interactive Studio
 results were inferred. The combined Mac quick run and current CI remain
 to be checked before integration.
+
+### Integration with main 08bcf4323d, 2026-12-17
+
+46751b97cd0de8af2f4b4497f375716d8c248b36 incorporated 08bcf4323df35bcc79960bf6eb946b77d1edd8e0 with no changes to roadmap status, policy or validation. Strict audit identified 60 diagnostics across 22 of 54 previous records. 9c00ea3f6173440492f38630a89b911540229964 records the three v50-simd reports in docs/evidence and refreshes four docs/features manifests. Catalog and WizardAgent syntax passed with 340 skills and 26 intents. Window and packaging checks passed 24 + 4 + 7 assertions. Layer and genre fixtures passed. The scalar ScriptEngine check failed in GridStepMasks.h with both Emscripten 3.1.74 and 6.0.13. See #636 for the separate fix. The Metal marker was retained on Mac and excluded by em++, but this alone does not establish a full web build.
+
+The 18 records awaiting current build, MCP or CI evidence retain main's values. Their historical results are not assertions about 5.0. Feature readiness, partial audit and strict audit passed for the remaining 36 manifests with zero errors. Repeat the deferred checks on their actual targets. Hosted CI and combined Mac quick pending.
