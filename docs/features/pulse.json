@@ -197,7 +197,9 @@
     "tools/pulse/survey.py",
     "tools/skills/catalog.py",
     "docs/evidence/pulse-export-620.json",
-    "docs/evidence/pulse-export-620.log.txt"
+    "docs/evidence/pulse-export-620.log.txt",
+    "docs/evidence/pulse-synced-620.json",
+    "docs/evidence/pulse-synced-620.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -330,7 +332,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac focused checks of the current balance and PULSE changes. Historical release checks remain in their original handoffs. Rechecked on the local squash candidate. CMake targets rebuilt from the combined tree. Workspace probes reused the arm64 source branch executable.",
+      "note": "Mac focused checks of the current balance and PULSE changes. Historical release checks remain in their original handoffs. Rechecked on the local squash candidate. CMake targets rebuilt from the combined tree. Workspace probes reused the arm64 source branch executable. On 474cee032c the merged PULSE suite passed all 18 tests. The export configure test, MCP registry audit and repository checks passed on that revision. Earlier balance results are retained as history.",
       "evidence": [
         "docs/agent-handoffs/detail-curve-mac.md",
         "docs/handoff/studio-html5/difficulty-pulse-5.md",
@@ -345,7 +347,8 @@
         "docs/agent-handoffs/tuning-compute-merged-mac.md",
         "docs/evidence/roadmap-acceptance-mac.json",
         "docs/evidence/tuning-main-mac.json",
-        "docs/evidence/pulse-export-620.json"
+        "docs/evidence/pulse-export-620.json",
+        "docs/evidence/pulse-synced-620.json"
       ]
     },
     "handoff": {
@@ -403,6 +406,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/tuning-main-mac.json"
+    "docs/evidence/pulse-synced-620.json"
   ]
 }

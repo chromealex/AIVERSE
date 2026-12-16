@@ -1,0 +1,32 @@
+Validated 339 skills, 26 intents and isolated library mappings
+layer edges by debt id: {}
+engine tier inversions: 0 (debt 0)
+layers: OK
+compute_twin_catalog: OK, 205 algorithms (57 bit-exact, 58 tolerance/conservative, 90 exempt), 39 support headers
+runtime flags: 385 listed, 0 problems
+298 entries, 0 errors
+exported sources configure: ok (11 exported paths)
+PASS Studio linked-only metadata and standalone refusal
+PASS tools/list == mcp_registry (count, names, guiOnly metadata)
+FEATURE {"declared_status": "pass", "id": "pulse", "missing": [], "registration": "registered", "runtime_verification": "not_run", "tools": ["pulse_compare", "pulse_experiment_report", "pulse_frame", "pulse_hotspots", "pulse_reproduction_report", "pulse_situations", "pulse_summary", "pulse_survey_report"]}
+NOTE: authoring and GPU validation still need dedicated per-system tests.
+ 1/18 Test #199: pulse_recorder ...................   Passed    0.67 sec
+ 2/18 Test #200: pulse_client .....................   Passed    0.78 sec
+ 3/18 Test #201: pulse_route ......................   Passed    1.02 sec
+ 4/18 Test #202: pulse_recovery ...................   Passed    0.57 sec
+ 5/18 Test #203: pulse_source .....................   Passed    0.93 sec
+ 6/18 Test #204: pulse_match ......................   Passed    0.96 sec
+ 7/18 Test #205: pulse_survey .....................   Passed    2.15 sec
+ 8/18 Test #206: pulse_regression .................   Passed    0.72 sec
+ 9/18 Test #207: pulse_reproduce ..................   Passed    3.42 sec
+10/18 Test #208: pulse_resolve ....................   Passed    1.90 sec
+11/18 Test #209: pulse_diagnose ...................   Passed    2.13 sec
+12/18 Test #210: pulse_baseline ...................   Passed    5.95 sec
+13/18 Test #211: pulse_overhead ...................   Passed    2.48 sec
+14/18 Test #212: pulse_autotune ...................   Passed    1.28 sec
+15/18 Test #213: pulse_experiment .................   Passed    1.27 sec
+16/18 Test #214: pulse_analysis ...................   Passed    1.10 sec
+17/18 Test #215: pulse_pipeline ...................   Passed    4.35 sec
+18/18 Test #216: pulse_mcp ........................   Passed   10.94 sec
+100% tests passed, 0 tests failed out of 18
+Total Test time (real) =  43.17 sec
