@@ -7,6 +7,16 @@ and adds the numeric-mode guard, desync diagnosis, client recording and replay s
 
 Include `engine/net/lockstep/Lockstep.h`; link `AIVERSE::lockstep`. Skill: `skills/network/aiverse-lockstep`.
 
+## Connection timing
+
+`NetClient::rttMs()` uses the transport estimate when available. Browser
+WebSockets do not expose control-frame timing, so the client also measures
+the existing application Ping/Pong exchange. Only a complete reply for the
+latest outstanding ping within its two-second interval supplies a sample.
+The first measurement seeds the estimate. Later samples have weight 1/8.
+Disconnecting clears the estimate. Both live and queued clock updates use
+the same RTT as the lobby. The wire format and simulation state are unchanged.
+
 ## When to use it
 
 | Game | Mode | Numeric mode |

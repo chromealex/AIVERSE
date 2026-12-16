@@ -687,6 +687,78 @@ TEST(net_server_verdict_matches_offline_on_a_tile_map) {
     CHECK(!netgame::makeArbiter({{job.gameId, dir}})(job).ok);
 }
 
+// The browser transport has no control-frame timing. Drive the application protocol with a virtual clock.
+TEST(net_pong_rtt_fallback) {
+    struct Link final : net::Conn {
+        std::deque<net::Bytes> inbox;
+        uint64_t ping = 0;
+        uint32_t native = 0;
+        bool closed = false;
+        void send(const net::Bytes& msg) override {
+            ByteReader r(msg.data(), msg.size());
+            if (net::Msg(r.u8()) == net::Msg::Ping) ping = r.u64();
+        }
+        bool recv(net::Bytes& msg) override {
+            if (inbox.empty()) return false;
+            msg = std::move(inbox.front());
+            inbox.pop_front();
+            return true;
+        }
+        void update(uint64_t) override {}
+        net::ConnState state() const override { return closed ? net::ConnState::Closed : net::ConnState::Connected; }
+        void close() override { closed = true; }
+        uint32_t rttMs() const override { return native; }
+        std::string describe() const override { return "test clock"; }
+        void pong(uint64_t stamp) {
+            net::Writer w(net::Msg::Pong);
+            w.u64(stamp);
+            w.u32(0);
+            inbox.push_back(w.buf);
+        }
+    };
+    for (uint32_t delay : {50u, 100u, 200u}) {
+        auto sim = makeSim(kSkirmish, "maps/valley.json", 1);
+        auto link = std::make_unique<Link>();
+        auto* wire = link.get();
+        net::NetClient client(std::move(link), net::ClientIdentity{});
+        net::WelcomeMsg welcome;
+        welcome.reconnectToken = 7;
+        wire->inbox.push_back(net::encode(welcome));
+        client.update(3000);
+        CHECK(wire->ping == 3000);
+        wire->pong(wire->ping - 1);
+        wire->pong(wire->ping);
+        wire->inbox.back().pop_back(); // truncated server tick
+        client.update(3010);
+        CHECK(client.rttMs() == 0);
+        wire->pong(wire->ping);
+        wire->inbox.push_back(net::encode(net::MatchStartMsg{}));
+        wire->inbox.push_back(net::encode(net::TickBatchMsg{}));
+        client.update(3000 + delay);
+        CHECK(client.rttMs() == delay);
+        client.attach(*sim);
+        CHECK(client.session() != nullptr);
+        if (!client.session()) return;
+        const auto offset = int32_t(delay * sim->tickRate() / 2000);
+        CHECK(client.session()->drift(3000 + delay) == -offset);
+        wire->pong(wire->ping); // duplicate must not skew the estimate
+        wire->inbox.push_back(net::encode(net::TickBatchMsg{}));
+        client.update(3300);
+        CHECK(client.rttMs() == delay && client.session()->drift(3300) == -offset);
+        client.update(5100);
+        CHECK(wire->ping == 5100);
+        wire->pong(wire->ping);
+        client.update(5100 + delay + 80);
+        CHECK(client.rttMs() == delay + 10);
+        wire->native = 17;
+        CHECK(client.rttMs() == 17);
+        wire->close();
+        client.setReconnect([] { return std::make_unique<Link>(); });
+        client.update(5500);
+        CHECK(client.rttMs() == 0);
+    }
+}
+
 // Wraps a client connection so a test can cut it like a dead network link.
 struct CuttableConn final : net::Conn {
     std::unique_ptr<net::Conn> inner;
