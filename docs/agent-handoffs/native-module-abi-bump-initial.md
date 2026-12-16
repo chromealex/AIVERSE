@@ -61,3 +61,16 @@ Partial audit against cec3f65ba5 passed. Strict audit retains the same
 208 pending roadmap entries and two duplicate mappings as main. Resolve
 these in #619 and verify current CI and the merged-tree Mac quick run
 before squash.
+
+### Main sync, 2026-12-16
+
+Commit 79d076333f merges main 25a0faacfc. Conflicts were only in
+`docs/agents/feature-policy.json` and `docs/devlog/live/site.json`; the code
+of this change is the same as before the merge. The policy entry is no longer
+the first one in the list, so the next entry added there does not conflict with
+it. The roadmap row is `in-progress` again: the publishing check is open, so
+`done` is set when the branch is squashed into main.
+
+Checked: `tools/site/build.py check` and `tools/agents/check_feature.py`, 0
+errors. NOT RUN: builds and tests on the merged tree, left to CI.
+Next: CI and the Mac quick run on the merged tree, then squash.
