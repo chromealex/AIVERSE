@@ -1,0 +1,10 @@
+153437629971 portable (ubuntu-24.04, em++) passed
+153437630488 PULSE offscreen GLES and Vulkan (software Mesa) passed
+153437630494 Android emulator (native PULSE tests) passed
+153437630626 portable (ubuntu-24.04, g++) passed
+153437630713 PULSE in a running HTML5 game passed
+153437630726 portable (windows-2022, clang++) passed
+Native recovery: Ubuntu g++, Windows clang++, Android emulator. Web tests omit the native writer.
+153437631094 Linux arm64 gcc pulse_recovery passed in 0.02 s
+153437631274 Linux x64 gcc pulse_recovery passed in 0.01 s
+153437631826 Linux x64 clang pulse_recovery passed in 0.01 s

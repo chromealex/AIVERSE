@@ -78,10 +78,11 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Native macOS AppleClang Release and ThreadSanitizer verified. WebAssembly excludes the writer. Linux, Windows and mobile reruns pending.",
+      "status": "pass",
+      "note": "Native recovery passed on macOS, Linux x64 and arm64, Windows clang++ and the Android emulator. All six portable jobs passed. The WebAssembly checks cover recorder and routing only because the native writer is excluded. No physical Android or iOS run.",
       "evidence": [
-        "docs/agent-handoffs/pulse-first-checkpoint-initial.md"
+        "docs/agent-handoffs/pulse-first-checkpoint-initial.md",
+        "docs/evidence/pulse-first-checkpoint-platforms.json"
       ]
     },
     "dependencies": {
@@ -142,6 +143,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/pulse-first-checkpoint-stress.json"
+    "docs/evidence/pulse-first-checkpoint-stress.json",
+    "docs/evidence/pulse-first-checkpoint-platforms.json"
   ]
 }

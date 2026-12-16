@@ -1,0 +1,11 @@
+{
+  "sha": "42516ebad42e9e6f5951d125b13c11a7bbfe4d2b",
+  "argv": [
+    "python3",
+    "-c",
+    "from pathlib import Path\nimport json,re,subprocess\ndef api(endpoint):\n    return subprocess.check_output(['gh','api','--allow-escape-sequences','repos/chromealex/AIVERSE/actions/'+endpoint])\nhead='42516ebad42e9e6f5951d125b13c11a7bbfe4d2b'\nsubprocess.run(['git','diff','--quiet',head,'HEAD','--','apps/client/ClientPulseRecovery.h','tests/pulse','tests/pulse/android.sh','.github/workflows/pulse-portable.yml'],check=True)\nportable=json.loads(api('runs/49802371313/jobs'))['jobs']\nassert len(portable)==6\nfor job in portable:\n    assert job['head_sha']==head and job['conclusion']=='success'\n    print(job['id'],job['name'],'passed')\nworkflow=Path('.github/workflows/pulse-portable.yml').read_text()\nassert 'parts=(recorder route client recovery)' in workflow and 'parts=(recorder route)' in workflow\nassert Path('tests/pulse/android.sh').read_text().count('for part in recorder route client recovery;')==2\nprint('Native recovery: Ubuntu g++, Windows clang++, Android emulator. Web tests omit the native writer.')\nfor job in [153437631094,153437631274,153437631826]:\n    meta=json.loads(api('jobs/'+str(job)))\n    assert meta['head_sha']==head and meta['conclusion']=='success'\n    log=api('jobs/'+str(job)+'/logs').decode(errors='replace')\n    timing,=re.findall(r'Test\\s+#\\d+: pulse_recovery \\.+\\s+Passed\\s+([\\d.]+) sec',log)\n    print(job,meta['name'],'pulse_recovery passed in',timing,'s')"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/pulse-first-checkpoint-platforms.log.txt",
+  "sha256": "7263f1268899ee8b05696edd54d69a28af5676ec93f15b6bdaf602c42d5a468a"
+}
