@@ -674,6 +674,40 @@ view.on_frame(function() if frame == 3 then error('bug') end; view.notice('fails
     CHECK(sim.checksum() == before);
 }
 
+TEST(view_match_script_lifetime) {
+    Json rules = Json::parseFile(kSkirmish + "/rules.json");
+    rules.set("viewScripts", Json::parse(R"(["scripts/view/match.lua"])"));
+    Json sources = Json::object();
+    sources.set("scripts/view/match.lua", Json::string(R"LUA(
+ui.on("match_action", function() return true end)
+view.on_frame(function()
+    view.notice(tostring(view.player()))
+    ui.set("match_slot", view.player())
+end)
+)LUA"));
+    rules.set("$scriptSources", sources);
+    Json map = Json::parseFile(kSkirmish + "/maps/valley.json");
+    game::ViewScripts view;
+    for (uint8_t slot : {2, 0}) {
+        Simulation sim(SimConfig{}, std::make_unique<game::GameCore>());
+        sim.setup(rules, map);
+        const auto before = sim.checksum();
+        CHECK(view.load(sim, rules, map, slot));
+        view.attach(sim);
+        CHECK(view.hasUiHandler("match_action"));
+        view.update(sim, .016f);
+        const auto requests = view.takeRequests();
+        CHECK(requests.size() == 1 && requests[0].text == std::to_string(slot));
+        CHECK(!view.takeUiRequests().empty());
+        view.update(sim, .016f);
+        CHECK(view.log().empty());
+        view.clear();
+        CHECK(!view.active() && !view.hasUiHandler("match_action"));
+        CHECK(view.takeRequests().empty() && view.takeUiRequests().empty());
+        CHECK(sim.checksum() == before);
+    }
+}
+
 TEST(view_screen_host_state) {
     // view.screen() reports the host's screen over the match (setScreen): "playing" by default, "paused", "over";
     // reading it never touches the simulation

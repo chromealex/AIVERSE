@@ -148,6 +148,37 @@ bool GameClient::startMatchFile(MatchFile& file, bool replay, std::optional<size
     return startMatch(size_t(map-maps_.begin()),Json(),&file,replay);
 }
 
+void GameClient::clearMatchView() {
+    viewScripts_.clear();
+    scriptUiReset();
+    canvas_.clear();
+    groundCanvas_.clear();
+}
+
+void GameClient::startMatchView(const Json& rules, const Json& map, uint8_t slot) {
+    scriptUiReset();
+    canvas_.clear();
+    groundCanvas_.clear();
+    if (std::getenv("AIVERSE_SCRIPT_LOG"))   // view scripts' log lines too ("[view]" / "[view error]")
+        viewScripts_.onLog = [](const ScriptLogEntry& e) {
+            std::printf("[view%s] t=%u %s\n", e.error ? " error" : "", unsigned(e.tick), e.text.c_str()); std::fflush(stdout); };
+    if (viewScripts_.load(*sim_, rules, map, slot)) viewScripts_.attach(*sim_);
+    view_->lights().configure(manifest_["lighting"], map["lighting"], map["lights"]); // day/night, map lights
+    sunVsmSettings_ = render::parseSunVsmSettings(manifest_["lighting"], map["lighting"]);
+    sunVsmLastStatus_.clear();
+    ++sunVsmWorldEpoch_;sunVsmViewRevision_=sunVsmRigidWorldRevision_=0;
+    const auto cascade = render::parseSunShadowCascadeSettings(manifest_["lighting"], map["lighting"]);
+    // Game view submission includes camera/visibility-cropped and custom
+    // caster sources. Authoring is NOT a completeness certificate.
+    if(sunVsmSettings_.enabled())std::fprintf(stderr,"[lighting] requested VSM %s (%d jobs); checking native source owners\n",
+        render::sunVsmModeName(sunVsmSettings_.mode),sunVsmSettings_.pageJobs);
+    r3d_->setSunShadowCascadeRefresh(cascade.refresh);
+    if (!r3d_->setSunShadowCascade(cascade.radius, cascade.size)) {
+        r3d_->setSunShadowCascade(0.0f, cascade.size);
+        std::fprintf(stderr, "[lighting] sun shadow cascade unavailable; using near shadow map\n");
+    }
+}
+
 bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile* file, bool playback, std::optional<uint8_t> localSeat) {
     if (idx >= maps_.size() || netMatch_ || (file && city_)) return false;
     // A new map/game is a camera cut. Retire the old view's private
@@ -300,25 +331,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
             worldScene_ = std::make_unique<world::WorldScene>(sw, platform::makeContentReader(platform::contentRoot()), view_->textureCache());
             worldRadius_ = int(std::clamp<int64_t>(sw.getInt("viewRadius", 2), 0, 4));
         }
-        scriptUiReset();
-        if (std::getenv("AIVERSE_SCRIPT_LOG"))   // view scripts' log lines too ("[view]" / "[view error]")
-            viewScripts_.onLog = [](const ScriptLogEntry& e) {
-                std::printf("[view%s] t=%u %s\n", e.error ? " error" : "", unsigned(e.tick), e.text.c_str()); std::fflush(stdout); };
-        if (viewScripts_.load(*sim_, rules, map, uint8_t(spectator_ ? 0 : human_))) viewScripts_.attach(*sim_);
-        view_->lights().configure(manifest_["lighting"], map["lighting"], map["lights"]); // day/night, map lights
-        sunVsmSettings_ = render::parseSunVsmSettings(manifest_["lighting"], map["lighting"]);
-        sunVsmLastStatus_.clear();
-        ++sunVsmWorldEpoch_;sunVsmViewRevision_=sunVsmRigidWorldRevision_=0;
-        const auto cascade = render::parseSunShadowCascadeSettings(manifest_["lighting"], map["lighting"]);
-        // Game view submission includes camera/visibility-cropped and custom
-        // caster sources. Authoring is NOT a completeness certificate.
-        if(sunVsmSettings_.enabled())std::fprintf(stderr,"[lighting] requested VSM %s (%d jobs); checking native source owners\n",
-            render::sunVsmModeName(sunVsmSettings_.mode),sunVsmSettings_.pageJobs);
-        r3d_->setSunShadowCascadeRefresh(cascade.refresh);
-        if (!r3d_->setSunShadowCascade(cascade.radius, cascade.size)) {
-            r3d_->setSunShadowCascade(0.0f, cascade.size);
-            std::fprintf(stderr, "[lighting] sun shadow cascade unavailable; using near shadow map\n");
-        }
+        startMatchView(rules, map, uint8_t(spectator_ ? 0 : human_));
         if (auto pe = game::configurePlayerColors(manifest_["playerColors"]); !pe.empty()) std::fprintf(stderr, "%s\n", pe.c_str());
         configurePrisma(map);
         natureStart(map);

@@ -973,16 +973,27 @@ std::vector<ViewGroundBatch> ViewScripts::takeGroundDraws() { impl_->groundVerts
 
 bool ViewScripts::active() const { return impl_->vm.L != nullptr; }
 
-bool ViewScripts::load(Simulation& sim, const Json& rules, const Json& map, uint8_t localPlayer) {
+void ViewScripts::clear() {
     Impl& im = *impl_;
     detach();
     im.animationContext->vm=nullptr;
     im.animationContext=std::make_shared<AnimationLuaContext>();
     im.vm.close();
+    im.vm.sim = nullptr;
+    im.vm.module = nullptr;
+    im.selection.clear();
+    im.draws.clear(); im.groundDraws.clear();
+    im.drawVerts = im.groundVerts = 0;
+    im.player = 0;
     im.handlers.clear(); im.frame.clear(); im.requests.clear(); im.commands.clear();
     im.ui.clear(); im.uiLast.clear(); im.uiHandlers.clear(); im.stats.clear(); im.statOf.clear(); im.frameCost = im.frames = im.frameTotal = im.frameMax = 0; im.stateRef = LUA_NOREF; im.stateTick = UINT32_MAX;
     log_.clear();
     im.paint=std::make_shared<render::PaintLayers>();im.fx=std::make_shared<EntityFxStore>();im.targeting={};im.dragDx=im.dragDy=0;im.cameraRequested=false;
+}
+
+bool ViewScripts::load(Simulation& sim, const Json& rules, const Json& map, uint8_t localPlayer) {
+    clear();
+    Impl& im = *impl_;
     const auto files = scriptFiles(rules, map, true);
     if (files.empty() || sim.module().name() != "game") return false;
     Vm& vm = im.vm;

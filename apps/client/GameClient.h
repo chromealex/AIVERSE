@@ -438,6 +438,8 @@ private:
     void framePostLoadWarm(gfx::Device& dev);
     size_t loadingCursor_ = 0;
     std::chrono::steady_clock::time_point loadingStarted_;
+    void clearMatchView();
+    void startMatchView(const Json& rules, const Json& map, uint8_t slot);
     void fitCamera();
     float startCamera_[5] = {};
     bool hasStartCamera_ = false;

@@ -7,6 +7,15 @@ and adds the numeric-mode guard, desync diagnosis, client recording and replay s
 
 Include `engine/net/lockstep/Lockstep.h`; link `AIVERSE::lockstep`. Skill: `skills/network/aiverse-lockstep`.
 
+## Match presentation
+
+Local and network matches share view script setup and map lighting. The
+network client loads the embedded view scripts with the assigned local slot
+(zero for a spectator), attaches the read-only event collector and configures
+map lights and shadow settings before the first frame. Ending the match
+clears the script VM, scripted UI, queued commands and canvas batches.
+Host callbacks stay available for the next match.
+
 ## When to use it
 
 | Game | Mode | Numeric mode |
