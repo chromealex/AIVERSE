@@ -67,3 +67,13 @@ MinGW x64 GCC 16.2 compiled and linked the seven common video sources
 and both Windows codec files with -Wall -Wextra -Werror, MFPlat and ole32.
 Next run the strict test on Windows with Media Foundation enabled and
 repeat it on the target Android devices. No Windows execution claimed.
+
+## Game-clock capture on Metal
+
+Main 87dc304cd1 merged at 2ae2b5689bcf9ad1ff3fe6f5adf41bc844322900.
+The standalone game client on the combined tree 64d0e210cf returned 29
+or 30 of 45 requested frames at 30 Hz. No encoder drops. A pending
+readback can last three game frames. The original CTest expects 44 or 45.
+Keep ordinary real-time capture asynchronous. Verify the existing
+clip_record and replay operations with early and late drawable acquisition.
+Use only demos/video-screen in temporary projects.

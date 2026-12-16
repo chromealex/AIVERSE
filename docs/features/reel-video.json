@@ -160,7 +160,8 @@
     "tools/aiversebuild/Plugins.cpp",
     "tools/aiversebuild/Plugins.h",
     "tools/mcp/workspace_stdio.py",
-    "tools/skills/catalog.py"
+    "tools/skills/catalog.py",
+    "engine/gfx/metal/GfxMetal.mm"
   ],
   "traits": {
     "editable": true,
@@ -263,8 +264,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "video_core, video_ffmpeg_interop, compute_gpu_vulkan video twins, video_player (incl. stalled mixer, VideoSource document, host.open), video_ops (MCP incl. preview/list), studio-web typecheck + test:web pass on Linux; device runs pending. 2026-12-16: Android platform, rolling replay and FFmpeg timing checks plus Mac video_clip and video_player passed.",
+      "status": "fail",
+      "note": "video_core, video_ffmpeg_interop, compute_gpu_vulkan video twins, video_player (incl. stalled mixer, VideoSource document, host.open), video_ops (MCP incl. preview/list), studio-web typecheck + test:web pass on Linux; device runs pending. 2026-12-16: Android platform, rolling replay and FFmpeg timing checks plus Mac video_clip and video_player passed. Metal MCP game-time capture delivered 29 or 30 of 45 pictures with zero encoder drops. Recheck both drawable acquisition modes after repair.",
       "evidence": [
         "docs/evidence/reel-video-v2b-linux.json",
         "docs/evidence/reel-android-sync.json"
