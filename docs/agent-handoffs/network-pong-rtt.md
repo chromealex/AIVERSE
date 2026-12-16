@@ -39,3 +39,14 @@ TEST_BUILD is the deterministic Mac Debug build in the same checkout.
 The site check passed 294 entries. Existing module reports describe their
 own revisions. Before integration, refresh the outstanding module evidence,
 verify CI and run the complete Mac quick gate on the final merged tree.
+
+### Integration with main 25a0faacfc, 2026-12-16
+
+Sync 873f693d1e6b054dae612237d738a0de9922b463 preserves the revised
+acceptance rows and regenerates the feed. Site validation passed for 298
+entries. The partial audit passed. Strict audit returned 36 diagnostics
+including stale Lockstep reports, Studio, platform and publication work.
+At 4accedfddc the Android emulator smoke failed on launch. The log shows
+a configuration change and APP_CMD_DESTROY before initialization, then
+aiverseMain returned 0. No crash trace was present. Check the new CI
+run, native acceptance, a live browser match and the Mac gate.
