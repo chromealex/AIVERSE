@@ -15,7 +15,7 @@ The field is called `words`. No baseline change and no behavior change.
 ## Evidence
 
 `numeric_mode_debt`, `markup_causes` and `markup_causes_game` pass on Linux gcc and clang at 65a5ce3108 in a fork run
-(VirtualMaestro/AIVERSE, run 49920240328). Without the change `numeric_mode_debt` fails on Linux arm64 gcc in the CI
+(run 49920240328). Without the change `numeric_mode_debt` fails on Linux arm64 gcc in the CI
 of #638, which does not touch this code.
 
 ## Not run
