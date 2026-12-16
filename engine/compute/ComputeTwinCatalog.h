@@ -98,6 +98,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("mods.signature", "mods", "engine/mods/Ed25519.h", "", Exempt) \
     X("mods.resolve", "mods", "engine/mods/Mods.h", "", Exempt) \
     X("game.fog_memory", "game", "engine/game/FogMemory.cpp", "", Exempt) \
+    X("game.view_follow_target", "game", "engine/view/game/GameView.h", "", Exempt) \
     X("game.collider_gap", "game", "engine/game/ColliderShape.h", "", Exempt) \
     X("diagnostics.pulse_recorder", "diagnostics", "engine/pulse/Recorder.h", "", Exempt) \
     X("diagnostics.pulse_observations", "diagnostics", "engine/pulse/Observations.h", "", Exempt) \

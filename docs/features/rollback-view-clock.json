@@ -12,7 +12,8 @@
     "docs/lockstep.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
-    "docs/agent-handoffs/rollback-view-clock.md"
+    "docs/agent-handoffs/rollback-view-clock.md",
+    "engine/compute/ComputeTwinCatalog.h"
   ],
   "traits": {
     "editable": false,
