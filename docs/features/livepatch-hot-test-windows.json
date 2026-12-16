@@ -62,15 +62,17 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Not measured: build configuration only.",
+      "status": "not_applicable",
+      "note": "Only test registration changes. No change to the runtime loader or its performance.",
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Windows MSVC: all targets build, CTest run; MinGW fork CI: pulse.dll no longer built. Linux and macOS unchanged. See the handoff.",
+      "status": "pass",
+      "note": "Windows MSVC configuration checked despite four unrelated test failures. Both Linux hosts and the Mac ran livepatch_hot.",
       "evidence": [
-        "docs/agent-handoffs/livepatch-hot-test-windows-initial.md"
+        "docs/agent-handoffs/livepatch-hot-test-windows-initial.md",
+        "docs/evidence/host-tools-gl-619.json",
+        "docs/evidence/mac-tools-lua-gl-619.json"
       ]
     },
     "dependencies": {
@@ -91,10 +93,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "livepatch_hot is not registered on Windows any more; Linux and macOS keep it. Windows MSVC CTest results in the handoff.",
+      "status": "pass",
+      "note": "The Windows MSVC job built without livepatch_hot. The test remained present and passed on Linux GCC, Linux Clang and Mac.",
       "evidence": [
-        "docs/agent-handoffs/livepatch-hot-test-windows-initial.md"
+        "docs/agent-handoffs/livepatch-hot-test-windows-initial.md",
+        "docs/evidence/host-tools-gl-619.json",
+        "docs/evidence/mac-tools-lua-gl-619.json"
       ]
     },
     "handoff": {
@@ -123,5 +127,8 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/host-tools-gl-619.json",
+    "docs/evidence/mac-tools-lua-gl-619.json"
+  ]
 }

@@ -66,15 +66,17 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Not measured: file removal only.",
+      "status": "not_applicable",
+      "note": "This change affects only build-directory cleanup before packaging. It does not execute in the game or process frame data.",
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Windows MSVC gets the fix; MinGW, Linux and macOS take the unchanged remove_all path. See the handoff.",
+      "status": "pass",
+      "note": "Mac, Windows MSVC and Linux GCC and Clang. No new network share coverage.",
       "evidence": [
-        "docs/agent-handoffs/aiversebuild-long-paths-initial.md"
+        "docs/agent-handoffs/aiversebuild-long-paths-initial.md",
+        "docs/evidence/mac-tools-lua-gl-619.json",
+        "docs/evidence/host-tools-gl-619.json"
       ]
     },
     "dependencies": {
@@ -95,10 +97,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "New aiverse_tests case aiversebuild_remove_tree_long_paths; results in the handoff.",
+      "status": "pass",
+      "note": "The five checks in aiversebuild_remove_tree_long_paths passed on Mac using the shorter tree. Windows MSVC passed the aggregate aiverse_tests binary. The original MSVC handoff recorded the long-tree regression.",
       "evidence": [
-        "docs/agent-handoffs/aiversebuild-long-paths-initial.md"
+        "docs/agent-handoffs/aiversebuild-long-paths-initial.md",
+        "docs/evidence/mac-tools-lua-gl-619.json",
+        "docs/evidence/host-tools-gl-619.json"
       ]
     },
     "handoff": {
@@ -127,5 +131,8 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/mac-tools-lua-gl-619.json",
+    "docs/evidence/host-tools-gl-619.json"
+  ]
 }

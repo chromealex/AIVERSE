@@ -75,9 +75,11 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Web Release build on Windows 11; Chrome on a Galaxy S7, a Galaxy J5 2017 and Windows. Native Android, iOS Safari, Linux and macOS were not run.",
-      "evidence": []
+      "status": "pass",
+      "note": "Linux x64 GCC and Clang and Windows MSVC. Four unrelated Windows failures remain recorded. Earlier device observations are in the handoff.",
+      "evidence": [
+        "docs/evidence/host-tools-gl-619.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -97,9 +99,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "light_shaders_glsl compiles the light GLSL with AIVERSE_NO_LIGHT_GRID as GLSL ES 3.00 and passed with MSVC on Windows (see the handoff); no test report file is recorded.",
-      "evidence": []
+      "status": "pass",
+      "note": "light_shaders_glsl passed the GLSL ES fallback compile contract in the three host jobs.",
+      "evidence": [
+        "docs/evidence/host-tools-gl-619.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -127,5 +131,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/host-tools-gl-619.json"
+  ]
 }

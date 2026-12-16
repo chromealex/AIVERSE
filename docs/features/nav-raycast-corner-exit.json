@@ -72,10 +72,12 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Linux gcc, clang and arm64 in fork CI, GPU tests on Linux software drivers; Windows MSVC by hand. macOS and Metal not run; see the handoff.",
+      "status": "pass",
+      "note": "Mac AppleClang CPU tests, plus Linux GCC and Clang CPU results. No new Metal run.",
       "evidence": [
-        "docs/agent-handoffs/nav-raycast-corner-exit-initial.md"
+        "docs/agent-handoffs/nav-raycast-corner-exit-initial.md",
+        "docs/evidence/mac-tools-lua-gl-619.json",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "dependencies": {
@@ -96,10 +98,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "nav_corridor, nav_links, nav_search, nav_gpu_vulkan (lavapipe) and nav_gpu_gles (Mesa) run in fork CI (runs linked in the handoff); the ten NAV CPU tests built and run by hand with MSVC. No test report file is recorded.",
+      "status": "pass",
+      "note": "nav_corridor, nav_links and nav_search passed on Mac. The earlier fork GPU and MSVC observations are in the original handoff.",
       "evidence": [
-        "docs/agent-handoffs/nav-raycast-corner-exit-initial.md"
+        "docs/agent-handoffs/nav-raycast-corner-exit-initial.md",
+        "docs/evidence/mac-tools-lua-gl-619.json",
+        "docs/evidence/linux-web-regressions-619.json"
       ]
     },
     "handoff": {
@@ -128,5 +132,8 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/mac-tools-lua-gl-619.json",
+    "docs/evidence/linux-web-regressions-619.json"
+  ]
 }
