@@ -750,6 +750,8 @@ public:
     bool effectNodeOf(Entity e, const std::string& node, render::mat4& frame) const;
     // Problems found while loading view blocks ("type 'knight': models/knight.glb: file not found").
     const std::vector<std::string>& warnings() const { return warnings_; }
+    // A presentation hint only. Authored targets and manual overrides take precedence.
+    void setAdaptiveStrataTriangleBudget(uint64_t triangles);
     // Read-only static geometry scene (HLOD / opt-in STRATA counters).
     const render::GeometryScene& geometryScene() const { return *geometryScene_; }
     // Independent authored source proof. The declared instance count is

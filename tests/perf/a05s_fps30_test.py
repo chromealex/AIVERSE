@@ -132,6 +132,34 @@ class Scoring(unittest.TestCase):
             for key, value in probe.score(result["windows"]).items():
                 self.assertEqual(result[key], value)
 
+    def test_strata_budget_device_replay(self):
+        path = ROOT / "docs" / "evidence" / "a05s-fps30-stage9-device.json"
+        records = json.loads(path.read_text(encoding="utf-8"))["measurements"]
+        ordinary = {(r["api"], r.get("extended", False)) for r in records if not r["comparison_only"]}
+        self.assertEqual(ordinary, {(api, extended) for api in ("gles", "vulkan") for extended in (False, True)})
+        explicit = {r["triangle_budget"] for r in records if r["triangle_budget"] is not None}
+        self.assertTrue({0, 100000}.issubset(explicit))
+        automatic = set()
+        for result in records:
+            for key, value in probe.score(result["windows"]).items():
+                self.assertEqual(result[key], value)
+            if result.get("extended"):
+                self.assertGreaterEqual(len(result["windows"]), 16)
+                self.assertFalse(result["comparison_only"])
+            if result["strata_log"]:
+                stats = result["strata"]
+                self.assertTrue(probe.verified_geometry(stats))
+                self.assertEqual((stats["instances"], stats["cooked"], stats["draws/frame"]), (20, 4, 20))
+                self.assertGreater(stats["shadowModelTris/frame"], 0)
+                if result["triangle_budget"] is not None:
+                    self.assertEqual(stats["triangleTarget"], result["triangle_budget"])
+                else:
+                    automatic.add(result["api"])
+                    self.assertEqual(probe.results_step(result), "pass")
+                    self.assertEqual(stats["triangleTarget"], 128000)
+                    self.assertGreater(stats["errorScale"], 1)
+        self.assertEqual(automatic, {"gles", "vulkan"})
+
     def test_no_log_text_in_output(self):
         for row, expected in ((window(), 0), ("[perf] window SECRET", 2)):
             log = "\n".join(["SECRET", row] * 4)
@@ -331,6 +359,30 @@ class Device(unittest.TestCase):
             self.assertFalse(any(self.props.values()))
             self.log += ("\n[quality] down: shadows 1 lights 2 materials 0 resolution 0.667"
                          " (window 57.4 ms, best 23.2 ms, previous step +10%) screen=results")
+
+    def test_extended_excludes_overrides_and_early_stops(self):
+        self.expected_package = probe.RECOOKED["spheres"]
+        for kwargs in ({"triangle_budget": 0}, {"strata_log": True}, {"diagnostic": "shadows-off"}):
+            with self.assertRaises(probe.ProbeError):
+                probe.sample("spheres", "gles", recooked=True, extended=True, **kwargs)
+        short = self.log + "\n[perf] summary"
+        long = self.log + "\n" + "\n".join([window()] * 11)
+        for log, expected in ((short, "insufficient"), (long, "pass")):
+            with patch.object(probe, "metadata", return_value={"installed_version": "0.1.0.6",
+                                                               "version_code": 60001}), patch.object(self, "log", log):
+                measured = probe.sample("spheres", "gles", recooked=True, extended=True)
+            self.assertEqual(measured["fps30"], expected)
+            self.assertIn("AIVERSE_EXIT_AFTER_FRAMES=10000", self.on_launch.values())
+            self.assertFalse(measured["comparison_only"])
+            self.assertTrue(measured["extended"])
+            self.assertFalse(any(self.props.values()))
+
+    def test_extended_rejects_stdin(self):
+        with patch.object(sys, "argv", ["probe", "--stdin", "--api", "gles", "--extended"]), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+            probe.main()
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertFalse(self.launches)
 
     def test_slow_fallback_waits_for_real_counters(self):
         short = "\n".join(["[loading] first map frame in 3500.0 ms"] + [window(3, 380)] * 7)
