@@ -67,17 +67,19 @@
     },
     "performance": {
       "status": "pass",
-      "note": "48 CPU and GPU median pairs from 15 measured rounds after six warmups.",
+      "note": "48 CPU and GPU median pairs from 15 measured rounds after six warmups. The new run on 0426f2e809 again favoured plain selection on CPU in 16 of 16 conditions and GPU in 15 of 16. With all 1024 instances outside the Vulkan view, reuse saved 12.91 microseconds of GPU time but added 1495.05 microseconds of CPU encoding.",
       "evidence": [
         "docs/evidence/strata-spatial-gpus-545.json",
-        "docs/agent-handoffs/strata-spatial-prefilter-initial.md"
+        "docs/agent-handoffs/strata-spatial-prefilter-initial.md",
+        "docs/evidence/strata-gpus-main-618.json"
       ]
     },
     "platforms": {
       "status": "pass",
       "note": "Release arm64 runs on M3 Ultra Metal and Galaxy A05s Vulkan.",
       "evidence": [
-        "docs/evidence/strata-spatial-gpus-545.json"
+        "docs/evidence/strata-spatial-gpus-545.json",
+        "docs/evidence/strata-gpus-main-618.json"
       ]
     },
     "dependencies": {
@@ -92,7 +94,8 @@
       "note": "Runs offscreen and checks readbacks without a game scene.",
       "evidence": [
         "tests/render/strata_spatial_benchmark.cpp",
-        "docs/evidence/strata-spatial-gpus-545.json"
+        "docs/evidence/strata-spatial-gpus-545.json",
+        "docs/evidence/strata-gpus-main-618.json"
       ]
     },
     "examples": {
@@ -106,7 +109,8 @@
       "status": "pass",
       "note": "All 1,008 selections matched the reference and expected count.",
       "evidence": [
-        "docs/evidence/strata-spatial-gpus-545.json"
+        "docs/evidence/strata-spatial-gpus-545.json",
+        "docs/evidence/strata-gpus-main-618.json"
       ]
     },
     "handoff": {
@@ -137,6 +141,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/strata-spatial-gpus-545.json"
+    "docs/evidence/strata-gpus-main-618.json"
   ]
 }
