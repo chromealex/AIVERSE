@@ -100,19 +100,21 @@
     },
     "performance": {
       "status": "fail",
-      "note": "Installed 0.1.0 spheres miss the target on defaults. Controlled 100k and 800x360 reached 34.2 minimum GLES, 33.2 minimum Vulkan. No automatic-policy acceptance yet.",
+      "note": "Fresh release sphere data with stale hierarchies missed 30 fps. Current skirmish and castle first Vulkan runs also miss at least one five-second window. Explicit target and trace rows are comparisons only.",
       "evidence": [
         "docs/evidence/a05s-fps30-baseline.json",
         "docs/a05s-fps30.md",
         "docs/agent-handoffs/a05s-30fps-stage4.md",
-        "docs/evidence/a05s-fps30-stage6-device.json"
+        "docs/evidence/a05s-fps30-stage6-device.json",
+        "docs/evidence/a05s-fps30-stage7-device.json"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "NDK arm64 Android API 26 strict syntax passed for GLES-only and Vulkan-enabled builds. Current APK and full platform matrix pending.",
+      "note": "Release Android arm64 measured on real Galaxy A05s over GLES and Vulkan. Full acceptance matrix remains open.",
       "evidence": [
-        "docs/agent-handoffs/a05s-30fps-stage5.md"
+        "docs/agent-handoffs/a05s-30fps-stage5.md",
+        "docs/agent-handoffs/a05s-30fps-stage7.md"
       ]
     },
     "dependencies": {
@@ -130,30 +132,31 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Six device runs and the offline test command are documented.",
+      "note": "Installed, candidate, STRATA diagnostics and recooked comparisons documented.",
       "evidence": [
         "docs/a05s-fps30.md"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "18 tests passed, including score replay on 20 comparisons across stages 5 and 6. No full Mac suite here.",
+      "note": "23 tests passed, including original and recooked numeric device replay. Full integrated Mac and CI gates remain separate.",
       "evidence": [
         "tests/perf/a05s_fps30_test.py",
-        "docs/evidence/a05s-fps30-stage6.json"
+        "docs/evidence/a05s-fps30-stage7.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 6 diagnoses the November 22 installed sphere scene. Current build results pending.",
+      "note": "Stage 7 records current release builds, the stale STRATA comparison and open fps30 gaps.",
       "evidence": [
         "docs/agent-handoffs/a05s-30fps-stage5.md",
-        "docs/agent-handoffs/a05s-30fps-stage6.md"
+        "docs/agent-handoffs/a05s-30fps-stage6.md",
+        "docs/agent-handoffs/a05s-30fps-stage7.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "Stage 6 adds STRATA counters and explicit diagnostic and candidate modes.",
+      "note": "Stage 7 adds cook verification, low-frame-rate traces and fresh hardware results.",
       "evidence": [
         "docs/a05s-fps30.md"
       ]
@@ -171,6 +174,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/a05s-fps30-stage6.json"
+    "docs/evidence/a05s-fps30-stage7.json"
   ]
 }
