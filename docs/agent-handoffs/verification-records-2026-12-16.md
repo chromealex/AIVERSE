@@ -295,3 +295,22 @@ No duplicate mapping or stale evidence diagnostics. The next steps are
 standalone demo publication, remaining acceptance work and a full Mac quick
 run on the merged tree. The untested voxel refusal and touchscreen device
 paths remain pending.
+
+## Published captures and mobile sky
+
+Commit 2c5a4b97870c0ef3bb6a9ae467ac7ff51d058580 updates
+`docs/features/walk-regression-poses.json` and
+`docs/features/physical-sky-mobile-limit.json`. The owner excluded a
+standalone demo from this review. `docs/evidence/published-walk-sky-619.json`
+at d92b04fa9a43ea1779c2f4c407592d9700128165 verifies [Site](https://github.com/chromealex/AIVERSE/actions/runs/49799735763)
+on cec3f65ba5. The Russian and English entries point to byte-identical
+PNG files in gh-pages at 2df454238e8abd0bb4c7a142032248e8ca59e3dd.
+No separate web demo was published. The Mac quick result at c917ea6e0f
+(same tree as cec3f65ba5) was 981 passed, seven skipped, zero failures.
+It includes physical_sky and lighting_lighting_luma_mobile_fallback.
+The device results are from the Android GLES3 handoff in #616.
+
+Partial audit passed for 56 records. Strict audit removed the walk
+dependency diagnostics but found 152 pending roadmap records and two
+diagnostics for the old sky report because docs/devlog/live/site.json
+changed. Rerun the physical sky test and site validation on the new feed.
