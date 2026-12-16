@@ -79,9 +79,11 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Windows MSVC needs a fresh Actions run. Four tests passed on Mac.",
-      "evidence": []
+      "status": "pass",
+      "note": "The four failing fixtures passed on MSVC and Linux GCC on ec9974923c. The Windows test process used verified Mesa software GL. The archive was removed before packaging.",
+      "evidence": [
+        "docs/evidence/combined-5-ci-windows-linux.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -102,9 +104,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Four Mac CTests passed under cp1252 standard streams. Windows run pending.",
+      "note": "Mac cp1252 fixtures and all four MSVC and GCC regressions passed. CI 49754064859 covered ec9974923c.",
       "evidence": [
-        "docs/evidence/combined-5-win-fixtures.json"
+        "docs/evidence/combined-5-win-fixtures.json",
+        "docs/evidence/combined-5-ci-windows-linux.json"
       ]
     },
     "handoff": {
@@ -144,6 +147,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/combined-5-win-fixtures.json"
+    "docs/evidence/combined-5-win-fixtures.json",
+    "docs/evidence/combined-5-ci-windows-linux.json"
   ]
 }

@@ -117,10 +117,11 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac native and linked Studio passed. MinGW cross-compiled both test executables and checked Studio C++ syntax. Windows and Linux execution pending.",
+      "note": "Mac native and linked Studio passed. Linux GCC and MSVC passed plugin loader, manager, operations, bundle and frame policy tests. Native Studio plugin activation on those hosts remains open.",
       "evidence": [
         "docs/agent-handoffs/studio-5-acceptance.md",
-        "docs/evidence/studio-5-acceptance.json"
+        "docs/evidence/studio-5-acceptance.json",
+        "docs/evidence/combined-5-ci-windows-linux.json"
       ]
     },
     "dependencies": {

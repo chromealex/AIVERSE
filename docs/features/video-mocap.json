@@ -177,11 +177,12 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "C12 Mac debug x86_64 focused file and Metal tests passed. Other platforms and physical devices were not tested in this stage. Earlier results follow. Linux x64 (container): all mocap tests, Vulkan lavapipe + GLES twins. macOS (Mac session): Metal twins PASS, RTMPose halpe26/coco17 real weights on two Mixkit clips (PCK@0.2 0.989-0.999 vs MediaPipe, ~4 s/picture on CPU). Not run: Android, iOS, Windows, web, a real webcam.",
+      "note": "Linux GCC and MSVC passed eight file-based animation_video_mocap tests each. Mac Studio checked sample scrubbing through the last frame on generated MOVs. The CI run predates this WebView change. Live capture has not been tested. Earlier results follow. Linux x64 (container): all mocap tests, Vulkan lavapipe + GLES twins. macOS (Mac session): Metal twins PASS, RTMPose halpe26/coco17 real weights on two Mixkit clips (PCK@0.2 0.989-0.999 vs MediaPipe, ~4 s/picture on CPU). Not run: Android, iOS, Windows, web, a real webcam.",
       "evidence": [
         "docs/evidence/video-mocap-c12-file-mac.json",
         "docs/evidence/video-mocap-rtmpose-mac/rtmpose-man-rtmpose-halpe26.json",
-        "docs/evidence/video-mocap-c11-merged-linux.json"
+        "docs/evidence/video-mocap-c11-merged-linux.json",
+        "docs/evidence/combined-5-ci-windows-linux.json"
       ]
     },
     "dependencies": {

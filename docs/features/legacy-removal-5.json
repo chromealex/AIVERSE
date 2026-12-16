@@ -126,9 +126,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac focused checks and MinGW syntax passed. Windows and Linux execution and Vulkan GPU tests remain pending.",
+      "note": "Focused Mac checks, MinGW syntax, Linux GCC and MSVC migration tests passed. Linux llvmpipe is software Vulkan. Physical Vulkan acceptance remains open.",
       "evidence": [
-        "docs/agent-handoffs/legacy-removal-5.md"
+        "docs/agent-handoffs/legacy-removal-5.md",
+        "docs/evidence/combined-5-ci-windows-linux.json"
       ]
     },
     "dependencies": {

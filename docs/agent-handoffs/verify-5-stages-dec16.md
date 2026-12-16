@@ -475,3 +475,22 @@ After the requested inclusion of network interpolation this older run was
 interrupted (exit 130). The individual Studio, REEL and LENS checks in
 the report passed. This is a failed, incomplete gate. Repeat against the
 combined source and retain the earlier evidence.
+
+## Cross-platform results and scope
+
+CI https://github.com/chromealex/AIVERSE/actions/runs/49754064859 on
+ec9974923c9ec7984f0a57248b39155e91967053 passed all 14 jobs. Rechecked
+the job SHAs and CTest outcomes on e7ae84216ed67f05faba40bd4de8fc83f72e2f76.
+See docs/evidence/combined-5-ci-windows-linux.json and its .log.txt.
+Linux GCC passed 997, skipped 3. Windows MSVC passed 971, skipped 17.
+Both had zero failures, including the project migration, five plugin
+contracts, ten LIQUA tests, eight file mocap tests, thirteen XR tests
+and five splat tests. Windows speech_mcp (0.71 s), online_backend
+(5.27 s), online_mcp (0.70 s) and video_clip_ops (212.85 s) all passed.
+Software graphics results leave physical device acceptance open.
+
+The later WebView scrub changes, network clock and presentation reader
+are outside this CI revision. Run 49807207754 targets the combined source
+e7ae84216ed67f05faba40bd4de8fc83f72e2f76. The data in docs/features for
+ci-windows-5, legacy-removal-5, api-version-policy, project-migrate-5,
+liqua-mesh-surface, reel-video and video-mocap distinguishes that scope.

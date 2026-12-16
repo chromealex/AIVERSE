@@ -91,9 +91,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "F19 is native opt-in. View passes, authoring, visual acceptance and additional device tests remain open. Chrome WebGPU on Metal verified in the 21-family run including the new LIQUA kernels. Native Vulkan/GLES device checks remain open. F20 still failed MSVC at caseRow<0>. F21 MinGW cross-compile passed. Native MSVC CI rerun and device acceptance pending.",
+      "note": "F21 passed MSVC, MinGW cross-compilation, Linux GCC and Mac mesh tests. Chrome WebGPU on Metal verified in the 21-family run. Native Vulkan and GLES devices, rendered integration, authoring and visual acceptance remain open.",
       "evidence": [
-        "docs/evidence/combined-5-browser-retry.json"
+        "docs/evidence/combined-5-browser-retry.json",
+        "docs/evidence/combined-5-ci-windows-linux.json"
       ]
     },
     "dependencies": {
