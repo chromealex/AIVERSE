@@ -206,13 +206,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged.",
+      "note": "aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged. For #630 the view script lifecycle, local order, selection and lighting cases passed 54 checks. Both GameClient translation units passed syntax checks.",
       "evidence": [
         "docs/evidence/lockstep-module-net-2026-12-12.json",
         "docs/evidence/lockstep-module-mcp-2026-12-12.json",
         "docs/evidence/lockstep-module-studio-web-2026-12-12.json",
         "docs/evidence/lockstep-module-guards-2026-12-12.json",
-        "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json"
+        "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json",
+        "docs/evidence/network-regression-630.json"
       ]
     },
     "handoff": {
@@ -263,6 +264,7 @@
     "docs/evidence/lockstep-module-mcp-2026-12-12.json",
     "docs/evidence/lockstep-module-studio-web-2026-12-12.json",
     "docs/evidence/lockstep-module-guards-2026-12-12.json",
-    "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json"
+    "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json",
+    "docs/evidence/network-regression-630.json"
   ]
 }
