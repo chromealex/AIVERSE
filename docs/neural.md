@@ -65,11 +65,12 @@ operators and reads back only the outputs.
 
 | Group (catalog id) | Operators | CPU reference | GPU twin | Check |
 |---|---|---|---|---|
-| `neural.gemm` | Gemm, MatMul (batched) | `engine/neural/NeuralOps.h` | `engine/neural/GpuNeural.h` | Tolerance |
+| `neural.gemm` | Gemm, MatMul (batched), STFT (real signal, window, onesided: a strided frame copy and a constant windowed DFT matrix) | `engine/neural/NeuralOps.h` | `engine/neural/GpuNeural.h` | Tolerance |
 | `neural.conv` | Conv 1D/2D (groups, dilation, pads, strides), ConvTranspose 1D/2D | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
-| `neural.pointwise` | Add, Sub, Mul, Div, Pow, Max, Min (broadcast), Relu, LeakyRelu, PRelu, Sigmoid, HardSwish, Tanh, Gelu, Silu, Elu, HardSigmoid, Clip, Sqrt, Exp, Neg, Abs | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
-| `neural.reduce` | Softmax, LogSoftmax, LayerNormalization, BatchNormalization, MaxPool, AveragePool, GlobalAveragePool, ReduceMean/Sum/Max, ArgMax | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
-| `neural.layout` | Reshape, Flatten, Squeeze, Unsqueeze, Transpose, Concat, Split, Slice, Gather, Resize (nearest / linear), DepthToSpace, Pad | `NeuralOps.h` | `GpuNeural.h` | Tolerance (exact for pure data movement) |
+| `neural.pointwise` | Add, Sub, Mul, Div, Pow, Max, Min (broadcast), Relu, LeakyRelu, PRelu, Sigmoid, HardSwish, Tanh, Gelu, Silu, Elu, HardSigmoid, Clip, Sqrt, Exp, Neg, Abs, Sin, Cos, Atan | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
+| `neural.reduce` | Softmax, LogSoftmax, LayerNormalization, BatchNormalization, MaxPool, AveragePool, GlobalAveragePool, ReduceMean/Sum/Max, ArgMax, CumSum | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
+| `neural.layout` | Reshape, Flatten, Squeeze, Unsqueeze, Transpose, Concat, Split, Slice, Gather, GatherElements, GatherND, ScatterND, NonZero, Resize (nearest / linear), DepthToSpace, Pad | `NeuralOps.h` | `GpuNeural.h` | Tolerance (exact for pure data movement) |
+| `neural.pointwise` (random) | RandomNormal(Like), RandomUniform(Like): counter-based (integer hash of seed and element, bit-identical; Box-Muller in float) | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
 | `neural.recurrent` | LSTM, GRU (one thread per hidden unit per step; steps are sequential) | `NeuralOps.h` | `GpuNeural.h` | Tolerance |
 | `neural.int_gemm` | QLinearMatMul, QLinearConv (int8/uint8 x int8/uint8 -> int32, fixed-point requantize, per-tensor or per-channel) | `engine/neural/NeuralQuant.h` | `engine/neural/GpuNeural.h` | BitExact |
 | `neural.quantize` | QuantizeLinear, DequantizeLinear (round half to even, saturate) | `engine/neural/NeuralQuant.h` | `engine/neural/GpuNeural.h` | BitExact |
@@ -88,6 +89,7 @@ Shape-only operators (Shape, Constant, ConstantOfShape, Identity, Cast of consta
 | N5 | Consumers: neural locomotion pose source for MotionWeave, image upscaler / denoiser pass, API notes for mocap and speech threads | example scenes, captures |
 | N6 | MCP (`neural_model_info`, `neural_run`, `neural_benchmark`, `neural_dataset_*`), Studio panel "Neural models" (inspect graph, run on sample input, CPU vs GPU profile), skill `aiverse-neural` | MCP audit, Studio capture |
 | N7 | Platforms and publishing: Android/Mac runs via the coordinator, web (CPU path on WebGL2, GPU on WebGPU when available), devlog entry, roadmap done | real device evidence |
+| N8 | Speech voices (VITS / Piper, asked by the speech thread): index and scan operators, data-dependent shapes, CPU speed | a real voice against onnxruntime |
 
 ## Status
 
@@ -131,8 +133,54 @@ N6 done on the branch: MCP `neural_model_list`, `neural_model_info`, `neural_run
 `neural_dataset_info` (`apps/editor/core/NeuralModelOps.cpp`, read-only, project-relative paths; test
 `tests/neural_mcp.py`), Studio window "Neural Models" (`apps/studio-web/src/panels/NeuralModelsPanel.tsx`, Runtime
 group, on demand), skill `skills/ai/aiverse-neural`. Capture: `tools/neural/capture_studio_panel.mjs` (web Studio
-shell, neural ops from a real aiversemcp). Profiler integration (Compute Profiler rows per model) is not done.
-N7: Metal done (above); Android and web runs pending. Next: Android (via the coordinator), web.
+shell, neural ops from a real aiversemcp).
+Compute Profiler (N7b): `SessionOptions::profiler` (or `NeuralSession::setProfiler`, `NeuralPolicyConfig::profiler`)
+counts every run of consecutive steps of one kernel family as one call of its catalog row (`neural.gemm`, `neural.conv`,
+`neural.pointwise`, `neural.reduce`, `neural.layout`, `neural.recurrent`, `neural.int_gemm`, `neural.quantize`) on the
+path that ran it: CPU time, GPU host time plus a GPU timestamp scope per family run, input upload and output read-back
+bytes. An idle profiler costs one pointer test per run; results are bit-identical with and without it (tests:
+`neural_tests` CPU, `compute_gpu_*` "neural profiler"). MCP `neural_benchmark` adds `profile`: time and share per row.
+N7: Metal done (above). Web (N7a): the CPU path builds for WebAssembly and the four SYNAPSE tests pass under node
+(`emcmake cmake -DAIVERSE_BUILD_TESTS=ON`, then `ctest -R '^neural_'`; the test links add `-sNODERAWFS=1`): same
+accuracy as native, the quantized policy match ends with the same checksum on wasm32 and x86-64 (0x427dbcd702e3685a).
+Bad or unsupported models are reported by exceptions caught inside `loadOnnx` / `planModel`; web builds turn
+exceptions off by default, so `aiverse_neural` compiles with `-fexceptions` and asks the final link for it (in
+`AIVERSE_WEB_EXCEPTIONS=wasm` builds nothing is added). GPU on the web: the `neural` family of
+`tests/webgpu/compute_gpu_web.cpp` passes on WebGPU (see `docs/webgpu.md`, W4); inside a game the twins stay on the CPU
+until the web game build can wait for GPU results (W6). Android run pending (via the coordinator).
+
+N8 (speech voices): operators CumSum, GatherElements, GatherND, ScatterND, NonZero and the Random family with GPU twins
+(N8a). Data-dependent shapes (N8b): when a shape depends on values (NonZero counts, Range / Reshape / Expand /
+ConstantOfShape / Slice / Pad with run-time inputs, e.g. the speech length from predicted durations), `create()` keeps
+the model and the session plans at `run()` for the actual inputs: the planner runs the steps planned so far on the CPU
+(probe arena, each step once), reads the value, records a `PlanGuard` (step, slot, exact values) and treats the value as
+a constant from there. A run checks every guard before the next step (GPU: one frame per stretch between guards, the
+guarded values are read back with the outputs prefix); a mismatch tries the other cached plans (`maxPlans`, default 4)
+and then plans again. `planModel` reports such models with `dataDependent`; `planModelFor` plans for given inputs.
+CPU speed (N8c): convolutions run one output row at a time (same terms, same order, bit-identical to the per-element
+reference) and steps split over `SessionOptions::workers` (host `WorkerPool`; any lane count gives identical bits).
+Real voices (not in the repository, GPL data; `tools/neural/compare_with_onnxruntime.py` +
+`aiverse_neural_tests --compare`): Piper ru irinia medium (2755 nodes, 63 MB), 64 phonemes, noise off -> 34048 samples,
+max error 5.3e-6, SNR 100.9 dB against onnxruntime; 13 guards; 0.86 s on 4 lanes of the cloud container (1.5 s of audio,
+faster than real time; onnxruntime single thread 0.135 s), planning for a new length about 0.35 s. Piper en-us lessac low:
+SNR 88.2 dB. With noise on, both runtimes draw different random numbers (outputs differ by design). Not yet: weights
+shared between cached plans (each plan copies W), GPU run of a real voice, the faster vendor-tuned matmul / conv.
+
+N8d (Kokoro voices, 2026-12-15): STFT and Atan (Kokoro-82M's iSTFTNet takes the STFT of its harmonic source and the
+phase by atan2 written as Atan + Where); CPU fast paths for stride-1 convolutions (four output channels x 8 columns in
+registers over the whole (c, kh, kw) loop), matrix products (one output row, B read along its rows) and pointwise runs
+along the last axis. Each element still sums the same terms in the same order, so the fast paths stay bit-identical to
+the per-element reference (`fastPathTest`). `NeuralSession::create(std::shared_ptr<const NeuralModel>, ...)` shares a
+large data-dependent model between sessions instead of copying it. Fixed: a node folded at plan time in several steps
+(Cast to bool = Not(Not), Sum / Mean chains) read its own pending intermediate as an empty constant (crash on
+Kokoro's BERT mask). Kokoro-82M (onnx-community fp32 export, 2463 nodes, 326 MB) against onnxruntime: same length,
+waveform correlation 0.97 (the harmonic source sums sines of a long phase, so float order differences grow; the
+duration predictor matches to 4e-4). 3.9 s of speech in 4.4 s on 4 lanes of the cloud container (16 s before the fast
+paths), plus about 1.5 s to plan each new input length. The int8 export uses DynamicQuantizeLinear / MatMulInteger /
+ConvInteger (not supported). A Russian fine-tune exported with Loop / If / TopK runs after its weights are copied into
+the English graph (`tools/speech/kokoro_graph.py`, docs/speech.md). The STFT basis is exact at quarter turns, so the DC and Nyquist
+imaginary parts of a real signal are exactly 0 as in an FFT (`stftExactTest`); with sin(pi) = 1.2e-16 their phase
+flipped between +pi and -pi and Kokoro buzzed at 4.8 kHz (sample rate / hop).
 
 ### Accuracy against onnxruntime
 

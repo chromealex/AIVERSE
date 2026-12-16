@@ -70,10 +70,16 @@ void put3(float* d, float3 v, float w) { d[0] = v.x; d[1] = v.y; d[2] = v.z; d[3
 
 bool Renderer3D::mobileGlslBackend(const gfx::Device& dev) {
     const gfx::Backend b = dev.info().backend;
-    // WebGPU on the web takes the WebGL2 tiers (16 fragment samplers, web budgets) until the WebGPU-only
-    // tiers of docs/webgpu.md stage W6 exist.
-    return b == gfx::Backend::GLES3 || b == gfx::Backend::WebGPU ||
+    // WebGPU on the web takes the WebGL2 tiers (16 fragment samplers, web budgets) unless its desktop tier is
+    // on (docs/webgpu.md W6f: ?webgputier=desktop on an adapter that binds more than 16 textures per stage).
+    return b == gfx::Backend::GLES3 || (b == gfx::Backend::WebGPU && dev.maxFragmentTextureSlots() <= 16) ||
            (b == gfx::Backend::Vulkan && gfx::isMobileGpu(dev.info().name));
+}
+
+// Virtual shadow maps (sun and local): Metal, Vulkan and WebGPU's desktop tier (W6f).
+bool Renderer3D::vsmBackend(const gfx::Device& dev) {
+    const gfx::Backend b = dev.info().backend;
+    return b == gfx::Backend::Metal || b == gfx::Backend::Vulkan || (b == gfx::Backend::WebGPU && !mobileGlslBackend(dev));
 }
 
 ShadowQuality Renderer3D::defaultQualityFor(const gfx::Device& dev, bool mobile) {
@@ -878,6 +884,7 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     opaqueAoGeometryProvider_={};opaqueAoGpuGeometryProvider_={};
     resetAutomaticOpaqueAoGeometry();automaticAoCaptureAllowed_=true;
     items_.clear(); meshSnapshots_.clear(); lines_.clear(); tris_.clear(); custom_.clear(); sunVsmRoadOverlayCount_=sunVsmGroundOverlayCount_=sunVsmGameplayOverlayCount_=0; customOpaque_.clear(); customShadow_.clear(); customFeedback_.clear();
+    customCaptureDemand_=customCaptureTaken_=false;
     customAoReplays_.clear();customAoCertifiedOpaque_=0;customAoReplayFailed_=false;
     motionReactiveDraws_.clear();
     displayDraws_.clear(); // per-scene extensions register after beginScene
@@ -1147,7 +1154,7 @@ bool Renderer3D::requestBorrowedSunVsmLighting(std::weak_ptr<const SunVsmPagePub
        hwShadowCompare_||mobileGlslBackend(*dev_)||modelMultiDrawEnabled_||gpuAuthoredDrawEnabled_||
        dev_->maxUniformBytes()<sizeof(SunVsmExtendedFrameUniforms)||
        dev_->maxFragmentTextureSlots()<=(publication->binding.split()?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)||
-       (dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan)||
+       !vsmBackend(*dev_)||
        !setSunVsmAudience(audience))return false;
     sunVsmBorrowed_=std::move(source);sunVsmBorrowRequested_=true;
     sunVsmBorrowOwner_=ownerPublication;sunVsmBorrowEpoch_=worldEpoch;
@@ -1262,7 +1269,7 @@ bool Renderer3D::requestLocalVsmSurfaceLighting(uint64_t epoch,uint64_t alphaEpo
         size_t faceBudget,int totalPageJobs){
     if(!dev_||!localVsmSurfaceSlotsFit(dev_->maxFragmentTextureSlots(),sunVsmColourRequested_)||
        dev_->maxUniformBytes()<sizeof(LocalVsmSurfaceUniforms)||
-       (dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan))return false;
+       !vsmBackend(*dev_))return false;
     if(!requestLocalVsmCasterPages(epoch,alphaEpoch,faceBudget,totalPageJobs))return false;
     localVsmSurfaceRequested_=true;localVsmSurfaceStats_.requested=true;return true;
 }
@@ -1353,7 +1360,7 @@ bool Renderer3D::requestSunVsmLighting(uint64_t epoch,uint64_t alphaEpoch,bool s
        dev_->maxUniformBytes()<sizeof(SunVsmExtendedFrameUniforms)||
        hwShadowCompare_||mobileGlslBackend(*dev_)||modelMultiDrawEnabled_||gpuAuthoredDrawEnabled_)
         return false;
-    if(dev_->info().backend!=gfx::Backend::Metal&&dev_->info().backend!=gfx::Backend::Vulkan)return false;
+    if(!vsmBackend(*dev_))return false;
     if(!requestSunVsmCasterPages(epoch,alphaEpoch,split,pageJobs))return false;
     sunVsmColourRequested_=true;sunVsmLightingStats_.requested=true;
     return true;
@@ -4690,6 +4697,9 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
         }
         capture=true;break;
     }
+    // Custom draws that refract the opaque scene (requestOpaqueCapture): main view only.
+    if(customCaptureDemand_&&geometryMainView_&&!auxiliaryModelPass_&&!probeBakePass_)capture=true;
+    customCaptureTaken_=false;
     section("main.opaque");
     // Record only the actual main opaque encoder, not preparation or
     // auxiliary cameras. Opaque extension draws need their own exact replay
@@ -4802,6 +4812,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(capture) {
         cpuSection("main.captureBegin");
         capture=beginSceneCapture(sw,sh);
+        customCaptureTaken_=capture&&customCaptureDemand_&&sceneColor_.valid();
     }
     cpuSection("main.opaqueMeshes");
     if(capture)macroSelectedCommands_.block(macro::SelectedOpaqueBlocker::SceneCapture);

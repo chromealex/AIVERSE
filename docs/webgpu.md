@@ -113,6 +113,9 @@ Headless SwiftShader gotcha: with Chromium's default compositor, presenting a We
 every later `mapAsync` fail ("A valid external Instance reference no longer exists"), and screenshots of
 the canvas come out black. Plain JS pages show the same. `smoke.mjs` launches Chromium with
 `--use-gl=angle --use-angle=vulkan --disable-features=SkiaGraphite`, which fixes both.
+On Windows the same flags leave `requestAdapter()` null, and Playwright's Chromium has no `dxil.dll` for
+Dawn's D3D12 backend. `smoke.mjs` and `record_misses.mjs` take their flags from `tools/webgpu/chrome_flags.mjs`:
+ANGLE on Vulkan elsewhere, ANGLE on D3D11 with FXC (`--disable-dawn-features=use_dxc`) on Windows.
 
 ## W2 result, part 1 (2026-12-13): drawing
 
@@ -178,8 +181,10 @@ the canvas come out black. Plain JS pages show the same. `smoke.mjs` launches Ch
   went from 4.13 MB (930 KB gzip) to 1.84 MB (580 KB gzip): 107 programs, 86 modules. `WgslPack` still reads
   format 1; CTest `webgpu_wgsl_pack` covers both.
 - **A file next to index.html, not inside index.data.** `shaders.wgslpack` is fetched only when the page asks
-  for WebGPU, in parallel with the adapter/device request (`emscripten_async_wget_data`), so WebGL2 visits
-  download nothing extra and fast startup is unchanged. CMake `AIVERSE_WEBGPU_PACK` copies it into the game's
+  for WebGPU, in parallel with the adapter/device request (`emscripten_async_wget2_data`), so WebGL2 visits
+  download nothing extra and fast startup is unchanged. When the page gives up on WebGPU (no adapter, a declined
+  adapter, a failed device request) it aborts that download before falling back to WebGL2
+  (`tests/web/webgpu_pack_abort.mjs`). CMake `AIVERSE_WEBGPU_PACK` copies it into the game's
   build directory; `aiversebuild` web output and `tools/web/stage_static.py` carry it. A pack preloaded at
   `/shaders.wgslpack` (the smoke app) still wins.
 - **Never draw with missing programs.** No pack, an empty or malformed pack: the device request ends with
@@ -357,12 +362,60 @@ GPU fences). Roadmap item `webgpu-render-tier`, target 4.2.0.
   with 4 walkers; other families pass. Until the kernel is checked on real GPUs (Chrome on Mac / Android), the async
   path stays opt-in (`AIVERSE_ASYNC_COMPUTE=1`) and the web game keeps the CPU solve.
 
+## W6e result (2026-12-14): two-pass Hi-Z occlusion on WebGPU
+
+- **Renderer.** `GpuTwoPassOcclusion` admits WebGPU (resident compute) with the Vulkan GLSL kernels from the WGSL
+  pack: farthest-depth pyramid in R32F storage textures (halving convention), then the indirect-command partition
+  (early list from last frame's pyramid, late list retested against this frame's depth). `dispatchDepthLevel` and
+  `DepthResources` ask for resident compute; `GfxWebGPU::supportsStorageTexture` lists R32F / RG32F. Needs the
+  GPU-authored draws (W6c, opt-in `AIVERSE_GPU_AUTHORED_DRAWS=1`) and an offscreen main pass (PRISMA).
+  `Renderer3D::gpuOcclusionDebug()` exposes the last partition's command buffers for checks.
+- **Checked** (headless Chromium, SwiftShader, `webgpu-gi.html?gi=off&boxes=48&gpudraws=1&prisma=1`): with
+  `occluded=48` boxes behind the back wall, 48 of 80 GPU commands held back by the early test and culled by the
+  late one (none without the hidden boxes: 0 of 32); the frame equals the frame without the hidden boxes exactly
+  (max difference 0) and the frame with Hi-Z off within 1/255. Vulkan `vulkan_two_pass_hiz` still passes.
+  Capture `docs/evidence/webgpu-render-tier/hiz-on.jpg`.
+- **Not yet:** real-GPU browsers; Hi-Z stays behind the WebGPU GPU-draws opt-in.
+
+## W6f result (2026-12-14): virtual shadow maps (VSM) on WebGPU
+
+- **Desktop tier.** WebGPU keeps the WebGL2 tier by default (16 texture slots, `mobileGlslBackend`). The page opts
+  into the desktop tier with `?webgputier=desktop` (slots = the adapter's per-stage sampled-texture/sampler limit,
+  capped at 32) or forces a slot count with `?webgpuslots=N`; the console prints
+  "[gfx] WebGPU texture slots N (adapter binds M per stage)". Only in that tier: desktop shader paths,
+  `Renderer3D::vsmBackend` (Metal, Vulkan, WebGPU desktop tier), and 2D array textures are advertised
+  (`supportsTextureDimension(Texture2DArray)`), so the default web tier keeps the shader paths its WGSL pack was
+  recorded with. Slot index is not binding count: the VSM receiver uses slots 25/26 but binds under 16 textures,
+  so it also runs on an adapter that binds 16 per stage when the slot count is forced.
+- **Backend.** `GfxWebGPU`: 2D array textures (create with packed layers, `updateTextureRegion` per mip/layer,
+  2DArray views on D2Array bindings), `drawIndexedChecked` (WebGPU's base vertex is the canonical ABI),
+  `supportsPersistentDepthAtlas`. Without `drawIndexedChecked` the receiver-feedback pass and the caster pages
+  silently refused every draw.
+- **Shaders.** Web builds carry no MSL; the VSM source injectors (`SunShadowSamplingShaders.h`) now skip their
+  Metal edits on an empty MSL source instead of refusing the variant (`onceMsl`). Native builds are unchanged.
+  Pack: 30 graphics programs (+5: receiver feedback, page clear, caster depth, VSM model receiver).
+- **Checked** (headless Chromium, SwiftShader, `webgpu-gi.html?gi=off&prisma=1&vsm=1&webgpuslots=32`, play mode):
+  admitted, 8 of 8 model draws through the VSM receiver, 0 pipeline fallbacks, receiver feedback 98 requests,
+  180 resident pages, no pack misses. Against the conventional high shadow map (`&shadows=high`) the frame
+  differs in 0.04% of pixels by more than 8/255 (PSNR 50.4 dB): the VSM shadow edge is sharper. Captures
+  `docs/evidence/webgpu-render-tier/vsm-on.jpg`, `vsm-vs-shadowmap.jpg` (left VSM, right shadow map).
+- **Chrome on Mac** (Chrome 159 headless, Apple M3 Ultra / Metal, `&gfx=webgpu&webgpuslots=32`): "texture slots 32
+  (adapter binds 16 per stage)", VSM admitted, 8/8 model draws, 0 fallbacks, 164 resident pages. Hi-Z 48 of 80
+  commands culled. `webgpu-orca.html`: 236 of 240 ticks applied from the GPU, 1 solved on the CPU, checksums equal,
+  no device loss. The adapter binds 16 textures per stage, so `webgputier=desktop` alone keeps 16 slots (no VSM);
+  forcing 32 slot indices is safe for these programs because each binds fewer than 16 textures.
+  `pages rendered/published` are per-frame counters: 0 on a steady frame whose pages are all resident.
+  Tint warns "code is unreachable" in the Hi-Z indirect partition kernel (harmless).
+- **Not yet:** Safari, Firefox, Chrome on Android; the game client's VSM entry stays Metal/Vulkan only.
+
 ## W7 result (2026-12-13): Studio, MCP, skill, devlog
 
 - **Project setting.** game.json `"graphics": {"web": "webgpu" | "webgl2"}` (no web key = auto) and the pack at
   `<project>/webgpu/shaders.wgslpack`. `tools/aiversebuild/WebGraphics.h` turns both into the web build's CMake
   variables: auto + pack -> `AIVERSE_WEBGPU=ON` + `AIVERSE_WEBGPU_PACK` (WebGPU by default), no pack -> WebGL2
-  only, webgl2 -> no WebGPU code. aiversebuild prints the choice ("Web graphics: ...").
+  only, webgl2 -> no WebGPU code. aiversebuild prints the choice ("Web graphics: ..."). The pack is not game
+  content: aiversebuild leaves the root `webgpu/shaders.wgslpack` out of content.rpak and out of the loose
+  `--no-pack` content folder of desktop and mobile builds (CTest `aiversebuild_content_skips_wgslpack`).
 - **MCP.** Editor op `web_graphics` (`{}` reports mode, pack presence and size; `{mode}` saves, a string
   `graphics` becomes per-platform entries so desktop/Android keep their backend; `expectedManifest` guard).
   Test `tools/mcp/test_web_graphics_stdio.py`.
@@ -418,8 +471,29 @@ vendor/architecture/description names a Qualcomm Adreno of generation 6 or older
 - `?gfx=webgpu` or game.json `"graphics": {"web": "webgpu"}` skips the policy. The console says
   "WebGPU adapter ... declined: Adreno 6xx or older ...".
 
+## Quality ladder in the pack (2026-12-14)
+
+- **Problem.** On a OnePlus Nord 2 (Mali-G77 MC9, Chrome 158, Android 13) with a `MOBILE=1` pack the match
+  started on WebGPU, but at ~13.9 s the adaptive quality governor took its first step down and the page logged
+  "WGSL pack misses a program (stale pack); reloading on WebGL2". The recorder runs in headless desktop
+  Chromium, where frames are fast and the governor never steps down, so the programs of the lower shadow /
+  light / material tiers were never recorded. With the governor kept from stepping, the same phone stayed on
+  WebGPU (48.1 fps against 36.9 on WebGL2).
+- **Fix.** `record_pack.sh` records every query (and with `MOBILE=1` every device) a second time with
+  `&adaptive-fake-ms=40`: the client sets `AIVERSE_ADAPTIVE_FAKE_MS` from it, every frame counts as slow, and
+  the real governor walks its whole ladder down from the start tier, one rung at a time. These ladder runs last
+  150 s. The URL switch is the web form of the existing testing variable; players never pass it.
+- **Guard.** `aiverse_tests` case `lighting_quality_governor_pack_ladder` reads `ladder_load_ms` and
+  `ladder_seconds` from the script and checks that, from every start tier the client can pass, the governor
+  reaches the floor (shadows low, lights low, materials low) within the run minus 60 s of loading. A new rung
+  or slower stepping that no longer fits fails the test.
+- **Limits.** The recorder walks down from the tiers the headless page starts with (desktop, and phone
+  emulation with `MOBILE=1`). A device that starts at a combination off that path, or a player who picks tiers
+  in the pause menu, can still reach programs the pack lacks; the page then reloads on WebGL2 as before (W5).
+  That reload stays: the game client cannot re-initialise in place.
+
 ## Stages
 
 W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing (done) · W3 WGSL pack (done) · W4 compute and twins in
-the browser (done) · W5 GPU timers, WebGPU by default, device checks (done) · W6 compute GI / shadows / GPU culling (4.2: W6a resident compute + GI, W6b GI page, W6c GPU-authored draws done) ·
+the browser (done) · W5 GPU timers, WebGPU by default, device checks (done) · W6 compute GI / shadows / GPU culling (4.2: W6a resident compute + GI, W6b GI page, W6c GPU-authored draws, W6d async ORCA twin, W6e Hi-Z, W6f VSM done; Chrome on Mac checked) ·
 W7 Studio, MCP, skill, devlog (done).

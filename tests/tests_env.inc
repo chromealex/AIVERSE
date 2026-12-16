@@ -47,7 +47,7 @@ Entity envPoint(Simulation& sim, int i) {   // the i-th village of envMap (neare
 
 TEST(env_absent_keeps_the_game_unchanged) {
     auto sim = makeSimJson(kEnvRules, flatMap(20, 10, R"(,"entities":[{"type":"village","owner":1,"pos":[5,5]}])"));
-    CHECK(mod(*sim).environment() == nullptr);
+    CHECK(game::environmentDef(sim->world()) == nullptr);
     CHECK(sim->world().resource<game::EnvState>() == nullptr);
     run(*sim, 1);
 }
@@ -58,9 +58,7 @@ TEST(env_weather_and_wind_cycles) {
                           "lightningKillTime": 0.5, "lightningKillFactor": 100, "lightningTime": 30, "lightningPointKillValue": 3},
         "wind": {"minIdleDuration": 0.5, "maxIdleDuration": 0.5, "minBlowDuration": 1, "maxBlowDuration": 1, "minForce": 1, "maxForce": 1},
         "zones": [{"id": "pond", "kind": "water", "rect": [10, 8, 20, 4], "slowdown": 2}]})"), 3);
-    auto& m = mod(*sim);
-    auto* env = m.environment();
-    CHECK(env != nullptr);
+    CHECK(game::environmentDef(sim->world()) != nullptr);
     auto* st = sim->world().resource<game::EnvState>();
     bool puddleFull = false, puddleDry = false, blew = false, struck = false;
     Real windSeen{};
@@ -69,7 +67,7 @@ TEST(env_weather_and_wind_cycles) {
         if (st->puddlesState == 1) puddleFull = true;
         if (st->puddlesState == 3) puddleDry = true;
         if (envEvents(*sim, game::kEnvWind) && st->windBlow > Real{}) blew = true;
-        if (st->windBlow > Real{}) windSeen = fxMax(windSeen, fxAbs(env->windMultiplier(*sim, Vec3{Real::fromInt(1), Real{}, Real{}})) + fxAbs(env->windMultiplier(*sim, Vec3{Real{}, Real{}, Real::fromInt(1)})));
+        if (st->windBlow > Real{}) windSeen = fxMax(windSeen, fxAbs(game::envWindMultiplier(*sim, Vec3{Real::fromInt(1), Real{}, Real{}})) + fxAbs(game::envWindMultiplier(*sim, Vec3{Real{}, Real{}, Real::fromInt(1)})));
         if (envEvents(*sim, game::kEnvLightning)) struck = true;
     }
     CHECK(puddleFull && puddleDry);   // fill -> wait -> dry -> wait
@@ -154,9 +152,9 @@ TEST(env_rain_lowers_the_grass_fire_spread) {
         map.insert(map.size() - 1, R"(,"gridFields": {"fire": {"fill": [{"rect": [20, 10, 1, 1], "value": 100}]}})");
         auto sim = makeSimJson(rules, map, 5);
         run(*sim, 1);
-        auto* gf = mod(*sim).gridFields();
-        int n = 0, fi = gf->find("fire");
-        for (int z = 0; z < 20; ++z) for (int x = 0; x < 40; ++x) n += gf->get(*sim, fi, x, z) > 0;
+        const auto* gf = game::gridFieldsData(sim->world());
+        int n = 0, fi = game::gridFieldFind(*gf, "fire");
+        for (int z = 0; z < 20; ++z) for (int x = 0; x < 40; ++x) n += game::gridFieldGet(*sim, fi, x, z) > 0;
         return n;
     };
     const int dry = burning(false), wet = burning(true);
@@ -185,11 +183,11 @@ TEST(env_fog_ellipse_start_reveal_and_no_memory) {
     auto& gs = mod(*sim).state(*sim);
     const auto& g = gs.grid;
     run(*sim, 0.3);
-    CHECK(gs.vision[1][size_t(g.index(36, 10))] == 2);      // start reveal around the first building (x 5): far east still lit
+    CHECK(game::sideOf<game::SideVision>(sim->world(), 1).cells[size_t(g.index(36, 10))] == 2);      // start reveal around the first building (x 5): far east still lit
     run(*sim, 1.5);
-    CHECK(gs.vision[1][size_t(g.index(36, 10))] == 0);      // over: no explored memory, back to unexplored
-    CHECK(gs.vision[1][size_t(g.index(25, 10))] == 2);      // ellipse: 5 cells along x ...
-    CHECK(gs.vision[1][size_t(g.index(20, 14))] == 0);      // ... but not 4 along z (4 x 2 > 6)
+    CHECK(game::sideOf<game::SideVision>(sim->world(), 1).cells[size_t(g.index(36, 10))] == 0);      // over: no explored memory, back to unexplored
+    CHECK(game::sideOf<game::SideVision>(sim->world(), 1).cells[size_t(g.index(25, 10))] == 2);      // ellipse: 5 cells along x ...
+    CHECK(game::sideOf<game::SideVision>(sim->world(), 1).cells[size_t(g.index(20, 14))] == 0);      // ... but not 4 along z (4 x 2 > 6)
 }
 
 // ---- gameplay hooks of native modules (Native.h): only the declared ones are called

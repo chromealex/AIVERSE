@@ -13,7 +13,7 @@
 // build that wrote them (engine/core/NumericMode.h); loadSave() refuses a save this build cannot read.
 //
 // Host code only: never call from simulation ticks; nothing here touches ECS state. No threads of its own.
-// GPU-TWIN: exempt — network I/O and control code, no bulk computation (docs/online-backend.md).
+// Network I/O and control code: no bulk computation, so no GPU twin (docs/online-backend.md).
 #pragma once
 #include <cstdint>
 #include <functional>
@@ -40,6 +40,12 @@ struct Reply {
     bool ok() const { return status >= 200 && status < 300; }
 };
 using Done = std::function<void(const Reply&)>;
+
+// An integer field of a server reply. Replies are untrusted: a number Json::integer() refuses (an exponent such as
+// 1e2, or a literal outside int64) reads as `def` instead of throwing out of the pump() that runs the completions.
+inline int64_t replyInt(const Json& j, const char* key, int64_t def = 0) {
+    try { return j.getInt(key, def); } catch (const JsonError&) { return def; }
+}
 
 // How requests leave the process. The default is the platform HTTP stack; tests and hosts with their own networking
 // pass another (completion may be called from any thread: OnlineClient queues it for pump()).

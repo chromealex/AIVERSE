@@ -17,7 +17,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 # The HTML5 bundle is rebuilt by the Studio build whenever apps/studio-web changes (needs npm); without this the staged
 # UI silently stays at the last manual `npm run build`. -DAIVERSE_STUDIO_WEB_BUILD=OFF stages a prebuilt bundle as is.
-find_program(AIVERSE_NPM NAMES npm npm.cmd)
+# Windows: npm.cmd first. The extensionless `npm` next to it is a POSIX shell script that execute_process cannot run
+# ("Abnormal exit", release.yml engine-windows on v4.1.0).
+if(WIN32)
+    find_program(AIVERSE_NPM NAMES npm.cmd npm)
+else()
+    find_program(AIVERSE_NPM NAMES npm npm.cmd)
+endif()
 if(AIVERSE_NPM)
     set(_aiverse_web_build_default ON)
 else()
@@ -518,6 +524,8 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
     target_link_libraries(aiverse_studio_render_thread_tests PRIVATE Threads::Threads)
     add_test(NAME studio_render_thread COMMAND aiverse_studio_render_thread_tests)
     set_tests_properties(studio_render_thread PROPERTIES LABELS "EDITOR")
+    add_test(NAME pulse_studio COMMAND aiverse_studio_session_tests --pulse "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(pulse_studio PROPERTIES LABELS "EDITOR")
     add_test(NAME studio_session COMMAND aiverse_studio_session_tests)
     set_tests_properties(studio_session PROPERTIES LABELS "EDITOR" ENVIRONMENT "AIVERSE_AGENT_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}/session-test-agent-link")
 endif()

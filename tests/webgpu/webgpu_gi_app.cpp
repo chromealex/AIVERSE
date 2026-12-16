@@ -6,6 +6,12 @@
 // ?gi=gpu (default) | cpu (GiMainCpuBridge, the reference transport) | off. ?gfx=webgpu|webgl2 as everywhere.
 // GPU culling check: ?boxes=N adds N small boxes (half on the floor, half behind the camera) and ?gpudraws=1 turns
 // on the GPU-authored model draws (compute frustum culling writes the indexed indirect arguments; WebGPU opt-in).
+// Hi-Z check (W6e): ?prisma=1 renders through PRISMA (offscreen HDR main pass, which the two-pass occlusion needs),
+// ?occluded=N adds N boxes behind the back wall, ?hiz=0 turns the two-pass occlusion off. With gpudraws=1 the page
+// reads the last partition back and logs "[gi-web] hiz: commands=.. heldEarly=.. culled=.. retests=..".
+// VSM check (W6f): ?vsm=1 with ?prisma=1&webgputier=desktop (or &webgpuslots=32) draws the sun's shadows from
+// virtual shadow map pages (Renderer3D::requestSunVsmLighting) and logs "[gi-web] vsm: admitted=.. ...";
+// ?shadows=high draws the same scene with the conventional high-quality shadow map (reference frame).
 // The page logs "[gi-web] ..." lines; when GI has converged (or with gi=off after 30 frames) it reads the frame
 // back and publishes Module.aiverseGiWeb = {backend, gi, frames, ms, rgb: [red wall, floor, green wall]}.
 // Run: node tools/webgpu/record_misses.mjs --dir $WEB --corpus $C --page webgpu-gi.html --play 1 --query '&gi=gpu'
@@ -13,13 +19,17 @@
 #include "engine/platform/Platform.h"
 #include "engine/gfx/Gfx.h"
 #include "engine/render/Renderer3D.h"
+#include "engine/render/SunShadowCasterPages.h"
+#include "engine/render/SunShadowReceiverFeedback.h"
 #include "engine/render/Model.h"
 #include "engine/render/GiMainCpuBridge.h"
 #include "engine/render/GiMainGpuBridge.h"
+#include "engine/render/Prisma.h"
 
 #include <array>
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <cstdio>
 #include <memory>
 #include <string>
@@ -44,7 +54,9 @@ struct App {
     Renderer3D renderer;
     std::unique_ptr<Model> room, box;
     std::vector<mat4> boxes;
-    bool gpuDraws = false;
+    bool gpuDraws = false, usePrisma = false, hiZ = true, vsm = false, shadowsHigh = false;
+    Prisma prisma;
+    bool prismaReady = false;
     GiMainGpuBridge gpu;
     GiMainCpuBridge cpu;
     std::string mode = "gpu";
@@ -99,13 +111,16 @@ void init(gfx::Device& d) {
     }
     g.room = modelFromParts("gi room", parts);
     const int boxes = std::atoi(query("boxes").c_str());
-    if (boxes > 0) {
+    if (boxes > 0 || std::atoi(query("occluded").c_str()) > 0) {
         MeshBuilder cube;
         cube.box({0, .15f, 0}, {.3f, .3f, .3f});
         Material bm;
         bm.shading = ShadingModel::Pbr; bm.baseColor = {.35f, .45f, .8f, 1}; bm.roughness = .7f; bm.vertexColors = false;
         g.box = modelFromParts("gi boxes", {{"box", &cube, bm, {}}});
         if (!uploadModel(d, *g.box)) { g.failed = true; return; }
+        const int occluded = std::atoi(query("occluded").c_str());   // behind the back wall (z = -4, 5 high)
+        for (int i = 0; i < occluded; ++i)
+            g.boxes.push_back(mat4::translate({-3.3f + float(i % 12) * .6f, 0.f, -5.f - float(i / 12) * .6f}));
         for (int i = 0; i < boxes; ++i) {
             const bool behind = i % 2 == 1;   // behind the camera: frustum culling drops these
             const int k = i / 2, row = k / 12, col = k % 12;
@@ -193,6 +208,19 @@ void frame(gfx::Device& d) {
     Camera cam;
     cam.target = {0, 1.4f, 0}; cam.distance = 11.5f; cam.pitch = .38f; cam.yaw = 0; cam.fovY = .9f;
     g.renderer.beginScene(cam, w, h);
+    bool vsmAsked = false;
+    if (g.shadowsHigh && !g.vsm) {   // conventional reference for the VSM frame: same quality, same bounds
+        g.renderer.setShadowQuality(ShadowQuality::High);
+        g.renderer.setModelMultiDrawEnabled(false);
+        g.renderer.setShadowBounds({-6, -1, -6}, {6, 6, 6});
+    }
+    if (g.vsm && g.usePrisma) {
+        g.renderer.setShadowQuality(ShadowQuality::High);
+        g.renderer.setModelMultiDrawEnabled(false); // VSM pages record their own caster draws
+        g.renderer.setGpuAuthoredDrawEnabled(false);
+        g.renderer.setShadowBounds({-6, -1, -6}, {6, 6, 6});
+        vsmAsked = g.renderer.setSunVsmAudience({1, 3, 1, UINT32_MAX, 0}) && g.renderer.requestSunVsmLighting(1);
+    }
     if (g.useGpu && g.gpu.canPresent()) g.renderer.setDynamicGiOverlay(g.gpu);
     if (g.useCpu) g.renderer.setDynamicGiOverlay(g.cpu);
     ModelDraw draw;
@@ -208,24 +236,92 @@ void frame(gfx::Device& d) {
     }
     gfx::PassDesc screen;
     screen.clearColor[0] = .02f; screen.clearColor[1] = .02f; screen.clearColor[2] = .03f;
-    g.renderer.render(screen);
+    if (g.usePrisma && !g.prismaReady) {
+        g.prismaReady = g.prisma.init(d);
+        if (g.prismaReady) {
+            PrismaSettings settings;
+            settings.hdr = HdrMode::On;
+            settings.effects.clear();
+            g.prisma.setQuality(PrismaQuality::High);
+            g.prisma.setSettings(settings);
+        }
+        std::printf("[gi-web] PRISMA %s\n", g.prismaReady && g.prisma.active() ? "on" : "unavailable");
+        if (!g.prismaReady) g.usePrisma = false;
+    }
+    g.renderer.setGpuTwoPassOcclusionEnabled(g.hiZ);
+    if (g.usePrisma) { g.renderer.render(screen, &g.prisma); g.renderer.resolvePrisma(); }
+    else g.renderer.render(screen);
+    bool readHiZ = false;
     if (converged && !g.captured && g.frames > 10) {
         g.captured = true;
         const auto st = g.renderer.gpuModelDrawStats();
         std::printf("[gi-web] draws: calls=%u gpuDraws=%d eligible=%u gpuSubmitted=%u boxes=%zu\n", g.renderer.drawCalls(),
                     int(g.gpuDraws), st.eligible, st.submitted, g.boxes.size());
+        readHiZ = true;
+        if (g.vsm) {
+            const auto& vs = g.renderer.sunVsmLightingStats();
+            const auto* pages = g.renderer.sunVsmCasterPages();
+            std::printf("[gi-web] vsm: asked=%d slots=%d admitted=%d meshDraws=%llu modelDraws=%llu conventionalMesh=%llu "
+                        "conventionalModel=%llu casters=%zu encoded=%zu\n", int(vsmAsked), d.maxFragmentTextureSlots(),
+                        int(vs.admitted), (unsigned long long)vs.meshDraws, (unsigned long long)vs.modelDraws,
+                        (unsigned long long)vs.conventionalMeshDraws, (unsigned long long)vs.conventionalModelDraws,
+                        pages ? pages->stats().testedCasters : size_t(0), pages ? pages->stats().encodedCasters : size_t(0));
+            std::printf("[gi-web] vsm fallbacks=%llu\n", (unsigned long long)vs.pipelineFallbacks);
+            if (const auto* fb = g.renderer.sunVsmReceiverFeedback()) {
+                const auto& f = fb->stats();
+                std::printf("[gi-web] vsm feedback: captured=%llu consumed=%llu prepared=%llu receivers=%zu expanded=%zu pending=%d valid=%d src=%dx%d\n",
+                            (unsigned long long)f.capturedFence, (unsigned long long)f.consumedFence,
+                            (unsigned long long)f.preparedFence, f.receiverRequests, f.expandedRequests, int(f.pending),
+                            int(f.validFrame), f.sourceWidth, f.sourceHeight);
+            } else std::printf("[gi-web] vsm feedback: none\n");
+            if (pages) {
+                const auto& r = pages->roster().stats();
+                std::printf("[gi-web] vsm roster: casters=%zu excluded=%zu complete=%d refusal=%d\n", r.casters,
+                            r.excludedSources, int(r.complete), int(r.refusal));
+                const auto& ps = pages->stats();
+                std::printf("[gi-web] vsm pages: refusal=%d pool=%zu resident=%zu requests=%zu jobs=%zu rendered=%zu "
+                            "failed=%zu published=%zu table=%d sampleable=%d\n", int(ps.refusal), ps.depth.poolCapacity,
+                            ps.depth.residentPages, ps.depth.requests, ps.depth.jobsScheduled, ps.depth.pagesRendered,
+                            ps.depth.pagesFailed, ps.depth.pagesPublished, int(ps.depth.tableReady), int(ps.depth.sampleable));
+            }
+        }
         d.captureNextFrame([&d](int cw, int ch, std::vector<uint8_t> px) {
             if (cw < 16 || ch < 16 || px.size() != size_t(cw * ch * 4)) { std::printf("[gi-web] FAIL capture\n"); return; }
             publish(d, cw, ch, px);
         });
     }
     d.endPass();
+    if (readHiZ) {   // outside the pass: the readbacks are recorded into the frame
+        const auto hz = g.renderer.gpuOcclusionDebug();
+        const uint32_t retests = g.renderer.gpuOcclusionRetestSlots();
+        if (hz.count && hz.early.valid() && hz.late.valid()) {   // the last partition: instances == 0 per command
+            auto early = std::make_shared<std::vector<uint8_t>>();
+            const size_t bytes = size_t(hz.count) * 20;
+            d.readBufferAsync(hz.early, bytes, [early](std::vector<uint8_t> b) { *early = std::move(b); });
+            d.readBufferAsync(hz.late, bytes, [early, n = hz.count, retests](std::vector<uint8_t> late) {
+                uint32_t held = 0, culled = 0;
+                if (early->size() >= size_t(n) * 20 && late.size() >= size_t(n) * 20)
+                    for (uint32_t i = 0; i < n; ++i) {
+                        uint32_t e = 0, l = 0;
+                        std::memcpy(&e, early->data() + size_t(i) * 20 + 4, 4);
+                        std::memcpy(&l, late.data() + size_t(i) * 20 + 4, 4);
+                        held += e == 0;
+                        culled += e == 0 && l == 0;
+                    }
+                std::printf("[gi-web] hiz: commands=%u heldEarly=%u culled=%u retests=%u\n", n, held, culled, retests);
+            });
+        } else std::printf("[gi-web] hiz: inactive (retests=%u)\n", retests);
+    }
 }
 } // namespace
 
 int aiverseMain(int, char**) {
     // Before the renderer reads its policy (GpuDrawPolicy::current() is evaluated once).
     g.gpuDraws = query("gpudraws") == "1";
+    g.usePrisma = query("prisma") == "1";
+    g.hiZ = query("hiz") != "0";
+    g.vsm = query("vsm") == "1";
+    g.shadowsHigh = query("shadows") == "high";
     if (g.gpuDraws) setenv("AIVERSE_GPU_AUTHORED_DRAWS", "1", 1);
     platform::AppConfig c;
     c.title = "AIVERSE compute GI on WebGPU";

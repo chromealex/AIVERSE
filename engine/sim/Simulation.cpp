@@ -1,6 +1,12 @@
 #include "Simulation.h"
 #include "SimulationStepTiming.h"
+#include "engine/pulse/SourceScopes.h"
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#if defined(__GNUG__)
+#include <cxxabi.h>
+#endif
 #include <algorithm>
 #if AIVERSE_SIM_PHYSIS
 #include "engine/physis/PhysisAutoInstall.h"
@@ -56,7 +62,7 @@ Simulation::Simulation(SimConfig cfg, std::unique_ptr<GameModule> module)
 
 void Simulation::setup(const Json& rules, const Json& map) {
     ++stateRestoreSerial_;diagnosticPauseRequested_=false;
-    players_.clear();
+    std::vector<PlayerInfo> seats;
     const Json& ps = map["players"];
     for (size_t i = 0; i < ps.size(); ++i) {
         PlayerInfo p;
@@ -66,8 +72,9 @@ void Simulation::setup(const Json& rules, const Json& map) {
         const std::string controller = ps[i].getStr("controller", controllerName(defaultController(p.slot)));
         p.controller = controller == "human" ? SeatController::Human :
                        controller == "computer" ? SeatController::Computer : SeatController::Empty;
-        players_.push_back(p);
+        seats.push_back(p);
     }
+    setPlayerSeats(seats);
     module_->setup(*this, rules, map);
 #if AIVERSE_SIM_PHYSIS
     // Shared nature simulation from data (map "physis" block), for any module.
@@ -124,11 +131,12 @@ LiveEditResult Simulation::checkLiveEdit(const LiveEdit& e)const{
     }
     case LiveEditOp::Spawn:
         if(!liveEditSpawn_)return LiveEditResult::UnknownField;
-        if(e.value.size()!=1||e.value[0]<0||e.value[0]>int64_t(players_.size()))return LiveEditResult::Malformed;
+        if(e.value.size()!=1||e.value[0]<0||e.value[0]>int64_t(players().size()))return LiveEditResult::Malformed;
         return LiveEditResult::Ok;
     case LiveEditOp::Remove:
         if(!liveEditRemove_)return LiveEditResult::UnknownField;
-        return world_.alive(e.entity)?LiveEditResult::Ok:LiveEditResult::StaleEntity;
+        if(!world_.alive(e.entity))return LiveEditResult::StaleEntity;
+        return world_.has<PlayerInfo>(e.entity)?LiveEditResult::Refused:LiveEditResult::Ok;   // seats are not removable
     case LiveEditOp::AddComponent:
     case LiveEditOp::RemoveComponent:
     case LiveEditOp::SetComponent:{
@@ -309,8 +317,43 @@ LiveEditResult Simulation::applyAgreedLiveCommands(const std::vector<Command>& c
     return ok?LiveEditResult::Ok:LiveEditResult::Refused;
 }
 
+void Simulation::setPlayerSeats(const std::vector<PlayerInfo>& seats) {
+    PlayerRoster roster;
+    if (const auto* old = world_.resourceConst<PlayerRoster>()) roster = *old;
+    for (size_t i = seats.size(); i < roster.bySlot.size(); ++i) world_.destroy(roster.bySlot[i]);
+    roster.bySlot.resize(std::min(roster.bySlot.size(), seats.size()));
+    for (size_t i = 0; i < seats.size(); ++i) {
+        if (i < roster.bySlot.size() && world_.alive(roster.bySlot[i])) {
+            if (auto* info = world_.tryGet<PlayerInfo>(roster.bySlot[i])) { *info = seats[i]; continue; }
+            world_.add<PlayerInfo>(roster.bySlot[i], seats[i]);
+            continue;
+        }
+        const Entity e = world_.create();
+        world_.add<PlayerInfo>(e, seats[i]);
+        if (i < roster.bySlot.size()) roster.bySlot[i] = e; else roster.bySlot.push_back(e);
+    }
+    world_.setResource<PlayerRoster>(std::move(roster));
+}
+
+bool Simulation::restorePlayerSeatsAfterLoad(const std::vector<PlayerInfo>& seats) {
+    const auto* r = world_.resourceConst<PlayerRoster>();
+    if (!r || r->bySlot.size() != seats.size()) return false;
+    for (size_t i = 0; i < seats.size(); ++i) {
+        auto* info = world_.alive(r->bySlot[i]) ? world_.tryGet<PlayerInfo>(r->bySlot[i]) : nullptr;
+        if (!info) return false;
+        *info = seats[i];
+    }
+    return true;
+}
+
+Entity Simulation::playerEntity(uint8_t slot) const {
+    const auto* r = world_.resourceConst<PlayerRoster>();
+    return r && slot >= 1 && slot <= r->bySlot.size() ? r->bySlot[slot - 1] : kNullEntity;
+}
+
 PlayerInfo* Simulation::player(uint8_t slot) {
-    return slot >= 1 && slot <= players_.size() ? &players_[slot - 1] : nullptr;
+    const Entity e = playerEntity(slot);
+    return e.valid() ? world_.tryGet<PlayerInfo>(e) : nullptr;
 }
 
 bool Simulation::allied(uint8_t a, uint8_t b) {
@@ -339,7 +382,100 @@ void Simulation::present(std::vector<SimEvent> events) {
         if (sys.name.size() >= 8 && sys.name.compare(sys.name.size() - 8, 8, ".collect") == 0) sys.fn(*this);
 }
 
+Simulation::AccessDiscoveryLog::AccessDiscoveryLog() {
+    if (const char* f = std::getenv("AIVERSE_ECS_ACCESS_DISCOVERY"); f && *f) { on = true; file = f; }   // tools/ecs/declare_access.py
+}
+
+void Simulation::AccessDiscoveryLog::flush() {
+    if (file.empty() || systems.empty()) return;
+    auto typeName = [&](AccessId id) {
+        const auto it = names.find(id);
+        std::string n = it == names.end() || !it->second ? "#" + std::to_string(id) : it->second;
+#if defined(__GNUG__)
+        int status = 0;
+        if (char* dm = abi::__cxa_demangle(n.c_str(), nullptr, nullptr, &status)) {
+            if (status == 0) n = dm;
+            std::free(dm);
+        }
+#endif
+        return n;
+    };
+    auto list = [&](const std::vector<AccessId>& ids) {
+        std::vector<std::string> v;
+        for (AccessId id : ids) v.push_back(typeName(id));
+        std::sort(v.begin(), v.end());
+        std::string out = "[";
+        for (size_t i = 0; i < v.size(); ++i) out += (i ? ",\"" : "\"") + v[i] + "\"";
+        return out + "]";
+    };
+    std::string text;
+    for (const auto& [name, d] : systems)
+        text += "{\"system\":\"" + name + "\",\"declared\":" + (d.declared ? "true" : "false") +
+                ",\"runs\":" + std::to_string(d.runs) + ",\"structural\":" + (d.structural ? "true" : "false") +
+                ",\"reads\":" + list(d.reads) + ",\"writes\":" + list(d.writes) +
+                ",\"resourceReads\":" + list(d.resourceReads) + ",\"resourceWrites\":" + list(d.resourceWrites) + "}\n";
+    if (std::FILE* f = std::fopen(file.c_str(), "ab")) { std::fwrite(text.data(), 1, text.size(), f); std::fclose(f); }
+    file.clear();
+}
+
 void Simulation::step() { (void)stepWithInput({}); }
+
+void Simulation::runSystem(System& s) {
+    // Includes access auditing when enabled. The existing per-step profiler
+    // remains independent and, unlike this scope, also measures world.flush().
+    pulse::SourceScopes::System observation(s.name);
+    const bool audit = accessAuditOn_ && s.declared;
+    if (!audit && !accessDiscovery_.on) { s.fn(*this); return; }
+    accessAuditScratch_.clear();
+    world_.setAccessAudit(&accessAuditScratch_);
+    try { s.fn(*this); } catch (...) { world_.setAccessAudit(nullptr); throw; }
+    world_.setAccessAudit(nullptr);
+    if (accessDiscovery_.on) {
+        DiscoveredAccess& d = accessDiscovery_.systems[s.name];
+        auto merge = [](std::vector<AccessId>& into, const std::vector<uint32_t>& ids) {
+            for (uint32_t id : ids) if (!SystemAccess::contains(into, id)) into.push_back(id);
+        };
+        merge(d.writes, accessAuditScratch_.components);
+        merge(d.reads, accessAuditScratch_.reads);
+        merge(d.resourceWrites, accessAuditScratch_.resources);
+        merge(d.resourceReads, accessAuditScratch_.resourceReads);
+        d.structural = d.structural || accessAuditScratch_.structural;
+        d.declared = s.declared;
+        ++d.runs;
+        for (const auto& [id, name] : accessAuditScratch_.names) accessDiscovery_.names.try_emplace(id, name);
+    }
+    if (!audit) return;
+    for (const auto& [id, name] : accessAuditScratch_.names) AccessTypeNames::note(id, name);   // readable violations
+    std::vector<AccessId> seen;
+    auto report = [&](AccessId id, bool resource) {
+        const AccessId key = resource ? (id | 0x80000000u) : id;
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) return;
+        seen.push_back(key);
+        if (accessViolations_.size() < 4096) accessViolations_.push_back({s.name, id, resource, tick_});
+    };
+    for (AccessId id : accessAuditScratch_.components)
+        if (!s.access.mayWrite(id)) report(id, false);
+    for (AccessId id : accessAuditScratch_.resources)
+        // resource<T>() cannot tell a read from a write: a declared read or write covers it.
+        if (!s.access.mayWriteResource(id) && !SystemAccess::contains(s.access.resourceReads, id)) report(id, true);
+}
+
+std::vector<std::vector<size_t>> Simulation::dependencyWaves() const {
+    std::vector<std::vector<size_t>> waves;
+    for (size_t i = 0; i < systems_.size(); ++i) {
+        const auto& s = systems_[i];
+        bool joins = s.declared && !waves.empty();
+        if (joins) {
+            for (size_t j : waves.back()) {
+                const auto& o = systems_[j];
+                if (!o.declared || accessConflicts(o.access, s.access)) { joins = false; break; }
+            }
+        }
+        if (joins) waves.back().push_back(i);
+        else waves.push_back({i});
+    }
+    return waves;
+}
 
 bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
     if(!readyToStep())return false;
@@ -389,13 +525,13 @@ bool Simulation::stepWithInput(const std::function<void()>& prepareInput) {
         profNs_.resize(systems_.size(), 0);
         for (size_t i = 0; i < systems_.size(); ++i) {
             const int64_t t0 = profClock_();
-            systems_[i].fn(*this);
+            runSystem(systems_[i]);
             world_.flush();
             profNs_[i] += profClock_() - t0;
         }
     } else {
         for (auto& s : systems_) {
-            s.fn(*this);
+            runSystem(s);
             world_.flush();
         }
     }
@@ -430,7 +566,7 @@ void Simulation::saveState(SimSnapshot& out) {
     out.tick = tick_;
     out.pending = pending_;
     out.executedCount = executed_.size();
-    out.players = players_;
+    out.players.clear();   // the player entities travel with the World
     out.seqByPlayer = seqByPlayer_;
     out.liveData.clear();
     for (const auto& [target, slot] : liveData_) out.liveData.emplace(target, slot.current);
@@ -443,7 +579,7 @@ void Simulation::loadState(const SimSnapshot& in) {
     tick_ = in.tick;
     pending_ = in.pending;
     if (executed_.size() > in.executedCount) executed_.resize(in.executedCount);
-    players_ = in.players;
+    if (!in.players.empty()) setPlayerSeats(in.players);
     seqByPlayer_ = in.seqByPlayer;
     events_.clear();
     accumulator_ = 0.0;
@@ -488,7 +624,8 @@ void io(Archive& a, PlayerInfo& p) {
 std::string Simulation::serialize() {
     std::string out;
     Archive a(&out);
-    const bool nondefaultSeats = std::any_of(players_.begin(), players_.end(), [](const auto& p) {
+    std::vector<PlayerInfo> seats = players().toVector();
+    const bool nondefaultSeats = std::any_of(seats.begin(), seats.end(), [](const auto& p) {
         return p.controller != defaultController(p.slot);
     });
     uint32_t magic = kSaveMagic, version = nondefaultSeats ? 11u : (persistentEcs_.empty() ? 9 : 10), rate = tickRate_;
@@ -499,7 +636,7 @@ std::string Simulation::serialize() {
     uint64_t seed = cfg_.seed, st = rng_.state(), inc = rng_.increment();
     a(magic, version, seed, rate);
     if (version >= 15) { uint8_t mode = uint8_t(kNumericMode); a(mode); }
-    a(tick_, st, inc, players_, pending_, executed_, seqByPlayer_);
+    a(tick_, st, inc, seats, pending_, executed_, seqByPlayer_);
     World::EntityState es = world_.entityState();
     a(es.gens, es.alive, es.free, es.pendingDestroy);
     if (!module_->serializeState(*this, a)) return {};
@@ -558,7 +695,7 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
     if(!a.ok())return fail("truncated save state");
     if(!World::validEntityState(es))
         return fail("invalid entity allocator state");
-    if(players.size()!=players_.size())
+    if(players.size()!=this->players().size())
         return fail("player count differs (load into simulation set up from same map)");
 
     // Disk load is infrequent; prioritize strong failure recovery over a
@@ -567,7 +704,6 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
     const World oldWorld=world_;
     const Random oldRng=rng_;
     const uint32_t oldTick=tick_;
-    const auto oldPlayers=players_;
     const auto oldPending=pending_;
     const auto oldExecuted=executed_;
     const auto oldSeq=seqByPlayer_;
@@ -580,7 +716,6 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
         world_=oldWorld;
         rng_=oldRng;
         tick_=oldTick;
-        players_=oldPlayers;
         pending_=oldPending;
         executed_=oldExecuted;
         seqByPlayer_=oldSeq;
@@ -594,11 +729,13 @@ bool Simulation::deserializeArchive(Archive& a, uint32_t version, std::string* e
     try {
         tick_=tick;
         rng_.restore(st,inc);
-        players_=std::move(players);
         pending_=std::move(pending);
         executed_=std::move(executed);
         seqByPlayer_=std::move(seq);
         world_.restoreEntityState(std::move(es));
+        // The save's allocator state was made with the same player entities (set up from the same map); the
+        // archived seats are written back into them.
+        if(!restorePlayerSeatsAfterLoad(players))return restore("player entities differ from the save state");
         events_.clear();
         accumulator_=0.0;
         if(!module_->serializeState(*this,a) || !a.ok())
@@ -642,9 +779,10 @@ void Simulation::hashHeader(Hasher& h, bool liveDataMarks) const {
     h.section("sim.rng");
     h.u64(rng_.state());
     h.section("sim.players");
-    for (auto& p : players_) { h.u32(p.slot); h.u32(p.team); h.u32(p.alive ? 1 : 0); }
+    const std::vector<PlayerInfo> seats = players().toVector();
+    for (auto& p : seats) { h.u32(p.slot); h.u32(p.team); h.u32(p.alive ? 1 : 0); }
     h.section("sim.controllers");
-    hashControllers(h, players_);
+    hashControllers(h, seats);
     // Reloaded live data (Stage 33) that differs from the setup state; nothing for games that never reloaded.
     h.section("sim.liveData");
     if (liveDataMarks) for (const auto& [target, slot] : liveData_)

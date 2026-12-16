@@ -4,6 +4,7 @@
 // the entity, and VideoSource.screenMaterial shows the picture on that material of the entity's model (only this
 // entity's copy of the materials; other entities of the same type keep their own).
 #include "GameClient.h"
+#include "ClientCutscene.h"
 #include "engine/platform/Platform.h"
 #include "engine/view/game/GameView.h"
 #include "engine/video/VideoSystem.h"
@@ -15,7 +16,6 @@
 
 namespace aiverse::client {
 
-namespace {
 // Content path -> bytes: a loose file under the content root streams from disk (large clips stay out of memory);
 // packaged / overlaid / downloaded content goes through readContentFile.
 std::unique_ptr<video::ByteSource> openContentVideo(const std::string& path) {
@@ -29,7 +29,6 @@ std::unique_ptr<video::ByteSource> openContentVideo(const std::string& path) {
     if (!platform::readContentFile(path, bytes)) return nullptr;
     return std::make_unique<video::BufferSource>(std::move(bytes));
 }
-} // namespace
 
 void GameClient::videoUpdate(float dt) {
     if (!sim_) return;
@@ -71,6 +70,12 @@ void GameClient::videoUpdate(float dt) {
     for (const uint64_t old : videoScreens_)
         if (!std::binary_search(bound.begin(), bound.end(), old)) view_->clearEntityScreen(old);
     videoScreens_ = std::move(bound);
+}
+
+ClientClip::Notice GameClient::clipNotice() {
+    return [this](const std::string& key, const std::string& arg) {
+        notice(tr("clip." + key, i18n::Args().str("name", arg).str("reason", arg)), key == "recording" ? 1.5 : 4.0);
+    };
 }
 
 void GameClient::videoShutdown() {
