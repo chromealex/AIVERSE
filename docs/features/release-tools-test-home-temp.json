@@ -4,7 +4,9 @@
   "owner": "build",
   "changed_paths": [
     "tools/release/test_release.py",
-    "docs/agents/feature-policy.json"
+    "docs/agents/feature-policy.json",
+    "docs/evidence/release-home-temp-623-50.json",
+    "docs/evidence/release-home-temp-623-50.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -95,9 +97,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The release tools test passed under both fixture layouts. The probe verifies the resolved temporary directory against the fixture home before each run.",
+      "note": "The release tools test passed under both fixture layouts. The probe verifies the resolved temporary directory against the fixture home before each run. At 9042890fa8 both temporary directory layouts passed again on Mac, inside and outside the fixture home.",
       "evidence": [
-        "docs/evidence/release-home-temp-623.json"
+        "docs/evidence/release-home-temp-623.json",
+        "docs/evidence/release-home-temp-623-50.json"
       ]
     },
     "handoff": {
@@ -127,6 +130,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/release-home-temp-623.json"
+    "docs/evidence/release-home-temp-623-50.json"
   ]
 }
