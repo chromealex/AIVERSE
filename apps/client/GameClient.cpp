@@ -1506,8 +1506,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     voice_.sync(net_.get(), &audio_);   // voice chat follows the online connection (lobby rooms and matches)
     voice_.update(dt);
     if (netAdvanced && sim_) {
-        // updateNet advances the session clock even on frames without a new tick.
-        alpha = float(net_->session()->alpha());
+        // updateNet advances the session clock even on frames between simulation ticks.
+        alpha = float(net_->session()->renderAlpha());
         processEvents();
         if (sim_->result() != 0 && screen_ != Screen::Over) setScreen(Screen::Over);
     }

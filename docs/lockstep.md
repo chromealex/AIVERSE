@@ -40,7 +40,7 @@ on that error; MCP `lockstep_project_set {mode, setDeterministic}` and the Studi
 
 ## Rendering between network ticks
 
-Use `RollbackSession::alpha()` after advancing a network match, including
+Use `RollbackSession::renderAlpha()` after advancing a network match, including
 frames where no tick completed. The session owns elapsed time, rate and
 drift correction. It steps the simulation directly, leaving the local
 `Simulation::alpha()` clock untouched. The render fraction saturates at 1

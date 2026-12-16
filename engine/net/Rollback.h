@@ -14,7 +14,6 @@
 // Presentation note: after a rollback, sim.events() of re-simulated ticks are not replayed, and
 // predicted ticks may have produced events that "never happened"; sounds/VFX tolerate that.
 #pragma once
-#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -58,9 +57,8 @@ public:
 
     // Advance by real time. Returns ticks newly simulated (not counting re-simulation).
     int update(double seconds, uint64_t nowMs);
-    // Presentation only. stepWithInput bypasses Simulation's real-time accumulator.
-    // A stalled or backlogged session may have a whole tick (or more) in reserve.
-    double alpha() const { return std::clamp(acc_ * sim_.tickRate(), 0.0, 1.0); }
+    // Previous-to-current tick fraction for rendering, including frames where update() ran no ticks.
+    double renderAlpha() const;
 
     // Game speed (GameModule::speedScale): the session reports the rate its simulation is at through `send`
     // whenever it changes, and paces with the rate the server confirmed (clockRate()). Without a sender, or with
