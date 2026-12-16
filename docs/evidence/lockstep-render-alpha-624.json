@@ -1,0 +1,11 @@
+{
+  "sha": "cf28df0a740d44cb4b205f396edf310a1765e498",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -e\n\"$ROLLBACK_BUILD/aiverse_ecs_cow_rollback_session_test\"\nfor t in net_room_match_with_rollback_and_spectator net_matchmaking_lockstep_reconnect_skirmish net_markup_pause_stops_everyone_at_one_tick net_match_clock_follows_the_game_speed net_clock_rate_messages_are_optional;do\n  result=$(\"$ROLLBACK_BUILD/aiverse_net_tests\" \"$t\")\n  echo \"$result\" | grep -Fx \"[ OK ] $t\"\n  echo \"$result\" | grep -E '^[1-9][0-9]* checks, 0 failed$'\ndone\nclang++ -std=c++20 -I. -Ithird_party/box3d/include -Ithird_party/imgui -Ithird_party/stb -Ithird_party/lua/src -Ithird_party/rmlui/Include -fsyntax-only apps/client/GameClient.cpp\necho 'GameClient.cpp syntax passed'\npython3 tools/site/build.py check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/lockstep-render-alpha-624.log.txt",
+  "sha256": "48d1c48457b3eaa6552a3ee3709b96d406467e7bab8b31cba078a92e4cfcd8cf"
+}

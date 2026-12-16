@@ -175,7 +175,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux x64 clang Release deterministic: pass. NOT RUN: macOS (Mac quick gate through the coordinator), Windows, Android, iOS, web. Float build cannot be compiled engine-wide yet (numeric-mode stages); refusal tested through lockstepSupported(NumericMode::Float).",
+      "note": "Linux x64 clang Release deterministic: pass. NOT RUN: macOS (Mac quick gate through the coordinator), Windows, Android, iOS, web. Float build cannot be compiled engine-wide yet (numeric-mode stages); refusal tested through lockstepSupported(NumericMode::Float). For #624 only, Mac deterministic Debug focused cases and client syntax passed. No interactive device run.",
       "evidence": [
         "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json"
       ]
@@ -205,13 +205,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged.",
+      "note": "aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged. At cf28df0a74 the Mac presentation regression and five network cases passed, with 69 checks in the latter. See the #624 handoff for limits.",
       "evidence": [
         "docs/evidence/lockstep-module-net-2026-12-12.json",
         "docs/evidence/lockstep-module-mcp-2026-12-12.json",
         "docs/evidence/lockstep-module-studio-web-2026-12-12.json",
         "docs/evidence/lockstep-module-guards-2026-12-12.json",
-        "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json"
+        "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json",
+        "docs/evidence/lockstep-render-alpha-624.json"
       ]
     },
     "handoff": {
@@ -262,6 +263,7 @@
     "docs/evidence/lockstep-module-mcp-2026-12-12.json",
     "docs/evidence/lockstep-module-studio-web-2026-12-12.json",
     "docs/evidence/lockstep-module-guards-2026-12-12.json",
-    "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json"
+    "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json",
+    "docs/evidence/lockstep-render-alpha-624.json"
   ]
 }
