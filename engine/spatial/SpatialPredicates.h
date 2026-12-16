@@ -11,14 +11,23 @@ namespace aiverse::spatial {
 // presentation query margin. Both use the same support-point convention.
 enum class PlaneBoundary { Exact, Conservative };
 
-// Strict IEEE evaluation (no FMA contraction): the batch SIMD path in
-// SpatialSimd.h reproduces this expression lane by lane, bit for bit.
-template<PlaneBoundary Boundary,std::size_t N>
+namespace detail {
+// SpatialSimd.h reproduces the conservative query lane by lane. View's
+// exact comparison must retain the caller's floating-point contraction mode.
 AIVERSE_SIMD_NO_CONTRACT
+inline bool conservativePlaneRejectsAabb(const std::array<float,4>& plane,
+                                         float qx,float qy,float qz) noexcept {
+    AIVERSE_SIMD_STRICT_FP
+    const float x=plane[0]*qx,y=plane[1]*qy,z=plane[2]*qz;
+    const float margin=(std::abs(x)+std::abs(y)+std::abs(z)+std::abs(plane[3]))*2e-6f+1e-6f;
+    return ((x+y)+z)+plane[3]<-margin;
+}
+} // namespace detail
+
+template<PlaneBoundary Boundary,std::size_t N>
 inline bool planeRejectsAabb(const std::array<float,4>& plane,
                             const std::array<float,N>& lo,
                             const std::array<float,N>& hi) noexcept {
-    AIVERSE_SIMD_STRICT_FP
     static_assert(N>=3);
     const float qx=plane[0]>=0?hi[0]:lo[0];
     const float qy=plane[1]>=0?hi[1]:lo[1];
@@ -28,9 +37,7 @@ inline bool planeRejectsAabb(const std::array<float,4>& plane,
         // and IEEE comparisons on nonfinite input. No new bounds validation.
         return plane[0]*qx+plane[1]*qy+plane[2]*qz+plane[3]<0.f;
     }else{
-        const float x=plane[0]*qx,y=plane[1]*qy,z=plane[2]*qz;
-        const float margin=(std::abs(x)+std::abs(y)+std::abs(z)+std::abs(plane[3]))*2e-6f+1e-6f;
-        return ((x+y)+z)+plane[3]<-margin;
+        return detail::conservativePlaneRejectsAabb(plane,qx,qy,qz);
     }
 }
 

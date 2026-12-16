@@ -15,6 +15,11 @@ Issue #341. Stage 11. The goal is to migrate first-party spatial-query implement
 | `engine/spatial/GpuQueryTypes.h` | Conservative presentation AABB/frustum oracle | Shared conservative CPU predicate; shader code unchanged. Isolated formula parity passes. |
 | `engine/view/game/GameTerrainRender.cpp`, `GamePlanetRender.cpp`, `GameView.cpp` | Existing View visibility callers | Consume shared predicates via the existing Frustum interface; scene-level parity unverified. |
 
+The View side planes use the original multiply and add expression with the caller's floating-point settings.
+Only the conservative query used by the batch SIMD path suppresses contraction. Forcing separate operations
+on the exact path changed which side of a plane an edge fell on in optimized ARM64 builds.
+The regression in `tests/view/frustum.cpp` compares the original and shared predicates without a tolerance.
+
 ## Stage 12 — ordered GameCore buckets
 
 GameCore SpatialHash delegates reset, insertion and query traversal to `engine/spatial/DenseBuckets.h`. Inherited fields retain the explicit archive contract (`cell,w,h,buckets,used`); no new state is serialized. Planar negative-coordinate truncation after Fixed flooring, clipped radius window, row-major order, insertion order, repeated IDs and sparse threshold are preserved for valid legacy inputs. Extreme integer arithmetic is widened/saturated; invalid grid dimensions are rejected instead of undefined behavior. Spherical bucket topology remains owned by Surface; shared backend visits the returned ordered bucket IDs. MechCrowd uses common cell/window and rectangle traversal helpers; its flat-array fine grid, contact math and ECS order are unchanged. Existing movement returns through the spherical path before MechCrowd. Isolated ordered parity passed; native adapter, save/load, movement/replay and performance checks remain pending.
