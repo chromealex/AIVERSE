@@ -152,11 +152,12 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "The 4.1.0 devlog includes the four-pose screenshot. Site data validation passed. A standalone web demo link is still missing.",
+      "status": "pass",
+      "note": "Site run 49799735763 passed on cec3f65ba5. The published English and Russian feeds reference the committed four-pose screenshot. The PNG matches byte for byte. The owner excluded a standalone demo from this review. No demo publication is claimed.",
       "evidence": [
         "docs/agent-handoffs/walk-regression-poses-initial.md",
-        "docs/devlog/entries/2026-12-12-build-web-walk-regression.json"
+        "docs/devlog/entries/2026-12-12-build-web-walk-regression.json",
+        "docs/evidence/published-walk-sky-619.json"
       ]
     }
   },
@@ -171,6 +172,7 @@
   "test_reports": [
     "docs/evidence/walk-poses-sky-sync.json",
     "docs/evidence/walk-hosts-sky-sync.json",
-    "docs/evidence/web-walk-sky-sync.json"
+    "docs/evidence/web-walk-sky-sync.json",
+    "docs/evidence/published-walk-sky-619.json"
   ]
 }

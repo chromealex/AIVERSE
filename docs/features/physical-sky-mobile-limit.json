@@ -94,12 +94,13 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Ten Adreno 610 GLES3 HDR readbacks matched the Low reference on Android. Six CPU device probes passed. No physical Vulkan, WebGPU or desktop reruns.",
+      "status": "pass",
+      "note": "On Android Adreno 610, ten GLES3 HDR readbacks matched Low. The same source passed physical_sky and lighting_lighting_luma_mobile_fallback on Mac in a full quick run. Six CPU device probes cover the policy branches. No physical Vulkan or WebGPU result is claimed.",
       "evidence": [
         "docs/handoffs/prisma-stage-mobile-sky-616.md",
         "docs/evidence/sky-internal-policy-616.json",
-        "docs/agent-handoffs/physical-sky-mobile-limit-initial.md"
+        "docs/agent-handoffs/physical-sky-mobile-limit-initial.md",
+        "docs/evidence/published-walk-sky-619.json"
       ]
     },
     "dependencies": {
@@ -149,13 +150,14 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Bilingual devlog and device capture staged. Standalone web demo and site publication pending.",
+      "status": "pass",
+      "note": "Site run 49799735763 passed on cec3f65ba5. The published English and Russian feeds reference the committed Android GLES3 capture. The PNG matches byte for byte. The owner excluded a standalone demo from this review. No demo publication is claimed.",
       "evidence": [
         "docs/handoffs/prisma-stage-mobile-sky-616.md",
         "docs/agent-handoffs/physical-sky-mobile-limit-initial.md",
         "docs/devlog/media/2026-12-16-lighting-mobile-sky/01.png",
-        "docs/devlog/entries/2026-12-16-lighting-mobile-sky.json"
+        "docs/devlog/entries/2026-12-16-lighting-mobile-sky.json",
+        "docs/evidence/published-walk-sky-619.json"
       ]
     }
   },
@@ -168,6 +170,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/sky-internal-policy-616.json"
+    "docs/evidence/sky-internal-policy-616.json",
+    "docs/evidence/published-walk-sky-619.json"
   ]
 }
