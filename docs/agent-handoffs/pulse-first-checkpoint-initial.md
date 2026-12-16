@@ -44,3 +44,17 @@ tests/pulse/client.cpp and tests/pulse/recorder.cpp in Release, and
 with zero inversions. Site data check passed (293 entries).
 Pending Linux Clang CI, broader native coverage, linked PULSE CTests and
 merged-tree Mac quick. Review this change independently of #565.
+
+### Main sync, 2026-12-16
+
+Commit 83828b6ae56d1a9a01b780ae9e4238ce80f91017 brings main cec3f65ba5 into
+39652de4781b3f79080ad5b765e470ec949a43f1. Verified that docs/agents/feature-policy.json
+and docs/devlog/systems.json preserve the PR records and add the PhysicalSky
+entry unchanged. Regenerated docs/devlog/live with python3 tools/site/build.py
+feed. The site check passed 294 entries with no errors. The partial compliance
+audit against origin/main passed. No runtime edits were made to resolve conflicts.
+
+The Mac quick gate on 39652de478 passed 981 tests with 7 skips and no failures in 2950.95 seconds. All six portable PULSE jobs passed. The Windows suite failed four unrelated cases tracked in #622. The new main includes a renderer change and needs a fresh gate.
+
+Before integration, verify strict readiness, CI and the Mac quick gate against
+the current merged tree.
