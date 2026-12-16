@@ -44,3 +44,20 @@ The earlier loader probe applies to a2ef8e8f12. The larger Linux x64 GCC job fai
 
 Before integration, verify strict readiness, CI and the Mac quick gate against
 the current merged tree.
+
+### Mac verification, 2026-12-16
+
+Commit 1903848af5d6cbf62d8d125844b23319e3467dd4 updates
+`docs/features/native-module-abi-bump.json`.
+The clean probe in `docs/evidence/native-abi-mac-621.json` tested
+dd51670823ab93dc9caa8cb2b7245f7faa18949b. AppleClang built two local
+dynamic libraries from one module source. With the NativeAbi.h header from
+cec3f65ba5, the loader returned the expected ABI version mismatch (165.613 ms).
+With the current header, the same loader created a live instance and verified
+its id and version (195.509 ms). Times include staging and loading each file.
+No performance comparison is inferred from individual wall times.
+
+Partial audit against cec3f65ba5 passed. Strict audit retains the same
+208 pending roadmap entries and two duplicate mappings as main. Resolve
+these in #619 and verify current CI and the merged-tree Mac quick run
+before squash.
