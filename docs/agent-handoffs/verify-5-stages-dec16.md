@@ -401,3 +401,17 @@ timeouts make this a failed run. All four Windows regressions passed
 on Mac. The two independent Metal checks passed before the suite.
 See docs/evidence/combined-5-win-tests.json. Rerun the affected tests
 in isolation and repeat the suite without changing any limits.
+
+On c0d61219b6cc8b1a40ed6f757ac3258b6a8bce67, isolated editor_shell_command
+passed in 3.83, 2.16 and 2.24 s. The unchanged shadow test passed in
+104.22 s. See docs/evidence/combined-5-win-isolated.json. These results
+do not replace the full run.
+
+## Studio file inspection
+
+The native view reproduced a missed last pose on the generated rotated
+MOV. At duration 0.13333 s and 15.00004 fps the range stopped at
+0.06666649 s on the first pose. Bring in the sampled ruler from the
+MIMIC source branch and check against decoded frames after scrubbing,
+switching files and reopening the recorded captures. Also check the
+garden thumbnail and SplatScene fields on an isolated demo copy.
