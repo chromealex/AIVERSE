@@ -1,0 +1,63 @@
+PASS RollbackSession deep-vs-incremental COW parity including late confirmations
+  snapshot maps/valley.json: 1.820 ms, 543 entities
+  snapshot maps/duel.json: 0.129 ms, 94 entities
+[ OK ] snapshot_restore_resimulates_identically
+[ OK ] command_sink_intercepts_submit
+[ OK ] transport_loopback_latency_preserves_order
+  udp 127.0.0.1:51949: 300/300 echoed in 2559 ms, rtt 6 ms
+  udp [::1]:51949: 50/50 echoed in 9 ms, rtt 3 ms
+[ OK ] transport_udp_survives_packet_loss
+  ws 127.0.0.1:52478: 200/200 echoed in 41 ms, rtt 11 ms
+[ OK ] transport_websocket_echo
+    [Bob] error: net.error.data_mismatch
+    [Alice] error: net.error.not_ready
+    Alice  slot 1: result 2 at tick 1741, rollbacks 51 (max 2, resim 58), predicted 1504, stalls 0
+    Bob    slot 2: result 2 at tick 1741, rollbacks 28 (max 2, resim 34), predicted 1675, stalls 0
+    Watcher slot 0: result 0 at tick 0, rollbacks 0 (max 0, resim 0), predicted 0, stalls 0
+    replay 20261216-180452-room1.rpl: 1741 ticks, 113 commands, 87/87 checkpoints ok
+    Alice client recording: 1740 ticks, 113 commands, 87 checkpoints, 11 keyframes (every 160)
+    Bob client recording: 1740 ticks, 113 commands, 87 checkpoints, 11 keyframes (every 160)
+[ OK ] net_room_match_with_rollback_and_spectator
+    Ann    slot 2: result 1 at tick 8091, rollbacks 0 (max 0, resim 0), predicted 0, stalls 24281
+    Ben    slot 1: result 1 at tick 8091, rollbacks 0 (max 0, resim 0), predicted 0, stalls 17476
+    replay 20261216-180834-room1.rpl: 8091 ticks, 258 commands, 404/404 checkpoints ok
+[ OK ] net_matchmaking_lockstep_reconnect_skirmish
+    Solo   slot 1: result 2 at tick 1581, rollbacks 0 (max 0, resim 0), predicted 0, stalls 0
+[ OK ] net_matchmaking_fills_with_bots
+[ OK ] net_desync_is_detected
+    real sockets: udp at tick 156 (confirmed 158, rtt 6), ws at tick 156 (confirmed 158, rtt 13)
+[ OK ] net_real_sockets_udp_and_websocket
+    replay 20261216-180941-room1.rpl: 301 ticks, 12 commands, 15/15 checkpoints ok
+[ OK ] net_leaving_is_a_surrender_in_the_simulation
+    replay 20261216-180944-room1.rpl: 298 ticks, 21 commands, 14/14 checkpoints ok
+[ OK ] net_server_decides_when_nobody_reports
+[ OK ] net_crashing_out_still_costs_rating
+[ OK ] net_server_verdict_matches_offline_on_a_tile_map
+    Subway slot 1: result 1 at tick 2941, rollbacks 1 (max 7, resim 7), predicted 8, stalls 201
+    Home   slot 2: result 1 at tick 2941, rollbacks 0 (max 0, resim 0), predicted 0, stalls 0
+    replay 20261216-181032-room1.rpl: 2941 ticks, 175 commands, 147/147 checkpoints ok
+[ OK ] net_network_drop_resumes_with_a_delta
+    paused at tick 78 (A was at 64 when it asked)
+    replay 20261216-181056-room1.rpl: 2421 ticks, 141 commands, 121/121 checkpoints ok
+[ OK ] net_markup_pause_stops_everyone_at_one_tick
+    replay 20261216-181117-room1.rpl: 1601 ticks, 104 commands, 80/80 checkpoints ok
+[ OK ] net_markup_live_edit_reaches_everyone_at_the_stop_tick
+[ OK ] net_texts_are_localization_keys
+    replay 20261216-181133-room1.rpl: 1200 ticks, 80 commands, 60/60 checkpoints ok
+[ OK ] net_match_clock_follows_the_game_speed
+[ OK ] net_clock_rate_messages_are_optional
+[ OK ] desync_sections_keep_the_checksum_and_name_the_diverged_entity
+[ OK ] time_travel_seeks_any_tick_and_shows_component_values
+[ OK ] time_travel_finds_the_first_divergent_tick_and_component
+[ OK ] time_travel_restore_check_reproduces_the_straight_run
+[ OK ] lockstep_refuses_the_float_numeric_mode
+[ OK ] lockstep_project_setting_requires_explicit_deterministic_mode
+[ OK ] replay_v2_records_numeric_mode_and_build
+[ OK ] lan_discovery_matches_game_and_expires_closed_relays
+
+1016 checks, 0 failed
+[ OK ] net_room_match_with_rollback_and_spectator
+[ OK ] lockstep_refuses_the_float_numeric_mode
+1016 checks, 0 failed
+GameClient.cpp syntax passed
+298 entries, 0 errors

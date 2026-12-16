@@ -1,0 +1,11 @@
+{
+  "sha": "ed9f4e53b077c71eb75d4ac84d9a784876862144",
+  "argv": [
+    "bash",
+    "-ec",
+    "python3 tests/lockstep_mcp.py \"$ROLLBACK_BUILD/aiversemcp\" . \"$ROLLBACK_BUILD/aiverse_headless\"\nset -o pipefail\npython3 tools/mcp/audit_registry.py \"$ROLLBACK_BUILD/aiversemcp\" --engine . --feature-manifest docs/features/lockstep-module.json | grep -E \"lockstep|tools/list\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/lockstep-mcp-627.log.txt",
+  "sha256": "d76ee86f10a65fe098788fb168740cca4e63af9a3bd68ae1a6a7878894f0993a"
+}

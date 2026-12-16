@@ -1,0 +1,700 @@
+
+> @aiverse/studio-web@0.1.0 typecheck
+> tsc --noEmit
+
+
+> @aiverse/studio-web@0.1.0 test:web
+> npm run test:dock && npm run test:shell && npm run test:fields && npm run test:lighting && npm run test:materials && npm run test:graphs && npm run test:mock && npm run test:scene && npm run test:facial && npm run test:assets && npm run test:bridge && npm run test:human && npm run test:history
+
+
+> @aiverse/studio-web@0.1.0 test:dock
+> node --experimental-strip-types --test tests/dock-layout.mjs tests/nested-dock.mjs tests/layoutPresets.test.mjs tests/workspaceTabs.test.mjs tests/pluginWindows.test.mjs tests/contributions.test.mjs tests/pluginCatalog.test.mjs tests/pluginRuntime.test.mjs tests/pluginSandbox.test.mjs tests/pluginOps.test.mjs tests/motionDirector.test.mjs tests/videoMocap.test.mjs tests/pulse.test.mjs tests/difficulty.test.mjs
+
+✔ plugins add items to menus and submenus in the requested place (1.049ms)
+✔ plugins rename, disable and hide built-in items but cannot enable them (0.154ms)
+✔ slots keep order, and disposing an owner removes all of its contributions (0.230708ms)
+✔ invalid owners, ids and duplicates are rejected (0.29575ms)
+✔ parts: wraps compose inner-first by order, the last replace wins, hide wins over all (0.227209ms)
+✔ parts: unknown or protected parts, bad overrides and duplicates are refused (0.152958ms)
+✔ every catalogued slot and part is placed in a built-in window (19.662958ms)
+✔ part changes and owner labels name the plugin behind a replaced or wrapped window (8.716666ms)
+✔ Reverse drag fills skipped levels and clamps to the chart without mutating the draft (0.78625ms)
+✔ Range edits keep endpoints ordered and midpoint conversion keeps measured presets (0.12675ms)
+✔ Importing a calibration preserves side counts, curve and step bounds (0.09625ms)
+✔ Templates resample 1..1024 levels, preserving steps, endpoints and policy (0.852ms)
+✔ Common seeds, paired losses and ordered cohorts (0.294583ms)
+✔ Hero level stays with its own cohort and is removed when its samples are replaced (0.070709ms)
+✔ Search validates grids and never mixes new parameter choices with old measurements (0.160791ms)
+✔ Comparison drops a whole seed if either build times out (0.085ms)
+✔ defaults contain each panel once (0.869125ms)
+✔ moving tab across zones preserves identity and updates active selection (0.194209ms)
+✔ reordering tabs within same area preserves other tabs (0.063167ms)
+✔ close/open and activation support empty groups (0.130167ms)
+✔ invalid input ignores duplicate/unknown panel IDs and clamps dimensions (0.065833ms)
+✔ legacy v1 sidebar and tab selection migrates without game data (0.05925ms)
+✔ unknown/missing layout returns safe defaults (0.164542ms)
+✔ source layout is not mutated when dragging tabs (0.105917ms)
+✔ Scene factory preset puts Assets in a full-height left column (1.296125ms)
+✔ saved presets stay in this browser and can be deleted (0.282167ms)
+✔ reset puts every workspace back on its factory dock and keeps named presets (1.795667ms)
+✔ a layout file round-trips and rejects anything else (0.550541ms)
+✔ empty sequence has no lanes; root path adds a timed lane (0.789167ms)
+✔ effector keys stay sorted, frame-snapped and reuse a key on the same frame (0.209042ms)
+✔ moveItem keeps order and returns the new index; removeItem drops empty tracks (0.207375ms)
+✔ prompts keep their length when moved; key poses and prompts show as lanes and key times (0.197084ms)
+✔ path polyline passes through the control points and the top-down view fits the box (0.254ms)
+✔ Motion Director panel is registered but hidden until the host reports its operations (0.070917ms)
+✔ provider parameters: JSON object only, empty clears; single params set and drop (1.14975ms)
+✔ overlay gizmos: plane views invert, handles pick and move only the view axes (1.049125ms)
+✔ default tree has 4 nested stacks and exactly one copy of each default panel (2.398166ms)
+✔ maximized stack stays expanded when switching sibling tabs and releases on layout changes (0.502542ms)
+✔ on-demand tools reopen in their registered home exactly once (1.360584ms)
+✔ move reorders within a tab stack (0.063708ms)
+✔ dragging panels across stacks retains identity (0.070583ms)
+✔ closing and reopening recreates a panel only once (0.3505ms)
+✔ nested split adds a stack to left edge and preserves panels (0.564791ms)
+✔ window edge dock lifts a bottom tab into a full-height column (0.351666ms)
+✔ window edge dock refuses the only remaining tab (0.178666ms)
+✔ sole tab can still dock onto another stack (0.325416ms)
+✔ cannot split away sole tab from its own stack (0.206916ms)
+✔ split every direction and preserve first stack (0.762584ms)
+✔ resize ratio clamps and ignores nonfinite (0.144ms)
+✔ activate tab does not create a ghost panel (0.051834ms)
+✔ normalization guards malformed nodes, dup tabs and invalid ratios (0.091542ms)
+✔ migration from v2 preserves tabs and active (0.166375ms)
+✔ AI panel registry metadata matches every registered panel (0.112291ms)
+✔ moving a last tab prunes the source split and expands its neighbor (0.05275ms)
+✔ closing last right panels removes their obsolete split (0.446459ms)
+✔ reopening Inspector restores pruned right-hand dock (0.476667ms)
+✔ reopening Assets restores pruned bottom dock (0.110625ms)
+✔ when all tabs closed a single empty center stack allows reopening (0.50425ms)
+✔ old saved empty leaves are compacted upon restoration (0.026458ms)
+✔ Add Tab drops a closed panel into the stack that was clicked (0.046792ms)
+✔ saved layouts with the old built-in Human Creator windows open the plugin windows (0.046083ms)
+✔ character studio opens Creator with embedded preview in the central stack (0.110666ms)
+✔ top tab strip wins over the window edge and inserts on either side of a tab (0.23125ms)
+✔ dropping on self, its existing seam, or its own body never reorders tabs (0.09125ms)
+✔ narrow edge bands split the intended panel and corners choose the closest edge (0.077792ms)
+✔ only explicit window grips request outer splits; collapsed shelf accepts a new tab (0.129208ms)
+✔ preview accounts for the closed shelf and a disappearing source stack (0.065875ms)
+✔ exceeding saved layout depth cannot replace a custom workspace with defaults (0.126458ms)
+✔ search matches every word in title, id, summary and description, title matches first (1.031208ms)
+✔ filters and their counts (0.642291ms)
+✔ requirements and dependents (0.139125ms)
+✔ text, size, logo and progress formatting (0.144708ms)
+✔ description paragraphs and lists (0.143667ms)
+✔ removal and disabling are blocked by installed and enabled dependents; search finds the author (0.129292ms)
+✔ only declared, unclaimed names register; dispose frees the name (1.4595ms)
+✔ a slow or failing handler becomes an error (22.649542ms)
+✔ a page answers a native call only for its own running plugin, after winning the claim (0.815042ms)
+✔ activate, contributions, styles and disposal on disable (1.447375ms)
+✔ an update reloads the plugin; reload restarts it on request (0.177625ms)
+✔ a failing or hanging activate is reported and leaves nothing behind (0.2475ms)
+✔ not ready plugins stay off with the native reason; safe mode turns everything off (0.162583ms)
+✔ a start that never finished in an earlier page skips that version until tried again (1.014791ms)
+✔ a changed revision with the same version restarts the plugin (Dev mode reload) (0.382333ms)
+✔ permissions: methods by permission, ops by name or prefix, everything else refused (1.950083ms)
+✔ rpc: allowed invoke reaches the bridge, refused one never does (1.4525ms)
+✔ rpc: menus run back in the frame, only plain fields pass, handles dispose (0.491333ms)
+✔ rpc: a window frame may read and call but not add menus; storage is per plugin (0.200375ms)
+✔ rpc: slots only where frames are allowed, height bounded; parts hide; slot frames add nothing (0.430791ms)
+✔ slot props cross into frames as plain JSON only (7.0585ms)
+✔ rpc: JS operations register from activate and run in the frame (0.499667ms)
+✔ plugin window ids are strict (1.004916ms)
+✔ installed plugin windows register titles and open in the center dock (2.359375ms)
+✔ locale protocol messages and catalog texts (0.269ms)
+✔ PULSE keeps Y and yaw groups distinct, maps a peak to the matching full group (0.834375ms)
+✔ PULSE checks the capture digest, operation and exact frame before linking to a result (0.41875ms)
+✔ PULSE timeline and resource drill-downs use valid measured frame IDs, including zero (0.24725ms)
+✔ PULSE survey accepts independent reports, links only matching lane recordings (0.228708ms)
+✔ PULSE experiments retain both ABBA pairs, null GPU coverage and control deltas (0.257625ms)
+✔ PULSE displays a native scene only for this exact capture, project and saved map revision (0.288ms)
+✔ PULSE maps world XZ without compressing gaps, clips the last cell and never clamps off-map samples (0.7185ms)
+✔ PULSE host scope filters preserve diagnostics outside the top list and never double count a label (0.275833ms)
+✔ PULSE reproduction accepts the verified ABBA result and rejects inconsistent order, builds and replay (0.264334ms)
+✔ planted-flag strings become timeline ranges in seconds (1.319084ms)
+✔ lanes: feet from the engine, frames without a person and with few joints (0.414084ms)
+✔ image captures map back onto the picture (Y up -> rows down); world fits the frames (1.625041ms)
+✔ skeleton bones, frame lookup, confidence bands, names (0.423333ms)
+✔ webcam recordings become raw-set image documents for mocap_import (0.325959ms)
+✔ video mocap panel is hidden until the host reports its operations (0.136875ms)
+✔ world view follows a subject that crosses several metres (0.169625ms)
+✔ every tab stays in the bar when the row is wide enough (0.864167ms)
+✔ a narrow row keeps a prefix and leaves the rest for the menu (0.126667ms)
+✔ the active tab stays visible when it would otherwise be clipped (0.0505ms)
+✔ nothing is shown when there is no room at all (0.035291ms)
+ℹ tests 113
+ℹ suites 0
+ℹ pass 113
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 927.652083
+
+> @aiverse/studio-web@0.1.0 test:shell
+> node --experimental-strip-types --test tests/workspaces.test.mjs tests/inspectorActions.test.mjs tests/hierarchyFilter.test.mjs tests/rulesSchema.test.mjs tests/planetForestSchema.test.mjs tests/floating.test.mjs tests/buildLogic.test.mjs tests/buildProtection.test.mjs tests/buildSize.test.mjs tests/buildWebGraphics.test.mjs tests/buildMarkup.test.mjs tests/cloudBuild.test.mjs tests/consoleLogic.test.mjs tests/toolSchema.test.mjs tests/focusLoss.test.mjs tests/uiAutomation.test.mjs tests/collabLogic.test.mjs tests/collabMapView.test.mjs tests/collabWebInterop.test.mjs
+
+✔ native build progress follows the most recent valid generator output (0.763ms)
+✔ bytes (0.067375ms)
+✔ steps, errors and missing toolchains from the aiversebuild log (0.356542ms)
+✔ run label (0.053334ms)
+✔ buildTitle names the run and its result (0.064834ms)
+✔ buildStatusShown: running and failures stay, success fades, estimates never show (0.053792ms)
+✔ lastLogLines keeps the last non-empty lines (0.050833ms)
+✔ buildRunChange: start, end, and a short run that finished between two polls (0.068042ms)
+✔ MARKUP in Release names its risks: live edits, the bridge, no protection (0.866041ms)
+✔ MARKUP in Release and protection exclude each other (0.977125ms)
+✔ protection defaults match the build tool: off, strip on, offline key, offline start allowed (1.44175ms)
+✔ mode selector maps to game.json fields and back, keeping the other settings (0.240459ms)
+✔ key server rule mirrors validKeyServerUrl (0.319542ms)
+✔ notes warn about Debug, the Web key server CORS and a missing server (0.178083ms)
+✔ only changed fields are sent (0.125042ms)
+✔ size defaults match aiversebuild: optimised, automatic modules, arm64 only (2.820584ms)
+✔ only changed fields go to studio.buildSize; a custom module list is never rewritten (0.416208ms)
+✔ web graphics mode defaults to auto; unknown values are auto (0.370333ms)
+✔ badge says what players get from the next web build (0.336ms)
+✔ setup walks gh -> sign-in -> repository -> workflow -> push -> unpushed -> ready (0.427875ms)
+✔ start needs a ready repository, a platform and Release for protection (0.108916ms)
+✔ signing notes skip linux/web and explain unsigned output (0.575375ms)
+✔ minutes note: free on public, multipliers on private (0.195833ms)
+✔ helpers (0.141875ms)
+✔ invite validation accepts the host format and rejects damaged invites (2.327042ms)
+✔ the displayed invite hides the key (0.220834ms)
+✔ colours, initials and link labels (0.431542ms)
+✔ peers exclude self and offline; activity prefers agent status (0.229292ms)
+✔ selection index groups participants per object for Hierarchy dots (0.218667ms)
+✔ changes are newest first with authors, agents named on behalf of their person (0.205542ms)
+✔ leases and file summary (0.188583ms)
+✔ crash recovery prompt and history rows (0.229834ms)
+✔ relay address check (0.28025ms)
+✔ Hierarchy rows and Inspector fields come from the shared map (2.173125ms)
+✔ Inspector edits become id-addressed operations (1.852917ms)
+✔ reorder and delete (0.662542ms)
+✔ document ops: paths, encode/decode, inverse, diff (1.017584ms)
+✔ presence keeps only known keys; names are cut on code points (0.363333ms)
+✔ client: own change is rebased under a remote one (1.642084ms)
+✔ typed addresses for the browser (0.314833ms)
+✔ frames: lines split over 1 MiB and reassemble; a wrong key is refused (213.195792ms)
+✔ addresses: direct, relay and TLS relay for HTTPS pages (0.376ms)
+﹣ crypto matches native Monocypher (0.028959ms) # AIVERSE_COLLAB_WEB_HOST not set
+﹣ browser participant joins a native session (direct) (0.020667ms) # AIVERSE_COLLAB_WEB_HOST not set
+﹣ browser participant joins a native session (relay) (0.027542ms) # AIVERSE_COLLAB_WEB_HOST not set
+﹣ a wrong invite key never joins (0.017667ms) # AIVERSE_COLLAB_WEB_HOST not set
+﹣ browser Studio (mock routing) joins and edits the shared map (0.023708ms) # AIVERSE_COLLAB_WEB_HOST not set
+✔ filters by level, source and text (1.477583ms)
+✔ entity ids and project files become links (0.588667ms)
+✔ classifies native builder diagnostics in both output languages (1.112083ms)
+✔ Lua diagnostics link to the source line and retain adjacent punctuation (0.207917ms)
+✔ window query carries a key and known panels (0.759209ms)
+✔ floating list round-trips; junk, empty windows and duplicate panels are dropped (0.349875ms)
+✔ panels belong to exactly one floating window (0.272833ms)
+✔ a floating dock keeps its arrangement but holds exactly the given panels (1.121625ms)
+✔ UIA Invoke order (blur, focus, click) keeps the menu item actionable (#240) (1.83575ms)
+✔ click arriving after the grace period still runs when focus came back (0.305625ms)
+✔ a real focus loss still closes the menu (0.256542ms)
+✔ repeated blurs keep one pending close; dispose removes listeners and the timer (0.123209ms)
+✔ focusLossTimer: closes when focus is back on the page but not in the popover (2.614583ms)
+✔ filters by text, type, owner and flags (0.918458ms)
+✔ shift ranges keep the clicked row last (0.119541ms)
+✔ owner and type groups retain membership and display order after collapse and filtering (0.575125ms)
+✔ project grouping uses native paths for filtered stable ids (0.137333ms)
+✔ one object can belong to multiple component groups under the same parent (0.142792ms)
+✔ nesting uses document identity and promotes filtered orphans (0.166125ms)
+✔ authored map ID and player filters work together independently of the displayed entity name (0.107625ms)
+✔ reset keeps position, zeroes rotation, ones scale (0.889ms)
+✔ paste only writes editable keys that differ on the same component type (0.213375ms)
+✔ missing material option detection (0.067833ms)
+✔ multi-selection keeps common components and marks differing values (0.197791ms)
+✔ forest draft changes preserve unknown fields and original records (1.249917ms)
+✔ ARBOR and manual dimensions remain mutually exclusive (0.351334ms)
+✔ own vs inherited values and weapon paths (0.670667ms)
+✔ inputs: blank inherits, numbers validated (0.339417ms)
+✔ selection flag defaults on and preserves inherited false (0.133166ms)
+✔ projectile impact height is editable on a new type, including zero (0.074875ms)
+✔ upgrade appearance uses inherited structure settings and writes the local type (0.094375ms)
+✔ body fields expose loaded defaults only for types with movement (0.147375ms)
+✔ schema fields: required first, kinds from the JSON schema (1.576625ms)
+✔ params: empty optional fields are left out, values typed and checked (0.255875ms)
+✔ labels (0.119584ms)
+✔ state ops: read-only and runnable without parameters (0.106458ms)
+✔ every tool panel is a registered dock panel (0.126125ms)
+✔ choice fields start on their first option (0.124834ms)
+✔ agent transcript line kinds (0.186708ms)
+✔ json diff: paths, kinds, float tolerance, limit (0.253125ms)
+✔ frame summary and byte formatting (0.103333ms)
+✔ editing a socket offset or one basis component preserves the rest of a custom affine matrix (0.10625ms)
+✔ attachment transforms: TRS round trip, custom matrices flagged (0.228708ms)
+✔ animation timeline: duration, keys, skeleton fit (0.228334ms)
+✔ project splash stages (0.212375ms)
+✔ splash sky pick is stable and in range (0.099ms)
+✔ Lua window names round-trip through the panel registry (0.170416ms)
+✔ editor_ui payloads are validated before any DOM work (0.781542ms)
+✔ names match the way a person reads them (0.172583ms)
+✔ an option is chosen by value first, then by visible text (0.08725ms)
+✔ every workspace has Inspector and a center view; panels appear once (2.708542ms)
+✔ every legacy window belongs to exactly one workspace (0.294958ms)
+✔ layouts are stored per workspace; scene inherits the old layout (1.280208ms)
+✔ fuzzy search ranks prefix and word starts first (1.547292ms)
+✔ Ctrl+K, Enter on an empty query never runs a destructive command (#236) (11.083625ms)
+✔ the Windows filter lists every panel while general search stays compact (0.385667ms)
+✔ an exact window name wins over a recently used partial match (0.072833ms)
+✔ Window groups contain every registered panel exactly once and use English Wind title (0.419ms)
+ℹ tests 105
+ℹ suites 0
+ℹ pass 100
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 5
+ℹ todo 0
+ℹ duration_ms 417.052791
+
+> @aiverse/studio-web@0.1.0 test:fields
+> node --experimental-strip-types --test tests/propertyLogic.test.mjs tests/destructionPreview.test.mjs
+
+✔ chunk shot keeps the id and clamps the amount (0.995875ms)
+✔ area shot clamps the radius to the SHATTER range (0.145667ms)
+✔ runtime fracture is sent only when enabled, within limits (0.210375ms)
+✔ summary counts chunk states (0.165791ms)
+✔ empty numeric draft is never zero (1.7325ms)
+✔ invalid numeric value is rejected (0.124792ms)
+✔ bounds are enforced, without implicit rounding (0.057333ms)
+✔ integer semantics preserve safe values (0.045125ms)
+✔ readonly fields do not generate writes (0.057542ms)
+✔ boolean control accepts only bool fields (0.037125ms)
+✔ numeric and textual options match values and types (0.069042ms)
+✔ same-value check avoids redundant undo snapshots (0.223583ms)
+✔ drag-to-scrub moves by step per pixel, fine, snap and clamps (0.144958ms)
+✔ vectors group by descriptors across components without requiring position (0.3795ms)
+✔ generic fields keep units, mixed values, key identity and edit locks (0.123167ms)
+✔ explicit vectors allow arbitrary labels, ambiguous fields and numeric menus stay separate (0.124959ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 108.616583
+
+> @aiverse/studio-web@0.1.0 test:lighting
+> node --experimental-strip-types --test tests/lightingSchema.test.mjs
+
+✔ lighting schema exposes exactly the native allowlisted keys (0.893458ms)
+✔ lighting defaults are safe, bounded numeric properties (0.13125ms)
+✔ VSM authoring modes and budget are bounded (0.189ms)
+✔ project lighting values override defaults without mutating source (0.187417ms)
+✔ light properties match the native API key allowlist (0.185ms)
+✔ enum options reject unsupported modes (0.085667ms)
+✔ numeric fields reject invalid values (0.068834ms)
+✔ legacy angle selects spot fields and pattern frequency follows the renderer (0.1495ms)
+✔ point and legacy spot light defaults match the renderer, including boolean halos (0.5015ms)
+✔ hybrid AO edits carry only changed fields, or an explicit reset (1.078333ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 130.457666
+
+> @aiverse/studio-web@0.1.0 test:materials
+> node --experimental-strip-types --test tests/materialSchema.test.mjs
+
+✔ PBR field metadata exactly matches native allowlist (2.558166ms)
+✔ draft values override material without mutating source (0.164458ms)
+✔ invalid library entries are excluded (9.481958ms)
+✔ color swatch clamps invalid channels (0.153167ms)
+✔ patch output strips unsupported fields (0.097167ms)
+✔ creation preset registry stays within native whitelist (0.034ms)
+✔ receiver shadow diffusion defaults to zero and survives authoring patches (0.131875ms)
+✔ subsurface controls default off and retain linear RGB (0.218042ms)
+✔ texture reference slots share typed asset picker and have string defaults (0.176209ms)
+✔ thin transmission remains independent of the SSS draft (0.474375ms)
+✔ additive material modes can be selected and retained in a draft (0.58575ms)
+✔ universal subsurface block: preset list and nested field reads (0.249375ms)
+✔ MACRO is off by default and has grouped conditional fields (1.145708ms)
+✔ MACRO preserves exact uint64 seed and nearest inherited block (0.572ms)
+✔ MACRO mode changes remove only incompatible pending height reference (0.381042ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 129.728292
+
+> @aiverse/studio-web@0.1.0 test:graphs
+> node --experimental-strip-types --test tests/modelInspector.test.mjs tests/shaderGraphLayout.test.mjs tests/shaderGraphEdit.test.mjs tests/buildingGraphInspection.test.mjs tests/buildingCandidateCapture.test.mjs tests/buildingRoomTopology.test.mjs tests/buildingMaterialDependencies.test.mjs tests/buildingGeometryGraph.test.mjs tests/graphFramework.test.mjs tests/nativeGraphAdapters.test.mjs tests/aiGraphProjection.test.mjs tests/aiRuntimeSettings.test.mjs tests/aiGraphEdits.test.mjs tests/caveGraphInspection.test.mjs tests/graphInspectionCapture.test.mjs tests/spectraDataInterfaces.test.mjs tests/spectraGraphCanvas.test.mjs tests/spectraCurveModel.test.mjs tests/spectraFunctionalModel.test.mjs tests/spectraStarterModel.test.mjs tests/spectraViewportModel.test.mjs tests/spectraCommandQueue.test.mjs tests/spectraThumbnailCache.test.mjs tests/aiGraphTrace.test.mjs
+
+✔ GOAP edits exact bit 63 and preserves input (1.009541ms)
+✔ GOAP adds a unique stable ID and deletes only the selected action (0.698916ms)
+✔ HTN preserves repeated task occurrences and authored order (0.250916ms)
+✔ HTN adds methods, switches root and refuses orphaning references (0.283917ms)
+✔ GOAP projects exact high fact bits and distinguishes positive/negative effects (1.949541ms)
+✔ HTN projects methods separately from primitive and compound tasks (0.28725ms)
+✔ BT reparent is immutable and preserves root, order and indices (0.986667ms)
+✔ projection bounds and duplicate IDs fail visibly without a partial canvas (6.530708ms)
+✔ BT leaf insertion and deletion remap indices without mutating other entries (0.462458ms)
+✔ exact model identity and event-to-node projection (2.140834ms)
+✔ bounded events and stale/non-node trace records (0.222083ms)
+✔ legacy documents keep settings opt-in (0.569334ms)
+✔ shared budget and recording settings roundtrip without altering definitions (0.419916ms)
+✔ reject invalid budgets, adapter minima, fractional and exponent values (0.269375ms)
+✔ capture requires explicit unique vocabulary and disabling removes settings (0.086ms)
+✔ living-world advisory caps opt in and share total credits (0.089375ms)
+✔ capture clones exact JSON wire recipe before native evaluation (6.067833ms)
+✔ new batches and invalidation retire late results, even identical seeds (0.137791ms)
+✔ draft identity changes on project, recipe and material changes (0.054125ms)
+✔ bounded three-seed batch rejects duplicate and unsafe seeds (0.153541ms)
+✔ native solid partition and preview counts (1.165083ms)
+✔ all eight domains are independent of authored preview (0.457875ms)
+✔ native socket identity, feature provenance and counts; no fabricated room links (13.885167ms)
+✔ reject stale or malformed native inspection (0.533958ms)
+✔ preset does not invent structure data (0.14375ms)
+✔ does not mutate native inputs; stable slot ordering (1.213ms)
+✔ optional native topology passes through owner report; legacy and preset are distinct (0.613042ms)
+✔ shared material and texture deduplicate, channels stay separate (65.578417ms)
+✔ only matching recorded provenance adds bake node (0.469334ms)
+✔ missing material and unsafe or non-texture asset stay unresolved (0.15075ms)
+✔ native IDs and component groups preserved without deriving edges (1.306916ms)
+✔ floor filter keeps real neighboring endpoints and no unrelated edges (0.286292ms)
+✔ reject stale counts, duplicate rooms and unknown connection endpoints (0.185834ms)
+✔ reject unknown kinds, missing sockets and inconsistent native groups (0.167459ms)
+✔ isolated native component is reported without inventing an outside path (2.51575ms)
+✔ native route validates ordered edge IDs and reverse traversal (1.311667ms)
+✔ exterior overlaps preserve multiple room endpoints without adding routing edges (1.412292ms)
+✔ exterior nodes are per socket, ground-floor only and do not change native connectivity (0.82925ms)
+✔ missing exterior report differs from explicitly empty entrances (0.120542ms)
+✔ native reply projects exact identifiers, typed provenance and coordinates without mutation (1.08075ms)
+✔ reject failed replies, revision and count mismatch, unsafe identity and malformed data anywhere (0.256167ms)
+✔ bounded pages cover all entries and filter deterministically (0.487167ms)
+✔ native caps enforced even for rows outside first page (4.299583ms)
+✔ planet region captures preserve exact int64 identities and chart coordinates (0.430625ms)
+✔ graph policy allows animation loops but rejects dataflow cycles (1.4965ms)
+✔ topology detects dangling ports and multiple single-port links (0.106334ms)
+✔ typed compatibility is policy-owned (0.103958ms)
+✔ registry rejects duplicate domains and history clears redo on edit (0.178125ms)
+✔ selection rectangle and modifiers are deterministic (0.140833ms)
+✔ group movement clamps without distorting relative spacing (0.096333ms)
+✔ multiple named output ports have distinct anchors and follow preview positions (0.211417ms)
+✔ texture DAG layout orders dependencies and has bounded nonoverlapping positions (0.357333ms)
+✔ texture duplicate preserves source connections but never rebinds outputs (0.162042ms)
+✔ texture preview key ignores coordinates but includes parameters and output (0.129875ms)
+✔ thumbnail geometry reserves an extra 72 pixels without moving ports (0.067958ms)
+✔ saved texture graphs instantiate independent IDs and parameter bindings (0.407833ms)
+✔ saved texture graph insertion rejects dangling references and exceeded budgets atomically (0.245834ms)
+✔ selected texture nodes form a typed reusable function with local parameters (0.581666ms)
+✔ function clipboard drafts cannot reference a deleted definition or bypass expanded limits (0.106084ms)
+✔ standalone function assets link pinned snapshots and refresh compatible revisions (1.431375ms)
+✔ graph trace follows both directions and terminates on state loops without sibling branches (0.23875ms)
+✔ compact nodes remove thumbnail space and keep port and link coordinates (0.387416ms)
+✔ scope uses exact uint64 decimal strings, including max revision (0.89125ms)
+✔ latest request wins; finish of a retired request cannot retire its replacement (0.095083ms)
+✔ response must match captured project, map, lifetime and revision exactly (0.126416ms)
+✔ unavailable, unsupported and absent never synthesize a report (0.104583ms)
+✔ nearest visible face follows orbit, clipping and shell visibility (1.650375ms)
+✔ SpectraFX separates execution and named property links (2.396125ms)
+✔ animation pose ordering is independent from looping state transitions (0.648333ms)
+✔ native result parsing handles both actual graph list formats (0.47775ms)
+✔ state transitions preserve priority, allow loops and reject invalid times (0.552167ms)
+✔ model parent graph preserves geometry and rejects hierarchy cycles (0.240084ms)
+✔ geometry graph distinguishes CSG operands from transform parents (0.374834ms)
+✔ typed animation conditions preserve graph parameter types and transition order (0.19225ms)
+✔ modifier presets and source material assignment retain native fields (0.19175ms)
+✔ owner recipe projections are bounded and never mutate source (0.813167ms)
+✔ material projection preserves distinct texture channels and draft override (0.4685ms)
+✔ texture recipe is bounded and requests native no-overwrite generation (0.169084ms)
+✔ STRATA report retains native CPU metrics and rejects incomplete results (0.539958ms)
+✔ diagnostics honor separate execution and data cycle rules (1.105042ms)
+✔ graph diagnostics component and helper have distinct case-insensitive module stems (1.470042ms)
+✔ embedded shader dependencies share repeated texture samples (0.471291ms)
+✔ dragging changes only the targeted node coordinate (0.732125ms)
+✔ invalid drags do not change source and canvas is bounded (0.436209ms)
+✔ native-catalog node append preserves source and uses unique IDs (0.384416ms)
+✔ bounded add rejects invalid op names, counts and oversized graph (0.312042ms)
+✔ delete is refused when graph links or output still depend on node (0.137833ms)
+✔ rewiring preserves slot order and rejects cycles and missing sources (0.126875ms)
+✔ output bindings preserve the required color and respect graph domain (0.099167ms)
+✔ editing an overridden scalar splats the original across the other components (0.214291ms)
+✔ graph undo groups pointer moves, survives save and drops redo on a new edit (0.121334ms)
+✔ switching away from material clears only its quality and output channels (0.114625ms)
+✔ catalog filters native domain and search (0.070292ms)
+✔ connection preserves input slot and refuses a cycle (0.9485ms)
+✔ value editing and duplication preserve source (0.429583ms)
+✔ paste remaps internal edges and clears external links without modifying source (0.246625ms)
+✔ auto layout preserves dependencies and refuses cycles (0.585667ms)
+✔ template requires real catalog entries and preserves existing output bindings (0.603833ms)
+✔ graph layout retains node ID and links two inputs (0.535667ms)
+✔ empty graph renders finite canvas (0.323792ms)
+✔ malformed edges or extreme positions are bounded (0.098375ms)
+✔ all sixteen input wires terminate inside their destination card (0.096083ms)
+✔ value cards keep empty operand slots at their authored indices (0.0675ms)
+✔ editing a scalar uses the same broadcast as the native shader (0.098084ms)
+✔ serializes mutations and coalesces duplicate idle status (1.218208ms)
+✔ stop rejects queued work but does not interrupt native in-flight command (4.518708ms)
+✔ closed panel rejects undispatched work and failure does not stall queue (0.950125ms)
+✔ Curve and Gradient keys are normalized, sorted and source stays immutable (1.985041ms)
+✔ visual curves add at widest gap and reject invalid coordinates atomically (0.699166ms)
+✔ rgba color editing retains alpha, normalizes case and blocks injection (0.181125ms)
+✔ gradient key edit/add/delete and CSS preview (0.674375ms)
+✔ invalid raw key arrays are not reinterpreted or lost (0.134583ms)
+✔ graph V2 guards reject malformed data without rewriting author metadata (0.892125ms)
+✔ strict native-compatible names, ranges and bounded slots (0.232375ms)
+✔ reject invalid bindings atomically with existing valid source untouched (0.163458ms)
+✔ binding nodes do not permit removal of required data inputs (0.156541ms)
+✔ provider search is distinct from assets and only returns bound identifiers (0.078375ms)
+✔ real Assets catalog is authoritative for SpriteOutput texture references (0.129208ms)
+✔ native defaults, preservation, immutable edits (2.367292ms)
+✔ capacity, clone and references (2.046333ms)
+✔ all 16-bit masks remap correctly at every removed index (479.829958ms)
+✔ smooth curve and spatial plane edit (0.237625ms)
+✔ authored timeline estimates repeat gaps and tier thresholds (0.145291ms)
+✔ three-dimensional gizmo edits only the chosen local axis (3.15575ms)
+✔ node positions and graph scene fallback stay bounded (1.084125ms)
+✔ node dragging does not mutate original authored stage or its data (0.197875ms)
+✔ visual links distinguish typed data from execution (0.252833ms)
+✔ connection requests are native Workspace-only, with validation guards (0.554834ms)
+✔ first use accepts the playable native v2 factory without client-side graph rewriting (0.691209ms)
+✔ blank variant clears authored stages but preserves native schema, metadata and original (0.097041ms)
+✔ native factory not playable must not be advertised as a tested starter (0.040917ms)
+✔ new VFX names are safe, unique and bounded even after many drafts (0.151166ms)
+✔ validates bounded native JPEG records (0.508ms)
+✔ eviction is stable and bounded (7.683083ms)
+✔ FX viewport stays inside the scroll pane and respects device scale (0.67325ms)
+✔ GPU surface is hidden when scrolled outside rather than painting over controls (0.073875ms)
+✔ viewport requires visible app and clips narrow/small surfaces (0.044375ms)
+✔ invalid dimensions are rejected safely before native GPU placement (0.057709ms)
+✔ Replay preset uses UTF-8 bytes at the 64 KiB boundary (2.152542ms)
+ℹ tests 139
+ℹ suites 0
+ℹ pass 139
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 699.823375
+
+> @aiverse/studio-web@0.1.0 test:mock
+> node --experimental-strip-types --test tests/mock.test.mjs
+
+✔ typed mock snapshots remain valid for browser demo (1.123417ms)
+✔ mock Shader Graph endpoints return method-specific result shapes (0.501542ms)
+✔ mock assets, materials and lighting use separate typed envelopes (0.072833ms)
+✔ mock viewport acknowledges layout, not a synthetic GPU frame (0.044042ms)
+✔ native-only editing rejects in DEMO mode (0.064958ms)
+✔ entity authoring never writes through the browser demo (0.062791ms)
+✔ document mutation requires a native project (0.056042ms)
+✔ browser demo never simulates native gameplay (0.076875ms)
+✔ demo inspector groups entity fields into components and reorder keeps entities (0.559333ms)
+✔ project history in demo is explicitly unavailable and cannot mutate files (0.476166ms)
+✔ asset history demo is read-only (0.061541ms)
+✔ browser demo cannot browse or mutate native asset recovery storage (0.049792ms)
+✔ agent scoped history mutations require a native session (0.043042ms)
+✔ demo transforms expose nine axes, keeping Enabled on the entity (0.218291ms)
+✔ demo inspector values survive selection and follow undo and redo (0.65875ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 119.959583
+
+> @aiverse/studio-web@0.1.0 test:scene
+> node --experimental-strip-types --test tests/sceneState.test.mjs tests/gameViewport.test.mjs tests/gameMarkupGeometry.test.mjs tests/markupPanelInput.test.mjs tests/markupNotes.test.mjs tests/markupFrameLifecycle.test.mjs tests/sceneCamera.test.mjs tests/keyboard.test.mjs tests/sceneInputQueue.test.mjs tests/sceneInputDevices.test.mjs tests/nativePreviewQuality.test.mjs tests/nativePreviewTelemetry.test.mjs
+
+✔ landscape letterbox is excluded and center is normalized (0.641333ms)
+✔ portrait side bars are excluded; pointer capture clamps outside image (0.057541ms)
+✔ invalid geometry or coordinates fail closed (0.049834ms)
+✔ device screen fits landscape and portrait while preserving pointer scale (0.393833ms)
+✔ free-size screen fills panel and hidden/invalid areas never produce a drawable (0.299166ms)
+✔ shortcuts use the physical key, independent of keyboard layout (0.471334ms)
+✔ same serial in a new epoch is not the same captured frame (1.135ms)
+✔ a late status or frame reply cannot overwrite a completed foreground operation (0.794375ms)
+✔ note validation mirrors the native limit and control-byte rule (0.445792ms)
+✔ a note alone is enough, blanks are not (0.109833ms)
+✔ badge sits at the top-left of the mark bounds (0.311416ms)
+✔ blank notes are dropped from the wire payload (0.080708ms)
+✔ cancel drops a late gesture reply and waits for the new native neutral handshake (4.06075ms)
+✔ unfocused and rejected input cannot publish semantic gestures (1.095167ms)
+✔ only the admitted pointer may cancel a MARKUP gesture; blur remains global (3.681917ms)
+✔ native rejection and explicit cancel release DOM capture without recursive cancellation (1.412791ms)
+✔ widget capture forwards window coordinates once and cancels pending gestures on loss (2.436125ms)
+✔ a fast divider keeps capture under backpressure and commits the release coordinates (1.837208ms)
+✔ browser range release ends tracking and other pointers cannot steal it (0.220708ms)
+✔ an instant click keeps its press when WebKit reports buttons 0 on pointerdown (0.914375ms)
+✔ a held press keeps its button through moves that report buttons 0 (synthetic background drag) (0.781209ms)
+✔ quality tiers preserve aspect and reduce moving pixel cost (1.679583ms)
+✔ small, invalid and extreme dimensions stay bounded (0.206042ms)
+✔ idle refresh toggle preserves required frames and backoff (0.138583ms)
+✔ PNG payload bytes exclude base64 expansion and unchanged replies (0.38975ms)
+✔ delivery, suppression, backpressure and latency accounting (0.151334ms)
+✔ retired and failed accepted requests are counted once (0.060625ms)
+✔ five-second window decays at idle and retains lifetime totals (0.0495ms)
+✔ sessions are independent and sample storage is bounded (0.383125ms)
+✔ camera basis matches the native eye/right convention (0.473375ms)
+✔ gizmo arms project world axes and draw back to front (0.164916ms)
+✔ clicking an arm puts the eye on that side and names the view (0.134208ms)
+✔ Unity mouse mapping: LMB selects, Alt orbits/zooms, RMB flies, MMB pans (0.057875ms)
+✔ fly speed steps with the wheel and stays bounded (0.059541ms)
+✔ held fly keys accelerate, boost and clamp to the native limit (0.352209ms)
+✔ camera events are validated before use (0.059208ms)
+✔ failed bookmark writes preserve the saved slot and report failure (1.459791ms)
+✔ previous editor shortcuts fill original slots first, then free slots, once per project (1.297125ms)
+✔ shortcut repeat and release require a local press after reset (0.4085ms)
+✔ gamepad acquisition requires neutral after reset (0.16825ms)
+✔ controller switch emits disconnect and reacquires neutral (0.324375ms)
+✔ invalid gamepad values invalidate acquisition (0.067792ms)
+✔ orphan move and release never acquire a lease (0.918208ms)
+✔ serializes pointer and keyboard edges, renews generation on next gesture (3.569209ms)
+✔ blur while acquisition pending skips old sample, cancels lease, preserves next gesture (0.9925ms)
+✔ late rejection cannot erase new gesture after cancellation (1.079417ms)
+✔ recovery negotiates idle generation without replay, then accepts fresh input (0.5455ms)
+✔ blur during idle recovery cancels recovered lease before any new action (0.512458ms)
+✔ owner conflict / unavailable recovery never retries automatically (0.668083ms)
+✔ overflow is bounded and retains marker across cancel and Escape supersession (0.637292ms)
+✔ transport failure cancels known lease once and never retries the physical command (0.805708ms)
+✔ transport failure during acquire does not guess generation (0.270958ms)
+✔ stress: 256 complete gestures with delayed acknowledgements preserve FIFO and sequences (26.25475ms)
+✔ heartbeat never acquires or queues behind an outstanding authored sample (0.353042ms)
+✔ expired heartbeat clears local capture without automatically reacquiring (0.342458ms)
+✔ blur while heartbeat is in flight orders cancellation before a fresh gesture (0.379542ms)
+✔ native startup without project displays a welcome state, not a GPU map (0.888709ms)
+✔ a real native project enables the Scene renderer (0.080375ms)
+✔ browser demo remains separate from native project UI (0.065209ms)
+ℹ tests 59
+ℹ suites 0
+ℹ pass 59
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 168.402708
+
+> @aiverse/studio-web@0.1.0 test:facial
+> node --experimental-strip-types --test tests/facialRigSchema.test.mjs
+
+✔ ARKit template produces 52 explicit named mappings with no assumed geometry (0.821625ms)
+✔ authoring fails closed on duplicated morph destinations and bad parameters (0.291083ms)
+✔ native file names reject traversal and file extensions (0.515917ms)
+✔ browser demo cannot claim facial model preview/real asset writes (0.772333ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 118.029875
+
+> @aiverse/studio-web@0.1.0 test:assets
+> node --experimental-strip-types --test tests/assetTree.test.mjs tests/assetPacks.test.mjs
+
+✔ pack categories and the action of every type (1.647167ms)
+✔ items are grouped by type, scenes first, sorted by localized title (9.7355ms)
+✔ contents line and copy results (0.159875ms)
+✔ project maps for applying an environment (0.092208ms)
+✔ folder tree comes only from actual native file paths (8.619042ms)
+✔ folder navigation shows immediate files and children, global search is explicit (0.175708ms)
+✔ renderer receives only normalized relative paths and blocks traversal (0.054125ms)
+✔ file categories are stable and do not fake thumbnails (0.053ms)
+✔ breadcrumbs are derived without new filesystem access (0.080458ms)
+✔ Assets breadcrumb root represents actual lower-case content directory (0.417791ms)
+✔ content-relative root shows top-level imported assets without a content/ prefix (0.312083ms)
+✔ folder ranges keep their anchor, toggle removes, extend merges (0.304666ms)
+✔ multi-folder results include descendants once, respect segments, scope search and reject traversal (0.478875ms)
+✔ property references resolve project paths or GUIDs and reject ambiguous short names (0.722375ms)
+✔ material field uses the indexed identity even for a renamed file (0.294125ms)
+✔ a hierarchy drop copies a compatible slot without guessing between materials (0.309833ms)
+✔ an empty named slot uses the common material, explicit assignments take precedence (0.119875ms)
+✔ reference previews and reveal use exact catalog identities, including moved files (0.284792ms)
+✔ type meshes distinguish the project models folder from content/models (0.28675ms)
+✔ material lookup follows the index and preserves inline, missing and inherited identities (0.144542ms)
+✔ palette, inspector, folder and project reveal survive deferred panel mounting (0.671125ms)
+✔ material swatches use a single color texture and ignore the normal map (0.293458ms)
+✔ a cold mesh shared by a field and tile handles completion before the pending reply (4.419959ms)
+✔ a quiet viewport gets one deferred read and stale project replies are dropped (2.283917ms)
+✔ failed renders do not trigger repeated native requests (1.796125ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 25
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 146.901042
+
+> @aiverse/studio-web@0.1.0 test:bridge
+> node --experimental-strip-types --test tests/bridge.test.mjs
+
+(node:12119) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ studio.openProject waits for native interaction without an RPC timeout (4.993542ms)
+✔ studio.openMap waits for native interaction without an RPC timeout (3.095542ms)
+✔ studio.newMap waits for native interaction without an RPC timeout (1.2885ms)
+✔ studio.saveAs waits for native interaction without an RPC timeout (1.135458ms)
+✔ studio.save waits for native interaction without an RPC timeout (1.213542ms)
+✔ studio.assetImportPreview waits for native interaction without an RPC timeout (0.727916ms)
+✔ slow native calls are logged, never failed, and late replies still resolve (0.773ms)
+✔ two WebViews with pending requests resolve only their own broadcast reply (1.351375ms)
+✔ Linux window routes requests and replies through its injected transport (0.721542ms)
+✔ native replies clear ordinary call timers (0.663542ms)
+✔ project navigation carries the exact opaque version and reports native conflict (0.788917ms)
+✔ physical sceneCaptureAcquire times out and late reply cannot resolve another RPC (0.914125ms)
+✔ physical sceneCaptureHeartbeat times out and late reply cannot resolve another RPC (3.388ms)
+✔ physical scenePointer times out and late reply cannot resolve another RPC (1.952709ms)
+✔ physical sceneKey times out and late reply cannot resolve another RPC (1.76125ms)
+✔ physical cameraDevice times out and late reply cannot resolve another RPC (1.911083ms)
+✔ physical cameraPhysical times out and late reply cannot resolve another RPC (1.163542ms)
+✔ programmatic viewport command retains diagnostic-only timeout (1.172333ms)
+✔ real bridge deadline releases FIFO even when best-effort cancellation never answers (6.153333ms)
+✔ lost acquire reply never guesses a lease or leaves a pending request (1.250291ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 172.860875
+
+> @aiverse/studio-web@0.1.0 test:human
+> node --experimental-strip-types --test tests/humanCreatorNative.test.mjs
+
+✔ every typed studio.human* method has a native handler (3.440667ms)
+✔ the native session routes studio.human* to the facade only (2.833ms)
+✔ Studio ships no Human Creator window code (0.813542ms)
+ℹ tests 3
+ℹ suites 0
+ℹ pass 3
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 84.358875
+
+> @aiverse/studio-web@0.1.0 test:history
+> node --experimental-strip-types --test tests/historyLogic.test.mjs tests/markupHistoryFilter.test.mjs
+
+✔ project navigation uses only owner-authorized direction and exact version (0.714708ms)
+✔ missing, map, blocked, stale-unversioned and active stroke states cannot navigate project history (0.281709ms)
+✔ positions do not grant permissions when native owner refuses both directions (0.05125ms)
+✔ asset history permissions are explicit and cannot be routed to project history (0.117791ms)
+✔ model and folder require an advertised pair for the exact direction and scope (0.259458ms)
+✔ empty filter preserves native ordering and does not mutate rows (0.812833ms)
+✔ search combines case-insensitive terms across summary and ID (0.087875ms)
+✔ surface, pair, and invalid filters remain distinct (0.062959ms)
+✔ no match and empty archive remain empty (0.064458ms)
+✔ visual recheck accepts only independent same-surface archives not already reviewed (0.08575ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 99.463291

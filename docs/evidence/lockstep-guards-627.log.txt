@@ -1,0 +1,6 @@
+numeric mode debt: ok (18 files / 67 uses of the fixed-point representation (Fixed::raw/fromRaw/kFracBits/kOne); 293 files / 1476 Q16 bridge uses (q16/fromQ16/kQ16One))
+genre-free engine: 1 files with debt, ident 0, game 0, word 5
+Validated 339 skills, 26 intents and isolated library mappings
+0 error(s), 0 warning(s)
+Agent contract routing: 0 error(s)
+replay: not a replay file

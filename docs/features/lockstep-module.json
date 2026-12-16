@@ -130,15 +130,19 @@
       "note": "Five lockstep_* ops in Workspace; CTest lockstep_mcp drives the built aiversemcp on a copied project with a real recorded replay (refusal without explicit deterministic mode, setDeterministic, read-back, verify, reports, diff, path confinement); audit_registry family PASS.",
       "evidence": [
         "tests/lockstep_mcp.py",
-        "docs/evidence/lockstep-module-mcp-2026-12-12.json"
+        "docs/evidence/lockstep-module-mcp-2026-12-12.json",
+        "docs/evidence/lockstep-mcp-627.json"
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Lockstep tool panel (gameplay group) over the ops; tsc and Studio web unit tests pass. NOT RUN: native Studio on macOS (real window capture) - requested through the coordinator's Mac gate.",
+      "status": "pass",
+      "note": "Native Mac Studio listed and activated the Lockstep panel through editor_ui on a disposable project. The 1280x800 window capture shows project mode, replay verification, desync reporting and comparison. Studio Web typecheck and tests passed.",
       "evidence": [
         "apps/studio-web/src/panels/toolPanels.ts",
-        "docs/evidence/lockstep-module-studio-web-2026-12-12.json"
+        "docs/evidence/lockstep-module-studio-web-2026-12-12.json",
+        "docs/evidence/lockstep-web-627.json",
+        "docs/evidence/lockstep-studio-window-627.json",
+        "docs/evidence/lockstep-studio-window-627.png"
       ]
     },
     "inspector": {
@@ -205,14 +209,19 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged. At cf28df0a74 the Mac presentation regression and five network cases passed, with 69 checks in the latter. See the #624 handoff for limits.",
+      "note": "At ed9f4e53b0 on macOS, the full network suite passed 1016 checks and the rollback session fixture passed. The linked MCP replay and desync checks, numeric and genre guards, Studio typecheck and Web tests passed (529 passed, five skipped). Previous reports remain historical. Full combined Mac quick remains pending.",
       "evidence": [
         "docs/evidence/lockstep-module-net-2026-12-12.json",
         "docs/evidence/lockstep-module-mcp-2026-12-12.json",
         "docs/evidence/lockstep-module-studio-web-2026-12-12.json",
         "docs/evidence/lockstep-module-guards-2026-12-12.json",
         "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json",
-        "docs/evidence/lockstep-render-alpha-624.json"
+        "docs/evidence/lockstep-render-alpha-624.json",
+        "docs/evidence/lockstep-web-627.json",
+        "docs/evidence/lockstep-full-network-627.json",
+        "docs/evidence/lockstep-mcp-627.json",
+        "docs/evidence/lockstep-guards-627.json",
+        "docs/evidence/lockstep-studio-window-627.json"
       ]
     },
     "handoff": {
@@ -259,11 +268,10 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/lockstep-module-net-2026-12-12.json",
-    "docs/evidence/lockstep-module-mcp-2026-12-12.json",
-    "docs/evidence/lockstep-module-studio-web-2026-12-12.json",
-    "docs/evidence/lockstep-module-guards-2026-12-12.json",
-    "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json",
-    "docs/evidence/lockstep-render-alpha-624.json"
+    "docs/evidence/lockstep-web-627.json",
+    "docs/evidence/lockstep-full-network-627.json",
+    "docs/evidence/lockstep-mcp-627.json",
+    "docs/evidence/lockstep-guards-627.json",
+    "docs/evidence/lockstep-studio-window-627.json"
   ]
 }

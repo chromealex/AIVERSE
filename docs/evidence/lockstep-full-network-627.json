@@ -1,0 +1,11 @@
+{
+  "sha": "ed9f4e53b077c71eb75d4ac84d9a784876862144",
+  "argv": [
+    "bash",
+    "-ec",
+    "set -e\n\"$ROLLBACK_BUILD/aiverse_ecs_cow_rollback_session_test\"\nresult=$(\"$ROLLBACK_BUILD/aiverse_net_tests\")\necho \"$result\"\necho \"$result\" | grep -Fx '[ OK ] net_room_match_with_rollback_and_spectator'\necho \"$result\" | grep -Fx '[ OK ] lockstep_refuses_the_float_numeric_mode'\necho \"$result\" | grep -E '^[1-9][0-9]* checks, 0 failed$'\nclang++ -std=c++20 -I. -Ithird_party/box3d/include -Ithird_party/imgui -Ithird_party/stb -Ithird_party/lua/src -Ithird_party/rmlui/Include -fsyntax-only apps/client/GameClient.cpp\necho 'GameClient.cpp syntax passed'\npython3 tools/site/build.py check"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/lockstep-full-network-627.log.txt",
+  "sha256": "06681cb792c4817b4bd6e05c23897dcfb972a8d2f24b4cfe2b5859a2fe2dc897"
+}

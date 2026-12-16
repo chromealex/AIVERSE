@@ -1,0 +1,11 @@
+{
+  "sha": "ed9f4e53b077c71eb75d4ac84d9a784876862144",
+  "argv": [
+    "bash",
+    "-ec",
+    "cd apps/studio-web; npm run typecheck; npm run test:web"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/lockstep-web-627.log.txt",
+  "sha256": "31dc1c74d18947d24e3492f9ecada1124c44486fcacb5cfe9b548b0596d5ebb1"
+}

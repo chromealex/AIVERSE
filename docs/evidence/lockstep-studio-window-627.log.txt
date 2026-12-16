@@ -1,0 +1,3 @@
+Lockstep listed in native Studio
+Studio confirmed Lockstep was opened in the web view
+Studio window capture 1280 800 sha256 5ac119d9482e56aa01b2cf8ed36706be0a47be059825c9dad36967ef5338f0d7
