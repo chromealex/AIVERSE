@@ -15,7 +15,7 @@ compares it with `kScriptPools`, and the new term in the test. No behavior chang
 
 ## Evidence
 
-`aiverse_tests` passes on Linux gcc and clang at cccb755729 in a fork run (VirtualMaestro/AIVERSE, run 49920247411).
+`aiverse_tests` passes on Linux gcc and clang at cccb755729 in a fork run (run 49920247411).
 Without the change it fails on Linux arm64 gcc in the CI of #638, which does not touch this code.
 
 ## Not run
