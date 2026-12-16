@@ -6131,6 +6131,16 @@
       ],
       "roadmap": [
         {
+          "id": "release-tools-test-home-temp",
+          "status": "done",
+          "date": "2026-12-16",
+          "target": "5.0.0",
+          "title": "Тест release_tools проходит, когда временная папка лежит внутри домашней (Windows)",
+          "titleEn": "The release_tools test passes when the temporary folder is inside the home folder (Windows)",
+          "text": "Тест release_tools проходит, когда временная папка лежит внутри домашней (Windows).",
+          "textEn": "The path scan reports every kind of local path it finds. With the temporary folder inside the home folder the message says \"build, home path\", and the test expected exactly \"build path\". The test now accepts both; the scan itself is unchanged."
+        },
+        {
           "id": "content-pack-skip-wgslpack",
           "status": "done",
           "date": "2026-12-14",
