@@ -2,9 +2,7 @@
 #include "engine/core/ApiVersion.h"
 #include "Workspace.h"
 #include "PackageTool.h"
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#endif
+#include "engine/platform/EngineDir.h"
 #include "engine/pack/Sha256.h"
 #include <cstdlib>
 #include <filesystem>
@@ -692,15 +690,11 @@ Json manageStudioPlugins(const std::string& engineDir, const std::string& action
     if (local && (id.empty() || id.size()>4096 || id.find_first_of("\r\n")!=std::string::npos || !fs::path(id).is_absolute()))
         throw std::runtime_error("Choose the plugin folder by its full path");
     const std::string tool="tools/studio-plugins/manager.py";
-    fs::path root(engineDir), bundled;
+    fs::path root(engineDir);
+    // Standalone Studio and its MCP have tools next to the executable, or in the app resources on macOS.
+    auto bundled=platform::hostExecutablePath(nullptr).parent_path();
 #ifdef __APPLE__
-    char path[4096];
-    uint32_t size=sizeof(path);
-    if (_NSGetExecutablePath(path,&size)==0)
-        bundled=fs::canonical(path).parent_path().parent_path()/"Resources";
-#elif defined(_WIN32)
-    wchar_t path[32768];
-    if (GetModuleFileNameW(nullptr,path,32768)) bundled=fs::path(path).parent_path();
+    bundled=bundled.parent_path()/"Resources";
 #endif
     if (bundled.is_absolute() && fs::is_regular_file(bundled/tool)) root=bundled;
     if (!root.is_absolute()) throw std::runtime_error("Missing Studio installation directory");

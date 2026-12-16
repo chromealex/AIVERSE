@@ -83,7 +83,11 @@ def run(args, work, stack):
     plugins = work / 'plugins'
     link = work / 'link'
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), CFFIXED_USER_HOME=str(home),
+               XDG_CONFIG_HOME=str(home / 'config'), XDG_CACHE_HOME=str(home / 'cache'), XDG_DATA_HOME=str(home / 'data'),
+               WEBVIEW2_USER_DATA_FOLDER=str(home / 'WebView2'), AIVERSE_PACKAGES_OFFLINE='1',
                AIVERSE_AGENT_LINK_DIR=str(link), AIVERSE_STUDIO_PLUGIN_HOME=str(plugins), AIVERSE_NO_FOCUS='1')
+    env.pop('AIVERSE_STUDIO_PLUGIN_CATALOG', None)
+    env.pop('AIVERSE_STUDIO_TRUST_FILE', None)
     project = work / 'Harbor'
     project.mkdir()
     (project / 'game.json').write_text('{"name":"Harbor","module":"game","rules":"rules.json"}')
@@ -118,7 +122,11 @@ def run(args, work, stack):
                 raise RuntimeError('Studio stopped before listening')
             return (link / (port + '.token')).is_file()
         until(listening, 'Studio')
-    cmd = [args.mcp, '--engine', str(ROOT), '--no-editor', '--port', port]
+    engine = ROOT
+    if args.packaged:
+        engine = work / 'empty-engine'
+        engine.mkdir()
+    cmd = [args.mcp, '--engine', str(engine), '--no-editor', '--port', port]
     if not args.studio:
         cmd.extend(['--game', str(project)])
     rpc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, cwd=work, env=env)
@@ -153,7 +161,10 @@ def run(args, work, stack):
     assert request('initialize', protocolVersion='2024-11-05', capabilities={},
                    clientInfo={'name': 'studio-acceptance', 'version': '1'})['serverInfo']['apiVersion'] == '5.0'
     operations = {tool['name'] for tool in request('tools/list')['tools']}
-    assert {'project_migrate', 'studio_plugin_runtime'} <= operations
+    assert {'project_migrate', 'studio_plugin_runtime', 'studio_plugins_status'} <= operations
+    manager = call('studio_plugins_status')
+    assert manager['plugins'] and manager['signing'] is True
+    print('PASS offline Plugin Manager catalog and signing over MCP', flush=True)
 
     def plugins_by_id():
         return {p['id']: p for p in call('studio_plugin_runtime')['plugins']}
@@ -231,9 +242,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mcp', type=Path, required=True)
     parser.add_argument('--studio', type=Path)
+    parser.add_argument('--packaged', action='store_true', help='Run MCP without a source tree fallback')
     parser.add_argument('--frames', type=Path)
     parser.add_argument('--log', type=Path)
     options = parser.parse_args()
+    if not __debug__:
+        parser.error('Studio compatibility tests require Python assertions')
     options.mcp = options.mcp.resolve()
     if options.studio:
         options.studio = options.studio.resolve()
@@ -242,12 +256,13 @@ if __name__ == '__main__':
         with ExitStack() as cleanup:
             run(options, folder, cleanup)
     finally:
-        # WebKit helpers may flush a final profile entry just after Studio stops.
-        for attempt in range(10):
+        # WebKit can flush a last profile entry and WebView2 can briefly hold a profile file open.
+        for attempt in range(30):
             try:
                 shutil.rmtree(folder)
                 break
             except OSError as error:
-                if error.errno != errno.ENOTEMPTY or attempt == 9:
+                busy = error.errno == errno.ENOTEMPTY or getattr(error, 'winerror', None) in (5, 32, 145)
+                if not busy or attempt == 29:
                     raise
                 time.sleep(.2)
