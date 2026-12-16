@@ -47,7 +47,8 @@
     "docs/devlog/media/2026-12-16-studio-project-migration/review.png",
     "docs/devlog/media/2026-12-16-studio-project-migration/conflict.png",
     "docs/devlog/media/2026-12-16-studio-project-migration/confirm.png",
-    "docs/devlog/live/entries/2026-12-16.json"
+    "docs/devlog/live/entries/2026-12-16.json",
+    "docs/agent-handoffs/studio-plugin-package-1216.md"
   ],
   "traits": {
     "editable": false,
@@ -164,7 +165,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused Mac retest after the network clock change passed project_migrate. Previous evidence follows with its original scope. Focused Mac native migration, StudioSession migration, Web bridge, TypeScript and Studio tools. See handoff for one skipped test and scope. Clean Mac MCP, WebView and panel regression run on 8fde4a8bad. Mac a161f04800 passed project_migrate. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed project_migrate. Earlier results remain in the evidence history. Linux gcc Release, tested commit fdde693d04: aiverse_project_migrate_tests 0 failures; aiverse_tests 280058 checks 0 failed; skill_catalog/routing/audit, ecs_only_engine, numeric_mode_debt, compute_twin_catalog, mods_mcp pass; audit_registry tools/list == mcp_registry. E4.2 notice step (retired gameplay hooks) tested at d221eeb39e: project_migrate 0 failures. Mac 583dac5621 passed the original main and Studio migration suites, their combined E4.2 regression tests and 22 bridge and preview tests. The native WebView was not rerun in this focused check.",
+      "note": "On 4881b1188d the Mac loader and packaged MCP passed with a rebuilt StudioPlugin object. The migration fixture verified InputFlow and CMake changes, conflicts and idempotence. The linked WebView regression reused the previous Mac acceptance host. Focused Mac retest after the network clock change passed project_migrate. Previous evidence follows with its original scope. Focused Mac native migration, StudioSession migration, Web bridge, TypeScript and Studio tools. See handoff for one skipped test and scope. Clean Mac MCP, WebView and panel regression run on 8fde4a8bad. Mac a161f04800 passed project_migrate. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed project_migrate. Earlier results remain in the evidence history. Linux gcc Release, tested commit fdde693d04: aiverse_project_migrate_tests 0 failures; aiverse_tests 280058 checks 0 failed; skill_catalog/routing/audit, ecs_only_engine, numeric_mode_debt, compute_twin_catalog, mods_mcp pass; audit_registry tools/list == mcp_registry. E4.2 notice step (retired gameplay hooks) tested at d221eeb39e: project_migrate 0 failures. Mac 583dac5621 passed the original main and Studio migration suites, their combined E4.2 regression tests and 22 bridge and preview tests. The native WebView was not rerun in this focused check.",
       "evidence": [
         "docs/agent-handoffs/project-migrate-5-studio.md",
         "docs/evidence/project-migrate-5-studio.json",
@@ -180,7 +181,9 @@
         "docs/evidence/project-migrate-5-linux.json",
         "docs/evidence/project-migrate-5-e42-notice.json",
         "docs/evidence/combined-5-migrate-e42-1216.json",
-        "docs/evidence/combined-5-clock-platforms.json"
+        "docs/evidence/combined-5-clock-platforms.json",
+        "docs/agent-handoffs/studio-plugin-package-1216.md",
+        "docs/evidence/studio-plugin-package-1216.json"
       ]
     },
     "handoff": {
@@ -191,7 +194,8 @@
         "docs/agent-handoffs/project-migrate-5-studio.md",
         "docs/agent-handoffs/studio-5-acceptance.md",
         "docs/agent-handoffs/legacy-removal-5-input.md",
-        "docs/evidence/legacy-removal-5-input.json"
+        "docs/evidence/legacy-removal-5-input.json",
+        "docs/agent-handoffs/studio-plugin-package-1216.md"
       ]
     },
     "documentation": {
@@ -229,6 +233,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-clock-platforms.json"
+    "docs/evidence/studio-plugin-package-1216.json"
   ]
 }

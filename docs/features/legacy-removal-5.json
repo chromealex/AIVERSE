@@ -28,7 +28,8 @@
     "docs/agent-handoffs/legacy-removal-5-input.md",
     "tests/project_migrate_template.py",
     "docs/evidence/legacy-removal-5-input.json",
-    "docs/evidence/legacy-removal-5-input.log.txt"
+    "docs/evidence/legacy-removal-5-input.log.txt",
+    "docs/agent-handoffs/studio-plugin-package-1216.md"
   ],
   "traits": {
     "editable": false,
@@ -160,7 +161,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused Mac retest after the network clock change passed project_migrate. Previous evidence follows with its original scope. Mac planner and CLI, fps_survival template copy, standalone MCP and linked Studio, Vulkan syntax, runtime flag catalog and site check. Mac a161f04800 passed project_migrate. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed project_migrate. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed project_migrate. Earlier results remain in the evidence history.",
+      "note": "On 4881b1188d the Mac loader and packaged MCP passed with a rebuilt StudioPlugin object. The migration fixture verified InputFlow and CMake changes, conflicts and idempotence. The linked WebView regression reused the previous Mac acceptance host. Focused Mac retest after the network clock change passed project_migrate. Previous evidence follows with its original scope. Mac planner and CLI, fps_survival template copy, standalone MCP and linked Studio, Vulkan syntax, runtime flag catalog and site check. Mac a161f04800 passed project_migrate. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed project_migrate. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed project_migrate. Earlier results remain in the evidence history.",
       "evidence": [
         "docs/agent-handoffs/legacy-removal-5.md",
         "docs/evidence/legacy-removal-5.json",
@@ -171,7 +172,9 @@
         "docs/evidence/combined-5-studio-proof-1216.json",
         "docs/evidence/combined-5-capture-dec16.json",
         "docs/evidence/combined-5-f21-retest.json",
-        "docs/evidence/combined-5-clock-platforms.json"
+        "docs/evidence/combined-5-clock-platforms.json",
+        "docs/agent-handoffs/studio-plugin-package-1216.md",
+        "docs/evidence/studio-plugin-package-1216.json"
       ]
     },
     "handoff": {
@@ -181,7 +184,8 @@
         "docs/agent-handoffs/legacy-removal-5.md",
         "docs/evidence/legacy-removal-5.json",
         "docs/agent-handoffs/legacy-removal-5-input.md",
-        "docs/evidence/legacy-removal-5-input.json"
+        "docs/evidence/legacy-removal-5-input.json",
+        "docs/agent-handoffs/studio-plugin-package-1216.md"
       ]
     },
     "documentation": {
@@ -214,6 +218,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-clock-platforms.json"
+    "docs/evidence/studio-plugin-package-1216.json"
   ]
 }

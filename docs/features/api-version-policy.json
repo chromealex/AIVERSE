@@ -155,7 +155,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused Mac retest after the network clock change passed studio_plugin_manager, loader, op calls, bundle tools and frame policy. Previous evidence follows with its original scope. Mac standalone loader, manager, frame policy, op calls, bundled tools, skills, tsc, 108 dock and 22 bridge tests. Clean Mac MCP, WebView and panel regression run on 8fde4a8bad. Mac a161f04800 passed studio_plugin_loader, studio_plugin_manager. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed studio_plugin_manager, studio_plugin_loader. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed studio_plugin_manager, studio_plugin_loader. Earlier results remain in the evidence history.",
+      "note": "On 4881b1188d the Mac loader and packaged MCP passed with a rebuilt StudioPlugin object. The migration fixture verified InputFlow and CMake changes, conflicts and idempotence. The linked WebView regression reused the previous Mac acceptance host. Focused Mac retest after the network clock change passed studio_plugin_manager, loader, op calls, bundle tools and frame policy. Previous evidence follows with its original scope. Mac standalone loader, manager, frame policy, op calls, bundled tools, skills, tsc, 108 dock and 22 bridge tests. Clean Mac MCP, WebView and panel regression run on 8fde4a8bad. Mac a161f04800 passed studio_plugin_loader, studio_plugin_manager. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed studio_plugin_manager, studio_plugin_loader. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed studio_plugin_manager, studio_plugin_loader. Earlier results remain in the evidence history.",
       "evidence": [
         "docs/agent-handoffs/api-version-policy-plugins.md",
         "docs/evidence/api-version-policy-plugins.json",
@@ -167,7 +167,9 @@
         "docs/evidence/combined-5-studio-proof-1216.json",
         "docs/evidence/combined-5-capture-dec16.json",
         "docs/evidence/combined-5-f21-retest.json",
-        "docs/evidence/combined-5-clock-platforms.json"
+        "docs/evidence/combined-5-clock-platforms.json",
+        "docs/agent-handoffs/studio-plugin-package-1216.md",
+        "docs/evidence/studio-plugin-package-1216.json"
       ]
     },
     "handoff": {
@@ -213,6 +215,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-clock-platforms.json"
+    "docs/evidence/studio-plugin-package-1216.json"
   ]
 }
