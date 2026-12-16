@@ -612,3 +612,20 @@ inputs byte for byte. The G6f session executable passed --splats on the
 combined synthetic garden. The isolated package tool, seven F22 runner checks
 and site check (295 entries) also passed. See the combined-5-inspector-sync
 report in docs/evidence. The new Inspector still needs a visual WebView check.
+
+## Session repeat, 2f3aa5322fa9c69bd2f23a131b9bc19290f96b9a
+
+The G6f session build matched both StudioSession input files and passed
+migration, PULSE, XR and scan workflows. The rebuilt Mac targets and the
+focused CTest list passed 12/12. The 29 A05s measurement tests, bundle
+import and 295-entry site check passed. See the combined-5-session-refresh
+JSON and log in docs/evidence. Tests in each affected feature record name
+the repeated cases. Earlier device, browser and combined reports are retained
+in checks.tests.evidence with their original scope. No new UI frame or
+gameplay performance measurement was inferred from these checks.
+
+The MARKUP queue delivered 2ae36fedf5467a6ebc615e9b7ffa479c34145184
+on its existing branch, including main sync 746ff62fc2 and Q16 generator
+compatibility 7f7ae6b468. Its own 50 Agent Bridge cases and both numeric
+modes passed. The base MARKUP dependency and packaged client checks remain
+open. It is separate from this integration and its CI.

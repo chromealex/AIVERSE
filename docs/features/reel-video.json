@@ -266,7 +266,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Focused Mac retest after the network clock change passed video_clip. Previous evidence follows with its original scope. video_core, video_ffmpeg_interop, compute_gpu_vulkan video twins, video_player (incl. stalled mixer, VideoSource document, host.open), video_ops (MCP incl. preview/list), studio-web typecheck + test:web pass on Linux; device runs pending. 2026-12-16: Android platform, rolling replay and FFmpeg timing checks plus Mac video_clip and video_player passed. Metal MCP game-time capture delivered 29 or 30 of 45 pictures with zero encoder drops. Recheck both drawable acquisition modes after repair. On a161f04800 the Mac video_clip, video_player and video_ffmpeg_interop tests passed. video_clip_ops ran separately with the game client. Fixed in 8886780e17. Metal delivered 45/45 pictures without drops or missed slots on both drawable paths in 49e4aae998. The overall platform matrix remains open. On 1da6f21ff6, Mac passed video_clip_ops, video_clip, video_player. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed video_clip_ops, video_clip, video_player. Earlier results remain in the evidence history. After adjusting the Windows timeout, Mac clip_record and replay passed with 45 and 31 pictures.",
+      "note": "At 2f3aa5322f, video_clip passed. Older evidence retains its original scope. Focused Mac retest after the network clock change passed video_clip. Previous evidence follows with its original scope. video_core, video_ffmpeg_interop, compute_gpu_vulkan video twins, video_player (incl. stalled mixer, VideoSource document, host.open), video_ops (MCP incl. preview/list), studio-web typecheck + test:web pass on Linux; device runs pending. 2026-12-16: Android platform, rolling replay and FFmpeg timing checks plus Mac video_clip and video_player passed. Metal MCP game-time capture delivered 29 or 30 of 45 pictures with zero encoder drops. Recheck both drawable acquisition modes after repair. On a161f04800 the Mac video_clip, video_player and video_ffmpeg_interop tests passed. video_clip_ops ran separately with the game client. Fixed in 8886780e17. Metal delivered 45/45 pictures without drops or missed slots on both drawable paths in 49e4aae998. The overall platform matrix remains open. On 1da6f21ff6, Mac passed video_clip_ops, video_clip, video_player. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed video_clip_ops, video_clip, video_player. Earlier results remain in the evidence history. After adjusting the Windows timeout, Mac clip_record and replay passed with 45 and 31 pictures.",
       "evidence": [
         "docs/evidence/reel-video-v2b-linux.json",
         "docs/evidence/reel-android-sync.json",
@@ -285,7 +285,8 @@
         "docs/evidence/combined-5-capture-dec16.json",
         "docs/evidence/combined-5-f21-retest.json",
         "docs/evidence/combined-5-win-fixtures.json",
-        "docs/evidence/combined-5-clock-platforms.json"
+        "docs/evidence/combined-5-clock-platforms.json",
+        "docs/evidence/combined-5-session-refresh.json"
       ]
     },
     "handoff": {
@@ -334,6 +335,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-clock-platforms.json"
+    "docs/evidence/combined-5-session-refresh.json"
   ]
 }

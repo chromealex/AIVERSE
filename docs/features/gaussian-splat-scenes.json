@@ -240,7 +240,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "G6f checked native edits, invalid requests, scope, Undo, Redo and save/reopen on 76d1b48ce4 with both patched translation units. Focused Mac retest after the network clock change passed five splat tests. Previous evidence follows with its original scope. The G6e Mac run passed four CTests, the Metal fixture and garden, MCP, CLI, native Studio and TypeScript/Vite. Platform and visual acceptance remain separate. The initial missing catalog row and earlier reports are preserved as history. Mac a161f04800 passed splat_proxy_scene, splat_ops. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed splat_proxy_scene, splat_ops. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed splat_proxy_scene, splat_ops. Earlier results remain in the evidence history.",
+      "note": "At 2f3aa5322f, G6f garden edits, undo and save/reopen passed. Older evidence retains its original scope. G6f checked native edits, invalid requests, scope, Undo, Redo and save/reopen on 76d1b48ce4 with both patched translation units. Focused Mac retest after the network clock change passed five splat tests. Previous evidence follows with its original scope. The G6e Mac run passed four CTests, the Metal fixture and garden, MCP, CLI, native Studio and TypeScript/Vite. Platform and visual acceptance remain separate. The initial missing catalog row and earlier reports are preserved as history. Mac a161f04800 passed splat_proxy_scene, splat_ops. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed splat_proxy_scene, splat_ops. Earlier results remain in the evidence history. On 01ece50cb2, Mac passed splat_proxy_scene, splat_ops. Earlier results remain in the evidence history.",
       "evidence": [
         "docs/evidence/gaussian-splat-scenes-g6e-placement-repeat.json",
         "docs/evidence/gaussian-splat-scenes-g8-metal.json",
@@ -278,7 +278,9 @@
         "docs/evidence/combined-5-f21-retest.json",
         "docs/evidence/combined-5-studio-scrub.json",
         "docs/evidence/combined-5-clock-platforms.json",
-        "docs/evidence/gaussian-splat-scenes-g6f.json"
+        "docs/evidence/gaussian-splat-scenes-g6f.json",
+        "docs/evidence/combined-5-session-refresh.json",
+        "docs/evidence/combined-5-inspector-sync.json"
       ]
     },
     "handoff": {
@@ -327,6 +329,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-clock-platforms.json"
+    "docs/evidence/combined-5-session-refresh.json",
+    "docs/evidence/combined-5-inspector-sync.json"
   ]
 }

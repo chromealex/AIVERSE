@@ -118,7 +118,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "xr_tools PASS (inspector rows: every listed field present with its kind) in Fixed and float modes; XrOps.cpp syntax-checked. Mac a161f04800 passed xr_tools. See the combined handoff for scope and historical reports.",
+      "note": "At 2f3aa5322f, Studio XR session contract passed. Older evidence retains its original scope. xr_tools PASS (inspector rows: every listed field present with its kind) in Fixed and float modes; XrOps.cpp syntax-checked. Mac a161f04800 passed xr_tools. See the combined handoff for scope and historical reports.",
       "evidence": [
         "tests/xr/xr_tools_tests.cpp",
         "docs/evidence/xr-inspectors-x10c-linux.json",
@@ -127,7 +127,8 @@
         "docs/evidence/xr-5-attached.json",
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
-        "docs/evidence/combined-5-studio-proof-1216.json"
+        "docs/evidence/combined-5-studio-proof-1216.json",
+        "docs/evidence/combined-5-session-refresh.json"
       ]
     },
     "handoff": {
@@ -167,7 +168,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-verified-dec16.json",
-    "docs/evidence/combined-5-studio-proof-1216.json"
+    "docs/evidence/combined-5-session-refresh.json"
   ]
 }

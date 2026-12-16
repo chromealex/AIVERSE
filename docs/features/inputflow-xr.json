@@ -109,7 +109,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Per frame: 2 \u00d7 26 joint distances and 46 setControl calls; no benchmark.",
+      "note": "Per frame: 2 × 26 joint distances and 46 setControl calls; no benchmark.",
       "evidence": []
     },
     "platforms": {
@@ -140,7 +140,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Recorded native simulator, standalone MCP, linked WebView, Studio migration audit, TypeScript, 38 input and bridge tests and 76 Python passes with one skip. Mac a161f04800 passed xr_tools, xr_mcp_recording. See the combined handoff for scope and historical reports.",
+      "note": "At 2f3aa5322f, Studio XR session contract passed. Older evidence retains its original scope. Recorded native simulator, standalone MCP, linked WebView, Studio migration audit, TypeScript, 38 input and bridge tests and 76 Python passes with one skip. Mac a161f04800 passed xr_tools, xr_mcp_recording. See the combined handoff for scope and historical reports.",
       "evidence": [
         "docs/evidence/inputflow-xr-stage69-linux.json",
         "tests/libraries/inputflow_xr_tests.cpp",
@@ -148,7 +148,8 @@
         "docs/handoff/studio-html5/input-context-warnings-5.md",
         "docs/agent-handoffs/verify-5-stages-dec16.md",
         "docs/evidence/combined-5-verified-dec16.json",
-        "docs/evidence/combined-5-studio-proof-1216.json"
+        "docs/evidence/combined-5-studio-proof-1216.json",
+        "docs/evidence/combined-5-session-refresh.json"
       ]
     },
     "handoff": {
@@ -192,7 +193,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-5-verified-dec16.json",
-    "docs/evidence/combined-5-studio-proof-1216.json"
+    "docs/evidence/combined-5-session-refresh.json"
   ]
 }
