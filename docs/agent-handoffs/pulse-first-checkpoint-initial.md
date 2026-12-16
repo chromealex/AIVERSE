@@ -58,3 +58,30 @@ The Mac quick gate on 39652de478 passed 981 tests with 7 skips and no failures i
 
 Before integration, verify strict readiness, CI and the Mac quick gate against
 the current merged tree.
+
+### 2026-12-16, portable matrix and synchronized Mac gate
+
+Commit 3b9bb75fb38009636e94583ac63768792871b90d records the platform
+results for 42516ebad42e9e6f5951d125b13c11a7bbfe4d2b. See the [verification
+command](../evidence/pulse-first-checkpoint-platforms.json) and
+[log](../evidence/pulse-first-checkpoint-platforms.log.txt).
+
+- [Portable matrix](https://github.com/chromealex/AIVERSE/actions/runs/49802371313)
+  passed all six jobs. Linux g++, Windows clang++ and the Android emulator
+  run the recovery case. Emscripten runs recorder and routing only.
+- [Linux CTest](https://github.com/chromealex/AIVERSE/actions/runs/49802371052)
+  passed pulse_recovery on x64 GCC and Clang and arm64 GCC.
+- The Mac quick run at 42516ebad4 passed pulse_recovery in 0.18 seconds.
+  Two of 988 tests failed, seven skipped. playtest_headless timed out.
+  Of 280038 checks in aiverse_tests only grid_fields_perf_256 failed,
+  measuring 28.462 ms against a 25 ms limit. The isolated grid case
+  passed at 13.497 ms. The two CTest cases below passed at 274.87 and
+  0.08 seconds respectively. Limits and test selection remain unchanged.
+
+```sh
+"$MAC_BUILD/aiverse_tests" grid_fields_perf_256
+ctest --test-dir "$MAC_BUILD" -R '^(playtest_headless|pulse_recovery)$' --output-on-failure
+```
+
+The previous full pass covers the older tree. Next, repeat the complete
+Mac gate when competing builds finish, then check CI and strict compliance.
