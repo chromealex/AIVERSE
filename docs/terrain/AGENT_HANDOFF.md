@@ -4507,3 +4507,14 @@ private `std::map` cell buckets: they build a SPATIUM `lib::algorithms::SortedCe
 cells) and per-bucket (128) budgets, the canopy keeps its 2048-crown saturation rule (first crowns in
 entry order) and the shore index takes the maximum shield. Parity against verbatim legacy copies:
 `tests/libraries/spatium_migrations.cpp` (CTest `spatium_migrations`). See the SPATIUM stage 42 handoff.
+
+## 2026-12-16 — photo foliage planning for 5.1.0
+
+Branch `feature/aiv510_photo_foliage`, planning commit `96d61457131b2431b8a021b2a9eb1822fb56c13c`.
+Registered the scope in docs/devlog/{systems.json,live/site.json}, docs/agents/{feature-policy.json,contracts/workflow-parallel.md},
+docs/features/terraweave-photo-foliage.json and docs/agent-handoffs/terraweave-photo-foliage-initial.md.
+No API or save changes. Python 3.10 could not parse the site renderer. With Python 3.12,
+`tools/site/build.py feed` regenerated the feed and `tools/site/build.py check` reported 298 entries,
+0 errors. `python3 tools/agents/check_feature.py docs/features/terraweave-photo-foliage.json`
+reported 0 structural errors. CI and native tests NOT RUN for planning. Next add the local
+photo bake to the existing vegetation exporter and test glTF reload.
