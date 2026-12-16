@@ -63,14 +63,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Test-only change; nothing to measure.",
-      "evidence": []
+      "status": "pass",
+      "note": "A single Mac run of the test script took 0.554 s inside and 0.736 s outside the fixture home. Only the test assertion changes. No runtime, GPU or memory budget changes.",
+      "evidence": [
+        "docs/evidence/release-home-temp-623.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Windows passes locally with the temporary folder inside and outside the home folder. Linux and macOS not run.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac Python with the temporary directory inside and outside the fixture home. The original handoff records Windows results for both placements.",
+      "evidence": [
+        "docs/evidence/release-home-temp-623.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -90,9 +94,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No recorded test report in the repository. The release_tools test script passes on Windows; see the handoff.",
-      "evidence": []
+      "status": "pass",
+      "note": "The release tools test passed under both fixture layouts. The probe verifies the resolved temporary directory against the fixture home before each run.",
+      "evidence": [
+        "docs/evidence/release-home-temp-623.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -120,5 +126,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/release-home-temp-623.json"
+  ]
 }
