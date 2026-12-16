@@ -9,7 +9,9 @@ using namespace aiverse::render;
 using namespace aiverse::gfx;
 #define CHECK(c) do{if(!(c)){std::fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#c);std::exit(1);}}while(0)
 struct DeviceProbe final:Device {
-    DeviceInfo deviceInfo;std::string error="injected failure",vs,fs,msl;
+    DeviceInfo deviceInfo=desktop();std::string error="injected failure",vs,fs,msl;
+    static DeviceInfo desktop(){DeviceInfo i;i.backend=Backend::GL33;return i;} // GLES3 is the mobile path (mobile limit below)
+    float budget[4]={},options[4]={};
     float weatherX=0,weatherZ=0;
     mat4 skyInverse;float3 skyOrigin;
     float globe[4]={},aero[4]={},albedo[4]={};
@@ -45,6 +47,7 @@ struct DeviceProbe final:Device {
         const auto* f=static_cast<const float*>(ptr);
         for(size_t i=0;i<bytes/4;++i)CHECK(std::isfinite(f[i]));
         weatherX=f[56];weatherZ=f[57];
+        std::copy_n(f+60,4,budget);std::copy_n(f+64,4,options);
         std::copy_n(f,16,skyInverse.m);
         skyOrigin={f[71],f[75],f[79]};
         std::copy_n(f+100,4,globe);std::copy_n(f+104,4,aero);std::copy_n(f+108,4,albedo);
@@ -213,5 +216,21 @@ int main(int argc,char** argv){
     deck.moon=false;
     CHECK(moonField.draw(moonDeck,up,deck,3,0,{1},{2},{3},{4},{1}) && moonDeck.draws==3);
     moonField.shutdown(moonDeck);CHECK(moonDeck.released==2);
+    // Mobile GPUs: no god rays and at most the Low budget (a Medium pass with shafts took 1.8 s on an
+    // Adreno 610 and lost the GL context). Desktop keeps the authored shafts and the asked quality.
+    {
+        const auto d=physicalSkyMobileLimit(false,true,3),m=physicalSkyMobileLimit(true,true,3);
+        CHECK(d.godRays&&d.quality==3&&!m.godRays&&m.quality==1);
+        CHECK(physicalSkyMobileLimit(true,false,0).quality==0&&!physicalSkyMobileLimit(false,false,2).godRays);
+        PhysicalSkySettings rays;rays.enabled=true;rays.godRays=true;rays.coverage=.6f;
+        PostFrame view;view.width=640;view.height=360;view.lighting.sunDir={.2f,-.7f,-.3f};
+        DeviceProbe desk;PhysicalSky deskSky;
+        CHECK(deskSky.draw(desk,view,rays,2,0,{1},{2},{3},{4},{1}));
+        CHECK(desk.options[0]==1&&desk.budget[0]==12&&desk.budget[3]==16);
+        DeviceProbe phone;phone.deviceInfo.backend=Backend::GLES3;PhysicalSky phoneSky;
+        CHECK(phoneSky.draw(phone,view,rays,2,0,{1},{2},{3},{4},{1}));
+        CHECK(phone.options[0]==0&&phone.budget[0]==8&&phone.budget[1]==24&&phone.budget[3]==8);
+        deskSky.shutdown(desk);phoneSky.shutdown(phone);
+    }
     std::puts("Physical sky configuration, quality, GPU lifetime and failure checks passed");
 }

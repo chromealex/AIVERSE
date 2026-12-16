@@ -147,6 +147,16 @@ inline PhysicalSkyBudget physicalSkyBudget(int quality) {
     if(quality==2)return {12,48,4,16};
     return {20,96,6,32};
 }
+// Mobile GPUs (Renderer3D::mobileGlslBackend: GLES3, Vulkan on a mobile GPU family, WebGPU's WebGL2 tier) draw
+// the sky without god rays and with at most the Low budget. The shafts march the sun shadow and the cloud light
+// at every step of every pixel: on an Adreno 610 (Galaxy A05s, 1200x540) the Medium sky pass took 1.8 s and the
+// Low one 0.9 s. One frame that long trips the GPU's fault timer: the driver drops the context, every later
+// draw and swap does nothing and the screen freezes on the last frame presented. Without shafts the pass
+// takes under 0.2 s at Low (0.2 s at Medium). The atmosphere, clouds, stars and moon are unchanged.
+struct PhysicalSkyMobileLimit { bool godRays; int quality; };
+inline PhysicalSkyMobileLimit physicalSkyMobileLimit(bool mobileGpu,bool godRays,int quality) {
+    return mobileGpu?PhysicalSkyMobileLimit{false,std::min(quality,1)}:PhysicalSkyMobileLimit{godRays,quality};
+}
 inline PhysicalSkySettings sanitizePhysicalSky(PhysicalSkySettings s) {
     const PhysicalSkySettings d;
     auto finite=[](float v,float fallback,float lo,float hi) {
