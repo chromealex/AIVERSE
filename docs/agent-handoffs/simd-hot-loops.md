@@ -159,3 +159,7 @@ Synchronized d43151bdffd221e29178d9a7059c2a99e1f1d7a2 at 2a9c281d65c9071b217d841
 ### Integration with main 08bcf4323d, 2026-12-16
 
 6e8c33b2b702c929877807287498fe95c104ea5b regenerated the feed after 08bcf4323df35bcc79960bf6eb946b77d1edd8e0. The previous report covered an older AGENTS.md and site.json. Repeated the full focused matrix and recorded docs/evidence/simd-flag-50b.json at c0094a44728ddc63ed7a4940d49c332a35abd6d9. All 387 flags, standalone headers, scalar override, layers, skills, site and all three parity configurations passed with the same counts as at 2a9c281d65. Feature readiness and strict audit passed. Combined Mac quick and CI remain pending.
+
+### Scalar-only header build, 2026-12-17
+
+At d7470df03b6c9d81e95a88258c6b8e2eb699ffce the scalar Emscripten 6.0.13 syntax check of tests/simd/nav_step_mask_tests.cpp failed with -O3 -std=c++20 -Wall -Wextra -Wpedantic -Werror. The end variable at engine/nav/GridStepMasks.h line 145 only has readers inside backend-specific cases. This also blocked the #619 ScriptEngine check at 46751b97cd0de8af2f4b4497f375716d8c248b36. Verify the fix with strict scalar and vector compiles, optional scripting configurations and the full SIMD parity script. Keep the existing algorithms, warning policy and tests.
