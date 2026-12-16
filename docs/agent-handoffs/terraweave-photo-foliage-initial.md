@@ -29,3 +29,15 @@ Planning only. Native tests NOT RUN. Next implement the offline path in tools/te
 Reuse silhouette extraction for an offline transparent PNG preview. Allow the artist to
 correct alpha externally and reimport it explicitly. Cap output textures after mesh
 creation. Compare ground pivot, UVs, LODs, wind and model size across resolutions.
+
+## Studio integration
+
+Use native Workspace operations for mask preview and creation from content images.
+Publish immutable packs and insert a type through the project rules history. Verify
+rejection of stale previews, unsafe paths and duplicates, mixed terrain placement,
+undo, redo and reopening. Reuse the Scene Vegetation brush and project asset index.
+
+For a single upright bloom, allow an artist-defined split as a percentage of the cropped
+height. Fit a separate rounded flower head to horizontal mask spans, preserve the lower
+stem/leaf cutout, and verify three decreasing budgets and independent wind and transmission.
+Keep the unsplit mode as the default for foliage, branched flowers and grass.

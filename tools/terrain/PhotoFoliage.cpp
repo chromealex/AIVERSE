@@ -103,9 +103,73 @@ void appendTier(render::Model& model, const atlas::Image& image, const std::vect
     mesh.primitives.push_back(part);
 }
 
-std::string windSidecar(float height) {
+// GPU-TWIN: exempt — bounded offline authoring of at most 13 rings per tier.
+// Revolve the upper silhouette around each row centre. The rear repeats front pigment.
+void appendBloom(render::Model& model, const atlas::Image& image, float rootX, float height,
+                 int split, int rows, int sides) {
+    auto& part = model.meshes.back().primitives.emplace_back();
+    part.material = 1;
+    part.firstVertex = uint32_t(model.vertices.size());
+    part.firstIndex = uint32_t(model.indices.size());
+    const float unit = height / image.height;
+    for (int row = 0; row <= rows; ++row) {
+        const float y = float(row * split) / rows;
+        const int iy = std::min(int(y), split - 1);
+        int left = 0, right = image.width - 1;
+        while (left < image.width && !image.px(left, iy)[3]) ++left;
+        while (right >= 0 && !image.px(right, iy)[3]) --right;
+        if (right < left) throw std::invalid_argument("Flower head has a gap. Adjust bloom height or mask.");
+        const float centre = (left + right + 1) * .5f;
+        const float radius = (right - left + 1) * .5f;
+        const bool pole = row == 0 || row == rows;
+        // A single pole closes each end without zero-area triangles.
+        for (int i = 0; i < (pole ? 1 : sides); ++i) {
+            const float angle = 2 * std::numbers::pi_v<float> * i / sides;
+            const float c = std::cos(angle), s = std::sin(angle);
+            const float x = centre + (pole ? 0.f : radius * c);
+            render::ModelVertex v;
+            v.pos = {(x - rootX) * unit, (image.height - y) * unit, pole ? 0.f : radius * s * unit};
+            v.nrm = pole ? render::float3{0, row ? -1.f : 1.f, 0} :
+                render::normalize(render::float3{c, 1.f - 2.f * row / rows, s});
+            v.uv = {std::clamp(x, left + .5f, right + .5f) / image.width, (iy + .5f) / image.height};
+            model.vertices.push_back(v);
+        }
+    }
+    const auto top = part.firstVertex;
+    const auto bottom = uint32_t(model.vertices.size() - 1);
+    auto tri = [&](uint32_t a, uint32_t b, uint32_t c) {
+        model.indices.insert(model.indices.end(), {a,b,c});
+    };
+    for (int i = 0; i < sides; ++i) {
+        const auto j = (i + 1) % sides;
+        tri(top, top + 1 + j, top + 1 + i);
+        for (int row = 0; row < rows - 2; ++row) {
+            const auto base = top + 1 + row * sides;
+            tri(base + i, base + j, base + i + sides);
+            tri(base + j, base + j + sides, base + i + sides);
+        }
+        tri(bottom, bottom - sides + i, bottom - sides + j);
+    }
+    part.vertexCount = bottom + 1 - top;
+    part.indexCount = uint32_t(model.indices.size()) - part.firstIndex;
+}
+
+std::string windSidecar(float height, float joint, float lean) {
     auto spec = Json::parse(R"({"skeleton":[{"name":"stem","mask":"branch","pivot":[0,0,0],"tip":[0,1,0]}]})");
-    spec.member("skeleton").at(0).member("tip").at(1) = Json::number(double(height), 4);
+    auto point = [lean](float y) {
+        auto p = Json::array();
+        p.push(Json::number(double(y * lean), 6));
+        p.push(Json::number(double(y), 6));
+        p.push(Json::number(int64_t(0)));
+        return p;
+    };
+    spec.member("skeleton").at(0).set("tip", point(joint));
+    if (joint < height) {
+        auto bloom = Json::parse(R"({"name":"bloom","parent":"stem","mask":"leaf","flex":0.55})");
+        bloom.set("pivot", point(joint));
+        bloom.set("tip", point(height));
+        spec.member("skeleton").push(bloom);
+    }
     return spec.dump();
 }
 struct Selection {
@@ -125,6 +189,8 @@ Selection selectPlant(const std::string& encodedImage, PhotoFoliageSettings sett
         throw std::invalid_argument("Texture size must be 256, 512, 1024 or 2048.");
     if (settings.maskMode != "auto" && settings.maskMode != "color" && settings.maskMode != "alpha")
         throw std::invalid_argument("Mask must be auto, color or alpha.");
+    if (settings.bloomPercent < 0 || settings.bloomPercent > 90 || std::abs(double(settings.leanDegrees)) > 30)
+        throw std::invalid_argument("Bloom height must be 0..90% and lean must be within 30 degrees.");
     render::Image decoded;
     if (!render::decodeTextureGraphRaster(encodedImage, 4096u * 4096u, decoded))
         throw std::invalid_argument("Expected a PNG or JPEG up to 4096 pixels per side and 16 MiB.");
@@ -142,11 +208,17 @@ Selection selectPlant(const std::string& encodedImage, PhotoFoliageSettings sett
 }
 } // namespace
 
-std::string previewPhotoFoliage(const std::string& encodedImage, PhotoFoliageSettings settings) {
+std::string previewPhotoFoliage(const std::string& encodedImage, PhotoFoliageSettings settings, int maxSide, bool trimmed) {
     auto [image, mask] = selectPlant(encodedImage, settings);
+    if (!mask.pixels || mask.maxX <= mask.minX || mask.maxY <= mask.minY)
+        throw std::invalid_argument("No usable plant silhouette. Adjust the mask.");
     // Keep source RGB under the transparent pixels so the artist can restore missed leaves.
     for (size_t i = 0; i < mask.mask.size(); ++i)
         if (!mask.mask[i]) image.rgba[4 * i + 3] = 0;
+    if (trimmed) image = cutout(image, mask);
+    if (maxSide < 1) throw std::invalid_argument("Invalid preview size.");
+    if (std::max(image.width, image.height) > maxSide)
+        image = branding::fitContain(image, maxSide, maxSide);
     return modeling::encodeRgbaPng(image.rgba, image.width, image.height);
 }
 
@@ -179,9 +251,31 @@ PhotoFoliagePack bakePhotoFoliage(const std::string& encodedImage, PhotoFoliageS
     material.thinTransmission = .35f;
     material.baseTex = 0;
     material.normalTex = 1;
-    appendTier(model, color, outline, rootX, height, 3, true);
-    appendTier(model, color, outline, rootX, height, 2, true);
-    appendTier(model, color, quad, rootX, height, 2, false);
+    const int split = color.height * settings.bloomPercent / 100;
+    if (settings.bloomPercent) {
+        if (split < 3 || color.height - split < 2)
+            throw std::invalid_argument("Select at least three pixels for the flower head and two for the stem.");
+        auto petals = material;
+        petals.name = "Bloom";
+        petals.thinTransmission = .55f;
+        model.materials.push_back(petals);
+        auto lower = quad;
+        lower[1] = lower[3] = float(split);
+        for (int tier = 0; tier < 3; ++tier) {
+            appendTier(model, color, lower, rootX, height, tier == 0 ? 3 : 2, false);
+            appendBloom(model, color, rootX, height, split, 12 >> tier, 16 >> tier);
+        }
+    } else {
+        appendTier(model, color, outline, rootX, height, 3, true);
+        appendTier(model, color, outline, rootX, height, 2, true);
+        appendTier(model, color, quad, rootX, height, 2, false);
+    }
+    const float lean = std::tan(settings.leanDegrees * std::numbers::pi_v<float> / 180.f);
+    if (lean != 0) for (auto& vertex : model.vertices) {
+        vertex.pos.x += vertex.pos.y * lean;
+        vertex.nrm.y -= vertex.nrm.x * lean;
+        vertex.nrm = render::normalize(vertex.nrm);
+    }
     model.meshes[0].lods = {{1, 128.f}, {2, 32.f}};
     auto& node = model.nodes.emplace_back();
     node.name = "Plant";
@@ -208,13 +302,20 @@ PhotoFoliagePack bakePhotoFoliage(const std::string& encodedImage, PhotoFoliageS
     plant.set("textureWidth", Json::number(int64_t(color.width)));
     plant.set("textureHeight", Json::number(int64_t(color.height)));
     auto triangles = Json::array(), notes = Json::array();
-    for (const auto& mesh : model.meshes)
-        triangles.push(Json::number(int64_t(mesh.primitives.front().indexCount / 3)));
+    plant.set("bloomPercent", Json::number(int64_t(settings.bloomPercent)));
+    plant.set("leanDegrees", Json::number(int64_t(settings.leanDegrees)));
+    for (const auto& mesh : model.meshes) {
+        int64_t count = 0;
+        for (const auto& part : mesh.primitives) count += part.indexCount / 3;
+        triangles.push(Json::number(count));
+    }
     for (const auto& note : mask.notes) notes.push(Json::string(note));
     plant.set("triangles", triangles);
     plant.set("notes", notes);
-    return {modeling::exportGlb(model), windSidecar(height), catalog.dump()};
+    return {modeling::exportGlb(model), windSidecar(height, height * (1.f - float(split) / color.height), lean), catalog.dump()};
 }
+
+static void writePhotoOutput(const fs::path&, const PhotoFoliagePack&, const std::string&, bool);
 
 void exportPhotoFoliage(const fs::path& source, const fs::path& output, PhotoFoliageSettings settings, bool previewOnly) {
     std::error_code error;
@@ -230,6 +331,16 @@ void exportPhotoFoliage(const fs::path& source, const fs::path& output, PhotoFol
     std::string preview;
     if (previewOnly) preview = previewPhotoFoliage(bytes, settings);
     else pack = bakePhotoFoliage(bytes, settings);
+    writePhotoOutput(output, pack, preview, previewOnly);
+}
+
+void publishPhotoFoliage(const PhotoFoliagePack& pack, const fs::path& output) {
+    writePhotoOutput(output, pack, {}, false);
+}
+
+static void writePhotoOutput(const fs::path& output, const PhotoFoliagePack& pack,
+                             const std::string& preview, bool previewOnly) {
+    std::error_code error;
     if (!fs::create_directories(output, error) || error) throw std::runtime_error("Expected a new output directory.");
     auto write = [&](const char* name, const std::string& data) {
         std::ofstream file(output / name, std::ios::binary);

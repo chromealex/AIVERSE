@@ -4,6 +4,17 @@
   "owner": "terraweave",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/editor/core/ModelingOps.cpp",
+    "apps/editor/core/ModelingOps.h",
+    "apps/editor/core/PhotoFoliageOps.cpp",
+    "apps/studio-native/CMakeLists.txt",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/panels/PhotoFoliage.tsx",
+    "apps/studio-web/src/panels/SceneBrushBar.tsx",
+    "apps/studio-web/src/panels/ToolPanel.tsx",
     "docs/agents/contracts/workflow-parallel.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
@@ -12,6 +23,8 @@
     "skills/catalog.json",
     "skills/world/aiverse-terra-vegetation/SKILL.md",
     "tests/terraweave_photo_foliage.cpp",
+    "tests/terraweave_photo_mcp.py",
+    "tools/mcp/audit_registry.py",
     "tools/skills/catalog.py",
     "tools/terrain/PhotoFoliage.cpp",
     "tools/terrain/PhotoFoliage.h",
@@ -26,7 +39,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "The first host bake targets isolated plants. Part extraction, volumetric buds and palette integration are pending.",
+      "note": "Bounded cutout and optional revolved bloom with a separate wind node and material. Individual hidden petals are approximated.",
       "evidence": [
         "tools/terrain/PhotoFoliage.cpp",
         "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
@@ -60,16 +73,18 @@
     },
     "mcp": {
       "status": "not_run",
-      "note": "Import operation and live registry audit pending.",
+      "note": "Native preview, import and copied-pack support. Registry and standalone verification pending.",
       "evidence": [
-        "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
+        "apps/editor/core/PhotoFoliageOps.cpp",
+        "tests/terraweave_photo_mcp.py"
       ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Native import, preview and reusable palette pending.",
+      "note": "Terrain Vegetation palette, preview and weighted scatter. Native session verification pending.",
       "evidence": [
-        "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
+        "apps/studio-web/src/panels/PhotoFoliage.tsx",
+        "apps/studio-native/tests/StudioSessionTests.cpp"
       ]
     },
     "inspector": {
@@ -125,8 +140,8 @@
       ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Photo command and native API usage in the authoring guide. Studio sample pending.",
+      "status": "pass",
+      "note": "Studio, MCP, CLI and mixed placement examples in the authoring guide.",
       "evidence": [
         "docs/terrain/vegetation-authoring.md"
       ]
@@ -167,9 +182,19 @@
     "skills": [
       "aiverse-terra-vegetation"
     ],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "terraweave_photo_preview",
+      "terraweave_photo_import",
+      "terrain_scatter"
+    ],
+    "studio_panels": [
+      "terrain"
+    ],
+    "studio_methods": [
+      "studio.op",
+      "studio.sceneBrush",
+      "studio.assets"
+    ]
   },
   "test_reports": [
     "docs/evidence/terraweave-photo-foliage-5c91fc4d10.json"

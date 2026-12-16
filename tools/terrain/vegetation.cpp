@@ -38,10 +38,12 @@ static int photoCommand(int argc, char** argv) {
         else if (key == "--out") output = value;
         else if (key == "--height-cm") settings.heightCm = photoOption(value);
         else if (key == "--threshold") settings.threshold = photoOption(value);
+        else if (key == "--bloom-percent") settings.bloomPercent = photoOption(value);
+        else if (key == "--lean-degrees") settings.leanDegrees = photoOption(value);
         else if (key == "--mask") settings.maskMode = value;
         else if (key == "--texture-size") settings.textureSize = photoOption(value);
         else if (key == "--mode" && (value == "preview" || value == "bake")) preview = value == "preview";
-        else throw std::invalid_argument("Expected --photo, --out, --height-cm, --threshold, --mask, --texture-size or --mode preview|bake.");
+        else throw std::invalid_argument("Expected --photo, --out, --height-cm, --threshold, --mask, --texture-size, --bloom-percent, --lean-degrees or --mode preview|bake.");
     }
     if (source.empty() || output.empty()) throw std::invalid_argument("Use --photo IMAGE --out NEW_DIR.");
     exportPhotoFoliage(source, output, settings, preview);

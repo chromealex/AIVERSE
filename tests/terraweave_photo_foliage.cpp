@@ -124,6 +124,36 @@ void textureBudget() {
     }
 }
 
+void bloom() {
+    const auto pack = bakePhotoFoliage(fixture(true), {100, 48, 512, "alpha", 42, 10});
+    const auto wind = Json::parse(pack.wind);
+    AIVERSE_TEST_CHECK(wind["skeleton"].size() == 2 && wind["skeleton"][1].getStr("parent") == "stem");
+    std::vector<std::string> warnings;
+    const auto model = render::loadModel("plant.glb", [&](const std::string& path, std::string& out) {
+        if (path == "plant.glb") out = pack.glb;
+        else if (path == "plant.glb.wind.json") out = pack.wind;
+        else return false;
+        return true;
+    }, &warnings);
+    AIVERSE_TEST_CHECK(model && warnings.empty() && model->materials.size() == 2 && model->meshes.size() == 3);
+    AIVERSE_TEST_CHECK(model->materials[1].thinTransmission > model->materials[0].thinTransmission);
+    const auto catalog = Json::parse(pack.catalog);
+    const int totals[] = {358, 84, 20};
+    for (size_t t = 0; t < 3; ++t) {
+        const auto& parts = model->meshes[t].primitives;
+        AIVERSE_TEST_CHECK(parts.size() == 2 && parts[1].material == 1);
+        AIVERSE_TEST_CHECK(int(parts[0].indexCount + parts[1].indexCount) == totals[t] * 3);
+        AIVERSE_TEST_CHECK(catalog["plants"][0]["triangles"][t].integer() == totals[t]);
+        for (auto i = parts[1].firstIndex; i < parts[1].firstIndex + parts[1].indexCount; i += 3) {
+            const auto& a = model->vertices.at(model->indices.at(i));
+            const auto& b = model->vertices.at(model->indices.at(i + 1));
+            const auto& c = model->vertices.at(model->indices.at(i + 2));
+            const auto n = cross(b.pos - a.pos, c.pos - a.pos);
+            AIVERSE_TEST_CHECK(dot(n,n) > 0 && dot(n,a.nrm + b.nrm + c.nrm) > 0);
+        }
+    }
+}
+
 void mustReject(const std::string& image, PhotoFoliageSettings settings = {}) {
     try { (void)bakePhotoFoliage(image, settings); }
     catch (const std::invalid_argument&) { return; }
@@ -135,6 +165,9 @@ int main() {
     roundTrip(true);
     roundTrip(false);
     textureBudget();
+    bloom();
+    mustReject(fixture(true), {70, 48, 512, "auto", 91});
+    mustReject(fixture(true), {70, 48, 512, "auto", 0, -31});
     mustReject(fixture(false), {70, 48, 333});
     mustReject(fixture(false), {70, 48, 512, "invalid"});
     mustReject("invalid");

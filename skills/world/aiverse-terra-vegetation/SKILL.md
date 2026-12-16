@@ -18,8 +18,14 @@ editing alpha, bake that PNG into a fresh directory with `--mask alpha`. Use
 `--texture-size 512` for a smaller pack and check the stem at the intended distance.
 Keep the GLB and its WindRig sidecar together. Read the mask notes in `catalog.json`,
 inspect root placement and test the three tiers. This bakes crossed cards with
-estimated detail normals. Separate petals, automatic scene placement and a Studio
-import action are pending. See [vegetation authoring](../../../docs/terrain/vegetation-authoring.md).
+estimated detail normals. For one flower over a stem, set `--bloom-percent` to the
+cropped upper percentage to fit a rounded head with its own wind node and material.
+In Studio use Terrain → Vegetation → Plant from photo. Preview a content image or
+a complete copied plant.glb pack and add a new type. For MCP pass the revision from
+`terraweave_photo_preview` to `terraweave_photo_import` with the same source and
+mask settings. Verify with `rules_get` and use `terrain_scatter` on flat maps.
+Repeating a type weights the mix within the 32-slot limit. Project history changes
+the palette, map history changes strokes. Keep the pack available for Redo. See [vegetation authoring](../../../docs/terrain/vegetation-authoring.md).
 Run CTest `terraweave_photo_foliage` for the CPU import and reload path.
 
 ## Trees

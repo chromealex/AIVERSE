@@ -11,6 +11,8 @@ struct PhotoFoliageSettings {
     int threshold = 48; // RGB distance for an opaque photo
     int textureSize = 2048;
     std::string maskMode = "auto";
+    int bloomPercent = 0; // top of trimmed silhouette, zero keeps the full cutout
+    int leanDegrees = 0;
 };
 
 struct PhotoFoliagePack {
@@ -19,8 +21,9 @@ struct PhotoFoliagePack {
     std::string catalog;
 };
 
-std::string previewPhotoFoliage(const std::string& encodedImage, PhotoFoliageSettings settings = {});
+std::string previewPhotoFoliage(const std::string& encodedImage, PhotoFoliageSettings settings = {}, int maxSide = 2048, bool trimmed = false);
 PhotoFoliagePack bakePhotoFoliage(const std::string& encodedImage, PhotoFoliageSettings settings = {});
+void publishPhotoFoliage(const PhotoFoliagePack& pack, const std::filesystem::path& output);
 void exportPhotoFoliage(const std::filesystem::path& source, const std::filesystem::path& output,
                         PhotoFoliageSettings settings = {}, bool previewOnly = false);
 

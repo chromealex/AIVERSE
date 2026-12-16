@@ -3382,6 +3382,51 @@ static int runStudioSessionTests() {
 // Windows reports an uncaught exception only as 0xc0000409: print it first.
 int main(int argc, char** argv) {
     try {
+        if (argc == 4 && std::string(argv[1]) == "--photo-foliage") {
+            using namespace aiverse;
+            studio::StudioSession session(argv[2], argv[3]);
+            auto call = [&](const std::string& method, const Json& args = Json::object()) {
+                auto request = Json::parse(R"({"id":1})");
+                request.set("method", Json::string(method));
+                request.set("params", args);
+                return session.dispatch(request);
+            };
+            auto op = Json::parse(R"({"op":"terraweave_photo_preview","params":{"source":"content/leaf.png"}})");
+            AIVERSE_TEST_CHECK(call("studio.op", op).has("error"));
+            op.set("expectedProject", Json::string(session.workspace().project.dir));
+            const auto review = call("studio.op", op);
+            AIVERSE_TEST_CHECK(!review["result"].getBool("changed", true));
+            AIVERSE_TEST_CHECK(review["result"]["result"].getStr("image").starts_with("data:image/png;base64,"));
+            op.set("op", Json::string("terraweave_photo_import"));
+            op.member("params").set("id", Json::string("poppy"));
+            op.member("params").set("revision", review["result"]["result"]["revision"]);
+            const auto imported = call("studio.op", op);
+            AIVERSE_TEST_CHECK(imported["result"].getBool("changed"));
+            AIVERSE_TEST_CHECK(call("studio.rules")["result"]["types"]["poppy"]["view"].getStr("model") ==
+                               "content/foliage/plant-poppy/plant.glb");
+            bool found = false;
+            const auto assets = call("studio.assets");
+            for (const auto& file : assets["result"]["files"].items())
+                if (file.getStr("path") == "foliage/plant-poppy/plant.glb") found = true;
+            AIVERSE_TEST_CHECK(found);
+            const auto brush = Json::parse(R"({"kind":"scatter","scatterTypes":["poppy","tree"],"armed":true,"radius":5,"density":30,"spacing":0.25})");
+            AIVERSE_TEST_CHECK(!call("studio.sceneBrush", brush).has("error"));
+            std::string error;
+            AIVERSE_TEST_CHECK(session.strokeBegin(8, 8, &error) && session.strokeEnd(&error));
+            bool tree = false, poppy = false;
+            for (const auto& entity : session.workspace().map.data.entities) {
+                tree |= entity.type == "tree";
+                poppy |= entity.type == "poppy";
+            }
+            AIVERSE_TEST_CHECK(tree && poppy);
+            AIVERSE_TEST_CHECK(!call("studio.undo").has("error") && session.workspace().map.data.entities.empty());
+            AIVERSE_TEST_CHECK(!call("studio.redo").has("error") && !session.workspace().map.data.entities.empty());
+            AIVERSE_TEST_CHECK(!call("studio.save").has("error"));
+            studio::StudioSession reopened(argv[2], argv[3]);
+            AIVERSE_TEST_CHECK(reopened.workspace().project.rules.findType("poppy") >= 0);
+            AIVERSE_TEST_CHECK(reopened.workspace().map.data.entities.size() == session.workspace().map.data.entities.size());
+            return 0;
+        }
         if(argc==4 && std::string(argv[1])=="--pulse-map"){
             using namespace aiverse;
             studio::StudioSession session(argv[2],argv[3]);
