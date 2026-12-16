@@ -7407,6 +7407,15 @@
           "titleEn": "The Android bench finds a working Python on Windows",
           "text": "android-bench.sh брал python3, который на Windows часто отсутствует или оказывается заглушкой Microsoft Store, и загрузка шаблона skirmish не выполнялась. Теперь берётся первый работающий интерпретатор из $PYTHON, python3, python и py -3, а если ни один не запускается, скрипт останавливается с понятным сообщением.",
           "textEn": "android-bench.sh used python3, which on Windows is often missing or the Microsoft Store stub, so the skirmish template was never fetched. It now uses the first interpreter that runs among $PYTHON, python3, python and py -3, and stops with a clear message if none runs."
+        },
+        {
+          "id": "collab-studio-file-tick-test",
+          "status": "in-progress",
+          "date": "2026-12-16",
+          "title": "Проверка сохранений COLLAB с одинаковой меткой времени",
+          "titleEn": "Testing COLLAB saves with identical timestamps",
+          "text": "Тест проверяет, что Studio замечает две последовательные правки файла, даже если его размер и время изменения совпадают. Для этого сценария тест задаёт метку времени независимо от скорости предыдущих операций.",
+          "textEn": "The test checks that Studio detects two consecutive edits with identical file size and modification time. It sets the timestamp for this scenario independently of earlier disk operations."
         }
       ],
       "group": "delivery"

@@ -2329,6 +2329,14 @@
       },
       "api_paths": []
     },
+    "collab-studio-file-tick-test": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "collab-studio-file-tick-test"
+      },
+      "api_paths": []
+    },
     "strata-editor-test-symlink": {
       "requires": [],
       "roadmap": {
