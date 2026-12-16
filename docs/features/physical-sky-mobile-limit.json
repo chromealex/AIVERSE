@@ -48,7 +48,7 @@
       "note": "The renderer and sky public headers match the base. Existing draw calls keep their authored settings.",
       "evidence": [
         "tests/render/physical_sky.cpp",
-        "docs/evidence/sky-internal-policy-616.json"
+        "docs/evidence/sky-policy-feed-619.json"
       ]
     },
     "skill": {
@@ -98,7 +98,7 @@
       "note": "On Android Adreno 610, ten GLES3 HDR readbacks matched Low. The same source passed physical_sky and lighting_lighting_luma_mobile_fallback on Mac in a full quick run. Six CPU device probes cover the policy branches. No physical Vulkan or WebGPU result is claimed.",
       "evidence": [
         "docs/handoffs/prisma-stage-mobile-sky-616.md",
-        "docs/evidence/sky-internal-policy-616.json",
+        "docs/evidence/sky-policy-feed-619.json",
         "docs/agent-handoffs/physical-sky-mobile-limit-initial.md",
         "docs/evidence/published-walk-sky-619.json"
       ]
@@ -108,7 +108,7 @@
       "note": "Uses existing renderer and graphics headers. No extra link target is needed for backend selection.",
       "evidence": [
         "engine/render/Renderer3D.h",
-        "docs/evidence/sky-internal-policy-616.json"
+        "docs/evidence/sky-policy-feed-619.json"
       ]
     },
     "headless": {
@@ -128,7 +128,7 @@
       "status": "pass",
       "note": "Standalone AppleClang device probe passed with mobile and desktop cases on macOS.",
       "evidence": [
-        "docs/evidence/sky-internal-policy-616.json",
+        "docs/evidence/sky-policy-feed-619.json",
         "tests/render/physical_sky.cpp",
         "docs/agent-handoffs/physical-sky-mobile-limit-initial.md"
       ]
@@ -170,7 +170,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/sky-internal-policy-616.json",
+    "docs/evidence/sky-policy-feed-619.json",
     "docs/evidence/published-walk-sky-619.json"
   ]
 }
