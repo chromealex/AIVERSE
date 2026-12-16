@@ -5849,6 +5849,15 @@
           "textEn": "Repeat a scenario, check events and compare two builds."
         },
         {
+          "id": "pulse-first-checkpoint",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Первый снимок PULSE",
+          "titleEn": "First PULSE checkpoint",
+          "text": "Фоновый поток готов к первой записи сразу после включения восстановления. Во время игры запись на диск остаётся асинхронной.",
+          "textEn": "The background writer is ready for the first checkpoint when recovery starts. Disk writes stay asynchronous during play."
+        },
+        {
           "id": "pulse-recovery",
           "status": "done",
           "date": "2026-12-15",
