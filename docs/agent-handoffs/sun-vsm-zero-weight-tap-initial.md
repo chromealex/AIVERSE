@@ -28,3 +28,17 @@ macOS and Metal, the Mac quick gate, Android, iOS, web, the full CTest. Frame ti
 ## Next step
 
 Review; squash into main.
+
+### Mac sampling verification, 2026-12-16
+
+Commit e6f9b352b082a0c55cc88723c5b6881c18428bed updates
+`docs/features/sun-vsm-zero-weight-tap.json`.
+At 61207647f39878f356acf7c40d48bca15e0d79e9 the Mac AppleClang
+probe `docs/evidence/sun-vsm-mac-626.json` passed sun_vsm_sampling
+and the depth atlas mock. Times including startup were 261.076 and
+240.851 ms. These are CPU checks only.
+
+Partial audit passed. Strict audit returned 210 inherited diagnostics,
+four publication and readiness diagnostics and an owner update required
+for SunShadowSamplingShaders.h. Record the shared filter change in the
+virtual sun shadow maps owner without asserting general GPU acceptance.
