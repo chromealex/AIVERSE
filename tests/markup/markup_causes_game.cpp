@@ -50,7 +50,7 @@ int main(int argc,char** argv) {
     const auto& watch=*observed->executionTrace();
     bool found=false;
     for(const auto& change:watch.nodes()) {
-        if(change.kind!=K::Change||change.before.raw[0]!=2||change.after.raw[0]!=1)continue;
+        if(change.kind!=K::Change||change.before.components[0]!=2||change.after.components[0]!=1)continue;
         const auto* delivery=watch.find(change.parent);
         AIVERSE_TEST_CHECK(delivery&&delivery->kind==K::Delivery);
         const auto* system=watch.find(delivery->context);
