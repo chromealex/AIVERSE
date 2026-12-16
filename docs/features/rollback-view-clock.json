@@ -43,12 +43,13 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Align with the renderAlpha API in PR #627 and preserve the Lua presentation query.",
+      "status": "pass",
+      "note": "Uses the single renderAlpha API from PR #627 and the existing Lua visual_position query.",
       "evidence": [
         "engine/net/Rollback.h",
         "apps/client/GameClient.cpp",
-        "docs/scripting.md"
+        "docs/scripting.md",
+        "docs/evidence/combined-5-627-f22.json"
       ]
     },
     "skill": {
@@ -121,7 +122,8 @@
       "evidence": [
         "docs/evidence/combined-5-clock-platforms.json",
         "docs/evidence/combined-5-clock-view.json",
-        "docs/evidence/combined-5-clock-host.json"
+        "docs/evidence/combined-5-clock-host.json",
+        "docs/evidence/combined-5-627-f22.json"
       ]
     },
     "handoff": {

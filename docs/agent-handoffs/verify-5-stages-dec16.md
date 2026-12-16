@@ -561,3 +561,27 @@ main cec3f65ba5 at 8a962b6f33, 0aa01cdb92 and 48a764f7fd respectively.
 The integration reports in this handoff predate their next changes.
 The separate 5.1 plan remains with the tuning owner. This table changes
 no public status and makes no release readiness claim.
+
+## Network and LIQUA integration after main sync
+
+Plan 89c3bd0e4a74a83282f10bdac98e4460f95d20e6. Integration
+76d1b48ce4b0b8690b7bee7a83fe17ec8a6ba20f adopts PR #627's renderAlpha
+as the only session fraction in engine/net/Rollback.h and Rollback.cpp.
+The client call and tests/net_tests.cpp use that name. docs/lockstep.md
+is updated. tests/ecs_cow_rollback_session_test.cpp matches cf28df0a74.
+Lua still reads the scene after prediction.
+
+At 6b2e409f6b429d469e277781a839613b41751243 the F22 change from
+959042f178e95fa66ff28813e7d86e1dd4d3d7b6 and its handoff
+d4d3580da5360dd9aade40b4afbfcc9f21044153 were integrated with the
+four existing LIQUA manifests. tools/compute/check_liqua_gpu.py,
+tests/fluid/liqua_gpu_runner_test.py and the five tests/render/compute_gpu
+fixture and backend files match the source branch. The numeric hardware
+report at docs/evidence/liqua-gpu-f22-device.json also matches. Seven runner
+checks, the compute catalog and the rebuilt COW rollback test passed in
+docs/evidence/combined-5-627-f22.json and its .log.txt. See
+docs/agent-handoffs/liqua-gpu-f22.md for the earlier device results.
+
+The LIQUA agent continued to MARKUP after finishing F22. The CI run on
+e7ae84216e predates this main sync. Next recheck net, Lua and linked hosts
+with the same Simulation headers, then combine the Studio and scan work.

@@ -147,7 +147,8 @@
         "docs/evidence/combined-5-f21-retest.json",
         "docs/evidence/combined-5-clock-platforms.json",
         "docs/evidence/liqua-gpu-f22.json",
-        "docs/evidence/liqua-gpu-f22-device.json"
+        "docs/evidence/liqua-gpu-f22-device.json",
+        "docs/evidence/combined-5-627-f22.json"
       ]
     },
     "handoff": {
@@ -180,6 +181,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/combined-5-clock-platforms.json"
+    "docs/evidence/combined-5-627-f22.json"
   ]
 }
