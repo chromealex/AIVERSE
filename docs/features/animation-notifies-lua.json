@@ -87,7 +87,9 @@
     "performance": {
       "status": "pass",
       "note": "At most 64 short strings per animated entity with a Lua entry; only graphs with notifies produce any.",
-      "evidence": []
+      "evidence": [
+        "engine/view/game/EntityFx.h"
+      ]
     },
     "platforms": {
       "status": "not_run",
@@ -97,7 +99,9 @@
     "dependencies": {
       "status": "pass",
       "note": "No new dependencies.",
-      "evidence": []
+      "evidence": [
+        "engine/view/game/GameAnimationLua.inc"
+      ]
     },
     "headless": {
       "status": "not_applicable",
