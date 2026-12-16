@@ -64,3 +64,18 @@ No benchmark, selection algorithm or production path changed in this sync. Keep 
 
 Before integration, verify strict readiness, CI and the Mac quick gate against
 the current merged tree.
+
+### Integration with main 25a0faacfc, 2026-12-16
+
+Sync 0426f2e8098ad481372f96f07770c54de49b9e59 regenerates the feed
+and preserves the separate roadmap acceptance stages. Site check passed
+for 298 entries. CMakeLists.txt changed on main, so both Release targets
+were rebuilt. Commit 6f583bbc2a55ee9c437fa6cf0f2d895cf5c40344 updates
+`docs/features/strata-spatial-prefilter.json` with
+`docs/evidence/strata-gpus-main-618.json` and the log. The second run on
+M3 Ultra Metal and Galaxy A05s Vulkan completed all 48 median pairs,
+including the reference and count checks. The CPU winner was plain in
+16/16, and the GPU winner was plain in 15/16. For 1024 offscreen on
+Vulkan, plain took 160.47 / 262.81 microseconds CPU / GPU and reuse took
+1655.52 / 249.90. No production dispatch is enabled. Both readiness and
+strict audit passed. Verify current CI and merged Mac gate before squash.
