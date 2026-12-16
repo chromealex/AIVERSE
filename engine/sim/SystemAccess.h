@@ -71,6 +71,16 @@ struct SystemAccess {
     SystemAccess& changesStructure(bool on = true) { structural = on; return *this; }
     SystemAccess& hasOrderedEffects(bool on = true) { orderedSideEffects = on; return *this; }
     SystemAccess& stage(std::string s) { stageName = std::move(s); return *this; }
+    // Adds everything `other` declares (a system that does what several declared pieces do; name and stage kept).
+    SystemAccess& include(const SystemAccess& other) {
+        for (AccessId id : other.reads) add(reads, id);
+        for (AccessId id : other.writes) add(writes, id);
+        for (AccessId id : other.resourceReads) add(resourceReads, id);
+        for (AccessId id : other.resourceWrites) add(resourceWrites, id);
+        structural = structural || other.structural;
+        orderedSideEffects = orderedSideEffects || other.orderedSideEffects;
+        return *this;
+    }
 
     bool mayWrite(AccessId id) const { return contains(writes, id); }
     bool mayRead(AccessId id) const { return contains(reads, id) || contains(writes, id); }
@@ -95,6 +105,17 @@ inline bool accessConflicts(const SystemAccess& a, const SystemAccess& b) {
            accessIntersects(a.writes, b.writes) || accessIntersects(a.resourceWrites, b.resourceReads) ||
            accessIntersects(a.resourceReads, b.resourceWrites) || accessIntersects(a.resourceWrites, b.resourceWrites);
 }
+
+// Access discovery (Simulation::setAccessDiscovery): what one system really touched over the ticks it ran, declared
+// or not. Feeds tools/ecs/declare_access.py, which writes the SystemAccess declaration of undeclared systems.
+// writes: components reached through a mutable World call (a mutable get that only reads still counts as a write);
+// resourceWrites: resource<T>() / setResource / eraseResource; reads / resourceReads: const reads only.
+struct DiscoveredAccess {
+    std::vector<AccessId> reads, writes, resourceReads, resourceWrites;
+    bool structural = false;
+    bool declared = false;
+    uint64_t runs = 0;
+};
 
 // One access-audit finding: a declared system changed a component or resource it did not declare as written.
 struct SystemAccessViolation {
