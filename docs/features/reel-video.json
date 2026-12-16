@@ -160,7 +160,8 @@
     "tools/aiversebuild/Plugins.cpp",
     "tools/aiversebuild/Plugins.h",
     "tools/mcp/workspace_stdio.py",
-    "tools/skills/catalog.py"
+    "tools/skills/catalog.py",
+    "engine/gfx/metal/GfxMetal.mm"
   ],
   "traits": {
     "editable": true,
@@ -263,8 +264,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "video_core, video_ffmpeg_interop, compute_gpu_vulkan video twins, video_player (incl. stalled mixer, VideoSource document, host.open), video_ops (MCP incl. preview/list), studio-web typecheck + test:web pass on Linux; device runs pending. 2026-12-16: Android platform, rolling replay and FFmpeg timing checks plus Mac video_clip and video_player passed. Mac a161f04800 passed video_clip, video_player, video_ffmpeg_interop. See the combined handoff for scope and historical reports.",
+      "status": "fail",
+      "note": "video_core, video_ffmpeg_interop, compute_gpu_vulkan video twins, video_player (incl. stalled mixer, VideoSource document, host.open), video_ops (MCP incl. preview/list), studio-web typecheck + test:web pass on Linux; device runs pending. 2026-12-16: Android platform, rolling replay and FFmpeg timing checks plus Mac video_clip and video_player passed. Metal MCP game-time capture delivered 29 or 30 of 45 pictures with zero encoder drops. Recheck both drawable acquisition modes after repair. On a161f04800 the Mac video_clip, video_player and video_ffmpeg_interop tests passed. video_clip_ops ran separately with the game client.",
       "evidence": [
         "docs/evidence/reel-video-v2b-linux.json",
         "docs/evidence/reel-android-sync.json",
@@ -277,7 +278,8 @@
         "docs/evidence/reel-video-v5-merged-linux.json",
         "docs/evidence/reel-strict-mp4.json",
         "docs/agent-handoffs/verify-5-stages-dec16.md",
-        "docs/evidence/combined-5-verified-dec16.json"
+        "docs/evidence/combined-5-verified-dec16.json",
+        "docs/evidence/combined-5-client-mcp.json"
       ]
     },
     "handoff": {
