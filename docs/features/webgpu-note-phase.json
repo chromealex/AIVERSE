@@ -8,7 +8,8 @@
     "engine/audio/gen/NoteRender.cpp",
     "engine/audio/gen/NoteRenderMath.h",
     "tests/audio/sound_gen_core.cpp",
-    "tests/render/compute_gpu_audio_fixture.h"
+    "tests/render/compute_gpu_audio_fixture.h",
+    "docs/agent-handoffs/webgpu-note-phase-android.md"
   ],
   "traits": {
     "editable": false,
@@ -118,7 +119,8 @@
       "status": "pass",
       "note": "Implementation SHA, pack inputs, measurements and device follow-up recorded.",
       "evidence": [
-        "docs/agent-handoffs/webgpu-note-phase.md"
+        "docs/agent-handoffs/webgpu-note-phase.md",
+        "docs/agent-handoffs/webgpu-note-phase-android.md"
       ]
     },
     "documentation": {

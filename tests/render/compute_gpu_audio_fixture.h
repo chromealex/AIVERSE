@@ -32,6 +32,9 @@ inline Stats compare(const std::vector<float>& cpu, const std::vector<float>& gp
     Stats st;
     double peak = 1e-9, se = 0;
     for (size_t k = 0; k < cpu.size(); ++k) {
+        // NaN would leave maxErr unchanged and take the zero-MSE branch below.
+        if (!std::isfinite(cpu[k]) || !std::isfinite(gpu[k]))
+            throw std::runtime_error("audio note render: non-finite sample");
         peak = std::max(peak, double(std::fabs(cpu[k])));
         const double e = double(gpu[k]) - double(cpu[k]);
         st.maxErr = std::max(st.maxErr, std::fabs(e));
