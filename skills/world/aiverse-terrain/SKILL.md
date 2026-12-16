@@ -24,6 +24,10 @@ Authority: `docs/terrain.md` (contract and branches), `docs/game-format.md` (key
    (game.json / rules.json `terrain.layers[i].stochastic`; High tier). TerraWeave clipmap palettes set
    `TerrainMaterialSlot::stochasticTiling`. Shared kernel `engine/render/StochasticTileSampling.h`; leave it off for
    structured maps (tiles, bricks) and use the control `noDetile` bit where a cell must repeat exactly.
+   Undergrowth, moss, litter and pebbles over the whole map without entities: `terrain_ground_cover {cover}` writes
+   game.json `terrain.groundCover` (kinds of patch models with `perCell` per terrain layer id, `maxSlope`, `scale`;
+   presentation only, streamed around the camera; `engine/view/game/GameGroundCover.h`, docs/game-format.md § Ground
+   cover). Author many small plants as one patch model per square metre or more, `perCell` below 1.
    Studio terrain editor (docs/terrain-editor.md): the Terrain panel's Scene brush (Sculpt, Paint, Vegetation,
    Objects; InputFlow scene contexts, one History step per stroke). Brush kernels are shared
    (`engine/world/TerrainBrush.h`, GPU twin `GpuTerrainBrush.h`), so an MCP dab equals a Studio dab.

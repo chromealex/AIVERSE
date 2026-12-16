@@ -250,6 +250,7 @@ struct ViewEffect {
 namespace aiverse::roads { class RoadView; }
 namespace aiverse::game {
 class GameShoreView;
+class GameGroundCover;
 
 class GameView : public view_adapter::ModelResourceProvider {
 public:
@@ -718,6 +719,7 @@ public:
     const roads::RoadView& roads() const { return *roads_; }
     GameShoreView& shores() { return *shores_; }
     const GameShoreView& shores() const { return *shores_; }
+    const GameGroundCover& groundCover() const { return *groundCover_; }
     // ImGui: bars, counts. ox/oy: top-left of the view on screen; drawList: ImDrawList* (default: background list)
     void drawOverlays(const render::Camera& cam, const GameScene& s, float viewW, float viewH, float ox = 0, float oy = 0, void* drawList = nullptr);
     // view.draw triangles of the view scripts (ViewCanvas.h), after drawOverlays
@@ -1378,6 +1380,7 @@ private:
     SurfacePrewarmStats surfacePrewarmStats_;
     std::unique_ptr<roads::RoadView> roads_;   // spline roads: map roadNetwork (engine/roads/RoadView.cpp)
     std::unique_ptr<GameShoreView> shores_; // water shores: map waterNetwork (GameShoreView.cpp, docs/water.md)
+    std::unique_ptr<GameGroundCover> groundCover_; // terrain.groundCover plants around the camera (GameGroundCover.h)
     std::unique_ptr<GameLiquidsView> liquids_; // LIQUA particle liquids (GameLiquids.cpp, docs/liqua.md)
     // LIQUA "zone": {"follow": "camera"} volumes, view-only around the camera (GameLiquids.h); built lazily once the
     // map's water and ground are known (liquidZoneMap_ from setTerrainDetail, rebuilt when the water changes)

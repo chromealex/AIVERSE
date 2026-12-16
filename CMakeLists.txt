@@ -1996,6 +1996,10 @@ if(AIVERSE_BUILD_TESTS)
         PRIVATE aiverse_models aiverse_zstd_dec)
     add_test(NAME render_resource_owner_group
         COMMAND aiverse_render_resource_owner_group_tests)
+    add_executable(aiverse_ground_cover_tests tests/view/ground_cover.cpp)
+    target_include_directories(aiverse_ground_cover_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_ground_cover_tests PRIVATE aiverse_game_view AIVERSE::View)
+    add_test(NAME view_ground_cover COMMAND aiverse_ground_cover_tests)
     add_executable(aiverse_portrait_appearance_api_tests
         tests/view/portrait_appearance_api.cpp)
     target_link_libraries(aiverse_portrait_appearance_api_tests
@@ -2856,7 +2860,7 @@ aiverse_game_module(AIVERSE_GAME_WITH_ROADS "Include the spline road view (map \
     engine/game/disabled/RoadView.cpp TARGET aiverse_roads_view engine/roads/RoadView.cpp)
 
 add_library(aiverse_game_view STATIC engine/view/game/GameView.cpp engine/view/game/GameTerrain.cpp
-    engine/view/game/GameShoreView.cpp engine/view/game/GameLiquids.cpp
+    engine/view/game/GameShoreView.cpp engine/view/game/GameGroundCover.cpp engine/view/game/GameLiquids.cpp
     engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/game/GameAnimate.cpp
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
     engine/view/game/GameLights.cpp engine/view/game/GameLightsData.cpp engine/view/game/GameGroundFx.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp

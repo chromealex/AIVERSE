@@ -13,6 +13,7 @@
 #include "engine/view/SceneLayerProviders.h"
 #include "../../roads/RoadView.h"
 #include "GameShoreView.h"
+#include "GameGroundCover.h"
 #include "engine/render/OwnerPrepareCommit.h"
 #include "engine/view/CameraModelSnapshot.h"
 #include "../../data/JsonCompose.h"
@@ -55,6 +56,7 @@ render::RenderTexture::SubmissionStats GameView::paintGpuCanvasSubmitStats() con
 void GameView::setTerrainMaterial(const Json& rows, int w, int h) {
     framePublication_.invalidate();
     terrain_->setMaterialLayer(parseMaterialRows(rows, w, h));
+    groundCover_->setMap(w, h);
 }
 void GameView::setMapSurfaceEnabled(bool enabled){terrain_->setMapSurfaceEnabled(enabled);}
 void GameView::setTerrainDetail(const terrain::DetailSurface* d, const std::vector<uint8_t>* splat) {
@@ -323,7 +325,7 @@ struct GameView::PreparedSurfaceLease final {
     }
 };
 
-GameView::GameView() : roads_(std::make_unique<roads::RoadView>()), shores_(std::make_unique<GameShoreView>()),
+GameView::GameView() : roads_(std::make_unique<roads::RoadView>()), shores_(std::make_unique<GameShoreView>()),groundCover_(std::make_unique<GameGroundCover>()),
     liquids_(std::make_unique<GameLiquidsView>()) {}
 GameView::~GameView() { pendingSurfaceLease_.reset(); }
 void GameView::discardPendingSurfaceLease() noexcept {
@@ -375,6 +377,7 @@ size_t GameView::pendingModelRetirements() const {
     return resources_.pendingRetirements()+
            roads_->pendingGpuRetirements()+
            shores_->pendingGpuRetirements()+
+           groundCover_->pendingGpuRetirements()+
            (pendingRoadRecovery_ ? pendingRoadRecovery_->pendingGpuRetirements() : 0)+
            (pendingShoreRecovery_ ? pendingShoreRecovery_->pendingGpuRetirements() : 0)+
            geometryScene_->pendingGpuRetirements()+
@@ -390,6 +393,7 @@ bool GameView::collectRetiredModels() {
     // Always poll all three queues, even while a previous one is pending.
     roads_->collectRetired(*dev_);
     shores_->collectRetired(*dev_);
+    groundCover_->collectRetired(*dev_);
     const bool roads=roads_->pendingGpuRetirements()==0;
     const bool shores=shores_->pendingGpuRetirements()==0;
     // Failed staged owners remain alive until a host-proven idle shutdown.
@@ -697,6 +701,16 @@ bool GameView::init(gfx::Device& dev, const Rules& rules, FileReader reader) {
     lights_->init(rules);
     groundFx_->init(dev, rules, read_, contentBase_);
     terrain_->init(dev, rules, read_, contentBase_);
+    groundCover_->shutdown(dev);
+    {
+        std::vector<std::string> coverWarnings;
+        groundCover_->init(dev, parseGroundCover(terrain_->look().groundCover, &coverWarnings), read_);
+        std::vector<std::string> ids;
+        for (const auto& l : terrain_->look().layers) ids.push_back(l.id);
+        groundCover_->setLayers(ids);
+        for (auto& w : coverWarnings) warnings_.push_back(std::move(w));
+        for (const auto& w : groundCover_->warnings()) warnings_.push_back(w);
+    }
     planets_->init(dev, terrain_->look(), read_, contentBase_);
     sunVsmExpectedGeometry_=stagedSunVsmExpected;
     return true;
@@ -814,6 +828,7 @@ void GameView::shutdown(gfx::Device& dev) {
     groundFx_->shutdown(dev);
     roads_->shutdown(dev);
     shores_->shutdown(dev);
+    groundCover_->shutdown(dev);
     paintLayers_->shutdown();
     groundCanvas_->shutdown();
     planetGroundFx_->shutdown(dev);
@@ -1799,6 +1814,28 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                     return heightAt(grid,x,z);
                 },terrain_->look().waterOffset,grid.w,grid.h);
             publication.mark(Epoch::Shores);
+        });
+    });
+    surfaceProviders.add("ground cover",[&](auto& queue,const auto&){
+        if(!groundCover_->active()||!grid.hasCorners()||grid.sphere())return;
+        queue.append("ground cover",LayerPhase::Geometry,[&]{
+            const auto& look=terrain_->look();
+            const auto& material=terrain_->materialLayer();
+            const render::float3 eye=r.cameraPos();
+            groundCover_->draw(r,eye.x,eye.z,
+                [&](int cx,int cz){
+                    GameGroundCover::Cell c;
+                    const size_t i=size_t(cz)*size_t(grid.w)+size_t(cx);
+                    const uint8_t f=i<grid.flags.size()?grid.flags[i]:0;
+                    const int kind=terrainCellKind(f);
+                    c.water=(f&kCellWater)!=0;
+                    c.layer=i<material.size()&&material[i]<4?int(material[i]):look.cellLayer[kind];
+                    const float x=float(cx)+.5f,z=float(cz)+.5f;
+                    c.slope=std::max(std::fabs(heightAt(grid,x+.5f,z)-heightAt(grid,x-.5f,z)),
+                                     std::fabs(heightAt(grid,x,z+.5f)-heightAt(grid,x,z-.5f)));
+                    return c;
+                },
+                [&](float x,float z){return heightAt(grid,x,z);});
         });
     });
     surfaceProviders.collect(layers,{time,0.f,frame_});
