@@ -47,3 +47,13 @@ project-specific camera run, full Mac quick on this revision or device
 matrix yet. Earlier module reports remain historical. Next, check a live
 match with the reported project, refresh the module evidence and verify
 the final merged tree.
+
+### Integration with main 25a0faacfc, 2026-12-16
+
+Sync d9e3ccb711608d6b9bdae590757bd6770d220ce2 retains main GameClient
+changes together with online render alpha and regenerates the devlog
+feed. Site data passed for 298 entries. Partial audit passed. Strict
+audit has 36 diagnostics including historical module reports, Studio,
+platforms and publication. On 711e542015 Windows aiverse_net_tests
+passed in 41.81 s. Four separate failures are tracked by #622. Recheck
+the new CI, live match and combined Mac gate before squash.
