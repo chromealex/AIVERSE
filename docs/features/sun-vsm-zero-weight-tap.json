@@ -65,14 +65,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Not measured: the threshold of an existing comparison changes.",
-      "evidence": []
+      "status": "pass",
+      "note": "Including startup, Mac sampling took 261.076 ms and the depth atlas mock took 240.851 ms. These are CPU test times. The shader changes the comparison constant and adds no allocations, taps, draws or texture reads. Frame time was not measured.",
+      "evidence": [
+        "docs/evidence/sun-vsm-mac-626.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Windows NVIDIA Vulkan and Linux lavapipe: sun_vsm_depth_atlas_vulkan passes. macOS, iOS, Android and web not run.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac AppleClang for the CPU contract. The original Windows NVIDIA and Linux lavapipe checks cover Vulkan. No new physical GPU or Metal claim.",
+      "evidence": [
+        "docs/evidence/sun-vsm-mac-626.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -92,9 +96,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No recorded test report in the repository. sun_vsm_depth_atlas_vulkan fails without the fix and passes with it on Windows NVIDIA; see the handoff.",
-      "evidence": []
+      "status": "pass",
+      "note": "The Mac sun_vsm_sampling and depth atlas mock passed. The initial handoff records the before and after results for sun_vsm_depth_atlas_vulkan on NVIDIA and an additional lavapipe pass.",
+      "evidence": [
+        "docs/evidence/sun-vsm-mac-626.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -122,5 +128,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/sun-vsm-mac-626.json"
+  ]
 }
