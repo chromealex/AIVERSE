@@ -1185,6 +1185,10 @@
    "area": "engine/render",
    "summary": ""
   },
+  "AIVERSE_SIMD": {
+   "area": "engine/core",
+   "summary": "Cap automatic SIMD selection for the process. Use scalar for the reference path, or sse2, avx2, neon or wasm128 for a supported backend."
+  },
   "AIVERSE_SIM_SPEED": {
    "area": "apps/client",
    "summary": ""
