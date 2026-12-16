@@ -57,3 +57,27 @@ audit has 36 diagnostics including historical module reports, Studio,
 platforms and publication. On 711e542015 Windows aiverse_net_tests
 passed in 41.81 s. Four separate failures are tracked by #622. Recheck
 the new CI, live match and combined Mac gate before squash.
+
+### Mac Lockstep checks at ed9f4e53b077c71eb75d4ac84d9a784876862144
+
+33295420b3260064b0e6a8adc10db0d45cf24871 records the following in
+docs/features/lockstep-module.json and docs/evidence/lockstep-*-627.
+
+- The protocol filter selected zero checks, so the first focused probe
+  rejected it. The complete aiverse_net_tests run passed 1016 checks,
+  including lockstep compatibility and the real transport scenarios.
+  The rollback parity fixture passed as well as GameClient.cpp syntax.
+- MCP verified a real replay over 1200 ticks, 60 checkpoints and 580
+  sections at tick 400. All five Lockstep tools matched the registry.
+  The invalid replay was rejected. Numeric, catalog and genre guards
+  passed against their existing baselines.
+- Studio Web type checking passed. Of 534 tests, 529 passed and five
+  were skipped. Native Studio opened a disposable project without
+  taking focus. editor_ui_state confirmed the Lockstep panel. The
+  first screenshot request exceeded the local 90 s wrapper. Retrying
+  with the MCP response budget returned the 1280x800 capture in
+  docs/evidence/lockstep-studio-window-627.png. Inspection confirmed
+  project mode, replay verification, desync reporting and comparison.
+- A live two-browser match, all platforms, publication and the full
+  Mac quick run are still pending. Recheck source-dependent reports
+  after the upstream SIMD integration.
