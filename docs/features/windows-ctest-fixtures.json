@@ -83,14 +83,15 @@
       "note": "Windows job 153348982293 passed speech and both online tests. The video batch timed out after 540 seconds. Recheck with the isolated software OpenGL driver.",
       "evidence": [
         "docs/agent-handoffs/windows-ctest-fixtures.md",
-        "docs/evidence/windows-ctest-fixtures-repeat.json"
+        "docs/evidence/clip-ci-driver-622.json"
       ]
     },
     "dependencies": {
       "status": "pass",
       "note": "Windows clip CI uses two test-only Mesa DLLs from mesa-dist-win 26.3.1, with the archive checked by SHA-256. No installed system driver or package dependency.",
       "evidence": [
-        "docs/agent-handoffs/windows-ctest-fixtures.md"
+        ".github/workflows/ci.yml",
+        "docs/evidence/clip-ci-driver-622.json"
       ]
     },
     "headless": {
@@ -104,11 +105,11 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Previous Mac results are historical. Recheck clip fixture setup and actual playback.",
+      "status": "pass",
+      "note": "Mac live clip and replay, speech MCP under cp1252, online MCP and simulated Windows fixture staging passed. The preceding Windows job passed both online tests and speech, then timed out on clips. Real Windows Mesa execution is pending.",
       "evidence": [
-        "docs/agent-handoffs/windows-ctest-fixtures.md",
-        "docs/evidence/windows-ctest-fixtures-repeat.json"
+        "docs/evidence/clip-ci-driver-622.json",
+        "docs/agent-handoffs/windows-ctest-fixtures.md"
       ]
     },
     "handoff": {
@@ -137,5 +138,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/clip-ci-driver-622.json"
+  ]
 }

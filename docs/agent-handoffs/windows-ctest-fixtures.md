@@ -65,3 +65,36 @@ Mac verification on the source commit above
 
 Next, check all four CTest results on a Windows runner. Native MSVC
 and the merged-tree Mac quick gate have not been verified on this branch.
+
+## 2026-12-16, software OpenGL for the Windows clip test
+
+[Hosted Windows job 153348982293](https://github.com/chromealex/AIVERSE/actions/runs/49776678996/job/153348982293)
+on 1c07d8b968 passed speech_mcp (0.51 s), online_backend (4.93 s)
+and online_mcp (0.65 s). Only video_clip_ops failed out of 980 tests.
+The batch reached 540.10 s. Increasing the timeout alone was insufficient.
+PlatformWin32.cpp shows a modal dialog when WGL context creation fails.
+The CI log did not prove that the dialog was open.
+
+Commit 0af93d7976b9339642ceddbbf28e8ca7166ae347 on
+codex/windows-ctest-fixtures updates .github/workflows/ci.yml and
+tests/video/video_clip_ops.py. Windows CI downloads the
+[MSVC Mesa build](https://github.com/pal1000/mesa-dist-win/releases/tag/26.3.1)
+and checks its SHA-256 before extraction. A temporary copy of the real
+client and server uses only the two x64 OpenGL DLLs with llvmpipe.
+No global driver install or change to packaged files, APIs, CTest
+selection or video assertions. The driver is used only for the clip test.
+
+Mac verification
+- Parsed the Windows job with Ruby YAML and checked its new Bash step
+  with bash -n. Downloaded the exact archive, checked SHA-256 and
+  extracted x64/opengl32.dll and x64/libgallium_wgl.dll.
+- docs/evidence/clip-ci-driver-622.json exercises the Windows staging
+  code with placeholder executables and the verified DLLs. MESA_CHECK_DIR
+  contains driver.7z and deps/x64. The test checks all four copies and the
+  original directory. The Windows DLLs were not executed here.
+- The same report records real macOS client and MCP runs. The clip had
+  45 H.264 frames and replay lasted 1.033 s. Both MCP checks passed.
+  The earlier Mac quick on 1c07d8b968 hit nav_sparse_hierarchy at 240 s.
+
+Next, inspect the Windows run on the refreshed branch. A rendering
+or codec failure must still fail the test.
