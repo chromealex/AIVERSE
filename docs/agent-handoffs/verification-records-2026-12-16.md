@@ -128,3 +128,56 @@ Partial audit passed for 17 manifests. Strict audit returned 191 pending
 roadmap records plus six diagnostics for walk-regression-poses and its
 dependent ci-perf-regress. Next, check the missing real walk demo,
 publication and host coverage before integration.
+
+## Mac and WebGL2 walk poses, 2026-12-16
+
+Record dcf9fe23dcbfd89684dc0484b36138fe85e708cc on feature/aiv210_evidence
+updates docs/features/walk-regression-poses.json. The check in
+docs/evidence/walk-hosts-619.json reads actual run outputs from the clean
+source 067030245013b656d2fa9d48d2f079163f10ab00. Its log records both
+PPM digests per pose, startup times and native comparison results.
+No runtime, source scene, API, save format or publishing status change.
+
+- [Mac arm64 Release](https://github.com/chromealex/AIVERSE/actions/runs/49721831834/job/153186761220)
+  at 1bd874ccf6fba6be38d0b3322132cb2d87fb186d passed all four poses with
+  identical images. The report checks that apps/renderbench, the starter,
+  pose_regress.py and walk_regress.mjs have not changed since that run.
+  POSE_CI_LOG is the downloaded job log.
+- On Mac copied make_room.py and scene.json from examples/web-walk-project/scene
+  to WALK_CONTENT on the build volume. Ran python3 "$WALK_CONTENT/make_room.py".
+  Used a separate Emscripten 6.0.13 installation after the existing compiler
+  reported 3.1.74. The first SDK checkout had CRLF scripts. Checked out the
+  same SDK revision with LF. Commands for the successful web build
+
+```sh
+emcmake cmake -S . -B "$WALK_WEB" -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release \
+  -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_RENDERBENCH=ON -DAIVERSE_BUILD_CLIENT=OFF \
+  -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF \
+  -DAIVERSE_CONTENT_DIR="$WALK_CONTENT"
+cmake --build "$WALK_WEB" --target aiverse_renderbench --parallel 2
+cp site/favicon.ico "$WALK_WEB/favicon.ico"
+python3 tools/web/serve.py "$WALK_WEB" --port "$PORT"
+```
+
+The first smoke run without the site icon logged one HTTP 404 for favicon.ico.
+With the icon, both smoke runs reached an isolated WebGL2 canvas on each visit
+with zero errors. Chrome 159.0.8154.60, SwiftShader, Playwright 1.48.2.
+Use the served URL, Chrome executable and output variables below. Ran once
+with FRAMES=30 under WALK_RESULTS/playwright and once with FRAMES=120 under
+WALK_RESULTS/playwright-120. RESULTS denotes the corresponding output folder.
+
+```sh
+node tools/web/smoke.mjs --url "$URL" --size 640x360 --chromium "$CHROMIUM" \
+  --timeout 180 --json "$RESULTS/smoke.json"
+common=(--url "$URL" --poses entry,corner,back-wall,left-wall --size 640x360 \
+  --frames "$FRAMES" --timeout 180 --chromium "$CHROMIUM")
+node tools/web/walk_regress.mjs "${common[@]}" --out "$RESULTS/first"
+node tools/web/walk_regress.mjs "${common[@]}" --out "$RESULTS/repeat" --compare "$RESULTS/first"
+```
+
+All sixteen captures completed without page errors. At 30 frames the entry
+and corner matched. Back-wall changed 1.27% (38.38 dB) and left-wall 0.76%
+(42.68 dB). At 120 frames all four pairs were byte-identical. Cold and repeat
+startup took 13.469 and 8.537 seconds in the latter run. Other builds ran
+concurrently. These are local software-rendering observations only.
+Next, provide the standalone site demo before marking publication complete.
