@@ -28,3 +28,5 @@ site checks passed. Partial compliance passed. Strict compliance reports
 37 pending owner diagnostics for the full spatium-adaptive-queries
 manifest. No broad acceptance status was changed. Verify Linux ARM64 GCC
 and the combined Mac gate and complete the owner checks before squash.
+
+Merged d43151bdffd221e29178d9a7059c2a99e1f1d7a2 at 486c2f4bab5046732c8861e26bcdfb2f52b3aed5. Evidence commit de1e98561799fb0b23b82a96a7a6d11e3a5baecf records docs/evidence/frustum-arm64-50.json. Repeated the same AppleClang matrix on both contraction settings. Each passed the unchanged View test, 2025 integer and 51005 plane cases and 40104 NEON comparisons. Layer and site checks passed. Partial audit passed. The same 37 strict diagnostics remain. Linux ARM64 GCC and the full Mac run are pending.
