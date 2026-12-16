@@ -314,3 +314,15 @@ Partial audit passed for 56 records. Strict audit removed the walk
 dependency diagnostics but found 152 pending roadmap records and two
 diagnostics for the old sky report because docs/devlog/live/site.json
 changed. Rerun the physical sky test and site validation on the new feed.
+
+## Sky report refresh
+
+Commit a8298b4d97b8c776270d0306ac3c4e62654b0ab1 updates
+`docs/features/physical-sky-mobile-limit.json` with
+`docs/evidence/sky-policy-feed-619.json` and its log. At 2c5a4b9787
+both public headers matched the pre-fix base. AppleClang rebuilt the
+physical sky test and its configuration, quality, GPU lifetime and
+failure checks passed. Site validation reported 294 entries and zero
+errors. Partial audit passed for 56 manifests. Strict audit returned
+152 pending roadmap records and no other diagnostics. No policy change.
+Resolve the pending checks and run the Mac gate before integration.
