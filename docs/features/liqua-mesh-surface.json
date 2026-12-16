@@ -123,7 +123,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "F19 implementation and F20 Windows portability evidence with remaining work.",
+      "note": "F20 still failed MSVC at caseRow<0>. F21 will initialize the shared table once on first use and check all words against F19.",
       "evidence": [
         "docs/agent-handoffs/liqua-mesh-surface.md"
       ]

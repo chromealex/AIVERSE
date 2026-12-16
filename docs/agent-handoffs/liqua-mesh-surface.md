@@ -70,3 +70,14 @@ See `docs/evidence/liqua-mesh-f20-constexpr.json` and its log.
 `docs/features/liqua-mesh-surface.json` remains partial.
 No Windows execution, GPU rerun, full Mac gate or publication here.
 Next rerun the failing MSVC job on the integration commit.
+
+## F21 · plan · MSVC failure after F20
+
+Branch `claude/project-thread-tf8bqe` at
+`46e56c4689ea97f8ca282dfaf2cb1928fa310669` includes main `1bd874ccf6`.
+MSVC run 49713610776 job 153139880268 failed on `5e741cf615` with C2131
+at the first case. F20 addressed a Clang step limit but did not solve
+the Windows failure. Remove required constant evaluation. Reuse a single
+immutable function-local table for CPU and GPU uploads and verify the
+full table with an independent F19 digest. Existing extraction algorithm,
+GPU code, flags and in-progress roadmap status remain unchanged.
