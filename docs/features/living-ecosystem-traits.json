@@ -35,7 +35,7 @@
       "evidence": [
         "engine/world/TerraWeaveForestEcology.h",
         "tests/terraweave_review_fixes_test.cpp",
-        "docs/evidence/ecosystem-traits-d40675508f.json"
+        "docs/evidence/ecosystem-traits-055f3892ad.json"
       ]
     },
     "architecture": {
@@ -51,7 +51,7 @@
       "note": "The same bounded lifecycle is exercised by native and planetary tests.",
       "evidence": [
         "engine/world/TerraWeaveForestEcology.h",
-        "docs/evidence/ecosystem-traits-d40675508f.json"
+        "docs/evidence/ecosystem-traits-055f3892ad.json"
       ]
     },
     "skill": {
@@ -91,7 +91,7 @@
       "note": "Legacy v1 byte size and load, v2 saved birth and replay, invalid factor rejection and planetary rollback verified.",
       "evidence": [
         "tests/terraweave_review_fixes_test.cpp",
-        "docs/evidence/ecosystem-traits-d40675508f.json"
+        "docs/evidence/ecosystem-traits-055f3892ad.json"
       ]
     },
     "graphs": {
@@ -122,7 +122,7 @@
       "note": "Headless GameCore stepped the opt-in map and reproduced the checksum.",
       "evidence": [
         "tests/world_processes_gamecore_native_test.cpp",
-        "docs/evidence/ecosystem-traits-d40675508f.json"
+        "docs/evidence/ecosystem-traits-055f3892ad.json"
       ]
     },
     "examples": {
@@ -136,7 +136,7 @@
       "status": "pass",
       "note": "Focused native and MCP evidence. Studio and web checks recorded separately.",
       "evidence": [
-        "docs/evidence/ecosystem-traits-d40675508f.json",
+        "docs/evidence/ecosystem-traits-055f3892ad.json",
         "docs/handoff/studio-html5/510-ecosystem-traits.md"
       ]
     },
@@ -180,6 +180,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/ecosystem-traits-d40675508f.json"
+    "docs/evidence/ecosystem-traits-055f3892ad.json"
   ]
 }
