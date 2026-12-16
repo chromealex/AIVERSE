@@ -231,21 +231,23 @@ static void pump(NetPlayer& p, uint64_t now, double dt) {
     }
 }
 
-// Per-run folder under the system temp dir: a fixed /tmp path collides with leftovers of other
-// users/runs, and the app bundle's cwd is read-only on macOS.
-static const std::string kReplayDir = [] {
-    std::error_code ec;
-    auto base = std::filesystem::temp_directory_path(ec);
-    if (ec) base = ".";
-    auto dir = base / ("aiverse_net_test_replays-" + std::to_string(net::nowMs()));
-    std::filesystem::create_directories(dir, ec);
-    return dir.string();
+// Two matches can finish in the same filesystem timestamp. Never choose a replay
+// from another test by comparing modification times across the whole run.
+static const std::filesystem::path kReplayRoot = [] {
+    namespace fs = std::filesystem;
+    const auto base = fs::temp_directory_path();
+    const auto prefix = "aiverse_net_test_replays-" + std::to_string(net::nowMs()) + "-";
+    for (unsigned i = 0;; ++i) {
+        auto dir = base / (prefix + std::to_string(i));
+        if (fs::create_directory(dir)) return dir;
+    }
 }();
+static std::string replayDir;
 
 static net::ServerConfig testServerConfig() {
     net::ServerConfig cfg;
     cfg.udpPort = 0; cfg.wsPort = 0; cfg.log = false;
-    cfg.replayDir = kReplayDir;
+    cfg.replayDir = replayDir;
     cfg.gameDirs[gameIdOf(kSkirmish)] = kSkirmish;
     cfg.gameDirs[gameIdOf(kMushrooms)] = kMushrooms;
     cfg.surrenderCommand = game::kCmdSurrender;
@@ -277,7 +279,7 @@ static bool verifyLatestReplay(uint64_t expectHash, std::string* name = nullptr,
                                int* result = nullptr, Replay* out = nullptr) {
     std::filesystem::path latest;
     std::error_code ec;
-    for (auto& e : std::filesystem::directory_iterator(kReplayDir, ec))
+    for (auto& e : std::filesystem::directory_iterator(replayDir, ec))
         if (latest.empty() || e.last_write_time() > std::filesystem::last_write_time(latest)) latest = e.path();
     Replay rep;
     if (latest.empty() || !rep.load(latest.string())) return false;
@@ -352,7 +354,6 @@ static void printSession(NetPlayer& p) {
 }
 
 TEST(net_room_match_with_rollback_and_spectator) {
-    { std::error_code ec; std::filesystem::remove_all(kReplayDir, ec); }
     net::Server srv(testServerConfig());
     NetPlayer a{"Alice", kMushrooms}, b{"Bob", kMushrooms}, spec{"Watcher", kMushrooms};
     connectPlayer(srv, a, {35, 50, 1}, 101);   // high jitter: predictions miss, rollbacks happen
@@ -1049,7 +1050,7 @@ TEST(net_texts_are_localization_keys) {
 // A copy of the mushrooms game with a time limit that doubles the game speed after 10 game seconds.
 static std::string speedGameDir() {
     namespace fs = std::filesystem;
-    const fs::path dir = fs::path(kReplayDir) / "speedgame";
+    const fs::path dir = kReplayRoot / "speedgame";
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::copy(kMushrooms, dir, fs::copy_options::recursive, ec);
@@ -1445,6 +1446,7 @@ TEST(lan_discovery_matches_game_and_expires_closed_relays) {
 int main(int argc, char** argv) {
     for (auto& [name, fn] : registry()) {
         if (argc > 1 && std::string(name).find(argv[1]) == std::string::npos) continue; // ./aiverse_net_tests <name filter>
+        replayDir = (kReplayRoot / name).string();
         int before = g_failed;
         fn();
         std::printf("%s %s\n", g_failed == before ? "[ OK ]" : "[FAIL]", name);
