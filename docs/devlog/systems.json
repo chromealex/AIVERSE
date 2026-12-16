@@ -7426,6 +7426,15 @@
           "titleEn": "Testing COLLAB saves with identical timestamps",
           "text": "Тест проверяет, что Studio замечает две последовательные правки файла, даже если его размер и время изменения совпадают. Для этого сценария тест задаёт метку времени независимо от скорости предыдущих операций.",
           "textEn": "The test checks that Studio detects two consecutive edits with identical file size and modification time. It sets the timestamp for this scenario independently of earlier disk operations."
+        },
+        {
+          "id": "roadmap-acceptance",
+          "status": "in-progress",
+          "target": null,
+          "title": "Поставка и приёмка в роадмапе",
+          "titleEn": "Delivery and verification on the roadmap",
+          "text": "Даты поставки сохраняются в истории. Для каждой функции отдельно видно, какие проверки ещё предстоят. Длинные списки можно развернуть.",
+          "textEn": "The roadmap keeps delivery dates and lists outstanding checks separately for each feature. Expand long lists to see every item."
         }
       ],
       "group": "delivery"
