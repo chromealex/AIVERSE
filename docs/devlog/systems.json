@@ -4451,6 +4451,146 @@
           "text": "Ввод контроллерами и руками через InputFlow, захват и бросок предметов, телепорт и интерфейс в пространстве для шлемов OpenXR и WebXR. На телефонах AR с плоскостями, якорями и перекрытием реальной глубиной через ARKit и ARCore. Симулятор XR позволяет проверять всё без шлема.",
           "textEn": "Controller and hand input through InputFlow, grabbing and throwing objects, teleport and in-world UI for OpenXR and WebXR headsets. Phones get AR with planes, anchors and real-depth occlusion through ARKit and ARCore. An XR simulator lets you test everything without a headset.",
           "displaySystem": "xr"
+        },
+        {
+          "id": "xr-openxr-input",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Контроллеры и руки в OpenXR",
+          "titleEn": "OpenXR controllers and hands",
+          "text": "OpenXR передаёт в InputFlow движения рук и нажатия кнопок. Пять профилей контроллеров прошли проверку в Monado.",
+          "textEn": "OpenXR feeds hand tracking and button presses into InputFlow. Monado accepted five controller profiles.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-haptics",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Вибрация контроллеров XR",
+          "titleEn": "XR controller vibration",
+          "text": "Игра может отправить импульс левой или правой руке с учётом настроек вибрации игрока. Проверка на контроллерах ещё предстоит.",
+          "textEn": "Games can send a pulse to either hand using the player’s vibration settings. Physical controller testing is pending.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-rig",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Перемещение и поворот в XR",
+          "titleEn": "Movement and turning in XR",
+          "text": "Игрок выбирает плавный или ступенчатый поворот. Симуляция ограничивает скорость перемещения и проверяет, кто управляет персонажем.",
+          "textEn": "Players can turn smoothly or in steps. The simulation limits movement speed and checks who controls the character.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-grab",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Захват и бросок предметов",
+          "titleEn": "Grabbing and throwing objects",
+          "text": "Предметы можно брать одной или двумя руками. Скорость броска зависит от последних движений руки и ограничений предмета.",
+          "textEn": "Players can hold objects with one or both hands. Recent hand movement and object limits determine throw speed.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-teleport",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Телепортация в XR",
+          "titleEn": "XR teleportation",
+          "text": "Дуга показывает место приземления. Игра проверяет дальность, уклон и доступность точки перед перемещением.",
+          "textEn": "An arc shows the landing point. The game checks range, slope and whether the destination is reachable.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-world-ui",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Управление панелями в пространстве",
+          "titleEn": "In-world panel controls",
+          "text": "На кнопку можно указать лучом или нажать пальцем. При потере фокуса панель отменяет текущее нажатие.",
+          "textEn": "Players can point with a ray or touch a button with a fingertip. Losing focus cancels the press.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-panel-view",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Несколько панелей в одной сцене",
+          "titleEn": "Multiple panels in one scene",
+          "text": "Каждая панель показывает свой интерфейс и обрабатывает ввод отдельно. В тестовой комнате две панели управляют кубиками и счётчиком.",
+          "textEn": "Each panel displays its own interface and handles input independently. Two panels in the sample room control the cubes and a counter.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-ar-session",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Запись и повтор сеанса AR",
+          "titleEn": "AR session recording and playback",
+          "text": "Запись хранит положение камеры, плоскости и точки привязки. Сеанс можно повторить на компьютере без телефона.",
+          "textEn": "Recordings store camera poses, planes and anchors. Developers can replay a session on a computer without a phone.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-native-ar",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Камера и глубина в ARKit и ARCore",
+          "titleEn": "Camera and depth in ARKit and ARCore",
+          "text": "На iPhone 15 Pro проверили получение карты глубины через LiDAR. Проверка глубины на телефоне с ARCore ещё предстоит.",
+          "textEn": "An iPhone 15 Pro supplied LiDAR depth maps in device tests. Depth testing on an ARCore phone is pending.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-webxr-protocol",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Передача кадров WebXR",
+          "titleEn": "WebXR frame data",
+          "text": "Браузер передаёт положение головы, суставов рук и контроллеров. Тест сверяет данные JavaScript с тем, что получает движок.",
+          "textEn": "The browser supplies head, hand joint and controller poses. A test compares the JavaScript data with what the engine receives.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-webxr-host",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Сеансы WebXR в браузере",
+          "titleEn": "WebXR sessions in the browser",
+          "text": "При входе в VR браузер выводит отдельный вид для каждого глаза. В Chromium проверили начало и завершение сеанса с имитацией устройства.",
+          "textEn": "In VR the browser presents a separate view for each eye. Chromium tests covered starting and ending a session with a simulated device.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-tools",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Проверка привязок XR через MCP",
+          "titleEn": "Checking XR bindings through MCP",
+          "text": "Через MCP можно посмотреть привязки управления и проверить пересечение луча с плоскостью в записи AR.",
+          "textEn": "MCP tools list input bindings and test a ray against a plane in an AR recording.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-inspectors",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Компоненты XR в инспекторе Studio",
+          "titleEn": "XR components in the Studio inspector",
+          "text": "Инспектор показывает параметры перемещения, захвата, телепортации и панелей. Пока их можно только просматривать.",
+          "textEn": "The inspector shows movement, grabbing, teleportation and panel settings. These fields are read-only.",
+          "displaySystem": "xr"
+        },
+        {
+          "id": "xr-room",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Пример комнаты XR",
+          "titleEn": "Sample XR room",
+          "text": "В браузере можно посмотреть, как виртуальная рука поднимает кубик и нажимает кнопки. Для повтора сценария шлем не нужен.",
+          "textEn": "A browser replay shows a virtual hand lifting a cube and pressing buttons. The replay works without a headset.",
+          "displaySystem": "xr"
         }
       ],
       "name": "InputFlow",
@@ -7657,6 +7797,15 @@
           "text": "В отражениях учитываются прозрачные слои, листва и локальный свет. На Metal (M3 Ultra) проверены стекло, затенение в точке попадания, ступени качества и автоограничение по времени GPU; яркость отражений совпадает с объектами в пределах 8 %.",
           "textEn": "Reflections account for transparent layers, foliage and local lighting. On Metal (M3 Ultra) glass, occlusion at hits, quality tiers and the GPU-time limit are verified; reflections match the objects' brightness within 8 %.",
           "date": "2026-12-06"
+        },
+        {
+          "id": "mac-acceptance-dec05",
+          "status": "in-progress",
+          "target": "5.0.0",
+          "title": "Проверка отражений на Mac с Metal",
+          "titleEn": "Testing reflections on Mac with Metal",
+          "text": "На M3 Ultra проверили отражения стекла и работу локальных проб. Отдельная проверка охватывает переходы между уровнями качества отражений на воде.",
+          "textEn": "Tests on an M3 Ultra covered glass reflections and local probes. A separate check covers transitions between water reflection quality levels."
         },
         {
           "status": "done",
