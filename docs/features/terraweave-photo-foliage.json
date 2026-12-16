@@ -47,7 +47,7 @@
         "tools/terrain/PhotoFoliage.h",
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-foliage-b5dd669d6a.json"
+        "docs/evidence/terraweave-photo-foliage-0ca3d270aa.json"
       ]
     },
     "skill": {
@@ -74,7 +74,7 @@
     },
     "inspector": {
       "status": "not_run",
-      "note": "Next verify offline mask review, corrected alpha import and texture limits. Studio inspection pending.",
+      "note": "Offline PNG review, alpha reimport and texture limits verified. Studio inspection pending.",
       "evidence": [
         "docs/agent-handoffs/terraweave-photo-foliage-initial.md"
       ]
@@ -95,7 +95,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "One 3103 by 2903 JPEG produced a 6926596-byte pack model and 36/24/4 triangles. Peak memory, runtime frame cost and platform budgets pending.",
+      "note": "One 3103 by 2903 JPEG produced 6926596 bytes at the default cap and 765888 at 512, both with 36/24/4 triangles. Peak memory, runtime frame cost and platform budgets pending.",
       "evidence": [
         "docs/terrain/vegetation-authoring.md",
         "docs/terrain/AGENT_HANDOFF.md"
@@ -121,7 +121,7 @@
       "evidence": [
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-foliage-b5dd669d6a.json"
+        "docs/evidence/terraweave-photo-foliage-0ca3d270aa.json"
       ]
     },
     "examples": {
@@ -133,11 +133,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac arm64 Debug CTest terraweave_photo_foliage passed 1/1. This report covers a direct build of the same test. Visual, Studio and full Mac checks remain open.",
+      "note": "Mac arm64 Debug CTest terraweave_photo_foliage passed 1/1. This report covers the same CMake test binary on the clean commit. Visual, Studio and full Mac checks remain open.",
       "evidence": [
         "tests/terraweave_photo_foliage.cpp",
         "docs/terrain/AGENT_HANDOFF.md",
-        "docs/evidence/terraweave-photo-foliage-b5dd669d6a.json"
+        "docs/evidence/terraweave-photo-foliage-0ca3d270aa.json"
       ]
     },
     "handoff": {
@@ -172,6 +172,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/terraweave-photo-foliage-b5dd669d6a.json"
+    "docs/evidence/terraweave-photo-foliage-0ca3d270aa.json"
   ]
 }

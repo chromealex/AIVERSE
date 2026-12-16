@@ -4573,3 +4573,24 @@ and scalar backlighting. No per-part generation, complex matte correction or vol
 Studio, MCP, scene renders, platform GPU checks, CI, full Mac quick suite and publication NOT RUN.
 Next expose the same bake through a project-contained native import with editable mask preview
 and an undoable palette insertion. Keep the 5.1.0 entry in progress.
+
+## Photo foliage mask review and texture budget, 2026-12-16
+
+Stage `0ca3d270aade195ed7542b16c7e18de651fae111` on `feature/aiv510_photo_foliage` for `5.1.0`.
+Changes in `tools/terrain/PhotoFoliage.{h,cpp}`, `tools/terrain/vegetation.cpp`,
+`tests/terraweave_photo_foliage.cpp`, `docs/terrain/vegetation-authoring.md`,
+`skills/world/aiverse-terra-vegetation/SKILL.md`, the feature manifest and delivery record.
+
+- Built both Mac arm64 Debug targets with the preceding CMake commands. The first
+  CTest failed because the assertion included auxiliary WindRig images. Checking the
+  material's base and normal texture indices passed 1/1 in 1.26 s. The test compares
+  positions, UVs, indices, wind weights and sidecars across sizes and checks a mask
+  with less than 1% transparency. Clean rerun in `docs/evidence/terraweave-photo-foliage-0ca3d270aa.json`.
+- Same local flower JPEG as above, default height. Caps 2048/1024/512/256 gave
+  sides 1758/1024/512/256 and GLB lengths 6926596/2519536/765888/236716 bytes.
+  All reported 36/24/4 triangles and identical wind data. Reimport of the untouched
+  preview with explicit alpha produced byte-identical GLB. Invalid size 300 and
+  an existing preview directory were rejected. No input or derivative published.
+- Skill catalog check and strict audit passed. Studio editing, runtime captures,
+  platform budgets, CI and full Mac quick gate NOT RUN. Next integrate the shared
+  preview and bake with project-local Studio assets and undoable palette insertion.
