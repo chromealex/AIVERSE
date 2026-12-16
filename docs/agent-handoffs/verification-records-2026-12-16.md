@@ -385,3 +385,26 @@ The tested revision was 98a9ad8cb9d18e17ca6d828a836b456a9c194990.
 Partial audit passed for 70 manifests. Strict audit returned 138 pending
 roadmap records without other diagnostics. Retain the published statuses,
 continue the remaining verification and run the merged Mac gate before squash.
+
+### Integration with main 25a0faacfc, 2026-12-16
+
+Sync f19dbf3ac8e7f014818e4bf5abb1ebfeeb09d941 adopts the integrated
+roadmap, XR stages, acceptance links and feed from main unchanged.
+The new main already distinguishes published delivery from pending
+acceptance. The original staging commit is retained in history. Site
+validation passed for 298 entries. The first combined audit found 48
+stale report diagnostics across 18 of 70 manifests.
+
+Commit 51a4ac985b50ffd21a9af1663963ac90fb45be2b refreshes the window
+and layer checks with `docs/evidence/window-main-619.json` and
+`docs/evidence/layers-main-619.json`. All 35 window and Windows export
+checks passed on the standalone Mac runner. The layer, header and genre
+checks passed. The other 16 manifests retain the current main records.
+Earlier observations remain available as historical evidence only.
+Their changed inputs include build configuration, client and view files,
+the web walk and the site feed. Repeat those checks against the relevant
+builds before promoting them.
+
+The final diff changes 54 manifests. Strict audit and check_feature.py
+--ready each reported zero errors for those 54. No release or roadmap
+status was modified. Current CI and merged Mac quick remain pending.
