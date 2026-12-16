@@ -266,3 +266,32 @@ in main. The first strict audit correctly flagged five stale reports.
 
 Before integration, verify strict readiness, CI and the Mac quick gate against
 the current merged tree.
+
+## Linux, Web and Mac at 6c49eb99eee0b227743882935affcf8ca648f302
+
+Stage 456c2971ec05369eea3fb2a5f41862c0bf8c8869 updates thirteen
+`docs/features/` records and three reports under `docs/evidence/`.
+
+- `linux-web-regressions-619.json` verifies the job metadata and complete
+  log bytes for [Linux GCC](https://github.com/chromealex/AIVERSE/actions/runs/49802371052/job/153437631274),
+  [Linux Clang](https://github.com/chromealex/AIVERSE/actions/runs/49802371052/job/153437631826)
+  and [Web](https://github.com/chromealex/AIVERSE/actions/runs/49802371052/job/153437631810).
+  The source comparison against 42516ebad4 permits only two changes outside
+  docs, the PULSE writer and its standalone test. Both Linux runs had zero
+  failures out of 992 and passed all 23 named tests. These cover the video
+  clock and demo frames, golden values, ECS and compiler regressions, naming,
+  Studio kits and the suite containing the shared UTF-8 helper. The private
+  clip function was not run through a live agent. Both Chromium smoke tests
+  passed on the Emscripten Release build with warnings treated as errors.
+- `view-regressions-619.json` checks the named Mac results on binaries
+  built at 42516ebad4. The offscreen shafts test passed 48 checks, and
+  the invalid field color test passed two. No physical GPU claim.
+- `warmup-settings-mac-619.json` compiles the workflow sources with AppleClang
+  17 and warnings treated as errors. The packaging settings test passed.
+
+Partial audit passed for 55 changed manifests. Strict audit has 153 pending
+roadmap records and four diagnostics for the walk demo and dependent CI tool.
+No duplicate mapping or stale evidence diagnostics. The next steps are
+standalone demo publication, remaining acceptance work and a full Mac quick
+run on the merged tree. The untested voxel refusal and touchscreen device
+paths remain pending.
