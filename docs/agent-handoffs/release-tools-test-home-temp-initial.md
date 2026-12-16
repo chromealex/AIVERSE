@@ -38,3 +38,19 @@ The earlier test with both temporary-directory placements applies to 2f075de97b.
 
 Before integration, verify strict readiness, CI and the Mac quick gate against
 the current merged tree.
+
+### Mac verification, 2026-12-16
+
+Commit a84e36c4789ad6163ef86cdccd6e22d3cb1344d9 updates
+`docs/features/release-tools-test-home-temp.json`.
+The probe in `docs/evidence/release-home-temp-623.json` tested
+805a1b1c1175e83f899a5746c51d10ecfbc28b90 with Python on Mac.
+It verified the resolved temporary directory and ran the release tools
+test suite for each layout. Both passed, in 0.554 seconds inside the
+fixture home and 0.736 seconds outside. These are test script wall times.
+The release tools themselves have no code changes.
+
+Partial audit against cec3f65ba5 passed. Strict audit retains the same
+208 pending roadmap entries and two duplicate mappings as main. Resolve
+these in #619 and verify current CI and the merged-tree Mac quick run
+before squash.
