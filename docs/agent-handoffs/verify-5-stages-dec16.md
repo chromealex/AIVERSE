@@ -453,3 +453,16 @@ showed the generic read-only SplatScene properties. Path detection
 includes input values since the reference is inside a disabled field.
 Dedicated property editing, real model timing and device validation
 remain open. Repeat Mac quick and review the remote platform logs.
+
+## Contended Mac repeat, d1737f5f45ab3dff12746717cb096d5d35b86e2d
+
+The 3588.89 s run in docs/evidence/combined-5-win-retest.json failed.
+989 passed, museum_range_assets and quake3_bsp_frame skipped, 6 failed.
+LAN discovery could not bind its fixed port. Five isolated loopback
+repeats passed all seven checks each. Navigation hierarchy, SPATIUM
+treelet and VSM timed out. grid_fields_perf_256 measured 101.320 ms
+against the 25 ms limit. The collaboration test missed the same-size
+rewrite with preserved mtime. Concurrent observations included multiple
+CTest processes and 61 to 95 compiler processes on 28 logical CPUs.
+These observations do not establish the cause of each failure.
+Retry when compiler pressure eases, retaining all limits and assertions.
