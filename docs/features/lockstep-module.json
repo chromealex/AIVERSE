@@ -75,7 +75,9 @@
     "tools/skills/catalog.py",
     "docs/devlog/live/site.json",
     "docs/agent-handoffs/network-pong-rtt.md",
-    "engine/net/NetClient.h"
+    "engine/net/NetClient.h",
+    "docs/evidence/network-pong-50.json",
+    "docs/evidence/network-pong-50.log.txt"
   ],
   "traits": {
     "editable": true,
@@ -201,14 +203,15 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits.",
+      "note": "aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. On 0de9830107 the six focused cases including both interpolation cases passed 184 checks on Mac. A real two-browser latency test remains outstanding.",
       "evidence": [
         "docs/evidence/lockstep-module-net-2026-12-12.json",
         "docs/evidence/lockstep-module-mcp-2026-12-12.json",
         "docs/evidence/lockstep-module-studio-web-2026-12-12.json",
         "docs/evidence/lockstep-module-guards-2026-12-12.json",
         "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json",
-        "docs/evidence/network-regression-631.json"
+        "docs/evidence/network-regression-631.json",
+        "docs/evidence/network-pong-50.json"
       ]
     },
     "handoff": {
@@ -260,6 +263,6 @@
     "docs/evidence/lockstep-module-studio-web-2026-12-12.json",
     "docs/evidence/lockstep-module-guards-2026-12-12.json",
     "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json",
-    "docs/evidence/network-regression-631.json"
+    "docs/evidence/network-pong-50.json"
   ]
 }
