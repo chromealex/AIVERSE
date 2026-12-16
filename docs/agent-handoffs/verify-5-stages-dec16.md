@@ -310,3 +310,18 @@ and tests/fluid/liqua_mesh_test.cpp for the F19 reference hash. All 2816
 words matched. The migration merge 583dac5621 includes main 1bd874ccf6
 and preserves E4.2 manual-port notices alongside project preview and
 confirmation. Next repeat the full matrix on this combined source.
+
+## First full F21 Mac pass and timeout
+
+On 9fa709de4be5b8a791dae22d3859f9a2f0c27f44 the game client, MCP and full quick
+build completed. LIQUA passed the F19 hash and 256 mesh cases. The
+opt-in LENS comparison had no differences over tolerance and the
+late drawable run saved 45/45 pictures. CTest then reported 994
+passes and two external fixture skips in 1709.28 s. The remaining
+sun_vsm_renderer_casters_metal test timed out at 180.37 s. The failed
+run is preserved in docs/evidence/combined-5-f21-dec16.json.
+
+The same serial test immediately passed in isolation in 103.20 s with
+the original timeout. The earlier three full runs took 144.59, 172.67
+and 165.25 s for this test. No assertion, timeout or scheduling change
+was made. Repeat the entire quick suite with the same binaries.
