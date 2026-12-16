@@ -11,10 +11,16 @@
     "docs/agent-handoffs/a05s-30fps-stage3.md",
     "docs/agent-handoffs/a05s-30fps-stage4.md",
     "docs/agent-handoffs/a05s-30fps-stage5.md",
+    "docs/agent-handoffs/a05s-30fps-stage6.md",
+    "docs/agent-handoffs/a05s-30fps-stage7.md",
+    "docs/agent-handoffs/a05s-30fps-stage8.md",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
     "docs/devlog/systems.json",
     "docs/evidence/a05s-fps30-baseline.json",
+    "docs/evidence/a05s-fps30-stage6-device.json",
+    "docs/evidence/a05s-fps30-stage7-device.json",
+    "docs/evidence/a05s-fps30-stage8-device.json",
     "docs/features/a05s-30fps.json",
     "docs/nereid/ocean-lod.md",
     "engine/gfx/vulkan/GfxVulkan.cpp",
@@ -44,7 +50,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 1: exact lite NEREID mobile program (opt-in). Stage 2: QualityGovernor resolution rung + platform::setRenderScaleFactor (Android). Stage 3: Vulkan on mobile GPUs takes the mobile GLSL path (host prelude in the Vulkan backend, Renderer3D::mobileGlslBackend), fewer descriptor-set rewrites. Stage 5 adds a test-only device probe and guards the Vulkan-only helper in GLES-only builds. Current device acceptance pending.",
+      "note": "Stage 1: exact lite NEREID mobile program (opt-in). Stage 2: QualityGovernor resolution rung + platform::setRenderScaleFactor (Android). Stage 3: Vulkan on mobile GPUs takes the mobile GLSL path (host prelude in the Vulkan backend, Renderer3D::mobileGlslBackend), fewer descriptor-set rewrites. Stage 5 adds a test-only device probe and guards the Vulkan-only helper in GLES-only builds. Stage 6 compares the same content on the current engine with optional STRATA triangle limits. Stage 7 checks current APKs for rejected cooked hierarchies before measuring geometry budgets. Stage 8 checks frame-time governor sampling on a still-rendered results screen. Device acceptance pending.",
       "evidence": [
         "engine/render/NereidMobileLite.h",
         "tools/perf/a05s_fps30.py",
@@ -96,18 +102,23 @@
     },
     "performance": {
       "status": "fail",
-      "note": "Installed 0.1.0 comparison: castle regular and skirmish reached fps30 on GLES and Vulkan. November 22 spheres missed the target on both APIs. One diagnostic run also stalled. Current revision unmeasured, full acceptance pending.",
+      "note": "Governor sampling on results restored. Sphere default minima 17.3 GLES and 14.3 Vulkan, below 30. Explicit target and trace rows are comparisons only.",
       "evidence": [
         "docs/evidence/a05s-fps30-baseline.json",
         "docs/a05s-fps30.md",
-        "docs/agent-handoffs/a05s-30fps-stage4.md"
+        "docs/agent-handoffs/a05s-30fps-stage4.md",
+        "docs/evidence/a05s-fps30-stage6-device.json",
+        "docs/evidence/a05s-fps30-stage7-device.json",
+        "docs/evidence/a05s-fps30-stage8-device.json"
       ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "NDK arm64 Android API 26 strict syntax passed for GLES-only and Vulkan-enabled builds. Current APK and full platform matrix pending.",
+      "note": "Release Android arm64 measured on real Galaxy A05s over GLES and Vulkan. Full acceptance matrix remains open.",
       "evidence": [
-        "docs/agent-handoffs/a05s-30fps-stage5.md"
+        "docs/agent-handoffs/a05s-30fps-stage5.md",
+        "docs/agent-handoffs/a05s-30fps-stage7.md",
+        "docs/agent-handoffs/a05s-30fps-stage8.md"
       ]
     },
     "dependencies": {
@@ -125,29 +136,32 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Six device runs and the offline test command are documented.",
+      "note": "Installed, candidate, STRATA diagnostics and recooked comparisons documented.",
       "evidence": [
         "docs/a05s-fps30.md"
       ]
     },
     "tests": {
       "status": "pass",
-      "note": "Stage 5 Python regression suite passed 12/12 on the recorded commit, including replay of all 11 installed measurements. No full Mac gate in this stage.",
+      "note": "26 tests passed, including the results screen transition and numeric replay. Full integrated Mac and CI gates remain separate.",
       "evidence": [
         "tests/perf/a05s_fps30_test.py",
-        "docs/evidence/a05s-fps30-stage5.json"
+        "docs/evidence/a05s-fps30-stage8.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 5 follows the synced stage 4 branch. See the commit, installed APK versions and open checks.",
+      "note": "Stage 8 records results-screen sampling and the remaining automatic fps30 gap.",
       "evidence": [
-        "docs/agent-handoffs/a05s-30fps-stage5.md"
+        "docs/agent-handoffs/a05s-30fps-stage5.md",
+        "docs/agent-handoffs/a05s-30fps-stage6.md",
+        "docs/agent-handoffs/a05s-30fps-stage7.md",
+        "docs/agent-handoffs/a05s-30fps-stage8.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "Stage 5 documents the device protocol, failure modes, measurements and limitations.",
+      "note": "Stage 8 checks the results-screen governor in addition to the fresh hardware results.",
       "evidence": [
         "docs/a05s-fps30.md"
       ]
@@ -165,6 +179,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/a05s-fps30-stage5.json"
+    "docs/evidence/a05s-fps30-stage8.json"
   ]
 }
