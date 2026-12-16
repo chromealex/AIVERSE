@@ -94,3 +94,16 @@ groups passed, including the intent corpus. Both --ready and strict audit
 passed with zero errors. The broader questions in #443 were independently
 answered on main. Verify current CI and the exact combined Mac tree before
 squash.
+
+### Integration with main 67f600ec70, 2026-12-16
+
+ee1dc5e7cd0616d34c6df1610a20e30f89c59929 preserves both the SIMD
+catalog and weather routing. On Mac all seven tests in
+tests/skills/catalog_test.py passed, including weather simulation
+routing. The catalog validated 340 skills and 27 intents. Site
+validation reported 298 entries and zero errors.
+60510e3e9d7a6678627f253537b536b419971364 adds the report and log
+docs/evidence/weather-simd-617.* and updates the manifest. Both
+--ready and strict compliance returned zero errors. The Windows job
+153574047597 at cd8f80aacb failed only the four tests tracked in #622.
+Verify hosted CI and Mac quick on the final tree before squash.
