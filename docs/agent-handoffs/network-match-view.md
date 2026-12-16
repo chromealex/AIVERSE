@@ -36,3 +36,12 @@ TEST_BUILD is the deterministic Mac Debug build in the same checkout.
 The site check passed 294 entries. Existing module reports describe their
 own revisions. Before integration, refresh the outstanding module evidence,
 verify CI and run the complete Mac quick gate on the final merged tree.
+
+### Integration with main 25a0faacfc, 2026-12-16
+
+Sync 1068009cb346f8f520251dcbbba6aa2460f53b95 regenerates the devlog
+feed and preserves the main acceptance rows. Site validation passed
+for 298 entries. Partial audit passed for both manifests. Strict audit
+returned 38 diagnostics including stale Lockstep and local-order-feedback
+reports. Verify native acceptance, live match startup and cleanup, CI
+and the combined Mac gate before squash.
