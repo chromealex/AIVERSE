@@ -3276,6 +3276,16 @@
       ],
       "roadmap": [
         {
+          "id": "native-module-abi-bump",
+          "status": "done",
+          "date": "2026-12-16",
+          "target": "5.0.0",
+          "title": "Нативные модули: версия C ABI поднята до 2 после удаления игровых хуков",
+          "titleEn": "Native modules: C ABI version 2 after the gameplay hooks were removed",
+          "text": "Нативные модули: версия C ABI поднята до 2 после удаления игровых хуков.",
+          "textEn": "ECS-only E4.2 removed eight virtual functions from the middle of NativeModule, but kNativeModuleAbi stayed 1. A hot reload library built with the previous layout passed every check, and the engine then called the wrong virtual function. Such a library is now refused with a clear message."
+        },
+        {
           "id": "fixed-parse-range",
           "status": "done",
           "date": "2026-12-09",
