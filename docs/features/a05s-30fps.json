@@ -102,13 +102,14 @@
     },
     "performance": {
       "status": "fail",
-      "note": "Fresh release sphere data with stale hierarchies missed 30 fps. Current skirmish and castle first Vulkan runs also miss at least one five-second window. Explicit target and trace rows are comparisons only.",
+      "note": "Governor sampling on results restored. Sphere default minima 17.3 GLES and 14.3 Vulkan, below 30. Explicit target and trace rows are comparisons only.",
       "evidence": [
         "docs/evidence/a05s-fps30-baseline.json",
         "docs/a05s-fps30.md",
         "docs/agent-handoffs/a05s-30fps-stage4.md",
         "docs/evidence/a05s-fps30-stage6-device.json",
-        "docs/evidence/a05s-fps30-stage7-device.json"
+        "docs/evidence/a05s-fps30-stage7-device.json",
+        "docs/evidence/a05s-fps30-stage8-device.json"
       ]
     },
     "platforms": {
@@ -116,7 +117,8 @@
       "note": "Release Android arm64 measured on real Galaxy A05s over GLES and Vulkan. Full acceptance matrix remains open.",
       "evidence": [
         "docs/agent-handoffs/a05s-30fps-stage5.md",
-        "docs/agent-handoffs/a05s-30fps-stage7.md"
+        "docs/agent-handoffs/a05s-30fps-stage7.md",
+        "docs/agent-handoffs/a05s-30fps-stage8.md"
       ]
     },
     "dependencies": {
@@ -141,24 +143,25 @@
     },
     "tests": {
       "status": "pass",
-      "note": "23 tests passed, including original and recooked numeric device replay. Full integrated Mac and CI gates remain separate.",
+      "note": "26 tests passed, including the results screen transition and numeric replay. Full integrated Mac and CI gates remain separate.",
       "evidence": [
         "tests/perf/a05s_fps30_test.py",
-        "docs/evidence/a05s-fps30-stage7.json"
+        "docs/evidence/a05s-fps30-stage8.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 7 records current release builds, the stale STRATA comparison and open fps30 gaps.",
+      "note": "Stage 8 records results-screen sampling and the remaining automatic fps30 gap.",
       "evidence": [
         "docs/agent-handoffs/a05s-30fps-stage5.md",
         "docs/agent-handoffs/a05s-30fps-stage6.md",
-        "docs/agent-handoffs/a05s-30fps-stage7.md"
+        "docs/agent-handoffs/a05s-30fps-stage7.md",
+        "docs/agent-handoffs/a05s-30fps-stage8.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "Stage 7 adds cook verification, low-frame-rate traces and fresh hardware results.",
+      "note": "Stage 8 checks the results-screen governor in addition to the fresh hardware results.",
       "evidence": [
         "docs/a05s-fps30.md"
       ]
@@ -176,6 +179,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/a05s-fps30-stage7.json"
+    "docs/evidence/a05s-fps30-stage8.json"
   ]
 }
