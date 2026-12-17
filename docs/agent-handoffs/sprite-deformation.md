@@ -425,3 +425,24 @@ Plan endpoint-preserving acceleration curves, conservative native TOI guards,
 a hidden excursion and a near miss, ECS and Studio integration.
 
 Planning commit 962ff16998cb94dc6587702c08e2099fe2fed58d updated docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement native acceleration sampling and guarded trajectory queries.
+
+## Convex acceleration arcs in 5.1.0
+
+Implementation 1d85a59de44314dbec4cc44b2c6bd1df0220e973.
+See third_party/box3d/src/solver.c, third_party/box3d/src/physics_world.c,
+engine/physics/Scene.cpp, engine/physics/SceneMeshSweep.inl,
+apps/studio-web/src/panels/DeformationBody.tsx, tests/physics/scene_tests.cpp,
+tests/physics/deformation_mesh.cpp and docs/object-deformation.md.
+Continue safely estimates centre-of-mass motion inside each interval by a
+quadratic matching both native poses. Query margins bound chord error.
+Locked and constrained components remain linear. Native fast-body endpoint
+correction still takes precedence. No new solver intervals or recipe fields.
+
+Mac physics tests covered gravity and applied force with clear endpoints,
+a near miss and budgets ending before, during and after the excursion.
+Sprite and model ECS fixtures verified clipping beyond both interval endpoints.
+Nine CTest cases and the MCP round trip passed. See
+docs/evidence/sprite-deformation-1d85a59de4.json.
+Built Mac client and Studio, verified packaged help, rendered controls
+and 530 web tests. Next before main, capture interactive Play, measure
+large scenes, check other platforms, publication and the merged Mac quick gate.
