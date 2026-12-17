@@ -247,3 +247,6 @@ Studio built. Packaged UI verified, web bundle, typecheck and 530 web tests pass
 See docs/evidence/sprite-deformation-d88310f88d.json.
 Next before main: interactive Play captures, large-mesh timing, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## Per-body CCD limits
+Plan type defaults, live entity overrides, validation and independent counters with default 16. Verify persistence, reset and Studio authoring.

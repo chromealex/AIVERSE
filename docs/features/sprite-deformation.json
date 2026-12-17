@@ -85,15 +85,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Time-ordered mesh impacts with same-tick Box3D impulses, ECS motion and Studio restitution.",
-      "evidence": [
-        "engine/physics/SceneMeshSweep.inl",
-        "engine/view/game/DeformationMesh.cpp",
-        "tests/physics/deformation_mesh.cpp",
-        "tests/physics/scene_tests.cpp",
-        "docs/evidence/sprite-deformation-d88310f88d.json"
-      ]
+      "status": "not_run",
+      "note": "Studio mesh CCD limit with live ECS overrides and per-body Box3D enforcement.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",
