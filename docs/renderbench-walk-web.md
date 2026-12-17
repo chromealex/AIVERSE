@@ -15,6 +15,17 @@ integrity-checked parts, adds a service worker that supplies COOP/COEP on hosts 
 (GitHub Pages; one reload on the first visit), `_headers` and `.nojekyll`. `tools/web/serve.py <dir>` serves a
 build locally with the headers; `--no-isolation` imitates GitHub Pages.
 
+The static loader preloads JS and WebAssembly concurrently with the integrity-checked data parts
+after isolation succeeds. It reads the manifest embedded in the entry HTML. Keep startup.json for
+old pages. The script executes only after the archive has passed size and integrity checks.
+
+Use `--gzip` with stage_static.py for a host that supports precompressed files (for example
+`gzip_static on` with Nginx). It writes smaller .gz variants of the runtime, shader pack and parts.
+Keep the originals. Serve the original URLs with Content-Encoding gzip for accepting clients,
+Vary Accept-Encoding, and the original MIME type, especially application/wasm. Do not double-compress.
+On a plain file host leave the switch off. Cache content-addressed parts as immutable. Revalidate
+the entry HTML, scripts and other unhashed files on deploy.
+
 ## Toolchain
 
 One Emscripten version: `platform/web/emscripten-version.txt` (CI and releases use the same one).
