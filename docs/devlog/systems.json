@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-four",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Сетевой бюджет и статистика клиентов",
+          "titleEn": "Network budget and client statistics",
+          "text": "Задавать частоту и размер снимков в Studio и наблюдать трафик каждого клиента во время игры.",
+          "textEn": "Set snapshot rates and sizes in Studio and monitor traffic for each client during play."
+        },
+        {
           "id": "multiplayer-wave-three",
           "status": "in-progress",
           "target": "5.1.0",

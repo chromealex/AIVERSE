@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "id": "multiplayer-wave-four",
+  "owner": "network",
+  "changed_paths": [
+    "apps/place/PlaceServer.cpp",
+    "apps/place/PlaceProtocol.cpp",
+    "apps/place/StudioSession.cpp",
+    "apps/studio-native/StudioPlaceGroup.h",
+    "apps/studio-web/src/panels/ReplicationInspector.tsx",
+    "apps/studio-web/src/panels/PlaceGroup.tsx",
+    "apps/studio-web/src/panels/replicaFields.ts",
+    "apps/studio-web/tests/replicaFields.test.mjs",
+    "docs/agents/feature-policy.json",
+    "docs/multiplayer-wave-one.md",
+    "engine/net/replica/Replica.h",
+    "engine/net/replica/ReplicaServer.cpp",
+    "examples/place/prefabs.json",
+    "skills/network/aiverse-replica/SKILL.md",
+    "tests/editor/replica_fields_mcp.py",
+    "tests/place/place_tests.cpp",
+    "tests/place/studio_group.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Wave four checks pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-replica"
+    ],
+    "mcp_tools": [
+      "game_file_read",
+      "game_file_write"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.placeGroup",
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
