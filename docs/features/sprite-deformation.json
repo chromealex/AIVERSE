@@ -88,13 +88,20 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Capture native convex substep poses and guard remaining CCD mesh motion against the time-aligned path.",
-      "evidence": []
+      "status": "pass",
+      "note": "Continue checks sampled convex motion after a mesh exhausts its impact limit.",
+      "evidence": [
+        "third_party/box3d/src/solver.c",
+        "engine/physics/Scene.cpp",
+        "engine/physics/SceneMeshSweep.inl",
+        "tests/physics/scene_tests.cpp",
+        "tests/physics/deformation_mesh.cpp",
+        "docs/evidence/sprite-deformation-c0f1f43645.json"
+      ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Start and integrated convex poses feed native Box3D relative sweeps. Guard hits preserve velocities and do not spend impulses. The ECS host publishes the clipped mesh transform.",
+      "note": "Transient Box3D substep poses drive time-aligned guards within a single ECS step. Both poses are clipped without another impulse.",
       "evidence": [
         "engine/game/ObjectDeformation.h",
         "engine/render/PointDeformation.h",
@@ -137,12 +144,12 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-c6652910aa.json"
+        "docs/evidence/sprite-deformation-c0f1f43645.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Continue safely includes moving convex protection in both panels. Verified packaged entry, static rendering and rules round trip.",
+      "note": "Continue safely describes substep tracking for sprites and models. Checked packaged entry, static rendering and rules round trip.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
@@ -165,7 +172,7 @@
       "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-c6652910aa.json",
+        "docs/evidence/sprite-deformation-c0f1f43645.json",
         "tests/physics/deformation_mesh.cpp",
         "engine/game/DeformationMotion.h"
       ]
@@ -199,7 +206,7 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-c6652910aa.json",
+        "docs/evidence/sprite-deformation-c0f1f43645.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -215,7 +222,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-c6652910aa.json",
+        "docs/evidence/sprite-deformation-c0f1f43645.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp"
@@ -266,6 +273,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-c6652910aa.json"
+    "docs/evidence/sprite-deformation-c0f1f43645.json"
   ]
 }
