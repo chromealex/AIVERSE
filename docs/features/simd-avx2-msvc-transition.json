@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "id": "simd-avx2-msvc-transition",
+  "owner": "compute",
+  "changed_paths": [
+    "engine/spatial/SpatialSimd.h",
+    "docs/agents/feature-policy.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "engine/spatial/SpatialSimd.h: step8Avx2 moves both masks to integer registers before MSVC places its vzeroupper.",
+      "evidence": [
+        "docs/agent-handoffs/simd-avx2-msvc-transition-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "No new interface; same comparisons and same result bits.",
+      "evidence": [
+        "docs/agent-handoffs/simd-avx2-msvc-transition-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API change.",
+      "evidence": [
+        "docs/agent-handoffs/simd-avx2-msvc-transition-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Windows MSVC, 65,536 boxes: box query 761 to 58 us, frustum query 835 to 146 us. No recorded report in the repository; see the handoff.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Parity test passes with MSVC, MinGW, Linux GCC and Linux Clang. macOS not run; the changed function is x86 only.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/simd-avx2-msvc-transition-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No recorded test report in the repository. simd_spatial_query passes; see the handoff.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/simd-avx2-msvc-transition-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The code comment at the change states the rule.",
+      "evidence": [
+        "docs/agent-handoffs/simd-avx2-msvc-transition-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No capture or web demo was made for this fix.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

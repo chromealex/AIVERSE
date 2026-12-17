@@ -2780,6 +2780,7 @@
         "tools/migrate/ProjectMigrate.h"
       ]
     },
+    "simd-avx2-msvc-transition": {"requires": [], "roadmap": {"system": "compute", "id": "simd-avx2-msvc-transition"}, "api_paths": []},
     "http-dechunk-overflow": {
       "requires": [],
       "roadmap": {

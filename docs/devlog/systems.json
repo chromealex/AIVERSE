@@ -12311,6 +12311,16 @@
       },
       "roadmap": [
         {
+          "id": "simd-avx2-msvc-transition",
+          "status": "in-progress",
+          "date": "2026-12-17",
+          "target": "5.0.0",
+          "title": "Пространственный запрос AVX2 в сборке MSVC быстрее в 6-13 раз",
+          "titleEn": "The AVX2 spatial query is 6 to 13 times faster in MSVC builds",
+          "text": "Пространственный запрос AVX2 в сборке MSVC быстрее в 6-13 раз.",
+          "textEn": "In Windows builds made with MSVC the AVX2 version of the flat SPATIUM query paid a processor penalty on every step and was slower than the scalar code for box queries. The masks are now read where they are computed, so the penalty is gone. The results are the same bit for bit."
+        },
+        {
           "id": "simd-hot-loops",
           "status": "in-progress",
           "target": "5.1.0",
