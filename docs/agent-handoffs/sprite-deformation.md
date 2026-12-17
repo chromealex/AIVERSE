@@ -219,3 +219,31 @@ Verification commit cc8603b8adcafeb8fdb7927822b4fbc397d3751d recorded
 docs/evidence/sprite-deformation-32b51174b5.json. The path audit then
 flagged three missing entries. Added MeshSweep.h, MeshSweep.inl and
 SceneMeshSweep.inl to docs/features/sprite-deformation.json for the version audit.
+
+## Multiple CCD hits per tick
+Plan immediate impulses, remaining-time sweeps and Studio restitution for ECS meshes. Check rebounds, momentum transfer, recooks and event timing.
+
+Planning commit 2c68eb03d2ec37402e104d43645db6d792441478 updated docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement time-ordered mesh impacts.
+
+## Multiple mesh impacts in 5.1.0
+
+Implementation d88310f88d2744054d1ed126b7fffad2492da355.
+See engine/physics/SceneMeshSweep.inl, engine/physics/MeshImpact.inl,
+engine/view/game/DeformationMesh.cpp, apps/studio-web/src/panels/DeformationBody.tsx,
+tests/physics/scene_tests.cpp, tests/physics/deformation_mesh.cpp and docs/object-deformation.md.
+Enable mesh CCD on both types. Restitution defaults to 0. Read scene.meshImpacts()
+after the tick. The mesh pass handles 16 impacts per dynamic body and leaves
+ordinary contacts and joints on the original Box3D solver schedule.
+
+The rotating blade regression initially repeated a zero-impulse hit at a
+single time. A first filter revision also misinitialized the inverse step
+and failed both vertex motion tests. Fixed the initializer and checked closing
+speed at the witness. The rotating blade now records nonzero impulses at
+distinct times. Tests passed for three rebounds, stale paths, momentum transfer,
+shape-driven secondary impact, cap, filter and ECS sprite/model velocity publication.
+CPU/Metal impact kernel maximum error 0.00000003 for 243 inputs, limit 0.0001.
+Eight CTest cases and MCP round trip passed. Mac client, embedded Play and
+Studio built. Packaged UI verified, web bundle, typecheck and 530 web tests passed.
+See docs/evidence/sprite-deformation-d88310f88d.json.
+Next before main: interactive Play captures, large-mesh timing, additional
+platforms, publication and merged-tree Mac quick gate.

@@ -252,7 +252,7 @@ For example, a movable plate and a stationary panel can each use a different rec
 Use `rules_set` on the deformation recipe to set the same flags via MCP.
 
 ```json
-{"collision":true,"box3dMesh":true,"box3dMeshPairs":true,"box3dMeshCCD":true,
+{"collision":true,"box3dMesh":true,"box3dMeshPairs":true,"box3dMeshCCD":true,"box3dRestitution":0.65,
  "box3dDynamic":true,"box3dMass":2,"box3dInertia":3,"points":[]}
 ```
 
@@ -288,13 +288,39 @@ Conservative advancement uses the fastest projected closing speed along a
 separating axis. A segment stops conservatively on loss of progress or after
 64 iterations. The base margin is 0.0001 world units.
 
-The earliest hit clamps each participating dynamic body once per tick.
-The final authored vertices stay intact. Remaining normal overlap is corrected
-by translating the bodies in inverse mass proportions. Box3D generates contact
-events and solves impulses on the next step. Existing overlaps use discrete
-contacts. Secondary impacts after a clamp, arbitrary nonlinear vertex paths,
-and complete revolutions within a tick are outside this model. Increase the
-tick rate for those cases. This mode does not enable lockstep.
+### Multiple impacts in a single tick
+
+In the same Studio panel set **Restitution** (`box3dRestitution` in the
+deformation recipe, native `BodyDesc::restitution`). Both static and dynamic
+meshes accept values from 0 to 1. The default 0 removes the closing normal
+speed. At 1 an isolated frictionless normal hit is elastic. The higher value
+applies above the Box3D restitution threshold. Surface friction uses the
+geometric mean. This material also applies to ordinary Box3D contacts.
+
+Each CCD hit advances the mesh trajectories to the earliest impact. The Scene
+takes the relative velocity at the contact point, including spin and interpolated
+vertex displacement. It applies the normal and friction impulses through
+Box3D at that point. The affected bodies move at their new velocities for the
+remaining fraction and all candidate times are recomputed. The host steps the
+world once. Gravity and damping are integrated by that original world step.
+Existing overlaps, joints and non-mesh contacts stay on the standard solver
+schedule. The mesh pass does not replay those constraints after a rebound.
+
+Read `scene.meshImpacts()` after the step and before the next one. This ordered
+list includes repeated hits between the same bodies, even when they have already
+separated at tick end. Each record has handles a and b, world point, normal
+from a to b, impulse on b and absolute tick fraction in [0,1]. Ordinary
+`contactBegins()` remains the native discrete event stream. The ECS host
+publishes the final transform and DeformationMotion once per tick.
+
+The pass processes simultaneous contacts sequentially with one witness per
+hit. At 16 impacts per dynamic body it holds that body's pose at the final hit
+and skips further pairs involving it for this tick. Increase the tick rate
+for tight channels, fast rotation or nonlinear edits. The mode remains
+single-authority. The impulse kernel in `engine/physics/MeshImpact.inl` is
+shared by CPU and compute shaders. The Metal test compares all impulse
+components within 0.0001. GPU-TWIN: exempt — chronological event dispatch,
+Box3D witness queries and native impulse application are sequential host work.
 
 `engine/physics/MeshSweep.inl` shares advancement between CPU and compute
 shaders. Each input has 12 float4 values (six starting vertices then six ending

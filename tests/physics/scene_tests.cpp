@@ -125,6 +125,83 @@ int main(int argc, char** argv) {
         require(s.setUserData(u, 77) && s.userData(u) == 77, "user data");
     });
 
+    test("mesh CCD rebounds repeatedly and discards stale paths within one tick", [] {
+        Scene s;
+        BodyDesc d;
+        d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+        d.meshMass=d.meshInertia=1;d.gravityScale=d.linearDamping=0;
+        d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};
+        d.indices={0,1,2};
+        d.linearVelocity.z=96;
+        auto mover=s.create(d);
+        d.motion=Motion::Static;d.linearVelocity={};d.restitution=1;
+        d.position.z=.25f;auto right=s.create(d);
+        d.position.z=-.25f;auto left=s.create(d);
+        d.position.z=.38f;auto behind=s.create(d);
+        require(mover&&right&&left&&behind,"rebound bodies");
+        s.step();
+        auto& hits=s.meshImpacts();
+        require(hits.size()==3,"three rebounds");
+        for(size_t i=0;i<hits.size();++i){
+            auto& hit=hits[i];
+            auto wall=i==1?left:right;
+            require((hit.a==mover&&hit.b==wall)||(hit.b==mover&&hit.a==wall),"correct wall");
+            require(std::abs(hit.fraction-(.25f+i*.5f)/1.6f)<.002f,"absolute TOI");
+            require(std::abs(b3Length(hit.impulse)-192)<.01f,"elastic impulse at TOI");
+        }
+        require(std::abs(s.position(mover).z+.1f)<.003f&&s.linearVelocity(mover).z<-95,"remaining travel");
+        s.setLinearVelocity(mover,{});
+        s.step();
+        require(s.meshImpacts().empty(),"event lifetime");
+    });
+    test("mesh CCD recooked face launches a neighbour into another mesh", [] {
+        Scene s;
+        BodyDesc d;
+        d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+        d.meshMass=d.meshInertia=1;d.gravityScale=d.linearDamping=0;
+        d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};d.indices={0,1,2};
+        d.motion=Motion::Static;d.restitution=1;
+        auto surface=s.create(d);
+        d.motion=Motion::Dynamic;d.position.z=.2f;
+        auto middle=s.create(d);
+        d.position.z=.75f;auto last=s.create(d);
+        for(auto& v:d.vertices)v.z=.6f;
+        require(s.replaceMesh(surface,d.vertices,d.indices),"recook moving surface");
+        s.step();
+        auto& hits=s.meshImpacts();
+        require(hits.size()==2&&hits[0].fraction<hits[1].fraction,"shape-driven double hit");
+        require(std::abs(s.linearVelocity(middle).z)<.001f&&std::abs(s.linearVelocity(last).z-72)<.01f,
+                "deformation drives second impulse");
+    });
+    test("mesh CCD limits repeated bounces at the last safe pose", [] {
+        Scene s;
+        BodyDesc d;
+        d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+        d.meshMass=d.meshInertia=d.restitution=1;d.gravityScale=d.linearDamping=0;
+        d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};d.indices={0,1,2};
+        d.linearVelocity.z=96;auto a=s.create(d);
+        d.motion=Motion::Static;d.linearVelocity={};
+        d.position.z=.04f;auto r=s.create(d);
+        d.position.z=-.04f;auto l=s.create(d);
+        require(l&&r&&a,"narrow channel");
+        s.step();
+        require(s.meshImpacts().size()==16&&std::abs(s.position(a).z)<=.04f,"bounded impact loop");
+    });
+    test("mesh CCD transfers momentum through three dynamic bodies", [] {
+        Scene s;
+        BodyDesc d;
+        d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+        d.meshMass=d.meshInertia=d.restitution=1;d.gravityScale=d.linearDamping=0;
+        d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};d.indices={0,1,2};
+        d.linearVelocity.z=60;auto a=s.create(d);
+        d.linearVelocity.z=0;d.position.z=.3f;auto b=s.create(d);
+        d.position.z=.6f;auto c=s.create(d);
+        s.step();
+        require(s.meshImpacts().size()==2,"two successive transfers");
+        require(std::abs(s.linearVelocity(a).z)+std::abs(s.linearVelocity(b).z)<.01f&&
+                std::abs(s.linearVelocity(c).z-60)<.01f,"momentum reaches third mesh");
+        require(std::abs(s.position(c).z-1)<.002f,"third mesh moves this tick");
+    });
     test("mesh CCD sweeps both bodies and both recooks, honors masks and misses", [] {
         for(int variant=0;variant<7;++variant){
             Scene s;
@@ -159,10 +236,12 @@ int main(int argc, char** argv) {
             }
             s.step();
             if(variant==3){
+                require(s.meshImpacts().size()==1&&s.linearVelocity(b).z>50&&s.linearVelocity(a).z<-50,"edit velocity transfers impulse");
                 require(std::abs(s.position(b).z-s.position(a).z-1.8f)<.002f,"vertex sweeps retain final geometry");
             }else if(variant==0||variant==5){
                 float gap=s.position(b).z-s.position(a).z;
                 require(gap>=0&&gap<.002f,"first impact before crossing");
+                require(!s.meshImpacts().empty()&&std::abs(s.linearVelocity(a).z)<.01f,"same tick inelastic impulse");
                 s.step();
                 require(!s.contactBegins().empty(),"native contact on next solve");
                 require(s.position(a).z<=s.position(b).z+.01f,"contact prevents tunnelling");
@@ -186,7 +265,13 @@ int main(int argc, char** argv) {
         require(blade&&s.create(d),"rotation fixtures");
         s.step();
         float angle=b3GetQuatAngle(s.rotation(blade));
-        require(angle>.30f&&angle<.40f,"angular sweep clamps inside the tick");
+        float previous=-1;
+        for(auto& hit:s.meshImpacts()){
+            require(hit.fraction>previous&&b3Length(hit.impulse)>0,"no repeated zero-time resting hits");
+            previous=hit.fraction;
+        }
+        require(!s.meshImpacts().empty()&&s.meshImpacts()[0].fraction<.5f&&angle>.4f&&angle<.85f&&
+                s.angularVelocity(blade).z<55,"off-centre impulse changes angular velocity");
     });
     test("mesh pairs use actual triangles, filters and stable support after recooking", [] {
         Scene s;

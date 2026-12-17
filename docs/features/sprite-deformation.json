@@ -35,6 +35,7 @@
     "engine/game/ProjectilePrograms.cpp",
     "engine/game/ScriptApi.cpp",
     "engine/game/Units.cpp",
+    "engine/physics/MeshImpact.inl",
     "engine/physics/MeshPairCompute.h",
     "engine/physics/MeshSweep.h",
     "engine/physics/MeshSweep.inl",
@@ -85,18 +86,18 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Opt-in CCD for two deforming triangle meshes in the single-authority Scene step.",
+      "note": "Time-ordered mesh impacts with same-tick Box3D impulses, ECS motion and Studio restitution.",
       "evidence": [
         "engine/physics/SceneMeshSweep.inl",
         "engine/view/game/DeformationMesh.cpp",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp",
-        "docs/evidence/sprite-deformation-32b51174b5.json"
+        "docs/evidence/sprite-deformation-d88310f88d.json"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Box3D filters and dynamic trees prune swept pairs. CPU and compute shaders share conservative advancement. Body handles and authored geometry survive recooking.",
+      "note": "CCD updates the remaining motion after point impulses. CPU and compute shaders share advancement and the impulse kernel.",
       "evidence": [
         "engine/game/ObjectDeformation.h",
         "engine/render/PointDeformation.h",
@@ -108,7 +109,8 @@
         "third_party/box3d/src/mesh_pair_axes.inl",
         "engine/physics/MeshPairCompute.h",
         "engine/physics/MeshSweep.inl",
-        "engine/physics/MeshSweep.h"
+        "engine/physics/MeshSweep.h",
+        "engine/physics/MeshImpact.inl"
       ]
     },
     "native_api": {
@@ -136,12 +138,12 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-32b51174b5.json"
+        "docs/evidence/sprite-deformation-d88310f88d.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Both deformation panels expose the continuous mesh option. Native build, web tests and rules reopen verified.",
+      "note": "Both deformation panels expose restitution. Verified packaged bundle, web tests and rules persistence.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
@@ -164,7 +166,7 @@
       "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-32b51174b5.json",
+        "docs/evidence/sprite-deformation-d88310f88d.json",
         "tests/physics/deformation_mesh.cpp",
         "engine/game/DeformationMotion.h"
       ]
@@ -198,7 +200,7 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-32b51174b5.json",
+        "docs/evidence/sprite-deformation-d88310f88d.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -214,7 +216,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-32b51174b5.json",
+        "docs/evidence/sprite-deformation-d88310f88d.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp"
@@ -265,6 +267,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-32b51174b5.json"
+    "docs/evidence/sprite-deformation-d88310f88d.json"
   ]
 }
