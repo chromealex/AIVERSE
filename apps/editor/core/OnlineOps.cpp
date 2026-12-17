@@ -133,7 +133,10 @@ Json lobbyState(const Json& cfg) {
     result.set("maxSize",Json::number(party.isNull()?int64_t(0):roomSize(party)));
     result.set("publicRooms",Json::fromBool(party.getBool("publicRooms")));
     result.set("revision",Json::string(std::to_string(fnv1a64(cfg.dump(-1)))));
+    size_t registered=0;
     for (const auto& queue:cfg["queues"].items()) {
+        registered+=queue["fleet"].size();
+        if(registered>32)throw std::runtime_error("Up to 32 fleet registrations across queues");
         auto row=Json::object();
         row.set("id",Json::string(queue.getStr("id")));
         row.set("mode",Json::string(queue.getStr("mode","lockstep")));
@@ -387,6 +390,7 @@ void registerOnlineOps(Workspace& ws) {
             metaCfg.set("boards", std::move(metaBoards));
             const std::string dir = p.getStr("dir", "online");
             const auto onlinePath = inProject(ws, dir + "/online.json"), metaPath = inProject(ws, dir + "/meta-service.json");
+            (void)lobbyState(cfg);
             writeJson(onlinePath, cfg);
             writeJson(metaPath, metaCfg);
             Json r = Json::object();
