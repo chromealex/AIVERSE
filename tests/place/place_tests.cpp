@@ -446,6 +446,136 @@ TEST(owner_rpc_replies_events_and_lua) {
     }
 }
 
+TEST(owner_rpc_server_tick_limits) {
+    auto scene=smallScene();
+    scene.set("replication",Json::parse(R"([
+      {"key":"Bag.slot","read":"owner","write":"owner","min":0,"max":10,"initial":0},
+      {"target":"gate","owner":"alice","key":"Bag.slot","read":"owner","write":"owner","min":0,"max":10,"initial":0},
+      {"key":"Bag.free","read":"owner","write":"owner","min":0,"max":10,"initial":0}
+    ])"));
+    auto methods=Json::parse(R"([
+      {"name":"pick","field":"Bag.slot","event":"picked","cooldownTicks":60,"burst":2},
+      {"name":"open","target":"gate","field":"Bag.slot","event":"opened","cooldownTicks":3600},
+      {"name":"free","field":"Bag.free","event":"changed","cooldownTicks":0,"burst":1}
+    ])");
+    scene.set("rpc",methods);
+    Loop w(scene);
+    w.server.setReconnectSeconds(20);
+    auto& a=w.add({},"alice");
+    auto& b=w.add({},"bob");
+    w.run(1);
+    auto gate=a.entityByName("gate"),hero=a.own();
+    auto slot=a.replica().slot();
+    auto call=[](PlaceClient& c,replica::ObjectId id,const char* method,int n) {
+        auto seq=c.callRpc(id,method,Json::number(int64_t(n)));
+        CHECK(seq);
+        return seq;
+    };
+    auto expect=[](PlaceClient& c,uint32_t seq,bool accepted) {
+        auto reply=c.takeRpc();
+        CHECK(reply && reply->request==seq && !reply->event && reply->accepted==accepted);
+        if (accepted) {
+            auto event=c.takeRpc();
+            CHECK(event && event->request==seq && event->event);
+        }
+    };
+    auto bad=call(a,hero,"pick",11);
+    auto first=call(a,hero,"pick",1);
+    auto second=call(a,hero,"pick",2);
+    auto denied=call(a,hero,"pick",3);
+    auto malformed=call(a,hero,"pick",11);
+    auto wrong=call(a,gate,"pick",4);
+    auto independent=call(a,gate,"open",5);
+    auto bob=call(b,b.own(),"pick",6);
+    w.frame();
+    expect(a,bad,false);
+    expect(a,first,true);
+    expect(a,second,true);
+    expect(a,denied,false);
+    expect(a,malformed,false);
+    expect(a,wrong,false);
+    expect(a,independent,true);
+    expect(b,bob,true);
+    CHECK(!a.takeRpc() && w.server.stats().rpcRateLimited==1);
+    for (auto seq:{first,second,independent}) {
+        auto message=w.server.takeRpc(slot);
+        CHECK(message && message->request==seq);
+    }
+    CHECK(!w.server.takeRpc(slot));
+    CHECK(w.server.playerField(b.replica().slot(),"Bag.slot")==6);
+    CHECK(a.requestField("Bag.slot",7));
+    CHECK(a.requestValue(hero,"Bag.slot",Json::parse("8")));
+    CHECK(a.requestValue(gate,"Bag.slot",Json::parse("9")));
+    CHECK(a.requestField("Bag.free",10));
+    w.frame();
+    CHECK(w.server.playerField(slot,"Bag.slot")==2 && w.server.playerField(slot,"Bag.free")==10);
+    auto gateValue=[&]{return w.server.entities().value(gate,"Bag.slot").value_or(Json{}).integer();};
+    CHECK(gateValue()==5 && w.server.stats().rpcRateLimited==1);
+
+    for (int i=0;i<57;++i) w.frame();
+    auto early=call(a,hero,"pick",4); // 59 ticks since first spend
+    w.frame();
+    expect(a,early,false);
+    auto refilled=call(a,hero,"pick",4);
+    auto empty=call(a,hero,"pick",5);
+    w.frame();
+    expect(a,refilled,true);
+    expect(a,empty,false);
+    CHECK(w.server.playerField(slot,"Bag.slot")==4 && w.server.stats().rpcRateLimited==3);
+    auto closed=call(a,gate,"open",7);
+    w.frame();
+    expect(a,closed,false);
+    CHECK(gateValue()==5 && w.server.stats().rpcRateLimited==4);
+
+    CHECK(w.server.entities().setOwner(gate,b.replica().slot()));
+    w.run(.1);
+    auto moved=call(b,gate,"open",7);
+    w.frame();
+    expect(b,moved,true);
+    CHECK(w.server.entities().setOwner(gate,slot));
+    w.run(.1);
+    auto back=call(a,gate,"open",8);
+    w.frame();
+    expect(a,back,true);
+    CHECK(gateValue()==8);
+    w.server.replica().kick(slot);
+    w.run(.1);
+    auto& resumed=w.add({},"alice");
+    w.run(.25);
+    CHECK(resumed.own()==hero);
+    auto again=call(resumed,hero,"pick",9);
+    auto twice=call(resumed,hero,"pick",10);
+    w.frame();
+    expect(resumed,again,true);
+    expect(resumed,twice,true);
+    CHECK(w.server.playerField(resumed.replica().slot(),"Bag.slot")==10);
+
+    auto rejects=[&](Json rows) {
+        scene.set("rpc",rows);
+        try { (void)replica::RpcCatalog(scene); } catch (const JsonError&) { return true; }
+        return false;
+    };
+    for (const auto& pair:std::vector<std::pair<std::string,std::string>>{
+            {"cooldownTicks","-1"},{"cooldownTicks","3601"},{"cooldownTicks","0"},
+            {"cooldownTicks","1.5"},{"cooldownTicks","false"},{"burst","0"},{"burst","17"},
+            {"burst","1.5"},{"burst","null"},{"burst",R"("2")"}}) {
+        auto row=methods[size_t(0)];
+        row.set(pair.first,Json::parse(pair.second));
+        auto rows=Json::array();
+        rows.push(row);
+        CHECK(rejects(rows));
+    }
+    auto alias=Json::parse(R"({"name":"alias","field":"Bag.slot","event":"other"})");
+    methods.push(alias);
+    CHECK(rejects(methods));
+
+    replica::RpcBucket bucket;
+    CHECK(bucket.spend(1,1,1,10,2) && bucket.spend(1,1,1,10,2));
+    CHECK(bucket.spend(1,1,16,10,2) && bucket.spend(1,1,21,10,2)); // partial interval retained
+    CHECK(bucket.spend(1,1,300,10,2) && bucket.spend(1,1,300,10,2));
+    CHECK(!bucket.spend(1,1,309,10,2) && bucket.spend(1,1,310,10,2)); // idle time capped
+}
+
 TEST(typed_entity_replication_tracks_native_components) {
     auto scene = smallScene();
     scene.set("replication", Json::parse(R"([

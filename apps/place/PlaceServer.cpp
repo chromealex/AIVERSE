@@ -364,6 +364,7 @@ void PlaceServer::leave(uint8_t slot) {
     auto it = players_.find(slot);
     if (it == players_.end()) return;
     Player& p = it->second;
+    world_.get<replica::RpcInbox>(p.entity) = {};
     if (!p.id.empty() && reconnectTicks_) {
         // Keep the character: nobody owns it now, it stands (idle steps: gravity, platforms) until the player is back.
         bridge_.setOwner(p.entity, 0);
@@ -504,14 +505,26 @@ void PlaceServer::rpc(Player& p, const net::Bytes& payload) {
     const auto* route = rpcCatalog_.call(m.name);
     if (m.request > inbox.lastRequest && server_.ownerOf(m.object)==p.slot && server_.ownerLease(m.object)==m.lease) {
         inbox.lastRequest = m.request; // reliable and ordered, consume refusals too
-        if (route && route->target.empty() && m.object == p.object && bridge_.accepts(p.entity,p.slot,m.lease)) {
+        // Preview the charge. Bad arguments, wrong targets and failed writes
+        // neither consume tokens nor count as rate-limited calls.
+        replica::RpcBucket next;
+        auto allow=[&] {
+            if (!route->cooldownTicks) return true;
+            if (!route->checked(m.value)) return false;
+            if (auto it=inbox.buckets.find(m.name);it!=inbox.buckets.end()) next=it->second;
+            if (next.spend(m.object,m.lease,tick_,route->cooldownTicks,route->burst)) return true;
+            ++stats_.rpcRateLimited;
+            return false;
+        };
+        if (route && route->target.empty() && m.object == p.object && bridge_.accepts(p.entity,p.slot,m.lease) && allow()) {
             auto* fields = world_.tryGet<replica::EcsFields>(p.entity);
             m.accepted = fields && fields->write(route->field,m.value,replica::EcsFields::Origin::VerifiedOwner);
             if (m.accepted) m.value = *fields->value(route->field);
-        } else if (route && !route->target.empty() && entities_.find(route->target)==m.object) {
+        } else if (route && !route->target.empty() && entities_.find(route->target)==m.object && allow()) {
             m.accepted = entities_.request(m.object,p.slot,m.lease,route->field,m.value);
             if (m.accepted) m.value = *entities_.value(m.object,route->field);
         }
+        if (m.accepted && route->cooldownTicks) inbox.buckets[m.name]=next;
     }
     if (!m.accepted) {
         ++stats_.badMessages;
@@ -560,6 +573,9 @@ void PlaceServer::message(uint8_t slot, uint16_t channel, const net::Bytes& payl
             try {
                 const auto value = Json::parse(encoded);
                 auto& p = it->second;
+                if (rpcCatalog_.protects(key,[&](const std::string& target) {
+                    return id==(target.empty()?p.object:entities_.find(target));
+                })) { ++stats_.badMessages; return; }
                 if (id == p.object && !fieldDefaults_.empty() && bridge_.accepts(p.entity,slot,token))
                     accepted = world_.get<replica::EcsFields>(p.entity).write(key,value,replica::EcsFields::Origin::VerifiedOwner);
                 else accepted = entities_.request(id,slot,token,key,value);
@@ -573,6 +589,7 @@ void PlaceServer::message(uint8_t slot, uint16_t channel, const net::Bytes& payl
         const auto value = reader.i64();
         const auto entity = it->second.entity; // never take a target entity from the client
         if (!reader.ok() || !reader.atEnd() || !bridge_.accepts(entity, slot, token) ||
+            rpcCatalog_.protects(key,[](const std::string& target){return target.empty();}) ||
             !world_.get<replica::EcsFields>(entity).set(key, value, replica::EcsFields::Origin::VerifiedOwner))
             ++stats_.badMessages;
     } else if (channel == kChannelSpawnBox && payload.size() == 8) {
@@ -683,6 +700,10 @@ void PlaceServer::update(uint64_t nowMs) {
     }
     for (auto& [slot, p] : players_) {
         keepStanding(p);
+        std::erase_if(world_.get<replica::RpcInbox>(p.entity).buckets,[&](const auto& entry) {
+            const auto& bucket=entry.second;
+            return server_.ownerOf(bucket.object)!=slot || server_.ownerLease(bucket.object)!=bucket.lease;
+        });
         double& tokens = world_.get<SpawnBudget>(p.entity).tokens;
         tokens = std::min<double>(config_.spawnBurst, tokens + config_.spawnPerSecond * dt);
     }
