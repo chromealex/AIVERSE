@@ -8,7 +8,8 @@
     "tests/splash/boot_steps.cpp",
     "tools/web/serve.py",
     "tests/web/serve_test.py",
-    "CMakeLists.txt"
+    "CMakeLists.txt",
+    "docs/agents/feature-policy.json"
   ],
   "traits": {
     "editable": false,
