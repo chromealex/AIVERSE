@@ -1,3 +1,5 @@
 # Replicated visuals
 
 From 2240d2978c. Use native Replica snapshot sampling for explicit public ECS proxies. No collision or simulation authority. Test two clients, hidden data and Inspector persistence.
+
+2455e33dcc37e7d8a2676086a1316406138733c7 — docs/features/replica-visuals.json and roadmap registered. Feed generation and staged checks passed. Next publish optional poses through Replica interpolation.
