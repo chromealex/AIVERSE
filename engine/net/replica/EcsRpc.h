@@ -112,6 +112,7 @@ public:
             for (auto field : scene["replication"].items()) {
                 if (field.getStr("target")!=route.target || field.getStr("key")!=route.field ||
                     field.getStr("write")!="owner") continue;
+                if (field.getBool("prediction")) throw JsonError("RPC fields cannot use direct owner prediction");
                 for (auto key : {"target","owner","binding","visual","prefab","clip","loop","speed","fade","radius","priority"}) field.erase(key);
                 fieldRows.push(std::move(field));
             }

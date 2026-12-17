@@ -681,6 +681,44 @@ TEST(owner_rpc_server_tick_limits) {
     CHECK(!bucket.spend(1,1,309,10,2) && bucket.spend(1,1,310,10,2)); // idle time capped
 }
 
+TEST(owner_prediction_replays_assignments_and_retires_lease) {
+    auto scene=smallScene();
+    scene.set("replication",Json::parse(R"([
+        {"target":"gate","owner":"alice","key":"Pose.pos","binding":"LocalTransform.position","type":"vec3","read":"public","write":"owner","min":-20,"max":20,"initial":[1,2,3],"prediction":true},
+        {"target":"gate","owner":"alice","key":"Gate.open","type":"bool","read":"owner","write":"owner","min":0,"max":1,"initial":false,"prediction":true}
+    ])"));
+    Loop w(scene);
+    auto& a=w.add({80,0,0},"alice");
+    auto& b=w.add({20,0,0},"bob");
+    auto& host=w.server.entities();
+    w.run(1);
+    auto id=host.find("gate");
+    auto policy=replica::EcsFields::read(Json::parse(R"({"replication":[
+        {"key":"Pose.pos","binding":"LocalTransform.position","type":"vec3","read":"public","write":"owner","min":-20,"max":20,"initial":[1,2,3]}
+    ]})"));
+    auto e=a.trackMirror(id,policy);
+    auto x=[&] { return a.fieldValue(id,"Pose.pos").value_or(Json{})[size_t(0)].integer(); };
+    CHECK(!a.requestValue(id,"Pose.pos",Json::parse("[999,0,0]")));
+    CHECK(a.requestValue(id,"Pose.pos",Json::parse("[4,5,6]")));
+    CHECK(a.requestValue(id,"Gate.open",Json::fromBool(true)));
+    CHECK(a.predictionStats().pending==2 && x()==4);
+    CHECK(a.fieldValue(id,"Gate.open").value_or(Json{}).boolean() && !b.fieldValue(id,"Gate.open"));
+    CHECK(a.mirrors().world().has<LocalTransform>(e) &&
+          a.mirrors().world().tryGetConst<LocalTransform>(e)->position.x==4_fx);
+    CHECK(host.value(id,"Pose.pos").value_or(Json{})[size_t(0)].integer()==1);
+    w.run(.05);
+    CHECK(a.requestValue(id,"Pose.pos",Json::parse("[7,8,9]")));
+    for (int i=0;i<35;++i) { w.frame(); CHECK(x()==7); }
+    CHECK(a.predictionStats().pending==0 && a.predictionStats().replays>0);
+    CHECK(b.fieldValue(id,"Pose.pos").value_or(Json{})[size_t(0)].integer()==7);
+    CHECK(a.requestValue(id,"Pose.pos",Json::parse("[3,4,5]")));
+    CHECK(host.setOwner(id,b.replica().slot()));
+    w.run(.6);
+    CHECK(a.predictionStats().pending==0 && x()==7 && !a.fieldValue(id,"Gate.open"));
+    CHECK(b.requestValue(id,"Gate.open",Json::fromBool(false)));
+    CHECK(!b.fieldValue(id,"Gate.open").value_or(Json{}).boolean(true));
+}
+
 TEST(typed_entity_replication_tracks_native_components) {
     auto scene = smallScene();
     scene.set("replication", Json::parse(R"([

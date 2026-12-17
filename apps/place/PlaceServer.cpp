@@ -118,6 +118,8 @@ PlaceServer::PlaceServer(const Json& scene, replica::ServerOptions options, int 
                 fail("invalid entity target or owner");
             auto [it, inserted] = owners.emplace(target,row.getStr("owner"));
             if (!inserted && it->second != row.getStr("owner")) fail("conflicting entity owners");
+            if (row.getBool("prediction") && (target.empty() || row.getStr("owner").empty()))
+                fail("prediction requires a named entity and owner");
             row.erase("target");
             row.erase("owner");
             groups.try_emplace(target,Json::array()).first->second.push(std::move(row));
@@ -584,12 +586,13 @@ void PlaceServer::message(uint8_t slot, uint16_t channel, const net::Bytes& payl
     auto it = players_.find(slot);
     if (it == players_.end()) return;
     if (channel == kChannelRpc) { rpc(it->second,payload); return; }
-    if (channel == kChannelTypedField && payload.size() <= 1108) {
+    if ((channel == kChannelTypedField || channel == kChannelPrediction) && payload.size() <= 1112) {
         ByteReader reader(payload.data(),payload.size());
         const auto id = reader.u32();
         const auto token = reader.u64();
         const auto key = reader.str();
         const auto encoded = reader.str();
+        const auto seq = channel == kChannelPrediction ? reader.u32() : 0;
         bool accepted = false;
         if (reader.ok() && reader.atEnd() && key.size() <= 64 && encoded.size() <= 1024) {
             try {
@@ -598,7 +601,9 @@ void PlaceServer::message(uint8_t slot, uint16_t channel, const net::Bytes& payl
                 if (rpcCatalog_.protects(key,[&](const std::string& target) {
                     return id==(target.empty()?p.object:entities_.find(target));
                 })) { ++stats_.badMessages; return; }
-                if (id == p.object && !fieldDefaults_.empty() && bridge_.accepts(p.entity,slot,token))
+                if (channel == kChannelPrediction)
+                    accepted = entities_.predict(id,slot,token,seq,key,value);
+                else if (id == p.object && !fieldDefaults_.empty() && bridge_.accepts(p.entity,slot,token))
                     accepted = world_.get<replica::EcsFields>(p.entity).write(key,value,replica::EcsFields::Origin::VerifiedOwner);
                 else accepted = entities_.request(id,slot,token,key,value);
             } catch (const JsonError&) {}
