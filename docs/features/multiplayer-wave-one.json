@@ -147,6 +147,7 @@
       "status": "pass",
       "note": "Place Fast Debug load test with 16 players and late join, 5 ms mean tick budget.",
       "evidence": [
+        "docs/evidence/multiplayer-wave-one-desktop-9390c668ea.json",
         "docs/evidence/multiplayer-wave-one-headless-eb60720e96.json"
       ]
     },
@@ -169,6 +170,7 @@
       "note": "Two concurrent real loopback groups, identity retention and port release.",
       "evidence": [
         "tests/place/studio_group.py",
+        "docs/evidence/multiplayer-wave-one-desktop-9390c668ea.json",
         "docs/evidence/multiplayer-wave-one-headless-eb60720e96.json"
       ]
     },
@@ -182,8 +184,9 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Focused headless verification. Desktop gate pending.",
+      "note": "Focused headless and desktop verification.",
       "evidence": [
+        "docs/evidence/multiplayer-wave-one-desktop-9390c668ea.json",
         "docs/evidence/multiplayer-wave-one-headless-eb60720e96.json"
       ]
     },
@@ -221,6 +224,7 @@
     ]
   },
   "test_reports": [
+    "docs/evidence/multiplayer-wave-one-desktop-9390c668ea.json",
     "docs/evidence/multiplayer-wave-one-headless-eb60720e96.json"
   ]
 }

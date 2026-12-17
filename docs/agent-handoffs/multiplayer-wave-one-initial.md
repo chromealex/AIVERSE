@@ -30,3 +30,20 @@ cdcc5981ceb86329232656d871828bb4521a45a3 — apps/place, tests/place, CMakeLists
 116ff6749a871b13ec5284405d73a027efa03d01 — apps/place/PlaceServer.cpp, PlaceServer.h, docs/multiplayer-wave-one.md and Place server skill. Original Place prediction case passed unchanged, mean correction 0.0320 m, 16.18% above 1 cm compared to 18.96% for stand-ins. Graphical two-player probe passed on 42c659d79b. Next verify shipping assets, native tests and full focused suite on the combined tree.
 
 4455f2bd4db9af9b0fb78edaedc9f59a75dc9dc5 — tests/net_tests.cpp, CMakeLists.txt. Portable build failed on missing baked template paths. Use runtime resolver and CTest working directory. Fast Debug gate passed all seven tests including 523 bodies at 0.808 ms average. Next rebuild net tests in the portable configuration and check Studio.
+
+9390c668ea4ba7885083428c8a26c9bad37bbb62 — final desktop evidence and feature scope.
+The macOS build produced aiverse_client, aiverse_place and aiverse_studio.
+Studio typecheck, web build and 530 web tests passed. Checked embedded JS,
+binary, locale and scene. Ran tests/place/studio_group.py headless and with
+windows against the packaged player. Also drove the real StudioPlaceGroup
+controller through start, reconnect and stop using a local process harness.
+The standalone Studio session test first timed out waiting for its local
+agent fixture during concurrent compilation and passed on retry without edits.
+The portable network target passed 28 cases and 1016 checks. Both focused
+CTest selections passed. The headless run uses AIVERSE_PLACE_FAST_DEBUG.
+The paired steering experiment was discarded. The shipped prediction
+benchmark uses the original bots, scene, seed and thresholds.
+
+Integration destination is 5.1.0. No automatic replication of arbitrary
+projects, no distributed world partitioning. Before main verify other desktop
+platforms, capture UI evidence, run the merged-tree Mac gate and publish.
