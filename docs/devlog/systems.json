@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-ten",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Управление выделенными серверами",
+          "titleEn": "Managed battle servers",
+          "text": "Запускать локальные серверы по запросу, распределять матчи и возвращать игроков в очередь при сбое.",
+          "textEn": "Start local battle workers on demand, distribute matches and requeue players after worker exit."
+        },
+        {
           "id": "multiplayer-wave-nine",
           "status": "in-progress",
           "target": "5.1.0",
