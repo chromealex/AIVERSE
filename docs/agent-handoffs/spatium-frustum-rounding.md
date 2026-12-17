@@ -34,3 +34,15 @@ Merged d43151bdffd221e29178d9a7059c2a99e1f1d7a2 at 486c2f4bab5046732c8861e26bcdf
 ### Integration with main 08bcf4323d, 2026-12-16
 
 Reconciled the generated feed with 08bcf4323df35bcc79960bf6eb946b77d1edd8e0 at 6cc92f71b4d7866fe2696120a6221ce0e782bb38. The original tests are unchanged. Repeated the six AppleClang runs from docs/evidence/frustum-arm64-50b.json in 3850d2b4e1019278ddbeee1312fcebbf46b3c4d5, all passed. Layers and site passed. Partial audit passed. Feature readiness reports 18 errors and strict audit reports 37 for the full SPATIUM scope. Keep this branch in draft pending the owner checks, Linux ARM64 CI and the combined Mac gate.
+
+### 5e9f500248 integration failure
+
+At d65fb3ea3223afb99a0320ad30cc1b743bbe44a3 the new main requires
+strict evaluation for both exact SPATIUM boxes and spheres. AppleClang
+-O3 -DNDEBUG -ffp-contract=on failed tests/view/frustum.cpp at the sphere
+comparison on line 46 and failed tests/libraries/spatium_migration.cpp
+on exact box parity. NEON passed all 40104 checks. With contraction off
+all three passed. Preserve the strict defaults of the public SPATIUM
+predicates. Make the View caller use its original arithmetic for both
+shapes, sharing the support point and side-plane calculation. Repeat
+both modes without changing any test or tolerance.
