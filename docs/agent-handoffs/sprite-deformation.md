@@ -214,3 +214,8 @@ Initial package inspection found a stale frontend with AIVERSE_STUDIO_WEB_BUILD
 disabled. Rebuilt into the configured AIVERSE_STUDIO_WEB_DIST, ran
 aiverse_studio_web_assets and checked the packaged index and referenced script
 byte for byte against the build, including the CCD label and box3dMeshCCD.
+
+Verification commit cc8603b8adcafeb8fdb7927822b4fbc397d3751d recorded
+docs/evidence/sprite-deformation-32b51174b5.json. The path audit then
+flagged three missing entries. Added MeshSweep.h, MeshSweep.inl and
+SceneMeshSweep.inl to docs/features/sprite-deformation.json for the version audit.
