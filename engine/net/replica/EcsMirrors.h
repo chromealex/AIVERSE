@@ -13,6 +13,7 @@ class EcsMirrors {
         Bytes personal;
         uint64_t lease = 0;
         bool usesOwner = false;
+        uint64_t incarnation = 0;
     };
     World world_;
     std::map<ObjectId, Record> records_;
@@ -54,14 +55,14 @@ public:
         auto it = records_.find(id);
         return it == records_.end() ? kNullEntity : it->second.entity;
     }
-    Entity track(ObjectId id, EcsFields policy, const std::string& shared, const OwnerState* grant) {
+    Entity track(ObjectId id, uint64_t incarnation, EcsFields policy, const std::string& shared, const OwnerState* grant) {
         bool visible = false, owner = false;
         for (const auto& [key,field] : policy.entries_) if (!field.binding.empty()) {
             visible |= field.read == "public";
             owner |= field.read == "owner";
         }
-        if (!id || (!visible && !owner)) return kNullEntity;
-        auto [it,inserted] = records_.emplace(id,Record{std::move(policy),kNullEntity,{},{},0,owner});
+        if (!id || !incarnation || (!visible && !owner)) return kNullEntity;
+        auto [it,inserted] = records_.emplace(id,Record{std::move(policy),kNullEntity,{},{},0,owner,incarnation});
         if (!inserted) return kNullEntity;
         if (!update(it->second,shared,grant)) { untrack(id); return kNullEntity; }
         return it->second.entity;
@@ -81,7 +82,7 @@ public:
     void sync(ReadShared shared, ReadOwner owner) {
         for (auto it = records_.begin(); it != records_.end();) {
             auto& [id,r] = *it++;
-            const auto* data = shared(id);
+            const auto* data = shared(id,r.incarnation);
             if (!data || !update(r,*data,r.usesOwner ? owner(id) : nullptr)) untrack(id);
         }
     }

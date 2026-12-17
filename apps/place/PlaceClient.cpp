@@ -197,7 +197,7 @@ void PlaceClient::reconcile() {
 
 Entity PlaceClient::trackMirror(replica::ObjectId id, replica::EcsFields policy) {
     if (!client_.connected() || !client_.exists(id) || client_.classOf(id) != schema_.entity) return kNullEntity;
-    return mirrors_.track(id,std::move(policy),client_.latest(id,replica::EcsEntities::Fields).s,ownerState(id));
+    return mirrors_.track(id,client_.incarnation(id),std::move(policy),client_.latest(id,replica::EcsEntities::Fields).s,ownerState(id));
 }
 
 void PlaceClient::forgetPrivateState() {
@@ -206,8 +206,8 @@ void PlaceClient::forgetPrivateState() {
 }
 
 void PlaceClient::syncMirrors() {
-    mirrors_.sync([this](replica::ObjectId id) -> const std::string* {
-        if (!client_.exists(id) || client_.classOf(id) != schema_.entity) return nullptr;
+    mirrors_.sync([this](replica::ObjectId id, uint64_t incarnation) -> const std::string* {
+        if (client_.incarnation(id) != incarnation) return nullptr;
         return &client_.latest(id,replica::EcsEntities::Fields).s;
     }, [this](replica::ObjectId id) { return ownerState(id); });
 }
