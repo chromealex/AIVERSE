@@ -305,3 +305,6 @@ box3dMeshImpactPolicy, entry script and index against the configured build.
 See docs/evidence/sprite-deformation-9836dc8d72.json.
 Next before main: interactive Play captures, large-mesh timing, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## Safe continuation at CCD limit
+Plan to guard Continue trajectories without more impulses. Check free paths, nearest barriers, moving meshes and Studio persistence.

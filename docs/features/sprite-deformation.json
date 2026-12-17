@@ -86,16 +86,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Hold, stop or continue after the final CCD impulse with independent ECS and Studio choices.",
-      "evidence": [
-        "engine/physics/MeshImpactLimit.h",
-        "engine/physics/SceneMeshSweep.inl",
-        "engine/view/game/DeformationMesh.cpp",
-        "tests/physics/scene_tests.cpp",
-        "tests/physics/deformation_mesh.cpp",
-        "docs/evidence/sprite-deformation-9836dc8d72.json"
-      ]
+      "status": "not_run",
+      "note": "Sweep the remaining motion for Continue after the last mesh impulse. Preserve the impact budget, ECS policy and Studio recipe.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",
