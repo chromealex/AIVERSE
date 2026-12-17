@@ -250,3 +250,5 @@ platforms, publication and merged-tree Mac quick gate.
 
 ## Per-body CCD limits
 Plan type defaults, live entity overrides, validation and independent counters with default 16. Verify persistence, reset and Studio authoring.
+
+Planning commit e94e4b789b6552013a3881cce939ee10fea978bd updated docs/devlog/systems.json, generated feed, manifest and ownership. Feed generation and staged privacy check passed. Next implement per-body limits and test save/restore.
