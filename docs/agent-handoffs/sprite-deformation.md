@@ -339,3 +339,5 @@ platforms, publication and merged-tree Mac quick gate.
 
 ## Moving convex guards
 Plan relative sweeps after the mesh CCD limit. Check moving hulls, spheres and capsules, rotation, filters, stopped meshes and ECS publication.
+
+Planning commit 144fcdc3a5abc77e359652b5584667929f43fe48 updated docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement relative convex sweeps.
