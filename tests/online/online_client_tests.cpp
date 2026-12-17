@@ -625,7 +625,16 @@ static int recoveryPeers(const char* ready) {
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
-        if (!seen[0] || seen[0] != seen[1]) return 9;
+        if (!seen[0] || seen[0] != seen[1]) {
+            for (int i = 0; i < 2; ++i) {
+                auto* session = peers[i]->session();
+                std::cerr << "phase " << int(peers[i]->phase()) << " attached " << bool(session)
+                          << " simulated " << (session ? session->tick() : 0)
+                          << " confirmed " << (session ? session->confirmedNext() : 0)
+                          << " checksum " << seen[i] << std::endl;
+            }
+            return 9;
+        }
         // Advance the transport after the last checksum was queued, before blocking for new tickets.
         for (int n = 0; n < 30; ++n) {
             for (auto& p : peers) p->update(nowMs());
