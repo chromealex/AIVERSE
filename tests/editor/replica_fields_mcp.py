@@ -25,6 +25,8 @@ def verify(binary, engine, player):
         doc["replication"][1]["initial"] = 3
         fields = {r["key"]: r for r in doc["replication"]}
         assert fields["Pose.position"]["binding"] == "LocalTransform.position"
+        assert fields["Pose.position"]["visual"] == "box"
+        fields["Pose.position"]["visual"] = "sphere"
         fields["Pose.position"]["initial"] = [5.5, 2, -3]
         fields["Gate.open"]["initial"] = True
         fields["Gate.speed"]["initial"] = 2.75

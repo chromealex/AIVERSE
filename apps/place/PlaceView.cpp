@@ -227,6 +227,18 @@ struct View {
                 bool sleeping = r.latest(id, Schema::kBodySleeping).i != 0;
                 drawShape(int(r.latest(id, Schema::kBodyShape).i), size.data(), {p[0], p[1], p[2]}, {q[0], q[1], q[2], q[3]},
                           colorOf(r.latest(id, Schema::kBodyColor).i, sleeping ? 0.85f : 1.0f));
+            } else if (r.classOf(id) == sc.entity) {
+                using Fields = replica::EcsEntities;
+                const auto shape = Fields::Visual(r.sample(id,Fields::Shape).i);
+                if (shape == Fields::Visual::Hidden) continue;
+                const auto p = r.sample(id,Fields::Position).f;
+                const auto q = r.sample(id,Fields::Orientation).f;
+                const auto s = r.sample(id,Fields::Scale).f;
+                if (s[0]<=0 || s[1]<=0 || s[2]<=0) continue;
+                const bool round = shape == Fields::Visual::Sphere;
+                const float k = round ? 0.5f : 1.0f;
+                renderer.drawMesh(round ? sphere : cube, mat4::trs({p[0],p[1],p[2]}, {q[0],q[1],q[2],q[3]},
+                    {s[0]*k,s[1]*k,s[2]*k}), colorOf(0x54B3C9));
             } else if (r.classOf(id) == sc.character) {
                 ++players;
                 float3 p;
