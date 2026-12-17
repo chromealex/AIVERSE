@@ -9,6 +9,7 @@
 #include "Game2DView.h"
 #include "engine/render/SpriteDeformation.h"
 #include "GameView.h"
+#include "ObjectDeformationCache.h"
 #include "GameTerrainSurface.h"
 
 namespace aiverse::game {
@@ -819,6 +820,36 @@ bool Rts2DView::hit(const Camera& cam, const SceneObject& o, float groundY, floa
     spriteCorners(L, basisOf(cam), {o.pos.x, groundY, o.pos.z}, c, key);
     float2 s[4];
     for (int i = 0; i < 4; ++i) if (!cam.worldToScreen(c[i], w, h, s[i])) return false;
+    // A non-folding grid is fully described by its perimeter for point picking.
+    if(L.mode!=SpriteLook::Ground&&rules_&&
+       rules_->types[o.modelType()].view["sprite"]["deformation"].getBool("collision",true)){
+        const auto mesh=o.deformation?bakeSpriteOverride(*o.deformation):L.deformation;
+        if(mesh){
+            bool flip=false;
+            facingIndex(L,o.facing,flip);
+            const float amount=mesh->amount(o.hp);
+            auto project=[&](int i,int j,float2& out){
+                const auto& p=mesh->points[size_t(j*(mesh->columns+1)+i)];
+                const float u=p.uv.x+p.offset.x*amount;
+                return cam.worldToScreen(bilinear(c,{flip?1-u:u,p.uv.y+p.offset.y*amount}),w,h,out);
+            };
+            float2 last;
+            if(!project(0,0,last))return false;
+            bool inside=false;
+            auto edge=[&](int i,int j){
+                float2 next;
+                if(!project(i,j,next))return false;
+                if((last.y>sy)!=(next.y>sy)&&sx<last.x+(sy-last.y)*(next.x-last.x)/(next.y-last.y))
+                    inside=!inside;
+                last=next;return true;
+            };
+            for(int i=1;i<=mesh->columns;++i)if(!edge(i,0))return false;
+            for(int j=1;j<=mesh->rows;++j)if(!edge(mesh->columns,j))return false;
+            for(int i=mesh->columns-1;i>=0;--i)if(!edge(i,mesh->rows))return false;
+            for(int j=mesh->rows-1;j>=0;--j)if(!edge(0,j))return false;
+            return inside;
+        }
+    }
     // the drawn frame has transparent margins: accept the inner 70%
     float2 m{(s[0].x + s[2].x) * 0.5f, (s[0].y + s[2].y) * 0.5f};
     for (auto& p : s) p = {m.x + (p.x - m.x) * 0.7f, m.y + (p.y - m.y) * 0.7f};

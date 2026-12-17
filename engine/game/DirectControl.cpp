@@ -1,6 +1,7 @@
 // Top-down direct control (rules "topDown", DirectControl.h): hero adoption / respawn, sticky quantized input, movement
 // with acceleration, wall sliding and unit push-out, facing, aim snap and auto-fire targeting, abilities aimed along
 // the stick, a computer pilot for bots. Integer / Fixed maths only; every loop runs in player-slot or entity order.
+#include "DeformationCollision.h"
 #include "DirectControl.h"
 #include "engine/mechanics/WeaponCadence.h"
 #include "Driving.h"
@@ -845,7 +846,7 @@ static void dcMoveHero(Simulation& sim, GameHost& m, DirectControlPilot& p) {
         struct Near { Entity e; Vec3 p; Real r; Vec3 forward{}; Real halfLength{},halfWidth{}; };
         std::vector<Near> near;
         const bool air = t.layer & kLayerAir;
-        gs.hash.query(pos, t.radius + Real::fromInt(2), [&](Entity o) {
+        gs.hash.query(pos, contactSpan(w,t.radius + Real::fromInt(2),t.radius), [&](Entity o) {
             if (o == e) return;
             auto* ou = w.tryGet<Unit>(o);
             if (!ou || ou->hp <= Real{} || (ou->flags & kUnitOffMap)) return;
@@ -875,7 +876,8 @@ static void dcMoveHero(Simulation& sim, GameHost& m, DirectControlPilot& p) {
                 continue;
             }
             Real dist = delta.length();
-            const Real minD = t.radius + o.r;
+            const Real minD = deformationContact(w,m.rules(),e).radius(delta*Real::fromInt(-1),t.radius)
+                +deformationContact(w,m.rules(),o.e).radius(delta,o.r);
             if (dist >= minD) continue;
             Vec3 nrm = dist > Real{} ? delta / dist : u.facing;
             Vec3 np = pos + nrm * (minD - dist);

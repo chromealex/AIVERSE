@@ -1,6 +1,7 @@
 // Planets (docs/planets.md §3): the map `world` block, placement on cube-sphere bodies, movement on surfaces
 // and orbit shells, vision over the sphere (horizon included), interplanetary transit. Flat maps never get
 // here: every entry point is guarded by GameState::surface.
+#include "DeformationCollision.h"
 #include "Internal.h"
 #include "PlanetSurfaceState.h"
 #include "engine/world/PlanetTerrainWater.h"
@@ -508,7 +509,7 @@ void GameCore::moveSphere(Simulation& sim) {
         const UnitType& t = rules_->types[u.type];
         Vec3 acc{};
         bool any = false;
-        gs.hash.query(tr.pos, t.radius * 2 + kOne, [&](Entity o) {
+        gs.hash.query(tr.pos, contactSpan(w,t.radius * 2 + kOne,t.radius), [&](Entity o) {
             if (o == e) return;
             auto* ou = w.tryGet<Unit>(o);
             if (!ou || !w.has<Mobile>(o) || (ou->flags & kUnitInHand)) return;
@@ -516,7 +517,8 @@ void GameCore::moveSphere(Simulation& sim) {
             if (((ot.layer ^ t.layer) & kLayerOrbit) || !(ot.layer & t.layer)) return;
             Vec3 d = S.tangent(tr.pos, tr.pos - w.get<Transform>(o).pos);
             Real len = d.length();
-            const Real overlap = t.radius + ot.radius - len - Real::fromRatio(3, 100);
+            const Real overlap = deformationContact(w,*rules_,e,&S).radius(d*Real::fromInt(-1),t.radius)
+                         + deformationContact(w,*rules_,o,&S).radius(d,ot.radius) - len - Real::fromRatio(3, 100);
             if (overlap <= Real{}) return;
             if (len == Real{}) {
                 Vec3 east, south;

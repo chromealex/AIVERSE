@@ -1,8 +1,7 @@
 # Runtime deformation in 5.1.0
 
 A plate can bend in several places and expose a cable bundle only where the shell moves.
-The same game ECS component stores per-entity controls for 3D models and sprites. Collision,
-pathfinding and picking bounds remain as authored.
+The same game ECS component stores per-entity controls for 3D models and sprites. GameCore samples those controls for contacts at runtime.
 
 ![Closed panel rendered on Metal](handoff/studio-html5/deformation-intact.png)
 ![Two local displacements reveal only the left coils](handoff/studio-html5/deformation-damaged.png)
@@ -113,3 +112,37 @@ times points. Grid controls affect sprites only.
 
 See `tests/render/object_deformation.cpp` for ECS, persistence, independent instances and the
 offscreen Metal comparison. Run CTest cases `object_deformation` and `object_deformation_metal`.
+
+## Runtime contacts
+
+In Studio open **Rules → Types → Sprite deformation** or **3D deformation**. Leave
+**Deform collision body** checked, apply the recipe and run Play. To keep the original
+body, set `collision: false` on the type's deformation object. Both native ECS updates
+and simulation Lua change the same component. Clearing it restores the authored points.
+
+For example, on a model facing +X with scale 1 and gameplay radius 0.5, set
+`view.deformation` to the following object. The +X contact moves to 0.25 while
+the opposite side remains at 0.5.
+
+```json
+{"collision":true,"points":[{"x":0.5,"y":0,"z":0,"radius":0.5,"dx":-1,"dy":0,"dz":0,"strength":0.25}]}
+```
+
+Unit separation and projectile contacts sample the original disk or sphere in the contact
+direction. Each local push contributes its radial component times strength and squared
+falloff. Health scales the sum for `byHealth`. The resulting radius is clamped between
+zero and twice the base radius. World-aware ColliderShape queries and camera sweeps adjust
+circle and capsule width while retaining the spine and height. For native queries use
+`colliderGap(world, entity, shape, position, point)` with a GameCore unit.
+
+Sprite gameplay maps U and V onto local east and south regardless of camera rotation.
+A push uses up to 0.44 times the point radius in UV per unit strength. Screen picking
+uses the projected deformed grid outline. Ground decals are excluded. Grid resolution
+and the rendering fold guard do not affect simulation. Keep contact points near the
+gameplay boundary. A dent entirely inside that boundary may only change appearance.
+Narrow grazing hits can fall between projectile sweep samples. This approximation
+does not rebuild Box3D meshes, add bodies for revealed interiors, or change terrain,
+pathfinding or 3D selection bounds.
+
+GPU-TWIN: exempt — individual contact queries refine candidates from the existing spatial
+index using simulation Real. No mesh readback or additional simulation pass is needed.

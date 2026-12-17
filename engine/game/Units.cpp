@@ -1,5 +1,6 @@
 // Orders and movement: move/attack-move/patrol, gathering from nodes and fields (with harvesters,
 // reclaim, upkeep), construction in walk/warp/morph modes, repair, entering garrisons, casting.
+#include "DeformationCollision.h"
 #include "Internal.h"
 #if defined(AIVERSE_ECS_EXPERIMENTAL_RTS_TRANSFORM_JOBS)
 #include "../experiments/EcsExperiments.h"
@@ -898,7 +899,7 @@ void GameCore::sysMovement(Simulation& sim) {
         anchored[e.index] = anchor;
     });
     const Real deadZone = Real::fromRatio(3, 100);
-    if (!genericSeparation) mechSeparation(sim, weight, anchored, deadZone, pushes.size(), [&](Entity e, Vec3 d) { pushes.push_back({e, d}); });   // agent-mech BA: same pushes as the loop below, faster in crowds
+    if (!genericSeparation && !w.resourceConst<DeformationContacts>()) mechSeparation(sim, weight, anchored, deadZone, pushes.size(), [&](Entity e, Vec3 d) { pushes.push_back({e, d}); });   // agent-mech BA: same pushes as the loop below, faster in crowds
     else w.each<Mobile, Unit, Transform>([&](Entity e, Mobile& m, Unit& u, Transform& tr) {
         if (u.flags & kUnitOffMap) return;
         if (rules_->lanes.enabled && w.has<LaneWalker>(e)) return; // lane walkers keep strictly to their lane
@@ -906,7 +907,7 @@ void GameCore::sysMovement(Simulation& sim) {
         Vec3 acc{};
         bool any = false;
         (void)m;
-        gs.hash.query(tr.pos, t.radius * 2 + kOne, [&](Entity o) {
+        gs.hash.query(tr.pos, contactSpan(w,t.radius * 2 + kOne,t.radius), [&](Entity o) {
             if (o == e) return;
             auto* ou = w.tryGet<Unit>(o);
             if (!ou || !w.has<Mobile>(o)) return;
@@ -915,7 +916,8 @@ void GameCore::sysMovement(Simulation& sim) {
             Vec3 d = flat(tr.pos - w.get<Transform>(o).pos);
             Real len = d.length();
             if (w.get<Unit>(o).flags & kUnitOffMap) return;
-            Real overlap = t.radius + ot.radius - len - deadZone;
+            Real overlap = deformationContact(w,*rules_,e).radius(d*Real::fromInt(-1),t.radius)
+                         + deformationContact(w,*rules_,o).radius(d,ot.radius) - len - deadZone;
             if (overlap <= Real{}) return;
             if (len == Real{}) { // exact overlap: deterministic direction from entity indices
                 d = (e.index < o.index) ? Vec3{kOne, Real{}, Real{}} : Vec3{-kOne, Real{}, Real{}};

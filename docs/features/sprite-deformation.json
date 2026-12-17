@@ -18,11 +18,18 @@
     "docs/game-format.md",
     "docs/object-deformation.md",
     "docs/scripting.md",
+    "engine/game/ColliderShape.h",
+    "engine/game/Combat.cpp",
+    "engine/game/DeformationCollision.h",
+    "engine/game/DirectControl.cpp",
     "engine/game/GameCore.cpp",
     "engine/game/GameCoreAccess.cpp",
     "engine/game/GameData.cpp",
     "engine/game/ObjectDeformation.h",
+    "engine/game/Planets.cpp",
+    "engine/game/ProjectilePrograms.cpp",
     "engine/game/ScriptApi.cpp",
+    "engine/game/Units.cpp",
     "engine/render/PointDeformation.h",
     "engine/render/SpriteDeformation.h",
     "engine/view/game/DeformationProjection.h",
@@ -49,11 +56,11 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Shared runtime ECS controls for 2D and rigid 3D meshes, Metal frames and reset verified.",
+      "note": "ECS deformation in collision queries, movement and projectile contacts.",
       "evidence": [
-        "engine/game/ObjectDeformation.h",
+        "engine/game/DeformationCollision.h",
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-ff62414b1c.json"
+        "docs/evidence/sprite-deformation-a8b6646127.json"
       ]
     },
     "architecture": {
@@ -62,7 +69,8 @@
       "evidence": [
         "engine/game/ObjectDeformation.h",
         "engine/render/PointDeformation.h",
-        "tests/render/object_deformation.cpp"
+        "tests/render/object_deformation.cpp",
+        "engine/game/DeformationCollision.h"
       ]
     },
     "native_api": {
@@ -86,21 +94,22 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-ff62414b1c.json"
+        "docs/evidence/sprite-deformation-a8b6646127.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Native threshold probe and WebKit editor verified.",
+      "note": "Studio type editors include contact opt-out for sprites and models. Native build, session and web tests verified.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
-        "docs/handoff/studio-html5/deformation-studio.png"
+        "docs/handoff/studio-html5/deformation-studio.png",
+        "apps/studio-web/src/panels/SpriteDeformation.tsx"
       ]
     },
     "inspector": {
       "status": "pass",
-      "note": "Rules panel exposes mesh resolution, 3D points and node anchors.",
+      "note": "Type recipes expose deformation controls and collision opt-out.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "apps/studio-web/src/panels/SpriteDeformation.tsx"
@@ -111,7 +120,7 @@
       "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-ff62414b1c.json"
+        "docs/evidence/sprite-deformation-a8b6646127.json"
       ]
     },
     "graphs": {
@@ -140,7 +149,7 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-ff62414b1c.json",
+        "docs/evidence/sprite-deformation-a8b6646127.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -156,7 +165,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-ff62414b1c.json",
+        "docs/evidence/sprite-deformation-a8b6646127.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md"
       ]
     },
@@ -203,6 +212,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-ff62414b1c.json"
+    "docs/evidence/sprite-deformation-a8b6646127.json"
   ]
 }

@@ -1,3 +1,4 @@
+#include "DeformationCollision.h"
 #include "ProjectileEvents.h"
 // Combat: target acquisition, weapons (height advantage, misses, squads), projectiles, damage,
 // abilities (autocast, auras, buffs, stuns, summons, blink), hero experience, death (bounty, score,
@@ -460,10 +461,14 @@ void GameCore::sysProjectiles(Simulation& sim) {
             Real step = pr.speed * dt;
             if (e.delivery.collide) {
                 Entity hit;
-                gs.hash.query(tr.pos, kOne, [&](Entity s) {
+                gs.hash.query(tr.pos, contactSpan(w,kOne,Real::fromRatio(1,4)), [&](Entity s) {
                     if (hit.valid() || s == pr.source || !w.has<Unit>(s)) return;
-                    Real r = rules_->types[w.get<Unit>(s).type].radius + Real::fromRatio(1, 4);
-                    if (dist2D(w.get<Transform>(s).pos, tr.pos) <= r && filterOk(sim, e.filter, s, pr.owner, pr.source)) hit = s;
+                    const auto center=w.get<Transform>(s).pos;
+                    if(gs.surface&&gs.surface->bodyAt(tr.pos)!=gs.surface->bodyAt(center))return;
+                    const auto contact=deformationContact(w,*rules_,s,gs.surface.get());
+                    const auto toward=gs.surface?gs.surface->tangent(center,tr.pos-center):flat(tr.pos-center);
+                    Real r=contact.radius(toward,rules_->types[w.get<Unit>(s).type].radius)+Real::fromRatio(1,4);
+                    if ((gs.surface?(tr.pos-center).length():toward.length()) <= r && filterOk(sim, e.filter, s, pr.owner, pr.source)) hit = s;
                 });
                 if (hit.valid()) { pr.target = hit; impacts.push_back(p); return; }
             }

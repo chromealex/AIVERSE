@@ -6,7 +6,7 @@ import './SpriteDeformation.css';
 type Position={x:number;y:number;z:number};
 type Push=Position & {dx:number;dy:number;dz:number;radius:number;strength:number};
 type Zone=Position & {node:string;threshold:number};
-type Shape={points:Push[];interiors:Zone[];byHealth:boolean};
+type Shape={points:Push[];interiors:Zone[];byHealth:boolean;collision:boolean};
 type Preview={activePoints:number;interiors:{node:string;visible:boolean}[]};
 const origin={x:0,y:0,z:0};
 const initial:Push={...origin,dx:0,dy:1,dz:0,radius:.45,strength:.1};
@@ -24,7 +24,7 @@ export default function ObjectDeformation({project,type,busy,save}:{
 }){
   const view=(type as {view?:{deformation?:Partial<Shape>;model?:string}})?.view;
   const source=view?.deformation;
-  const [recipe,setRecipe]=useState<Shape>(()=>({...source,byHealth:source?.byHealth??false,
+  const [recipe,setRecipe]=useState<Shape>(()=>({...source,collision:source?.collision??true,byHealth:source?.byHealth??false,
     points:(source?.points??[]).map(p=>({...initial,...p,strength:p.strength??1})),
     interiors:(source?.interiors??[]).map(z=>({...zone,...z,threshold:z.threshold??.01}))}));
   const [open,setOpen]=useState(false);
@@ -71,6 +71,8 @@ export default function ObjectDeformation({project,type,busy,save}:{
       </div>
       {detail&&<><label>Node <StudioInput value={detail.node} onChange={e=>changeZone({...detail,node:e.target.value})}/></label>
         {fields(detail,['x','y','z','threshold'],changeZone)}</>}
+      <label><input type="checkbox" checked={recipe.collision} onChange={e=>setRecipe({...recipe,collision:e.target.checked})}/>Deform collision body</label>
+      <small>Changes unit separation and projectile contacts. The body follows local dents up to twice its original radius.</small>
       <label><input type="checkbox" checked={recipe.byHealth} onChange={e=>setRecipe({...recipe,byHealth:e.target.checked})}/>Scale with lost health</label>
       {recipe.byHealth&&<label>Preview HP<input type="range" min="0" max="1" step=".01" value={hp} onChange={e=>setHp(Number(e.target.value))}/><output>{Math.round(hp*100)}%</output></label>}
       {result&&<small>Active points {result.activePoints} · Visible parts {result.interiors.filter(z=>z.visible).map(z=>z.node).join(', ')||'none'}</small>}

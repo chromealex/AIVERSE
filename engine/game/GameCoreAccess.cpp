@@ -4,6 +4,7 @@
 // commands whose order matters (triggers, scripts and replays see them), so all are marked hasOrderedEffects().
 // A system that changes what it touches updates its entry here; rerun the discovery to regenerate. Reads of the
 // gameplay data components (E4.2) are added by hand where the measured runs had none of that data.
+#include "DeformationCollision.h"
 #include "engine/game/ObjectDeformation.h"
 #include "Internal.h"
 #include "Native.h"
@@ -203,6 +204,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"movement", [] {
             return SystemAccess::named("movement")
+                .read<ObjectDeformation>().readResource<DeformationContacts>()
                 .read<DamageTaken, SpeedModifier>()   // gameplay data (E4.2)
                 .read<EncBossState, LaneWalker, Retreating, ServiceHold, Transport>()
                 .write<AbilityState, ArsenalCrate, Buffs, CampaignFight, Combat, CrossingWait, CustodyCar, DirectControlPilot, Footprint, Formation, Hero, InCustody, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, Possessed, ProgUnit, Projectile, ServiceCrew, ServicePassenger, SideVision, StandIn, Statuses, Suppression, TrafficCar, TrafficPerson, Transform, TurnBudget, Unit, Veteran, vehicles::VehicleDrive, vehicles::VehicleOccupant>()
@@ -229,6 +231,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"projectiles", [] {
             return SystemAccess::named("projectiles")
+                .read<ObjectDeformation>().readResource<DeformationContacts>()
                 .read<DamageTaken>()   // gameplay data (E4.2)
                 .read<Retreating>()
                 .write<Buffs, Garrison, Mobile, Owner, PlayerEconomy, PlayerInfo, ProgUnit, Projectile, Statuses, Transform, Unit>()

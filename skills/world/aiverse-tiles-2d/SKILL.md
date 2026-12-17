@@ -36,3 +36,10 @@ threshold. Preview with `object_deformation_preview` or Studio Rules → Types �
 Check the model in Play. For sprites use `types.<id>.sprite.deformation` and
 `sprite_deformation_preview`. See `docs/object-deformation.md` for coordinate conventions,
 native writes and reset. Physics and MORPH spring constraints remain independent.
+
+### GameCore collision
+Use **Deform collision body** in Studio Rules → Types for sprite or 3D deformation.
+Set `collision: false` in the type recipe for visual-only damage. Check separation and
+projectile hits on both sides before and after clearing ObjectDeformation. The ECS
+contact radius follows local displacement up to twice its base size. Box3D meshes and
+navigation remain unchanged. See `docs/object-deformation.md` for coordinate conventions.

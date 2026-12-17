@@ -1,4 +1,5 @@
 // Setup, commands, shared queries and state hashing for the generic unit module.
+#include "DeformationCollision.h"
 #include "engine/game/ObjectDeformation.h"
 #include "Internal.h"
 #include "PlaytestHost.h"
@@ -59,7 +60,10 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
         deformable|=type.view.has("deformation")||type.view["sprite"].has("deformation");
     for(const auto& placed:map["entities"].items())
         deformable|=placed["components"].has("Deformation");
-    if(deformable)sim.registerPersistentComponent<ObjectDeformation>("game.deformation",1);
+    if(deformable){
+        sim.registerPersistentComponent<ObjectDeformation>("game.deformation",1);
+        sim.world().setResource<DeformationContacts>(*rules_);
+    }
     liveRulesBase_ = std::make_shared<const Json>(rulesJson);   // LivePatch rules tuning folds over this (Stage 33)
     sim.world().setResource<GameState>();
     sim.world().setResource<RulesConfig>(RulesConfig{rules_});   // the same object: systems read it with gameRules(w)
