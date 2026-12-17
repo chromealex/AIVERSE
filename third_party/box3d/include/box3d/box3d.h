@@ -1062,6 +1062,9 @@ B3_API void b3Shape_SetMesh( b3ShapeId shapeId, const b3MeshData* meshData, b3Ve
 /// AIVERSE extension. Enable discrete mesh-mesh contacts between consenting shapes.
 B3_API void b3Shape_EnableMeshPairs( b3ShapeId shapeId, bool enabled );
 
+/// Check both mesh flags and the native broad-phase filters before a sweep.
+B3_API bool b3Shape_CanSweepMeshPair( b3ShapeId a, b3ShapeId b );
+
 /// Get the maximum capacity required for retrieving all the touching contacts on a shape
 B3_API int b3Shape_GetContactCapacity( b3ShapeId shapeId );
 

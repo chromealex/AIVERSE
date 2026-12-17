@@ -82,7 +82,8 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Plan swept mesh pair contacts across a physics tick, including vertex changes, ECS and Studio controls."
+      "note": "Plan swept mesh pair contacts across a physics tick, including vertex changes, ECS and Studio controls.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

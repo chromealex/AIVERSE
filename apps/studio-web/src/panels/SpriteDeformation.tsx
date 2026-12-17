@@ -8,8 +8,8 @@ type Control={x:number;y:number;radius:number;dx:number;dy:number;strength:numbe
 const defaultGrid={columns:12,rows:8};
 type Recipe=MeshBody & typeof defaultGrid & {points:Control[];byHealth:boolean;collision:boolean;box3dMesh:boolean};
 function readRecipe(value?:Partial<Control & Recipe>):Recipe{
-  const {byHealth=false,box3dMeshPairs,box3dDynamic,box3dMass,box3dInertia,box3dGravity,box3dMesh=false,collision=true,columns=defaultGrid.columns,rows=defaultGrid.rows,points,...single}=value??{};
-  return {byHealth,box3dMeshPairs,box3dDynamic,box3dMass,box3dInertia,box3dGravity,box3dMesh,collision,columns,rows,points:(Array.isArray(points)&&points.length?points:[single]).map(p=>({...defaults,...p}))};
+  const {byHealth=false,box3dMeshPairs,box3dMeshCCD,box3dDynamic,box3dMass,box3dInertia,box3dGravity,box3dMesh=false,collision=true,columns=defaultGrid.columns,rows=defaultGrid.rows,points,...single}=value??{};
+  return {byHealth,box3dMeshPairs,box3dMeshCCD,box3dDynamic,box3dMass,box3dInertia,box3dGravity,box3dMesh,collision,columns,rows,points:(Array.isArray(points)&&points.length?points:[single]).map(p=>({...defaults,...p}))};
 }
 type Grid=typeof defaultGrid & {points:[number,number,number,number][];indices:number[]};
 type Sprite={size?:number|number[];pixelsPerCell?:number;sheet?:string;frame?:number[];mode?:string;deformation?:Partial<Control & Recipe>};

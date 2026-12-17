@@ -7,6 +7,7 @@
 #include "engine/sim/CommonComponents.h"
 #include <cstdio>
 #include "engine/physics/MeshPairCompute.h"
+#include "engine/physics/MeshSweep.h"
 #include "third_party/box3d/src/mesh_pair_axes.h"
 
 using namespace aiverse;
@@ -14,13 +15,14 @@ using namespace aiverse::game;
 
 namespace {
 void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
-void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false){
+void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd=false){
     auto rules=Json::parse(R"({"types":{"plate":{"health":{"max":10}}}})");
     auto& t=rules.member("types").member("plate");
     if(sprite)t.set("sprite",Json::parse(R"({"sheet":"plate.png","size":[2,2],"anchor":[0.5,0.5],"deformation":{"box3dMesh":true,"strength":0}})"));
     else t.set("view",Json::parse(R"({"model":"plate.obj","forward":"+x","center":false,"deformation":{"box3dMesh":true,"points":[]}})"));
     if(dynamic){
         auto& recipe=t.member(sprite?"sprite":"view").member("deformation");
+        recipe.set("box3dMeshCCD",Json::fromBool(ccd));
         recipe.set("box3dDynamic",Json::fromBool(true));
         recipe.set("box3dMass",Json::number(int64_t(2)));
         recipe.set("box3dInertia",Json::number(int64_t(3)));
@@ -81,6 +83,17 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false){
             for(auto& c:scene->contactBegins())if((c.a==h&&c.b==k)||(c.a==k&&c.b==h))return true;
             return false;
         };
+        if(ccd){
+            b3Vec3 dir=sprite?b3Vec3{1,0,0}:b3Vec3{0,0,1};
+            scene->setLinearVelocity(h,b3MulSV(90,dir));
+            scene->setLinearVelocity(k,b3MulSV(-90,dir));
+            sim.step();
+            float gap=b3Dot(dir,b3Sub(scene->position(k),scene->position(h)));
+            require(std::abs(gap-(sprite?2.f:0.f))<.003f,"ECS sweep stops at impact");
+            require(touches(),"ECS CCD feeds Box3D solver");
+            std::printf("PASS ECS %s CCD fast pair\n",sprite?"sprite":"model");
+            return;
+        }
         if(bulge){
             require(!touches(),"original surfaces separated");
             dent(e,true);
@@ -193,11 +206,11 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false){
 }
 }
 #if defined(__APPLE__)
-static void axesMetal(){
+static void axesMetal(bool sweep=false){
     auto device=gfx::createMetalDevice(nullptr);
     require(device&&device->supportsCompute(),"Metal device");
     auto& dev=*device;
-    auto pipeline=physics::createMeshPairAxes(dev);
+    auto pipeline=physics::createMeshPairAxes(dev,sweep);
     if(!pipeline.valid())throw std::runtime_error(dev.lastError());
     std::vector<render::float4> input,expected;
     for(int i=-40;i<=40;++i){
@@ -209,6 +222,18 @@ static void axesMetal(){
             if(variant==2)for(auto& v:b){v.x+=z;v.z=0;}
             const b3Vec3 centres=b[0];
             b3Vec3 n;
+            if(sweep){
+                b3Vec3 p[]={a[0],a[1],a[2],b[0],b[1],b[2]},q[6];
+                for(int j=0;j<6;++j){
+                    q[j]=p[j];
+                    q[j].z+=(j<3?1.f:-1.f)*(.7f+.01f*j);
+                    input.push_back({p[j].x,p[j].y,p[j].z,j==0?.0001f:0.f});
+                }
+                for(auto v:q)input.push_back({v.x,v.y,v.z,0});
+                float f=physics::meshSweep(p,q,.0001f,n);
+                expected.push_back({0,0,0,f});
+                continue;
+            }
             float gap=b3MeshPairAxes(a,b,centres,&n);
             expected.push_back({n.x,n.y,n.z,gap});
             for(auto v:{a[0],a[1],a[2],b[0],b[1],b[2],centres})input.push_back({v.x,v.y,v.z,0});
@@ -218,7 +243,7 @@ static void axesMetal(){
     desc.size=input.size()*16;desc.data=input.data();auto src=dev.createBuffer(desc);
     desc.size=expected.size()*16;desc.data=nullptr;auto dst=dev.createBuffer(desc);
     dev.beginFrame(16,16);
-    bool ok=physics::dispatchMeshPairAxes(dev,pipeline,src,dst,uint32_t(expected.size()));
+    bool ok=physics::dispatchMeshPairAxes(dev,pipeline,src,dst,uint32_t(expected.size()),sweep);
     dev.endFrame();
     std::vector<render::float4> out(expected.size());
     require(ok&&dev.waitForResourceIdle()&&dev.readBuffer(dst,out.data(),desc.size),"axis dispatch");
@@ -226,20 +251,22 @@ static void axesMetal(){
     for(size_t i=0;i<out.size();++i){
         auto a=expected[i],b=out[i];
         require(std::isfinite(b.x+b.y+b.z+b.w),"finite axis");
+        if(sweep){error=std::max(error,std::abs(a.w-b.w));continue;}
         error=std::max({error,std::abs(a.x-b.x),std::abs(a.y-b.y),std::abs(a.z-b.z),std::abs(a.w-b.w)});
     }
     dev.destroyBuffer(src);dev.destroyBuffer(dst);dev.destroyCompute(pipeline);
-    std::printf("Metal mesh axes %zu pairs, maximum error %.8f (limit 0.0001)\n",out.size(),error);
+    std::printf("Metal mesh axes %s %zu pairs, maximum error %.8f (limit 0.0001)\n",sweep?"CCD":"SAT",out.size(),error);
     require(error<.0001f,"mesh pair CPU/Metal mismatch");
 }
 #endif
 int aiverseMain(int argc,char** argv){
     try{
 #if defined(__APPLE__)
-        if(argc>1&&std::string(argv[1])=="--metal"){axesMetal();return 0;}
+        if(argc>1&&std::string(argv[1])=="--metal"){axesMetal();axesMetal(true);return 0;}
 #else
         (void)argc;(void)argv;
 #endif
+        exercise(false,true,true,true,true);exercise(true,true,true,true,true);
         exercise(false,true,true);exercise(true,true,true);
         exercise(false,true,true,true);exercise(true,true,true,true);
         for(bool dynamic:{false,true}){exercise(false,dynamic);exercise(true,dynamic);}return 0;}

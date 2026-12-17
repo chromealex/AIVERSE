@@ -233,7 +233,7 @@ Inertia is isotropic and independent of vertex positions. The contact geometry u
 the actual triangles. Replacement preserves the body, velocities and mass properties
 and wakes the body to resolve changed contacts. Use a sphere, capsule, convex hull
 (including boxes) or another enabled mesh. Height-field pairs, mesh sensors
-and bullet CCD are unsupported. Avoid high speeds relative to the physics tick.
+and bullet CCD are unsupported. For fast mesh pairs use the continuous option below.
 
 The offline host steps Box3D once and publishes position to Transform plus rotation,
 velocities and sleep state to the persistent ECS component `game.deformation.motion`.
@@ -252,7 +252,7 @@ For example, a movable plate and a stationary panel can each use a different rec
 Use `rules_set` on the deformation recipe to set the same flags via MCP.
 
 ```json
-{"collision":true,"box3dMesh":true,"box3dMeshPairs":true,
+{"collision":true,"box3dMesh":true,"box3dMeshPairs":true,"box3dMeshCCD":true,
  "box3dDynamic":true,"box3dMass":2,"box3dInertia":3,"points":[]}
 ```
 
@@ -268,9 +268,40 @@ on separating axes and uses its convex distance query to obtain contact points.
 The solver retains up to eight distinct normal groups with a reduced set of points.
 Pairs are two-sided surfaces. A fully enclosed surface without a crossing is not a
 solid-volume overlap. Coplanar sprites can contact along their in-plane edges.
-The normal Box3D speculative margin and rest offset apply. A fast object can cross
-a thin surface between ticks. Use a sufficiently high physics tick rate. This mode
-does not add continuous collision detection, network lockstep or a new GameCore solver.
+The normal Box3D speculative margin and rest offset apply.
+
+### Continuous mesh collision
+
+Check **Continuous mesh collision (CCD)** on both types to catch a crossing
+between ticks. The setting is off by default. It maps to `box3dMeshCCD` in the
+ECS recipe and `meshCCD` on native BodyDesc or scene JSON. Both surfaces
+must also enable mesh pair contacts. This option runs in the single-authority
+Scene step, including an externally owned Scene.
+
+The sweep runs from the pose at step entry to the integrated pose. Matching
+vertices move from the shape before the first replacement to the last authored
+shape. Changed indices or vertex count start a new shape without interpolation.
+Explicit setTransform calls before the step are teleports. The sweep interpolates
+rotation along the short arc and splits it into up to 128 segments with a
+curvature margin. Swept triangle bounds in a Box3D dynamic tree prune candidates.
+Conservative advancement uses the fastest projected closing speed along a
+separating axis. A segment stops conservatively on loss of progress or after
+64 iterations. The base margin is 0.0001 world units.
+
+The earliest hit clamps each participating dynamic body once per tick.
+The final authored vertices stay intact. Remaining normal overlap is corrected
+by translating the bodies in inverse mass proportions. Box3D generates contact
+events and solves impulses on the next step. Existing overlaps use discrete
+contacts. Secondary impacts after a clamp, arbitrary nonlinear vertex paths,
+and complete revolutions within a tick are outside this model. Increase the
+tick rate for those cases. This mode does not enable lockstep.
+
+`engine/physics/MeshSweep.inl` shares advancement between CPU and compute
+shaders. Each input has 12 float4 values (six starting vertices then six ending
+vertices, margin in the first w). Output w is the fraction, 1 for a miss.
+Compare fractions within 0.0001. GPU-TWIN: exempt — native tree queries,
+motion segment setup, filter checks and body updates coordinate Box3D state.
+
 
 The axis test in `third_party/box3d/src/mesh_pair_axes.h` shares its implementation
 with `engine/physics/MeshPairCompute.h` through `mesh_pair_axes.inl`. The float

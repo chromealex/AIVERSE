@@ -1,3 +1,4 @@
+#include "MeshSweep.h"
 #include "Scene.h"
 #include "JointJson.h"
 #include "Character.h"
@@ -141,6 +142,7 @@ void Scene::load(const Json& scene, Load load) {
             } else if (shape == "mesh") {
                 d.shape = ShapeKind::Mesh;
                 d.meshPairs=j.getBool("meshPairs");
+                d.meshCCD=j.getBool("meshCCD");
                 if(d.motion==Motion::Dynamic){
                     check(j.has("meshMass")&&j.has("meshInertia"),where+"mesh shape requires static motion or explicit meshMass and meshInertia");
                     d.meshMass=number(j,"meshMass",0,.001f,1e6f,where);
@@ -245,6 +247,13 @@ bool Scene::replaceMesh(BodyHandle h,const std::vector<b3Vec3>& vertices,const s
     }
     b3DestroyMesh(s->mesh);
     s->mesh=next;
+    if(!s->indices.empty()){
+        if(indices!=s->indices||vertices.size()!=s->vertices.size()){
+            s->previous.clear(); // no correspondence across topology changes
+            s->indices=indices;
+        }else if(s->previous.empty())s->previous=std::move(s->vertices);
+        s->vertices=vertices;
+    }
     return true;
 }
 
@@ -353,6 +362,10 @@ BodyHandle Scene::create(const BodyDesc& d) {
     }
     s.id = body;
     s.mesh = mesh;
+    if(mesh&&d.meshPairs&&d.meshCCD){
+        s.vertices=d.vertices;
+        s.indices=d.indices;
+    }
     s.user = d.userData;
     s.motion = d.motion;
     s.live = true;
@@ -455,7 +468,10 @@ BodyHandle Scene::bodyOfShape(b3ShapeId shape) const {
     return valid(h) ? h : kNoBody;
 }
 
+#include "SceneMeshSweep.inl"
+
 void Scene::step() {
+    for(auto& s:slots_)if(!s.indices.empty())s.start=b3Body_GetTransform(s.id);
     b3World_Step(world_, dt(), config_.substeps);
     ++tick_;
     contactBegins_.clear();
@@ -492,6 +508,7 @@ void Scene::step() {
         BodyHandle h = BodyHandle(uintptr_t(bodies.moveEvents[i].userData) & 0xFFFFFFFFu);
         if (valid(h)) moved_.push_back({h, bodies.moveEvents[i].fellAsleep});
     }
+    finishMeshSweeps();
     std::sort(moved_.begin(), moved_.end(), [](const MoveEvent& a, const MoveEvent& b) { return a.body < b.body; });
 }
 
