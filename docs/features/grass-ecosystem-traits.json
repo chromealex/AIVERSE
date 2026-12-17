@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "id": "grass-ecosystem-traits",
+  "owner": "terraweave",
+  "changed_paths": [
+    "engine/world/TerraWeaveForestEcology.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-evolve"
+    ],
+    "mcp_tools": [
+      "planet_forest_get",
+      "planet_forest_set",
+      "studio_planet_forest_live",
+      "planet_forest_plant"
+    ],
+    "studio_panels": [
+      "rules"
+    ],
+    "studio_methods": [
+      "studio.planetForest",
+      "studio.planetForestSet",
+      "studio.planetForestLive"
+    ]
+  },
+  "test_reports": []
+}
