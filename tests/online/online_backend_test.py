@@ -178,6 +178,7 @@ def worker_checks(tmp, cfg, a):
         pool.maintain(svc)
         check(not pool.children, 'idle pool scales to zero')
         # Reuse the now-empty pool. Two authenticated clients play through a real process switch.
+        reqs.clear()
         join(0)
         join(1)
         old = wait(0)
