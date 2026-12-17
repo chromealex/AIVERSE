@@ -24,3 +24,5 @@ Next before main, capture Play with mirrored and trimmed atlas frames, check sha
 scenes, verify other platforms, run the merged-tree Mac quick gate and prepare the public demo.
 
 Grid extension planned for 5.1.0. Validate independent dimensions, topology, persistence and Studio preview on the same renderer.
+
+Planning 8a83acaa51b8f2bf32d5b4015e734f101354ca20. Updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next extend engine/render/SpriteDeformation.h and Studio.
