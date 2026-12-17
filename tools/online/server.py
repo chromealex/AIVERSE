@@ -140,11 +140,27 @@ class BattleFleet:
         self.queues = {k: q['fleet'] for k, q in cfg['queues'].items() if 'fleet' in q}
         self.workers = ThreadPoolExecutor(max_workers=8)
         self.pending, self.samples, self.next_probe = {}, {}, {}
+        self.reports = {}
+        self.report_workers = ThreadPoolExecutor(max_workers=4)
         self.refresh_at = 0
         self.valid = True
 
     def close(self):
         self.workers.shutdown(wait=True)
+        self.report_workers.shutdown(wait=True)
+
+    def reports_for(self, control):
+        # Reading reports consumes them. Keep one outstanding call per host.
+        job = self.reports.get(control)
+        if job is not None:
+            if not job.done():
+                return None
+            del self.reports[control]
+            return job.result()
+        if len(self.reports) < 32:
+            self.reports[control] = self.report_workers.submit(
+                control_call, self.key, control, {'op': 'reports'}, timeout=1.5, correlate=True)
+        return None
 
     def probe(self, control):
         start = time.monotonic()
@@ -195,7 +211,7 @@ class BattleFleet:
                     self.samples.pop(control, None)
         if not refresh:
             return
-        for control in set(self.next_probe)-controls:
+        for control in (set(self.next_probe) | set(self.samples))-controls:
             self.next_probe.pop(control, None)
             self.samples.pop(control, None)
         for control in sorted(controls):
@@ -211,7 +227,10 @@ class BattleFleet:
             try:
                 with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as out:
                     json.dump(dict(schema=1, at=now_ms(), nodes=rows), out)
-                Path(out.name).replace(path)
+                try:
+                    Path(out.name).replace(path)
+                finally:
+                    Path(out.name).unlink(missing_ok=True)
             except OSError:
                 pass  # read-only deployments can still serve matches
 
@@ -1517,11 +1536,21 @@ class Online:
         """Pulls MatchReports from the battle servers this server allocated on (BattleControl op "reports")."""
         if not self.control_key:
             return
-        controls = {r[0] for r in self.db.execute("SELECT DISTINCT control FROM matches WHERE state='running' AND control!=''")}
+        controls, remote = set(), set()
+        for control, queue in self.db.execute("SELECT DISTINCT control,queue FROM matches WHERE state='running' AND control!=''"):
+            controls.add(control)
+            if self.fleet and queue in self.fleet.queues:
+                remote.add(control)
+        if self.fleet:
+            for control in set(self.fleet.reports)-controls:
+                if self.fleet.reports[control].done():
+                    del self.fleet.reports[control]
         for control in controls:
             try:
-                if self.fleet:
-                    reply = control_call(self.control_key, control, {'op': 'reports'}, timeout=1.0, correlate=True)
+                if control in remote:
+                    reply = self.fleet.reports_for(control)
+                    if reply is None or not reply.get('ok'):
+                        continue
                 else:
                     reply = control_call(self.control_key, control, {'op': 'reports'})
             except (OSError, ValueError):
@@ -1768,7 +1797,7 @@ def main():
         def shutdown(*_):
             raise SystemExit(0)
 
-        if pool:
+        if pool or online.fleet:
             signal.signal(signal.SIGTERM, shutdown)
         try:
             server.serve_forever(poll_interval=0.25)

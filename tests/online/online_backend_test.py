@@ -164,6 +164,13 @@ def fleet_checks(tmp, cfg, a):
         assert match(0)['server'] == nodes[0]['address']
         assert match(1)['server'] == nodes[1]['address']
         assert match(2)['server'] == nodes[1]['address']  # 1/4 beats 1/2
+        svc.collect_reports()
+        assert len(fleet.reports) == 2
+        for task in fleet.reports.values():
+            assert task.result(timeout=3)['ok']
+        svc.collect_reports()
+        assert not fleet.reports
+        print('PASS fleet asynchronous signed report collection')
         nodes[0]['drain'] = True
         path.write_text(json.dumps(config))
         wait_ready(1)
