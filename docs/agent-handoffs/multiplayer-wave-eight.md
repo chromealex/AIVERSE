@@ -7,3 +7,5 @@ Planned on 5.1.0: reliable public replication of selected native fracture, defor
 55c14f4f72dea68005129adb4286330824dac9a8 - apps/studio-web replication inspector and policy. Vite build and 24 Node tests passed.
 d358c31d6a7d1025b6218bd6d746539be1762533 and 8a7b50f77147d927385d7765fab2e773c846336f - engine/net/replica/DamageReplica.h and PlantReplica.h. Standalone syntax checks passed.
 c3f1de3ccf171093cf523e9856435c1a182810e4 - apps/place/PlaceProtocol.cpp, PlaceServer.*, engine/net/replica/EcsEntities.h and WorldReplica.h. Fixed a trailing blank line found during staging. Built aiverse_place on macOS. Next verify native state transitions and late join.
+
+e34934421e78c4575f466ca378b87a22a8ca2be0 - tests/place/place_tests.cpp, examples/place/arena.json and tests/editor/replica_fields_mcp.py. Both new native tests passed 38 checks, including a 145-point multi-field update, max uint64 plant key, grass lineage, oversize retirement, late join, deletion and malformed policies. Browser inspector saved Sprite, species 7 and full-width plant key. Next project into the existing client ECS mirror.
