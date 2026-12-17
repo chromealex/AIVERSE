@@ -134,3 +134,5 @@ Next before main: Play captures, large-mesh timing, additional platforms, public
 and merged-tree Mac quick gate.
 
 5.1.0 plan: opt-in dynamic triangle meshes with stable mass and motion, ECS restore and Studio authoring. Verify real contacts against convex shapes.
+
+Planning b11802edbd3fb9f461972077ef898a6e4d2da202 updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next test dynamic mesh contacts.
