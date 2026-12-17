@@ -82,6 +82,7 @@ PlaceConfig PlaceConfig::read(const Json& scene) {
 PlaceServer::PlaceServer(const Json& scene, replica::ServerOptions options, int workers)
     : config_(PlaceConfig::read(scene)), params_(characterParams()), scene_(physics::Scene::fromJson(scene, physics::Scene::Load::All, workers)),
       server_(schema_.schema, [&] { options.tickRate = scene_->tickRate(); options.defaultRadius = config_.relevance; return options; }()) {
+    (void)replica::readPrefabs(scene); // validate declarations before binding entity IDs
     if (scene.has("replication")) {
         const auto& rows = scene["replication"];
         if (!rows.isArray()) fail("replication must be an array");

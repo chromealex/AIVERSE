@@ -13,6 +13,7 @@
 #include <map>
 #include <mutex>
 #include "apps/place/PlaceInput.h"
+#include "apps/place/PlacePrefabs.h"
 #include <thread>
 #include "apps/place/PlaceLink.h"
 #include "apps/place/PlaceSim.h"
@@ -41,6 +42,7 @@ struct View {
     Input shared;                   // the render thread's current controls, sampled at each tick
     bool pushLatch = false, spawnLatch = false, suspendOnFocus = false;
     Renderer3D renderer;
+    PlacePrefabs prefabs;
     ImGuiLayer gui;
     i18n::Localization loc;
     std::string language;
@@ -109,6 +111,7 @@ struct View {
         }
         loc.setLanguage(language.empty() ? i18n::negotiate(i18n::systemLanguages(), {"en", "ru"}, "en") : language);
         renderer.init(d);
+        prefabs.init(d);
         renderer.setShadowQuality(ShadowQuality::Medium);
         gui.init(d, "engine/assets/fonts/ui.ttf", 16);
         MeshBuilder c;
@@ -216,6 +219,7 @@ struct View {
                 drawShape(int(look.shape), look.size.data(), {p.x, p.y, p.z}, {q.v.x, q.v.y, q.v.z, q.s}, colorOf(look.color));
             }
         }
+        prefabs.begin();
         size_t bodies = 0, players = 0;
         const Schema& sc = client->schema();
         for (auto id : r.objects()) {
@@ -235,6 +239,11 @@ struct View {
                 const auto q = r.sample(id,Fields::Orientation).f;
                 const auto s = r.sample(id,Fields::Scale).f;
                 if (s[0]<=0 || s[1]<=0 || s[2]<=0) continue;
+                if (shape==Fields::Visual::Prefab) {
+                    prefabs.draw(renderer, mat4::trs({p[0],p[1],p[2]},{q[0],q[1],q[2],q[3]},{s[0],s[1],s[2]}),
+                        r.latest(id,Fields::Playback).s,r.renderTick(),client->dt());
+                    continue;
+                }
                 const bool round = shape == Fields::Visual::Sphere;
                 const float k = round ? 0.5f : 1.0f;
                 renderer.drawMesh(round ? sphere : cube, mat4::trs({p[0],p[1],p[2]}, {q[0],q[1],q[2],q[3]},
@@ -318,6 +327,7 @@ struct View {
         for (auto& [k, m] : capsules) destroy(m);
         gui.shutdown();
         renderer.shutdown();
+        prefabs.shutdown(*device);
         quit = true;
         if (net.joinable()) net.join();
         link.reset();
@@ -327,6 +337,7 @@ View view;
 }
 
 int runPlaceClient(LinkConfig config, const std::string& language, bool suspendOnFocus, const char* argv0) {
+    view.prefabs.configure(config.localScene);
     const auto assets = platform::hostExecutablePath(argv0).parent_path();
     if (config.studioSeat && std::filesystem::is_directory(assets / "engine/assets/lang")) {
         std::filesystem::current_path(assets);

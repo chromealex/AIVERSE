@@ -27,6 +27,7 @@ struct LinkConfig {
     uint32_t backoffMs = 500, backoffMaxMs = 8000;   // doubled per failed attempt, +-25 % jitter
     uint32_t resumeReconnectMs = 3000; // resume() after a longer suspend dials at once
     unsigned studioSeat = 0;
+    std::string localScene; // trusted client file, never received from a peer
     std::function<void(PlaceLink&,uint64_t)> afterUpdate;
     uint64_t seed = 1;                 // backoff jitter
 };

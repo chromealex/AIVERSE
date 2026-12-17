@@ -20,15 +20,16 @@ class EcsEntities {
     std::map<ObjectId, Record> records_;
     std::map<std::string, ObjectId> names_;
 public:
-    enum { Name, Fields, Shape, Position, Orientation, Scale };
-    enum class Visual { Hidden, Box, Sphere };
+    enum { Name, Fields, Shape, Position, Orientation, Scale, Playback };
+    enum class Visual { Hidden, Box, Sphere, Prefab };
     static ClassId define(Schema& schema) {
-        return schema.add({"entity.v2", {
+        return schema.add({"entity.v3", {
             {"name",FieldKind::String},{"fields",FieldKind::String},
-            {"visual",FieldKind::Int,0,2},
+            {"visual",FieldKind::Int,0,3},
             {"position",FieldKind::Vec3,-1024,1024,0.005,0,false,true},
             {"orientation",FieldKind::Quat,0,0,0,11,false,true},
-            {"scale",FieldKind::Vec3,0,100,0.01,0,false,true}
+            {"scale",FieldKind::Vec3,0,100,0.01,0,false,true},
+            {"playback",FieldKind::Bytes}
         }, 1,0,true,-1});
     }
     EcsEntities(World& world, EcsReplica& bridge, ClassId cls) : world_(world), bridge_(bridge), cls_(cls) {}
@@ -45,6 +46,7 @@ public:
             world_.has<EcsFields>(e) || policy.empty() || !policy.sync(world_,e)) return kNoObject;
         auto id = bridge_.bind(e,cls_);
         if (!id) return kNoObject;
+        policy.playback_.clip.tick=bridge_.serverTick();
         world_.add<EcsFields>(e) = std::move(policy);
         records_.emplace(id,Record{e,name,ownerId,{}});
         names_.emplace(name,id);
@@ -61,6 +63,16 @@ public:
         if (world_.alive(e) && world_.has<EcsFields>(e)) world_.remove<EcsFields>(e);
         names_.erase(it->second.name);
         records_.erase(it);
+        return true;
+    }
+    bool play(ObjectId id, const std::string& clip, float speed=1, bool loop=true, float fade=0.15f) {
+        auto e=entity(id);
+        auto* f=world_.tryGet<EcsFields>(e);
+        if (!f || f->visual_!="prefab") return false;
+        ReplicaPlayback next{f->playback_.prefab,{clip,bridge_.serverTick(),speed,loop},f->playback_.clip,fade};
+        if (!next.valid()) return false;
+        f->playback_=std::move(next);
+        f->dirty_=true;
         return true;
     }
     bool setOwner(ObjectId id, uint8_t slot) {
@@ -121,7 +133,13 @@ private:
         }
         bool valid = true;
         for (int i=0;i<3;++i) valid &= scale[i] >= 0.01f && scale[i] <= 100;
-        if (valid) batch[0].value.i = int(fields.visual_ == "box" ? Visual::Box : Visual::Sphere);
+        if (fields.visual_=="prefab") {
+            FieldUpdate state{Playback,{}};
+            state.value.s=fields.playback_.encode();
+            bridge_.publish(id,{&state,1});
+        }
+        if (valid) batch[0].value.i = int(fields.visual_ == "box" ? Visual::Box :
+                                         fields.visual_ == "sphere" ? Visual::Sphere : Visual::Prefab);
         bridge_.publish(id,batch);
     }
 public:

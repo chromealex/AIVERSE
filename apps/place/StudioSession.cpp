@@ -79,10 +79,10 @@ class Peer {
 public:
     Peer() = default;
     Peer(const Peer&) = delete;
-    void start(const fs::path& exe,const fs::path& control,int seat,bool headless) {
+    void start(const fs::path& exe,const fs::path& control,const fs::path& scene,int seat,bool headless) {
 #ifdef _WIN32
         auto cmd = L"\"" + exe.wstring() + L"\" studio-peer --control \"" + control.wstring() +
-                   L"\" --seat " + std::to_wstring(seat) + (headless ? L" --headless" : L"");
+                   L"\" --scene \"" + scene.wstring() + L"\" --seat " + std::to_wstring(seat) + (headless ? L" --headless" : L"");
         STARTUPINFOW info{};
         info.cb = sizeof(info);
         PROCESS_INFORMATION pi{};
@@ -91,9 +91,9 @@ public:
         CloseHandle(pi.hThread);
         child = pi.hProcess;
 #else
-        std::string binary=exe.string(), dir=control.string(), number=std::to_string(seat);
-        char mode[]="studio-peer", option[]="--control", index[]="--seat", bots[]="--headless";
-        char* args[]={binary.data(),mode,option,dir.data(),index,number.data(),headless?bots:nullptr,nullptr};
+        std::string binary=exe.string(), dir=control.string(), number=std::to_string(seat), file=scene.string();
+        char mode[]="studio-peer", option[]="--control", index[]="--seat", source[]="--scene", bots[]="--headless";
+        char* args[]={binary.data(),mode,option,dir.data(),index,number.data(),source,file.data(),headless?bots:nullptr,nullptr};
 #ifdef __APPLE__
         auto env = *_NSGetEnviron();
 #else
@@ -133,7 +133,7 @@ public:
     }
 };
 
-int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,bool headless,const Parent& parent) {
+int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,const fs::path& file,bool headless,const Parent& parent) {
     net::SecureServerConfig sc;
     sc.serverKey=net::randomKey();
     sc.admit=[](const net::TicketClaims& c) {
@@ -149,7 +149,7 @@ int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,bool hea
         auto n=std::to_string(i);
         auto ticket=placeTicket(sc.serverKey,"studio-"+n,86400,"127.0.0.1:"+port);
         publish(dir/("ticket"+n),ticket.encode());
-        peers[i-1].start(exe,dir,i,headless);
+        peers[i-1].start(exe,dir,file,i,headless);
     }
 
     auto deadline=net::nowMs()+55000;
@@ -191,7 +191,7 @@ int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,bool hea
 }
 } // namespace
 
-int runStudioGroup(const std::string& binary,const std::string& control,const Json& scene,bool headless) {
+int runStudioGroup(const std::string& binary,const std::string& control,const Json& scene,const std::string& file,bool headless) {
     Parent parent;
     fs::path dir=fs::u8path(control);
     if (!dir.is_absolute() || fs::is_symlink(dir) || !fs::is_directory(dir)) return 2;
@@ -200,7 +200,7 @@ int runStudioGroup(const std::string& binary,const std::string& control,const Js
     int result=0;
     try {
         fs::permissions(dir,fs::perms::owner_all,fs::perm_options::replace);
-        result=supervise(fs::absolute(fs::u8path(binary)),dir,scene,headless,parent);
+        result=supervise(fs::absolute(fs::u8path(binary)),dir,scene,fs::absolute(fs::u8path(file)),headless,parent);
     } catch (...) {
         result=2;
         publish(dir/"error","Local multiplayer session failed");
@@ -217,7 +217,7 @@ int runStudioGroup(const std::string& binary,const std::string& control,const Js
     return result;
 }
 
-int runStudioPeer(const char* binary,const std::string& control,const std::string& seat,bool headless) {
+int runStudioPeer(const char* binary,const std::string& control,const std::string& seat,const std::string& scene,bool headless) {
     if (seat!="1" && seat!="2") return 2;
     fs::path dir=fs::u8path(control);
     if (!dir.is_absolute()) return 2;
@@ -229,6 +229,7 @@ int runStudioPeer(const char* binary,const std::string& control,const std::strin
     if (!ticket || !ticket->server.starts_with("127.0.0.1:")) return 2;
     fs::remove(file);
     auto config=linkConfig("",ticket,"",false);
+    config.localScene=scene;
     config.studioSeat=seat=="1"?1:2;
     config.afterUpdate=[dir,seat,joined=false,previous=replica::ObjectId{}](PlaceLink& link,uint64_t now) mutable {
         try {

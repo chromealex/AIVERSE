@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/data/Json.h"
+#include "engine/net/replica/ReplicaPrefab.h"
 #include "engine/sim/CommonComponents.h"
 #include <charconv>
 #include <cmath>
@@ -18,6 +19,7 @@ class EcsFields {
     friend class EcsMirrors;
     friend class EcsEntities;
     std::string visual_;
+    ReplicaPlayback playback_;
     bool localVisual_ = false;
     bool publicBinding(const char* member) const {
         for (const auto& [key,field] : entries_)
@@ -159,7 +161,11 @@ public:
         for (const auto& row : rows.items()) {
             const auto key = row.getStr("key"), writer = row.getStr("write");
             const auto dot = key.find('.');
-            if (row.size() != 6 + size_t(row.has("type")) + size_t(row.has("binding")) + size_t(row.has("visual")) ||
+            size_t animationKeys=0;
+            for (auto k:{"prefab","clip","loop","speed","fade"}) animationKeys+=row.has(k);
+            if (animationKeys && row.getStr("visual")!="prefab")
+                throw std::runtime_error("animation settings require a prefab visual");
+            if (row.size() != 6 + animationKeys + size_t(row.has("type")) + size_t(row.has("binding")) + size_t(row.has("visual")) ||
                 key.size() > 64 || dot == std::string::npos || !dot || dot + 1 == key.size() ||
                 key.find('.', dot + 1) != std::string::npos ||
                 key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.") != std::string::npos)
@@ -183,10 +189,21 @@ public:
                 throw std::runtime_error("invalid or duplicate native member binding");
             if (row.has("visual")) {
                 const auto shape = row.getStr("visual");
-                if (!result.visual_.empty() || (shape != "box" && shape != "sphere") ||
+                if (!result.visual_.empty() || (shape != "box" && shape != "sphere" && shape != "prefab") ||
                     e.read != "public" || (e.binding != "Transform.pos" && e.binding != "LocalTransform.position") ||
                     e.low < -1024 || e.high > 1024)
                     throw std::runtime_error("visual requires one public position within [-1024,1024]");
+                if (shape=="prefab") {
+                    auto& p=result.playback_;
+                    p.prefab=row.getStr("prefab");
+                    p.clip.name=row.getStr("clip");
+                    if (row.has("speed")) p.clip.speed=float(numeric(row["speed"]));
+                    if (row.has("fade")) p.fade=float(numeric(row["fade"]));
+                    p.clip.loop=row.getBool("loop",true);
+                    if (!p.valid() || (row.has("loop") && row["loop"].type()!=Json::Type::Bool) ||
+                        (row.has("clip") && !row["clip"].isString()))
+                        throw std::runtime_error("invalid network prefab playback");
+                }
                 result.visual_ = shape;
                 result.localVisual_ = e.binding == "LocalTransform.position";
             }
