@@ -130,6 +130,13 @@ if(TARGET aiverse_studio_web_bundle)
     add_dependencies(aiverse_studio_web_assets aiverse_studio_web_bundle)
 endif()
 if(TARGET aiverse_studio)
+    if(TARGET aiverse_authority_worker)
+        add_custom_target(aiverse_studio_authority_worker
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:aiverse_studio>"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:aiverse_actor_server>" "$<TARGET_FILE_DIR:aiverse_studio>/$<TARGET_FILE_NAME:aiverse_actor_server>"
+            DEPENDS aiverse_actor_server VERBATIM)
+        add_dependencies(aiverse_studio aiverse_studio_authority_worker)
+    endif()
     option(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT "Native-confirmed local MARKUP Object transaction (Debug only)" ON)
     if(AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT)
         target_compile_definitions(aiverse_studio PRIVATE AIVERSE_STUDIO_MARKUP_LOCAL_OBJECT=1)

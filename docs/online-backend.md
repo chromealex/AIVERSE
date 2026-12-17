@@ -310,6 +310,53 @@ transfer an active connection. The Online lockstep pool has its own recovery pat
 
 GPU-TWIN: exempt — network connection lifecycle and wall-clock timers.
 
+### Local authority pool
+
+In Studio open **World Persistence**, inspect an existing actor save offline and
+choose **Overview → Local authority pool → Recover on owner loss**. Pick two UDP
+ports from 1024 through 65534, leaving the following port free for each WebSocket
+listener. **Start managed pair** launches the local owner. After its first tick
+report the host launches a reserve. Use the displayed client command with the
+saved project. **Restart** on an active worker deliberately transfers ownership
+when a healthy reserve exists. **Stop pair** disables replacement for both
+workers. Wait until the pair disappears before running offline maintenance.
+Reinspect the save for current metrics after stopping.
+
+The host embeds `editor::AuthorityPools`. The workspace owns up to four pairs
+across open projects. Return to the originating project to manage its pairs.
+The server executable is a fixed sibling of the host. The supervisor uses
+argument arrays and opens loopback listeners only. This is a local trusted
+development setup with anonymous seats, suitable for a single test client.
+Use the separate manual commands for protected deployments. macOS and Linux
+builds with the authority worker support process control. Status reports
+`available=false` on unsupported hosts. Each standalone MCP process and Studio
+workspace owns its own pool. Closing the host ends supervision and workers check
+their parent. Restarting the host requires starting the pairs again.
+
+Use the same attached workspace for these MCP calls. Replace the sample values
+with the selected world's verified handoff parameters and returned pool ID.
+
+| Operation | Example arguments |
+| --- | --- |
+| `world_save_pool_start` | `{"world":"00000000000000000000000000000001","seed":"1","minimumTick":0,"primary":27100,"standby":27200}` |
+| `world_save_pool_status` | `{}` |
+| `world_save_pool_restart` | `{"id":"1","port":27200}` |
+| `world_save_pool_stop` | `{"id":"1"}` |
+
+Start returns an asynchronous receipt. Poll for one `active` worker with advancing
+finalized ticks and one `standby` before testing failover. Both roles require
+the existing exclusive world lock for simulation. A stopped or crashed worker
+rejoins as reserve after the peer takes over. The host checks for missing reserve
+reports after eight seconds and stalled active ticks after fifteen. It allows
+five seconds for graceful exit before forcing termination. Each slot backs off
+for 1, 2, 4 and 8 seconds, then stops at five consecutive short failures. Review
+the last stop reason, world parameters and port availability before retrying.
+A busy filesystem or slow recovery can trigger timeouts. Corrupt WAL data
+still requires operator intervention. No remote deployment, host redundancy,
+network partition recovery or persistent pool scheduling is provided.
+
+GPU-TWIN: exempt — local process management and health timers only.
+
 ## Parties
 
 A party is a group of players who play and talk together. It lives on the server, so it survives restarts and works

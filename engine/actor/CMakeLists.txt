@@ -38,6 +38,12 @@ endif()
 if(AIVERSE_BUILD_SERVER AND NOT EMSCRIPTEN)
     add_executable(aiverse_actor_server ../../apps/actor/server.cpp)
     target_link_libraries(aiverse_actor_server PRIVATE aiverse_authority)
+    if(TARGET aiversemcp AND (APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
+        add_custom_target(aiverse_authority_worker
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:aiverse_actor_server>" "$<TARGET_FILE_DIR:aiversemcp>/$<TARGET_FILE_NAME:aiverse_actor_server>"
+            DEPENDS aiverse_actor_server VERBATIM)
+        add_dependencies(aiversemcp aiverse_authority_worker)
+    endif()
     if(AIVERSE_BUILD_TESTS AND Python3_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME authority_server_handoff COMMAND ${Python3_EXECUTABLE} -B
             ${PROJECT_SOURCE_DIR}/tests/actor/authority_handoff.py $<TARGET_FILE:aiverse_actor_server> $<TARGET_FILE:aiverse_actor_transport_tests>)
