@@ -3183,6 +3183,15 @@
           "textEn": "Configure visibility and write permissions for player integer fields in Studio Inspector."
         },
         {
+          "id": "typed-ecs-replication",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Репликация сущностей ECS и привязка компонентов",
+          "titleEn": "ECS entity replication and component bindings",
+          "text": "Типизированные поля сущностей, параметры трансформации и проверка прав в Place и Studio.",
+          "textEn": "Typed entity fields, transform bindings and access checks in Place and Studio."
+        },
+        {
           "id": "distributed-world-sim",
           "status": "planned",
           "target": "5.1.0",

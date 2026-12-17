@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "id": "typed-ecs-replication",
+  "owner": "network",
+  "changed_paths": [
+    "engine/net/replica/EcsFields.h",
+    "apps/place/PlaceServer.cpp",
+    "apps/studio-web/src/panels/ReplicationInspector.tsx"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Typed bindings pending verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-replica"
+    ],
+    "mcp_tools": [
+      "game_file_read",
+      "game_file_write"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.placeGroup",
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
