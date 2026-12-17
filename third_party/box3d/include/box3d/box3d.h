@@ -67,6 +67,10 @@ typedef struct b3CurveSample
 {
 	b3Vec3 freeVelocity;
 	b3Vec3 bend;
+	/// Net velocity jump at the solve barrier before position integration.
+	b3Vec3 constraintDelta;
+	/// Entry zero only. Fraction of the world step reached by native CCD (1 if clear).
+	float stopFraction;
 } b3CurveSample;
 
 /// Optional curves use the same body indexing and interval count as traces.

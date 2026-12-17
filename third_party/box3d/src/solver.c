@@ -169,6 +169,7 @@ static void b3IntegrateVelocitiesTask( b3SolverBlock block, b3StepContext* conte
 		{
 			b3CurveSample* sample = context->curves[sim->bodyId] + context->traceIndex;
 			sample->freeVelocity = v;
+			sample->stopFraction = 1.0f;
 			sample->bend = b3MulSV( -0.5f * h, b3Sub( v, state->linearVelocity ) );
 		}
 		state->linearVelocity = v;
@@ -197,6 +198,16 @@ static void b3IntegratePositionsTask( b3SolverBlock block, b3StepContext* contex
 
 		b3Vec3 v = state->linearVelocity;
 		b3Vec3 w = state->angularVelocity;
+
+		int bodyId = context->sims[i].bodyId;
+		if ( context->curves && bodyId < context->traceCount && context->curves[bodyId] )
+		{
+			// Solver iterations share one time boundary. Record their net jump
+			// before speed limits and locks, never as a distributed acceleration.
+			b3CurveSample* sample = context->curves[bodyId] + context->traceIndex;
+			sample->constraintDelta = b3Sub( v, sample->freeVelocity );
+			if ( b3Dot( v, v ) > maxLinearSpeedSquared ) sample->bend = b3Vec3_zero;
+		}
 
 		// Motion locks - these can be viewed as a constraint that come last
 		v.x = ( state->flags & b3_lockLinearX ) ? 0.0f : v.x;
@@ -495,8 +506,10 @@ static bool b3IsShapeFast( const b3Shape* shape, b3Vec3 centroid1, b3Vec3 centro
 }
 
 // Continuous collision of dynamic versus static
-static void b3SolveContinuous( b3World* world, int bodySimIndex, b3TaskContext* taskContext, float dt )
+static void b3SolveContinuous( b3StepContext* stepContext, int bodySimIndex, b3TaskContext* taskContext )
 {
+	b3World* world = stepContext->world;
+	float dt = stepContext->dt;
 	b3TracyCZoneNC( ccd, "CCD", b3_colorDarkGoldenRod, true );
 
 	b3SolverSet* awakeSet = b3Array_Get( world->solverSets, b3_awakeSet );
@@ -598,6 +611,11 @@ static void b3SolveContinuous( b3World* world, int bodySimIndex, b3TaskContext* 
 		fastBodySim->rotation0 = q;
 		fastBodySim->center0 = center;
 		fastBodySim->flags |= b3_hadTimeOfImpact;
+		int id = fastBodySim->bodyId;
+		if ( stepContext->curves && id < stepContext->traceCount && stepContext->curves[id] )
+		{
+			stepContext->curves[id][0].stopFraction = context.fraction;
+		}
 
 		// Timeloss means there is a lost gravity contribution. Other forces and torques are ignored for now.
 		b3BodyState* fastBodyState = b3Array_Get( awakeSet->bodyStates, bodySimIndex );
@@ -814,7 +832,7 @@ static void b3FinalizeBodiesTask( int startIndex, int endIndex, int workerIndex,
 				}
 				else
 				{
-					b3SolveContinuous( world, simIndex, taskContext, timeStep );
+					b3SolveContinuous( stepContext, simIndex, taskContext );
 				}
 			}
 			else
@@ -1333,10 +1351,17 @@ static void b3SolverTask( void* taskContext )
 					{
 						// Never spread instantaneous constraint impulses over the interval.
 						b3CurveSample* sample = context->curves[sim->bodyId] + subStepIndex;
-						b3Vec3 v = state->linearVelocity;
-						if ( v.x != sample->freeVelocity.x || ( state->flags & b3_lockLinearX ) ) sample->bend.x = 0;
-						if ( v.y != sample->freeVelocity.y || ( state->flags & b3_lockLinearY ) ) sample->bend.y = 0;
-						if ( v.z != sample->freeVelocity.z || ( state->flags & b3_lockLinearZ ) ) sample->bend.z = 0;
+						// Only the acceleration along the constraint response is
+						// suppressed. Preserve sliding on oblique surfaces.
+						b3Vec3 jump = sample->constraintDelta;
+						if ( state->flags & b3_lockLinearX ) jump.x = sample->bend.x = 0;
+						if ( state->flags & b3_lockLinearY ) jump.y = sample->bend.y = 0;
+						if ( state->flags & b3_lockLinearZ ) jump.z = sample->bend.z = 0;
+						if ( b3LengthSquared( jump ) > 0.0f )
+						{
+							b3Vec3 axis = b3Normalize( jump );
+							sample->bend = b3MulAdd( sample->bend, -b3Dot( sample->bend, axis ), axis );
+						}
 					}
 					b3WorldTransform* pose = context->traces[sim->bodyId] + subStepIndex;
 					pose->q = b3NormalizeQuat( b3MulQuat( state->deltaRotation, sim->transform.q ) );
@@ -1481,7 +1506,7 @@ static void b3BulletBodyTask( int startIndex, int endIndex, int workerIndex, voi
 	for ( int i = startIndex; i < endIndex; ++i )
 	{
 		int simIndex = stepContext->bulletBodies[i];
-		b3SolveContinuous( stepContext->world, simIndex, taskContext, stepContext->dt );
+		b3SolveContinuous( stepContext, simIndex, taskContext );
 	}
 
 	b3TracyCZoneEnd( bullet_body_task );

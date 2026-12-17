@@ -15,7 +15,7 @@ using namespace aiverse::game;
 
 namespace {
 void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
-void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd=false,bool guard=false,bool convex=false,bool turn=false,bool single=false,bool curve=false){
+void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd=false,bool guard=false,bool convex=false,bool turn=false,bool single=false,bool curve=false,bool nativeStop=false){
     auto rules=Json::parse(R"({"types":{"plate":{"health":{"max":10}}}})");
     auto& t=rules.member("types").member("plate");
     if(sprite)t.set("sprite",Json::parse(R"({"sheet":"plate.png","size":[2,2],"anchor":[0.5,0.5],"deformation":{"box3dMesh":true,"strength":0}})"));
@@ -34,7 +34,7 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
         "terrain":{"rows":["........","........","........","........","........","........","........","........"]},
         "entities":[{"type":"plate","owner":1,"pos":[3,3]},{"type":"plate","owner":1,"pos":[6,3]}]})");
     SimConfig cfg;cfg.singleAuthorityPhysics=true;
-    if(curve)cfg.tickRate=60;
+    if(curve||nativeStop)cfg.tickRate=60;
     Simulation sim(cfg,std::make_unique<GameCore>());
     sim.setup(rules,map);
     auto& w=sim.world();
@@ -146,6 +146,18 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
                 wall.linearVelocity=b3MulSV(120,dir);
                 wall.position=b3MulAdd(scene->position(h),(sprite?-.6f:.3f)-.5625f-.33f,dir);
             }
+            if(nativeStop){
+                wall.motion=physics::Motion::Dynamic;
+                wall.category=64;
+                wall.position=b3MulAdd(scene->position(h),sprite?-1.6f:-.6f,dir);
+                wall.linearVelocity=b3MulSV(60,dir);
+                wall.gravityScale=0;
+                physics::BodyDesc barrier;
+                barrier.motion=physics::Motion::Static;barrier.category=128;barrier.mask=64;
+                barrier.size={.1f,.1f,.1f};
+                barrier.position=b3MulAdd(wall.position,.3f,dir);
+                require(scene->create(barrier)!=0,"native CCD barrier");
+            }
             auto obstacle=scene->create(wall);
             require(obstacle!=0,"second impact wall");
             auto before=scene->tick();
@@ -160,12 +172,14 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
                 float clearance=b3Dot(dir,b3Sub(scene->position(h),scene->position(obstacle)))-(sprite?1.f:0.f)-(convex?.05f:0.f);
                 require(hits.size()==1&&clearance>=-.0001f&&clearance<(convex?.012f:.002f),"safe ECS continuation");
                 if(convex)require(b3Dot(dir,b3Sub(scene->position(obstacle),wall.position))>.01f,"moving collider advanced");
+                if(nativeStop)require(std::abs(b3Dot(dir,b3Sub(scene->position(obstacle),wall.position))-.2f)<.015f,
+                                      "native CCD pose held until mesh arrival");
                 if(curve)require(b3Dot(dir,b3Sub(scene->position(obstacle),wall.position))>.27f,
                                  "guard clips beyond both interval endpoints");
                 auto pos=w.get<Transform>(e).pos;
                 require(std::abs(float((sprite?pos.x:pos.z).toDouble())-b3Dot(dir,scene->position(h)))<.001f,
                         "guarded pose published to ECS");
-                std::printf("PASS ECS %s CCD %s\n",sprite?"sprite":"model",curve?"intra-interval reversal":single?"intra-substep reversal":turn?"substep reversal":convex?"moving convex guard":"safe continuation");
+                std::printf("PASS ECS %s CCD %s\n",sprite?"sprite":"model",nativeStop?"native stop timing":curve?"intra-interval reversal":single?"intra-substep reversal":turn?"substep reversal":convex?"moving convex guard":"safe continuation");
                 return;
             }
             require(hits.size()>=2&&hits.front().fraction<hits.back().fraction,"multiple ECS impacts");
@@ -383,6 +397,7 @@ int aiverseMain(int argc,char** argv){
             require(reader2.ok()&&restored.meshImpactLimitOverride==7&&
                     restored.meshImpactPolicyOverride==physics::MeshImpactPolicy::None,"v2 inherits policy and keeps limit");
         }
+        for(bool sprite:{false,true})exercise(sprite,true,true,true,true,true,true,false,true,false,true);
         exercise(false,true,true,true,true,true,true,true,true,true);exercise(true,true,true,true,true,true,true,true,true,true);
         exercise(false,true,true,true,true,true,true,true,true);exercise(true,true,true,true,true,true,true,true,true);
         exercise(false,true,true,true,true,true,true,true);exercise(true,true,true,true,true,true,true,true);
