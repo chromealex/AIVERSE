@@ -2,18 +2,18 @@
 #include "engine/data/Json.h"
 #include "engine/render/Math3D.h"
 #include <algorithm>
-#include <array>
+#include <vector>
 #include <cmath>
 #include <stdexcept>
 
 namespace aiverse::render {
 // A small immutable unit-frame mesh, shared by every instance of a look.
-// GPU-TWIN: exempt — recipe baking at look load (117 mesh nodes).
+// GPU-TWIN: exempt — recipe baking at look load (at most 2401 mesh nodes).
 // Runtime submits the existing sprite vertex and caster streams.
 struct SpriteDeformation {
-    static constexpr int columns=12,rows=8;
+    int columns=12,rows=8;
     struct Point {float2 uv;float2 offset;};
-    std::array<Point,(columns+1)*(rows+1)> points{};
+    std::vector<Point> points;
     bool byHealth=false;
 
     float amount(float hp) const {
@@ -33,6 +33,17 @@ inline SpriteDeformation makeSpriteDeformation(const Json& recipe){
         throw std::invalid_argument("Expected boolean byHealth");
     SpriteDeformation mesh;
     mesh.byHealth=recipe.getBool("byHealth");
+    const auto dimension=[&](const char* key,int fallback){
+        if(!recipe.has(key))return fallback;
+        const auto& value=recipe[key];
+        const double n=value.toDouble(NAN);
+        if(!value.isNumber()||!std::isfinite(n)||n<2||n>48||std::floor(n)!=n)
+            throw std::invalid_argument(std::string("Expected integer sprite deformation ")+key+" from 2 to 48");
+        return int(n);
+    };
+    mesh.columns=dimension("columns",mesh.columns);
+    mesh.rows=dimension("rows",mesh.rows);
+    mesh.points.resize((mesh.columns+1)*(mesh.rows+1));
     int index=0;
     for(int j=0;j<=mesh.rows;++j)for(int i=0;i<=mesh.columns;++i)
         mesh.points[index++].uv={float(i)/mesh.columns,float(j)/mesh.rows};

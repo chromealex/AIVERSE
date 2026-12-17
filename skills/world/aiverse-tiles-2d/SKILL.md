@@ -19,6 +19,9 @@ Runtime library: none. Workflow over the engine MCP tile tools.
 
 For upright or billboard sprites set `types.<id>.sprite.deformation` via `rules_set`.
 Use `{"points":[{"x":0.2,"y":0.3,"radius":0.3,"dx":1,"dy":0},{"x":0.8,"y":1,"dy":-1}],"byHealth":true}`.
-Add arbitrary points in normalized source coordinates. Call `sprite_deformation_preview` with that
+Add arbitrary points in normalized source coordinates.
+Set optional `columns` and `rows` on the deformation object, outside `points` (integers 2–48,
+defaults 12 and 8). For example, choose 24 by 8 for finer horizontal detail.
+Check that the preview returns the requested dimensions and six indices per cell. Call `sprite_deformation_preview` with that
 object as `recipe` and `hp` in 0–1 to inspect UV, XY and triangle indices. Verify with `rules_get`
 and inspect the mesh in Studio Rules → Types. See `docs/game-format.md` for limits and examples.
