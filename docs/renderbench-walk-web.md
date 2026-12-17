@@ -26,6 +26,13 @@ Vary Accept-Encoding, and the original MIME type, especially application/wasm. D
 On a plain file host leave the switch off. Cache content-addressed parts as immutable. Revalidate
 the entry HTML, scripts and other unhashed files on deploy.
 
+Preview locally with `python3 tools/web/stage_static.py "$PLAYER" "$SITE" --gzip` then
+`python3 tools/web/serve.py "$SITE"`. The preview server negotiates fresh compressed files and
+revalidates cached responses, so rebuilding can replace a file at the same URL.
+The web map loader reuses the camera footprint within the initial scan. It finishes the progress
+bar once models, shaders and splash images are ready. Boot minimum display time and shader warmup
+settings are unchanged. GPU-TWIN: exempt — asset queue control and HTTP delivery.
+
 ## Toolchain
 
 One Emscripten version: `platform/web/emscripten-version.txt` (CI and releases use the same one).
