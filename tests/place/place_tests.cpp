@@ -252,6 +252,66 @@ TEST(push_action_and_walking_move_boxes) {
     CHECK(dist(f0, w.server.scene().position(far)) > 0.5f);
 }
 
+TEST(ecs_field_policy_validates_and_filters_player_data) {
+    auto scene = smallScene();
+    const auto rules = Json::parse(R"([
+        {"key":"Stats.score","read":"public","write":"server","min":-5,"max":100,"initial":1},
+        {"key":"Team.ready","read":"public","write":"owner","min":0,"max":1,"initial":0},
+        {"key":"Bag.slot","read":"owner","write":"owner","min":0,"max":8,"initial":2},
+        {"key":"Host.secret","read":"server","write":"server","min":0,"max":100,"initial":73}
+    ])");
+    scene.set("replication", rules);
+    CHECK(!staticPart(scene).has("replication"));
+    Loop w(scene);
+    auto& a = w.add({20,5,1}, "alice");
+    auto& b = w.add();
+    w.run(1);
+    auto id = a.own();
+    auto slot = a.replica().slot();
+    CHECK(a.spawnCredits(id) == 3 && a.playerField(id, "Bag.slot") == 2);
+    CHECK(!b.playerField(id, "Bag.slot") && !a.playerField(id, "Host.secret"));
+    CHECK(b.replica().latest(id, Schema::kCharFields).s.find("Bag") == std::string::npos);
+    CHECK(w.server.playerField(slot, "Host.secret") == 73);
+    CHECK(w.server.setPlayerField(slot, "Stats.score", -4));
+    CHECK(!w.server.setPlayerField(slot, "Stats.score", 101));
+    CHECK(a.requestField("Bag.slot", 7) && a.requestField("Team.ready", 1));
+    CHECK(a.requestField("Stats.score", 17) && a.requestField("Host.secret", 0));
+    CHECK(a.requestField("Bag.slot", 9) && a.requestField("Bogus.key", 0));
+    b.replica().send(kChannelField, net::Bytes(4, 0));
+    ByteWriter forged;
+    forged.u64(0); forged.str("Bag.slot"); forged.i64(4);
+    b.replica().send(kChannelField, forged.buf);
+    w.run(.5);
+    CHECK(w.server.stats().badMessages == 6);
+    CHECK(b.playerField(id, "Stats.score") == -4 && b.playerField(id, "Team.ready") == 1);
+    CHECK(a.playerField(id, "Bag.slot") == 7 && b.playerField(b.own(), "Bag.slot") == 2);
+    CHECK(!b.playerField(id, "Bag.slot") && w.server.playerField(slot, "Host.secret") == 73);
+    w.server.replica().setVisibleTo(id, slot, false);
+    w.run(.5);
+    CHECK(!a.playerField(id, "Bag.slot") && !a.requestField("Bag.slot", 3));
+    w.server.replica().resetVisibility(id, slot);
+    w.run(.5);
+    CHECK(a.playerField(id, "Bag.slot") == 7);
+    auto& resumed = w.add({20,5,1}, "alice");
+    w.run(1);
+    CHECK(resumed.own() == id && resumed.playerField(id, "Bag.slot") == 7);
+    CHECK(!a.playerField(id, "Bag.slot") && !b.playerField(id, "Bag.slot"));
+    auto rejects = [&](Json rows) {
+        scene.set("replication", rows);
+        try { (void)replica::EcsFields::read(scene); } catch (const std::exception&) { return true; }
+        return false;
+    };
+    auto duplicate = rules;
+    duplicate.push(rules[size_t(0)]);
+    CHECK(rejects(duplicate));
+    auto row = rules[size_t(3)];
+    row.set("write", Json::string("owner"));
+    CHECK(rejects(Json::array().push(row)));
+    row = rules[size_t(1)];
+    row.set("initial", Json::numberText("0.5"));
+    CHECK(rejects(Json::array().push(row)));
+}
+
 TEST(ecs_private_budget_follows_only_the_owner) {
     Loop w(smallScene());
     auto& a = w.add({20,5,1},"owner");

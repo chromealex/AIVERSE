@@ -80,7 +80,7 @@ PlaceConfig PlaceConfig::read(const Json& scene) {
 }
 
 PlaceServer::PlaceServer(const Json& scene, replica::ServerOptions options, int workers)
-    : config_(PlaceConfig::read(scene)), params_(characterParams()), scene_(physics::Scene::fromJson(scene, physics::Scene::Load::All, workers)),
+    : fieldDefaults_(replica::EcsFields::read(scene)), config_(PlaceConfig::read(scene)), params_(characterParams()), scene_(physics::Scene::fromJson(scene, physics::Scene::Load::All, workers)),
       server_(schema_.schema, [&] { options.tickRate = scene_->tickRate(); options.defaultRadius = config_.relevance; return options; }()) {
     std::string text = staticPart(scene).dump(0);
     staticScene_.assign(text.begin(), text.end());
@@ -227,8 +227,20 @@ std::string PlaceServer::describe(const Player& p, const std::string& what) cons
 void PlaceServer::publishBudget(Player& p) {
     int credits = int(world_.get<SpawnBudget>(p.entity).tokens);
     auto lease = bridge_.lease(p.entity);
-    if (lease && (p.lastCredits != credits || p.publishedLease != lease) &&
-        bridge_.publishOwner(p.entity, {uint8_t(credits)})) {
+    if (!fieldDefaults_.empty()) {
+        std::string shared, owner;
+        if (world_.get<replica::EcsFields>(p.entity).project(shared, owner)) {
+            if (!shared.empty()) server_.set(p.object, Schema::kCharFields, text(std::move(shared)));
+            if (owner != p.privateFields) {
+                p.privateFields = std::move(owner);
+                p.lastCredits = -1;
+            }
+        }
+    }
+    if (!lease || (p.lastCredits == credits && p.publishedLease == lease)) return;
+    net::Bytes payload{uint8_t(credits)};
+    payload.insert(payload.end(), p.privateFields.begin(), p.privateFields.end());
+    if (bridge_.publishOwner(p.entity, payload)) {
         p.lastCredits = credits;
         p.publishedLease = lease;
     }
@@ -290,6 +302,7 @@ void PlaceServer::join(uint8_t slot) {
     p.slot = slot;
     p.proxy = scene_->createCharacter(params_, {0, 0, 0}, slot);
     p.entity = world_.create();
+    if (!fieldDefaults_.empty()) world_.add<replica::EcsFields>(p.entity) = fieldDefaults_;
     world_.add<SpawnBudget>(p.entity).tokens = config_.spawnBurst;
     p.object = bridge_.bind(p.entity, schema_.character);
     p.lastInputTick = tick_;
@@ -423,10 +436,32 @@ void PlaceServer::spawnBox(uint8_t slot, Player& p) {
     ++stats_.spawned;
 }
 
+bool PlaceServer::setPlayerField(uint8_t slot, const std::string& key, int64_t value) {
+    auto it = players_.find(slot);
+    return !fieldDefaults_.empty() && it != players_.end() &&
+        world_.get<replica::EcsFields>(it->second.entity).set(key, value, replica::EcsFields::Origin::Server);
+}
+
+std::optional<int32_t> PlaceServer::playerField(uint8_t slot, const std::string& key) const {
+    auto it = players_.find(slot);
+    if (fieldDefaults_.empty() || it == players_.end()) return {};
+    const auto* fields = world_.tryGetConst<replica::EcsFields>(it->second.entity);
+    return fields ? fields->get(key) : std::nullopt;
+}
+
 void PlaceServer::message(uint8_t slot, uint16_t channel, const net::Bytes& payload) {
     auto it = players_.find(slot);
     if (it == players_.end()) return;
-    if (channel == kChannelSpawnBox && payload.size() == 8) {
+    if (channel == kChannelField && !fieldDefaults_.empty() && payload.size() <= 84) {
+        ByteReader reader(payload.data(), payload.size());
+        const auto token = reader.u64();
+        const auto key = reader.str();
+        const auto value = reader.i64();
+        const auto entity = it->second.entity; // never take a target entity from the client
+        if (!reader.ok() || !reader.atEnd() || !bridge_.accepts(entity, slot, token) ||
+            !world_.get<replica::EcsFields>(entity).set(key, value, replica::EcsFields::Origin::VerifiedOwner))
+            ++stats_.badMessages;
+    } else if (channel == kChannelSpawnBox && payload.size() == 8) {
         ByteReader reader(payload.data(), payload.size());
         if (bridge_.accepts(it->second.entity, slot, reader.u64())) spawnBox(slot, it->second);
         else ++stats_.badMessages;

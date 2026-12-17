@@ -25,7 +25,7 @@ struct Schema {
     // kCharInput: low 16 bits of the sequence of the last input frame the place server applied to this character
     // (it applies one per tick from a short buffer, so the owner's replay knows which tick each pending input
     // meets; replica's lastAppliedInput counts frames delivered to that buffer).
-    enum CharacterField { kCharPos, kCharYaw, kCharVelocity, kCharGrounded, kCharName, kCharColor, kCharInput };
+    enum CharacterField { kCharPos, kCharYaw, kCharVelocity, kCharGrounded, kCharName, kCharColor, kCharInput, kCharFields };
     enum GameField { kGameTick, kGamePlayers, kGameBodies };
     Schema();
 };
@@ -39,6 +39,7 @@ enum Channel : uint16_t {
     kChannelSpawnDenied = 3,// s->c: the last spawn request was refused (rate limit / cap)
     kChannelPing = 4,       // both: u64 client time, echoed by the server (RTT on the HUD)
     kChannelOwner = 6,      // server -> owner only, ECS lease + available spawn credits
+    kChannelField = 7,      // owner request: lease, qualified key and signed value
     kChannelNotice = 5,     // s->c: u8 notice (kNotice*), place hosting (PlaceServer::attach)
 };
 constexpr uint8_t kNoticeReplaced = 1;   // the same player connected again elsewhere: do not reconnect

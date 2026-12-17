@@ -53,6 +53,35 @@ b3Vec3 PlaceClient::cameraPosition() const {
     return {p.x + dx, p.y + dy, p.z + dz};
 }
 
+std::optional<int32_t> PlaceClient::playerField(replica::ObjectId id, const std::string& key) const {
+    if (!client_.connected() || !id || !client_.exists(id) || client_.classOf(id) != schema_.character) return {};
+    auto lookup = [&](const std::string& data) -> std::optional<int32_t> {
+        if (data.empty()) return {};
+        try {
+            auto fields = Json::parse(data);
+            if (fields[key].isNumber()) {
+                auto n = fields[key].integer();
+                if (n >= INT32_MIN && n <= INT32_MAX) return int32_t(n);
+            }
+        } catch (const std::exception&) {}
+        return {};
+    };
+    if (auto shared = lookup(client_.latest(id, Schema::kCharFields).s)) return shared;
+    if (!spawnCredits(id)) return {};
+    const auto& data = privateState_.get(id)->payload;
+    return lookup(std::string(data.begin() + 1, data.end()));
+}
+
+bool PlaceClient::requestField(const std::string& key, int32_t value) {
+    if (key.empty() || key.size() > 64 || !spawnCredits(own_)) return false;
+    ByteWriter request;
+    request.u64(privateState_.get(own_)->lease);
+    request.str(key);
+    request.i64(value);
+    client_.send(kChannelField, request.buf);
+    return true;
+}
+
 void PlaceClient::spawnBox() {
     if (!spawnCredits(own_)) return;
     if (auto* grant = privateState_.get(own_)) {
