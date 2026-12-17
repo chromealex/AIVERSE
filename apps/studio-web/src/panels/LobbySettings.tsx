@@ -1,7 +1,50 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {invoke} from '../bridge';
-import {StudioAlert,StudioBadge,StudioButton,StudioField,StudioInput,StudioSection,StudioSelect} from '../ui';
-import {hostingWrite,lobbyWrite,queueCapacity,readLobby,roomSizeValid,type LobbyPolicy} from './lobbyPolicy';
+import {StudioAlert,StudioBadge,StudioButton,StudioField,StudioInput,StudioSection,StudioSelect,StudioProgress} from '../ui';
+import {hostingWrite,lobbyWrite,queueCapacity,validFleet,type FleetNode,readLobby,roomSizeValid,type LobbyPolicy} from './lobbyPolicy';
+
+type Load = {id:string;queue:string;state:string;capacity:number;running:number;clients:number;latencyMs:number};
+function RemoteHosts({queue,rows,disabled,save}:{queue:LobbyPolicy['queues'][number];rows:Load[];disabled:boolean;save:(nodes:FleetNode[]|null)=>void}){
+  const prefix=useId();
+  const [id,setId]=useState('');
+  const [address,setAddress]=useState('');
+  const [control,setControl]=useState('');
+  const nodes=queue.fleet??[];
+  const candidate={id:id.trim(),address:address.trim(),control:control.trim(),drain:false};
+  const valid=validFleet([...nodes,candidate]);
+  return <div className="au-stack">
+    <strong>Remote servers · {queue.id}</strong>
+    {queue.fleet&&nodes.length===0&&<StudioAlert>No hosts registered. Matches wait in this queue.</StudioAlert>}
+    {nodes.map(node=>{
+      const load=rows.find(r=>r.id===node.id&&r.queue===queue.id);
+      return <div className="au-stack au-stack--tight" key={node.id}>
+        <div className="au-row">
+          <strong>{node.id}</strong>
+          <StudioBadge tone={load?.state==='ready'?'success':load?.state==='offline'?'danger':'neutral'}>{load?.state??'No recent status'}</StudioBadge>
+        </div>
+        <small style={{overflowWrap:'anywhere'}}>{node.address}</small>
+        {!!load?.capacity&&<>
+          <small>{load.running} / {load.capacity} matches</small>
+          <StudioProgress label={load.running+' / '+load.capacity+' matches'} value={load.running} max={load.capacity}/>
+          <small>{load.clients} clients · {load.latencyMs} ms control round trip</small>
+        </>}
+        <div className="au-row">
+          <StudioButton disabled={disabled} size="sm" onClick={()=>save(nodes.map(n=>n.id===node.id?{...n,drain:!n.drain}:n))}>{node.drain?'Resume placement':'Drain'}</StudioButton>
+          {node.drain&&<StudioButton disabled={disabled||!!load?.running} size="sm" onClick={()=>save(nodes.filter(n=>n.id!==node.id))}>Remove</StudioButton>}
+        </div>
+      </div>;
+    })}
+    {nodes.length<16&&<>
+      <StudioField label="Node ID" htmlFor={prefix+'id'}><StudioInput id={prefix+'id'} placeholder="eu-1" value={id} onChange={e=>setId(e.target.value)}/></StudioField>
+      <StudioField label="Game address" htmlFor={prefix+'game'}><StudioInput id={prefix+'game'} placeholder="play.example.com:27017" value={address} onChange={e=>setAddress(e.target.value)}/></StudioField>
+      <StudioField label="Private control address" htmlFor={prefix+'control'}><StudioInput id={prefix+'control'} placeholder="battle.internal:27018" value={control} onChange={e=>setControl(e.target.value)}/></StudioField>
+      {!!id&&!!address&&!!control&&!valid&&<small>Use unique IDs and host:port endpoints.</small>}
+      <StudioButton disabled={disabled||!valid} onClick={()=>save([...nodes,candidate])}>Register server</StudioButton>
+    </>}
+    {queue.fleet&&!nodes.length&&<StudioButton disabled={disabled} onClick={()=>save(null)}>Use game host</StudioButton>}
+    <small>Register running battle servers. Drain stops new assignments and keeps existing matches. Restart Online when changing hosting mode.</small>
+  </div>;
+}
 
 export function LobbySettings({project,onChanged}:{project:string;onChanged?:()=>void}){
   const id=useId();
@@ -12,12 +55,28 @@ export function LobbySettings({project,onChanged}:{project:string;onChanged?:()=
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [saved,setSaved]=useState(false);
-  async function run(write?:LobbyPolicy,queueId?:string){
+  const [loads,setLoads]=useState<Load[]>([]);
+  useEffect(()=>{
+    let live=true;
+    let timer:ReturnType<typeof setTimeout>;
+    async function read(){
+      try{
+        const {result}=await invoke('studio.op',{expectedProject:project,op:'online_fleet_status',params:{}});
+        const data=result as {fresh:boolean;nodes:Load[]};
+        if(live)setLoads(data.fresh&&Array.isArray(data.nodes)?data.nodes:[]);
+      }catch{if(live)setLoads([]);}
+      if(live)timer=setTimeout(read,2500);
+    }
+    setLoads([]);
+    if(policy?.queues.some(q=>q.fleet?.length))void read();
+    return ()=>{live=false;clearTimeout(timer);};
+  },[project,policy]);
+  async function run(write?:LobbyPolicy,queueId?:string,fleet?:FleetNode[]|null){
     const sequence=++request.current;
     setBusy(true);setError('');setSaved(false);
     try{
       const {result}=await invoke('studio.op',{expectedProject:project,
-        op:write?'online_rooms_set':'online_rooms_get',params:write?(queueId?hostingWrite(write,queueId):lobbyWrite(write,size,open)):{}});
+        op:write?'online_rooms_set':'online_rooms_get',params:write&&fleet!==undefined?{queueId,expectedRevision:write.revision,...(fleet===null?{managed:false}:{fleet})}:write?(queueId?hostingWrite(write,queueId):lobbyWrite(write,size,open)):{}});
       if(sequence!==request.current)return;
       const next=readLobby(result);
       setPolicy(next);setSize(next.maxSize||4);setOpen(next.publicRooms);
@@ -75,16 +134,18 @@ export function LobbySettings({project,onChanged}:{project:string;onChanged?:()=
           {policy.queues.map(q=><div key={q.id} className="au-row">
             <span style={{overflowWrap:'anywhere'}}>{q.id}</span>
             {q.managed&&<StudioBadge>{q.mode==='lockstep'?'Checkpoint recovery':'New match on loss'}</StudioBadge>}
-            <StudioBadge>{q.external?'External':q.managed?'Managed':'Game hosted'}</StudioBadge>
-            {!q.external&&<StudioButton size="sm" disabled={busy||edited} onClick={()=>void run(policy,q.id)}>
+            <StudioBadge>{q.fleet?'Remote':q.external?'External':q.managed?'Managed':'Game hosted'}</StudioBadge>
+            {!q.external&&!q.fleet&&<StudioButton size="sm" disabled={busy||edited} onClick={()=>void run(policy,q.id)}>
               {q.managed?'Use game host':'Enable pool'}
             </StudioButton>}
           </div>)}
+          {policy.queues.filter(q=>q.mode==='lockstep'&&!q.managed&&!q.external).map(q=>
+            <RemoteHosts key={q.id+':'+policy.revision} queue={q} rows={loads} disabled={busy||!!edited} save={nodes=>void run(policy,q.id,nodes)}/>)}
           {policy.queues.some(q=>q.managed&&q.mode==='lockstep')&&
             <small>Players resume from a recent agreed tick. Without a usable checkpoint they requeue.</small>}
           {edited&&<small>Save lobby edits or reload before changing hosting.</small>}
         </div>}
-        {saved&&<StudioAlert tone="success">Saved. Restart the online server to apply.</StudioAlert>}
+        {saved&&<StudioAlert tone="success">Saved. Fleet node edits reload automatically. Restart Online for other changes.</StudioAlert>}
       </>}
     </div>
   </StudioSection>;

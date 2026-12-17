@@ -119,6 +119,88 @@ class FakeControl(threading.Thread):
                 conn.sendall((mac + ' ' + answer + '\n').encode())
 
 
+def fleet_checks(tmp, cfg, a):
+    nodes, processes = [], []
+    path = tmp / 'fleet-config.json'
+    fleet = None
+    try:
+        for i in range(2):
+            udp, tcp = free_port(socket.SOCK_DGRAM), free_port()
+            node = dict(id='host%d' % i, address='127.0.0.1:%d' % udp, control='127.0.0.1:%d' % tcp)
+            nodes.append(node)
+            proc = subprocess.Popen([a.server, '--udp-port', '0', '--ws-port', '0', '--hosted-only', '--loopback',
+                                     '--quiet', '--battle-port', str(udp), '--server-key-file', str(tmp / 'server.key'),
+                                     '--control-port', str(tcp), '--control-key-file', str(tmp / 'control.key'),
+                                     '--max-matches', str(2+2*i), '--public-address', node['address']],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            processes.append(proc)
+            wait_port(tcp, proc, 'registered server')
+        queue = dict(cfg['queues'][0], managed=False, servers=[], fleet=nodes)
+        config = dict(cfg, queues=[queue])
+        path.write_text(json.dumps(config))
+        parsed = online.parse_config(config)
+        assert 'control' not in json.dumps(online.public_config(parsed))
+        db = online.database(tmp / 'fleet.sqlite')
+        svc = online.Online(db, parsed, None, a.battle, tmp / 'server.key',
+                            online.read_key(tmp / 'control.key'), fleet_path=path)
+        fleet = svc.fleet
+
+        def wait_ready(count):
+            until = time.monotonic()+8
+            while time.monotonic() < until:
+                fleet.poll()
+                if len(fleet.candidates('duel')) == count:
+                    return
+                time.sleep(.05)
+            raise AssertionError('unexpected fleet capacity')
+
+        def match(i):
+            for j in (2*i, 2*i+1):
+                guest = svc.guest({'device': 'f%031d' % j}, None)[1]
+                result = svc.queue_join({'queue':'duel','compatibilityKey':'1.0|protocol:3|map:duel'},guest['token'])[1]
+            return result
+
+        wait_ready(2)
+        assert match(0)['server'] == nodes[0]['address']
+        assert match(1)['server'] == nodes[1]['address']
+        assert match(2)['server'] == nodes[1]['address']  # 1/4 beats 1/2
+        svc.collect_reports()
+        assert len(fleet.reports) == 2
+        for task in fleet.reports.values():
+            assert task.result(timeout=3)['ok']
+        svc.collect_reports()
+        assert not fleet.reports
+        print('PASS fleet asynchronous signed report collection')
+        nodes[0]['drain'] = True
+        path.write_text(json.dumps(config))
+        wait_ready(1)
+        assert match(3)['server'] == nodes[1]['address']
+        assert svc.running_on(nodes[0]['control']) == 1
+        processes[1].kill()
+        processes[1].wait(timeout=5)
+        wait_ready(0)
+        assert match(4)['state'] == 'waiting'
+        nodes[0]['drain'] = False
+        path.write_text(json.dumps(config))
+        wait_ready(1)
+        svc.matchmake()
+        assert svc.running_on(nodes[0]['control']) == 2 and not fleet.candidates('duel')
+        path.write_text('{')
+        fleet.refresh_at = 0
+        fleet.poll()
+        assert not fleet.valid and not fleet.candidates('duel')
+        status = json.loads((tmp/'fleet-status.json').read_text())
+        assert len(status['nodes']) == 2 and 'control' not in json.dumps(status)
+        print('PASS fleet signed status, fractional placement, drain, outage, resume, capacity and invalid reload')
+    finally:
+        if fleet:
+            fleet.close()
+        for proc in processes:
+            if proc.poll() is None:
+                proc.kill()
+            proc.wait(timeout=5)
+
+
 def worker_checks(tmp, cfg, a):
     ports = [(free_port(socket.SOCK_DGRAM), free_port()) for _ in range(2)]
     while len({p for pair in ports for p in pair}) != 4:
@@ -506,6 +588,7 @@ def main():
         fake.reports = [{'matchId': reqs[1]['match'], 'result': 1, 'consensus': True, 'desync': True, 'aborted': False}]
         svc.collect_reports()
         check(db2.execute('SELECT state FROM matches WHERE id=?', (reqs[1]['match'],)).fetchone()[0] == 'void', 'desync voids')
+        fleet_checks(tmp, cfg, a)
         worker_checks(tmp, cfg, a)
         room_checks(tmp, cfg)
         party_checks(tmp, cfg, a.voice)

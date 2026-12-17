@@ -17,6 +17,16 @@ References: `docs/online-backend.md` (guide and HTTP protocol), `engine/net/onli
 8. Parties: `online_server_config_set {parties: {maxSize}, voice: {relays: ["host:port"]}}`; run `aiverse_voicerelay serve --key-file relay.key` and the online server with `--voice-tool aiverse_voicerelay --voice-key-file relay.key`. Lua: `online.createParty()` (show `online.party().code`), `online.joinParty(code)`, the leader's `online.queue(q)` queues everyone onto one team (all members need the same build: `party_not_ready`; party must fit a team: `party_too_large`); `party` events carry members. With game.json `voice` the client joins the party voice room by itself outside matches (`online.partyVoice=false` turns that off). Web clients have no party voice (no UDP).
 9. Verify with CTest `online_backend` (real battle server allocation, tickets, Elo, leaderboard, Lua) and `online_mcp`; report what ran against the reference server versus a production deployment.
 
+For remote lockstep battle servers use Studio Online > Lobby settings > Remote servers.
+Read online_rooms_get, then online_rooms_set with queueId, expectedRevision and fleet
+(a list of {id,address,control,drain} entries). Only use trusted operator endpoints.
+Use online_fleet_status for match load, capacity, clients and control latency. A stale
+snapshot is not proof of a stopped node. Drain before removing, wait for zero matches.
+Use fleet=[] to pause placement and managed=false on an empty fleet to return to game hosting.
+Restart Online on hosting mode changes. Live edits to existing fleets require the matchmaker
+to read the updated online.json and Studio to see its sibling fleet-status.json.
+This does not provision remote processes or move existing matches. See docs/online-backend.md.
+
 For local dedicated workers enable the pool per queue in Studio Online or use online_rooms_set with
 queueId, managed and expectedRevision. Remove external endpoints first. Supply --worker-binary,
 battle tool and both key files at serve time. Managed lockstep uses signed input checkpoints and
