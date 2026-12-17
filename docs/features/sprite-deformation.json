@@ -14,11 +14,16 @@
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/game-format.md",
+    "docs/scripting.md",
     "engine/render/SpriteDeformation.h",
+    "engine/view/game/EntityFx.h",
     "engine/view/game/Game2DView.h",
     "engine/view/game/GameSprites.cpp",
+    "engine/view/game/GameView.cpp",
+    "engine/view/game/GameViewScript.cpp",
     "skills/world/aiverse-tiles-2d/SKILL.md",
     "tests/editor/ui_sprites_mcp.py",
+    "tests/tests_script_commands.cpp",
     "tools/mcp/audit_registry.py"
   ],
   "traits": {
@@ -29,13 +34,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Independent validated sprite grid axes, 12 by 8 fallback, native preview and Studio controls.",
-      "evidence": [
-        "engine/render/SpriteDeformation.h",
-        "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-4722c81735.json"
-      ]
+      "status": "not_run",
+      "note": "Runtime entity overrides and independent reset for sprite grids and deformation points.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

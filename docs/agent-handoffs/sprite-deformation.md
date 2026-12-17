@@ -49,3 +49,5 @@ Before main, measure dense sprite scenes and check live GPU output on target pla
 trimmed frames, then complete the merged-tree Mac quick gate and demo publication.
 
 Verification rerun on 4722c817350fb2211bb3567100c6f337cbb6298e with the same implementation. Replaced an earlier report that read the elapsed time from a previous log. Both native and MCP checks passed. Next integrate into 5.1.0.
+
+Runtime extension planned for 5.1.0. Use the existing presentation store, immutable meshes and per-frame packets. No ECS writes.
