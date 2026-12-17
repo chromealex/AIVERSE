@@ -20,8 +20,12 @@ Preserve all unrelated scene data. Group rows by target and remove target/owner 
 with `EcsFields::read`. Each row has key, min, initial, max, read and write.
 Use type int, float, bool, string, vec2, vec3 or quat. For named targets
 select an optional Transform, LocalTransform or Rotation member binding.
-Only bind existing components in the host World. Use applyToMirror on a
-separate client world and verify owner transfer and component removal.
+Only bind existing components in the host World. For automatic updates,
+call PlaceClient::trackMirror(id, trustedLocalPolicy) once fields arrive.
+Read mirrors().entity(id) and mirrors().world() after polling. Reacquire
+the handle after ownership changes and register again after visibility
+loss or reconnect. Use applyToMirror for one-off updates to a separate
+client world. Verify owner transfer, reused IDs and component removal.
 Keep writes server-only unless any in-range choice by the owner is safe.
 See `docs/multiplayer-wave-one.md` and `tests/editor/replica_fields_mcp.py`.
 Verify another observer cannot read personal values, reconnect, then check
