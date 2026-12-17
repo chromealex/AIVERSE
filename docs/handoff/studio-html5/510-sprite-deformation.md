@@ -214,3 +214,29 @@ rendered markup for default/custom values, hidden controls and invalid limits.
 See docs/evidence/sprite-deformation-18cdbbc424.json.
 Next before main: interactive Play captures, large-mesh timing, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## CCD policy at the impact limit in 5.1.0
+
+Implementation 9836dc8d7214dd6706cc3947814be9e14219186d.
+See engine/physics/MeshImpactLimit.h, engine/physics/SceneMeshSweep.inl,
+engine/game/DeformationMotion.h, engine/game/GameCore.cpp,
+engine/view/game/DeformationMesh.cpp, apps/studio-web/src/panels/DeformationBody.tsx,
+tests/physics/scene_tests.cpp, tests/physics/deformation_mesh.cpp and docs/object-deformation.md.
+Set At impact limit on dynamic CCD bodies. Hold retains post-impact velocity,
+stop clears both velocities and continue projects the remaining time without
+more mesh sweeps. Inspect MeshImpact exhaustedA/B for the policy applied.
+Use box3dMeshImpactPolicy on types, setMeshImpactPolicy and clearMeshImpactPolicy
+on DeformationMotion for one entity.
+
+Mac physics tests compared the same last impulse with three policies, independent
+participant events, linear and angular response, next tick and invalid inputs.
+ECS model and sprite tests checked publication, live overrides, reset and save/load.
+Checked the v1 and v2 readers with legacy payloads and v3 round trips.
+Nine CTest cases and MCP rules round trip passed. Mac client, embedded Play
+and Studio built. Verified packaged UI, typecheck, 530 web tests and rendered
+markup for all three choices, visibility, default and continue warning.
+Initial bundle check searched for a wrong label. Verified At impact limit,
+box3dMeshImpactPolicy, entry script and index against the configured build.
+See docs/evidence/sprite-deformation-9836dc8d72.json.
+Next before main: interactive Play captures, large-mesh timing, additional
+platforms, publication and merged-tree Mac quick gate.
