@@ -26,3 +26,5 @@ cdcc5981ceb86329232656d871828bb4521a45a3 — apps/place, tests/place, CMakeLists
 42c659d79bf5877fd0f3ff88b40d530de6d668e7 — apps/place/PlaceView.cpp and tests/place/studio_group.py. Fixed empty resource root after the graphical smoke failed. Headless group passed. Next run the graphical probe against the packaged player.
 
 65916c674d036fccf5b8c8bba2c226d1169160b1 — apps/place/PlaceServer.h and PlaceServer.cpp. Secure suite 1260 checks passed, three replacements then contested. Headless groups and Replica passed. Baseline Place prediction passed but integration missed the mean and correction frequency thresholds. Next compare the predictors on identical inputs.
+
+116ff6749a871b13ec5284405d73a027efa03d01 — apps/place/PlaceServer.cpp, PlaceServer.h, docs/multiplayer-wave-one.md and Place server skill. Original Place prediction case passed unchanged, mean correction 0.0320 m, 16.18% above 1 cm compared to 18.96% for stand-ins. Graphical two-player probe passed on 42c659d79b. Next verify shipping assets, native tests and full focused suite on the combined tree.
