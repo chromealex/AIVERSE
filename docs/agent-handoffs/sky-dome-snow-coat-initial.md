@@ -1,6 +1,6 @@
 # Handoff: sky-dome-snow-coat (initial)
 
-Branch `claude/project-thread-qpkj4e` (PR #628). Code is in the commit that adds this file.
+Branch `claude/project-thread-qpkj4e` (PR #628). Code commit `7bb7539160f104c3b6a3c96e9ff0c8eb42246d48`.
 
 ## What it is
 
