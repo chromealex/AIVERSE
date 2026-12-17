@@ -22,3 +22,5 @@ Real group testing pending the native rebuild. Next verify reconnect, visibility
 renewal and the packaged coordinator with concurrent groups.
 
 cdcc5981ceb86329232656d871828bb4521a45a3 — apps/place, tests/place, CMakeLists.txt. Replica 38/38 passed. Fast Debug Place prediction and secure takeover assertions failed. Graphical probe failed resolving the engine directory. Next fix packaged asset discovery and isolate network regressions.
+
+42c659d79bf5877fd0f3ff88b40d530de6d668e7 — apps/place/PlaceView.cpp and tests/place/studio_group.py. Fixed empty resource root after the graphical smoke failed. Headless group passed. Next run the graphical probe against the packaged player.
