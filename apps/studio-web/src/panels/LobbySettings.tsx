@@ -1,7 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {invoke} from '../bridge';
 import {StudioAlert,StudioBadge,StudioButton,StudioField,StudioInput,StudioSection,StudioSelect} from '../ui';
-import {lobbyWrite,queueCapacity,readLobby,roomSizeValid,type LobbyPolicy} from './lobbyPolicy';
+import {hostingWrite,lobbyWrite,queueCapacity,readLobby,roomSizeValid,type LobbyPolicy} from './lobbyPolicy';
 
 export function LobbySettings({project,onChanged}:{project:string;onChanged?:()=>void}){
   const id=useId();
@@ -12,12 +12,12 @@ export function LobbySettings({project,onChanged}:{project:string;onChanged?:()=
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [saved,setSaved]=useState(false);
-  async function run(write?:LobbyPolicy){
+  async function run(write?:LobbyPolicy,queueId?:string){
     const sequence=++request.current;
     setBusy(true);setError('');setSaved(false);
     try{
       const {result}=await invoke('studio.op',{expectedProject:project,
-        op:write?'online_rooms_set':'online_rooms_get',params:write?lobbyWrite(write,size,open):{}});
+        op:write?'online_rooms_set':'online_rooms_get',params:write?(queueId?hostingWrite(write,queueId):lobbyWrite(write,size,open)):{}});
       if(sequence!==request.current)return;
       const next=readLobby(result);
       setPolicy(next);setSize(next.maxSize||4);setOpen(next.publicRooms);
@@ -33,6 +33,7 @@ export function LobbySettings({project,onChanged}:{project:string;onChanged?:()=
     void run();
     return ()=>{++request.current;};
   },[project]);
+  const edited=policy&&(size!==(policy.maxSize||4)||open!==policy.publicRooms);
   const dirty=policy&&(size!==policy.maxSize||open!==policy.publicRooms);
   return <StudioSection title="Lobby settings" actions={
     <StudioButton size="sm" disabled={busy} onClick={()=>void run()}>Reload</StudioButton>}>
@@ -68,6 +69,18 @@ export function LobbySettings({project,onChanged}:{project:string;onChanged?:()=
             })}
           </div>}
         <StudioButton variant="primary" disabled={busy||!dirty||!roomSizeValid(size)} onClick={()=>void run(policy)}>Save lobby settings</StudioButton>
+        {policy.queues.length>0&&<div className="au-stack au-stack--tight">
+          <strong>Dedicated servers</strong>
+          <small>Managed queues start local workers on demand. Configure --worker-binary on the online server.</small>
+          {policy.queues.map(q=><div key={q.id} className="au-row">
+            <span style={{overflowWrap:'anywhere'}}>{q.id}</span>
+            <StudioBadge>{q.external?'External':q.managed?'Managed':'Game hosted'}</StudioBadge>
+            {!q.external&&<StudioButton size="sm" disabled={busy||edited} onClick={()=>void run(policy,q.id)}>
+              {q.managed?'Use game host':'Enable pool'}
+            </StudioButton>}
+          </div>)}
+          {edited&&<small>Save lobby edits or reload before changing hosting.</small>}
+        </div>}
         {saved&&<StudioAlert tone="success">Saved. Restart the online server to apply.</StudioAlert>}
       </>}
     </div>

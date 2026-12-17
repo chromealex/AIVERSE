@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readLobby,lobbyWrite,queueCapacity} from '../src/panels/lobbyPolicy.ts';
+import {hostingWrite,readLobby,lobbyWrite,queueCapacity} from '../src/panels/lobbyPolicy.ts';
 
 const config={maxSize:0,publicRooms:false,revision:'9007199254740993',queues:[]};
 test('enable rooms without rewriting queues or losing revision precision',()=>{
@@ -13,6 +13,13 @@ test('invalid server state cannot be resubmitted',()=>{
   for(const delta of [{revision:1},{revision:''},{publicRooms:true},{queues:[null]},{maxSize:67}]){
     assert.throws(()=>readLobby({...config,...delta}));
   }
+});
+test('hosting changes only one queue at the read revision',()=>{
+  const q={id:'duel',teams:2,teamSize:1,mode:'lockstep'};
+  const p=readLobby({...config,queues:[q,{...q,id:'fixed',external:true}]});
+  assert.deepEqual(hostingWrite(p,'duel'),{queueId:'duel',managed:true,expectedRevision:config.revision});
+  assert.throws(()=>hostingWrite(p,'fixed'));
+  assert.throws(()=>readLobby({...config,queues:[{...q,managed:true,external:true}]}));
 });
 test('queue capacity is limited by the team and the room',()=>{
   const q={id:'coop',teams:2,teamSize:4,mode:'authoritative'};
