@@ -1,7 +1,17 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {hostingWrite,readLobby,lobbyWrite,queueCapacity} from '../src/panels/lobbyPolicy.ts';
+import {hostingWrite,validFleet,readLobby,lobbyWrite,queueCapacity} from '../src/panels/lobbyPolicy.ts';
 
+test('fleet hosting rejects duplicate nodes, malformed endpoints and conflicting policies',()=>{
+  const n={id:'a',address:'play.example.com:28000',control:'10.0.0.1:28001',drain:false};
+  assert.ok(validFleet([n]));
+  assert.ok(!validFleet([n,n]));
+  for(const control of ['host:0','a:65536','host','file:///game'])assert.ok(!validFleet([{...n,control}]));
+  const q={id:'duel',teams:2,teamSize:1,mode:'lockstep',fleet:[n]};
+  assert.throws(()=>hostingWrite(readLobby({...config,queues:[q]}),'duel'));
+  for(const edit of [{managed:true},{external:true},{mode:'authoritative'}])
+    assert.throws(()=>readLobby({...config,queues:[{...q,...edit}]}));
+});
 const config={maxSize:0,publicRooms:false,revision:'9007199254740993',queues:[]};
 test('enable rooms without rewriting queues or losing revision precision',()=>{
   const policy=readLobby(config);
