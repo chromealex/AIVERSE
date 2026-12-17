@@ -175,6 +175,45 @@ existing local component with `policy.applyToMirror(world, entity, key, value)`.
 Use a trusted local policy, and a separate mirror world. Do not copy
 client data to the authoritative simulation through this helper.
 
+## Automatic client components
+
+Use a trusted local subset of the Inspector rows for one named target. Strip
+`target` and `owner` before calling `EcsFields::read`. Do not distribute a
+server scene containing private defaults. The client never accepts component
+bindings from a packet. For example, after the public position has arrived:
+
+```cpp
+auto policy = replica::EcsFields::read(aiverse::Json::parse(R"({"replication":[
+  {"key":"Pose.pos","type":"vec3","binding":"Transform.pos","read":"public",
+   "write":"server","min":-100,"max":100,"initial":[0,0,0]}
+]})"));
+auto id = client.entityByName("crate");
+if (client.fieldValue(id,"Pose.pos")) client.trackMirror(id,policy);
+```
+
+Register once per live object. `trackMirror` returns the new Entity or
+`kNullEntity` for a duplicate, absent object, unsupported policy or missing
+required data. Each subsequent `poll` or `update` refreshes the selected
+native members in an isolated World. After polling, reacquire the handle
+and read the component before the next network update:
+
+```cpp
+const auto& mirrors = client.mirrors();
+auto local = mirrors.entity(id);
+if (const auto* t = mirrors.world().tryGetConst<Transform>(local)) {
+    // Read t->pos and t->prevPos for presentation.
+}
+```
+
+Private fields require the current grant. A lease change replaces the local
+entity if its policy uses owner bindings. A hidden object, invalid projection,
+disconnect or explicit `client.untrackMirror(id)` retires the subscription.
+Track again after re-entry. `Client::incarnation` is local to one client
+and distinguishes successive objects behind a recycled ID. It conveys no
+authority. No extra physics body or render proxy is spawned. Continue to
+use `fieldValue` for unbound fields and `requestValue` for server approval.
+GPU-TWIN: exempt — session lifetime tracking, validation and network I/O.
+
 ## Verification
 
 Run the Place, Replica, execution and Studio session tests. For the packaged

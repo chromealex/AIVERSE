@@ -15,6 +15,7 @@ namespace aiverse::net::replica {
 
 // GPU-TWIN: exempt — bounded validation, native member access and reliable I/O.
 class EcsFields {
+    friend class EcsMirrors;
 public:
     enum class Origin { Server, VerifiedOwner };
 private:

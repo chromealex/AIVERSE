@@ -50,7 +50,9 @@ Value slerp(const Value& a, const Value& b, float t) {
 
 struct Client::Impl {
     struct Sample { double t; std::vector<Value> v; };   // v: snapshot fields in layout order
+    uint64_t nextIncarnation = 0;
     struct Obj {
+        uint64_t incarnation = 0;
         ClassId cls = 0;
         uint8_t owner = 0, gen = 0;
         std::vector<Value> v;                            // every field (reliable ones from the store)
@@ -295,6 +297,7 @@ struct Client::Impl {
             }
             if (it == objs.end()) {
                 Obj o;
+                o.incarnation = ++nextIncarnation;
                 o.cls = e.cls;
                 o.gen = e.gen;
                 o.v.assign(L.fields.size(), Value{});
@@ -427,6 +430,10 @@ std::vector<ObjectId> Client::objects() const {
     return out;
 }
 
+uint64_t Client::incarnation(ObjectId id) const {
+    auto it = impl_->objs.find(id);
+    return it == impl_->objs.end() ? 0 : it->second.incarnation;
+}
 bool Client::exists(ObjectId id) const { return impl_->objs.count(id) != 0; }
 ClassId Client::classOf(ObjectId id) const { auto it = impl_->objs.find(id); return it == impl_->objs.end() ? 0 : it->second.cls; }
 uint8_t Client::ownerOf(ObjectId id) const { auto it = impl_->objs.find(id); return it == impl_->objs.end() ? 0 : it->second.owner; }

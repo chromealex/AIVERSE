@@ -334,11 +334,89 @@ TEST(typed_entity_replication_tracks_native_components) {
     CHECK(mirror.get<Transform>(local).pos.x==9_fx);
     CHECK(!policy.applyToMirror(mirror,local,"Pose.pos",Json::parse("[0,1,50]")));
     CHECK(!policy.applyToMirror(mirror,local,"Owner.player",Json::number(int64_t(2))));
+    CHECK(a.trackMirror(a.own(),policy)==kNullEntity);
+    CHECK(a.trackMirror(existing,{})==kNullEntity);
+    auto tracked = a.trackMirror(existing,policy);
+    const auto& view = a.mirrors().world();
+    CHECK(view.alive(tracked) && view.has<Transform>(tracked));
+    CHECK(view.tryGetConst<Transform>(tracked)->prevPos.x==9_fx);
+    CHECK(a.trackMirror(existing,policy)==kNullEntity && a.mirrors().entity(existing)==tracked);
     CHECK(host.set(existing,"Pose.pos",Json::parse("[3,4,5]")));
+    w.run(.5);
+    CHECK(view.tryGetConst<Transform>(tracked) && view.tryGetConst<Transform>(tracked)->pos.x==3_fx);
+    CHECK(view.tryGetConst<Transform>(tracked)->prevPos.x==9_fx);
+    a.untrackMirror(existing);
+    CHECK(!view.alive(tracked) && world.alive(replacement));
+    tracked = a.trackMirror(existing,policy);
+    CHECK(view.alive(tracked));
     CHECK(world.get<Transform>(replacement).pos.x==3_fx);
     world.remove<Transform>(replacement);
     w.run(.5);
     CHECK(!host.find("existing") && world.alive(replacement) && !a.entityByName("existing"));
+    CHECK(!view.alive(tracked) && a.mirrors().entity(existing)==kNullEntity);
+}
+
+TEST(ecs_mirrors_revoke_private_components_and_reject_invalid_updates) {
+    Loop w(smallScene());
+    auto& a = w.add({20,5,1},"alice");
+    auto& b = w.add({20,5,1},"bob");
+    w.run(1);
+    auto& host = w.server.entities();
+    auto& world = w.server.world();
+    auto e = world.create();
+    world.add<Transform>(e).pos.x=2_fx;
+    world.add<LocalTransform>(e).position.z=4_fx;
+    auto policy = replica::EcsFields::read(Json::parse(R"({"replication":[
+        {"key":"Pose.pos","binding":"Transform.pos","type":"vec3","read":"public","write":"server","min":-20,"max":20,"initial":[0,0,0]},
+        {"key":"Pose.secret","binding":"LocalTransform.position","type":"vec3","read":"owner","write":"server","min":-20,"max":20,"initial":[0,0,0]},
+        {"key":"Pose.hidden","binding":"Rotation","type":"quat","read":"server","write":"server","min":-1,"max":1,"initial":[0,0,0,1]}
+    ]})"));
+    world.add<Rotation>(e);
+    auto id = host.bind(e,"item",policy);
+    CHECK(id && host.setOwner(id,a.replica().slot()));
+    w.run(.5);
+    auto first = a.trackMirror(id,policy);
+    auto second = b.trackMirror(id,policy);
+    const auto& aw = a.mirrors().world();
+    const auto& bw = b.mirrors().world();
+    CHECK(aw.has<LocalTransform>(first) && aw.tryGetConst<LocalTransform>(first)->position.z==4_fx);
+    CHECK(!aw.has<Rotation>(first) && !bw.has<LocalTransform>(second) && bw.has<Transform>(second));
+    CHECK(host.setOwner(id,b.replica().slot()));
+    w.run(.5);
+    auto next = a.mirrors().entity(id);
+    CHECK(!aw.alive(first) && aw.has<Transform>(next) && !aw.has<LocalTransform>(next));
+    CHECK(!bw.alive(second) && bw.has<LocalTransform>(b.mirrors().entity(id)));
+    b.forgetPrivateState();
+    CHECK(b.mirrors().entity(id)==kNullEntity);
+    CHECK(host.unbind(id));
+    auto other = host.bind(e,"item",policy);
+    w.run(.5);
+    CHECK(other && !aw.alive(next) && a.mirrors().entity(other)==kNullEntity);
+    replica::EcsMirrors mirrors;
+    std::string payload=R"({"Pose.pos":[1,2,3]})";
+    auto handle = mirrors.track(other,1,policy,payload,nullptr);
+    CHECK(mirrors.world().alive(handle));
+    payload=R"({"Pose.pos":[1,2,999]})";
+    mirrors.sync([&](auto,auto){return &payload;},[](auto){return nullptr;});
+    CHECK(!mirrors.world().alive(handle) && mirrors.entity(other)==kNullEntity);
+    CHECK(mirrors.track(other,1,policy,"{",nullptr)==kNullEntity);
+
+    auto active = a.trackMirror(other,policy);
+    auto lifetime = a.replica().incarnation(other);
+    CHECK(aw.alive(active) && lifetime);
+    for (int i=0; i<180; ++i) {
+        world.get<Transform>(e).pos.x = realFromDouble(i%17);
+        w.frame();
+    }
+    w.run(.5);
+    CHECK(aw.has<Transform>(active) && aw.tryGetConst<Transform>(active)->pos.x==world.get<Transform>(e).pos.x);
+    w.server.replica().setVisibleTo(other,a.replica().slot(),false);
+    w.run(.5);
+    CHECK(!a.replica().incarnation(other) && !aw.alive(active));
+    w.server.replica().resetVisibility(other,a.replica().slot());
+    w.run(.5);
+    CHECK(a.replica().incarnation(other) && a.replica().incarnation(other)!=lifetime);
+    CHECK(a.mirrors().entity(other)==kNullEntity);
 }
 
 TEST(ecs_field_policy_validates_and_filters_player_data) {

@@ -226,6 +226,9 @@ public:
     bool exists(ObjectId id) const;
     ClassId classOf(ObjectId id) const;
     uint8_t ownerOf(ObjectId id) const;
+    // Local lifetime token. Changes on every observed create, even if an ID
+    // retires and returns during one poll. Never compare across clients.
+    uint64_t incarnation(ObjectId id) const;
     // Value at render time (interpolated for `interpolate` fields, else the newest at or before it).
     Value sample(ObjectId id, int field) const;
     // Newest authoritative value (for the owner's reconciliation).
