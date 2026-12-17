@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-eight",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Репликация состояния мира",
+          "titleEn": "World state replication",
+          "text": "Передавать состояние разрушения опор, деформацию объектов и признаки растений клиентам Place.",
+          "textEn": "Replicate fracture state, object deformation and plant traits to Place clients."
+        },
+        {
           "id": "multiplayer-wave-seven",
           "status": "in-progress",
           "target": "5.1.0",
