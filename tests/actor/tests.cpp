@@ -13,6 +13,7 @@
 #include <thread>
 #include "engine/net/LatestChannel.h"
 #include "engine/world/ChunkScene.h"
+#include "engine/world/NativeRestartState.h"
 #include "engine/net/Udp.h"
 #include "engine/render/CameraBehavior.h"
 #include <stdexcept>
@@ -577,7 +578,36 @@ void network(Json rules,Json map) {
 }
 // Real authority server lifecycle: disk creation, WAL replay, checkpoint
 // rotation, content mismatch refusal and fail-closed publication.
+static void restartControllers(){
+    using Restart=world::NativeRestartState;
+    Restart::Data d,decoded;
+    d.contentIdentity="fixture";d.rngIncrement=1;d.tickRate=60;
+    d.players.resize(2);
+    d.players[0].slot=1;d.players[0].controller=SeatController::Computer;
+    d.players[1].slot=2;d.players[1].controller=SeatController::Empty;
+    std::string bytes;
+    CHECK(Restart::encode(d,bytes)&&Restart::decode(bytes,decoded));
+    CHECK(decoded.players.at(0).controller==SeatController::Computer);
+    CHECK(decoded.players.at(1).controller==SeatController::Empty);
+    for(uint32_t version:{1u,2u}){
+        std::string fixture;
+        Archive a(&fixture);
+        a(version,d.contentIdentity,d.seed,d.rngState,d.rngIncrement,d.tick,d.tickRate);
+        a.count(d.players.size());
+        for(auto& p:d.players){
+            uint8_t alive=1,invalid=255;
+            a(p.slot,p.team,alive,p.name);
+            if(version==2)a(invalid);
+        }
+        a.count(0);a.count(0);
+        CHECK(a.ok());
+        CHECK(Restart::decode(fixture,decoded)==(version==1));
+        CHECK(decoded.players.at(0).controller==SeatController::Human);
+        CHECK(decoded.players.at(1).controller==SeatController::Computer);
+    }
+}
 static void durableAuthorityRestart(bool async=false){
+    restartControllers();
 #if defined(__unix__) || defined(__APPLE__) || defined(_WIN32)
     namespace fs=std::filesystem;
     struct Temp {
