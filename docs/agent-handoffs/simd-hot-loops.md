@@ -225,3 +225,18 @@ The stage 3 update at e281cf2f4e3e3b281e896bc5e2e91577bd3e31bd is retained. 94e7
   gpuQueryVisible) or are double-precision legacy formulas (spatium_migrations_render_legacy.h): not affected.
   Any other float-equality test written as an inline formula can still differ on arm64 clang; a project-wide
   `-ffp-contract=off` would close the class (not done: it changes float results on arm64 builds; owner decision).
+
+### Integration with main 5e9f500248, 2026-12-17
+
+90778319507648caf686ab0b8ef9a6c864716edb keeps both stage reports in
+docs/agent-handoffs/simd-hot-loops.md and all upstream changes from
+5e9f5002483bb34cf76d58152603e02855eda5d4.
+0303cf137ec0a52a7d95fe2ee075dcedd3c4c399 updates docs/features/simd-hot-loops.json
+with docs/evidence/simd-sphere-arm64-50.json and the matching log.
+MinGW accepted Windows-first navigation and Session.cpp. Native and WASM
+syntax checks passed. Navigation parity passed 1800 NEON, 1800 WASM
+SIMD128 and 1200 scalar WASM runs. SPATIUM migration passed 2025 integer
+and 51005 plane cases. The arm64 matrix alignment test passed. The full
+Mac quick on 050e5ae9a1 was for a previous revision. It had 1004 passes,
+seven skips and three failures (aiverse_tests world tree, compute catalog
+and numeric debt). Repeat CI and the Mac gate on the final combined tree.
