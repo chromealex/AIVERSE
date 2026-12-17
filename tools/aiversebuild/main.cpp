@@ -1052,7 +1052,9 @@ static std::string engineModuleSelection(const Options& o);
 // Simulation numeric mode of the whole build (docs/numeric-mode.md) plus the module selection. Always explicit, so a
 // reused CMake cache follows the project: --numeric-mode, else game.json simulation.numericMode, else float.
 std::string engineModuleVars(const Options& o) {
-    return " -DAIVERSE_NUMERIC_MODE=" + (o.numericMode.empty() ? std::string("float") : o.numericMode) + engineModuleSelection(o);
+    const bool meshPhysics=!sceneClient(o)&&projectTextContains(o,{"\"box3dMesh\""});
+    return " -DAIVERSE_NUMERIC_MODE=" + (o.numericMode.empty() ? std::string("float") : o.numericMode) +
+           engineModuleSelection(o) + (meshPhysics?" -DAIVERSE_ENABLE_PHYSICS=ON":" -DAIVERSE_ENABLE_PHYSICS=OFF");
 }
 
 static std::string engineModuleSelection(const Options& o) {

@@ -1,3 +1,4 @@
+#include "ModelPlacement.h"
 #include "engine/view/MaterialLibraryFiles.h"
 // "view" blocks of types: model loading (with shape fallback), placement fix-up, material
 // overrides, clip mapping and procedural animation presets. Problems become warnings with the
@@ -1663,20 +1664,8 @@ void GameView::configureChoice(gfx::Device& dev, const UnitType& t, const Json& 
     catch (const std::exception& e) { warn(t, e.what()); }
     // ---- placement: centre on the ground, rotate the model's forward axis to +X, fit, offset
     const std::string fwd = v.getStr("forward", isShape ? "+x" : "+z");
-    float yaw = fwd == "+z" ? 90 * kDeg : fwd == "-z" ? -90 * kDeg : fwd == "-x" ? 180 * kDeg : 0;
     if (fwd != "+x" && fwd != "-x" && fwd != "+z" && fwd != "-z") warn(t, "forward must be +x, -x, +z or -z");
-    yaw += num(v["yaw"], 0) * kDeg;
-    const float3 mn = m.boundsMin, mx = m.boundsMax, ext = mx - mn;
-    mat4 center;
-    if (!isShape && v.getBool("center", true)) center = mat4::translate({-(mn.x + mx.x) * 0.5f, -mn.y, -(mn.z + mx.z) * 0.5f});
-    float fit = 1;
-    const bool sideways = std::fabs(std::sin(yaw)) > 0.7f;
-    if (v.has("height") && ext.y > 1e-5f) fit = num(v["height"], 1) / ext.y;
-    else if (!isShape && t.structure && v.getBool("fit", true)) {
-        const float ex = sideways ? ext.z : ext.x, ez = sideways ? ext.x : ext.z;
-        if (ex > 1e-5f && ez > 1e-5f) fit = std::min(float(t.footprintW) / ex, float(t.footprintH) / ez);
-    }
-    c.fix = mat4::translate(vec3(v["offset"], {0, 0, 0})) * mat4::scale({fit, fit, fit}) * mat4::rotateY(yaw) * center;
+    c.fix = modelPlacement(t,v,m,isShape);
 
     // ---- team colour: "team": "all" | "none" | [material names]; default: names containing "team"
     const Json& team = v["team"];

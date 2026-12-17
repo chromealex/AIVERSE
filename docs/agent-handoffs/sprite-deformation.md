@@ -107,3 +107,28 @@ and tests/render/object_deformation.cpp for runtime-only sprite controls, 3D den
 contact reset, disabled collisions, health scaling, sweeps and camera probes.
 Next before main: interactive Play and capture, crowd timings, platform coverage,
 public demo and merged-tree Mac quick gate.
+
+5.1.0 plan: reuse Scene and point/grid deformation for single-authority static Box3D mesh replacement, Studio choice and native contact probes.
+
+Planning 1b7097ca31aec6451c1e1e10b5fd9face08f7266: docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Feature check passed. Next implement and verify native mesh exchange.
+
+## ECS Box3D mesh replacement for 5.1.0
+
+Tested fb210a429c7f66764aa0518f906e9f2c3fc9d94a. engine/physics/Scene.cpp
+swaps valid static geometry on the original shape. engine/view/game/DeformationMesh.cpp
+connects GameCore to a single-authority scene. apps/client/GameClientMatch.cpp
+installs it for offline Play. In apps/studio-web/src/panels/SpriteDeformation.tsx
+and ObjectDeformation.tsx enable Rebuild Box3D triangle mesh. See docs/object-deformation.md
+for native use and frame limits. Dynamic bodies can contact static surfaces.
+The GameCore radius and network/replay behavior stay separate.
+
+Mac physics-enabled build. Initial test link failed due to a stale Scene object and
+the runtime entry point. Recompiled Scene and switched the test to aiverseMain.
+All six focused CTest cases passed, including deformation_mesh (dynamic contact,
+triangle count, unchanged ticks, reset, invalid data, HP, restore, removal and
+existing scene), physics_runtime, collider_shape, object_deformation,
+object_deformation_metal and studio_session. MCP rules round trip passed.
+See docs/evidence/sprite-deformation-fb210a429c.json and tests/physics/deformation_mesh.cpp.
+Web bundle, typecheck and 530 web tests passed. Native Studio and packager built.
+Next before main: Play captures, large-mesh timing, additional platforms, public demo
+and merged-tree Mac quick gate.

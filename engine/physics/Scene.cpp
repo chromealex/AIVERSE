@@ -198,6 +198,44 @@ BodyHandle Scene::handleOf(b3BodyId body) {
     return BodyHandle(uintptr_t(b3Body_GetUserData(body)) & 0xFFFFFFFFu);
 }
 
+// GPU-TWIN: exempt — Box3D host API validates and owns the native acceleration structure.
+// Stage all input first. Box3D may reorder its scratch arrays and skip tiny triangles.
+static b3MeshData* cookSceneMesh(std::vector<b3Vec3> vertices, std::vector<int32_t> indices, bool exact) {
+    if (vertices.size()<3 || vertices.size()>kMaxMeshVertices || indices.size()<3 ||
+        indices.size()%3 || indices.size()>3*kMaxMeshTriangles) return nullptr;
+    for (auto v:vertices) if (!finite(v,kMaxCoord)) return nullptr;
+    for (auto i:indices) if (i<0 || size_t(i)>=vertices.size()) return nullptr;
+    if (exact) {
+        const float slop=0.005f*b3GetLengthUnitsPerMeter();
+        for (size_t i=0;i<indices.size();i+=3) {
+            auto a=vertices[indices[i]], b=vertices[indices[i+1]], c=vertices[indices[i+2]];
+            if (0.5f*b3Length(b3Cross(b3Sub(b,a),b3Sub(c,a))) < 0.01f*slop*slop) return nullptr;
+        }
+    }
+    b3MeshDef md{};
+    md.vertices=vertices.data();
+    md.indices=indices.data();
+    md.vertexCount=int(vertices.size());
+    md.triangleCount=int(indices.size()/3);
+    md.weldVertices=!exact;
+    md.weldTolerance=0.001f;
+    md.identifyEdges=true;
+    return b3CreateMesh(&md,nullptr,0);
+}
+
+bool Scene::replaceMesh(BodyHandle h,const std::vector<b3Vec3>& vertices,const std::vector<int32_t>& indices) {
+    auto* s=slot(h);
+    if (!s || !s->mesh || s->motion!=Motion::Static) return false;
+    b3ShapeId shape=b3_nullShapeId;
+    if (b3Body_GetShapes(s->id,&shape,1)!=1 || b3Shape_GetType(shape)!=b3_meshShape) return false;
+    auto* next=cookSceneMesh(vertices,indices,true);
+    if (!next) return false;
+    b3Shape_SetMesh(shape,next,{1,1,1}); // resets proxy and wakes affected neighbours
+    b3DestroyMesh(s->mesh);
+    s->mesh=next;
+    return true;
+}
+
 BodyHandle Scene::create(const BodyDesc& d) {
     if (live_ >= config_.maxBodies) return kNoBody;
     if (!finite(d.position, kMaxCoord) || !finite(d.linearVelocity, kMaxSpeed) || !finite(d.angularVelocity, kMaxSpeed)) return kNoBody;
@@ -281,17 +319,7 @@ BodyHandle Scene::create(const BodyDesc& d) {
         break;
     }
     case ShapeKind::Mesh: {
-        b3MeshDef md{};
-        std::vector<b3Vec3> verts = d.vertices;
-        std::vector<int32_t> idx = d.indices;
-        md.vertices = verts.data();
-        md.indices = idx.data();
-        md.vertexCount = int(verts.size());
-        md.triangleCount = int(idx.size() / 3);
-        md.weldVertices = true;
-        md.weldTolerance = 0.001f;
-        md.identifyEdges = true;
-        mesh = b3CreateMesh(&md, nullptr, 0);
+        mesh = cookSceneMesh(d.vertices,d.indices,d.exactMesh);
         if (mesh) shape = b3CreateMeshShape(body, &sd, mesh, {1, 1, 1});
         break;
     }

@@ -2705,7 +2705,7 @@ A very coarse grid can miss small or narrow dents. Increase the resolution along
 Each cell contributes two triangles before atlas clipping. A 20×5 grid uses 126 mesh nodes and 200 triangles.
 The maximum 48×48 grid uses 4,608 triangles per deformed sprite, so check frame time for repeated sprites. UVs stay attached to the original vertices.
 The shape applies to all instances of a type. By default it is static. With `byHealth` the displacement
-is multiplied by the fraction of health lost per instance. GameCore contacts and sprite picking follow deformation by default. Set `collision: false` inside the deformation recipe to opt out. See [runtime contacts](object-deformation.md#runtime-contacts).
+is multiplied by the fraction of health lost per instance. GameCore contacts and sprite picking follow deformation by default. Set `collision: false` inside the deformation recipe to opt out. See [runtime contacts](object-deformation.md#runtime-contacts). In offline physics builds, `box3dMesh: true` in the same recipe additionally enables [static triangle replacement](object-deformation.md#exact-box3d-triangles-in-510).
 
 Billboard and upright modes support this effect. Standalone deformed images without frame or actions
 and with one facing use the full image height. Ground projections and invalid recipes keep the ordinary

@@ -1,6 +1,9 @@
 // GameClient match lifecycle: match / replay files, MARKUP repro points, starting a match and fitting
 // the camera. Split from GameClient.cpp (build memory).
 #include <algorithm>
+#if defined(AIVERSE_DEFORMED_MESH)
+#include "engine/view/game/DeformationMesh.h"
+#endif
 #include "engine/game/LocalComputerAdmission.h"
 #include <cmath>
 #include <cstdio>
@@ -223,6 +226,11 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
 #endif
         if (file && !file->nativeReplay && !relaunchRestore && content.value() != file->contentHash) throw std::runtime_error("Match rules or map changed");
         candidate->setup(rules, map);
+#if defined(AIVERSE_DEFORMED_MESH)
+        game::installDeformationMeshes(*candidate, [](const std::string& path,std::string& out) {
+            return platform::readContentFile(path,out);
+        });
+#endif
         // Replay consumes recorded commands, not local bot decisions.
         // Validate the effective seats after authored overrides and before
         // publishing the new Simulation, including saved bots and spectate.

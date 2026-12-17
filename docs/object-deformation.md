@@ -146,3 +146,65 @@ pathfinding or 3D selection bounds.
 
 GPU-TWIN: exempt — individual contact queries refine candidates from the existing spatial
 index using simulation Real. No mesh readback or additional simulation pass is needed.
+
+## Exact Box3D triangles in 5.1.0
+
+In Studio under **Rules → Types** open **3D deformation** or **Sprite deformation**.
+Enable **Deform collision body** and **Rebuild Box3D triangle mesh**, then apply.
+Use offline Play in a physics-enabled build. For a sprite set Width and Height in world
+units. Saving replaces automatic pixel sizing. Its grid follows the object's local XY
+plane with the authored anchor and scale. The positive Z side faces the contact.
+Camera rotation, billboarding, frame mirroring and depth bias cannot move the collider.
+
+For a rigid model use a single imported source in `view.model`. For example:
+
+```json
+{"view":{"model":"models/plate.glb","forward":"+x","center":false,
+  "deformation":{"collision":true,"box3dMesh":true,"points":[]}}}
+```
+
+The native host imports the original geometry once per selected type. Node bind matrices,
+model placement, scale, entity position and facing transform its triangles. The model
+uses the shared point field and includes interior nodes only when visible. Sprite grids
+use the rendering grid, falloff and fold guard. Changing the ECS snapshot, grid or
+health factor cooks new vertices and indices from the original asset. A pose change
+moves the body without recooking. A clean tick reuses the body and mesh. Reset restores
+type defaults. Save games store ECS controls and recreate handles on restore.
+
+Box3D supports these meshes on static bodies. Dynamic bodies in the same scene can
+contact them. Use flat-map placements and rigid, consistently wound triangles with
+positive scale. Skinning, clips, procedural animations, terrain projection, alternate
+visual models and camera-dependent offsets are outside this mode. Box3D limits are
+65,536 vertices and 131,072 triangles per body. Invalid or tiny triangles reject the
+replacement and leave the last valid mesh in place. Check `DeformationMeshes::error`
+after a tick. The mesh is a surface, not a closed volume unless the asset is closed.
+
+The Studio launchers and project-native Studio build enable physics. The package builder
+detects the `box3dMesh` key. For manual builds set `AIVERSE_ENABLE_PHYSICS=ON`.
+Only single-authority GameCore hosts use this floating-point scene. Lockstep peers,
+replay and builds without physics retain GameCore's radial collision rules. Movement,
+GameCore projectile programs, navigation and 3D selection still use their own queries.
+Use the Box3D scene for triangle hits and rigid-body contacts.
+
+### Native integration
+
+Link `aiverse_deformed_mesh` and include `engine/view/game/DeformationMesh.h`.
+The offline client already installs the adapter. Custom hosts call
+`game::installDeformationMeshes(sim, read, scene)` once after GameCore setup with
+`singleAuthorityPhysics` set. Pass an existing shared physics scene and step it
+after the ECS tick. If omitted, the adapter creates and steps its scene at the simulation
+rate. A host should use only one owner for stepping. Query on the owner thread.
+
+```cpp
+if (auto* meshes = sim.world().resourceConst<game::DeformationMeshes>()) {
+    auto handle = meshes->body(entity);
+    auto hit = meshes->scene->raycast({3, 0, 5}, {0, 0, -4});
+    if (handle != physics::kNoBody && hit.body == handle) {
+        // hit.point is on the rebuilt surface.
+    }
+}
+```
+
+GPU-TWIN: exempt — native triangle packing and Box3D acceleration structure replacement
+are host API operations. Model displacement reuses the CPU/Metal-tested point kernel.
+See `tests/physics/deformation_mesh.cpp` and CTest `deformation_mesh`.
