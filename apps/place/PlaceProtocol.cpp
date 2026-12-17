@@ -31,7 +31,7 @@ Schema::Schema() {
                 {"grounded", FieldKind::Bool},
                 {"name", FieldKind::String},
                 {"color", FieldKind::Int, 0, 0xFFFFFF, 0, 0, true},
-                {"input", FieldKind::Int, 0, 65535}, {"fields", FieldKind::String}};
+                {"input", FieldKind::Int, 0, 65535}, {"fields", FieldKind::String, 0, 0, 0.01, 0, false, false, true}};
     character = schema.add(c);
     ClassDef g{"game", {}, 2.0f, 0, true, -1};
     g.fields = {{"tick", FieldKind::Int, 0, 0}, {"players", FieldKind::Int, 0, 255}, {"bodies", FieldKind::Int, 0, 65535}};
