@@ -5,3 +5,5 @@ Base d3674b359f. Reuse existing map loading, shader readiness and progress smoot
 c98a1cc85551b1baa041b60734763f0a02fd5423 — docs/features/web-map-ready.json and docs/devlog/systems.json. Feed generation and staged privacy check passed. Next remove the progress tail and test under frame budgets.
 
 f9001a74b15a94565873498ad3c0dca69583fb86 — apps/client/ClientLoading.cpp, engine/splash/SplashScreen.h, tests/splash/boot_steps.cpp. Staged checks passed. Next run splash tests and build client, verify release timings separately.
+
+8169153cb38f2694d7c80a8b015aff7b6ade79fb — tests/splash/boot_steps.cpp. First run at f9001a74b1 failed (1/2), CPU shader unsupported. Check that specific headless result and exercise the real clocks. Mac splash_choice and splash_boot_steps passed 2/2. Progress tail from 90 percent removed 5/11/23 frames at 30/60/120 Hz. Next verify preview delivery with compressed files and cache revalidation.

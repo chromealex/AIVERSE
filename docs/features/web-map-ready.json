@@ -5,7 +5,9 @@
   "changed_paths": [
     "apps/client/ClientLoading.cpp",
     "engine/splash/SplashScreen.h",
-    "tests/splash/boot_steps.cpp"
+    "tests/splash/boot_steps.cpp",
+    "tools/web/serve.py",
+    "tests/web/serve_test.py"
   ],
   "traits": {
     "editable": false,

@@ -8464,8 +8464,8 @@
           "target": "5.1.0",
           "title": "Переход к готовой карте в браузере",
           "titleEn": "Web map readiness",
-          "text": "Рассчитывать границы обзора один раз при загрузке карты и завершать индикатор сразу после готовности ресурсов.",
-          "textEn": "Compute the view footprint once during map loading and finish progress when resources are ready."
+          "text": "Рассчитывать границы обзора один раз при загрузке карты и завершать индикатор сразу после готовности ресурсов. На локальном сервере отдавать сжатые файлы и проверять актуальность кэша.",
+          "textEn": "Compute the view footprint once during map loading and finish progress when resources are ready. Serve compressed assets and revalidate the local preview cache."
         },
         {
           "id": "web-shader-warmup-option",
