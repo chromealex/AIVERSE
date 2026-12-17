@@ -3,23 +3,42 @@
   "id": "multiplayer-wave-two",
   "owner": "network",
   "changed_paths": [
+    "CMakeLists.txt",
+    "apps/place/PlaceClient.cpp",
+    "apps/place/PlaceClient.h",
+    "apps/place/PlaceLink.h",
+    "apps/place/PlacePrefabs.h",
+    "apps/place/PlaceProtocol.cpp",
+    "apps/place/PlaceProtocol.h",
+    "apps/place/PlaceServer.cpp",
+    "apps/place/PlaceServer.h",
     "apps/place/PlaceView.cpp",
-    "engine/net/replica/EcsFields.h",
-    "engine/net/replica/EcsEntities.h",
-    "tests/place/place_tests.cpp",
-    "docs/agents/feature-policy.json",
-    "docs/multiplayer-wave-one.md",
-    "skills/network/aiverse-replica/SKILL.md",
-    "examples/place/arena.json",
+    "apps/place/StudioSession.cpp",
+    "apps/place/main.cpp",
     "apps/studio-web/src/panels/ReplicationInspector.tsx",
     "apps/studio-web/src/panels/replicaFields.ts",
     "apps/studio-web/tests/replicaFields.test.mjs",
-    "tests/editor/replica_fields_mcp.py",
-    "docs/handoff/studio-html5/replica-visuals.md",
-    "apps/place/PlaceClient.cpp",
-    "apps/place/PlaceServer.cpp",
+    "docs/agents/feature-policy.json",
+    "docs/handoff/studio-html5/replica-rpc-prefabs.md",
+    "docs/multiplayer-wave-one.md",
+    "engine/net/replica/EcsEntities.h",
+    "engine/net/replica/EcsFields.h",
+    "engine/net/replica/EcsReplica.h",
+    "engine/net/replica/EcsRpc.h",
+    "engine/net/replica/EcsRpcLua.h",
+    "engine/net/replica/Replica.h",
+    "engine/net/replica/ReplicaClient.cpp",
+    "engine/net/replica/ReplicaPrefab.h",
+    "engine/net/replica/ReplicaSchema.cpp",
     "engine/net/replica/ReplicaServer.cpp",
-    "engine/net/replica/ReplicaClient.cpp"
+    "engine/net/replica/ReplicaWire.h",
+    "examples/content/network/mill.gltf",
+    "examples/content/network/sign.png",
+    "examples/place/prefabs.json",
+    "skills/network/aiverse-replica/SKILL.md",
+    "tests/editor/replica_fields_mcp.py",
+    "tests/place/place_tests.cpp",
+    "tests/replica/replica_ecs_delta_tests.cpp"
   ],
   "traits": {
     "editable": true,
@@ -29,93 +48,141 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Place prefab catalog, playback, field RPCs and reliable deltas.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "One server ECS authority, client-only presentation and local asset lookup.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "EcsEntities::play, PlaceClient::callRpc, PlaceServer::emitEvent and takeRpc.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse-replica describes setup and client requirements.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "game_file_read and game_file_write verified with prefab and RPC settings.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Packaged Place client launched two windows and reconnected.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Loop changed to Play once in the Studio browser component with a test bridge.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Reopened saved project, rejected stale write and ran scene.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
+      "status": "not_applicable",
+      "note": "No graph nodes or graph runtime changed.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "100 public edits required 2411 reliable bytes versus 6992 for full updates.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "macOS arm64 Metal and Studio web component verified. Other hosts untested.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing renderer, Lua VM, Place and Replica dependencies.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Isolated Place groups and secure tests passed.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Two windmills, animated model parts and child sprite signs.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Four network suites and nine Studio tests passed, including late join and owner RPCs.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Integration and individual stage notes recorded.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Wave two integration pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Multiplayer guide includes setup, ownership, events and API usage.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-two.md",
+        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Wave two integration pending.",
+      "note": "Network changes target 5.1.0. Native Place requires a local server. Public feature release pending.",
       "evidence": []
     }
   },
@@ -135,5 +202,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+  ]
 }

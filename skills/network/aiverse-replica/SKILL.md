@@ -29,7 +29,14 @@ client world. Verify owner transfer, reused IDs and component removal.
 Keep writes server-only unless any in-range choice by the owner is safe.
 See `docs/multiplayer-wave-one.md` and `tests/editor/replica_fields_mcp.py`.
 Verify another observer cannot read personal values, reconnect, then check
-the former owner loses access. Run both ends with character.v4 and entity.v2.
+the former owner loses access. Run both ends with character.v4 and entity.v3.
+For a model or sprite hierarchy use examples/place/prefabs.json with matching
+content/network assets on each peer. Choose Prefab on the public bound position,
+set clip, loop, speed and fade and save replication. Pass --scene to standalone
+clients. Change tracks with server.entities().play. RPC methods target a single
+owner-writable field. Drain takeRpc on the client and takeRpc(slot) on the server.
+See docs/multiplayer-wave-one.md for Lua registration and owner-only events.
+Keep the reliable public delta option identical on both peers.
 For an interpolated Place primitive set visual to box or sphere on one
 public native position per entity with bounds inside ±1024. Use only public
 rotation and scale for presentation. Check two clients and disappearance

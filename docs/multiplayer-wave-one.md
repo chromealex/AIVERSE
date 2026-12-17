@@ -133,7 +133,7 @@ With Transform.pos the public Rotation component takes precedence over
 public Transform.yaw. Missing or private members give identity orientation
 and unit dimensions. A unit sphere has diameter one.
 
-Both peers require the entity.v2 schema. The network sends the display pose
+Both peers require the entity.v3 schema. The network sends the display pose
 through the existing interpolated snapshot channel alongside reliable typed
 values. Use `client.replica().sample(id, replica::EcsEntities::Position)`
 and the Orientation, Scale and Shape fields for custom presentation. The
@@ -235,6 +235,54 @@ and distinguishes successive objects behind a recycled ID. It conveys no
 authority. No extra physics body or render proxy is spawned. Continue to
 use `fieldValue` for unbound fields and `requestValue` for server approval.
 GPU-TWIN: exempt — session lifetime tracking, validation and network I/O.
+
+## Animated Place entities and owner RPCs in 5.1.0
+
+Copy `examples/place/prefabs.json` into the project's `place/` and
+`examples/content/network/` into `content/network/`. In Studio open
+**Network · Place replication**, choose the scene and expand **Visual prefabs**.
+Each of up to 64 local definitions has an ID and 1–32 ordered parts.
+Use one model or sprite per part. Optional parent indices refer to earlier
+parts, starting at zero. Offset, rotation (xyzw) and scale are local to
+that parent. On a public bound position choose **Prefab**, select the ID,
+set clip, speed (0–8), loop and fade in seconds (0–5). Click **Save replication**
+and relaunch the group. The example runs the same Run clip at two speeds.
+
+Studio supplies the local scene automatically. Standalone clients must pass
+`--scene place/prefabs.json` and have matching trusted content installed.
+Only the ID and playback state travel over the network. The model parts
+share one track per entity. Part attachment uses transforms, not bone sockets.
+These visuals create no colliders. Call
+`server.entities().play(id, "Run", 0.8f, true, 0.25f)` to change tracks.
+Late joiners receive current and previous tracks and server start ticks.
+Keep both peers on the same build because the schema hashes changed.
+
+In **RPCs** choose an owner-writable field. For example, add this array
+under `rpc` in the arena scene.
+
+```json
+[{"name":"openGate","target":"gate","field":"Gate.open","event":"gateChanged"}]
+```
+
+Omit target for a player field. Each of up to 32 methods takes a single
+typed value. The server verifies the owner lease, target and field constraints.
+`client.callRpc(id, "openGate", Json::parse("true"))` returns the request ID
+or zero for a local refusal. Drain `client.takeRpc()` for replies and private
+events. An accepted write produces an event for the owner and enters the
+server ECS inbox for `server.takeRpc(slot)`. Drain regularly because the
+inbox drops the oldest entry after 64 messages. Use
+`server.emitEvent(id, "gateChanged", value)` to notify without writing.
+For Lua, register `replica::openRpcClient(L, client)` or
+`replica::openRpcServer(L, server)` from EcsRpcLua.h in the host VM.
+Use `rpc.call(id, "openGate", true)` and `rpc.take()` on the client,
+`rpc.emit(id, "gateChanged", true)` and `rpc.take(slot)` on the server.
+
+Public player and entity field updates use a binary replacement of the
+changed byte range when smaller than the full JSON value. A checksum
+checks the previous value. Initial visibility uses a full baseline.
+Private owner data travels separately. The application still reads JSON.
+
+[Metal client](evidence/multiplayer-wave-two-prefab.png) · [Studio inspector](evidence/multiplayer-wave-two-inspector.png)
 
 ## Verification
 

@@ -15,3 +15,5 @@ d0f8b7df58442eb5d45f05585e1d8a4cd24ed234 — engine/net/replica and apps/place/P
 0aa72627ff6f126f674c298628bbf76e1477727a — examples/place/prefabs.json and examples/content/network. Secure local Metal client rendered two mills and both child signs. Next test late join.
 
 4c645d95a7e168360e22903310b8ebbfe199ed1f — tests/place/place_tests.cpp and tests/editor/replica_fields_mcp.py. Focused prefab_playback_late_join (16 checks) and owner_rpc_replies_events_and_lua (34 checks) passed. Next run packaged client, Studio, MCP and combined suites.
+
+bfdebed5161124c44586028eefff710e8c7c1d81 — docs/evidence/multiplayer-wave-two-bfdebed516.json. Four CTest suites passed on macOS with Place fast Debug, nine Node tests passed, secure two-window reconnect and MCP stale-write rejection passed. Studio component test with a mock bridge confirmed loop=false after fixing the test selector. Metal client and inspector captures are in docs/evidence. Scope is native Place with local matching assets and single-field owner RPCs. Next integrate 5.1.0, track release separately.
