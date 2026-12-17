@@ -75,6 +75,14 @@ Upgrade both hosts together for restart metadata v2. Check custom seats after lo
 which defaults to a human in the first slot and computers elsewhere.
 See docs/online-backend.md for commands, storage requirements and recovery limits.
 
+For a supervised local test on macOS or Linux, inspect a saved world and choose
+World Persistence > Overview > Local authority pool > Recover on owner loss > Start managed pair.
+The same workspace exposes world_save_pool_start with world, seed, minimumTick, primary and standby.
+Poll world_save_pool_status for advancing active ticks and a standby. Use world_save_pool_restart
+with id and port, or world_save_pool_stop with id before maintenance. Never assume a start receipt
+means readiness. Only the launching host owns these loopback processes. Pair configuration is
+session-local. For recovery checks run world_persistence_mcp_stdio with a packaged worker.
+
 ## Authoritative server persistence (W1.24f, experimental)
 
 Use `net::authority::Server::enablePersistence(directory, uuid, resume, budget)` before attaching any peer, with `rules.regionOwnership={}` and either static inline map content or a verified hashed streamed manifest. The authority owns `ActorPersistentSession`; it checks an explicit active ECS component/resource allowlist and rejects unmaterialized entities, unknown storage and undrained structural notifications. The ordinary client and rollback paths are not persistence owners. The content identity includes the existing canonical rules/map hash and an explicit portable schema tag. W1.25c enables hashed streamed manifests after full declared-asset audit and admission.
