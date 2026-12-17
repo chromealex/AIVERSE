@@ -24,6 +24,7 @@ struct PlaceConfig {
     int maxSpawnedPerPlayer = 20, maxBodies = 4000;
     float pushSpeed = 6, pushRadius = 1.2f, pushReach = 1.1f, pushMaxMass = 400;
     int pushCooldownTicks = 18;
+    int pushLagCompensationMs = 0, bodyPredictionRadius = 0;
     float killY = -40;
     struct Mover { std::string body; b3Vec3 offset{0, 0, 0}; float period = 8; };
     std::vector<Mover> movers;
@@ -33,6 +34,7 @@ struct PlaceConfig {
 struct PlaceServerStats {
     uint64_t inputUnderruns = 0, inputCatchUps = 0;   // input buffer ran empty / applied two in a tick
     uint64_t rpcRateLimited = 0; // authorized, valid calls denied by the method budget
+    uint64_t compensatedBodies = 0; // historical contacts included in pushedBodies
     uint64_t ticks = 0, inputs = 0, idleSteps = 0, pushes = 0, pushedBodies = 0, spawned = 0, spawnDenied = 0, badMessages = 0;
     uint64_t joined = 0, resumed = 0, replaced = 0, expired = 0, contested = 0;   // reconnect window (PlaceServer::attach)
     double tickMsSum = 0, tickMsWorst = 0;
@@ -103,7 +105,13 @@ public:
 private:
     struct Rep { physics::BodyHandle handle = physics::kNoBody; replica::ObjectId id = 0; bool awake = true; b3Vec3 start{}; b3Quat startRot{}; uint8_t spawnedBy = 0; };
     struct SpawnBudget { double tokens = 0; };
+    struct PushSample {
+        uint64_t tick;
+        b3Vec3 centre, forward;
+        std::vector<std::pair<physics::BodyHandle,b3Vec3>> contacts;
+    };
     struct Player {
+        std::deque<PushSample> pushHistory;
         Entity entity{};
         std::string privateFields;
         int lastCredits = -1;
@@ -135,6 +143,8 @@ private:
     void apply(Player& p, const Input& in);
     void message(uint8_t slot, uint16_t channel, const net::Bytes& payload);
     void step(Player& p, const physics::CharacterInput& in);
+    PushSample pushPose(const Player& p) const;
+    void recordPushContacts(Player& p);
     void push(Player& p);
     void spawnBox(uint8_t slot, Player& p);
     replica::ObjectId track(physics::BodyHandle h, const BodyLook& look, uint8_t spawnedBy);

@@ -62,6 +62,14 @@ PlaceConfig PlaceConfig::read(const Json& scene) {
     const Json& p = scene["place"];
     if (p.isNull()) return c;
     if (!p.isObject()) fail("\"place\" must be an object");
+    auto whole = [](const Json& j, const char* key, int limit) {
+        if (!j.has(key)) return 0;
+        double n = j[key].isNumber() ? j[key].toDouble(NAN) : NAN;
+        if (!(n >= 0 && n <= limit && n == std::floor(n)))
+            fail(std::string(key) + " must be an integer in [0, " + std::to_string(limit) + "]");
+        return int(n);
+    };
+    c.bodyPredictionRadius = whole(p, "bodyPredictionRadius", 25);
     if (p.has("spawns")) {
         const auto& s = p["spawns"];
         if (!s.isArray() || s.size() == 0 || s.size() > 256) fail("spawns must be an array of 1..256 points");
@@ -81,7 +89,9 @@ PlaceConfig PlaceConfig::read(const Json& scene) {
         c.maxBodies = int(num(box, "maxBodies", float(c.maxBodies), 1, 65000));
     }
     const auto& push = p["push"];
+    if (p.has("push") && !push.isObject()) fail("place.push must be an object");
     if (push.isObject()) {
+        c.pushLagCompensationMs = whole(push, "lagCompensationMs", 250);
         c.pushSpeed = num(push, "speed", c.pushSpeed, 0, 50);
         c.pushRadius = num(push, "radius", c.pushRadius, 0.1f, 10);
         c.pushReach = num(push, "reach", c.pushReach, 0, 10);
@@ -236,6 +246,7 @@ void PlaceServer::respawn(Player& p, uint8_t slot) {
     b3Vec3 base = config_.spawns[size_t(slot) % config_.spawns.size()];
     // Spread players that share a spawn point over a small grid so the capsules do not start inside each other.
     int k = int(slot / config_.spawns.size());
+    p.pushHistory.clear();
     p.state = {};
     p.state.position = add(base, {float(k % 4) * 1.2f - 1.8f, 0, float((k / 4) % 4) * 1.2f - 1.8f});
     scene_->moveCharacter(p.proxy, p.state, true);
@@ -355,6 +366,7 @@ void PlaceServer::join(uint8_t slot) {
         p.awayUntilTick = 0;
         p.lastInputTick = tick_;
         world_.get<replica::RpcInbox>(p.entity) = {};
+        p.pushHistory.clear();
         p.inputs.clear();          // the new connection numbers its input frames from the start
         p.buffering = true;
         p.applied = 0;
@@ -465,18 +477,64 @@ void PlaceServer::apply(Player& p, const Input& in) {
     }
 }
 
+PlaceServer::PushSample PlaceServer::pushPose(const Player& p) const {
+    b3Vec3 fwd{-std::sin(p.state.yaw), 0, -std::cos(p.state.yaw)};
+    auto centre = add(add(p.state.position, mul(fwd, config_.pushReach)), {0, params_.height * 0.5f, 0});
+    return {tick_, centre, fwd, {}};
+}
+
+// GPU-TWIN: exempt — bounded per-connection contact history. Geometry stays in the existing Box3D query.
+void PlaceServer::recordPushContacts(Player& p) {
+    const auto window = uint64_t(config_.pushLagCompensationMs * scene_->tickRate() / 1000);
+    if (!window) return;
+    auto& history = p.pushHistory;
+    while (!history.empty() && tick_ - history.front().tick > window) history.pop_front();
+    auto sample = pushPose(p);
+    physics::QueryFilter filter;
+    filter.mask = physics::kCategoryDynamic;
+    // overlapSphere returns unique handles in stable order. Dense crowds retain
+    // normal live queries even if their historical candidate list is truncated.
+    for (auto h : scene_->overlapSphere(sample.centre, config_.pushRadius, filter)) {
+        if (sample.contacts.size() == 32) break;
+        sample.contacts.emplace_back(h, scene_->position(h));
+    }
+    history.push_back(std::move(sample));
+}
+
 void PlaceServer::push(Player& p) {
     ++stats_.pushes;
-    float s = std::sin(p.state.yaw), c = std::cos(p.state.yaw);
-    b3Vec3 fwd{-s, 0, -c};
-    b3Vec3 centre = add(add(p.state.position, mul(fwd, config_.pushReach)), {0, params_.height * 0.5f, 0});
+    const auto pose = pushPose(p);
     physics::QueryFilter f;
     f.mask = physics::kCategoryDynamic;
-    b3Vec3 dir{fwd.x * 0.94f, 0.34f, fwd.z * 0.94f};
-    for (BodyHandle h : scene_->overlapSphere(centre, config_.pushRadius, f)) {
+    b3Vec3 dir{pose.forward.x * 0.94f, 0.34f, pose.forward.z * 0.94f};
+    auto impulse = [&](BodyHandle h) {
         float mass = b3Body_GetMass(scene_->native(h));
         scene_->applyImpulse(h, mul(dir, std::min(mass, config_.pushMaxMass) * config_.pushSpeed));
         ++stats_.pushedBodies;
+    };
+    const auto live = scene_->overlapSphere(pose.centre, config_.pushRadius, f);
+    for (auto h : live) impulse(h);
+    if (p.pushHistory.empty()) return;
+
+    // Select exactly one past tick from host measurements, never a client timestamp.
+    const auto hz = uint64_t(scene_->tickRate());
+    const auto rtt = server_.rttMs(p.slot);
+    if (!rtt) return;
+    const auto age = std::min(config_.pushLagCompensationMs * hz / 1000,
+                              (rtt * hz + 1000) / 2000 + kInputBuffer - 1);
+    if (!age || age >= p.pushHistory.size()) return;
+    const auto& past = p.pushHistory[p.pushHistory.size() - 1 - age];
+    auto nearby = [&](b3Vec3 a, b3Vec3 b) {
+        float x = a.x-b.x, y = a.y-b.y, z = a.z-b.z;
+        return x*x + y*y + z*z <= config_.pushRadius * config_.pushRadius;
+    };
+    if (past.tick + age != tick_ || !nearby(pose.centre, past.centre) ||
+        pose.forward.x*past.forward.x + pose.forward.z*past.forward.z < 0.9f) return;
+    for (const auto& [h, position] : past.contacts) {
+        if (!scene_->valid(h) || std::binary_search(live.begin(), live.end(), h) ||
+            !nearby(position, scene_->position(h))) continue;
+        impulse(h);
+        ++stats_.compensatedBodies;
     }
 }
 
@@ -649,6 +707,10 @@ void PlaceServer::syncBodies() {
         b3Vec3 pos = scene_->position(r.handle);
         if (pos.y < config_.killY) {
             if (r.spawnedBy) { fallen.push_back(r.handle); continue; }
+            // Resetting a fallen body preserves its handle but breaks contact continuity.
+            for (auto& [slot, player] : players_)
+                for (auto& sample : player.pushHistory)
+                    std::erase_if(sample.contacts, [&](const auto& item) { return item.first == r.handle; });
             scene_->setTransform(r.handle, r.start, r.startRot);
             scene_->setLinearVelocity(r.handle, {0, 0, 0});
             scene_->setAngularVelocity(r.handle, {0, 0, 0});
@@ -726,6 +788,7 @@ void PlaceServer::update(uint64_t nowMs) {
     expire();
     for (auto& [id, p] : away_) keepStanding(p);
     for (auto& [slot, p] : players_) {
+        if (config_.pushLagCompensationMs) recordPushContacts(p);
         if (p.inputs.empty()) { if (!p.buffering) ++stats_.inputUnderruns; p.buffering = true; }
         else if (p.buffering && p.inputs.size() >= kInputBuffer) p.buffering = false;
         if (p.buffering) continue;
