@@ -20,93 +20,114 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Raw standalone hints, Brotli staging and HTTP/1.1 validators.",
+      "evidence": [
+        "docs/agent-handoffs/web-transfer.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "No player protocol changes. Static deployments remove raw hints and preserve isolation.",
+      "evidence": [
+        "docs/agent-handoffs/web-transfer.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing staging entry point and command line with optional Brotli.",
+      "evidence": [
+        "docs/agent-handoffs/web-transfer.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
+      "status": "not_applicable",
+      "note": "Build and local serving optimization only. No new game state, authoring controls or publication.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
+      "status": "not_applicable",
+      "note": "Build and local serving optimization only. No new game state, authoring controls or publication.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
+      "status": "not_applicable",
+      "note": "Build and local serving optimization only. No new game state, authoring controls or publication.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
+      "status": "not_applicable",
+      "note": "Build and local serving optimization only. No new game state, authoring controls or publication.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
+      "status": "not_applicable",
+      "note": "Build and local serving optimization only. No new game state, authoring controls or publication.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
+      "status": "not_applicable",
+      "note": "Build and local serving optimization only. No new game state, authoring controls or publication.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Release Valley cold and repeat visits compared with Chrome CDP.",
+      "evidence": [
+        "docs/agent-handoffs/web-transfer.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac, local Chrome, existing Release player. Other browsers pending.",
+      "evidence": [
+        "docs/agent-handoffs/web-transfer.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Optional brotli CLI only when requested. Default staging remains stdlib.",
+      "evidence": [
+        "docs/agent-handoffs/web-transfer.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Chrome headless and loopback HTTP tests.",
+      "evidence": [
+        "docs/agent-handoffs/web-transfer.md"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
+      "status": "not_applicable",
+      "note": "Build and local serving optimization only. No new game state, authoring controls or publication.",
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "CTest web_stage_static and web_preview_server passed, decoded files and negotiated validators verified.",
+      "evidence": [
+        "docs/agent-handoffs/web-transfer.md",
+        "docs/evidence/web-transfer-b3787ba96b.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Test revision and transfer measurements recorded.",
+      "evidence": [
+        "docs/agent-handoffs/web-transfer.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Deployment settings and formats in docs/renderbench-walk-web.md.",
+      "evidence": [
+        "docs/agent-handoffs/web-transfer.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Release transfer checks pending.",
+      "status": "not_applicable",
+      "note": "Build and local serving optimization only. No new game state, authoring controls or publication.",
       "evidence": []
     }
   },
@@ -116,5 +137,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/web-transfer-b3787ba96b.json"
+  ]
 }
