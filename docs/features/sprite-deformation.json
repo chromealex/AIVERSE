@@ -88,15 +88,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Continue uses four native solver intervals per configured substep with eligible dynamic convex obstacles.",
-      "evidence": [
-        "engine/physics/Scene.cpp",
-        "engine/physics/SceneMeshSweep.inl",
-        "tests/physics/scene_tests.cpp",
-        "tests/physics/deformation_mesh.cpp",
-        "docs/evidence/sprite-deformation-5b9d753921.json"
-      ]
+      "status": "not_run",
+      "note": "Bound curved convex paths within native solver intervals after the mesh budget is exhausted.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

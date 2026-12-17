@@ -419,3 +419,7 @@ docs/evidence/sprite-deformation-5b9d753921.json.
 Built Mac client and Studio, verified packaged help, rendered controls
 and 530 web tests. Next before main, capture interactive Play, measure
 large scenes, check other platforms, publication and the merged Mac quick gate.
+
+## Intra-interval convex continuation
+Plan endpoint-preserving acceleration curves, conservative native TOI guards,
+a hidden excursion and a near miss, ECS and Studio integration.
