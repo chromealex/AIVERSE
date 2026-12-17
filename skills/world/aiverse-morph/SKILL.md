@@ -105,8 +105,9 @@ Override per entity with DeformationMotion::setMeshImpactLimit, reset with
 clearMeshImpactLimit. Choose At impact limit (`box3dMeshImpactPolicy`, native
 `meshImpactPolicy`). Hold preserves velocity by default, stop clears it, Continue safely
 (`continue`) sweeps the remaining path against CCD mesh pairs and static,
-dynamic or kinematic convex Scene bodies. Check a reversal between Box3D
-substeps, a detour around the mesh, a crossing outside the end
+dynamic or kinematic convex Scene bodies. With two CCD meshes and an eligible
+dynamic obstacle, Continue runs four native solver intervals per configured
+substep for the whole scene. Check a reversal inside one substep, a detour around the mesh, a crossing outside the end
 bounds, rotation, both clipped poses, clear travel and no extra impulse. Use DeformationMotion::setMeshImpactPolicy and
 clearMeshImpactPolicy per entity. Check exhaustedA/B, next tick and save/restore. Existing scene owners call publishDeformationMotion after their own step.
 See docs/object-deformation.md and CTest physics_scene and deformation_mesh.

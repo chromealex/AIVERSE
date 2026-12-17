@@ -365,11 +365,21 @@ This can truncate a kinematic target. Read the resulting pose before issuing
 the next target.
 
 With Continue safely enabled, Scene records awake convex poses at each position
-integration barrier in one Box3D step. For example, a sphere that falls toward a
-plate and rebounds within four substeps can touch it even when both endpoint
-poses are clear. Bounds include all sampled centres. Each segment interpolates
+integration barrier in one Box3D step. If two enabled CCD meshes and a dynamic
+convex body eligible for a Continue guard are present, each configured substep
+runs four native solver intervals (4–64 per tick). A sphere can approach the
+plate and turn back under gravity within one configured substep even if its
+endpoint poses are clear. Kinematic targets alone need no extra intervals.
+
+This cadence applies to the whole world before the impact count is known.
+It can increase CPU time and change integration of other bodies even when no
+mesh exhausts its budget. The tick duration, event collection and impact limits
+are unchanged. GPU-TWIN: exempt — selecting the native Box3D solver cadence
+is host control flow.
+
+Bounds include all sampled centres. Each segment interpolates
 centre of mass and shortest rotation, starting at the last budgeted hit if it
-falls inside that segment. One substep gives a single segment. When native
+falls inside that segment. When native
 fast-body CCD replaces the integrated endpoint, its corrected start-to-end
 sweep supersedes the discarded trajectory. Samples are transient.
 For rotation the query subdivides each segment up to 128 times, padding
@@ -377,7 +387,7 @@ each midpoint orientation by a conservative
 bound on motion. GPU-TWIN: exempt — pose sampling, interval selection and
 dispatch of the existing Box3D time-of-impact query are host control flow.
 
-Turns within a single substep, full rotations between samples, teleports,
+Turns within one solver interval, full rotations between samples, teleports,
 initial penetration and topology changes are outside this model. Conservative
 margins can stop a body slightly early. For a changing mesh the physical surface
 can temporarily lag the authored render shape. The Scene clips the recook at

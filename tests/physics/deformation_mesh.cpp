@@ -15,7 +15,7 @@ using namespace aiverse::game;
 
 namespace {
 void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
-void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd=false,bool guard=false,bool convex=false,bool turn=false){
+void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd=false,bool guard=false,bool convex=false,bool turn=false,bool single=false){
     auto rules=Json::parse(R"({"types":{"plate":{"health":{"max":10}}}})");
     auto& t=rules.member("types").member("plate");
     if(sprite)t.set("sprite",Json::parse(R"({"sheet":"plate.png","size":[2,2],"anchor":[0.5,0.5],"deformation":{"box3dMesh":true,"strength":0}})"));
@@ -56,6 +56,12 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
         tr.prevPos=tr.pos;
     });
     auto existing=sprite&&!pair?std::make_shared<physics::Scene>():nullptr;
+    if(single){
+        physics::SceneConfig config;
+        config.tickRate=int(cfg.tickRate);
+        config.substeps=1;
+        existing=std::make_shared<physics::Scene>(config);
+    }
     require(installDeformationMeshes(sim,read,existing),"installation");
     require(!installDeformationMeshes(sim,read),"no duplicate owner");
     auto host=[&]()->const DeformationMeshes&{return *sim.world().resourceConst<DeformationMeshes>();};
@@ -126,15 +132,22 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
                 wall.gravityScale=wall.linearDamping=0;
             }
             if(turn){
-                // Over four substeps the sphere moves forward, then returns.
+                // The sphere returns to its starting point after the last interval.
                 wall.motion=physics::Motion::Dynamic;
                 b3World_SetGravity(scene->world(),b3MulSV(-1000,dir));
-                wall.gravityScale=1.6f/(1000*scene->dt()*scene->dt());
+                float intervals=single?4.f:16.f;
+                wall.gravityScale=2*intervals/((intervals+1)*1000*scene->dt()*scene->dt());
                 wall.linearVelocity=b3MulSV(1/scene->dt(),dir);
             }
             auto obstacle=scene->create(wall);
             require(obstacle!=0,"second impact wall");
+            auto before=scene->tick();
             sim.step();
+            if(single){
+                scene->step();
+                publishDeformationMotion(sim);
+            }
+            require(scene->tick()==before+1,"one Box3D tick");
             const auto& hits=scene->meshImpacts();
             if(guard){
                 float clearance=b3Dot(dir,b3Sub(scene->position(h),scene->position(obstacle)))-(sprite?1.f:0.f)-(convex?.05f:0.f);
@@ -143,7 +156,7 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
                 auto pos=w.get<Transform>(e).pos;
                 require(std::abs(float((sprite?pos.x:pos.z).toDouble())-b3Dot(dir,scene->position(h)))<.001f,
                         "guarded pose published to ECS");
-                std::printf("PASS ECS %s CCD %s\n",sprite?"sprite":"model",turn?"substep reversal":convex?"moving convex guard":"safe continuation");
+                std::printf("PASS ECS %s CCD %s\n",sprite?"sprite":"model",single?"intra-substep reversal":turn?"substep reversal":convex?"moving convex guard":"safe continuation");
                 return;
             }
             require(hits.size()>=2&&hits.front().fraction<hits.back().fraction,"multiple ECS impacts");
@@ -361,6 +374,7 @@ int aiverseMain(int argc,char** argv){
             require(reader2.ok()&&restored.meshImpactLimitOverride==7&&
                     restored.meshImpactPolicyOverride==physics::MeshImpactPolicy::None,"v2 inherits policy and keeps limit");
         }
+        exercise(false,true,true,true,true,true,true,true,true);exercise(true,true,true,true,true,true,true,true,true);
         exercise(false,true,true,true,true,true,true,true);exercise(true,true,true,true,true,true,true,true);
         exercise(false,true,true,true,true,true,true);exercise(true,true,true,true,true,true,true);
         exercise(false,true,true,true,true,true);exercise(true,true,true,true,true,true);
