@@ -107,7 +107,7 @@ struct ServerOptions {
     uint32_t helloTimeoutMs = 5000;
     // Interest grid on x/y/z (towers, multi-floor buildings, space): only cells near a viewer are visited. Off:
     // x/z columns (every object above or below a viewer is distance-checked). The relevance test is the same
-    // 3D sphere of the class radius either way; this only changes what it costs.
+    // 3D sphere of the effective object radius either way; this only changes what it costs.
     bool interest3d = true;
 };
 
@@ -139,6 +139,11 @@ public:
     void setFields(ObjectId id, std::span<const FieldUpdate> updates);
     const Value& get(ObjectId id, int field) const;
     void setOwner(ObjectId id, uint8_t slot);               // 0 = nobody; the owner gets ownedState for prediction
+    // Server-only interest policy. Radius 0 is global, otherwise [0.1,1024] world units.
+    // Absolute budget priority [0.1,10]. -1 keeps the current position field (initially
+    // the class default). Positive radii require a non-reliable Vec3. Explicit visibility
+    // wins over ownership, ownership over distance. Invalid requests leave policy unchanged.
+    bool setInterest(ObjectId id, float radius, float priority, int positionField = -1);
     void setVisibleTo(ObjectId id, uint8_t slot, bool on);  // per-client override (hidden info); default: by interest
     void resetVisibility(ObjectId id, uint8_t slot = 0);    // back to interest (slot 0: every override)
     uint8_t ownerOf(ObjectId id) const;

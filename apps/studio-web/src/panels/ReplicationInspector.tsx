@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {invoke} from '../bridge';
 import {StudioButton,StudioInput,StudioSelect,StudioTextarea} from '../ui';
-import {bindings,canShowVisual,changeType,fieldTypes,parsePrefabDrafts,sceneFields,updateField,
+import {bindings,canShowVisual,changeType,fieldTypes,parsePrefabDrafts,rpcFieldAvailable,sceneFields,updateField,
   type FieldType,type PrefabDraft,type ReplicaField,type ReplicaRpc} from './replicaFields';
 
 export function ReplicationInspector({project,disabled}:{project:string;disabled:boolean}){
@@ -47,7 +47,7 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
     change(rows.map((r,i)=>i===index?updateField(r,delta):r));
   }
   const writable=rows.filter(r=>r.write==='owner'&&r.key);
-  const targets=Array.from(new Set(writable.map(r=>r.target??'')));
+  const firstFree=writable.find(r=>rpcFieldAvailable(rpc,r.target,r.key));
   function editRpc(next:ReplicaRpc[]){setRpc(next);setDirty(true);setMessage('');}
   function patchRpc(index:number,delta:Partial<ReplicaRpc>){
     editRpc(rpc.map((r,i)=>i===index?{...r,...delta}:r));
@@ -121,7 +121,15 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
               <option value="true">Repeat</option><option value="false">Play once</option>
             </StudioSelect></label>
           </>}
-          {r.visual&&<small>Interpolated on clients. No collider. Position limits −1024 to 1024.</small>}
+          {r.visual&&<>
+            <label>Radius<StudioInput type="number" step="any" min={0} max={1024} placeholder="0"
+              value={r.radius??''} onChange={e=>patch(i,{radius:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>
+            <small>0 sends to everyone. Use 0.1–1024 world units to limit the entire entity. Owners stay in range.</small>
+            <label>Priority<StudioInput type="number" step="any" min={0.1} max={10} placeholder="1"
+              value={r.priority??''} onChange={e=>patch(i,{priority:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>
+            <small>Higher priority (0.1–10) favors this entity when snapshots are full.</small>
+            <small>Interpolated on clients. No collider. Position limits −1024 to 1024.</small>
+          </>}
         </>}
         <label>Write access<StudioSelect disabled={r.read==='server'} value={r.write}
           onChange={e=>patch(i,{write:e.target.value as ReplicaField['write']})}>
@@ -166,28 +174,40 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
           <small>Choose a field with Server + owner write access. Name and event must be unique.</small>
           {rpc.map((call,i)=>{
             const target=call.target??'';
-            const fields=writable.filter(r=>(r.target??'')===target);
+            const choices=writable.filter(r=>rpcFieldAvailable(rpc,r.target,r.key,i));
+            const targets=Array.from(new Set(choices.map(r=>r.target??'')));
+            const fields=choices.filter(r=>(r.target??'')===target);
+            const conflict=!rpcFieldAvailable(rpc,target,call.field,i);
             return <fieldset key={i}>
               <label>Name<StudioInput value={call.name} placeholder="setPower" maxLength={48}
                 onChange={e=>patchRpc(i,{name:e.target.value})}/></label>
               <label>Target<StudioSelect value={target} onChange={e=>{
                 const name=e.target.value;
-                patchRpc(i,{target:name||undefined,field:writable.find(r=>(r.target??'')===name)?.key??''});
+                patchRpc(i,{target:name||undefined,field:choices.find(r=>(r.target??'')===name)?.key??''});
               }}>
-                {!targets.includes(target)&&<option value={target}>Missing · {target||'Each player'}</option>}
+                {!targets.includes(target)&&<option value={target}>Unavailable · {target||'Each player'}</option>}
                 {targets.map(name=><option key={name} value={name}>{name||'Each player'}</option>)}
               </StudioSelect></label>
               <label>Field<StudioSelect value={call.field} onChange={e=>patchRpc(i,{field:e.target.value})}>
-                {!fields.some(r=>r.key===call.field)&&<option value={call.field}>Missing · {call.field}</option>}
+                {!fields.some(r=>r.key===call.field)&&<option value={call.field}>Unavailable · {call.field}</option>}
                 {fields.map((r,n)=><option key={n} value={r.key}>{r.key}</option>)}
               </StudioSelect></label>
+              {conflict&&<small role="status">A limited RPC cannot share this field. Select another field or remove the other RPC.</small>}
               <label>Event<StudioInput value={call.event} placeholder="powerChanged" maxLength={48}
                 onChange={e=>patchRpc(i,{event:e.target.value})}/></label>
+              <label>Cooldown<StudioInput type="number" min={0} max={3600} step={1} placeholder="0"
+                value={call.cooldownTicks??''} onChange={e=>patchRpc(i,{cooldownTicks:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>
+              <label>Burst<StudioInput type="number" min={1} max={16} step={1} placeholder="1"
+                value={call.burst??''} onChange={e=>patchRpc(i,{burst:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>
+              {(call.cooldownTicks??0)>0
+                ?<small>Recover one call every {call.cooldownTicks} {call.cooldownTicks===1?'tick':'ticks'}, up to the burst limit.
+                  Direct client writes and other RPCs on this field are blocked.</small>
+                :<small>Cooldown in ticks. 0 disables the limit and requires burst 1.</small>}
               <StudioButton onClick={()=>editRpc(rpc.filter((_,n)=>n!==i))}>Remove RPC</StudioButton>
             </fieldset>;
           })}
-          <StudioButton disabled={rpc.length>=32||!writable.length} onClick={()=>editRpc([...rpc,
-            {name:'',event:'',target:writable[0].target,field:writable[0].key}])}>Add RPC</StudioButton>
+          <StudioButton disabled={rpc.length>=32||!firstFree} onClick={()=>firstFree&&editRpc([...rpc,
+            {name:'',event:'',target:firstFree.target,field:firstFree.key}])}>Add RPC</StudioButton>
         </details>
         <StudioButton disabled={!dirty} onClick={()=>void run(save)}>Save replication</StudioButton>
       </div>}

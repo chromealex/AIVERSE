@@ -256,6 +256,67 @@ TEST(push_action_and_walking_move_boxes) {
     CHECK(dist(f0, w.server.scene().position(far)) > 0.5f);
 }
 
+TEST(visual_range_owner_rpc_and_reentry) {
+    auto scene=smallScene();
+    scene.set("replication",Json::parse(R"([
+      {"target":"beacon","owner":"alice","key":"Pose.pos","binding":"LocalTransform.position","visual":"sphere","radius":5,"priority":3,"type":"vec3","read":"public","write":"owner","min":-100,"max":100,"initial":[30,1,0]},
+      {"target":"beacon","owner":"alice","key":"Lamp.level","read":"public","write":"server","min":0,"max":100,"initial":7}
+    ])"));
+    scene.set("rpc",Json::parse(R"([{"name":"moveBeacon","event":"moved","target":"beacon","field":"Pose.pos","cooldownTicks":120,"burst":1}])"));
+    Loop w(scene);
+    auto& owner=w.add({20,5,1},"alice");
+    auto& observer=w.add({20,5,1},"bob");
+    w.run(1);
+    auto& host=w.server.entities();
+    const auto id=host.find("beacon");
+    CHECK(id && owner.entityByName("beacon")==id);
+    CHECK(!observer.entityByName("beacon") && !observer.fieldValue(id,"Lamp.level"));
+    CHECK(owner.callRpc(id,"moveBeacon",Json::parse("[1,1,0]")));
+    CHECK(owner.callRpc(id,"moveBeacon",Json::parse("[25,1,0]")));
+    w.run(.5);
+    CHECK(observer.entityByName("beacon")==id);
+    CHECK(w.server.stats().rpcRateLimited==1);
+    auto first=observer.replica().incarnation(id);
+    auto policy=replica::EcsFields::read(Json::parse(R"({"replication":[
+      {"key":"Pose.pos","binding":"LocalTransform.position","type":"vec3","read":"public","write":"server","min":-100,"max":100,"initial":[0,0,0]}
+    ]})"));
+    auto local=observer.trackMirror(id,policy);
+    CHECK(local!=kNullEntity);
+    CHECK(host.set(id,"Pose.pos",Json::parse("[30,1,0]")));
+    w.run(.5);
+    CHECK(!observer.replica().exists(id) && !observer.mirrors().world().alive(local));
+    CHECK(host.set(id,"Lamp.level",Json::parse("81")));
+    auto& late=w.add({20,5,1},"charlie");
+    w.run(.5);
+    CHECK(!late.replica().exists(id) && !observer.fieldValue(id,"Lamp.level"));
+    CHECK(!host.setInterest(id,-1,1) && !host.setInterest(id,0,0));
+    CHECK(host.setInterest(id,0,2));
+    w.run(.5);
+    CHECK(observer.replica().incarnation(id)!=first);
+    CHECK(observer.fieldValue(id,"Lamp.level").value_or(Json{}).integer()==81);
+    CHECK(late.fieldValue(id,"Lamp.level").value_or(Json{}).integer()==81);
+    CHECK(host.setInterest(id,5));
+    CHECK(host.setOwner(id,observer.replica().slot()));
+    w.run(.5);
+    CHECK(!owner.replica().exists(id) && !late.replica().exists(id));
+    CHECK(observer.entityByName("beacon")==id);
+    CHECK(host.unbind(id) && !host.setInterest(id,5));
+}
+
+TEST(visual_interest_policy_validation) {
+    for (auto options:{R"("radius":0.099)",R"("priority":10.01)",R"("radius":1025)",
+                       R"("priority":0)",R"("radius":"1")",R"("priority":true)"}) {
+        auto config=Json::parse(std::string(R"({"replication":[{"key":"Pose.pos","type":"vec3","read":"public","write":"server","min":-20,"max":20,"initial":[0,1,0],"binding":"Transform.pos","visual":"box",)")+options+"}]}");
+        bool rejected=false;
+        try { replica::EcsFields::read(config); } catch (const std::runtime_error&) { rejected=true; }
+        CHECK(rejected);
+    }
+    bool rejected=false;
+    try { replica::EcsFields::read(Json::parse(R"({"replication":[{"key":"Lamp.level","read":"public","write":"server","min":0,"max":10,"initial":1,"priority":2}]})")); }
+    catch (const std::runtime_error&) { rejected=true; }
+    CHECK(rejected);
+}
+
 TEST(prefab_playback_late_join) {
     using F=replica::EcsEntities;
     auto scene=smallScene();
@@ -444,6 +505,136 @@ TEST(owner_rpc_replies_events_and_lua) {
         try { PlaceServer invalid(scene); } catch (const std::exception&) { rejected=true; }
         CHECK(rejected);
     }
+}
+
+TEST(owner_rpc_server_tick_limits) {
+    auto scene=smallScene();
+    scene.set("replication",Json::parse(R"([
+      {"key":"Bag.slot","read":"owner","write":"owner","min":0,"max":10,"initial":0},
+      {"target":"gate","owner":"alice","key":"Bag.slot","read":"owner","write":"owner","min":0,"max":10,"initial":0},
+      {"key":"Bag.free","read":"owner","write":"owner","min":0,"max":10,"initial":0}
+    ])"));
+    auto methods=Json::parse(R"([
+      {"name":"pick","field":"Bag.slot","event":"picked","cooldownTicks":60,"burst":2},
+      {"name":"open","target":"gate","field":"Bag.slot","event":"opened","cooldownTicks":3600},
+      {"name":"free","field":"Bag.free","event":"changed","cooldownTicks":0,"burst":1}
+    ])");
+    scene.set("rpc",methods);
+    Loop w(scene);
+    w.server.setReconnectSeconds(20);
+    auto& a=w.add({},"alice");
+    auto& b=w.add({},"bob");
+    w.run(1);
+    auto gate=a.entityByName("gate"),hero=a.own();
+    auto slot=a.replica().slot();
+    auto call=[](PlaceClient& c,replica::ObjectId id,const char* method,int n) {
+        auto seq=c.callRpc(id,method,Json::number(int64_t(n)));
+        CHECK(seq);
+        return seq;
+    };
+    auto expect=[](PlaceClient& c,uint32_t seq,bool accepted) {
+        auto reply=c.takeRpc();
+        CHECK(reply && reply->request==seq && !reply->event && reply->accepted==accepted);
+        if (accepted) {
+            auto event=c.takeRpc();
+            CHECK(event && event->request==seq && event->event);
+        }
+    };
+    auto bad=call(a,hero,"pick",11);
+    auto first=call(a,hero,"pick",1);
+    auto second=call(a,hero,"pick",2);
+    auto denied=call(a,hero,"pick",3);
+    auto malformed=call(a,hero,"pick",11);
+    auto wrong=call(a,gate,"pick",4);
+    auto independent=call(a,gate,"open",5);
+    auto bob=call(b,b.own(),"pick",6);
+    w.frame();
+    expect(a,bad,false);
+    expect(a,first,true);
+    expect(a,second,true);
+    expect(a,denied,false);
+    expect(a,malformed,false);
+    expect(a,wrong,false);
+    expect(a,independent,true);
+    expect(b,bob,true);
+    CHECK(!a.takeRpc() && w.server.stats().rpcRateLimited==1);
+    for (auto seq:{first,second,independent}) {
+        auto message=w.server.takeRpc(slot);
+        CHECK(message && message->request==seq);
+    }
+    CHECK(!w.server.takeRpc(slot));
+    CHECK(w.server.playerField(b.replica().slot(),"Bag.slot")==6);
+    CHECK(a.requestField("Bag.slot",7));
+    CHECK(a.requestValue(hero,"Bag.slot",Json::parse("8")));
+    CHECK(a.requestValue(gate,"Bag.slot",Json::parse("9")));
+    CHECK(a.requestField("Bag.free",10));
+    w.frame();
+    CHECK(w.server.playerField(slot,"Bag.slot")==2 && w.server.playerField(slot,"Bag.free")==10);
+    auto gateValue=[&]{return w.server.entities().value(gate,"Bag.slot").value_or(Json{}).integer();};
+    CHECK(gateValue()==5 && w.server.stats().rpcRateLimited==1);
+
+    for (int i=0;i<57;++i) w.frame();
+    auto early=call(a,hero,"pick",4); // 59 ticks since first spend
+    w.frame();
+    expect(a,early,false);
+    auto refilled=call(a,hero,"pick",4);
+    auto empty=call(a,hero,"pick",5);
+    w.frame();
+    expect(a,refilled,true);
+    expect(a,empty,false);
+    CHECK(w.server.playerField(slot,"Bag.slot")==4 && w.server.stats().rpcRateLimited==3);
+    auto closed=call(a,gate,"open",7);
+    w.frame();
+    expect(a,closed,false);
+    CHECK(gateValue()==5 && w.server.stats().rpcRateLimited==4);
+
+    CHECK(w.server.entities().setOwner(gate,b.replica().slot()));
+    w.run(.1);
+    auto moved=call(b,gate,"open",7);
+    w.frame();
+    expect(b,moved,true);
+    CHECK(w.server.entities().setOwner(gate,slot));
+    w.run(.1);
+    auto back=call(a,gate,"open",8);
+    w.frame();
+    expect(a,back,true);
+    CHECK(gateValue()==8);
+    w.server.replica().kick(slot);
+    w.run(.1);
+    auto& resumed=w.add({},"alice");
+    w.run(.25);
+    CHECK(resumed.own()==hero);
+    auto again=call(resumed,hero,"pick",9);
+    auto twice=call(resumed,hero,"pick",10);
+    w.frame();
+    expect(resumed,again,true);
+    expect(resumed,twice,true);
+    CHECK(w.server.playerField(resumed.replica().slot(),"Bag.slot")==10);
+
+    auto rejects=[&](Json rows) {
+        scene.set("rpc",rows);
+        try { (void)replica::RpcCatalog(scene); } catch (const JsonError&) { return true; }
+        return false;
+    };
+    for (const auto& pair:std::vector<std::pair<std::string,std::string>>{
+            {"cooldownTicks","-1"},{"cooldownTicks","3601"},{"cooldownTicks","0"},
+            {"cooldownTicks","1.5"},{"cooldownTicks","false"},{"burst","0"},{"burst","17"},
+            {"burst","1.5"},{"burst","null"},{"burst",R"("2")"}}) {
+        auto row=methods[size_t(0)];
+        row.set(pair.first,Json::parse(pair.second));
+        auto rows=Json::array();
+        rows.push(row);
+        CHECK(rejects(rows));
+    }
+    auto alias=Json::parse(R"({"name":"alias","field":"Bag.slot","event":"other"})");
+    methods.push(alias);
+    CHECK(rejects(methods));
+
+    replica::RpcBucket bucket;
+    CHECK(bucket.spend(1,1,1,10,2) && bucket.spend(1,1,1,10,2));
+    CHECK(bucket.spend(1,1,16,10,2) && bucket.spend(1,1,21,10,2)); // partial interval retained
+    CHECK(bucket.spend(1,1,300,10,2) && bucket.spend(1,1,300,10,2));
+    CHECK(!bucket.spend(1,1,309,10,2) && bucket.spend(1,1,310,10,2)); // idle time capped
 }
 
 TEST(typed_entity_replication_tracks_native_components) {

@@ -6,7 +6,7 @@ export const bindings:Record<string,FieldType>={
 };
 export type ReplicaField = {
   key:string; read:'server'|'owner'|'public'; write:'server'|'owner';
-  visual?:'box'|'sphere'|'prefab';
+  visual?:'box'|'sphere'|'prefab'; radius?:number; priority?:number;
   prefab?:string; clip?:string; speed?:number; loop?:boolean; fade?:number;
   target?:string; owner?:string; binding?:string; type?:FieldType;
   min:number; max:number; initial:number|number[]|boolean|string;
@@ -24,7 +24,10 @@ export function changeType(type:FieldType,binding?:string):Partial<ReplicaField>
   return {type,binding,initial,min:yaw?0:-100,max:yaw?0.99998:100};
 }
 
-export type ReplicaRpc = {name:string;target?:string;field:string;event:string};
+export type ReplicaRpc = {
+  name:string;target?:string;field:string;event:string;
+  cooldownTicks?:number;burst?:number;
+};
 type ReplicaPart = {model?:string;sprite?:string;parent?:number;offset?:number[];scale?:number[];rotation?:number[]};
 export type ReplicaPrefab = {id:string;parts:ReplicaPart[]};
 
@@ -45,6 +48,10 @@ const onlyKeys=(item:object,keys:readonly string[])=>item&&typeof item==='object
 export function updateField(row:ReplicaField,delta:Partial<ReplicaField>){
   const next={...row,...delta};
   if(!canShowVisual(next))delete next.visual;
+  if(!next.visual){
+    delete next.radius;
+    delete next.priority;
+  }
   if(next.visual!=='prefab')for(const key of animationKeys)delete next[key];
   return next;
 }
@@ -82,12 +89,19 @@ function validatePrefabs(prefabs:ReplicaPrefab[]){
   return ids;
 }
 
+// index -1 represents a new method with the default unlimited policy.
+export function rpcFieldAvailable(rpc:ReplicaRpc[],target:string|undefined,field:string,index=-1){
+  const limited=(rpc[index]?.cooldownTicks??0)>0;
+  return !rpc.some((other,i)=>i!==index&&other.field===field&&(other.target??'')===(target??'')&&
+    (limited||(other.cooldownTicks??0)>0));
+}
+
 function validateRpc(rpc:ReplicaRpc[],rows:ReplicaField[]){
   if(!Array.isArray(rpc)||rpc.length>32)throw Error('Use up to 32 RPCs.');
   const names=new Set<string>(),events=new Set<string>();
   const valid=(id:string)=>typeof id==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,47}$/.test(id);
   for(const item of rpc){
-    if(!onlyKeys(item,['name','event','target','field'])||!valid(item.name)||!valid(item.event)||
+    if(!onlyKeys(item,['name','event','target','field','cooldownTicks','burst'])||!valid(item.name)||!valid(item.event)||
         names.has(item.name)||events.has(item.event))
       throw Error('Use unique RPC names and events with 1–48 ASCII letters, digits or underscores. Start with a letter or underscore.');
     names.add(item.name);
@@ -95,6 +109,15 @@ function validateRpc(rpc:ReplicaRpc[],rows:ReplicaField[]){
     if((item.target!==undefined&&typeof item.target!=='string')||
         !rows.some(r=>r.write==='owner'&&(r.target??'')===(item.target??'')&&r.key===item.field))
       throw Error('Choose an owner-writable field on the selected target for RPC '+item.name);
+    const {cooldownTicks=0,burst=1}=item;
+    if(!Number.isInteger(cooldownTicks)||!bounded(cooldownTicks,0,3600))
+      throw Error('Use a whole cooldown from 0 to 3600 ticks for RPC '+item.name);
+    if(!Number.isInteger(burst)||!bounded(burst,1,16)||(cooldownTicks===0&&burst!==1))
+      throw Error('Use a burst of 1–16 calls, or 1 without a cooldown, for RPC '+item.name);
+  }
+  for(const [i,item] of rpc.entries()){
+    if(!rpcFieldAvailable(rpc,item.target,item.field,i))
+      throw Error('A rate-limited RPC needs exclusive access to '+(item.target||'player')+' / '+item.field);
   }
 }
 
@@ -117,14 +140,20 @@ export function validateFields(rows:ReplicaField[],rpc:ReplicaRpc[]=[],prefabs:R
     if(group.keys.has(key))throw Error('Duplicate field '+key);
     group.keys.add(key);
     if(group.keys.size>32)throw Error('Use up to 32 fields per entity.');
-    if(Object.keys(field).some(k=>!['key','read','write','type','target','owner','binding','visual',...animationKeys,'min','max','initial'].includes(k))||
+    if(Object.keys(field).some(k=>!['key','read','write','type','target','owner','binding','visual','radius','priority',...animationKeys,'min','max','initial'].includes(k))||
        !['owner','public','server'].includes(field.read)||!fieldTypes.includes(type)||
        !['owner','server'].includes(field.write)||(field.read==='server'&&field.write!=='server'))
       throw Error('Invalid permissions or properties on '+key);
     if(field.visual!==undefined){
       if(!target||!canShowVisual(field)||!['box','sphere','prefab'].includes(field.visual)||visuals.has(target)||min< -1024||max>1024)
         throw Error('Use one public visual position per entity with bounds inside −1024 to 1024.');
+      const {radius=0,priority=1}=field;
+      if(radius!==0&&!bounded(radius,0.1,1024))
+        throw Error('Use radius 0 for everyone or 0.1–1024 world units on '+key);
+      if(!bounded(priority,0.1,10))throw Error('Use priority 0.1–10 on '+key);
       visuals.add(target);
+    }else if(field.radius!==undefined||field.priority!==undefined){
+      throw Error('Radius and priority require a visual on '+key);
     }
     if(field.visual==='prefab'){
       const {prefab,clip,speed,loop,fade}=field;

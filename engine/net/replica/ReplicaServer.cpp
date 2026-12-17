@@ -59,6 +59,13 @@ struct Server::Impl {
         std::vector<std::pair<uint8_t, bool>> vis;
         uint64_t relDirty = 0;                   // reliable fields changed since the last broadcast
         std::array<float, 3> pos{};
+        int positionField = -1;
+        float radius = 0, priority = 1;
+        void readPosition(const FieldLayout& f) {
+            Value n;
+            dequantize(f, &q[size_t(f.slot)], n);
+            pos = {n.f[0], n.f[1], n.f[2]};
+        }
     };
     struct Track {
         uint32_t stamp = 0;                      // relevance pass / change-log dedup stamp of the snapshot being built
@@ -121,7 +128,6 @@ struct Server::Impl {
     uint64_t logStart = 0;                       // absolute index of changeLog[0]
     std::vector<uint64_t> logged{0};             // by id: epoch it was last logged
     float slack = 0;                             // viewer movement that does not need a full relevance pass
-    bool gridBuilt = false;
     std::vector<ObjectId> freeIds;               // FIFO: oldest freed first
     size_t freeHead = 0;
     std::array<std::unique_ptr<Peer>, 256> peers;
@@ -154,9 +160,6 @@ struct Server::Impl {
         maxRadius = opt.defaultRadius;
         for (size_t c = 0; c < schema.size(); ++c) maxRadius = std::max(maxRadius, schema.cls(ClassId(c)).radius);
         cell = std::max(opt.cellSize > 0 ? opt.cellSize : 32.0f, maxRadius * kHysteresis / 64.0f);
-        float minRadius = opt.defaultRadius;
-        for (size_t c = 0; c < schema.size(); ++c) if (schema.cls(ClassId(c)).radius > 0) minRadius = std::min(minRadius, schema.cls(ClassId(c)).radius);
-        slack = minRadius * kViewSlack;
     }
 
     void logChange(ObjectId id) {
@@ -360,6 +363,10 @@ struct Server::Impl {
 
     void buildGrid() {
         // cells and their index persist (no per-broadcast allocation); a world that moved far away resets them
+        // Recompute reach and movement tolerance in the existing pass. SparseCellBuckets
+        // visits occupied cells for large ranges, including radii above the class default.
+        maxRadius = 0;
+        float minRadius = opt.defaultRadius;
         cells.beginFrame(objs.size());
         always.clear(); forced.clear();
         for (auto& o : owned) o.clear();
@@ -367,16 +374,18 @@ struct Server::Impl {
         for (ObjectId id = 1; id < objs.size(); ++id) {
             const Obj& o = objs[id];
             if (!o.alive) continue;
-            const ClassDef& c = schema.cls(o.cls);
-            if (c.alwaysRelevant || c.positionField < 0) always.push_back(id);
+            if (o.radius == 0) always.push_back(id);
             else {
+                maxRadius = std::max(maxRadius, o.radius);
+                minRadius = std::min(minRadius, o.radius);
                 const int32_t cx = cellOf(o.pos[0]), cy = cellOfY(o.pos[1]), cz = cellOf(o.pos[2]);
                 minCy = std::min(minCy, cy); maxCy = std::max(maxCy, cy);
-                cells.insert({cx, cy, cz}, {id, o.pos[0], o.pos[1], o.pos[2], radiusOf(o.cls), !o.vis.empty()});
+                cells.insert({cx, cy, cz}, {id, o.pos[0], o.pos[1], o.pos[2], o.radius, !o.vis.empty()});
             }
             if (o.owner) owned[o.owner].push_back(id);
             if (!o.vis.empty()) forced.push_back(id);
         }
+        slack = minRadius * kViewSlack;
     }
 
     void markRelevant(Peer& p, ObjectId id, float d) {
@@ -422,9 +431,8 @@ struct Server::Impl {
         if (!o) return false;
         const int vis = o->vis.empty() ? -1 : visOf(*o, p.slot);
         if (vis >= 0) return vis == 1;
-        const ClassDef& c = schema.cls(o->cls);
-        if (c.alwaysRelevant || c.positionField < 0 || o->owner == p.slot) return true;
-        float r = radiusOf(o->cls);
+        if (o->radius == 0 || o->owner == p.slot) return true;
+        float r = o->radius;
         const Track& t = p.tracks[id];
         if (t.on && t.rel) r *= kHysteresis;
         float best = -1;
@@ -508,7 +516,6 @@ struct Server::Impl {
         if (p.tracks.size() < objs.size()) p.tracks.resize(objs.size());
         const uint64_t pending = logEnd() - std::min(p.logPos, logEnd());
         if (p.full || p.logPos < logStart || pending > p.tracked.size() + 64 || viewersMoved(p)) {
-            if (!gridBuilt) { buildGrid(); gridBuilt = true; }
             collectRelevant(p);
             for (ObjectId id : p.tracked) if (p.tracks[id].stamp != p.stamp) setRel(p, id, false, 0);
             for (ObjectId id : rel) setRel(p, id, true, p.tracks[id].dist);
@@ -649,7 +656,7 @@ struct Server::Impl {
                 uint32_t bits = 0;
                 if (!evaluate(p, id, pk, bits)) continue;
             }
-            t.acc += schema.cls(o.cls).priority * (1.0f / (1.0f + t.dist / radiusOf(o.cls))) + 1e-6f;
+            t.acc += o.priority * (o.radius > 0 ? 1.0f / (1.0f + t.dist / o.radius) : 1.0f) + 1e-6f;
             cands.push_back({o.owner == p.slot ? 1e30f : t.acc, id});
         }
         stats.relevant += p.tracked.size() - p.leaving.size();
@@ -858,8 +865,11 @@ ObjectId Server::create(ClassId cls) {
     o.q.assign(size_t(L.slots + L.maskBits), I.epoch);
     std::fill(o.q.begin(), o.q.begin() + L.slots, 0);
     for (int f : L.snapFields) quantize(L.fields[size_t(f)], o.values[size_t(f)], &o.q[size_t(L.fields[size_t(f)].slot)]);
-    int pf = I.schema.cls(cls).positionField;
-    if (pf >= 0) { Value n = normalize(L.fields[size_t(pf)], Value{}); o.pos = {n.f[0], n.f[1], n.f[2]}; }
+    const ClassDef& c = I.schema.cls(cls);
+    o.positionField = c.positionField;
+    o.priority = c.priority;
+    if (!c.alwaysRelevant && c.positionField >= 0) o.radius = I.radiusOf(cls);
+    if (o.positionField >= 0) o.readPosition(L.fields[size_t(o.positionField)]);
     I.logChange(id);
     return id;
 }
@@ -903,11 +913,7 @@ static void setResolvedField(Server::Impl& I, Server::Impl::Obj& o,
             o.fver(L)[f.snap] = I.epoch;
             I.logChange(id);
         }
-        if (changed && field == I.schema.cls(o.cls).positionField) {
-            Value n;
-            dequantize(f, &o.q[size_t(f.slot)], n);
-            o.pos = {n.f[0], n.f[1], n.f[2]};
-        }
+        if (changed && field == o.positionField) o.readPosition(f);
         cur = v;
         return;
     }
@@ -941,6 +947,27 @@ const Value& Server::get(ObjectId id, int field) const {
     auto* o = impl_->obj(id);
     if (!o || field < 0 || size_t(field) >= o->values.size()) return kEmpty;
     return o->values[size_t(field)];
+}
+
+bool Server::setInterest(ObjectId id, float radius, float priority, int positionField) {
+    auto& I = *impl_;
+    auto* o = I.obj(id);
+    if (!o || !std::isfinite(radius) || !std::isfinite(priority) ||
+        (radius != 0 && (radius < 0.1f || radius > 1024)) || priority < 0.1f || priority > 10 ||
+        positionField < -1) return false;
+    if (positionField == -1) positionField = o->positionField;
+    if (positionField < 0 && radius > 0) return false;
+    if (positionField != o->positionField) {
+        const auto& fields = I.schema.cls(o->cls).fields;
+        const size_t index = size_t(positionField);
+        if (index >= fields.size() || fields[index].kind != FieldKind::Vec3 || fields[index].reliable) return false;
+        o->positionField = positionField;
+        o->readPosition(I.layout.classes[o->cls].fields[index]);
+    } else if (o->radius == radius && o->priority == priority) return true;
+    o->radius = radius;
+    o->priority = priority;
+    I.logChange(id);
+    return true;
 }
 
 void Server::setOwner(ObjectId id, uint8_t slot) {
@@ -1114,7 +1141,6 @@ void Server::broadcast(uint64_t now) {
         if (pp->nextSnap <= double(now)) pp->nextSnap = double(now) + interval;
         pp->conn->update(now);
     }
-    I.gridBuilt = false;
     I.trimLog();
     ++I.epoch;
 }

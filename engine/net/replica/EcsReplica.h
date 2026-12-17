@@ -61,6 +61,10 @@ public:
             if (!object(e)) unbind(e);
         }
     }
+    bool setInterest(Entity e, float radius, float priority, int positionField) {
+        const auto id = object(e);
+        return id && server_.setInterest(id,radius,priority,positionField);
+    }
     bool setOwner(Entity e, uint8_t slot) {
         auto id = object(e);
         if (!id) return false;

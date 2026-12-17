@@ -19,6 +19,7 @@ class EcsFields {
     friend class EcsMirrors;
     friend class EcsEntities;
     std::string visual_;
+    float radius_ = 0, priority_ = 1;
     ReplicaPlayback playback_;
     bool localVisual_ = false;
     bool publicBinding(const char* member) const {
@@ -165,7 +166,10 @@ public:
             for (auto k:{"prefab","clip","loop","speed","fade"}) animationKeys+=row.has(k);
             if (animationKeys && row.getStr("visual")!="prefab")
                 throw std::runtime_error("animation settings require a prefab visual");
-            if (row.size() != 6 + animationKeys + size_t(row.has("type")) + size_t(row.has("binding")) + size_t(row.has("visual")) ||
+            const size_t interestKeys = size_t(row.has("radius")) + size_t(row.has("priority"));
+            if (interestKeys && !row.has("visual"))
+                throw std::runtime_error("interest settings require a visual position");
+            if (row.size() != 6 + animationKeys + interestKeys + size_t(row.has("type")) + size_t(row.has("binding")) + size_t(row.has("visual")) ||
                 key.size() > 64 || dot == std::string::npos || !dot || dot + 1 == key.size() ||
                 key.find('.', dot + 1) != std::string::npos ||
                 key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.") != std::string::npos)
@@ -204,6 +208,13 @@ public:
                         (row.has("clip") && !row["clip"].isString()))
                         throw std::runtime_error("invalid network prefab playback");
                 }
+                const double radius = row.has("radius") ? numeric(row["radius"]) : 0;
+                const double priority = row.has("priority") ? numeric(row["priority"]) : 1;
+                if (!(radius == 0 || (radius >= 0.1 && radius <= 1024)) ||
+                    !(priority >= 0.1 && priority <= 10))
+                    throw std::runtime_error("invalid visual radius or snapshot priority");
+                result.radius_ = float(radius);
+                result.priority_ = float(priority);
                 result.visual_ = shape;
                 result.localVisual_ = e.binding == "LocalTransform.position";
             }
