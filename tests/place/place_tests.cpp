@@ -82,11 +82,11 @@ TEST(ecs_owner_prediction_under_asymmetric_load) {
     const auto id=w.server.entities().find("gate");
     CHECK(id && owner.ready() && observer.ready());
     auto level=[&](PlaceClient& c) {
-        return c.fieldValue(id,"Gate.level").value_or(Json::number(-1)).integer();
+        return c.fieldValue(id,"Gate.level").value_or(Json::number(int64_t(-1))).integer();
     };
-    CHECK(!observer.requestValue(id,"Gate.level",Json::number(1)));
+    CHECK(!observer.requestValue(id,"Gate.level",Json::number(int64_t(1))));
     for (int n=1;n<=240;++n) {
-        CHECK(owner.requestValue(id,"Gate.level",Json::number(n)));
+        CHECK(owner.requestValue(id,"Gate.level",Json::number(int64_t(n))));
         CHECK(level(owner)==n);
         CHECK(level(observer)<n);
         w.frame();

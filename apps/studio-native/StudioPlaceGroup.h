@@ -240,7 +240,7 @@ public:
                 in.clear();
                 in.str(text);
                 auto row=Json::object();
-                row.set("client",Json::number(i));
+                row.set("client",Json::number(int64_t(i)));
                 int64_t pending,corrections,replays;
                 if(!readTraffic(row,' ') || !number(pending) || !number(corrections) || !number(replays,'\n') ||
                    in.peek()!=std::char_traits<char>::eof())break;
