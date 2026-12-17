@@ -360,6 +360,7 @@ void GameClient::saveDesyncDiagnosis(uint32_t tick) {
         Json rules, map; std::string mapText, err;
         if (!netMatchData(rules, map, mapText, err)) throw std::runtime_error(err);
         SimConfig cfg = net_->simConfig();
+        cfg.role = WorldRole::Replay;
         cfg.seed = r.seed; cfg.tickRate = r.tickRate; cfg.inputDelayTicks = r.inputDelay;
         auto sim = std::make_unique<Simulation>(cfg, std::make_unique<GameCore>());
         sim->setup(rules, map);

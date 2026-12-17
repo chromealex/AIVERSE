@@ -202,8 +202,6 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         std::string terr; // 2D tile maps: the tileset decides cell kinds / levels / fields
         if (!applyTilesToMap(map, [](const std::string& p, std::string& o) { return platform::readContentFile(p, o); }, &terr)) throw std::runtime_error(terr);
         SimConfig cfg;
-        // startMatch owns offline play. Network peers construct their simulation in Lobby.
-        cfg.singleAuthorityPhysics = !playback;
         cfg.seed = uint64_t(std::time(nullptr));
         if (const char* sd = std::getenv("AIVERSE_SEED")) cfg.seed = uint64_t(std::strtoull(sd, nullptr, 10));   // testing: reproducible matches
         if (file) cfg.seed = file->seed;
@@ -211,10 +209,13 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
             cfg.tickRate = file->replay.tickRate;
             cfg.inputDelayTicks = file->replay.inputDelay;
         }
-        auto candidate = std::make_unique<Simulation>(cfg, std::make_unique<GameCore>());
         Json rules = rulesJson_;
         if (!embedScripts(rules, map, [](const std::string& p, std::string& o) { return platform::readContentFile(p, o); }, &terr)) throw std::runtime_error(terr);
         if (!file) cityPrepare(rules, map);
+        // Decide before setup. A city mirror attaches its transport only after setup.
+        cfg.role = playback ? WorldRole::Replay : city_ ? WorldRole::Mirror : WorldRole::Offline;
+        cfg.singleAuthorityPhysics = cfg.role == WorldRole::Offline;
+        auto candidate = std::make_unique<Simulation>(cfg, std::make_unique<GameCore>());
         Hasher content;
         content.str(rules.dump()); content.str(map.dump());
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)

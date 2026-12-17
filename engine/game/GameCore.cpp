@@ -63,7 +63,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
         deformable|=placed["components"].has("Deformation");
     if(deformable){
         sim.registerPersistentComponent<ObjectDeformation>("game.deformation",1);
-        if(sim.config().singleAuthorityPhysics)for(const auto& type:rules_->types){
+        if(sim.canUseSingleAuthorityPhysics())for(const auto& type:rules_->types){
             const auto& sprite=type.view["sprite"];
             if(dynamicDeformationMesh((sprite.isObject()?sprite:type.view)["deformation"])){
                 sim.registerPersistentComponent<DeformationMotion>("game.deformation.motion",3);

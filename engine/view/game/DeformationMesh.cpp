@@ -123,7 +123,7 @@ static b3Vec3 toPhysics(Vec3 v){return {f(v.x),f(v.y),f(v.z)};}
 void publishDeformationMotion(Simulation& sim){
     auto& w=sim.world();
     auto* host=w.resource<DeformationMeshes>();
-    if(!host||!sim.config().singleAuthorityPhysics||sim.hasCommandSink())return;
+    if(!host||!sim.canUseSingleAuthorityPhysics())return;
     auto& scene=*host->scene;
     for(auto& [key,entry]:host->state->instances){
         const auto h=entry.handle;
@@ -153,7 +153,7 @@ static void syncMeshes(Simulation& sim,bool advance){
     auto& state=*host.state;
     auto& scene=*host.scene;
     host.error.clear();
-    if(!sim.config().singleAuthorityPhysics||sim.hasCommandSink()){state.clear();return;}
+    if(!sim.canUseSingleAuthorityPhysics()){state.clear();return;}
     const auto* rules=gameRules(w);
     if(!rules){state.clear();return;}
     for(auto& [key,entry]:state.instances)entry.seen=false;
@@ -231,7 +231,7 @@ bool installDeformationMeshes(Simulation& sim,const render::FileReader& read,
                               std::shared_ptr<physics::Scene> existing){
     auto& w=sim.world();
     const auto* rules=gameRules(w);
-    if(!rules||!sim.config().singleAuthorityPhysics||sim.hasCommandSink()||
+    if(!rules||!sim.canUseSingleAuthorityPhysics()||
        w.resourceConst<DeformationMeshes>())return false;
     auto state=std::make_shared<DeformationMeshes::State>();
     for(size_t i=0;i<rules->types.size();++i){

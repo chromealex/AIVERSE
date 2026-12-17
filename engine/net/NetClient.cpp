@@ -329,6 +329,7 @@ void NetClient::leaveQueue() { Writer w(Msg::QueueLeave); send(w.buf); }
 
 SimConfig NetClient::simConfig() const {
     SimConfig c;
+    c.role = WorldRole::LockstepPeer;
     if (match_) { c.seed = match_->seed; c.tickRate = match_->settings.tickRate; c.inputDelayTicks = match_->settings.inputDelay; }
     return c;
 }
@@ -337,6 +338,11 @@ void NetClient::attach(Simulation& sim) {
     if (!match_) return;
     if (!lockstepSupported()) {   // float build: no session, a clear error instead of a later desync
         event(NetEvent::Kind::Error, NetText("net.error.numeric_mode"), int32_t(ErrorCode::NumericMode));
+        pendingMatch_ = false;
+        return;
+    }
+    if (!sim.canAttachSession(WorldRole::LockstepPeer)) {
+        event(NetEvent::Kind::Error, NetText("net.error.bad_request"), int32_t(ErrorCode::BadRequest));
         pendingMatch_ = false;
         return;
     }
