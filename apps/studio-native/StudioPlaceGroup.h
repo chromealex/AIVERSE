@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -29,10 +30,41 @@ public:
 #endif
     }
 
+    // Return only direct, regular scene files. Resolve launch requests against
+    // this same list so a bridge caller cannot supply a path to the player.
+    static std::vector<std::string> scenes(const Path& project) {
+        namespace fs=std::filesystem;
+        std::vector<std::string> names;
+        std::error_code ec;
+        const auto dir=project/"place";
+        if(!project.is_absolute() || !fs::is_directory(fs::symlink_status(dir,ec)))return names;
+        const auto base=fs::canonical(project,ec);
+        if(ec || fs::canonical(dir,ec)!=base/"place" || ec)return names;
+        for(fs::directory_iterator it(dir,ec),end;!ec&&it!=end;it.increment(ec)){
+            const auto& file=it->path();
+            std::error_code error;
+            if(file.extension()!=".json" || !fs::is_regular_file(it->symlink_status(error)))continue;
+            if(fs::canonical(file,error)!=base/"place"/file.filename() || error)continue;
+            names.push_back(utf8(file.filename()));
+        }
+        std::sort(names.begin(),names.end());
+        return names;
+    }
+
+    const std::string& sceneName() const { return sceneName_; }
+    const std::string& sourceLifetime() const { return sourceLifetime_; }
+
     template<class Launch>
-    void start(const Path& binary,double now,Launch launch) {
+    void start(const Path& binary,double now,Launch launch,const Path& project={},
+               const std::string& name={},const std::string& lifetime={}) {
         if(exit_)throw std::runtime_error("A local multiplayer group is already active.");
-        const Path scene=binary.parent_path()/"scene.json";
+        Path scene=binary.parent_path()/"scene.json";
+        if(!name.empty()){
+            const auto available=scenes(project);
+            if(lifetime.empty()||!std::binary_search(available.begin(),available.end(),name))
+                throw std::runtime_error("Place scene unavailable. Choose a scene in the current project.");
+            scene=project/"place"/std::filesystem::u8path(name);
+        }
         std::error_code ec;
         if(!binary.is_absolute()||!std::filesystem::is_regular_file(binary,ec)||!std::filesystem::is_regular_file(scene,ec))
             throw std::runtime_error("Install the Place sample and player with Studio.");
@@ -44,6 +76,8 @@ public:
             cleanup();
             throw std::runtime_error("Could not start the local multiplayer group.");
         }
+        sceneName_=name;
+        sourceLifetime_=name.empty()?std::string{}:lifetime;
         ++generation_;
         state_="starting";
         error_.clear();
@@ -143,6 +177,7 @@ private:
         std::filesystem::remove(control_,ec);
         control_.clear();
     }
+    std::string sceneName_,sourceLifetime_;
     Path control_;
     Exit exit_;
     unsigned generation_=0,port_=0;

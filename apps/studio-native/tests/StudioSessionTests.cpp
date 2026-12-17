@@ -3500,6 +3500,39 @@ static void testPlaceGroup() {
     exit=1;
     group.tick(73);
     AIVERSE_TEST_CHECK(group.state()=="failed"&&!fs::exists(control));
+    const auto project=root/"Project with spaces";
+    const auto folder=project/"place";
+    fs::create_directories(folder);
+    fixtureFile(folder/"arena 2.json")<<"{}";
+    fixtureFile(folder/"arena 1.json")<<"{}";
+    fixtureFile(folder/"notes.txt")<<"ignored";
+    fs::create_directory(folder/"directory.json");
+#ifndef _WIN32
+    fs::create_symlink(root/"scene.json",folder/"linked.json");
+    fs::create_directories(root/"other");
+    fs::create_directory_symlink(folder,root/"other"/"place");
+    AIVERSE_TEST_CHECK(Group::scenes(root/"other").empty());
+#endif
+    const std::vector<std::string> expected{"arena 1.json","arena 2.json"};
+    AIVERSE_TEST_CHECK(Group::scenes(project)==expected);
+    fs::remove(folder/"arena 1.json");
+    for(const auto* name:{"arena 1.json","../../scene.json","linked.json","directory.json"}){
+        bool refused=false;
+        try{group.start(binary,74,launch,project,name,"8");}catch(const std::runtime_error&){refused=true;}
+        AIVERSE_TEST_CHECK(refused);
+    }
+    exit.reset();
+    group.start(binary,75,[&](const auto&,const auto& args){
+        const auto path=[](const auto& text){return fs::path(std::u8string(text.begin(),text.end()));};
+        AIVERSE_TEST_CHECK(path(args[2])==folder/"arena 2.json");
+        control=path(args[4]);
+        return [&]{return exit;};
+    },project,"arena 2.json","8");
+    AIVERSE_TEST_CHECK(group.sceneName()=="arena 2.json"&&group.sourceLifetime()=="8");
+    group.stop(group.generation());
+    exit=0;
+    group.tick(76);
+    AIVERSE_TEST_CHECK(group.state()=="idle"&&!fs::exists(control));
     removeFixtureRoot(root);
 }
 
