@@ -133,6 +133,17 @@ void oddReplyNumbers() {
         lua_getglobal(L, "bigRevision");
         CHECK(lua_toboolean(L, -1));
         lua_pop(L, 1);
+        int joins = 0;
+        host.joinBattle = [&](const std::string&, const std::string&, std::string*) { ++joins; return true; };
+        pollBody = R"({"request":"r1","state":"matched","match":"77","managedLockstep":true,"ticket":"first"})";
+        host.update(2.1); host.update(0);
+        CHECK(joins == 1 && host.managedLockstep);
+        host.lostBattle = [] { return uint64_t(77); };
+        host.update(2.1); host.update(0);
+        CHECK(joins == 1);
+        pollBody = R"({"request":"r1","state":"matched","match":"77","managedLockstep":true,"ticket":"fresh","restoreTick":60,"restoreHash":"18446744073709551615"})";
+        host.update(2.1); host.update(0);
+        CHECK(joins == 2 && host.recoveryTick == 60 && host.recoveryHash == UINT64_MAX);
         *alive = false;
     }
     lua_close(L);

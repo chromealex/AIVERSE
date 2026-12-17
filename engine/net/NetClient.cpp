@@ -353,6 +353,14 @@ void NetClient::attach(Simulation& sim) {
     cfg.inputDelay = match_->settings.inputDelay;
     cfg.rollbackWindow = match_->settings.rollbackWindow;
     cfg.checksumInterval = match_->settings.checksumInterval;
+    cfg.retainCheckpoints = payload_ && recoveryId_ && recoveryId_ == payload_->matchId;
+    if (cfg.retainCheckpoints && match_->resumed && recovery_ && recoverySeed_ == match_->seed) {
+        SimSnapshot initial;
+        sim.saveState(initial);
+        sim.loadState(*recovery_);
+        if (sim.checksum() != recoveryHash_) sim.loadState(initial); // replay the full history instead
+    }
+    recovery_.reset();
     sim_ = &sim;
     session_ = std::make_unique<RollbackSession>(
         sim, cfg, match_->localSlot ? match_->controlled : std::vector<uint8_t>{},

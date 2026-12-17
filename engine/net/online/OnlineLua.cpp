@@ -10,6 +10,7 @@ extern "C" {
 #include <cstdio>
 #include <new>
 #include <chrono>
+#include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -218,14 +219,29 @@ void OnlineHost::updateParty(double dt) {
 void OnlineHost::update(double dt) {
     client_.pump();
     updateParty(dt);
-    if (client_.match().state != "waiting" || polling_) return;
+    const auto& current = client_.match();
+    const uint64_t lost = lostBattle && joinOnMatch_ ? lostBattle() : 0;
+    const bool restoring = lost && current.state == "matched" && current.match == std::to_string(lost);
+    if ((!restoring && current.state != "waiting" && !(immediatePoll_ && current.state == "matched")) || polling_) return;
     pollIn_ -= dt;
     if (pollIn_ > 0) return;
     pollIn_ = 2.0;
     polling_ = true;
-    client_.pollMatch([this](const Reply& r) {
+    client_.pollMatch([this, id = restoring ? lost : 0, previous = current.ticket](const Reply& r) {
         polling_ = false;
-        if (!r.ok() || client_.match().state == "waiting" || !emit) return;
+        if (!r.ok() || client_.match().state == "waiting") return;
+        if (id && (!lostBattle || lostBattle() != id || client_.match().ticket == previous)) return;
+        immediatePoll_ = false;
+        managedLockstep = r.data.getBool("managedLockstep");
+        recoveryTick = 0;
+        recoveryHash = 0;
+        if (id && managedLockstep && client_.match().match == std::to_string(id)) {
+            const auto tick = replyInt(r.data, "restoreTick", 0);
+            const auto hash = r.data.getStr("restoreHash");
+            const auto parsed = std::from_chars(hash.data(), hash.data()+hash.size(), recoveryHash);
+            if (tick > 0 && tick <= 1000000 && parsed.ec == std::errc{} && parsed.ptr == hash.data()+hash.size())
+                recoveryTick = uint32_t(tick);
+        }
         const auto& m = client_.match();
         Json e = Json::object();
         e.set("event", Json::string(m.state == "matched" ? "matched" : "queue"));
@@ -234,14 +250,15 @@ void OnlineHost::update(double dt) {
         e.set("slot", Json::number(int64_t(m.slot)));
         e.set("team", Json::number(int64_t(m.team)));
         e.set("players", m.players);
-        emit("online", e);
+        e.set("restoreTick", Json::number(int64_t(recoveryTick)));
+        if (emit) emit("online", e);
         if (m.state == "matched" && joinOnMatch_ && joinBattle && !m.ticket.empty()) {
             std::string why;
             if (!joinBattle(m.ticket, queueCompat_, &why)) {
                 Json f = Json::object();
                 f.set("event", Json::string("joinFailed"));
                 f.set("reason", Json::string(why));
-                emit("online", f);
+                if (emit) emit("online", f);
             }
         }
     });
@@ -442,7 +459,10 @@ struct OnlineLuaApi {
         }
         h->queueCompat_ = h->compatKey(map);
         h->pollIn_ = 2.0;
-        h->client().joinQueue(q, h->queueCompat_, done(L, lastFn(L)));
+        h->client().joinQueue(q, h->queueCompat_, [h, cb = done(L, lastFn(L))](const Reply& r) {
+            h->immediatePoll_ = r.ok() && r.data.getStr("state") == "matched";
+            if (cb) cb(r);
+        });
         return 0;
     }
     static int match(lua_State* L) {
