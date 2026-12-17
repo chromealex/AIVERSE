@@ -12,6 +12,7 @@ class EcsEntities {
         Entity entity;
         std::string name, ownerId, personal;
         uint64_t publishedLease = 0;
+        bool initial = true;
     };
     World& world_;
     EcsReplica& bridge_;
@@ -65,6 +66,11 @@ public:
         if (player.empty()) return;
         for (auto& [id,r] : records_) if (r.ownerId == player) bridge_.setOwner(r.entity,slot);
     }
+    std::optional<Json> value(ObjectId id, const std::string& key) const {
+        auto e = entity(id);
+        const auto* fields = e == kNullEntity ? nullptr : world_.tryGetConst<EcsFields>(e);
+        return fields ? fields->value(key) : std::nullopt;
+    }
     bool set(ObjectId id, const std::string& key, const Json& value) {
         auto e = entity(id);
         auto* f = e == kNullEntity ? nullptr : world_.tryGet<EcsFields>(e);
@@ -82,7 +88,8 @@ public:
             auto* f = entity(id) == kNullEntity ? nullptr : world_.tryGet<EcsFields>(r.entity);
             if (!f || !f->sync(world_,r.entity)) { unbind(id); continue; }
             std::string shared, owner;
-            if (f->project(shared,owner)) {
+            if (f->project(shared,owner,r.initial)) {
+                r.initial = false;
                 if (!shared.empty()) {
                     FieldUpdate field{Fields,{}};
                     field.value.s = std::move(shared);

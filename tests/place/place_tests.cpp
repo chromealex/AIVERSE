@@ -286,6 +286,8 @@ TEST(typed_entity_replication_tracks_native_components) {
     CHECK(std::abs(world.get<LocalTransform>(e).rotation.y.toDouble()-.707107)<.0001);
     CHECK(read(b,"Pose.pos").dump(-1) == "[2,3,4]");
     CHECK(std::abs(read(b,"Pose.rot")[size_t(3)].toDouble()-.707107)<.0001);
+    CHECK(host.value(id,"Gate.speed").value_or(Json{}).toDouble()==-.125);
+    CHECK(w.server.playerValue(a.replica().slot(),"Player.flag").value_or(Json{}).boolean());
     CHECK(read(b,"Gate.speed").toDouble()==-.125 && read(b,"Gate.uv").dump(-1)=="[0.5,1]");
     CHECK(b.fieldValue(a.own(),"Player.flag").value_or(Json{}).boolean());
     CHECK(read(a,"Gate.label").str()=="open" && !b.fieldValue(id,"Gate.label"));
@@ -293,11 +295,13 @@ TEST(typed_entity_replication_tracks_native_components) {
     CHECK(a.requestValue(id,"Pose.pos",Json::parse("[0,0,21]")));
     CHECK(a.requestValue(id,"Pose.rot",Json::parse("[0,0,0,0]")));
     CHECK(a.requestValue(id,"Gate.speed",Json::fromBool(true)));
+    CHECK(a.requestValue(id,"Gate.speed",Json::numberText("1e")));
+    CHECK(a.requestValue(id,"Gate.speed",Json::numberText("1e9999")));
     CHECK(a.requestValue(id,"Gate.uv",Json::parse("[0,0]")));
     CHECK(a.requestValue(id,"Gate.label",Json::string(std::string(300,'x'))));
     CHECK(a.requestValue(id,"Pose.pos",Json::parse("[1,2]")));
     w.run(.5);
-    CHECK(w.server.stats().badMessages==before+6);
+    CHECK(w.server.stats().badMessages==before+8);
     CHECK(world.get<LocalTransform>(e).position.x==2_fx);
     world.get<LocalTransform>(e).position.y=8_fx;
     CHECK(a.requestValue(id,"Gate.label",Json::string("stale")));
@@ -317,9 +321,19 @@ TEST(typed_entity_replication_tracks_native_components) {
     auto policy = replica::EcsFields::read(Json::parse(R"({"replication":[
       {"key":"Pose.pos","binding":"Transform.pos","type":"vec3","read":"public","write":"server","min":-20,"max":20,"initial":[0,0,0]}
     ]})"));
+    CHECK(policy.sync(world,replacement));
+    std::string shared, owner;
+    CHECK(policy.project(shared,owner));
     auto existing = host.bind(replacement,"existing",policy);
     w.run(.5);
     CHECK(existing && a.fieldValue(existing,"Pose.pos").value_or(Json{}).dump(-1)=="[9,0,0]");
+    World mirror;
+    auto local = mirror.create();
+    mirror.add<Transform>(local);
+    CHECK(policy.applyToMirror(mirror,local,"Pose.pos",a.fieldValue(existing,"Pose.pos").value_or(Json{})));
+    CHECK(mirror.get<Transform>(local).pos.x==9_fx);
+    CHECK(!policy.applyToMirror(mirror,local,"Pose.pos",Json::parse("[0,1,50]")));
+    CHECK(!policy.applyToMirror(mirror,local,"Owner.player",Json::number(int64_t(2))));
     CHECK(host.set(existing,"Pose.pos",Json::parse("[3,4,5]")));
     CHECK(world.get<Transform>(replacement).pos.x==3_fx);
     world.remove<Transform>(replacement);

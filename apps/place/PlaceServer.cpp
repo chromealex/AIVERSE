@@ -468,6 +468,13 @@ void PlaceServer::spawnBox(uint8_t slot, Player& p) {
     ++stats_.spawned;
 }
 
+std::optional<Json> PlaceServer::playerValue(uint8_t slot, const std::string& key) const {
+    auto it = players_.find(slot);
+    if (it == players_.end()) return {};
+    const auto* fields = world_.tryGetConst<replica::EcsFields>(it->second.entity);
+    return fields ? fields->value(key) : std::nullopt;
+}
+
 bool PlaceServer::setPlayerValue(uint8_t slot, const std::string& key, const Json& value) {
     auto it = players_.find(slot);
     return !fieldDefaults_.empty() && it != players_.end() &&

@@ -4,6 +4,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <optional>
 #include <set>
@@ -28,8 +29,11 @@ private:
 
     static double numeric(const Json& j) {
         if (!j.isNumber()) return NAN;
-        auto n = j.toDouble();
-        return std::isfinite(n) ? n : NAN;
+        // Json retains the original literal. Reject partial conversions such as 1e.
+        const auto token = j.dump(-1);
+        char* end = nullptr;
+        const double n = std::strtod(token.c_str(), &end);
+        return !token.empty() && end == token.data()+token.size() && std::isfinite(n) ? n : NAN;
     }
     static bool integer(const Json& j) {
         if (!j.isNumber()) return false;
@@ -98,6 +102,16 @@ private:
         return {};
     }
     static bool apply(World& world, Entity id, const Entry& e, const Json& j, bool create) {
+        // A fixed-point build may round past a field limit. Check the stored
+        // representation before touching ECS, including prevPos.
+        auto fits = [&](const Json& component) {
+            double n = numeric(component);
+            if (!std::isfinite(n) || std::abs(n)>1e12) return false;
+            double stored = numeric(scalar(realFromDouble(n).toDouble()));
+            return stored >= e.low && stored <= e.high;
+        };
+        if (e.type == "float" && !fits(j)) return false;
+        if (e.type == "vec3") for (const auto& v : j.items()) if (!fits(v)) return false;
         auto part = [&](size_t i) { return realFromDouble(numeric(j[i])); };
         auto vec = [&] { return Vec3{part(0),part(1),part(2)}; };
         auto rot = [&] { return Rotation{part(0),part(1),part(2),part(3)}; };
@@ -181,7 +195,7 @@ public:
             if (initialize && !apply(world,id,e,e.value,true)) return false;
             auto current = sample(world,id,e.binding);
             if (!normalize(e,current)) return false;
-            if (current.dump(-1) != e.value.dump(-1)) {
+            if (current != e.value) {
                 e.value = std::move(current);
                 if (e.read != "server") dirty_ = true;
             }
@@ -208,16 +222,24 @@ public:
             value = sample(*world,id,e.binding);
             if (!normalize(e,value)) return false;
         }
-        if (value.dump(-1) != e.value.dump(-1) && e.read != "server") dirty_ = true;
+        if (value != e.value && e.read != "server") dirty_ = true;
         e.value = std::move(value);
         return true;
+    }
+    // A receiving host supplies its own trusted policy and a local mirror.
+    // Never use a peer-provided member path or overwrite an authority world.
+    bool applyToMirror(World& mirror, Entity id, const std::string& key, Json value) const {
+        auto it = entries_.find(key);
+        if (!mirror.alive(id) || it == entries_.end()) return false;
+        const auto& e = it->second;
+        return e.read != "server" && !e.binding.empty() && normalize(e,value) && apply(mirror,id,e,value,false);
     }
     bool set(const std::string& key, int64_t value, Origin origin) {
         auto it = entries_.find(key);
         return it != entries_.end() && it->second.type == "int" && write(key, Json::number(value), origin);
     }
-    bool project(std::string& shared, std::string& owner) {
-        if (!dirty_) return false;
+    bool project(std::string& shared, std::string& owner, bool initial = false) {
+        if (!dirty_ && !initial) return false;
         Json a = Json::object(), b = Json::object();
         for (const auto& [key, e] : entries_) {
             if (e.read == "server") continue;

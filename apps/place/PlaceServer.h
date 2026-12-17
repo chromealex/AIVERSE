@@ -87,6 +87,7 @@ public:
     const physics::CharacterState* characterState(uint8_t slot) const;
     World& world() { return world_; }
     replica::EcsEntities& entities() { return entities_; }
+    std::optional<Json> playerValue(uint8_t slot, const std::string& key) const;
     bool setPlayerValue(uint8_t slot, const std::string& key, const Json& value);
     bool setPlayerField(uint8_t slot, const std::string& key, int64_t value);
     std::optional<int32_t> playerField(uint8_t slot, const std::string& key) const;
