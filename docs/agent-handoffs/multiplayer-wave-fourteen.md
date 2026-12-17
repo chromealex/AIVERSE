@@ -4,3 +4,5 @@
 98f2858ef901c046e32f748df817fa488f96a303 - apps/actor/server.cpp and engine/actor, apps/studio-native CMakeLists.txt. Existing makefiles did not yet expose aiverse_authority_worker. Reconfigure via existing server target, then check packaging and supervision.
 
 e727423f0991a717ceabd4604340b5c52d363619 - apps/editor/core/AuthorityPools.h, WorldPersistenceOps.cpp and apps/studio-native/StudioTools.h. Existing server target reconfigured and built successfully. Next verify native worker packaging, crashes and operator controls.
+
+814b9acfd2ba66199311cbb22deeb25751ebec63 - apps/editor/core/AuthorityPools.h. Initial MCP build failed on three ambiguous Json::number calls. Explicit int64_t conversion applied. Next run MCP operator test.
