@@ -14,7 +14,10 @@
     "engine/net/SimNet.cpp",
     "engine/net/SimNet.h",
     "skills/network/aiverse-replica/SKILL.md",
-    "tests/place/studio_group.py"
+    "tests/place/studio_group.py",
+    "apps/place/StudioNetwork.h",
+    "apps/studio-web/src/panels/replicaFields.ts",
+    "apps/studio-web/tests/replicaFields.test.mjs"
   ],
   "traits": {
     "editable": true,

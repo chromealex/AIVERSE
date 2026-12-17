@@ -2,6 +2,8 @@
 #include "apps/place/PlaceLink.h"
 #include "apps/place/PlaceServer.h"
 #include "engine/net/SecureUdp.h"
+#include "engine/net/SimNet.h"
+#include "apps/place/StudioNetwork.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -45,14 +47,35 @@ void publish(const fs::path& name, const std::string& value) {
     fs::rename(tmp, name);
 }
 
-// Version 1: server tick, mean tick duration in microseconds, RPC refusals,
-// peer count, then six counters per slot. Never include player names or ids.
-void publishNetwork(const fs::path& dir,PlaceServer& server) {
+// The last valid request stays in the private control directory. Reading
+// without deleting avoids losing a newer atomic replacement from Studio.
+void updateProfile(const fs::path& dir,net::SimulatedPort& port,size_t& active) {
+    const auto path=dir/"profile";
+    std::error_code ec;
+    if (!fs::is_regular_file(fs::symlink_status(path,ec))) return;
+    std::ifstream input(path,std::ios::binary);
+    char bytes[16];
+    input.read(bytes,sizeof bytes);
+    if (!input.eof() || input.bad() || input.gcount()<2) return;
+    std::string_view request(bytes,size_t(input.gcount()));
+    if (request.back()!='\n') return;
+    request.remove_suffix(1);
+    for (size_t i=0;i<studioProfiles.size();++i) {
+        if (studioProfiles[i]!=request || active==i) continue;
+        port.setProfile(i ? net::linkPreset(std::string(request)) : net::LinkProfile{});
+        active=i;
+        return;
+    }
+}
+
+// Version 2 appends the active profile and aggregate packet counters to
+// the version 1 peer rows. No user identities or connection secrets.
+void publishNetwork(const fs::path& dir,PlaceServer& server,size_t active,const net::SimNetStats& traffic) {
     try {
         const auto& stats=server.stats();
         auto slots=server.replica().clients();
         if(slots.size()>2)return;
-        auto sample="1 "+std::to_string(stats.ticks)+" "+
+        auto sample="2 "+std::to_string(stats.ticks)+" "+
                     std::to_string(uint64_t(stats.tickMsAvg()*1000+.5))+" "+
                     std::to_string(stats.rpcRateLimited)+" "+std::to_string(slots.size());
         for(auto slot:slots){
@@ -63,6 +86,9 @@ void publishNetwork(const fs::path& dir,PlaceServer& server) {
                     std::to_string(peer->starved)+" "+std::to_string(peer->relevant)+" "+
                     std::to_string(peer->bytesPerSecond);
         }
+        sample+="\n"+std::to_string(active)+" "+std::to_string(traffic.sent)+" "+
+                std::to_string(traffic.dropped)+" "+std::to_string(traffic.delivered)+" "+
+                std::to_string(traffic.duplicated);
         publish(dir/"network",sample);
     } catch (const std::exception&) {
         // Optional diagnostics must never terminate a working multiplayer group.
@@ -167,7 +193,13 @@ int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,const fs
         return c.matchId==kPlaceMatch && (c.playerId=="studio-1" || c.playerId=="studio-2");
     };
     net::SecureListener listener(sc);
-    if (!listener.open(0,true)) throw std::runtime_error("no loopback port");
+    auto socket=net::openUdpPort(0,0,true);
+    if (!socket) throw std::runtime_error("no loopback port");
+    auto adapter=std::make_unique<net::SimulatedPort>(std::move(socket),1);
+    auto& simulation=*adapter; // listener owns the port for the whole session
+    listener.attach(std::move(adapter));
+    size_t activeProfile=0;
+    uint64_t nextProfile=0;
     PlaceServer server(scene);
     server.setReconnectSeconds(30);
     auto port=std::to_string(listener.port());
@@ -187,6 +219,11 @@ int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,const fs
     double next=double(net::nowMs());
     while (parent.alive() && !fs::exists(dir/"stop")) {
         auto now=net::nowMs();
+        if (ready && now>=nextProfile) {
+            updateProfile(dir,simulation,activeProfile);
+            nextProfile=now+100;
+        }
+        simulation.advance(now);
         for (auto& connection:listener.poll(now))
             server.attach(std::move(connection.conn),connection.claims.playerId);
         if (double(now)>=next) {
@@ -217,7 +254,7 @@ int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,const fs
             ready=true;
         }
         if(ready && now>=nextNetwork){
-            publishNetwork(dir,server);
+            publishNetwork(dir,server,activeProfile,simulation.stats());
             nextNetwork=now+500;
         }
         std::this_thread::sleep_for(2ms);
@@ -241,7 +278,7 @@ int runStudioGroup(const std::string& binary,const std::string& control,const Js
         publish(dir/"error","Local multiplayer session failed");
     }
     std::error_code ec;
-    for (auto file:{"ticket1","ticket2","joined1","joined2","drop2","ready","network"}) {
+    for (auto file:{"ticket1","ticket2","joined1","joined2","drop2","ready","network","profile"}) {
         fs::remove(dir/file,ec);
         fs::remove(dir/(std::string(file)+".tmp"),ec);
     }
