@@ -283,6 +283,7 @@ void PlaceClient::reconcile() {
     auto auth = authoritative();
     rewindWorld(auth);   // the replay starts in the world of the snapshot tick
     predictor_->reconcile(auth, appliedInput(), [](const auto&, const auto&) { return 0; });
+    world_->finishBodyReplay();
     b3Vec3 after = predictor_->state().position;
     float dx = before.x - after.x, dy = before.y - after.y, dz = before.z - after.z;
     float d = std::sqrt(dx * dx + dy * dy + dz * dz);

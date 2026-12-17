@@ -227,6 +227,12 @@ struct View {
                 ++bodies;
                 auto p = r.sample(id, Schema::kBodyPos).f;
                 auto q = r.sample(id, Schema::kBodyRot).f;
+                b3Vec3 pos;
+                b3Quat rot;
+                if (client->predictedBodyPose(id,pos,rot)) {
+                    p = {pos.x,pos.y,pos.z,0};
+                    q = {rot.v.x,rot.v.y,rot.v.z,rot.s};
+                }
                 auto size = r.latest(id, Schema::kBodySize).f;
                 bool sleeping = r.latest(id, Schema::kBodySleeping).i != 0;
                 drawShape(int(r.latest(id, Schema::kBodyShape).i), size.data(), {p[0], p[1], p[2]}, {q[0], q[1], q[2], q[3]},
