@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-eleven",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Восстановление сетевого матча",
+          "titleEn": "Recover hosted lockstep matches",
+          "text": "Переносить матч на другой процесс и восстанавливать мир по согласованному тику.",
+          "textEn": "Move a match to another worker and restore the world at an agreed tick."
+        },
+        {
           "id": "multiplayer-wave-ten",
           "status": "in-progress",
           "target": "5.1.0",

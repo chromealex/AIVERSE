@@ -150,9 +150,45 @@ Json BattleControl::handle(const Json& req) {
         if (running() >= cfg_.maxMatches) return err("full: " + std::to_string(cfg_.maxMatches) + " matches running");
         MatchAllocation a;
         std::string e;
-        if (!allocationFromJson(req["match"], gameDirs_, a, e) || !server_.allocateMatch(a, &e)) return err(e);
+        if (!allocationFromJson(req["match"], gameDirs_, a, e)) return err(e);
+        if (req.has("checkpoint")) {
+            const auto& cp = req["checkpoint"];
+            Bytes wire;
+            if (!cp.isObject() || cp.getStr("matchId") != u64Str(a.matchId) ||
+                cp.getStr("seed") != u64Str(a.seed) || cp.getStr("compatKey") != a.compatKey ||
+                !cp["history"].isString() || cp.getStr("history").size() > 800000 || !hexBytes(cp["history"], wire))
+                return err("checkpoint identity or encoding");
+            ByteReader reader(wire.data(), wire.size());
+            TickBatchMsg batch;
+            if (Msg(reader.u8()) != Msg::TickBatch || !decode(reader, batch) || !reader.atEnd() ||
+                batch.first || batch.count != batch.serverTick || batch.count != u64Of(cp["tick"]) ||
+                !cp["hash"].isString() || cp.getStr("hash") != u64Str(u64Of(cp["hash"])))
+                return err("invalid checkpoint batch");
+            a.restore = MatchAllocation::Checkpoint{batch.count, u64Of(cp["hash"]), u64Of(cp["elapsedMs"]),
+                                                   std::move(batch.commands), a.seed, a.compatKey};
+        }
+        if (!server_.allocateMatch(a, &e)) return err(e);
         r.set("matchId", Json::string(u64Str(a.matchId)));
         r.set("server", Json::string(cfg_.publicAddress));
+        return r;
+    }
+    if (op == "checkpoint") {
+        const auto id = u64Of(req["matchId"]);
+        auto cp = server_.hostedCheckpoint(id);
+        if (!cp) return err("no agreed checkpoint");
+        TickBatchMsg b;
+        b.first = 0;
+        b.count = b.serverTick = cp->tick;
+        b.commands = std::move(cp->history);
+        const auto wire = encode(b);
+        if (wire.size() > 400000) return err("checkpoint too large");
+        r.set("history", Json::string(toHexString(wire.data(), wire.size())));
+        r.set("tick", Json::number(int64_t(cp->tick)));
+        r.set("hash", Json::string(u64Str(cp->hash)));
+        r.set("seed", Json::string(u64Str(cp->seed)));
+        r.set("compatKey", Json::string(cp->compat));
+        r.set("elapsedMs", Json::string(u64Str(cp->elapsedMs)));
+        r.set("matchId", Json::string(u64Str(id)));
         return r;
     }
     if (op == "release") {

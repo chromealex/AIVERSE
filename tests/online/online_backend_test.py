@@ -177,6 +177,63 @@ def worker_checks(tmp, cfg, a):
         time.sleep(1.1)
         pool.maintain(svc)
         check(not pool.children, 'idle pool scales to zero')
+        # Reuse the now-empty pool. Two authenticated clients play through a real process switch.
+        reqs.clear()
+        join(0)
+        join(1)
+        old = wait(0)
+        ready = tmp / 'peers-ready'
+        with subprocess.Popen([a.client, '--recovery-peers', str(ready)], stdin=subprocess.PIPE, text=True) as peers:
+            try:
+                print(old['ticket'], wait(1)['ticket'], file=peers.stdin, flush=True)
+                until = time.monotonic() + 16
+                while time.monotonic() < until and peers.poll() is None:
+                    if ready.exists():
+                        svc.checkpoint_matches()
+                        if 'checkpoint' in svc.hosted[old['match']]:
+                            break
+                    time.sleep(.05)
+                check(peers.poll() is None and 'checkpoint' in svc.hosted[old['match']], 'peers did not checkpoint, exit=%s ready=%s' % (peers.poll(), ready.exists()))
+                saved = svc.hosted[old['match']]
+                captured = saved['captured']
+                svc.checkpoint_matches()
+                check(saved['captured'] == captured, 'unchanged agreement must not refresh checkpoint age')
+                proc = next(iter(pool.children.values()))
+                proc.kill()
+                proc.wait(timeout=5)
+                # A mismatched seed or damaged log must not reserve a seat. Drop the
+                # first successful restore reply and reconcile via signed status.
+                deliver = online.control_call
+                attempts = []
+
+                def lossy(key, addr, message, **kwargs):
+                    if 'checkpoint' not in message:
+                        return deliver(key, addr, message, **kwargs)
+                    cp = message['checkpoint']
+                    attempts.append(addr)
+                    for invalid in [dict(cp, seed='0'), dict(cp, history='ff')]:
+                        rejected = deliver(key, addr, dict(message, checkpoint=invalid))
+                        check(not rejected.get('ok'), 'invalid checkpoint accepted')
+                    reply = deliver(key, addr, message)
+                    check(reply.get('ok'), 'restore rejected')
+                    raise OSError('simulated dropped allocation reply')
+
+                online.control_call = lossy
+                try:
+                    resumed = wait(0)
+                finally:
+                    online.control_call = deliver
+                check(len(attempts) == 1, 'allocation repeated after lost reply')
+                print('online checkpoint: invalid seed and history refused, lost reply reconciled: ok')
+                check(resumed['match'] == old['match'] and resumed['server'] != old['server'], 'same match on spare')
+                check(resumed['ticket'] != old['ticket'] and resumed['restoreTick'] >= 20, 'checkpoint ticket')
+                print(resumed['restoreTick'], resumed['restoreHash'], resumed['ticket'], wait(1)['ticket'],
+                      file=peers.stdin, flush=True)
+                check(peers.wait(timeout=18) == 0, 'peer continuation failed: %s' % peers.returncode)
+                print('online checkpoint: two secure peers, spare worker, ECS snapshot and replay agree: ok')
+            finally:
+                if peers.poll() is None:
+                    peers.kill()
         print('online managed workers: demand, capacity, crash, fresh tickets, idle shutdown: ok')
     finally:
         pool.close()

@@ -113,11 +113,28 @@ bool RollbackSession::stepTick(bool resim) {
     if(!advanced)return false;
     const uint32_t now = sim_.tick();
     if(now==s){broken_=true;return false;}
-    if (cfg_.checksumInterval && now % cfg_.checksumInterval == 0) hashes_[now] = sim_.checksum();
+    if (cfg_.checksumInterval && now % cfg_.checksumInterval == 0) {
+        hashes_[now] = sim_.checksum();
+        if (cfg_.retainCheckpoints) {
+            auto& state = recovery_[(now / cfg_.checksumInterval) % 2];
+            if (!state || state.use_count() > 1) state = std::make_shared<SimSnapshot>();
+            sim_.saveState(*state);
+        }
+    }
     if (!result_ && !candResult_) {
         if (int r = sim_.result()) { candResult_ = r; candTick_ = now; candHash_ = sim_.checksum(); }
     }
     return true;
+}
+
+std::shared_ptr<const SimSnapshot> RollbackSession::checkpoint(uint32_t tick, uint64_t hash) const {
+    if (broken_ || !tick || tick > confirmedNext_ || rollbackTo_ != UINT32_MAX) return {};
+    for (const auto& state : recovery_) {
+        if (!state || state->tick != tick) continue;
+        for (auto it = confirmedChecksums_.rbegin(); it != confirmedChecksums_.rend() && it->first >= tick; ++it)
+            if (it->first == tick && it->second == hash) return state;
+    }
+    return {};
 }
 
 void RollbackSession::rollback() {

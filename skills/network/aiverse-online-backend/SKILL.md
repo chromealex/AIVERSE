@@ -19,8 +19,10 @@ References: `docs/online-backend.md` (guide and HTTP protocol), `engine/net/onli
 
 For local dedicated workers enable the pool per queue in Studio Online or use online_rooms_set with
 queueId, managed and expectedRevision. Remove external endpoints first. Supply --worker-binary,
-battle tool and both key files at serve time. After worker exit poll the original request for a
-fresh match and ticket. This restarts play from the beginning. See docs/online-backend.md.
+battle tool and both key files at serve time. Managed lockstep uses signed input checkpoints and
+verified ECS snapshots. Keep autoJoin enabled for ticket refresh during reconnection. With manual join,
+poll the original request and use the fresh ticket for the same match. Without a recent checkpoint
+eligible requests requeue for a fresh match. See docs/online-backend.md.
 
 For opt-in discovery open Studio Online → Lobby settings or read online_rooms_get and pass its revision
 as expectedRevision to online_rooms_set with maxSize (2–64) and publicRooms. Restart the server.

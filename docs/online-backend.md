@@ -177,11 +177,36 @@ starts one when needed and keeps requests waiting at capacity. Normal queue expi
 The first allocation can require another poll while the listener starts. Idle workers exit.
 Use externally configured servers for remote clients.
 
-On confirmed worker exit the supervisor voids its unfinished matches without Elo changes.
-It clears old tickets and requeues eligible requests. Keep the original request ID and poll
-again after disconnect. Reconnect using the new ticket and match ID. This is a new simulation,
-not a checkpoint restore. Players with newer requests or changed parties must queue explicitly.
-Loss of the supervisor itself, hung processes and multi-host failover are outside this recovery path.
+### Lockstep worker recovery
+
+In Studio select a lockstep queue in Online > Dedicated servers and enable the pool.
+The Checkpoint recovery badge appears automatically. Use at least two workers for a spare
+endpoint. Managed authoritative queues keep the fresh match policy. For MCP use the
+same revision-checked hosting edit as above.
+
+The relay confirms inputs. ECS runs on the lockstep clients. About once per second the
+supervisor asks each managed lockstep relay for a signed `checkpoint`. It retains the
+original allocation, seed, match identity, elapsed time, last agreed checksum and input
+history through that tick. A signed `allocate` on a replacement process supplies the
+original match with its checkpoint. The supervisor issues fresh tickets for the same
+players, slots and teams. Unconfirmed actions and progress after the checkpoint can be lost.
+
+With `autoJoin` enabled the game client polls the original request during transport
+reconnection. It uses the new ticket once the endpoint is ready. Custom clients can poll
+`OnlineClient::pollMatch`, read `managedLockstep`, `restoreTick` and the decimal string
+`restoreHash` in the reply and use `net::joinBattle`. Keep ticket text private.
+`RollbackSession::checkpoint(tick, hash)` returns a locally confirmed snapshot from the
+last two checksum intervals. Pass it to `NetClient::enableRecovery` with match ID, seed and
+hash before attach. Missing or mismatched state falls back to replay from tick zero.
+The ECS world, RNG and pending commands use the existing Simulation snapshot path.
+
+The pool is local and checkpoints are in memory. The supervisor accepts progress observed
+within five seconds, up to 10000 commands, 400000 encoded bytes and 1000000 ticks.
+Restoration waits up to 60 seconds for capacity, then expires the requests without rating.
+Without a recent usable checkpoint, failure voids the match without Elo and eligible players
+requeue for a fresh match. No checkpoint is exported for paused, concluding, desynced or
+custom system-input simulations. Supervisor loss, hung workers and cross-host replication
+are outside this recovery path.
 
 GPU-TWIN: exempt — process supervision, signed control I/O and queue lifecycle.
 
