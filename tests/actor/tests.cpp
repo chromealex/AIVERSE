@@ -1,4 +1,5 @@
 #include "engine/net/authority/Session.h"
+#include "engine/platform/TemplatesDir.h"
 #include "engine/pack/Sha256.h"
 #include "engine/game/GameCore.h"
 #include "engine/net/Rollback.h"
