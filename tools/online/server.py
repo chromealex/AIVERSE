@@ -41,6 +41,7 @@ import re
 import secrets
 import socket
 import sqlite3
+import signal
 import subprocess
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -164,7 +165,7 @@ def parse_config(data):
         cfg['leaderboards'][board] = {'clientScores': bool(spec.get('clientScores', False))}
     for q in data.get('queues') or []:
         keys = {'id', 'mode', 'teams', 'teamSize', 'ratingRange', 'ratingWidenPerSec', 'botFillSec', 'ticketSeconds',
-                'queueTimeoutSec', 'board', 'servers', 'allocate'}
+                'queueTimeoutSec', 'board', 'servers', 'allocate', 'managed'}
         if not isinstance(q, dict) or set(q) - keys or not ID.match(str(q.get('id', ''))):
             raise ConfigError('queues: unknown keys or bad id in %r' % (q.get('id') if isinstance(q, dict) else q))
         queue = {
@@ -178,9 +179,12 @@ def parse_config(data):
             'ticketSeconds': int(q.get('ticketSeconds', 600)),
             'queueTimeoutSec': int(q.get('queueTimeoutSec', 300)),
             'board': q.get('board') or '',
+            'managed': q.get('managed', False),
             'servers': [],
             'allocate': q.get('allocate') or {},
         }
+        if not isinstance(queue['managed'], bool) or (queue['managed'] and q.get('servers')):
+            raise ConfigError('managed must be boolean and cannot enable hosting with external servers')
         if queue['mode'] not in ('lockstep', 'authoritative'):
             raise ConfigError('queue %s: mode must be "lockstep" or "authoritative"' % queue['id'])
         if not (1 <= queue['teams'] <= 16 and 1 <= queue['teamSize'] <= 64 and queue['teams'] * queue['teamSize'] <= 64):
@@ -287,9 +291,119 @@ class ApiError(Exception):
         self.status, self.code, self.detail, self.extra = status, code, detail, extra or {}
 
 
+# GPU-TWIN: exempt — process supervision, signed control I/O and queue lifecycle.
+class BattlePool:
+    """Local hosted-only processes. Only the operator supplies executables and keys."""
+    def __init__(self, binary, server_key, control_key, ports, capacity=4, idle=60):
+        self.binary = str(Path(binary).resolve())
+        self.keys = str(server_key), str(control_key)
+        self.key = read_key(Path(control_key))
+        if not Path(self.binary).is_file() or not 1 <= capacity <= 64 or not 1 <= idle <= 86400:
+            raise ConfigError('invalid worker binary, capacity or idle timeout')
+        flat = [p for pair in ports for p in pair]
+        if not 1 <= len(ports) <= 16 or len(set(flat)) != len(flat) or any(not 1024 <= p <= 65535 for p in flat):
+            raise ConfigError('use 1..16 distinct worker port pairs in 1024..65535')
+        self.ports, self.capacity, self.idle = ports, capacity, idle
+        self.children = {}
+        self.retry = {}
+        self.unused = {}
+        self.starting = {}
+
+    @staticmethod
+    def address(port):
+        return '127.0.0.1:%d' % port
+
+    def stop(self, port):
+        proc = self.children[port]
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        del self.children[port]
+        self.starting.pop(port, None)
+        self.unused.pop(port, None)
+
+    def close(self, online=None):
+        ports = list(self.children)
+        for port in ports:
+            self.stop(port)
+        if online:
+            for port in ports:
+                online.worker_lost(self.address(port))
+
+    def maintain(self, online):
+        now = time.monotonic()
+        for port, proc in list(self.children.items()):
+            control = self.address(port)
+            if proc.poll() is not None:
+                online.worker_lost(control)
+                self.stop(port)
+                self.retry[port] = now + 2
+            elif online.running_on(control):
+                self.unused.pop(port, None)
+            elif now - self.unused.setdefault(port, now) >= self.idle:
+                self.stop(port)
+
+    def launch(self, udp, port):
+        # Never adopt another service already listening on a configured port.
+        with socket.socket() as tcp, socket.socket(type=socket.SOCK_DGRAM) as data:
+            tcp.bind(('127.0.0.1', port))
+            data.bind(('127.0.0.1', udp))
+        self.children[port] = subprocess.Popen([
+            self.binary, '--udp-port', '0', '--ws-port', '0', '--hosted-only', '--loopback', '--quiet',
+            '--battle-port', str(udp), '--server-key-file', self.keys[0],
+            '--control-port', str(port), '--control-key-file', self.keys[1],
+            '--max-matches', str(self.capacity), '--public-address', self.address(udp)],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.starting[port] = self.unused[port] = time.monotonic()
+
+    def candidates(self, online):
+        # Prefer the least loaded live worker. Launch at most one more per allocation.
+        live = []
+        for udp, port in self.ports:
+            if port in self.children and self.children[port].poll() is None:
+                control = self.address(port)
+                try:
+                    status = control_call(self.key, control, {'op': 'status'}, timeout=0.25)
+                except (ValueError, OSError):
+                    continue
+                if port in self.starting:
+                    # A newly bound worker cannot contain allocations from an earlier supervisor.
+                    if online.running_on(control):
+                        online.worker_lost(control)
+                    self.starting.pop(port)
+                load = max(online.running_on(control), int(status.get('running', self.capacity)))
+                if load < self.capacity:
+                    live.append((load, port, udp))
+        for _, port, udp in sorted(live):
+            yield dict(address=self.address(udp), control=self.address(port))
+        if any(time.monotonic() - started < 1 for started in self.starting.values()):
+            return
+        for udp, port in self.ports:
+            if port in self.children or time.monotonic() < self.retry.get(port, 0):
+                continue
+            try:
+                self.launch(udp, port)
+            except OSError:
+                self.retry[port] = time.monotonic() + 2
+                continue
+            # Next poll allocates after the signed control listener becomes ready.
+            return
+
+
 class Online:
     def __init__(self, db, cfg, meta=None, battle_tool=None, server_key_file=None, control_key=None, clock=None,
-                 voice_tool=None, voice_key_file=None):
+                 voice_tool=None, voice_key_file=None, pool=None):
+        self.pool = pool
+        if any(q['managed'] for q in cfg['queues'].values()):
+            if not (pool and control_key == pool.key and battle_tool and server_key_file):
+                raise ConfigError('managed queues require a worker pool, battle tool and matching keys')
+            controls = {pool.address(port) for _, port in pool.ports}
+            if any(s['control'] in controls for q in cfg['queues'].values() for s in q['servers']):
+                raise ConfigError('worker control ports overlap external servers')
         self.db, self.cfg, self.meta = db, cfg, meta
         self.voice_tool = str(voice_tool) if voice_tool else None
         self.voice_key_file = str(voice_key_file) if voice_key_file else None
@@ -938,7 +1052,40 @@ class Online:
             free[best] -= size
         return free
 
+    def running_on(self, control):
+        return self.db.execute("SELECT COUNT(*) FROM matches WHERE control=? AND state='running'", (control,)).fetchone()[0]
+
+    def worker_lost(self, control):
+        # Reuse request identities, never a lost match or its tickets. A changed party must opt in again.
+        t = self.clock()
+        with self.db:
+            for mid, qid in self.db.execute("SELECT id,queue FROM matches WHERE control=? AND state='running'",
+                                             (control,)).fetchall():
+                if not self.cfg['queues'].get(qid, {}).get('managed'):
+                    continue
+                rows = self.db.execute("SELECT rowid,account,party,compat FROM match_requests WHERE match=?", (mid,)).fetchall()
+                self.db.execute("UPDATE matches SET state='void',result=? WHERE id=?",
+                                (json.dumps({'reason': 'worker_exit'}), mid))
+                self.db.execute("UPDATE match_requests SET state='expired',match=NULL,slot=NULL,team=NULL,ticket=NULL WHERE match=?", (mid,))
+                for rowid, account, batch, compat in rows:
+                    if self.db.execute('SELECT 1 FROM match_requests WHERE account=? AND rowid>?', (account, rowid)).fetchone():
+                        continue
+                    pid = batch.split('/')[0] if batch else None
+                    if self.party_of(account) != pid:
+                        continue
+                    if pid:
+                        members = set(self.db.execute('SELECT account,compat FROM party_members WHERE party=?', (pid,)))
+                        if members != {(a, c) for _, a, b, c in rows if b == batch}:
+                            continue
+                        if self.db.execute("SELECT 1 FROM match_requests WHERE party LIKE ? AND rowid>?",
+                                           (pid + '/%', max(i for i, _, b, _ in rows if b == batch))).fetchone():
+                            continue
+                        self.rooms.pop(pid, None)
+                    self.db.execute("UPDATE match_requests SET state='waiting',queued=?,polled=? WHERE rowid=?", (t, t, rowid))
+
     def matchmake(self):
+        if self.pool:
+            self.pool.maintain(self)
         t = self.clock()
         for queue in self.cfg['queues'].values():
             # Expire requests whose client stopped polling (30 s) or that waited past the queue timeout.
@@ -1023,11 +1170,12 @@ class Online:
             for _ in range(queue['teamSize'] - sum(1 for p in players if p['team'] == team)):
                 bots.append({'slot': slot + 1 + len(bots), 'team': team, 'bot': True})
         server, control = '', ''
-        if queue['servers']:
+        if queue['managed'] or queue['servers']:
             allocation = dict(queue['allocate'])
             allocation.update(matchId=match_id, compatKey=compat, seed=str(random.SystemRandom().randrange(1, 1 << 53)),
                               players=[{'playerId': p['account'], 'slot': p['slot'], 'team': p['team'], 'name': p['display']} for p in players] + bots)
-            for s in queue['servers']:
+            targets = self.pool.candidates(self) if queue['managed'] else queue['servers']
+            for s in targets:
                 if not s['control'] or not self.control_key:
                     server = s['address']   # pre-allocated / self-seating server: tickets only
                     break
@@ -1297,6 +1445,11 @@ def main():
     serve.add_argument('--public-origin', help='exact browser origin behind a TLS proxy, e.g. https://game.example')
     serve.add_argument('--meta-binary', type=Path, help='aiverse_meta_service (leaderboards and /rpc)')
     serve.add_argument('--meta-config', type=Path, help='meta service definition (service.json / service.generated.json)')
+    serve.add_argument('--worker-binary', type=Path, help='local aiverse_server for managed queues')
+    serve.add_argument('--worker-count', type=int, default=2)
+    serve.add_argument('--worker-port', type=int, default=28000, help='first UDP port, paired with TCP port +1')
+    serve.add_argument('--worker-capacity', type=int, default=4)
+    serve.add_argument('--worker-idle', type=int, default=60, help='idle lifetime in seconds')
     serve.add_argument('--battle-tool', type=Path, help='aiverse_battle (match tickets)')
     serve.add_argument('--server-key-file', type=Path, help='key shared with the battle servers (aiverse_battle keygen)')
     serve.add_argument('--control-key-file', type=Path, help='battle servers\' control key')
@@ -1325,13 +1478,33 @@ def main():
             if not args.meta_config:
                 p.error('--meta-binary needs --meta-config')
             meta = meta_server.Host(db, args.meta_binary.resolve(), args.meta_config.resolve())
+        pool = None
+        if any(q['managed'] for q in cfg['queues'].values()):
+            if not (args.worker_binary and args.server_key_file and args.control_key_file and args.battle_tool):
+                p.error('managed queues require --worker-binary, --battle-tool, --server-key-file and --control-key-file')
+            if not 1 <= args.worker_count <= 16:
+                p.error('--worker-count must be 1..16')
+            read_key(args.server_key_file)
+            ports = [(args.worker_port + 2*i, args.worker_port + 2*i + 1) for i in range(args.worker_count)]
+            pool = BattlePool(args.worker_binary, args.server_key_file, args.control_key_file, ports,
+                              args.worker_capacity, args.worker_idle)
         online = Online(db, cfg, meta, args.battle_tool and args.battle_tool.resolve(), args.server_key_file,
                         read_key(args.control_key_file) if args.control_key_file else None,
-                        voice_tool=args.voice_tool and args.voice_tool.resolve(), voice_key_file=args.voice_key_file)
+                        voice_tool=args.voice_tool and args.voice_tool.resolve(), voice_key_file=args.voice_key_file, pool=pool)
         server = OnlineHTTPServer(('127.0.0.1', args.port), handler(online, args.public_origin))
         server.online = online
         print('Online backend: http://127.0.0.1:%d' % server.server_port, flush=True)
-        server.serve_forever(poll_interval=0.25)
+        def shutdown(*_):
+            raise SystemExit(0)
+
+        if pool:
+            signal.signal(signal.SIGTERM, shutdown)
+        try:
+            server.serve_forever(poll_interval=0.25)
+        finally:
+            server.server_close()
+            if pool:
+                pool.close(online)
 
 
 if __name__ == '__main__':
