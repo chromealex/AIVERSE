@@ -90,6 +90,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"project_data", {"game_file_read", "game_file_write"}},
         {"project", {"game_info", "set_manifest", "web_graphics"}},
         {"world_persistence", {"world_save_list", "world_save_status", "world_save_page", "world_save_backups",
+            "world_save_pool_start", "world_save_pool_status", "world_save_pool_stop", "world_save_pool_restart",
             "world_save_create", "world_save_checkpoint", "world_save_retention_preview", "world_save_retention_apply", "world_save_fork",
             "world_job_start", "world_job_status", "world_job_cancel", "world_job_release",
             "world_simulation_lod_get", "world_simulation_lod_validate", "world_simulation_lod_set",

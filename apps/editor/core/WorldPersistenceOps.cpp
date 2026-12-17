@@ -1,5 +1,6 @@
 #include "Workspace.h"
 #include "WorldOperatorJobs.h"
+#include "AuthorityPools.h"
 #include <chrono>
 #include <thread>
 #include <map>
@@ -222,6 +223,32 @@ void registerWorldPersistenceOps(Workspace& ws){
 
     using Operation=std::function<Json(const SavedProject&,const Json&,Control*)>;
     auto jobs=std::make_shared<WorldOperatorJobs>();
+    auto pools=std::make_shared<AuthorityPools>();
+    ws.registerOp({"world_save_pool_status","Inspect local authority pairs for this project and their last finalized ticks.",
+        Json::parse(R"({"type":"object","properties":{},"additionalProperties":false})"),
+        [&ws,pools](const Json&){return pools->status(ws.project.dir);}});
+    ws.registerOp({"world_save_pool_start","Start a supervised loopback owner and standby for an existing saved actor world.",
+        Json::parse(R"({"type":"object","required":["world","seed","minimumTick","primary","standby"],"properties":{"world":{"type":"string"},"seed":{"type":"string"},"minimumTick":{"type":"integer","minimum":0,"maximum":4294967295},"primary":{"type":"integer","minimum":1024,"maximum":65534},"standby":{"type":"integer","minimum":1024,"maximum":65534}},"additionalProperties":false})"),
+        [&ws,jobs,pools](const Json& p){
+            if(jobs->occupied())throw std::runtime_error("release the outstanding world job first");
+            auto saved=snapshot(ws);
+            auto world=p.getStr("world");
+            auto dir=directory(saved,world,false);
+            const auto tick=p.getInt("minimumTick",-1);
+            if(tick<0||uint64_t(tick)>UINT32_MAX||!p.has("seed"))throw std::runtime_error("expected verified world parameters");
+            return pools->start(saved.root,dir.string(),world,std::to_string(u64(p,"seed")),uint32_t(tick),
+                p.getInt("primary",0),p.getInt("standby",0));
+        }});
+    ws.registerOp({"world_save_pool_stop","Stop both workers of a local authority pair without restarting.",
+        Json::parse(R"({"type":"object","required":["id"],"properties":{"id":{"type":"string"}},"additionalProperties":false})"),
+        [&ws,pools](const Json& p){return pools->control(ws.project.dir,p.getStr("id"),0);}});
+    ws.registerOp({"world_save_pool_restart","Restart the specified managed worker by its assigned UDP port.",
+        Json::parse(R"({"type":"object","required":["id","port"],"properties":{"id":{"type":"string"},"port":{"type":"integer","minimum":1024,"maximum":65534}},"additionalProperties":false})"),
+        [&ws,pools](const Json& p){
+            auto port=p.getInt("port",0);
+            if(port<1024||port>65534)throw std::runtime_error("invalid worker port");
+            return pools->control(ws.project.dir,p.getStr("id"),int(port));
+        }});
     ws.registerOp({"world_region_residency_set","Validate and save the region residency policy (enables region ownership). Requires a restarted simulation; changing rules can invalidate existing world saves.",
         Json::parse(R"({"type":"object","required":["config","expected"],"properties":{"config":{"type":"object"},"expected":{"type":"object"}},"additionalProperties":false})"),[&ws,jobs](const Json& p){
             if(ws.project.dir.empty())throw std::runtime_error("open a project first");
