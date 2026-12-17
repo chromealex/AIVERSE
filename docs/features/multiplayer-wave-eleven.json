@@ -3,103 +3,170 @@
   "id": "multiplayer-wave-eleven",
   "owner": "network",
   "changed_paths": [
+    "apps/client/ClientScript.cpp",
+    "apps/studio-web/src/panels/LobbySettings.tsx",
+    "docs/agents/feature-policy.json",
+    "docs/online-backend.md",
+    "engine/net/NetClient.cpp",
+    "engine/net/NetClient.h",
+    "engine/net/Rollback.cpp",
+    "engine/net/Rollback.h",
+    "engine/net/online/OnlineLua.cpp",
+    "engine/net/online/OnlineLua.h",
+    "engine/net/server/BattleControl.cpp",
+    "engine/net/server/Server.h",
+    "engine/net/server/ServerHosted.cpp",
+    "engine/net/server/ServerMatch.cpp",
+    "skills/network/aiverse-online-backend/SKILL.md",
+    "tests/ecs_cow_rollback_session_test.cpp",
+    "tests/net_mobile/battle_tests.cpp",
+    "tests/online/online_backend_test.py",
+    "tests/online/online_client_tests.cpp",
     "tools/online/server.py"
   ],
   "traits": {
     "editable": true,
-    "simulation": false,
+    "simulation": true,
     "visible": true,
     "runtime": true
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Restore managed lockstep battles on a spare process using agreed input history and client ECS snapshots.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Signed BattleControl relay owns confirmed inputs. Simulation owns local World snapshots, verified by checksum. No new solver.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Server::hostedCheckpoint, MatchAllocation::restore, RollbackSession::checkpoint, NetClient::enableRecovery, OnlineHost::lostBattle.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse-online-backend describes recovery and fallback.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing online_rooms_get/set managed hosting selection and registry audit.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Packaged Online panel displays checkpoint recovery for managed lockstep.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Dedicated servers section verified in Chromium with a test bridge.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "In-memory checkpoint and SQLite request updates. No support for supervisor loss.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
+      "status": "not_applicable",
+      "note": "No graph changes.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Last two checksum snapshots. Relay prefix bounded to 400000 encoded bytes and 10000 commands. No load benchmark.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "macOS deterministic build and Studio web component. Other platforms pending.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing signed control, secure UDP, ECS snapshots and Online service.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Killed a live process between two secure peers. Invalid checkpoint refused. Lost allocation reply reconciled before issuing fresh tickets.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Configuration and API usage in docs/online-backend.md.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Five CTest suites, 28 Studio web tests, registry audit and packaged Studio checks.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Integration record included.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Guide covers scope, limits, autoJoin and manual recovery.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-eleven.md",
+        "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Managed lockstep snapshot recovery pending.",
+      "note": "Targets 5.1.0. Release and site publication pending before main.",
       "evidence": []
     }
   },
@@ -120,5 +187,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+  ]
 }
