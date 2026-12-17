@@ -4,3 +4,5 @@
 b036255e83e55c766b39579e3f85e287c1c9b1b1 - apps/editor/core/OnlineOps.cpp and apps/studio-native/StudioTools.h. Staged checks passed, built network server and ticket tools. Next test registry and implement signed load placement.
 
 10de0b0be70f40067b35b95f977452da551c7713 - tools/online/server.py, tests/online/online_backend_test.py and tests/online_mcp.py. Python CLI and staged checks passed. Next verify two real hosts, dynamic drain, invalid configuration and Studio MCP authoring.
+
+91f654b4036c1f5d48bc9e02f57bf3db4be132c6 - apps/studio-web/src/panels/LobbySettings.tsx, ToolPanel.tsx, lobbyPolicy.ts and tests/lobbyPolicy.test.mjs. online_backend and online_mcp passed. Chromium fixture registered a second host and drained the first. Added visible match counts after capture review. Next verify refreshed UI, asynchronous reporting and final package.
