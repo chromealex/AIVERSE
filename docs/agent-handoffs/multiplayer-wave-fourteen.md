@@ -6,3 +6,5 @@
 e727423f0991a717ceabd4604340b5c52d363619 - apps/editor/core/AuthorityPools.h, WorldPersistenceOps.cpp and apps/studio-native/StudioTools.h. Existing server target reconfigured and built successfully. Next verify native worker packaging, crashes and operator controls.
 
 814b9acfd2ba66199311cbb22deeb25751ebec63 - apps/editor/core/AuthorityPools.h. Initial MCP build failed on three ambiguous Json::number calls. Explicit int64_t conversion applied. Next run MCP operator test.
+
+2583cbfeedb3335b74d986f08fcb6aceb1e8c53d - tests/world/world_persistence_mcp_test.py. Rebuilt aiversemcp and sibling worker. Stdio test passed collision refusal, kill and promotion, reserve replacement, manual restart, stop, offline reopen and wrong-seed retry exhaustion. Next check Studio controls.
