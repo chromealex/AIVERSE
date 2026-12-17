@@ -126,14 +126,18 @@ def parse_config(data):
         'maxSaveBytes': int(data.get('saves', {}).get('maxBytes', 1 << 20)),
         'leaderboards': {},
         'queues': {},
+        'publicRooms': False,
         'partySize': 0,       # 0: parties off
         'voiceRelays': [],    # "host:port" of aiverse_voicerelay instances (party voice)
         'voiceMinutes': 240,
     }
     parties = data.get('parties')
     if parties is not None:
-        if not isinstance(parties, dict) or set(parties) - {'maxSize'}:
-            raise ConfigError('parties: {"maxSize": 4}')
+        if not isinstance(parties, dict) or set(parties) - {'maxSize', 'publicRooms'}:
+            raise ConfigError('parties: {"maxSize": 4, "publicRooms": false}')
+        cfg['publicRooms'] = parties.get('publicRooms', False)
+        if not isinstance(cfg['publicRooms'], bool):
+            raise ConfigError('parties.publicRooms must be boolean')
         cfg['partySize'] = int(parties.get('maxSize', 4))
         if not 2 <= cfg['partySize'] <= 64:
             raise ConfigError('parties.maxSize must be 2..64')
@@ -203,7 +207,7 @@ def public_config(cfg):
         'leaderboards': sorted(cfg['leaderboards']),
         'queues': [{'id': q['id'], 'mode': q['mode'], 'teams': q['teams'], 'teamSize': q['teamSize']}
                    for q in cfg['queues'].values()],
-        'parties': {'maxSize': cfg['partySize']} if cfg['partySize'] else None,
+        'parties': {'maxSize': cfg['partySize'], 'publicRooms': cfg['publicRooms']} if cfg['partySize'] else None,
         'voice': bool(cfg['voiceRelays']),
     }
 
@@ -296,6 +300,7 @@ class Online:
         self.failures = {}       # login name -> [unix ms of recent failures]
         self.profiles = set()    # accounts known to have a meta profile
         self.last_tick = 0
+        self.rooms = {}
 
     # -- sessions -----------------------------------------------------------------------------------------------
 
@@ -576,6 +581,89 @@ class Online:
         row = self.db.execute('SELECT party FROM party_members WHERE account=?', (account,)).fetchone()
         return row[0] if row else None
 
+    # Listings are short-lived presence, never recovered from the party database.
+    # This server processes one request at a time. Both entry paths use _join_party.
+    def _rooms_enabled(self):
+        if not self.cfg['publicRooms']:
+            raise ApiError(403, 'disabled', 'public room discovery is off')
+
+    def _listing(self, pid):
+        room = self.rooms.get(pid)
+        if room and self.clock() >= room['expires']:
+            del self.rooms[pid]
+            return None
+        return room
+
+    def _room_queue(self, qid, compat):
+        queue = self.cfg['queues'].get(qid) if isinstance(qid, str) else None
+        if not queue:
+            raise ApiError(404, 'missing', 'unknown room queue')
+        if not compat:
+            raise ApiError(409, 'party_not_ready', 'a compatible build is required')
+        if queue['mode'] == 'lockstep' and '|numeric:float' in compat:
+            raise ApiError(422, 'numeric_mode', 'this queue requires a deterministic build')
+        return min(queue['teamSize'], self.cfg['partySize'])
+
+    def party_listing(self, body, token):
+        self._rooms_enabled()
+        account, pid = self._leader(token)
+        qid = body.get('queue')
+        if qid == '':
+            self.rooms.pop(pid, None)
+            return self.party_state(account)
+        state = self.party_state(account)[1]
+        if state.get('request'):
+            raise ApiError(409, 'party_busy', 'this party has an active match request')
+        builds = [r[0] for r in self.db.execute('SELECT compat FROM party_members WHERE party=?', (pid,))]
+        if len(set(builds)) != 1:
+            raise ApiError(409, 'party_not_ready', 'members must have the same build')
+        capacity = self._room_queue(qid, builds[0])
+        if len(builds) >= capacity:
+            raise ApiError(409, 'party_full', 'no free team seats')
+        self.rooms = {p: r for p, r in self.rooms.items() if r['expires'] > self.clock()}
+        self.rooms[pid] = dict(room=secrets.token_hex(16), queue=qid, compat=builds[0],
+                               capacity=capacity, expires=self.clock() + 30000)
+        return self.party_state(account)
+
+    def _room(self, pid, compat):
+        listing = self._listing(pid)
+        if not listing or listing['compat'] != compat:
+            return None
+        members = self.db.execute('SELECT m.compat,a.display,m.account=p.leader FROM party_members m '
+                                  'JOIN parties p ON m.party=p.id JOIN accounts a ON m.account=a.id '
+                                  'WHERE m.party=? ORDER BY 3 DESC', (pid,)).fetchall()
+        if (not members or len(members) >= listing['capacity'] or
+                any(m[0] != compat for m in members)):
+            return None
+        return dict(room=listing['room'], queue=listing['queue'], display=members[0][1],
+                    size=len(members), capacity=listing['capacity'])
+
+    def party_browse(self, body, token):
+        self._rooms_enabled()
+        mine = self.party_of(self.player(token))
+        compat = self._compat(body)
+        qid = body.get('queue')
+        self._room_queue(qid, compat)
+        rooms = []
+        for pid, row in list(self.rooms.items()):
+            if pid != mine and row['queue'] == qid:
+                room = self._room(pid, compat)
+                if room:
+                    rooms.append(room)
+                    if len(rooms) == 50:
+                        break
+        return 200, {'rooms': rooms}
+
+    def party_enter(self, body, token):
+        self._rooms_enabled()
+        account = self.player(token)
+        compat = self._compat(body)
+        room = body.get('room')
+        pid = next((p for p, r in self.rooms.items() if r['room'] == room), None)
+        if not pid or not self._room(pid, compat):
+            raise ApiError(404, 'missing', 'no compatible open seat in this room')
+        return self._join_party(account, pid, compat)
+
     def party_state(self, account):
         pid = self.party_of(account)
         if not pid:
@@ -596,6 +684,11 @@ class Online:
                 fresh = bool(m and queue and self.clock() - m[0] < queue['ticketSeconds'] * 1000)
             if fresh:
                 out['request'] = {'request': row[0], 'queue': row[1], 'state': row[2]}
+        listing = self._listing(pid)
+        if listing:
+            if leader == account:
+                listing['expires'] = self.clock() + 30000
+            out['listing'] = {k: listing[k] for k in ('room', 'queue')}
         return 200, out
 
     def _compat(self, body):
@@ -611,6 +704,7 @@ class Online:
         pid = self.party_of(account)
         if not pid:
             return
+        self.rooms.pop(pid, None)
         self._cancel_party_requests(pid)   # a queued party cannot play without one of its members
         self.db.execute('DELETE FROM party_members WHERE account=?', (account,))
         rest = self.db.execute('SELECT account FROM party_members WHERE party=? ORDER BY joined,account', (pid,)).fetchall()
@@ -650,7 +744,9 @@ class Online:
         row = self.db.execute('SELECT id FROM parties WHERE code=?', (code.strip().upper(),)).fetchone()
         if not row:
             raise ApiError(404, 'missing', 'no party with this code (it may have been changed or the party closed)')
-        pid = row[0]
+        return self._join_party(account, row[0], compat)
+
+    def _join_party(self, account, pid, compat):
         if self.party_of(account) == pid:
             self.db.execute('UPDATE party_members SET compat=? WHERE account=?', (compat, account))
             self.db.commit()
@@ -705,6 +801,7 @@ class Online:
         target = body.get('account')
         if not isinstance(target, str) or self.party_of(target) != pid:
             raise ApiError(404, 'missing', 'account: a member of your party')
+        self.rooms.pop(pid, None)
         self.db.execute('UPDATE parties SET leader=? WHERE id=?', (target, pid))
         self.db.commit()
         return self.party_state(account)
@@ -772,6 +869,7 @@ class Online:
             if behind:
                 raise ApiError(409, 'party_not_ready', 'every member needs the same build, map and numeric mode as the leader',
                                {'members': behind})
+            self.rooms.pop(pid, None)
             members = [r[0] for r in rows]
             self._cancel_party_requests(pid)
         batch = pid + '/' + secrets.token_hex(6) if pid else None
@@ -1090,7 +1188,8 @@ def route(online, method, path, body, token):
     if p == ['party'] and method == 'POST':
         return online.party_create(body, token)
     if len(p) == 2 and p[0] == 'party' and method == 'POST':
-        action = {'join': online.party_join, 'ready': online.party_ready, 'leave': online.party_leave,
+        action = {'listing': online.party_listing, 'browse': online.party_browse, 'enter': online.party_enter,
+                  'join': online.party_join, 'ready': online.party_ready, 'leave': online.party_leave,
                   'kick': online.party_kick, 'promote': online.party_promote, 'code': online.party_code,
                   'voice': online.party_voice}.get(p[1])
         if action:

@@ -72,7 +72,7 @@ def config_checks():
     for bad in ({'schema': 2}, {'nope': 1}, {'queues': [{'id': 'q', 'mode': 'peer'}]},
                 {'queues': [{'id': 'q', 'board': 'missing'}]}, {'queues': [{'id': 'q', 'teams': 0}]},
                 {'saves': {'maxBytes': 1 << 30}}, {'queues': [{'id': 'q'}, {'id': 'q'}]},
-                {'parties': {'maxSize': 1}}, {'parties': {'size': 4}}, {'voice': {'relays': ['127.0.0.1:1']}},
+                {'parties': {'publicRooms': 'yes'}}, {'parties': {'maxSize': 1}}, {'parties': {'size': 4}}, {'voice': {'relays': ['127.0.0.1:1']}},
                 {'parties': {}, 'voice': {'relays': []}}, {'parties': {}, 'voice': {'relays': ['nohost']}}):
         try:
             online.parse_config(bad)
@@ -117,6 +117,63 @@ class FakeControl(threading.Thread):
                 answer = json.dumps(reply)
                 mac = hashlib.blake2b(answer.encode(), key=self.key, digest_size=32).hexdigest()
                 conn.sendall((mac + ' ' + answer + '\n').encode())
+
+
+def room_checks(tmp, cfg):
+    clock = [1_000_000]
+    svc = online.Online(online.database(tmp / 'rooms.sqlite'), online.parse_config(cfg), clock=lambda: clock[0])
+    t = [svc.guest({'device': 'r%031d' % i}, None)[1] for i in range(4)]
+    compat = '1.0|protocol:3|map:squad'
+
+    def action(i, name, **body):
+        return online.route(svc, 'POST', '/v1/party/' + name, body, t[i]['token'])[1]
+
+    def denied(status, i, name, **body):
+        try:
+            action(i, name, **body)
+        except online.ApiError as ex:
+            check(ex.status == status, 'unexpected status %d' % ex.status)
+        else:
+            raise SystemExit('FAIL: unexpected success ' + name)
+
+    def rooms():
+        return action(2, 'browse', compatibilityKey=compat, queue='squad')['rooms']
+
+    svc.party_create({'compatibilityKey': compat}, t[0]['token'])
+    check(not rooms(), 'private parties are hidden')
+    first = action(0, 'listing', queue='squad')['listing']['room']
+    check(set(rooms()[0]) == {'room', 'display', 'size', 'capacity', 'queue'}, 'public fields only')
+    check(not action(2, 'browse', compatibilityKey='other', queue='squad')['rooms'], 'build filter')
+    denied(404, 2, 'enter', room=first, compatibilityKey='other')
+    clock[0] += 20000
+    online.route(svc, 'GET', '/v1/party', {}, t[0]['token'])
+    clock[0] += 20000
+    check(rooms()[0]['room'] == first, 'leader renewed listing')
+    clock[0] += 10001
+    denied(404, 2, 'enter', room=first, compatibilityKey=compat)
+    check(not rooms(), 'expired')
+    stale = action(0, 'listing', queue='squad')['listing']['room']
+    action(0, 'listing', queue='')
+    denied(404, 2, 'enter', room=stale, compatibilityKey=compat)
+    room = action(0, 'listing', queue='squad')['listing']['room']
+    entered = action(1, 'enter', room=room, compatibilityKey=compat)
+    check(len(entered['members']) == 2 and not rooms(), 'capacity matches team size')
+    denied(403, 1, 'listing', queue='')
+    denied(404, 2, 'enter', room=room, compatibilityKey=compat)
+    action(0, 'promote', account=t[1]['account'])
+    check('listing' not in svc.party_state(t[1]['account'])[1], 'leader change closes listing')
+    action(0, 'leave')
+    room = action(1, 'listing', queue='squad')['listing']['room']
+    action(0, 'enter', room=room, compatibilityKey=compat)
+    join = {'queue':'squad', 'compatibilityKey':compat}
+    check(svc.queue_join(join, t[1]['token'])[1]['state'] == 'waiting', 'queued party')
+    denied(409, 1, 'listing', queue='squad')
+    denied(404, 2, 'enter', room=room, compatibilityKey=compat)
+    svc.queue_join(join, t[2]['token'])
+    check(svc.queue_join(join, t[3]['token'])[1]['state'] == 'matched', 'matched discovered room')
+    denied(409, 1, 'listing', queue='squad')
+    check(not online.parse_config({'parties': {}})['publicRooms'], 'discovery off by default')
+    print('online rooms: ok')
 
 
 def party_checks(tmp, cfg, voice_tool):
@@ -228,7 +285,7 @@ def main():
                         'allocate': {'gameId': 'org.aiverse.online-test', 'mapId': 'duel', 'tickRate': 20, 'joinTimeoutMs': 30000,
                                      'map': {'file': 'maps/duel.json', 'dataHash': '1f', 'slotTeams': [1, 2]}}},
                        {'id': 'squad', 'mode': 'authoritative', 'teams': 2, 'teamSize': 2}],
-            'parties': {'maxSize': 3},
+            'parties': {'maxSize': 3, 'publicRooms': True},
             'voice': {'relays': ['127.0.0.1:%d' % relay_port], 'ticketMinutes': 60},
         }
         (tmp / 'online.json').write_text(json.dumps(cfg))
@@ -328,6 +385,7 @@ def main():
         fake.reports = [{'matchId': reqs[1]['match'], 'result': 1, 'consensus': True, 'desync': True, 'aborted': False}]
         svc.collect_reports()
         check(db2.execute('SELECT state FROM matches WHERE id=?', (reqs[1]['match'],)).fetchone()[0] == 'void', 'desync voids')
+        room_checks(tmp, cfg)
         party_checks(tmp, cfg, a.voice)
     print('online_backend: ok')
 
