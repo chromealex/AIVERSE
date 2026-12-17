@@ -442,6 +442,7 @@ export interface StudioAgentInfo { hasWizardBrief?: boolean; wizardBrief?: strin
 // World maintenance uses decimal strings for uint64 values, never JS numbers.
 export interface StudioWorldRegion {cell:[number,number,number];live:number;materialized:number}
 export interface StudioWorldStatus {
+  handoff?:{worldId:string;seed:string;minimumTick:number};
   mode:'offline';tick:number;sequence:string;generation:string;revision:string;
   historyFloor:string;retiredFloor:string;nextIdentity:string;
   live:number;tombstones:number;capacity:number;materialized:number;

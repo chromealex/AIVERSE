@@ -94,11 +94,12 @@ SavedProject snapshot(const Workspace& ws,bool listOnly=false){
 void check(Control* job){if(job)job->check();}
 void irreversible(Control* job,const char* phase){if(job)job->irreversible(phase);}
 struct Offline {
+    std::string worldId;
     std::unique_ptr<Simulation> sim;
     std::unique_ptr<actor::ActorPersistentSession> session;
     Offline(const SavedProject& ws,const Json& p,bool create=false,Control* job=nullptr){
         check(job);
-        const auto id=p.getStr("world");const auto world=uuid(id);
+        const auto id=p.getStr("world");const auto world=uuid(id);worldId=id;
         const auto& project=ws.project;
         if(!project.rules.has("regionOwnership"))throw std::runtime_error("project has no region ownership capability");
         const auto reader=aiverse::platform::makeContentReader(ws.root);
@@ -160,6 +161,11 @@ struct Offline {
         j.set("mode",Json::string("offline"));j.set("tick",Json::number(int64_t(sim->tick())));
         j.set("sequence",wd::worldCounter(state->sequence));j.set("generation",wd::worldCounter(manifest->generation));
         j.set("checkpointBytes",wd::worldCounter(manifest->checkpointBytes));
+        auto handoff=Json::object();
+        handoff.set("worldId",Json::string(worldId));
+        handoff.set("seed",wd::worldCounter(sim->config().seed));
+        handoff.set("minimumTick",Json::number(int64_t(sim->tick())));
+        j.set("handoff",std::move(handoff));
         return j;
     }
 };
@@ -280,7 +286,7 @@ void registerWorldPersistenceOps(Workspace& ws){
     });
     const char* basic=R"({"type":"object","required":["world"],"properties":{"world":{"type":"string"},"seed":{"type":"string"}},"additionalProperties":false})";
     add("world_save_create","Create a new private world from the saved project. Never overwrite existing saves.",basic,[](const SavedProject& ws,const Json& p,Control* job){Offline op(ws,p,true,job);return op.status();});
-    add("world_save_status","Recover offline under exclusive lock, report finalized tick, ledger and region counts.",basic,[](const SavedProject& ws,const Json& p,Control* job){Offline op(ws,p,false,job);return op.status();});
+    add("world_save_status","Recover offline under exclusive lock, report finalized tick, ledger, regions and authority handoff parameters.",basic,[](const SavedProject& ws,const Json& p,Control* job){Offline op(ws,p,false,job);return op.status();});
     add("world_save_page","Read bounded stable ID bootstrap or revision delta; resetRequired means replace projection.",
         R"({"type":"object","required":["world"],"properties":{"world":{"type":"string"},"seed":{"type":"string"},"after":{"type":"string"},"limit":{"type":"string"},"bootstrap":{"type":"boolean"},"expectedRevision":{"type":"string"}},"additionalProperties":false})",[](const SavedProject& ws,const Json& p,Control* job){
         Offline op(ws,p,false,job);const auto* state=op.session->durableState();

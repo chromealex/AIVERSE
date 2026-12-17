@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Database, RefreshCw } from 'lucide-react';
 import { invoke, nativeConnected } from '../bridge';
+import {WorldHandoff} from './WorldHandoff';
 import type { StudioWorldOps, StudioWorldStatus, StudioWorldBackup, StudioWorldRetention, StudioWorldPage, StudioWorldJob, StudioSimulationLodConfig, StudioSimulationLodSettings, StudioRegionResidencyConfig, StudioRegionResidencySettings } from '../types';
 import {
   StudioPanel, StudioSection, StudioButton, StudioIconButton, StudioField, StudioInput, StudioSelect,
@@ -328,6 +329,7 @@ function WorldPersistenceBody({projectPath}:{projectPath:string}) {
             <RegionMap status={status}/>
             <StudioField label="Retain revisions" htmlFor="wp-revisions"><StudioInput id="wp-revisions" disabled={!!busy} value={retain} onChange={e=>setRetain(e.target.value)}/></StudioField>
             <StudioButton disabled={!selected||!isCounter(retain)} onClick={()=>void run('Writing checkpoint…',async()=>{setPlan(null);setPage(null);setBackups([]);setGeneration('');setStatus(null);const r=await execute('world_save_checkpoint',{...scope,retainRevisions:retain});if(alive.current)setStatus(r);})}>Create checkpoint</StudioButton>
+            {status.handoff&&<WorldHandoff key={status.handoff.worldId+':'+status.tick} handoff={status.handoff}/>}
           </>}
         </StudioSection>}
         {tab==='backups'&&<StudioSection title="Backup generations">
