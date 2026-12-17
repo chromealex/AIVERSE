@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "id": "replica-fields",
+  "owner": "network",
+  "changed_paths": [
+    "apps/place/PlaceServer.cpp",
+    "apps/studio-web/src/panels/InspectorPanel.tsx"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending field policy integration.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-replica"
+    ],
+    "mcp_tools": [
+      "game_file_read",
+      "game_file_write"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.placeGroup",
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
