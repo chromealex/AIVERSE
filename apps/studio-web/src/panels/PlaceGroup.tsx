@@ -12,7 +12,7 @@ export function PlaceGroup({disabled,project}:{disabled:boolean;project:string})
   const [statusUnavailable,setStatusUnavailable]=useState(false);
   const [busy,setBusy]=useState(false);
   const [expanded,setExpanded]=useState<string>();
-  const [pending,setPending]=useState<SimulationRequest>();
+  const [pending,setPending]=useState<SimulationRequest[]>([]);
   const sequence=useRef(0);
   const sending=useRef(false);
   useEffect(()=>{
@@ -26,7 +26,7 @@ export function PlaceGroup({disabled,project}:{disabled:boolean;project:string})
         if(live&&current===sequence.current){
           setGroup(status);
           setStatusUnavailable(false);
-          setPending(request=>reconcileSimulation(request,status));
+          setPending(list=>list.flatMap(request=>reconcileSimulation(request,status)??[]));
         }
       } catch {
         if(live&&current===sequence.current)setStatusUnavailable(true);
@@ -41,8 +41,29 @@ export function PlaceGroup({disabled,project}:{disabled:boolean;project:string})
   const unavailable=!!scene && (selection?.lifetime!==group?.lifetime||!group?.scenes.includes(scene));
   const active=group?.state==='starting'||group?.state==='reconnecting'||group?.state==='ready'||group?.state==='stopping';
   const network=active&&!statusUnavailable&&group.network?networkSummary(group.network):undefined;
-  const simulation=simulationSummary(group?.network?.simulation);
-  const waiting=pending&&pending.pollsLeft>0;
+  function linkControl(client?:1|2){
+    if(!group)return null;
+    const link=group.network?.clients?.find(row=>row.client===client);
+    const simulation=simulationSummary(client===undefined?group.network?.simulation:link?.simulation);
+    if(!simulation)return null;
+    const request=pending.find(row=>row.client===client&&row.generation===group.generation);
+    const waiting=!!request&&request.pollsLeft>0;
+    return <div key={client??'group'} className="au-stack au-stack--tight">
+      <label>{client?`Client ${client} · additional simulation`:'Simulate both directions · both clients'}
+        <StudioSelect value={simulation.preset.id} disabled={disabled||busy||waiting||group.state!=='ready'}
+          onChange={event=>{
+            const command=simulationCommand(group,event.target.value,client);
+            if(command&&!waiting&&!disabled&&!busy)void send(command);
+          }}>
+          {simulationProfiles.map(p=><option key={p.id} value={p.id} title={p.hint}>{p.label}</option>)}
+        </StudioSelect>
+      </label>
+      {request&&<small role="status">{waiting?'Waiting for confirmation':'No confirmation yet'} · {request.profile}</small>}
+      <small>{simulation.preset.hint}</small>
+      <small>{client?'Client packets':'Group packets'} · {simulation.counts}</small>
+      {link&&<small>Prediction · {link.pending} pending · {link.corrections} corrections · {link.replays} replays</small>}
+    </div>;
+  }
   async function send(command:StudioParams['studio.placeGroup']) {
     if(sending.current)return;
     sending.current=true;
@@ -53,10 +74,11 @@ export function PlaceGroup({disabled,project}:{disabled:boolean;project:string})
       const result=await invoke('studio.placeGroup',command);
       if(command.action==='simulate'){
         if(result.error)throw Error(result.error);
-        setPending({generation:command.generation,profile:command.profile,pollsLeft:10});
+        setPending(list=>[...list.filter(row=>row.client!==command.client),
+          {generation:command.generation,profile:command.profile,client:command.client,pollsLeft:10}]);
       }else{
         setGroup(result);
-        if(command.action!=='reconnect')setPending(undefined);
+        if(command.action!=='reconnect')setPending([]);
       }
     } catch(e) {setError(e instanceof Error?e.message:'Could not control the Place session.');}
     finally {++sequence.current;sending.current=false;setBusy(false);}
@@ -85,19 +107,11 @@ export function PlaceGroup({disabled,project}:{disabled:boolean;project:string})
       onToggle={e=>setExpanded(e.currentTarget.open?group.generation:undefined)}>
       <summary><StudioBadge tone="accent">Network · {network.timing}</StudioBadge></summary>
       <div className="au-stack au-stack--tight au-scroll" style={{maxHeight:'35vh',maxWidth:'28rem'}}>
-        {simulation&&<>
-          <label>Simulate both directions · both clients
-            <StudioSelect value={simulation.preset.id} disabled={disabled||busy||waiting||group.state!=='ready'}
-              onChange={event=>{
-                const command=simulationCommand(group,event.target.value);
-                if(command&&!waiting&&!disabled&&!busy)void send(command);
-              }}>
-              {simulationProfiles.map(p=><option key={p.id} value={p.id} title={p.hint}>{p.label}</option>)}
-            </StudioSelect>
-          </label>
-          {pending&&<small role="status">{waiting?'Waiting for server confirmation':'No confirmation yet'} · {pending.profile}</small>}
-          <small>{simulation.preset.hint}</small>
-          <small>Group packets · {simulation.counts}</small>
+        {linkControl()}
+        {!!group.network?.clients?.length&&<>
+          <small>Client delays add to the group delay.</small>
+          {linkControl(1)}
+          {linkControl(2)}
         </>}
         <small>{network.server}</small>
         {network.peers.map(peer=><div key={peer.slot}>

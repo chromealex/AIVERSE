@@ -43,6 +43,7 @@ enum Channel : uint16_t {
     kChannelRpc = 9,       // c->s: target, owner lease, request sequence, allowlisted name, typed argument
     kChannelRpcReply = 10, // s->owner: correlated acceptance or refusal
     kChannelRpcEvent = 11, // s->owner: named event, request zero for independent events
+    kChannelPrediction = 12, // typed owner assignment plus u32 sequence, ack via kChannelOwner
     kChannelTypedField = 8, // object, lease, key, typed JSON value
     kChannelField = 7,      // owner request: lease, qualified key and signed value
     kChannelNotice = 5,     // s->c: u8 notice (kNotice*), place hosting (PlaceServer::attach)

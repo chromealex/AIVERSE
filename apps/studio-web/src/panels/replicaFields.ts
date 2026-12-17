@@ -10,7 +10,7 @@ export type ReplicaField = {
   key:string; read:'server'|'owner'|'public'; write:'server'|'owner';
   visual?:'box'|'sphere'|'prefab'; radius?:number; priority?:number;
   prefab?:string; clip?:string; speed?:number; loop?:boolean; fade?:number;
-  target?:string; owner?:string; binding?:string; type?:FieldType;
+  target?:string; owner?:string; prediction?:boolean; binding?:string; type?:FieldType;
   min:number; max:number; initial:number|number[]|boolean|string;
 };
 
@@ -47,8 +47,14 @@ const bounded=(value:unknown,min:number,max:number)=>typeof value==='number'&&mi
 const onlyKeys=(item:object,keys:readonly string[])=>item&&typeof item==='object'&&!Array.isArray(item)&&
   Object.keys(item).every(k=>keys.includes(k));
 
+export function canPredict(row:ReplicaField,rpc:ReplicaRpc[]=[]){
+  return !!row.target&&!!row.owner&&row.write==='owner'&&row.read!=='server'&&
+    !rpc.some(call=>call.target===row.target&&call.field===row.key);
+}
+
 export function updateField(row:ReplicaField,delta:Partial<ReplicaField>){
   const next={...row,...delta};
+  if(!canPredict(next))delete next.prediction;
   if(!canShowVisual(next))delete next.visual;
   if(!next.visual){
     delete next.radius;
@@ -127,7 +133,7 @@ export function validateFields(rows:ReplicaField[],rpc:ReplicaRpc[]=[],prefabs:R
   const ids=validatePrefabs(prefabs);
   if(!Array.isArray(rows))throw Error('Expected a list of replication fields.');
   const visuals=new Set<string>();
-  const groups=new Map<string,{owner:string;keys:Set<string>;members:Set<string>;public:number;ownerBytes:number}>();
+  const groups=new Map<string,{owner:string;keys:Set<string>;members:Set<string>;public:number;ownerBytes:number;predicted:boolean}>();
   const maxBytes={int:11,float:16,bool:5,string:256,vec2:35,vec3:52,quat:69};
   for(const field of rows){
     if(!field||typeof field.key!=='string'||field.key.length>64||!/^[a-zA-Z0-9_]+\.[a-zA-Z0-9_]+$/.test(field.key))
@@ -136,13 +142,13 @@ export function validateFields(rows:ReplicaField[],rpc:ReplicaRpc[]=[],prefabs:R
     if((target!==undefined&&(typeof target!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(target)))||
        (owner!==undefined&&(!target||typeof owner!=='string'||bytes.encode(owner).length>64)))
       throw Error('Check entity name and owner ID on '+key);
-    const group=groups.get(target??'')??{owner:owner??'',keys:new Set<string>(),members:new Set<string>(),public:2,ownerBytes:2};
+    const group=groups.get(target??'')??{owner:owner??'',keys:new Set<string>(),members:new Set<string>(),public:2,ownerBytes:2,predicted:false};
     groups.set(target??'',group);
     if(group.owner!==(owner??''))throw Error('Use the same owner ID for every field of '+target);
     if(group.keys.has(key))throw Error('Duplicate field '+key);
     group.keys.add(key);
     if(group.keys.size>32)throw Error('Use up to 32 fields per entity.');
-    if(Object.keys(field).some(k=>!['key','read','write','type','target','owner','binding','visual','radius','priority',...animationKeys,'min','max','initial'].includes(k))||
+    if(Object.keys(field).some(k=>!['key','read','write','type','target','owner','prediction','binding','visual','radius','priority',...animationKeys,'min','max','initial'].includes(k))||
        !['owner','public','server'].includes(field.read)||!fieldTypes.includes(type)||
        !['owner','server'].includes(field.write)||(field.read==='server'&&field.write!=='server'))
       throw Error('Invalid permissions or properties on '+key);
@@ -189,10 +195,22 @@ export function validateFields(rows:ReplicaField[],rpc:ReplicaRpc[]=[],prefabs:R
     if(field.read!=='server'){
       const channel=field.read==='public'?'public':'ownerBytes';
       group[channel]+=key.length+4+maxBytes[type];
-      if(group[channel]>4095)throw Error('Reliable field budget exceeded on '+key);
+      if(field.prediction){
+        if(!group.predicted)group.ownerBytes+=40;
+        group.predicted=true;
+        const rule={type,min,max,binding:field.read==='public'?binding:undefined};
+        group.ownerBytes+=key.length+bytes.encode(JSON.stringify(rule)).length+16+maxBytes[type];
+      }
+      if(group[channel]>4095||group.ownerBytes>4095)throw Error('Reliable field budget exceeded on '+key);
     }
   }
   validateRpc(rpc,rows);
+  for(const field of rows){
+    if(field.prediction!==undefined&&typeof field.prediction!=='boolean')
+      throw Error('Prediction requires a boolean on '+field.key);
+    if(field.prediction&&!canPredict(field,rpc))
+      throw Error('Prediction requires a named entity, owner ID and owner write access without an RPC on '+field.key);
+  }
 }
 
 export const networkFields=[
@@ -223,22 +241,27 @@ export const simulationProfiles=[
 ] as const satisfies readonly {id:PlaceSimulationProfile;label:string;hint:string}[];
 
 type Group=StudioResult['studio.placeGroup'];
-export type SimulationRequest={generation:string;profile:PlaceSimulationProfile;pollsLeft:number};
+export type SimulationRequest={generation:string;profile:PlaceSimulationProfile;pollsLeft:number;client?:1|2};
 
-export function simulationCommand(group:Group,profile:string){
+function currentSimulation(group:Group,client?:1|2){
+  return client===undefined?group.network?.simulation:
+    group.network?.clients?.find(link=>link.client===client)?.simulation;
+}
+
+export function simulationCommand(group:Group,profile:string,client?:1|2){
   const next=simulationProfiles.find(p=>p.id===profile);
-  const current=group.network?.simulation;
+  const current=currentSimulation(group,client);
   if(group.state!=='ready'||!current||!next||next.id===current.profile)return undefined;
-  return {action:'simulate',generation:group.generation,profile:next.id} as const;
+  return {action:'simulate',generation:group.generation,profile:next.id,...(client===undefined?{}:{client})} as const;
 }
 
 // The command acknowledges a request. Only a later status confirms its effect.
 // A reconnect can temporarily omit network statistics for this generation.
 export function reconcileSimulation(request:SimulationRequest|undefined,status:Group){
   if(!request||request.generation!==status.generation||status.state==='stopping'||
-      status.state==='idle'||status.state==='failed'||status.network?.simulation?.profile===request.profile)
+      status.state==='idle'||status.state==='failed'||currentSimulation(status,request.client)?.profile===request.profile)
     return undefined;
-  if(status.state!=='ready'||!status.network?.simulation||!request.pollsLeft)return request;
+  if(status.state!=='ready'||(!status.network?.simulation&&!status.network?.clients)||!request.pollsLeft)return request;
   return {...request,pollsLeft:request.pollsLeft-1};
 }
 

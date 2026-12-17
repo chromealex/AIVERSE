@@ -305,3 +305,38 @@ test('simulation labels show cumulative group packets and confirmed profile with
   assert.equal(simulationSummary({profile:'off',...counters}).counts,summary.counts);
   assert.throws(()=>validateNetwork({simulation:{profile:'wifi'}}));
 });
+
+test('owner prediction persists for individual named ECS fields only',()=>{
+  const predicted={...row,...changeType('vec3','Transform.pos'),target:'crate',read:'public',owner:'studio-1',prediction:true};
+  const sibling={...row,target:'crate',owner:'studio-1',key:'Box.count'};
+  const saved=sceneFields('{"bodies":[]}').replace([predicted,sibling]);
+  assert.deepEqual(sceneFields(saved).rows,JSON.parse(JSON.stringify([predicted,sibling])));
+  for(const delta of [{owner:''},{target:undefined,owner:undefined},{write:'server'}]){
+    assert.throws(()=>validateFields([{...predicted,...delta}]));
+    assert.equal(updateField(predicted,delta).prediction,undefined);
+  }
+  assert.throws(()=>validateFields([{...predicted,prediction:1}]),/boolean/);
+  assert.throws(()=>validateFields([predicted],[call]),/Prediction/);
+  validateFields([{...predicted,prediction:false}],[call]);
+  const labels=Array.from({length:14},(_,i)=>({...row,key:'Box.label'+i,target:'crate',owner:'studio-1',
+    type:'string',initial:'a',min:0,max:0,read:'public'}));
+  validateFields(labels);
+  assert.throws(()=>validateFields(labels.map(r=>({...r,prediction:true}))),/budget/);
+});
+
+test('each client confirms its own independent network profile',()=>{
+  const generation='92';
+  const client=(id,profile)=>({client:id,simulation:{profile},pending:2,corrections:4,replays:3});
+  const group={generation,state:'ready',network:{simulation:{profile:'bad'},clients:[client(2,'wifi'),client(1,'bad')]}};
+  assert.equal(simulationCommand(group,'bad',1),undefined);
+  assert.equal(simulationCommand(group,'bad',3),undefined);
+  const command=simulationCommand(group,'bad',2);
+  assert.deepEqual(command,{action:'simulate',generation,profile:'bad',client:2});
+  const pending={...command,pollsLeft:10};
+  assert.equal(reconcileSimulation(pending,group).pollsLeft,9);
+  group.network.clients=[client(2,'bad'),client(1,'off')];
+  assert.equal(reconcileSimulation(pending,group),undefined);
+  delete group.network.clients;
+  assert.equal(simulationCommand(group,'3g',2),undefined);
+  assert.equal(reconcileSimulation(pending,group).pollsLeft,9);
+});

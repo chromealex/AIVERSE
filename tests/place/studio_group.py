@@ -48,6 +48,7 @@ def group(args):
             if sys.exc_info()[0] is None:
                 assert code == 0 and not (path / "error").exists()
                 assert not (path / "profile").exists() and not (path / "profile.tmp").exists()
+                assert not list(path.glob("client[12]*")) and not list(path.glob("profile[12]*"))
                 assert not (path / "network").exists() and not (path / "network.tmp").exists()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
             probe.bind(("127.0.0.1", port))
@@ -112,6 +113,33 @@ def simulate(session):
     assert [(path / f"joined{i}").read_text() for i in [1, 2]] == ids
     print("PASS live profile changes, measured loss and recovery on the same connection group")
 
+def individual_links(session):
+    process, path, _, _ = session
+    def select(client, name):
+        tmp = path / f"profile{client}.tmp"
+        tmp.write_bytes((name + "\n").encode("ascii"))
+        tmp.replace(path / f"profile{client}")
+
+    def sample(client):
+        try:
+            values = list(map(int, (path / f"client{client}").read_text().split()))
+        except FileNotFoundError:
+            return []
+        assert len(values) == 8 and min(values) >= 0
+        return values
+
+    select(1, "bad")
+    select(2, "lan")
+    wait_for(process, lambda: sample(1)[:1] == [5] and sample(2)[:1] == [1], "independent profiles")
+    before = sample(1)[2]
+    wait_for(process, lambda: sample(1)[2] > before, "client 1 loss")
+    assert sample(2)[2] == 0 and network(process, path)[2][0] == 0
+    select(1, "off")
+    wait_for(process, lambda: sample(1)[0] == 0, "client 1 recovery")
+    reconnect(session)
+    assert sample(2)[0] == 1 and sample(1)[0] == 0
+    print("PASS independent client loss, profile recovery and reconnect")
+
 def reconnect(session):
     process, path, port, ids = session
     tick, peers, traffic = network(process, path)
@@ -142,7 +170,7 @@ def main():
                 reconnect(second)
             print("PASS concurrent Place groups on separate ports, independent stop")
         simulate(primary)
-        reconnect(primary)
+        individual_links(primary)
     print("PASS two clients, same character after reconnect, server port released")
 
 if __name__ == "__main__":

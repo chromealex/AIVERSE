@@ -58,9 +58,13 @@ Use server.replica().peerStats(slot) and setPeerBudget(slot, bytesPerSecond)
 on the host thread. Zero restores the configured budget. Verify isolation,
 a reconnect, and cleanup when the group stops.
 
+## Predict an owner assignment
+
+Use `prediction:true` only on an owner-writable named ECS row with an owner and no RPC. In Studio select Owner sync → Predict and reconcile. Call `requestValue`, read `fieldValue` and check `predictionStats()`. Validate the confirmed server state after pending commands drain. See [owner prediction](../../../docs/multiplayer-wave-one.md#owner-prediction-for-named-ecs-fields) for the lease, replay and budget rules. Test unequal links with the group profile off and different profiles on clients 1 and 2. Run `ecs_owner_prediction_under_asymmetric_load` to check throttling and adaptive interpolation.
+
 ## Check a local Place session under loss
 
-In desktop Studio launch the two-client prefabs example. Open Game → Network after join. Select Poor link, wait for the server to confirm, then verify the group drop counter grows. Switch to Off, let queued traffic drain and check both slots resume snapshot delivery. Reconnect client 2 and verify identity. The live profile belongs to both clients and both directions for this group only. Do not write it into scene JSON. For automation run `tests/place/studio_group.py` with the Place executable and scene as arguments. See the [profile table](../../../docs/multiplayer-wave-one.md#live-network-simulation-in-studio).
+In desktop Studio launch the two-client prefabs example. Open Game → Network after join. Select Poor link, wait for the server to confirm, then verify the group drop counter grows. Switch to Off, let queued traffic drain and check both slots resume snapshot delivery. Reconnect client 2 and verify identity. The group profile covers both clients and directions. Additional client profiles apply independently. Do not write it into scene JSON. For automation run `tests/place/studio_group.py` with the Place executable and scene as arguments. See the [profile table](../../../docs/multiplayer-wave-one.md#live-network-simulation-in-studio).
 
 ## Choose the model first
 

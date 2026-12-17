@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-six",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Предсказание ECS в Studio",
+          "titleEn": "ECS prediction in Studio",
+          "text": "Предсказывать изменения полей владельца, сверять их с сервером и проверять клиентов в разных сетевых условиях.",
+          "textEn": "Predict owner field changes, reconcile with the server and test clients under different network conditions."
+        },
+        {
           "id": "multiplayer-wave-five",
           "status": "in-progress",
           "target": "5.1.0",

@@ -181,6 +181,8 @@ public:
     std::function<void(uint8_t slot)> onJoin, onLeave;
     // Input frames in sequence order, at most maxInputsPerTick per tick; `seq` is the client's counter.
     std::function<void(uint8_t slot, uint32_t seq, const Bytes& input)> onInput;
+    // Only retire speculative commands. This callback must never execute game requests.
+    std::function<void(uint8_t slot, uint16_t channel, const Bytes& payload)> onRateLimited;
     // Remote events from clients (channel = game-defined id). Rate-limited, size-limited.
     std::function<void(uint8_t slot, uint16_t channel, const Bytes& payload)> onMessage;
     void send(uint8_t slot, uint16_t channel, const Bytes& payload);   // reliable; slot 0 = everybody

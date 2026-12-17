@@ -38,6 +38,7 @@ private:
     };
     std::map<std::string, Entry> entries_;
     bool dirty_ = true;
+    std::map<std::string,Json> predicted_; // owner-only validation policy, never sent to observers
 
     static double numeric(const Json& j) {
         if (!j.isNumber()) return NAN;
@@ -169,7 +170,7 @@ public:
             const size_t interestKeys = size_t(row.has("radius")) + size_t(row.has("priority"));
             if (interestKeys && !row.has("visual"))
                 throw std::runtime_error("interest settings require a visual position");
-            if (row.size() != 6 + animationKeys + interestKeys + size_t(row.has("type")) + size_t(row.has("binding")) + size_t(row.has("visual")) ||
+            if (row.size() != 6 + size_t(row.has("prediction")) + animationKeys + interestKeys + size_t(row.has("type")) + size_t(row.has("binding")) + size_t(row.has("visual")) ||
                 key.size() > 64 || dot == std::string::npos || !dot || dot + 1 == key.size() ||
                 key.find('.', dot + 1) != std::string::npos ||
                 key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.") != std::string::npos)
@@ -220,13 +221,38 @@ public:
             }
             if (!normalize(e, e.value) || !result.entries_.emplace(key, e).second)
                 throw std::runtime_error("invalid initial value or duplicate replication key");
+            if (row.has("prediction")) {
+                if (row["prediction"].type()!=Json::Type::Bool)
+                    throw std::runtime_error("prediction must be boolean");
+                if (row.getBool("prediction")) {
+                    if (!e.ownerWrites) throw std::runtime_error("prediction requires owner writes");
+                    Json rule=Json::object();
+                    rule.set("type",Json::string(e.type));
+                    rule.set("min",row["min"]);
+                    rule.set("max",row["max"]);
+                    if (e.read=="public" && !e.binding.empty()) rule.set("binding",Json::string(e.binding));
+                    if (result.predicted_.empty()) owner+=40; // envelope and uint32 acknowledgement
+                    owner+=key.size()+rule.dump(-1).size()+16+sizes.at(e.type);
+                    result.predicted_.emplace(key,std::move(rule));
+                }
+            }
             if (e.read != "server") {
                 auto& bytes = e.read == "public" ? shared : owner;
                 bytes += key.size()+4+sizes.at(e.type);
-                if (bytes > 4095) throw std::runtime_error("replication projection exceeds reliable payload limit");
+                if (bytes > 4095 || owner > 4095) throw std::runtime_error("replication projection exceeds reliable payload limit");
             }
         }
+        // Mirror publishVisual's choice of transform space and rotation source.
+        for (auto& [key,rule]:result.predicted_) {
+            auto name=rule.getStr("binding");
+            if (result.visual_.empty() || name.starts_with("LocalTransform.")!=result.localVisual_ ||
+                (name=="Transform.yaw" && result.publicBinding("Rotation"))) rule.erase("binding");
+        }
         return result;
+    }
+    static bool normalizePrediction(const Json& rule, Json& value) {
+        Entry e{rule.getStr("type"),"owner","",true,numeric(rule["min"]),numeric(rule["max"]),{}};
+        return normalize(e,value);
     }
     bool empty() const { return entries_.empty(); }
     bool bound() const {

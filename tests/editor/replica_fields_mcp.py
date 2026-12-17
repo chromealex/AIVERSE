@@ -38,6 +38,8 @@ def verify(binary, engine, player):
         fields["Gate.speed"]["initial"] = 2.75
         fields["Gate.label"]["initial"] = "West gate"
         fields["Pose.orientation"]["initial"] = [0, 1, 0, 1]
+        assert fields["Gate.label"].pop("prediction") is True
+        fields["Gate.speed"].update(write="owner", prediction=True)
         updated = json.dumps(doc)
         save = ("game_file_write", {"path": name, "text": updated, "expectedText": original})
         stale = ("game_file_write", {"path": name, "text": original, "expectedText": original})

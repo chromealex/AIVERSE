@@ -4,6 +4,7 @@
 // the load test. Used by the graphical client and bots.
 #pragma once
 #include <memory>
+#include <deque>
 #include <optional>
 #include "apps/place/PlacePredict.h"
 #include "engine/net/replica/EcsMirrors.h"
@@ -24,7 +25,7 @@ struct PlaceClientStats {
 
 // Input frames are 6 bytes: 8 redundant copies per packet (~4 KB/s up) deliver every frame over SimNet "4g"
 // (docs/replica.md § Numbers); a frame lost in every copy is skipped by the server and costs one corrected step.
-inline replica::ClientOptions defaultClientOptions() { replica::ClientOptions o; o.inputRedundancy = 8; return o; }
+inline replica::ClientOptions defaultClientOptions() { replica::ClientOptions o; o.inputRedundancy = 8; o.adaptiveDelay = true; return o; }
 
 class PlaceClient {
 public:
@@ -40,6 +41,11 @@ public:
     std::optional<replica::RpcMessage> takeRpc();
     replica::ObjectId entityByName(const std::string& name) const;
     std::optional<Json> fieldValue(replica::ObjectId id, const std::string& key) const;
+    struct PredictionStats { uint64_t pending=0, corrections=0, replays=0; };
+    // Overlay only explicitly public predicted visual bindings, after interpolation.
+    void applyVisualPrediction(replica::ObjectId id, std::array<float,4>& position,
+                               std::array<float,4>& rotation, std::array<float,4>& scale) const;
+    const PredictionStats& predictionStats() const { return predictionStats_; }
     bool requestValue(replica::ObjectId id, const std::string& key, const Json& value);
     std::optional<int32_t> playerField(replica::ObjectId id, const std::string& key) const;
     bool requestField(const std::string& key, int32_t value); // queued, never predicts acceptance
@@ -88,6 +94,18 @@ private:
             client_.ownerOf(id)!=client_.slot() || !grant || grant->payload.empty()) return {};
         return grant;
     }
+    struct Assignment {
+        replica::ObjectId id;
+        uint64_t lease;
+        uint32_t seq;
+        std::string key;
+        Json value;
+    };
+    std::deque<Assignment> pending_;
+    uint32_t sequence_ = 0;
+    PredictionStats predictionStats_;
+    void reconcileFields();
+    Json predictionRules(replica::ObjectId id, uint32_t* ack=nullptr) const;
     void reconcile();
     void findOwn();
     void rewindWorld(const physics::CharacterState& from);

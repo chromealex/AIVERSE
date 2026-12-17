@@ -235,9 +235,10 @@ struct View {
                 using Fields = replica::EcsEntities;
                 const auto shape = Fields::Visual(r.sample(id,Fields::Shape).i);
                 if (shape == Fields::Visual::Hidden) continue;
-                const auto p = r.sample(id,Fields::Position).f;
-                const auto q = r.sample(id,Fields::Orientation).f;
-                const auto s = r.sample(id,Fields::Scale).f;
+                auto p = r.sample(id,Fields::Position).f;
+                auto q = r.sample(id,Fields::Orientation).f;
+                auto s = r.sample(id,Fields::Scale).f;
+                client->applyVisualPrediction(id,p,q,s);
                 if (s[0]<=0 || s[1]<=0 || s[2]<=0) continue;
                 if (shape==Fields::Visual::Prefab) {
                     prefabs.draw(renderer, mat4::trs({p[0],p[1],p[2]},{q[0],q[1],q[2],q[3]},{s[0],s[1],s[2]}),

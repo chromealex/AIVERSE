@@ -71,6 +71,47 @@ struct Loop {
     }
 };
 
+TEST(ecs_owner_prediction_under_asymmetric_load) {
+    auto scene=smallScene();
+    scene.set("replication",Json::parse(R"([{"target":"gate","owner":"alice","key":"Gate.level",
+        "read":"public","write":"owner","min":0,"max":1000,"initial":0,"prediction":true}])"));
+    Loop w(scene);
+    auto& owner=w.add({75,60,1,true,10},"alice");
+    auto& observer=w.add({1,0,2,true,0},"bob");
+    w.run(2);
+    const auto id=w.server.entities().find("gate");
+    CHECK(id && owner.ready() && observer.ready());
+    auto level=[&](PlaceClient& c) {
+        return c.fieldValue(id,"Gate.level").value_or(Json::number(int64_t(-1))).integer();
+    };
+    CHECK(!observer.requestValue(id,"Gate.level",Json::number(int64_t(1))));
+    for (int n=1;n<=240;++n) {
+        CHECK(owner.requestValue(id,"Gate.level",Json::number(int64_t(n))));
+        CHECK(level(owner)==n);
+        CHECK(level(observer)<n);
+        w.frame();
+        CHECK(level(owner)==n);
+    }
+    const auto peak=owner.predictionStats().pending;
+    CHECK(peak>1 && peak<=128);
+    w.run(2);
+    CHECK(owner.predictionStats().pending==0);
+    CHECK(owner.predictionStats().replays>0);
+    CHECK(observer.predictionStats().pending==0);
+    const auto confirmed=w.server.entities().value(id,"Gate.level").value_or(Json{}).integer();
+    CHECK(confirmed>0 && confirmed<=240 && w.server.replica().stats().rejected>0);
+    CHECK(level(owner)==confirmed && level(observer)==confirmed);
+    CHECK(owner.predictionStats().corrections>0);
+    CHECK(owner.requestValue(id,"Gate.level",Json::number(int64_t(241))));
+    w.run(1);
+    CHECK(level(owner)==241 && level(observer)==241 && owner.predictionStats().pending==0);
+    const double slow=owner.replica().interpolationDelayMs();
+    const double fast=observer.replica().interpolationDelayMs();
+    CHECK(slow>fast && slow<=defaultClientOptions().maxDelayMs);
+    std::printf("  prediction load: 240 writes, %llu outstanding before drain, %.1f / %.1f ms interpolation\n",
+                static_cast<unsigned long long>(peak),slow,fast);
+}
+
 float dist(b3Vec3 a, b3Vec3 b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
 
 // A load test runs many thousands of *virtual* 60 Hz ticks. Print an
@@ -681,6 +722,49 @@ TEST(owner_rpc_server_tick_limits) {
     CHECK(!bucket.spend(1,1,309,10,2) && bucket.spend(1,1,310,10,2)); // idle time capped
 }
 
+TEST(owner_prediction_replays_assignments_and_retires_lease) {
+    auto scene=smallScene();
+    scene.set("replication",Json::parse(R"([
+        {"target":"gate","owner":"alice","key":"Pose.pos","binding":"LocalTransform.position","type":"vec3","read":"public","write":"owner","min":-20,"max":20,"initial":[1,2,3],"visual":"box","prediction":true},
+        {"target":"gate","owner":"alice","key":"Gate.open","type":"bool","read":"owner","write":"owner","min":0,"max":1,"initial":false,"prediction":true}
+    ])"));
+    Loop w(scene);
+    auto& a=w.add({80,0,0},"alice");
+    auto& b=w.add({20,0,0},"bob");
+    auto& host=w.server.entities();
+    w.run(1);
+    auto id=host.find("gate");
+    auto policy=replica::EcsFields::read(Json::parse(R"({"replication":[
+        {"key":"Pose.pos","binding":"LocalTransform.position","type":"vec3","read":"public","write":"owner","min":-20,"max":20,"initial":[1,2,3]}
+    ]})"));
+    auto e=a.trackMirror(id,policy);
+    auto x=[&] { return a.fieldValue(id,"Pose.pos").value_or(Json{})[size_t(0)].integer(); };
+    CHECK(!a.requestValue(id,"Pose.pos",Json::parse("[999,0,0]")));
+    CHECK(a.requestValue(id,"Pose.pos",Json::parse("[4,5,6]")));
+    CHECK(a.requestValue(id,"Gate.open",Json::fromBool(true)));
+    CHECK(a.predictionStats().pending==2 && x()==4);
+    std::array<float,4> p{},q{},s{};
+    b.applyVisualPrediction(id,p,q,s);
+    CHECK(p[0]==0);
+    a.applyVisualPrediction(id,p,q,s);
+    CHECK(p[0]==4 && p[1]==5 && p[2]==6);
+    CHECK(a.fieldValue(id,"Gate.open").value_or(Json{}).boolean() && !b.fieldValue(id,"Gate.open"));
+    CHECK(a.mirrors().world().has<LocalTransform>(e) &&
+          a.mirrors().world().tryGetConst<LocalTransform>(e)->position.x==4_fx);
+    CHECK(host.value(id,"Pose.pos").value_or(Json{})[size_t(0)].integer()==1);
+    w.run(.05);
+    CHECK(a.requestValue(id,"Pose.pos",Json::parse("[7,8,9]")));
+    for (int i=0;i<35;++i) { w.frame(); CHECK(x()==7); }
+    CHECK(a.predictionStats().pending==0 && a.predictionStats().replays>0);
+    CHECK(b.fieldValue(id,"Pose.pos").value_or(Json{})[size_t(0)].integer()==7);
+    CHECK(a.requestValue(id,"Pose.pos",Json::parse("[3,4,5]")));
+    CHECK(host.setOwner(id,b.replica().slot()));
+    w.run(.6);
+    CHECK(a.predictionStats().pending==0 && x()==7 && !a.fieldValue(id,"Gate.open"));
+    CHECK(b.requestValue(id,"Gate.open",Json::fromBool(false)));
+    CHECK(!b.fieldValue(id,"Gate.open").value_or(Json{}).boolean(true));
+}
+
 TEST(typed_entity_replication_tracks_native_components) {
     auto scene = smallScene();
     scene.set("replication", Json::parse(R"([
@@ -908,6 +992,17 @@ TEST(ecs_field_policy_validates_and_filters_player_data) {
     std::string shared, owner;
     CHECK(fields.project(shared, owner) && shared.size() <= 4096 && Json::parse(shared).size() == 32);
     CHECK(owner.empty() && !fields.project(shared, owner));
+    // Public predicted values also travel in the reliable owner envelope.
+    Json bulky=Json::array();
+    for (int i=0;i<13;++i) {
+        auto item=rules[size_t(1)];
+        item.set("key",Json::string("Team.label"+std::to_string(i)));
+        item.set("type",Json::string("string"));
+        item.set("initial",Json::string(""));
+        item.set("prediction",Json::fromBool(true));
+        bulky.push(item);
+    }
+    CHECK(rejects(bulky));
     full.push(rules[size_t(1)]);
     CHECK(rejects(full));
     auto duplicate = rules;
