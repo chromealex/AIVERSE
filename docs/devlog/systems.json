@@ -8548,6 +8548,15 @@
           "textEn": "walk.bodyCam adds worn-camera motion (footfalls, sway, roll, landing, breathing), the control bar, help text and crosshair are recipe keys, and ?still and stills stay steady."
         },
         {
+          "id": "web-parallel-bootstrap",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Параллельная загрузка веб-сборки",
+          "titleEn": "Parallel web startup",
+          "text": "Перекрыть загрузку движка и стартовых пакетов на статическом хостинге.",
+          "textEn": "Overlap runtime and data requests for statically hosted games."
+        },
+        {
           "id": "web-walk-starter",
           "status": "done",
           "date": "2026-12-12",

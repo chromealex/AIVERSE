@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "web-parallel-bootstrap": {"requires": [], "roadmap": {"system": "build", "id": "web-parallel-bootstrap"}, "api_paths": []},
     "roadmap-acceptance": {"requires": [], "roadmap": {"system": "build", "id": "roadmap-acceptance"}, "api_paths": []},
     "difficulty-telemetry": {"requires": ["difficulty-profiles"], "roadmap": {"system": "gameplay", "id": "difficulty-telemetry"}, "api_paths": []},
     "difficulty-campaign-forecast": {"requires": ["difficulty-profiles"], "roadmap": {"system": "gameplay", "id": "difficulty-campaign-forecast"}, "api_paths": []},
