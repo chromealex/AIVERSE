@@ -240,3 +240,29 @@ box3dMeshImpactPolicy, entry script and index against the configured build.
 See docs/evidence/sprite-deformation-9836dc8d72.json.
 Next before main: interactive Play captures, large-mesh timing, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## Safe continuation in 5.1.0
+
+Implementation 94fe06978ad8704b313c32bae5b27cd004e32faa.
+See engine/physics/Scene.cpp, engine/physics/SceneMeshSweep.inl,
+third_party/box3d/src/broad_phase.c, apps/studio-web/src/panels/DeformationBody.tsx,
+tests/physics/scene_tests.cpp, tests/physics/deformation_mesh.cpp and docs/object-deformation.md.
+Continue safely retains the existing continue value. Remaining time is swept
+without extra impulse events. The guard covers eligible mesh CCD pairs and
+static convex obstacles. Moving convex shapes, initial overlap and topology
+changes are outside this guard. Clipped edits can lag the visual mesh. The
+pending recook is transient and a fresh edit supersedes it.
+
+The first ray check approached the back face. Corrected the query to approach
+the front face and ignore the moving body. Verified clipped geometry and
+the deferred edit on the next step. Tested moving and static mesh barriers,
+box, sphere, capsule, masks, opt-out, sensors, unblocked travel, one impulse
+and ECS pose publication for model and sprite.
+The evidence wrapper expected two limit markers. Both fixtures now run
+twice. Updated the expected count to four and reran the suite.
+Nine CTest cases and MCP rules round trip passed. Mac client, embedded Play
+and Studio built. Verified packaged UI, typecheck, 530 web tests and rendered
+markup for selection, visibility and help.
+See docs/evidence/sprite-deformation-94fe06978a.json.
+Next before main: interactive Play captures, large-mesh timing, additional
+platforms, publication and merged-tree Mac quick gate.
