@@ -1,6 +1,6 @@
 # Handoff: sky-dome-snow-coat (initial)
 
-Branch `claude/project-thread-qpkj4e` (PR #628). Code commit `7bb7539160f104c3b6a3c96e9ff0c8eb42246d48`.
+Tested on commit `7bb7539160f104c3b6a3c96e9ff0c8eb42246d48` (branch `claude/project-thread-qpkj4e`, the #628 tree); carried onto main with the batch U2 edit moved to `engine/render/Renderer3DModelBatches.cpp` (main split `Renderer3DModels.cpp`). The rebased tree has not been built here.
 
 ## What it is
 

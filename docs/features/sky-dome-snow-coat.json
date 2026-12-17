@@ -9,7 +9,7 @@
     "engine/render/Renderer3DSkyDome.cpp",
     "engine/render/SkyDomeShaders.h",
     "engine/render/ModelShaders.h",
-    "engine/render/Renderer3DModels.cpp",
+    "engine/render/Renderer3DModelBatches.cpp",
     "engine/view/game/GameLights.h",
     "engine/view/game/GameLightsData.cpp",
     "engine/view/game/GameTerrainRender.h",
