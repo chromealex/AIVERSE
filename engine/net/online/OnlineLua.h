@@ -18,6 +18,8 @@
 //   online.match()  online.cancel([fn])  online.rating(queue, fn)  online.compatKey([map])
 //   online.party()                             {party, leader, code, maxSize, voice, members = {{account, display,
 //                                              leader, ready}, ...}, request = {request, queue, state}} or nil
+//   online.setPartyListing(queue [, fn])  -- leader, "" to unlist
+//   online.browseRooms(queue [, {map=}] [, fn])  online.enterRoom(room [, {map=}] [, fn])
 //   online.createParty([{map=}] [, fn])  online.joinParty(code [, {map=}] [, fn])  online.leaveParty([fn])
 //   online.kick(account [, fn])  online.promote(account [, fn])  online.newPartyCode([fn])   (leader only)
 //   online.partyVoice(fn)                      {relay, room, expiresInSec}: the party's voice room (the client joins
