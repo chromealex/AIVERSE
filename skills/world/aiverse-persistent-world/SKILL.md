@@ -65,7 +65,12 @@ Only use a single shared world directory with cross-host lifetime locking and du
 Pass the original --world-seed to both aiverse_actor_server processes. Start the owner with a future
 --world-handoff-tick, then the standby with --world-standby-seconds and --world-min-tick. A planned
 handoff uses the target tick as the minimum. Crash recovery can use an earlier acceptable floor.
-Move client traffic only after recovery and admission. No automatic endpoint discovery or token migration.
+For automatic client recovery set --connect PRIMARY --standby SECONDARY --world-id UUID --failover-ms 3000.
+Use Studio Recover on owner loss for unscheduled outages. Transfer at tick refuses earlier saves.
+Configure trusted endpoints and keep admission slots stable. Supply --session-token-file for
+authenticated clients. No automatic endpoint discovery, ticket renewal or server provisioning.
+The native Client::enableFailover factory supplies a fresh connection per attempt. Verify
+recovery using authority_server_handoff and actor_transport, including new input acknowledgements.
 Upgrade both hosts together for restart metadata v2. Check custom seats after loading v1,
 which defaults to a human in the first slot and computers elsewhere.
 See docs/online-backend.md for commands, storage requirements and recovery limits.
