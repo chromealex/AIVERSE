@@ -5360,8 +5360,8 @@
           "target": "5.1.0",
           "title": "Деформация 2D-спрайтов",
           "titleEn": "2D sprite deformation",
-          "text": "Произвольное число точек деформации на сетке спрайта с предпросмотром в Studio и реакцией на потерю здоровья.",
-          "textEn": "Free placement of multiple deformation points on sprite meshes with Studio preview and health-driven damage."
+          "text": "Произвольное число точек деформации на сетке спрайта с настраиваемой детализацией, предпросмотром в Studio и реакцией на потерю здоровья.",
+          "textEn": "Free placement of multiple deformation points on adjustable sprite grids with Studio preview and health-driven damage."
         },
         {
           "id": "ui-sprites",

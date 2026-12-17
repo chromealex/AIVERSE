@@ -29,12 +29,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Multiple independent controls, native mesh preview, HP response and rules round trip.",
-      "evidence": [
-        "engine/render/SpriteDeformation.h",
-        "tests/editor/ui_sprites_mcp.py"
-      ]
+      "status": "not_run",
+      "note": "Extend the mesh with independent column and row counts, retaining 12 by 8 defaults.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

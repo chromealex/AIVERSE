@@ -22,3 +22,5 @@ end-to-end verification with a live host.
 
 Next before main, capture Play with mirrored and trimmed atlas frames, check shadows, benchmark dense
 scenes, verify other platforms, run the merged-tree Mac quick gate and prepare the public demo.
+
+Grid extension planned for 5.1.0. Validate independent dimensions, topology, persistence and Studio preview on the same renderer.
