@@ -86,16 +86,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Per-body CCD limits inherited from Studio types, with persistent per-entity overrides.",
-      "evidence": [
-        "engine/physics/MeshImpactLimit.h",
-        "engine/physics/SceneMeshSweep.inl",
-        "engine/view/game/DeformationMesh.cpp",
-        "tests/physics/deformation_mesh.cpp",
-        "tests/physics/scene_tests.cpp",
-        "docs/evidence/sprite-deformation-18cdbbc424.json"
-      ]
+      "status": "not_run",
+      "note": "Select hold, stop or continue after the last CCD impulse per body in Studio and ECS.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

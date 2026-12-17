@@ -274,3 +274,6 @@ rendered markup for default/custom values, hidden controls and invalid limits.
 See docs/evidence/sprite-deformation-18cdbbc424.json.
 Next before main: interactive Play captures, large-mesh timing, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## Behavior on CCD exhaustion
+Plan backward-compatible hold, stop and continue, independent entity overrides and persistence. Check response after the final impulse, next tick and Studio.
