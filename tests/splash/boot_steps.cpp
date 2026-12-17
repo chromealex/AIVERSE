@@ -17,7 +17,10 @@ int main(){
         for(int hz : {30,60,120}) {
             splash::SplashScreen baseline, fast;
             const auto spec=Json::parse(R"({"minSeconds":3,"logos":[{"image":"first.png"},{"image":"second.png"}]})");
-            CHECK(baseline.init(*dev,spec,noFiles) && fast.init(*dev,spec,noFiles));
+            // The CPU device has no splash shader. As in Boot, exercise the
+            // parsed layers and the update clock without drawing.
+            for(auto* bar : {&baseline,&fast})
+                CHECK(bar->init(*dev,spec,noFiles) || bar->error()=="splash shader: missing native CPU shader implementation");
             const double dt=1.0/hz;
             for(auto* bar : {&baseline,&fast}) {
                 bar->setProgress(0.9f);
