@@ -946,6 +946,17 @@ TEST(ecs_field_policy_validates_and_filters_player_data) {
     std::string shared, owner;
     CHECK(fields.project(shared, owner) && shared.size() <= 4096 && Json::parse(shared).size() == 32);
     CHECK(owner.empty() && !fields.project(shared, owner));
+    // Public predicted values also travel in the reliable owner envelope.
+    Json bulky=Json::array();
+    for (int i=0;i<13;++i) {
+        auto item=rules[size_t(1)];
+        item.set("key",Json::string("Team.label"+std::to_string(i)));
+        item.set("type",Json::string("string"));
+        item.set("initial",Json::string(""));
+        item.set("prediction",Json::fromBool(true));
+        bulky.push(item);
+    }
+    CHECK(rejects(bulky));
     full.push(rules[size_t(1)]);
     CHECK(rejects(full));
     auto duplicate = rules;

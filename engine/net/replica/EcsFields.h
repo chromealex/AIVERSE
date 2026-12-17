@@ -238,7 +238,7 @@ public:
             if (e.read != "server") {
                 auto& bytes = e.read == "public" ? shared : owner;
                 bytes += key.size()+4+sizes.at(e.type);
-                if (bytes > 4095) throw std::runtime_error("replication projection exceeds reliable payload limit");
+                if (bytes > 4095 || owner > 4095) throw std::runtime_error("replication projection exceeds reliable payload limit");
             }
         }
         return result;
