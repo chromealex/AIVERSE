@@ -34,7 +34,7 @@
       "evidence": [
         "engine/render/SpriteDeformation.h",
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-ef449dfc63.json"
+        "docs/evidence/sprite-deformation-4722c81735.json"
       ]
     },
     "architecture": {
@@ -64,7 +64,7 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-ef449dfc63.json"
+        "docs/evidence/sprite-deformation-4722c81735.json"
       ]
     },
     "studio": {
@@ -88,7 +88,7 @@
       "note": "Authored data round trip tested.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-ef449dfc63.json"
+        "docs/evidence/sprite-deformation-4722c81735.json"
       ]
     },
     "graphs": {
@@ -117,7 +117,7 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-ef449dfc63.json",
+        "docs/evidence/sprite-deformation-4722c81735.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -133,7 +133,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-ef449dfc63.json",
+        "docs/evidence/sprite-deformation-4722c81735.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md"
       ]
     },
@@ -176,6 +176,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-ef449dfc63.json"
+    "docs/evidence/sprite-deformation-4722c81735.json"
   ]
 }

@@ -30,7 +30,7 @@ The initial Mac session test build found a duplicate local preview variable. Ren
 Mac Studio built with the new bundle. Native studio_session passed including a read-only 20×5 preview.
 tests/editor/ui_sprites_mcp.py passed with default and omitted axes, 2×2 through 48×48,
 rectangular grids, UVs, winding, invalid dimensions and persisted 20×5 controls.
-See docs/evidence/sprite-deformation-ef449dfc63.json. Web typecheck, bundle and 530 tests passed.
+See docs/evidence/sprite-deformation-4722c81735.json. Web typecheck, bundle and 530 tests passed.
 Skill catalog, strict audit and agent contract checks passed.
 In WebKit the isolated panel used native MCP grid fixtures via a test bridge. Changing both sliders
 from 12×8 to 13×9 showed 140 vertices and 234 triangles, submitted both fields with the original
