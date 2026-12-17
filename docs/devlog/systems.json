@@ -1081,6 +1081,15 @@
           "titleEn": "On by default",
           "textEn": "STRATA turns on by itself for models with a cooked hierarchy (AIVERSE_STRATA=off turns it off). On Galaxy A05s the original 732,376-triangle castle with its 8192 × 8192 texture averaged 37.8–38.0 fps in Android GLES over three 1,200-frame runs after startup, and 30.7–32.2 fps in the first five seconds.",
           "date": "2026-12-10"
+        },
+        {
+          "status": "in-progress",
+          "target": "5.1.0",
+          "id": "strata-vertex-pages",
+          "title": "Стриминг вершин вместе с индексами",
+          "text": "Страницы меша хранят на диске вершины со всеми атрибутами и индексы кластера; на Metal и Vulkan они подгружаются в два пула GPU, и исходный буфер вершин не нужен.",
+          "titleEn": "Vertex streaming together with indices",
+          "textEn": "Mesh pages keep each cluster's full vertex records and indices on disk; Metal and Vulkan stream them into two GPU arenas, so the source vertex buffer is not needed."
         }
       ],
       "taglineEn": "Virtualized geometry",

@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <atomic>
 #include <array>
+#include <bit>
+#include <unordered_map>
 #include <condition_variable>
 #include <cstring>
 #include <cmath>
@@ -24,9 +26,14 @@ namespace aiverse::render::strata {
 namespace {
 using Key=std::pair<uint32_t,uint32_t>;
 constexpr char kMagic[8]={'S','T','R','I','D','X','0','3'};
-constexpr uint32_t kVersion=1;
+constexpr uint32_t kVersion=1;      // index pages, indices into the source VB
+constexpr uint32_t kMeshVersion=2;  // mesh pages: own vertices + local indices
 constexpr uint64_t kHeaderSize=40, kEntrySize=32;
 constexpr uint64_t kMaximumFileSize=256ull*1024ull*1024ull;
+// Vertex records are 60 bytes; whole streamed surfaces need larger archives.
+constexpr uint64_t kMaximumMeshFileSize=16ull*1024ull*1024ull*1024ull;
+static_assert(std::endian::native==std::endian::little,
+              "STRATA archives store little-endian raw vertex records");
 constexpr uint32_t kMaximumPages=2000000;
 bool fail(std::string* err,const char* reason) {
     if(err)*err=reason;
@@ -62,6 +69,20 @@ uint64_t hashIndices(const uint32_t* data,size_t count) {
     for(size_t i=0;i<count;++i)mix(hash,data[i]);
     return hash;
 }
+// Mesh pages: vertex record words first, then the local indices.
+uint64_t hashMeshPage(const ModelVertex* vertices,size_t vertexCount,
+                      const uint32_t* indices,size_t indexCount) {
+    static_assert(sizeof(ModelVertex)%4==0);
+    uint64_t hash=kFnv64Offset;
+    const auto* bytes=reinterpret_cast<const uint8_t*>(vertices);
+    for(size_t i=0;i<vertexCount*sizeof(ModelVertex);i+=4){
+        uint32_t word=0;
+        std::memcpy(&word,bytes+i,4);
+        mix(hash,word);
+    }
+    for(size_t i=0;i<indexCount;++i)mix(hash,indices[i]);
+    return hash;
+}
 uint64_t signature(const ModelAsset& asset) {
     uint64_t hash=kFnv64Offset;
     mix(hash,uint32_t(asset.primitives.size()));
@@ -85,19 +106,34 @@ uint64_t signature(const ModelAsset& asset) {
     return hash;
 }
 struct Entry {
-    uint32_t count=0;
+    uint32_t count=0, vertices=0; // vertices: mesh pages only
     uint64_t offset=0, checksum=0;
+    uint64_t bytes() const {
+        return uint64_t(vertices)*sizeof(ModelVertex)+uint64_t(count)*sizeof(uint32_t);
+    }
 };
-bool readPage(const std::string& path,const Entry& entry,
-              std::vector<uint32_t>& out) {
+bool readPage(const std::string& path,const Entry& entry,MeshPage& out) {
     std::ifstream file(path,std::ios::binary);
     if(!file || entry.count==0)return false;
     file.seekg(std::streamoff(entry.offset),std::ios::beg);
     if(!file)return false;
-    std::vector<uint32_t> page(entry.count);
-    for(uint32_t& index:page)
+    MeshPage page;
+    page.vertices.resize(entry.vertices);
+    if(entry.vertices){
+        file.read(reinterpret_cast<char*>(page.vertices.data()),
+                  std::streamsize(entry.vertices*sizeof(ModelVertex)));
+        if(!file)return false;
+    }
+    page.indices.resize(entry.count);
+    for(uint32_t& index:page.indices)
         if(!get32(file,index))return false;
-    if(hashIndices(page.data(),page.size())!=entry.checksum)
+    if(entry.vertices){
+        for(uint32_t index:page.indices)
+            if(index>=entry.vertices)return false;
+        if(hashMeshPage(page.vertices.data(),page.vertices.size(),
+                        page.indices.data(),page.indices.size())!=entry.checksum)
+            return false;
+    }else if(hashIndices(page.indices.data(),page.indices.size())!=entry.checksum)
         return false;
     out=std::move(page);
     return true;
@@ -126,6 +162,22 @@ bool sourceValid(const ModelAsset& asset) {
 }
 } // namespace
 
+bool buildMeshPage(std::span<const uint32_t> indices,
+                   std::span<const ModelVertex> vertices,MeshPage& out) {
+    MeshPage page;
+    page.indices.reserve(indices.size());
+    std::unordered_map<uint32_t,uint32_t> local;
+    local.reserve(indices.size());
+    for(uint32_t index:indices){
+        if(index>=vertices.size())return false;
+        const auto [it,added]=local.emplace(index,uint32_t(page.vertices.size()));
+        if(added)page.vertices.push_back(vertices[index]);
+        page.indices.push_back(it->second);
+    }
+    out=std::move(page);
+    return true;
+}
+
 // A failed read is retried after a request-count backoff (2,4,8,16
 // request() calls) and becomes permanent only after kMaxReadAttempts
 // consecutive failures; a verified read clears the record. Transient IO
@@ -146,7 +198,8 @@ struct DiskIndexPages::State {
     std::set<Key> pending;
     std::set<Key> desired;
     std::map<Key,ReadFailure> failures;
-    std::map<Key,std::vector<uint32_t>> pages;
+    std::map<Key,MeshPage> pages;
+    bool meshPages=false;
     size_t readyLimit=0, queuedLimit=0, readyBytes=0;
     std::atomic<bool> cancelled{false};
     // Single flight per archive: the one executing job's key. abortActive
@@ -198,7 +251,7 @@ void DiskIndexPages::serviceOne(const std::shared_ptr<State>& state) {
             return;
         }
         entry=state->entries.at(key);
-        bytes=size_t(entry.count)*sizeof(uint32_t);
+        bytes=size_t(entry.bytes());
         if(bytes>state->readyLimit-state->readyBytes){
             // Do not hold a globally shared worker blocked on one scene's
             // full CPU cache; consume()/retainRequested() will reschedule.
@@ -221,7 +274,7 @@ void DiskIndexPages::serviceOne(const std::shared_ptr<State>& state) {
         (void)scheduleLocked(state);
         return;
     }
-    std::vector<uint32_t> payload;
+    MeshPage payload;
     bool okay=false;
     try { okay=readPage(state->path,entry,payload); }
     catch (const std::exception&) { okay=false; }
@@ -261,26 +314,38 @@ std::string DiskIndexPages::archiveFilename(const std::string& sourceKey) {
 }
 
 bool DiskIndexPages::writeArchive(const std::string& path,
-                                  const ModelAsset& asset,std::string* error) {
+                                  const ModelAsset& asset,std::string* error,
+                                  std::span<const ModelVertex> vertices) {
     if(error)error->clear();
     if(path.empty() || !sourceValid(asset))
         return fail(error,"STRATA disk archive requires valid staged asset");
+    const bool mesh=!vertices.empty();
     std::vector<std::pair<Key,Entry>> directory;
     for(uint32_t p=0;p<asset.primitives.size();++p){
         const auto& g=asset.primitives[p].geometry;
         for(uint32_t n=0;n<g.nodes.size();++n){
             const auto& node=g.nodes[n];
-            directory.push_back({{p,n},{node.indexCount,0,
-                hashIndices(g.indices.data()+node.firstIndex,node.indexCount)}});
+            const std::span<const uint32_t> source(g.indices.data()+node.firstIndex,node.indexCount);
+            Entry entry{node.indexCount,0,0,0};
+            if(mesh){
+                MeshPage page;
+                if(!buildMeshPage(source,vertices,page))
+                    return fail(error,"STRATA mesh page references a missing vertex");
+                entry.vertices=uint32_t(page.vertices.size());
+                entry.checksum=hashMeshPage(page.vertices.data(),page.vertices.size(),
+                                            page.indices.data(),page.indices.size());
+            }else entry.checksum=hashIndices(source.data(),source.size());
+            directory.push_back({{p,n},entry});
             if(directory.size()>kMaximumPages)
                 return fail(error,"STRATA archive too many pages");
         }
     }
+    const uint64_t limit=mesh ? kMaximumMeshFileSize : kMaximumFileSize;
     uint64_t cursor=kHeaderSize + directory.size()*kEntrySize;
     for(auto& entry:directory){
         entry.second.offset=cursor;
-        cursor+=uint64_t(entry.second.count)*sizeof(uint32_t);
-        if(cursor>kMaximumFileSize)
+        cursor+=entry.second.bytes();
+        if(cursor>limit)
             return fail(error,"STRATA archive exceeds maximum size");
     }
     const std::filesystem::path destination(path);
@@ -288,19 +353,28 @@ bool DiskIndexPages::writeArchive(const std::string& path,
     std::ofstream file(temporary,std::ios::binary|std::ios::trunc);
     if(!file)return fail(error,"STRATA archive output cannot be created");
     file.write(kMagic,8);
-    put32(file,kVersion);
+    put32(file,mesh ? kMeshVersion : kVersion);
     put32(file,uint32_t(directory.size()));
     put64(file,signature(asset));
     put64(file,kHeaderSize);
     put64(file,kHeaderSize+uint64_t(directory.size())*kEntrySize);
     for(const auto& [key,entry]:directory){
         put32(file,key.first);put32(file,key.second);
-        put32(file,entry.count);put32(file,0);
+        put32(file,entry.count);put32(file,entry.vertices);
         put64(file,entry.offset);put64(file,entry.checksum);
     }
     for(const auto& [key,entry]:directory){
         const auto& g=asset.primitives[key.first].geometry;
         const uint32_t from=g.nodes[key.second].firstIndex;
+        if(mesh){
+            MeshPage page;
+            if(!buildMeshPage({g.indices.data()+from,entry.count},vertices,page))
+                return fail(error,"STRATA mesh page references a missing vertex");
+            file.write(reinterpret_cast<const char*>(page.vertices.data()),
+                       std::streamsize(page.vertices.size()*sizeof(ModelVertex)));
+            for(uint32_t index:page.indices)put32(file,index);
+            continue;
+        }
         for(uint32_t n=0;n<entry.count;++n)
             put32(file,g.indices[from+n]);
     }
@@ -331,11 +405,11 @@ bool DiskIndexPages::open(const std::string& path,const ModelAsset& asset,
     return fail(error,"STRATA disk IO is unsupported on WebGL2");
 #else
     if(!sourceValid(asset) || !readyBudgetBytes || !maxRequests ||
-       readyBudgetBytes>kMaximumFileSize || maxRequests>kMaximumPages)
+       readyBudgetBytes>kMaximumMeshFileSize || maxRequests>kMaximumPages)
         return fail(error,"STRATA disk archive invalid limits or source");
     std::error_code ec;
     const uint64_t size=std::filesystem::file_size(path,ec);
-    if(ec || size<kHeaderSize || size>kMaximumFileSize)
+    if(ec || size<kHeaderSize || size>kMaximumMeshFileSize)
         return fail(error,"STRATA archive missing or oversized");
     std::ifstream file(path,std::ios::binary);
     std::array<char,8> magic{};
@@ -347,7 +421,8 @@ bool DiskIndexPages::open(const std::string& path,const ModelAsset& asset,
                                            kMagic[6],kMagic[7]} ||
        !get32(file,version) || !get32(file,count) ||
        !get64(file,sourceHash) || !get64(file,dirOffset) ||
-       !get64(file,dataOffset) || version!=kVersion ||
+       !get64(file,dataOffset) || (version!=kVersion && version!=kMeshVersion) ||
+       (version==kVersion && size>kMaximumFileSize) ||
        !count || count>kMaximumPages ||
        sourceHash!=signature(asset) || dirOffset!=kHeaderSize ||
        dataOffset!=kHeaderSize+uint64_t(count)*kEntrySize ||
@@ -358,37 +433,46 @@ bool DiskIndexPages::open(const std::string& path,const ModelAsset& asset,
     next->path=path;
     next->readyLimit=readyBudgetBytes;
     next->queuedLimit=maxRequests;
-    uint64_t maxSiblingBytes=0,expectedPages=0;
-    for(uint32_t p=0;p<asset.primitives.size();++p){
-        const auto& nodes=asset.primitives[p].geometry.nodes;
-        expectedPages+=nodes.size();
-        for(const auto& parent:nodes){
-            uint64_t total=0;
-            for(uint32_t child=0;child<parent.childCount;++child)
-                total+=uint64_t(nodes[parent.firstChild+child].indexCount)*4u;
-            maxSiblingBytes=std::max(maxSiblingBytes,total);
-        }
-    }
-    if(expectedPages!=count || readyBudgetBytes<maxSiblingBytes)
-        return fail(error,"STRATA disk staging budget smaller than sibling group");
+    next->meshPages=version==kMeshVersion;
+    uint64_t expectedPages=0;
+    for(uint32_t p=0;p<asset.primitives.size();++p)
+        expectedPages+=asset.primitives[p].geometry.nodes.size();
+    if(expectedPages!=count)
+        return fail(error,"STRATA archive page count differs from source");
 
     uint64_t previousEnd=dataOffset;
     for(uint32_t i=0;i<count;++i){
-        uint32_t p=0,n=0,indices=0,reserved=0;
+        uint32_t p=0,n=0,indices=0,vertices=0;
         uint64_t offset=0,hash=0;
         if(!get32(file,p)||!get32(file,n)||!get32(file,indices)||
-           !get32(file,reserved)||!get64(file,offset)||
+           !get32(file,vertices)||!get64(file,offset)||
            !get64(file,hash)||p>=asset.primitives.size() ||
            n>=asset.primitives[p].geometry.nodes.size() ||
            indices!=asset.primitives[p].geometry.nodes[n].indexCount ||
-           reserved || offset!=previousEnd || offset>size ||
-           uint64_t(indices)*4u>size-offset ||
-           !next->entries.emplace(Key{p,n},Entry{indices,offset,hash}).second)
+           (next->meshPages ? (!vertices || vertices>indices) : vertices!=0) ||
+           offset!=previousEnd || offset>size)
             return fail(error,"STRATA archive directory is corrupt");
-        previousEnd=offset+uint64_t(indices)*4u;
+        const Entry entry{indices,vertices,offset,hash};
+        if(entry.bytes()>size-offset ||
+           !next->entries.emplace(Key{p,n},entry).second)
+            return fail(error,"STRATA archive directory is corrupt");
+        previousEnd=offset+entry.bytes();
     }
     if(next->entries.size()!=expectedPages || previousEnd!=size)
         return fail(error,"STRATA archive payload length mismatch");
+    // A whole sibling group must fit the verified CPU staging cache.
+    uint64_t maxSiblingBytes=0;
+    for(uint32_t p=0;p<asset.primitives.size();++p){
+        const auto& nodes=asset.primitives[p].geometry.nodes;
+        for(const auto& parent:nodes){
+            uint64_t total=0;
+            for(uint32_t child=0;child<parent.childCount;++child)
+                total+=next->entries.at(Key{p,parent.firstChild+child}).bytes();
+            maxSiblingBytes=std::max(maxSiblingBytes,total);
+        }
+    }
+    if(readyBudgetBytes<maxSiblingBytes)
+        return fail(error,"STRATA disk staging budget smaller than sibling group");
 
     // No per-source thread. Requests are serviced by the process-wide
     // bounded pool; each archive schedules at most one job at a time.
@@ -398,14 +482,13 @@ bool DiskIndexPages::open(const std::string& path,const ModelAsset& asset,
 }
 
 bool DiskIndexPages::readRoot(uint32_t primitive,uint32_t node,
-                              std::vector<uint32_t>& result,
-                              std::string* error) {
+                              MeshPage& result,std::string* error) {
     if(error)error->clear();
     if(!state_)return fail(error,"STRATA disk archive not open");
     const auto it=state_->entries.find({primitive,node});
     if(it==state_->entries.end())
         return fail(error,"STRATA root page not in archive");
-    std::vector<uint32_t> data;
+    MeshPage data;
     if(!readPage(state_->path,it->second,data)){
         std::lock_guard lock(state_->mutex);
         ++state_->counters.failedReads;
@@ -414,9 +497,19 @@ bool DiskIndexPages::readRoot(uint32_t primitive,uint32_t node,
     {
         std::lock_guard lock(state_->mutex);
         ++state_->counters.completedReads;
-        state_->counters.bytesRead+=uint64_t(data.size())*sizeof(uint32_t);
+        state_->counters.bytesRead+=data.bytes();
     }
     result=std::move(data);
+    return true;
+}
+bool DiskIndexPages::readRoot(uint32_t primitive,uint32_t node,
+                              std::vector<uint32_t>& result,
+                              std::string* error) {
+    if(state_ && state_->meshPages)
+        return fail(error,"STRATA mesh-page root needs its vertex records");
+    MeshPage page;
+    if(!readRoot(primitive,node,page,error))return false;
+    result=std::move(page.indices);
     return true;
 }
 
@@ -438,8 +531,8 @@ void DiskIndexPages::retainRequested(
         }
         for(auto it=shared->pages.begin();it!=shared->pages.end();){
             if(!shared->desired.count(it->first)){
-                released+=it->second.size()*sizeof(uint32_t);
-                shared->readyBytes-=it->second.size()*sizeof(uint32_t);
+                released+=it->second.bytes();
+                shared->readyBytes-=it->second.bytes();
                 it=shared->pages.erase(it);
             }else ++it;
         }
@@ -493,9 +586,29 @@ bool DiskIndexPages::ready(uint32_t primitive,uint32_t node,
     auto& s=*state_;
     std::lock_guard lock(s.mutex);
     const auto it=s.pages.find({primitive,node});
-    if(it==s.pages.end())return false;
+    if(s.meshPages || it==s.pages.end())return false;
+    out=it->second.indices;
+    return true;
+}
+bool DiskIndexPages::ready(uint32_t primitive,uint32_t node,MeshPage& out) const {
+    if(!state_)return false;
+    auto& s=*state_;
+    std::lock_guard lock(s.mutex);
+    const auto it=s.pages.find({primitive,node});
+    if(!s.meshPages || it==s.pages.end())return false;
     out=it->second;
     return true;
+}
+bool DiskIndexPages::meshPages() const {
+    if(!state_)return false;
+    std::lock_guard lock(state_->mutex);
+    return state_->meshPages;
+}
+uint32_t DiskIndexPages::pageVertices(uint32_t primitive,uint32_t node) const {
+    if(!state_)return 0;
+    std::lock_guard lock(state_->mutex);
+    const auto it=state_->entries.find({primitive,node});
+    return it==state_->entries.end() ? 0 : it->second.vertices;
 }
 void DiskIndexPages::consume(uint32_t primitive,uint32_t node) {
     if(!state_)return;
@@ -505,7 +618,7 @@ void DiskIndexPages::consume(uint32_t primitive,uint32_t node) {
         std::lock_guard lock(shared->mutex);
         const auto it=shared->pages.find({primitive,node});
         if(it==shared->pages.end())return;
-        bytes=it->second.size()*sizeof(uint32_t);
+        bytes=it->second.bytes();
         shared->readyBytes-=bytes;
         shared->pages.erase(it);
         (void)scheduleLocked(shared); // room available for a queued sibling
@@ -544,7 +657,7 @@ void DiskIndexPages::close() {
         shared->queue.clear();
         shared->pending.clear();
         for(const auto& [key,page]:shared->pages)
-            released+=page.size()*sizeof(uint32_t);
+            released+=page.bytes();
         shared->pages.clear();
         shared->readyBytes=0;
     }

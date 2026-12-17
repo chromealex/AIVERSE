@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -282,4 +283,189 @@ static void runDisk() {
     }
     std::filesystem::remove_all(folder);
 }
-int main(){runDisk();return 0;}
+// Mesh pages (archive version 2): every node carries its own vertex records
+// and local indices; residency streams both into two fixed GPU arenas and
+// rebases indices onto the vertex arena, so no source VB/IB is needed.
+static std::vector<ModelVertex> meshVertices() {
+    std::vector<ModelVertex> v(4);
+    for(size_t i=0;i<v.size();++i){
+        v[i].pos={float(i),float(i)*2.f,-float(i)};
+        v[i].nrm={0.f,1.f,0.f};
+        v[i].uv={float(i)*.25f,1.f-float(i)*.25f};
+        v[i].color=0xff8000ffu+uint32_t(i)*0x100u;
+    }
+    return v;
+}
+static bool sameRecord(const uint8_t* bytes,const ModelVertex& v) {
+    return std::memcmp(bytes,&v,sizeof(ModelVertex))==0;
+}
+static void runMeshPages() {
+    const auto folder=std::filesystem::temp_directory_path() /
+        ("strata-mesh-pages-" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(folder);
+    const auto path=folder / DiskIndexPages::archiveFilename("relief.glb");
+    const auto source=makeAsset();
+    const auto vertices=meshVertices();
+    std::string error;
+
+    // First-use relabelling: node 2 {1,3,2} becomes records {v1,v3,v2}.
+    MeshPage page;
+    const std::vector<uint32_t> leaf{1,3,2};
+    assert(buildMeshPage(leaf,vertices,page));
+    assert(page.indices==std::vector<uint32_t>({0,1,2}));
+    assert(page.vertices.size()==3);
+    assert(sameRecord(reinterpret_cast<const uint8_t*>(&page.vertices[1]),vertices[3]));
+    const std::vector<uint32_t> missing{0,4,1};
+    assert(!buildMeshPage(missing,vertices,page));
+    assert(!DiskIndexPages::writeArchive(path.string(),source,&error,
+                                         std::span(vertices).first(3)));
+
+    assert(DiskIndexPages::writeArchive(path.string(),source,&error,vertices));
+    // Header 40 + 3 directory entries 32 + payload: 4+3+3 records, 12 indices.
+    const auto length=std::filesystem::file_size(path);
+    assert(length==40+3*32+10*sizeof(ModelVertex)+12*sizeof(uint32_t));
+    {
+        DiskIndexPages disk;
+        // A sibling group needs 2*(3 records + 3 indices) of staging.
+        assert(!disk.open(path.string(),source,2*(3*60+12)-1,16,&error));
+        assert(disk.open(path.string(),source,2*(3*60+12),16,&error));
+        assert(disk.meshPages());
+        assert(disk.pageVertices(0,0)==4 && disk.pageVertices(0,2)==3);
+        assert(disk.pageVertices(0,9)==0);
+        std::vector<uint32_t> indexOnly;
+        assert(!disk.readRoot(0,0,indexOnly,&error)); // records would be lost
+        MeshPage root;
+        assert(disk.readRoot(0,0,root,&error));
+        assert(root.indices==std::vector<uint32_t>({0,1,2,1,3,2}));
+        assert(root.vertices.size()==4);
+        for(size_t i=0;i<4;++i)
+            assert(sameRecord(reinterpret_cast<const uint8_t*>(&root.vertices[i]),vertices[i]));
+        disk.retainRequested({{0,2}});
+        assert(disk.request(0,2));
+        MeshPage streamed;
+        assert(within([&]{return disk.ready(0,2,streamed);}));
+        std::vector<uint32_t> narrow;
+        assert(!disk.ready(0,2,narrow)); // mesh archives never give bare indices
+        assert(streamed.indices==std::vector<uint32_t>({0,1,2}));
+        assert(disk.stats().readyBytes==3*60+12);
+        disk.consume(0,2);
+        disk.close();
+    }
+
+    // Residency: a mesh archive needs a vertex budget and vice versa.
+    {
+        auto runtime=makeAsset();
+        auto disk=std::make_shared<DiskIndexPages>();
+        assert(disk->open(path.string(),runtime,1024,16,&error));
+        DiskRecorder device;
+        IndexResidency refused;
+        assert(!refused.initialize(device,runtime,48,&error,true,0,disk));
+        assert(!error.empty() && device.buffers_.empty());
+        IndexResidency tooSmall; // 4 root records do not fit 3
+        assert(!tooSmall.initialize(device,runtime,48,&error,true,0,disk,3*60));
+        assert(device.buffers_.empty());
+        IndexResidency rootOnly; // children can never be admitted
+        assert(rootOnly.initialize(device,runtime,48,&error,true,0,disk,4*60));
+        assert(rootOnly.update({{0,1,4.f}},&error));
+        assert(!rootOnly.resident(0,1));
+        assert(rootOnly.stats().deferredDemands==1);
+        rootOnly.shutdown(device);
+        assert(device.buffers_.empty());
+        disk->close();
+    }
+    {
+        auto runtime=makeAsset();
+        auto disk=std::make_shared<DiskIndexPages>();
+        assert(disk->open(path.string(),runtime,1024,16,&error));
+        DiskRecorder device;
+        IndexResidency cache;
+        // Index arena of 24 indices: room for re-admission past fenced ranges.
+        assert(cache.initialize(device,runtime,96,&error,true,0,disk,16*60));
+        assert(cache.meshPages() && cache.stats().meshPages);
+        assert(device.allocations_==2);
+        const auto indices=cache.buffer(), records=cache.vertexBuffer();
+        assert(indices.valid() && records.valid() && indices!=records);
+        assert(cache.stats().vertexArenaBytes==16*60);
+        assert(cache.stats().activeVertexBytes==4*60);
+        assert(cache.vertexSpan(0,0).firstVertex==0 && cache.vertexSpan(0,0).vertexCount==4);
+        assert(cache.stats().uploadedBytes==4*60+6*4);
+        const auto* ib=reinterpret_cast<const uint32_t*>(device.buffers_[indices.id].data());
+        const auto* vb=device.buffers_[records.id].data();
+        for(size_t i=0;i<4;++i)assert(sameRecord(vb+i*60,vertices[i]));
+        assert(ib[0]==0 && ib[1]==1 && ib[2]==2 && ib[4]==3);
+
+        // Once loaded, the CPU index payload may go; pages still stream.
+        (void)runtime.primitives[0].geometry.discardCpuIndexPayload();
+        assert(within([&]{
+            assert(cache.update({{0,1,4.f}},&error));
+            return cache.resident(0,1) && cache.resident(0,2);
+        }));
+        assert(device.allocations_==2); // both arenas are stable handles
+        const auto first=cache.vertexSpan(0,1), second=cache.vertexSpan(0,2);
+        assert(first.firstVertex==4 && first.vertexCount==3);
+        assert(second.firstVertex==7 && second.vertexCount==3);
+        ib=reinterpret_cast<const uint32_t*>(device.buffers_[indices.id].data());
+        vb=device.buffers_[records.id].data();
+        const auto a=cache.span(0,1), b=cache.span(0,2);
+        // Rebased indices address only this page's records.
+        assert(ib[a.firstIndex]==4 && ib[a.firstIndex+1]==5 && ib[a.firstIndex+2]==6);
+        assert(ib[b.firstIndex]==7 && ib[b.firstIndex+1]==8 && ib[b.firstIndex+2]==9);
+        assert(sameRecord(vb+7*60,vertices[1]));
+        assert(sameRecord(vb+8*60,vertices[3]));
+        assert(sameRecord(vb+9*60,vertices[2]));
+        assert(cache.stats().activeVertexBytes==10*60);
+        assert(cache.stats().gpuTransferBytes==10*60+12*4);
+
+        // Eviction fences vertex records like index ranges: no reuse
+        // until the retiring frame has completed on the GPU.
+        device.serial_=5;
+        assert(cache.update({},&error));
+        assert(!cache.resident(0,1) && !cache.vertexSpan(0,1).valid());
+        assert(cache.stats().activeVertexBytes==4*60);
+        device.serial_=6;
+        assert(within([&]{
+            assert(cache.update({{0,1,4.f}},&error));
+            return cache.resident(0,1) && cache.resident(0,2);
+        }));
+        assert(cache.vertexSpan(0,1).firstVertex>=10); // in-flight records kept
+        device.serial_=7;
+        assert(cache.update({},&error));
+        device.completed_=7;
+        device.serial_=8;
+        assert(within([&]{
+            assert(cache.update({{0,1,4.f}},&error));
+            return cache.resident(0,1) && cache.resident(0,2);
+        }));
+        // Completed holes are reused, so the arena does not creep.
+        assert(cache.vertexSpan(0,1).firstVertex+3<=16);
+        assert(cache.vertexSpan(0,2).firstVertex+3<=16);
+        cache.shutdown(device);
+        assert(device.buffers_.empty());
+        disk->close();
+    }
+
+    // A corrupted vertex byte fails the page checksum; the root still loads.
+    {
+        std::fstream edit(path,std::ios::binary|std::ios::in|std::ios::out);
+        assert(edit);
+        // Last page: 3 records then 3 indices; flip a byte of record 0.
+        const auto at=std::streamoff(length-3*4-3*60);
+        edit.seekp(at,std::ios::beg);
+        const char corrupted=char(0x7f);
+        edit.write(&corrupted,1);
+        edit.close();
+        DiskIndexPages disk;
+        assert(disk.open(path.string(),source,1024,16,&error));
+        MeshPage root;
+        assert(disk.readRoot(0,0,root,&error));
+        disk.retainRequested({{0,2}});
+        assert(disk.request(0,2));
+        assert(within([&]{return disk.failed(0,2);}));
+        MeshPage unverified;
+        assert(!disk.ready(0,2,unverified));
+        disk.close();
+    }
+    std::filesystem::remove_all(folder);
+}
+int main(){runDisk();runMeshPages();return 0;}
