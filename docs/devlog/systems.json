@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-fourteen",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Управление резервными серверами",
+          "titleEn": "Authority process supervision",
+          "text": "Запускать пары локальных серверов, следить за тиками и восстанавливать резерв после сбоя.",
+          "textEn": "Launch local server pairs, monitor finalized ticks and replenish standby capacity after failure."
+        },
+        {
           "id": "multiplayer-wave-thirteen",
           "status": "in-progress",
           "target": "5.1.0",

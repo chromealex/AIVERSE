@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "id": "multiplayer-wave-fourteen",
+  "owner": "network",
+  "changed_paths": [
+    "apps/editor/core/WorldPersistenceOps.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Local authority orchestration pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-persistent-world"
+    ],
+    "mcp_tools": [
+      "world_save_pool_start",
+      "world_save_pool_status",
+      "world_save_pool_stop",
+      "world_save_pool_restart"
+    ],
+    "studio_panels": [
+      "world_persistence"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
