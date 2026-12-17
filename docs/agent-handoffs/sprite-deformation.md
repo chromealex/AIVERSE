@@ -222,3 +222,5 @@ SceneMeshSweep.inl to docs/features/sprite-deformation.json for the version audi
 
 ## Multiple CCD hits per tick
 Plan immediate impulses, remaining-time sweeps and Studio restitution for ECS meshes. Check rebounds, momentum transfer, recooks and event timing.
+
+Planning commit 2c68eb03d2ec37402e104d43645db6d792441478 updated docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement time-ordered mesh impacts.
