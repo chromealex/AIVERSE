@@ -446,3 +446,7 @@ docs/evidence/sprite-deformation-1d85a59de4.json.
 Built Mac client and Studio, verified packaged help, rendered controls
 and 530 web tests. Next before main, capture interactive Play, measure
 large scenes, check other platforms, publication and the merged Mac quick gate.
+
+## Convex contact timing
+Plan impulse-aware interval traces and native CCD stop times with guarded
+motion before and after the stop. Verify native, ECS and Studio behavior.

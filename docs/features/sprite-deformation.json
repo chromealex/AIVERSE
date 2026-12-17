@@ -88,16 +88,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Continue guards the remaining fraction of a quadratic convex COM trajectory inside each native solver interval.",
-      "evidence": [
-        "third_party/box3d/src/solver.c",
-        "engine/physics/Scene.cpp",
-        "engine/physics/SceneMeshSweep.inl",
-        "tests/physics/scene_tests.cpp",
-        "tests/physics/deformation_mesh.cpp",
-        "docs/evidence/sprite-deformation-1d85a59de4.json"
-      ]
+      "status": "not_run",
+      "note": "Preserve tangential acceleration at solver impulses and native CCD stop time in convex guards.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",
