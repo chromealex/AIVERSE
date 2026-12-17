@@ -423,3 +423,5 @@ large scenes, check other platforms, publication and the merged Mac quick gate.
 ## Intra-interval convex continuation
 Plan endpoint-preserving acceleration curves, conservative native TOI guards,
 a hidden excursion and a near miss, ECS and Studio integration.
+
+Planning commit 962ff16998cb94dc6587702c08e2099fe2fed58d updated docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement native acceleration sampling and guarded trajectory queries.
