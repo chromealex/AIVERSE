@@ -185,3 +185,5 @@ platforms, publication and merged-tree Mac quick gate.
 
 ## 5.1.0 continuous mesh pairs
 Plan opt-in continuous mesh contact on the existing Scene and ECS path, including fast relative motion, vertex changes, filtering and Studio persistence.
+
+Planning commit b387a9a6ac6885ef26b2f9b8bb592cd3bc7d9397 updated docs/devlog/systems.json, generated feed, ownership and docs/features/sprite-deformation.json. Feed generation and staged path check passed. Next implement and verify continuous pairs.
