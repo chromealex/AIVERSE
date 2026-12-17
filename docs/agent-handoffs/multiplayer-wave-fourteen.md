@@ -10,3 +10,5 @@ e727423f0991a717ceabd4604340b5c52d363619 - apps/editor/core/AuthorityPools.h, Wo
 2583cbfeedb3335b74d986f08fcb6aceb1e8c53d - tests/world/world_persistence_mcp_test.py. Rebuilt aiversemcp and sibling worker. Stdio test passed collision refusal, kill and promotion, reserve replacement, manual restart, stop, offline reopen and wrong-seed retry exhaustion. Next check Studio controls.
 
 4e21ac4ca8a5c39470a539783d7b6dcbb28842dd - apps/studio-web/src/panels/WorldHandoff.tsx, WorldPersistencePanel.tsx, types.ts and apps/studio-native/tests/StudioSessionTests.cpp. TypeScript, Vite and Chromium fixture with start/restart/stop and active address switch passed. Next check a frozen standby and native session project guards.
+
+b64d8fa64b8ec23ef34356ff5bbeedf251af0ddd - apps/actor/server.cpp, apps/editor/core/AuthorityPools.h and tests/world/world_persistence_mcp_test.py. Added periodic wait reports and SIGSTOP acceptance test. Staged checks passed. Next rebuild, run full focused gate and verify packaging.
