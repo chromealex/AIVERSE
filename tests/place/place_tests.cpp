@@ -98,7 +98,13 @@ TEST(ecs_owner_prediction_under_asymmetric_load) {
     CHECK(owner.predictionStats().pending==0);
     CHECK(owner.predictionStats().replays>0);
     CHECK(observer.predictionStats().pending==0);
-    CHECK(level(owner)==240 && level(observer)==240);
+    const auto confirmed=w.server.entities().value(id,"Gate.level").value_or(Json{}).integer();
+    CHECK(confirmed>0 && confirmed<=240 && w.server.replica().stats().rejected>0);
+    CHECK(level(owner)==confirmed && level(observer)==confirmed);
+    CHECK(owner.predictionStats().corrections>0);
+    CHECK(owner.requestValue(id,"Gate.level",Json::number(int64_t(241))));
+    w.run(1);
+    CHECK(level(owner)==241 && level(observer)==241 && owner.predictionStats().pending==0);
     const double slow=owner.replica().interpolationDelayMs();
     const double fast=observer.replica().interpolationDelayMs();
     CHECK(slow>fast && slow<=defaultClientOptions().maxDelayMs);
@@ -719,7 +725,7 @@ TEST(owner_rpc_server_tick_limits) {
 TEST(owner_prediction_replays_assignments_and_retires_lease) {
     auto scene=smallScene();
     scene.set("replication",Json::parse(R"([
-        {"target":"gate","owner":"alice","key":"Pose.pos","binding":"LocalTransform.position","type":"vec3","read":"public","write":"owner","min":-20,"max":20,"initial":[1,2,3],"prediction":true},
+        {"target":"gate","owner":"alice","key":"Pose.pos","binding":"LocalTransform.position","type":"vec3","read":"public","write":"owner","min":-20,"max":20,"initial":[1,2,3],"visual":"box","prediction":true},
         {"target":"gate","owner":"alice","key":"Gate.open","type":"bool","read":"owner","write":"owner","min":0,"max":1,"initial":false,"prediction":true}
     ])"));
     Loop w(scene);
@@ -737,6 +743,11 @@ TEST(owner_prediction_replays_assignments_and_retires_lease) {
     CHECK(a.requestValue(id,"Pose.pos",Json::parse("[4,5,6]")));
     CHECK(a.requestValue(id,"Gate.open",Json::fromBool(true)));
     CHECK(a.predictionStats().pending==2 && x()==4);
+    std::array<float,4> p{},q{},s{};
+    b.applyVisualPrediction(id,p,q,s);
+    CHECK(p[0]==0);
+    a.applyVisualPrediction(id,p,q,s);
+    CHECK(p[0]==4 && p[1]==5 && p[2]==6);
     CHECK(a.fieldValue(id,"Gate.open").value_or(Json{}).boolean() && !b.fieldValue(id,"Gate.open"));
     CHECK(a.mirrors().world().has<LocalTransform>(e) &&
           a.mirrors().world().tryGetConst<LocalTransform>(e)->position.x==4_fx);

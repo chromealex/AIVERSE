@@ -230,6 +230,7 @@ public:
                     rule.set("type",Json::string(e.type));
                     rule.set("min",row["min"]);
                     rule.set("max",row["max"]);
+                    if (e.read=="public" && !e.binding.empty()) rule.set("binding",Json::string(e.binding));
                     if (result.predicted_.empty()) owner+=40; // envelope and uint32 acknowledgement
                     owner+=key.size()+rule.dump(-1).size()+16+sizes.at(e.type);
                     result.predicted_.emplace(key,std::move(rule));
@@ -240,6 +241,12 @@ public:
                 bytes += key.size()+4+sizes.at(e.type);
                 if (bytes > 4095 || owner > 4095) throw std::runtime_error("replication projection exceeds reliable payload limit");
             }
+        }
+        // Mirror publishVisual's choice of transform space and rotation source.
+        for (auto& [key,rule]:result.predicted_) {
+            auto name=rule.getStr("binding");
+            if (result.visual_.empty() || name.starts_with("LocalTransform.")!=result.localVisual_ ||
+                (name=="Transform.yaw" && result.publicBinding("Rotation"))) rule.erase("binding");
         }
         return result;
     }

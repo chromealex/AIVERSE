@@ -158,6 +158,19 @@ PlaceServer::PlaceServer(const Json& scene, replica::ServerOptions options, int 
     server_.onJoin = [this](uint8_t slot) { join(slot); };
     server_.onLeave = [this](uint8_t slot) { leave(slot); };
     server_.onInput = [this](uint8_t slot, uint32_t seq, const net::Bytes& b) { input(slot, seq, b); };
+    // Retire refusals on the same ordered stream. No JSON decode or mutation of
+    // gameplay state here. The next flush coalesces replies per entity.
+    server_.onRateLimited = [this](uint8_t slot, uint16_t ch, const net::Bytes& b) {
+        if (ch!=kChannelPrediction || b.size()>1112) return;
+        ByteReader reader(b.data(),b.size());
+        const auto id=reader.u32();
+        const auto lease=reader.u64();
+        const auto key=reader.str();
+        reader.str();
+        const auto seq=reader.u32();
+        if (reader.ok() && reader.atEnd() && key.size()<=64)
+            entities_.acknowledgePrediction(id,slot,lease,seq,key);
+    };
     server_.onMessage = [this](uint8_t slot, uint16_t ch, const net::Bytes& b) { message(slot, ch, b); };
 }
 

@@ -1,5 +1,6 @@
 #include "apps/place/PlaceClient.h"
 #include "engine/net/replica/EcsEntities.h"
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -127,6 +128,31 @@ Json PlaceClient::predictionRules(replica::ObjectId id,uint32_t* ack) const {
         }
         return rules;
     } catch (const JsonError&) { return {}; }
+}
+
+void PlaceClient::applyVisualPrediction(replica::ObjectId id, std::array<float,4>& position,
+                                        std::array<float,4>& rotation, std::array<float,4>& scale) const {
+    const auto rules=predictionRules(id);
+    if (!rules.isObject()) return;
+    for (const auto& [key,rule]:rules.members()) {
+        const auto binding=rule.getStr("binding");
+        if (binding.empty()) continue;
+        const auto& v=rule["value"];
+        if (binding=="Transform.yaw" && v.isNumber()) {
+            const double half=v.toDouble()*3.141592653589793;
+            rotation={0,float(std::sin(half)),0,float(std::cos(half))};
+        } else if (v.isArray() && v.size()==4 && (binding=="LocalTransform.rotation" || binding=="Rotation")) {
+            for (size_t i=0;i<4;++i) rotation[i]=float(v[i].toDouble());
+        } else if (v.isArray() && v.size()==3) {
+            if (binding=="LocalTransform.scale") {
+                std::array<float,4> next{};
+                for (size_t i=0;i<3;++i) next[i]=float(v[i].toDouble());
+                if (std::all_of(next.begin(),next.begin()+3,[](float n){return n>=0.01f && n<=100;})) scale=next;
+            } else if (binding=="Transform.pos" || binding=="LocalTransform.position") {
+                for (size_t i=0;i<3;++i) position[i]=float(v[i].toDouble());
+            }
+        }
+    }
 }
 
 void PlaceClient::reconcileFields() {

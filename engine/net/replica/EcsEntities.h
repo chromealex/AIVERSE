@@ -116,6 +116,10 @@ public:
     // Acknowledge even a refused value so the owner can discard its speculation.
     bool predict(ObjectId id, uint8_t slot, uint64_t lease, uint32_t seq,
                  const std::string& key, const Json& value) {
+        return acknowledgePrediction(id,slot,lease,seq,key) && request(id,slot,lease,key,value);
+    }
+    bool acknowledgePrediction(ObjectId id, uint8_t slot, uint64_t lease, uint32_t seq,
+                               const std::string& key) {
         auto e=entity(id);
         if (!seq || e==kNullEntity || !bridge_.accepts(e,slot,lease)) return false;
         auto* f=world_.tryGet<EcsFields>(e);
@@ -125,7 +129,7 @@ public:
         r.predictionLease=lease;
         r.ack=seq;
         r.publishedLease=0;
-        return request(id,slot,lease,key,value);
+        return true;
     }
     bool request(ObjectId id, uint8_t slot, uint64_t lease, const std::string& key, const Json& value) {
         auto e = entity(id);

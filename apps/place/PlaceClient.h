@@ -42,6 +42,9 @@ public:
     replica::ObjectId entityByName(const std::string& name) const;
     std::optional<Json> fieldValue(replica::ObjectId id, const std::string& key) const;
     struct PredictionStats { uint64_t pending=0, corrections=0, replays=0; };
+    // Overlay only explicitly public predicted visual bindings, after interpolation.
+    void applyVisualPrediction(replica::ObjectId id, std::array<float,4>& position,
+                               std::array<float,4>& rotation, std::array<float,4>& scale) const;
     const PredictionStats& predictionStats() const { return predictionStats_; }
     bool requestValue(replica::ObjectId id, const std::string& key, const Json& value);
     std::optional<int32_t> playerField(replica::ObjectId id, const std::string& key) const;

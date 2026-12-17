@@ -304,7 +304,11 @@ struct Server::Impl {
         uint16_t channel = r.u16();
         Bytes payload;
         if (!readBytes(r, payload, opt.maxMessageBytes) || !r.atEnd()) { ++stats.rejected; return; }
-        if (p.msgTokens < 1) { ++stats.rejected; return; }
+        if (p.msgTokens < 1) {
+            ++stats.rejected;
+            if (self->onRateLimited) self->onRateLimited(p.slot, channel, payload);
+            return;
+        }
         p.msgTokens -= 1;
         if (self->onMessage) self->onMessage(p.slot, channel, payload);
     }
