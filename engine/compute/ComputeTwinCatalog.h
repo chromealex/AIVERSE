@@ -209,7 +209,6 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("game.lanes", "game", "engine/game/Lanes.cpp", "", Exempt) \
     X("game.routes", "game", "engine/game/Routes.cpp", "", Exempt) \
     X("game.script_api", "game", "engine/game/ScriptApi.cpp", "", Exempt) \
-    X("nav.grid_step_masks", "nav", "engine/nav/GridStepMasks.h", "", Exempt) \
     X("render.mobile_glsl_policy", "render", "engine/render/MobileGlslPolicy.h", "", Exempt) \
     X("render.splat_convert", "render", "engine/render/splat/SplatConvert.h", "", Exempt) \
     X("render.splat_gltf", "render", "engine/render/splat/SplatGltf.cpp", "", Exempt) \
