@@ -72,6 +72,11 @@ std::optional<Json> PlaceClient::fieldValue(replica::ObjectId id, const std::str
     if (!client_.connected() || !id || !client_.exists(id)) return {};
     const auto cls = client_.classOf(id);
     if (cls != schema_.character && cls != schema_.entity) return {};
+    if (!key.empty() && key[0]=='$') return {};
+    if (cls==schema_.entity) {
+        auto rules=predictionRules(id);
+        if (rules.has(key)) return rules[key]["value"];
+    }
     auto lookup = [&](const std::string& data) -> std::optional<Json> {
         if (data.empty()) return {};
         try {
@@ -104,6 +109,47 @@ std::optional<replica::RpcMessage> PlaceClient::takeRpc() {
     });
 }
 
+// GPU-TWIN: exempt - bounded owner command bookkeeping and reliable message I/O.
+// Assignment commands replay in sequence over the latest confirmed owner projection.
+Json PlaceClient::predictionRules(replica::ObjectId id,uint32_t* ack) const {
+    auto* grant=ownerState(id);
+    if (!grant || id==own_ || grant->payload.size()<2) return {};
+    try {
+        auto data=Json::parse(std::string(grant->payload.begin()+1,grant->payload.end()));
+        if (!data.has("$prediction")) return {};
+        auto rules=data["$prediction"];
+        if (ack) *ack=uint32_t(data["$ack"].integer());
+        else for (const auto& cmd:pending_) {
+            if (cmd.id!=id || cmd.lease!=grant->lease || !rules.has(cmd.key)) continue;
+            Json rule=rules[cmd.key];
+            rule.set("value",cmd.value);
+            rules.set(cmd.key,std::move(rule));
+        }
+        return rules;
+    } catch (const JsonError&) { return {}; }
+}
+
+void PlaceClient::reconcileFields() {
+    // One cumulative acknowledgement per object. Only the final assignment
+    // to each key in that prefix is comparable to the batched server result.
+    std::map<replica::ObjectId,uint32_t> acks;
+    std::map<replica::ObjectId,Json> bases;
+    std::map<std::pair<replica::ObjectId,std::string>,Json> expected;
+    for (auto it=pending_.begin(); it!=pending_.end();) {
+        auto* grant=ownerState(it->id);
+        if (!grant || grant->lease!=it->lease) { it=pending_.erase(it); continue; }
+        if (!acks.contains(it->id)) bases[it->id]=predictionRules(it->id,&acks[it->id]);
+        if (it->seq>acks[it->id]) { ++it; continue; }
+        expected[{it->id,it->key}]=it->value;
+        it=pending_.erase(it);
+    }
+    for (const auto& [field,value]:expected)
+        if (bases[field.first][field.second]["value"]!=value) ++predictionStats_.corrections;
+    if (!expected.empty()) for (const auto& cmd:pending_)
+        if (expected.contains({cmd.id,cmd.key})) ++predictionStats_.replays;
+    predictionStats_.pending=pending_.size();
+}
+
 bool PlaceClient::requestValue(replica::ObjectId id, const std::string& key, const Json& value) {
     const auto* grant = ownerState(id);
     if (!grant || key.empty() || key.size()>64) return false;
@@ -114,7 +160,17 @@ bool PlaceClient::requestValue(replica::ObjectId id, const std::string& key, con
     request.u64(grant->lease);
     request.str(key);
     request.str(encoded);
-    client_.send(kChannelTypedField,request.buf);
+    auto rules=predictionRules(id);
+    if (rules.has(key)) {
+        auto normalized=value;
+        if (sequence_==UINT32_MAX || pending_.size()>=128 ||
+            !replica::EcsFields::normalizePrediction(rules[key],normalized)) return false;
+        request.u32(++sequence_);
+        pending_.push_back({id,grant->lease,sequence_,key,std::move(normalized)});
+        predictionStats_.pending=pending_.size();
+        client_.send(kChannelPrediction,request.buf);
+        syncMirrors();
+    } else client_.send(kChannelTypedField,request.buf);
     return true;
 }
 
@@ -219,27 +275,53 @@ void PlaceClient::reconcile() {
 
 Entity PlaceClient::trackMirror(replica::ObjectId id, replica::EcsFields policy) {
     if (!client_.connected() || !client_.exists(id) || client_.classOf(id) != schema_.entity) return kNullEntity;
-    return mirrors_.track(id,client_.incarnation(id),std::move(policy),client_.latest(id,replica::EcsEntities::Fields).s,ownerState(id));
+    auto result=mirrors_.track(id,client_.incarnation(id),std::move(policy),client_.latest(id,replica::EcsEntities::Fields).s,ownerState(id));
+    if (result!=kNullEntity) syncMirrors();
+    return mirrors_.entity(id);
 }
 
 void PlaceClient::forgetPrivateState() {
     rpcInbox_.messages.clear();
+    pending_.clear();
+    predictionStats_.pending=0;
     privateState_.clear();
     mirrors_.clear();
 }
 
 void PlaceClient::syncMirrors() {
-    mirrors_.sync([this](replica::ObjectId id, uint64_t incarnation) -> const std::string* {
+    std::string shared;
+    replica::OwnerState personal;
+    bool projected=false;
+    mirrors_.sync([&](replica::ObjectId id, uint64_t incarnation) -> const std::string* {
         if (client_.incarnation(id) != incarnation) return nullptr;
-        return &client_.latest(id,replica::EcsEntities::Fields).s;
-    }, [this](replica::ObjectId id) { return ownerState(id); });
+        const auto& base=client_.latest(id,replica::EcsEntities::Fields).s;
+        auto rules=predictionRules(id);
+        projected=rules.isObject();
+        if (!projected) return &base;
+        personal=*ownerState(id);
+        try {
+            auto visible=base.empty()?Json::object():Json::parse(base);
+            auto owner=Json::parse(std::string(personal.payload.begin()+1,personal.payload.end()));
+            for (const auto& [key,rule]:rules.members()) {
+                if (visible.has(key)) visible.set(key,rule["value"]);
+                if (owner.has(key)) owner.set(key,rule["value"]);
+            }
+            shared=visible.dump(-1);
+            auto wire=owner.dump(-1);
+            personal.payload.resize(1);
+            personal.payload.insert(personal.payload.end(),wire.begin(),wire.end());
+            return &shared;
+        } catch (const JsonError&) { return nullptr; }
+    }, [&](replica::ObjectId id) -> const replica::OwnerState* {
+        return projected ? &personal : ownerState(id);
+    });
 }
 
 void PlaceClient::poll(uint64_t nowMs) {
     nowMs_ = nowMs;
     client_.poll(nowMs);
     if (!client_.connected()) forgetPrivateState();
-    else syncMirrors();
+    else { reconcileFields(); syncMirrors(); }
     if (!windowStart_) windowStart_ = nowMs;
     if (nowMs - lastPing_ >= 1000 && client_.connected() && client_.slot()) {
         lastPing_ = nowMs;

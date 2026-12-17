@@ -13,6 +13,8 @@ class EcsEntities {
         std::string name, ownerId, personal;
         uint64_t publishedLease = 0;
         bool initial = true;
+        uint64_t predictionLease = 0;
+        uint32_t ack = 0;
     };
     World& world_;
     EcsReplica& bridge_;
@@ -111,6 +113,20 @@ public:
         auto* f = e == kNullEntity ? nullptr : world_.tryGet<EcsFields>(e);
         return f && f->write(key,value,EcsFields::Origin::Server,&world_,e);
     }
+    // Acknowledge even a refused value so the owner can discard its speculation.
+    bool predict(ObjectId id, uint8_t slot, uint64_t lease, uint32_t seq,
+                 const std::string& key, const Json& value) {
+        auto e=entity(id);
+        if (!seq || e==kNullEntity || !bridge_.accepts(e,slot,lease)) return false;
+        auto* f=world_.tryGet<EcsFields>(e);
+        if (!f || !f->predicted_.contains(key)) return false;
+        auto& r=records_.at(id);
+        if (lease==r.predictionLease && seq<=r.ack) return false;
+        r.predictionLease=lease;
+        r.ack=seq;
+        r.publishedLease=0;
+        return request(id,slot,lease,key,value);
+    }
     bool request(ObjectId id, uint8_t slot, uint64_t lease, const std::string& key, const Json& value) {
         auto e = entity(id);
         if (e == kNullEntity || !bridge_.accepts(e,slot,lease)) return false;
@@ -173,12 +189,27 @@ public:
                     field.value.s = std::move(shared);
                     bridge_.publish(r.entity,{&field,1});
                 }
+                if (!f->predicted_.empty()) r.publishedLease=0;
                 if (owner != r.personal) { r.personal = std::move(owner); r.publishedLease = 0; }
             }
             const auto lease = bridge_.lease(r.entity);
             if (!lease || lease == r.publishedLease) continue;
             Bytes payload{0}; // reserved header byte, as on Place's owner channel
-            payload.insert(payload.end(),r.personal.begin(),r.personal.end());
+            if (f->predicted_.empty()) payload.insert(payload.end(),r.personal.begin(),r.personal.end());
+            else {
+                // Commit the ack and authoritative values in one reliable owner message.
+                // A late public snapshot cannot undo a confirmed command.
+                Json data=r.personal.empty()?Json::object():Json::parse(r.personal);
+                Json rules=Json::object();
+                for (auto [key,rule]:f->predicted_) {
+                    rule.set("value",f->entries_.at(key).value);
+                    rules.set(key,std::move(rule));
+                }
+                data.set("$prediction",std::move(rules));
+                data.set("$ack",Json::number(int64_t(lease==r.predictionLease?r.ack:0)));
+                auto wire=data.dump(-1);
+                payload.insert(payload.end(),wire.begin(),wire.end());
+            }
             if (bridge_.publishOwner(r.entity,payload)) r.publishedLease = lease;
         }
     }
