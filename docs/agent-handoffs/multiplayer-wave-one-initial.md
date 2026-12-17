@@ -28,3 +28,5 @@ cdcc5981ceb86329232656d871828bb4521a45a3 — apps/place, tests/place, CMakeLists
 65916c674d036fccf5b8c8bba2c226d1169160b1 — apps/place/PlaceServer.h and PlaceServer.cpp. Secure suite 1260 checks passed, three replacements then contested. Headless groups and Replica passed. Baseline Place prediction passed but integration missed the mean and correction frequency thresholds. Next compare the predictors on identical inputs.
 
 116ff6749a871b13ec5284405d73a027efa03d01 — apps/place/PlaceServer.cpp, PlaceServer.h, docs/multiplayer-wave-one.md and Place server skill. Original Place prediction case passed unchanged, mean correction 0.0320 m, 16.18% above 1 cm compared to 18.96% for stand-ins. Graphical two-player probe passed on 42c659d79b. Next verify shipping assets, native tests and full focused suite on the combined tree.
+
+4455f2bd4db9af9b0fb78edaedc9f59a75dc9dc5 — tests/net_tests.cpp, CMakeLists.txt. Portable build failed on missing baked template paths. Use runtime resolver and CTest working directory. Fast Debug gate passed all seven tests including 523 bodies at 0.808 ms average. Next rebuild net tests in the portable configuration and check Studio.
