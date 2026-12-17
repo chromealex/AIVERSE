@@ -8,6 +8,7 @@
 #include "tests/TestCheck.h"
 #include "apps/studio-native/StudioGameLaunch.h"
 #include "apps/studio-native/StudioNetworkPlay.h"
+#include "apps/studio-native/StudioPlaceGroup.h"
 #include "engine/actor/Project.h"
 #include "engine/game/gen/MapGen.h"
 #include "apps/studio-native/StudioGameInput.h"
@@ -3434,8 +3435,77 @@ static int runStudioSessionTests() {
 }
 
 // Windows reports an uncaught exception only as 0xc0000409: print it first.
+static void testPlaceGroup() {
+    namespace fs=std::filesystem;
+    using Group=aiverse::studio::StudioPlaceGroup;
+    const auto root=fs::canonical(fs::temp_directory_path())/
+        ("studio-place-test-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    AIVERSE_TEST_CHECK(fs::create_directory(root));
+    auto binary=Group::executable(root);
+    fixtureFile(binary)<<"fixture";
+    fixtureFile(root/"scene.json")<<"{}";
+    fs::path control;
+    std::optional<int> exit;
+    auto launch=[&](const fs::path& exe,const std::vector<std::string>& args){
+        AIVERSE_TEST_CHECK(exe==binary&&args.size()==5&&args[0]=="studio"&&args[1]=="--scene"&&args[3]=="--control");
+        AIVERSE_TEST_CHECK(fs::path(std::u8string(args[2].begin(),args[2].end()))==root/"scene.json");
+        control=fs::path(std::u8string(args[4].begin(),args[4].end()));
+        AIVERSE_TEST_CHECK(fs::is_directory(control));
+        return [&]{return exit;};
+    };
+    Group group;
+    group.start(binary,0,launch);
+    const auto first=group.generation();
+    const auto firstControl=control;
+    bool duplicate=false;
+    try{group.start(binary,0,launch);}catch(const std::runtime_error&){duplicate=true;}
+    AIVERSE_TEST_CHECK(duplicate);
+    fixtureFile(control/"ready")<<"65536";
+    group.tick(1);
+    AIVERSE_TEST_CHECK(group.state()=="starting");
+    fixtureFile(control/"ready")<<"27300";
+    group.tick(2);
+    AIVERSE_TEST_CHECK(group.state()=="ready"&&group.port()==27300);
+    group.reconnect(first,3);
+    group.tick(4);
+    AIVERSE_TEST_CHECK(group.state()=="reconnecting"&&fs::exists(control/"reconnect"));
+    fs::remove(control/"ready");
+    fs::remove(control/"reconnect");
+    group.tick(5);
+    AIVERSE_TEST_CHECK(group.state()=="reconnecting");
+    fixtureFile(control/"ready")<<"27300";
+    group.tick(6);
+    AIVERSE_TEST_CHECK(group.state()=="ready");
+    group.stop(first);
+    AIVERSE_TEST_CHECK(fs::exists(control/"stop"));
+    exit=0;
+    group.tick(7);
+    AIVERSE_TEST_CHECK(!fs::exists(control)&&group.state()=="idle");
+    exit.reset();
+    group.start(binary,8,launch);
+    AIVERSE_TEST_CHECK(control!=firstControl);
+    bool stale=false;
+    try{group.stop(first);}catch(const std::runtime_error&){stale=true;}
+    AIVERSE_TEST_CHECK(stale&&!fs::exists(control/"stop"));
+    group.tick(69);
+    AIVERSE_TEST_CHECK(fs::exists(control/"stop"));
+    exit=0;
+    group.tick(70);
+    AIVERSE_TEST_CHECK(group.state()=="failed"&&!fs::exists(control));
+    exit.reset();
+    group.start(binary,71,launch);
+    fixtureFile(control/"error")<<"internal message";
+    group.tick(72);
+    AIVERSE_TEST_CHECK(fs::exists(control/"stop")&&group.error().find("internal")==std::string::npos);
+    exit=1;
+    group.tick(73);
+    AIVERSE_TEST_CHECK(group.state()=="failed"&&!fs::exists(control));
+    removeFixtureRoot(root);
+}
+
 int main(int argc, char** argv) {
     try {
+        testPlaceGroup();
         if (argc == 4 && std::string(argv[1]) == "--photo-foliage") {
             using namespace aiverse;
             studio::StudioSession session(argv[2], argv[3]);
