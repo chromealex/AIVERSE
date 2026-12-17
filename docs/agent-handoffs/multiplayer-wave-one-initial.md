@@ -14,3 +14,9 @@ Implementation d4c0ab2e4d8d5b55e8cdd67694f0ddc87318b7cd wired apps/place/PlaceSe
 PlaceClient.cpp and tests/place/place_tests.cpp. Replica and Place built,
 place_secure hit a name clash between its test World and the ECS World.
 Next rename the fixture, run secure sessions and validate group supervision.
+
+Implementation ba1275eac8835edc2adff7bb49abdbb38f390486 added apps/place/StudioSession.cpp,
+the PlaceLink callbacks, CMake assets and secure test fixture rename.
+Web typecheck, bundle and 530 tests passed. Replica passed 38 tests, 57561 checks.
+Real group testing pending the native rebuild. Next verify reconnect, visibility
+renewal and the packaged coordinator with concurrent groups.
