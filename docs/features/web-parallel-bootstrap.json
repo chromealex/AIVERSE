@@ -5,7 +5,10 @@
   "changed_paths": [
     "tools/web/stage_static.py",
     "platform/web/static/start.js",
-    "tests/web/stage_static_test.py"
+    "tests/web/stage_static_test.py",
+    "docs/renderbench-walk-web.md",
+    "docs/agent-handoffs/web-parallel-bootstrap.md",
+    "docs/devlog/systems.json"
   ],
   "traits": {
     "editable": false,
@@ -15,93 +18,109 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Static staging test and Chrome cold and repeat visits documented in handoff.",
+      "evidence": [
+        "docs/agent-handoffs/web-parallel-bootstrap.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Static staging test and Chrome cold and repeat visits documented in handoff.",
+      "evidence": [
+        "docs/agent-handoffs/web-parallel-bootstrap.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
+      "status": "not_applicable",
+      "note": "Packaging and browser scheduling only, no new engine feature or public deployment.",
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
+      "status": "not_applicable",
+      "note": "Packaging and browser scheduling only, no new engine feature or public deployment.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
+      "status": "not_applicable",
+      "note": "Packaging and browser scheduling only, no new engine feature or public deployment.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
+      "status": "not_applicable",
+      "note": "Packaging and browser scheduling only, no new engine feature or public deployment.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
+      "status": "not_applicable",
+      "note": "Packaging and browser scheduling only, no new engine feature or public deployment.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
+      "status": "not_applicable",
+      "note": "Packaging and browser scheduling only, no new engine feature or public deployment.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
+      "status": "not_applicable",
+      "note": "Packaging and browser scheduling only, no new engine feature or public deployment.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Static staging test and Chrome cold and repeat visits documented in handoff.",
+      "evidence": [
+        "docs/agent-handoffs/web-parallel-bootstrap.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Static staging test and Chrome cold and repeat visits documented in handoff.",
+      "evidence": [
+        "docs/agent-handoffs/web-parallel-bootstrap.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Static staging test and Chrome cold and repeat visits documented in handoff.",
+      "evidence": [
+        "docs/agent-handoffs/web-parallel-bootstrap.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
+      "status": "not_applicable",
+      "note": "Packaging and browser scheduling only, no new engine feature or public deployment.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
+      "status": "not_applicable",
+      "note": "Packaging and browser scheduling only, no new engine feature or public deployment.",
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Static staging test and Chrome cold and repeat visits documented in handoff.",
+      "evidence": [
+        "docs/agent-handoffs/web-parallel-bootstrap.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Static staging test and Chrome cold and repeat visits documented in handoff.",
+      "evidence": [
+        "docs/agent-handoffs/web-parallel-bootstrap.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
-      "evidence": []
+      "status": "pass",
+      "note": "Static staging test and Chrome cold and repeat visits documented in handoff.",
+      "evidence": [
+        "docs/agent-handoffs/web-parallel-bootstrap.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Awaiting staged browser checks.",
+      "status": "not_applicable",
+      "note": "Packaging and browser scheduling only, no new engine feature or public deployment.",
       "evidence": []
     }
   },
@@ -111,5 +130,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/web-parallel-bootstrap-3e6d5810ce.json"
+  ]
 }
