@@ -73,11 +73,11 @@ export function DeformationBody({body,change}:{body:MeshBody;change:(patch:MeshB
             onChange={event=>change({box3dMeshImpactPolicy:event.target.value as MeshBody['box3dMeshImpactPolicy']})}>
             <option value="hold">Hold until next tick</option>
             <option value="stop">Stop and clear velocity</option>
-            <option value="continue">Continue without mesh CCD</option>
+            <option value="continue">Continue safely</option>
           </StudioSelect>
         </label>
         <small>{body.box3dMeshImpactPolicy==='continue'
-          ?'Use the remaining time without further mesh sweeps. The body may pass through obstacles.'
+          ?'Check the remaining path and stop at the next obstacle without another impulse. Keep velocity for the next tick.'
           :body.box3dMeshImpactPolicy==='stop'
           ?'Stay at the last hit and zero linear and angular velocity. Later forces can move the body.'
           :'Stay at the last hit and keep the resulting velocity for the next tick.'}</small>

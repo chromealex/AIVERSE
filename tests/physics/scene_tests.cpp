@@ -199,6 +199,61 @@ int main(int argc, char** argv) {
         s.destroy(a);
         require(!s.meshImpactLimit(a)&&!s.setMeshImpactLimit(a,2),"stale handle");
     });
+    test("mesh CCD safe continuation stops at nearest barrier without another impulse", [] {
+        for(int variant=0;variant<9;++variant){
+            Scene s;
+            BodyDesc d;
+            d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+            d.meshMass=d.meshInertia=d.restitution=1;
+            d.gravityScale=d.linearDamping=d.angularDamping=d.friction=0;
+            d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};d.indices={0,1,2};
+            d.meshImpactLimit=1;d.meshImpactPolicy=MeshImpactPolicy::Continue;
+            d.linearVelocity.z=60;
+            auto moving=s.create(d);
+            d.motion=Motion::Static;d.position.z=.2f;d.linearVelocity={};
+            auto front=s.create(d);
+            d.position.z=-.5f;
+            if(variant==1){d.motion=Motion::Dynamic;d.linearVelocity.z=15;}
+            if(variant==2)d.mask=0;
+            if(variant==3)d.meshPairs=false;
+            if(variant==4){d.shape=ShapeKind::Box;d.size={2,2,.02f};}
+            if(variant==5){d.shape=ShapeKind::Sphere;d.radius=.05f;}
+            if(variant==6){d.shape=ShapeKind::Capsule;d.radius=.05f;d.halfHeight=.25f;}
+            if(variant==7){d.shape=ShapeKind::Box;d.sensor=true;}
+            auto rear=s.create(d);
+            require(front&&rear&&moving,"guard fixtures");
+            if(variant==8){
+                for(auto& v:d.vertices)v.z=.25f;
+                require(s.replaceMesh(rear,d.vertices,d.indices),"edit moving barrier");
+            }
+            s.step();
+            auto& hits=s.meshImpacts();
+            require(hits.size()==1&&std::abs(b3Length(hits[0].impulse)-120)<.02f,"one impulse only");
+            float z=s.position(moving).z;
+            require(s.linearVelocity(moving).z<-59,"post-impact velocity preserved");
+            if(variant==2||variant==3||variant==7){
+                require(std::abs(z+.6f)<.002f,"filtered obstacle lets body finish");
+            }else if(variant==1||variant==8){
+                require(std::abs(z+.32f)<.002f,"moving barrier clips relative motion");
+                if(variant==1)require(s.position(rear).z<=z&&z-s.position(rear).z<.002f,"both paths truncated");
+                else{
+                    auto ray=s.raycast({0,0,0},{0,0,-1},{.ignore=moving});
+                    require(ray.body==rear&&std::abs(ray.point.z+.32f)<.002f,"recooked surface stays on near side");
+                    s.destroy(moving);
+                    s.step();
+                    ray=s.raycast({0,0,0},{0,0,-1});
+                    require(ray.body==rear&&std::abs(ray.point.z+.25f)<.002f,"unfinished edit resumes next tick");
+                }
+            }else if(variant>=4){
+                float contact=variant==4?-.49f:-.45f;
+                require(z>=contact-.0001f&&z<contact+.015f,"static convex guard");
+            }else{
+                require(z>=-.5f&&z<-.498f,"partial motion before obstacle");
+                s.step();
+                require(s.position(moving).z>=-.501f,"next tick does not tunnel");
+            }
+        }
+    });
     test("mesh CCD exhaustion policies keep, stop or continue after the same impulse", [] {
         using Policy=MeshImpactPolicy;
         for(auto policy:{Policy::Hold,Policy::Stop,Policy::Continue}){

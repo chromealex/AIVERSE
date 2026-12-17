@@ -15,7 +15,7 @@ using namespace aiverse::game;
 
 namespace {
 void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
-void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd=false){
+void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd=false,bool guard=false){
     auto rules=Json::parse(R"({"types":{"plate":{"health":{"max":10}}}})");
     auto& t=rules.member("types").member("plate");
     if(sprite)t.set("sprite",Json::parse(R"({"sheet":"plate.png","size":[2,2],"anchor":[0.5,0.5],"deformation":{"box3dMesh":true,"strength":0}})"));
@@ -108,6 +108,7 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
             require(scene->meshImpactLimit(h)==4&&scene->meshImpactLimit(k)==1,"restored override");
             require(scene->meshImpactPolicy(h)==Policy::Continue&&scene->meshImpactPolicy(k)==Policy::Stop,"restored policy");
             std::printf("PASS ECS %s CCD impact limit, reset and save/load\n",sprite?"sprite":"model");
+            if(guard)require(w.get<DeformationMotion>(e).setMeshImpactLimit(1),"enable last-hit sweep");
             b3Vec3 dir=sprite?b3Vec3{1,0,0}:b3Vec3{0,0,1};
             scene->setLinearVelocity(h,b3MulSV(90,dir));
             scene->setLinearVelocity(k,b3MulSV(-90,dir));
@@ -121,6 +122,15 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
             require(scene->create(wall)!=0,"second impact wall");
             sim.step();
             const auto& hits=scene->meshImpacts();
+            if(guard){
+                float clearance=b3Dot(dir,b3Sub(scene->position(h),wall.position))-(sprite?1.f:0.f);
+                require(hits.size()==1&&clearance>=-.0001f&&clearance<.002f,"safe ECS continuation");
+                auto pos=w.get<Transform>(e).pos;
+                require(std::abs(float((sprite?pos.x:pos.z).toDouble())-b3Dot(dir,scene->position(h)))<.001f,
+                        "guarded pose published to ECS");
+                std::printf("PASS ECS %s CCD safe continuation\n",sprite?"sprite":"model");
+                return;
+            }
             require(hits.size()>=2&&hits.front().fraction<hits.back().fraction,"multiple ECS impacts");
             require(b3Dot(dir,scene->linearVelocity(h))>80&&b3Length(scene->linearVelocity(k))<.001f,
                     "stopped peer and moving rebound");
@@ -336,6 +346,7 @@ int aiverseMain(int argc,char** argv){
             require(reader2.ok()&&restored.meshImpactLimitOverride==7&&
                     restored.meshImpactPolicyOverride==physics::MeshImpactPolicy::None,"v2 inherits policy and keeps limit");
         }
+        exercise(false,true,true,true,true,true);exercise(true,true,true,true,true,true);
         exercise(false,true,true,true,true);exercise(true,true,true,true,true);
         exercise(false,true,true);exercise(true,true,true);
         exercise(false,true,true,true);exercise(true,true,true,true);
