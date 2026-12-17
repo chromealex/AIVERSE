@@ -26,7 +26,6 @@
     "engine/render/PointDeformation.h",
     "engine/render/SpriteDeformation.h",
     "engine/view/game/DeformationProjection.h",
-    "engine/view/game/EntityFx.h",
     "engine/view/game/Game2DView.h",
     "engine/view/game/GameLook.cpp",
     "engine/view/game/GamePlanetView.cpp",
@@ -34,7 +33,6 @@
     "engine/view/game/GameView.cpp",
     "engine/view/game/GameView.h",
     "engine/view/game/GameViewDraw.cpp",
-    "engine/view/game/GameViewScript.cpp",
     "engine/view/game/ObjectDeformationCache.h",
     "skills/world/aiverse-morph/SKILL.md",
     "skills/world/aiverse-tiles-2d/SKILL.md",
@@ -50,29 +48,36 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Persistent ECS control points for sprite and 3D vertex deformation, Lua simulation binding, local interior visibility.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared runtime ECS controls for 2D and rigid 3D meshes, Metal frames and reset verified.",
+      "evidence": [
+        "engine/game/ObjectDeformation.h",
+        "tests/render/object_deformation.cpp",
+        "docs/evidence/sprite-deformation-ff62414b1c.json"
+      ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Shared immutable type mesh, existing SpriteBatch and prepared frames. Visual only.",
+      "note": "Persistent simulation controls, derived per-instance streams and shared compute twin.",
       "evidence": [
-        "engine/render/SpriteDeformation.h"
+        "engine/game/ObjectDeformation.h",
+        "engine/render/PointDeformation.h",
+        "tests/render/object_deformation.cpp"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "Exercised by the native fixture.",
+      "note": "Native ECS updates and immutable scene projection.",
       "evidence": [
-        "engine/render/SpriteDeformation.h",
-        "tests/editor/ui_sprites_mcp.py"
+        "engine/game/ObjectDeformation.h",
+        "tests/render/object_deformation.cpp"
       ]
     },
     "skill": {
       "status": "pass",
-      "note": "Authoring instructions and example updated.",
+      "note": "Runtime integration and model authoring guidance.",
       "evidence": [
+        "skills/world/aiverse-morph/SKILL.md",
         "skills/world/aiverse-tiles-2d/SKILL.md"
       ]
     },
@@ -81,31 +86,32 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-4722c81735.json"
+        "docs/evidence/sprite-deformation-ff62414b1c.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Native and web checks recorded.",
+      "note": "Native threshold probe and WebKit editor verified.",
       "evidence": [
-        "apps/studio-web/src/panels/SpriteDeformation.tsx",
+        "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
-        "docs/handoff/studio-html5/510-sprite-grid.png"
+        "docs/handoff/studio-html5/deformation-studio.png"
       ]
     },
     "inspector": {
       "status": "pass",
-      "note": "Exposes controls and inspection in the existing panel.",
+      "note": "Rules panel exposes mesh resolution, 3D points and node anchors.",
       "evidence": [
+        "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "apps/studio-web/src/panels/SpriteDeformation.tsx"
       ]
     },
     "persistence": {
       "status": "pass",
-      "note": "Authored data round trip tested.",
+      "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
-        "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-4722c81735.json"
+        "tests/render/object_deformation.cpp",
+        "docs/evidence/sprite-deformation-ff62414b1c.json"
       ]
     },
     "graphs": {
@@ -134,23 +140,23 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-4722c81735.json",
+        "docs/evidence/sprite-deformation-ff62414b1c.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
     "examples": {
       "status": "pass",
-      "note": "Editable example and native fixtures included.",
+      "note": "Reproducible Metal plate, script and native ECS examples.",
       "evidence": [
-        "docs/game-format.md",
-        "tests/editor/ui_sprites_mcp.py"
+        "docs/object-deformation.md",
+        "tests/render/object_deformation.cpp"
       ]
     },
     "tests": {
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-4722c81735.json",
+        "docs/evidence/sprite-deformation-ff62414b1c.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md"
       ]
     },
@@ -164,9 +170,11 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "Setup, runtime behavior and limitations documented.",
+      "note": "Model requirements, scripting, data and compatibility.",
       "evidence": [
-        "docs/game-format.md"
+        "docs/object-deformation.md",
+        "docs/game-format.md",
+        "docs/scripting.md"
       ]
     },
     "publishing": {
@@ -195,6 +203,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-4722c81735.json"
+    "docs/evidence/sprite-deformation-ff62414b1c.json"
   ]
 }

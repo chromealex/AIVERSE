@@ -67,3 +67,21 @@ offscreen Renderer3D output from sceneFromSim with two ECS pushes. Red changed a
 restored the original RGBA bytes. For 1,026 pushes max CPU/Metal vector error was 0.00000379 (<0.0001).
 TypeScript duplicate default warnings were corrected before typecheck, bundle and 530 web tests passed.
 Native studio_session, MCP and reference catalog checks passed. Next rerun focused checks on the final tree.
+
+## 5.1.0 runtime verification
+
+Tested ff62414b1c100e8f61bfe1c4a891c54dd136e219. See docs/evidence/sprite-deformation-ff62414b1c.json.
+The runtime source is game::ObjectDeformation. Simulation Lua and native systems use the same ECS
+write, and GameScene carries an immutable shape. The integration does not introduce a second view store.
+Map hydration, Lua grid patch, invalid input, independent entities, checksum, save/load, sphere and flat
+scene compilation, instance vertex streams, interior masks and GPU resource retirement were covered by
+focused build and tests. The Metal fixture draws the same plate through Renderer3D from ECS snapshots
+before damage, under two impacts and after reset. The readback matched the original on reset.
+Native Studio session, sprite GPU fault tests, 3D and sprite MCP tests passed. The Mac app includes
+the 3D panel. Isolated WebKit with a fixture bridge submitted a point at X −0.4 with strength 0.6
+and a named interior anchor. The native operation independently tested threshold evaluation.
+
+Use Rules → Types → 3D deformation. See docs/object-deformation.md and tests/render/object_deformation.cpp.
+Current support covers dedicated rigid meshes with a shared local frame and authored interiors.
+Next before main, check large-scene timings, other platforms, shipped model imports in Play, the merged-tree
+Mac gate and public demo. The current images use generated geometry in an offscreen Metal test.
