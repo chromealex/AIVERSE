@@ -113,4 +113,3 @@ times points. Grid controls affect sprites only.
 
 See `tests/render/object_deformation.cpp` for ECS, persistence, independent instances and the
 offscreen Metal comparison. Run CTest cases `object_deformation` and `object_deformation_metal`.
-

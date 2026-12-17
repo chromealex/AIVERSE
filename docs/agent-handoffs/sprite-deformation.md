@@ -57,3 +57,13 @@ Planning ab6553b6a7a565fa5686977442b6798b23afac6d. Updated docs/devlog/systems.j
 Expanded scope before implementation. Use one persistent ECS source of truth for sprites and 3D. Simulation scripts and native gameplay edit the same component. Renderers only project it. Reuse ModelVertex override for dedicated 3D assets and visibility masks for interior zones.
 
 Scope 5dad0d18a1a46a3489b23acd120a6747e6e2f1a1. Updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next implement component persistence and rendering.
+
+## ECS runtime and model interiors
+
+Implementation 2195edcf5edd075615d51c4be5bf628e48cc507c. See engine/game/ObjectDeformation.h,
+engine/view/game/ObjectDeformationCache.h, engine/render/PointDeformation.h and docs/object-deformation.md.
+The first Metal test used the wrong compute entry point. Changed it to cs_main and verified real
+offscreen Renderer3D output from sceneFromSim with two ECS pushes. Red changed at 38,766 pixels and reset
+restored the original RGBA bytes. For 1,026 pushes max CPU/Metal vector error was 0.00000379 (<0.0001).
+TypeScript duplicate default warnings were corrected before typecheck, bundle and 530 web tests passed.
+Native studio_session, MCP and reference catalog checks passed. Next rerun focused checks on the final tree.
