@@ -3,6 +3,7 @@ import argparse
 import contextlib
 import pathlib
 import socket
+import sys
 import subprocess
 import tempfile
 import time
@@ -32,6 +33,9 @@ def group(args):
             assert not list(path.glob("ticket*"))
             ids = [(path / f"joined{i}").read_text() for i in [1, 2]]
             assert ids[0] != ids[1] and all(int(x) > 0 for x in ids)
+            if args.windows:
+                time.sleep(2)
+                assert process.poll() is None
             yield process, path, port, ids
         finally:
             (path / "stop").touch()
@@ -41,7 +45,8 @@ def group(args):
                 process.terminate()
                 process.wait(5)
                 raise
-            assert code == 0 and not (path / "error").exists()
+            if sys.exc_info()[0] is None:
+                assert code == 0 and not (path / "error").exists()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
             probe.bind(("127.0.0.1", port))
 

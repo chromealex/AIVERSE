@@ -315,7 +315,12 @@ View view;
 }
 
 int runPlaceClient(LinkConfig config, const std::string& language, bool suspendOnFocus, const char* argv0) {
-    std::filesystem::current_path(platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argv0));
+    const auto assets = platform::hostExecutablePath(argv0).parent_path();
+    if (config.studioSeat && std::filesystem::is_directory(assets / "engine/assets/lang")) {
+        std::filesystem::current_path(assets);
+    } else if (auto root = platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argv0); !root.empty()) {
+        std::filesystem::current_path(root);
+    }
     const auto seat = config.studioSeat;
     view.link = std::make_unique<PlaceLink>(std::move(config));
     view.language = language;
