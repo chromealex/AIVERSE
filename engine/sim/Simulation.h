@@ -220,7 +220,7 @@ public:
     // is immutable. A disconnected peer remains a peer.
     bool canAttachSession(WorldRole target) const noexcept {
         return routesPlayerInput(target) && !sink_ && !cfg_.singleAuthorityPhysics &&
-               (!cfg_.role || role() == target);
+               (cfg_.role ? role() == target : pending_.empty());
     }
     void bindSession(WorldRole target, std::function<uint32_t(Command&&)> sink);
     void setup(const Json& rules, const Json& map);
@@ -262,7 +262,7 @@ public:
 
     // Network play: when a sink is set, submit() hands the command to it (stamped with the
     // player's next seq) instead of queuing it; the sink returns the tick it will execute on.
-    // The net session feeds confirmed/predicted commands back through inject().
+    // RollbackSession feeds confirmed/predicted frames through injectSessionFrame().
     using CommandSink = std::function<uint32_t(Command&&)>;
     void setCommandSink(CommandSink sink) {
         sink_ = std::move(sink);

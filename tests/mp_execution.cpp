@@ -21,7 +21,34 @@ private:
 };
 }
 
+static void pendingBeforeAttach() {
+    Command input;
+    input.player = 1;
+    input.type = 1;
+    Simulation legacy({}, std::make_unique<Probe>(WorldRole::Offline));
+    legacy.submit(input);
+    AIVERSE_TEST_CHECK(!legacy.pendingCommands().empty());
+    for (auto role : {WorldRole::LockstepPeer, WorldRole::Mirror, WorldRole::ReplicaClient}) {
+        bool refused = false;
+        try { legacy.bindSession(role, [](Command&&) { return 7u; }); }
+        catch (const std::invalid_argument&) { refused = true; }
+        AIVERSE_TEST_CHECK(refused && legacy.hasLocalAuthority() && !legacy.hasCommandSink());
+    }
+    SimSnapshot snapshot;
+
+    SimConfig cfg;
+    cfg.role = WorldRole::LockstepPeer;
+    Simulation peer(cfg, std::make_unique<Probe>(WorldRole::LockstepPeer));
+    peer.setup(Json::object(), Json::object());
+    peer.saveState(snapshot);
+    snapshot.pending = legacy.pendingCommands();
+    peer.loadState(snapshot);
+    peer.bindSession(WorldRole::LockstepPeer, [](Command&&) { return 7u; });
+    AIVERSE_TEST_CHECK(peer.pendingCommands() == snapshot.pending && peer.readyToStep());
+}
+
 int main() {
+    pendingBeforeAttach();
     std::optional<uint64_t> initial;
     for (auto role : {WorldRole::Offline, WorldRole::Authority, WorldRole::LockstepPeer,
                       WorldRole::ReplicaClient, WorldRole::Mirror, WorldRole::Replay}) {
