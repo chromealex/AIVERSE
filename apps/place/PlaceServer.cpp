@@ -80,7 +80,7 @@ PlaceConfig PlaceConfig::read(const Json& scene) {
 }
 
 PlaceServer::PlaceServer(const Json& scene, replica::ServerOptions options, int workers)
-    : config_(PlaceConfig::read(scene)), params_(characterParams()), scene_(physics::Scene::fromJson(scene, physics::Scene::Load::All, workers)),
+    : rpcCatalog_(scene), config_(PlaceConfig::read(scene)), params_(characterParams()), scene_(physics::Scene::fromJson(scene, physics::Scene::Load::All, workers)),
       server_(schema_.schema, [&] { options.tickRate = scene_->tickRate(); options.defaultRadius = config_.relevance; return options; }()) {
     if (scene.has("replication")) {
         const auto& rows = scene["replication"];
@@ -316,6 +316,7 @@ void PlaceServer::join(uint8_t slot) {
         p.slot = slot;
         p.awayUntilTick = 0;
         p.lastInputTick = tick_;
+        world_.get<replica::RpcInbox>(p.entity) = {};
         p.inputs.clear();          // the new connection numbers its input frames from the start
         p.buffering = true;
         p.applied = 0;
@@ -335,6 +336,7 @@ void PlaceServer::join(uint8_t slot) {
     p.proxy = scene_->createCharacter(params_, {0, 0, 0}, slot);
     p.entity = world_.create();
     if (!fieldDefaults_.empty()) world_.add<replica::EcsFields>(p.entity) = fieldDefaults_;
+    world_.add<replica::RpcInbox>(p.entity);
     world_.add<SpawnBudget>(p.entity).tokens = config_.spawnBurst;
     p.object = bridge_.bind(p.entity, schema_.character);
     p.lastInputTick = tick_;
@@ -494,9 +496,58 @@ std::optional<int32_t> PlaceServer::playerField(uint8_t slot, const std::string&
     return fields ? fields->get(key) : std::nullopt;
 }
 
+void PlaceServer::rpc(Player& p, const net::Bytes& payload) {
+    replica::RpcMessage m;
+    if (!replica::decodeRpc(payload,m) || !m.request || m.accepted) { ++stats_.badMessages; return; }
+    auto& inbox = world_.get<replica::RpcInbox>(p.entity);
+    const auto* route = rpcCatalog_.call(m.name);
+    if (m.request > inbox.lastRequest && server_.ownerOf(m.object)==p.slot && server_.ownerLease(m.object)==m.lease) {
+        inbox.lastRequest = m.request; // reliable and ordered, consume refusals too
+        if (route && route->target.empty() && m.object == p.object && bridge_.accepts(p.entity,p.slot,m.lease)) {
+            auto* fields = world_.tryGet<replica::EcsFields>(p.entity);
+            m.accepted = fields && fields->write(route->field,m.value,replica::EcsFields::Origin::VerifiedOwner);
+            if (m.accepted) m.value = *fields->value(route->field);
+        } else if (route && !route->target.empty() && entities_.find(route->target)==m.object) {
+            m.accepted = entities_.request(m.object,p.slot,m.lease,route->field,m.value);
+            if (m.accepted) m.value = *entities_.value(m.object,route->field);
+        }
+    }
+    if (!m.accepted) {
+        ++stats_.badMessages;
+        m.value = Json{};
+    }
+    server_.send(p.slot,kChannelRpcReply,replica::encodeRpc(m));
+    if (!m.accepted) return;
+    inbox.push(m);
+    m.name = route->event;
+    server_.send(p.slot,kChannelRpcEvent,replica::encodeRpc(m));
+}
+
+std::optional<replica::RpcMessage> PlaceServer::takeRpc(uint8_t slot) {
+    auto it = players_.find(slot);
+    if (it==players_.end()) return {};
+    return world_.get<replica::RpcInbox>(it->second.entity).take([&](const auto& m) {
+        return server_.ownerOf(m.object)==slot && server_.ownerLease(m.object)==m.lease;
+    });
+}
+
+bool PlaceServer::emitEvent(replica::ObjectId id, const std::string& name, const Json& value) {
+    const auto* route = rpcCatalog_.event(name);
+    if (!route || !id) return false;
+    auto slot = server_.ownerOf(id);
+    auto lease = server_.ownerLease(id);
+    if (!slot || !lease || !players_.contains(slot)) return false;
+    if ((route->target.empty()?characterOf(slot):entities_.find(route->target))!=id) return false;
+    auto checked = route->checked(value);
+    if (!checked) return false;
+    server_.send(slot,kChannelRpcEvent,replica::encodeRpc({id,lease,0,name,*checked,true,true}));
+    return true;
+}
+
 void PlaceServer::message(uint8_t slot, uint16_t channel, const net::Bytes& payload) {
     auto it = players_.find(slot);
     if (it == players_.end()) return;
+    if (channel == kChannelRpc) { rpc(it->second,payload); return; }
     if (channel == kChannelTypedField && payload.size() <= 1108) {
         ByteReader reader(payload.data(),payload.size());
         const auto id = reader.u32();

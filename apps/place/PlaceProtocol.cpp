@@ -100,7 +100,7 @@ std::vector<BodyLook> bodyLooks(const Json& scene) {
 Json staticPart(const Json& scene) {
     Json out = Json::object();
     for (const auto& [key, value] : scene.members()) {
-        if (key == "replication") continue; // includes private defaults and authority rules
+        if (key == "replication" || key == "rpc") continue; // includes private defaults and authority rules
         if (key != "bodies" && key != "joints") { out.set(key, value); continue; }
         if (key == "joints") continue;
         Json bodies = Json::array();
