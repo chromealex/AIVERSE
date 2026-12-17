@@ -22,17 +22,23 @@ class EcsEntities {
     std::map<ObjectId, Record> records_;
     std::map<std::string, ObjectId> names_;
 public:
-    enum { Name, Fields, Shape, Position, Orientation, Scale, Playback };
+    enum { Name, Fields, Shape, Position, Orientation, Scale, Playback, Fracture, Plant, Deformation };
+    static constexpr int deformationChunks=16;
+    static constexpr int deformationCommit=Deformation+deformationChunks;
     enum class Visual { Hidden, Box, Sphere, Prefab };
     static ClassId define(Schema& schema) {
-        return schema.add({"entity.v3", {
+        ClassDef def{"entity.v4", {
             {"name",FieldKind::String},{"fields",FieldKind::String,0,0,0.01,0,false,false,true},
             {"visual",FieldKind::Int,0,3},
             {"position",FieldKind::Vec3,-1024,1024,0.005,0,false,true},
             {"orientation",FieldKind::Quat,0,0,0,11,false,true},
             {"scale",FieldKind::Vec3,0,100,0.01,0,false,true},
-            {"playback",FieldKind::Bytes}
-        }, 1,0,true,-1});
+            {"playback",FieldKind::Bytes},{"fracture",FieldKind::Bytes},{"plant",FieldKind::Bytes}
+        }, 1,0,true,-1};
+        for (int i=0;i<deformationChunks;++i)
+            def.fields.push_back({"deformation"+std::to_string(i),FieldKind::Bytes,0,0,0.01,0,false,false,true});
+        def.fields.push_back({"deformationCommit",FieldKind::Bytes});
+        return schema.add(std::move(def));
     }
     EcsEntities(World& world, EcsReplica& bridge, ClassId cls) : world_(world), bridge_(bridge), cls_(cls) {}
     Entity entity(ObjectId id) const {
