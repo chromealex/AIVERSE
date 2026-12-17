@@ -129,6 +129,12 @@ bool MemoryAllocator::allocate(const VkMemoryRequirements& req, VkMemoryProperty
     return false;
 }
 
+bool MemoryAllocator::allocateCachedReadback(const VkMemoryRequirements& req, VkMemoryPropertyFlags want, Allocation& out) {
+    const VkMemoryPropertyFlags cached = want | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    const int type = findType(req.memoryTypeBits, cached);
+    return type >= 0 && type != findType(req.memoryTypeBits, want) && allocate(req, cached, true, out, true);
+}
+
 void MemoryAllocator::release(Allocation& a) {
     if (!a.memory) return;
     if (a.block < 0) { vkFreeMemory(device_, a.memory, nullptr); a = {}; return; }
@@ -214,7 +220,7 @@ bool VulkanDevice::createBufferObject(size_t size, VkBufferUsageFlags usage, boo
     // hundred MB/s. Large readbacks take cached memory when the device has it. Dedicated, because a block of their own
     // type would be empty, and so allocated and freed again, on every read.
     const bool cachedReadback = host && usage == VK_BUFFER_USAGE_TRANSFER_DST_BIT && size > kCachedReadbackBytes &&
-                                memory_.allocate(req, want | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, true, alloc, true);
+                                memory_.allocateCachedReadback(req, want, alloc);
     if (!cachedReadback && !memory_.allocate(req, want, true, alloc)) { vkDestroyBuffer(device_, buf, nullptr); buf = VK_NULL_HANDLE; error_ = "out of GPU memory"; return false; }
     // A successfully created VkBuffer is not usable unless its memory bind
     // succeeds. Model uploaders must never observe an apparently valid handle
