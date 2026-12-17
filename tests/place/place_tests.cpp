@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 #include "apps/place/PlaceSim.h"
+#include "engine/net/replica/WorldReplica.h"
 #include "engine/net/replica/EcsRpcLua.h"
 extern "C" {
 #include <lauxlib.h>
@@ -269,6 +270,151 @@ Json networkPhysicsScene(int radius,int compensationMs) {
     place.set("push",push);
     scene.set("place",place);
     return scene;
+}
+
+Json streamScene() {
+    auto scene=smallScene();
+    scene.set("replication",Json::parse(R"([
+      {"target":"gate","key":"Gate.open","type":"bool","read":"public","write":"server","min":0,"max":1,"initial":false},
+      {"target":"panel","key":"Panel.hp","read":"public","write":"server","min":0,"max":100,"initial":100},
+      {"target":"private","key":"Node.id","read":"public","write":"server","min":0,"max":10,"initial":0}
+    ])"));
+    scene.set("worldReplication",Json::parse(R"([
+      {"target":"gate","fracture":true,"deformation":"mesh","plant":{"speciesId":1,"key":"18446744073709551615"}},
+      {"target":"panel","deformation":"sprite"}
+    ])"));
+    return scene;
+}
+
+TEST(place_world_streams_late_join_and_clear) {
+    namespace tw=terraweave;
+    auto scene=streamScene();
+    CHECK(!staticPart(scene).has("worldReplication"));
+    Loop w(scene);
+    auto& host=w.server.entities();
+    auto& world=w.server.world();
+    const auto id=host.find("gate"), panel=host.find("panel"), hidden=host.find("private");
+    const auto e=host.entity(id);
+    world.add<fracture::Member>(e).anchored=true;
+    world.add<fracture::Member>(host.entity(hidden)).broken=true;
+    game::DeformationShape shape;
+    shape.columns=32;
+    shape.rows=24;
+    shape.byHealth=true;
+    shape.points.resize(145);
+    shape.points.back().dz=Real::fromInt(2);
+    CHECK(game::setObjectDeformation(world,e,shape));
+    game::DeformationShape sprite;
+    sprite.points.resize(1);
+    CHECK(game::setObjectDeformation(world,host.entity(panel),sprite,true));
+    tw::ForestEcologyPlantState plant;
+    plant.id={1,UINT64_MAX};
+    plant.recruited=true;
+    plant.lineage={17,1,950,1100,true};
+    auto& forest=world.setResource<tw::ForestEcologyResource>();
+    forest.version=2;
+    forest.plants.push_back(plant);
+    tw::AnchoredPlant grass;
+    grass.anchor.speciesId=1;
+    grass.anchor.plantKey=UINT64_MAX;
+    grass.anchor.roots.habit=tw::PlantHabit::Grass;
+    grass.support.habit=tw::PlantHabit::Grass;
+    grass.environment.ageTicks=12;
+    auto& roots=world.setResource<tw::TerraWeaveAuthorityResource>();
+    roots.rooted.push_back(grass);
+    auto& a=w.add({30,5,1,true,5},"alice");
+    w.run(1);
+    auto read=[](PlaceClient& c,replica::ObjectId object) {
+        return replica::WorldReplica::read(c.replica(),c.schema().entity,object);
+    };
+    const auto mirror=a.trackWorldMirror(id);
+    const auto& view=a.mirrors().world();
+    CHECK(view.alive(mirror) && a.trackWorldMirror(id)==kNullEntity);
+    CHECK(view.has<game::ObjectDeformation>(mirror) && view.has<replica::PlantReplica>(mirror));
+    auto sample=read(a,id);
+    CHECK(sample && sample->fracture && sample->fracture->anchored && !sample->fracture->broken);
+    CHECK(sample && sample->deformation && !sample->sprite && sample->deformation->points.size()==145 &&
+          sample->deformation->points.back().dz==Real::fromInt(2) && sample->deformation->byHealth &&
+          sample->deformation->columns==32 && sample->deformation->rows==24);
+    CHECK(sample && sample->plant && sample->plant->state.id==plant.id &&
+          sample->plant->state.lineage==plant.lineage && sample->plant->habit==tw::PlantHabit::Grass &&
+          sample->plant->environment.ageTicks==12);
+    auto icon=read(a,panel);
+    CHECK(icon && icon->sprite && icon->deformation && icon->deformation->points.size()==1);
+    auto secret=read(a,hidden);
+    CHECK(secret && !secret->fracture && !secret->plant && !secret->deformation);
+    CHECK(!read(a,a.own()));
+    auto& member=world.get<fracture::Member>(e);
+    member.anchored=false;
+    member.broken=member.detached=true;
+    roots.rooted.front().environment.ageTicks=67;
+    roots.rooted.front().fallen=true;
+    forest.plants.front().dead=true;
+    shape.points[69].strength=Real::fromInt(4);
+    CHECK(game::setObjectDeformation(world,e,shape));
+    w.run(.5);
+    auto& b=w.add({50,5,1,true,3},"bob");
+    w.run(1);
+    for(auto* c:{&a,&b}) {
+        auto updated=read(*c,id);
+        CHECK(updated && updated->fracture && updated->fracture->broken && updated->fracture->detached);
+        CHECK(updated && updated->plant && updated->plant->state.dead && updated->plant->fallen &&
+              updated->plant->environment.ageTicks==67);
+        CHECK(updated && updated->deformation && updated->deformation->points.size()==145 &&
+              updated->deformation->points[69].strength==Real::fromInt(4));
+    }
+    const auto* damage=view.tryGetConst<fracture::Member>(mirror);
+    const auto* ecology=view.tryGetConst<replica::PlantReplica>(mirror);
+    const auto* mesh=view.tryGetConst<game::ObjectDeformation>(mirror);
+    CHECK(damage && damage->detached && damage->broken);
+    CHECK(ecology && ecology->fallen && ecology->environment.ageTicks==67);
+    CHECK(mesh && mesh->shape && mesh->shape->points.size()==145 &&
+          mesh->shape->points[69].strength==Real::fromInt(4));
+    shape.points.resize(replica::DamageReplica::maxPoints+1);
+    CHECK(game::setObjectDeformation(world,e,shape));
+    w.run(.5);
+    CHECK(w.server.worldStreams().rejectedShapes()==1);
+    auto overflow=read(a,id);
+    CHECK(overflow && !overflow->deformation && overflow->fracture);
+    shape.points.resize(1);
+    CHECK(game::setObjectDeformation(world,e,shape));
+    w.run(.5);
+    auto restored=read(b,id);
+    CHECK(restored && restored->deformation && restored->deformation->points.size()==1);
+    world.remove<game::ObjectDeformation>(e);
+    world.remove<fracture::Member>(e);
+    forest.plants.clear();
+    roots.rooted.clear();
+    w.run(.5);
+    for(auto* c:{&a,&b}) {
+        auto cleared=read(*c,id);
+        CHECK(cleared && !cleared->plant && !cleared->fracture && !cleared->deformation);
+    }
+    CHECK(!view.has<fracture::Member>(mirror) && !view.has<replica::PlantReplica>(mirror) &&
+          !view.has<game::ObjectDeformation>(mirror));
+    CHECK(host.unbind(id));
+    w.run(.5);
+    CHECK(!view.alive(mirror));
+    CHECK(!read(a,id) && !read(b,id));
+}
+
+TEST(place_world_stream_validation) {
+    for(auto invalid:{R"({})",R"([{"target":"missing","fracture":true}])",
+        R"([{"target":"gate"}])",R"([{"target":"gate","fracture":false}])",
+        R"([{"target":"gate","deformation":"bad"}])",R"([{"target":"gate","secret":true}])",
+        R"([{"target":"gate","fracture":true},{"target":"gate","deformation":"sprite"}])",
+        R"([{"target":"gate","plant":{"speciesId":1,"key":"01"}}])",
+        R"([{"target":"gate","plant":{"speciesId":1,"key":"18446744073709551616"}}])",
+        R"([{"target":"gate","plant":{"speciesId":1.5,"key":"1"}}])"}) {
+        auto scene=streamScene();
+        scene.set("worldReplication",Json::parse(invalid));
+        bool rejected=false;
+        try { PlaceServer server(scene); } catch(const JsonError&) { rejected=true; }
+        CHECK(rejected);
+    }
+    CHECK(!replica::DamageReplica::decodeFracture(std::string(4,'x')));
+    CHECK(!replica::DamageReplica::decodeDeformation(std::string(1024,'x'),false));
+    CHECK(!replica::PlantReplica::decode(std::string(33,'x')));
 }
 
 TEST(place_network_physics_policy) {

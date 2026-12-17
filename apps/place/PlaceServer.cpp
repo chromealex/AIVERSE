@@ -1,4 +1,5 @@
 #include "apps/place/PlaceServer.h"
+#include "engine/net/replica/WorldReplica.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -148,6 +149,7 @@ PlaceServer::PlaceServer(const Json& scene, replica::ServerOptions options, int 
             }
         }
     }
+    streams_=std::make_unique<replica::WorldReplica>(world_,entities_,bridge_,scene);
     std::string text = staticPart(scene).dump(0);
     staticScene_.assign(text.begin(), text.end());
     int64_t kinematic = 0;
@@ -820,6 +822,7 @@ void PlaceServer::update(uint64_t nowMs) {
     syncBodies();
     syncCharacters();
     entities_.flush();
+    streams_->flush();
     if (tick_ % 30 == 0 || tick_ == 1) {
         server_.set(game_, Schema::kGameTick, integer(int64_t(tick_)));
         server_.set(game_, Schema::kGamePlayers, integer(int64_t(players_.size())));

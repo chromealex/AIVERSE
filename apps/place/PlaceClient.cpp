@@ -1,5 +1,5 @@
 #include "apps/place/PlaceClient.h"
-#include "engine/net/replica/EcsEntities.h"
+#include "engine/net/replica/WorldReplica.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -308,6 +308,13 @@ Entity PlaceClient::trackMirror(replica::ObjectId id, replica::EcsFields policy)
     return mirrors_.entity(id);
 }
 
+Entity PlaceClient::trackWorldMirror(replica::ObjectId id) {
+    if (!client_.connected() || !client_.exists(id) || client_.classOf(id)!=schema_.entity) return kNullEntity;
+    auto e=mirrors_.trackWorld(id,client_.incarnation(id));
+    if (e!=kNullEntity) replica::WorldReplica::syncMirrors(mirrors_,client_,schema_.entity);
+    return e;
+}
+
 void PlaceClient::forgetPrivateState() {
     rpcInbox_.messages.clear();
     pending_.clear();
@@ -343,6 +350,7 @@ void PlaceClient::syncMirrors() {
     }, [&](replica::ObjectId id) -> const replica::OwnerState* {
         return projected ? &personal : ownerState(id);
     });
+    replica::WorldReplica::syncMirrors(mirrors_,client_,schema_.entity);
 }
 
 void PlaceClient::poll(uint64_t nowMs) {

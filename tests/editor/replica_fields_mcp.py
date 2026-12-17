@@ -27,6 +27,9 @@ def verify(binary, engine, player):
         assert doc["place"]["bodyPredictionRadius"] == 8
         doc["place"]["bodyPredictionRadius"] = 12
         doc["place"]["push"]["lagCompensationMs"] = 150
+        stream = doc["worldReplication"][0]
+        assert stream["fracture"] and stream["target"] == "gate"
+        stream.update(deformation="sprite", plant={"speciesId":1,"key":"18446744073709551615"})
         fields = {r["key"]: r for r in doc["replication"]}
         assert fields["Pose.position"]["binding"] == "LocalTransform.position"
         assert fields["Pose.position"]["visual"] == "box"

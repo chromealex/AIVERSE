@@ -2,13 +2,14 @@ import {useState} from 'react';
 import {invoke} from '../bridge';
 import {StudioButton,StudioInput,StudioSelect,StudioTextarea} from '../ui';
 import {bindings,canPredict,canShowVisual,changeType,fieldTypes,networkFields,physicsFields,parsePrefabDrafts,rpcFieldAvailable,sceneFields,updateField,
-  type FieldType,type PrefabDraft,type ReplicaField,type ReplicaRpc,type SceneNetwork,type ScenePhysics} from './replicaFields';
+  type WorldStream,type FieldType,type PrefabDraft,type ReplicaField,type ReplicaRpc,type SceneNetwork,type ScenePhysics} from './replicaFields';
 
 export function ReplicationInspector({project,disabled}:{project:string;disabled:boolean}){
   const [files,setFiles]=useState<string[]>([]);
   const [file,setFile]=useState('');
   const [source,setSource]=useState('');
   const [rows,setRows]=useState<ReplicaField[]>([]);
+  const [streams,setStreams]=useState<WorldStream[]>([]);
   const [rpc,setRpc]=useState<ReplicaRpc[]>([]);
   const [prefabs,setPrefabs]=useState<PrefabDraft[]>([]);
   const [physics,setPhysics]=useState<ScenePhysics>({bodyPredictionRadius:0,lagCompensationMs:0});
@@ -28,12 +29,13 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
       'Add a Place JSON scene under place/ in this project.':'Stop the Place group before choosing a scene.');
   }
   async function load(name:string){
-    setFile(name);setSource('');setRows([]);setRpc([]);setPrefabs([]);setNetwork({});setDirty(false);
+    setFile(name);setSource('');setRows([]);setStreams([]);setRpc([]);setPrefabs([]);setNetwork({});setDirty(false);
     if(!name)return;
     const {result}=await invoke('studio.op',{expectedProject:project,op:'game_file_read',params:{path:'place/'+name}});
     const text=(result as {text:string}).text;
     const scene=sceneFields(text);
     setRows(scene.rows);
+    setStreams(scene.streams);
     setRpc(scene.rpc);
     setNetwork(scene.network);
     setPhysics(scene.physics);
@@ -41,7 +43,7 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
     setSource(text);
   }
   async function save(){
-    const text=sceneFields(source).replace(rows,rpc,parsePrefabDrafts(prefabs),network,physics);
+    const text=sceneFields(source).replace(rows,rpc,parsePrefabDrafts(prefabs),network,physics,streams);
     await invoke('studio.op',{expectedProject:project,op:'game_file_write',
       params:{path:'place/'+file,text,expectedText:source}});
     setSource(text);setDirty(false);setMessage('Saved. Start a new group in Game to apply.');
@@ -49,6 +51,14 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
   function change(next:ReplicaField[]){setRows(next);setDirty(true);setMessage('');}
   function patch(index:number,delta:Partial<ReplicaField>){
     change(rows.map((r,i)=>i===index?updateField(r,delta):r));
+  }
+  const targets=new Set([...rows.flatMap(r=>r.target?[r.target]:[]),...streams.map(s=>s.target)]);
+  function patchStream(target:string,delta:Partial<Omit<WorldStream,'target'>>){
+    const previous=streams.find(s=>s.target===target);
+    const next={target,...previous,...delta};
+    if(!next.fracture&&!next.deformation&&!next.plant)setStreams(streams.filter(s=>s.target!==target));
+    else setStreams(previous?streams.map(s=>s===previous?next:s):[...streams,next]);
+    setDirty(true);setMessage('');
   }
   const writable=rows.filter(r=>r.write==='owner'&&!r.prediction&&r.key);
   const firstFree=writable.find(r=>rpcFieldAvailable(rpc,r.target,r.key));
@@ -102,6 +112,37 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
               }}/></label>)}
           <small>Set either value to 0 to disable it. Up to 25 m and 250 ms.</small>
         </fieldset>
+      </details>}
+      {source&&<details>
+        <summary>World state</summary>
+        <small>Enabled channels are public to observers of the entity. Only the server can update them.</small>
+        {!targets.size&&<small>Name an entity in a replication field below to choose channels.</small>}
+        {Array.from(targets,target=>{
+          const {fracture,deformation,plant}=streams.find(s=>s.target===target)??{target};
+          return <fieldset key={target}>
+            <legend>{target}</legend>
+            {!rows.some(r=>r.target===target)&&<small>Target removed. Restore it or switch off its channels.</small>}
+            <label>Fracture<StudioSelect value={fracture?'on':'off'}
+              onChange={e=>patchStream(target,{fracture:e.target.value==='on'?true:undefined})}>
+              <option value="off">Off</option><option value="on">On</option>
+            </StudioSelect></label>
+            <label>Deformation<StudioSelect value={deformation??'off'}
+              onChange={e=>patchStream(target,{deformation:e.target.value==='off'?undefined:e.target.value as WorldStream['deformation']})}>
+              <option value="off">Off</option><option value="sprite">Sprite</option><option value="mesh">3D mesh</option>
+            </StudioSelect></label>
+            <label>Plant<StudioSelect value={plant?'on':'off'}
+              onChange={e=>patchStream(target,{plant:e.target.value==='on'?{speciesId:1,key:''}:undefined})}>
+              <option value="off">Off</option><option value="on">On</option>
+            </StudioSelect></label>
+            {plant&&<>
+              <label>Species ID<StudioInput type="number" min={1} max={4294967295} step={1}
+                value={Number.isNaN(plant.speciesId)?'':plant.speciesId}
+                onChange={e=>patchStream(target,{plant:{...plant,speciesId:e.target.valueAsNumber}})}/></label>
+              <label>Plant key<StudioInput inputMode="numeric" value={plant.key}
+                onChange={e=>patchStream(target,{plant:{...plant,key:e.target.value}})}/></label>
+            </>}
+          </fieldset>;
+        })}
       </details>}
       {rows.map((r,i)=><fieldset key={i}>
         <label>Entity<StudioInput placeholder="Each player" value={r.target??''}

@@ -13,6 +13,8 @@
 #include "engine/net/replica/EcsEntities.h"
 #include "engine/physics/Scene.h"
 
+namespace aiverse::net::replica { class WorldReplica; }
+
 namespace aiverse::place {
 
 // Tuning read from the scene's optional "place" block (docs/replica.md § Place scene).
@@ -91,6 +93,7 @@ public:
     bool emitEvent(replica::ObjectId id, const std::string& name, const Json& value);
     std::optional<replica::RpcMessage> takeRpc(uint8_t slot);
     World& world() { return world_; }
+    replica::WorldReplica& worldStreams() { return *streams_; }
     replica::EcsEntities& entities() { return entities_; }
     std::optional<Json> playerValue(uint8_t slot, const std::string& key) const;
     bool setPlayerValue(uint8_t slot, const std::string& key, const Json& value);
@@ -164,6 +167,7 @@ private:
     World world_;
     replica::EcsReplica bridge_{server_,world_,kChannelOwner};
     replica::EcsEntities entities_{world_,bridge_,schema_.entity};
+    std::unique_ptr<replica::WorldReplica> streams_;
     net::Bytes staticScene_;
     std::vector<Rep> reps_;                                  // in creation order
     std::map<physics::BodyHandle, size_t> repOf_;
