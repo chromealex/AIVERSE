@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "id": "multiplayer-wave-twelve",
+  "owner": "network",
+  "changed_paths": [
+    "apps/actor/server.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Authoritative world handoff pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-persistent-world"
+    ],
+    "mcp_tools": [
+      "world_save_status",
+      "world_save_checkpoint",
+      "world_job_start",
+      "world_job_status"
+    ],
+    "studio_panels": [
+      "world_persistence"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}

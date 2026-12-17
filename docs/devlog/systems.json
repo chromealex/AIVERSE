@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-twelve",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Передача авторитетной симуляции",
+          "titleEn": "Authoritative server handoff",
+          "text": "Передать мир резервному серверу через дисковую контрольную точку и журнал тиков.",
+          "textEn": "Hand off a persistent world to a standby through disk checkpoints and finalized tick replay."
+        },
+        {
           "id": "multiplayer-wave-eleven",
           "status": "in-progress",
           "target": "5.1.0",
