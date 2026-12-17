@@ -302,7 +302,8 @@ void PlaceClient::reconcile() {
 Entity PlaceClient::trackMirror(replica::ObjectId id, replica::EcsFields policy) {
     if (!client_.connected() || !client_.exists(id) || client_.classOf(id) != schema_.entity) return kNullEntity;
     auto result=mirrors_.track(id,client_.incarnation(id),std::move(policy),client_.latest(id,replica::EcsEntities::Fields).s,ownerState(id));
-    if (result!=kNullEntity) syncMirrors();
+    if (result==kNullEntity) return kNullEntity;
+    syncMirrors();
     return mirrors_.entity(id);
 }
 
