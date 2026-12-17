@@ -5,12 +5,20 @@
 namespace aiverse::physics {
 // Seven float4 values per pair: A[3], B[3] in B's frame, and the centre delta.
 // One float4 result: oriented axis.xyz and signed separation.w.
-inline std::string meshPairAxesShader(bool metal,bool es=false){
+// Sweep mode takes six start and six end positions (skin in the first w)
+// and returns the last axis and the impact fraction (1 for no crossing).
+inline std::string meshPairAxesShader(bool metal,bool es=false,bool sweep=false){
 #define AIV_PAIR_AXES(...) #__VA_ARGS__
     const char* axes=
 #include "third_party/box3d/src/mesh_pair_axes.inl"
     ;
 #undef AIV_PAIR_AXES
+#define AIV_SWEEP(...) #__VA_ARGS__
+    std::string advance=
+#include "MeshSweep.inl"
+    ;
+#undef AIV_SWEEP
+    advance.replace(advance.find("AIV_AXES_BODY"),13,axes);
     std::string src;
     if(metal)src=R"(#include <metal_stdlib>
 using namespace metal;
@@ -28,7 +36,7 @@ layout(std430,binding=1) writeonly buffer MeshResults {vec4 outputPairs[];};
 layout(std140,binding=8) uniform Params {uvec4 counts;};
 void main(){uint idx=gl_GlobalInvocationID.x;
 )";
-    return src+R"(
+    src+=R"(
 #define sub(x,y) ((x)-(y))
 #define negate(x) (-(x))
 #define cp cross
@@ -38,6 +46,19 @@ void main(){uint idx=gl_GlobalInvocationID.x;
 #define lo min
 #define hi max
     if(idx>=counts.x)return;
+#define zero V(0.0)
+#define mixPoint mix
+)";
+    if(sweep)return src+R"(
+    V p[6],q[6];
+    uint start=12u*idx;
+    for(uint i=0u;i<6u;++i){p[i]=pairs[start+i].xyz;q[i]=pairs[start+6u+i].xyz;}
+    float skin=pairs[start].w;
+)"+advance+R"(
+    outputPairs[idx]=V4(normal,fraction);
+}
+)";
+    return src+R"(
     V a[3],b[3],normal;
     float gap;
     uint start=7u*idx;
@@ -49,19 +70,19 @@ void main(){uint idx=gl_GlobalInvocationID.x;
 )";
 }
 
-inline gfx::ComputeHandle createMeshPairAxes(gfx::Device& dev){
-    const auto metal=meshPairAxesShader(true),glsl=meshPairAxesShader(false);
+inline gfx::ComputeHandle createMeshPairAxes(gfx::Device& dev,bool sweep=false){
+    const auto metal=meshPairAxesShader(true,false,sweep),glsl=meshPairAxesShader(false,false,sweep);
     gfx::ComputeDesc desc{metal.c_str(),glsl.c_str(),"Mesh pair axes"};
     desc.vulkanLayout=gfx::VulkanComputeLayout::StorageUniforms;
     desc.storageUniformSlots=9;desc.glesPortable=true;desc.glesBufferMask=3;
     return dev.createCompute(desc);
 }
 inline bool dispatchMeshPairAxes(gfx::Device& dev,gfx::ComputeHandle pipeline,
-        gfx::BufferHandle input,gfx::BufferHandle output,uint32_t count){
+        gfx::BufferHandle input,gfx::BufferHandle output,uint32_t count,bool sweep=false){
     gfx::BufferInfo src{},dst{};
     if(!pipeline.valid()||!input.valid()||!output.valid()||input==output||!count||
        !dev.bufferInfo(input,src)||!dev.bufferInfo(output,dst)||
-       uint64_t(count)*112>src.logicalBytes||uint64_t(count)*16>dst.logicalBytes||
+       uint64_t(count)*(sweep?192:112)>src.logicalBytes||uint64_t(count)*16>dst.logicalBytes||
        !dev.beginCompute(pipeline))return false;
     dev.setComputeBuffer(0,input);dev.setComputeBuffer(1,output);
     const uint32_t params[]={count,0,0,0};

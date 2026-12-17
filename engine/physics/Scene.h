@@ -52,6 +52,7 @@ struct BodyDesc {
     uint64_t mask = ~0ull;
     uint32_t userData = 0;
     float meshMass=0, meshInertia=0; // kg, isotropic kg m² about the local origin
+    bool meshCCD = false; // sweep triangles when enabled on both meshes
     bool meshPairs = false; // both surfaces must enable triangle pair contacts
     bool exactMesh = false; // reject degenerates and keep distinct vertices, including close seams
 };
@@ -158,6 +159,10 @@ private:
     struct Slot {
         b3BodyId id = b3_nullBodyId;
         b3MeshData* mesh = nullptr;
+        // For CCD, preserve the first pre-edit shape through multiple recooks.
+        std::vector<b3Vec3> vertices, previous;
+        std::vector<int32_t> indices;
+        b3WorldTransform start{};
         uint32_t user = 0;
         uint16_t generation = 1;
         Motion motion = Motion::Static;
@@ -170,6 +175,7 @@ private:
     bool acceptShape(b3ShapeId shape, const QueryFilter& filter) const;
     std::vector<BodyHandle> overlap(b3Vec3 origin, const b3Vec3* points, int count, float radius, const QueryFilter& filter) const;
     void release(Slot& s);
+    void finishMeshSweeps();
 
     SceneConfig config_;
     b3WorldId world_ = b3_nullWorldId;

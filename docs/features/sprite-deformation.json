@@ -36,8 +36,11 @@
     "engine/game/ScriptApi.cpp",
     "engine/game/Units.cpp",
     "engine/physics/MeshPairCompute.h",
+    "engine/physics/MeshSweep.h",
+    "engine/physics/MeshSweep.inl",
     "engine/physics/Scene.cpp",
     "engine/physics/Scene.h",
+    "engine/physics/SceneMeshSweep.inl",
     "engine/render/PointDeformation.h",
     "engine/render/SpriteDeformation.h",
     "engine/view/game/DeformationMesh.cpp",
@@ -82,18 +85,18 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Box3D native mesh pair contacts, ECS recook and Studio controls.",
+      "note": "Opt-in CCD for two deforming triangle meshes in the single-authority Scene step.",
       "evidence": [
-        "third_party/box3d/src/mesh_pair.h",
+        "engine/physics/SceneMeshSweep.inl",
         "engine/view/game/DeformationMesh.cpp",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp",
-        "docs/evidence/sprite-deformation-ba23e749ac.json"
+        "docs/evidence/sprite-deformation-32b51174b5.json"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Box3D queries both mesh trees and uses a shared separating-axis kernel for discrete mesh pairs. ECS keeps native handles across replacements.",
+      "note": "Box3D filters and dynamic trees prune swept pairs. CPU and compute shaders share conservative advancement. Body handles and authored geometry survive recooking.",
       "evidence": [
         "engine/game/ObjectDeformation.h",
         "engine/render/PointDeformation.h",
@@ -103,7 +106,9 @@
         "apps/client/GameClientMatch.cpp",
         "engine/game/DeformationMotion.h",
         "third_party/box3d/src/mesh_pair_axes.inl",
-        "engine/physics/MeshPairCompute.h"
+        "engine/physics/MeshPairCompute.h",
+        "engine/physics/MeshSweep.inl",
+        "engine/physics/MeshSweep.h"
       ]
     },
     "native_api": {
@@ -131,12 +136,12 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-ba23e749ac.json"
+        "docs/evidence/sprite-deformation-32b51174b5.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Both deformation panels expose the mesh pair option. Native build, web tests and rules reopen verified.",
+      "note": "Both deformation panels expose the continuous mesh option. Native build, web tests and rules reopen verified.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
@@ -159,7 +164,7 @@
       "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-ba23e749ac.json",
+        "docs/evidence/sprite-deformation-32b51174b5.json",
         "tests/physics/deformation_mesh.cpp",
         "engine/game/DeformationMotion.h"
       ]
@@ -185,14 +190,15 @@
       "evidence": [
         "engine/render/SpriteDeformation.h",
         "CMakeLists.txt",
-        "third_party/box3d/src/contact.c"
+        "third_party/box3d/src/contact.c",
+        "third_party/box3d/src/broad_phase.c"
       ]
     },
     "headless": {
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-ba23e749ac.json",
+        "docs/evidence/sprite-deformation-32b51174b5.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -208,7 +214,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-ba23e749ac.json",
+        "docs/evidence/sprite-deformation-32b51174b5.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp"
@@ -259,6 +265,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-ba23e749ac.json"
+    "docs/evidence/sprite-deformation-32b51174b5.json"
   ]
 }

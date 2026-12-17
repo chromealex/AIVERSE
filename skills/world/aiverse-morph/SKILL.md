@@ -95,5 +95,7 @@ For moving meshes enable Dynamic Box3D body and set mass, isotropic inertia and
 gravity scale. Enable Collide with triangle meshes on both ECS recipes
 (`box3dMeshPairs`, enabled by default for exact bodies). For raw Scene meshes
 set `meshPairs` on both. Use at least one dynamic body. Test gaps, changed
-geometry, contact response and opt-out. Collision is discrete. Existing scene owners call publishDeformationMotion after their own step.
+geometry, contact response and opt-out. For fast pairs enable Continuous mesh collision (CCD)
+on both types (`box3dMeshCCD`, native `meshCCD`, off by default). Keep topology
+stable for vertex sweeps. Verify first impact and next-step solver contact. Existing scene owners call publishDeformationMotion after their own step.
 See docs/object-deformation.md and CTest physics_scene and deformation_mesh.

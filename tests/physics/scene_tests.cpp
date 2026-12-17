@@ -125,6 +125,69 @@ int main(int argc, char** argv) {
         require(s.setUserData(u, 77) && s.userData(u) == 77, "user data");
     });
 
+    test("mesh CCD sweeps both bodies and both recooks, honors masks and misses", [] {
+        for(int variant=0;variant<7;++variant){
+            Scene s;
+            BodyDesc d;
+            d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+            d.meshMass=d.meshInertia=1;d.gravityScale=0;
+            d.vertices={{0,0,0},{1,0,0},{0,1,0}};
+            d.indices={0,1,2};
+            d.position.z=-.4f;
+            if(variant!=3)d.linearVelocity.z=72;
+            auto a=s.create(d);
+            d.position.z=.4f;
+            d.linearVelocity.z*=-1;
+            if(variant==1)d.meshCCD=false;
+            if(variant==2)d.mask=0;
+            if(variant==4)d.position.x=d.position.y=.6f;
+            if(variant==5){d.motion=Motion::Static;d.linearVelocity.z=0;}
+            auto b=s.create(d);
+            require(a&&b,"CCD bodies created");
+            if(variant==6){
+                b3ShapeId shape=b3_nullShapeId;
+                b3Body_GetShapes(s.native(b),&shape,1);
+                b3Shape_EnableMeshPairs(shape,false);
+            }
+            if(variant==3){
+                for(auto& v:d.vertices)v.z=.7f;
+                require(s.replaceMesh(a,d.vertices,d.indices),"first recook");
+                for(auto& v:d.vertices)v.z=.9f;
+                require(s.replaceMesh(a,d.vertices,d.indices),"second recook");
+                for(auto& v:d.vertices)v.z=-.9f;
+                require(s.replaceMesh(b,d.vertices,d.indices),"other recook");
+            }
+            s.step();
+            if(variant==3){
+                require(std::abs(s.position(b).z-s.position(a).z-1.8f)<.002f,"vertex sweeps retain final geometry");
+            }else if(variant==0||variant==5){
+                float gap=s.position(b).z-s.position(a).z;
+                require(gap>=0&&gap<.002f,"first impact before crossing");
+                s.step();
+                require(!s.contactBegins().empty(),"native contact on next solve");
+                require(s.position(a).z<=s.position(b).z+.01f,"contact prevents tunnelling");
+                s.setLinearVelocity(a,{0,0,-12});
+                s.step();
+                require(s.position(b).z-s.position(a).z>.1f,"release after impact");
+            }else require(s.position(a).z>s.position(b).z,"no false hit");
+        }
+    });
+    test("mesh CCD follows a rotating triangle across a stationary patch", [] {
+        Scene s;
+        BodyDesc d;
+        d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+        d.meshMass=d.meshInertia=1;d.gravityScale=0;
+        d.vertices={{0,0,0},{2,-.01f,0},{2,.01f,0}};
+        d.indices={0,1,2};
+        d.angularVelocity={0,0,60};
+        auto blade=s.create(d);
+        d.motion=Motion::Static;d.angularVelocity={};
+        d.vertices={{1,.39f,0},{1.1f,.4f,0},{1,.41f,0}};
+        require(blade&&s.create(d),"rotation fixtures");
+        s.step();
+        float angle=b3GetQuatAngle(s.rotation(blade));
+        require(angle>.30f&&angle<.40f,"angular sweep clamps inside the tick");
+    });
     test("mesh pairs use actual triangles, filters and stable support after recooking", [] {
         Scene s;
         BodyDesc floor;

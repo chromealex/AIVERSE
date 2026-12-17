@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "broad_phase.h"
+#include "box3d/box3d.h"
 
 #include "aabb.h"
 #include "arena_allocator.h"
@@ -190,6 +191,17 @@ static bool b3ShouldCreatePair( b3World* world, int shapeIdA, int shapeIdB )
 	}
 
 	return true;
+}
+
+bool b3Shape_CanSweepMeshPair( b3ShapeId a, b3ShapeId b )
+{
+    if ( a.world0 != b.world0 || !b3Shape_IsValid( a ) || !b3Shape_IsValid( b ) ) return false;
+    b3World* world = b3GetWorld( a.world0 );
+    const b3Shape* sa = b3Array_Get( world->shapes, a.index1 - 1 );
+    const b3Shape* sb = b3Array_Get( world->shapes, b.index1 - 1 );
+    return sa->type == b3_meshShape && sb->type == b3_meshShape &&
+           ( sa->flags & sb->flags & b3_enableMeshPairs ) != 0 &&
+           b3ShouldCreatePair( world, a.index1 - 1, b.index1 - 1 );
 }
 
 typedef struct b3CompoundPairContext
