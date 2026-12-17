@@ -15,3 +15,5 @@ Release Valley client, Chrome headless Metal 660×470, local HTTP with isolation
 | Parallel + negotiated gzip | 5804 / 10 / 10877031 | 1186 / 1 / 8501 |
 
 JS and WASM began at 175 and 176 ms versus 2312 and 2508 ms. WASM dropped from 16089746 to 6363379 bytes with gzip. A separate run without isolation headers completed one worker reload and fetched each runtime file once. Worker traffic bypassed CDP shaping and is excluded from timings. These samples cover direct map startup, not menu interaction or other browsers. Next validate the integrated host and run the merged-tree Mac gate before main.
+
+ac6f4552f4f0da69610daf9b48a5b9fb48761694 — docs/agents/feature-policy.json registers the missing build roadmap link and dependency list flagged at 91b0fab04e. Rechecked tools/agents/check_feature.py docs/features/web-parallel-bootstrap.json --ready, one manifest and zero errors. Next integrate the host checks.
