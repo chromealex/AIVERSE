@@ -1095,6 +1095,12 @@ void uiButtonSetWorkflow(aiverse::studio::StudioSession& session, const std::fil
     using namespace aiverse;
     namespace fs = std::filesystem;
     const auto output = project/"ui/sprites/controls";
+    auto local=Json::parse(R"({"id":10,"method":"studio.op","params":{"op":"object_deformation_preview","params":{"recipe":{"points":[{"radius":1,"strength":0.5}],"interiors":[{"node":"left","x":0},{"node":"right","x":2}]}}}})");
+    local.member("params").set("expectedProject",Json::string(session.workspace().project.dir));
+    const auto probe=session.dispatch(local);
+    AIVERSE_TEST_CHECK(!probe.has("error")&&!probe["result"].getBool("changed",true));
+    const auto& zones=probe["result"]["result"]["interiors"];
+    AIVERSE_TEST_CHECK(zones.size()==2&&zones[0].getBool("visible")&&!zones[1].getBool("visible"));
     auto dent=Json::parse(R"({"id":9,"method":"studio.op","params":{"op":"sprite_deformation_preview","params":{"recipe":{"points":[{"x":0.5,"y":0,"dy":1},{"x":0.8,"y":0.8,"dx":1,"dy":0}],"byHealth":true},"hp":0.5}}})");
     dent.member("params").set("expectedProject",Json::string(session.workspace().project.dir));
     const auto mesh=session.dispatch(dent);

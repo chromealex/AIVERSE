@@ -49,3 +49,39 @@ Before main, measure dense sprite scenes and check live GPU output on target pla
 trimmed frames, then complete the merged-tree Mac quick gate and demo publication.
 
 Verification rerun on 4722c817350fb2211bb3567100c6f337cbb6298e with the same implementation. Replaced an earlier report that read the elapsed time from a previous log. Both native and MCP checks passed. Next integrate into 5.1.0.
+
+Runtime extension planned for 5.1.0. Use the existing presentation store, immutable meshes and per-frame packets. No ECS writes.
+
+Planning ab6553b6a7a565fa5686977442b6798b23afac6d. Updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next bind the view script API and test live updates.
+
+Expanded scope before implementation. Use one persistent ECS source of truth for sprites and 3D. Simulation scripts and native gameplay edit the same component. Renderers only project it. Reuse ModelVertex override for dedicated 3D assets and visibility masks for interior zones.
+
+Scope 5dad0d18a1a46a3489b23acd120a6747e6e2f1a1. Updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next implement component persistence and rendering.
+
+## ECS runtime and model interiors
+
+Implementation 2195edcf5edd075615d51c4be5bf628e48cc507c. See engine/game/ObjectDeformation.h,
+engine/view/game/ObjectDeformationCache.h, engine/render/PointDeformation.h and docs/object-deformation.md.
+The first Metal test used the wrong compute entry point. Changed it to cs_main and verified real
+offscreen Renderer3D output from sceneFromSim with two ECS pushes. Red changed at 38,766 pixels and reset
+restored the original RGBA bytes. For 1,026 pushes max CPU/Metal vector error was 0.00000379 (<0.0001).
+TypeScript duplicate default warnings were corrected before typecheck, bundle and 530 web tests passed.
+Native studio_session, MCP and reference catalog checks passed. Next rerun focused checks on the final tree.
+
+## 5.1.0 runtime verification
+
+Tested ff62414b1c100e8f61bfe1c4a891c54dd136e219. See docs/evidence/sprite-deformation-ff62414b1c.json.
+The runtime source is game::ObjectDeformation. Simulation Lua and native systems use the same ECS
+write, and GameScene carries an immutable shape. The integration does not introduce a second view store.
+Map hydration, Lua grid patch, invalid input, independent entities, checksum, save/load, sphere and flat
+scene compilation, instance vertex streams, interior masks and GPU resource retirement were covered by
+focused build and tests. The Metal fixture draws the same plate through Renderer3D from ECS snapshots
+before damage, under two impacts and after reset. The readback matched the original on reset.
+Native Studio session, sprite GPU fault tests, 3D and sprite MCP tests passed. The Mac app includes
+the 3D panel. Isolated WebKit with a fixture bridge submitted a point at X −0.4 with strength 0.6
+and a named interior anchor. The native operation independently tested threshold evaluation.
+
+Use Rules → Types → 3D deformation. See docs/object-deformation.md and tests/render/object_deformation.cpp.
+Current support covers dedicated rigid meshes with a shared local frame and authored interiors.
+Next before main, check large-scene timings, other platforms, shipped model imports in Play, the merged-tree
+Mac gate and public demo. The current images use generated geometry in an offscreen Metal test.

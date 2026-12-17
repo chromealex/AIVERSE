@@ -3,7 +3,7 @@ import {invoke} from '../bridge';
 import {createPanelInput,StudioButton,StudioSelect} from '../ui';
 import './SpriteDeformation.css';
 
-type Control={x:number;y:number;radius:number;dx:number;dy:number};
+type Control={x:number;y:number;radius:number;dx:number;dy:number;strength:number};
 const defaultGrid={columns:12,rows:8};
 type Recipe=typeof defaultGrid & {points:Control[];byHealth:boolean};
 function readRecipe(value?:Partial<Control & Recipe>):Recipe{
@@ -12,8 +12,8 @@ function readRecipe(value?:Partial<Control & Recipe>):Recipe{
 }
 type Grid=typeof defaultGrid & {points:[number,number,number,number][];indices:number[]};
 type Sprite={sheet?:string;frame?:number[];mode?:string;deformation?:Partial<Control & Recipe>};
-const defaults:Control={x:.5,y:0,radius:.45,dx:0,dy:1};
-const controls=[['x','Impact X',0],['y','Impact Y',0],['radius','Radius',.15],['dx','Horizontal push',-1],['dy','Vertical push',-1]] as const;
+const defaults:Control={x:.5,y:0,radius:.45,dx:0,dy:1,strength:1};
+const controls=[['x','Impact X',0],['y','Impact Y',0],['radius','Radius',.15],['strength','Strength',0],['dx','Horizontal push',-1],['dy','Vertical push',-1]] as const;
 
 // Studio receives both UV and final positions from the native mesh owner.
 // Each source triangle maps affinely to its displaced destination.

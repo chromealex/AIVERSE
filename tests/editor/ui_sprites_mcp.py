@@ -97,6 +97,25 @@ def verify_button(binary, engine, game):
     print("PASS mixed button modes, 9 part PNGs, patch export and checkbox exclusion")
 
 
+def verify_object_deformation(binary, engine, game):
+    op = "object_deformation_preview"
+    recipe = dict(byHealth=True, points=[dict(x=-1, radius=.8, dx=0, dy=0, dz=-1, strength=.3)],
+                  interiors=[dict(node="left", x=-1, threshold=.2), dict(node="right", x=1, threshold=.2)])
+    calls = [(op, dict(recipe=recipe, hp=hp)) for hp in [1, .5, 0]]
+    calls.extend((op, dict(recipe=bad)) for bad in [
+        dict(points=[dict(radius=0)]), dict(points=[dict(strength=-1)]),
+        dict(interiors=[dict(node="")]), dict(interiors=[dict(node="left", threshold=-1)])])
+    replies = call(binary, engine, game, calls + [("rules_set", dict(path="types.unit.view.deformation", value=recipe))])
+    assert all(r.get("isError") for r in replies[3:-1])
+    assert not replies[-1].get("isError"), replies[-1]
+    for i, reply in enumerate(replies[:3]):
+        result = json.loads(reply["content"][0]["text"])
+        assert [row["visible"] for row in result["interiors"]] == [i == 2, False]
+    stored, = call(binary, engine, game, [("rules_get", dict(path="types.unit.view.deformation"))])
+    assert json.loads(stored["content"][0]["text"])["value"] == recipe
+    print("PASS 3D local interior thresholds, invalid controls and persisted recipe")
+
+
 def verify_deformation(binary, engine, game):
     op = "sprite_deformation_preview"
     recipe = dict(x=.5, y=0, radius=.45, dx=0, dy=1, byHealth=True)
@@ -163,6 +182,7 @@ def verify(binary, engine):
         game = Path(temp)
         (game/"game.json").write_text('{"name":"Sprites","rules":"rules.json"}')
         (game/"rules.json").write_text('{"types":{"unit":{}}}')
+        verify_object_deformation(binary, engine, game)
         verify_deformation(binary, engine, game)
         recipe = dict(style="pixel", accent="#288BBB", scale=2)
         create = "ui_sprites_create"

@@ -81,7 +81,7 @@ public:
     // `grid`: ground for projected decals (blob shadows, ground-mode sprites); `r`: sun + shadow tier
     void beginFrame(const render::Camera& cam, double time, const render::Renderer3D& r, const MapGrid* grid, float levelHeight);
     // fx: view.entity_fx (sprite width / height scale, opacity); null = none
-    void addObject(const SceneObject& o, float groundY, const EntityFxValues* fx = nullptr);
+    void addObject(const SceneObject& o, float groundY, const EntityFxValues* fx = nullptr, const std::shared_ptr<const render::SpriteDeformation>* overrideMesh = nullptr);
     void endFrame(const MapGrid& grid);          // death animations of objects that disappeared
     // queues tiles + sprites into the renderer's main pass (`grid` must outlive the frame)
     void submit(render::Renderer3D& r, const MapGrid& grid, float levelHeight);
@@ -133,6 +133,7 @@ private:
         uint32_t team = 0, tint = 0;
         bool corpse = false;
         float fade = 1, hp = 1;
+        std::shared_ptr<const render::SpriteDeformation> deformation;
     };
     struct Corpse { uint16_t type; uint8_t owner; render::float3 pos, facing; double start; };
     struct Seen { uint16_t type; uint8_t owner; render::float3 pos, facing; bool visible; uint32_t frame; };

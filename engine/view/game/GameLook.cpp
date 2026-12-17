@@ -1402,7 +1402,16 @@ Model* GameView::loadModelCached(gfx::Device& dev, const UnitType& t, const std:
     GeometryPolicy policy;
     try { policy = parseGeometryPolicy(t.view["geometry"]); }
     catch (const std::exception& e) { warn(t, e.what()); }
-    const std::string key = path + ((policy.clusters || policy.shadowClusters || policy.occluder) ? "#geometry" : "");
+    const bool deformable=t.view["deformation"].isObject();
+    auto prepareDeformation=[&](Model& model){
+        if(!deformable)return;
+        model.batching.allowGeometryPool=false;
+        model.batching.mergeRigid=false;
+        model.batching.autoLod=false;
+        model.batching.geometryPoolPolicy=Model::Batching::GeometryPoolPolicy::Dedicated;
+        for(auto& node:model.nodes)node.runtimeMutable=true;
+    };
+    const std::string key = path + (deformable?"#deform":"") + ((policy.clusters || policy.shadowClusters || policy.occluder) ? "#geometry" : "");
     if(activeStagedModels_) {
         // Return a speculative Model for repeated choices/attachments in
         // this transaction without creating a resident cache entry.
@@ -1422,9 +1431,10 @@ Model* GameView::loadModelCached(gfx::Device& dev, const UnitType& t, const std:
                 m=loadModel(path,modelReader(read_),&warnings,resources_.textures());
                 if(!m)throw std::runtime_error("appearance Model import failed: "+path);
                 for(const auto& message:warnings)warn(t,message);
-                if(policy.clusters||policy.shadowClusters||policy.occluder)
+                prepareDeformation(*m);
+                if(!deformable&&(policy.clusters||policy.shadowClusters||policy.occluder))
                     prepareGeometry(*m);
-                if(!uploadModel(dev,*m,false,false,resources_.retainPickingGeometry()))
+                if(!uploadModel(dev,*m,false,false,deformable||resources_.retainPickingGeometry()))
                     throw std::runtime_error("appearance Model GPU upload failed: "+path);
                 auto [staged,inserted]=activeStagedModels_->try_emplace(
                     key,std::move(m));
@@ -1444,8 +1454,9 @@ Model* GameView::loadModelCached(gfx::Device& dev, const UnitType& t, const std:
             m = loadModel(path, modelReader(read_), &w, resources_.textures());
             for (auto& s : w) warn(t, s);
             if (!m)throw std::runtime_error("Model load failed: "+path);
-            if (policy.clusters || policy.shadowClusters || policy.occluder) prepareGeometry(*m);
-            if (!uploadModel(dev,*m,false,true,resources_.retainPickingGeometry()))
+            prepareDeformation(*m);
+            if (!deformable&&(policy.clusters || policy.shadowClusters || policy.occluder)) prepareGeometry(*m);
+            if (!uploadModel(dev,*m,false,true,deformable||resources_.retainPickingGeometry()))
                 throw std::runtime_error("Model GPU upload failed: "+path);
         } catch (const std::exception& e) {
             warn(t, e.what());

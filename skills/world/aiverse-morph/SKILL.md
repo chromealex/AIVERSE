@@ -72,3 +72,14 @@ Source fixture covers shared frame/scale, body isolation, unbound nodes, exact r
 ## Stage 124: planetary MORPH model stream binding
 
 `MorphPlanetModelFrame.h` validates canonical rigid WorldTransform, one body/frame owner, matching GravityBinding units and completed Node tick. Existing MorphModelStream/PhysicalSceneHost expose strict planetary update/attach to the actual ModelDraw vertex override with body-local Fixed rebasing and optional render translation; no legacy validation bypass, stale publication invalidated on failure/rollback. Current Renderer3D override admission is dynamic dedicated Metal only; strict binding rejects unsupported skin, nonidentity mesh bind transforms and scaled/sheared frames. Actual asset/host registration and rigid collider deformation remain open. Source fixture added; compilation/tests NOT RUN. See `docs/handoffs/world-processes-stage124-planet-morph-model-2026-11-24.md`.
+
+## Local sprite and model damage (5.1.0)
+
+For direct visual dents, use the persistent game.deformation ECS component. Use
+`game::setObjectDeformation` in native systems or `game.set_deformation` in simulation Lua.
+For a rigid model opt into `types.<id>.view.deformation` via `rules_set`, specify local
+`points` with radius, direction and strength, and use `interiors` with node, x, y, z and
+threshold. Preview with `object_deformation_preview` or Studio Rules → Types → 3D deformation.
+Check the model in Play. For sprites use `types.<id>.sprite.deformation` and
+`sprite_deformation_preview`. See `docs/object-deformation.md` for coordinate conventions,
+native writes and reset. Physics and MORPH spring constraints remain independent.

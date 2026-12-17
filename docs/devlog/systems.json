@@ -5358,10 +5358,10 @@
           "id": "sprite-deformation",
           "status": "in-progress",
           "target": "5.1.0",
-          "title": "Деформация 2D-спрайтов",
-          "titleEn": "2D sprite deformation",
-          "text": "Произвольное число точек деформации на сетке спрайта с настраиваемой детализацией, предпросмотром в Studio и реакцией на потерю здоровья.",
-          "textEn": "Free placement of multiple deformation points on adjustable sprite grids with Studio preview and health-driven damage."
+          "title": "Деформация спрайтов и 3D-моделей в ECS",
+          "titleEn": "ECS sprite and 3D model deformation",
+          "text": "Произвольное число точек деформации на сетке спрайта с настраиваемой детализацией, предпросмотром в Studio, изменением формы объектов во время игры и локальным раскрытием деталей 3D-моделей.",
+          "textEn": "Free placement of multiple deformation points on adjustable sprite grids with Studio preview, runtime ECS edits and local reveal of interior 3D parts."
         },
         {
           "id": "ui-sprites",

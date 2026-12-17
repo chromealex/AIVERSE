@@ -5,6 +5,7 @@
 // Match maps: bodies, orbits, corner heights and cell flags come from the simulation's Surface
 // (setSimWorld); objects carry their body and body-local position (sceneFromSphere), units in transit their
 // world position. Editor maps without a simulation read the map JSON (setWorld).
+#include "engine/game/ObjectDeformation.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -718,6 +719,7 @@ void sceneFromSphere(Simulation& sim, GameCore& m, const Surface& S, GameScene& 
     w.each<Unit, Owner, Transform>([&](Entity e, Unit& u, Owner& o, Transform& t) {
         SceneObject so;
         so.entity = e; so.type = u.type; so.owner = o.player;
+        if(const auto* controls=w.tryGetConst<ObjectDeformation>(e))so.deformation=controls->shape;
         const UnitType& ut = R.types[u.type];
         if (auto* tx = w.tryGet<Transit>(e)) { // between bodies: world position (interpolated like worldPosition)
             const float span = float(std::max<uint32_t>(1, tx->arrive - tx->depart));
