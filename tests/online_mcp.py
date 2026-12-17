@@ -116,6 +116,19 @@ with tempfile.TemporaryDirectory() as tmp:
     assert payload(changes[2])["queues"][1]["managed"]
     assert online_server.parse_config(payload(changes[4])["config"])["queues"]["coop"]["managed"]
     print("PASS Studio managed queue routing and external server conflict")
+    node = dict(id="east",address="play.example.com:27017",control="control.example.com:27018",drain=False)
+    args = run(project, [call("online_server_config_set", queues=[dict(queue,servers=[])], leaderboards=boards),
+                         call("online_rooms_get")])
+    revision = payload(args[1])["revision"]
+    def fleet(nodes):
+        return call("online_rooms_set", queueId="duel", fleet=nodes, expectedRevision=revision)
+    replies = run(project, [fleet([node,node]),fleet([dict(node,control="bad")]),fleet([node]),
+                            fleet([]),call("online_server_config_get"),call("online_fleet_status")])
+    assert replies[0].get("isError") and replies[1].get("isError") and replies[3].get("isError")
+    assert payload(replies[2])["queues"][0]["fleet"] == [node]
+    assert online_server.parse_config(payload(replies[4])["config"])["queues"]["duel"]["fleet"] == [node]
+    assert not payload(replies[5])["fresh"]
+    print("PASS Studio fleet registration, duplicate rejection, revision guard and missing telemetry")
     fresh = Path(tmp) / "new-game"
     fresh.mkdir()
     (fresh / "game.json").write_text('{"name":"Lobby","id":"lobby","rules":"rules.json"}')

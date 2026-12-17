@@ -31,6 +31,8 @@ It binds 127.0.0.1. Internet deployment needs TLS in front (reverse proxy), rate
 backups and monitoring; see docs/online-backend.md. Request bodies, tokens and tickets are never logged.
 """
 import argparse
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
 import base64
 import hashlib
 import hmac
@@ -110,6 +112,125 @@ class ConfigError(ValueError):
     pass
 
 
+# GPU-TWIN: exempt — signed control I/O, host scheduling and operator telemetry.
+def fleet_nodes(nodes):
+    if not isinstance(nodes, list) or len(nodes) > 16:
+        raise ConfigError('expected up to 16 fleet nodes per queue')
+    result = []
+    for node in nodes:
+        if (not isinstance(node, dict) or set(node) - {'id', 'address', 'control', 'drain'}
+                or not isinstance(node.get('id'), str) or not ID.fullmatch(node['id'])
+                or not isinstance(node.get('drain', False), bool)):
+            raise ConfigError('invalid fleet node')
+        for field in ('address', 'control'):
+            value = node.get(field)
+            if (not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]{0,252}:[1-9][0-9]{0,4}', value)
+                    or int(value.rsplit(':', 1)[1]) > 65535):
+                raise ConfigError('invalid fleet endpoint')
+        if any(node[k] == old[k] for old in result for k in ('id', 'address', 'control')):
+            raise ConfigError('duplicate fleet node or endpoint')
+        result.append(dict(node, drain=node.get('drain', False)))
+    return result
+
+
+class BattleFleet:
+    """Only the main service thread mutates placement state. Probe threads never touch SQLite."""
+    def __init__(self, cfg, key, path=None):
+        self.cfg, self.key, self.path = cfg, key, path
+        self.queues = {k: q['fleet'] for k, q in cfg['queues'].items() if 'fleet' in q}
+        self.workers = ThreadPoolExecutor(max_workers=8)
+        self.pending, self.samples, self.next_probe = {}, {}, {}
+        self.refresh_at = 0
+        self.valid = True
+
+    def close(self):
+        self.workers.shutdown(wait=True)
+
+    def probe(self, control):
+        start = time.monotonic()
+        r = control_call(self.key, control, {'op': 'status'}, timeout=1.0, correlate=True)
+        if not r.get('ok') or any(type(r.get(k)) is not int or not 0 <= r[k] <= 2147483647
+                                  for k in ('capacity', 'running', 'clients')) or not r['capacity']:
+            raise ValueError('bad capacity reply')
+        return dict(at=start, latencyMs=round((time.monotonic()-start)*1000),
+                    running=r['running'], capacity=r['capacity'], clients=r['clients'])
+
+    def reload(self):
+        # Only node edits for queues opted in at startup are live.
+        if self.path is None:
+            return
+        try:
+            fresh = parse_config(json.loads(self.path.read_text(encoding='utf-8')))
+            if fresh['game'] != self.cfg['game']:
+                raise ConfigError('game changed')
+            self.queues = {k: fresh['queues'][k]['fleet'] for k in self.queues}
+            self.valid = True
+        except (ValueError, KeyError, TypeError, OSError, AttributeError, OverflowError):
+            self.valid = False
+
+    def view(self, node, now):
+        sample = self.samples.get(node['control'])
+        row = dict(id=node['id'], state='offline', capacity=0, running=0, clients=0, latencyMs=0)
+        if not self.valid:
+            row.update(state='config-error')
+        elif sample and now-sample['at'] < 5:
+            row.update({k: sample[k] for k in ('capacity', 'running', 'clients', 'latencyMs')})
+            row['state'] = ('draining' if node['drain'] else
+                            'full' if row['running'] >= row['capacity'] else 'ready')
+        return row
+
+    def poll(self):
+        now = time.monotonic()
+        refresh = now >= self.refresh_at
+        if refresh:
+            self.reload()
+            self.refresh_at = now+1
+        controls = {n['control'] for nodes in self.queues.values() for n in nodes}
+        for control, job in list(self.pending.items()):
+            if job.done():
+                del self.pending[control]
+                try:
+                    self.samples[control] = job.result()
+                except (OSError, ValueError, TypeError, AttributeError):
+                    self.samples.pop(control, None)
+        if not refresh:
+            return
+        for control in set(self.next_probe)-controls:
+            self.next_probe.pop(control, None)
+            self.samples.pop(control, None)
+        for control in sorted(controls):
+            if (self.valid and control not in self.pending and len(self.pending) < 32
+                    and now >= self.next_probe.get(control, 0)):
+                self.pending[control] = self.workers.submit(self.probe, control)
+                self.next_probe[control] = now+1
+        if self.path:
+            rows = [dict(queue=q, **self.view(n, now)) for q, nodes in self.queues.items() for n in nodes]
+            path = self.path.with_name('fleet-status.json')
+            if path == self.path:
+                return
+            try:
+                with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as out:
+                    json.dump(dict(schema=1, at=now_ms(), nodes=rows), out)
+                Path(out.name).replace(path)
+            except OSError:
+                pass  # read-only deployments can still serve matches
+
+    def candidates(self, queue):
+        eligible = []
+        for n in self.queues[queue]:
+            row = self.view(n, time.monotonic())
+            if row['state'] == 'ready':
+                eligible.append((row['running']/row['capacity'], row['running'], n['id'], n))
+        return [entry[-1] for entry in sorted(eligible)]
+
+    def allocated(self, control):
+        # A probe sent before allocation may still report the old count.
+        sample = self.samples.get(control)
+        if sample:
+            sample['running'] += 1
+        self.pending.pop(control, None)
+
+
 def parse_config(data):
     """Validates online.json (docs/online-backend.md#server-configuration). Returns a normalized dict."""
     if not isinstance(data, dict) or data.get('schema', 1) != 1:
@@ -165,7 +286,7 @@ def parse_config(data):
         cfg['leaderboards'][board] = {'clientScores': bool(spec.get('clientScores', False))}
     for q in data.get('queues') or []:
         keys = {'id', 'mode', 'teams', 'teamSize', 'ratingRange', 'ratingWidenPerSec', 'botFillSec', 'ticketSeconds',
-                'queueTimeoutSec', 'board', 'servers', 'allocate', 'managed'}
+                'queueTimeoutSec', 'board', 'servers', 'allocate', 'managed', 'fleet'}
         if not isinstance(q, dict) or set(q) - keys or not ID.match(str(q.get('id', ''))):
             raise ConfigError('queues: unknown keys or bad id in %r' % (q.get('id') if isinstance(q, dict) else q))
         queue = {
@@ -193,6 +314,10 @@ def parse_config(data):
             raise ConfigError('queue %s: board %s is not in leaderboards' % (queue['id'], queue['board']))
         if not isinstance(queue['allocate'], dict):
             raise ConfigError('queue %s: allocate must be an object (BattleControl allocate fields)' % queue['id'])
+        if 'fleet' in q:
+            if queue['mode'] != 'lockstep' or queue['managed'] or q.get('servers'):
+                raise ConfigError('fleet requires a dedicated lockstep queue')
+            queue['fleet'] = fleet_nodes(q['fleet'])
         for s in q.get('servers') or []:
             if not isinstance(s, dict) or set(s) - {'address', 'control'} or ':' not in str(s.get('address', '')):
                 raise ConfigError('queue %s: servers: [{"address": "host:port", "control": "host:port"}]' % queue['id'])
@@ -200,6 +325,8 @@ def parse_config(data):
         if queue['id'] in cfg['queues']:
             raise ConfigError('queue %s defined twice' % queue['id'])
         cfg['queues'][queue['id']] = queue
+    if sum(len(q.get('fleet', [])) for q in cfg['queues'].values()) > 32:
+        raise ConfigError('maximum 32 fleet registrations across queues')
     return cfg
 
 
@@ -257,7 +384,7 @@ def elo_teams(ratings, teams, winner, k=32.0):
 # Battle servers: signed control lines (engine/net/server/BattleControl.h) and tickets (aiverse_battle ticket)
 
 
-def control_call(key, address, request, timeout=5.0):
+def control_call(key, address, request, timeout=5.0, correlate=False):
     """One signed control request: "<hex keyed BLAKE2b-256> <json>\\n" -> verified JSON reply."""
     request = dict(request, ts=str(now_ms()), nonce=secrets.token_hex(12))
     body = json.dumps(request, separators=(',', ':'))
@@ -266,7 +393,12 @@ def control_call(key, address, request, timeout=5.0):
     with socket.create_connection((host.strip('[]'), int(port)), timeout=timeout) as s:
         s.sendall((mac + ' ' + body + '\n').encode())
         data = b''
+        deadline = time.monotonic()+timeout
         while b'\n' not in data:
+            remaining = deadline-time.monotonic()
+            if remaining <= 0 or len(data) > MAX_BODY:
+                raise OSError('battle response limit')
+            s.settimeout(remaining)
             chunk = s.recv(65536)
             if not chunk:
                 break
@@ -278,7 +410,11 @@ def control_call(key, address, request, timeout=5.0):
     want = hashlib.blake2b(answer.encode(), key=key, digest_size=32).hexdigest()
     if not hmac.compare_digest(want, line[:64]):
         raise OSError('battle server control: bad signature')
-    return json.loads(answer)
+    reply = json.loads(answer)
+    if not isinstance(reply, dict) or (correlate and reply.get('ok') and
+            (reply.get('nonce') != request['nonce'] or reply.get('op') != request['op'])):
+        raise OSError('mismatched battle control response')
+    return reply
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -399,8 +535,13 @@ class BattlePool:
 
 class Online:
     def __init__(self, db, cfg, meta=None, battle_tool=None, server_key_file=None, control_key=None, clock=None,
-                 voice_tool=None, voice_key_file=None, pool=None):
+                 voice_tool=None, voice_key_file=None, pool=None, fleet_path=None):
         self.pool = pool
+        self.fleet = None
+        if any('fleet' in q for q in cfg['queues'].values()):
+            if not (control_key and battle_tool and server_key_file):
+                raise ConfigError('fleet queues require signed battle control and ticket issuance')
+            self.fleet = BattleFleet(cfg, control_key, fleet_path)
         if any(q['managed'] for q in cfg['queues'].values()):
             if not (pool and control_key == pool.key and battle_tool and server_key_file):
                 raise ConfigError('managed queues require a worker pool, battle tool and matching keys')
@@ -1187,6 +1328,8 @@ class Online:
                     self.db.execute("UPDATE match_requests SET state='waiting',queued=?,polled=? WHERE rowid=?", (t, t, rowid))
 
     def matchmake(self):
+        if self.fleet:
+            self.fleet.poll()
         if self.pool:
             self.pool.maintain(self)
             self.restore_matches()
@@ -1274,20 +1417,33 @@ class Online:
             for _ in range(queue['teamSize'] - sum(1 for p in players if p['team'] == team)):
                 bots.append({'slot': slot + 1 + len(bots), 'team': team, 'bot': True})
         server, control = '', ''
-        if queue['managed'] or queue['servers']:
+        remote = 'fleet' in queue
+        if remote or queue['managed'] or queue['servers']:
             allocation = dict(queue['allocate'])
             allocation.update(matchId=match_id, compatKey=compat, seed=str(random.SystemRandom().randrange(1, 1 << 53)),
                               players=[{'playerId': p['account'], 'slot': p['slot'], 'team': p['team'], 'name': p['display']} for p in players] + bots)
             targets = self.pool.candidates(self) if queue['managed'] else queue['servers']
+            if remote:
+                targets = self.fleet.candidates(queue['id'])
             for s in targets:
                 if not s['control'] or not self.control_key:
                     server = s['address']   # pre-allocated / self-seating server: tickets only
                     break
                 try:
-                    reply = control_call(self.control_key, s['control'], {'op': 'allocate', 'match': allocation})
+                    options = dict(timeout=1.5, correlate=True) if remote else {}
+                    reply = control_call(self.control_key, s['control'], {'op': 'allocate', 'match': allocation}, **options)
                 except (OSError, ValueError):
+                    if remote:
+                        self.fleet.samples.pop(s['control'], None)
+                        return False  # ambiguous acknowledgement, do not send this ID to another host
                     continue
                 if reply.get('ok'):
+                    if remote:
+                        if str(reply.get('matchId')) != match_id:
+                            return False
+                        self.fleet.allocated(s['control'])
+                        server, control = s['address'], s['control']
+                        break
                     server, control = reply.get('server') or s['address'], s['control']
                     break
             if not server:
@@ -1364,12 +1520,15 @@ class Online:
         controls = {r[0] for r in self.db.execute("SELECT DISTINCT control FROM matches WHERE state='running' AND control!=''")}
         for control in controls:
             try:
-                reply = control_call(self.control_key, control, {'op': 'reports'})
+                if self.fleet:
+                    reply = control_call(self.control_key, control, {'op': 'reports'}, timeout=1.0, correlate=True)
+                else:
+                    reply = control_call(self.control_key, control, {'op': 'reports'})
             except (OSError, ValueError):
                 continue
             for report in reply.get('reports', []) or []:
                 mid = str(report.get('matchId', ''))
-                if not self.db.execute("SELECT 1 FROM matches WHERE id=? AND state='running'", (mid,)).fetchone():
+                if not self.db.execute("SELECT 1 FROM matches WHERE id=? AND state='running' AND control=?", (mid, control)).fetchone():
                     continue
                 trusted = (report.get('consensus') or report.get('verified')) and not report.get('desync') and not report.get('aborted')
                 winner = int(report.get('result', 0))
@@ -1602,7 +1761,7 @@ def main():
                               args.worker_capacity, args.worker_idle)
         online = Online(db, cfg, meta, args.battle_tool and args.battle_tool.resolve(), args.server_key_file,
                         read_key(args.control_key_file) if args.control_key_file else None,
-                        voice_tool=args.voice_tool and args.voice_tool.resolve(), voice_key_file=args.voice_key_file, pool=pool)
+                        voice_tool=args.voice_tool and args.voice_tool.resolve(), voice_key_file=args.voice_key_file, pool=pool, fleet_path=args.config)
         server = OnlineHTTPServer(('127.0.0.1', args.port), handler(online, args.public_origin))
         server.online = online
         print('Online backend: http://127.0.0.1:%d' % server.server_port, flush=True)
@@ -1615,6 +1774,8 @@ def main():
             server.serve_forever(poll_interval=0.25)
         finally:
             server.server_close()
+            if online.fleet:
+                online.fleet.close()
             if pool:
                 pool.close(online)
 
