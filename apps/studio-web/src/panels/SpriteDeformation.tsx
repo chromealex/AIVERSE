@@ -5,10 +5,10 @@ import './SpriteDeformation.css';
 
 type Control={x:number;y:number;radius:number;dx:number;dy:number;strength:number};
 const defaultGrid={columns:12,rows:8};
-type Recipe=typeof defaultGrid & {points:Control[];byHealth:boolean};
+type Recipe=typeof defaultGrid & {points:Control[];byHealth:boolean;collision:boolean};
 function readRecipe(value?:Partial<Control & Recipe>):Recipe{
-  const {byHealth=false,columns=defaultGrid.columns,rows=defaultGrid.rows,points,...single}=value??{};
-  return {byHealth,columns,rows,points:(Array.isArray(points)&&points.length?points:[single]).map(p=>({...defaults,...p}))};
+  const {byHealth=false,collision=true,columns=defaultGrid.columns,rows=defaultGrid.rows,points,...single}=value??{};
+  return {byHealth,collision,columns,rows,points:(Array.isArray(points)&&points.length?points:[single]).map(p=>({...defaults,...p}))};
 }
 type Grid=typeof defaultGrid & {points:[number,number,number,number][];indices:number[]};
 type Sprite={sheet?:string;frame?:number[];mode?:string;deformation?:Partial<Control & Recipe>};
@@ -207,6 +207,8 @@ export default function SpriteDeformation({project,type,busy,save}:{
         <output>{Math.round(point[key]*100)}%</output>
       </label>)}
       <label><input type="checkbox" checked={wire} onChange={e=>setWire(e.target.checked)}/>Show mesh</label>
+      <label><input type="checkbox" checked={recipe.collision} onChange={e=>setRecipe({...recipe,collision:e.target.checked})}/>Deform collision body</label>
+      <small>Changes unit separation and projectile contacts. The body follows local dents up to twice its original radius.</small>
       <label><input type="checkbox" checked={recipe.byHealth} onChange={e=>setRecipe({...recipe,byHealth:e.target.checked})}/>Scale with lost health</label>
       {recipe.byHealth&&<label>Preview HP<input type="range" min="0" max="1" step=".01" value={hp} onChange={e=>setHp(Number(e.target.value))}/><output>{Math.round(hp*100)}%</output></label>}
       <div className="sprite-dent__actions">

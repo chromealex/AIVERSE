@@ -1,4 +1,6 @@
 #include "engine/game/GameCore.h"
+#include "engine/game/DeformationCollision.h"
+#include "engine/game/ColliderShape.h"
 #include "engine/view/game/GameView.h"
 #include "engine/view/game/ObjectDeformationCache.h"
 #include "tests/cloth/FakeDevice.h"
@@ -66,6 +68,72 @@ end)
     std::puts("PASS map, simulation Lua, native ECS, scene projection, sprite strength, checksum and restore");
 }
 
+void collision(bool sprite,bool enabled,bool runtimeOnly=false){
+    auto rules=Json::parse(R"({"types":{"plate":{"move":{"speed":2,"radius":0.5},"health":{"max":10}}}})");
+    auto& type=rules.member("types").member("plate");
+    auto config=Json::parse(R"({"points":[]})");
+    config.set("collision",Json::fromBool(enabled));
+    if(sprite){
+        type.set("sprite",Json::parse(R"({"sheet":"plate.png"})"));
+        if(runtimeOnly)rules.set("objectDeformation",Json::fromBool(true));
+        else type.member("sprite").set("deformation",config);
+    }else{
+        type.set("view",Json::object());
+        type.member("view").set("deformation",config);
+    }
+    const auto map=Json::parse(R"({"size":[8,8],"players":[{"name":"A","team":1},{"name":"B","team":2}],
+        "terrain":{"rows":["........","........","........","........","........","........","........","........"]},
+        "entities":[{"type":"plate","owner":1,"pos":[3,3]},{"type":"plate","owner":2,"pos":[3.85,3]}]})");
+    Simulation sim(SimConfig{},std::make_unique<GameCore>());
+    sim.setup(rules,map);
+    auto& w=sim.world();
+    Entity a{},b{};
+    w.each<Unit,Owner>([&](Entity e,Unit&,Owner& owner){(owner.player==1?a:b)=e;});
+    const auto& types=static_cast<GameCore&>(sim.module()).rules();
+    const auto one=Real::fromInt(1),base=one/2;
+    const Vec3 right{one,Real{},Real{}},left=right*Real::fromInt(-1);
+    auto contact=[&]{return deformationContact(w,types,a);};
+    w.get<Unit>(a).facing=right;
+    check(contact().radius(right,base)==base,"intact collision");
+    DeformationShape shape;
+    DeformationPoint p;
+    p.x=sprite?one:base;p.y=sprite?base:Real{};p.radius=base;
+    p.dx=-one;p.dy=Real{};p.strength=sprite?one:one/4;
+    shape.points.push_back(p);
+    check(setObjectDeformation(w,a,shape,sprite),"publish collision points");
+    check(contact().radius(left,base)==base,"opposite side unchanged");
+    check(contact().radius(right,base)==(enabled?(sprite?base-Real::fromRatio(44,100)*base:base-one/4):base),"dent radius");
+    if(enabled){
+        check(!sweptDeformation(contact(),right,left,Real::fromRatio(6,10),base,Real{},Real{}),"shot stops in dent");
+        auto hit=sweptDeformation(contact(),right,left,one*2,base,Real{},Real{});
+        check(hit&&*hit>Real::fromRatio(69,100),"shot reaches recessed surface");
+    }
+    const auto start=w.get<Transform>(a).pos;
+    ColliderShape circle;circle.radius=base;
+    w.add<ColliderShape>(a,circle);
+    SpatialHash hash;hash.reset(8,8,4);hash.insert(a,start);
+    const auto probe=start+right*Real::fromRatio(4,10);
+    check((nearestColliderGap(w,hash,probe,one,base)>Real{})==enabled,"ECS collider gap");
+    const float from[]={4.f,0.f,3.f},toward[]={-1.f,0.f,0.f};
+    const auto travel=sweepColliders(w,hash,from,toward,1.f,.04f,base);
+    check((travel>.55f)==enabled,"camera sweep follows dent");
+    w.remove<ColliderShape>(a);
+    sim.step();
+    check((w.get<Transform>(a).pos.x==start.x)==enabled,"runtime separation responds to local dent");
+    clearObjectDeformation(w,a);
+    check(contact().radius(right,base)==base,"restore collider");
+    if(enabled){
+        sim.step();
+        check(w.get<Transform>(a).pos.x<start.x,"restored contact pushes bodies apart");
+        w.get<Unit>(a).facing=right;
+        shape.byHealth=true;shape.points[0].dx=one;
+        check(setObjectDeformation(w,a,shape,sprite),"publish swelling");
+        check(contact().radius(right,base)==base,"full health radius");
+        w.get<Unit>(a).hp=Real::fromInt(5);
+        check(contact().radius(right,base)>base,"health-driven outward displacement");
+    }
+    std::printf("PASS %s collision enabled=%d, directional contact and reset\n",sprite?"sprite":"model",enabled);
+}
 void modelStream(){
     struct Device final:FakeDevice {bool waitForResourceIdle()override{return true;}} dev;
     dev.info_.backend=gfx::Backend::Metal;
@@ -230,6 +298,6 @@ int aiverseMain(int argc,char** argv){
 #ifdef __APPLE__
         if(argc>1&&std::string(argv[1])=="--metal"){gpu();return 0;}
 #endif
-        simulation();modelStream();return 0;
+        simulation();collision(true,true,true);collision(true,true);collision(false,true);collision(true,false);collision(false,false);modelStream();return 0;
     }catch(const std::exception& e){std::fprintf(stderr,"FAIL %s\n",e.what());return 1;}
 }

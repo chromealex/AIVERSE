@@ -1,3 +1,4 @@
+#include "DeformationCollision.h"
 #include "ProjectileEvents.h"
 // Ordered projectile programs on flat maps and planetary surfaces. All structural ECS edits occur outside world.each.
 #include "Internal.h"
@@ -343,9 +344,14 @@ void GameCore::sysProjectilePrograms(Simulation& sim, const std::vector<Entity>&
             struct Hit { Real distance; Entity target; };
             std::vector<Hit> hits;
             Vec3 centre=position+heading*(length/2);
-            gs.hash.query(centre,length/2+s.radius+maxRadius,[&](Entity t) {
+            gs.hash.query(centre,length/2+s.radius+contactSpan(w,maxRadius),[&](Entity t) {
                 if (!eligible(t)) return;
-                auto d=diskHit(position,heading,length,spatial?centreOf(t):w.get<Transform>(t).pos,s.radius+fxMax(spatial?Real::fromRatio(6,10):Real{},rules_->types[w.get<Unit>(t).type].radius),spatial);
+                const Vec3 origin=spatial?centreOf(t):w.get<Transform>(t).pos;
+                const auto contact=deformationContact(w,*rules_,t,surface);
+                const Real base=fxMax(spatial?Real::fromRatio(6,10):Real{},rules_->types[w.get<Unit>(t).type].radius);
+                auto d=diskHit(position,heading,length,origin,s.radius+(contact?base*2:base),spatial);
+                if(d&&contact)d=sweptDeformation(contact,spatial?position-origin:flat(position-origin),
+                                                 heading,length,base,s.radius,*d);
                 if (d && (!wall || *d<*wall)) hits.push_back({*d,t}); // wall wins an exact tie
             });
             std::sort(hits.begin(),hits.end(),[](const Hit& a,const Hit& b){return a.distance!=b.distance ? a.distance<b.distance : a.target.index<b.target.index;});
