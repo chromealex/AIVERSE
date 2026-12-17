@@ -3,27 +3,6 @@
 #include <cmath>
 #include <limits>
 using namespace aiverse;
-// Preserve the exact old View side-plane predicate, including edge
-// equality, normalized planes and fail-open unordered comparisons. Like
-// spatial::viewPlaneRejects, the references keep the compiler's ordinary
-// multiply-add rounding (GCC fuses a*b+c on AArch64 in both, the same way).
-static bool legacyBox(const view::SideFrustum& f,render::float3 mn,render::float3 mx){
-    for(const auto& plane:f.planes){
-        const render::float3 q{plane.x>=0?mx.x:mn.x,
-            plane.y>=0?mx.y:mn.y,plane.z>=0?mx.z:mn.z};
-        if(plane.x*q.x+plane.y*q.y+plane.z*q.z+plane.w<0.f)return false;
-    }
-    return true;
-}
-static bool legacySphere(const view::SideFrustum& f,render::float3 c,float radius){
-    if(!std::isfinite(radius)||radius<0.f)return false;
-    for(size_t i=0;i<f.planes.size();++i){
-        const auto& plane=f.planes[i];
-        if(plane.x*c.x+plane.y*c.y+plane.z*c.z+plane.w<
-            -radius*f.normalLengths[i])return false;
-    }
-    return true;
-}
 int main() {
     const render::mat4 identity{};
     const auto a=view::SideFrustum::fromViewProjection(identity);
@@ -36,6 +15,27 @@ int main() {
     AIVERSE_TEST_CHECK(!s.visibleSphere({3,0,0},.5f));
     AIVERSE_TEST_CHECK(s.visibleSphere({1.15f,0,0},.2f));
     AIVERSE_TEST_CHECK(!s.visibleSphere({0,3,0},.5f));
+    // View inherits caller FP contraction. Keep these independent expressions
+    // in the same mode, unlike the strict public SPATIUM batch predicates.
+    // Preserve the exact old View side-plane predicate, including edge
+    // equality, normalized planes and fail-open unordered comparisons.
+    auto legacyBox=[](const view::SideFrustum& f,render::float3 mn,render::float3 mx){
+        for(const auto& plane:f.planes){
+            const render::float3 q{plane.x>=0?mx.x:mn.x,
+                plane.y>=0?mx.y:mn.y,plane.z>=0?mx.z:mn.z};
+            if(plane.x*q.x+plane.y*q.y+plane.z*q.z+plane.w<0.f)return false;
+        }
+        return true;
+    };
+    auto legacySphere=[](const view::SideFrustum& f,render::float3 c,float radius){
+        if(!std::isfinite(radius)||radius<0.f)return false;
+        for(size_t i=0;i<f.planes.size();++i){
+            const auto& plane=f.planes[i];
+            if(plane.x*c.x+plane.y*c.y+plane.z*c.z+plane.w<
+                -radius*f.normalLengths[i])return false;
+        }
+        return true;
+    };
     render::mat4 skew=identity;
     skew.at(0,1)=.3f;skew.at(1,2)=-.25f;skew.at(3,2)=.1f;
     const auto oblique=view::SideFrustum::fromViewProjection(skew);

@@ -678,15 +678,6 @@ add_library(AIVERSE::vehicles ALIAS aiverse_vehicles)
 target_include_directories(aiverse_vehicles PUBLIC "${PROJECT_SOURCE_DIR}")   # engine never includes libraries/ (docs/architecture-layers.md)
 target_link_libraries(aiverse_vehicles PUBLIC aiverse_engine)
 target_link_libraries(aiverse_game PUBLIC aiverse_vehicles)
-# Experimental RTS transform preprocessing remains OFF by default.
-option(AIVERSE_ECS_EXPERIMENTAL_RTS_TRANSFORM_JOBS
-    "Opt in to deterministic parallel RTS prevPos preprocessing" OFF)
-if(AIVERSE_ECS_EXPERIMENTAL_RTS_TRANSFORM_JOBS)
-    find_package(Threads REQUIRED)
-    target_link_libraries(aiverse_game PRIVATE Threads::Threads)
-    target_compile_definitions(aiverse_game PRIVATE AIVERSE_ECS_EXPERIMENTAL_RTS_TRANSFORM_JOBS=1)
-endif()
-
 add_subdirectory(libraries)
 # Projectile motion and impact use the shared ECS mechanics in engine/mechanics (moved down from libraries, L3);
 # engine targets never link library packages.
@@ -3827,8 +3818,9 @@ if(AIVERSE_BUILD_TESTS)
         target_link_libraries(aiverse_editor_agent_link_tests PRIVATE aiverse_editor_core)
         add_test(NAME editor_agent_link COMMAND aiverse_editor_agent_link_tests)
         add_executable(aiverse_editor_lua_inspector_sandbox_tests tests/editor/lua_inspector_sandbox_tests.cpp)
-        target_link_libraries(aiverse_editor_lua_inspector_sandbox_tests PRIVATE aiverse_editor_core aiverse_lua aiverse_imgui)
+        target_link_libraries(aiverse_editor_lua_inspector_sandbox_tests PRIVATE aiverse_engine aiverse_lua)
         add_test(NAME editor_lua_inspector_sandbox COMMAND aiverse_editor_lua_inspector_sandbox_tests)
+        set_tests_properties(editor_lua_inspector_sandbox PROPERTIES TIMEOUT 30)
     endif()
     add_executable(aiverse_build_tool_tests tests/editor/build_tool.cpp)
     target_include_directories(aiverse_build_tool_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
