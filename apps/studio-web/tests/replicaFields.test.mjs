@@ -1,5 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {reconcileSimulation,simulationCommand,simulationProfiles,simulationSummary} from '../src/panels/replicaFields.ts';
 import {networkFields,networkSummary,validateNetwork,parsePrefabDrafts,rpcFieldAvailable,sceneFields,updateField,validateFields,changeType,fieldTypes,bindings} from '../src/panels/replicaFields.ts';
 
 const row={key:'Bag.slot',read:'owner',write:'owner',min:0,max:5,initial:2};
@@ -254,4 +255,53 @@ test('Place status reports live slots and session counters separately from byte 
   assert.deepEqual(reconnect.peers.map(p=>p.slot),[255]);
   assert.match(reconnect.peers[0].totals,/^0 snapshots \(0 B\)/);
   assert.deepEqual(networkSummary({...status,peers:[]}).peers,[]);
+});
+
+test('simulation controls require a ready group with native support and preserve generation exactly',()=>{
+  const generation='9007199254740993';
+  const group={generation,state:'ready',network:{simulation:{profile:'off'}}};
+  assert.deepEqual(simulationProfiles.map(p=>p.id),['off','lan','wifi','4g','3g','bad']);
+  for(const {id,hint} of simulationProfiles){
+    assert.ok(hint.length>0);
+    const command=simulationCommand(group,id);
+    if(id==='off')assert.equal(command,undefined);
+    else assert.deepEqual(command,{action:'simulate',generation,profile:id});
+  }
+  assert.deepEqual(simulationCommand({...group,network:{simulation:{profile:'wifi'}}},'off'),
+    {action:'simulate',generation,profile:'off'});
+  assert.equal(simulationCommand(group,'unknown'),undefined);
+  for(const state of ['starting','reconnecting','stopping','failed','idle'])
+    assert.equal(simulationCommand({...group,state},'bad'),undefined);
+  for(const network of [undefined,{}])
+    assert.equal(simulationCommand({...group,network},'3g'),undefined);
+});
+
+test('confirmation waits for the requested profile, survives reconnect and never follows a new group',()=>{
+  const request={generation:'72',profile:'4g',pollsLeft:10};
+  const status={generation:'72',state:'ready',network:{simulation:{profile:'lan'}}};
+  assert.equal(reconcileSimulation(undefined,status),undefined);
+  const waiting=reconcileSimulation(request,status);
+  assert.deepEqual(waiting,{...request,pollsLeft:9});
+  assert.equal(reconcileSimulation(waiting,{...status,state:'reconnecting',network:undefined}),waiting);
+  assert.equal(reconcileSimulation(waiting,{...status,network:{}}),waiting);
+  const confirmed={...status,network:{simulation:{profile:'4g'}}};
+  assert.equal(reconcileSimulation(waiting,confirmed),undefined);
+  assert.equal(reconcileSimulation(waiting,{...status,generation:'73'}),undefined);
+  for(const state of ['stopping','failed','idle'])
+    assert.equal(reconcileSimulation(waiting,{...status,state}),undefined);
+  const timedOut=reconcileSimulation({...request,pollsLeft:1},status);
+  assert.equal(timedOut.pollsLeft,0);
+  assert.equal(reconcileSimulation(timedOut,status),timedOut);
+  assert.equal(reconcileSimulation(timedOut,confirmed),undefined);
+});
+
+test('simulation labels show cumulative group packets and confirmed profile without changing scene settings',()=>{
+  assert.equal(simulationSummary(undefined),undefined);
+  assert.equal(simulationSummary({profile:'unknown'}),undefined);
+  const counters={sent:100,dropped:17,delivered:80,duplicated:2};
+  const summary=simulationSummary({profile:'bad',...counters});
+  assert.match(summary.preset.hint,/75–115 ms.*20% loss.*1% duplication/);
+  assert.equal(summary.counts,'100 attempted · 17 dropped · 80 delivered · 2 duplicated');
+  assert.equal(simulationSummary({profile:'off',...counters}).counts,summary.counts);
+  assert.throws(()=>validateNetwork({simulation:{profile:'wifi'}}));
 });

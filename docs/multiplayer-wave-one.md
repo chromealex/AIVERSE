@@ -372,6 +372,25 @@ Read and update the peer on the server thread. Only welcomed, active
 connections accept changes. Reusing a slot starts with the server budget.
 Per-connection changes last until disconnect and do not edit the scene.
 
+## Live network simulation in Studio
+
+Launch the local Place group with `examples/place/prefabs.json` in desktop Studio. After both clients join, expand **Game → Network**. Select **Poor link**, watch dropped packets increase and compare each slot's snapshots. Switch to **Off** to observe recovery without restarting. Reconnecting client 2 retains the group's profile. A new group starts with simulation off and zero counters. These choices do not edit the scene.
+
+| Profile key | Added one-way delay | Loss chance | Burst chance and extra drops | Duplicate chance |
+| --- | --- | --- | --- | --- |
+| off | 0 ms | 0 | 0 | 0 |
+| lan | 1 ms | 0 | 0 | 0 |
+| wifi | 20–30 ms | 1% | 0 | 0 |
+| 4g | 40–70 ms | 3% | 1% + 4 | 0 |
+| 3g | 75–135 ms | 10% | 1% + 6 | 0 |
+| bad | 75–115 ms | 20% | 1% + 5 | 1% |
+
+Both clients share a server-side adapter for incoming and outgoing UDP. These are synthetic packet conditions. Poll cadence adds scheduling delay. Group totals are cumulative across switches. Packets still queued retain their deadlines, so fresh packets can overtake them. Delivery here measures local transport activity, not remote application acknowledgement.
+
+The native `studio.placeGroup` method accepts `{action:"simulate", generation:group.generation, profile:"wifi"}` for the ready group. Wait for the active profile in the next matching network status before treating the change as applied. Older version 1 telemetry has no simulation controls. MCP file operations can prepare the scene but cannot change a running group's profile.
+
+For C++ hosts, wrap the UDP port in `net::SimulatedPort` with a seed, call `setProfile(net::linkPreset("wifi"))` or `setProfile({})` to disable, and call `advance(nowMs)` with a monotonic clock before every transport poll. Read `stats()` on the same thread. Each direction is bounded to 2048 queued packets and 4 MiB, with up to 512 queued packets pumped per advance. GPU-TWIN: exempt — bounded transport I/O and test controls outside the authoritative simulation.
+
 ## Verification
 
 Run the Place, Replica, execution and Studio session tests. For the packaged
