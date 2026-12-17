@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-five",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Имитация мобильной сети в Studio",
+          "titleEn": "Mobile network simulation in Studio",
+          "text": "Менять задержку и потери для двух клиентов Place без перезапуска и видеть статистику пакетов.",
+          "textEn": "Switch delay and loss profiles for both Place clients during a session and inspect datagram counters."
+        },
+        {
           "id": "multiplayer-wave-four",
           "status": "in-progress",
           "target": "5.1.0",
