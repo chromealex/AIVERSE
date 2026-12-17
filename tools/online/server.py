@@ -331,6 +331,9 @@ class BattlePool:
         for port in ports:
             self.stop(port)
         if online:
+            # Process-local checkpoints cannot outlive this supervisor.
+            online.hosted.clear()
+            online.expire_recoveries()
             for port in ports:
                 online.worker_lost(self.address(port))
 
@@ -417,6 +420,8 @@ class Online:
         self.rooms = {}
         self.hosted = {}
         self.recovering = {}
+        if pool:
+            self.expire_recoveries()
 
     # -- sessions -----------------------------------------------------------------------------------------------
 
@@ -1065,6 +1070,13 @@ class Online:
         return self.db.execute("SELECT COUNT(*) FROM matches WHERE control=? AND state='running'", (control,)).fetchone()[0]
 
     # The supervisor keeps only signed relay data, never a client-provided world.
+    def expire_recoveries(self):
+        with self.db:
+            self.db.execute("UPDATE match_requests SET state='expired',ticket=NULL "
+                            "WHERE match IN (SELECT id FROM matches WHERE state='recovering')")
+            self.db.execute("UPDATE matches SET state='void' WHERE state='recovering'")
+        self.recovering.clear()
+
     def checkpoint_matches(self):
         for mid, entry in list(self.hosted.items()):
             if mid in self.recovering:
@@ -1081,8 +1093,11 @@ class Online:
             if (cp.get('ok') and cp.get('matchId') == mid and cp.get('seed') == alloc['seed']
                     and cp.get('compatKey') == alloc['compatKey'] and 0 < cp.get('tick', 0) <= 1000000
                     and len(cp.get('history', '')) <= 800000):
+                if cp['tick'] > entry.get('checkpoint', {}).get('tick', 0):
+                    entry['captured'] = time.monotonic()
                 entry['checkpoint'] = cp
-                entry['captured'] = time.monotonic()
+            elif 'restore' not in entry or cp.get('error') == 'checkpoint too large':
+                entry.pop('checkpoint', None)
 
     def restore_matches(self):
         for mid, deadline in list(self.recovering.items()):
@@ -1096,19 +1111,33 @@ class Online:
                 continue
             alloc = entry['allocation']
             queue = self.cfg['queues'][entry['queue']]
-            for worker in self.pool.candidates(self):
-                endpoint = worker['control']
-                if entry.get('pending') and entry['pending'] != endpoint:
+            pending = entry.get('pending')
+            if pending:
+                # A dropped allocation reply may already have reserved the last seat.
+                # Resolve that ambiguity through signed status before allocating again.
+                port = int(pending['control'].rpartition(':')[2])
+                if port not in self.pool.children:
+                    entry.pop('pending')
                     continue
+                try:
+                    status = control_call(self.control_key, pending['control'], {'op': 'status'}, timeout=.25)
+                except (OSError, ValueError):
+                    continue
+                if not any(m.get('matchId') == mid for m in status.get('matches', [])):
+                    entry.pop('pending')
+                    continue
+            for worker in ([pending] if pending else self.pool.candidates(self)):
+                endpoint = worker['control']
                 try:
                     tickets = self.issue_tickets(queue, mid, alloc['compatKey'], entry['players'], worker['address'])
                     # Pin an ambiguous allocation to one endpoint. A lost reply must not create two matches.
-                    entry['pending'] = endpoint
-                    reply = control_call(self.control_key, endpoint,
-                                         {'op': 'allocate', 'match': alloc, 'checkpoint': cp})
-                    if not reply.get('ok'):
-                        entry.pop('pending', None)
-                        continue
+                    if not pending:
+                        entry['pending'] = worker
+                        reply = control_call(self.control_key, endpoint,
+                                             {'op': 'allocate', 'match': alloc, 'checkpoint': cp})
+                        if not reply.get('ok'):
+                            entry.pop('pending', None)
+                            continue
                 except (OSError, ValueError, subprocess.SubprocessError, ApiError):
                     continue
                 with self.db:
