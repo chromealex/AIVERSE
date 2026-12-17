@@ -46,3 +46,23 @@ all three passed. Preserve the strict defaults of the public SPATIUM
 predicates. Make the View caller use its original arithmetic for both
 shapes, sharing the support point and side-plane calculation. Repeat
 both modes without changing any test or tolerance.
+
+### Shared corner and separate evaluation contracts
+
+Plan eaf67805ffa79e5cd36379568c375737d9662d68. At
+2a2f54a07eba6c766dde6e6ae1ddb1c7c752440d engine/spatial/SpatialPredicates.h
+shares planeSupportPoint and keeps strict exact, conservative and sphere
+predicates. engine/view/Frustum.h calls viewPlaneRejects for boxes and
+spheres with the existing camera arithmetic. See docs/spatium-migration.md.
+This preserves the existing scalar comparison and SIMD batch implementation.
+No test edits, tolerance changes or global compiler options.
+
+b96b178bf019a097f6428ecd54b6055bc11d1d05 records docs/evidence/frustum-strict-50.json
+and its log in docs/features/spatium-adaptive-queries.json. AppleClang
+-O3 -DNDEBUG, with -ffp-contract=on and off, passed all three unchanged
+tests from 5e9f500248 in each mode. View passed its full boundary sweep,
+SPATIUM passed 2025 integer and 51005 plane cases, NEON passed 40104
+comparisons per mode. Layers and site passed. Partial compliance passed.
+Strict audit reported 37 diagnostics. The new report had no diagnostics.
+Repeat hosted Linux ARM64, complete SPATIUM acceptance and run the merged
+Mac gate before squash. No broad acceptance status changed.
