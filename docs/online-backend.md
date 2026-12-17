@@ -152,6 +152,39 @@ player's meta profile on first use. Everything else of the meta service (economy
 
 The battle server's `reports` op hands each report out once, so give a battle server to one matchmaker only.
 
+## Managed local battle servers
+
+Studio > Online > Lobby settings > Dedicated servers > Enable pool saves `managed: true`
+on that queue. Restart Online to apply. Keep the existing allocation (game, map, tick rate)
+and remove external servers first. This also works without parties. MCP authors can pass
+`managed` in an `online_server_config_set` queue, or read `online_rooms_get` and call
+`online_rooms_set` with `queueId`, boolean `managed` and `expectedRevision` alone.
+The operator supplies keys and binaries. A project cannot select executables or ports.
+
+For a local test with an existing config and two distinct key files, run
+
+```sh
+python3 tools/online/server.py --db online.sqlite serve --config online/online.json \
+  --battle-tool "$BIN/aiverse_battle" --server-key-file server.key --control-key-file control.key \
+  --worker-binary "$BIN/aiverse_server" --worker-count 2 --worker-port 28000 \
+  --worker-capacity 4 --worker-idle 60
+```
+
+All managed queues share one loopback pool. The example reserves UDP 28000 and 28002
+for matches and TCP 28001 and 28003 for signed control. Allow 1-16 processes, 1-64 matches
+each and 1-86400 idle seconds. The matchmaker prefers the least occupied available worker,
+starts one when needed and keeps requests waiting at capacity. Normal queue expiry applies.
+The first allocation can require another poll while the listener starts. Idle workers exit.
+Use externally configured servers for remote clients.
+
+On confirmed worker exit the supervisor voids its unfinished matches without Elo changes.
+It clears old tickets and requeues eligible requests. Keep the original request ID and poll
+again after disconnect. Reconnect using the new ticket and match ID. This is a new simulation,
+not a checkpoint restore. Players with newer requests or changed parties must queue explicitly.
+Loss of the supervisor itself, hung processes and multi-host failover are outside this recovery path.
+
+GPU-TWIN: exempt — process supervision, signed control I/O and queue lifecycle.
+
 ## Parties
 
 A party is a group of players who play and talk together. It lives on the server, so it survives restarts and works

@@ -17,6 +17,11 @@ References: `docs/online-backend.md` (guide and HTTP protocol), `engine/net/onli
 8. Parties: `online_server_config_set {parties: {maxSize}, voice: {relays: ["host:port"]}}`; run `aiverse_voicerelay serve --key-file relay.key` and the online server with `--voice-tool aiverse_voicerelay --voice-key-file relay.key`. Lua: `online.createParty()` (show `online.party().code`), `online.joinParty(code)`, the leader's `online.queue(q)` queues everyone onto one team (all members need the same build: `party_not_ready`; party must fit a team: `party_too_large`); `party` events carry members. With game.json `voice` the client joins the party voice room by itself outside matches (`online.partyVoice=false` turns that off). Web clients have no party voice (no UDP).
 9. Verify with CTest `online_backend` (real battle server allocation, tickets, Elo, leaderboard, Lua) and `online_mcp`; report what ran against the reference server versus a production deployment.
 
+For local dedicated workers enable the pool per queue in Studio Online or use online_rooms_set with
+queueId, managed and expectedRevision. Remove external endpoints first. Supply --worker-binary,
+battle tool and both key files at serve time. After worker exit poll the original request for a
+fresh match and ticket. This restarts play from the beginning. See docs/online-backend.md.
+
 For opt-in discovery open Studio Online → Lobby settings or read online_rooms_get and pass its revision
 as expectedRevision to online_rooms_set with maxSize (2–64) and publicRooms. Restart the server.
 Publish with setPartyListing(queue), renew from the leader within 30 seconds, browseRooms and enterRoom
