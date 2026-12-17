@@ -1087,6 +1087,22 @@ static void checkPlanetForestEcology(){
     AIVERSE_TEST_CHECK(meadow.resourceConst<evolve::PlanetDeadwoodResource>()->ledger.logs.empty());
     AIVERSE_TEST_CHECK(step(91));
     AIVERSE_TEST_CHECK(meadow.resourceConst<TerraWeaveAuthorityResource>()->rooted.size()==2);
+
+    // Removing the first of three clumps must not skip the next budgeted site.
+    World sparse;
+    authority.rooted.clear();bindings.clear();
+    for(uint64_t key=1;key<=3;++key){
+        tree.anchor.plantKey=key;tree.environment.ageTicks=key==1?99:0;
+        authority.rooted.push_back(tree);
+        bindings.push_back({{1,key},"terra",surface.cellCenter(surface.gridCell(0,0,int(key),3))});
+    }
+    sparse.setResource<TerraWeaveAuthorityResource>(authority);
+    sparse.setResource<evolve::PlanetRootDeliveryResource>();
+    AIVERSE_TEST_CHECK(evolve::setPlanetRootBindings(sparse,surface,bindings));
+    cfg.maxTrackedPlants=3;cfg.maxPlantsPerStep=1;
+    for(uint32_t t=0;t<=2;++t)AIVERSE_TEST_CHECK(evolve::advancePlanetForestEcology(sparse,surface,t,{species},cfg));
+    const auto& survivors=sparse.resourceConst<TerraWeaveAuthorityResource>()->rooted;
+    AIVERSE_TEST_CHECK(survivors.size()==2&&survivors[0].anchor.plantKey==2&&survivors[0].environment.ageTicks==2);
 }
 static void checkPlanetArborCollision(){
     using namespace terraweave;

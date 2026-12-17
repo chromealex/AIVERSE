@@ -191,12 +191,15 @@ inline std::optional<PlanetForestEcologyOutcome> advancePlanetForestEcology(
     }
     auto updated=*authority;auto rootDelivery=*delivery;
     if(!expired.empty()){
+        const auto nextId=ecology.plants.at(ecology.cursor).id;
         std::erase_if(rooted,[&](const auto& p){
             return expired.contains({p.anchor.speciesId,p.anchor.plantKey});
         });
         std::erase_if(rootDelivery.bindings,[&](const auto& b){return expired.contains(b.id);});
         std::erase_if(ecology.plants,[&](const auto& p){return expired.contains(p.id);});
-        ecology.cursor=rooted.empty()?0:ecology.cursor%rooted.size();
+        const auto next=std::lower_bound(ecology.plants.begin(),ecology.plants.end(),nextId,
+            [](const auto& p,AnchoredPlantId id){return p.id<id;});
+        ecology.cursor=next==ecology.plants.end()?0:uint64_t(next-ecology.plants.begin());
         out.ecology.populationChanged=true;
     }
     if(!out.ecology.changed.empty()||!out.ecology.born.empty()||!out.ecology.died.empty()){
