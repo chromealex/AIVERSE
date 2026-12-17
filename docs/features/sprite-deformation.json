@@ -86,16 +86,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Continue sweeps remaining motion against eligible CCD mesh pairs and static convex obstacles without extra impulses.",
-      "evidence": [
-        "engine/physics/Scene.cpp",
-        "engine/physics/SceneMeshSweep.inl",
-        "third_party/box3d/src/broad_phase.c",
-        "tests/physics/scene_tests.cpp",
-        "tests/physics/deformation_mesh.cpp",
-        "docs/evidence/sprite-deformation-94fe06978a.json"
-      ]
+      "status": "not_run",
+      "note": "Sweep remaining Continue motion against dynamic and kinematic convex obstacles in ECS and Studio.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

@@ -336,3 +336,6 @@ markup for selection, visibility and help.
 See docs/evidence/sprite-deformation-94fe06978a.json.
 Next before main: interactive Play captures, large-mesh timing, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## Moving convex guards
+Plan relative sweeps after the mesh CCD limit. Check moving hulls, spheres and capsules, rotation, filters, stopped meshes and ECS publication.
