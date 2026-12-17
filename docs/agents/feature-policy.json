@@ -24,6 +24,7 @@
     "site-dark-theme": {"requires": [], "roadmap": {"system": "build", "id": "site-dark-theme"}, "api_paths": []},
     "site-system-catalog": {"requires": [], "roadmap": {"system": "build", "id": "site-system-catalog"}, "api_paths": []},
     "ui-touch-scroll": {"requires": [], "roadmap": {"system": "ui", "id": "accept-ui-touch-scroll"}, "api_paths": ["engine/ui/UiTouchScroll.h"]},
+    "sprite-deformation": {"requires": [], "roadmap": {"system": "ui", "id": "sprite-deformation"}, "api_paths": ["engine/render/SpriteDeformation.h"]},
     "ui-sprites": {"requires": [], "roadmap": {"system": "ui", "id": "ui-sprites"}, "api_paths": ["tools/art2d/UiSprites.h", "engine/ui/UiPatch.h"]},
     "livepatch-web-code": {"requires": [], "roadmap": {"system": "studio", "id": "accept-livepatch-web-code"}, "api_paths": ["engine/game/NativeHotReload.h", "engine/agent_bridge/DeviceClient.h"]},
     "agent-windows-no-focus": {"requires": [], "roadmap": {"system": "agents", "id": "accept-agent-windows-no-focus"}, "api_paths": ["engine/platform/WindowPresence.h"]},

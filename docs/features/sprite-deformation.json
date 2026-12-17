@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "id": "sprite-deformation",
+  "owner": "ui",
+  "changed_paths": [
+    "engine/render/SpriteDeformation.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-tiles-2d"
+    ],
+    "mcp_tools": [
+      "rules_set"
+    ],
+    "studio_panels": [
+      "rules"
+    ],
+    "studio_methods": [
+      "studio.rulesSet",
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
