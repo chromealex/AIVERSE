@@ -10,7 +10,9 @@ float yawOf(const replica::Value& q) { return 2 * std::atan2(q.f[1], q.f[3]); }
 PlaceClient::PlaceClient(std::unique_ptr<net::Conn> connection, replica::ClientOptions options)
     : client_(schema_.schema, std::move(connection), options), params_(characterParams()), smoother_({50.0f, 3.0f}), cameraSmoother_({kCameraHalfLifeMs, 3.0f}) {
     client_.onMessage = [this](uint16_t channel, const net::Bytes& payload) {
-        if (channel == kChannelScene && !world_) {
+        if (channel == kChannelOwner) {
+            privateState_.receive(payload);
+        } else if (channel == kChannelScene && !world_) {
             try {
                 sceneJson_ = Json::parse(std::string(payload.begin(), payload.end()));
                 world_ = std::make_unique<PredictionWorld>(sceneJson_, params_);
@@ -51,7 +53,13 @@ b3Vec3 PlaceClient::cameraPosition() const {
     return {p.x + dx, p.y + dy, p.z + dz};
 }
 
-void PlaceClient::spawnBox() { client_.send(kChannelSpawnBox, {}); }
+void PlaceClient::spawnBox() {
+    if (auto* grant = privateState_.get(own_)) {
+        ByteWriter command;
+        command.u64(grant->lease);
+        client_.send(kChannelSpawnBox, command.buf);
+    }
+}
 
 physics::CharacterState PlaceClient::authoritative() const {
     physics::CharacterState s;

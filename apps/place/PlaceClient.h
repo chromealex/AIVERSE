@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include "apps/place/PlacePredict.h"
+#include "engine/net/replica/EcsReplica.h"
 #include "apps/place/PlaceProtocol.h"
 #include "engine/net/Smoothing.h"
 #include "engine/physics/Scene.h"
@@ -35,6 +36,12 @@ public:
     void poll(uint64_t nowMs);                 // network only (e.g. between ticks)
     void advanceSmoothing(float dtMs) { smoother_.advance(dtMs); cameraSmoother_.advance(dtMs); }
     void spawnBox();
+    // An absent grant is distinct from an empty budget.
+    std::optional<unsigned> spawnCredits(replica::ObjectId id) const {
+        auto* grant = privateState_.get(id);
+        if (!client_.connected() || !grant || grant->payload.size()!=1) return {};
+        return grant->payload[0];
+    }
 
     bool ready() const;                        // scene received, own character known
     bool connected() const { return client_.connected(); }
@@ -70,6 +77,7 @@ private:
 
     Schema schema_;
     replica::Client client_;
+    replica::EcsReplicaCache privateState_;
     physics::CharacterParams params_;
     Json sceneJson_;
     std::unique_ptr<PredictionWorld> world_;

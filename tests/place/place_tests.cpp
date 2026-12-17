@@ -252,6 +252,23 @@ TEST(push_action_and_walking_move_boxes) {
     CHECK(dist(f0, w.server.scene().position(far)) > 0.5f);
 }
 
+TEST(ecs_private_budget_follows_only_the_owner) {
+    Loop w(smallScene());
+    auto& a = w.add();
+    auto& b = w.add();
+    w.run(1);
+    CHECK(a.ready() && b.ready() && a.own()!=b.own());
+    CHECK(a.replica().exists(b.own()) && b.replica().exists(a.own()));
+    CHECK(a.spawnCredits(a.own()) == 3 && b.spawnCredits(b.own()) == 3);
+    CHECK(!a.spawnCredits(b.own()) && !b.spawnCredits(a.own()));
+    a.spawnBox();
+    b.replica().send(kChannelSpawnBox, net::Bytes(8,0));
+    w.run(.1);
+    CHECK(w.server.stats().spawned == 1 && w.server.stats().badMessages == 1);
+    CHECK(a.spawnCredits(a.own()) == 2 && b.spawnCredits(b.own()) == 3);
+    CHECK(!b.spawnCredits(a.own()));
+}
+
 TEST(spawn_box_messages_work_and_are_rate_limited) {
     Loop w(smallScene());
     auto& c = w.add();
