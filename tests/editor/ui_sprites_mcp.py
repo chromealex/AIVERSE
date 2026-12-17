@@ -97,11 +97,54 @@ def verify_button(binary, engine, game):
     print("PASS mixed button modes, 9 part PNGs, patch export and checkbox exclusion")
 
 
+def verify_deformation(binary, engine, game):
+    op = "sprite_deformation_preview"
+    recipe = dict(x=.5, y=0, radius=.45, dx=0, dy=1, byHealth=True)
+    pair = [dict(x=.25, y=.25, radius=.2, dx=1, dy=0),
+            dict(x=.75, y=.75, radius=.2, dx=0, dy=-1)]
+    dense = pair * 512 + [dict(x=.239, y=.291, radius=.3, dx=-.3, dy=.5)]
+    sprite = dict(sheet="sprites/plate.png", mode="upright", deformation=dict(points=pair, byHealth=True))
+    ops = [(op, dict(recipe=recipe, hp=hp)) for hp in [1, .5, 0]]
+    ops += [(op, dict(recipe=dict(recipe, x=x))) for x in [0, 1]]
+    ops += [(op, dict(recipe=dict(points=controls, byHealth=True), hp=hp))
+            for controls, hp in [(pair, 0), (dense, 0), (dense, .5), (dense, 1)]]
+    ops += [(op, dict(recipe=dict(recipe, **bad))) for bad in [
+        dict(radius=0), dict(y=-1), dict(dx=2), dict(byHealth=1), dict(radius="large"),
+        dict(points=[]), dict(points=True), dict(points=pair+[None]), dict(points=pair+[dict(x=2)])]]
+    replies = call(binary, engine, game, ops + [
+        ("rules_set", dict(path="types.unit.sprite", value=sprite))])
+    assert all(not r.get("isError") for r in replies[:9])
+    assert all(r.get("isError") for r in replies[9:-1])
+    assert not replies[-1].get("isError"), replies[-1]
+    full, half, dent, left, right = [json.loads(r["content"][0]["text"]) for r in replies[:5]]
+    multi, crowded, fading, intact = [json.loads(r["content"][0]["text"]) for r in replies[5:9]]
+    assert multi["points"][29][2] > .25 and multi["points"][87][3] < .75
+    assert multi["points"][58][2:] == [.5, .5]
+    assert intact == full
+    assert crowded["points"][29][2] > fading["points"][29][2] > .25
+    for mesh in [full, half, dent, left, right, multi, crowded, fading, intact]:
+        points, indices = mesh["points"], mesh["indices"]
+        assert len(points) == 117 and len(indices) == 576
+        assert [p[:2] for p in points] == [p[:2] for p in full["points"]]
+        for i in range(0, len(indices), 3):
+            a, b, c = [points[index][2:] for index in indices[i:i+3]]
+            assert (b[0]-a[0])*(c[1]-a[1]) > (b[1]-a[1])*(c[0]-a[0])
+    assert all(p[:2] == p[2:] for p in full["points"])
+    assert abs(dent["points"][6][3]-.198) < .0001
+    assert abs(half["points"][6][3]-.099) < .0001
+    assert left["points"][0][3] > 0 and left["points"][12][3] == 0
+    assert right["points"][12][3] > 0 and right["points"][0][3] == 0
+    reopened, = call(binary, engine, game, [("rules_get", dict(path="types.unit.sprite"))])
+    assert json.loads(reopened["content"][0]["text"])["value"] == sprite
+    print("PASS sprite deformation 1025 controls, topology, UV, damage, HP, invalid inputs and reopen")
+
+
 def verify(binary, engine):
     with tempfile.TemporaryDirectory() as temp:
         game = Path(temp)
         (game/"game.json").write_text('{"name":"Sprites","rules":"rules.json"}')
         (game/"rules.json").write_text('{"types":{"unit":{}}}')
+        verify_deformation(binary, engine, game)
         recipe = dict(style="pixel", accent="#288BBB", scale=2)
         create = "ui_sprites_create"
         result = call(binary, engine, game, [

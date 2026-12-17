@@ -5355,6 +5355,15 @@
           "textEn": "Menus, the lobby, dialogs and any scrolling list in a game follow the finger and keep gliding after a flick, as in iOS and Android apps. A swipe over a button does not press it, and a touch stops the glide. A menu taller than the phone screen now scrolls."
         },
         {
+          "id": "sprite-deformation",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Деформация 2D-спрайтов",
+          "titleEn": "2D sprite deformation",
+          "text": "Произвольное число точек деформации на сетке спрайта с предпросмотром в Studio и реакцией на потерю здоровья.",
+          "textEn": "Free placement of multiple deformation points on sprite meshes with Studio preview and health-driven damage."
+        },
+        {
           "id": "ui-sprites",
           "status": "done",
           "date": "2026-12-13",

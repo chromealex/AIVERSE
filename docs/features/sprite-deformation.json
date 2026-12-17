@@ -1,0 +1,179 @@
+{
+  "schema": 1,
+  "id": "sprite-deformation",
+  "owner": "ui",
+  "changed_paths": [
+    "apps/editor/core/UiOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-web/src/panels/RulesPanel.tsx",
+    "apps/studio-web/src/panels/SpriteDeformation.css",
+    "apps/studio-web/src/panels/SpriteDeformation.tsx",
+    "docs/agents/contracts/workflow-parallel.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/game-format.md",
+    "engine/render/SpriteDeformation.h",
+    "engine/view/game/Game2DView.h",
+    "engine/view/game/GameSprites.cpp",
+    "skills/world/aiverse-tiles-2d/SKILL.md",
+    "tests/editor/ui_sprites_mcp.py",
+    "tools/mcp/audit_registry.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Multiple independent controls, native mesh preview, HP response and rules round trip.",
+      "evidence": [
+        "engine/render/SpriteDeformation.h",
+        "tests/editor/ui_sprites_mcp.py"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Shared immutable type mesh, existing SpriteBatch and prepared frames. Visual only.",
+      "evidence": [
+        "engine/render/SpriteDeformation.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Exercised by the native fixture.",
+      "evidence": [
+        "engine/render/SpriteDeformation.h",
+        "tests/editor/ui_sprites_mcp.py"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Authoring instructions and example updated.",
+      "evidence": [
+        "skills/world/aiverse-tiles-2d/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Verified authoring through stdio.",
+      "evidence": [
+        "tests/editor/ui_sprites_mcp.py",
+        "docs/evidence/sprite-deformation-051e2bad6d.json"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Native and web checks recorded.",
+      "evidence": [
+        "apps/studio-web/src/panels/SpriteDeformation.tsx",
+        "docs/handoff/studio-html5/510-sprite-deformation.md"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "Exposes controls and inspection in the existing panel.",
+      "evidence": [
+        "apps/studio-web/src/panels/SpriteDeformation.tsx"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Authored data round trip tested.",
+      "evidence": [
+        "tests/editor/ui_sprites_mcp.py",
+        "docs/evidence/sprite-deformation-051e2bad6d.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph editor or new graph operations.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Large scene benchmarks pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Mac development build only. Other platforms pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses existing engine and Studio dependencies.",
+      "evidence": [
+        "engine/render/SpriteDeformation.h"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Native verification without graphics hardware.",
+      "evidence": [
+        "docs/evidence/sprite-deformation-051e2bad6d.json",
+        "tests/editor/ui_sprites_mcp.py"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Editable example and native fixtures included.",
+      "evidence": [
+        "docs/game-format.md",
+        "tests/editor/ui_sprites_mcp.py"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Focused native verification and web tests logged.",
+      "evidence": [
+        "docs/evidence/sprite-deformation-051e2bad6d.json",
+        "docs/handoff/studio-html5/510-sprite-deformation.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage, tested commit and remaining validation recorded.",
+      "evidence": [
+        "docs/agent-handoffs/sprite-deformation.md",
+        "docs/handoff/studio-html5/510-sprite-deformation.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Setup, runtime behavior and limitations documented.",
+      "evidence": [
+        "docs/game-format.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Public demo and release site pending main integration.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-tiles-2d"
+    ],
+    "mcp_tools": [
+      "rules_set",
+      "sprite_deformation_preview"
+    ],
+    "studio_panels": [
+      "rules"
+    ],
+    "studio_methods": [
+      "studio.rulesSet",
+      "studio.op",
+      "studio.panelInput"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/sprite-deformation-051e2bad6d.json"
+  ]
+}

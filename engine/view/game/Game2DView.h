@@ -22,6 +22,7 @@
 #include "GameSpriteShadow.h"
 #include "EntityFx.h"
 
+namespace aiverse::render {struct SpriteDeformation;}
 namespace aiverse::game {
 
 struct SceneObject;
@@ -45,6 +46,7 @@ struct SpriteLook {
     float lift = 0;                         // air units: drawn above the ground, shadow stays
     float corpseTime = 4;                   // seconds the last die frame stays (then fades)
     bool structure = false;
+    std::shared_ptr<const render::SpriteDeformation> deformation;
     SpriteShadowSpec shadow;                // blob / cast shadow, lit (GameSpriteShadow.h)
     Anim anims[kActCount];
 };
@@ -130,12 +132,12 @@ private:
         double startTime = 0;
         uint32_t team = 0, tint = 0;
         bool corpse = false;
-        float fade = 1;
+        float fade = 1, hp = 1;
     };
     struct Corpse { uint16_t type; uint8_t owner; render::float3 pos, facing; double start; };
     struct Seen { uint16_t type; uint8_t owner; render::float3 pos, facing; bool visible; uint32_t frame; };
     void loadLook(SpriteLook& L, const UnitType& t, const Json& s);
-    void emit(const SpriteLook& L, render::float3 ground, render::float3 facing, int act, double t0, uint32_t team, uint32_t tint, bool loopHold, float fade, const SpriteLook* sourceLook);
+    void emit(const SpriteLook& L, render::float3 ground, render::float3 facing, int act, double t0, uint32_t team, uint32_t tint, bool loopHold, float fade, const SpriteLook* sourceLook,float hp);
     void corners(const SpriteLook& L, render::float3 ground, render::float3 (&c)[4], float& sortKey) const;
     int facingIndex(const SpriteLook& L, render::float3 facing, bool& flip) const;
     float groundAt(float x, float z) const;   // the ground decals are cut from (surface_)
