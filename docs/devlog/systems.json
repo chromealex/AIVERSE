@@ -5660,6 +5660,16 @@
       ],
       "roadmap": [
         {
+          "id": "studio-web-tests-windows-path",
+          "status": "in-progress",
+          "date": "2026-12-17",
+          "target": "5.0.0",
+          "title": "Тесты интерфейса Studio снова проходят на Windows целиком",
+          "titleEn": "The Studio interface tests run to the end on Windows",
+          "text": "Тесты интерфейса Studio снова проходят на Windows целиком.",
+          "textEn": "One test built the source folder path from a URL and got a path with two drive letters on Windows. It failed, and the combined test command stopped before most of the other groups. It now uses a real file path."
+        },
+        {
           "id": "studio-graphite",
           "status": "done",
           "title": "Рабочее пространство Studio и браузер ресурсов",
