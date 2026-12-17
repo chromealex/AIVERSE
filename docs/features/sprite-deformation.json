@@ -71,20 +71,27 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
+      "status": "pass",
       "note": "Dynamic mesh replacement, ECS motion and Studio controls.",
-      "evidence": []
+      "evidence": [
+        "engine/view/game/DeformationMesh.cpp",
+        "engine/physics/Scene.cpp",
+        "tests/physics/deformation_mesh.cpp",
+        "tests/physics/scene_tests.cpp",
+        "docs/evidence/sprite-deformation-e3bc3ff35b.json"
+      ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Single-authority Box3D host derives static triangle colliders from ECS snapshots using the shared point and sprite kernels.",
+      "note": "Single-authority Box3D dynamic and static triangle bodies use shared model and sprite deformation. ECS publishes motion and restores native bodies.",
       "evidence": [
         "engine/game/ObjectDeformation.h",
         "engine/render/PointDeformation.h",
         "tests/render/object_deformation.cpp",
         "engine/game/DeformationCollision.h",
         "engine/view/game/DeformationMesh.cpp",
-        "apps/client/GameClientMatch.cpp"
+        "apps/client/GameClientMatch.cpp",
+        "engine/game/DeformationMotion.h"
       ]
     },
     "native_api": {
@@ -111,17 +118,18 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-fb210a429c.json"
+        "docs/evidence/sprite-deformation-e3bc3ff35b.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Exact Box3D controls in both editors, explicit sprite dimensions, native build and web checks.",
+      "note": "Studio type editors expose dynamic mesh mass, inertia and gravity for sprites and 3D models. Web tests and native build verified.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
         "docs/handoff/studio-html5/deformation-studio.png",
-        "apps/studio-web/src/panels/SpriteDeformation.tsx"
+        "apps/studio-web/src/panels/SpriteDeformation.tsx",
+        "apps/studio-web/src/panels/DeformationBody.tsx"
       ]
     },
     "inspector": {
@@ -129,7 +137,8 @@
       "note": "Type recipes expose deformation controls and collision opt-out.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
-        "apps/studio-web/src/panels/SpriteDeformation.tsx"
+        "apps/studio-web/src/panels/SpriteDeformation.tsx",
+        "apps/studio-web/src/panels/DeformationBody.tsx"
       ]
     },
     "persistence": {
@@ -137,8 +146,9 @@
       "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-fb210a429c.json",
-        "tests/physics/deformation_mesh.cpp"
+        "docs/evidence/sprite-deformation-e3bc3ff35b.json",
+        "tests/physics/deformation_mesh.cpp",
+        "engine/game/DeformationMotion.h"
       ]
     },
     "graphs": {
@@ -168,7 +178,7 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-fb210a429c.json",
+        "docs/evidence/sprite-deformation-e3bc3ff35b.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -184,9 +194,10 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-fb210a429c.json",
+        "docs/evidence/sprite-deformation-e3bc3ff35b.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
-        "tests/physics/deformation_mesh.cpp"
+        "tests/physics/deformation_mesh.cpp",
+        "tests/physics/scene_tests.cpp"
       ]
     },
     "handoff": {
@@ -203,7 +214,8 @@
       "evidence": [
         "docs/object-deformation.md",
         "docs/game-format.md",
-        "docs/scripting.md"
+        "docs/scripting.md",
+        "docs/physics.md"
       ]
     },
     "publishing": {
@@ -233,6 +245,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-fb210a429c.json"
+    "docs/evidence/sprite-deformation-e3bc3ff35b.json"
   ]
 }

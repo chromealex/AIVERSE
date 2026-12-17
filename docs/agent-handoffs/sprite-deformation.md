@@ -136,3 +136,23 @@ and merged-tree Mac quick gate.
 5.1.0 plan: opt-in dynamic triangle meshes with stable mass and motion, ECS restore and Studio authoring. Verify real contacts against convex shapes.
 
 Planning b11802edbd3fb9f461972077ef898a6e4d2da202 updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next test dynamic mesh contacts.
+
+## Dynamic Box3D triangle bodies in 5.1.0
+
+Tested e3bc3ff35b6c13bdf9113178974d59a38f0d2043. engine/physics/Scene.cpp
+retains mass and motion across mesh exchange. engine/game/DeformationMotion.h
+and engine/view/game/DeformationMesh.cpp publish and restore ECS motion.
+In Rules → Types select sprite or 3D deformation, enable mesh replacement,
+then Dynamic Box3D body (apps/studio-web/src/panels/DeformationBody.tsx).
+Mass and isotropic inertia default to one. Gravity scale defaults to zero.
+Use convex counterparts. No mesh–mesh contacts, bullet CCD or lockstep.
+External scene owners publish after stepping. See docs/object-deformation.md.
+
+Mac build including Studio and game client. Typecheck, web bundle and 530 web tests
+passed. Seven CTest cases and MCP recipe round trips passed on the implementation
+commit. See docs/evidence/sprite-deformation-e3bc3ff35b.json. tests/physics/scene_tests.cpp
+checks a falling mesh on a static box, the changed support height and velocities.
+tests/physics/deformation_mesh.cpp checks static and dynamic sprites and models,
+real triangle counts, ray hits, contact, reset, rotation, save/load and both host modes.
+Next before main: interactive Play captures, large-mesh timing, additional platforms,
+public demo and merged-tree Mac quick gate.
