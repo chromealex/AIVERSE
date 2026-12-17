@@ -29,7 +29,11 @@ client world. Verify owner transfer, reused IDs and component removal.
 Keep writes server-only unless any in-range choice by the owner is safe.
 See `docs/multiplayer-wave-one.md` and `tests/editor/replica_fields_mcp.py`.
 Verify another observer cannot read personal values, reconnect, then check
-the former owner loses access. Run both ends with character.v4.
+the former owner loses access. Run both ends with character.v4 and entity.v2.
+For an interpolated Place primitive set visual to box or sphere on one
+public native position per entity with bounds inside ±1024. Use only public
+rotation and scale for presentation. Check two clients and disappearance
+after unbind. Collision is independent. See examples/place/arena.json.
 
 ## Choose the model first
 

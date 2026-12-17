@@ -115,8 +115,30 @@ Choose **Dynamic field** for gameplay data. To bind a real component,
 choose a member under **Binding**. The inspector selects the matching type.
 Changing the type or binding resets the initial value and bounds. Save and
 restart the group. The example `examples/place/arena.json` includes a gate
-with a native position and orientation plus four dynamic fields. It is
-network state only. The game is responsible for visualization and collision.
+with a native position, orientation and scale plus four dynamic fields.
+
+### Interpolated visuals
+
+In Studio Inspector → Network · Place replication, select a named
+`Transform.pos` or `LocalTransform.position` binding visible to **All observers**.
+Choose **Visual shape** → **Box** or **Sphere**, then save and restart the
+group. **None** keeps the entity data-only. For native and MCP scene authoring
+add `"visual":"box"` or `"visual":"sphere"` to one public position row per
+entity. Use position limits within ±1024. This creates no collision body.
+
+With LocalTransform the position is interpreted directly in scene space.
+Public LocalTransform.rotation and LocalTransform.scale supply optional
+orientation and dimensions. Each axis must be 0.01–100 or the shape hides.
+With Transform.pos the public Rotation component takes precedence over
+public Transform.yaw. Missing or private members give identity orientation
+and unit dimensions. A unit sphere has diameter one.
+
+Both peers require the entity.v2 schema. The network sends the display pose
+through the existing interpolated snapshot channel alongside reliable typed
+values. Use `client.replica().sample(id, replica::EcsEntities::Position)`
+and the Orientation, Scale and Shape fields for custom presentation. The
+render clock blends positions and scales and interpolates quaternions.
+GPU-TWIN: exempt — network field routing and existing Replica sampling.
 
 | Type | Representation | Native bindings |
 |---|---|---|
