@@ -201,7 +201,30 @@ def worker_checks(tmp, cfg, a):
                 proc = next(iter(pool.children.values()))
                 proc.kill()
                 proc.wait(timeout=5)
-                resumed = wait(0)
+                # A mismatched seed or damaged log must not reserve a seat. Drop the
+                # first successful restore reply and reconcile via signed status.
+                deliver = online.control_call
+                attempts = []
+
+                def lossy(key, addr, message, **kwargs):
+                    if 'checkpoint' not in message:
+                        return deliver(key, addr, message, **kwargs)
+                    cp = message['checkpoint']
+                    attempts.append(addr)
+                    for invalid in [dict(cp, seed='0'), dict(cp, history='ff')]:
+                        rejected = deliver(key, addr, dict(message, checkpoint=invalid))
+                        check(not rejected.get('ok'), 'invalid checkpoint accepted')
+                    reply = deliver(key, addr, message)
+                    check(reply.get('ok'), 'restore rejected')
+                    raise OSError('simulated dropped allocation reply')
+
+                online.control_call = lossy
+                try:
+                    resumed = wait(0)
+                finally:
+                    online.control_call = deliver
+                check(len(attempts) == 1, 'allocation repeated after lost reply')
+                print('online checkpoint: invalid seed and history refused, lost reply reconciled: ok')
                 check(resumed['match'] == old['match'] and resumed['server'] != old['server'], 'same match on spare')
                 check(resumed['ticket'] != old['ticket'] and resumed['restoreTick'] >= 20, 'checkpoint ticket')
                 print(resumed['restoreTick'], resumed['restoreHash'], resumed['ticket'], wait(1)['ticket'],
