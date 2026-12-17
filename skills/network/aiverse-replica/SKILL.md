@@ -42,6 +42,14 @@ public native position per entity with bounds inside ±1024. Use only public
 rotation and scale for presentation. Check two clients and disappearance
 after unbind. Collision is independent. See examples/place/arena.json.
 
+Set radius (0 global or 0.1 to 1024 units) and priority (0.1 to 10)
+on the public visual position to control an entire named replica. Runtime
+changes use server.entities().setInterest(id, radius, priority). Check an
+owner and observer across exit and re-entry. Re-register retired mirrors.
+For limited RPCs use cooldownTicks (1 to 3600) and burst (1 to 16).
+Use callRpc instead of direct requests on those fields. Inspect the reply
+and server.stats().rpcRateLimited. See examples/place/prefabs.json.
+
 ## Choose the model first
 
 | Need | Use |

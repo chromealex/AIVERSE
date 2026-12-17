@@ -284,6 +284,46 @@ Private owner data travels separately. The application still reads JSON.
 
 [Metal client](evidence/multiplayer-wave-two-prefab.png) · [Studio inspector](evidence/multiplayer-wave-two-inspector.png)
 
+## Replication range and command limits
+
+In **Network · Place replication** choose a named entity's public visual
+position. **Radius** defaults to 0 for global replication. A positive radius
+(0.1 to 1024 world units) applies to the whole replica, including its fields.
+**Priority** defaults to 1. Higher values (0.1 to 10) give snapshot updates
+more weight under bandwidth pressure. Reliable messages have a separate path.
+Save replication and restart the group. In `examples/place/prefabs.json`,
+mill1 uses 24 units with priority 2 and mill2 uses 16 units with priority 1.
+
+On the server call `server.entities().setInterest(id, 24, 2)` at runtime.
+Pass 0 as the radius to restore global visibility. The generic API is
+`replica::Server::setInterest(id, radius, priority, positionField)`.
+Positive radii need a snapshot Vec3. Explicit visibility overrides take
+precedence over ownership, and owners remain relevant regardless of distance.
+Range filtering saves traffic. Use field permissions for confidential values.
+
+A viewer enters at the configured radius and leaves past 115% of that radius
+to reduce flicker. The grid can defer small viewer movements up to 3.75% of
+the smallest effective radius. The server entity stays alive. An observer
+loses its local mirror on exit and receives a fresh baseline on re-entry.
+Register the mirror again for the new client incarnation.
+
+Under **RPCs**, set **Cooldown** in server ticks (0 to 3600) and **Burst**
+in calls (1 to 16). Zero cooldown disables limiting and requires burst 1.
+For example, the sample uses this player command.
+
+```json
+{"name":"selectSlot","field":"Loadout.slot","event":"slotChanged","cooldownTicks":30,"burst":2}
+```
+
+At 60 ticks per second each owner can make two calls immediately and regain
+one every half second up to two. The server tracks each method per caller
+and ownership lease. A new lease starts full. A refusal returns
+`accepted=false`, leaves the field unchanged and emits no success event.
+Inspect `server.stats().rpcRateLimited` to count exhausted requests.
+A limited field accepts only its one declared client method. Legacy integer
+writes and direct typed requests are blocked even with calls available.
+Server gameplay writes remain authoritative. Lua and C++ share the policy.
+
 ## Verification
 
 Run the Place, Replica, execution and Studio session tests. For the packaged

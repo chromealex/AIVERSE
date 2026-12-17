@@ -124,9 +124,10 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
           {r.visual&&<>
             <label>Radius<StudioInput type="number" step="any" min={0} max={1024} placeholder="0"
               value={r.radius??''} onChange={e=>patch(i,{radius:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>
-            <small>0 sends to everyone. Otherwise use 0.1–1024 world units.</small>
+            <small>0 sends to everyone. Use 0.1–1024 world units to limit the entire entity. Owners stay in range.</small>
             <label>Priority<StudioInput type="number" step="any" min={0.1} max={10} placeholder="1"
               value={r.priority??''} onChange={e=>patch(i,{priority:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>
+            <small>Higher priority (0.1–10) favors this entity when snapshots are full.</small>
             <small>Interpolated on clients. No collider. Position limits −1024 to 1024.</small>
           </>}
         </>}
