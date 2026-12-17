@@ -26,7 +26,12 @@ def verify(binary, engine, player):
         fields = {r["key"]: r for r in doc["replication"]}
         assert fields["Pose.position"]["binding"] == "LocalTransform.position"
         assert fields["Pose.position"]["visual"] == "box"
-        fields["Pose.position"]["visual"] = "sphere"
+        fields["Pose.position"].update(visual="prefab", prefab="mill", clip="Run", speed=0.8, loop=True, fade=0.2)
+        doc["prefabs"] = [{"id":"mill","parts":[{"model":"network/mill.gltf"}]}]
+        doc["rpc"] = [{"name":"openGate","event":"gateChanged","target":"gate","field":"Gate.open"}]
+        asset = game / "content/network/mill.gltf"
+        asset.parent.mkdir(parents=True)
+        asset.write_bytes((Path(engine) / "examples/content/network/mill.gltf").read_bytes())
         fields["Pose.position"]["initial"] = [5.5, 2, -3]
         fields["Gate.open"]["initial"] = True
         fields["Gate.speed"]["initial"] = 2.75

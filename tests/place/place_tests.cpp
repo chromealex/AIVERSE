@@ -256,6 +256,49 @@ TEST(push_action_and_walking_move_boxes) {
     CHECK(dist(f0, w.server.scene().position(far)) > 0.5f);
 }
 
+TEST(prefab_playback_late_join) {
+    using F=replica::EcsEntities;
+    auto scene=smallScene();
+    scene.set("prefabs",Json::parse(R"([{"id":"wind","parts":[{"model":"mill.gltf"},{"sprite":"sign.png","parent":0}]}])"));
+    scene.set("replication",Json::parse(R"([{"target":"mill","owner":"alice","key":"Pose.pos","binding":"LocalTransform.position","visual":"prefab","prefab":"wind","clip":"Run","type":"vec3","read":"public","write":"owner","min":-20,"max":20,"initial":[0,1,2]}])"));
+    scene.set("rpc",Json::parse(R"([{"name":"moveMill","target":"mill","field":"Pose.pos","event":"moved"}])"));
+    CHECK(!staticPart(scene).has("prefabs"));
+    CHECK(replica::readPrefabs(scene).at("wind")[1].sprite);
+    for (auto bad:{R"([{"id":"wind","parts":[{"model":"../escape"}]}])",
+                   R"([{"id":"wind","parts":[{"sprite":"sign.png","parent":0}]}])"}) {
+        auto copy=scene;
+        copy.set("prefabs",Json::parse(bad));
+        bool rejected=false;
+        try { replica::readPrefabs(copy); } catch (const std::runtime_error&) { rejected=true; }
+        CHECK(rejected);
+    }
+    Loop w(scene);
+    auto& a=w.add({20,5,1},"alice");
+    w.run(1);
+    auto& host=w.server.entities();
+    auto id=host.find("mill");
+    auto data=[&](auto& c){return c.replica().latest(id,F::Playback).s;};
+    CHECK(a.replica().sample(id,F::Shape).i==int(F::Visual::Prefab));
+    auto initial=replica::ReplicaPlayback::decode(data(a));
+    CHECK(initial && initial->prefab=="wind" && initial->clip.name=="Run");
+    CHECK(a.callRpc(id,"moveMill",Json::parse("[1,2,3]")));
+    w.run(.5);
+    CHECK(!host.play(id,"Stop",9));
+    CHECK(host.play(id,"Stop",.5f,false,.4f));
+    w.run(.5);
+    auto& b=w.add();
+    w.run(1);
+    CHECK(data(a)==data(b));
+    auto late=replica::ReplicaPlayback::decode(data(b));
+    CHECK(late && late->clip.name=="Stop" && late->previous.name=="Run");
+    CHECK(!late->clip.loop && late->clip.tick>late->previous.tick && late->fade==.4f);
+    CHECK(late->clip.time(1,2)==.5f && late->clip.time(6,2)==2);
+    CHECK(!replica::ReplicaPlayback::decode(data(b)+"x"));
+    CHECK(host.unbind(id));
+    w.run(1);
+    CHECK(!b.entityByName("mill"));
+}
+
 TEST(public_ecs_visuals_interpolate_and_hide_private_members) {
     using F = replica::EcsEntities;
     auto scene = smallScene();
