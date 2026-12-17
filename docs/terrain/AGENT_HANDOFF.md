@@ -4623,3 +4623,5 @@ Enabled world_processes in the test project in `apps/studio-native/tests/StudioS
 ## 5.1.0 grass clumps
 
 Implementation b1595ad4d043a624a96fc3279741262e1f15f99d. See docs/terrain/forest-inheritance.md and docs/agent-handoffs/grass-ecosystem-traits.md. GameCore and MCP tests passed. Studio session passed on retry after unrelated local agent timeout. Web suite 530/530. The visual target was absent in this configuration, so the visual fixture was compiled with the game view flags and linked against client libraries. CPU model and growth checks passed. Next verify native Studio packaging, performance and other platforms.
+
+Grass removal correction 45cdbf6fa1c4a149cf96af322fc710dee1b7ff56. EvolvePlanetForestEcology now restores the next stable identity after compaction. The three-clump single-site budget regression passed in world_processes_gamecore_native_test. Native Studio built. Next run the release gates before main.
