@@ -5810,6 +5810,12 @@ if(AIVERSE_ENABLE_PHYSICS AND NOT EMSCRIPTEN)
             target_compile_options(aiverse_place_secure_tests PRIVATE -Wall -Wextra)
         endif()
         add_test(NAME place_secure COMMAND aiverse_place_secure_tests)
+        if(Python3_EXECUTABLE AND AIVERSE_DESKTOP)
+            add_test(NAME place_studio_group COMMAND "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tests/place/studio_group.py" $<TARGET_FILE:aiverse_place_app>
+                "${PROJECT_SOURCE_DIR}/examples/place/scene.json")
+            set_tests_properties(place_studio_group PROPERTIES TIMEOUT 150)
+        endif()
     endif()
 endif()
 

@@ -96,6 +96,7 @@ private:
     struct Player {
         Entity entity{};
         int lastCredits = -1;
+        uint64_t publishedLease = 0;
         std::string id;
         uint8_t slot = 0;
         uint64_t awayUntilTick = 0;

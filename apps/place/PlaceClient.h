@@ -36,10 +36,12 @@ public:
     void poll(uint64_t nowMs);                 // network only (e.g. between ticks)
     void advanceSmoothing(float dtMs) { smoother_.advance(dtMs); cameraSmoother_.advance(dtMs); }
     void spawnBox();
+    void forgetPrivateState() { privateState_.clear(); }
     // An absent grant is distinct from an empty budget.
     std::optional<unsigned> spawnCredits(replica::ObjectId id) const {
         auto* grant = privateState_.get(id);
-        if (!client_.connected() || !grant || grant->payload.size()!=1) return {};
+        if (!client_.connected() || !client_.slot() || !id || id!=own_ || !client_.exists(id) ||
+            client_.ownerOf(id)!=client_.slot() || !grant || grant->payload.size()!=1) return {};
         return grant->payload[0];
     }
 

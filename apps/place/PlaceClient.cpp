@@ -54,6 +54,7 @@ b3Vec3 PlaceClient::cameraPosition() const {
 }
 
 void PlaceClient::spawnBox() {
+    if (!spawnCredits(own_)) return;
     if (auto* grant = privateState_.get(own_)) {
         ByteWriter command;
         command.u64(grant->lease);
@@ -78,7 +79,8 @@ uint32_t PlaceClient::appliedInput() const {
 }
 
 void PlaceClient::findOwn() {
-    if (own_ && predictor_ && client_.exists(own_)) return;
+    if (own_ && predictor_ && client_.exists(own_) && client_.classOf(own_) == schema_.character &&
+        client_.slot() && client_.ownerOf(own_) == client_.slot()) return;
     own_ = 0;
     predictor_.reset();
     for (auto id : client_.objects())
@@ -132,6 +134,7 @@ void PlaceClient::reconcile() {
 void PlaceClient::poll(uint64_t nowMs) {
     nowMs_ = nowMs;
     client_.poll(nowMs);
+    if (!client_.connected()) forgetPrivateState();
     if (!windowStart_) windowStart_ = nowMs;
     if (nowMs - lastPing_ >= 1000 && client_.connected() && client_.slot()) {
         lastPing_ = nowMs;
@@ -155,7 +158,7 @@ void PlaceClient::poll(uint64_t nowMs) {
 
 bool PlaceClient::update(uint64_t nowMs, const Input& input) {
     poll(nowMs);
-    if (!ready()) return false;
+    if (!client_.ready() || !client_.connected() || !ready()) return false;
     // Predict exactly what the server will see: the quantized frame.
     net::Bytes frame = input.pack();
     uint32_t seq = client_.sendInput(frame);

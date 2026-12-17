@@ -183,28 +183,12 @@ uint8_t PlaceServer::attach(std::unique_ptr<net::Conn> connection, const std::st
     if (!connection) return 0;
     if (!player.empty()) {
         if (!admits(player)) { ++stats_.contested; connection->close(); return 0; }
-        // Newest wins: the old connection may be half dead (Wi-Fi handover, a phone that slept), or the player
-        // opened a second client. Either way the character moves to the new link (join takes it over).
-        bool taken = false;
-        for (auto& [slot, p] : players_)
-            if (p.id == player && !kicking_.count(slot)) {
-                server_.send(slot, kChannelNotice, {kNoticeReplaced});
-                kicking_[slot] = tick_ + uint64_t(scene_->tickRate() / 2);   // let the notice arrive first
-                taken = true;
-            }
+        // A pending Hello must never displace a playing client.
         for (auto it = attached_.begin(); it != attached_.end();) {   // not welcomed yet: nothing to tell
             if (it->second != player) { ++it; continue; }
             uint8_t slot = it->first;
             it = attached_.erase(it);
             server_.kick(slot);
-            taken = true;
-        }
-        if (taken) {
-            ++stats_.replaced;
-            auto& t = takeovers_[player];
-            t.push_back(tick_);
-            const uint64_t window = uint64_t(scene_->tickRate()) * 60;
-            while (t.size() > 3 || (!t.empty() && tick_ - t.front() >= window)) t.pop_front();
         }
     }
     uint8_t slot = server_.attach(std::move(connection));
@@ -244,7 +228,20 @@ void PlaceServer::join(uint8_t slot) {
     if (!id.empty()) {
         if (auto it = away_.find(id); it != away_.end()) { moving = std::move(it->second); away_.erase(it); }
         else for (auto pit = players_.begin(); pit != players_.end(); ++pit)
-            if (pit->second.id == id && pit->first != slot) { moving = std::move(pit->second); players_.erase(pit); break; }   // taken over
+            if (pit->second.id == id && pit->first != slot) {
+                // Commit takeover only once the replacement passed schema negotiation.
+                server_.send(pit->first, kChannelNotice, {kNoticeReplaced});
+                kicking_[pit->first] = tick_ + uint64_t(scene_->tickRate() / 2);
+                moving = std::move(pit->second);
+                players_.erase(pit);
+                ++stats_.replaced;
+                auto& history = takeovers_[id];
+                history.push_back(tick_);
+                const uint64_t window = uint64_t(scene_->tickRate()) * 60;
+                while (history.size() > 3 || (!history.empty() && tick_ - history.front() >= window))
+                    history.pop_front();
+                break;
+            }
         if (moving) kept = &*moving;
     }
     if (kept) {
@@ -469,8 +466,12 @@ void PlaceServer::syncCharacters() {
         };
         bridge_.publish(p.entity, fields);
         int credits = int(world_.get<SpawnBudget>(p.entity).tokens);
-        if (p.lastCredits != credits && bridge_.publishOwner(p.entity, {uint8_t(credits)}))
+        auto lease = bridge_.lease(p.entity);
+        if (lease && (p.lastCredits != credits || p.publishedLease != lease) &&
+            bridge_.publishOwner(p.entity, {uint8_t(credits)})) {
             p.lastCredits = credits;
+            p.publishedLease = lease;
+        }
         server_.setViewer(slot, {st.position.x, st.position.y, st.position.z});
     }
 }

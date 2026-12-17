@@ -76,6 +76,7 @@ void PlaceLink::dialNow(uint64_t now) {
 void PlaceLink::lost(uint64_t now, LinkStatus next) {
     if (client_ && wasPlaying_) {   // keep the last world for drawing; the connection goes now
         if (conn_) conn_->close();
+        client_->forgetPrivateState();
         stale_ = std::move(client_);
     }
     client_.reset();   // closes the connection
