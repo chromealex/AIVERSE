@@ -74,11 +74,14 @@ export function LobbySettings({project,onChanged}:{project:string;onChanged?:()=
           <small>Managed queues start local workers on demand. Configure --worker-binary on the online server.</small>
           {policy.queues.map(q=><div key={q.id} className="au-row">
             <span style={{overflowWrap:'anywhere'}}>{q.id}</span>
+            {q.managed&&<StudioBadge>{q.mode==='lockstep'?'Checkpoint recovery':'New match on loss'}</StudioBadge>}
             <StudioBadge>{q.external?'External':q.managed?'Managed':'Game hosted'}</StudioBadge>
             {!q.external&&<StudioButton size="sm" disabled={busy||edited} onClick={()=>void run(policy,q.id)}>
               {q.managed?'Use game host':'Enable pool'}
             </StudioButton>}
           </div>)}
+          {policy.queues.some(q=>q.managed&&q.mode==='lockstep')&&
+            <small>Players resume from a recent agreed tick. Without a usable checkpoint they requeue.</small>}
           {edited&&<small>Save lobby edits or reload before changing hosting.</small>}
         </div>}
         {saved&&<StudioAlert tone="success">Saved. Restart the online server to apply.</StudioAlert>}

@@ -192,7 +192,7 @@ def worker_checks(tmp, cfg, a):
                         if 'checkpoint' in svc.hosted[old['match']]:
                             break
                     time.sleep(.05)
-                check(peers.poll() is None and 'checkpoint' in svc.hosted[old['match']], 'peers did not checkpoint')
+                check(peers.poll() is None and 'checkpoint' in svc.hosted[old['match']], 'peers did not checkpoint, exit=%s ready=%s' % (peers.poll(), ready.exists()))
                 proc = next(iter(pool.children.values()))
                 proc.kill()
                 proc.wait(timeout=5)

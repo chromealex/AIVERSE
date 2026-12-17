@@ -626,6 +626,11 @@ static int recoveryPeers(const char* ready) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
         if (!seen[0] || seen[0] != seen[1]) return 9;
+        // Advance the transport after the last checksum was queued, before blocking for new tickets.
+        for (int n = 0; n < 30; ++n) {
+            for (auto& p : peers) p->update(nowMs());
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
         if (!pass) std::ofstream(ready) << "ready";
     }
     return 0;
