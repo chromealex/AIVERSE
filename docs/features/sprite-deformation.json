@@ -87,19 +87,18 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Continue sweeps remaining motion against eligible CCD mesh pairs and static convex obstacles without extra impulses.",
+      "note": "Continue guards the remaining path against moving convex Scene bodies and clips both poses at the same time.",
       "evidence": [
         "engine/physics/Scene.cpp",
         "engine/physics/SceneMeshSweep.inl",
-        "third_party/box3d/src/broad_phase.c",
         "tests/physics/scene_tests.cpp",
         "tests/physics/deformation_mesh.cpp",
-        "docs/evidence/sprite-deformation-94fe06978a.json"
+        "docs/evidence/sprite-deformation-c6652910aa.json"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Guard sweeps use the existing chronological CCD pass and native TOI queries. A clipped vertex edit is retried in Scene on the following tick. Existing Continue values select safe motion.",
+      "note": "Start and integrated convex poses feed native Box3D relative sweeps. Guard hits preserve velocities and do not spend impulses. The ECS host publishes the clipped mesh transform.",
       "evidence": [
         "engine/game/ObjectDeformation.h",
         "engine/render/PointDeformation.h",
@@ -142,12 +141,12 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-94fe06978a.json"
+        "docs/evidence/sprite-deformation-c6652910aa.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Both deformation panels show Continue safely under At impact limit. Verified packaged entry, static rendering and rules round trip.",
+      "note": "Continue safely includes moving convex protection in both panels. Verified packaged entry, static rendering and rules round trip.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
@@ -170,7 +169,7 @@
       "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-94fe06978a.json",
+        "docs/evidence/sprite-deformation-c6652910aa.json",
         "tests/physics/deformation_mesh.cpp",
         "engine/game/DeformationMotion.h"
       ]
@@ -204,7 +203,7 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-94fe06978a.json",
+        "docs/evidence/sprite-deformation-c6652910aa.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -220,7 +219,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-94fe06978a.json",
+        "docs/evidence/sprite-deformation-c6652910aa.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp"
@@ -271,6 +270,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-94fe06978a.json"
+    "docs/evidence/sprite-deformation-c6652910aa.json"
   ]
 }

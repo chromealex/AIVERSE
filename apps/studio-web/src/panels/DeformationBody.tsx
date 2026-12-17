@@ -77,7 +77,7 @@ export function DeformationBody({body,change}:{body:MeshBody;change:(patch:MeshB
           </StudioSelect>
         </label>
         <small>{body.box3dMeshImpactPolicy==='continue'
-          ?'Check the remaining path and stop at the next obstacle without another impulse. Keep velocity for the next tick.'
+          ?'Check the remaining path against CCD meshes and static or moving convex colliders. Both moving bodies stop at contact without another impulse and keep their velocities for the next tick.'
           :body.box3dMeshImpactPolicy==='stop'
           ?'Stay at the last hit and zero linear and angular velocity. Later forces can move the body.'
           :'Stay at the last hit and keep the resulting velocity for the next tick.'}</small>

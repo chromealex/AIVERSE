@@ -15,7 +15,7 @@ using namespace aiverse::game;
 
 namespace {
 void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
-void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd=false,bool guard=false){
+void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd=false,bool guard=false,bool convex=false){
     auto rules=Json::parse(R"({"types":{"plate":{"health":{"max":10}}}})");
     auto& t=rules.member("types").member("plate");
     if(sprite)t.set("sprite",Json::parse(R"({"sheet":"plate.png","size":[2,2],"anchor":[0.5,0.5],"deformation":{"box3dMesh":true,"strength":0}})"));
@@ -119,16 +119,24 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
             wall.vertices=sprite?std::vector<b3Vec3>{{0,-2,-2},{0,2,-2},{0,0,2}}:
                                  std::vector<b3Vec3>{{-2,-2,0},{2,-2,0},{0,2,0}};
             wall.indices={0,1,2};
-            require(scene->create(wall)!=0,"second impact wall");
+            if(convex){
+                wall.motion=sprite?physics::Motion::Kinematic:physics::Motion::Dynamic;
+                wall.shape=physics::ShapeKind::Sphere;wall.radius=.05f;
+                wall.linearVelocity=b3MulSV(12,dir);
+                wall.gravityScale=wall.linearDamping=0;
+            }
+            auto obstacle=scene->create(wall);
+            require(obstacle!=0,"second impact wall");
             sim.step();
             const auto& hits=scene->meshImpacts();
             if(guard){
-                float clearance=b3Dot(dir,b3Sub(scene->position(h),wall.position))-(sprite?1.f:0.f);
-                require(hits.size()==1&&clearance>=-.0001f&&clearance<.002f,"safe ECS continuation");
+                float clearance=b3Dot(dir,b3Sub(scene->position(h),scene->position(obstacle)))-(sprite?1.f:0.f)-(convex?.05f:0.f);
+                require(hits.size()==1&&clearance>=-.0001f&&clearance<(convex?.012f:.002f),"safe ECS continuation");
+                if(convex)require(b3Dot(dir,b3Sub(scene->position(obstacle),wall.position))>.01f,"moving collider advanced");
                 auto pos=w.get<Transform>(e).pos;
                 require(std::abs(float((sprite?pos.x:pos.z).toDouble())-b3Dot(dir,scene->position(h)))<.001f,
                         "guarded pose published to ECS");
-                std::printf("PASS ECS %s CCD safe continuation\n",sprite?"sprite":"model");
+                std::printf("PASS ECS %s CCD %s\n",sprite?"sprite":"model",convex?"moving convex guard":"safe continuation");
                 return;
             }
             require(hits.size()>=2&&hits.front().fraction<hits.back().fraction,"multiple ECS impacts");
@@ -346,6 +354,7 @@ int aiverseMain(int argc,char** argv){
             require(reader2.ok()&&restored.meshImpactLimitOverride==7&&
                     restored.meshImpactPolicyOverride==physics::MeshImpactPolicy::None,"v2 inherits policy and keeps limit");
         }
+        exercise(false,true,true,true,true,true,true);exercise(true,true,true,true,true,true,true);
         exercise(false,true,true,true,true,true);exercise(true,true,true,true,true,true);
         exercise(false,true,true,true,true);exercise(true,true,true,true,true);
         exercise(false,true,true);exercise(true,true,true);

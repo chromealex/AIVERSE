@@ -506,6 +506,12 @@ MeshImpactPolicy Scene::meshImpactPolicy(BodyHandle h) const{
 #include "SceneMeshSweep.inl"
 
 void Scene::step() {
+    const bool guardConvex=std::any_of(slots_.begin(),slots_.end(),[](const Slot& s){
+        return s.meshImpactPolicy==MeshImpactPolicy::Continue;
+    });
+    // The obstacle may leave the mesh bounds entirely before the end of the tick.
+    if(guardConvex)for(auto& s:slots_)
+        if(s.live&&!s.mesh&&s.motion!=Motion::Static)s.start=b3Body_GetTransform(s.id);
     for(auto& s:slots_)if(!s.indices.empty()){
         if(!s.deferred.empty()){
             auto target=std::move(s.deferred);

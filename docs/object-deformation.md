@@ -356,9 +356,23 @@ impulse or spending the other body's impact budget. When two moving meshes
 meet, both trajectories stop there for this tick. Other bodies can still
 encounter the stopped surfaces.
 
-The guard covers eligible CCD triangle pairs and static Box3D hulls, spheres
-and capsules. Collision filters still apply. Moving convex shapes, teleports,
-initial penetration and changes in topology are outside the guard. Conservative
+The guard covers eligible CCD triangle pairs and static, dynamic and kinematic
+Box3D hulls, spheres and capsules owned by Scene. No mesh flag is required
+on a convex obstacle. Sensors and filtered pairs are skipped. A moving convex
+body can reach a mesh even if that mesh has no remaining velocity. At a guard
+contact both poses stop at the same tick fraction. Velocities are retained.
+This can truncate a kinematic target. Read the resulting pose before issuing
+the next target.
+
+The convex sweep interpolates the centre of mass and shortest rotation between
+the poses immediately before and after the world step. Only the time remaining
+after the last budgeted hit is checked. For rotation the query subdivides the
+interval up to 128 times, padding each midpoint orientation by a conservative
+bound on motion. GPU-TWIN: exempt — pose sampling, interval selection and
+dispatch of the existing Box3D time-of-impact query are host control flow.
+
+Intermediate changes of direction within the Box3D step, full turns, teleports,
+initial penetration and topology changes are outside this model. Conservative
 margins can stop a body slightly early. For a changing mesh the physical surface
 can temporarily lag the authored render shape. The Scene clips the recook at
 contact and retries the remaining edit next tick unless a newer edit replaces

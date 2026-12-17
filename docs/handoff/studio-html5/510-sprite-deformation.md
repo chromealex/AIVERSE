@@ -266,3 +266,26 @@ markup for selection, visibility and help.
 See docs/evidence/sprite-deformation-94fe06978a.json.
 Next before main: interactive Play captures, large-mesh timing, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## Moving convex guards in 5.1.0
+
+Implementation c6652910aa63004bfe6955f4c2156428fdf10f4d.
+See engine/physics/Scene.cpp, engine/physics/SceneMeshSweep.inl,
+apps/studio-web/src/panels/DeformationBody.tsx, tests/physics/scene_tests.cpp,
+tests/physics/deformation_mesh.cpp and docs/object-deformation.md.
+Continue safely retains the continue recipe. Mesh and moving convex obstacle
+stop together when the remaining trajectories meet. Velocities are retained.
+Kinematic targets may be truncated. The model uses centre-of-mass motion
+and shortest rotation between tick poses, with conservative angular padding.
+It cannot replay changes of direction inside the native world step.
+
+Mac physics tests covered dynamic and kinematic boxes, spheres and capsules,
+transverse motion beyond the final bounds, rotation, a stopped mesh,
+retreating obstacles, masks, sensors and one move notification per body.
+ECS model and sprite fixtures verified clipped pose publication, save/load
+and a single budgeted impulse. Nine CTest cases and MCP round trip passed.
+Mac client, embedded Play and Studio built. Verified packaged UI, typecheck,
+530 web tests and rendered selection, visibility and help.
+See docs/evidence/sprite-deformation-c6652910aa.json.
+Next before main: interactive Play captures, large-mesh timing, additional
+platforms, publication and merged-tree Mac quick gate.
