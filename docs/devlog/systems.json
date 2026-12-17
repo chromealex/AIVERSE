@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-fifteen",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Распределение матчей между серверами",
+          "titleEn": "Load-aware battle server placement",
+          "text": "Регистрировать игровые узлы, отслеживать их загрузку и направлять новые матчи на свободные серверы.",
+          "textEn": "Register hosts, monitor load and place new matches on available servers."
+        },
+        {
           "id": "multiplayer-wave-fourteen",
           "status": "in-progress",
           "target": "5.1.0",
