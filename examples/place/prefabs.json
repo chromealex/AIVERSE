@@ -12,6 +12,9 @@
       "maxPerPlayer": 8
     }
   },
+  "rpc": [
+    {"name": "selectSlot", "field": "Loadout.slot", "event": "slotChanged", "cooldownTicks": 30, "burst": 2}
+  ],
   "replication": [
     {
       "key": "Stats.score",
@@ -34,6 +37,8 @@
       "owner": "studio-1",
       "key": "Pose.position",
       "binding": "LocalTransform.position",
+      "radius": 24,
+      "priority": 2,
       "visual": "prefab",
       "type": "vec3",
       "read": "public",
@@ -73,6 +78,8 @@
     },
     {
       "target": "mill2",
+      "radius": 16,
+      "priority": 1,
       "owner": "studio-2",
       "key": "Pose.position",
       "binding": "LocalTransform.position",

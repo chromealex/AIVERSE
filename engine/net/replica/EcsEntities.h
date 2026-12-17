@@ -46,6 +46,11 @@ public:
             world_.has<EcsFields>(e) || policy.empty() || !policy.sync(world_,e)) return kNoObject;
         auto id = bridge_.bind(e,cls_);
         if (!id) return kNoObject;
+        if ((policy.radius_ != 0 || policy.priority_ != 1) &&
+            !bridge_.setInterest(e,policy.radius_,policy.priority_,Position)) {
+            bridge_.unbind(e);
+            return kNoObject;
+        }
         policy.playback_.clip.tick=bridge_.serverTick();
         world_.add<EcsFields>(e) = std::move(policy);
         records_.emplace(id,Record{e,name,ownerId,{}});
@@ -73,6 +78,17 @@ public:
         if (!next.valid()) return false;
         f->playback_=std::move(next);
         f->dirty_=true;
+        return true;
+    }
+    // Range affects the whole replica, including its public fields. The
+    // authoritative ECS entity continues to simulate outside observer range.
+    bool setInterest(ObjectId id, float radius, float priority = 1) {
+        const auto e = entity(id);
+        auto* fields = e == kNullEntity ? nullptr : world_.tryGet<EcsFields>(e);
+        if (!fields || fields->visual_.empty() ||
+            !bridge_.setInterest(e,radius,priority,Position)) return false;
+        fields->radius_ = radius;
+        fields->priority_ = priority;
         return true;
     }
     bool setOwner(ObjectId id, uint8_t slot) {
