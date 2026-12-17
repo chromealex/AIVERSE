@@ -1,17 +1,17 @@
 import {useEffect,useRef,useState} from 'react';
 import {invoke} from '../bridge';
-import {createPanelInput,StudioButton,StudioSelect} from '../ui';
+import {createPanelInput,StudioButton,StudioSelect,StudioInput} from '../ui';
 import './SpriteDeformation.css';
 
 type Control={x:number;y:number;radius:number;dx:number;dy:number;strength:number};
 const defaultGrid={columns:12,rows:8};
-type Recipe=typeof defaultGrid & {points:Control[];byHealth:boolean;collision:boolean};
+type Recipe=typeof defaultGrid & {points:Control[];byHealth:boolean;collision:boolean;box3dMesh:boolean};
 function readRecipe(value?:Partial<Control & Recipe>):Recipe{
-  const {byHealth=false,collision=true,columns=defaultGrid.columns,rows=defaultGrid.rows,points,...single}=value??{};
-  return {byHealth,collision,columns,rows,points:(Array.isArray(points)&&points.length?points:[single]).map(p=>({...defaults,...p}))};
+  const {byHealth=false,box3dMesh=false,collision=true,columns=defaultGrid.columns,rows=defaultGrid.rows,points,...single}=value??{};
+  return {byHealth,box3dMesh,collision,columns,rows,points:(Array.isArray(points)&&points.length?points:[single]).map(p=>({...defaults,...p}))};
 }
 type Grid=typeof defaultGrid & {points:[number,number,number,number][];indices:number[]};
-type Sprite={sheet?:string;frame?:number[];mode?:string;deformation?:Partial<Control & Recipe>};
+type Sprite={size?:number|number[];pixelsPerCell?:number;sheet?:string;frame?:number[];mode?:string;deformation?:Partial<Control & Recipe>};
 const defaults:Control={x:.5,y:0,radius:.45,dx:0,dy:1,strength:1};
 const controls=[['x','Impact X',0],['y','Impact Y',0],['radius','Radius',.15],['strength','Strength',0],['dx','Horizontal push',-1],['dy','Vertical push',-1]] as const;
 
@@ -68,6 +68,16 @@ export default function SpriteDeformation({project,type,busy,save}:{
   const [sheet,setSheet]=useState(sprite?.sheet??'');
   const [assets,setAssets]=useState<string[]>([]);
   const [recipe,setRecipe]=useState<Recipe>(()=>readRecipe(sprite?.deformation));
+  const size=sprite?.size;
+  const [dimensions,setDimensions]=useState<number[]>(()=>Array.isArray(size)?[size[0]??1,size[1]??1]:[size??1,size??1]);
+  function apply(){
+    const next={...sprite,sheet,deformation:recipe};
+    if(recipe.box3dMesh){
+      next.size=dimensions;
+      delete next.pixelsPerCell;
+    }
+    return save(next);
+  }
   const [selected,select]=useState(0);
   const [handles,showHandles]=useState(true);
   const point=recipe.points[selected];
@@ -207,12 +217,22 @@ export default function SpriteDeformation({project,type,busy,save}:{
         <output>{Math.round(point[key]*100)}%</output>
       </label>)}
       <label><input type="checkbox" checked={wire} onChange={e=>setWire(e.target.checked)}/>Show mesh</label>
-      <label><input type="checkbox" checked={recipe.collision} onChange={e=>setRecipe({...recipe,collision:e.target.checked})}/>Deform collision body</label>
+      <label><input type="checkbox" checked={recipe.collision} onChange={e=>setRecipe({...recipe,collision:e.target.checked,box3dMesh:e.target.checked&&recipe.box3dMesh})}/>Deform collision body</label>
       <small>Changes unit separation and projectile contacts. The body follows local dents up to twice its original radius.</small>
+      <label><input type="checkbox" disabled={!recipe.collision} checked={recipe.box3dMesh}
+        onChange={e=>setRecipe({...recipe,box3dMesh:e.target.checked})}/>Rebuild Box3D triangle mesh</label>
+      <small>Static bodies in physics-enabled offline Play. Physics uses a fixed local XY plane. GameCore uses its own contact radius.</small>
+      {recipe.box3dMesh&&<>
+        <small>Explicit size replaces automatic aspect ratio and pixels per cell.</small>
+        {['Width','Height'].map((title,i)=><label key={title}>{title}
+          <StudioInput type="number" min=".001" step="any" value={String(dimensions[i])}
+            onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n))setDimensions(dimensions.map((v,j)=>i===j?n:v));}}/>
+        </label>)}
+      </>}
       <label><input type="checkbox" checked={recipe.byHealth} onChange={e=>setRecipe({...recipe,byHealth:e.target.checked})}/>Scale with lost health</label>
       {recipe.byHealth&&<label>Preview HP<input type="range" min="0" max="1" step=".01" value={hp} onChange={e=>setHp(Number(e.target.value))}/><output>{Math.round(hp*100)}%</output></label>}
       <div className="sprite-dent__actions">
-        <StudioButton disabled={!sheet||!gridReady||!!error} onClick={()=>void save({...sprite,sheet,deformation:recipe})}>Apply to sprite</StudioButton>
+        <StudioButton disabled={!sheet||!gridReady||!!error||(recipe.box3dMesh&&dimensions.some(n=>!(n>0)))} onClick={()=>void apply()}>Apply to sprite</StudioButton>
         {sprite?.deformation&&<StudioButton onClick={()=>{const next={...sprite};delete next.deformation;void save(next);}}>Remove deformation</StudioButton>}
       </div>
     </fieldset>}

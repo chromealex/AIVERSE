@@ -51,6 +51,7 @@ struct BodyDesc {
     uint64_t category = 0;             // 0: by motion (kCategoryStatic/Dynamic/Kinematic, kCategorySensor)
     uint64_t mask = ~0ull;
     uint32_t userData = 0;
+    bool exactMesh = false; // reject degenerates and keep distinct vertices, including close seams
 };
 
 struct SceneConfig {
@@ -91,6 +92,8 @@ public:
     // Returns kNoBody for an invalid description (non-finite, out of range, mesh not static) or when
     // maxBodies are alive. Never throws.
     BodyHandle create(const BodyDesc& desc);
+    // Scene owner only, between steps. Preserves handle, filters, pose and material.
+    bool replaceMesh(BodyHandle h, const std::vector<b3Vec3>& vertices, const std::vector<int32_t>& indices);
     bool destroy(BodyHandle h);
     bool valid(BodyHandle h) const;
     size_t bodyCount() const { return live_; }

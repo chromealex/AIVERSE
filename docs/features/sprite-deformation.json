@@ -4,6 +4,8 @@
   "owner": "ui",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/client/GameClientMatch.cpp",
+    "apps/editor/core/NativeBuild.cpp",
     "apps/editor/core/UiOps.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-native/tests/StudioSessionTests.cpp",
@@ -30,8 +32,12 @@
     "engine/game/ProjectilePrograms.cpp",
     "engine/game/ScriptApi.cpp",
     "engine/game/Units.cpp",
+    "engine/physics/Scene.cpp",
+    "engine/physics/Scene.h",
     "engine/render/PointDeformation.h",
     "engine/render/SpriteDeformation.h",
+    "engine/view/game/DeformationMesh.cpp",
+    "engine/view/game/DeformationMesh.h",
     "engine/view/game/DeformationProjection.h",
     "engine/view/game/Game2DView.h",
     "engine/view/game/GameLook.cpp",
@@ -40,11 +46,17 @@
     "engine/view/game/GameView.cpp",
     "engine/view/game/GameView.h",
     "engine/view/game/GameViewDraw.cpp",
+    "engine/view/game/ModelPlacement.h",
     "engine/view/game/ObjectDeformationCache.h",
+    "skills/gameplay/aiverse-physics/SKILL.md",
     "skills/world/aiverse-morph/SKILL.md",
     "skills/world/aiverse-tiles-2d/SKILL.md",
+    "studio_mac.command",
+    "studio_windows.cmd",
     "tests/editor/ui_sprites_mcp.py",
+    "tests/physics/deformation_mesh.cpp",
     "tests/render/object_deformation.cpp",
+    "tools/aiversebuild/main.cpp",
     "tools/mcp/audit_registry.py"
   ],
   "traits": {
@@ -190,8 +202,9 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-tiles-2d",
-      "aiverse-morph"
+      "aiverse-morph",
+      "aiverse-physics",
+      "aiverse-tiles-2d"
     ],
     "mcp_tools": [
       "rules_set",

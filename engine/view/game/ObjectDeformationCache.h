@@ -8,24 +8,6 @@
 #include <unordered_map>
 
 namespace aiverse::game {
-inline std::shared_ptr<const render::SpriteDeformation> bakeSpriteOverride(const DeformationShape& shape){
-    if(shape.points.empty()||!shape.valid(true))return {};
-    Json recipe=Json::object(),points=Json::array();
-    recipe.set("columns",Json::number(int64_t(shape.columns)));
-    recipe.set("rows",Json::number(int64_t(shape.rows)));
-    recipe.set("byHealth",Json::fromBool(shape.byHealth));
-    for(const auto& p:shape.points){
-        Json value=Json::object();
-        auto put=[&](const char* key,Real v){value.set(key,Json::number(v.toDouble(),8));};
-        put("x",p.x);put("y",p.y);put("dx",p.dx);put("dy",p.dy);
-        put("strength",p.strength);
-        value.set("radius",Json::number(std::max(.15,p.radius.toDouble()),8));
-        points.push(std::move(value));
-    }
-    recipe.set("points",std::move(points));
-    return std::make_shared<const render::SpriteDeformation>(render::makeSpriteDeformation(recipe));
-}
-
 class ObjectDeformationCache {
     using Shape=std::shared_ptr<const DeformationShape>;
     struct Entry {
@@ -82,22 +64,9 @@ public:
            e.shape!=overrideShape||e.hp!=health){
             const auto shape=overrideShape?overrideShape:std::make_shared<const DeformationShape>(readDeformation(config,false));
             const auto pushes=deformationPushes(*shape,health);
-            std::vector<uint8_t> mask(model.nodes.size(),1),closed=mask;
-            std::vector<bool> interior(model.meshes.size());
-            for(const auto& zone:config["interiors"].items()){
-                const int node=model.findNode(zone.getStr("node"));
-                if(node<0)continue;
-                const bool visible=interiorVisible(zone,pushes);
-                for(size_t n=0;n<model.nodes.size();++n){
-                    for(int parent=int(n);parent>=0;parent=model.nodes[size_t(parent)].parent){
-                        if(parent!=node)continue;
-                        closed[n]=0;
-                        if(!visible)mask[n]=0;
-                        if(model.nodes[n].mesh>=0)interior[size_t(model.nodes[n].mesh)]=true;
-                        break;
-                    }
-                }
-            }
+            std::vector<uint8_t> mask,closed;
+            std::vector<bool> interior;
+            deformationVisibility(model,config,pushes,mask,closed,interior);
             gfx::BufferHandle next{};
             if(!pushes.empty()&&!model.vertices.empty()&&render::modelVertexOverrideBackendSupported(dev)){
                 auto vertices=model.vertices;
