@@ -52,6 +52,7 @@ struct FieldDef {
     uint8_t bits = 0;               // Quat bits per component; 0 = default
     bool reliable = false;          // force the reliable path (rarely changing values)
     bool interpolate = false;       // Float / Vec3 / Quat: client blends between snapshots
+    bool delta = false;             // reliable String / Bytes: allow binary patches on ordered channels
 };
 
 struct ClassDef {

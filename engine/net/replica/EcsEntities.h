@@ -24,7 +24,7 @@ public:
     enum class Visual { Hidden, Box, Sphere };
     static ClassId define(Schema& schema) {
         return schema.add({"entity.v2", {
-            {"name",FieldKind::String},{"fields",FieldKind::String},
+            {"name",FieldKind::String},{"fields",FieldKind::String,0,0,0.01,0,false,false,true},
             {"visual",FieldKind::Int,0,2},
             {"position",FieldKind::Vec3,-1024,1024,0.005,0,false,true},
             {"orientation",FieldKind::Quat,0,0,0,11,false,true},
