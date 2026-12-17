@@ -6,7 +6,7 @@
 #include <memory>
 #include <optional>
 #include "apps/place/PlacePredict.h"
-#include "engine/net/replica/EcsReplica.h"
+#include "engine/net/replica/EcsMirrors.h"
 #include "apps/place/PlaceProtocol.h"
 #include "engine/net/Smoothing.h"
 #include "engine/physics/Scene.h"
@@ -41,7 +41,11 @@ public:
     bool requestValue(replica::ObjectId id, const std::string& key, const Json& value);
     std::optional<int32_t> playerField(replica::ObjectId id, const std::string& key) const;
     bool requestField(const std::string& key, int32_t value); // queued, never predicts acceptance
-    void forgetPrivateState() { privateState_.clear(); }
+    // Track an already replicated object by identity, never by reusable name.
+    Entity trackMirror(replica::ObjectId id, replica::EcsFields policy);
+    void untrackMirror(replica::ObjectId id) { mirrors_.untrack(id); }
+    const replica::EcsMirrors& mirrors() const { return mirrors_; }
+    void forgetPrivateState();
     // An absent grant is distinct from an empty budget.
     std::optional<unsigned> spawnCredits(replica::ObjectId id) const {
         if (id != own_) return {};
@@ -90,7 +94,9 @@ private:
 
     Schema schema_;
     replica::Client client_;
+    void syncMirrors();
     replica::EcsReplicaCache privateState_;
+    replica::EcsMirrors mirrors_;
     physics::CharacterParams params_;
     Json sceneJson_;
     std::unique_ptr<PredictionWorld> world_;

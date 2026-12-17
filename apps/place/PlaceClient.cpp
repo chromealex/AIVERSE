@@ -195,10 +195,28 @@ void PlaceClient::reconcile() {
     }
 }
 
+Entity PlaceClient::trackMirror(replica::ObjectId id, replica::EcsFields policy) {
+    if (!client_.connected() || !client_.exists(id) || client_.classOf(id) != schema_.entity) return kNullEntity;
+    return mirrors_.track(id,std::move(policy),client_.latest(id,replica::EcsEntities::Fields).s,ownerState(id));
+}
+
+void PlaceClient::forgetPrivateState() {
+    privateState_.clear();
+    mirrors_.clear();
+}
+
+void PlaceClient::syncMirrors() {
+    mirrors_.sync([this](replica::ObjectId id) -> const std::string* {
+        if (!client_.exists(id) || client_.classOf(id) != schema_.entity) return nullptr;
+        return &client_.latest(id,replica::EcsEntities::Fields).s;
+    }, [this](replica::ObjectId id) { return ownerState(id); });
+}
+
 void PlaceClient::poll(uint64_t nowMs) {
     nowMs_ = nowMs;
     client_.poll(nowMs);
     if (!client_.connected()) forgetPrivateState();
+    else syncMirrors();
     if (!windowStart_) windowStart_ = nowMs;
     if (nowMs - lastPing_ >= 1000 && client_.connected() && client_.slot()) {
         lastPing_ = nowMs;
