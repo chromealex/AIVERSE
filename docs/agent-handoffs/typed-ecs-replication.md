@@ -9,3 +9,5 @@ d4bec25b2da20031be0056d9c12f1debc799fdff — engine/net/replica/EcsFields.h and 
 018b82c9661e1e29283cf3f753dd0256b4b68d96 — ReplicationInspector.tsx, replicaFields.ts and web tests. Four focused native suites passed (Place 127 checks, Secure 1260, Replica 57561 and headless groups). Next verify typecheck, packet budgets, sample scene and persistence.
 
 e3745f38858da88184d8b69c5a38c691655b8b51 — EcsEntities.h, EcsFields.h, PlaceServer, arena sample and tests. The mirror and malformed-number probe passed 43 checks before adding four checks for typed server reads and already projected entities. Studio typecheck, bundle and 534 web tests passed. Next run the final combined gate.
+
+fd560246d06028f17339c1f504c8dd9317e177d4 — docs/multiplayer-wave-one.md and Replica and Place skills. Fast Debug rebuilt, Studio web assets staged and privacy check passed. Next record combined evidence on this revision and check release branch.
