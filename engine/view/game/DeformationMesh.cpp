@@ -1,4 +1,5 @@
 #include "DeformationMesh.h"
+#include "engine/game/DeformationMotion.h"
 #include "DeformationProjection.h"
 #include "ModelPlacement.h"
 #include "engine/game/GameCore.h"
@@ -15,6 +16,8 @@ struct Source {
     mat4 local;
     Json recipe;
     DeformationShape defaults;
+    bool dynamic=false;
+    float mass=1,inertia=1,gravity=0;
     float width=0,height=0,ax=.5f,ay=1;
 };
 struct Instance {
@@ -23,7 +26,8 @@ struct Instance {
     int type=-1;
     float hp=-1,yaw=0;
     b3Vec3 position{};
-    bool seen=false;
+    Entity entity;
+    bool dynamic=false,seen=false;
 };
 float f(Real v){return float(v.toDouble());}
 
@@ -31,7 +35,10 @@ float f(Real v){return float(v.toDouble());}
 // GPU-TWIN: exempt — native topology packing for Box3D; the point kernel has its own twin.
 bool bake(const Source& src,const DeformationShape& shape,float hp,bool authored,BodyDesc& out){
     out.shape=ShapeKind::Mesh;
-    out.motion=Motion::Static;
+    out.motion=src.dynamic?Motion::Dynamic:Motion::Static;
+    out.meshMass=src.mass;
+    out.meshInertia=src.inertia;
+    out.gravityScale=src.gravity;
     out.exactMesh=true;
     if(!src.model){
         if(!shape.valid(true))return false;
@@ -101,6 +108,38 @@ physics::BodyHandle DeformationMeshes::body(Entity e)const{
     return it==state->instances.end()?physics::kNoBody:it->second.handle;
 }
 
+static Vec3 toSim(b3Vec3 v){
+    return {realFromDouble(v.x),realFromDouble(v.y),realFromDouble(v.z)};
+}
+static b3Vec3 toPhysics(Vec3 v){return {f(v.x),f(v.y),f(v.z)};}
+
+void publishDeformationMotion(Simulation& sim){
+    auto& w=sim.world();
+    auto* host=w.resource<DeformationMeshes>();
+    if(!host||!sim.config().singleAuthorityPhysics||sim.hasCommandSink())return;
+    auto& scene=*host->scene;
+    for(auto& [key,entry]:host->state->instances){
+        const auto h=entry.handle;
+        const auto e=entry.entity;
+        if(!entry.dynamic||!scene.valid(h)||!w.alive(e))continue;
+        auto* tr=w.tryGet<Transform>(e);
+        auto* unit=w.tryGet<Unit>(e);
+        if(!tr||!unit||unit->type!=entry.type)continue;
+        auto* motion=w.tryGet<DeformationMotion>(e);
+        if(!motion)motion=&w.add<DeformationMotion>(e);
+        const auto q=scene.rotation(h);
+        motion->rotation=toSim(q.v);motion->scalar=realFromDouble(q.s);
+        motion->linear=toSim(scene.linearVelocity(h));
+        motion->angular=toSim(scene.angularVelocity(h));
+        motion->asleep=!scene.awake(h);
+        tr->pos=toSim(scene.position(h));
+        entry.position=toPhysics(tr->pos);
+        auto facing=b3RotateVector(q,{1,0,0});
+        facing.y=0;
+        if(b3Length(facing)>1e-5f)unit->facing=toSim(b3Normalize(facing));
+    }
+}
+
 static void syncMeshes(Simulation& sim,bool advance){
     auto& w=sim.world();
     auto& host=*w.resource<DeformationMeshes>();
@@ -113,11 +152,19 @@ static void syncMeshes(Simulation& sim,bool advance){
     for(auto& [key,entry]:state.instances)entry.seen=false;
     w.eachExistingConst<Unit>([&](Entity e,const Unit& u){
         const auto found=state.sources.find(u.type);
+        if((found==state.sources.end()||!found->second.dynamic)&&w.has<DeformationMotion>(e))
+            w.remove<DeformationMotion>(e);
         if(found==state.sources.end()||(u.flags&kUnitOffMap))return;
         const auto* tr=w.tryGetConst<Transform>(e);
         if(!tr)return;
         const auto& src=found->second;
         auto& entry=state.instances[e.packed()];
+        if(entry.type>=0&&entry.type!=u.type){
+            scene.destroy(entry.handle);
+            entry=Instance{};
+        }
+        entry.entity=e;
+        entry.dynamic=src.dynamic;
         entry.seen=true;
         const auto* override=w.tryGetConst<ObjectDeformation>(e);
         auto controls=override?override->shape:nullptr;
@@ -131,6 +178,12 @@ static void syncMeshes(Simulation& sim,bool advance){
         if(!live||entry.type!=u.type||entry.controls!=controls||entry.hp!=hp){
             physics::BodyDesc d;
             d.position=position;d.rotation=rot;d.userData=e.index;
+            const auto* saved=src.dynamic&&!live?w.tryGetConst<DeformationMotion>(e):nullptr;
+            if(saved){
+                d.rotation={toPhysics(saved->rotation),f(saved->scalar)};
+                d.linearVelocity=toPhysics(saved->linear);
+                d.angularVelocity=toPhysics(saved->angular);
+            }
             if(!bake(src,shape,hp,!controls,d)||
                (live?!scene.replaceMesh(entry.handle,d.vertices,d.indices):
                        (entry.handle=scene.create(d))==physics::kNoBody)){
@@ -138,11 +191,12 @@ static void syncMeshes(Simulation& sim,bool advance){
                 return;
             }
             entry.controls=controls;entry.hp=hp;entry.type=u.type;
+            if(saved&&saved->asleep)scene.setAwake(entry.handle,false);
             ++host.rebuilds;
         }
         if(live&&(position.x!=entry.position.x||position.y!=entry.position.y||
-                  position.z!=entry.position.z||yaw!=entry.yaw)){
-            if(!scene.setTransform(entry.handle,position,rot)){host.error="Invalid mesh transform";return;}
+                  position.z!=entry.position.z||(!src.dynamic&&yaw!=entry.yaw))){
+            if(!scene.setTransform(entry.handle,position,src.dynamic?scene.rotation(entry.handle):rot)){host.error="Invalid mesh transform";return;}
         }
         entry.position=position;entry.yaw=yaw;
     });
@@ -152,6 +206,7 @@ static void syncMeshes(Simulation& sim,bool advance){
         it=state.instances.erase(it);
     }
     if(advance&&state.ownsStep)scene.step();
+    if(!advance||state.ownsStep)publishDeformationMotion(sim);
 }
 
 bool installDeformationMeshes(Simulation& sim,const render::FileReader& read,
@@ -169,6 +224,15 @@ bool installDeformationMeshes(Simulation& sim,const render::FileReader& read,
         if(!recipe.getBool("box3dMesh")||!recipe.getBool("collision",true))continue;
         auto& src=state->sources[int(i)];
         src.recipe=recipe;
+        src.dynamic=dynamicDeformationMesh(recipe);
+        if(src.dynamic){
+            src.mass=float(recipe["box3dMass"].toDouble(1));
+            src.inertia=float(recipe["box3dInertia"].toDouble(1));
+            src.gravity=float(recipe["box3dGravity"].toDouble(0));
+            if(!(src.mass>=.001f&&src.mass<=1e6f&&src.inertia>=.001f&&src.inertia<=1e6f&&
+                 src.gravity>=-100&&src.gravity<=100))
+                throw std::invalid_argument("Invalid dynamic mesh mass, inertia or gravity scale");
+        }
         src.defaults=readDeformation(recipe,sp.isObject());
         if(sp.isObject()){
             const float scale=float(sp["scale"].toDouble(1));
@@ -198,7 +262,7 @@ bool installDeformationMeshes(Simulation& sim,const render::FileReader& read,
         s.world().resource<DeformationMeshes>()->state->clear();
         syncMeshes(s,false);
     });
-    sim.addSystem(SystemAccess::named("physics.deformed-mesh").read<Unit,Transform,ObjectDeformation>()
+    sim.addSystem(SystemAccess::named("physics.deformed-mesh").read<ObjectDeformation>().write<Unit,Transform,DeformationMotion>().changesStructure()
         .readResource<RulesConfig>().writeResource<DeformationMeshes>(),[](Simulation& s){syncMeshes(s,true);});
     return true;
 }

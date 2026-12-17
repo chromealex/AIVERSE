@@ -171,8 +171,7 @@ health factor cooks new vertices and indices from the original asset. A pose cha
 moves the body without recooking. A clean tick reuses the body and mesh. Reset restores
 type defaults. Save games store ECS controls and recreate handles on restore.
 
-Box3D supports these meshes on static bodies. Dynamic bodies in the same scene can
-contact them. Use flat-map placements and rigid, consistently wound triangles with
+Static meshes are the default. Enable [dynamic bodies](#dynamic-triangle-bodies) for moving surfaces. Use flat-map placements and rigid, consistently wound triangles with
 positive scale. Skinning, clips, procedural animations, terrain projection, alternate
 visual models and camera-dependent offsets are outside this mode. Box3D limits are
 65,536 vertices and 131,072 triangles per body. Invalid or tiny triangles reject the
@@ -192,7 +191,7 @@ Link `aiverse_deformed_mesh` and include `engine/view/game/DeformationMesh.h`.
 The offline client already installs the adapter. Custom hosts call
 `game::installDeformationMeshes(sim, read, scene)` once after GameCore setup with
 `singleAuthorityPhysics` set. Pass an existing shared physics scene and step it
-after the ECS tick. If omitted, the adapter creates and steps its scene at the simulation
+after the ECS tick, then call `game::publishDeformationMotion(sim)`. If omitted, the adapter creates and steps its scene at the simulation
 rate. A host should use only one owner for stepping. Query on the owner thread.
 
 ```cpp
@@ -208,3 +207,38 @@ if (auto* meshes = sim.world().resourceConst<game::DeformationMeshes>()) {
 GPU-TWIN: exempt — native triangle packing and Box3D acceleration structure replacement
 are host API operations. Model displacement reuses the CPU/Metal-tested point kernel.
 See `tests/physics/deformation_mesh.cpp` and CTest `deformation_mesh`.
+
+## Dynamic triangle bodies
+
+In either Studio deformation panel enable **Rebuild Box3D triangle mesh** and
+**Dynamic Box3D body**. Use **Mass** in kg, **Inertia** in kg·m² and **Gravity scale**.
+Mass and inertia default to 1 and accept 0.001 through 1,000,000. Gravity scale defaults
+to 0 so an unrestrained plate stays in place until pushed. Use 1 for normal gravity
+with a supporting convex collider in the same scene. Values from −100 to 100 are valid.
+
+For example, set this object in `view.deformation` on a rigid model:
+
+```json
+{"collision":true,"box3dMesh":true,"box3dDynamic":true,
+ "box3dMass":2,"box3dInertia":3,"box3dGravity":0,"points":[]}
+```
+
+For sprites, set the same body fields in `sprite.deformation` with a valid grid and
+initial point. Dynamic sprites rotate in world space with the body. The camera and
+automatic facing mirrors do not change the mesh. Use the existing native or Lua
+deformation API to modify points during motion.
+
+A mesh can be open or planar. Its mass centre stays at the asset's local origin.
+Inertia is isotropic and independent of vertex positions. The contact geometry uses
+the actual triangles. Replacement preserves the body, velocities and mass properties
+and wakes the body to resolve changed contacts. Use a sphere, capsule or convex hull
+(including boxes) as the other collider. Mesh–mesh, height-field pairs, mesh sensors
+and bullet CCD are unsupported. Avoid high speeds relative to the physics tick.
+
+The offline host steps Box3D once and publishes position to Transform plus rotation,
+velocities and sleep state to the persistent ECS component `game.deformation.motion`.
+An external scene owner must publish after its own step. Apply impulses or set velocities
+through the scene body handle. Reacquire the handle after restoring a save. Avoid giving
+the same body a second movement controller. Keep this mode off for lockstep and replay.
+Run CTest `physics_scene` and `deformation_mesh` to check falling contact, recooking
+while moving, save/load, and both scene ownership modes.

@@ -140,7 +140,11 @@ void Scene::load(const Json& scene, Load load) {
                 d.halfHeight = number(j, "halfHeight", 0.6f, 0.01f, 100, where);
             } else if (shape == "mesh") {
                 d.shape = ShapeKind::Mesh;
-                check(d.motion == Motion::Static, where + "mesh shape requires static motion");
+                if(d.motion==Motion::Dynamic){
+                    check(j.has("meshMass")&&j.has("meshInertia"),where+"mesh shape requires static motion or explicit meshMass and meshInertia");
+                    d.meshMass=number(j,"meshMass",0,.001f,1e6f,where);
+                    d.meshInertia=number(j,"meshInertia",0,.001f,1e6f,where);
+                }else check(d.motion==Motion::Static,where+"kinematic triangle mesh unsupported");
                 const auto& v = j["vertices"];
                 const auto& ix = j["indices"];
                 check(v.isArray() && v.size() >= 3 && v.size() <= kMaxMeshVertices, where + "vertices must be an array of 3.." + std::to_string(kMaxMeshVertices) + " points");
@@ -225,12 +229,19 @@ static b3MeshData* cookSceneMesh(std::vector<b3Vec3> vertices, std::vector<int32
 
 bool Scene::replaceMesh(BodyHandle h,const std::vector<b3Vec3>& vertices,const std::vector<int32_t>& indices) {
     auto* s=slot(h);
-    if (!s || !s->mesh || s->motion!=Motion::Static) return false;
+    if (!s || !s->mesh || s->motion==Motion::Kinematic) return false;
     b3ShapeId shape=b3_nullShapeId;
     if (b3Body_GetShapes(s->id,&shape,1)!=1 || b3Shape_GetType(shape)!=b3_meshShape) return false;
     auto* next=cookSceneMesh(vertices,indices,true);
     if (!next) return false;
+    const bool dynamic=s->motion==Motion::Dynamic;
+    const auto mass=b3Body_GetMassData(s->id);
     b3Shape_SetMesh(shape,next,{1,1,1}); // resets proxy and wakes affected neighbours
+    if(dynamic){
+        // Recompute broad-phase extents around the same mass centre, preserving both velocities.
+        b3Body_SetMassData(s->id,mass);
+        b3Body_SetAwake(s->id,true);
+    }
     b3DestroyMesh(s->mesh);
     s->mesh=next;
     return true;
@@ -254,7 +265,9 @@ BodyHandle Scene::create(const BodyDesc& d) {
         if (!inRange(d.radius, 0.005f, 1000) || !inRange(d.halfHeight, 0.005f, 1000)) return kNoBody;
         break;
     case ShapeKind::Mesh:
-        if (d.motion != Motion::Static || d.sensor || d.vertices.size() < 3 || d.vertices.size() > kMaxMeshVertices ||
+        if(d.motion==Motion::Dynamic&&(!inRange(d.meshMass,.001f,1e6f)||
+            !inRange(d.meshInertia,.001f,1e6f)||d.bullet))return kNoBody;
+        if ((d.motion != Motion::Static && d.motion != Motion::Dynamic) || d.sensor || d.vertices.size() < 3 || d.vertices.size() > kMaxMeshVertices ||
             d.indices.size() < 3 || d.indices.size() % 3 || d.indices.size() > 3 * kMaxMeshTriangles) return kNoBody;
         for (auto& v : d.vertices) if (!finite(v, kMaxCoord)) return kNoBody;
         for (auto i : d.indices) if (i < 0 || size_t(i) >= d.vertices.size()) return kNoBody;
@@ -319,8 +332,14 @@ BodyHandle Scene::create(const BodyDesc& d) {
         break;
     }
     case ShapeKind::Mesh: {
-        mesh = cookSceneMesh(d.vertices,d.indices,d.exactMesh);
+        const bool dynamic=d.motion==Motion::Dynamic;
+        if(dynamic)sd.updateBodyMass=false; // open triangle surfaces have no implicit volume
+        mesh = cookSceneMesh(d.vertices,d.indices,d.exactMesh||dynamic);
         if (mesh) shape = b3CreateMeshShape(body, &sd, mesh, {1, 1, 1});
+        if(dynamic&&b3Shape_IsValid(shape)){
+            const float i=d.meshInertia;
+            b3Body_SetMassData(body,{d.meshMass,{0,0,0},{{i,0,0},{0,i,0},{0,0,i}}});
+        }
         break;
     }
     }

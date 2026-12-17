@@ -10,6 +10,7 @@
 #pragma once
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -47,6 +48,7 @@ struct SpriteLook {
     float corpseTime = 4;                   // seconds the last die frame stays (then fades)
     bool structure = false;
     std::shared_ptr<const render::SpriteDeformation> deformation;
+    std::optional<render::mat4> meshFrame;
     SpriteShadowSpec shadow;                // blob / cast shadow, lit (GameSpriteShadow.h)
     Anim anims[kActCount];
 };
@@ -134,6 +136,7 @@ private:
         bool corpse = false;
         float fade = 1, hp = 1;
         std::shared_ptr<const render::SpriteDeformation> deformation;
+        std::optional<render::mat4> meshFrame;
     };
     struct Corpse { uint16_t type; uint8_t owner; render::float3 pos, facing; double start; };
     struct Seen { uint16_t type; uint8_t owner; render::float3 pos, facing; bool visible; uint32_t frame; };

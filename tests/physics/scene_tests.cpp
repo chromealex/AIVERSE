@@ -107,13 +107,37 @@ int main(int argc, char** argv) {
         mesh.shape = ShapeKind::Mesh;
         mesh.vertices = {{0, 0, 0}, {1, 0, 0}, {0, 0, 1}};
         mesh.indices = {0, 2, 1};
-        require(s.create(mesh) == kNoBody, "dynamic mesh rejected");
+        require(s.create(mesh) == kNoBody, "mesh without mass rejected");
+        mesh.meshMass=3;mesh.meshInertia=2;
+        auto moving=s.create(mesh);
+        require(s.valid(moving)&&b3Body_GetMass(s.native(moving))==3,"dynamic mesh mass");
+        require(s.setLinearVelocity(moving,{1,2,3})&&s.setAngularVelocity(moving,{4,5,6}),"mesh velocities");
+        mesh.vertices[0].y=.25f;
+        require(s.replaceMesh(moving,mesh.vertices,mesh.indices),"dynamic recook");
+        require(s.linearVelocity(moving).x==1&&s.angularVelocity(moving).z==6&&
+            b3Body_GetMass(s.native(moving))==3&&b3Body_GetLocalRotationalInertia(s.native(moving)).cx.x==2,"preserve inertia and velocity");
+        s.destroy(moving);
         mesh.motion = Motion::Static;
         require(s.create(mesh) != kNoBody, "static mesh");
         mesh.indices = {0, 2, 7};
         require(s.create(mesh) == kNoBody, "bad mesh index rejected");
         auto u = s.create(box({0, 3, 0}, {1, 1, 1}));
         require(s.setUserData(u, 77) && s.userData(u) == 77, "user data");
+    });
+
+    test("dynamic mesh responds to a static convex support", [] {
+        auto scene=Scene::fromJson(Json::parse(R"({"bodies":[
+            {"id":"plate","motion":"dynamic","shape":"mesh","meshMass":2,"meshInertia":1,
+             "position":[0,1,0],"vertices":[[-1,0,-1],[1,0,-1],[1,0,1],[-1,0,1]],"indices":[0,1,2,0,2,3]},
+            {"id":"base","motion":"static","shape":"box","size":[1,1,1],"position":[0,-0.5,0]}
+        ]})"));
+        auto plate=scene->find("plate");
+        for(int i=0;i<90;++i)scene->step();
+        require(std::abs(scene->position(plate).y)<.05f,"convex support arrests falling mesh");
+        require(scene->replaceMesh(plate,{{-1,.25f,-1},{1,.25f,-1},{1,.25f,1},{-1,.25f,1}},
+                                   {0,1,2,0,2,3}),"raise contact surface");
+        for(int i=0;i<90;++i)scene->step();
+        require(std::abs(scene->position(plate).y+.25f)<.05f,"body falls onto rebuilt surface");
     });
 
     test("bodies fall, rest on the ground and sleep", [] {
