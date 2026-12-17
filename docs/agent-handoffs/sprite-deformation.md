@@ -55,3 +55,5 @@ Runtime extension planned for 5.1.0. Use the existing presentation store, immuta
 Planning ab6553b6a7a565fa5686977442b6798b23afac6d. Updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next bind the view script API and test live updates.
 
 Expanded scope before implementation. Use one persistent ECS source of truth for sprites and 3D. Simulation scripts and native gameplay edit the same component. Renderers only project it. Reuse ModelVertex override for dedicated 3D assets and visibility masks for interior zones.
+
+Scope 5dad0d18a1a46a3489b23acd120a6747e6e2f1a1. Updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next implement component persistence and rendering.
