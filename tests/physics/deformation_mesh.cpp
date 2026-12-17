@@ -22,6 +22,7 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
     else t.set("view",Json::parse(R"({"model":"plate.obj","forward":"+x","center":false,"deformation":{"box3dMesh":true,"points":[]}})"));
     if(dynamic){
         auto& recipe=t.member(sprite?"sprite":"view").member("deformation");
+        if(ccd)recipe.set("box3dRestitution",Json::number(int64_t(1)));
         recipe.set("box3dMeshCCD",Json::fromBool(ccd));
         recipe.set("box3dDynamic",Json::fromBool(true));
         recipe.set("box3dMass",Json::number(int64_t(2)));
@@ -87,10 +88,21 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
             b3Vec3 dir=sprite?b3Vec3{1,0,0}:b3Vec3{0,0,1};
             scene->setLinearVelocity(h,b3MulSV(90,dir));
             scene->setLinearVelocity(k,b3MulSV(-90,dir));
+            physics::BodyDesc wall;
+            wall.motion=physics::Motion::Static;wall.shape=physics::ShapeKind::Mesh;
+            wall.meshPairs=wall.meshCCD=true;
+            wall.position=b3MulAdd(scene->position(h),sprite?-1.4f:-.4f,dir);
+            wall.vertices=sprite?std::vector<b3Vec3>{{0,-2,-2},{0,2,-2},{0,0,2}}:
+                                 std::vector<b3Vec3>{{-2,-2,0},{2,-2,0},{0,2,0}};
+            wall.indices={0,1,2};
+            require(scene->create(wall)!=0,"second impact wall");
             sim.step();
-            float gap=b3Dot(dir,b3Sub(scene->position(k),scene->position(h)));
-            require(std::abs(gap-(sprite?2.f:0.f))<.003f,"ECS sweep stops at impact");
-            require(touches(),"ECS CCD feeds Box3D solver");
+            const auto& hits=scene->meshImpacts();
+            require(hits.size()>=2&&hits.front().fraction<hits.back().fraction,"multiple ECS impacts");
+            require(b3Dot(dir,scene->linearVelocity(h))>80&&b3Dot(dir,scene->linearVelocity(k))>80,
+                    "both velocities published after rebound");
+            auto motion=w.tryGetConst<DeformationMotion>(e);
+            require(motion&&(sprite?motion->linear.x:motion->linear.z)>Real::fromInt(80),"same tick ECS velocity");
             std::printf("PASS ECS %s CCD fast pair\n",sprite?"sprite":"model");
             return;
         }
@@ -206,7 +218,7 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
 }
 }
 #if defined(__APPLE__)
-static void axesMetal(bool sweep=false){
+static void axesMetal(bool sweep=false,bool impact=false){
     auto device=gfx::createMetalDevice(nullptr);
     require(device&&device->supportsCompute(),"Metal device");
     auto& dev=*device;
@@ -222,6 +234,14 @@ static void axesMetal(bool sweep=false){
             if(variant==2)for(auto& v:b){v.x+=z;v.z=0;}
             const b3Vec3 centres=b[0];
             b3Vec3 n;
+            if(impact){
+                b3Vec3 vel={.7f,.1f,z},axis={0,0,1},ra={z,.1f,.2f},rb={.4f,z,-.2f};
+                float bounce=variant*.5f;
+                auto impulse=physics::meshImpactImpulse(vel,axis,ra,rb,1.5f,1,.5f,bounce,.3f);
+                expected.push_back({impulse.x,impulse.y,impulse.z,impulse.z});
+                input.insert(input.end(),{{.7f,.1f,z,1.5f},{0,0,1,0},{z,.1f,.2f,1},{.4f,z,-.2f,.5f},{bounce,.3f,0,0}});
+                continue;
+            }
             if(sweep){
                 b3Vec3 p[]={a[0],a[1],a[2],b[0],b[1],b[2]},q[6];
                 for(int j=0;j<6;++j){
@@ -243,7 +263,7 @@ static void axesMetal(bool sweep=false){
     desc.size=input.size()*16;desc.data=input.data();auto src=dev.createBuffer(desc);
     desc.size=expected.size()*16;desc.data=nullptr;auto dst=dev.createBuffer(desc);
     dev.beginFrame(16,16);
-    bool ok=physics::dispatchMeshPairAxes(dev,pipeline,src,dst,uint32_t(expected.size()),sweep);
+    bool ok=physics::dispatchMeshPairAxes(dev,pipeline,src,dst,uint32_t(expected.size()),sweep,impact);
     dev.endFrame();
     std::vector<render::float4> out(expected.size());
     require(ok&&dev.waitForResourceIdle()&&dev.readBuffer(dst,out.data(),desc.size),"axis dispatch");
@@ -251,18 +271,18 @@ static void axesMetal(bool sweep=false){
     for(size_t i=0;i<out.size();++i){
         auto a=expected[i],b=out[i];
         require(std::isfinite(b.x+b.y+b.z+b.w),"finite axis");
-        if(sweep){error=std::max(error,std::abs(a.w-b.w));continue;}
+        if(sweep&&!impact){error=std::max(error,std::abs(a.w-b.w));continue;}
         error=std::max({error,std::abs(a.x-b.x),std::abs(a.y-b.y),std::abs(a.z-b.z),std::abs(a.w-b.w)});
     }
     dev.destroyBuffer(src);dev.destroyBuffer(dst);dev.destroyCompute(pipeline);
-    std::printf("Metal mesh axes %s %zu pairs, maximum error %.8f (limit 0.0001)\n",sweep?"CCD":"SAT",out.size(),error);
+    std::printf("Metal mesh axes %s %zu pairs, maximum error %.8f (limit 0.0001)\n",impact?"impact":sweep?"CCD":"SAT",out.size(),error);
     require(error<.0001f,"mesh pair CPU/Metal mismatch");
 }
 #endif
 int aiverseMain(int argc,char** argv){
     try{
 #if defined(__APPLE__)
-        if(argc>1&&std::string(argv[1])=="--metal"){axesMetal();axesMetal(true);return 0;}
+        if(argc>1&&std::string(argv[1])=="--metal"){axesMetal();axesMetal(true);axesMetal(true,true);return 0;}
 #else
         (void)argc;(void)argv;
 #endif

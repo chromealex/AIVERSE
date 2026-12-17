@@ -65,6 +65,12 @@ struct SceneConfig {
     uint32_t maxBodies = 16384;        // 1..65535
 };
 
+// One record per resolved mesh impact, including repeated hits of the same pair.
+struct MeshImpact {
+    BodyHandle a,b;
+    b3Vec3 point,normal,impulse; // normal A -> B, impulse applied to B
+    float fraction;              // absolute fraction of the current tick
+};
 struct ContactEvent { BodyHandle a = kNoBody, b = kNoBody; b3Vec3 point{0, 0, 0}, normal{0, 0, 0}; }; // normal a -> b
 struct SensorEvent { BodyHandle sensor = kNoBody, visitor = kNoBody; bool begin = true; };
 struct MoveEvent { BodyHandle body = kNoBody; bool fellAsleep = false; };
@@ -124,6 +130,7 @@ public:
 
     // One fixed tick (1 / tickRate, substeps). Events below are copied and stay valid until the next step.
     void step();
+    const std::vector<MeshImpact>& meshImpacts() const { return meshImpacts_; }
     const std::vector<ContactEvent>& contactBegins() const { return contactBegins_; }
     // Sensor begin / end per (sensor, visitor). Destroying either body ends its overlaps: the end events come
     // with the next step(), first in the list, with the dead handle (compare, do not query it).
@@ -185,6 +192,7 @@ private:
     size_t live_ = 0;
     uint64_t tick_ = 0;
     std::vector<ContactEvent> contactBegins_;
+    std::vector<MeshImpact> meshImpacts_;
     std::vector<SensorEvent> sensorEvents_;
     std::vector<MoveEvent> moved_;
     // Live sensor overlaps (sensor, visitor): destroy() ends them itself (Box3D drops destroyed shapes'

@@ -9,9 +9,27 @@ struct SweepBody {
     const std::vector<b3Vec3>& to;
     const std::vector<int32_t>& indices;
     b3ShapeId shape;
-    float inverseMass;
+    float inverseMass,invDt;
     float travel=0, curvature=0;
     b3AABB bounds{};
+    float elapsed=0;
+    int hits=0;
+    static constexpr int limit=16;
+
+    void advance(float f,float time){
+        start=at(f);
+        elapsed=time;
+    }
+    void project(float remaining){
+        ++hits;
+        end=start;
+        if(hits>=limit)return; // keep the safe pose on exhaustion
+        end.p=b3MulAdd(start.p,remaining,b3Body_GetLinearVelocity(id));
+        b3Vec3 w=b3Body_GetAngularVelocity(id);
+        float speed=b3Length(w);
+        if(speed>1e-6f)
+            end.q=b3NormalizeQuat(b3MulQuat(b3MakeQuatFromAxisAngle(b3Normalize(w),speed*remaining),start.q));
+    }
 
     b3Transform at(float t) const {
         return {b3Lerp(start.p,end.p,t),b3NLerp(start.q,end.q,t)};
@@ -33,7 +51,7 @@ struct SweepBody {
         auto pose=at(t);
         for(int i=0;i<3;++i){
             int k=indices[base+i];
-            out[i]=b3TransformPoint(pose,b3Lerp(from[k],to[k],t));
+            out[i]=b3TransformPoint(pose,b3Lerp(from[k],to[k],elapsed+(1-elapsed)*t));
         }
     }
 };
@@ -43,7 +61,51 @@ struct SweepHit {
     float time=1;
     b3Vec3 normal{};
     size_t ia=0,ib=0;
+    b3Vec3 point{};
+    float score=1e30f;
 };
+
+// Prefer a centred witness for broad face contacts. A single arbitrary
+// extreme vertex from GJK can turn a head-on impact into a spin.
+b3Vec3 witness(const b3Vec3* a,const b3Vec3* b,b3Vec3 target){
+    auto closest=[](const b3Vec3* x,const b3Vec3* y,int n){
+        b3DistanceInput input{};
+        input.proxyA={x,3,0};
+        input.proxyB={y,n,0};
+        input.transform=b3Transform_identity;
+        b3SimplexCache cache{};
+        return b3ShapeDistance(&input,&cache,nullptr,0);
+    };
+    auto pair=closest(a,b,3);
+    auto pa=closest(a,&target,1).pointA,pb=closest(b,&target,1).pointA;
+    if(b3Length(b3Sub(pa,pb))<=pair.distance+1e-5f)return b3Lerp(pa,pb,.5f);
+    return b3Lerp(pair.pointA,pair.pointB,.5f);
+}
+
+// Interpolate the velocity of the authored displacement at the contact.
+b3Vec3 editVelocity(const SweepBody& body,size_t base,b3Vec3 point,float t){
+    if(&body.from==&body.to)return {};
+    b3Vec3 tri[3],v[3];
+    body.triangle(base,t,tri);
+    for(int i=0;i<3;++i){
+        auto k=body.indices[base+i];
+        v[i]=b3Sub(body.to[k],body.from[k]);
+    }
+    auto x=b3Sub(tri[1],tri[0]),y=b3Sub(tri[2],tri[0]),r=b3Sub(point,tri[0]);
+    auto n=b3Cross(x,y);
+    float d=b3LengthSquared(n);
+    if(d<1e-18f)return {};
+    float u=std::clamp(b3Dot(b3Cross(r,y),n)/d,0.f,1.f);
+    float w=std::clamp(b3Dot(b3Cross(x,r),n)/d,0.f,1.f-u);
+    auto local=b3MulAdd(b3MulAdd(v[0],u,b3Sub(v[1],v[0])),w,b3Sub(v[2],v[0]));
+    return b3MulSV(body.invDt,b3RotateVector(body.at(t).q,local));
+}
+
+b3Vec3 surfaceVelocity(const SweepBody& body,size_t base,b3Vec3 point,float t){
+    auto r=b3Sub(point,body.at(t).p);
+    auto spin=b3Cross(b3Body_GetAngularVelocity(body.id),r);
+    return b3Add(b3Body_GetLinearVelocity(body.id),b3Add(spin,editVelocity(body,base,point,t)));
+}
 
 struct SweepSegment {
     SweepHit& hit;
@@ -62,8 +124,23 @@ struct SweepSegment {
         b3Vec3 axis;
         float f=meshSweep(s.p,s.q,s.skin,axis);
         float time=s.t0+f*(s.t1-s.t0);
-        if(f<1 && time<s.hit.time && b3LengthSquared(axis)>.99f)
-            s.hit={s.hit.a,s.hit.b,time,axis,s.index,size_t(other)};
+        if(f<1 && time<=s.hit.time && b3LengthSquared(axis)>.99f){
+            auto& h=s.hit;
+            b3Vec3 a[3],b[3];
+            h.a->triangle(s.index,time,a);
+            h.b->triangle(other,time,b);
+            auto centre=b3Lerp(h.a->at(time).p,h.b->at(time).p,.5f);
+            auto point=witness(a,b,centre);
+            // A rotating triangle can have an approaching far corner even
+            // while the actual witness separates. Don't spend another hit
+            // on a resting contact at the start of the remaining interval.
+            auto va=surfaceVelocity(*h.a,s.index,point,time);
+            auto vb=surfaceVelocity(*h.b,other,point,time);
+            if(b3Dot(b3Sub(vb,va),axis)>=-1e-5f)return true;
+            float score=b3LengthSquared(b3Sub(point,centre));
+            if(time<h.time||score<h.score)
+                h={h.a,h.b,time,axis,s.index,size_t(other),point,score};
+        }
         return true;
     }
 };
@@ -87,14 +164,22 @@ SweepHit firstImpact(SweepBody& a,SweepBody& b){
     return hit;
 }
 
-// Keep the authored final geometry. Transfer any remaining normal displacement
-// of the two contacting triangles to their bodies, weighted by inverse mass.
-float finalSupport(const SweepBody& body,size_t base,float t,b3Vec3 direction){
-    b3Transform pose=body.at(t);
-    float support=-1e30f;
-    for(int i=0;i<3;++i)
-        support=std::max(support,b3Dot(direction,b3TransformPoint(pose,body.to[body.indices[base+i]])));
-    return support;
+b3Vec3 resolveImpact(const SweepHit& h,float threshold){
+    auto& a=*h.a;auto& b=*h.b;
+    for(auto* body:{&a,&b})if(body->inverseMass)
+        b3Body_SetTransform(body->id,body->start.p,body->start.q);
+    auto va=surfaceVelocity(a,h.ia,h.point,0);
+    auto vb=surfaceVelocity(b,h.ib,h.point,0);
+    auto relative=b3Sub(vb,va);
+    float bounce=b3Dot(relative,h.normal)<-threshold?
+        std::max(b3Shape_GetRestitution(a.shape),b3Shape_GetRestitution(b.shape)):0.f;
+    float friction=std::sqrt(b3Shape_GetFriction(a.shape)*b3Shape_GetFriction(b.shape));
+    auto impulse=meshImpactImpulse(relative,h.normal,b3Sub(h.point,a.start.p),b3Sub(h.point,b.start.p),
+        a.inverseMass+b.inverseMass,b3Body_GetWorldInverseRotationalInertia(a.id).cx.x,
+        b3Body_GetWorldInverseRotationalInertia(b.id).cx.x,bounce,friction);
+    if(a.inverseMass)b3Body_ApplyLinearImpulse(a.id,b3Neg(impulse),h.point,true);
+    if(b.inverseMass)b3Body_ApplyLinearImpulse(b.id,impulse,h.point,true);
+    return impulse;
 }
 }
 
@@ -106,42 +191,42 @@ void Scene::finishMeshSweeps(){
         if(b3Body_GetShapes(s.id,&shape,1)!=1)continue;
         bodies.push_back({s.id,s.start,b3Body_GetTransform(s.id),s.previous.empty()?s.vertices:s.previous,
                           s.vertices,s.indices,shape,
-                          s.motion==Motion::Dynamic?1.f/b3Body_GetMass(s.id):0.f});
-        bodies.back().prepare();
+                          s.motion==Motion::Dynamic?1.f/b3Body_GetMass(s.id):0.f,1.f/dt()});
     }
-    std::vector<SweepHit> hits;
+    meshImpacts_.clear();
     std::vector<SweepBody*> order;
     for(auto& body:bodies)order.push_back(&body);
-    std::stable_sort(order.begin(),order.end(),[](auto* a,auto* b){
-        return a->bounds.lowerBound.x<b->bounds.lowerBound.x;
-    });
-    for(size_t i=0;i<order.size();++i)for(size_t j=i+1;j<order.size();++j){
-        auto& a=*order[i];auto& b=*order[j];
-        if(b.bounds.lowerBound.x>a.bounds.upperBound.x)break;
-        if(!(a.inverseMass+b.inverseMass)||!(a.travel+b.travel)||
-           !b3AABB_Overlaps(a.bounds,b.bounds)||!b3Shape_CanSweepMeshPair(a.shape,b.shape))continue;
-        auto hit=firstImpact(a,b);
-        if(hit.time<1)hits.push_back(hit);
-    }
-    std::stable_sort(hits.begin(),hits.end(),[](auto& a,auto& b){return a.time<b.time;});
-    std::set<BodyHandle> stopped;
-    for(auto& h:hits){
-        auto& a=*h.a;auto& b=*h.b;
-        if(stopped.count(handleOf(a.id))||stopped.count(handleOf(b.id)))continue;
-        float overlap=finalSupport(a,h.ia,h.time,h.normal)+finalSupport(b,h.ib,h.time,b3Neg(h.normal));
-        float correction=std::max(0.f,overlap+.0001f)/(a.inverseMass+b.inverseMass);
-        for(auto* body:{&a,&b}){
-            if(!body->inverseMass)continue;
-            auto pose=body->at(h.time);
-            auto shift=b3MulSV((body==&a?-1.f:1.f)*correction*body->inverseMass,h.normal);
-            b3Body_SetTransform(body->id,b3Add(pose.p,shift),pose.q);
-            b3Body_SetAwake(body->id,true);
-            auto id=handleOf(body->id);
-            stopped.insert(id);
-            auto moved=std::find_if(moved_.begin(),moved_.end(),[id](auto& e){return e.body==id;});
-            if(moved==moved_.end())moved_.push_back({id,false});
-            else *moved={id,false};
+    float elapsed=0;
+    while(elapsed<1 && order.size()>1){
+        for(auto* body:order)body->prepare();
+        std::stable_sort(order.begin(),order.end(),[](auto* a,auto* b){
+            return a->bounds.lowerBound.x<b->bounds.lowerBound.x;
+        });
+        SweepHit next{};
+        for(size_t i=0;i<order.size();++i)for(size_t j=i+1;j<order.size();++j){
+            auto& a=*order[i];auto& b=*order[j];
+            if(b.bounds.lowerBound.x>a.bounds.upperBound.x)break;
+            if(!(a.inverseMass+b.inverseMass)||!(a.travel+b.travel)||
+               a.hits>=SweepBody::limit||b.hits>=SweepBody::limit||
+               !b3AABB_Overlaps(a.bounds,b.bounds)||!b3Shape_CanSweepMeshPair(a.shape,b.shape))continue;
+            auto hit=firstImpact(a,b);
+            if(hit.time<next.time)next=hit;
         }
+        if(!next.a)break;
+        elapsed+=(1-elapsed)*next.time;
+        for(auto& body:bodies)body.advance(next.time,elapsed);
+        auto impulse=resolveImpact(next,b3World_GetRestitutionThreshold(world_));
+        meshImpacts_.push_back({handleOf(next.a->id),handleOf(next.b->id),next.point,next.normal,impulse,elapsed});
+        for(auto* body:{next.a,next.b})if(body->inverseMass)
+            body->project(dt()*(1-elapsed));
+    }
+    for(auto& body:bodies)if(body.hits){
+        b3Body_SetTransform(body.id,body.end.p,body.end.q);
+        b3Body_SetAwake(body.id,true);
+        auto id=handleOf(body.id);
+        auto moved=std::find_if(moved_.begin(),moved_.end(),[id](auto& e){return e.body==id;});
+        if(moved==moved_.end())moved_.push_back({id,false});
+        else *moved={id,false};
     }
     for(auto& s:slots_)s.previous.clear();
 }

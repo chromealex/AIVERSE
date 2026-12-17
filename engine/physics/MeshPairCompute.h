@@ -19,6 +19,11 @@ inline std::string meshPairAxesShader(bool metal,bool es=false,bool sweep=false)
     ;
 #undef AIV_SWEEP
     advance.replace(advance.find("AIV_AXES_BODY"),13,axes);
+#define AIV_IMPACT(...) #__VA_ARGS__
+    const char* response=
+#include "MeshImpact.inl"
+    ;
+#undef AIV_IMPACT
     std::string src;
     if(metal)src=R"(#include <metal_stdlib>
 using namespace metal;
@@ -50,6 +55,20 @@ void main(){uint idx=gl_GlobalInvocationID.x;
 #define mixPoint mix
 )";
     if(sweep)return src+R"(
+    if(counts.y!=0u){
+#define times(x,y) ((x)*(y))
+#define plus(x,y) ((x)+(y))
+#define minusV sub
+#define magnitude length
+        uint k=5u*idx;
+        V relative=pairs[k].xyz,normal=pairs[k+1u].xyz;
+        V ra=pairs[k+2u].xyz,rb=pairs[k+3u].xyz;
+        float invMass=pairs[k].w,invA=pairs[k+2u].w,invB=pairs[k+3u].w;
+        float bounce=pairs[k+4u].x,friction=pairs[k+4u].y;
+)"+response+R"(
+        outputPairs[idx]=V4(impulse,j);
+        return;
+    }
     V p[6],q[6];
     uint start=12u*idx;
     for(uint i=0u;i<6u;++i){p[i]=pairs[start+i].xyz;q[i]=pairs[start+6u+i].xyz;}
@@ -78,14 +97,14 @@ inline gfx::ComputeHandle createMeshPairAxes(gfx::Device& dev,bool sweep=false){
     return dev.createCompute(desc);
 }
 inline bool dispatchMeshPairAxes(gfx::Device& dev,gfx::ComputeHandle pipeline,
-        gfx::BufferHandle input,gfx::BufferHandle output,uint32_t count,bool sweep=false){
+        gfx::BufferHandle input,gfx::BufferHandle output,uint32_t count,bool sweep=false,bool impact=false){
     gfx::BufferInfo src{},dst{};
-    if(!pipeline.valid()||!input.valid()||!output.valid()||input==output||!count||
+    if((impact&&!sweep)||!pipeline.valid()||!input.valid()||!output.valid()||input==output||!count||
        !dev.bufferInfo(input,src)||!dev.bufferInfo(output,dst)||
-       uint64_t(count)*(sweep?192:112)>src.logicalBytes||uint64_t(count)*16>dst.logicalBytes||
+       uint64_t(count)*(impact?80:sweep?192:112)>src.logicalBytes||uint64_t(count)*16>dst.logicalBytes||
        !dev.beginCompute(pipeline))return false;
     dev.setComputeBuffer(0,input);dev.setComputeBuffer(1,output);
-    const uint32_t params[]={count,0,0,0};
+    const uint32_t params[]={count,impact?1u:0u,0,0};
     dev.setComputeUniforms(params,sizeof params);
     const bool ok=dev.dispatchChecked(count);
     dev.endCompute();return ok;

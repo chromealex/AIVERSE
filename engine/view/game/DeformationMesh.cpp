@@ -39,6 +39,7 @@ bool bake(const Source& src,const DeformationShape& shape,float hp,bool authored
     out.meshMass=src.mass;
     out.meshInertia=src.inertia;
     out.gravityScale=src.gravity;
+    out.restitution=float(src.recipe["box3dRestitution"].toDouble(0));
     out.exactMesh=true;
     out.meshCCD=src.recipe.getBool("box3dMeshCCD",false);
     out.meshPairs=src.recipe.getBool("box3dMeshPairs",true);

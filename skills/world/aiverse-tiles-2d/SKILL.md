@@ -50,5 +50,7 @@ gravity scale. Enable Collide with triangle meshes on both ECS recipes
 set `meshPairs` on both. Use at least one dynamic body. Test gaps, changed
 geometry, contact response and opt-out. For fast pairs enable Continuous mesh collision (CCD)
 on both types (`box3dMeshCCD`, native `meshCCD`, off by default). Keep topology
-stable for vertex sweeps. Verify first impact and next-step solver contact. Existing scene owners call publishDeformationMotion after their own step.
+stable for vertex sweeps. Set Restitution (`box3dRestitution`, 0–1) on the
+surface. Check ordered `scene.meshImpacts()`, same-tick velocity changes and
+repeated bounces. The cap is 16 impacts per dynamic body per tick. Existing scene owners call publishDeformationMotion after their own step.
 See docs/object-deformation.md and CTest physics_scene and deformation_mesh.

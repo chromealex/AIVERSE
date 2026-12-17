@@ -41,3 +41,29 @@ inline float meshSweep(const b3Vec3* p,const b3Vec3* q,float skin,b3Vec3& axis){
     return fraction;
 }
 }
+
+namespace aiverse::physics {
+inline b3Vec3 meshImpactImpulse(b3Vec3 relative,b3Vec3 normal,b3Vec3 ra,b3Vec3 rb,
+                                float invMass,float invA,float invB,float bounce,float friction){
+#define V b3Vec3
+#define dp b3Dot
+#define cp b3Cross
+#define times b3MulSV
+#define plus b3Add
+#define minusV b3Sub
+#define lo b3MinFloat
+#define magnitude b3Length
+#define AIV_IMPACT(...) __VA_ARGS__
+#include "MeshImpact.inl"
+#undef AIV_IMPACT
+#undef magnitude
+#undef lo
+#undef minusV
+#undef plus
+#undef times
+#undef cp
+#undef dp
+#undef V
+    return impulse;
+}
+}

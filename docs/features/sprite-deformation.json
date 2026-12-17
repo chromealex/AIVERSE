@@ -35,6 +35,7 @@
     "engine/game/ProjectilePrograms.cpp",
     "engine/game/ScriptApi.cpp",
     "engine/game/Units.cpp",
+    "engine/physics/MeshImpact.inl",
     "engine/physics/MeshPairCompute.h",
     "engine/physics/MeshSweep.h",
     "engine/physics/MeshSweep.inl",
