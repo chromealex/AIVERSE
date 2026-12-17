@@ -9,3 +9,5 @@ e7f0f507ce5ba1034eecdf6891551a201f846d10 — engine/net/replica/EcsMirrors.h, Ec
 ed127b7f8e15f34ae27d9dfde7ee094a0967ae35 — Replica.h and ReplicaClient.cpp expose a local lifetime counter for EcsMirrors.h and PlaceClient.cpp. Added visibility and 180-tick mutation checks in tests/place/place_tests.cpp. Initial Replica run passed 57561 checks. Next verify Place under its performance configuration.
 
 5a26e2813811c1274a81210162811decc8aa936b — docs/multiplayer-wave-one.md and skills/network/aiverse-replica/SKILL.md. Catalog check passed (339 skills). Next confirm tests with the configured Place performance gate.
+
+52e45272af65376f92c379cd0c1e8dba802a883f — docs/multiplayer-wave-one.md now matches the preceding host example. Initial Debug run failed the 523-body server tick budget at 8.150 ms vs <5 ms. AIVERSE_PLACE_FAST_DEBUG enabled, focused mirror test passed 17 checks. Next verify the four network suites without concurrent load.
