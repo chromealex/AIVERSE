@@ -392,6 +392,27 @@ void partyScenario(const std::string& url, const std::string& voiceKeyFile) {
     const std::string compat = "1.0.0|protocol:3|map:squad", other = "0.9.0|protocol:3|map:squad";
     auto r = wait(http, a, [&](online::Done d) { a.createParty(compat, d); });
     CHECK(r.ok() && a.party().inParty() && a.party().leader == a.session().account && a.party().code.size() == 8);
+    r = wait(http, a, [&](online::Done d) { a.setPartyListing("squad", d); });
+    const auto room = a.party().listingRoom;
+    CHECK(r.ok() && !room.empty() && a.party().listingQueue == "squad");
+    r = wait(http, b, [&](online::Done d) { b.browseRooms("squad", other, d); });
+    CHECK(r.ok() && r.data["rooms"].isArray() && r.data["rooms"].size() == 0);
+    r = wait(http, b, [&](online::Done d) { b.browseRooms("squad", compat, d); });
+    const auto listed = r.data["rooms"][size_t(0)];
+    CHECK(r.ok() && listed.getStr("room") == room && listed.getInt("capacity") == 2 &&
+          listed.getInt("size") == 1 && !listed.has("code") && !b.party().inParty());
+    r = wait(http, a, [&](online::Done d) { a.setPartyListing("", d); });
+    CHECK(r.ok() && a.party().listingRoom.empty());
+    r = wait(http, b, [&](online::Done d) { b.enterRoom(room, compat, d); });
+    CHECK(!r.ok() && !b.party().inParty());
+    r = wait(http, a, [&](online::Done d) { a.setPartyListing("squad", d); });
+    CHECK(r.ok() && !a.party().listingRoom.empty());
+    r = wait(http, b, [&](online::Done d) { b.enterRoom(a.party().listingRoom, compat, d); });
+    CHECK(r.ok() && b.party().party == a.party().party && b.party().members.size() == 2);
+    r = wait(http, b, [&](online::Done d) { b.leaveParty(d); });
+    CHECK(r.ok() && !b.party().inParty());
+    r = wait(http, a, [&](online::Done d) { a.setPartyListing("", d); });
+    CHECK(r.ok());
     std::string lower = a.party().code;
     for (char& ch : lower) ch = char(std::tolower(uint8_t(ch)));
     r = wait(http, b, [&](online::Done d) { b.joinParty(lower, compat, d); });   // codes are case-insensitive
@@ -506,7 +527,14 @@ void partyScenario(const std::string& url, const std::string& voiceKeyFile) {
                 online.createParty(function(p)
                     local party = online.party()
                     created = p.ok and party and #party.code == 8 and party.members[1].leader and party.voice
-                    online.partyVoice(function(v) voiceInfo = v.ok and v.relay ~= nil and v.ticket == nil; step = "voice" end)
+                    online.setPartyListing("squad", function(reply)
+                        local listing = online.party().listing
+                        published = reply.ok and listing and listing.queue == "squad" and #listing.room > 0
+                        online.browseRooms("squad", function(b)
+                            browsed = b.ok and online.party().listing.room == listing.room
+                            online.partyVoice(function(v) voiceInfo = v.ok and v.relay ~= nil and v.ticket == nil; step = "voice" end)
+                        end)
+                    end)
                 end)
             end)
         )LUA";
@@ -516,7 +544,7 @@ void partyScenario(const std::string& url, const std::string& voiceKeyFile) {
         while (nowMs() < end && (tickets.empty() || !global("voiceInfo"))) {
             http.client.update(nowMs()); host.update(0.05); std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
-        CHECK(global("created") && global("voiceInfo"));
+        CHECK(global("created") && global("published") && global("browsed") && global("voiceInfo"));
         CHECK(tickets.size() == 1 && !tickets[0].empty());                 // the host fetched the party's voice ticket
         CHECK(std::find(events.begin(), events.end(), "party") != events.end());
         luaL_dostring(L, "online.leaveParty(function(r) left = r.ok and online.party() == nil end)");

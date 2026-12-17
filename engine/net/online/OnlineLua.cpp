@@ -146,6 +146,12 @@ static Json partyJson(const PartyStatus& p) {
         ms.push(std::move(e));
     }
     j.set("members", std::move(ms));
+    if (!p.listingRoom.empty()) {
+        Json listing = Json::object();
+        listing.set("room", Json::string(p.listingRoom));
+        listing.set("queue", Json::string(p.listingQueue));
+        j.set("listing", std::move(listing));
+    }
     if (!p.request.empty()) {
         Json r = Json::object();
         r.set("request", Json::string(p.request));
@@ -487,6 +493,29 @@ struct OnlineLuaApi {
         h->client().joinParty(code, h->partyCompat_, partyDone(L, h, lastFn(L)));
         return 0;
     }
+    static int setPartyListing(lua_State* L) {
+        auto* h = ctx(L).host;
+        const std::string queue = luaL_checkstring(L, 1);
+        h->client().setPartyListing(queue, partyDone(L, h, 2));
+        return 0;
+    }
+    static int browseRooms(lua_State* L) {
+        auto* h = ctx(L).host;
+        const std::string queue = luaL_checkstring(L, 1);
+        h->client().browseRooms(queue, h->compatKey(mapOption(L, 2)), done(L, lastFn(L)));
+        return 0;
+    }
+    static int enterRoom(lua_State* L) {
+        auto* h = ctx(L).host;
+        const std::string room = luaL_checkstring(L, 1);
+        const auto key = h->compatKey(mapOption(L, 2));
+        auto cb = partyDone(L, h, lastFn(L));
+        h->client().enterRoom(room, key, [h, key, cb](const Reply& r) {
+            if (r.ok()) h->partyCompat_ = key;
+            cb(r);
+        });
+        return 0;
+    }
     static int leaveParty(lua_State* L) { auto* h = ctx(L).host; h->client().leaveParty(partyDone(L, h, 1)); return 0; }
     static int kick(lua_State* L) { auto* h = ctx(L).host; h->client().kickFromParty(luaL_checkstring(L, 1), partyDone(L, h, 2)); return 0; }
     static int promote(lua_State* L) { auto* h = ctx(L).host; h->client().promoteInParty(luaL_checkstring(L, 1), partyDone(L, h, 2)); return 0; }
@@ -524,6 +553,7 @@ void openOnlineLua(lua_State* L, OnlineHost& host, std::shared_ptr<bool> alive) 
         {"uploadMatch", A::uploadMatch}, {"downloadMatch", A::downloadMatch}, {"leaderboard", A::leaderboard},
         {"submitScore", A::submitScore}, {"queue", A::queue}, {"match", A::match}, {"cancel", A::cancel},
         {"rating", A::rating}, {"compatKey", A::compatKey}, {"party", A::party}, {"createParty", A::createParty},
+        {"setPartyListing", A::setPartyListing}, {"browseRooms", A::browseRooms}, {"enterRoom", A::enterRoom},
         {"joinParty", A::joinParty}, {"leaveParty", A::leaveParty}, {"kick", A::kick}, {"promote", A::promote},
         {"newPartyCode", A::newPartyCode}, {"partyVoice", A::partyVoice}};
     lua_newtable(L);

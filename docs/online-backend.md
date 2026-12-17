@@ -175,6 +175,40 @@ one team, its rating is the members' average, and teams are filled biggest unit 
 room (solo-only matches keep the snake order). One member cancelling or not polling for 30 s takes the whole party out of
 the queue, and nobody can join a queued party.
 
+### Public rooms
+
+In Studio open Online → Lobby settings. Save the project configuration and restart the online server.
+For example, set `"parties": {"maxSize": 6, "publicRooms": true}` in `online/online.json`.
+Public discovery defaults to off. Private codes keep working. Read `online_rooms_get {}` first,
+then call `online_rooms_set` with `maxSize` (2–64), `publicRooms` and the read revision as
+`expectedRevision`. Reload before retrying a conflicting edit.
+
+Authenticated requests use the existing party and matchmaker. The leader publishes a ready party
+with `POST /v1/party/listing {queue}` (empty queue withdraws it). The leader polls
+`GET /v1/party` to renew the 30-second lease. Queueing, leadership changes and server restart
+invalidate listings. The underlying party is persistent. `POST /v1/party/browse {queue, compatibilityKey}`
+returns up to 50 compatible open rooms with opaque room ID, queue, display name, size and capacity.
+Capacity is the smaller of maxSize and teamSize. Solo queues cannot host parties.
+`POST /v1/party/enter {room, compatibilityKey}` rechecks availability. Refresh after a stale result.
+Invite codes and account IDs stay out of the directory.
+
+In C++ use `OnlineClient::setPartyListing`, `browseRooms` (read `Reply.data["rooms"]`) and
+`enterRoom`. Read `party().listingRoom` and `listingQueue` for current publication.
+In Lua the leader calls `online.setPartyListing("squad", callback)`. Another player can use
+
+```lua
+online.browseRooms("squad", function(reply)
+    if reply.ok and reply.rooms and reply.rooms[1] then
+        online.enterRoom(reply.rooms[1].room, onJoined)
+    end
+end)
+```
+
+The leader queues the group through the existing match flow. These endpoints use Online
+battle tickets. They do not issue Place tickets.
+
+GPU-TWIN: exempt — lobby control and network I/O.
+
 **Voice.** All members get tickets for the same room on the same relay (the room picks the relay), so they hear each
 other outside matches; inside a match the match server's voice takes over (lobby and team voice, `docs/voice-chat.md`).
 Tickets are match tickets sealed for the relay's key with `voiceCompatHash()`: a battle server never accepts them, and

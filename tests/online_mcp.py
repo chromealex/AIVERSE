@@ -28,7 +28,7 @@ def run(project, requests):
                           input="\n".join(lines) + "\n", capture_output=True, text=True, encoding="utf-8", check=True, timeout=120)
     replies = {r["id"]: r["result"] for r in map(json.loads, (l for l in proc.stdout.splitlines() if l.startswith("{"))) if "id" in r}
     tools = {t["name"] for t in replies[1]["tools"]}
-    want = {"online_project_get", "online_project_set", "online_server_config_set", "online_server_config_get"}
+    want = {"online_project_get", "online_project_set", "online_server_config_set", "online_server_config_get", "online_rooms_get", "online_rooms_set"}
     assert want <= tools, sorted(t for t in tools if t.startswith("online"))
     return [replies[i] for i in range(2, len(requests))]
 
@@ -90,4 +90,32 @@ with tempfile.TemporaryDirectory() as tmp:
     assert payload(r[11])["configured"] is False
     assert json.load(open(project / "game.json")).get("online", {}) == {}
     assert "voice needs parties" in error(r[12])
+    # Narrow lobby edits must preserve queues, voice, custom limits and the meta service.
+    initial = payload(run(project, [call("online_rooms_get")])[0])
+    assert initial["maxSize"] == 4 and not initial["publicRooms"] and initial["revision"]
+    assert initial["queues"][0] == {"id": "duel", "mode": "lockstep", "teams": 2, "teamSize": 1}
+    def rooms(size, public, revision=initial["revision"]):
+        return call("online_rooms_set", maxSize=size, publicRooms=public, expectedRevision=revision)
+    edits = run(project, [rooms(65, True), rooms(3.5, True), rooms(4, "yes"), rooms(6, True),
+                          rooms(2, False), call("online_rooms_get"), call("online_server_config_get")])
+    for failed in edits[:3]:
+        assert failed.get("isError")
+    saved = payload(edits[3])
+    assert saved["maxSize"] == 6 and saved["publicRooms"] and saved["revision"] != initial["revision"]
+    assert "changed" in error(edits[4])
+    assert payload(edits[5]) == saved
+    assert payload(edits[6]) == dict(got, config=dict(cfg, parties={"maxSize": 6, "publicRooms": True}))
+    assert online_server.parse_config(payload(edits[6])["config"])["publicRooms"]
+    closed = payload(run(project, [rooms(4, False, saved["revision"])])[0])
+    assert closed["publicRooms"] is False
+    assert payload(run(project, [call("online_rooms_get")])[0]) == closed
+    fresh = Path(tmp) / "new-game"
+    fresh.mkdir()
+    (fresh / "game.json").write_text('{"name":"Lobby","id":"lobby","rules":"rules.json"}')
+    (fresh / "rules.json").write_text('{"types":{"unit":{}}}')
+    empty = payload(run(fresh, [call("online_rooms_get")])[0])
+    assert empty["maxSize"] == 0 and not empty["queues"]
+    assert payload(run(fresh, [rooms(3, True, empty["revision"])])[0])["maxSize"] == 3
+    assert online_server.parse_config(json.loads((fresh / "online/online.json").read_text()))["publicRooms"]
+    print("PASS Studio lobby settings: fresh project, revision conflict, read-back and config preservation")
     print("online_mcp: ok (project block, https rule, lockstep refusal, parties and voice, config written and accepted by server.py)")

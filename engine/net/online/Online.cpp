@@ -358,6 +358,8 @@ void OnlineClient::applyParty(const Json& d) {
     if (!p.party.empty()) {
         p.leader = d.getStr("leader");
         p.code = d.getStr("code");
+        p.listingRoom = d["listing"].getStr("room");
+        p.listingQueue = d["listing"].getStr("queue");
         p.maxSize = int(replyInt(d, "maxSize"));
         p.voice = d.getBool("voice");
         const Json& ms = d["members"];
@@ -406,6 +408,21 @@ void OnlineClient::joinParty(const std::string& code, const std::string& compati
     Json b = compatBody(compatibilityKey);
     b.set("code", Json::string(code));
     partyCall("/v1/party/join", std::move(b), std::move(done));
+}
+void OnlineClient::setPartyListing(const std::string& queue, Done done) {
+    Json body = Json::object();
+    body.set("queue", Json::string(queue));
+    partyCall("/v1/party/listing", std::move(body), std::move(done));
+}
+void OnlineClient::browseRooms(const std::string& queue, const std::string& compatibilityKey, Done done) {
+    auto body = compatBody(compatibilityKey);
+    body.set("queue", Json::string(queue));
+    call("POST", "/v1/party/browse", &body, [done = std::move(done)](Reply r) { if (done) done(r); });
+}
+void OnlineClient::enterRoom(const std::string& room, const std::string& compatibilityKey, Done done) {
+    auto body = compatBody(compatibilityKey);
+    body.set("room", Json::string(room));
+    partyCall("/v1/party/enter", std::move(body), std::move(done));
 }
 void OnlineClient::setPartyReady(const std::string& compatibilityKey, Done done) { partyCall("/v1/party/ready", compatBody(compatibilityKey), std::move(done)); }
 void OnlineClient::leaveParty(Done done) { partyCall("/v1/party/leave", Json::object(), std::move(done)); }

@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-nine",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Открытые и закрытые комнаты",
+          "titleEn": "Public and private lobbies",
+          "text": "Искать совместимые комнаты по очереди, входить по приглашению и вместе запускать подбор матча.",
+          "textEn": "Browse compatible party rooms by queue, join by invitation and enter matchmaking together."
+        },
+        {
           "id": "multiplayer-wave-eight",
           "status": "in-progress",
           "target": "5.1.0",

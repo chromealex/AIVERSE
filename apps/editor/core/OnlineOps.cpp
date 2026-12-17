@@ -6,6 +6,7 @@
 #include <regex>
 #include <sstream>
 #include "Workspace.h"
+#include "engine/core/HashPrimitives.h"
 #include "engine/net/LockstepMode.h"
 #include "engine/net/MatchTicket.h"
 #include "engine/net/lockstep/ProjectMultiplayer.h"
@@ -63,10 +64,94 @@ void writeJson(const fs::path& p, const Json& j) {
     std::ofstream f(p, std::ios::binary | std::ios::trunc);
     if (!f) throw std::runtime_error("cannot write " + p.filename().string());
     f << j.dump(2) << "\n";
+    f.close();
+    if (!f) throw std::runtime_error("cannot finish writing " + p.filename().string());
 }
+
+// GPU-TWIN: exempt — project settings and revision-checked file I/O.
+int64_t roomSize(const Json& party) {
+    if (!party.isObject()) throw std::runtime_error("parties must be an object");
+    const auto value=party.has("maxSize") ? party["maxSize"].toDouble(-1) : 4;
+    if (!(value>=2 && value<=64 && value==int64_t(value)))
+        throw std::runtime_error("parties.maxSize must be an integer from 2 to 64");
+    if (party.has("publicRooms") && party["publicRooms"].type()!=Json::Type::Bool)
+        throw std::runtime_error("parties.publicRooms must be boolean");
+    return int64_t(value);
+}
+
+Json lobbyState(const Json& cfg) {
+    if (!cfg.isObject() || (cfg.has("schema") && cfg.getInt("schema")!=1) ||
+        (cfg.has("queues") && !cfg["queues"].isArray()))
+        throw std::runtime_error("Invalid online server configuration");
+    Json result=Json::object(), queues=Json::array();
+    const auto& party=cfg["parties"];
+    result.set("maxSize",Json::number(party.isNull()?int64_t(0):roomSize(party)));
+    result.set("publicRooms",Json::fromBool(party.getBool("publicRooms")));
+    result.set("revision",Json::string(std::to_string(fnv1a64(cfg.dump(-1)))));
+    for (const auto& queue:cfg["queues"].items()) {
+        auto row=Json::object();
+        row.set("id",Json::string(queue.getStr("id")));
+        row.set("mode",Json::string(queue.getStr("mode","lockstep")));
+        row.set("teamSize",Json::number(queue.getInt("teamSize",1)));
+        row.set("teams",Json::number(queue.getInt("teams",2)));
+        queues.push(std::move(row));
+    }
+    result.set("queues",std::move(queues));
+    return result;
+}
+
+Json lobbyConfig(const Workspace& ws,const Json* changes) {
+    auto path=inProject(ws,"online/online.json");
+    Json cfg=Json::object();
+    if (fs::exists(path)) cfg=readJson(path);
+    else {
+        cfg.set("schema",Json::number(int64_t(1)));
+        cfg.set("game",Json::string(ws.project.manifest.getStr("id","game")));
+        cfg.set("queues",Json::array());
+    }
+    auto before=lobbyState(cfg);
+    if (!changes) return before;
+    if (changes->getStr("expectedRevision")!=before.getStr("revision"))
+        throw std::runtime_error("Online configuration changed. Reload lobby settings.");
+    if (!changes->has("maxSize") || !changes->has("publicRooms"))
+        throw std::runtime_error("Supply maxSize and publicRooms");
+    auto party=cfg["parties"].isObject()?cfg["parties"]:Json::object();
+    party.set("maxSize",Json::number(roomSize(*changes)));
+    party.set("publicRooms",(*changes)["publicRooms"]);
+    cfg.set("parties",std::move(party));
+    auto after=lobbyState(cfg);
+    // Keep an incomplete write out of the server config and avoid following a stale temp link.
+    fs::create_directories(path.parent_path());
+    const auto staging=path.parent_path()/(".rooms-"+before.getStr("revision"));
+    if (!fs::create_directory(staging)) throw std::runtime_error("Lobby settings save is busy");
+    const auto file=staging/"online.json";
+    try {
+        writeJson(file,cfg);
+        fs::rename(file,path);
+    } catch (...) {
+        std::error_code ec;
+        fs::remove(file,ec);
+        fs::remove(staging,ec);
+        throw;
+    }
+    std::error_code ec;
+    fs::remove(staging,ec);
+    return after;
+}
+
 } // namespace
 
 void registerOnlineOps(Workspace& ws) {
+    ws.registerOp({"online_rooms_get",
+        "Read lobby capacity, public room discovery and team queue summaries for the current project.",
+        Json::parse(R"({"type":"object","properties":{}})"),
+        [&ws](const Json&) { return lobbyConfig(ws,nullptr); }});
+    ws.registerOp({"online_rooms_set",
+        "Set party capacity and public room discovery in online/online.json. Read online_rooms_get first. Preserves matchmaking queues and other server settings.",
+        Json::parse(R"({"type":"object","required":["maxSize","publicRooms","expectedRevision"],"properties":{
+          "maxSize":{"type":"integer","minimum":2,"maximum":64},"publicRooms":{"type":"boolean"},"expectedRevision":{"type":"string"}}})"),
+        [&ws](const Json& p) { return lobbyConfig(ws,&p); }});
+
     ws.registerOp({"online_project_get",
         "The project's online backend settings (game.json online: url, protocol, map, autoJoin), whether they are valid, "
         "the compatibility key this build sends to matchmaking, and whether lockstep queues are allowed (they need "
@@ -109,7 +194,7 @@ void registerOnlineOps(Workspace& ws) {
         "Write the reference online server's configuration for this project (tools/online/server.py serve --config): "
         "queues [{id, mode lockstep|authoritative, teams, teamSize, board, servers [{address, control}], map {file, "
         "dataHash, slotTeams} or a map file name, ratingRange, botFillSec}], leaderboards [{id, update best|latest|sum, "
-        "clientScores}], saves {slots, maxBytes}, parties {maxSize} (players who queue together on one team and share a voice "
+        "clientScores}], saves {slots, maxBytes}, parties {maxSize, publicRooms} (players who queue together on one team and share a voice "
         "room), voice {relays [host:port of aiverse_voicerelay], ticketMinutes} (party voice; needs parties). Also writes the meta service definition with the boards "
         "(serve --meta-config). Lockstep queues are refused unless the project's numeric mode is explicitly deterministic. "
         "dir: project-relative folder (default 'online'). Returns the files and the serve command.",
@@ -186,10 +271,10 @@ void registerOnlineOps(Workspace& ws) {
             cfg.set("leaderboards", std::move(boards));
             cfg.set("queues", std::move(queues));
             if (p["parties"].isObject()) {
-                const int64_t size = p["parties"].getInt("maxSize", 4);
-                if (size < 2 || size > 64) throw std::runtime_error("parties.maxSize: 2..64");
+                const int64_t size = roomSize(p["parties"]);
                 Json pt = Json::object();
                 pt.set("maxSize", Json::number(size));
+                if (p["parties"].has("publicRooms")) pt.set("publicRooms",p["parties"]["publicRooms"]);
                 cfg.set("parties", std::move(pt));
             }
             const bool voice = p["voice"].isObject();
