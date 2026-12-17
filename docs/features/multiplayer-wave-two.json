@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "id": "multiplayer-wave-two",
+  "owner": "network",
+  "changed_paths": [
+    "apps/place/PlaceView.cpp",
+    "engine/net/replica/EcsFields.h",
+    "engine/net/replica/EcsEntities.h",
+    "tests/place/place_tests.cpp",
+    "docs/agents/feature-policy.json",
+    "docs/multiplayer-wave-one.md",
+    "skills/network/aiverse-replica/SKILL.md",
+    "examples/place/arena.json",
+    "apps/studio-web/src/panels/ReplicationInspector.tsx",
+    "apps/studio-web/src/panels/replicaFields.ts",
+    "apps/studio-web/tests/replicaFields.test.mjs",
+    "tests/editor/replica_fields_mcp.py",
+    "docs/handoff/studio-html5/replica-visuals.md",
+    "apps/place/PlaceClient.cpp",
+    "apps/place/PlaceServer.cpp",
+    "engine/net/replica/ReplicaServer.cpp",
+    "engine/net/replica/ReplicaClient.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Wave two integration pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-replica"
+    ],
+    "mcp_tools": [
+      "game_file_read",
+      "game_file_write"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.placeGroup",
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}

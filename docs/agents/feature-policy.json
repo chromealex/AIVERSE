@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "multiplayer-wave-two": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-two"}, "api_paths": []},
     "replica-visuals": {"requires": [], "roadmap": {"system": "network", "id": "replica-visuals"}, "api_paths": []},
     "replica-mirrors": {"requires": [], "roadmap": {"system": "network", "id": "replica-mirrors"}, "api_paths": []},
     "web-transfer": {"requires": [], "roadmap": {"system": "build", "id": "web-transfer"}, "api_paths": []},
