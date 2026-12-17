@@ -1,7 +1,7 @@
 import {useReferenceDrag} from '../ui/useReferenceDrag';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import {useLocale, tr} from '../locale';
-import { shortcutKey } from '../keyboard';
+import { menuShortcut, shortcutKey } from '../keyboard';
 import { Box, ChevronDown, ChevronRight, Copy, Eye, EyeOff, Focus, Lightbulb, ListTree, Lock, LockOpen, Plus, RefreshCw, Search, Shield, Trash2, User, X } from 'lucide-react';
 import { nestedDocumentRows, groupedHierarchy, matchesHierarchy, parseHierarchyFilter, rangeIds, type HierarchyGrouping } from '../hierarchyFilter';
 import { HierarchyPreviewRow } from './HierarchyPreviewRow';
@@ -316,7 +316,7 @@ export default function HierarchyPanel({ snapshot, busy, connected, search, setS
   const menuItems = (id: string): StudioMenuItem[] => [
     { id: 'focus', label: 'Focus in Scene', shortcut: 'F', icon: <Focus size={13}/>, onSelect: () => void focus(id) },
     { id: 'rename', label: 'Rename', shortcut: 'F2', disabled: busy || renameTarget?.id !== id || !renameTarget.nameEditable, onSelect: () => startRename(id) },
-    { id: 'duplicate', label: 'Duplicate', shortcut: '⌘D', icon: <Copy size={13}/>, disabled: !editable(id) || busy, onSelect: () => duplicate(id) },
+    { id: 'duplicate', label: 'Duplicate', shortcut: menuShortcut('D'), icon: <Copy size={13}/>, disabled: !editable(id) || busy, onSelect: () => duplicate(id) },
     { id: 'delete', label: 'Delete', shortcut: '⌫', icon: <Trash2 size={13}/>, danger: true, disabled: !editable(id) || busy, onSelect: () => remove(id) },
     { id: 'hide', label: rows.find(r => r.node.id === id)?.node.visible === false ? 'Show in Scene' : 'Hide in Scene', icon: <EyeOff size={13}/>, separator: true,
       disabled: busy, onSelect: () => setFlags(targets(id), { hidden: rows.find(r => r.node.id === id)?.node.visible !== false }) },
