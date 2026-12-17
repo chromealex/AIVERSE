@@ -506,25 +506,44 @@ MeshImpactPolicy Scene::meshImpactPolicy(BodyHandle h) const{
 #include "SceneMeshSweep.inl"
 
 void Scene::step() {
-    const bool guardConvex=std::any_of(slots_.begin(),slots_.end(),[](const Slot& s){
-        return s.meshImpactPolicy==MeshImpactPolicy::Continue;
-    });
+    // GPU-TWIN: exempt — select the native solver cadence before its single
+    // world step. The eventual impact time is unknown until after integration.
+    std::vector<b3ShapeId> guards;
+    int meshCount=0;
+    for(const auto& s:slots_){
+        if(!s.live||s.indices.empty()||!b3Body_IsEnabled(s.id))continue;
+        ++meshCount;
+        if(s.meshImpactPolicy!=MeshImpactPolicy::Continue)continue;
+        b3ShapeId shape;
+        if(b3Body_GetShapes(s.id,&shape,1)==1)guards.push_back(shape);
+    }
+    int intervals=config_.substeps;
     // The obstacle may leave the mesh bounds entirely before the end of the tick.
     std::vector<b3WorldTransform> samples;
     std::vector<b3WorldTransform*> traces;
-    if(guardConvex){
+    if(meshCount>1&&!guards.empty()){
         size_t count=0,capacity=0;
         for(auto& s:slots_)if(s.live&&!s.mesh&&s.motion!=Motion::Static){
             s.start=b3Body_GetTransform(s.id);
+            // Kinematic velocity is prescribed. Only a dynamic body can
+            // turn under forces or constraint impulses during integration.
+            if(intervals==config_.substeps&&s.motion==Motion::Dynamic&&b3Body_IsEnabled(s.id)){
+                b3ShapeId shape;
+                b3ShapeProxy proxy;
+                if(b3Body_GetShapes(s.id,&shape,1)==1&&!b3Shape_IsSensor(shape)&&
+                   std::any_of(guards.begin(),guards.end(),[&](b3ShapeId mesh){
+                       return b3Shape_GetMeshGuardProxy(mesh,shape,&proxy);
+                   }))intervals*=4;
+            }
             ++count;
             capacity=std::max(capacity,size_t(s.id.index1));
         }
-        if(config_.substeps>1){
-            samples.reserve(count*config_.substeps);
+        if(intervals>1){
+            samples.reserve(count*intervals);
             traces.resize(capacity);
             for(auto& s:slots_)if(s.live&&!s.mesh&&s.motion!=Motion::Static){
                 auto offset=samples.size();
-                samples.insert(samples.end(),config_.substeps,s.start);
+                samples.insert(samples.end(),intervals,s.start);
                 traces[s.id.index1-1]=samples.data()+offset;
             }
         }
@@ -536,7 +555,7 @@ void Scene::step() {
         }
         s.start=b3Body_GetTransform(s.id);
     }
-    b3World_StepWithTrace(world_,dt(),config_.substeps,traces.empty()?nullptr:traces.data(),int(traces.size()));
+    b3World_StepWithTrace(world_,dt(),intervals,traces.empty()?nullptr:traces.data(),int(traces.size()));
     ++tick_;
     contactBegins_.clear();
     sensorEvents_.clear();
@@ -572,7 +591,7 @@ void Scene::step() {
         BodyHandle h = BodyHandle(uintptr_t(bodies.moveEvents[i].userData) & 0xFFFFFFFFu);
         if (valid(h)) moved_.push_back({h, bodies.moveEvents[i].fellAsleep});
     }
-    finishMeshSweeps(traces);
+    finishMeshSweeps(traces,intervals);
     std::sort(moved_.begin(), moved_.end(), [](const MoveEvent& a, const MoveEvent& b) { return a.body < b.body; });
 }
 

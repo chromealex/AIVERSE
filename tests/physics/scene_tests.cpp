@@ -254,7 +254,32 @@ int main(int argc, char** argv) {
             }
         }
     });
-    test("mesh CCD convex substep reversal catches crossings and rejects chord hits", [] {
+    test("mesh CCD intra-substep refinement skips filtered bodies and inactive policies", [] {
+        for(int variant=0;variant<5;++variant){
+            SceneConfig cfg;
+            cfg.substeps=1;cfg.gravity={0,-60,0};
+            Scene scene(cfg);
+            BodyDesc mesh;
+            mesh.shape=ShapeKind::Mesh;mesh.meshPairs=mesh.meshCCD=true;
+            mesh.meshMass=mesh.meshInertia=1;mesh.gravityScale=0;
+            mesh.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};mesh.indices={0,1,2};
+            mesh.meshImpactPolicy=variant==0?MeshImpactPolicy::Hold:MeshImpactPolicy::Continue;
+            require(scene.create(mesh)!=0,"guard mesh");
+            mesh.motion=Motion::Static;mesh.position.z=2;
+            if(variant!=3)require(scene.create(mesh)!=0,"peer mesh");
+            BodyDesc d;
+            d.position.z=5;d.linearDamping=0;
+            if(variant==1)d.mask=0;
+            if(variant==2)d.sensor=true;
+            auto h=scene.create(d);
+            require(h!=0,"gravity probe");
+            scene.step();
+            // Semi-implicit Euler under constant gravity, one or four intervals.
+            float scale=variant==4?.625f:1.f;
+            require(std::abs(scene.position(h).y+scale*scene.dt())<1e-5f,"solver cadence");
+        }
+    });
+    test("mesh CCD convex substep reversal catches crossings and rejects chord hits even inside one substep", [] {
         for(int steps:{1,4,8,16})for(bool detour:{false,true}){
             SceneConfig cfg;
             cfg.workers=steps==8?2:1;
@@ -275,22 +300,23 @@ int main(int argc, char** argv) {
             BodyDesc sphere;
             sphere.category=4;sphere.mask=1;
             sphere.shape=ShapeKind::Sphere;sphere.radius=.03f;
-            sphere.position.z=-.1f;sphere.linearDamping=0;
+            // Keep the sphere clear at the first (budgeted) impact even at 64 intervals.
+            sphere.position.z=detour?-.1f:-.165f;sphere.linearDamping=0;
             // Semi-implicit integration returns to the starting point at tick end.
             float speed=detour?240:110;
             sphere.linearVelocity=detour?b3Vec3{speed,0,0}:b3Vec3{0,0,speed};
-            sphere.gravityScale=2*speed*steps/((steps+1)*1000*s.dt());
+            int intervals=4*steps;
+            sphere.gravityScale=2*speed*intervals/((intervals+1)*1000*s.dt());
             auto obstacle=s.create(sphere);
             require(front&&moving&&obstacle,"turning fixture");
             s.step();
             auto p=s.position(obstacle);
             auto tag=std::to_string(steps)+" substeps "+fmt(p);
-            require(s.meshImpacts().size()==1,"single impulse "+tag);
+            require(s.tick()==1&&s.meshImpacts().size()==1,"single tick and impulse "+tag);
             if(detour){
-                float expected=steps==1?-.06f:-.6f;
-                require(std::abs(s.position(moving).z-expected)<.015f,"detour "+tag);
+                require(std::abs(s.position(moving).z+.6f)<.015f&&std::abs(p.x)<.001f,"detour "+tag);
             }else{
-                require(std::abs(p.z-(steps==1?-.1f:.165f))<.01f,"return crossing "+tag);
+                require(std::abs(p.z-.165f)<.01f&&s.linearVelocity(obstacle).z<0,"return crossing "+tag);
             }
         }
     });

@@ -342,7 +342,7 @@ b3Vec3 resolveImpact(const SweepHit& h,float threshold){
 }
 }
 
-void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces){
+void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces,int intervals){
     std::vector<SweepBody> bodies;
     for(auto& s:slots_){
         if(s.indices.empty()||!b3Body_IsEnabled(s.id))continue;
@@ -380,7 +380,7 @@ void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces){
                     float radius=b3Length(b3AABB_Extents(box))+b3Length(b3Sub(b3AABB_Center(box),sweep.c2));
                     auto bounds=b3AABB_Inflate(b3AABB_Union({sweep.c1,sweep.c1},{sweep.c2,sweep.c2}),radius+2*B3_LINEAR_SLOP);
                     auto samples=traces.empty()?nullptr:traces[s.id.index1-1];
-                    int count=samples?config_.substeps:1;
+                    int count=samples?intervals:1;
                     // Native fast-body CCD can replace the integrated sweep.
                     // In that case its corrected chord supersedes the discarded poses.
                     if(samples){
