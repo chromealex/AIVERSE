@@ -119,6 +119,70 @@ class FakeControl(threading.Thread):
                 conn.sendall((mac + ' ' + answer + '\n').encode())
 
 
+def worker_checks(tmp, cfg, a):
+    ports = [(free_port(socket.SOCK_DGRAM), free_port()) for _ in range(2)]
+    while len({p for pair in ports for p in pair}) != 4:
+        ports = [(free_port(socket.SOCK_DGRAM), free_port()) for _ in range(2)]
+    queue = dict(cfg['queues'][0], managed=True, servers=[])
+    db = online.database(tmp / 'pool.sqlite')
+    pool = online.BattlePool(a.server, tmp / 'server.key', tmp / 'control.key', ports, capacity=1, idle=1)
+    svc = online.Online(db, online.parse_config(dict(cfg, queues=[queue])), None, a.battle,
+                        tmp / 'server.key', pool.key, pool=pool)
+    users = [svc.guest({'device': 'w%031d' % i}, None)[1] for i in range(6)]
+    reqs = []
+
+    def join(i):
+        reqs.append(svc.queue_join({'queue': 'duel', 'compatibilityKey': '1.0|protocol:3|map:duel'},
+                                   users[i]['token'])[1]['request'])
+
+    def wait(i):
+        end = time.monotonic() + 12
+        while time.monotonic() < end:
+            reply = svc.queue_poll(users[i]['token'], reqs[i])[1]
+            if reply['state'] == 'matched':
+                return reply
+            time.sleep(.1)
+        raise AssertionError('managed match allocation timeout')
+
+    try:
+        join(0)
+        check(not pool.children, 'no processes before demand')
+        join(1)
+        first = wait(0)
+        check(len(pool.children) == 1, 'one worker per initial demand')
+        join(2)
+        join(3)
+        second = wait(2)
+        check(second['server'] != first['server'], 'overflow uses next worker')
+        join(4)
+        join(5)
+        check(len(pool.children) == 2 and svc.request_state(users[4]['account'], reqs[4])[1]['state'] == 'waiting',
+              'capacity bounds queue')
+        for i in (4, 5):
+            svc.queue_cancel(users[i]['token'], reqs[i])
+        worker = pool.children[ports[0][1]]
+        worker.kill()
+        worker.wait(timeout=5)
+        pool.maintain(svc)
+        pending = svc.request_state(users[0]['account'], reqs[0])[1]
+        check(pending['state'] == 'waiting' and 'ticket' not in pending, 'stale ticket withdrawn')
+        check(svc.apply_result(first['match'], 1)['state'] == 'void', 'late result cannot rate lost match')
+        replacement = wait(0)
+        check(replacement['match'] != first['match'] and replacement['ticket'] != first['ticket'], 'fresh allocation')
+        check(wait(1)['match'] == replacement['match'] and wait(2)['match'] == second['match'], 'unaffected match preserved')
+        check(not db.execute('SELECT COUNT(*) FROM ratings').fetchone()[0], 'no phantom rating')
+        for match in (second, replacement):
+            svc.apply_result(match['match'], 0, valid=False)
+        pool.maintain(svc)
+        time.sleep(1.1)
+        pool.maintain(svc)
+        check(not pool.children, 'idle pool scales to zero')
+        print('online managed workers: demand, capacity, crash, fresh tickets, idle shutdown: ok')
+    finally:
+        pool.close()
+        db.close()
+
+
 def room_checks(tmp, cfg):
     clock = [1_000_000]
     svc = online.Online(online.database(tmp / 'rooms.sqlite'), online.parse_config(cfg), clock=lambda: clock[0])
@@ -385,6 +449,7 @@ def main():
         fake.reports = [{'matchId': reqs[1]['match'], 'result': 1, 'consensus': True, 'desync': True, 'aborted': False}]
         svc.collect_reports()
         check(db2.execute('SELECT state FROM matches WHERE id=?', (reqs[1]['match'],)).fetchone()[0] == 'void', 'desync voids')
+        worker_checks(tmp, cfg, a)
         room_checks(tmp, cfg)
         party_checks(tmp, cfg, a.voice)
     print('online_backend: ok')

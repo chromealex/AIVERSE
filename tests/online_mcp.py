@@ -58,7 +58,7 @@ with tempfile.TemporaryDirectory() as tmp:
         call("online_project_get"),
         call("online_server_config_set", queues=[queue], leaderboards=boards),
         call("lockstep_project_set", mode="lockstep", setDeterministic=True),
-        call("online_server_config_set", queues=[queue, dict(queue, id="coop", mode="authoritative", board="")],
+        call("online_server_config_set", queues=[queue, dict(queue, id="coop", mode="authoritative", board="", servers=[])],
              leaderboards=boards, saves={"slots": 4, "maxBytes": 65536}, parties={"maxSize": 4},
              voice={"relays": ["voice.example.com:27030"], "ticketMinutes": 120}),
         call("online_server_config_get"),
@@ -93,7 +93,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # Narrow lobby edits must preserve queues, voice, custom limits and the meta service.
     initial = payload(run(project, [call("online_rooms_get")])[0])
     assert initial["maxSize"] == 4 and not initial["publicRooms"] and initial["revision"]
-    assert initial["queues"][0] == {"id": "duel", "mode": "lockstep", "teams": 2, "teamSize": 1}
+    assert initial["queues"][0] == {"id": "duel", "mode": "lockstep", "teams": 2, "teamSize": 1, "external": True, "managed": False}
     def rooms(size, public, revision=initial["revision"]):
         return call("online_rooms_set", maxSize=size, publicRooms=public, expectedRevision=revision)
     edits = run(project, [rooms(65, True), rooms(3.5, True), rooms(4, "yes"), rooms(6, True),
@@ -109,6 +109,13 @@ with tempfile.TemporaryDirectory() as tmp:
     closed = payload(run(project, [rooms(4, False, saved["revision"])])[0])
     assert closed["publicRooms"] is False
     assert payload(run(project, [call("online_rooms_get")])[0]) == closed
+    def host(q):
+        return call("online_rooms_set", queueId=q, managed=True, expectedRevision=closed["revision"])
+    changes = run(project, [host("duel"), host("missing"), host("coop"), host("coop"), call("online_server_config_get")])
+    assert changes[0].get("isError") and changes[1].get("isError") and changes[3].get("isError")
+    assert payload(changes[2])["queues"][1]["managed"]
+    assert online_server.parse_config(payload(changes[4])["config"])["queues"]["coop"]["managed"]
+    print("PASS Studio managed queue routing and external server conflict")
     fresh = Path(tmp) / "new-game"
     fresh.mkdir()
     (fresh / "game.json").write_text('{"name":"Lobby","id":"lobby","rules":"rules.json"}')
