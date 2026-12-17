@@ -61,6 +61,17 @@ B3_API void b3World_Step( b3WorldId worldId, float timeStep, int subStepCount );
 /// Sleeping bodies leave the caller's initial poses untouched.
 B3_API void b3World_StepWithTrace( b3WorldId worldId, float timeStep, int subStepCount, b3WorldTransform** traces, int traceCount );
 
+/// Free velocity before constraint impulses and COM offset coefficient for
+/// lerp(start, end, u) + bend * u * (1-u). Zero-initialize sleeping entries.
+typedef struct b3CurveSample
+{
+	b3Vec3 freeVelocity;
+	b3Vec3 bend;
+} b3CurveSample;
+
+/// Optional curves use the same body indexing and interval count as traces.
+B3_API void b3World_StepWithCurveTrace( b3WorldId worldId, float timeStep, int subStepCount, b3WorldTransform** traces, b3CurveSample** curves, int traceCount );
+
 /// Call this to draw shapes and other debug draw data
 B3_API void b3World_Draw( b3WorldId worldId, b3DebugDraw* draw, uint64_t maskBits );
 

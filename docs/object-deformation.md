@@ -377,9 +377,24 @@ mesh exhausts its budget. The tick duration, event collection and impact limits
 are unchanged. GPU-TWIN: exempt — selecting the native Box3D solver cadence
 is host control flow.
 
-Bounds include all sampled centres. Each segment interpolates
-centre of mass and shortest rotation, starting at the last budgeted hit if it
-falls inside that segment. When native
+For dynamic convex bodies, `b3World_StepWithCurveTrace` also records the free
+linear velocity change Δv from gravity, applied force and damping. Box3D
+integrates a single pose per interval. For the guard only, estimate the
+centre of mass at fraction u of interval duration h by
+`lerp(c0,c1,u) - h Δv u(1-u)/2`. This quadratic preserves both native poses.
+Locked axes and velocity components changed by constraints or caps stay
+linear. Contact impulses remain discrete. Orientation follows the shortest
+rotation between samples.
+
+Bounds include the possible excursion h|Δv|/8. When the budget runs out
+inside an interval, the query starts at that fraction of the original arc.
+Split the remainder into at most 128 chords. Pad each by its maximum curve
+error h|Δv|w²/8 for normalized chord width w, even at the cap. The stopped
+pose uses the arc at the same time as the mesh. GPU-TWIN: exempt — optional
+solver telemetry and individual native TOI queries on the rare exhaustion
+path, including chord selection and conservative query margins.
+
+When native
 fast-body CCD replaces the integrated endpoint, its corrected start-to-end
 sweep supersedes the discarded trajectory. Samples are transient.
 For rotation the query subdivides each segment up to 128 times, padding
@@ -387,7 +402,7 @@ each midpoint orientation by a conservative
 bound on motion. GPU-TWIN: exempt — pose sampling, interval selection and
 dispatch of the existing Box3D time-of-impact query are host control flow.
 
-Turns within one solver interval, full rotations between samples, teleports,
+Unobserved impulsive turns, full rotations between samples, teleports,
 initial penetration and topology changes are outside this model. Conservative
 margins can stop a body slightly early. For a changing mesh the physical surface
 can temporarily lag the authored render shape. The Scene clips the recook at

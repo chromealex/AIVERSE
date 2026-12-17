@@ -182,7 +182,9 @@ clearMeshImpactLimit. Choose At impact limit (`box3dMeshImpactPolicy`, native
 (`continue`) sweeps the remaining path against CCD mesh pairs and static,
 dynamic or kinematic convex Scene bodies. With two CCD meshes and an eligible
 dynamic obstacle, Continue runs four native solver intervals per configured
-substep for the whole scene. Check a reversal inside one substep, a detour around the mesh, a crossing outside the end
+substep for the whole scene. The guard estimates an acceleration arc between
+native poses. Check clear endpoints with an interior hit and a near miss,
+a reversal inside one substep, a detour around the mesh, a crossing outside the end
 bounds, rotation, both clipped poses, clear travel and no extra impulse. Use DeformationMotion::setMeshImpactPolicy and
 clearMeshImpactPolicy per entity. Check exhaustedA/B, next tick and save/restore. Existing scene owners call publishDeformationMotion after their own step.
 See docs/object-deformation.md and CTest physics_scene and deformation_mesh.

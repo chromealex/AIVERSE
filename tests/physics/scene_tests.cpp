@@ -254,6 +254,47 @@ int main(int argc, char** argv) {
             }
         }
     });
+    test("mesh CCD intra-interval excursion with clear endpoints and near miss", [] {
+        for(bool force:{false,true})for(float exhaustion:{.2f,.26f,.49f})for(bool miss:{false,true}){
+            SceneConfig cfg;
+            cfg.substeps=1;cfg.workers=force?2:1;
+            cfg.gravity={0,0,-1000};
+            Scene scene(cfg);
+            BodyDesc d;
+            d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+            d.meshMass=d.meshInertia=1;
+            d.gravityScale=d.linearDamping=d.angularDamping=d.friction=d.restitution=0;
+            d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};d.indices={0,1,2};
+            d.meshImpactLimit=1;d.meshImpactPolicy=MeshImpactPolicy::Continue;
+            d.category=1;d.mask=6;d.linearVelocity.z=.2f/(exhaustion*scene.dt());
+            auto moving=scene.create(d);
+            d.motion=Motion::Static;d.position.z=.2f;d.linearVelocity={};
+            d.category=2;d.mask=1;
+            auto front=scene.create(d);
+            BodyDesc sphere;
+            sphere.category=4;sphere.mask=1;
+            sphere.shape=ShapeKind::Sphere;sphere.radius=.03f;
+            // Interval 2 starts and ends at z=.15 (.115 for the miss).
+            // Its acceleration arc adds .03125 at the midpoint.
+            sphere.position.z=miss?-.135f:-.1f;
+            sphere.linearDamping=0;sphere.gravityScale=force?0:14.4f;
+            sphere.linearVelocity.z=120;
+            auto obstacle=scene.create(sphere);
+            require(front&&moving&&obstacle,"interval fixture");
+            if(force){
+                auto id=scene.native(obstacle);
+                b3Body_ApplyForceToCenter(id,{0,0,-14400*b3Body_GetMass(id)},true);
+            }
+            scene.step();
+            float z=scene.position(obstacle).z;
+            require(scene.tick()==1&&scene.meshImpacts().size()==1,"single budgeted contact");
+            require(std::abs(scene.position(moving).z-.2f)<.002f,"resting guarded mesh");
+            // At .49 the entire crossing is already in the consumed prefix.
+            float expected=miss?-.635f:exhaustion>.4f?-.6f:.165f;
+            require(std::abs(z-expected)<.004f,"interval position "+std::to_string(z));
+            require(std::abs(scene.linearVelocity(obstacle).z+120)<.01f,"velocity retained");
+        }
+    });
     test("mesh CCD intra-substep refinement skips filtered bodies and inactive policies", [] {
         for(int variant=0;variant<5;++variant){
             SceneConfig cfg;

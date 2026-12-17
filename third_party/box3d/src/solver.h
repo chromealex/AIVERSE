@@ -182,6 +182,8 @@ typedef struct b3JointPrepareSpan
 typedef struct b3StepContext
 {
 	b3WorldTransform** traces;
+	struct b3CurveSample** curves;
+	int traceIndex;
 	int traceCount;
 
 	// time step

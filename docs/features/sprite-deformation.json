@@ -89,18 +89,19 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Continue uses four native solver intervals per configured substep with eligible dynamic convex obstacles.",
+      "note": "Continue guards the remaining fraction of a quadratic convex COM trajectory inside each native solver interval.",
       "evidence": [
+        "third_party/box3d/src/solver.c",
         "engine/physics/Scene.cpp",
         "engine/physics/SceneMeshSweep.inl",
         "tests/physics/scene_tests.cpp",
         "tests/physics/deformation_mesh.cpp",
-        "docs/evidence/sprite-deformation-5b9d753921.json"
+        "docs/evidence/sprite-deformation-1d85a59de4.json"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "One world step per tick. The entire scene uses finer integration when eligible, even if the limit is not exhausted. Mesh impact budgets remain unchanged.",
+      "note": "One world step per tick. Free velocity change informs transient guard arcs with native endpoints, bounded chord errors and no new solver intervals or impulses.",
       "evidence": [
         "engine/game/ObjectDeformation.h",
         "engine/render/PointDeformation.h",
@@ -143,12 +144,12 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-5b9d753921.json"
+        "docs/evidence/sprite-deformation-1d85a59de4.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Continue safely describes the scene-wide solver cadence and cost for sprites and models. Checked packaged entry, static rendering and rules round trip.",
+      "note": "Continue safely describes acceleration arcs for sprites and models. Checked packaged entry, static rendering and rules round trip.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
@@ -171,7 +172,7 @@
       "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-5b9d753921.json",
+        "docs/evidence/sprite-deformation-1d85a59de4.json",
         "tests/physics/deformation_mesh.cpp",
         "engine/game/DeformationMotion.h"
       ]
@@ -205,7 +206,7 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-5b9d753921.json",
+        "docs/evidence/sprite-deformation-1d85a59de4.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -221,7 +222,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-5b9d753921.json",
+        "docs/evidence/sprite-deformation-1d85a59de4.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp"
@@ -272,6 +273,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-5b9d753921.json"
+    "docs/evidence/sprite-deformation-1d85a59de4.json"
   ]
 }
