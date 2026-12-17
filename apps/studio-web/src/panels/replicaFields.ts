@@ -1,4 +1,4 @@
-import type {PlaceNetworkStatus} from '../types';
+import type {PlaceNetworkStatus,PlaceSimulationProfile,StudioResult} from '../types';
 
 export const fieldTypes=['int','float','bool','string','vec2','vec3','quat'] as const;
 export type FieldType=typeof fieldTypes[number];
@@ -210,6 +210,43 @@ export function validateNetwork(network:SceneNetwork){
     if(value!==undefined&&(!Number.isInteger(value)||!bounded(value,min,max)))
       throw Error(label+' must be a whole number from '+min+' to '+max+'.');
   }
+}
+
+// One-way link presets from engine/net/SimNet.cpp. Jitter adds to the base delay.
+export const simulationProfiles=[
+  {id:'off',label:'Off',hint:'No simulated delay or loss.'},
+  {id:'lan',label:'LAN',hint:'1 ms delay, no loss.'},
+  {id:'wifi',label:'Wi-Fi',hint:'20–30 ms delay, 1% loss.'},
+  {id:'4g',label:'4G',hint:'40–70 ms delay, 3% loss, 1% burst chance (4 extra packets).'},
+  {id:'3g',label:'3G',hint:'75–135 ms delay, 10% loss, 1% burst chance (6 extra packets).'},
+  {id:'bad',label:'Poor link',hint:'75–115 ms delay, 20% loss, 1% burst chance (5 extra packets), 1% duplication.'}
+] as const satisfies readonly {id:PlaceSimulationProfile;label:string;hint:string}[];
+
+type Group=StudioResult['studio.placeGroup'];
+export type SimulationRequest={generation:string;profile:PlaceSimulationProfile;pollsLeft:number};
+
+export function simulationCommand(group:Group,profile:string){
+  const next=simulationProfiles.find(p=>p.id===profile);
+  const current=group.network?.simulation;
+  if(group.state!=='ready'||!current||!next||next.id===current.profile)return undefined;
+  return {action:'simulate',generation:group.generation,profile:next.id} as const;
+}
+
+// The command acknowledges a request. Only a later status confirms its effect.
+// A reconnect can temporarily omit network statistics for this generation.
+export function reconcileSimulation(request:SimulationRequest|undefined,status:Group){
+  if(!request||request.generation!==status.generation||status.state==='stopping'||
+      status.state==='idle'||status.state==='failed'||status.network?.simulation?.profile===request.profile)
+    return undefined;
+  if(status.state!=='ready'||!status.network?.simulation||!request.pollsLeft)return request;
+  return {...request,pollsLeft:request.pollsLeft-1};
+}
+
+export function simulationSummary(sim:PlaceNetworkStatus['simulation']){
+  if(!sim)return undefined;
+  const preset=simulationProfiles.find(p=>p.id===sim.profile);
+  if(!preset)return undefined;
+  return {preset,counts:sim.sent+' attempted · '+sim.dropped+' dropped · '+sim.delivered+' delivered · '+sim.duplicated+' duplicated'};
 }
 
 // Counters reset on reconnect. Only the configured budget is a byte rate.
