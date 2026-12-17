@@ -7,3 +7,5 @@ Base b6d3c04823. Extend Replica and Place for arbitrary bound ECS entities, type
 d4bec25b2da20031be0056d9c12f1debc799fdff — engine/net/replica/EcsFields.h and EcsEntities.h, apps/place, tests/place/place_tests.cpp. Initial filter selected no tests. Full test name exposed an invalid vector assembled by chaining Json::push. After fixing this, 37 checks passed for real native storage, type guards, owner transfer, removal and reuse. Next connect the inspector and verify the combined suite.
 
 018b82c9661e1e29283cf3f753dd0256b4b68d96 — ReplicationInspector.tsx, replicaFields.ts and web tests. Four focused native suites passed (Place 127 checks, Secure 1260, Replica 57561 and headless groups). Next verify typecheck, packet budgets, sample scene and persistence.
+
+e3745f38858da88184d8b69c5a38c691655b8b51 — EcsEntities.h, EcsFields.h, PlaceServer, arena sample and tests. The mirror and malformed-number probe passed 43 checks before adding four checks for typed server reads and already projected entities. Studio typecheck, bundle and 534 web tests passed. Next run the final combined gate.
