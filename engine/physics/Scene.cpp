@@ -143,6 +143,8 @@ void Scene::load(const Json& scene, Load load) {
                 d.shape = ShapeKind::Mesh;
                 d.meshPairs=j.getBool("meshPairs");
                 d.meshCCD=j.getBool("meshCCD");
+                d.meshImpactLimit=readMeshImpactLimit(j,"meshImpactLimit");
+                check(d.meshImpactLimit!=0,where+"meshImpactLimit must be an integer from 1 to 256");
                 if(d.motion==Motion::Dynamic){
                     check(j.has("meshMass")&&j.has("meshInertia"),where+"mesh shape requires static motion or explicit meshMass and meshInertia");
                     d.meshMass=number(j,"meshMass",0,.001f,1e6f,where);
@@ -275,6 +277,7 @@ BodyHandle Scene::create(const BodyDesc& d) {
         if (!inRange(d.radius, 0.005f, 1000) || !inRange(d.halfHeight, 0.005f, 1000)) return kNoBody;
         break;
     case ShapeKind::Mesh:
+        if(!validMeshImpactLimit(d.meshImpactLimit))return kNoBody;
         if(d.motion==Motion::Dynamic&&(!inRange(d.meshMass,.001f,1e6f)||
             !inRange(d.meshInertia,.001f,1e6f)||d.bullet))return kNoBody;
         if ((d.motion != Motion::Static && d.motion != Motion::Dynamic) || d.sensor || d.vertices.size() < 3 || d.vertices.size() > kMaxMeshVertices ||
@@ -363,6 +366,7 @@ BodyHandle Scene::create(const BodyDesc& d) {
     s.id = body;
     s.mesh = mesh;
     if(mesh&&d.meshPairs&&d.meshCCD){
+        if(d.motion==Motion::Dynamic)s.meshImpactLimit=d.meshImpactLimit;
         s.vertices=d.vertices;
         s.indices=d.indices;
     }
@@ -466,6 +470,18 @@ BodyHandle Scene::bodyOfShape(b3ShapeId shape) const {
     if (!b3Shape_IsValid(shape)) return kNoBody;
     BodyHandle h = handleOf(b3Shape_GetBody(shape));
     return valid(h) ? h : kNoBody;
+}
+
+bool Scene::setMeshImpactLimit(BodyHandle h,int limit){
+    auto* s=slot(h);
+    if(!s||!s->meshImpactLimit||!validMeshImpactLimit(limit))return false;
+    s->meshImpactLimit=limit;
+    return true;
+}
+
+int Scene::meshImpactLimit(BodyHandle h) const{
+    auto* s=slot(h);
+    return s?s->meshImpactLimit:0;
 }
 
 #include "SceneMeshSweep.inl"

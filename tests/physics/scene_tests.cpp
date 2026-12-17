@@ -186,6 +186,47 @@ int main(int argc, char** argv) {
         require(l&&r&&a,"narrow channel");
         s.step();
         require(s.meshImpacts().size()==16&&std::abs(s.position(a).z)<=.04f,"bounded impact loop");
+        require(s.meshImpactLimit(a)==16&&!s.setMeshImpactLimit(r,1),"static walls have no budget");
+        require(s.setMeshImpactLimit(a,3)&&!s.setMeshImpactLimit(a,0)&&
+                !s.setMeshImpactLimit(a,257)&&s.meshImpactLimit(a)==3,"live limit and rejected values");
+        for(int tick=0;tick<2;++tick){
+            s.step();
+            require(s.meshImpacts().size()==3,"fresh limit each tick");
+        }
+        require(s.setMeshImpactLimit(a,256),"maximum accepted");
+        s.step();
+        require(s.meshImpacts().size()>16,"higher budget permits additional hits");
+        s.destroy(a);
+        require(!s.meshImpactLimit(a)&&!s.setMeshImpactLimit(a,2),"stale handle");
+    });
+    test("mesh CCD impact limits are per dynamic body and validated on load", [] {
+        auto json=Json::parse(R"({"bodies":[{"id":"plate","shape":"mesh","meshMass":1,"meshInertia":1,
+            "meshPairs":true,"meshCCD":true,"meshImpactLimit":5,
+            "vertices":[[0,0,0],[1,0,0],[0,1,0]],"indices":[0,1,2]}]})");
+        auto loaded=Scene::fromJson(json);
+        require(loaded->meshImpactLimit(loaded->find("plate"))==5,"JSON config");
+        for(auto raw:{"0","257","1.5","false","null","-1","\"8\""}){
+            auto j=Json::parse(std::string("{\"meshImpactLimit\":")+raw+"}");
+            require(!readMeshImpactLimit(j,"meshImpactLimit"),"reject noninteger or invalid limit");
+        }
+        Scene s;
+        BodyDesc d;
+        d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+        d.meshMass=d.meshInertia=d.restitution=1;d.gravityScale=d.linearDamping=0;
+        d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};d.indices={0,1,2};
+        d.meshImpactLimit=0;
+        require(!s.create(d),"reject invalid native limit");
+        for(int cap:{1,4}){
+            d.motion=Motion::Dynamic;d.meshImpactLimit=cap;
+            d.position={float(cap*3),0,0};d.linearVelocity.z=96;
+            require(s.create(d)!=0,"dynamic fixture");
+            d.motion=Motion::Static;d.linearVelocity={};
+            for(float z:{-.1f,.1f}){d.position.z=z;require(s.create(d)!=0,"wall");}
+        }
+        s.step();
+        int left=0,right=0;
+        for(auto& hit:s.meshImpacts())(hit.point.x<6?left:right)++;
+        require(left==1&&right==4,"separate impact limits in one scene");
     });
     test("mesh CCD transfers momentum through three dynamic bodies", [] {
         Scene s;

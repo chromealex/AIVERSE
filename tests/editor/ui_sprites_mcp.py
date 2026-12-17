@@ -99,7 +99,7 @@ def verify_button(binary, engine, game):
 
 def verify_object_deformation(binary, engine, game):
     op = "object_deformation_preview"
-    recipe = dict(box3dMeshPairs=True, box3dMeshCCD=True, box3dRestitution=.75, box3dMesh=True, box3dDynamic=True, box3dMass=2, box3dInertia=3, box3dGravity=0, collision=True, byHealth=True, points=[dict(x=-1, radius=.8, dx=0, dy=0, dz=-1, strength=.3)],
+    recipe = dict(box3dMeshPairs=True, box3dMeshCCD=True, box3dRestitution=.75, box3dMeshImpactLimit=7, box3dMesh=True, box3dDynamic=True, box3dMass=2, box3dInertia=3, box3dGravity=0, collision=True, byHealth=True, points=[dict(x=-1, radius=.8, dx=0, dy=0, dz=-1, strength=.3)],
                   interiors=[dict(node="left", x=-1, threshold=.2), dict(node="right", x=1, threshold=.2)])
     calls = [(op, dict(recipe=recipe, hp=hp)) for hp in [1, .5, 0]]
     calls.extend((op, dict(recipe=bad)) for bad in [
@@ -122,7 +122,7 @@ def verify_deformation(binary, engine, game):
     pair = [dict(x=.25, y=.25, radius=.2, dx=1, dy=0),
             dict(x=.75, y=.75, radius=.2, dx=0, dy=-1)]
     dense = pair * 512 + [dict(x=.239, y=.291, radius=.3, dx=-.3, dy=.5)]
-    sprite = dict(sheet="sprites/plate.png", mode="upright", size=[2,2], deformation=dict(points=pair, byHealth=True, columns=20, rows=5, box3dMeshPairs=False, box3dMeshCCD=False, box3dRestitution=.25, box3dMesh=True, box3dDynamic=True, box3dMass=2, box3dInertia=3, box3dGravity=0, collision=True))
+    sprite = dict(sheet="sprites/plate.png", mode="upright", size=[2,2], deformation=dict(points=pair, byHealth=True, columns=20, rows=5, box3dMeshPairs=False, box3dMeshCCD=False, box3dRestitution=.25, box3dMeshImpactLimit=32, box3dMesh=True, box3dDynamic=True, box3dMass=2, box3dInertia=3, box3dGravity=0, collision=True))
     ops = [(op, dict(recipe=recipe, hp=hp)) for hp in [1, .5, 0]]
     ops += [(op, dict(recipe=dict(recipe, x=x))) for x in [0, 1]]
     ops += [(op, dict(recipe=dict(points=controls, byHealth=True), hp=hp))
