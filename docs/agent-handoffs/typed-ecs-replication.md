@@ -11,3 +11,13 @@ d4bec25b2da20031be0056d9c12f1debc799fdff — engine/net/replica/EcsFields.h and 
 e3745f38858da88184d8b69c5a38c691655b8b51 — EcsEntities.h, EcsFields.h, PlaceServer, arena sample and tests. The mirror and malformed-number probe passed 43 checks before adding four checks for typed server reads and already projected entities. Studio typecheck, bundle and 534 web tests passed. Next run the final combined gate.
 
 fd560246d06028f17339c1f504c8dd9317e177d4 — docs/multiplayer-wave-one.md and Replica and Place skills. Fast Debug rebuilt, Studio web assets staged and privacy check passed. Next record combined evidence on this revision and check release branch.
+
+7bb5e9eb5ba9113a4db8c5a221ae868c857a4aa4 — macOS combined verification.
+Built Place and Studio, passed Place 137 checks, Replica 57561 checks, secure
+1260 checks, group and Studio session tests. Verified native mirror, owner
+revocation, replacement entity safety and invalid requests. Web typecheck,
+bundle and 534 tests passed. Verified shipped inspector assets, two real
+windows, concurrent headless groups and MCP save/conflict/reopen/launch.
+No manual inspector clicks or high-frequency field stress test. Named entities
+are ECS state, with no automatic render or physics object. Before main test
+other platforms, capture inspector evidence, run the main gate and publish.
