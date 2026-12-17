@@ -255,7 +255,7 @@ reopens the checkpoint and replays complete WAL frames under the lifetime lock.
 No listener opens before content admission and the tick floor check. Missing manifests,
 wrong UUID or seed, incompatible content, invalid WAL and lost lock races fail closed.
 Use the normal admission file and audience on both hosts for authenticated sessions.
-Route clients to the new endpoint after it becomes ready. Transport connections,
+Route clients manually or configure automatic failover below. Transport connections,
 admission files, pending input outside a committed tick and arbitrary unregistered
 components are not transferred. This does not handle a partitioned lock service.
 
@@ -269,6 +269,46 @@ retention settings. The process checksum can include local ECS handles remapped 
 See `tests/actor/authority_handoff.py` and `authority_world_persistence`.
 
 GPU-TWIN: exempt - host coordination and durable I/O only.
+
+### Automatic client failover
+
+Studio World persistence > Overview > Authority handoff generates commands for a
+local actor project with an existing verified save. Choose **Recover on owner loss**
+for a warm standby or **Transfer at tick** for a scheduled cut. A planned standby
+rejects an earlier recovery if the owner dies before the chosen tick. The crash
+mode uses the verified save tick as its minimum. Start the owner, wait for the
+listener, then launch the standby and client. The wait timeout limits standby
+lifetime before takeover. Restart an expired standby under your supervisor.
+
+For example, with local UDP listeners on 27100 and 27200, use the same UUID as
+both servers. The server also reserves the following port for WebSocket.
+
+```sh
+AiverseGame --project "$PROJECT" --connect udp://127.0.0.1:27100 \
+  --standby udp://127.0.0.1:27200 --world-id "$WORLD_ID" --failover-ms 3000
+```
+
+With a live primary, the standby only waits for the exclusive world lock. A
+network outage alone cannot promote a second authority. Configure trusted
+endpoints, identical content and world seed. UUID and content checks identify
+the save and project, they do not authenticate a remote server. Use a protected
+network and authenticated admission for real players. Both endpoints must accept
+the same audience and map each principal to the same seat. Supply
+`--session-token-file` for the client and refresh it externally when needed.
+The game rereads it on each dial. Use anonymous loopback for one player only.
+
+Native hosts call `net::authority::Client::enableFailover(worldId, silenceMs, dial)`
+before polling. The optional world hello requires an upgraded persistent server.
+Ordinary clients still use the original hello. On close or 500–60000 ms without
+an accepted snapshot (default 3000), the client stops submitting input, clears
+delta history and discards unconfirmed actions. The game alternates addresses
+with a 250 ms pause before each attempt. A failed dial can return null. Recovery
+requires a newer tick, the original assigned slot and a nondecreasing input
+acknowledgement. Input numbering resumes from the new snapshot. The client keeps
+retrying while running. This does not provision servers, renew tickets, or
+transfer an active connection. The Online lockstep pool has its own recovery path.
+
+GPU-TWIN: exempt — network connection lifecycle and wall-clock timers.
 
 ## Parties
 
