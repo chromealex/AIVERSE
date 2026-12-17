@@ -259,6 +259,11 @@ Route clients to the new endpoint after it becomes ready. Transport connections,
 admission files, pending input outside a committed tick and arbitrary unregistered
 components are not transferred. This does not handle a partitioned lock service.
 
+Native restart metadata v2 records each seat controller in checkpoints and WAL frames.
+Upgrade both servers before writing v2. Older binaries cannot read it. When reading
+v1, the engine assumes a human in slot one and computers in later slots. Custom
+assignments were absent in v1 and must be checked before admitting players.
+
 For verification compare the portable checkpoint bytes at the same tick, UUID and
 retention settings. The process checksum can include local ECS handles remapped on load.
 See `tests/actor/authority_handoff.py` and `authority_world_persistence`.

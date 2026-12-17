@@ -66,6 +66,8 @@ Pass the original --world-seed to both aiverse_actor_server processes. Start the
 --world-handoff-tick, then the standby with --world-standby-seconds and --world-min-tick. A planned
 handoff uses the target tick as the minimum. Crash recovery can use an earlier acceptable floor.
 Move client traffic only after recovery and admission. No automatic endpoint discovery or token migration.
+Upgrade both hosts together for restart metadata v2. Check custom seats after loading v1,
+which defaults to a human in the first slot and computers elsewhere.
 See docs/online-backend.md for commands, storage requirements and recovery limits.
 
 ## Authoritative server persistence (W1.24f, experimental)
