@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include "Game2DView.h"
+#include "engine/render/SpriteDeformation.h"
 #include "GameView.h"
 #include "GameTerrainSurface.h"
 
@@ -254,6 +255,12 @@ void Rts2DView::loadLook(SpriteLook& L, const UnitType& t, const Json& s) {
     std::string mode = s.getStr("mode", "billboard");
     L.mode = mode == "ground" ? SpriteLook::Ground : mode == "upright" ? SpriteLook::Upright : SpriteLook::Billboard;
     const bool flat = L.mode == SpriteLook::Ground;
+    if(!flat && s["deformation"].isObject()){
+        try{L.deformation=std::make_shared<SpriteDeformation>(makeSpriteDeformation(s["deformation"]));}
+        catch(const std::invalid_argument&){L.deformation.reset();} // malformed optional look falls back to the original
+    }
+    // A standalone deformed image uses its full height, including non-square panels.
+    if(L.deformation&&!s.has("frame")&&!s.has("actions")&&L.facings==1)L.frameH=L.tex.height;
     L.rotate = flat && s.getBool("rotate", false);   // vehicles seen from above: one drawing, any heading
     L.anchorX = f(s["anchor"][0], 0.5f);
     L.anchorY = f(s["anchor"][1], flat ? 0.5f : 1.0f);
@@ -440,9 +447,9 @@ void Rts2DView::decalShape(const TextureRef& tex, float4 uv, float3 o, float3 aU
     }
 }
 
-void Rts2DView::emit(const SpriteLook& L, float3 ground, float3 facing, int act, double t0, uint32_t team, uint32_t tint, bool corpse, float fade, const SpriteLook* sourceLook) {
+void Rts2DView::emit(const SpriteLook& L, float3 ground, float3 facing, int act, double t0, uint32_t team, uint32_t tint, bool corpse, float fade, const SpriteLook* sourceLook,float hp) {
     if (!replayingPrepared_)
-        preparedSprites_.push_back({sourceLook, L.width, L.height, ground, facing, act, t0, team, tint, corpse, fade});
+        preparedSprites_.push_back({sourceLook, L.width, L.height, ground, facing, act, t0, team, tint, corpse, fade, hp});
     const SpriteLook::Anim& an = L.anims[act];
     int k = an.fps > 0 ? int(std::floor((time_ - t0) * an.fps)) : 0;
     k = an.loop ? ((k % an.count) + an.count) % an.count : std::clamp(k, 0, an.count - 1);
@@ -493,24 +500,72 @@ void Rts2DView::emit(const SpriteLook& L, float3 ground, float3 facing, int act,
         // the drawn shape: the whole frame, or an atlased frame's trimmed content / mesh (spriteShape)
         SpriteShape sh;
         if (!spriteShape(L.tex, uv, sh)) sh.count = 0;
-        SpriteVertex v[kMaxSpriteShape];
-        float3 cp[kMaxSpriteShape];
-        float2 st[kMaxSpriteShape];
-        for (int i = 0; i < sh.count; ++i) {
-            const float3 rp = bilinear(cc, sh.ab[i]);
-            st[i] = sh.uv(sh.ab[i]);
-            v[i] = {bilinear(c, sh.ab[i]), st[i], tint, team, {rp.x, rp.y, rp.z, 0.15f}};
-            cp[i] = rp;
-        }
-        emittingBatch_->polygon(sh.tex, v, sh.count, layer, key, litFlag);
-        if (sd.cast && fade >= 1 && quality_ != ShadowQuality::Off) {
-            emittingBatch_->casterPolygon(sh.tex, cp, st, sh.count);
-            if (L.shadow.castDepth > 0) {   // back plane: the footprint casts as a box
-                float3 cb[4];
-                casterAt(offF + lead - L.shadow.castDepth, cb);
-                for (int i = 0; i < sh.count; ++i) cp[i] = bilinear(cb, sh.ab[i]);
-                emittingBatch_->casterPolygon(sh.tex, cp, st, sh.count);
+        const bool casts=sd.cast && fade>=1 && quality_!=ShadowQuality::Off;
+        float3 back[4];
+        if(casts && L.shadow.castDepth>0)casterAt(offF+lead-L.shadow.castDepth,back);
+        const auto submit=[&](const float2* src,const float2* dst,int count){
+            if(count<3)return;
+            SpriteVertex v[kMaxSpriteShape];
+            float3 cp[kMaxSpriteShape];
+            float2 st[kMaxSpriteShape];
+            for(int i=0;i<count;++i){
+                const auto rp=bilinear(cc,dst[i]);
+                st[i]=sh.uv(src[i]);
+                v[i]={bilinear(c,dst[i]),st[i],tint,team,{rp.x,rp.y,rp.z,0.15f}};
+                cp[i]=rp;
             }
+            emittingBatch_->polygon(sh.tex,v,count,layer,key,litFlag);
+            if(!casts)return;
+            emittingBatch_->casterPolygon(sh.tex,cp,st,count);
+            if(L.shadow.castDepth>0){
+                for(int i=0;i<count;++i)cp[i]=bilinear(back,dst[i]);
+                emittingBatch_->casterPolygon(sh.tex,cp,st,count);
+            }
+        };
+        const float amount=L.deformation?L.deformation->amount(hp):0.f;
+        if(!amount||sh.count<3){
+            submit(sh.ab,sh.ab,sh.count);
+        }else{
+            // Clip in source space before displacing. Interpolate the same
+            // three offsets for every cut edge, including rotated atlas frames.
+            const auto& mesh=*L.deformation;
+            if(!L.tex.sprite){
+                // One existing batch quad per cell. Its 0–2 diagonal matches the
+                // preview triangles. No repeated clipping for full frames.
+                for(int y=0;y<mesh.rows;++y)for(int x=0;x<mesh.columns;++x){
+                    const int a=y*(mesh.columns+1)+x;
+                    const int ids[]={a,a+1,a+mesh.columns+2,a+mesh.columns+1};
+                    float2 src[4],dst[4];
+                    for(int i=0;i<4;++i){
+                        const auto& p=mesh.points[ids[i]];
+                        src[i]={flip?1-p.uv.x:p.uv.x,p.uv.y};
+                        dst[i]={src[i].x+amount*(flip?-p.offset.x:p.offset.x),src[i].y+amount*p.offset.y};
+                    }
+                    submit(src,dst,4);
+                }
+            }else mesh.triangles([&](int a,int b,int d){
+                const int ids[]={a,b,d};
+                float2 tri[3],delta[3];
+                for(int i=0;i<3;++i){
+                    const auto& p=mesh.points[ids[i]];
+                    tri[i]={flip?1-p.uv.x:p.uv.x,p.uv.y};
+                    delta[i]={flip?-p.offset.x:p.offset.x,p.offset.y};
+                }
+                float2 clipped[kMaxSpriteShape],dst[kMaxSpriteShape];
+                const int n=clipConvex(tri,3,sh.ab,sh.count,clipped);
+                if(n<3)return;
+                const auto* src=clipped;
+                for(int i=0;i<n;++i){
+                    const float u=(src[i].x-tri[0].x)*mesh.columns*(flip?-1.f:1.f);
+                    const float v=(src[i].y-tri[0].y)*mesh.rows;
+                    const float w1=b==a+1?u-v:u;
+                    const float w2=b==a+1?v:v-u;
+                    const float w0=1-w1-w2;
+                    dst[i]={src[i].x+amount*(w0*delta[0].x+w1*delta[1].x+w2*delta[2].x),
+                            src[i].y+amount*(w0*delta[0].y+w1*delta[1].y+w2*delta[2].y)};
+                }
+                submit(src,dst,n);
+            });
         }
     }
     if (L.shadow.mode != SpriteShadowMode::None && !corpse) {
@@ -553,13 +608,13 @@ void Rts2DView::addObject(const SceneObject& o, float groundY, const EntityFxVal
         if (fx->scale(0) != 1 || fx->scale(1) != 1) {
             SpriteLook S = L;
             S.width *= fx->scale(0); S.height *= fx->scale(1);
-            emit(S, ground, o.facing, act, t0, team, tint, false, a, &L);
+            emit(S, ground, o.facing, act, t0, team, tint, false, a, &L,o.hp);
             return;
         }
-        emit(L, ground, o.facing, act, t0, team, tint, false, a, &L);
+        emit(L, ground, o.facing, act, t0, team, tint, false, a, &L,o.hp);
         return;
     }
-    emit(L, ground, o.facing, act, t0, team, tint, false, std::clamp(o.fade, 0.0f, 1.0f), &L);   // route end fade
+    emit(L, ground, o.facing, act, t0, team, tint, false, std::clamp(o.fade, 0.0f, 1.0f), &L,o.hp);   // route end fade
 }
 
 void Rts2DView::endFrame(const MapGrid&) {
@@ -576,7 +631,7 @@ void Rts2DView::endFrame(const MapGrid&) {
         if (age > len + L.corpseTime + 1.0) { it = corpses_.erase(it); continue; }
         float fade = age < len + L.corpseTime ? 1.0f : float(1.0 - (age - len - L.corpseTime));
         float4 tc = GameView::playerColor(it->owner);
-        emit(L, it->pos, it->facing, kActDie, it->start, L.team ? rgbaf({tc.x, tc.y, tc.z, 1}) : 0, rgba(255, 255, 255), true, fade, &L);
+        emit(L, it->pos, it->facing, kActDie, it->start, L.team ? rgbaf({tc.x, tc.y, tc.z, 1}) : 0, rgba(255, 255, 255), true, fade, &L,0.f);
         ++it;
     }
     if (corpses_.size() > 256) corpses_.erase(corpses_.begin(), corpses_.begin() + 64);
@@ -695,7 +750,7 @@ void Rts2DView::submitPrepared(Renderer3D& r) {
             if(!packet.look)continue;
             if(packet.width==packet.look->width && packet.height==packet.look->height) {
                 emit(*packet.look,packet.ground,packet.facing,packet.action,
-                     packet.startTime,packet.team,packet.tint,packet.corpse,packet.fade,packet.look);
+                     packet.startTime,packet.team,packet.tint,packet.corpse,packet.fade,packet.look,packet.hp);
             } else {
                 // Scale is the only per-entity override to the canonical look.
                 // Construct this inexpensive temporary only when necessary.
@@ -703,7 +758,7 @@ void Rts2DView::submitPrepared(Renderer3D& r) {
                 scaled.width=packet.width;
                 scaled.height=packet.height;
                 emit(scaled,packet.ground,packet.facing,packet.action,
-                     packet.startTime,packet.team,packet.tint,packet.corpse,packet.fade,packet.look);
+                     packet.startTime,packet.team,packet.tint,packet.corpse,packet.fade,packet.look,packet.hp);
             }
         }
         // Primary state is restored by RestoreCamera at scope exit.

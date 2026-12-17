@@ -14,3 +14,11 @@ description: Build 2D tile-based AIVERSE games and maps through MCP - tilesets, 
 7. Bots: `match_run` - tiles never change pathing silently; if bots stall, compare terrain with the painted picture.
 
 Runtime library: none. Workflow over the engine MCP tile tools.
+
+## Sprite deformation (5.1)
+
+For upright or billboard sprites set `types.<id>.sprite.deformation` via `rules_set`.
+Use `{"points":[{"x":0.2,"y":0.3,"radius":0.3,"dx":1,"dy":0},{"x":0.8,"y":1,"dy":-1}],"byHealth":true}`.
+Add arbitrary points in normalized source coordinates. Call `sprite_deformation_preview` with that
+object as `recipe` and `hp` in 0–1 to inspect UV, XY and triangle indices. Verify with `rules_get`
+and inspect the mesh in Studio Rules → Types. See `docs/game-format.md` for limits and examples.

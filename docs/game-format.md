@@ -2663,6 +2663,45 @@ Sprites are batched (one draw call per sheet), alpha-tested, depth-tested agains
 painter-sorted; textures are read with `platform::readContentFile`. Types without `sprite` keep
 their 3D `view`, so a map can mix both.
 
+### Sprite deformation
+
+Set `types.<id>.sprite` to a sprite such as this one.
+
+```json
+{
+  "sheet": "sprites/plate.png",
+  "mode": "upright",
+  "deformation": {
+    "byHealth": true,
+    "points": [
+      {"x": 0.12, "y": 0, "radius": 0.45, "dx": 0, "dy": 1},
+      {"x": 0.81, "y": 0.68, "radius": 0.3, "dx": -0.7, "dy": 0.2}
+    ]
+  }
+}
+```
+
+In Studio open Rules → Types → Sprite deformation. Click within the original frame to add a point,
+drag a dot or edit its coordinates, and select overlapping points by number. The three damage presets
+move only the selected point. Hide Edit points and Show mesh to inspect the texture. Apply to sprite
+saves the entire list. Remove deformation restores the normal sprite. Explicit frame sheets preview
+as a mesh in Studio. Verify their texture and animation in Play.
+
+A nonempty list accepts any number of controls within normal document and memory limits.
+The single-point shorthand places the fields directly in `deformation`. Coordinates run from
+top left (0,0) to bottom right (1,1), default (0.5,0). Radius is 0.15–1 (default 0.45).
+Push components dx and dy are each −1 to 1 (default 0,1), right and down positive.
+Each push reaches up to 44% of its radius and fades smoothly. Contributions add in the original
+frame. Strong overlaps reduce the overall scale to prevent folded triangles. The fixed 12×8 cell
+mesh limits detail independently of the number of controls. UVs stay attached to the original vertices.
+The shape applies to all instances of a type. By default it is static. With `byHealth` the displacement
+is multiplied by the fraction of health lost per instance. Collision and picking bounds stay unchanged.
+
+Billboard and upright modes support this effect. Standalone deformed images without frame or actions
+and with one facing use the full image height. Ground projections and invalid recipes keep the ordinary
+sprite. GPU-TWIN: exempt — preparation happens once per look on load, sampling the recipe at 117 nodes.
+Rendering uses the existing sprite batch and shadows.
+
 ### Sprite shadows and lighting (`sprites` block)
 
 Game-wide defaults in `game.json` (wins) or `rules.json`:

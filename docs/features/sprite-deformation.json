@@ -3,7 +3,23 @@
   "id": "sprite-deformation",
   "owner": "ui",
   "changed_paths": [
-    "engine/render/SpriteDeformation.h"
+    "apps/editor/core/UiOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-web/src/panels/RulesPanel.tsx",
+    "apps/studio-web/src/panels/SpriteDeformation.css",
+    "apps/studio-web/src/panels/SpriteDeformation.tsx",
+    "docs/agents/contracts/workflow-parallel.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/game-format.md",
+    "engine/render/SpriteDeformation.h",
+    "engine/view/game/Game2DView.h",
+    "engine/view/game/GameSprites.cpp",
+    "skills/world/aiverse-tiles-2d/SKILL.md",
+    "tests/editor/ui_sprites_mcp.py",
+    "tools/mcp/audit_registry.py"
   ],
   "traits": {
     "editable": true,
@@ -14,7 +30,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "note": "Free placement and editing of any number of sprite deformation points.",
       "evidence": []
     },
     "architecture": {
@@ -108,14 +124,16 @@
       "aiverse-tiles-2d"
     ],
     "mcp_tools": [
-      "rules_set"
+      "rules_set",
+      "sprite_deformation_preview"
     ],
     "studio_panels": [
       "rules"
     ],
     "studio_methods": [
       "studio.rulesSet",
-      "studio.op"
+      "studio.op",
+      "studio.panelInput"
     ]
   },
   "test_reports": []
