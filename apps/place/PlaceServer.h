@@ -143,7 +143,8 @@ private:
     std::map<physics::BodyHandle, size_t> repOf_;
     std::map<uint8_t, Player> players_;
     std::map<std::string, Player> away_;                     // by player id
-    std::map<uint8_t, std::string> attached_;                // slot -> player id until join
+    struct Pending { std::string id; bool takeover; };
+    std::map<uint8_t, Pending> attached_;                // slot -> player id until join
     std::map<uint8_t, uint64_t> kicking_;                    // replaced slots -> kick at tick
     std::map<std::string, std::deque<uint64_t>> takeovers_;  // player id -> ticks of recent takeovers
     uint64_t reconnectTicks_ = 0;

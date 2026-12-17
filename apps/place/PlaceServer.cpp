@@ -181,18 +181,22 @@ bool PlaceServer::admits(const std::string& player) const {
 
 uint8_t PlaceServer::attach(std::unique_ptr<net::Conn> connection, const std::string& player) {
     if (!connection) return 0;
+    bool takeover = false;
     if (!player.empty()) {
         if (!admits(player)) { ++stats_.contested; connection->close(); return 0; }
+        // SecureUdp can retire the previous connection before Hello reaches join.
+        for (const auto& entry : players_) if (entry.second.id == player) takeover = true;
         // A pending Hello must never displace a playing client.
         for (auto it = attached_.begin(); it != attached_.end();) {   // not welcomed yet: nothing to tell
-            if (it->second != player) { ++it; continue; }
+            if (it->second.id != player) { ++it; continue; }
+            takeover |= it->second.takeover;
             uint8_t slot = it->first;
             it = attached_.erase(it);
             server_.kick(slot);
         }
     }
     uint8_t slot = server_.attach(std::move(connection));
-    if (slot) attached_[slot] = player;
+    if (slot) attached_[slot] = {player, takeover};
     return slot;
 }
 
@@ -222,7 +226,12 @@ std::string PlaceServer::describe(const Player& p, const std::string& what) cons
 
 void PlaceServer::join(uint8_t slot) {
     std::string id;
-    if (auto it = attached_.find(slot); it != attached_.end()) { id = it->second; attached_.erase(it); }
+    bool takeover = false;
+    if (auto it = attached_.find(slot); it != attached_.end()) {
+        id = std::move(it->second.id);
+        takeover = it->second.takeover;
+        attached_.erase(it);
+    }
     Player* kept = nullptr;
     std::optional<Player> moving;
     if (!id.empty()) {
@@ -234,14 +243,17 @@ void PlaceServer::join(uint8_t slot) {
                 kicking_[pit->first] = tick_ + uint64_t(scene_->tickRate() / 2);
                 moving = std::move(pit->second);
                 players_.erase(pit);
-                ++stats_.replaced;
-                auto& history = takeovers_[id];
-                history.push_back(tick_);
-                const uint64_t window = uint64_t(scene_->tickRate()) * 60;
-                while (history.size() > 3 || (!history.empty() && tick_ - history.front() >= window))
-                    history.pop_front();
+                takeover = true;
                 break;
             }
+        if (moving && takeover) {
+            ++stats_.replaced;
+            auto& history = takeovers_[id];
+            history.push_back(tick_);
+            const uint64_t window = uint64_t(scene_->tickRate()) * 60;
+            while (history.size() > 3 || (!history.empty() && tick_ - history.front() >= window))
+                history.pop_front();
+        }
         if (moving) kept = &*moving;
     }
     if (kept) {
