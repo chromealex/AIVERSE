@@ -80,8 +80,39 @@ PlaceConfig PlaceConfig::read(const Json& scene) {
 }
 
 PlaceServer::PlaceServer(const Json& scene, replica::ServerOptions options, int workers)
-    : fieldDefaults_(replica::EcsFields::read(scene)), config_(PlaceConfig::read(scene)), params_(characterParams()), scene_(physics::Scene::fromJson(scene, physics::Scene::Load::All, workers)),
+    : config_(PlaceConfig::read(scene)), params_(characterParams()), scene_(physics::Scene::fromJson(scene, physics::Scene::Load::All, workers)),
       server_(schema_.schema, [&] { options.tickRate = scene_->tickRate(); options.defaultRadius = config_.relevance; return options; }()) {
+    if (scene.has("replication")) {
+        const auto& rows = scene["replication"];
+        if (!rows.isArray()) fail("replication must be an array");
+        std::map<std::string,Json> groups;
+        std::map<std::string,std::string> owners;
+        for (auto row : rows.items()) {
+            const auto target = row.getStr("target");
+            if ((row.has("target") && (target.empty() || target.size()>64 ||
+                 target.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos)) ||
+                (row.has("owner") && (target.empty() || !row["owner"].isString() || row.getStr("owner").size()>64)))
+                fail("invalid entity target or owner");
+            auto [it, inserted] = owners.emplace(target,row.getStr("owner"));
+            if (!inserted && it->second != row.getStr("owner")) fail("conflicting entity owners");
+            row.erase("target");
+            row.erase("owner");
+            groups.try_emplace(target,Json::array()).first->second.push(std::move(row));
+        }
+        for (const auto& [target, group] : groups) {
+            Json config = Json::object();
+            config.set("replication",group);
+            auto fields = replica::EcsFields::read(config);
+            if (target.empty()) {
+                if (fields.bound()) fail("native transform bindings require a named entity");
+                fieldDefaults_ = std::move(fields);
+            } else {
+                Entity e = world_.create();
+                if (!fields.sync(world_,e,true) || !entities_.bind(e,target,std::move(fields),owners.at(target)))
+                    fail("cannot bind replicated entity");
+            }
+        }
+    }
     std::string text = staticPart(scene).dump(0);
     staticScene_.assign(text.begin(), text.end());
     int64_t kinematic = 0;
@@ -254,6 +285,7 @@ void PlaceServer::join(uint8_t slot) {
         takeover = it->second.takeover;
         attached_.erase(it);
     }
+    entities_.joined(id,slot);
     Player* kept = nullptr;
     std::optional<Player> moving;
     if (!id.empty()) {
@@ -436,6 +468,12 @@ void PlaceServer::spawnBox(uint8_t slot, Player& p) {
     ++stats_.spawned;
 }
 
+bool PlaceServer::setPlayerValue(uint8_t slot, const std::string& key, const Json& value) {
+    auto it = players_.find(slot);
+    return !fieldDefaults_.empty() && it != players_.end() &&
+        world_.get<replica::EcsFields>(it->second.entity).write(key,value,replica::EcsFields::Origin::Server);
+}
+
 bool PlaceServer::setPlayerField(uint8_t slot, const std::string& key, int64_t value) {
     auto it = players_.find(slot);
     return !fieldDefaults_.empty() && it != players_.end() &&
@@ -452,7 +490,24 @@ std::optional<int32_t> PlaceServer::playerField(uint8_t slot, const std::string&
 void PlaceServer::message(uint8_t slot, uint16_t channel, const net::Bytes& payload) {
     auto it = players_.find(slot);
     if (it == players_.end()) return;
-    if (channel == kChannelField && !fieldDefaults_.empty() && payload.size() <= 84) {
+    if (channel == kChannelTypedField && payload.size() <= 1108) {
+        ByteReader reader(payload.data(),payload.size());
+        const auto id = reader.u32();
+        const auto token = reader.u64();
+        const auto key = reader.str();
+        const auto encoded = reader.str();
+        bool accepted = false;
+        if (reader.ok() && reader.atEnd() && key.size() <= 64 && encoded.size() <= 1024) {
+            try {
+                const auto value = Json::parse(encoded);
+                auto& p = it->second;
+                if (id == p.object && !fieldDefaults_.empty() && bridge_.accepts(p.entity,slot,token))
+                    accepted = world_.get<replica::EcsFields>(p.entity).write(key,value,replica::EcsFields::Origin::VerifiedOwner);
+                else accepted = entities_.request(id,slot,token,key,value);
+            } catch (const JsonError&) {}
+        }
+        if (!accepted) ++stats_.badMessages;
+    } else if (channel == kChannelField && !fieldDefaults_.empty() && payload.size() <= 84) {
         ByteReader reader(payload.data(), payload.size());
         const auto token = reader.u64();
         const auto key = reader.str();
@@ -581,6 +636,7 @@ void PlaceServer::update(uint64_t nowMs) {
     ++tick_;
     syncBodies();
     syncCharacters();
+    entities_.flush();
     if (tick_ % 30 == 0 || tick_ == 1) {
         server_.set(game_, Schema::kGameTick, integer(int64_t(tick_)));
         server_.set(game_, Schema::kGamePlayers, integer(int64_t(players_.size())));

@@ -1,89 +1,227 @@
 #pragma once
 #include "engine/data/Json.h"
+#include "engine/sim/CommonComponents.h"
 #include <charconv>
+#include <cmath>
+#include <cstdio>
 #include <map>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 
 namespace aiverse::net::replica {
 
-// GPU-TWIN: exempt — bounded field authorization and reliable message I/O.
-// Attach to a World entity. A qualified name indexes dynamic gameplay data,
-// never memory offsets or writable fields of native simulation components.
+// GPU-TWIN: exempt — bounded validation, native member access and reliable I/O.
 class EcsFields {
-    enum class Audience { Server, Owner, Public };
+public:
+    enum class Origin { Server, VerifiedOwner };
+private:
     struct Entry {
-        int32_t value, low, high;
-        Audience audience;
+        std::string type, read, binding;
         bool ownerWrites;
+        double low, high;
+        Json value;
     };
     std::map<std::string, Entry> entries_;
     bool dirty_ = true;
 
-    static int32_t number(const Json& j) {
+    static double numeric(const Json& j) {
+        if (!j.isNumber()) return NAN;
+        auto n = j.toDouble();
+        return std::isfinite(n) ? n : NAN;
+    }
+    static bool integer(const Json& j) {
+        if (!j.isNumber()) return false;
         const auto s = j.dump(-1);
         int32_t n = 0;
         auto [end, error] = std::from_chars(s.data(), s.data() + s.size(), n);
-        if (!j.isNumber() || error != std::errc{} || end != s.data() + s.size())
-            throw std::runtime_error("replication requires signed 32-bit integer literals");
-        return n;
+        return error == std::errc{} && end == s.data() + s.size();
+    }
+    static Json scalar(double d) {
+        char s[32];
+        std::snprintf(s, sizeof s, "%.9g", double(float(d)));
+        for (auto& c : s) {
+            if (!c) break;
+            if (c == ',') c = '.';
+        }
+        return Json::numberText(s);
+    }
+    static bool normalize(const Entry& e, Json& j) {
+        if (e.type == "bool") return j.type() == Json::Type::Bool;
+        if (e.type == "string") return j.isString() && j.dump(-1).size() <= 256;
+        if (e.type == "int") return integer(j) && j.integer() >= e.low && j.integer() <= e.high;
+        auto valid = [&](double n) { return n >= e.low && n <= e.high && std::isfinite(float(n)); };
+        if (e.type == "float") {
+            if (!valid(numeric(j))) return false;
+            j = scalar(numeric(j));
+            return true;
+        }
+        const bool rotation = e.type == "quat";
+        const size_t count = rotation ? 4 : e.type == "vec3" ? 3 : 2;
+        if (!j.isArray() || j.size() != count) return false;
+        double norm = 0;
+        for (const auto& v : j.items()) {
+            double n = numeric(v);
+            if (!std::isfinite(float(n)) || (!rotation && !valid(n))) return false;
+            norm += n*n;
+        }
+        if (rotation && !(norm > 1e-20)) return false;
+        const double scale = rotation ? 1/std::sqrt(norm) : 1;
+        Json result = Json::array();
+        for (const auto& v : j.items()) result.push(scalar(numeric(v)*scale));
+        j = std::move(result);
+        return true;
     }
 
+    static Json vector(Vec3 v) {
+        auto result = Json::array();
+        for (auto part : {v.x, v.y, v.z}) result.push(scalar(part.toDouble()));
+        return result;
+    }
+    static Json quaternion(Rotation r) {
+        auto result = vector({r.x,r.y,r.z});
+        result.push(scalar(r.w.toDouble()));
+        return result;
+    }
+    // Explicit allowlist. No offsets, reflection writes or ownership component.
+    static Json sample(const World& world, Entity id, const std::string& b) {
+        if (b == "Rotation") {
+            if (auto* r = world.tryGetConst<Rotation>(id)) return quaternion(*r);
+        } else if (b.starts_with("Transform.")) {
+            if (auto* t = world.tryGetConst<Transform>(id))
+                return b == "Transform.pos" ? vector(t->pos) : scalar(t->yaw.toDouble());
+        } else if (auto* t = world.tryGetConst<LocalTransform>(id)) {
+            if (b == "LocalTransform.rotation") return quaternion(t->rotation);
+            return vector(b == "LocalTransform.position" ? t->position : t->scale);
+        }
+        return {};
+    }
+    static bool apply(World& world, Entity id, const Entry& e, const Json& j, bool create) {
+        auto part = [&](size_t i) { return realFromDouble(numeric(j[i])); };
+        auto vec = [&] { return Vec3{part(0),part(1),part(2)}; };
+        auto rot = [&] { return Rotation{part(0),part(1),part(2),part(3)}; };
+        const auto& b = e.binding;
+        if (b == "Rotation") {
+            if (create && !world.has<Rotation>(id)) world.add<Rotation>(id);
+            auto* r = world.tryGet<Rotation>(id);
+            if (!r) return false;
+            *r = rot();
+        } else if (b.starts_with("Transform.")) {
+            if (create && !world.has<Transform>(id)) world.add<Transform>(id);
+            auto* t = world.tryGet<Transform>(id);
+            if (!t) return false;
+            if (b == "Transform.pos") {
+                t->prevPos = create ? vec() : t->pos;
+                t->pos = vec();
+            } else t->yaw = realFromDouble(numeric(j));
+        } else {
+            if (create && !world.has<LocalTransform>(id)) world.add<LocalTransform>(id);
+            auto* t = world.tryGet<LocalTransform>(id);
+            if (!t) return false;
+            if (b == "LocalTransform.rotation") t->rotation = rot();
+            else if (b == "LocalTransform.position") t->position = vec();
+            else t->scale = vec();
+        }
+        return true;
+    }
 public:
-    // 32 entries with 64-byte keys and signed int32 values fit in a 4096-byte field.
     static EcsFields read(const Json& scene) {
         EcsFields result;
         if (!scene.has("replication")) return result;
         const auto& rows = scene["replication"];
-        if (!rows.isArray() || rows.size() > 32) throw std::runtime_error("expected up to 32 replication fields");
+        if (!rows.isArray() || rows.size() > 32) throw std::runtime_error("expected up to 32 fields per entity");
+        std::set<std::string> bindings;
+        size_t shared = 2, owner = 2;
         for (const auto& row : rows.items()) {
-            auto key = row.getStr("key"), visible = row.getStr("read"), writer = row.getStr("write");
+            const auto key = row.getStr("key"), writer = row.getStr("write");
             const auto dot = key.find('.');
-            if (row.size() != 6 || key.size() > 64 || dot == std::string::npos || !dot || dot + 1 == key.size() ||
+            if (row.size() != 6 + size_t(row.has("type")) + size_t(row.has("binding")) ||
+                key.size() > 64 || dot == std::string::npos || !dot || dot + 1 == key.size() ||
                 key.find('.', dot + 1) != std::string::npos ||
                 key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.") != std::string::npos)
-                throw std::runtime_error("expected Component.field and six replication properties");
-            Audience audience = Audience::Server;
-            if (visible == "public") audience = Audience::Public;
-            else if (visible == "owner") audience = Audience::Owner;
-            else if (visible != "server") throw std::runtime_error("unknown replication audience");
-            if (writer != "server" && (writer != "owner" || audience == Audience::Server))
-                throw std::runtime_error("invalid replication writer");
-            Entry e{number(row["initial"]), number(row["min"]), number(row["max"]), audience, writer == "owner"};
-            if (e.value < e.low || e.value > e.high || !result.entries_.emplace(key, e).second)
-                throw std::runtime_error("duplicate field or invalid replication bounds");
+                throw std::runtime_error("invalid Component.field definition");
+            Entry e{row.has("type") ? row.getStr("type") : "int", row.getStr("read"), row.getStr("binding"),
+                    writer == "owner", numeric(row["min"]), numeric(row["max"]), row["initial"]};
+            if ((e.read != "public" && e.read != "server" && e.read != "owner") ||
+                (writer != "server" && (!e.ownerWrites || e.read == "server")))
+                throw std::runtime_error("invalid replication permissions");
+            static const std::map<std::string,size_t> sizes{
+                {"int",11},{"float",16},{"bool",5},{"string",256},{"vec2",35},{"vec3",52},{"quat",69}};
+            static const std::map<std::string,std::string> native{
+                {"Transform.pos","vec3"},{"Transform.yaw","float"},{"Rotation","quat"},
+                {"LocalTransform.position","vec3"},{"LocalTransform.scale","vec3"},{"LocalTransform.rotation","quat"}};
+            if (!sizes.contains(e.type) || !(e.low <= e.high) || !std::isfinite(float(e.low)) ||
+                !std::isfinite(float(e.high)) || (e.type == "int" && (!integer(row["min"]) || !integer(row["max"]))))
+                throw std::runtime_error("invalid replication type or bounds");
+            if (row.has("binding") && (!native.contains(e.binding) || native.at(e.binding) != e.type ||
+                !bindings.insert(e.binding).second || std::abs(e.low)>1e12 || std::abs(e.high)>1e12 ||
+                (e.binding == "Transform.yaw" && (e.low<0 || e.high>=1))))
+                throw std::runtime_error("invalid or duplicate native member binding");
+            if (!normalize(e, e.value) || !result.entries_.emplace(key, e).second)
+                throw std::runtime_error("invalid initial value or duplicate replication key");
+            if (e.read != "server") {
+                auto& bytes = e.read == "public" ? shared : owner;
+                bytes += key.size()+4+sizes.at(e.type);
+                if (bytes > 4095) throw std::runtime_error("replication projection exceeds reliable payload limit");
+            }
         }
         return result;
     }
-
     bool empty() const { return entries_.empty(); }
-    std::optional<int32_t> get(const std::string& key) const {
+    bool bound() const {
+        for (const auto& [key,e] : entries_) if (!e.binding.empty()) return true;
+        return false;
+    }
+    // Only initialize defaults for newly authored entities. Existing native
+    // entities retain their state and must already have the selected members.
+    bool sync(World& world, Entity id, bool initialize = false) {
+        if (!world.alive(id)) return false;
+        for (auto& [key,e] : entries_) if (!e.binding.empty()) {
+            if (initialize && !apply(world,id,e,e.value,true)) return false;
+            auto current = sample(world,id,e.binding);
+            if (!normalize(e,current)) return false;
+            if (current.dump(-1) != e.value.dump(-1)) {
+                e.value = std::move(current);
+                if (e.read != "server") dirty_ = true;
+            }
+        }
+        return true;
+    }
+    std::optional<Json> value(const std::string& key) const {
         auto it = entries_.find(key);
         if (it == entries_.end()) return {};
         return it->second.value;
     }
-
-    // Only the authenticated host chooses the request origin.
-    enum class Origin { Server, VerifiedOwner };
-    bool set(const std::string& key, int64_t value, Origin origin) {
+    std::optional<int32_t> get(const std::string& key) const {
+        auto it = entries_.find(key);
+        if (it == entries_.end() || it->second.type != "int") return {};
+        return int32_t(it->second.value.integer());
+    }
+    bool write(const std::string& key, Json value, Origin origin, World* world = nullptr, Entity id = {}) {
         auto it = entries_.find(key);
         if (it == entries_.end()) return false;
         auto& e = it->second;
-        if ((origin != Origin::Server && !e.ownerWrites) || value < e.low || value > e.high) return false;
-        if (value != e.value && e.audience != Audience::Server) dirty_ = true;
-        e.value = int32_t(value);
+        if ((origin != Origin::Server && !e.ownerWrites) || !normalize(e,value)) return false;
+        if (!e.binding.empty()) {
+            if (!world || !world->alive(id) || !apply(*world,id,e,value,false)) return false;
+            value = sample(*world,id,e.binding);
+            if (!normalize(e,value)) return false;
+        }
+        if (value.dump(-1) != e.value.dump(-1) && e.read != "server") dirty_ = true;
+        e.value = std::move(value);
         return true;
     }
-
-    // Coalesce writes until the next broadcast. Private and public states
-    // are separate complete projections. Server-only names never go on wire.
+    bool set(const std::string& key, int64_t value, Origin origin) {
+        auto it = entries_.find(key);
+        return it != entries_.end() && it->second.type == "int" && write(key, Json::number(value), origin);
+    }
     bool project(std::string& shared, std::string& owner) {
         if (!dirty_) return false;
         Json a = Json::object(), b = Json::object();
         for (const auto& [key, e] : entries_) {
-            if (e.audience == Audience::Server) continue;
-            (e.audience == Audience::Public ? a : b).set(key, Json::number(int64_t(e.value)));
+            if (e.read == "server") continue;
+            (e.read == "public" ? a : b).set(key, e.value);
         }
         shared = a.size() ? a.dump(-1) : "";
         owner = b.size() ? b.dump(-1) : "";
