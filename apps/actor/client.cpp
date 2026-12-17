@@ -977,6 +977,11 @@ struct App {
             fireHeld=fireQueued=jumpQueued=aimHeld=false;
         }
         auto held=[&](const char* name){const auto* state=actions.state(name);return state&&state->active;};
+        if(client->reconnecting()){
+            fireQueued=jumpQueued=false;
+            input.action=actor::Action::None;
+            input.buttons=0;
+        }
         if (fixedSteps) accumulated=double(*fixedSteps)/config.tickRate;
         else accumulated+=std::min(dt,0.25);
         int budget=8;

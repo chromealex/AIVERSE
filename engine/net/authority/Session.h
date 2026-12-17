@@ -90,7 +90,7 @@ public:
     // Configure before the first poll. The host supplies trusted endpoints and fresh admission.
     using Dial=std::function<std::unique_ptr<Conn>()>;
     bool enableFailover(const std::string& worldId,uint32_t silenceMs,Dial next);
-    bool reconnecting()const{return retries_&&!ready_;}
+    bool reconnecting()const{return (retrySince_||retries_)&&!ready_;}
     uint64_t retries()const{return retries_;}
     void updateStreaming();
     const world::AsyncChunkStream::Status* streamingStatus()const{return streamedCollision_?&streamedCollision_->status():nullptr;}

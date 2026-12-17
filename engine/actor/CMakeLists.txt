@@ -40,7 +40,7 @@ if(AIVERSE_BUILD_SERVER AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_actor_server PRIVATE aiverse_authority)
     if(AIVERSE_BUILD_TESTS AND Python3_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
         add_test(NAME authority_server_handoff COMMAND ${Python3_EXECUTABLE} -B
-            ${PROJECT_SOURCE_DIR}/tests/actor/authority_handoff.py $<TARGET_FILE:aiverse_actor_server>)
+            ${PROJECT_SOURCE_DIR}/tests/actor/authority_handoff.py $<TARGET_FILE:aiverse_actor_server> $<TARGET_FILE:aiverse_actor_transport_tests>)
         set_tests_properties(authority_server_handoff PROPERTIES LABELS "World;PERSISTENCE;NETWORK" TIMEOUT 180)
     endif()
 endif()

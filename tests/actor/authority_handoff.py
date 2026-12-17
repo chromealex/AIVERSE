@@ -53,9 +53,12 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             p.kill()
             p.wait()
 
+    ports = {}
+
     def run(label, *args, host='a', directory=world, seed='18446744073709551615', uid='1'*32):
         log = root / (label + '.log')
-        cmd = [sys.argv[1], '--loopback', '--project', str(root / host), '--port', str(port()),
+        ports[label] = str(port())
+        cmd = [sys.argv[1], '--loopback', '--project', str(root / host), '--port', ports[label],
                '--world-id', uid, '--world-dir', str(directory), '--world-seed', seed, *args]
         with log.open('w') as stream:
             p = subprocess.Popen(cmd, stdout=stream, stderr=subprocess.STDOUT)
@@ -102,3 +105,20 @@ with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
     tick = re.search(r'recovered at tick (\d+)', recovered.read_text())
     assert tick and int(tick[1]) > 0 and result(recovered)[0] == '150' and checkpoint(crash_dir) == expected
     print('PASS authority crash recovery from disk at tick', tick[1], 'with byte-identical durable state')
+
+    # A real UDP peer stays alive through loss of the authority and a failed redial.
+    live = root / 'live'
+    active, log = run('primary', '--world-checkpoint-ticks', '12', directory=live)
+    wait_for(active, log, 'FPS authority:')
+    backup, log = run('backup', *standby, directory=live, host='b')
+    wait_for(backup, log, 'Standby waiting')
+    out = root / 'peer.log'
+    with out.open('w') as stream:
+        peer = subprocess.Popen([sys.argv[2], str(root / 'a'), ports['primary'], ports['backup']],
+                                stdout=stream, stderr=subprocess.STDOUT)
+    stack.callback(stop, peer)
+    wait_for(peer, out, 'Primary confirmed')
+    stop(active)
+    wait_for(backup, log, 'FPS authority:')
+    assert peer.wait(timeout=20) == 0 and 'Standby confirmed' in out.read_text(), out.read_text()
+    print('PASS authority automatic UDP failover after primary loss and failed dial', out.read_text().splitlines()[-1])
