@@ -9,3 +9,5 @@ d69f4dd36ec39ac337a3348fffc7b31c967583b5 — StudioPlaceGroup.h, StudioHost.cpp 
 17edd0541f076ddb1ffbd53fc44326ecc01f541f — GamePanel.tsx, PlaceGroup.tsx and typed bridge/mock. Diff and privacy checks passed. Next typecheck, bundle and run web tests plus the project scene fixture.
 
 260f8e67c6242042f7cd35741635a910acd40b8b — examples/place/arena.json, docs/multiplayer-wave-one.md and Place skill. Headless launch passed concurrent sessions, reconnect and cleanup. Web typecheck and bundle passed. Next check desktop packaging and native test fixture.
+
+bd1ba02b3edf08498a4d13d3de82617ce17415ee — StudioHost.cpp, StudioPlaceGroup.h and StudioSessionTests.cpp. Previous revision passed Studio session, graphical project controller, typecheck, bundle and 530 web tests. Removed deprecated u8path use and directory scans during play. Next repeat native verification with non-ASCII project names.
