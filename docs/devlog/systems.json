@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-three",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Дальность репликации и лимиты RPC",
+          "titleEn": "Replication range and RPC limits",
+          "text": "Настроить радиус видимости объектов, приоритет обновлений и частоту команд владельца в Studio.",
+          "textEn": "Set object visibility range, snapshot priority and owner command rate in Studio."
+        },
+        {
           "id": "voxel-admit-null-conn",
           "status": "done",
           "date": "2026-12-08",
