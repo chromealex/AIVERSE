@@ -1,0 +1,124 @@
+{
+  "schema": 1,
+  "id": "multiplayer-wave-thirteen",
+  "owner": "network",
+  "changed_paths": [
+    "engine/net/authority/Session.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Authority client failover pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-persistent-world"
+    ],
+    "mcp_tools": [
+      "world_save_status",
+      "world_save_checkpoint",
+      "world_job_start",
+      "world_job_status"
+    ],
+    "studio_panels": [
+      "world_persistence"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}

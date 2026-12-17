@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-thirteen",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Автоматическое переподключение к резервному серверу",
+          "titleEn": "Automatic authority failover",
+          "text": "Обнаружить потерю снимков мира и продолжить игру на резервном сервере с проверкой мира и места игрока.",
+          "textEn": "Detect stalled snapshots and reconnect to a standby with world and seat checks."
+        },
+        {
           "id": "multiplayer-wave-twelve",
           "status": "in-progress",
           "target": "5.1.0",
