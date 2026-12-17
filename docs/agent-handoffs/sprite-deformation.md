@@ -109,3 +109,5 @@ Next before main: interactive Play and capture, crowd timings, platform coverage
 public demo and merged-tree Mac quick gate.
 
 5.1.0 plan: reuse Scene and point/grid deformation for single-authority static Box3D mesh replacement, Studio choice and native contact probes.
+
+Planning 1b7097ca31aec6451c1e1e10b5fd9face08f7266: docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Feature check passed. Next implement and verify native mesh exchange.
