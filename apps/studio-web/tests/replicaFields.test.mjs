@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parsePrefabDrafts,sceneFields,updateField,validateFields,changeType,fieldTypes,bindings} from '../src/panels/replicaFields.ts';
+import {parsePrefabDrafts,rpcFieldAvailable,sceneFields,updateField,validateFields,changeType,fieldTypes,bindings} from '../src/panels/replicaFields.ts';
 
 const row={key:'Bag.slot',read:'owner',write:'owner',min:0,max:5,initial:2};
 test('Place editing preserves unrelated JSON bytes and nested sections',()=>{
@@ -135,4 +135,66 @@ test('prefab drafts check content paths, earlier parents, vectors and collection
   const many=Array.from({length:65},(_,i)=>({...asset,id:'a'+i}));
   validateFields([],[],many.slice(1));
   assert.throws(()=>validateFields([],[],many));
+});
+
+test('visual delivery options survive shape changes and clear when the visual goes away',()=>{
+  const visible={...pose,radius:12.5,priority:3};
+  for(const visual of ['box','sphere','prefab']){
+    const next=updateField(visible,{visual});
+    validateFields([next],[],[asset]);
+    assert.equal(next.radius,12.5);
+    assert.equal(next.priority,3);
+    if(visual!=='prefab')assert.ok(!('clip' in next));
+  }
+  for(const delta of [{visual:undefined},{read:'owner'},{binding:undefined}]){
+    const changed=updateField(visible,delta);
+    assert.equal(changed.visual,undefined);
+    assert.ok(!('radius' in changed)&&!('priority' in changed));
+    validateFields([changed]);
+  }
+  for(const delta of [{radius:0},{priority:1}])assert.throws(()=>validateFields([{...row,...delta}]));
+  for(const delta of [{radius:0},{radius:0.1,priority:0.1},{radius:1024,priority:10}])
+    validateFields([{...pose,...delta}],[],[asset]);
+  for(const delta of [{radius:0.01},{radius:-1},{radius:1025},{radius:null},{radius:'0'},{radius:NaN},
+    {priority:0},{priority:0.09},{priority:10.01},{priority:Infinity},{priority:false},{priority:null}])
+    assert.throws(()=>validateFields([{...pose,...delta}],[],[asset]));
+});
+
+test('RPC cooldown requires whole ticks, compatible burst and exclusive target field',()=>{
+  const player={...call,target:undefined};
+  const alias={...player,name:'alias',event:'aliasChanged',target:''};
+  const limited={...player,cooldownTicks:1,burst:16};
+  for(const delta of [{cooldownTicks:3600},{cooldownTicks:0,burst:1},{burst:1},{cooldownTicks:1,burst:16}])
+    validateFields([row],[{...player,...delta}]);
+  for(const delta of [{cooldownTicks:3601},{cooldownTicks:-1},{cooldownTicks:1.5},{cooldownTicks:'1'},{cooldownTicks:null},
+    {burst:2},{cooldownTicks:0,burst:2},{burst:null},{cooldownTicks:1,burst:0},{cooldownTicks:2,burst:17},
+    {cooldownTicks:1,burst:1.5},{cooldownTicks:1,burst:'1'}])
+    assert.throws(()=>validateFields([row],[{...player,...delta}]));
+  validateFields([row],[player,alias]);
+  assert.equal(rpcFieldAvailable([limited],'',limited.field),false);
+  assert.equal(rpcFieldAvailable([limited],undefined,limited.field,0),true);
+  assert.equal(rpcFieldAvailable([player],undefined,player.field),true);
+  assert.equal(rpcFieldAvailable([limited],'other',limited.field),true);
+  assert.equal(rpcFieldAvailable([limited],undefined,'Bag.second'),true);
+  assert.equal(rpcFieldAvailable([limited,alias],undefined,limited.field,0),false);
+  for(const calls of [[limited,alias],[alias,limited],[limited,{...alias,cooldownTicks:2}]])
+    assert.throws(()=>validateFields([row],calls),/exclusive/);
+  validateFields([row,{...row,target:'crate'}],[limited,{...alias,target:'crate',cooldownTicks:1}]);
+  validateFields([row,{...row,key:'Bag.second'}],[limited,{...alias,field:'Bag.second'}]);
+});
+
+test('replication limits preserve missing defaults, explicit zeroes and untouched source bytes',()=>{
+  const original=sceneFields('{"bodies":[],"id":9007199254740993,"other":{"rpc":[]}}').replace([pose],[call],[asset]);
+  const scene=sceneFields(original);
+  assert.equal(scene.replace(scene.rows,scene.rpc,scene.prefabs),original);
+  for(const [radius,priority,cooldownTicks,burst] of [[0,1,0,1],[0.1,10,3600,16]]){
+    const rows=[{...pose,radius,priority}],calls=[{...call,cooldownTicks,burst}];
+    const saved=scene.replace(rows,calls);
+    assert.equal(saved.slice(saved.indexOf('"prefabs"')),original.slice(original.indexOf('"prefabs"')));
+    assert.ok(saved.includes('9007199254740993'));
+    const loaded=sceneFields(saved);
+    assert.deepEqual(loaded.rows,rows);
+    assert.deepEqual(loaded.rpc,calls);
+    assert.equal(loaded.replace([pose],[call]),original);
+  }
 });
