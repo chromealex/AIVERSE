@@ -55,5 +55,8 @@ surface. Check ordered `scene.meshImpacts()`, same-tick velocity changes and
 repeated bounces. Set Max impacts per tick on each dynamic type
 (`box3dMeshImpactLimit`, native `meshImpactLimit`, integer 1–256, default 16).
 Override per entity with DeformationMotion::setMeshImpactLimit, reset with
-clearMeshImpactLimit. Verify tick reset, different limits and save/restore. Existing scene owners call publishDeformationMotion after their own step.
+clearMeshImpactLimit. Choose At impact limit (`box3dMeshImpactPolicy`, native
+`meshImpactPolicy`). Hold preserves velocity by default, stop clears it, continue
+can cross obstacles. Use DeformationMotion::setMeshImpactPolicy and
+clearMeshImpactPolicy per entity. Check exhaustedA/B, next tick and save/restore. Existing scene owners call publishDeformationMotion after their own step.
 See docs/object-deformation.md and CTest physics_scene and deformation_mesh.

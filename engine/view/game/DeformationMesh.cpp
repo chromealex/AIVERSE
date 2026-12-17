@@ -19,6 +19,7 @@ struct Source {
     bool dynamic=false;
     float mass=1,inertia=1,gravity=0;
     int impactLimit=kDefaultMeshImpactLimit;
+    MeshImpactPolicy impactPolicy=MeshImpactPolicy::Hold;
     float width=0,height=0,ax=.5f,ay=1;
 };
 struct Instance {
@@ -43,6 +44,7 @@ bool bake(const Source& src,const DeformationShape& shape,float hp,bool authored
     out.restitution=float(src.recipe["box3dRestitution"].toDouble(0));
     out.exactMesh=true;
     out.meshImpactLimit=src.impactLimit;
+    out.meshImpactPolicy=src.impactPolicy;
     out.meshCCD=src.recipe.getBool("box3dMeshCCD",false);
     out.meshPairs=src.recipe.getBool("box3dMeshPairs",true);
     if(!src.model){
@@ -202,8 +204,11 @@ static void syncMeshes(Simulation& sim,bool advance){
         if(src.dynamic&&scene.meshImpactLimit(entry.handle)){
             const auto* motion=w.tryGetConst<DeformationMotion>(e);
             int limit=motion&&motion->meshImpactLimitOverride?motion->meshImpactLimitOverride:src.impactLimit;
-            if(!scene.setMeshImpactLimit(entry.handle,limit)){
-                host.error="Invalid mesh impact limit for entity "+std::to_string(e.index);
+            auto policy=motion&&motion->meshImpactPolicyOverride!=MeshImpactPolicy::None?
+                motion->meshImpactPolicyOverride:src.impactPolicy;
+            if(!validMeshImpactPolicy(policy)||!scene.setMeshImpactLimit(entry.handle,limit)||
+               !scene.setMeshImpactPolicy(entry.handle,policy)){
+                host.error="Invalid mesh impact limit or policy for entity "+std::to_string(e.index);
                 return;
             }
         }
@@ -238,6 +243,9 @@ bool installDeformationMeshes(Simulation& sim,const render::FileReader& read,
         auto& src=state->sources[int(i)];
         src.recipe=recipe;
         src.dynamic=dynamicDeformationMesh(recipe);
+        src.impactPolicy=readMeshImpactPolicy(recipe,"box3dMeshImpactPolicy");
+        if(!validMeshImpactPolicy(src.impactPolicy))
+            throw std::invalid_argument("box3dMeshImpactPolicy must be hold, stop or continue");
         src.impactLimit=readMeshImpactLimit(recipe,"box3dMeshImpactLimit");
         if(!src.impactLimit)throw std::invalid_argument("box3dMeshImpactLimit must be an integer from 1 to 256");
         if(src.dynamic){

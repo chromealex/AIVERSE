@@ -143,6 +143,8 @@ void Scene::load(const Json& scene, Load load) {
                 d.shape = ShapeKind::Mesh;
                 d.meshPairs=j.getBool("meshPairs");
                 d.meshCCD=j.getBool("meshCCD");
+                d.meshImpactPolicy=readMeshImpactPolicy(j,"meshImpactPolicy");
+                check(validMeshImpactPolicy(d.meshImpactPolicy),where+"meshImpactPolicy must be hold, stop or continue");
                 d.meshImpactLimit=readMeshImpactLimit(j,"meshImpactLimit");
                 check(d.meshImpactLimit!=0,where+"meshImpactLimit must be an integer from 1 to 256");
                 if(d.motion==Motion::Dynamic){
@@ -277,7 +279,7 @@ BodyHandle Scene::create(const BodyDesc& d) {
         if (!inRange(d.radius, 0.005f, 1000) || !inRange(d.halfHeight, 0.005f, 1000)) return kNoBody;
         break;
     case ShapeKind::Mesh:
-        if(!validMeshImpactLimit(d.meshImpactLimit))return kNoBody;
+        if(!validMeshImpactPolicy(d.meshImpactPolicy)||!validMeshImpactLimit(d.meshImpactLimit))return kNoBody;
         if(d.motion==Motion::Dynamic&&(!inRange(d.meshMass,.001f,1e6f)||
             !inRange(d.meshInertia,.001f,1e6f)||d.bullet))return kNoBody;
         if ((d.motion != Motion::Static && d.motion != Motion::Dynamic) || d.sensor || d.vertices.size() < 3 || d.vertices.size() > kMaxMeshVertices ||
@@ -366,7 +368,10 @@ BodyHandle Scene::create(const BodyDesc& d) {
     s.id = body;
     s.mesh = mesh;
     if(mesh&&d.meshPairs&&d.meshCCD){
-        if(d.motion==Motion::Dynamic)s.meshImpactLimit=d.meshImpactLimit;
+        if(d.motion==Motion::Dynamic){
+            s.meshImpactLimit=d.meshImpactLimit;
+            s.meshImpactPolicy=d.meshImpactPolicy;
+        }
         s.vertices=d.vertices;
         s.indices=d.indices;
     }
@@ -482,6 +487,18 @@ bool Scene::setMeshImpactLimit(BodyHandle h,int limit){
 int Scene::meshImpactLimit(BodyHandle h) const{
     auto* s=slot(h);
     return s?s->meshImpactLimit:0;
+}
+
+bool Scene::setMeshImpactPolicy(BodyHandle h,MeshImpactPolicy policy){
+    auto* s=slot(h);
+    if(!s||!s->meshImpactLimit||!validMeshImpactPolicy(policy))return false;
+    s->meshImpactPolicy=policy;
+    return true;
+}
+
+MeshImpactPolicy Scene::meshImpactPolicy(BodyHandle h) const{
+    auto* s=slot(h);
+    return s?s->meshImpactPolicy:MeshImpactPolicy::None;
 }
 
 #include "SceneMeshSweep.inl"

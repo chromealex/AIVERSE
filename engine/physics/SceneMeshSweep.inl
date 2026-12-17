@@ -11,6 +11,7 @@ struct SweepBody {
     b3ShapeId shape;
     float inverseMass,invDt;
     int limit;
+    MeshImpactPolicy policy;
     float travel=0, curvature=0;
     b3AABB bounds{};
     float elapsed=0;
@@ -25,7 +26,15 @@ struct SweepBody {
     void project(float remaining){
         ++hits;
         end=start;
-        if(exhausted())return; // keep the safe pose on exhaustion
+        // The last impulse has already been applied to both participants.
+        if(exhausted()){
+            if(policy==MeshImpactPolicy::Stop){
+                b3Body_SetLinearVelocity(id,b3Vec3_zero);
+                b3Body_SetAngularVelocity(id,b3Vec3_zero);
+            }
+            if(policy!=MeshImpactPolicy::Continue)return;
+            // Spend the remaining time without another mesh pair sweep.
+        }
         end.p=b3MulAdd(start.p,remaining,b3Body_GetLinearVelocity(id));
         b3Vec3 w=b3Body_GetAngularVelocity(id);
         float speed=b3Length(w);
@@ -193,7 +202,7 @@ void Scene::finishMeshSweeps(){
         if(b3Body_GetShapes(s.id,&shape,1)!=1)continue;
         bodies.push_back({s.id,s.start,b3Body_GetTransform(s.id),s.previous.empty()?s.vertices:s.previous,
                           s.vertices,s.indices,shape,
-                          s.motion==Motion::Dynamic?1.f/b3Body_GetMass(s.id):0.f,1.f/dt(),s.meshImpactLimit});
+                          s.motion==Motion::Dynamic?1.f/b3Body_GetMass(s.id):0.f,1.f/dt(),s.meshImpactLimit,s.meshImpactPolicy});
     }
     meshImpacts_.clear();
     std::vector<SweepBody*> order;
@@ -218,9 +227,11 @@ void Scene::finishMeshSweeps(){
         elapsed+=(1-elapsed)*next.time;
         for(auto& body:bodies)body.advance(next.time,elapsed);
         auto impulse=resolveImpact(next,b3World_GetRestitutionThreshold(world_));
-        meshImpacts_.push_back({handleOf(next.a->id),handleOf(next.b->id),next.point,next.normal,impulse,elapsed});
         for(auto* body:{next.a,next.b})if(body->inverseMass)
             body->project(dt()*(1-elapsed));
+        meshImpacts_.push_back({handleOf(next.a->id),handleOf(next.b->id),next.point,next.normal,impulse,elapsed,
+            next.a->exhausted()?next.a->policy:MeshImpactPolicy::None,
+            next.b->exhausted()?next.b->policy:MeshImpactPolicy::None});
     }
     for(auto& body:bodies)if(body.hits){
         b3Body_SetTransform(body.id,body.end.p,body.end.q);

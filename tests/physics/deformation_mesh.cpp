@@ -22,6 +22,7 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
     else t.set("view",Json::parse(R"({"model":"plate.obj","forward":"+x","center":false,"deformation":{"box3dMesh":true,"points":[]}})"));
     if(dynamic){
         auto& recipe=t.member(sprite?"sprite":"view").member("deformation");
+        if(ccd)recipe.set("box3dMeshImpactPolicy",Json::parse(R"("stop")"));
         if(ccd)recipe.set("box3dMeshImpactLimit",Json::number(int64_t(1)));
         if(ccd)recipe.set("box3dRestitution",Json::number(int64_t(1)));
         recipe.set("box3dMeshCCD",Json::fromBool(ccd));
@@ -87,19 +88,25 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
         };
         if(ccd){
             require(scene->meshImpactLimit(h)==1&&scene->meshImpactLimit(k)==1,"type limit");
+            using Policy=physics::MeshImpactPolicy;
+            require(scene->meshImpactPolicy(h)==Policy::Stop,"type policy");
             auto& m=w.get<DeformationMotion>(e);
+            require(m.setMeshImpactPolicy(Policy::Continue)&&!m.setMeshImpactPolicy(Policy::None),"live policy");
             require(m.setMeshImpactLimit(4)&&!m.setMeshImpactLimit(0)&&!m.setMeshImpactLimit(257),"runtime validation");
             sim.step();
             require(scene->meshImpactLimit(h)==4&&scene->meshImpactLimit(k)==1&&
                     host().body(e)==h&&host().rebuilds==2,"per entity override without rebuild");
+            require(scene->meshImpactPolicy(h)==Policy::Continue&&scene->meshImpactPolicy(k)==Policy::Stop,"independent override");
             auto bytes=sim.serialize();
+            w.get<DeformationMotion>(e).clearMeshImpactPolicy();
             w.get<DeformationMotion>(e).clearMeshImpactLimit();
             sim.step();
-            require(scene->meshImpactLimit(h)==1,"clear restores recipe");
+            require(scene->meshImpactLimit(h)==1&&scene->meshImpactPolicy(h)==Policy::Stop,"clear restores recipe");
             std::string error;
             if(!sim.deserialize(bytes,&error))throw std::runtime_error(error);
             h=host().body(e);k=host().body(other);
             require(scene->meshImpactLimit(h)==4&&scene->meshImpactLimit(k)==1,"restored override");
+            require(scene->meshImpactPolicy(h)==Policy::Continue&&scene->meshImpactPolicy(k)==Policy::Stop,"restored policy");
             std::printf("PASS ECS %s CCD impact limit, reset and save/load\n",sprite?"sprite":"model");
             b3Vec3 dir=sprite?b3Vec3{1,0,0}:b3Vec3{0,0,1};
             scene->setLinearVelocity(h,b3MulSV(90,dir));
@@ -115,8 +122,13 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
             sim.step();
             const auto& hits=scene->meshImpacts();
             require(hits.size()>=2&&hits.front().fraction<hits.back().fraction,"multiple ECS impacts");
-            require(b3Dot(dir,scene->linearVelocity(h))>80&&b3Dot(dir,scene->linearVelocity(k))>80,
-                    "both velocities published after rebound");
+            require(b3Dot(dir,scene->linearVelocity(h))>80&&b3Length(scene->linearVelocity(k))<.001f,
+                    "stopped peer and moving rebound");
+            auto peer=sim.world().tryGetConst<DeformationMotion>(other);
+            require(peer&&peer->linear.x==Real{}&&peer->linear.z==Real{},"published peer stop");
+            require((hits[0].a==k?hits[0].exhaustedA:hits[0].exhaustedB)==Policy::Stop&&
+                    (hits[0].a==h?hits[0].exhaustedA:hits[0].exhaustedB)==Policy::None,"exhausted peer only");
+            std::printf("PASS ECS %s CCD exhaustion policy\n",sprite?"sprite":"model");
             auto motion=w.tryGetConst<DeformationMotion>(e);
             require(motion&&(sprite?motion->linear.x:motion->linear.z)>Real::fromInt(80),"same tick ECS velocity");
             std::printf("PASS ECS %s CCD fast pair\n",sprite?"sprite":"model");
@@ -312,7 +324,17 @@ int aiverseMain(int argc,char** argv){
             restored.setMeshImpactLimit(10);
             Archive reader(bytes);
             DeformationMotion::readV1(reader,restored);
-            require(reader.ok()&&restored.linear.x==old.linear.x&&!restored.meshImpactLimitOverride,"legacy motion inherits type");
+            require(reader.ok()&&restored.linear.x==old.linear.x&&!restored.meshImpactLimitOverride&&
+                    restored.meshImpactPolicyOverride==physics::MeshImpactPolicy::None,"legacy motion inherits type");
+            old.setMeshImpactLimit(7);
+            std::string v2;
+            Archive writer2(&v2);
+            writer2(old.rotation,old.linear,old.angular,old.scalar,old.asleep,old.meshImpactLimitOverride);
+            Archive reader2(v2);
+            restored.setMeshImpactPolicy(physics::MeshImpactPolicy::Stop);
+            DeformationMotion::readV2(reader2,restored);
+            require(reader2.ok()&&restored.meshImpactLimitOverride==7&&
+                    restored.meshImpactPolicyOverride==physics::MeshImpactPolicy::None,"v2 inherits policy and keeps limit");
         }
         exercise(false,true,true,true,true);exercise(true,true,true,true,true);
         exercise(false,true,true);exercise(true,true,true);
