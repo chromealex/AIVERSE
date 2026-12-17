@@ -113,12 +113,14 @@ int main(int argc,char** argv) {
                 const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(standbySeconds);
                 RegionWorldSessionLock probe;
                 bool announced=false;
+                auto nextPulse=std::chrono::steady_clock::now();
                 for(;;){
                     if(stopping())return 0;
                     const auto result=probe.acquire(directory);
                     if(result==RegionWorldLockResult::Ok)break;
                     if(result!=RegionWorldLockResult::Busy)throw std::runtime_error("world lock unavailable");
-                    if(!announced){
+                    if(!announced||(managedParent&&std::chrono::steady_clock::now()>=nextPulse)){
+                        nextPulse=std::chrono::steady_clock::now()+std::chrono::seconds(1);
                         std::puts("Standby waiting for authoritative world owner");
                         std::fflush(stdout);
                         announced=true;

@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix="aiverse-world-mcp-") as tmp:
     (root / "rules.json").write_text(json.dumps({"actor":{"tickRate":60,"maxPlayers":2,"mode":"deathmatch"},"regionOwnership":{}}))
     (root / "map.json").write_text(json.dumps({"players":[{"team":1},{"team":2}],"spawns":[[4,2,4],[8,2,4]],"colliders":[]}))
     proc = subprocess.Popen([server,"--no-editor","--port","0","--engine",engine],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
-    timer = threading.Timer(90,proc.kill)
+    timer = threading.Timer(110,proc.kill)
     timer.start()
     seq = 0
     def request(method, params):
@@ -122,6 +122,11 @@ with tempfile.TemporaryDirectory(prefix="aiverse-world-mcp-") as tmp:
             call("world_save_pool_restart",id=pool["id"],port=second)
             owner3,spare3=monitor(lambda a,b:a["state"]=="active" and a["tick"]>owner2["tick"] and b["state"]=="standby")
             assert spare3["starts"]==2 and owner3["pid"]==spare2["pid"]
+            assert spare3["pid"]>1
+            os.kill(spare3["pid"],signal.SIGSTOP)
+            live,replacement=monitor(lambda a,b:b["state"]=="standby" and b["starts"]>spare3["starts"],25)
+            assert live["pid"]==owner3["pid"] and live["tick"]>owner3["tick"] and replacement["reason"]=="timeout"
+            print("PASS authority pool frozen standby replacement without owner interruption")
             call("world_save_pool_stop",id=pool["id"])
             monitor(lambda a,b:a["state"]==b["state"]=="stopped" and not a["pid"] and not b["pid"])
             assert job("world_save_status",**args)["tick"]>=owner3["tick"]

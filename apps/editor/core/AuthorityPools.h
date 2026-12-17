@@ -32,7 +32,7 @@ class AuthorityPools {
         int pid=0,fd=-1,port=0,failures=0,starts=0;
         uint32_t tick=0;
         std::string state="queued",line,reason;
-        Time next{},progress{},started{},stopAt{};
+        Time next{},progress{},started{},stopAt{},pulse{};
         bool stopping=false;
     };
     struct Pair {
@@ -99,7 +99,7 @@ class AuthorityPools {
                 for(int j=0;j<n;++j){
                     if(buf[j]!='\n'){if(w.line.size()<512)w.line+=buf[j];continue;}
                     if(!w.stopping){
-                        if(w.line.starts_with("Standby waiting"))w.state="standby";
+                        if(w.line.starts_with("Standby waiting")){w.state="standby";w.pulse=now;}
                         if(w.line.starts_with("World loading:")){w.state="loading";w.progress=now;}
                         if(w.line.starts_with("Managed tick ")){
                             uint32_t tick=0;auto end=w.line.data()+w.line.size();
@@ -136,6 +136,7 @@ class AuthorityPools {
                     auto now=Clock::now();
                     for(auto& w:workers)poll(w,now);
                     for(auto& w:workers)if(w.state=="standby"){
+                        if(now-w.pulse>std::chrono::seconds(8)){stop(w,now,"timeout");continue;}
                         if(workers[0].state=="active"||workers[1].state=="active")w.progress=now;
                         else if(now-w.progress>std::chrono::seconds(90))stop(w,now,"timeout");
                     }
