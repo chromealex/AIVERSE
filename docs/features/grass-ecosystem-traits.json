@@ -44,93 +44,130 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Grass birth, lineage, expiry, site reuse and timeline restore verified.",
+      "evidence": [
+        "libraries/include/aiverselib/world/EvolvePlanetForestEcology.h",
+        "tests/world_processes_gamecore_native_test.cpp"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared ECS lifecycle with one binding per clump, no blade entities.",
+      "evidence": [
+        "libraries/include/aiverselib/world/EvolvePlanetForestEcology.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Exercised by the native fixture.",
+      "evidence": [
+        "libraries/include/aiverselib/world/EvolvePlanetForestEcology.h",
+        "tests/world_processes_gamecore_native_test.cpp"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Authoring instructions and example updated.",
+      "evidence": [
+        "skills/world/aiverse-evolve/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified authoring through stdio.",
+      "evidence": [
+        "tests/editor/planet_forest_mcp.py",
+        "docs/evidence/grass-traits-835d08c7e7.json"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native and web checks recorded.",
+      "evidence": [
+        "apps/studio-web/src/panels/PlanetForestPanel.tsx",
+        "docs/handoff/studio-html5/510-grass.md"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Exposes controls and inspection in the existing panel.",
+      "evidence": [
+        "apps/studio-web/src/panels/PlanetForestPanel.tsx"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Authored data round trip tested.",
+      "evidence": [
+        "tests/editor/planet_forest_mcp.py",
+        "docs/evidence/grass-traits-835d08c7e7.json"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "status": "not_applicable",
+      "note": "No graph editor or new graph operations.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "note": "Large scene benchmarks pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "note": "Mac development build only. Other platforms pending.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses existing engine and Studio dependencies.",
+      "evidence": [
+        "libraries/include/aiverselib/world/EvolvePlanetForestEcology.h"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native verification without graphics hardware.",
+      "evidence": [
+        "docs/evidence/grass-traits-835d08c7e7.json",
+        "tests/world_processes_gamecore_native_test.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Editable example and native fixtures included.",
+      "evidence": [
+        "docs/terrain/forest-inheritance.md",
+        "tests/world_processes_gamecore_native_test.cpp"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Focused native verification and web tests logged.",
+      "evidence": [
+        "docs/evidence/grass-traits-835d08c7e7.json",
+        "docs/handoff/studio-html5/510-grass.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage, tested commit and remaining validation recorded.",
+      "evidence": [
+        "docs/agent-handoffs/grass-ecosystem-traits.md",
+        "docs/handoff/studio-html5/510-grass.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
-      "evidence": []
+      "status": "pass",
+      "note": "Setup, runtime behavior and limitations documented.",
+      "evidence": [
+        "docs/terrain/forest-inheritance.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Planned for aggregate grass clumps in the planetary forest lifecycle.",
+      "note": "Public demo and release site pending main integration.",
       "evidence": []
     }
   },
@@ -153,5 +190,7 @@
       "studio.planetForestLive"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/grass-traits-835d08c7e7.json"
+  ]
 }
