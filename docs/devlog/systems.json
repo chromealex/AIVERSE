@@ -8459,6 +8459,15 @@
           "textEn": "Heavy client and game view parts no longer reach every file through headers, and test builds default to line-only debug info. In a Mac Debug build the 72 affected files need 28% less peak memory (135 → 98 GiB in total) and 37% less CPU time; some client files take 1.0 GiB instead of 2.9, the rest 1.6–1.9 GiB. Build parallelism is not throttled. The full Mac test run passes."
         },
         {
+          "id": "web-map-ready",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Переход к готовой карте в браузере",
+          "titleEn": "Web map readiness",
+          "text": "Рассчитывать границы обзора один раз при загрузке карты и завершать индикатор сразу после готовности ресурсов. На локальном сервере отдавать сжатые файлы и проверять актуальность кэша.",
+          "textEn": "Compute the view footprint once during map loading and finish progress when resources are ready. Serve compressed assets and revalidate the local preview cache."
+        },
+        {
           "id": "web-shader-warmup-option",
           "status": "done",
           "date": "2026-12-11",
@@ -8537,6 +8546,15 @@
           "titleEn": "Walk: body cam and configurable control bar",
           "text": "walk.bodyCam даёт движение носимой камеры (шаг, покачивание, крен, приземление, дыхание), panel/help/crosshair настраиваются из рецепта, ?still и снимки остаются неподвижными.",
           "textEn": "walk.bodyCam adds worn-camera motion (footfalls, sway, roll, landing, breathing), the control bar, help text and crosshair are recipe keys, and ?still and stills stay steady."
+        },
+        {
+          "id": "web-parallel-bootstrap",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Параллельная загрузка веб-сборки",
+          "titleEn": "Parallel web startup",
+          "text": "Перекрыть загрузку движка и стартовых пакетов на статическом хостинге.",
+          "textEn": "Overlap runtime and data requests for statically hosted games."
         },
         {
           "id": "web-walk-starter",
