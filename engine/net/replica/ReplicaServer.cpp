@@ -46,6 +46,9 @@ struct Server::Impl {
         ClassId cls = 0;
         uint8_t owner = 0;
         uint8_t gen = 0;                         // bumped on every create with this id (kept across destroy)
+        uint64_t birth = 0, lease = 0;
+        uint16_t privateChannel = 0;
+        bool sentPrivate = false;
         uint32_t refs = 0;                       // clients tracking it (id reuse waits for 0)
         std::vector<Value> values;
         // quantized snapshot slots + owner (L.slots), then per snapshot field + owner the epoch of its newest
@@ -61,6 +64,7 @@ struct Server::Impl {
         uint32_t stamp = 0;                      // relevance pass / change-log dedup stamp of the snapshot being built
         bool on = false;                         // tracked: the client has it or a create is on the way
         bool rel = false;                        // relevant now (on && !rel: removing, in Peer::leaving)
+        uint64_t deferredFields = 0;
         bool settled = false;                    // every send confirmed: nothing to repair, only changes matter
         bool inWork = false, inLeaving = false;
         uint8_t cst = kPending, rst = kPending;  // create / removal state
@@ -109,6 +113,7 @@ struct Server::Impl {
     ServerOptions opt;
     Layout layout;
     Server* self = nullptr;
+    uint64_t nextToken = 0;
     std::vector<Obj> objs{1};                    // index = id; 0 unused
     std::vector<uint64_t> vers{0};               // by id: epoch of the newest quantized change (snapshot field or owner)
     // Change log: ids created / destroyed / moved / changed / re-owned / re-visibility'd, once per epoch each.
@@ -182,6 +187,16 @@ struct Server::Impl {
         p.closing = true;
     }
 
+    void invalidateOwner(ObjectId id, Obj& o) {
+        if (o.sentPrivate && o.owner) {
+            ByteWriter w;
+            w.u32(id); w.u64(o.lease); w.u8(0); // ordered revocation on the same reliable stream
+            self->send(o.owner, o.privateChannel, w.buf);
+        }
+        o.sentPrivate = false;
+        o.lease = ++nextToken;
+    }
+
     // ---------------------------------------------------------------- peers
     void drop(uint8_t slot) {
         auto& pp = peers[slot];
@@ -190,6 +205,13 @@ struct Server::Impl {
         for (ObjectId id : pp->tracked) release(id);
         pp->conn->close();
         pp.reset();
+        // A newly authenticated peer may immediately reuse this numeric slot.
+        for (ObjectId id = 1; id < objs.size(); ++id) {
+            Obj& o = objs[id];
+            if (!o.alive) continue;
+            if (o.owner == slot) self->setOwner(id, 0);
+            if (!o.vis.empty() && visOf(o, slot) >= 0) self->resetVisibility(id, slot);
+        }
         if (was && self->onLeave) self->onLeave(slot);
     }
 
@@ -454,6 +476,13 @@ struct Server::Impl {
             if (!t.on) startTrack(p, id);
             else if (!t.rel) { t.settled = false; if (t.rseq) t.cst = kPending; }   // removal cancelled
             t.rel = true;
+            // Removal can be cancelled before its ACK. Replay only the current
+            // values withheld while hidden, including values reset to empty.
+            if (t.deferredFields) {
+                for (int f : layout.classes[objs[id].cls].reliableFields)
+                    if (t.deferredFields & (uint64_t(1) << f)) sendField(p, id, objs[id], f);
+                t.deferredFields = 0;
+            }
             if (!(t.settled && vers[id] <= t.syncVer)) addWork(p, id);
         } else if (t.on && t.rel) {
             t.rel = false; t.settled = false; t.rseq = 0; t.rst = kPending;
@@ -761,6 +790,13 @@ struct Server::Impl {
             if (!o || !o->relDirty) continue;
             for (auto& pp : peers) {
                 if (!pp || !pp->welcomed || pp->closing || id >= pp->tracks.size() || !pp->tracks[id].on) continue;
+                Track& t = pp->tracks[id];
+                float dist;
+                if (!t.rel || !relevantTo(*pp, id, dist)) {
+                    t.deferredFields |= o->relDirty;
+                    continue;
+                }
+                t.deferredFields &= ~o->relDirty;
                 for (int f = 0; f < 64; ++f) if (o->relDirty & (uint64_t(1) << f)) sendField(*pp, id, *o, f);
             }
             o->relDirty = 0;
@@ -795,6 +831,7 @@ ObjectId Server::create(ClassId cls) {
     const uint8_t gen = uint8_t(o.gen + 1);
     o = Impl::Obj{};
     o.alive = true;
+    o.birth = ++I.nextToken;
     o.cls = cls;
     o.gen = gen;
     I.vers[id] = I.epoch;
@@ -812,6 +849,7 @@ void Server::destroy(ObjectId id) {
     auto& I = *impl_;
     auto* o = I.obj(id);
     if (!o) return;
+    I.invalidateOwner(id, *o);
     const uint32_t refs = o->refs;
     const uint8_t gen = o->gen;
     *o = Impl::Obj{};
@@ -886,6 +924,7 @@ void Server::setOwner(ObjectId id, uint8_t slot) {
     auto* o = impl_->obj(id);
     if (!o || o->owner == slot) return;
     const auto& L = impl_->layout.classes[o->cls];
+    impl_->invalidateOwner(id, *o);
     o->owner = slot;
     o->q[size_t(L.ownerSlot)] = slot;
     impl_->vers[id] = impl_->epoch;
@@ -895,9 +934,34 @@ void Server::setOwner(ObjectId id, uint8_t slot) {
 
 uint8_t Server::ownerOf(ObjectId id) const { auto* o = impl_->obj(id); return o ? o->owner : 0; }
 
+uint64_t Server::incarnation(ObjectId id) const {
+    auto* o = impl_->obj(id);
+    return o ? o->birth : 0;
+}
+
+uint64_t Server::ownerLease(ObjectId id) const {
+    auto* o = impl_->obj(id);
+    if (!o || !o->owner || Impl::visOf(*o, o->owner) == 0) return 0;
+    const auto& peer = impl_->peers[o->owner];
+    return peer && peer->welcomed && !peer->closing ? o->lease : 0;
+}
+
+bool Server::sendOwner(ObjectId id, uint16_t channel, const Bytes& payload) {
+    auto* o = impl_->obj(id);
+    if (!ownerLease(id) || payload.size() > 4096 || (o->sentPrivate && o->privateChannel != channel)) return false;
+    ByteWriter w;
+    w.u32(id); w.u64(o->lease); w.u8(1);
+    writeBytes(w, payload);
+    send(o->owner, channel, w.buf);
+    o->sentPrivate = true;
+    o->privateChannel = channel;
+    return true;
+}
+
 void Server::setVisibleTo(ObjectId id, uint8_t slot, bool on) {
     auto* o = impl_->obj(id);
     if (!o || slot == 0) return;
+    if (!on && o->owner == slot && Impl::visOf(*o, slot) != 0) impl_->invalidateOwner(id, *o);
     impl_->logChange(id);
     for (auto& [s, v] : o->vis) if (s == slot) { v = on; return; }
     o->vis.push_back({slot, on});
