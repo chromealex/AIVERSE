@@ -2154,6 +2154,7 @@
         "engine/platform/input/InputFlowCore.h"
       ]
     },
+    "math3d-alignment-test-msvc": {"requires": [], "roadmap": {"system": "build", "id": "math3d-alignment-test-msvc"}, "api_paths": []},
     "inputflow-xr": {
       "requires": [],
       "roadmap": {

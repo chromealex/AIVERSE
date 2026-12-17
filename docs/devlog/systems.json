@@ -7432,6 +7432,16 @@
       ],
       "roadmap": [
         {
+          "id": "math3d-alignment-test-msvc",
+          "status": "in-progress",
+          "date": "2026-12-17",
+          "target": "5.0.0",
+          "title": "Тест выравнивания Math3D собирается на Windows",
+          "titleEn": "The Math3D alignment test builds on Windows",
+          "text": "Тест выравнивания Math3D собирается на Windows.",
+          "textEn": "The test used a GCC attribute and std::aligned_alloc, which MSVC does not have, so the full Windows build ended with an error. It now uses the MSVC form of the attribute and the aligned operator new. It still catches the GCC -O2 crash it was written for."
+        },
+        {
           "id": "content-pack-skip-wgslpack",
           "status": "done",
           "date": "2026-12-14",
