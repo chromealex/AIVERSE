@@ -5660,6 +5660,16 @@
       ],
       "roadmap": [
         {
+          "id": "studio-key-hints-platform",
+          "status": "in-progress",
+          "date": "2026-12-17",
+          "target": "5.0.0",
+          "title": "Подсказки клавиш в Studio на Windows и Linux называют Ctrl, Alt и Shift",
+          "titleEn": "Studio key hints name Ctrl, Alt and Shift on Windows and Linux",
+          "text": "Подсказки клавиш в Studio на Windows и Linux называют Ctrl, Alt и Shift.",
+          "textEn": "The welcome tour, the project splash tips, the play buttons, the scene toolbar and the agent panel showed Mac key symbols on every system. On Windows and Linux they now name the keys that work there."
+        },
+        {
           "id": "studio-graphite",
           "status": "done",
           "title": "Рабочее пространство Studio и браузер ресурсов",

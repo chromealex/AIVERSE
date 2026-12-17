@@ -1672,6 +1672,7 @@
         "engine/render/PrismaCompositor.h"
       ]
     },
+    "studio-key-hints-platform": {"requires": [], "roadmap": {"system": "studio", "id": "studio-key-hints-platform"}, "api_paths": []},
     "terraweave-meadow-grass": {
       "requires": [],
       "roadmap": {
