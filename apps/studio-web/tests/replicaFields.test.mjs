@@ -372,3 +372,36 @@ test('network physics rejects invalid values on open and save',()=>{
   const duplicate=sceneFields('{"bodies":[],"place":{"push":{},"pu\\u0073h":{}}}');
   assert.throws(()=>duplicate.replace([],[],[],{},{...duplicate.physics,lagCompensationMs:100}),/Duplicate/);
 });
+
+test('world channels round trip without rounding plant keys or editing unrelated data',()=>{
+  const text='{"bodies":[],"id":9007199254740993,"extra":{"worldReplication":[]}}';
+  const rows=[{...row,target:'oak'}];
+  const src=sceneFields(text);
+  assert.equal(src.replace([]),text);
+  const plant={speciesId:4294967295,key:'18446744073709551615'};
+  const world=[{target:'oak',fracture:true,deformation:'mesh',plant}];
+  const saved=src.replace(rows,[],[],{},{bodyPredictionRadius:8,lagCompensationMs:100},world);
+  assert.ok(saved.includes(text.slice(1)));
+  const next=sceneFields(saved);
+  assert.deepEqual(next.streams,world);
+  assert.equal(next.replace(rows),saved);
+  assert.throws(()=>next.replace([]),/target/);
+  const changed=next.replace(rows,[],[],{},next.physics,[{target:'oak',deformation:'sprite'}]);
+  assert.deepEqual(sceneFields(changed).streams,[{target:'oak',deformation:'sprite'}]);
+  assert.deepEqual(sceneFields(next.replace(rows,[],[],{},next.physics,[])).streams,[]);
+});
+
+test('reject invalid public world channels both on open and on save',()=>{
+  const rows=[{...row,target:'oak'}];
+  const src=sceneFields('{"bodies":[]}');
+  const valid={target:'oak',fracture:true};
+  const bad=[null,{},[null],[valid,valid],[{...valid,target:'tree'}],Array(65).fill(valid),
+    ...[{}, {fracture:false},{fracture:1},{deformation:'3d'},{unknown:true},{plant:null},
+      ...['','0','01','18446744073709551616','1e2',1].map(key=>({plant:{speciesId:1,key}})),
+      ...[0,1.1,4294967296,'1'].map(speciesId=>({plant:{speciesId,key:'2'}}))
+    ].map(fields=>[{target:'oak',...fields}])];
+  for(const worldReplication of bad){
+    assert.throws(()=>sceneFields(JSON.stringify({bodies:[],replication:rows,worldReplication})));
+    assert.throws(()=>src.replace(rows,[],[],{},src.physics,worldReplication));
+  }
+});
