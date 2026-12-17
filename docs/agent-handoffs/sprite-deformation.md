@@ -182,3 +182,6 @@ tests passed. Eight CTest cases and MCP round trip passed on the implementation
 commit. See docs/evidence/sprite-deformation-ba23e749ac.json.
 Next before main: interactive Play captures, large mesh timings, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## 5.1.0 continuous mesh pairs
+Plan opt-in continuous mesh contact on the existing Scene and ECS path, including fast relative motion, vertex changes, filtering and Studio persistence.

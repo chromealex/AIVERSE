@@ -81,15 +81,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Box3D native mesh pair contacts, ECS recook and Studio controls.",
-      "evidence": [
-        "third_party/box3d/src/mesh_pair.h",
-        "engine/view/game/DeformationMesh.cpp",
-        "tests/physics/deformation_mesh.cpp",
-        "tests/physics/scene_tests.cpp",
-        "docs/evidence/sprite-deformation-ba23e749ac.json"
-      ]
+      "status": "not_run",
+      "note": "Plan swept mesh pair contacts across a physics tick, including vertex changes, ECS and Studio controls."
     },
     "architecture": {
       "status": "pass",
