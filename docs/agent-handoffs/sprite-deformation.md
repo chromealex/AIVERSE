@@ -364,3 +364,6 @@ Mac client, embedded Play and Studio built. Verified packaged UI, typecheck,
 See docs/evidence/sprite-deformation-c6652910aa.json.
 Next before main: interactive Play captures, large-mesh timing, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## Convex substep trajectories
+Plan native substep samples, chronological mesh guards, turn and near-miss tests and Studio integration.

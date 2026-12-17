@@ -86,15 +86,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Continue guards the remaining path against moving convex Scene bodies and clips both poses at the same time.",
-      "evidence": [
-        "engine/physics/Scene.cpp",
-        "engine/physics/SceneMeshSweep.inl",
-        "tests/physics/scene_tests.cpp",
-        "tests/physics/deformation_mesh.cpp",
-        "docs/evidence/sprite-deformation-c6652910aa.json"
-      ]
+      "status": "not_run",
+      "note": "Capture native convex substep poses and guard remaining CCD mesh motion against the time-aligned path.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",
