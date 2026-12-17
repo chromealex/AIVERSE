@@ -116,7 +116,9 @@
     ],
     "mcp_tools": [
       "online_server_config_get",
-      "online_server_config_set"
+      "online_server_config_set",
+      "online_rooms_get",
+      "online_rooms_set"
     ],
     "studio_panels": [
       "online"
