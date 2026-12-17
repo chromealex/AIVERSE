@@ -219,3 +219,6 @@ Verification commit cc8603b8adcafeb8fdb7927822b4fbc397d3751d recorded
 docs/evidence/sprite-deformation-32b51174b5.json. The path audit then
 flagged three missing entries. Added MeshSweep.h, MeshSweep.inl and
 SceneMeshSweep.inl to docs/features/sprite-deformation.json for the version audit.
+
+## Multiple CCD hits per tick
+Plan immediate impulses, remaining-time sweeps and Studio restitution for ECS meshes. Check rebounds, momentum transfer, recooks and event timing.
