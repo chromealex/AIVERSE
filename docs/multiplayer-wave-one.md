@@ -133,7 +133,7 @@ With Transform.pos the public Rotation component takes precedence over
 public Transform.yaw. Missing or private members give identity orientation
 and unit dimensions. A unit sphere has diameter one.
 
-Both peers require the entity.v3 schema. The network sends the display pose
+Both peers require the entity.v4 schema. The network sends the display pose
 through the existing interpolated snapshot channel alongside reliable typed
 values. Use `client.replica().sample(id, replica::EcsEntities::Position)`
 and the Orientation, Scale and Shape fields for custom presentation. The
@@ -370,6 +370,51 @@ replica.setPeerBudget(slot, 0);
 Read and update the peer on the server thread. Only welcomed, active
 connections accept changes. Reusing a slot starts with the server budget.
 Per-connection changes last until disconnect and do not edit the scene.
+
+## Public world state in Place
+
+Use matching entity.v4 builds. In **Network · Place replication → World state**, choose channels on an existing named target. Save, restart the group and register client mirrors after the replica appears. The same top-level array is editable through `game_file_read` and `game_file_write` with the previous text as a precondition. Settings select live data from the server. They do not spawn plants, run FRACTURE, or author a deformation.
+
+```json
+{
+  "worldReplication": [
+    {"target":"gate","fracture":true,"deformation":"mesh"},
+    {"target":"meadow","plant":{"speciesId":7,"key":"18446744073709551615"}}
+  ]
+}
+```
+
+Declare both names in `replication` when using this example. The arena scene opts in only the gate. Use at most 64 distinct targets. Every selected channel is public to observers of the corresponding network object, including late joiners. Private fields on that object remain separate. Remove a channel from the row to disable it, and remove empty rows. No client command grants write access to these streams.
+
+* **Fracture** reads `fracture::Member` on the bound entity. Clients receive anchored, broken and detached flags. The support graph and damage decisions stay on the host. Individual debris trajectories and SHATTER shard meshes are outside this stream.
+* **Deformation** reads `game::ObjectDeformation`. Choose `sprite` or `mesh`. The shape includes control points, radii, displacement, strength, grid dimensions and the health-scaling flag. Publish changes through `game::setObjectDeformation` with a fresh immutable shape. The wire format checks numeric mode. One shape fits 1023 controls in 16 reliable 4 KiB fields. Length and checksum guard against partial updates. An invalid or oversized replacement clears the remote shape and increments `server.worldStreams().rejectedShapes()`. Derived render buffers and physics colliders stay local.
+* **Plant** selects one rooted TerraWeave plant per target by positive uint32 species and positive uint64 key. Store the key as a decimal string to preserve precision. A `replica::PlantReplica` exposes the rooted environment (age, maturity, light, water and nutrients), habit including grass, fall state and the evaluated forest record including death, stress and lineage. Check `rooted` and `evaluated` independently. Neither the full forest nor cosmetic grass blades are broadcast.
+
+Include `engine/net/replica/WorldReplica.h` for the native types. For a minimal server fixture, attach state to the same entity selected by the gate policy before the next Place update.
+
+```cpp
+auto gate = server.entities().entity(server.entities().find("gate"));
+auto& world = server.world();
+if (!world.has<fracture::Member>(gate)) world.add<fracture::Member>(gate);
+world.get<fracture::Member>(gate).broken = true;
+game::DeformationShape shape;
+shape.points.emplace_back();
+game::setObjectDeformation(world, gate, std::move(shape));
+```
+
+On the client, call `trackWorldMirror` once for a data-only projection. A regular `trackMirror` with a transform policy already receives these updates on the same local entity. Re-register after leaving and re-entering range. Destroyed replicas retire their mirrors and removed components disappear on the next received update.
+
+```cpp
+auto id = client.entityByName("gate");
+auto local = client.trackWorldMirror(id);
+const auto& view = client.mirrors().world();
+auto* member = view.tryGetConst<fracture::Member>(local);
+auto* deformation = view.tryGetConst<game::ObjectDeformation>(local);
+```
+
+Resolve the mirror entity again when ownership changes. For one-off reads use `replica::WorldReplica::read(client.replica(), client.schema().entity, id)`. An absent result indicates an unavailable object or incomplete sample. The application consumes the projected components for its visuals. The stock Place primitive renderer does not generate debris, rebuild meshes or render a forest from this data.
+
+GPU-TWIN: exempt — bounded snapshot I/O, component copying and lifetime checks. The existing simulation owners remain authoritative.
 
 ## Owner prediction for named ECS fields
 

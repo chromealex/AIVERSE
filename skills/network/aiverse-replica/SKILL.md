@@ -29,7 +29,7 @@ client world. Verify owner transfer, reused IDs and component removal.
 Keep writes server-only unless any in-range choice by the owner is safe.
 See `docs/multiplayer-wave-one.md` and `tests/editor/replica_fields_mcp.py`.
 Verify another observer cannot read personal values, reconnect, then check
-the former owner loses access. Run both ends with character.v4 and entity.v3.
+the former owner loses access. Run both ends with character.v4 and entity.v4.
 For a model or sprite hierarchy use examples/place/prefabs.json with matching
 content/network assets on each peer. Choose Prefab on the public bound position,
 set clip, loop, speed and fade and save replication. Pass --scene to standalone
@@ -57,6 +57,10 @@ counters over time. Reliable payload is separate from the snapshot budget.
 Use server.replica().peerStats(slot) and setPeerBudget(slot, bytesPerSecond)
 on the host thread. Zero restores the configured budget. Verify isolation,
 a reconnect, and cleanup when the group stops.
+
+## Replicate selected world state
+
+In Studio use Network · Place replication → World state on named targets only. Choose public FRACTURE member flags, sprite or mesh deformation controls and a TerraWeave plant by species ID and full decimal string key. Read [native world streams](../../../docs/multiplayer-wave-one.md#public-world-state-in-place) for the JSON, 1023-point wire limit, and server fixture. The host must supply live ECS state. Capture on the existing entity, never rerun the authoritative simulation on a client. Use `trackWorldMirror` or a regular native mirror. Verify late join, removal, invalid shapes and ID lifetime with `place_world_streams_late_join_and_clear` and `place_world_stream_validation`.
 
 ## Check predicted Place contacts
 
