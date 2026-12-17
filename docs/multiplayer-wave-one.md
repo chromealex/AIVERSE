@@ -2,12 +2,20 @@
 
 ## Run the desktop sample
 
-Open **Game** in Studio. Choose **Place · Dedicated + 2 clients**. Wait for
+Open **Game** in Studio. Choose **Place · Bundled sample** or a project
+scene from **Place scene**, then press **Place · Dedicated + 2 clients**. Wait for
 both numbered windows and the UDP port badge. Move a character, then select
 **Reconnect client 2**. The second player resumes its existing character while
 the first stays connected. **Stop all · Place** closes only this group.
 
-Studio uses the bundled Place scene, independent of the current project.
+To add a project scene, copy `examples/place/arena.json` into `place/arena.json`
+in the project root. Add more regular JSON files directly in that folder for
+additional rooms. Use the Place physics scene format from `docs/replica.md`.
+GameCore maps and scripts are not automatically converted. Save before launch.
+The server reads the chosen file on start. To apply edits, stop and start again.
+Switching projects leaves an active group running with its original scene.
+The selector refreshes while idle. The host checks the active project, lifetime
+and filename again at launch. Subfolders and symbolic links are excluded.
 Each group runs one authoritative server and two client processes on loopback.
 The server issues separate short-lived local ticket files and deletes them on
 consumption. The session itself is transient. Closing Studio ends the group.
