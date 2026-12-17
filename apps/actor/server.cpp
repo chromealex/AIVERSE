@@ -14,22 +14,6 @@
 #include <array>
 #include "engine/world/RegionWorldSessionLock.h"
 
-namespace {
-bool parseWorldId(const std::string& text,std::array<uint8_t,16>& out){
-    if(text.size()!=32)return false;
-    std::array<uint8_t,16> staged{};
-    for(size_t i=0;i<staged.size();++i){
-        unsigned value=0;
-        const char* first=text.data()+i*2;
-        auto [end,err]=std::from_chars(first,first+2,value,16);
-        if(err!=std::errc{}||end!=first+2||value>255)return false;
-        staged[i]=uint8_t(value);
-    }
-    if(std::none_of(staged.begin(),staged.end(),[](auto b){return b!=0;}))return false;
-    out=staged;return true;
-}
-}
-
 int main(int argc,char** argv) {
     try {
         std::string project="examples/actor/arena",admissionFile,audience,worldDir,worldId;
@@ -85,7 +69,7 @@ int main(int argc,char** argv) {
             throw std::runtime_error("world directory and UUID must be specified together");
         if(!worldDir.empty()){
             std::array<uint8_t,16> uuid{};
-            if(!parseWorldId(worldId,uuid))throw std::runtime_error("invalid world UUID (expected 32 nonzero hex digits)");
+            if(!aiverse::net::authority::parseWorldId(worldId,uuid))throw std::runtime_error("invalid world UUID (expected 32 nonzero hex digits)");
             const std::filesystem::path directory(worldDir);
             std::error_code ec;
             if(!requireExisting)std::filesystem::create_directories(directory,ec);
