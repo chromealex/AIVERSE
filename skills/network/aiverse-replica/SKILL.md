@@ -102,3 +102,15 @@ build/.temp/replica/aiverse_replica_tests --bench
   `-DAIVERSE_ENABLE_PHYSICS=ON`) green, with `-Wall -Wextra` clean, and once under ASan + UBSan.
 - Report what you measured (tick ms, bytes per client, underruns) and what you did not run (real devices,
   WebSocket path, web build: `SecureUdp` and listeners are native).
+
+## ECS owner data
+
+Use `engine/net/replica/EcsReplica.h` to bind a live ECS entity or attach an
+existing replica. Publish only public fields through the schema. Reserve a
+reliable channel for `publishOwner` and `EcsReplicaCache::receive`. Recheck
+the sender slot and grant lease with `accepts` at command application.
+Rebuild bindings after restore, prune destroyed entities before broadcast,
+clear client caches on disconnect and republish the owner projection after
+authenticated reconnect. Cover two clients, hidden updates, cancelled
+removal, slot reuse and stale commands with `tests/replica/replica_ecs_tests.cpp`.
+See `docs/replica.md` for ownership and visibility ordering.
