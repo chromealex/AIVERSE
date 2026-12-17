@@ -51,6 +51,7 @@ public:
     bool requestField(const std::string& key, int32_t value); // queued, never predicts acceptance
     // Track an already replicated object by identity, never by reusable name.
     Entity trackMirror(replica::ObjectId id, replica::EcsFields policy);
+    Entity trackWorldMirror(replica::ObjectId id);
     void untrackMirror(replica::ObjectId id) { mirrors_.untrack(id); }
     const replica::EcsMirrors& mirrors() const { return mirrors_; }
     void forgetPrivateState();

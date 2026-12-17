@@ -6,6 +6,7 @@ namespace aiverse::net::replica {
 // GPU-TWIN: exempt — session lifetime, field validation and message I/O.
 // No simulation runs here. Only the local application supplies component bindings.
 class EcsMirrors {
+    friend class WorldReplica;
     struct Record {
         EcsFields policy;
         Entity entity = kNullEntity;
@@ -14,6 +15,7 @@ class EcsMirrors {
         uint64_t lease = 0;
         bool usesOwner = false;
         uint64_t incarnation = 0;
+        std::string member{}, plant{}, commit{};
     };
     World world_;
     std::map<ObjectId, Record> records_;
@@ -27,6 +29,7 @@ class EcsMirrors {
         // A new grant must never inherit any previous owner's components.
         if (lease != r.lease && r.entity != kNullEntity) {
             world_.destroy(r.entity);
+            r.member.clear(); r.plant.clear(); r.commit.clear();
             r.entity = kNullEntity;
         }
         const bool initial = r.entity == kNullEntity;
@@ -66,6 +69,13 @@ public:
         if (!inserted) return kNullEntity;
         if (!update(it->second,shared,grant)) { untrack(id); return kNullEntity; }
         return it->second.entity;
+    }
+    Entity trackWorld(ObjectId id, uint64_t incarnation) {
+        if (!id || !incarnation || records_.contains(id)) return kNullEntity;
+        auto& r=records_[id];
+        r.incarnation=incarnation;
+        r.entity=world_.create();
+        return r.entity;
     }
     void untrack(ObjectId id) {
         auto it = records_.find(id);

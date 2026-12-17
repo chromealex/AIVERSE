@@ -327,6 +327,10 @@ TEST(place_world_streams_late_join_and_clear) {
     auto read=[](PlaceClient& c,replica::ObjectId object) {
         return replica::WorldReplica::read(c.replica(),c.schema().entity,object);
     };
+    const auto mirror=a.trackWorldMirror(id);
+    const auto& view=a.mirrors().world();
+    CHECK(view.alive(mirror) && a.trackWorldMirror(id)==kNullEntity);
+    CHECK(view.has<game::ObjectDeformation>(mirror) && view.has<replica::PlantReplica>(mirror));
     auto sample=read(a,id);
     CHECK(sample && sample->fracture && sample->fracture->anchored && !sample->fracture->broken);
     CHECK(sample && sample->deformation && !sample->sprite && sample->deformation->points.size()==145 &&
@@ -359,6 +363,13 @@ TEST(place_world_streams_late_join_and_clear) {
         CHECK(updated && updated->deformation && updated->deformation->points.size()==145 &&
               updated->deformation->points[69].strength==Real::fromInt(4));
     }
+    const auto* damage=view.tryGetConst<fracture::Member>(mirror);
+    const auto* ecology=view.tryGetConst<replica::PlantReplica>(mirror);
+    const auto* mesh=view.tryGetConst<game::ObjectDeformation>(mirror);
+    CHECK(damage && damage->detached && damage->broken);
+    CHECK(ecology && ecology->fallen && ecology->environment.ageTicks==67);
+    CHECK(mesh && mesh->shape && mesh->shape->points.size()==145 &&
+          mesh->shape->points[69].strength==Real::fromInt(4));
     shape.points.resize(replica::DamageReplica::maxPoints+1);
     CHECK(game::setObjectDeformation(world,e,shape));
     w.run(.5);
@@ -379,8 +390,11 @@ TEST(place_world_streams_late_join_and_clear) {
         auto cleared=read(*c,id);
         CHECK(cleared && !cleared->plant && !cleared->fracture && !cleared->deformation);
     }
+    CHECK(!view.has<fracture::Member>(mirror) && !view.has<replica::PlantReplica>(mirror) &&
+          !view.has<game::ObjectDeformation>(mirror));
     CHECK(host.unbind(id));
     w.run(.5);
+    CHECK(!view.alive(mirror));
     CHECK(!read(a,id) && !read(b,id));
 }
 

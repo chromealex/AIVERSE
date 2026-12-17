@@ -1,6 +1,6 @@
 #pragma once
 #include "engine/core/HashPrimitives.h"
-#include "engine/net/replica/EcsEntities.h"
+#include "engine/net/replica/EcsMirrors.h"
 #include "engine/net/replica/DamageReplica.h"
 #include "engine/net/replica/PlantReplica.h"
 #include <charconv>
@@ -116,6 +116,36 @@ public:
     void flush() {
         std::erase_if(subscriptions_,[&](const auto& s){return entities_.entity(s.object)!=s.entity;});
         for (auto& s:subscriptions_) publish(s);
+    }
+
+    // The local host deliberately opts a replica into its presentation World.
+    // Reuse existing transform mirrors and their incarnation/lease cleanup.
+    static void syncMirrors(EcsMirrors& mirrors,const Client& client,ClassId cls) {
+        for (auto& [id,r]:mirrors.records_) {
+            if (r.entity==kNullEntity || r.incarnation!=client.incarnation(id)) continue;
+            const auto& member=client.latest(id,EcsEntities::Fracture).s;
+            const auto& plant=client.latest(id,EcsEntities::Plant).s;
+            const auto& commit=client.latest(id,EcsEntities::deformationCommit).s;
+            if (member==r.member && plant==r.plant && commit==r.commit) continue;
+            auto sample=read(client,cls,id);
+            if (!sample) continue; // wait for complete reliable fields
+            auto& world=mirrors.world_;
+            auto apply=[&]<class T>(const std::optional<T>& value) {
+                if (!value) world.remove<T>(r.entity);
+                else if (auto* existing=world.tryGet<T>(r.entity)) *existing=*value;
+                else world.add<T>(r.entity)=*value;
+            };
+            if (member!=r.member) apply(sample->fracture);
+            if (plant!=r.plant) apply(sample->plant);
+            if (commit!=r.commit) {
+                if (sample->deformation)
+                    game::setObjectDeformation(world,r.entity,std::move(*sample->deformation),sample->sprite);
+                else world.remove<game::ObjectDeformation>(r.entity);
+            }
+            r.member=member;
+            r.plant=plant;
+            r.commit=commit;
+        }
     }
 
     // A peer may see only part of an ordered multi-field update in one poll.
