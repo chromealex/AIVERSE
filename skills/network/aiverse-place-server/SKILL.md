@@ -16,6 +16,14 @@ format, how the sandbox plays). Code: `apps/place/PlaceAdmission.h` (tickets, `P
 (`attach(conn, player)`, `setReconnectSeconds`, `admits`), `apps/place/PlaceLink.h` (client link with reconnect),
 `apps/place/main.cpp`. Transport: `engine/net/SecureUdp.h`, `engine/net/MatchTicket.h`, `engine/net/WebSocket.h`.
 
+## Local Studio group (5.1.0)
+
+Use Game → Place · Dedicated + 2 clients for the bundled sample. Reconnect client 2
+and confirm the same character returns. Stop all · Place releases the loopback port.
+For automation see `tests/place/studio_group.py`. Never persist the issued tickets
+or private leases. Build both ends with character.v2. Owner-only spawn budget and
+world roles are explained in `docs/multiplayer-wave-one.md`.
+
 ## Build
 
 ```sh

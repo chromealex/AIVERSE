@@ -46,10 +46,10 @@ struct Loop {
     uint64_t now = 1000, ticks = 0;
     std::function<Input(size_t)> input = [](size_t) { return Input{}; };
     explicit Loop(const Json& scene) : server(scene) {}
-    PlaceClient& add(net::LoopbackOptions lo = {20, 5, 1}) {
+    PlaceClient& add(net::LoopbackOptions lo = {20, 5, 1}, const std::string& name = {}) {
         lo.seed = clients.size() + 1;
         auto [a, b] = net::makeLoopbackPair(lo);
-        server.attach(std::move(a));
+        server.attach(std::move(a), name);
         clients.push_back(std::make_unique<PlaceClient>(std::move(b)));
         return *clients.back();
     }
@@ -250,6 +250,36 @@ TEST(push_action_and_walking_move_boxes) {
     };
     w.run(8);
     CHECK(dist(f0, w.server.scene().position(far)) > 0.5f);
+}
+
+TEST(ecs_private_budget_follows_only_the_owner) {
+    Loop w(smallScene());
+    auto& a = w.add({20,5,1},"owner");
+    auto& b = w.add();
+    w.run(1);
+    CHECK(a.ready() && b.ready() && a.own()!=b.own());
+    CHECK(a.replica().exists(b.own()) && b.replica().exists(a.own()));
+    CHECK(a.spawnCredits(a.own()) == 3 && b.spawnCredits(b.own()) == 3);
+    CHECK(!a.spawnCredits(b.own()) && !b.spawnCredits(a.own()));
+    auto id=a.own();
+    auto slot=a.replica().slot();
+    w.server.replica().setVisibleTo(id,slot,false);
+    w.run(.5);
+    CHECK(!a.spawnCredits(id));
+    w.server.replica().resetVisibility(id,slot);
+    w.run(.5);
+    CHECK(a.own()==id && a.spawnCredits(id)==3);
+    // An authenticated transport without a valid Replica Hello cannot replace a live player.
+    auto [pending, silent]=net::makeLoopbackPair();
+    CHECK(silent && w.server.attach(std::move(pending),"owner")!=0);
+    w.run(.75);
+    CHECK(a.ready() && w.server.characterOfPlayer("owner")==id && w.server.stats().replaced==0);
+    a.spawnBox();
+    b.replica().send(kChannelSpawnBox, net::Bytes(8,0));
+    w.run(.1);
+    CHECK(w.server.stats().spawned == 1 && w.server.stats().badMessages == 1);
+    CHECK(a.spawnCredits(a.own()) == 2 && b.spawnCredits(b.own()) == 3);
+    CHECK(!b.spawnCredits(a.own()));
 }
 
 TEST(spawn_box_messages_work_and_are_rate_limited) {

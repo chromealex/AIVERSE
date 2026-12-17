@@ -141,6 +141,10 @@ public:
     void setVisibleTo(ObjectId id, uint8_t slot, bool on);  // per-client override (hidden info); default: by interest
     void resetVisibility(ObjectId id, uint8_t slot = 0);    // back to interest (slot 0: every override)
     uint8_t ownerOf(ObjectId id) const;
+    // Local to this server session. Neither token is an authentication credential.
+    uint64_t incarnation(ObjectId id) const;
+    uint64_t ownerLease(ObjectId id) const; // zero for absent, hidden or disconnected owners
+    bool sendOwner(ObjectId id, uint16_t channel, const Bytes& payload);
 
     // ---- clients
     // The host authenticates `connection` before handing it over. Returns the slot (1..255), 0 when full.

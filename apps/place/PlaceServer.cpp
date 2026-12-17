@@ -181,34 +181,22 @@ bool PlaceServer::admits(const std::string& player) const {
 
 uint8_t PlaceServer::attach(std::unique_ptr<net::Conn> connection, const std::string& player) {
     if (!connection) return 0;
+    bool takeover = false;
     if (!player.empty()) {
         if (!admits(player)) { ++stats_.contested; connection->close(); return 0; }
-        // Newest wins: the old connection may be half dead (Wi-Fi handover, a phone that slept), or the player
-        // opened a second client. Either way the character moves to the new link (join takes it over).
-        bool taken = false;
-        for (auto& [slot, p] : players_)
-            if (p.id == player && !kicking_.count(slot)) {
-                server_.send(slot, kChannelNotice, {kNoticeReplaced});
-                kicking_[slot] = tick_ + uint64_t(scene_->tickRate() / 2);   // let the notice arrive first
-                taken = true;
-            }
+        // SecureUdp can retire the previous connection before Hello reaches join.
+        for (const auto& entry : players_) if (entry.second.id == player) takeover = true;
+        // A pending Hello must never displace a playing client.
         for (auto it = attached_.begin(); it != attached_.end();) {   // not welcomed yet: nothing to tell
-            if (it->second != player) { ++it; continue; }
+            if (it->second.id != player) { ++it; continue; }
+            takeover |= it->second.takeover;
             uint8_t slot = it->first;
             it = attached_.erase(it);
             server_.kick(slot);
-            taken = true;
-        }
-        if (taken) {
-            ++stats_.replaced;
-            auto& t = takeovers_[player];
-            t.push_back(tick_);
-            const uint64_t window = uint64_t(scene_->tickRate()) * 60;
-            while (t.size() > 3 || (!t.empty() && tick_ - t.front() >= window)) t.pop_front();
         }
     }
     uint8_t slot = server_.attach(std::move(connection));
-    if (slot) attached_[slot] = player;
+    if (slot) attached_[slot] = {player, takeover};
     return slot;
 }
 
@@ -236,15 +224,46 @@ std::string PlaceServer::describe(const Player& p, const std::string& what) cons
     return "player " + (p.id.empty() ? std::string("(anonymous)") : p.id) + " " + what + at;
 }
 
+void PlaceServer::publishBudget(Player& p) {
+    int credits = int(world_.get<SpawnBudget>(p.entity).tokens);
+    auto lease = bridge_.lease(p.entity);
+    if (lease && (p.lastCredits != credits || p.publishedLease != lease) &&
+        bridge_.publishOwner(p.entity, {uint8_t(credits)})) {
+        p.lastCredits = credits;
+        p.publishedLease = lease;
+    }
+}
+
 void PlaceServer::join(uint8_t slot) {
     std::string id;
-    if (auto it = attached_.find(slot); it != attached_.end()) { id = it->second; attached_.erase(it); }
+    bool takeover = false;
+    if (auto it = attached_.find(slot); it != attached_.end()) {
+        id = std::move(it->second.id);
+        takeover = it->second.takeover;
+        attached_.erase(it);
+    }
     Player* kept = nullptr;
     std::optional<Player> moving;
     if (!id.empty()) {
         if (auto it = away_.find(id); it != away_.end()) { moving = std::move(it->second); away_.erase(it); }
         else for (auto pit = players_.begin(); pit != players_.end(); ++pit)
-            if (pit->second.id == id && pit->first != slot) { moving = std::move(pit->second); players_.erase(pit); break; }   // taken over
+            if (pit->second.id == id && pit->first != slot) {
+                // Commit takeover only once the replacement passed schema negotiation.
+                server_.send(pit->first, kChannelNotice, {kNoticeReplaced});
+                kicking_[pit->first] = tick_ + uint64_t(scene_->tickRate() / 2);
+                moving = std::move(pit->second);
+                players_.erase(pit);
+                takeover = true;
+                break;
+            }
+        if (moving && takeover) {
+            ++stats_.replaced;
+            auto& history = takeovers_[id];
+            history.push_back(tick_);
+            const uint64_t window = uint64_t(scene_->tickRate()) * 60;
+            while (history.size() > 3 || (!history.empty() && tick_ - history.front() >= window))
+                history.pop_front();
+        }
         if (moving) kept = &*moving;
     }
     if (kept) {
@@ -256,10 +275,12 @@ void PlaceServer::join(uint8_t slot) {
         p.inputs.clear();          // the new connection numbers its input frames from the start
         p.buffering = true;
         p.applied = 0;
-        server_.setOwner(p.object, slot);
+        p.lastCredits = -1;
+        if (!bridge_.setOwner(p.entity, slot)) fail("missing reconnect binding");
         players_[slot] = std::move(p);
         ++stats_.resumed;
         if (onEvent) onEvent(describe(players_[slot], "back on slot " + std::to_string(slot) + ", same character"));
+        publishBudget(players_.at(slot));
         server_.send(slot, kChannelScene, staticScene_);
         server_.send(slot, kChannelNotice, {kNoticeResumed});
         return;
@@ -268,21 +289,24 @@ void PlaceServer::join(uint8_t slot) {
     p.id = id;
     p.slot = slot;
     p.proxy = scene_->createCharacter(params_, {0, 0, 0}, slot);
-    p.object = server_.create(schema_.character);
-    p.spawnTokens = config_.spawnBurst;
+    p.entity = world_.create();
+    world_.add<SpawnBudget>(p.entity).tokens = config_.spawnBurst;
+    p.object = bridge_.bind(p.entity, schema_.character);
     p.lastInputTick = tick_;
     respawn(p, slot);
-    server_.setOwner(p.object, slot);
+    if (!bridge_.setOwner(p.entity, slot)) fail("missing player binding");
     server_.set(p.object, Schema::kCharName, text(id.empty() ? "Player " + std::to_string(slot) : id));
     server_.set(p.object, Schema::kCharColor, integer(kPalette[slot % (sizeof(kPalette) / sizeof(kPalette[0]))]));
     players_[slot] = std::move(p);
     ++stats_.joined;
     if (onEvent) onEvent(describe(players_[slot], "joined on slot " + std::to_string(slot)));
+    publishBudget(players_.at(slot));
     server_.send(slot, kChannelScene, staticScene_);
 }
 
 void PlaceServer::destroyPlayer(Player& p) {
-    server_.destroy(p.object);
+    bridge_.unbind(p.entity);
+    world_.destroy(p.entity);
     scene_->destroy(p.proxy);   // boxes it spawned stay in the world
 }
 
@@ -294,7 +318,7 @@ void PlaceServer::leave(uint8_t slot) {
     Player& p = it->second;
     if (!p.id.empty() && reconnectTicks_) {
         // Keep the character: nobody owns it now, it stands (idle steps: gravity, platforms) until the player is back.
-        server_.setOwner(p.object, 0);
+        bridge_.setOwner(p.entity, 0);
         p.awayUntilTick = tick_ + reconnectTicks_;
         p.slot = 0;
         if (onEvent) onEvent(describe(p, "dropped, character kept " + std::to_string(reconnectTicks_ / uint64_t(scene_->tickRate())) + " s"));
@@ -371,7 +395,8 @@ void PlaceServer::push(Player& p) {
 }
 
 void PlaceServer::spawnBox(uint8_t slot, Player& p) {
-    if (p.spawnTokens < 1 || int(reps_.size()) >= config_.maxBodies || config_.maxSpawnedPerPlayer == 0) {
+    double& tokens = world_.get<SpawnBudget>(p.entity).tokens;
+    if (tokens < 1 || int(reps_.size()) >= config_.maxBodies || config_.maxSpawnedPerPlayer == 0) {
         ++stats_.spawnDenied;
         server_.send(slot, kChannelSpawnDenied, {});
         return;
@@ -388,7 +413,7 @@ void PlaceServer::spawnBox(uint8_t slot, Player& p) {
     d.position = add(p.state.position, {-s * 1.6f, params_.height + 0.8f, -c * 1.6f});
     BodyHandle h = scene_->create(d);
     if (h == kNoBody) { ++stats_.spawnDenied; server_.send(slot, kChannelSpawnDenied, {}); return; }
-    p.spawnTokens -= 1;
+    tokens -= 1;
     BodyLook look;
     look.shape = Shape::Box;
     look.size = {d.size.x, d.size.y, d.size.z};
@@ -401,7 +426,11 @@ void PlaceServer::spawnBox(uint8_t slot, Player& p) {
 void PlaceServer::message(uint8_t slot, uint16_t channel, const net::Bytes& payload) {
     auto it = players_.find(slot);
     if (it == players_.end()) return;
-    if (channel == kChannelSpawnBox && payload.empty()) spawnBox(slot, it->second);
+    if (channel == kChannelSpawnBox && payload.size() == 8) {
+        ByteReader reader(payload.data(), payload.size());
+        if (bridge_.accepts(it->second.entity, slot, reader.u64())) spawnBox(slot, it->second);
+        else ++stats_.badMessages;
+    }
     else if (channel == kChannelPing && payload.size() == 8) server_.send(slot, kChannelPing, payload);
     else ++stats_.badMessages;
 }
@@ -448,7 +477,7 @@ void PlaceServer::syncCharacters() {
             {Schema::kCharVelocity, vec3(st.velocity.x, st.velocity.y, st.velocity.z)},
             {Schema::kCharGrounded, integer(st.grounded)},
         };
-        server_.setFields(p.object, fields);
+        bridge_.publish(p.entity, fields);
     }
     for (auto& [slot, p] : players_) {
         const auto& st = p.state;
@@ -459,7 +488,8 @@ void PlaceServer::syncCharacters() {
             {Schema::kCharGrounded, integer(st.grounded)},
             {Schema::kCharInput, integer(int64_t(p.applied & 0xFFFFu))},
         };
-        server_.setFields(p.object, fields);
+        bridge_.publish(p.entity, fields);
+        publishBudget(p);
         server_.setViewer(slot, {st.position.x, st.position.y, st.position.z});
     }
 }
@@ -504,7 +534,8 @@ void PlaceServer::update(uint64_t nowMs) {
     }
     for (auto& [slot, p] : players_) {
         keepStanding(p);
-        p.spawnTokens = std::min<double>(config_.spawnBurst, p.spawnTokens + config_.spawnPerSecond * dt);
+        double& tokens = world_.get<SpawnBudget>(p.entity).tokens;
+        tokens = std::min<double>(config_.spawnBurst, tokens + config_.spawnPerSecond * dt);
     }
     for (const auto& m : movers_) {
         scene_->moveKinematic(m.handle, moverPosition(m.start, m.offset, m.period, tick_ + 1, dt), m.rot);

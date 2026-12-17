@@ -63,7 +63,40 @@ static Result run(bool incremental) {
         return {sim.checksum(),sim.tick(),session.stats().rollbacks};
     }
 }
+static void sessionRoleChecks() {
+    Simulation sim({},std::make_unique<Toy>());
+    sim.setup(Json::object(),Json::object());
+    Command input;
+    input.player=1;input.seq=1;input.type=1;input.param=35;
+    auto receive=[](uint32_t,const std::vector<Command>&){};
+    auto checksum=[](uint32_t,uint64_t){};
+    {
+        RollbackSession session(sim,{}, {1}, receive,checksum);
+        AIVERSE_TEST_CHECK(sim.role()==WorldRole::LockstepPeer && !sim.hasLocalAuthority());
+        auto other=input;other.player=2;
+        AIVERSE_TEST_CHECK(sim.submit(other)==0);
+        sim.inject(input); // caller cannot bypass the lockstep buffer
+        session.confirm(0,1,{input});
+        session.update(.05,0);
+        AIVERSE_TEST_CHECK(sim.tick()==1 && sim.executedCommands().size()==1);
+        AIVERSE_TEST_CHECK(sim.world().resource<Score>()->points==36);
+    }
+    const auto tick=sim.tick();
+    sim.step();
+    AIVERSE_TEST_CHECK(sim.tick()==tick && !sim.hasLocalAuthority() && sim.submit(input)==0);
+    AIVERSE_TEST_CHECK(!sim.canAttachSession(WorldRole::Mirror));
+    for(auto role:{WorldRole::Authority,WorldRole::Offline,WorldRole::Mirror,WorldRole::Replay,WorldRole::ReplicaClient}){
+        SimConfig cfg;cfg.role=role;
+        Simulation incompatible(cfg,std::make_unique<Toy>());
+        bool refused=false;
+        try { RollbackSession session(incompatible,{}, {1},receive,checksum); }
+        catch(const std::invalid_argument&) { refused=true; }
+        AIVERSE_TEST_CHECK(refused && incompatible.role()==role && !incompatible.hasCommandSink());
+    }
+}
+
 int main(){
+    sessionRoleChecks();
     const auto deep=run(false),cow=run(true);
     AIVERSE_TEST_CHECK(deep.hash==cow.hash);
     AIVERSE_TEST_CHECK(deep.tick==cow.tick && deep.rollbacks==cow.rollbacks);

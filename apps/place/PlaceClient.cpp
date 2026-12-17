@@ -10,7 +10,9 @@ float yawOf(const replica::Value& q) { return 2 * std::atan2(q.f[1], q.f[3]); }
 PlaceClient::PlaceClient(std::unique_ptr<net::Conn> connection, replica::ClientOptions options)
     : client_(schema_.schema, std::move(connection), options), params_(characterParams()), smoother_({50.0f, 3.0f}), cameraSmoother_({kCameraHalfLifeMs, 3.0f}) {
     client_.onMessage = [this](uint16_t channel, const net::Bytes& payload) {
-        if (channel == kChannelScene && !world_) {
+        if (channel == kChannelOwner) {
+            privateState_.receive(payload);
+        } else if (channel == kChannelScene && !world_) {
             try {
                 sceneJson_ = Json::parse(std::string(payload.begin(), payload.end()));
                 world_ = std::make_unique<PredictionWorld>(sceneJson_, params_);
@@ -51,7 +53,14 @@ b3Vec3 PlaceClient::cameraPosition() const {
     return {p.x + dx, p.y + dy, p.z + dz};
 }
 
-void PlaceClient::spawnBox() { client_.send(kChannelSpawnBox, {}); }
+void PlaceClient::spawnBox() {
+    if (!spawnCredits(own_)) return;
+    if (auto* grant = privateState_.get(own_)) {
+        ByteWriter command;
+        command.u64(grant->lease);
+        client_.send(kChannelSpawnBox, command.buf);
+    }
+}
 
 physics::CharacterState PlaceClient::authoritative() const {
     physics::CharacterState s;
@@ -70,7 +79,8 @@ uint32_t PlaceClient::appliedInput() const {
 }
 
 void PlaceClient::findOwn() {
-    if (own_ && predictor_ && client_.exists(own_)) return;
+    if (own_ && predictor_ && client_.exists(own_) && client_.classOf(own_) == schema_.character &&
+        client_.slot() && client_.ownerOf(own_) == client_.slot()) return;
     own_ = 0;
     predictor_.reset();
     for (auto id : client_.objects())
@@ -124,6 +134,7 @@ void PlaceClient::reconcile() {
 void PlaceClient::poll(uint64_t nowMs) {
     nowMs_ = nowMs;
     client_.poll(nowMs);
+    if (!client_.connected()) forgetPrivateState();
     if (!windowStart_) windowStart_ = nowMs;
     if (nowMs - lastPing_ >= 1000 && client_.connected() && client_.slot()) {
         lastPing_ = nowMs;
@@ -147,7 +158,7 @@ void PlaceClient::poll(uint64_t nowMs) {
 
 bool PlaceClient::update(uint64_t nowMs, const Input& input) {
     poll(nowMs);
-    if (!ready()) return false;
+    if (!client_.ready() || !client_.connected() || !ready()) return false;
     // Predict exactly what the server will see: the quantized frame.
     net::Bytes frame = input.pack();
     uint32_t seq = client_.sendInput(frame);

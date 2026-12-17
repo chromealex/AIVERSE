@@ -9,6 +9,7 @@
 #include <memory>
 #include <vector>
 #include "apps/place/PlaceProtocol.h"
+#include "engine/net/replica/EcsReplica.h"
 #include "engine/physics/Scene.h"
 
 namespace aiverse::place {
@@ -91,7 +92,11 @@ public:
 
 private:
     struct Rep { physics::BodyHandle handle = physics::kNoBody; replica::ObjectId id = 0; bool awake = true; b3Vec3 start{}; b3Quat startRot{}; uint8_t spawnedBy = 0; };
+    struct SpawnBudget { double tokens = 0; };
     struct Player {
+        Entity entity{};
+        int lastCredits = -1;
+        uint64_t publishedLease = 0;
         std::string id;
         uint8_t slot = 0;
         uint64_t awayUntilTick = 0;
@@ -104,7 +109,7 @@ private:
         std::deque<std::pair<uint32_t, Input>> inputs;
         bool buffering = true;
         uint32_t applied = 0;
-        double spawnTokens = 0;
+
         std::deque<physics::BodyHandle> spawned;
     };
     struct Mover { physics::BodyHandle handle; b3Vec3 start, offset; b3Quat rot; float period; };
@@ -112,6 +117,7 @@ private:
     void leave(uint8_t slot);
     void expire();
     void keepStanding(Player& p);
+    void publishBudget(Player& p);
     void destroyPlayer(Player& p);
     std::string describe(const Player& p, const std::string& what) const;
     void input(uint8_t slot, uint32_t seq, const net::Bytes& frame);
@@ -131,12 +137,15 @@ private:
     physics::CharacterParams params_;
     std::unique_ptr<physics::Scene> scene_;
     replica::Server server_;
+    World world_;
+    replica::EcsReplica bridge_{server_,world_,kChannelOwner};
     net::Bytes staticScene_;
     std::vector<Rep> reps_;                                  // in creation order
     std::map<physics::BodyHandle, size_t> repOf_;
     std::map<uint8_t, Player> players_;
     std::map<std::string, Player> away_;                     // by player id
-    std::map<uint8_t, std::string> attached_;                // slot -> player id until join
+    struct Pending { std::string id; bool takeover; };
+    std::map<uint8_t, Pending> attached_;                // slot -> player id until join
     std::map<uint8_t, uint64_t> kicking_;                    // replaced slots -> kick at tick
     std::map<std::string, std::deque<uint64_t>> takeovers_;  // player id -> ticks of recent takeovers
     uint64_t reconnectTicks_ = 0;

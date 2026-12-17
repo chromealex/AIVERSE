@@ -480,3 +480,51 @@ client builds and real mobile suspend are not verified here.
 Lua server scripts and client local scripts with remote events (sandboxed, CPU/memory limits); character
 models with animation parameters as fields; place server orchestration (tickets and the process: § Place hosting); editor template + "play with N clients"; network ownership of physics bodies near a
 client; moving the FPS and city hosts onto replica.
+
+## ECS bindings and owner projections
+
+Use one `net::replica::EcsReplica` from `engine/net/replica/EcsReplica.h` per
+authoritative world and server session. Bind an entity with `bind(entity, cls)`
+or attach an existing server object with `attach(entity, id)`. The adapter
+checks the ECS generation and a server-local incarnation on every lookup.
+Call `unbind` to destroy the replica, or `prune` after ECS destruction and
+before broadcasting. Rebuild bindings after world restore. Session identities
+and leases are transient, outside authoritative save data.
+
+```cpp
+EcsReplica bridge(server, world, ownerChannel);
+auto id = bridge.bind(entity, playerClass);
+if (id && bridge.setOwner(entity, admittedSlot)) {
+    FieldUpdate fields[] = {{positionIndex, position}, {healthIndex, health}};
+    bridge.publish(entity, fields);
+    bridge.publishOwner(entity, inventoryBytes);
+}
+```
+
+All fields passed to `publish` are public to viewers of the object.
+Reserve a reliable remote channel for a complete private projection of up
+to 4096 bytes per object. Never use slot zero for private traffic.
+`publishOwner` checks the current admitted owner and explicit visibility.
+Forward only this channel from the authenticated server to
+`EcsReplicaCache::receive`. The client reads `get(id)->payload` and
+`get(id)->lease` when present. Since reliable and snapshot delivery can
+interleave, wait for the public object to be owned locally before displaying
+the private projection. A grant carries object id u32, lease u64, tag 1,
+size u32 and bytes. A revocation ends at tag 0. Both use the existing
+ordered Remote stream. Clear the cache on disconnect.
+
+Ownership transfer, hiding from the owner and destruction revoke the
+previous projection. A revoke cannot make a former owner forget previously
+received bytes. Re-send current private data explicitly on grant, visibility
+restore or authenticated reconnect. Before `onLeave`, Replica clears the
+slot's ownership and visibility overrides. Reapply admission and visibility
+rules in `onJoin` before the next broadcast. A host should resolve entities
+from its own connection mapping, check `accepts(entity, senderSlot, lease)`
+again at command execution, and validate command sequence, arguments and
+game permissions independently. A lease identifies a grant within a session
+and cannot authenticate a player.
+
+Reliable schema changes recheck current relevance before sending, including
+between snapshots. During pending removal Replica records which fields were
+withheld. If removal is cancelled before acknowledgement, it sends their
+current values, including resets to empty. See `tests/replica/replica_ecs_tests.cpp`.

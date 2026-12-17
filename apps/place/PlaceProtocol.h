@@ -35,9 +35,10 @@ enum class Shape : uint8_t { Box, Sphere, Capsule };
 // Remote message channels.
 enum Channel : uint16_t {
     kChannelScene = 1,      // s->c: static + kinematic part of the scene JSON (prediction collisions + drawing)
-    kChannelSpawnBox = 2,   // c->s: spawn a box in front of my character (rate-limited)
+    kChannelSpawnBox = 2,   // c->s: u64 current ownership lease, spawn a box in front of my character (rate-limited)
     kChannelSpawnDenied = 3,// s->c: the last spawn request was refused (rate limit / cap)
     kChannelPing = 4,       // both: u64 client time, echoed by the server (RTT on the HUD)
+    kChannelOwner = 6,      // server -> owner only, ECS lease + available spawn credits
     kChannelNotice = 5,     // s->c: u8 notice (kNotice*), place hosting (PlaceServer::attach)
 };
 constexpr uint8_t kNoticeReplaced = 1;   // the same player connected again elsewhere: do not reconnect

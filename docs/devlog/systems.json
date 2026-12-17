@@ -3156,6 +3156,15 @@
           "textEn": "Integer fields of online server replies (matchmaking slot, party size, save revision and others) were read so that a number with an exponent (1e2) or an integer outside int64 threw out of pump(), that is out of the client frame; the rest of the reply batch was lost and matchmaking polling stopped for good. Such a field now reads as its default, and in Lua an integer that is too large arrives as a float."
         },
         {
+          "id": "multiplayer-wave-one",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Сетевые роли ECS и два клиента из Studio",
+          "titleEn": "ECS network roles and two clients from Studio",
+          "text": "Явные права мира, репликация общих и личных данных, локальный выделенный сервер и два клиента с переподключением.",
+          "textEn": "Explicit world permissions, public and private replication, a local dedicated server and two clients with reconnect."
+        },
+        {
           "id": "distributed-world-sim",
           "status": "planned",
           "target": "5.1.0",
