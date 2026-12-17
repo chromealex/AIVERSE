@@ -2,6 +2,12 @@
 // GPU-TWIN: exempt — Box3D tree queries, filter and pose orchestration.
 // MeshSweep.inl shares the triangle advancement kernel with the GPU.
 namespace {
+// Peak angular speed for shortest-arc normalized quaternion interpolation.
+float sweepTurn(b3Quat a,b3Quat b){
+    float cosine=std::min(1.f,std::abs(b3DotQuat(a,b)));
+    return 4.f*std::sqrt((1-cosine)/(1+cosine));
+}
+
 struct SweepBody {
     b3BodyId id;
     b3Transform start,end;
@@ -12,7 +18,7 @@ struct SweepBody {
     float inverseMass,invDt;
     int limit;
     MeshImpactPolicy policy;
-    float travel=0, curvature=0;
+    float travel=0, curvature=0, rotationalTravel=0;
     b3AABB bounds{};
     float elapsed=0;
     int hits=0;
@@ -62,9 +68,9 @@ struct SweepBody {
             edit=std::max(edit,b3Length(b3Sub(to[i],from[i])));
         }
         // Upper bounds on angular speed and acceleration for shortest NLerp.
-        float cosine=std::min(1.f,std::abs(b3DotQuat(start.q,end.q)));
-        float omega=4.f*std::sqrt((1-cosine)/(1+cosine));
-        travel=omega*radius+edit+b3Length(b3Sub(end.p,start.p));
+        float omega=sweepTurn(start.q,end.q);
+        rotationalTravel=omega*radius;
+        travel=rotationalTravel+edit+b3Length(b3Sub(end.p,start.p));
         curvature=2*omega*(omega*radius+edit);
         bounds=b3AABB_Inflate(b3AABB_Union({start.p,start.p},{end.p,end.p}),radius+.001f);
     }
@@ -77,6 +83,25 @@ struct SweepBody {
     }
 };
 
+// The world step already integrated the convex body. Keep its original
+// centre-of-mass sweep until a guard actually truncates that trajectory.
+struct ConvexPath {
+    b3BodyId id;
+    b3ShapeId shape;
+    b3Sweep sweep;
+    b3AABB bounds;
+    float rotationalTravel;
+    bool stopped=false;
+
+    void stop(float time){
+        const auto pose=b3GetSweepTransform(&sweep,time);
+        sweep.c1=sweep.c2=b3TransformPoint(pose,sweep.localCenter);
+        sweep.q1=sweep.q2=pose.q;
+        rotationalTravel=0;
+        stopped=true;
+    }
+};
+
 struct SweepHit {
     SweepBody *a,*b;
     float time=1;
@@ -84,6 +109,7 @@ struct SweepHit {
     size_t ia=0,ib=0;
     b3Vec3 point{};
     float score=1e30f;
+    ConvexPath* convex=nullptr;
 };
 
 // Prefer a centred witness for broad face contacts. A single arbitrary
@@ -193,6 +219,50 @@ SweepHit firstImpact(SweepBody& a,SweepBody& b){
 struct ConvexGuard {
     SweepBody& body;
     SweepHit& next;
+    // GPU-TWIN: exempt — bounded dispatch of existing native Box3D TOI.
+    // Sweep COM translations exactly within each interval. Bound the rotation
+    // around its midpoint so a thin blade crossing and leaving between the
+    // endpoints cannot be rejected as separated by a translational TOI.
+    void moving(ConvexPath& path,float elapsed){
+        if((body.blocked&&path.stopped)||!b3AABB_Overlaps(body.bounds,path.bounds))return;
+        b3TOIInput input{};
+        if(!b3Shape_GetMeshGuardProxy(body.shape,path.shape,&input.proxyA))return;
+        const auto& sweep=path.sweep;
+        float turn=path.rotationalTravel*(1-elapsed)+body.rotationalTravel;
+        int count=int(std::clamp(std::ceil(turn/(2*B3_LINEAR_SLOP)),1.f,128.f));
+        float padding=2*B3_LINEAR_SLOP+turn/(2*count);
+        for(int step=0;step<count;++step){
+            float lo=float(step)/count,hi=float(step+1)/count;
+            if(lo>=next.time)break;
+            float t0=elapsed+(1-elapsed)*lo,t1=elapsed+(1-elapsed)*hi;
+            auto qa=b3NLerp(sweep.q1,sweep.q2,(t0+t1)*.5f);
+            auto qb=body.at((lo+hi)*.5f).q;
+            input.sweepA={sweep.localCenter,b3Lerp(sweep.c1,sweep.c2,t0),b3Lerp(sweep.c1,sweep.c2,t1),qa,qa};
+            input.sweepB={{},body.at(lo).p,body.at(hi).p,qb,qb};
+            if(body.blocked)t0=t1=body.elapsed;
+            for(size_t base=0;base<body.indices.size();base+=3){
+                b3Vec3 vertices[3];
+                float edit=0;
+                for(int i=0;i<3;++i){
+                    auto k=body.indices[base+i];
+                    vertices[i]=b3Lerp(body.from[k],body.to[k],(t0+t1)*.5f);
+                    edit=std::max(edit,b3Length(b3Sub(body.to[k],body.from[k]))*(t1-t0)*.5f);
+                }
+                input.proxyB={vertices,3,padding+edit};
+                input.maxFraction=std::min(1.f,(next.time-lo)/(hi-lo));
+                auto hit=b3TimeOfImpact(&input);
+                if(hit.state==b3_toiStateSeparated)continue;
+                float f=hit.state==b3_toiStateHit?std::clamp(hit.fraction,0.f,1.f):0.f;
+                float t=lo+(hi-lo)*f;
+                if(t<next.time){
+                    next={&body,nullptr,t};
+                    next.convex=&path;
+                }
+                if(next.time<=lo)return;
+            }
+        }
+    }
+
     static bool visit(b3ShapeId obstacle,void* context){
         auto& guard=*static_cast<ConvexGuard*>(context);
         auto& body=guard.body;
@@ -254,6 +324,8 @@ void Scene::finishMeshSweeps(){
     meshImpacts_.clear();
     std::vector<SweepBody*> order;
     for(auto& body:bodies)order.push_back(&body);
+    std::vector<ConvexPath> obstacles;
+    bool collected=false;
     float elapsed=0;
     while(elapsed<1 && order.size()>1){
         for(auto* body:order)body->prepare();
@@ -261,8 +333,27 @@ void Scene::finishMeshSweeps(){
             return a->bounds.lowerBound.x<b->bounds.lowerBound.x;
         });
         SweepHit next{};
-        for(auto& body:bodies)if(body.guarding()&&!body.blocked&&body.travel>0){
+        for(auto& body:bodies)if(body.guarding()){
+            // Build only on actual exhaustion. The world tree's final AABBs
+            // cannot find a collider that crossed the mesh and moved away.
+            if(!collected){
+                collected=true;
+                for(auto& s:slots_){
+                    if(!s.live||s.mesh||s.motion==Motion::Static||!b3Body_IsEnabled(s.id))continue;
+                    b3ShapeId shape=b3_nullShapeId;
+                    if(b3Body_GetShapes(s.id,&shape,1)!=1||b3Shape_IsSensor(shape))continue;
+                    auto end=b3Body_GetTransform(s.id);
+                    auto local=b3Body_GetLocalCenter(s.id);
+                    b3Sweep sweep{local,b3TransformPoint(s.start,local),b3TransformPoint(end,local),s.start.q,end.q};
+                    auto box=b3Shape_GetAABB(shape);
+                    float radius=b3Length(b3AABB_Extents(box))+b3Length(b3Sub(b3AABB_Center(box),sweep.c2));
+                    auto bounds=b3AABB_Inflate(b3AABB_Union({sweep.c1,sweep.c1},{sweep.c2,sweep.c2}),radius+2*B3_LINEAR_SLOP);
+                    obstacles.push_back({s.id,shape,sweep,bounds,radius*sweepTurn(s.start.q,end.q)});
+                }
+            }
             ConvexGuard guard{body,next};
+            for(auto& path:obstacles)guard.moving(path,elapsed);
+            if(body.blocked||body.travel<=0||next.time<=0)continue;
             auto filter=b3Shape_GetFilter(body.shape);
             b3World_OverlapAABB_Static(world_,b3AABB_Inflate(body.bounds,2*B3_LINEAR_SLOP),
                 {filter.categoryBits,filter.maskBits,0,nullptr},ConvexGuard::visit,&guard);
@@ -284,6 +375,7 @@ void Scene::finishMeshSweeps(){
         // Each guard freezes at least one new trajectory, so it cannot loop
         // on a zero-time contact. Keep the final velocity for the next tick.
         if(!next.b||next.a->guarding()||next.b->guarding()||next.a->blocked||next.b->blocked){
+            if(next.convex)next.convex->stop(elapsed);
             next.a->block();
             if(next.b)next.b->block();
             continue;
@@ -295,14 +387,16 @@ void Scene::finishMeshSweeps(){
             next.a->exhausted()?next.a->policy:MeshImpactPolicy::None,
             next.b->exhausted()?next.b->policy:MeshImpactPolicy::None});
     }
-    for(auto& body:bodies)if(body.hits||(body.blocked&&body.inverseMass>0)){
-        b3Body_SetTransform(body.id,body.end.p,body.end.q);
-        b3Body_SetAwake(body.id,true);
-        auto id=handleOf(body.id);
+    auto publish=[&](b3BodyId native,b3Transform pose){
+        b3Body_SetTransform(native,pose.p,pose.q);
+        b3Body_SetAwake(native,true);
+        auto id=handleOf(native);
         auto moved=std::find_if(moved_.begin(),moved_.end(),[id](auto& e){return e.body==id;});
         if(moved==moved_.end())moved_.push_back({id,false});
         else *moved={id,false};
-    }
+    };
+    for(auto& path:obstacles)if(path.stopped)publish(path.id,b3GetSweepTransform(&path.sweep,0));
+    for(auto& body:bodies)if(body.hits||(body.blocked&&body.inverseMass>0))publish(body.id,body.end);
     // Clamping just the pose would leave the final recooked vertices on
     // the far side of the barrier. Retry the rest of the edit next tick.
     for(auto& body:bodies)if(body.blocked && &body.from!=&body.to){

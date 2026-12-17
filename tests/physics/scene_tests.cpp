@@ -254,6 +254,60 @@ int main(int argc, char** argv) {
             }
         }
     });
+    test("mesh CCD moving convex guard clips both trajectories after exhaustion", [] {
+        for(int variant=0;variant<12;++variant){
+            Scene s;
+            BodyDesc d;
+            d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+            d.meshMass=d.meshInertia=1;d.restitution=variant==9?0:1;
+            d.gravityScale=d.linearDamping=d.angularDamping=d.friction=0;
+            d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};d.indices={0,1,2};
+            d.meshImpactLimit=1;d.meshImpactPolicy=MeshImpactPolicy::Continue;
+            d.linearVelocity.z=60;
+            auto moving=s.create(d);
+            d.motion=Motion::Static;d.position.z=.2f;d.linearVelocity={};
+            auto front=s.create(d);
+            BodyDesc obstacle;
+            obstacle.motion=variant<3?Motion::Dynamic:Motion::Kinematic;
+            obstacle.gravityScale=obstacle.linearDamping=obstacle.angularDamping=0;
+            obstacle.position.z=-.5f;obstacle.linearVelocity.z=15;
+            obstacle.shape=variant%3==0?ShapeKind::Box:variant%3==1?ShapeKind::Sphere:ShapeKind::Capsule;
+            obstacle.radius=.05f;obstacle.halfHeight=.25f;obstacle.size={.5f,.5f,.1f};
+            if(variant==6){obstacle.position={-3,0,-.1f};obstacle.linearVelocity={360,0,0};}
+            if(variant==7)obstacle.mask=0;
+            if(variant==8)obstacle.sensor=true;
+            if(variant==9)obstacle.linearVelocity.z=60;
+            if(variant==10)obstacle.linearVelocity.z=-60;
+            if(variant==11){
+                obstacle.shape=ShapeKind::Box;obstacle.size={1.6f,.04f,.04f};
+                obstacle.position={1.4f,-.7f,-.1f};obstacle.linearVelocity={};
+                obstacle.rotation=b3MakeQuatFromAxisAngle({0,1,0},-.45f);
+                obstacle.angularVelocity={0,54,0};
+            }
+            auto rear=s.create(obstacle);
+            require(front&&rear&&moving,"moving guard fixtures");
+            s.step();
+            auto z=s.position(moving).z;
+            auto p=s.position(rear);
+            auto tag=std::to_string(variant)+" mesh "+std::to_string(z)+" obstacle "+fmt(p);
+            require(s.meshImpacts().size()==1,"no extra impulse "+tag);
+            if(variant==7||variant==8||variant==10){
+                require(std::abs(z+.6f)<.002f,"filtered or retreating "+tag);
+            }else if(variant==6){
+                require(z>-.05f&&z<.01f&&p.x<0&&p.x>-.8f,"crossing beyond final AABB "+tag);
+            }else if(variant==9){
+                require(std::abs(z-.2f)<.002f&&p.z>.13f&&p.z<.15f,"stationary mesh still guarded "+tag);
+            }else if(variant==11){
+                require(z>-.12f&&z<-.03f&&b3GetQuatAngle(s.rotation(rear))<.1f,"rotation-only obstacle "+tag);
+            }else{
+                require(z-p.z>=.049f&&z-p.z<.064f&&std::abs(z+.28f)<.012f,"relative hit "+tag);
+                require(std::abs(s.linearVelocity(rear).z-15)<.01f&&s.linearVelocity(moving).z<-59,"velocities "+tag);
+                require(std::abs((p.z+.5f)*4-(.4f-z))<.002f,"shared impact time "+tag);
+                require(std::count_if(s.moved().begin(),s.moved().end(),[&](auto& e){return e.body==rear;})==1,
+                        "single move event "+tag);
+            }
+        }
+    });
     test("mesh CCD exhaustion policies keep, stop or continue after the same impulse", [] {
         using Policy=MeshImpactPolicy;
         for(auto policy:{Policy::Hold,Policy::Stop,Policy::Continue}){
