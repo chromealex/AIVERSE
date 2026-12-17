@@ -20,6 +20,7 @@ struct SweepBody {
     MeshImpactPolicy policy;
     float travel=0, curvature=0, rotationalTravel=0;
     b3AABB bounds{};
+    b3AABB localBounds{};
     float elapsed=0;
     int hits=0;
     bool blocked=false;
@@ -62,6 +63,10 @@ struct SweepBody {
         return {b3Lerp(start.p,end.p,t),b3NLerp(start.q,end.q,t)};
     }
     void prepare(){
+        if(guarding()){
+            localBounds=b3MakeAABB(to.data(),int(to.size()),0);
+            if(&from!=&to)localBounds=b3AABB_Union(localBounds,b3MakeAABB(from.data(),int(from.size()),0));
+        }
         float radius=0,edit=0;
         for(size_t i=0;i<to.size();++i){
             radius=std::max({radius,b3Length(from[i]),b3Length(to[i])});
@@ -94,6 +99,7 @@ struct ConvexPath {
     const b3WorldTransform* samples;
     const b3CurveSample* curves;
     int count;
+    float cutoff=1;
     bool stopped=false;
 
     b3Sweep segment(int k) const {
@@ -102,7 +108,7 @@ struct ConvexPath {
             part.c1=b3TransformPoint(samples[k-1],sweep.localCenter);
             part.q1=samples[k-1].q;
         }
-        if(k+1<count){
+        if(k+1<count||cutoff<1){
             part.c2=b3TransformPoint(samples[k],sweep.localCenter);
             part.q2=samples[k].q;
         }
@@ -119,8 +125,14 @@ struct ConvexPath {
         int k=std::min(count-1,int(time*count));
         auto part=segment(k);
         float u=std::clamp(time*count-k,0.f,1.f);
-        sweep.c1=sweep.c2=center(part,bend(k),u);
-        sweep.q1=sweep.q2=b3NLerp(part.q1,part.q2,u);
+        if(cutoff<1&&time>=cutoff){
+            sweep.c1=sweep.c2;
+            sweep.q1=sweep.q2;
+        }else{
+            sweep.c1=sweep.c2=center(part,bend(k),u);
+            sweep.q1=sweep.q2=b3NLerp(part.q1,part.q2,u);
+        }
+        cutoff=1;
         curves=nullptr;
         count=1;
         stopped=true;
@@ -252,6 +264,19 @@ struct ConvexGuard {
         if((body.blocked&&path.stopped)||!b3AABB_Overlaps(body.bounds,path.bounds))return;
         b3TOIInput input{};
         if(!b3Shape_GetMeshGuardProxy(body.shape,path.shape,&input.proxyA))return;
+        // Fast-body CCD uses the original full sweep until TOI, then holds
+        // the corrected pose. Stretching that sweep to tick end changes hits.
+        if(path.cutoff<1){
+            float split=std::max(0.f,(path.cutoff-elapsed)/(1-elapsed));
+            if(split>0)interval(path,path.segment(0),{},input,elapsed,0,split,elapsed,path.cutoff);
+            if(split<next.time){
+                auto held=path.sweep;
+                held.c1=held.c2;
+                held.q1=held.q2;
+                interval(path,held,{},input,elapsed,split,1,0,1);
+            }
+            return;
+        }
         // Intersect each solver interval with the unconsumed part of the tick.
         // next.time and body.at use remainder time, deformation uses absolute time.
         for(int k=0;k<path.count;++k){
@@ -263,11 +288,12 @@ struct ConvexGuard {
         }
     }
 
-    void interval(ConvexPath& path,const b3Sweep& sweep,b3Vec3 bend,b3TOIInput& input,float elapsed,float first,float last,float offset){
-        float turn=path.radius*sweepTurn(sweep.q1,sweep.q2)*(1-offset)+body.rotationalTravel*(last-first);
+    void interval(ConvexPath& path,const b3Sweep& sweep,b3Vec3 bend,b3TOIInput& input,float elapsed,float first,float last,float offset,float limit=1){
+        float width=limit-offset;
+        float turn=path.radius*sweepTurn(sweep.q1,sweep.q2)*width+body.rotationalTravel*(last-first);
         // The maximum distance from a quadratic to its chord over width w
         // is |bend|*w^2/4. Keep that margin even at the subdivision cap.
-        float deviation=.25f*b3Length(bend)*(1-offset)*(1-offset);
+        float deviation=.25f*b3Length(bend)*width*width;
         float splits=std::max(turn/(2*B3_LINEAR_SLOP),std::sqrt(deviation/(.25f*B3_LINEAR_SLOP)));
         int count=int(std::clamp(std::ceil(splits),1.f,128.f));
         float padding=2*B3_LINEAR_SLOP+turn/(2*count)+deviation/(count*count);
@@ -277,12 +303,20 @@ struct ConvexGuard {
             if(lo>=next.time)break;
             if(hi<=lo)continue;
             float t0=elapsed+(1-elapsed)*lo,t1=elapsed+(1-elapsed)*hi;
-            float u=offset+(1-offset)*a,v=offset+(1-offset)*b;
+            float u=offset+width*a,v=offset+width*b;
             auto qa=b3NLerp(sweep.q1,sweep.q2,(u+v)*.5f);
             auto qb=body.at((lo+hi)*.5f).q;
             input.sweepA={sweep.localCenter,ConvexPath::center(sweep,bend,u),ConvexPath::center(sweep,bend,v),qa,qa};
             input.sweepB={{},body.at(lo).p,body.at(hi).p,qb,qb};
             if(body.blocked)t0=t1=body.elapsed;
+            // Relative COM chord in the frozen midpoint mesh frame. The native
+            // AABB query includes the same rotation and curvature margins as TOI.
+            b3Vec3 chord[]={
+                b3InvRotateVector(qb,b3Sub(input.sweepA.c1,input.sweepB.c1)),
+                b3InvRotateVector(qb,b3Sub(input.sweepA.c2,input.sweepB.c2))
+            };
+            auto query=b3MakeAABB(chord,2,path.radius+padding);
+            if(!b3AABB_Overlaps(query,body.localBounds))continue;
             for(size_t base=0;base<body.indices.size();base+=3){
                 b3Vec3 vertices[3];
                 float edit=0;
@@ -291,6 +325,7 @@ struct ConvexGuard {
                     vertices[i]=b3Lerp(body.from[k],body.to[k],(t0+t1)*.5f);
                     edit=std::max(edit,b3Length(b3Sub(body.to[k],body.from[k]))*(t1-t0)*.5f);
                 }
+                if(!b3AABB_Overlaps(query,b3MakeAABB(vertices,3,edit)))continue;
                 input.proxyB={vertices,3,padding+edit};
                 input.maxFraction=std::min(1.f,(next.time-lo)/(hi-lo));
                 auto hit=b3TimeOfImpact(&input);
@@ -394,9 +429,14 @@ void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces,
                     auto bounds=b3AABB_Inflate(b3AABB_Union({sweep.c1,sweep.c1},{sweep.c2,sweep.c2}),radius+2*B3_LINEAR_SLOP);
                     auto samples=traces.empty()?nullptr:traces[s.id.index1-1];
                     int count=samples?intervals:1;
-                    // Native fast-body CCD can replace the integrated sweep.
-                    // In that case its corrected chord supersedes the discarded poses.
-                    if(samples){
+                    float cutoff=1;
+                    auto trace=curves.empty()?nullptr:curves[s.id.index1-1];
+                    if(trace&&trace->stopFraction>0&&trace->stopFraction<1){
+                        cutoff=trace->stopFraction;
+                        // segment(0) uses the uncorrected endpoint for native time.
+                        samples+=count-1;
+                        count=1;
+                    }else if(samples){
                         auto& last=samples[count-1];
                         if(b3LengthSquared(b3Sub(last.p,end.p))>1e-12f ||
                            std::abs(b3DotQuat(last.q,end.q))<.999999f)count=1;
@@ -405,13 +445,13 @@ void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces,
                         auto c=b3TransformPoint(samples[i],local);
                         bounds=b3AABB_Union(bounds,b3AABB_Inflate({c,c},radius+2*B3_LINEAR_SLOP));
                     }
-                    auto curve=count>1&&!curves.empty()?curves[s.id.index1-1]:nullptr;
+                    auto curve=count>1?trace:nullptr;
                     if(curve){
                         float margin=0;
                         for(int i=0;i<count;++i)margin=std::max(margin,b3LengthSquared(curve[i].bend));
                         bounds=b3AABB_Inflate(bounds,.25f*std::sqrt(margin));
                     }
-                    obstacles.push_back({s.id,shape,sweep,bounds,radius,samples,curve,count});
+                    obstacles.push_back({s.id,shape,sweep,bounds,radius,samples,curve,count,cutoff});
                 }
             }
             ConvexGuard guard{body,next};

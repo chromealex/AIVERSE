@@ -382,21 +382,31 @@ linear velocity change Δv from gravity, applied force and damping. Box3D
 integrates a single pose per interval. For the guard only, estimate the
 centre of mass at fraction u of interval duration h by
 `lerp(c0,c1,u) - h Δv u(1-u)/2`. This quadratic preserves both native poses.
-Locked axes and velocity components changed by constraints or caps stay
-linear. Contact impulses remain discrete. Orientation follows the shortest
-rotation between samples.
+The solver records the net velocity jump from warm starting and constraints
+in `constraintDelta` before position integration. These impulses share a
+time boundary. They change the next segment's direction immediately. Remove
+the bend along the unlocked jump direction and preserve the tangent component
+on an incline. Locked axes stay fixed. Speed clipping disables the bend.
+The jump may combine several contacts or joints, so its direction need not
+equal any one contact normal. Relaxation and restitution affect subsequent
+motion. Orientation follows the shortest rotation between samples.
 
 Bounds include the possible excursion h|Δv|/8. When the budget runs out
 inside an interval, the query starts at that fraction of the original arc.
 Split the remainder into at most 128 chords. Pad each by its maximum curve
 error h|Δv|w²/8 for normalized chord width w, even at the cap. The stopped
-pose uses the arc at the same time as the mesh. GPU-TWIN: exempt — optional
+pose uses the arc at the same time as the mesh. Native Box3D AABB tests
+reject distant intervals and triangles in the midpoint mesh frame before
+TOI. Bounds include both authored mesh poses and the convex radius, with
+angular, curvature and triangle edit margins. GPU-TWIN: exempt — optional
 solver telemetry and individual native TOI queries on the rare exhaustion
 path, including chord selection and conservative query margins.
 
-When native
-fast-body CCD replaces the integrated endpoint, its corrected start-to-end
-sweep supersedes the discarded trajectory. Samples are transient.
+For fast bodies and bullets, native CCD can replace the integrated trajectory.
+Entry zero stores its world-step `stopFraction`. Query the original native
+sweep up to that time and hold the corrected pose for the rest of the tick.
+If the budget runs out later, only the held pose participates. Samples are
+transient.
 For rotation the query subdivides each segment up to 128 times, padding
 each midpoint orientation by a conservative
 bound on motion. GPU-TWIN: exempt — pose sampling, interval selection and

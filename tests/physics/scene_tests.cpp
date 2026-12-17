@@ -71,10 +71,11 @@ void settle(Scene& s, Walker& w, int ticks = 30) { for (int i = 0; i < ticks; ++
 
 int main(int argc, char** argv) {
     std::string scenePath;
-    bool bench = false;
+    bool bench = false, guardBench = false;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--bench") bench = true;
+        else if (a == "--bench-guard") guardBench = true;
         else scenePath = a;
     }
 
@@ -253,6 +254,67 @@ int main(int argc, char** argv) {
                 require(s.position(moving).z>=-.501f,"next tick does not tunnel");
             }
         }
+    });
+    test("mesh CCD native stop timing before and after the guard hit", [] {
+        for(bool bullet:{false,true})for(int variant=0;variant<3;++variant){
+            Scene scene;
+            BodyDesc d;
+            d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+            d.meshMass=d.meshInertia=d.restitution=1;
+            d.gravityScale=d.linearDamping=d.angularDamping=d.friction=0;
+            d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};d.indices={0,1,2};
+            d.meshImpactLimit=1;d.meshImpactPolicy=MeshImpactPolicy::Continue;
+            d.category=1;d.mask=6;d.linearVelocity.z=60;
+            auto moving=scene.create(d);
+            d.motion=Motion::Static;d.position.z=.2f;d.linearVelocity={};
+            d.category=2;d.mask=1;
+            auto front=scene.create(d);
+            BodyDesc sphere;
+            sphere.category=4;sphere.mask=9;sphere.bullet=bullet;
+            sphere.shape=ShapeKind::Sphere;sphere.radius=.05f;
+            sphere.position={-2,0,variant==0?-.1f:variant==1?-.4f:-.3f};
+            sphere.gravityScale=sphere.linearDamping=0;sphere.linearVelocity.x=240;
+            auto obstacle=scene.create(sphere);
+            BodyDesc wall;
+            wall.motion=Motion::Static;wall.category=8;wall.mask=4;
+            wall.size={.1f,2,2};wall.position.x=variant==0?.6f:variant==1?-.2f:1.1f;
+            require(scene.create(wall)&&moving&&front&&obstacle,"native stop fixture");
+            scene.step();
+            auto p=scene.position(obstacle);
+            float z=scene.position(moving).z;
+            auto tag=fmt(p)+" mesh "+std::to_string(z);
+            require(scene.meshImpacts().size()==1,"guard budget "+tag);
+            if(variant==0)require(std::abs(z+.045f)<.01f&&std::abs(p.x+2-4*(.4f-z))<.005f,"pre-stop "+tag);
+            if(variant==1)require(std::abs(z+.345f)<.01f&&std::abs(p.x+.3f)<.015f,"held "+tag);
+            if(variant==2)require(std::abs(z+.6f)<.005f&&std::abs(p.x-1)<.015f,"clear "+tag);
+        }
+    });
+    test("mesh CCD oblique impulse preserves tangential acceleration", [] {
+        SceneConfig cfg;cfg.gravity={6,-2,0};
+        Scene scene(cfg);
+        BodyDesc floor;
+        floor.motion=Motion::Static;floor.size={8,1,8};floor.friction=0;
+        floor.rotation=b3MakeQuatFromAxisAngle({0,0,1},.78539816f);
+        require(scene.create(floor)!=0,"incline");
+        BodyDesc sphere;
+        sphere.shape=ShapeKind::Sphere;sphere.radius=.5f;
+        sphere.position={-.7071f,.7071f,0};sphere.linearVelocity={3,-3,0};
+        sphere.linearDamping=sphere.friction=0;
+        auto id=scene.native(scene.create(sphere));
+        b3WorldTransform pose{};
+        b3CurveSample sample{};
+        std::vector<b3WorldTransform*> poses(id.index1);
+        std::vector<b3CurveSample*> curves(id.index1);
+        poses.back()=&pose;curves.back()=&sample;
+        b3World_StepWithCurveTrace(scene.world(),scene.dt(),1,poses.data(),curves.data(),int(poses.size()));
+        require(b3Length(sample.constraintDelta)>1,"contact impulse recorded");
+        require(std::abs(b3Dot(sample.bend,sample.constraintDelta))<1e-6f,"normal acceleration suppressed");
+        // The hull contact normal differs slightly from the ideal plane.
+        // Compare acceleration along the measured impulse tangent.
+        auto tangent=b3Normalize(b3Cross(sample.constraintDelta,{0,0,1}));
+        float expected=-.5f*scene.dt()*scene.dt()*b3Dot(cfg.gravity,tangent);
+        require(std::abs(expected)>.0003f&&std::abs(b3Dot(sample.bend,tangent)-expected)<1e-7f,
+                "tangential arc "+fmt(sample.bend));
     });
     test("mesh CCD intra-interval excursion with clear endpoints and near miss", [] {
         for(bool force:{false,true})for(float exhaustion:{.2f,.26f,.49f})for(bool miss:{false,true}){
@@ -1247,6 +1309,56 @@ int main(int argc, char** argv) {
         require(dist(a.position,b.position)<1e-6f&&dist(a.velocity,b.velocity)<1e-6f&&a.grounded==b.grounded,"legacy parity");
     });
 
+    if(guardBench)test("mesh CCD dense guard benchmark", [] {
+        for(auto policy:{MeshImpactPolicy::Hold,MeshImpactPolicy::Continue}){
+            Scene scene({.workers=1,.maxBodies=2048});
+            BodyDesc d;
+            d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+            d.meshMass=1;d.meshInertia=10000;d.restitution=1;
+            d.gravityScale=d.linearDamping=d.angularDamping=d.friction=0;
+            d.meshImpactLimit=1;d.meshImpactPolicy=policy;
+            d.category=1;d.mask=6;
+            for(int y=0;y<=32;++y)for(int x=0;x<=32;++x){
+                d.vertices.push_back({x/16.f-1,y/16.f-1,0});
+                int k=y*33+x;
+                if(x&&y)d.indices.insert(d.indices.end(),{k-34,k-33,k,k-34,k,k-1});
+            }
+            auto mesh=scene.create(d);
+            d.motion=Motion::Static;d.position.z=.2f;d.category=2;d.mask=1;
+            d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};d.indices={0,1,2};
+            require(mesh&&scene.create(d),"dense meshes");
+            BodyDesc sphere;
+            sphere.category=4;sphere.mask=1;sphere.sleep=false;
+            sphere.shape=ShapeKind::Sphere;sphere.radius=.05f;
+            sphere.linearDamping=sphere.gravityScale=0;
+            sphere.position.z=-.5f;
+            auto hit=scene.create(sphere);
+            for(int i=1;i<1000;++i){
+                sphere.position.x=5.f+i%40;sphere.position.y=float(i/40);
+                sphere.linearVelocity.x=.1f;
+                require(scene.create(sphere)!=0,"dense convex body");
+            }
+            using Clock=std::chrono::steady_clock;
+            std::vector<double> times;
+            for(int tick=-4;tick<24;++tick){
+                scene.setTransform(mesh,{0,0,0},b3Quat_identity);
+                scene.setLinearVelocity(mesh,{0,0,60});
+                scene.setAngularVelocity(mesh,{});
+                scene.setTransform(hit,{0,0,-.5f},b3Quat_identity);
+                scene.setLinearVelocity(hit,{0,0,15});
+                auto start=Clock::now();
+                scene.step();
+                double ms=std::chrono::duration<double,std::milli>(Clock::now()-start).count();
+                if(tick>=0)times.push_back(ms);
+                require(scene.meshImpacts().size()==1,"exhaustion every tick");
+                float z=scene.position(mesh).z;
+                require(std::abs(z-(policy==MeshImpactPolicy::Hold?.2f:-.28f))<.015f,"guard benchmark pose");
+            }
+            std::sort(times.begin(),times.end());
+            std::printf("guard bench %s 1000 spheres 2048 triangles 24 ticks median %.3f ms p95 %.3f ms\n",
+                        policy==MeshImpactPolicy::Hold?"hold":"continue",(times[11]+times[12])/2,times[22]);
+        }
+    });
     if (bench) {
         Scene s({.workers = 1, .maxBodies = 2048});
         ground(s, 400);
