@@ -151,6 +151,7 @@ void PlaceLink::poll(uint64_t now) {
 void PlaceLink::update(uint64_t now, const Input& input) {
     pump(now);
     if (client_ && !suspendedAt_) client_->update(now, input);
+    if (config_.afterUpdate) config_.afterUpdate(*this,now);
 }
 
 void PlaceLink::suspend(uint64_t now) {

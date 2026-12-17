@@ -1,0 +1,270 @@
+// GPU-TWIN: exempt — local process supervision and transport I/O.
+#include "apps/place/PlaceLink.h"
+#include "apps/place/PlaceServer.h"
+#include "engine/net/SecureUdp.h"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+#include <stdexcept>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <tlhelp32.h>
+#else
+#include <spawn.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <signal.h>
+#include <cerrno>
+#ifdef __APPLE__
+#include <crt_externs.h>
+#else
+extern char** environ;
+#endif
+#endif
+
+#ifdef AIVERSE_PLACE_CLIENT
+int runPlaceClient(aiverse::place::LinkConfig, const std::string&, bool, const char*);
+#endif
+
+namespace aiverse::place {
+namespace fs = std::filesystem;
+namespace {
+using namespace std::chrono_literals;
+
+void publish(const fs::path& name, const std::string& value) {
+    auto tmp = name;
+    tmp += ".tmp";
+    std::ofstream out(tmp, std::ios::binary);
+    out << value << '\n';
+    out.close();
+    if (!out) throw std::runtime_error("session status write failed");
+    fs::rename(tmp, name);
+}
+
+struct Parent {
+#ifdef _WIN32
+    HANDLE handle = nullptr;
+    Parent() {
+        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if (snapshot == INVALID_HANDLE_VALUE) return;
+        PROCESSENTRY32W e{};
+        e.dwSize = sizeof(e);
+        if (Process32FirstW(snapshot,&e)) do {
+            if (e.th32ProcessID == GetCurrentProcessId()) {
+                handle = OpenProcess(SYNCHRONIZE,FALSE,e.th32ParentProcessID);
+                break;
+            }
+        } while (Process32NextW(snapshot,&e));
+        CloseHandle(snapshot);
+    }
+    bool alive() const { return handle && WaitForSingleObject(handle,0)==WAIT_TIMEOUT; }
+    ~Parent() { if (handle) CloseHandle(handle); }
+#else
+    pid_t pid = getppid();
+    bool alive() const { return pid > 1 && getppid() == pid; }
+#endif
+};
+
+// A process handle belongs to exactly one session. Never signal a process by name.
+class Peer {
+#ifdef _WIN32
+    HANDLE child = nullptr;
+#else
+    pid_t child = -1;
+#endif
+public:
+    Peer() = default;
+    Peer(const Peer&) = delete;
+    void start(const fs::path& exe,const fs::path& control,int seat,bool headless) {
+#ifdef _WIN32
+        auto cmd = L"\"" + exe.wstring() + L"\" studio-peer --control \"" + control.wstring() +
+                   L"\" --seat " + std::to_wstring(seat) + (headless ? L" --headless" : L"");
+        STARTUPINFOW info{};
+        info.cb = sizeof(info);
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(exe.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&info,&pi))
+            throw std::runtime_error("client launch failed");
+        CloseHandle(pi.hThread);
+        child = pi.hProcess;
+#else
+        std::string binary=exe.string(), dir=control.string(), number=std::to_string(seat);
+        char mode[]="studio-peer", option[]="--control", index[]="--seat", bots[]="--headless";
+        char* args[]={binary.data(),mode,option,dir.data(),index,number.data(),headless?bots:nullptr,nullptr};
+#ifdef __APPLE__
+        auto env = *_NSGetEnviron();
+#else
+        auto env = environ;
+#endif
+        pid_t pid;
+        if (posix_spawn(&pid,exe.c_str(),nullptr,nullptr,args,env)!=0)
+            throw std::runtime_error("client launch failed");
+        child=pid;
+#endif
+    }
+    bool alive() {
+#ifdef _WIN32
+        return child && WaitForSingleObject(child,0)==WAIT_TIMEOUT;
+#else
+        if (child<=0) return false;
+        int status=0;
+        auto r=waitpid(child,&status,WNOHANG);
+        if (r==0 || (r<0 && errno==EINTR)) return true;
+        child=-1;
+        return false;
+#endif
+    }
+    ~Peer() {
+#ifdef _WIN32
+        if (alive()) { TerminateProcess(child,0); WaitForSingleObject(child,2000); }
+        if (child) CloseHandle(child);
+#else
+        if (!alive()) return;
+        kill(child,SIGTERM);
+        for (int i=0;i<50 && alive();++i) std::this_thread::sleep_for(10ms);
+        if (alive()) {
+            kill(child,SIGKILL);
+            while (waitpid(child,nullptr,0)<0 && errno==EINTR) {}
+        }
+#endif
+    }
+};
+
+int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,bool headless,const Parent& parent) {
+    net::SecureServerConfig sc;
+    sc.serverKey=net::randomKey();
+    sc.admit=[](const net::TicketClaims& c) {
+        return c.matchId==kPlaceMatch && (c.playerId=="studio-1" || c.playerId=="studio-2");
+    };
+    net::SecureListener listener(sc);
+    if (!listener.open(0,true)) throw std::runtime_error("no loopback port");
+    PlaceServer server(scene);
+    server.setReconnectSeconds(30);
+    auto port=std::to_string(listener.port());
+    Peer peers[2];
+    for (int i=1;i<=2;++i) {
+        auto n=std::to_string(i);
+        auto ticket=placeTicket(sc.serverKey,"studio-"+n,86400,"127.0.0.1:"+port);
+        publish(dir/("ticket"+n),ticket.encode());
+        peers[i-1].start(exe,dir,i,headless);
+    }
+
+    auto deadline=net::nowMs()+55000;
+    bool ready=false;
+    replica::ObjectId first=0,second=0;
+    const double interval=1000.0/server.scene().tickRate();
+    double next=double(net::nowMs());
+    while (parent.alive() && !fs::exists(dir/"stop")) {
+        auto now=net::nowMs();
+        for (auto& connection:listener.poll(now))
+            server.attach(std::move(connection.conn),connection.claims.playerId);
+        if (double(now)>=next) {
+            server.update(now);
+            next+=interval;
+            if (double(now)-next>250) next=double(now);
+        }
+        if (!peers[0].alive() || !peers[1].alive()) throw std::runtime_error("client stopped");
+        if (ready && fs::exists(dir/"reconnect")) {
+            fs::remove(dir/"ready");
+            fs::remove(dir/"joined2");
+            publish(dir/"drop2","1");
+            fs::remove(dir/"reconnect");
+            deadline=now+55000;
+            ready=false;
+        }
+        if (!ready && now>deadline) throw std::runtime_error("join timeout");
+        if (!ready && server.players()==2 && fs::exists(dir/"joined1") && fs::exists(dir/"joined2")) {
+            auto a=server.characterOfPlayer("studio-1"), b=server.characterOfPlayer("studio-2");
+            if (!a || !b || a==b || (first && (first!=a || second!=b)))
+                throw std::runtime_error("character identity changed");
+            first=a;
+            second=b;
+            publish(dir/"ready",port);
+            ready=true;
+        }
+        std::this_thread::sleep_for(2ms);
+    }
+    return 0;
+}
+} // namespace
+
+int runStudioGroup(const std::string& binary,const std::string& control,const Json& scene,bool headless) {
+    Parent parent;
+    fs::path dir=fs::u8path(control);
+    if (!dir.is_absolute() || fs::is_symlink(dir) || !fs::is_directory(dir)) return 2;
+    if (fs::exists(dir/"stop")) return 0;
+    if (!fs::is_empty(dir)) return 2;
+    int result=0;
+    try {
+        fs::permissions(dir,fs::perms::owner_all,fs::perm_options::replace);
+        result=supervise(fs::absolute(fs::u8path(binary)),dir,scene,headless,parent);
+    } catch (...) {
+        result=2;
+        publish(dir/"error","Local multiplayer session failed");
+    }
+    std::error_code ec;
+    for (auto file:{"ticket1","ticket2","joined1","joined2","drop2","ready"}) {
+        fs::remove(dir/file,ec);
+        fs::remove(dir/(std::string(file)+".tmp"),ec);
+    }
+    if (!parent.alive()) {
+        for (auto file:{"stop","error","reconnect"}) fs::remove(dir/file,ec);
+        fs::remove(dir,ec);
+    }
+    return result;
+}
+
+int runStudioPeer(const char* binary,const std::string& control,const std::string& seat,bool headless) {
+    if (seat!="1" && seat!="2") return 2;
+    fs::path dir=fs::u8path(control);
+    if (!dir.is_absolute()) return 2;
+    Parent parent;
+    std::string encoded;
+    auto file=dir/("ticket"+seat);
+    if (!std::getline(std::ifstream(file),encoded)) return 2;
+    auto ticket=net::ClientTicket::decode(encoded);
+    if (!ticket || !ticket->server.starts_with("127.0.0.1:")) return 2;
+    fs::remove(file);
+    auto config=linkConfig("",ticket,"",false);
+    config.studioSeat=seat=="1"?1:2;
+    config.afterUpdate=[dir,seat,joined=false,previous=replica::ObjectId{}](PlaceLink& link,uint64_t now) mutable {
+        try {
+            if (joined && seat=="2" && fs::remove(dir/"drop2")) {
+                joined=false;
+                link.drop(now);
+                return;
+            }
+            auto* client=link.client();
+            if (!joined && client && client->spawnCredits(client->own())) {
+                if (previous && (!link.resumedCharacter() || previous!=client->own())) return;
+                previous=client->own();
+                publish(dir/("joined"+seat),std::to_string(previous));
+                joined=true;
+            }
+        } catch (...) { std::_Exit(2); }
+    };
+    if (headless) {
+        PlaceLink link(std::move(config));
+        while (parent.alive()) {
+            link.update(net::nowMs(),{});
+            std::this_thread::sleep_for(16ms);
+        }
+        return 0;
+    }
+#ifdef AIVERSE_PLACE_CLIENT
+    std::jthread watch([&](std::stop_token stop) {
+        while (!stop.stop_requested()) {
+            if (!parent.alive()) std::_Exit(0);
+            std::this_thread::sleep_for(100ms);
+        }
+    });
+    return runPlaceClient(std::move(config),"",false,binary);
+#else
+    (void)binary;
+    return 2;
+#endif
+}
+} // namespace aiverse::place

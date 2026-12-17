@@ -20,6 +20,10 @@
 #include "engine/net/Udp.h"
 #include "engine/net/WebSocket.h"
 
+namespace aiverse::place {
+int runStudioGroup(const std::string&,const std::string&,const Json&,bool);
+int runStudioPeer(const char*,const std::string&,const std::string&,bool);
+}
 using namespace aiverse;
 using namespace aiverse::place;
 
@@ -311,6 +315,8 @@ int command(int argc, char** argv) {
     Args a;
     for (int i = 1; i < argc; ++i) a.v.push_back(argv[i]);
     std::string cmd = a.v.empty() ? "" : a.v[0];
+    if (cmd == "studio") return runStudioGroup(argv[0],a.get("--control",""),readScene(a.get("--scene","")),flag(a,"--headless"));
+    if (cmd == "studio-peer") return runStudioPeer(argv[0],a.get("--control",""),a.get("--seat",""),flag(a,"--headless"));
     if (cmd == "serve") return serve(a);
     if (cmd == "bots") return bots(a);
     if (cmd == "load") return load(a);
