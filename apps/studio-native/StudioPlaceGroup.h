@@ -109,13 +109,15 @@ public:
         deadline_=now+60;
     }
 
-    void simulate(const std::string& id,const std::string& profile) {
+    void simulate(const std::string& id,const std::string& profile,int64_t client=0) {
         if(id!=generation() || state_!="ready" || !exit_)
             throw std::runtime_error("Wait for the current Place group to be ready.");
         if(std::find(place::studioProfiles.begin(),place::studioProfiles.end(),profile)==place::studioProfiles.end())
             throw std::runtime_error("Unknown network simulation profile.");
-        const auto tmp=control_/"profile.tmp";
-        const auto path=control_/"profile";
+        if(client<0 || client>2)throw std::runtime_error("Invalid Place client.");
+        const auto name=client?"profile"+std::to_string(client):std::string("profile");
+        const auto tmp=control_/(name+".tmp");
+        const auto path=control_/name;
         const auto command=profile+"\n";
         // Exclusive creation avoids following stale links or truncating an existing file.
 #ifdef _WIN32
@@ -175,16 +177,19 @@ public:
     // Optional numeric-only sample. Never forward raw control-file contents.
     std::optional<Json> network() const {
         if(state_!="ready" || !exit_)return {};
-        const auto path=control_/"network";
-        std::error_code ec;
-        if(!std::filesystem::is_regular_file(std::filesystem::symlink_status(path,ec)))return {};
-        std::ifstream input(path,std::ios::binary);
-        char buffer[513];
-        input.read(buffer,sizeof buffer);
-        if(!input.eof() || input.bad() || !input.gcount())return {};
-        std::string text(buffer,size_t(input.gcount()));
-        if(text.back()!='\n' || text.find_first_not_of("0123456789 \n")!=std::string::npos)return {};
-        std::istringstream in(text);
+        auto readSample=[&](const std::string& name)->std::string {
+            const auto path=control_/name;
+            std::error_code ec;
+            if(!std::filesystem::is_regular_file(std::filesystem::symlink_status(path,ec)))return {};
+            std::ifstream input(path,std::ios::binary);
+            char buffer[513];
+            input.read(buffer,sizeof buffer);
+            if(!input.eof() || input.bad() || !input.gcount())return {};
+            std::string text(buffer,size_t(input.gcount()));
+            if(text.back()!='\n' || text.find_first_not_of("0123456789 \n")!=std::string::npos)return {};
+            return text;
+        };
+        std::istringstream in(readSample("network"));
         // Keep counters exactly representable in the JavaScript status response.
         constexpr int64_t maxCounter=9007199254740991LL;
         in>>std::noskipws;
@@ -213,19 +218,39 @@ public:
             peers.push(std::move(peer));
         }
         auto status=Json::object();
-        if(version==2){
+        auto readTraffic=[&](Json& row,char end)->bool {
             int64_t profile,sent,dropped,delivered,duplicated;
             if(!number(profile) || profile>=int64_t(place::studioProfiles.size()) || !number(sent) ||
-               !number(dropped) || !number(delivered) || !number(duplicated,'\n'))return {};
+               !number(dropped) || !number(delivered) || !number(duplicated,end))return false;
             auto simulation=Json::object();
             simulation.set("profile",Json::string(std::string(place::studioProfiles[size_t(profile)])));
             simulation.set("sent",Json::number(sent));
             simulation.set("dropped",Json::number(dropped));
             simulation.set("delivered",Json::number(delivered));
             simulation.set("duplicated",Json::number(duplicated));
-            status.set("simulation",std::move(simulation));
-        }
+            row.set("simulation",std::move(simulation));
+            return true;
+        };
+        if(version==2 && !readTraffic(status,'\n'))return {};
         if(in.peek()!=std::char_traits<char>::eof())return {};
+        if(version==2){
+            auto clients=Json::array();
+            for(int i=1;i<=2;++i){
+                auto text=readSample("client"+std::to_string(i));
+                in.clear();
+                in.str(text);
+                auto row=Json::object();
+                row.set("client",Json::number(i));
+                int64_t pending,corrections,replays;
+                if(!readTraffic(row,' ') || !number(pending) || !number(corrections) || !number(replays,'\n') ||
+                   in.peek()!=std::char_traits<char>::eof())break;
+                row.set("pending",Json::number(pending));
+                row.set("corrections",Json::number(corrections));
+                row.set("replays",Json::number(replays));
+                clients.push(std::move(row));
+            }
+            if(clients.size()==2)status.set("clients",std::move(clients));
+        }
         status.set("tick",Json::number(tick));
         status.set("tickMs",Json::number(double(micros)/1000));
         status.set("rpcRateLimited",Json::number(limited));
@@ -269,7 +294,8 @@ private:
     }
     void cleanup() {
         std::error_code ec;
-        for(auto name:{"ready","error","stop","reconnect","network","network.tmp","profile","profile.tmp"})std::filesystem::remove(control_/name,ec);
+        for(auto name:{"ready","error","stop","reconnect","network","network.tmp","profile","profile.tmp","profile1","profile1.tmp","profile2","profile2.tmp",
+                       "client1","client1.tmp","client2","client2.tmp"})std::filesystem::remove(control_/name,ec);
         std::filesystem::remove(control_,ec);
         control_.clear();
     }

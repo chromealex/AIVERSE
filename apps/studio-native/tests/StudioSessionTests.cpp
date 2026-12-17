@@ -3502,6 +3502,22 @@ static void testPlaceGroup() {
                            simulation.getInt("dropped")==3&&simulation.getInt("delivered")==10&&
                            simulation.getInt("duplicated")==1);
     }
+    group.simulate(first,"wifi",1);
+    group.simulate(first,"bad",2);
+    AIVERSE_TEST_CHECK(fs::file_size(control/"profile1")==5&&fs::file_size(control/"profile2")==4);
+    bool invalidSeat=false;
+    try{group.simulate(first,"bad",3);}catch(const std::runtime_error&){invalidSeat=true;}
+    AIVERSE_TEST_CHECK(invalidSeat&&!fs::exists(control/"profile3"));
+    fixtureFile(control/"client1")<<"2 30 1 27 0 3 4 5\n";
+    fixtureFile(control/"client2")<<"5 20 2 15 1 6 7 8\n";
+    const auto combined=group.network();
+    AIVERSE_TEST_CHECK(combined&&(*combined)["clients"].size()==2);
+    const auto& seat=(*combined)["clients"][1];
+    AIVERSE_TEST_CHECK(seat.getInt("client")==2&&seat["simulation"].getStr("profile")=="bad"&&
+                       seat.getInt("pending")==6&&seat.getInt("corrections")==7&&seat.getInt("replays")==8);
+    fixtureFile(control/"client2")<<"5 20 2 15 1 6 7 9007199254740992\n";
+    const auto partial=group.network();
+    AIVERSE_TEST_CHECK(partial&&!partial->has("clients")&&partial->has("simulation"));
     fixtureFile(control/"profile.tmp")<<"occupied";
     AIVERSE_TEST_CHECK(rejectsProfile(first,"off")&&fs::file_size(control/"profile.tmp")==8);
     fs::remove(control/"profile.tmp");
