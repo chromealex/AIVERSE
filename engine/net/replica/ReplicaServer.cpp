@@ -675,8 +675,22 @@ struct Server::Impl {
         // pops, stopping when even the smallest entry seen cannot fit or after kMaxMisses misses in a row.
         const uint64_t hardBits = uint64_t(opt.maxSnapshotBytes) * 8;
         const uint64_t budgetBits = std::min<uint64_t>(uint64_t(std::max(0.0, p.tokens) * 8), hardBits);
-        uint64_t used = 8 + 96 + 12;
-        { uint32_t prev = 0; for (ObjectId id : removals) { used += uint64_t(BitWriter::varBits(prev ? id - prev - 1 : id)); prev = id; } }
+        // Reserve both variable-width counts before selecting payloads. Removed
+        // IDs are delta-coded in sorted order. Keep the overflow pending until
+        // another snapshot instead of marking unsent removals as in flight.
+        std::sort(removals.begin(), removals.end());
+        uint64_t used = 8 + 96 + BitWriter::varBits(uint32_t(cands.size()))
+                               + BitWriter::varBits(uint32_t(removals.size()));
+        ObjectId previous = 0;
+        size_t included = 0;
+        for (ObjectId id : removals) {
+            const uint64_t bits = BitWriter::varBits(previous ? id - previous - 1 : id);
+            if (used + bits > hardBits) break;
+            used += bits;
+            previous = id;
+            ++included;
+        }
+        removals.resize(included);
         taken.clear();
         auto worse = [](const Cand& a, const Cand& b) { return a.key != b.key ? a.key < b.key : a.id > b.id; };
         const auto fits = [&](const Cand& c, uint32_t bits) { return used + bits <= (c.key >= 1e29f ? hardBits : budgetBits); };
@@ -720,7 +734,6 @@ struct Server::Impl {
         }
         p.lastTaken = taken.size();
         std::sort(taken.begin(), taken.end(), [](const Pick& a, const Pick& b) { return a.id < b.id; });
-        std::sort(removals.begin(), removals.end());
 
         // write
         const uint32_t seq = ++p.seq;

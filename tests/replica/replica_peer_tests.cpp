@@ -2,6 +2,34 @@
 
 namespace rt {
 
+TEST(peer_snapshot_cap_splits_large_removal_batches) {
+    ServerOptions opt;
+    opt.maxSnapshotBytes = 512;
+    opt.bytesPerSecond = 256000;
+    LoopWorld w(opt);
+    auto& client = w.add();
+    w.server.setViewer(1, {0,0,0});
+    std::vector<ObjectId> objects;
+    for (int i=0; i<900; ++i) objects.push_back(w.server.create(w.game.prop));
+    auto runBounded = [&](int frames) {
+        uint64_t peak = 0;
+        for (int i=0; i<frames; ++i) {
+            const auto prior = w.server.stats().snapshotBytes;
+            w.frame();
+            peak = std::max(peak, w.server.stats().snapshotBytes-prior);
+        }
+        CHECK(peak > 0 && peak <= uint64_t(opt.maxSnapshotBytes));
+    };
+    runBounded(180);
+    CHECK(client.objects().size()==objects.size());
+    for (auto id : objects) w.server.setVisibleTo(id,1,false);
+    runBounded(30);
+    CHECK(client.objects().empty());
+    for (auto id : objects) w.server.resetVisibility(id,1);
+    runBounded(180);
+    CHECK(client.objects().size()==objects.size());
+}
+
 TEST(peer_snapshot_budget_isolated_and_live_stats_match_server) {
     ServerOptions opt;
     opt.bytesPerSecond = 256000;
