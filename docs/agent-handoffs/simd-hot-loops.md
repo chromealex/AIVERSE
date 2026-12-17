@@ -99,3 +99,37 @@ Branch: claude/project-thread-wyewek restarted from main 67f600ec after the stag
   moving to native arm64.
 - Stage 2 evidence on Linux: docs/evidence/simd-hot-loops-stage2.json (parity, all backends) and
   docs/evidence/simd-hot-loops-stage2-ctest.json (80/80 SIMD|SPATIUM|NAV + 2/2 library). Stage 2 Mac/Android run pending.
+
+## Stage 3: sphere A* step masks (2026-12-16)
+
+- What: `engine/nav/GridStepMasks.h` gains `SphereStepPlanes`, `sphereStepRef`, `sphereStepMaskRef` (exactly
+  `MapGrid::canMoveDir`) and `sphereStepMasks` (gather neighbour pass/level/ramp per direction into 64-cell blocks,
+  then the same byte-lane step test on SSE2 / NEON / WASM SIMD128; AVX2 machines use the SSE2 blocks; tail and Scalar
+  run the reference). `MapGrid::stepMasksFor` now serves sphere grids through `sphereStepMasksFor`: key adds the
+  neighbour table pointer; `stepMasksDirty` on sphere grids records the reported cells (full rebuild past w*h/8);
+  a rebuild refreshes their planes and recomputes masks within two neighbour rings. `astarSphere` reads the masks.
+- Tests: `tests/simd/nav_step_mask_tests.cpp` adds random neighbour tables (missing neighbours, ranges off the block
+  size) and the flat grid's own table (sphere masks must equal flat masks). x86 gcc/clang 2400 runs, NEON gcc (qemu)
+  1800, wasm (node) 1800: 0 failures.
+- Matches: 18 headless runs (skirmish, wildfire, fourages, planets, borderrush, laneclash, metaltide, ironfront,
+  clanlands x seeds 7/11) checksums equal to main d43151bd; planets equal with AIVERSE_SIMD=scalar. Planets timings
+  in docs/simd.md (seed 7 1.41x, seed 11 1.06x).
+- Next: sphere vision (`visionSphereFast`, `CubeSphere::offset`, fixed-point atan2) dominates planets now; flat A*
+  is bound by `SearchFrontier::pop` (sequential). Remaining SIMD candidates: visionFlatFast unit loop, game
+  GridFields diffusion, NoiseSimd onto the shared layer + wasm path, web size SIMD on vs off.
+- Guards: check_layers OK, check_ecs PASS (none new). check_numeric_mode FAILS on main d43151bd already
+  (engine/markup/MarkupCauses.h, engine/sim/ExecutionTrace.h from the 5.0 integration), not touched by this stage.
+
+## Fix: arm64 FMA contraction in the spatium_migration reference (2026-12-16)
+
+- Found by the first native arm64 Mac gate (r462): `spatium_migration` failed ("SPATIUM migration parity failure").
+  Clang contracts `a*b+c` into FMA by default on arm64; since stage 1 `planeRejectsAabb` never contracts
+  (AIVERSE_SIMD_NO_CONTRACT + AIVERSE_SIMD_STRICT_FP), while the test's reference formula did.
+- Fix: the test's exact / conservative / sphere references moved into helpers marked like the predicates;
+  `planeRejectsSphere` (engine/spatial/SpatialPredicates.h) is now strict too, so arm64 and x86 agree on it as well.
+- Evidence (Linux): clang++ --target=aarch64-linux-gnu -O2 under qemu: old FAIL, new PASS; aarch64 g++ PASS;
+  x86 g++ and clang++ PASS (planeQueries=51005).
+- Scan: other users of the strict predicates compare against the predicates themselves (spatial_query_simd_tests,
+  gpuQueryVisible) or are double-precision legacy formulas (spatium_migrations_render_legacy.h): not affected.
+  Any other float-equality test written as an inline formula can still differ on arm64 clang; a project-wide
+  `-ffp-contract=off` would close the class (not done: it changes float results on arm64 builds; owner decision).
