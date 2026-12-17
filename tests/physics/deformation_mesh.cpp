@@ -1,5 +1,7 @@
 #include "engine/view/game/DeformationMesh.h"
 #include "engine/game/GameCore.h"
+#include "engine/game/DeformationMotion.h"
+#include "engine/view/game/GameView.h"
 #include "engine/game/ObjectDeformation.h"
 #include "engine/game/Components.h"
 #include "engine/sim/CommonComponents.h"
@@ -10,11 +12,17 @@ using namespace aiverse::game;
 
 namespace {
 void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
-void exercise(bool sprite){
+void exercise(bool sprite,bool dynamic){
     auto rules=Json::parse(R"({"types":{"plate":{"health":{"max":10}}}})");
     auto& t=rules.member("types").member("plate");
     if(sprite)t.set("sprite",Json::parse(R"({"sheet":"plate.png","size":[2,2],"anchor":[0.5,0.5],"deformation":{"box3dMesh":true,"strength":0}})"));
     else t.set("view",Json::parse(R"({"model":"plate.obj","forward":"+x","center":false,"deformation":{"box3dMesh":true,"points":[]}})"));
+    if(dynamic){
+        auto& recipe=t.member(sprite?"sprite":"view").member("deformation");
+        recipe.set("box3dDynamic",Json::fromBool(true));
+        recipe.set("box3dMass",Json::number(int64_t(2)));
+        recipe.set("box3dInertia",Json::number(int64_t(3)));
+    }
     const auto map=Json::parse(R"({"size":[8,8],"players":[{"name":"A","team":1}],
         "terrain":{"rows":["........","........","........","........","........","........","........","........"]},
         "entities":[{"type":"plate","owner":1,"pos":[3,3]},{"type":"plate","owner":1,"pos":[6,3]}]})");
@@ -39,6 +47,7 @@ void exercise(bool sprite){
     if(existing)require(existing==scene,"existing scene retained");
     auto h=host().body(e);
     require(scene->valid(h)&&scene->bodyCount()==2,"created two separate bodies");
+    require(scene->motion(h)==(dynamic?physics::Motion::Dynamic:physics::Motion::Static),"body motion");
     auto cast=[&](float x,float y){return scene->raycast({x,y,5},{0,0,-4});};
     float y=sprite?.90f:.04f;
     require(cast(3,y).body==h,"original ray");
@@ -67,7 +76,7 @@ void exercise(bool sprite){
         auto probe=scene->create(sphere);
         require(scene->valid(probe),"dynamic sphere");
         sim.step();
-        if(existing)existing->step();
+        if(existing){existing->step();publishDeformationMotion(sim);}
         bool touched=false;
         for(const auto& event:scene->contactBegins())
             touched|=(event.a==probe&&event.b==h)||(event.b==probe&&event.a==h);
@@ -93,13 +102,36 @@ void exercise(bool sprite){
     sim.world().get<Unit>(e).hp=Real::fromInt(5);
     sim.step();
     require(sprite?cast(3,y).body==physics::kNoBody:std::abs(cast(3,y).point.z-2.76f)<.001f,"half HP");
+    if(dynamic){
+        h=host().body(e);
+        require(scene->setLinearVelocity(h,{1,0,0})&&scene->setAngularVelocity(h,{0,0,2}),"set motion");
+        clearObjectDeformation(sim.world(),e);
+        sim.step();
+        if(existing){existing->step();publishDeformationMotion(sim);}
+        require(host().body(e)==h&&scene->position(h).x>3&&scene->rotation(h).v.z>0,"moving recook");
+        const auto* motion=sim.world().tryGetConst<DeformationMotion>(e);
+        require(motion&&motion->linear.x>Real{}&&motion->angular.z>Real{},"publish motion");
+        const auto pos=scene->position(h);
+        const auto rot=scene->rotation(h);
+        require(std::abs(float(sim.world().get<Transform>(e).pos.x.toDouble())-pos.x)<.0001f,"ECS position");
+        GameScene frame;
+        sceneFromSim(sim,frame,1,0);
+        require(frame.entityFrames.count(e.packed())==1,"view inherits physical frame");
+        auto movingSave=sim.serialize();
+        scene->setLinearVelocity(h,{0,0,0});
+        if(!sim.deserialize(movingSave,&error))throw std::runtime_error(error);
+        h=host().body(e);
+        require(std::abs(scene->position(h).x-pos.x)<.0001f&&std::abs(scene->rotation(h).v.z-rot.v.z)<.0001f&&
+            scene->linearVelocity(h).x>.9f&&scene->angularVelocity(h).z>1.8f,"restore motion");
+        require(b3Body_GetMass(scene->native(h))==2&&b3Body_GetLocalRotationalInertia(scene->native(h)).cz.z==3,"mass and inertia");
+    }
     sim.world().get<Unit>(e).flags|=kUnitInHand;
     sim.step();
     require(scene->bodyCount()==1,"remove inactive collider");
-    std::printf("PASS Box3D %s triangle count, dynamic contact, HP, query, reset, restore and removal\n",sprite?"sprite":"model");
+    std::printf("PASS Box3D %s %s triangle count, dynamic contact, HP, query, reset, restore and removal\n",dynamic?"dynamic":"static",sprite?"sprite":"model");
 }
 }
 int aiverseMain(int,char**){
-    try{exercise(false);exercise(true);return 0;}
+    try{for(bool dynamic:{false,true}){exercise(false,dynamic);exercise(true,dynamic);}return 0;}
     catch(const std::exception& e){std::fprintf(stderr,"FAIL %s\n",e.what());return 1;}
 }

@@ -14,6 +14,9 @@ struct DeformationMeshes {
     std::shared_ptr<State> state;
 };
 
+// External scene owners call once after Scene::step, before saves or presentation.
+void publishDeformationMotion(Simulation&);
+
 // Call after GameCore setup, before the first tick. Supply the existing scene
 // for hosts which already step physics. Only the default offline scene is stepped here.
 bool installDeformationMeshes(Simulation&,const render::FileReader&,

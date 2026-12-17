@@ -1,3 +1,4 @@
+import {DeformationBody,validBody,type MeshBody} from './DeformationBody';
 import {useEffect,useState} from 'react';
 import {invoke} from '../bridge';
 import {StudioButton,StudioInput,StudioSelect} from '../ui';
@@ -6,7 +7,7 @@ import './SpriteDeformation.css';
 type Position={x:number;y:number;z:number};
 type Push=Position & {dx:number;dy:number;dz:number;radius:number;strength:number};
 type Zone=Position & {node:string;threshold:number};
-type Shape={points:Push[];interiors:Zone[];byHealth:boolean;collision:boolean;box3dMesh:boolean};
+type Shape=MeshBody & {points:Push[];interiors:Zone[];byHealth:boolean;collision:boolean;box3dMesh:boolean};
 type Preview={activePoints:number;interiors:{node:string;visible:boolean}[]};
 const origin={x:0,y:0,z:0};
 const initial:Push={...origin,dx:0,dy:1,dz:0,radius:.45,strength:.1};
@@ -76,13 +77,14 @@ export default function ObjectDeformation({project,type,busy,save}:{
       <label><input type="checkbox" disabled={!recipe.collision} checked={recipe.box3dMesh}
         onChange={e=>setRecipe({...recipe,box3dMesh:e.target.checked})}/>Rebuild Box3D triangle mesh</label>
       {recipe.box3dMesh&&!view?.model&&<small role="alert">Assign a rigid model before applying mesh collision.</small>}
-      <small>Static bodies in physics-enabled offline Play. Uses the rigid model and visible interior triangles. GameCore uses its own contact radius.</small>
+      {recipe.box3dMesh&&<DeformationBody body={recipe} change={patch=>setRecipe({...recipe,...patch})}/>}
+      <small>Requires physics-enabled offline Play. Uses the rigid model and visible interior triangles. GameCore uses its own contact radius.</small>
       <label><input type="checkbox" checked={recipe.byHealth} onChange={e=>setRecipe({...recipe,byHealth:e.target.checked})}/>Scale with lost health</label>
       {recipe.byHealth&&<label>Preview HP<input type="range" min="0" max="1" step=".01" value={hp} onChange={e=>setHp(Number(e.target.value))}/><output>{Math.round(hp*100)}%</output></label>}
       {result&&<small>Active points {result.activePoints} · Visible parts {result.interiors.filter(z=>z.visible).map(z=>z.node).join(', ')||'none'}</small>}
       {error&&<div role="alert">{error}</div>}
       <div className="sprite-dent__actions">
-        <StudioButton disabled={!result||!!error||(recipe.box3dMesh&&!view?.model)} onClick={()=>void save(recipe)}>Apply to model</StudioButton>
+        <StudioButton disabled={(recipe.box3dMesh&&!validBody(recipe))||!result||!!error||(recipe.box3dMesh&&!view?.model)} onClick={()=>void save(recipe)}>Apply to model</StudioButton>
         {source&&<StudioButton onClick={()=>void save(null)}>Remove deformation</StudioButton>}
       </div>
     </fieldset>}

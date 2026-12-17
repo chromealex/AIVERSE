@@ -41,5 +41,10 @@ native writes and reset. Physics and MORPH spring constraints remain independent
 Use **Deform collision body** in Studio Rules → Types for sprite or 3D deformation.
 Set `collision: false` in the type recipe for visual-only damage. Check separation and
 projectile hits on both sides before and after clearing ObjectDeformation. The ECS
-contact radius follows local displacement up to twice its base size. For static Box3D surfaces enable Rebuild Box3D triangle mesh in offline Play.
+contact radius follows local displacement up to twice its base size. For Box3D surfaces enable Rebuild Box3D triangle mesh in offline Play.
 Navigation remains unchanged. See `docs/object-deformation.md` for coordinate conventions.
+
+For moving meshes enable Dynamic Box3D body and set mass, isotropic inertia and
+gravity scale. Use convex counterparts. Two triangle meshes cannot contact each
+other. Existing scene owners call publishDeformationMotion after their own step.
+See docs/object-deformation.md and CTest physics_scene and deformation_mesh.

@@ -40,7 +40,7 @@ struct BodyDesc {
     b3Vec3 size{1, 1, 1};              // box: full extents
     float radius = 0.5f;               // sphere / capsule
     float halfHeight = 0.5f;           // capsule: half distance between the cap centres (along local Y)
-    std::vector<b3Vec3> vertices;      // mesh (static only), local space
+    std::vector<b3Vec3> vertices;      // mesh (dynamic requires explicit mass and inertia), local space
     std::vector<int32_t> indices;      // mesh: 3 per triangle, counter-clockwise seen from outside
     b3Vec3 position{0, 0, 0};
     b3Quat rotation = b3Quat_identity;
@@ -51,6 +51,7 @@ struct BodyDesc {
     uint64_t category = 0;             // 0: by motion (kCategoryStatic/Dynamic/Kinematic, kCategorySensor)
     uint64_t mask = ~0ull;
     uint32_t userData = 0;
+    float meshMass=0, meshInertia=0; // kg, isotropic kg m² about the local origin
     bool exactMesh = false; // reject degenerates and keep distinct vertices, including close seams
 };
 
@@ -80,7 +81,7 @@ public:
     Scene(const Scene&) = delete;
     Scene& operator=(const Scene&) = delete;
 
-    // JSON scenes in the docs/physics.md format (+ "mesh" shape for static bodies). Throws JsonError
+    // JSON scenes in the docs/physics.md format (dynamic meshes require mass and inertia). Throws JsonError
     // with a readable message. StaticOnly keeps static bodies (and skips joints): the client copy
     // for prediction collisions.
     static SceneConfig config(const Json& scene, int workers = 1);
@@ -89,7 +90,7 @@ public:
     void load(const Json& scene, Load load = Load::All); // adds bodies; JSON ids resolve with find()
     BodyHandle find(const std::string& id) const;
 
-    // Returns kNoBody for an invalid description (non-finite, out of range, mesh not static) or when
+    // Returns kNoBody for an invalid description (non-finite, out of range, invalid mesh motion) or when
     // maxBodies are alive. Never throws.
     BodyHandle create(const BodyDesc& desc);
     // Scene owner only, between steps. Preserves handle, filters, pose and material.

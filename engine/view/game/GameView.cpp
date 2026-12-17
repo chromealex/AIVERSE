@@ -1,4 +1,5 @@
 #include "engine/game/ObjectDeformation.h"
+#include "engine/game/DeformationMotion.h"
 #include "ModelLodOverride.h"
 #include "engine/physis/Physis.h"
 #include "engine/world/nereid/NereidMapWaterLevel.h"
@@ -2601,6 +2602,14 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
             }
         float3 a = toF(t.prevPos), b = toF(t.pos);
         so.pos = lerp(a, b, alpha);
+        if(const auto* motion=w.tryGetConst<DeformationMotion>(e)){
+            const auto r=toF(motion->rotation);
+            const auto q=qnormalize(quat{r.x,r.y,r.z,float(motion->scalar.toDouble())});
+            // Reuse the resolved world frame path to bypass terrain alignment.
+            so.parented=true;
+            so.parentFrame=mat4::translate(so.pos)*mat4::rotate(q);
+            out.entityFrames[e.packed()]=so.parentFrame;
+        }
         so.facing = toF(u.facing);
         {   // interpolate the facing between the last two ticks (t.prevPos -> t.pos has the same alpha)
             auto [it, fresh] = out.facingTracks.try_emplace(e.packed());

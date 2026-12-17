@@ -160,8 +160,13 @@ The planar native SnowTerrainBinding now enables snow optics and grass burial us
 Exact standalone C++20 policies compiled and run on Linux Clang and GCC (portable Fixed on GCC), warnings-as-errors and UBSan: both PASS, identical 100000 area allocations, 1649666 bins, 91785 clipped requests, 2848500 triangle buckets per variant; load unit and burial checks. 20 source/identity checks PASS. Authored optional real `physis_snow_box3d` fixture and extended `terraweave_review_fixes` material/burial regressions; native CTest, full build, actual renderer/Box3D, Metal/Vulkan, Studio, catalog, visual/performance NOT RUN. Fine planar tessellation, planet fine seam tracks/material rendering, sleeping/load policy and automatic native app wiring remain. See `docs/agent-handoffs/physis-snowpack-stage20i5a-2026-12-02.md` / `docs/handoffs/macro-stage20i5a-snow-native-2026-12-02.md`.
 
 ## GameCore deformable surfaces
-For static triangle colliders use the existing Scene::replaceMesh between steps.
+For static or dynamic triangle colliders use the existing Scene::replaceMesh between steps.
 See docs/object-deformation.md for the single-authority ECS adapter, exact sprite
 grid and rigid model requirements. Use the existing host scene when supplied.
 Check a dynamic probe, a ray at the dent, stable handle, restore and invalid triangles.
 Keep mesh data and handles out of lockstep state. Test with CTest deformation_mesh.
+
+For moving meshes enable Dynamic Box3D body and set mass, isotropic inertia and
+gravity scale. Use convex counterparts. Two triangle meshes cannot contact each
+other. Existing scene owners call publishDeformationMotion after their own step.
+See docs/object-deformation.md and CTest physics_scene and deformation_mesh.

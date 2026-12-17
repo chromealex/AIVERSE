@@ -110,8 +110,12 @@ scene->destroy(crate);                       // старый handle больше
   снова используется только после 256 других освобождений и с новым поколением, поэтому
   «висящий» handle не указывает на чужое тело. `Scene::handleOf(b3BodyId)` читает handle из
   user data тела Box3D. Лимит `SceneConfig::maxBodies` (по умолчанию 16384, максимум 65535).
-- **Тела**: `box` / `sphere` / `capsule`, у static — ещё `mesh` (`vertices` + `indices`, CCW снаружи;
-  до 65536 вершин и 131072 треугольников). Движение `Static` / `Dynamic` / `Kinematic`
+- **Тела**: `box` / `sphere` / `capsule`, для static и dynamic доступен `mesh` (`vertices` + `indices`, CCW снаружи;
+  до 65536 вершин и 131072 треугольников). Для dynamic задайте `meshMass` и `meshInertia`
+  от 0.001 до 1000000. Центр масс совпадает с локальным началом координат, инерция одинакова
+  по трём осям. Сетка контактирует со сферой, капсулой и выпуклым телом. Пары mesh–mesh,
+  режим bullet и сенсоры для динамической сетки не поддерживаются.
+  См. [деформацию в ECS](object-deformation.md#dynamic-triangle-bodies). Движение `Static` / `Dynamic` / `Kinematic`
   (у kinematic затухание отключено, чтобы платформа держала заданную скорость).
   Позиция, поворот (кватернион), линейная / угловая скорость: get / set; `setTransform` — телепорт,
   `moveKinematic` — довести kinematic-тело до цели за следующий такт; импульс (в центр или в точку),

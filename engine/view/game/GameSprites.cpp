@@ -10,6 +10,7 @@
 #include "engine/render/SpriteDeformation.h"
 #include "GameView.h"
 #include "ObjectDeformationCache.h"
+#include "engine/game/DeformationMotion.h"
 #include "GameTerrainSurface.h"
 
 namespace aiverse::game {
@@ -58,6 +59,14 @@ int clipConvex(const float2* p, int n, const float2* c, int m, float2* out) {
 }
 
 void spriteCorners(const SpriteLook& L, const Basis& B, float3 ground, float3 (&c)[4], float& key) {
+    if(L.meshFrame){
+        for(int i=0;i<4;++i){
+            const float u=(i==1||i==2)?1.f:0.f,v=i>=2?1.f:0.f;
+            c[i]=L.meshFrame->transformPoint({(u-L.anchorX)*L.width,(L.anchorY-v)*L.height,0});
+        }
+        key=-dot(ground,B.up);
+        return;
+    }
     float3 R = B.right, U = B.up;
     if (L.mode == SpriteLook::Upright) U = {0, 1, 0};
     if (L.mode == SpriteLook::Ground) { R = B.gRight; U = -B.gFront; ground.y += 0.02f; }
@@ -450,12 +459,13 @@ void Rts2DView::decalShape(const TextureRef& tex, float4 uv, float3 o, float3 aU
 
 void Rts2DView::emit(const SpriteLook& L, float3 ground, float3 facing, int act, double t0, uint32_t team, uint32_t tint, bool corpse, float fade, const SpriteLook* sourceLook,float hp) {
     if (!replayingPrepared_)
-        preparedSprites_.push_back({sourceLook, L.width, L.height, ground, facing, act, t0, team, tint, corpse, fade, hp, L.deformation});
+        preparedSprites_.push_back({sourceLook, L.width, L.height, ground, facing, act, t0, team, tint, corpse, fade, hp, L.deformation,L.meshFrame});
     const SpriteLook::Anim& an = L.anims[act];
     int k = an.fps > 0 ? int(std::floor((time_ - t0) * an.fps)) : 0;
     k = an.loop ? ((k % an.count) + an.count) % an.count : std::clamp(k, 0, an.count - 1);
     bool flip;
     int row = facingIndex(L, facing, flip);
+    if(L.meshFrame)flip=false; // the physical frame already rotates the control points
     const float fw = float(L.frameW) / float(L.tex.width), fh = float(L.frameH) / float(L.tex.height);
     float u0 = float(an.start + k) * fw, v0 = float(row) * fh;
     float4 uv{u0, v0, u0 + fw, v0 + fh};
@@ -497,13 +507,13 @@ void Rts2DView::emit(const SpriteLook& L, float3 ground, float3 facing, int act,
         // the fade lies under the drawing and the shadow meets its foot
         const float lead = L.shadow.castDepth > 0 ? -0.25f : 0.0f;
         float3 cc[4];
-        casterAt(offF + lead, cc);
+        if(L.meshFrame)std::copy_n(c,4,cc);else casterAt(offF + lead, cc);
         // the drawn shape: the whole frame, or an atlased frame's trimmed content / mesh (spriteShape)
         SpriteShape sh;
         if (!spriteShape(L.tex, uv, sh)) sh.count = 0;
         const bool casts=sd.cast && fade>=1 && quality_!=ShadowQuality::Off;
         float3 back[4];
-        if(casts && L.shadow.castDepth>0)casterAt(offF+lead-L.shadow.castDepth,back);
+        if(casts && L.shadow.castDepth>0){if(L.meshFrame)std::copy_n(c,4,back);else casterAt(offF+lead-L.shadow.castDepth,back);}
         const auto submit=[&](const float2* src,const float2* dst,int count){
             if(count<3)return;
             SpriteVertex v[kMaxSpriteShape];
@@ -603,6 +613,14 @@ void Rts2DView::addObject(const SceneObject& o, float groundY, const EntityFxVal
     double t0 = act == kActBuild && L.anims[kActBuild].defined && !L.anims[kActBuild].loop
                     ? time_ - double(std::clamp(o.build, 0.0f, 1.0f)) * L.anims[kActBuild].count / std::max(0.01f, L.anims[kActBuild].fps)
                     : -double(o.entity.index % 97) * 0.37;   // desynchronise identical units
+    if(o.parented&&rules_&&dynamicDeformationMesh(rules_->types[o.modelType()].view["sprite"]["deformation"])){
+        SpriteLook custom=L;
+        custom.meshFrame=o.parentFrame;
+        if(overrideMesh)custom.deformation=*overrideMesh;
+        const float alpha=std::clamp(o.fade,0.f,1.f)*(fx?std::clamp(fx->opacity(),0.f,1.f):1.f);
+        if(alpha>0)emit(custom,o.pos,o.facing,act,t0,team,tint,false,alpha,&L,o.hp);
+        return;
+    }
     if(overrideMesh&&L.mode!=SpriteLook::Ground){
         SpriteLook custom=L;
         custom.deformation=*overrideMesh;
@@ -758,13 +776,14 @@ void Rts2DView::submitPrepared(Renderer3D& r) {
         emittingBatch_=&secondaryBatch_;
         for(const auto& packet:preparedSprites_) {
             if(!packet.look)continue;
-            if(packet.width==packet.look->width && packet.height==packet.look->height && packet.deformation==packet.look->deformation) {
+            if(!packet.meshFrame&&packet.width==packet.look->width && packet.height==packet.look->height && packet.deformation==packet.look->deformation) {
                 emit(*packet.look,packet.ground,packet.facing,packet.action,
                      packet.startTime,packet.team,packet.tint,packet.corpse,packet.fade,packet.look,packet.hp);
             } else {
                 // Keep the exact immutable override sampled for the primary camera.
                 // Construct this inexpensive temporary only when necessary.
                 SpriteLook scaled=*packet.look;
+                scaled.meshFrame=packet.meshFrame;
                 scaled.deformation=packet.deformation;
                 scaled.width=packet.width;
                 scaled.height=packet.height;
@@ -817,7 +836,11 @@ bool Rts2DView::hit(const Camera& cam, const SceneObject& o, float groundY, floa
     const SpriteLook& L = looks_[o.modelType()];
     float3 c[4];
     float key;
-    spriteCorners(L, basisOf(cam), {o.pos.x, groundY, o.pos.z}, c, key);
+    if(o.parented&&rules_&&dynamicDeformationMesh(rules_->types[o.modelType()].view["sprite"]["deformation"])){
+        SpriteLook custom=L;
+        custom.meshFrame=o.parentFrame;
+        spriteCorners(custom,basisOf(cam),o.pos,c,key);
+    }else spriteCorners(L, basisOf(cam), {o.pos.x, groundY, o.pos.z}, c, key);
     float2 s[4];
     for (int i = 0; i < 4; ++i) if (!cam.worldToScreen(c[i], w, h, s[i])) return false;
     // A non-folding grid is fully described by its perimeter for point picking.
@@ -826,7 +849,8 @@ bool Rts2DView::hit(const Camera& cam, const SceneObject& o, float groundY, floa
         const auto mesh=o.deformation?bakeSpriteOverride(*o.deformation):L.deformation;
         if(mesh){
             bool flip=false;
-            facingIndex(L,o.facing,flip);
+            if(!o.parented||!dynamicDeformationMesh(rules_->types[o.modelType()].view["sprite"]["deformation"]))
+                facingIndex(L,o.facing,flip);
             const float amount=mesh->amount(o.hp);
             auto project=[&](int i,int j,float2& out){
                 const auto& p=mesh->points[size_t(j*(mesh->columns+1)+i)];
