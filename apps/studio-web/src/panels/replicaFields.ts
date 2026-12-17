@@ -329,6 +329,30 @@ function patchMember(text:string,key:string,change:(old:string)=>string){
   return text.slice(0,brace)+JSON.stringify(key)+':'+change('{}')+(/^\s*}/.test(text.slice(brace))?'':',')+text.slice(brace);
 }
 
+export type WorldStream={
+  target:string;
+  fracture?:true;
+  deformation?:'sprite'|'mesh';
+  plant?:{speciesId:number;key:string};
+};
+
+function validateWorld(streams:WorldStream[],rows:ReplicaField[]){
+  if(!Array.isArray(streams)||streams.length>64)throw Error('Use up to 64 world state targets.');
+  const available=new Set(rows.map(r=>r.target).filter(Boolean));
+  for(const entry of streams){
+    if(!onlyKeys(entry,['target','fracture','deformation','plant'])||!entry.target||!available.delete(entry.target))
+      throw Error('World state requires a unique named replication target.');
+    const {target,fracture,deformation,plant}=entry;
+    if((fracture!==undefined&&fracture!==true)||
+       (deformation!==undefined&&deformation!=='sprite'&&deformation!=='mesh')||
+       (!fracture&&!deformation&&!plant))throw Error('Invalid world state channels on '+target);
+    if(plant!==undefined&&(!onlyKeys(plant,['speciesId','key'])||
+       !Number.isInteger(plant.speciesId)||!bounded(plant.speciesId,1,4294967295)||
+       typeof plant.key!=='string'||!/^[1-9][0-9]{0,19}$/.test(plant.key)||BigInt(plant.key)>18446744073709551615n))
+      throw Error('Use a positive 32-bit species ID and a positive 64-bit decimal plant key on '+target);
+  }
+}
+
 // Locate only owned top-level sections. Re-encoding the scene would round
 // large IDs, and editing one section should leave other sections untouched.
 export function sceneFields(text:string){
@@ -350,7 +374,9 @@ export function sceneFields(text:string){
   const previous={...physics};
   validateNetwork(network);
   validateFields(rows,rpc,prefabs);
-  const original={replication:JSON.stringify(rows),rpc:JSON.stringify(rpc),prefabs:JSON.stringify(prefabs),network:JSON.stringify(network)};
+  const streams:WorldStream[]=Object.hasOwn(scene,'worldReplication')?scene.worldReplication:[];
+  validateWorld(streams,rows);
+  const original={worldReplication:JSON.stringify(streams),replication:JSON.stringify(rows),rpc:JSON.stringify(rpc),prefabs:JSON.stringify(prefabs),network:JSON.stringify(network)};
   const spans=new Map<string,{start:number;end:number}>();
   let depth=0,pending='',start=0;
   for(const hit of text.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\]]/g)){
@@ -371,14 +397,15 @@ export function sceneFields(text:string){
       pending='';
     }
   }
-  return {rows,rpc,prefabs,network,physics,replace(next:ReplicaField[],calls=rpc,assets=prefabs,settings=network,physical=physics){
+  return {rows,rpc,prefabs,network,physics,streams,replace(next:ReplicaField[],calls=rpc,assets=prefabs,settings=network,physical=physics,world=streams){
     validatePhysics(physical);
     validateNetwork(settings);
     validateFields(next,calls,assets);
+    validateWorld(world,next);
     const edits:{start:number;end:number;value:string}[]=[];
     const added:string[]=[];
-    const sections={replication:next,rpc:calls,prefabs:assets,network:settings};
-    for(const key of ['replication','rpc','prefabs','network'] as const){
+    const sections={worldReplication:world,replication:next,rpc:calls,prefabs:assets,network:settings};
+    for(const key of ['replication','rpc','prefabs','network','worldReplication'] as const){
       if(JSON.stringify(sections[key])===original[key])continue;
       const value=JSON.stringify(sections[key],null,2).replaceAll('\n','\n  ');
       const span=spans.get(key);
