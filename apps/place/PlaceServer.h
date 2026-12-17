@@ -10,7 +10,7 @@
 #include <vector>
 #include "apps/place/PlaceProtocol.h"
 #include "engine/net/replica/EcsReplica.h"
-#include "engine/net/replica/EcsFields.h"
+#include "engine/net/replica/EcsEntities.h"
 #include "engine/physics/Scene.h"
 
 namespace aiverse::place {
@@ -85,6 +85,10 @@ public:
     physics::BodyHandle bodyHandle(replica::ObjectId id) const;
     replica::ObjectId characterOf(uint8_t slot) const;
     const physics::CharacterState* characterState(uint8_t slot) const;
+    World& world() { return world_; }
+    replica::EcsEntities& entities() { return entities_; }
+    std::optional<Json> playerValue(uint8_t slot, const std::string& key) const;
+    bool setPlayerValue(uint8_t slot, const std::string& key, const Json& value);
     bool setPlayerField(uint8_t slot, const std::string& key, int64_t value);
     std::optional<int32_t> playerField(uint8_t slot, const std::string& key) const;
     size_t players() const { return players_.size(); }   // connected
@@ -144,6 +148,7 @@ private:
     replica::Server server_;
     World world_;
     replica::EcsReplica bridge_{server_,world_,kChannelOwner};
+    replica::EcsEntities entities_{world_,bridge_,schema_.entity};
     net::Bytes staticScene_;
     std::vector<Rep> reps_;                                  // in creation order
     std::map<physics::BodyHandle, size_t> repOf_;

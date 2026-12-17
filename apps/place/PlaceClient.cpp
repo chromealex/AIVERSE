@@ -1,4 +1,5 @@
 #include "apps/place/PlaceClient.h"
+#include "engine/net/replica/EcsEntities.h"
 #include <cmath>
 #include <cstring>
 
@@ -53,24 +54,57 @@ b3Vec3 PlaceClient::cameraPosition() const {
     return {p.x + dx, p.y + dy, p.z + dz};
 }
 
-std::optional<int32_t> PlaceClient::playerField(replica::ObjectId id, const std::string& key) const {
-    if (!client_.connected() || !id || !client_.exists(id) || client_.classOf(id) != schema_.character) return {};
-    auto lookup = [&](const std::string& data) -> std::optional<int32_t> {
+replica::ObjectId PlaceClient::entityByName(const std::string& name) const {
+    if (client_.connected() && !name.empty())
+        for (auto id : client_.objects())
+            if (client_.classOf(id) == schema_.entity && client_.latest(id,replica::EcsEntities::Name).s == name)
+                return id;
+    return replica::kNoObject;
+}
+
+std::optional<Json> PlaceClient::fieldValue(replica::ObjectId id, const std::string& key) const {
+    if (!client_.connected() || !id || !client_.exists(id)) return {};
+    const auto cls = client_.classOf(id);
+    if (cls != schema_.character && cls != schema_.entity) return {};
+    auto lookup = [&](const std::string& data) -> std::optional<Json> {
         if (data.empty()) return {};
         try {
             auto fields = Json::parse(data);
-            if (fields[key].isNumber()) {
-                auto n = fields[key].integer();
-                if (n >= INT32_MIN && n <= INT32_MAX) return int32_t(n);
-            }
-        } catch (const std::exception&) {}
+            if (fields.has(key)) return fields[key];
+        } catch (const JsonError&) {}
         return {};
     };
-    if (auto shared = lookup(client_.latest(id, Schema::kCharFields).s)) return shared;
+    const int field = cls == schema_.character ? int(Schema::kCharFields) : int(replica::EcsEntities::Fields);
+    if (auto shared = lookup(client_.latest(id,field).s)) return shared;
     const auto* grant = ownerState(id);
     if (!grant) return {};
     const auto& data = grant->payload;
     return lookup(std::string(data.begin() + 1, data.end()));
+}
+
+bool PlaceClient::requestValue(replica::ObjectId id, const std::string& key, const Json& value) {
+    const auto* grant = ownerState(id);
+    if (!grant || key.empty() || key.size()>64) return false;
+    auto encoded = value.dump(-1);
+    if (encoded.size()>1024) return false;
+    ByteWriter request;
+    request.u32(id);
+    request.u64(grant->lease);
+    request.str(key);
+    request.str(encoded);
+    client_.send(kChannelTypedField,request.buf);
+    return true;
+}
+
+std::optional<int32_t> PlaceClient::playerField(replica::ObjectId id, const std::string& key) const {
+    if (client_.classOf(id) != schema_.character) return {};
+    auto value = fieldValue(id,key);
+    if (!value || !value->isNumber()) return {};
+    try {
+        auto n = value->integer();
+        if (n >= INT32_MIN && n <= INT32_MAX && std::to_string(n) == value->dump(-1)) return int32_t(n);
+    } catch (const JsonError&) {}
+    return {};
 }
 
 bool PlaceClient::requestField(const std::string& key, int32_t value) {

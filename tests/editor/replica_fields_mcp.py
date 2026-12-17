@@ -23,6 +23,13 @@ def verify(binary, engine, player):
         assert json.loads(reply["content"][0]["text"])["text"] == original
         doc = json.loads(original)
         doc["replication"][1]["initial"] = 3
+        fields = {r["key"]: r for r in doc["replication"]}
+        assert fields["Pose.position"]["binding"] == "LocalTransform.position"
+        fields["Pose.position"]["initial"] = [5.5, 2, -3]
+        fields["Gate.open"]["initial"] = True
+        fields["Gate.speed"]["initial"] = 2.75
+        fields["Gate.label"]["initial"] = "West gate"
+        fields["Pose.orientation"]["initial"] = [0, 1, 0, 1]
         updated = json.dumps(doc)
         save = ("game_file_write", {"path": name, "text": updated, "expectedText": original})
         stale = ("game_file_write", {"path": name, "text": original, "expectedText": original})

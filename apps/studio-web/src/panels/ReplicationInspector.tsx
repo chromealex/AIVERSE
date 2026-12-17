@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {invoke} from '../bridge';
 import {StudioButton,StudioInput,StudioSelect} from '../ui';
-import {sceneFields,type ReplicaField} from './replicaFields';
+import {bindings,changeType,fieldTypes,sceneFields,type FieldType,type ReplicaField} from './replicaFields';
 
 export function ReplicationInspector({project,disabled}:{project:string;disabled:boolean}){
   const [files,setFiles]=useState<string[]>([]);
@@ -44,7 +44,7 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
   }}>
     <summary>Network · Place replication{dirty?' •':''}</summary>
     <fieldset disabled={disabled||busy}>
-      <div className="insp-comp__hint">Player ECS fields · signed integers. Only expose values clients need.</div>
+      <div className="insp-comp__hint">Leave Entity blank for players. Matching entity names share one object. Owner ID is the authenticated player ID.</div>
       <StudioSelect aria-label="Replication scene" value={file} disabled={dirty}
         onChange={e=>void run(()=>load(e.target.value))}>
         <option value="">Choose project scene</option>
@@ -52,7 +52,26 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
       </StudioSelect>
       {!file&&<StudioButton onClick={()=>void run(refresh)}>Refresh</StudioButton>}
       {rows.map((r,i)=><fieldset key={i}>
+        <label>Entity<StudioInput placeholder="Each player" value={r.target??''}
+          onChange={e=>{
+            const target=e.target.value||undefined;
+            const owner=target?rows.find(row=>row.target===target)?.owner:undefined;
+            patch(i,{target,owner,binding:target?r.binding:undefined});
+          }}/></label>
+        {r.target&&<label>Owner ID<StudioInput placeholder="Server" value={r.owner??''}
+          onChange={e=>change(rows.map(row=>row.target===r.target?{...row,owner:e.target.value||undefined}:row))}/></label>}
         <label>Field<StudioInput value={r.key} placeholder="Stats.score" onChange={e=>patch(i,{key:e.target.value})}/></label>
+        {r.target&&<label>Binding<StudioSelect value={r.binding??''} onChange={e=>{
+          const name=e.target.value;
+          patch(i,name?changeType(bindings[name],name):{binding:undefined});
+        }}>
+          <option value="">Dynamic field</option>
+          {Object.keys(bindings).map(k=><option key={k}>{k}</option>)}
+        </StudioSelect></label>}
+        <label>Type<StudioSelect value={r.type??'int'} disabled={!!r.binding}
+          onChange={e=>patch(i,changeType(e.target.value as FieldType))}>
+          {fieldTypes.map(t=><option key={t}>{t}</option>)}
+        </StudioSelect></label>
         <label>Visible to<StudioSelect value={r.read} onChange={e=>{
           const read=e.target.value as ReplicaField['read'];
           patch(i,{read,write:read==='server'?'server':r.write});
@@ -63,13 +82,23 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
           onChange={e=>patch(i,{write:e.target.value as ReplicaField['write']})}>
           <option value="server">Server only</option><option value="owner">Server + owner</option>
         </StudioSelect></label>
-        {(['min','initial','max'] as const).map(k=><label key={k}>{k}
-          <StudioInput type="number" step={1} value={Number.isNaN(r[k])?'':r[k]}
+        {!['string','bool','quat'].includes(r.type??'int')&&(['min','max'] as const).map(k=>
+          <label key={k}>{k}<StudioInput type="number" step="any" value={Number.isNaN(r[k])?'':r[k]}
             onChange={e=>patch(i,{[k]:e.target.valueAsNumber})}/></label>)}
+        {r.binding==='Transform.yaw'&&<small>Turns from 0 up to 1, exclusive</small>}
+        {typeof r.initial==='boolean'?<label>Initial<StudioSelect value={String(r.initial)}
+          onChange={e=>patch(i,{initial:e.target.value==='true'})}><option>true</option><option>false</option></StudioSelect></label>
+        :typeof r.initial==='string'?<label>Initial<StudioInput value={r.initial} onChange={e=>patch(i,{initial:e.target.value})}/></label>
+        :Array.isArray(r.initial)?r.initial.map((v,axis,all)=><label key={axis}>Initial {'XYZW'[axis]}
+          <StudioInput type="number" step="any" value={Number.isNaN(v)?'':v}
+            onChange={e=>patch(i,{initial:all.map((old,j)=>j===axis?e.target.valueAsNumber:old)})}/></label>)
+        :<label>Initial<StudioInput type="number" step={r.type==='float'?'any':1}
+            value={Number.isNaN(r.initial)?'':r.initial} onChange={e=>patch(i,{initial:e.target.valueAsNumber})}/></label>}
+        {r.type==='quat'&&<small>Nonzero XYZW rotation, normalized on the server</small>}
         <StudioButton onClick={()=>change(rows.filter((_,n)=>n!==i))}>Remove field</StudioButton>
       </fieldset>)}
       {source&&<div>
-        <StudioButton disabled={rows.length>=32} onClick={()=>change([...rows,
+        <StudioButton onClick={()=>change([...rows,
           {key:'',read:'server',write:'server',initial:0,min:0,max:100}])}>Add field</StudioButton>
         <StudioButton disabled={!dirty} onClick={()=>void run(save)}>Save fields</StudioButton>
       </div>}

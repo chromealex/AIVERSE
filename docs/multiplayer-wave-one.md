@@ -39,7 +39,7 @@ channel. Bind a live entity to a schema class, set its authenticated owner
 slot and publish public fields with `publish`. Use `publishOwner` for private
 bytes. Place uses this for the player's remaining spawn budget. A spawn
 request carries the current lease. The server verifies slot, entity, lease
-and budget independently. Old clients need the updated character.v3 schema.
+and budget independently. Old clients need the updated character.v4 schema.
 
 Unbind before entity destruction. Rebuild bindings after world restore.
 Clear the private cache on disconnect. The server keeps player state during
@@ -47,7 +47,7 @@ the configured reconnect grace period. Network slots, tickets, leases and
 local process handles are session data and must never be saved as world state.
 The general ECS bridge requires explicit field selection by each host.
 
-## Player fields in Studio
+## Player and entity fields in Studio
 
 Stop the Place group. In **Inspector → Network · Place replication** choose a
 project scene. Add a field, enter its range and initial value, and save.
@@ -55,7 +55,7 @@ Launch that same scene from Game. A change to the file takes effect at the
 next group start. If another editor saved first, reload before editing again.
 The editor uses the existing 2 MiB game text file operations.
 
-Each player entity gets an ECS component with dynamic signed integer fields.
+Each configured entity gets an ECS component for its typed fields.
 Names such as `Stats.score` are data keys. They do not expose native C++
 members, physics state or scripts. Configuration is stored at the root of
 the Place JSON scene. Here is a minimal section.
@@ -69,9 +69,10 @@ the Place JSON scene. Here is a minimal section.
 }
 ```
 
-Use at most 32 unique keys, each up to 64 ASCII characters with two nonempty
+Use at most 32 unique keys per entity, each up to 64 ASCII characters with two nonempty
 parts separated by a dot. Letters, digits and underscores are accepted.
-Bounds and initial values are signed 32-bit integers. The server may always
+Rows without a type remain signed 32-bit integers. Each audience
+has a 4095-byte projection budget checked against worst-case encoded sizes. The server may always
 write within bounds. A server-only field cannot accept requests from its owner.
 
 | Read | Who receives the value |
@@ -97,7 +98,82 @@ The shared component in `engine/net/replica/EcsFields.h` handles authorization
 and message projection on the CPU. These are control and I/O operations.
 Hosts decide when to publish changes and must verify ownership before using
 `VerifiedOwner`. Place coalesces changes once per server tick. Use matching
-character.v3 builds on both ends even for scenes without custom fields.
+character.v4 builds on both ends even for scenes without custom fields.
+
+## Named entities and native components
+
+A blank **Entity** applies a field to each player. Enter a name such as
+`gate` to create a separate ECS entity in the Place server world. Fields
+with the same target share one entity and one owner. Use a unique ASCII
+name of up to 64 letters, digits, underscores or hyphens. **Owner ID** is
+the authenticated player identity, for example `studio-1` in the local
+group. Leave it empty for a server-controlled entity. The server assigns
+the lease on login and renews it on reconnect. Names are public. The server
+strips all replication definitions from the scene sent to clients.
+
+Choose **Dynamic field** for gameplay data. To bind a real component,
+choose a member under **Binding**. The inspector selects the matching type.
+Changing the type or binding resets the initial value and bounds. Save and
+restart the group. The example `examples/place/arena.json` includes a gate
+with a native position and orientation plus four dynamic fields. It is
+network state only. The game is responsible for visualization and collision.
+
+| Type | Representation | Native bindings |
+|---|---|---|
+| int | Signed 32-bit integer | Dynamic |
+| float | Finite single-precision number | Transform.yaw, in turns [0,1) |
+| bool | JSON true or false | Dynamic |
+| string | Up to 256 encoded JSON bytes including quotes | Dynamic |
+| vec2 | [x,y] | Dynamic |
+| vec3 | [x,y,z] | Transform.pos, LocalTransform.position, LocalTransform.scale |
+| quat | Nonzero [x,y,z,w], normalized on receipt | Rotation, LocalTransform.rotation |
+
+Use min and max for each scalar or vector axis. Keep the two numeric
+properties for the other types too, where they are ignored. Each member
+can be bound once. Native transforms require a named entity. Only the
+listed members can be addressed. The server checks authorization and
+representability before applying a request. Native Real precision depends
+on the project's numeric mode. Bounds should include its rounded values.
+These reliable change messages are intended for state updates. Place keeps
+its dedicated snapshot interpolation for fast physics bodies.
+
+### Bind an existing entity
+
+In a Place host with an existing entity in `server.world()`, use a policy
+without the scene grouping keys `target` and `owner`. Binding preserves the
+existing components. Only the authored scene creation path initializes
+new members from defaults.
+
+```cpp
+namespace replica = aiverse::net::replica;
+auto policy = replica::EcsFields::read(aiverse::Json::parse(R"({
+  "replication": [
+    {"key":"Pose.pos","binding":"Transform.pos","type":"vec3",
+     "min":-100,"max":100,"initial":[0,0,0],"read":"public","write":"server"}
+  ]
+})"));
+auto id = server.entities().bind(existing, "crate", policy);
+if (id) server.entities().set(id, "Pose.pos", aiverse::Json::parse("[2,3,4]"));
+```
+
+A host with its own World registers `EcsEntities::define` on both schemas,
+constructs `EcsEntities` with that World and its EcsReplica bridge, then
+calls `flush()` after simulation before broadcast. Bind only live entities
+with all selected components. A missing component, destroyed entity or
+out-of-range native value retires the network binding at the next flush.
+Explicit `unbind(id)` leaves the gameplay entity intact. Use `setOwner(id, slot)`
+to override the login assignment, or slot zero to revoke it. An explicit
+override ends automatic owner assignment. Rebind after restoring the World.
+
+Use `PlaceClient::entityByName` and `fieldValue(id,key)` on a client.
+`requestValue(id,key,value)` queues an owner request without predicting
+acceptance. The server verifies object identity, authenticated slot, lease,
+write policy, shape and bounds. `entities().value` reads the last synchronized
+state. Use `playerValue` and `setPlayerValue` for player data. The integer
+helpers remain available. Client games may apply a received value to an
+existing local component with `policy.applyToMirror(world, entity, key, value)`.
+Use a trusted local policy, and a separate mirror world. Do not copy
+client data to the authoritative simulation through this helper.
 
 ## Verification
 

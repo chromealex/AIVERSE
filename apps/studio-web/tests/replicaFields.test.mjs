@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {sceneFields,validateFields} from '../src/panels/replicaFields.ts';
+import {sceneFields,validateFields,changeType,fieldTypes,bindings} from '../src/panels/replicaFields.ts';
 
 const row={key:'Bag.slot',read:'owner',write:'owner',min:0,max:5,initial:2};
 test('Place editing preserves unrelated JSON bytes and nested sections',()=>{
@@ -19,4 +19,27 @@ test('Place policy rejects unknown keys, unsafe owner writes and invalid ranges'
     assert.throws(()=>validateFields([{...row,...delta}]));
   assert.throws(()=>validateFields([row,row]));
   assert.throws(()=>validateFields(Array.from({length:33},(_,i)=>({...row,key:'Bag.f'+i}))));
+});
+
+test('typed fields round trip without mixing entity scopes',()=>{
+  const rows=fieldTypes.map(type=>({...row,key:'Bag.'+type,...changeType(type)}));
+  const bound=Object.entries(bindings).map(([name,type],i)=>({...row,target:'gate',owner:'studio-1',
+    key:'Pose.f'+i,...changeType(type,name)}));
+  const src=sceneFields('{"bodies":[]}').replace([...rows,...bound]);
+  const saved=sceneFields(src).rows;
+  assert.equal(saved.length,13);
+  assert.deepEqual(saved.find(r=>r.type==='quat').initial,[0,0,0,1]);
+  assert.equal(saved.at(-1).binding,'LocalTransform.rotation');
+  validateFields([row,{...row,target:'other'}]);
+});
+test('native fields reject aliases, type confusion and invalid vectors',()=>{
+  const r={...row,target:'gate',...changeType('vec3','Transform.pos')};
+  for(const delta of [{binding:'Owner.player'},{target:undefined},{initial:[0,1]},{type:'float'},
+    {initial:[0,0,Infinity]},{target:'../test'},{initial:[0,0,101]}])
+    assert.throws(()=>validateFields([{...r,...delta}]));
+  assert.throws(()=>validateFields([r,{...r,key:'Pose.other'}]));
+  assert.throws(()=>validateFields([r,{...r,binding:undefined,key:'Pose.other',owner:'another'}]));
+  assert.throws(()=>validateFields([{...row,type:'quat',initial:[0,0,0,0]}]));
+  assert.throws(()=>validateFields([{...row,type:'string',initial:'ы'.repeat(128)}]));
+  assert.throws(()=>validateFields(Array.from({length:18},(_,i)=>({...row,key:'K.x'+i,type:'string',initial:''}))));
 });

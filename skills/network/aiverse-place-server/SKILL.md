@@ -25,7 +25,7 @@ returns scene names and a project lifetime. Pass that project, lifetime and a
 listed scene name to start. Omit the scene to launch the bundled sample. Reconnect client 2
 and confirm the same character returns. Stop all · Place releases the loopback port.
 For automation see `tests/place/studio_group.py`. Never persist the issued tickets
-or private leases. Build both ends with character.v3. Owner-only spawn budget and
+or private leases. Build both ends with character.v4. Owner-only spawn budget and
 world roles are explained in `docs/multiplayer-wave-one.md`.
 
 ## Build

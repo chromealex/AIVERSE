@@ -252,6 +252,95 @@ TEST(push_action_and_walking_move_boxes) {
     CHECK(dist(f0, w.server.scene().position(far)) > 0.5f);
 }
 
+TEST(typed_entity_replication_tracks_native_components) {
+    auto scene = smallScene();
+    scene.set("replication", Json::parse(R"([
+      {"key":"Player.flag","type":"bool","read":"public","write":"owner","min":0,"max":1,"initial":false},
+      {"target":"gate","owner":"alice","key":"Pose.pos","binding":"LocalTransform.position","type":"vec3","read":"public","write":"owner","min":-20,"max":20,"initial":[1,2,3]},
+      {"target":"gate","owner":"alice","key":"Pose.rot","binding":"LocalTransform.rotation","type":"quat","read":"public","write":"owner","min":-1,"max":1,"initial":[0,0,0,1]},
+      {"target":"gate","owner":"alice","key":"Gate.label","type":"string","read":"owner","write":"owner","min":0,"max":0,"initial":"личное"},
+      {"target":"gate","owner":"alice","key":"Gate.uv","type":"vec2","read":"public","write":"server","min":0,"max":1,"initial":[0.2,0.5]},
+      {"target":"gate","owner":"alice","key":"Gate.speed","type":"float","read":"public","write":"owner","min":-1,"max":1,"initial":0.25}
+    ])"));
+    Loop w(scene);
+    auto& a = w.add({20,5,1},"alice");
+    auto& b = w.add({20,5,1},"bob");
+    auto& host = w.server.entities();
+    auto& world = w.server.world();
+    w.run(1);
+    auto id = host.find("gate");
+    auto e = host.entity(id);
+    CHECK(world.alive(e) && a.entityByName("gate") == id && b.entityByName("gate") == id);
+    CHECK(world.get<LocalTransform>(e).position.z == 3_fx);
+    auto read = [&](PlaceClient& c,const char* key) { return c.fieldValue(id,key).value_or(Json{}); };
+    CHECK(read(a,"Gate.label").str() == "личное" && !b.fieldValue(id,"Gate.label"));
+    CHECK(!b.requestValue(id,"Pose.pos",Json::parse("[0,0,0]")));
+    CHECK(a.requestValue(id,"Pose.pos",Json::parse("[2,3,4]")));
+    CHECK(a.requestValue(id,"Pose.rot",Json::parse("[0,2,0,2]")));
+    CHECK(a.requestValue(id,"Gate.label",Json::string("open")));
+    CHECK(a.requestValue(id,"Gate.speed",Json::parse("-0.125")));
+    CHECK(a.requestValue(a.own(),"Player.flag",Json::fromBool(true)));
+    CHECK(host.set(id,"Gate.uv",Json::parse("[0.5,1]")));
+    w.run(.5);
+    CHECK(world.get<LocalTransform>(e).position.x == 2_fx);
+    CHECK(std::abs(world.get<LocalTransform>(e).rotation.y.toDouble()-.707107)<.0001);
+    CHECK(read(b,"Pose.pos").dump(-1) == "[2,3,4]");
+    CHECK(std::abs(read(b,"Pose.rot")[size_t(3)].toDouble()-.707107)<.0001);
+    CHECK(host.value(id,"Gate.speed").value_or(Json{}).toDouble()==-.125);
+    CHECK(w.server.playerValue(a.replica().slot(),"Player.flag").value_or(Json{}).boolean());
+    CHECK(read(b,"Gate.speed").toDouble()==-.125 && read(b,"Gate.uv").dump(-1)=="[0.5,1]");
+    CHECK(b.fieldValue(a.own(),"Player.flag").value_or(Json{}).boolean());
+    CHECK(read(a,"Gate.label").str()=="open" && !b.fieldValue(id,"Gate.label"));
+    auto before=w.server.stats().badMessages;
+    CHECK(a.requestValue(id,"Pose.pos",Json::parse("[0,0,21]")));
+    CHECK(a.requestValue(id,"Pose.rot",Json::parse("[0,0,0,0]")));
+    CHECK(a.requestValue(id,"Gate.speed",Json::fromBool(true)));
+    CHECK(a.requestValue(id,"Gate.speed",Json::numberText("1e")));
+    CHECK(a.requestValue(id,"Gate.speed",Json::numberText("1e9999")));
+    CHECK(a.requestValue(id,"Gate.uv",Json::parse("[0,0]")));
+    CHECK(a.requestValue(id,"Gate.label",Json::string(std::string(300,'x'))));
+    CHECK(a.requestValue(id,"Pose.pos",Json::parse("[1,2]")));
+    w.run(.5);
+    CHECK(w.server.stats().badMessages==before+8);
+    CHECK(world.get<LocalTransform>(e).position.x==2_fx);
+    world.get<LocalTransform>(e).position.y=8_fx;
+    CHECK(a.requestValue(id,"Gate.label",Json::string("stale")));
+    CHECK(host.setOwner(id,b.replica().slot()));
+    w.run(.5);
+    CHECK(!a.fieldValue(id,"Gate.label") && read(b,"Gate.label").str()=="open");
+    CHECK(read(a,"Pose.pos").dump(-1)=="[2,8,4]");
+    CHECK(!a.requestValue(id,"Gate.label",Json::string("old")));
+    CHECK(b.requestValue(id,"Gate.label",Json::string("new")));
+    w.run(.5);
+    CHECK(read(b,"Gate.label").str()=="new");
+    world.destroy(e);
+    auto replacement = world.create();
+    world.add<Transform>(replacement).pos.x=9_fx;
+    w.run(.5);
+    CHECK(!a.entityByName("gate") && !b.entityByName("gate") && !host.find("gate"));
+    auto policy = replica::EcsFields::read(Json::parse(R"({"replication":[
+      {"key":"Pose.pos","binding":"Transform.pos","type":"vec3","read":"public","write":"server","min":-20,"max":20,"initial":[0,0,0]}
+    ]})"));
+    CHECK(policy.sync(world,replacement));
+    std::string shared, owner;
+    CHECK(policy.project(shared,owner));
+    auto existing = host.bind(replacement,"existing",policy);
+    w.run(.5);
+    CHECK(existing && a.fieldValue(existing,"Pose.pos").value_or(Json{}).dump(-1)=="[9,0,0]");
+    World mirror;
+    auto local = mirror.create();
+    mirror.add<Transform>(local);
+    CHECK(policy.applyToMirror(mirror,local,"Pose.pos",a.fieldValue(existing,"Pose.pos").value_or(Json{})));
+    CHECK(mirror.get<Transform>(local).pos.x==9_fx);
+    CHECK(!policy.applyToMirror(mirror,local,"Pose.pos",Json::parse("[0,1,50]")));
+    CHECK(!policy.applyToMirror(mirror,local,"Owner.player",Json::number(int64_t(2))));
+    CHECK(host.set(existing,"Pose.pos",Json::parse("[3,4,5]")));
+    CHECK(world.get<Transform>(replacement).pos.x==3_fx);
+    world.remove<Transform>(replacement);
+    w.run(.5);
+    CHECK(!host.find("existing") && world.alive(replacement) && !a.entityByName("existing"));
+}
+
 TEST(ecs_field_policy_validates_and_filters_player_data) {
     auto scene = smallScene();
     const auto rules = Json::parse(R"([
@@ -319,10 +408,10 @@ TEST(ecs_field_policy_validates_and_filters_player_data) {
     CHECK(rejects(duplicate));
     auto row = rules[size_t(3)];
     row.set("write", Json::string("owner"));
-    CHECK(rejects(Json::array().push(row)));
+    { auto rows=Json::array(); rows.push(row); CHECK(rejects(rows)); }
     row = rules[size_t(1)];
     row.set("initial", Json::numberText("0.5"));
-    CHECK(rejects(Json::array().push(row)));
+    { auto rows=Json::array(); rows.push(row); CHECK(rejects(rows)); }
 }
 
 TEST(ecs_private_budget_follows_only_the_owner) {
