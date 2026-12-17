@@ -6095,7 +6095,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             if(action!="plant"&&action!="pick"&&action!="move")throw std::runtime_error("Invalid forest Scene action");
             if(action!="pick"&&(!params["species"].isNumber()||params["species"].integer()<1||params["species"].integer()>1000000||
                params["species"].fx()!=Real::fromInt(params["species"].integer())))throw std::runtime_error("Invalid forest species");
-            if(action=="plant"&&params.getStr("habit")!="tree"&&params.getStr("habit")!="shrub")
+            if(action=="plant"&&params.getStr("habit")!="tree"&&params.getStr("habit")!="shrub"&&params.getStr("habit")!="grass")
                 throw std::runtime_error("Invalid planting habit");
             if(action=="move"&&(!params["key"].isNumber()||params["key"].integer()<1||params["key"].integer()>1000000000||
                params["key"].fx()!=Real::fromInt(params["key"].integer())))throw std::runtime_error("Invalid plant key");

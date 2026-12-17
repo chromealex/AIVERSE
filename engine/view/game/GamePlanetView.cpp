@@ -546,6 +546,7 @@ void GameView::drawPlanets(Renderer3D& r, const GameScene& s, double time, const
             }
             md.world=matrix;md.tint={plant.tint.x,plant.tint.y,plant.tint.z,1};
             if(planetNoShadow_)md.flags|=kDrawNoCastShadow;
+            if(plant.proto==PlanetFlora::grassProto){r.drawModel(md);continue;}
             md.primitiveMaterialFilter=0; // shared bark material
             r.drawModel(md);
             // Shared foliage geometry; vigor tint and threshold, no per-tree

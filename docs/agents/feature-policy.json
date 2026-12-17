@@ -1652,6 +1652,11 @@
         "engine/render/PrismaCompositor.h"
       ]
     },
+    "grass-ecosystem-traits": {
+      "requires": ["living-ecosystem-traits"],
+      "roadmap": {"system": "terraweave", "id": "grass-ecosystem-traits"},
+      "api_paths": ["engine/world/TerraWeaveForestEcology.h"]
+    },
     "living-ecosystem-traits": {
       "requires": [],
       "roadmap": {"system": "terraweave", "id": "living-ecosystem-traits"},

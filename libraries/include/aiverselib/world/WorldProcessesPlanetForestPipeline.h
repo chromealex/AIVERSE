@@ -305,8 +305,8 @@ inline PlanetForestPipelineConfig installPlanetForestPipeline(game::GameCore& co
             throw std::invalid_argument("planetForest plant identity");
         AnchoredPlant p;p.anchor.speciesId=species;p.anchor.plantKey=key;
         const auto habit=item.getStr("habit","tree");
-        if(habit!="tree"&&habit!="shrub")throw std::invalid_argument("planetForest plant habit");
-        p.anchor.roots=defaultRootProfile(habit=="tree"?PlantHabit::Tree:PlantHabit::Shrub);
+        if(habit!="tree"&&habit!="shrub"&&habit!="grass")throw std::invalid_argument("planetForest plant habit");
+        p.anchor.roots=defaultRootProfile(habit=="tree"?PlantHabit::Tree:habit=="shrub"?PlantHabit::Shrub:PlantHabit::Grass);
         const auto raw=q16(surface->altitude(ground))*100;
         p.anchor.plantedHeightCm=int32_t(raw>=0?(raw+kQ16One/2)/kQ16One:-((-raw+kQ16One/2)/kQ16One));
         const auto& policy=policies.at(species);

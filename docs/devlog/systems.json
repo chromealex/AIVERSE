@@ -446,6 +446,15 @@
           "textEn": "Turn one photo into a textured plant with wind masks and levels of detail. Save it to the Studio palette, reuse it across projects and paint a mix of species in one stroke."
         },
         {
+          "id": "grass-ecosystem-traits",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Рост и наследование травы",
+          "titleEn": "Grass growth and inheritance",
+          "text": "Куртины травы созревают, дают семена и передают потомству признаки роста и потребности в воде.",
+          "textEn": "Grass clumps mature, seed new patches and pass on maturity and water traits."
+        },
+        {
           "id": "living-ecosystem-traits",
           "status": "in-progress",
           "target": "5.1.0",

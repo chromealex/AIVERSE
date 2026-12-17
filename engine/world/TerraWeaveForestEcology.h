@@ -339,6 +339,7 @@ struct ForestEcologyResult {
 struct ForestEcologyGeometry {
     std::function<uint32_t(const AnchoredPlant&,uint32_t)> light;
     std::function<std::optional<RootAnchor>(const AnchoredPlant&,AnchoredPlantId,int64_t,int64_t)> recruit;
+    bool allowGrassClumps=false; // mapped aggregate patches only, no individual blades
 };
 
 // Plants must be a stable, rooted, interactable subset. O(N) index creation
@@ -390,7 +391,9 @@ inline ForestEcologyResult advanceForestEcology(
     for(size_t i=0;i<plants.size();++i){
         const auto& p=plants[i];
         if(!p.anchor.speciesId || !p.anchor.plantKey ||
-           p.anchor.roots.habit==PlantHabit::Grass ||
+           (p.anchor.roots.habit==PlantHabit::Grass &&
+            (!geometry || !geometry->allowGrassClumps || p.fallen ||
+             p.anchor.roots!=defaultRootProfile(PlantHabit::Grass))) ||
            (i && p.anchor.speciesId==plants[i-1].anchor.speciesId &&
             p.anchor.plantKey==plants[i-1].anchor.plantKey))
             throw std::invalid_argument("TerraWeave invalid rooted ecology population");

@@ -984,7 +984,7 @@ void planetWorldProcessAuthoringWorkflow(){
         tw::TerraWeaveAuthorityResource roots;
         tw::AnchoredPlant sapling;
         sapling.anchor.speciesId=1;sapling.anchor.plantKey=17;
-        sapling.anchor.roots=tw::defaultRootProfile(tw::PlantHabit::Tree);
+        sapling.anchor.roots=tw::defaultRootProfile(tw::PlantHabit::Grass);
         sapling.environment.matureTicks=210;
         roots.rooted={sapling};
         ecs.setResource<tw::TerraWeaveAuthorityResource>(roots);
@@ -999,6 +999,7 @@ void planetWorldProcessAuthoringWorkflow(){
         ecs.setResource<tw::ForestEcologyResource>(eco);
         const auto snapshot=studio::sampleStudioPlanetForest(ecs,surface,10);
         const auto& row=snapshot["plants"][0];
+        AIVERSE_TEST_CHECK(row.getStr("habit")=="grass");
         AIVERSE_TEST_CHECK(row.getStr("parentKey")=="18446744073709551615");
         AIVERSE_TEST_CHECK(row.getStr("matureTicks")=="210" && row.getBool("established"));
         AIVERSE_TEST_CHECK(row.getInt("generation")==2 && row.getInt("waterFactor")==930);
@@ -1014,7 +1015,7 @@ void planetWorldProcessAuthoringWorkflow(){
     AIVERSE_TEST_CHECK(!forest.has("error")&&forest["result"].getBool("available")&&forest["result"].getBool("moduleEnabled"));
     Json forestPatch=Json::object();forestPatch.set("mapPath",forest["result"]["mapPath"]);
     forestPatch.set("expectedRevision",forest["result"]["revision"]);
-    forestPatch.set("forest",Json::parse(R"({"species":[{"id":1,"inheritancePermille":800,"variationPermille":100,"minSoilWaterPermille":300}],"plants":[]})"));
+    forestPatch.set("forest",Json::parse(R"({"species":[{"id":1,"inheritancePermille":800,"variationPermille":100,"minSoilWaterPermille":300}],"plants":[{"species":1,"key":45,"habit":"grass","ageTicks":0,"at":{"body":"terra","face":0,"x":2,"y":3}}]})"));
     forestPatch.set("catalog",Json::parse(R"({"species":[{"id":1,"preset":"oak"}]})"));
     const auto depth=session.workspace().map.undoDepth();
     AIVERSE_TEST_CHECK(!call("studio.planetForestSet",forestPatch.dump(-1).c_str()).has("error"));
