@@ -11,3 +11,5 @@ f5f2fef89963e4335ab8afc3ca518b2cf77fc18b — apps/place/PlaceServer.cpp and Plac
 c5fb9735157f1fd0dabd323a6b168ba4c794b6a9 — apps/place/StudioSession.cpp, apps/studio-native/StudioPlaceGroup.h and StudioHost.cpp, StudioSessionTests.cpp and tests/place/studio_group.py. Staged checks passed. Next exercise real server samples and the native parser.
 
 9b5d180b505b207919c8e45b7123fb134d21a209 — apps/studio-web types, PlaceGroup, ReplicationInspector, replicaFields and tests. Production Vite build and 15 Node tests passed. Browser component using a test file bridge saved 24 snapshots/s, 64000 B/s and 8192 B/snapshot. Next verify actual peer traffic and package the UI.
+
+3f233f3ec0696e95fdb8fa4740371df1efefce84 — engine/net/replica/ReplicaServer.cpp and tests/replica/replica_peer_tests.cpp. Review found that the removal list could exceed the packet cap. Sort before sizing, reserve both count widths and carry unsent removals forward. Diff checks passed. Next run the 900-object regression at 512 bytes and the combined suites.
