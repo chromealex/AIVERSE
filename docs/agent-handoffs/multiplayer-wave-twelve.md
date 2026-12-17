@@ -8,3 +8,6 @@
 ee3565d2779066618350d163f9f7d4626e8e4d22 - tests/actor/tests.cpp and vehicles.inc. Template macro replaced. Studio web bundle built and Node tests passed. Next check native targets and launch handoff tests.
 
 528e5c775184f3a1fded0f2a4cf26c77c5928ee0 - tests/actor/authority_handoff.py, tests/actor/tests.cpp, engine/actor/CMakeLists.txt. Initial cold launch exceeded ten seconds, refusal timeout extended. Process-local hashes differed. Both planned and crash transfers produced byte-identical full durable checkpoints to uninterrupted tick 150. Wrong UUID/seed, missing and stale worlds rejected. Three focused CTest suites passed before adding the section check. Next verify native sections and CTest registration.
+
+14e13d9348c9190de8ee0a75b449a8c9c1cbb988 - docs/online-backend.md, skills/world/aiverse-persistent-world/SKILL.md. Initial authority_world_persistence section check failed at sim.controllers. Legacy restart format omitted the controller. Next upgrade and retest.
+6df939bc5d09cbaa01282bcd82fb059859d9d17e - engine/world/NativeRestartState.h, tests/actor/tests.cpp. Version 2 persists validated controllers, v1 uses slot defaults. Staged diff and privacy checks passed. Next run process and codec tests.
