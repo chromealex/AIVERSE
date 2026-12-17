@@ -112,7 +112,7 @@ bool recordsSnapshot(const lib::delta::RecordSet& records,Snapshot& out) {
     out.locomotion=std::move(locomotion);return true;
 }
 Server::Server(const Json& rules,const Json& map,uint64_t seed,world::AssetReader reader):
-    simulation_({seed,actor::readConfig(rules).tickRate,0,false},std::make_unique<game::GameCore>()),content_(contentId(rules,map)) {
+    simulation_({seed,actor::readConfig(rules).tickRate,0,false,false,WorldRole::Authority},std::make_unique<game::GameCore>()),content_(contentId(rules,map)) {
     persistenceSupported_=rules.has("regionOwnership");
     persistenceIdentity_="aiverse.actor.portable.v1:"+std::to_string(content_);
     if(map["world"].getBool("async")){
@@ -362,7 +362,7 @@ void Server::broadcast() {
     }
 }
 Client::Client(const Json& rules,const Json& map,std::unique_ptr<Conn> conn,world::AssetReader reader):config_(actor::readConfig(rules)),conn_(std::move(conn)),content_(contentId(rules,map)) {
-    Simulation local({1,config_.tickRate,0},std::make_unique<game::GameCore>());local.setup(rules,map);
+    Simulation local({1,config_.tickRate,0,true,false,WorldRole::ReplicaClient},std::make_unique<game::GameCore>());local.setup(rules,map);
     collision_=actor::host(local).collision();
     locomotionMap_=actor::host(local).locomotionMap();
     if(map["world"].getBool("async")){if(!reader)throw JsonError("world: client content reader required");streamedCollision_=std::make_unique<world::CollisionStream>(map["world"],std::move(reader),collision_);predicted_.pos=world::worldVector(map["spawns"][0],100000_fx);}
