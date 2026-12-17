@@ -5360,8 +5360,8 @@
           "target": "5.1.0",
           "title": "Деформация спрайтов и 3D-моделей в ECS",
           "titleEn": "ECS sprite and 3D model deformation",
-          "text": "Произвольное число точек деформации на сетке спрайта с настраиваемой детализацией, предпросмотром в Studio, изменением формы объектов и их коллизий во время игры и локальным раскрытием деталей 3D-моделей.",
-          "textEn": "Free placement of multiple deformation points on adjustable sprite grids with Studio preview, runtime ECS collision updates and local reveal of interior 3D parts."
+          "text": "Произвольное число точек деформации на сетке спрайта с настраиваемой детализацией, предпросмотром в Studio, изменением формы объектов и перестройкой треугольных коллизий Box3D во время игры и локальным раскрытием деталей 3D-моделей.",
+          "textEn": "Free placement of multiple deformation points on adjustable sprite grids with Studio preview, runtime ECS Box3D triangle mesh updates and local reveal of interior 3D parts."
         },
         {
           "id": "ui-sprites",

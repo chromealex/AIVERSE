@@ -55,13 +55,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "ECS deformation in collision queries, movement and projectile contacts.",
-      "evidence": [
-        "engine/game/DeformationCollision.h",
-        "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-a8b6646127.json"
-      ]
+      "status": "not_run",
+      "note": "Rebuild static Box3D triangle meshes from ECS deformation snapshots.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

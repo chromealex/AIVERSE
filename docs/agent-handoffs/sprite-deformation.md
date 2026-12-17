@@ -107,3 +107,5 @@ and tests/render/object_deformation.cpp for runtime-only sprite controls, 3D den
 contact reset, disabled collisions, health scaling, sweeps and camera probes.
 Next before main: interactive Play and capture, crowd timings, platform coverage,
 public demo and merged-tree Mac quick gate.
+
+5.1.0 plan: reuse Scene and point/grid deformation for single-authority static Box3D mesh replacement, Studio choice and native contact probes.
