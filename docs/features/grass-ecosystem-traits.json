@@ -78,7 +78,7 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/planet_forest_mcp.py",
-        "docs/evidence/grass-traits-835d08c7e7.json"
+        "docs/evidence/grass-sites-c3d6d679ef.json"
       ]
     },
     "studio": {
@@ -101,7 +101,7 @@
       "note": "Authored data round trip tested.",
       "evidence": [
         "tests/editor/planet_forest_mcp.py",
-        "docs/evidence/grass-traits-835d08c7e7.json"
+        "docs/evidence/grass-sites-c3d6d679ef.json"
       ]
     },
     "graphs": {
@@ -130,7 +130,7 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/grass-traits-835d08c7e7.json",
+        "docs/evidence/grass-sites-c3d6d679ef.json",
         "tests/world_processes_gamecore_native_test.cpp"
       ]
     },
@@ -146,7 +146,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/grass-traits-835d08c7e7.json",
+        "docs/evidence/grass-sites-c3d6d679ef.json",
         "docs/handoff/studio-html5/510-grass.md"
       ]
     },
@@ -191,6 +191,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/grass-traits-835d08c7e7.json"
+    "docs/evidence/grass-sites-c3d6d679ef.json"
   ]
 }
