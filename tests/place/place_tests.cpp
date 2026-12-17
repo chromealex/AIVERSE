@@ -256,6 +256,67 @@ TEST(push_action_and_walking_move_boxes) {
     CHECK(dist(f0, w.server.scene().position(far)) > 0.5f);
 }
 
+TEST(visual_range_owner_rpc_and_reentry) {
+    auto scene=smallScene();
+    scene.set("replication",Json::parse(R"([
+      {"target":"beacon","owner":"alice","key":"Pose.pos","binding":"LocalTransform.position","visual":"sphere","radius":5,"priority":3,"type":"vec3","read":"public","write":"owner","min":-100,"max":100,"initial":[30,1,0]},
+      {"target":"beacon","owner":"alice","key":"Lamp.level","read":"public","write":"server","min":0,"max":100,"initial":7}
+    ])"));
+    scene.set("rpc",Json::parse(R"([{"name":"moveBeacon","event":"moved","target":"beacon","field":"Pose.pos","cooldownTicks":120,"burst":1}])"));
+    Loop w(scene);
+    auto& owner=w.add({20,5,1},"alice");
+    auto& observer=w.add({20,5,1},"bob");
+    w.run(1);
+    auto& host=w.server.entities();
+    const auto id=host.find("beacon");
+    CHECK(id && owner.entityByName("beacon")==id);
+    CHECK(!observer.entityByName("beacon") && !observer.fieldValue(id,"Lamp.level"));
+    CHECK(owner.callRpc(id,"moveBeacon",Json::parse("[1,1,0]")));
+    CHECK(owner.callRpc(id,"moveBeacon",Json::parse("[25,1,0]")));
+    w.run(.5);
+    CHECK(observer.entityByName("beacon")==id);
+    CHECK(w.server.stats().rpcRateLimited==1);
+    auto first=observer.replica().incarnation(id);
+    auto policy=replica::EcsFields::read(Json::parse(R"({"replication":[
+      {"key":"Pose.pos","binding":"LocalTransform.position","type":"vec3","read":"public","write":"server","min":-100,"max":100,"initial":[0,0,0]}
+    ]})"));
+    auto local=observer.trackMirror(id,policy);
+    CHECK(local!=kNullEntity);
+    CHECK(host.set(id,"Pose.pos",Json::parse("[30,1,0]")));
+    w.run(.5);
+    CHECK(!observer.replica().exists(id) && !observer.mirrors().world().alive(local));
+    CHECK(host.set(id,"Lamp.level",Json::parse("81")));
+    auto& late=w.add({20,5,1},"charlie");
+    w.run(.5);
+    CHECK(!late.replica().exists(id) && !observer.fieldValue(id,"Lamp.level"));
+    CHECK(!host.setInterest(id,-1,1) && !host.setInterest(id,0,0));
+    CHECK(host.setInterest(id,0,2));
+    w.run(.5);
+    CHECK(observer.replica().incarnation(id)!=first);
+    CHECK(observer.fieldValue(id,"Lamp.level").value_or(Json{}).integer()==81);
+    CHECK(late.fieldValue(id,"Lamp.level").value_or(Json{}).integer()==81);
+    CHECK(host.setInterest(id,5));
+    CHECK(host.setOwner(id,observer.replica().slot()));
+    w.run(.5);
+    CHECK(!owner.replica().exists(id) && !late.replica().exists(id));
+    CHECK(observer.entityByName("beacon")==id);
+    CHECK(host.unbind(id) && !host.setInterest(id,5));
+}
+
+TEST(visual_interest_policy_validation) {
+    for (auto options:{R"("radius":0.099)",R"("priority":10.01)",R"("radius":1025)",
+                       R"("priority":0)",R"("radius":"1")",R"("priority":true)"}) {
+        auto config=Json::parse(std::string(R"({"replication":[{"key":"Pose.pos","type":"vec3","read":"public","write":"server","min":-20,"max":20,"initial":[0,1,0],"binding":"Transform.pos","visual":"box",)")+options+"}]}");
+        bool rejected=false;
+        try { replica::EcsFields::read(config); } catch (const std::runtime_error&) { rejected=true; }
+        CHECK(rejected);
+    }
+    bool rejected=false;
+    try { replica::EcsFields::read(Json::parse(R"({"replication":[{"key":"Lamp.level","read":"public","write":"server","min":0,"max":10,"initial":1,"priority":2}]})")); }
+    catch (const std::runtime_error&) { rejected=true; }
+    CHECK(rejected);
+}
+
 TEST(prefab_playback_late_join) {
     using F=replica::EcsEntities;
     auto scene=smallScene();
