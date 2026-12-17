@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "id": "web-map-ready",
+  "owner": "client",
+  "changed_paths": [
+    "apps/client/ClientLoading.cpp",
+    "engine/splash/SplashScreen.h",
+    "tests/splash/boot_steps.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Client loading regression checks pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
