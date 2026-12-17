@@ -19,7 +19,10 @@
     "skills/network/aiverse-replica/SKILL.md",
     "tests/editor/replica_fields_mcp.py",
     "tests/place/place_tests.cpp",
-    "tests/place/studio_group.py"
+    "tests/place/studio_group.py",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp"
   ],
   "traits": {
     "editable": true,
