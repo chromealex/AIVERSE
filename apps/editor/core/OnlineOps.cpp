@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <fstream>
 #include <regex>
+#include <chrono>
+#include <set>
 #include <sstream>
 #include "Workspace.h"
 #include "engine/core/HashPrimitives.h"
@@ -79,6 +81,49 @@ int64_t roomSize(const Json& party) {
     return int64_t(value);
 }
 
+// GPU-TWIN: exempt — trusted host configuration and operator telemetry.
+Json fleetNodes(const Json& nodes) {
+    if(!nodes.isArray()||nodes.size()>16)throw std::runtime_error("Expected up to 16 fleet nodes");
+    static const std::regex host(R"(^[A-Za-z0-9][A-Za-z0-9.-]{0,252}:[1-9][0-9]{0,4}$)");
+    auto endpoint=[](const std::string& value){
+        return std::regex_match(value,host)&&std::stoi(value.substr(value.rfind(':')+1))<=65535;
+    };
+    std::set<std::string> ids,addresses,controls;
+    auto result=Json::array();
+    for(const auto& item:nodes.items()){
+        auto id=item.getStr("id"),address=item.getStr("address"),control=item.getStr("control");
+        if(!std::regex_match(id,idPattern())||!endpoint(address)||!endpoint(control)||
+           !ids.insert(id).second||!addresses.insert(address).second||!controls.insert(control).second||
+           (item.has("drain")&&item["drain"].type()!=Json::Type::Bool))
+            throw std::runtime_error("Use unique node IDs and distinct game and control endpoints in host:port format");
+        Json node=Json::object();
+        node.set("id",Json::string(id));node.set("address",Json::string(address));
+        node.set("control",Json::string(control));node.set("drain",Json::fromBool(item.getBool("drain")));
+        result.push(std::move(node));
+    }
+    return result;
+}
+
+Json fleetStatus(const Workspace& ws){
+    auto path=inProject(ws,"online/fleet-status.json");
+    Json out=Json::object(),rows=Json::array();
+    out.set("fresh",Json::fromBool(false));
+    out.set("nodes",rows);
+    if(!fs::exists(path))return out;
+    if(!fs::is_regular_file(path)||fs::file_size(path)>1024*1024)throw std::runtime_error("Invalid fleet status");
+    auto data=readJson(path);
+    auto now=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    auto at=data.getInt("at",0);
+    if(data.getInt("schema")!=1||at<=0||at>now||now-at>10000||!data["nodes"].isArray())return out;
+    for(const auto& n:data["nodes"].items()){
+        Json row=Json::object();
+        for(auto key:{"queue","id","state"})row.set(key,Json::string(n.getStr(key)));
+        for(auto key:{"running","capacity","clients","latencyMs"})row.set(key,Json::number(n.getInt(key)));
+        rows.push(std::move(row));
+    }
+    out.set("fresh",Json::fromBool(true));out.set("nodes",std::move(rows));return out;
+}
+
 Json lobbyState(const Json& cfg) {
     if (!cfg.isObject() || (cfg.has("schema") && cfg.getInt("schema")!=1) ||
         (cfg.has("queues") && !cfg["queues"].isArray()))
@@ -96,6 +141,7 @@ Json lobbyState(const Json& cfg) {
         row.set("teams",Json::number(queue.getInt("teams",2)));
         row.set("managed",Json::fromBool(queue.getBool("managed")));
         row.set("external",Json::fromBool(!queue["servers"].items().empty()));
+        if(queue.has("fleet"))row.set("fleet",fleetNodes(queue["fleet"]));
         queues.push(std::move(row));
     }
     result.set("queues",std::move(queues));
@@ -115,18 +161,26 @@ Json lobbyConfig(const Workspace& ws,const Json* changes) {
     if (!changes) return before;
     if (changes->getStr("expectedRevision")!=before.getStr("revision"))
         throw std::runtime_error("Online configuration changed. Reload lobby settings.");
-    if (changes->has("queueId") || changes->has("managed")) {
+    if (changes->has("queueId") || changes->has("managed") || changes->has("fleet")) {
         const auto id=changes->getStr("queueId");
-        if (id.empty() || (*changes)["managed"].type()!=Json::Type::Bool ||
+        const bool fleet=changes->has("fleet");
+        if (id.empty() || (fleet?changes->has("managed"):(*changes)["managed"].type()!=Json::Type::Bool) ||
             changes->has("maxSize") || changes->has("publicRooms"))
             throw std::runtime_error("Specify queueId and managed separately from party settings");
         auto queues=Json::array();
         bool found=false;
         for (auto q:cfg["queues"].items()) {
             if (q.getStr("id")==id) {
-                if (changes->getBool("managed") && !q["servers"].items().empty())
+                if(fleet){
+                    if(q.getBool("managed")||!q["servers"].items().empty()||q.getStr("mode","lockstep")!="lockstep")
+                        throw std::runtime_error("Fleet requires a lockstep queue without other hosting");
+                    q.set("fleet",fleetNodes((*changes)["fleet"]));
+                }else if(q.has("fleet")){
+                    if(changes->getBool("managed")||q["fleet"].size())throw std::runtime_error("Remove all fleet nodes before changing hosting");
+                    q.erase("fleet");
+                }else if (changes->getBool("managed") && !q["servers"].items().empty())
                     throw std::runtime_error("Remove external servers before enabling managed hosting");
-                q.set("managed",(*changes)["managed"]);
+                if(!fleet)q.set("managed",(*changes)["managed"]);
                 found=true;
             }
             queues.push(std::move(q));
@@ -164,13 +218,16 @@ Json lobbyConfig(const Workspace& ws,const Json* changes) {
 } // namespace
 
 void registerOnlineOps(Workspace& ws) {
+    ws.registerOp({"online_fleet_status","Read local matchmaker fleet telemetry without control keys.",
+        Json::parse(R"({"type":"object","properties":{},"additionalProperties":false})"),
+        [&ws](const Json&){return fleetStatus(ws);}});
     ws.registerOp({"online_rooms_get",
         "Read lobby capacity, public room discovery and team queue summaries for the current project.",
         Json::parse(R"({"type":"object","properties":{}})"),
         [&ws](const Json&) { return lobbyConfig(ws,nullptr); }});
     ws.registerOp({"online_rooms_set",
-        "Set party capacity and public room discovery in online/online.json. Read online_rooms_get first. Alternatively set queueId and managed for one queue without external servers.",
-        Json::parse(R"({"type":"object","required":["expectedRevision"],"properties":{"queueId":{"type":"string"},"managed":{"type":"boolean"},
+        "Set party capacity and public room discovery in online/online.json. Read online_rooms_get first. Alternatively set queueId and managed for one queue without external servers. Use queueId and fleet [{id,address,control,drain}] for remote lockstep placement.",
+        Json::parse(R"({"type":"object","required":["expectedRevision"],"properties":{"queueId":{"type":"string"},"managed":{"type":"boolean"},"fleet":{"type":"array","items":{"type":"object"}},
           "maxSize":{"type":"integer","minimum":2,"maximum":64},"publicRooms":{"type":"boolean"},"expectedRevision":{"type":"string"}}})"),
         [&ws](const Json& p) { return lobbyConfig(ws,&p); }});
 
@@ -272,6 +329,10 @@ void registerOnlineOps(Workspace& ws) {
                     if (q["managed"].type()!=Json::Type::Bool || (q.getBool("managed") && !servers.items().empty()))
                         throw std::runtime_error("managed must be boolean and cannot enable hosting with external servers");
                     out.set("managed",q["managed"]);
+                }
+                if(q.has("fleet")){
+                    if(mode!="lockstep"||q.getBool("managed")||servers.size())throw std::runtime_error("Incompatible fleet hosting");
+                    out.set("fleet",fleetNodes(q["fleet"]));
                 }
                 out.set("servers", std::move(servers));
                 Json alloc = Json::object();
