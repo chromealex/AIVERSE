@@ -152,6 +152,65 @@ player's meta profile on first use. Everything else of the meta service (economy
 
 The battle server's `reports` op hands each report out once, so give a battle server to one matchmaker only.
 
+## Remote battle servers
+
+Use **Studio → Online → Lobby settings → Remote servers** on a lockstep queue
+without local managed workers or static servers. Start each battle server under
+the operator's supervisor. Register its node ID, client-facing UDP address and
+private TCP control endpoint. Supply compatible game content and the same server
+and control keys to the trusted hosts and matchmaker. Keep control behind a
+private network or tunnel. Signed BattleControl messages do not encrypt payloads.
+Keep the operator configuration and keys out of client builds.
+
+Example for the first host, with the key files supplied by the operator.
+
+```sh
+aiverse_server --hosted-only --udp-port 0 --ws-port 0 \
+  --battle-port 27017 --public-address east.example.com:27017 \
+  --control-port 27018 --max-matches 4 \
+  --server-key-file "$SERVER_KEY" --control-key-file "$CONTROL_KEY"
+```
+
+Set the queue's `fleet` in `online/online.json` and use the normal Online serve
+command with the battle tool and both keys. The following entries replace
+static `servers` on an existing lockstep queue with its allocation settings.
+
+```json
+{
+  "fleet": [
+    {"id":"east","address":"east.example.com:27017","control":"east.internal:27018","drain":false},
+    {"id":"west","address":"west.example.com:27017","control":"west.internal:27018","drain":false}
+  ]
+}
+```
+
+* Register up to 16 distinct nodes per queue and 32 entries overall. Use DNS
+  names or IPv4 with decimal ports. Endpoints are trusted operator input.
+* Restart Online when enabling or disabling fleet hosting. On an existing fleet
+  queue the service rereads node lists about once a second. Changes must reach
+  the matchmaker's configuration file. A missing or malformed fleet disables
+  placement until repaired. An empty array keeps players waiting.
+* Signed probes sample running matches, capacity, connected clients and round-trip
+  time. Choose the smallest running/capacity ratio, then fewer running matches,
+  then node ID. Account for each successful allocation before the next probe.
+  Full, draining, unreachable and stale nodes receive no new matches. Samples
+  expire after five seconds. The battle server enforces the final capacity limit.
+* **Drain** leaves existing matches on the node. Wait for zero running matches
+  before removing or shutting it down. **Resume placement** restores eligibility.
+  The service collects signed reports in the background and checks their origin
+  against each match's assigned control address.
+* Online atomically publishes `fleet-status.json` beside its config. Reserve
+  that filename and give the service write access for monitoring. Studio reads
+  the same file through `online_fleet_status` and ignores data older than ten
+  seconds. With separate operator and service filesystems, synchronize the
+  configuration to Online and the status file back to Studio.
+* This controls new allocations on already running battle processes. Host boot,
+  remote process installation, CPU/RAM monitoring and migration of in-flight
+  remote matches are outside this interface. The local persistent actor pool
+  and managed lockstep checkpoint recovery remain independent.
+
+GPU-TWIN: exempt — configuration, signed network I/O and match scheduling.
+
 ## Managed local battle servers
 
 Studio > Online > Lobby settings > Dedicated servers > Enable pool saves `managed: true`
