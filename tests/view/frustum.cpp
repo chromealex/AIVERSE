@@ -1,15 +1,13 @@
 #include "engine/view/Frustum.h"
 #include "../AlwaysCheck.h"
-#include "engine/core/simd/StrictFp.h"
 #include <cmath>
 #include <limits>
 using namespace aiverse;
 // Preserve the exact old View side-plane predicate, including edge
-// equality, normalized planes and fail-open unordered comparisons. The
-// references are unfused like the engine predicates (GCC fuses a*b+c on
-// AArch64 otherwise and the comparison flips at plane edges).
-AIVERSE_SIMD_NO_CONTRACT static bool legacyBox(const view::SideFrustum& f,render::float3 mn,render::float3 mx){
-    AIVERSE_SIMD_STRICT_FP
+// equality, normalized planes and fail-open unordered comparisons. Like
+// spatial::viewPlaneRejects, the references keep the compiler's ordinary
+// multiply-add rounding (GCC fuses a*b+c on AArch64 in both, the same way).
+static bool legacyBox(const view::SideFrustum& f,render::float3 mn,render::float3 mx){
     for(const auto& plane:f.planes){
         const render::float3 q{plane.x>=0?mx.x:mn.x,
             plane.y>=0?mx.y:mn.y,plane.z>=0?mx.z:mn.z};
@@ -17,8 +15,7 @@ AIVERSE_SIMD_NO_CONTRACT static bool legacyBox(const view::SideFrustum& f,render
     }
     return true;
 }
-AIVERSE_SIMD_NO_CONTRACT static bool legacySphere(const view::SideFrustum& f,render::float3 c,float radius){
-    AIVERSE_SIMD_STRICT_FP
+static bool legacySphere(const view::SideFrustum& f,render::float3 c,float radius){
     if(!std::isfinite(radius)||radius<0.f)return false;
     for(size_t i=0;i<f.planes.size();++i){
         const auto& plane=f.planes[i];
