@@ -825,7 +825,7 @@ export interface StudioParams {
   'studio.legacyCameraBookmarks': {project:string};
   'studio.standalonePlay': {project:string};
   'studio.placeGroup': {action:'start'}|{action:'start';scene:string;project:string;lifetime:string}|{action:'status';project?:string}|{action:'stop'|'reconnect';generation:string}
-    |{action:'simulate';generation:string;profile:PlaceSimulationProfile};
+    |{action:'simulate';generation:string;profile:PlaceSimulationProfile;client?:1|2};
   'studio.networkPlay': {project:string;mode:'listen'|'connect';address?:string};
   'studio.gameStart': {entry: 'map' | 'menu'; fromScene?: boolean;localSeat?:number;scope?:StudioGraphDocumentScope};
   'studio.gameStop': Record<string,never>;
@@ -1151,6 +1151,13 @@ export interface StudioParams {
 export type PlaceSimulationProfile = 'off'|'lan'|'wifi'|'4g'|'3g'|'bad';
 
 export interface PlaceNetworkStatus {
+  clients?:{
+    client:1|2;
+    simulation:NonNullable<PlaceNetworkStatus['simulation']>;
+    pending:number;
+    corrections:number;
+    replays:number;
+  }[];
   simulation?:{
     profile:PlaceSimulationProfile;
     sent:number;
