@@ -183,11 +183,11 @@ server scene containing private defaults. The client never accepts component
 bindings from a packet. For example, after the public position has arrived:
 
 ```cpp
-auto policy = replica::EcsFields::read(Json::parse(R"({"replication":[
+auto policy = replica::EcsFields::read(aiverse::Json::parse(R"({"replication":[
   {"key":"Pose.pos","type":"vec3","binding":"Transform.pos","read":"public",
-   "write":"server","min":-20,"max":20,"initial":[0,0,0]}
+   "write":"server","min":-100,"max":100,"initial":[0,0,0]}
 ]})"));
-auto id = client.entityByName("gate");
+auto id = client.entityByName("crate");
 if (client.fieldValue(id,"Pose.pos")) client.trackMirror(id,policy);
 ```
 
