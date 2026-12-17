@@ -5,3 +5,7 @@ Planned on 5.1.0: owner field prediction and reconciliation, adaptive presentati
 74e29335d60901b650339ea10bc6fa50f91f65aa - docs/agents/feature-policy.json, docs/devlog, docs/features/multiplayer-wave-six.json. Default Python rejected the feed script syntax. Python 3.12 feed generated 22 files. Diff and privacy checks passed. Next integrate runtime and Studio.
 
 0303cf8ce7f4be3e49e68b35f9e662cbc812a936 - examples/place/arena.json, tests/editor/replica_fields_mcp.py and tests/place/place_tests.cpp. Added 240 consecutive writes with unequal latency and datagram loss plus a scene round trip. Diff and privacy checks passed. Awaiting prediction API for execution.
+
+e491cea3ee90d9bf2d7ca5bba75c07b2de8cbc5f and 1f8d4de43fbed30f43754d7b58ca1994f2f176fd - apps/studio-web, apps/studio-native and apps/place/StudioSession.cpp plus tests. 20 Node tests and Vite passed. Native compile found ambiguous client number.
+
+9bf7549a0effdf1f85217f72d22ac800800f8dfb, 1543e94a040d1eab9b83ade0792a537c0b3bd5b3 and 619aa246f6afc4bc111da1b41bc60e15bf758dfd - apps/place prediction, engine/net/replica/Ecs* and tests/place/place_tests.cpp. Initial native builds failed ambiguous Json::number calls in StudioPlaceGroup.h and load checks. Integer casts fixed. Place build passed. Owner mirror and lease test passed 50 checks. Asymmetric load failed 2 of 968 checks: final request exceeded the 30 messages/s allowance and remained predicted. Next handle refused assignments and rerun.
