@@ -38,3 +38,17 @@ Next run `mp_execution` from `tests/mp_execution.cpp` and the new
 `ecs_cow_rollback_session_test` from `tests/ecs_cow_rollback_session_test.cpp`
 and `aiverse_net_tests` in a deterministic build. Check the client, server,
 City and actor authority adapters on the integrated tree.
+
+## Admission review
+
+Follow-up `771287a474067b91ea4e4e693cb609f6c2b6a4ef` prevents
+`engine/sim/Simulation.h` from adopting an implicit offline world with
+queued commands. Explicit peers can still restore a pending buffer.
+`engine/buildings/BuildingWorldRuntime.h` and `engine/world/ActorPersistentSession.h`
+now require local authority. `engine/net/physis/PhysisRemoteServer.h` gates
+journal admission and reconciliation before writing an intent.
+
+Staged privacy scan and `git diff --check origin/5.1.0` passed. No local
+build or runtime checks here. Integrator to run `mp_execution` and
+`physis_remote_edit` using `tests/mp_execution.cpp` and
+`tests/physis_remote_edit_test.cpp` along with the deterministic rollback tests.
