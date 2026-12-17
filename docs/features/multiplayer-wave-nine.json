@@ -1,0 +1,129 @@
+{
+  "schema": 1,
+  "id": "multiplayer-wave-nine",
+  "owner": "network",
+  "changed_paths": [
+    "tools/online/server.py",
+    "engine/net/online/Online.h",
+    "engine/net/online/Online.cpp",
+    "engine/net/online/OnlineLua.cpp",
+    "apps/editor/core/OnlineOps.cpp",
+    "tests/online/online_backend_test.py",
+    "tests/online/online_client_tests.cpp",
+    "docs/online-backend.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Wave nine verification pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-online-backend"
+    ],
+    "mcp_tools": [
+      "online_server_config_get",
+      "online_server_config_set"
+    ],
+    "studio_panels": [
+      "online"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
