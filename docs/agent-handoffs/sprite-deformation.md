@@ -87,3 +87,5 @@ Next before main, check large-scene timings, other platforms, shipped model impo
 Mac gate and public demo. The current images use generated geometry in an offscreen Metal test.
 
 Planned for 5.1.0: project ECS controls onto GameCore collision bodies, integrate movement and projectile hits, sprite picking and Studio settings.
+
+Planning 26fdb5e05ba48c6c5a77214e921ccb4af3c57990 updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next implement local-space GameCore contacts and verify before/after/reset.
