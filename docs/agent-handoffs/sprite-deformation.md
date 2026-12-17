@@ -277,3 +277,5 @@ platforms, publication and merged-tree Mac quick gate.
 
 ## Behavior on CCD exhaustion
 Plan backward-compatible hold, stop and continue, independent entity overrides and persistence. Check response after the final impulse, next tick and Studio.
+
+Planning commit a84c084aa0088cf7f75139382619b4739a28df23 changed docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement post-impact choices.
