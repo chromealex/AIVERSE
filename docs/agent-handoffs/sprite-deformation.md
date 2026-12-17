@@ -452,3 +452,27 @@ Plan impulse-aware interval traces and native CCD stop times with guarded
 motion before and after the stop. Verify native, ECS and Studio behavior.
 
 Planning commit a5c8d668dfb5b179a9c95963a673eaf55efe644a updated docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement native impulse and CCD timing.
+
+## Convex contact timing in 5.1.0
+
+Implementation d6ca00b3701513a3b89b0c640bfffb6ccccb59dc.
+See third_party/box3d/src/solver.c, third_party/box3d/include/box3d/box3d.h,
+engine/physics/SceneMeshSweep.inl, apps/studio-web/src/panels/DeformationBody.tsx,
+tests/physics/scene_tests.cpp, tests/physics/deformation_mesh.cpp and docs/object-deformation.md.
+Continue safely records net constraint velocity changes at the native solve
+barrier. Tangential acceleration survives oblique impacts. Native fast-body
+CCD uses its original time of impact and then holds the corrected pose.
+Multiple contacts combined by the solver cannot be replayed as separate
+timed impacts. Free motion inside each interval is still an approximation.
+
+The incline test initially assumed an ideal plane normal. It now checks
+the measured jump tangent and zero normal bend independently. Both bullet
+and ordinary bodies passed pre-stop, held-pose and clear-path cases.
+Sprite and model ECS cases covered the held pose. Nine Mac CTest cases
+and the MCP round trip passed. See docs/evidence/sprite-deformation-d6ca00b370.json.
+The guard benchmark includes one thousand spheres and a 2048 triangle mesh,
+four warmup ticks and 24 timed ticks. AABB pruning reduced the initial
+Debug Continue median from 42.68 to 22.29 ms in local paired runs.
+Built Mac client and Studio, verified packaged help, rendered controls
+and 530 web tests. Next before main, capture interactive Play, verify other
+platforms, publication and the merged Mac quick gate.

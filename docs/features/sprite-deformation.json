@@ -88,13 +88,19 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Preserve tangential acceleration at solver impulses and native CCD stop time in convex guards.",
-      "evidence": []
+      "status": "pass",
+      "note": "Continue uses solver velocity jumps and native fast-body stop fractions to query the moving and held phases of convex trajectories.",
+      "evidence": [
+        "third_party/box3d/src/solver.c",
+        "engine/physics/SceneMeshSweep.inl",
+        "tests/physics/scene_tests.cpp",
+        "tests/physics/deformation_mesh.cpp",
+        "docs/evidence/sprite-deformation-d6ca00b370.json"
+      ]
     },
     "architecture": {
       "status": "pass",
-      "note": "One world step per tick. Free velocity change informs transient guard arcs with native endpoints, bounded chord errors and no new solver intervals or impulses.",
+      "note": "One world step per tick. The guard keeps the bend transverse to the net constraint jump and uses native AABB rejection before TOI.",
       "evidence": [
         "engine/game/ObjectDeformation.h",
         "engine/render/PointDeformation.h",
@@ -137,12 +143,12 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-1d85a59de4.json"
+        "docs/evidence/sprite-deformation-d6ca00b370.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Continue safely describes acceleration arcs for sprites and models. Checked packaged entry, static rendering and rules round trip.",
+      "note": "Continue safely describes sliding and native stop timing for sprites and models. Checked packaged entry, static rendering and rules round trip.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
@@ -165,7 +171,7 @@
       "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-1d85a59de4.json",
+        "docs/evidence/sprite-deformation-d6ca00b370.json",
         "tests/physics/deformation_mesh.cpp",
         "engine/game/DeformationMotion.h"
       ]
@@ -176,9 +182,12 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Large scene benchmarks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac Debug, one worker. Checked 1000 spheres and 2048 triangles at exhaustion over 24 timed steps after four warmups. Median and p95 in attached log. No release frame budget inferred.",
+      "evidence": [
+        "tests/physics/scene_tests.cpp",
+        "docs/evidence/sprite-deformation-d6ca00b370.json"
+      ]
     },
     "platforms": {
       "status": "not_run",
@@ -199,7 +208,7 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-1d85a59de4.json",
+        "docs/evidence/sprite-deformation-d6ca00b370.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -215,7 +224,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-1d85a59de4.json",
+        "docs/evidence/sprite-deformation-d6ca00b370.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp"
@@ -266,6 +275,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-1d85a59de4.json"
+    "docs/evidence/sprite-deformation-d6ca00b370.json"
   ]
 }
