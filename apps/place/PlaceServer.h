@@ -10,6 +10,7 @@
 #include <vector>
 #include "apps/place/PlaceProtocol.h"
 #include "engine/net/replica/EcsReplica.h"
+#include "engine/net/replica/EcsFields.h"
 #include "engine/physics/Scene.h"
 
 namespace aiverse::place {
@@ -84,6 +85,8 @@ public:
     physics::BodyHandle bodyHandle(replica::ObjectId id) const;
     replica::ObjectId characterOf(uint8_t slot) const;
     const physics::CharacterState* characterState(uint8_t slot) const;
+    bool setPlayerField(uint8_t slot, const std::string& key, int64_t value);
+    std::optional<int32_t> playerField(uint8_t slot, const std::string& key) const;
     size_t players() const { return players_.size(); }   // connected
     size_t away() const { return away_.size(); }          // dropped, character kept for a reconnect
     const std::string& playerOf(uint8_t slot) const;
@@ -95,6 +98,7 @@ private:
     struct SpawnBudget { double tokens = 0; };
     struct Player {
         Entity entity{};
+        std::string privateFields;
         int lastCredits = -1;
         uint64_t publishedLease = 0;
         std::string id;
@@ -117,7 +121,7 @@ private:
     void leave(uint8_t slot);
     void expire();
     void keepStanding(Player& p);
-    void publishBudget(Player& p);
+    void publishPlayerFields(Player& p);
     void destroyPlayer(Player& p);
     std::string describe(const Player& p, const std::string& what) const;
     void input(uint8_t slot, uint32_t seq, const net::Bytes& frame);
@@ -133,6 +137,7 @@ private:
     void respawn(Player& p, uint8_t slot);
 
     Schema schema_;
+    replica::EcsFields fieldDefaults_;
     PlaceConfig config_;
     physics::CharacterParams params_;
     std::unique_ptr<physics::Scene> scene_;

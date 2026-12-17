@@ -5,6 +5,10 @@
     "spawns": [[-2, 0.1, 4], [2, 0.1, 4]],
     "spawnBox": {"burst": 2, "perSecond": 1, "maxPerPlayer": 8}
   },
+  "replication": [
+    {"key": "Stats.score", "read": "public", "write": "server", "min": 0, "max": 1000000, "initial": 0},
+    {"key": "Loadout.slot", "read": "owner", "write": "owner", "min": 0, "max": 5, "initial": 1}
+  ],
   "bodies": [
     {"id": "floor", "motion": "static", "position": [0, -0.5, 0], "size": [24, 1, 24], "color": [0.2, 0.3, 0.4]},
     {"id": "block", "motion": "dynamic", "position": [0, 0.6, 0], "size": [1, 1, 1], "color": [0.9, 0.5, 0.1]}
