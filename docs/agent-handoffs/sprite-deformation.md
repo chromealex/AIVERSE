@@ -308,3 +308,5 @@ platforms, publication and merged-tree Mac quick gate.
 
 ## Safe continuation at CCD limit
 Plan to guard Continue trajectories without more impulses. Check free paths, nearest barriers, moving meshes and Studio persistence.
+
+Planning commit e1ce3fbbb48629dff544773170f6cb4d33200a38 changed docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement and verify guarded motion.
