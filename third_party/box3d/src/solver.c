@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "solver.h"
+#include "box3d/box3d.h"
 
 #include "aabb.h"
 #include "arena_allocator.h"
@@ -163,6 +164,13 @@ static void b3IntegrateVelocitiesTask( b3SolverBlock block, b3StepContext* conte
 			w = b3RotateVector( q, omega2 );
 		}
 
+		// GPU-TWIN: exempt — copy optional native solver telemetry for guarded TOI.
+		if ( context->curves && sim->bodyId < context->traceCount && context->curves[sim->bodyId] )
+		{
+			b3CurveSample* sample = context->curves[sim->bodyId] + context->traceIndex;
+			sample->freeVelocity = v;
+			sample->bend = b3MulSV( -0.5f * h, b3Sub( v, state->linearVelocity ) );
+		}
 		state->linearVelocity = v;
 		state->angularVelocity = w;
 	}
@@ -1254,6 +1262,8 @@ static void b3SolverTask( void* taskContext )
 			// syncBits still increases monotonically because the upper bits increase each iteration
 			int iterationStageIndex = stageIndex;
 
+			// Publish the output index with the velocity stage work.
+			context->traceIndex = subStepIndex;
 			// Integrate velocities
 			syncBits = ( bodySyncIndex << 16 ) | iterationStageIndex;
 			B3_ASSERT( stages[iterationStageIndex].type == b3_stageIntegrateVelocities );
@@ -1319,6 +1329,15 @@ static void b3SolverTask( void* taskContext )
 						continue;
 					}
 					const b3BodyState* state = context->states + i;
+					if ( context->curves && context->curves[sim->bodyId] )
+					{
+						// Never spread instantaneous constraint impulses over the interval.
+						b3CurveSample* sample = context->curves[sim->bodyId] + subStepIndex;
+						b3Vec3 v = state->linearVelocity;
+						if ( v.x != sample->freeVelocity.x || ( state->flags & b3_lockLinearX ) ) sample->bend.x = 0;
+						if ( v.y != sample->freeVelocity.y || ( state->flags & b3_lockLinearY ) ) sample->bend.y = 0;
+						if ( v.z != sample->freeVelocity.z || ( state->flags & b3_lockLinearZ ) ) sample->bend.z = 0;
+					}
 					b3WorldTransform* pose = context->traces[sim->bodyId] + subStepIndex;
 					pose->q = b3NormalizeQuat( b3MulQuat( state->deltaRotation, sim->transform.q ) );
 					pose->p = b3OffsetPos( b3OffsetPos( sim->center, state->deltaPosition ),

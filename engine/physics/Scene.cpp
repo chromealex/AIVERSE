@@ -521,6 +521,8 @@ void Scene::step() {
     // The obstacle may leave the mesh bounds entirely before the end of the tick.
     std::vector<b3WorldTransform> samples;
     std::vector<b3WorldTransform*> traces;
+    std::vector<b3CurveSample> curveSamples;
+    std::vector<b3CurveSample*> curves;
     if(meshCount>1&&!guards.empty()){
         size_t count=0,capacity=0;
         for(auto& s:slots_)if(s.live&&!s.mesh&&s.motion!=Motion::Static){
@@ -541,10 +543,19 @@ void Scene::step() {
         if(intervals>1){
             samples.reserve(count*intervals);
             traces.resize(capacity);
+            if(intervals>config_.substeps){
+                curveSamples.reserve(count*intervals);
+                curves.resize(capacity);
+            }
             for(auto& s:slots_)if(s.live&&!s.mesh&&s.motion!=Motion::Static){
                 auto offset=samples.size();
                 samples.insert(samples.end(),intervals,s.start);
                 traces[s.id.index1-1]=samples.data()+offset;
+                if(!curves.empty()&&s.motion==Motion::Dynamic){
+                    size_t base=curveSamples.size();
+                    curveSamples.resize(base+intervals);
+                    curves[s.id.index1-1]=curveSamples.data()+base;
+                }
             }
         }
     }
@@ -555,7 +566,8 @@ void Scene::step() {
         }
         s.start=b3Body_GetTransform(s.id);
     }
-    b3World_StepWithTrace(world_,dt(),intervals,traces.empty()?nullptr:traces.data(),int(traces.size()));
+    b3World_StepWithCurveTrace(world_,dt(),intervals,traces.empty()?nullptr:traces.data(),
+                               curves.empty()?nullptr:curves.data(),int(traces.size()));
     ++tick_;
     contactBegins_.clear();
     sensorEvents_.clear();
@@ -591,7 +603,7 @@ void Scene::step() {
         BodyHandle h = BodyHandle(uintptr_t(bodies.moveEvents[i].userData) & 0xFFFFFFFFu);
         if (valid(h)) moved_.push_back({h, bodies.moveEvents[i].fellAsleep});
     }
-    finishMeshSweeps(traces,intervals);
+    finishMeshSweeps(traces,curves,intervals);
     std::sort(moved_.begin(), moved_.end(), [](const MoveEvent& a, const MoveEvent& b) { return a.body < b.body; });
 }
 
