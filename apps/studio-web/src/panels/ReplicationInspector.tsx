@@ -1,8 +1,8 @@
 import {useState} from 'react';
 import {invoke} from '../bridge';
 import {StudioButton,StudioInput,StudioSelect,StudioTextarea} from '../ui';
-import {bindings,canShowVisual,changeType,fieldTypes,parsePrefabDrafts,rpcFieldAvailable,sceneFields,updateField,
-  type FieldType,type PrefabDraft,type ReplicaField,type ReplicaRpc} from './replicaFields';
+import {bindings,canShowVisual,changeType,fieldTypes,networkFields,parsePrefabDrafts,rpcFieldAvailable,sceneFields,updateField,
+  type FieldType,type PrefabDraft,type ReplicaField,type ReplicaRpc,type SceneNetwork} from './replicaFields';
 
 export function ReplicationInspector({project,disabled}:{project:string;disabled:boolean}){
   const [files,setFiles]=useState<string[]>([]);
@@ -11,6 +11,7 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
   const [rows,setRows]=useState<ReplicaField[]>([]);
   const [rpc,setRpc]=useState<ReplicaRpc[]>([]);
   const [prefabs,setPrefabs]=useState<PrefabDraft[]>([]);
+  const [network,setNetwork]=useState<SceneNetwork>({});
   const [busy,setBusy]=useState(false);
   const [dirty,setDirty]=useState(false);
   const [message,setMessage]=useState('');
@@ -26,18 +27,19 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
       'Add a Place JSON scene under place/ in this project.':'Stop the Place group before choosing a scene.');
   }
   async function load(name:string){
-    setFile(name);setSource('');setRows([]);setRpc([]);setPrefabs([]);setDirty(false);
+    setFile(name);setSource('');setRows([]);setRpc([]);setPrefabs([]);setNetwork({});setDirty(false);
     if(!name)return;
     const {result}=await invoke('studio.op',{expectedProject:project,op:'game_file_read',params:{path:'place/'+name}});
     const text=(result as {text:string}).text;
     const scene=sceneFields(text);
     setRows(scene.rows);
     setRpc(scene.rpc);
+    setNetwork(scene.network);
     setPrefabs(scene.prefabs.map(p=>({id:p.id,parts:JSON.stringify(p.parts,null,2)})));
     setSource(text);
   }
   async function save(){
-    const text=sceneFields(source).replace(rows,rpc,parsePrefabDrafts(prefabs));
+    const text=sceneFields(source).replace(rows,rpc,parsePrefabDrafts(prefabs),network);
     await invoke('studio.op',{expectedProject:project,op:'game_file_write',
       params:{path:'place/'+file,text,expectedText:source}});
     setSource(text);setDirty(false);setMessage('Saved. Start a new group in Game to apply.');
@@ -71,6 +73,20 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
         {files.map(name=><option key={name} value={name}>place/{name}</option>)}
       </StudioSelect>
       {!file&&<StudioButton onClick={()=>void run(refresh)}>Refresh</StudioButton>}
+      {source&&<details>
+        <summary>Snapshot budget</summary>
+        <fieldset>
+          <small>Per client. The simulation rate caps snapshots per second. Leave a field blank to use its default.</small>
+          {networkFields.map(({key,min,max,label,defaultValue})=>
+            <label key={key}>{label}<StudioInput type="number" step={1} min={min} max={max}
+              value={network[key]??''} placeholder={String(defaultValue)} title={min+'–'+max}
+              onChange={e=>{
+                setNetwork({...network,[key]:e.target.value===''?undefined:e.target.valueAsNumber});
+                setDirty(true);setMessage('');
+              }}/></label>)}
+          <small>Budget limits bytes per second. Snapshot size limits bytes per update.</small>
+        </fieldset>
+      </details>}
       {rows.map((r,i)=><fieldset key={i}>
         <label>Entity<StudioInput placeholder="Each player" value={r.target??''}
           onChange={e=>{
