@@ -224,7 +224,7 @@ std::string PlaceServer::describe(const Player& p, const std::string& what) cons
     return "player " + (p.id.empty() ? std::string("(anonymous)") : p.id) + " " + what + at;
 }
 
-void PlaceServer::publishBudget(Player& p) {
+void PlaceServer::publishPlayerFields(Player& p) {
     int credits = int(world_.get<SpawnBudget>(p.entity).tokens);
     auto lease = bridge_.lease(p.entity);
     if (!fieldDefaults_.empty()) {
@@ -292,7 +292,7 @@ void PlaceServer::join(uint8_t slot) {
         players_[slot] = std::move(p);
         ++stats_.resumed;
         if (onEvent) onEvent(describe(players_[slot], "back on slot " + std::to_string(slot) + ", same character"));
-        publishBudget(players_.at(slot));
+        publishPlayerFields(players_.at(slot));
         server_.send(slot, kChannelScene, staticScene_);
         server_.send(slot, kChannelNotice, {kNoticeResumed});
         return;
@@ -313,7 +313,7 @@ void PlaceServer::join(uint8_t slot) {
     players_[slot] = std::move(p);
     ++stats_.joined;
     if (onEvent) onEvent(describe(players_[slot], "joined on slot " + std::to_string(slot)));
-    publishBudget(players_.at(slot));
+    publishPlayerFields(players_.at(slot));
     server_.send(slot, kChannelScene, staticScene_);
 }
 
@@ -524,7 +524,7 @@ void PlaceServer::syncCharacters() {
             {Schema::kCharInput, integer(int64_t(p.applied & 0xFFFFu))},
         };
         bridge_.publish(p.entity, fields);
-        publishBudget(p);
+        publishPlayerFields(p);
         server_.setViewer(slot, {st.position.x, st.position.y, st.position.z});
     }
 }

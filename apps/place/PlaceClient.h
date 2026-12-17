@@ -41,9 +41,8 @@ public:
     void forgetPrivateState() { privateState_.clear(); }
     // An absent grant is distinct from an empty budget.
     std::optional<unsigned> spawnCredits(replica::ObjectId id) const {
-        auto* grant = privateState_.get(id);
-        if (!client_.connected() || !client_.slot() || !id || id!=own_ || !client_.exists(id) ||
-            client_.ownerOf(id)!=client_.slot() || !grant || grant->payload.empty()) return {};
+        const auto* grant = ownerState(id);
+        if (!grant) return {};
         return grant->payload[0];
     }
 
@@ -73,6 +72,12 @@ public:
     float dt() const { return world_ ? world_->scene().dt() : 1.0f / 60; }
 
 private:
+    const replica::OwnerState* ownerState(replica::ObjectId id) const {
+        auto* grant = privateState_.get(id);
+        if (!client_.connected() || !client_.slot() || !id || id!=own_ || !client_.exists(id) ||
+            client_.ownerOf(id)!=client_.slot() || !grant || grant->payload.empty()) return {};
+        return grant;
+    }
     void reconcile();
     void findOwn();
     void rewindWorld(const physics::CharacterState& from);

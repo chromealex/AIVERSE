@@ -301,6 +301,19 @@ TEST(ecs_field_policy_validates_and_filters_player_data) {
         try { (void)replica::EcsFields::read(scene); } catch (const std::exception&) { return true; }
         return false;
     };
+    Json full = Json::array();
+    for (int i = 0; i < 32; ++i) {
+        auto row = rules[size_t(0)];
+        row.set("key", Json::string(std::string(60, 'x') + ".f" + std::to_string(i)));
+        full.push(row);
+    }
+    scene.set("replication", full);
+    auto fields = replica::EcsFields::read(scene);
+    std::string shared, owner;
+    CHECK(fields.project(shared, owner) && shared.size() <= 4096 && Json::parse(shared).size() == 32);
+    CHECK(owner.empty() && !fields.project(shared, owner));
+    full.push(rules[size_t(1)]);
+    CHECK(rejects(full));
     auto duplicate = rules;
     duplicate.push(rules[size_t(0)]);
     CHECK(rejects(duplicate));

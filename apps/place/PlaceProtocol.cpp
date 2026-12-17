@@ -22,7 +22,7 @@ Schema::Schema() {
                 {"friction", FieldKind::Float, 0, 2, 0.01, 0, true}};
     body = schema.add(b);
     // Characters: the owner reconciles against pos / velocity / grounded, so velocity is fine-grained.
-    // The ownership lease changes the spawn message contract. Reject pre-lease peers in Hello.
+    // Version the reliable fields and owner payload together. Reject older peers in Hello.
     ClassDef c{"character.v3", {}, 4.0f, 0, false, 0};
     c.fields = {{"pos", FieldKind::Vec3, -1024, 1024, 0.005, 0, false, true},
                 {"yaw", FieldKind::Quat, 0, 0, 0, 10, false, true},

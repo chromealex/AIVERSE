@@ -67,15 +67,17 @@ std::optional<int32_t> PlaceClient::playerField(replica::ObjectId id, const std:
         return {};
     };
     if (auto shared = lookup(client_.latest(id, Schema::kCharFields).s)) return shared;
-    if (!spawnCredits(id)) return {};
-    const auto& data = privateState_.get(id)->payload;
+    const auto* grant = ownerState(id);
+    if (!grant) return {};
+    const auto& data = grant->payload;
     return lookup(std::string(data.begin() + 1, data.end()));
 }
 
 bool PlaceClient::requestField(const std::string& key, int32_t value) {
-    if (key.empty() || key.size() > 64 || !spawnCredits(own_)) return false;
+    const auto* grant = ownerState(own_);
+    if (!grant || key.empty() || key.size() > 64) return false;
     ByteWriter request;
-    request.u64(privateState_.get(own_)->lease);
+    request.u64(grant->lease);
     request.str(key);
     request.i64(value);
     client_.send(kChannelField, request.buf);
@@ -83,8 +85,7 @@ bool PlaceClient::requestField(const std::string& key, int32_t value) {
 }
 
 void PlaceClient::spawnBox() {
-    if (!spawnCredits(own_)) return;
-    if (auto* grant = privateState_.get(own_)) {
+    if (const auto* grant = ownerState(own_)) {
         ByteWriter command;
         command.u64(grant->lease);
         client_.send(kChannelSpawnBox, command.buf);

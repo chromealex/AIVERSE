@@ -121,7 +121,7 @@ private:
     void leave(uint8_t slot);
     void expire();
     void keepStanding(Player& p);
-    void publishBudget(Player& p);
+    void publishPlayerFields(Player& p);
     void destroyPlayer(Player& p);
     std::string describe(const Player& p, const std::string& what) const;
     void input(uint8_t slot, uint32_t seq, const net::Bytes& frame);

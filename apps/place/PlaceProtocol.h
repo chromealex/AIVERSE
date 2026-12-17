@@ -38,7 +38,7 @@ enum Channel : uint16_t {
     kChannelSpawnBox = 2,   // c->s: u64 current ownership lease, spawn a box in front of my character (rate-limited)
     kChannelSpawnDenied = 3,// s->c: the last spawn request was refused (rate limit / cap)
     kChannelPing = 4,       // both: u64 client time, echoed by the server (RTT on the HUD)
-    kChannelOwner = 6,      // server -> owner only, ECS lease + available spawn credits
+    kChannelOwner = 6,      // server -> owner only, lease + spawn credits + optional private field JSON
     kChannelField = 7,      // owner request: lease, qualified key and signed value
     kChannelNotice = 5,     // s->c: u8 notice (kNotice*), place hosting (PlaceServer::attach)
 };
