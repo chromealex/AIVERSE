@@ -32,6 +32,7 @@ struct PlaceConfig {
 
 struct PlaceServerStats {
     uint64_t inputUnderruns = 0, inputCatchUps = 0;   // input buffer ran empty / applied two in a tick
+    uint64_t rpcRateLimited = 0; // authorized, valid calls denied by the method budget
     uint64_t ticks = 0, inputs = 0, idleSteps = 0, pushes = 0, pushedBodies = 0, spawned = 0, spawnDenied = 0, badMessages = 0;
     uint64_t joined = 0, resumed = 0, replaced = 0, expired = 0, contested = 0;   // reconnect window (PlaceServer::attach)
     double tickMsSum = 0, tickMsWorst = 0;
