@@ -160,3 +160,25 @@ public demo and merged-tree Mac quick gate.
 5.1.0 plan: native Box3D mesh pair contact manifolds, per-type ECS opt-out, Studio control, real response, recook and GPU axis checks.
 
 Planning c530c114802c3d1ed896bf7c680c3d6d982428f2 updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next integrate the Box3D contact path.
+
+## Mesh pair response in 5.1.0
+
+Tested ba23e749ac801df2aa25f9d0d10924b8f967204d. third_party/box3d/src/mesh_pair.h
+uses both BVHs and the shared axis test in mesh_pair_axes.inl. Existing Box3D
+manifold reduction and solver apply impulses. engine/view/game/DeformationMesh.cpp
+enables pair contacts by default for exact ECS meshes. Use Collide with triangle
+meshes on both bodies in apps/studio-web/src/panels/DeformationBody.tsx.
+See docs/object-deformation.md for discrete limits, masks and native opt-in.
+
+The first falling plate test missed the changed support. A non-touching contact
+was reused across a gap smaller than the recycle tolerance. Pair recycling is now
+disabled in third_party/box3d/src/contact.c. tests/physics/scene_tests.cpp passed
+for both rebuilt surfaces, empty regions inside overlapping bounds, opt-out,
+mask filtering and rotated triangles. tests/physics/deformation_mesh.cpp passed
+for two independent displacements closing a gap, bilateral impulse and release
+on models and sprites. Metal axis comparison on 243 triangle pairs passed at
+0.0001 tolerance. Mac Studio and client built. Typecheck, web bundle and 530 web
+tests passed. Eight CTest cases and MCP round trip passed on the implementation
+commit. See docs/evidence/sprite-deformation-ba23e749ac.json.
+Next before main: interactive Play captures, large mesh timings, additional
+platforms, publication and merged-tree Mac quick gate.
