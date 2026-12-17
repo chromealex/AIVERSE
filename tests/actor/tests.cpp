@@ -613,6 +613,7 @@ static void durableAuthorityRestart(bool async=false){
         CHECK(server.finalizedTick()==tick+1);
     };
     actor::CharacterSnapshot expected;
+    HashSections beforeRestore;
     uint64_t rng=0;
     {
         Server server(rules,map,1);
@@ -635,6 +636,7 @@ static void durableAuthorityRestart(bool async=false){
         advance(server);
         expected=server.module().snapshot(server.simulation(),1);
         rng=server.simulation().rng().state();
+        beforeRestore=server.simulation().checksumSections();
         CHECK(server.simulation().tick()==5);
         Server duplicate(rules,map,1);
         CHECK(!duplicate.enablePersistence(temp.dir,uuid,true));
@@ -682,6 +684,19 @@ static void durableAuthorityRestart(bool async=false){
         CHECK(restored.simulation().tick()==5);
         CHECK(restored.simulation().rng().state()==rng);
         CHECK(restored.module().snapshot(restored.simulation(),1)==expected);
+        const auto after=restored.simulation().checksumSections();
+        CHECK(after.entries.size()==beforeRestore.entries.size());
+        for(size_t i=0;i<after.entries.size();++i){
+            const auto& section=after.entries[i];
+            CHECK(section.name==beforeRestore.entries[i].name);
+            // The component archive includes process-local Entity indices.
+            // Portable checkpoints compare this mapping by persistent ID instead.
+            if(section.hash!=beforeRestore.entries[i].hash){
+                std::printf("Remapped checksum section %s\n",section.name.c_str());
+                CHECK(section.name=="ecs.persistent.aiverse.world.region_stable_identity");
+            }
+        }
+        std::puts("PASS restored authority gameplay, RNG and resource sections");
         advance(restored);
         CHECK(restored.simulation().tick()==6);
         struct UnsupportedResource{int value=7;};
