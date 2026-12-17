@@ -4,3 +4,5 @@
 bbfeaf6582f343eb8be852ace4aa7ade2c89766b - apps/editor/core/OnlineOps.cpp and tests/online_mcp.py. Diff and privacy checks passed. Next build MCP and verify managed routing against the updated backend.
 
 c147e1d24e9a661cc61040c1a735323aed1972e6 - apps/studio-web/src/panels/LobbySettings.tsx, lobbyPolicy.ts and tests/lobbyPolicy.test.mjs. 28 Node tests passed. Isolated web builds lacked type-blocks.json then mark.png. Retry with both source dependencies and stage the bundle.
+
+edff75a1bfee2aba27b1e0f28bcb25cf305a1848 - tools/online/server.py and tests/online/online_backend_test.py. Default interpreter lacked scrypt. Python 3.12 online_backend_test passed real worker demand, crash, rematch, idle shutdown before startup and shutdown cleanup refinements. Web bundle built with both dependencies. Initial staging rejected a non-package folder name, corrected by copying the build to CMake input. Next retest final sources via CTest.
