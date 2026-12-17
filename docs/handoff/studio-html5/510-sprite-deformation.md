@@ -142,3 +142,30 @@ tests passed. Eight CTest cases and MCP round trip passed on the implementation
 commit. See docs/evidence/sprite-deformation-ba23e749ac.json.
 Next before main: interactive Play captures, large mesh timings, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## Continuous mesh pairs in 5.1.0
+
+Implementation 32b51174b592882db906856ab2e9d95ffdd54a4c.
+See engine/physics/SceneMeshSweep.inl, engine/physics/MeshSweep.inl,
+engine/view/game/DeformationMesh.cpp, apps/studio-web/src/panels/DeformationBody.tsx,
+third_party/box3d/src/broad_phase.c and docs/object-deformation.md.
+Enable Continuous mesh collision (CCD) on both mesh types. The first hit
+clamps dynamic poses, with native contacts and impulses on the next step.
+Keep indices and vertex count fixed for vertex sweeps. Teleports are excluded.
+
+The first incremental run used a stale deformation test object. Rebuilt and
+verified explicit CCD output for both ECS fixtures and the Metal sweep.
+A standalone physics_scene invocation omitted its JSON argument. CTest supplied
+the fixture and passed including rotation, relative motion, two recooks,
+release, filters, opt-out and a near miss. Fixed the missing planning evidence
+field and rechecked the manifest. Mac client and Studio built, web typecheck,
+bundle and 530 web tests passed. Eight CTest cases and MCP round trip passed.
+CPU/Metal impact fraction maximum error 0.00000006 for 243 inputs, limit 0.0001.
+See docs/evidence/sprite-deformation-32b51174b5.json.
+Next before main: interactive Play captures, large-mesh performance,
+other platforms, publication and merged-tree Mac quick gate.
+
+Initial package inspection found a stale frontend with AIVERSE_STUDIO_WEB_BUILD
+disabled. Rebuilt into the configured AIVERSE_STUDIO_WEB_DIST, ran
+aiverse_studio_web_assets and checked the packaged index and referenced script
+byte for byte against the build, including the CCD label and box3dMeshCCD.
