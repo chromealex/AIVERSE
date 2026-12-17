@@ -1,8 +1,9 @@
-import {StudioInput} from '../ui';
+import {StudioInput,StudioSelect} from '../ui';
 
 export type MeshBody={
   box3dMeshCCD?:boolean;
   box3dMeshImpactLimit?:number;
+  box3dMeshImpactPolicy?:'hold'|'stop'|'continue';
   box3dRestitution?:number;
   box3dMeshPairs?:boolean;
   box3dDynamic?:boolean;
@@ -27,8 +28,13 @@ function validImpactLimit(body:MeshBody){
   return Number.isInteger(limit)&&limit>=1&&limit<=256;
 }
 
+function validPolicy(body:MeshBody){
+  const value=body.box3dMeshImpactPolicy;
+  return value===undefined||value==='hold'||value==='stop'||value==='continue';
+}
+
 export function validBody(body:MeshBody){
-  if(!validRestitution(body)||!validImpactLimit(body))return false;
+  if(!validRestitution(body)||!validImpactLimit(body)||!validPolicy(body))return false;
   return !body.box3dDynamic||parameters.every(([key,,min,max,initial])=>{
     const value=body[key]??initial;
     return Number.isFinite(value)&&value>=min&&value<=max;
@@ -45,6 +51,7 @@ export function DeformationBody({body,change}:{body:MeshBody;change:(patch:MeshB
         onChange={event=>change({box3dMeshCCD:event.target.checked})}/>Continuous mesh collision (CCD)</label>
       <small>Enable on both surfaces to catch fast motion between ticks. Vertex sweeps require unchanged topology.</small>
     </>}
+    {!validPolicy(body)&&<small role="alert">Choose a valid action at the impact limit.</small>}
     {!validImpactLimit(body)&&<small role="alert">Max impacts per tick must be an integer from 1 to 256. Enable dynamic mesh CCD to edit it.</small>}
     <label>Restitution
       <StudioInput type="number" step="any" min={0} max={1} value={String(body.box3dRestitution??0)}
@@ -60,13 +67,26 @@ export function DeformationBody({body,change}:{body:MeshBody;change:(patch:MeshB
           <StudioInput type="number" step="1" min={1} max={256} value={String(body.box3dMeshImpactLimit??16)}
             onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n))change({box3dMeshImpactLimit:n});}}/>
         </label>
-        <small>Per body, 1–256. The body stops at its last impact until the next tick. Higher limits cost more in dense collisions.</small>
+        <small>Per body, 1–256. Higher limits cost more in dense collisions.</small>
+        <label>At impact limit
+          <StudioSelect value={body.box3dMeshImpactPolicy??'hold'}
+            onChange={event=>change({box3dMeshImpactPolicy:event.target.value as MeshBody['box3dMeshImpactPolicy']})}>
+            <option value="hold">Hold until next tick</option>
+            <option value="stop">Stop and clear velocity</option>
+            <option value="continue">Continue without mesh CCD</option>
+          </StudioSelect>
+        </label>
+        <small>{body.box3dMeshImpactPolicy==='continue'
+          ?'Use the remaining time without further mesh sweeps. The body may pass through obstacles.'
+          :body.box3dMeshImpactPolicy==='stop'
+          ?'Stay at the last hit and zero linear and angular velocity. Later forces can move the body.'
+          :'Stay at the last hit and keep the resulting velocity for the next tick.'}</small>
       </>}
       {parameters.map(([key,title,min,max,initial])=><label key={key}>{title}
         <StudioInput type="number" step="any" min={min} max={max} value={String(body[key]??initial)}
           onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n))change({[key]:n});}}/>
       </label>)}
-      {validImpactLimit(body)&&validRestitution(body)&&!validBody(body)&&<small role="alert">Mass and inertia must be 0.001–1,000,000. Gravity scale must be −100 to 100.</small>}
+      {validPolicy(body)&&validImpactLimit(body)&&validRestitution(body)&&!validBody(body)&&<small role="alert">Mass and inertia must be 0.001–1,000,000. Gravity scale must be −100 to 100.</small>}
       <small>Motion comes from Box3D.</small>
     </>}
   </>;

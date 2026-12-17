@@ -199,12 +199,49 @@ int main(int argc, char** argv) {
         s.destroy(a);
         require(!s.meshImpactLimit(a)&&!s.setMeshImpactLimit(a,2),"stale handle");
     });
+    test("mesh CCD exhaustion policies keep, stop or continue after the same impulse", [] {
+        using Policy=MeshImpactPolicy;
+        for(auto policy:{Policy::Hold,Policy::Stop,Policy::Continue}){
+            Scene s;
+            BodyDesc d;
+            d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+            d.meshMass=d.meshInertia=d.restitution=1;
+            d.gravityScale=d.linearDamping=d.angularDamping=d.friction=0;
+            d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};d.indices={0,1,2};
+            d.meshImpactLimit=1;
+            d.position.z=-.2f;d.linearVelocity.z=60;d.angularVelocity.z=2;
+            auto a=s.create(d);
+            require(s.meshImpactPolicy(a)==Policy::Hold&&s.setMeshImpactPolicy(a,policy)&&
+                    !s.setMeshImpactPolicy(a,Policy::None)&&s.meshImpactPolicy(a)==policy,"policy validation");
+            d.meshImpactPolicy=Policy::Stop;
+            d.position.z=.2f;d.linearVelocity.z=-60;d.angularVelocity.z=0;
+            auto b=s.create(d);
+            s.step();
+            require(s.meshImpacts().size()==1,"one budgeted hit");
+            auto hit=s.meshImpacts().front();
+            require((hit.a==a?hit.exhaustedA:hit.exhaustedB)==policy&&
+                    (hit.a==b?hit.exhaustedA:hit.exhaustedB)==Policy::Stop,"independent body events");
+            require(std::abs(b3Length(hit.impulse)-120)<.02f,"final impulse retained");
+            require(b3Length(s.linearVelocity(b))<.001f&&std::abs(s.position(b).z)<.002f,"peer stopped");
+            require(std::abs(s.position(a).z-(policy==Policy::Continue?-.8f:0.f))<.003f,"remaining time");
+            require(std::abs(s.linearVelocity(a).z-(policy==Policy::Stop?0.f:-60.f))<.01f&&
+                    std::abs(s.angularVelocity(a).z-(policy==Policy::Stop?0.f:2.f))<.01f,"linear and angular response");
+            require(std::abs(b3GetQuatAngle(s.rotation(a))-(policy==Policy::Continue?2.f/60:2.f/300))<.002f,"rotation at limit");
+            s.step();
+            require(policy==Policy::Stop?std::abs(s.position(a).z)<.02f:s.position(a).z<-.9f,"following tick");
+            s.destroy(a);
+            require(!s.setMeshImpactPolicy(a,Policy::Hold)&&s.meshImpactPolicy(a)==Policy::None,"stale handle");
+        }
+    });
     test("mesh CCD impact limits are per dynamic body and validated on load", [] {
         auto json=Json::parse(R"({"bodies":[{"id":"plate","shape":"mesh","meshMass":1,"meshInertia":1,
-            "meshPairs":true,"meshCCD":true,"meshImpactLimit":5,
+            "meshPairs":true,"meshCCD":true,"meshImpactLimit":5,"meshImpactPolicy":"continue",
             "vertices":[[0,0,0],[1,0,0],[0,1,0]],"indices":[0,1,2]}]})");
         auto loaded=Scene::fromJson(json);
-        require(loaded->meshImpactLimit(loaded->find("plate"))==5,"JSON config");
+        require(loaded->meshImpactLimit(loaded->find("plate"))==5&&
+                loaded->meshImpactPolicy(loaded->find("plate"))==MeshImpactPolicy::Continue,"JSON config");
+        for(auto raw:{R"({"mode":"bad"})",R"({"mode":null})",R"({"mode":3})"})
+            require(readMeshImpactPolicy(Json::parse(raw),"mode")==MeshImpactPolicy::None,"reject invalid policy");
         for(auto raw:{"0","257","1.5","false","null","-1","\"8\""}){
             auto j=Json::parse(std::string("{\"meshImpactLimit\":")+raw+"}");
             require(!readMeshImpactLimit(j,"meshImpactLimit"),"reject noninteger or invalid limit");

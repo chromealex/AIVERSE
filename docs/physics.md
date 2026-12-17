@@ -123,7 +123,13 @@ scene->destroy(crate);                       // старый handle больше
   Лимит ударов на динамическое тело задаётся в `meshImpactLimit` (в ECS
   `box3dMeshImpactLimit`), от 1 до 256, по умолчанию 16. Для изменения во время
   игры используйте `DeformationMotion::setMeshImpactLimit`, для возврата к настройке
-  типа — `clearMeshImpactLimit()`. Список ударов доступен
+  типа — `clearMeshImpactLimit()`. При исчерпании лимита режим `meshImpactPolicy`
+  (в ECS `box3dMeshImpactPolicy`) определяет поведение после последнего импульса.
+  `hold` сохраняет скорость до следующего тика, `stop` гасит движение и вращение,
+  `continue` продолжает движение без дальнейших проверок CCD сеток до конца тика.
+  В последнем режиме возможен пролёт сквозь препятствия. По умолчанию выбран `hold`.
+  Режим конкретного тела меняют через `DeformationMotion::setMeshImpactPolicy`
+  и сбрасывают через `clearMeshImpactPolicy()`. Список ударов доступен
   через `Scene::meshImpacts()`. Упругость задаётся через `restitution` в Scene
   или `box3dRestitution` в ECS (от 0 до 1, по умолчанию 0).
   Режим bullet и сенсоры для динамической сетки не поддерживаются.

@@ -10,6 +10,13 @@ struct DeformationMotion {
     Real scalar=Real::fromInt(1);
     bool asleep=false;
     int32_t meshImpactLimitOverride=0; // zero inherits the type recipe
+    physics::MeshImpactPolicy meshImpactPolicyOverride=physics::MeshImpactPolicy::None;
+    bool setMeshImpactPolicy(physics::MeshImpactPolicy value){
+        if(!physics::validMeshImpactPolicy(value))return false;
+        meshImpactPolicyOverride=value;
+        return true;
+    }
+    void clearMeshImpactPolicy(){meshImpactPolicyOverride=physics::MeshImpactPolicy::None;}
     bool setMeshImpactLimit(int value){
         if(!physics::validMeshImpactLimit(value))return false;
         meshImpactLimitOverride=value;
@@ -19,10 +26,21 @@ struct DeformationMotion {
     static void readV1(Archive& a,DeformationMotion& m){
         a(m.rotation,m.linear,m.angular,m.scalar,m.asleep);
         m.meshImpactLimitOverride=0;
+        m.clearMeshImpactPolicy();
     }
-    friend void io(Archive& a,DeformationMotion& m){
+    static void ioV2(Archive& a,DeformationMotion& m){
         a(m.rotation,m.linear,m.angular,m.scalar,m.asleep,m.meshImpactLimitOverride);
         if(m.meshImpactLimitOverride&&!physics::validMeshImpactLimit(m.meshImpactLimitOverride))a.fail();
+    }
+    static void readV2(Archive& a,DeformationMotion& m){
+        ioV2(a,m);
+        m.clearMeshImpactPolicy();
+    }
+    friend void io(Archive& a,DeformationMotion& m){
+        ioV2(a,m);
+        a(m.meshImpactPolicyOverride);
+        if(m.meshImpactPolicyOverride!=physics::MeshImpactPolicy::None&&
+           !physics::validMeshImpactPolicy(m.meshImpactPolicyOverride))a.fail();
     }
 };
 inline bool dynamicDeformationMesh(const Json& recipe){

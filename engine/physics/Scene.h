@@ -57,6 +57,7 @@ struct BodyDesc {
     bool meshPairs = false; // both surfaces must enable triangle pair contacts
     bool exactMesh = false; // reject degenerates and keep distinct vertices, including close seams
     int meshImpactLimit=kDefaultMeshImpactLimit;
+    MeshImpactPolicy meshImpactPolicy=MeshImpactPolicy::Hold;
 };
 
 struct SceneConfig {
@@ -72,6 +73,7 @@ struct MeshImpact {
     BodyHandle a,b;
     b3Vec3 point,normal,impulse; // normal A -> B, impulse applied to B
     float fraction;              // absolute fraction of the current tick
+    MeshImpactPolicy exhaustedA=MeshImpactPolicy::None,exhaustedB=MeshImpactPolicy::None;
 };
 struct ContactEvent { BodyHandle a = kNoBody, b = kNoBody; b3Vec3 point{0, 0, 0}, normal{0, 0, 0}; }; // normal a -> b
 struct SensorEvent { BodyHandle sensor = kNoBody, visitor = kNoBody; bool begin = true; };
@@ -135,6 +137,8 @@ public:
     // Between steps. Zero from the getter means no dynamic CCD mesh.
     bool setMeshImpactLimit(BodyHandle h,int limit);
     int meshImpactLimit(BodyHandle h) const;
+    bool setMeshImpactPolicy(BodyHandle h,MeshImpactPolicy policy);
+    MeshImpactPolicy meshImpactPolicy(BodyHandle h) const;
     const std::vector<MeshImpact>& meshImpacts() const { return meshImpacts_; }
     const std::vector<ContactEvent>& contactBegins() const { return contactBegins_; }
     // Sensor begin / end per (sensor, visitor). Destroying either body ends its overlaps: the end events come
@@ -176,6 +180,7 @@ private:
         std::vector<int32_t> indices;
         b3WorldTransform start{};
         int meshImpactLimit=0;
+        MeshImpactPolicy meshImpactPolicy=MeshImpactPolicy::None;
         uint32_t user = 0;
         uint16_t generation = 1;
         Motion motion = Motion::Static;

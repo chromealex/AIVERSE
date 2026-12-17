@@ -253,7 +253,7 @@ Use `rules_set` on the deformation recipe to set the same flags via MCP.
 
 ```json
 {"collision":true,"box3dMesh":true,"box3dMeshPairs":true,"box3dMeshCCD":true,"box3dRestitution":0.65,
- "box3dMeshImpactLimit":8,
+ "box3dMeshImpactLimit":8,"box3dMeshImpactPolicy":"hold",
  "box3dDynamic":true,"box3dMass":2,"box3dInertia":3,"points":[]}
 ```
 
@@ -315,8 +315,8 @@ from a to b, impulse on b and absolute tick fraction in [0,1]. Ordinary
 publishes the final transform and DeformationMotion once per tick.
 
 The pass processes simultaneous contacts sequentially with one witness per
-hit. On reaching the configured limit the body keeps its last impact pose
-and skips further pairs involving it for this tick. Increase the tick rate
+hit. On reaching the configured limit the body applies its exhaustion policy
+and skips further mesh sweeps involving it for this tick. Increase the tick rate
 for tight channels, fast rotation or nonlinear edits. The mode remains
 single-authority. The impulse kernel in `engine/physics/MeshImpact.inl` is
 shared by CPU and compute shaders. The Metal test compares all impulse
@@ -337,6 +337,24 @@ Use `meshImpactLimit` on native BodyDesc or in Scene JSON. Standalone Scene
 owners can call `scene.setMeshImpactLimit(handle, 8)` between steps.
 `scene.meshImpactLimit(handle)` returns 0 for an invalid or ineligible body.
 
+### At impact limit
+
+Choose **At impact limit** below the counter in the sprite or 3D panel.
+The last impulse is always applied first. Each participant uses its own policy.
+
+| Studio | Recipe value | Effect |
+|---|---|---|
+| Hold until next tick | `hold` (default) | Keep the hit pose and retain post-impact velocities for the next tick. |
+| Stop and clear velocity | `stop` | Keep the hit pose and clear both linear and angular velocity. Forces can move the body again. |
+| Continue without mesh CCD | `continue` | Move and rotate for the remaining time at post-impact velocities. The body can pass through obstacles. |
+
+Set `box3dMeshImpactPolicy` in the recipe or via MCP `rules_set`. Standalone
+Scene owners use `meshImpactPolicy` in JSON or BodyDesc and
+`scene.setMeshImpactPolicy(handle, policy)` between steps. Inspect
+`exhaustedA` and `exhaustedB` on each MeshImpact. A field contains the
+applied MeshImpactPolicy for that participant or None when it still has
+budget or is static. The reported impulse precedes any velocity clearing.
+
 For ECS-owned bodies change the existing motion component before the
 deformed-mesh system runs. Declare write access to DeformationMotion.
 The next synchronization applies the override without rebuilding the mesh.
@@ -344,13 +362,16 @@ The next synchronization applies the override without rebuilding the mesh.
 ```cpp
 if (auto* motion = world.tryGet<aiverse::game::DeformationMotion>(entity)) {
     motion->setMeshImpactLimit(8); // false for invalid values, previous value retained
-    // Later, call motion->clearMeshImpactLimit() to inherit the type again.
+    motion->setMeshImpactPolicy(aiverse::physics::MeshImpactPolicy::Stop);
+    // Reset independently with clearMeshImpactLimit() and clearMeshImpactPolicy().
 }
 ```
 
-Component `game.deformation.motion` version 2 saves this override. Version 1
-loads with no override. The current tick's hit count stays transient.
-GPU-TWIN: exempt — changing a per-body loop bound is host control flow.
+Component `game.deformation.motion` version 3 saves both overrides. Version 2
+retains its numeric override and inherits the policy. Version 1 inherits both
+settings. The current tick's hit count stays transient.
+GPU-TWIN: exempt — selecting the per-body loop exit and calling native
+velocity setters are host control flow. Continue reuses ordinary motion projection.
 
 `engine/physics/MeshSweep.inl` shares advancement between CPU and compute
 shaders. Each input has 12 float4 values (six starting vertices then six ending
