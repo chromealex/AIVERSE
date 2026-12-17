@@ -156,3 +156,5 @@ tests/physics/deformation_mesh.cpp checks static and dynamic sprites and models,
 real triangle counts, ray hits, contact, reset, rotation, save/load and both host modes.
 Next before main: interactive Play captures, large-mesh timing, additional platforms,
 public demo and merged-tree Mac quick gate.
+
+5.1.0 plan: native Box3D mesh pair contact manifolds, per-type ECS opt-out, Studio control, real response, recook and GPU axis checks.

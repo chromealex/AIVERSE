@@ -71,15 +71,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Dynamic mesh replacement, ECS motion and Studio controls.",
-      "evidence": [
-        "engine/view/game/DeformationMesh.cpp",
-        "engine/physics/Scene.cpp",
-        "tests/physics/deformation_mesh.cpp",
-        "tests/physics/scene_tests.cpp",
-        "docs/evidence/sprite-deformation-e3bc3ff35b.json"
-      ]
+      "status": "not_run",
+      "note": "Box3D native mesh pair contacts, ECS recook and Studio controls.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",
