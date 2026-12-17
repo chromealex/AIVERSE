@@ -94,6 +94,8 @@ Json lobbyState(const Json& cfg) {
         row.set("mode",Json::string(queue.getStr("mode","lockstep")));
         row.set("teamSize",Json::number(queue.getInt("teamSize",1)));
         row.set("teams",Json::number(queue.getInt("teams",2)));
+        row.set("managed",Json::fromBool(queue.getBool("managed")));
+        row.set("external",Json::fromBool(!queue["servers"].items().empty()));
         queues.push(std::move(row));
     }
     result.set("queues",std::move(queues));
@@ -113,12 +115,32 @@ Json lobbyConfig(const Workspace& ws,const Json* changes) {
     if (!changes) return before;
     if (changes->getStr("expectedRevision")!=before.getStr("revision"))
         throw std::runtime_error("Online configuration changed. Reload lobby settings.");
-    if (!changes->has("maxSize") || !changes->has("publicRooms"))
-        throw std::runtime_error("Supply maxSize and publicRooms");
-    auto party=cfg["parties"].isObject()?cfg["parties"]:Json::object();
-    party.set("maxSize",Json::number(roomSize(*changes)));
-    party.set("publicRooms",(*changes)["publicRooms"]);
-    cfg.set("parties",std::move(party));
+    if (changes->has("queueId") || changes->has("managed")) {
+        const auto id=changes->getStr("queueId");
+        if (id.empty() || (*changes)["managed"].type()!=Json::Type::Bool ||
+            changes->has("maxSize") || changes->has("publicRooms"))
+            throw std::runtime_error("Specify queueId and managed separately from party settings");
+        auto queues=Json::array();
+        bool found=false;
+        for (auto q:cfg["queues"].items()) {
+            if (q.getStr("id")==id) {
+                if (changes->getBool("managed") && !q["servers"].items().empty())
+                    throw std::runtime_error("Remove external servers before enabling managed hosting");
+                q.set("managed",(*changes)["managed"]);
+                found=true;
+            }
+            queues.push(std::move(q));
+        }
+        if (!found) throw std::runtime_error("Unknown queue");
+        cfg.set("queues",std::move(queues));
+    } else {
+        if (!changes->has("maxSize") || !changes->has("publicRooms"))
+            throw std::runtime_error("Supply maxSize and publicRooms");
+        auto party=cfg["parties"].isObject()?cfg["parties"]:Json::object();
+        party.set("maxSize",Json::number(roomSize(*changes)));
+        party.set("publicRooms",(*changes)["publicRooms"]);
+        cfg.set("parties",std::move(party));
+    }
     auto after=lobbyState(cfg);
     // Keep an incomplete write out of the server config and avoid following a stale temp link.
     fs::create_directories(path.parent_path());
@@ -147,8 +169,8 @@ void registerOnlineOps(Workspace& ws) {
         Json::parse(R"({"type":"object","properties":{}})"),
         [&ws](const Json&) { return lobbyConfig(ws,nullptr); }});
     ws.registerOp({"online_rooms_set",
-        "Set party capacity and public room discovery in online/online.json. Read online_rooms_get first. Preserves matchmaking queues and other server settings.",
-        Json::parse(R"({"type":"object","required":["maxSize","publicRooms","expectedRevision"],"properties":{
+        "Set party capacity and public room discovery in online/online.json. Read online_rooms_get first. Alternatively set queueId and managed for one queue without external servers.",
+        Json::parse(R"({"type":"object","required":["expectedRevision"],"properties":{"queueId":{"type":"string"},"managed":{"type":"boolean"},
           "maxSize":{"type":"integer","minimum":2,"maximum":64},"publicRooms":{"type":"boolean"},"expectedRevision":{"type":"string"}}})"),
         [&ws](const Json& p) { return lobbyConfig(ws,&p); }});
 
@@ -192,7 +214,7 @@ void registerOnlineOps(Workspace& ws) {
 
     ws.registerOp({"online_server_config_set",
         "Write the reference online server's configuration for this project (tools/online/server.py serve --config): "
-        "queues [{id, mode lockstep|authoritative, teams, teamSize, board, servers [{address, control}], map {file, "
+        "queues [{id, mode lockstep|authoritative, teams, teamSize, board, managed (local pool, no external servers), servers [{address, control}], map {file, "
         "dataHash, slotTeams} or a map file name, ratingRange, botFillSec}], leaderboards [{id, update best|latest|sum, "
         "clientScores}], saves {slots, maxBytes}, parties {maxSize, publicRooms} (players who queue together on one team and share a voice "
         "room), voice {relays [host:port of aiverse_voicerelay], ticketMinutes} (party voice; needs parties). Also writes the meta service definition with the boards "
@@ -245,6 +267,11 @@ void registerOnlineOps(Workspace& ws) {
                     e.set("address", Json::string(s.getStr("address")));
                     if (!s.getStr("control").empty()) e.set("control", Json::string(s.getStr("control")));
                     servers.push(std::move(e));
+                }
+                if (q.has("managed")) {
+                    if (q["managed"].type()!=Json::Type::Bool || (q.getBool("managed") && !servers.items().empty()))
+                        throw std::runtime_error("managed must be boolean and cannot enable hosting with external servers");
+                    out.set("managed",q["managed"]);
                 }
                 out.set("servers", std::move(servers));
                 Json alloc = Json::object();
