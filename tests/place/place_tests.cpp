@@ -252,6 +252,60 @@ TEST(push_action_and_walking_move_boxes) {
     CHECK(dist(f0, w.server.scene().position(far)) > 0.5f);
 }
 
+TEST(public_ecs_visuals_interpolate_and_hide_private_members) {
+    using F = replica::EcsEntities;
+    auto scene = smallScene();
+    auto fields = Json::parse(R"([
+      {"target":"gate","key":"Pose.pos","binding":"LocalTransform.position","visual":"box","type":"vec3","read":"public","write":"server","min":-20,"max":20,"initial":[0,1,2]},
+      {"target":"gate","key":"Pose.rot","binding":"LocalTransform.rotation","type":"quat","read":"public","write":"server","min":-1,"max":1,"initial":[0,0,0,1]},
+      {"target":"gate","key":"Pose.size","binding":"LocalTransform.scale","type":"vec3","read":"public","write":"server","min":0,"max":10,"initial":[1,2,3]},
+      {"target":"orb","key":"Pose.pos","binding":"Transform.pos","visual":"sphere","type":"vec3","read":"public","write":"server","min":-20,"max":20,"initial":[-1,2,1]},
+      {"target":"orb","key":"Pose.yaw","binding":"Transform.yaw","type":"float","read":"owner","write":"server","min":0,"max":0.99,"initial":0.25}
+    ])");
+    scene.set("replication",fields);
+    Loop w(scene);
+    auto& a = w.add();
+    auto& b = w.add();
+    w.run(1);
+    auto gate = a.entityByName("gate"), orb = b.entityByName("orb");
+    CHECK(gate && orb && b.entityByName("gate")==gate);
+    auto& r = a.replica();
+    CHECK(r.sample(gate,F::Shape).i==int(F::Visual::Box));
+    CHECK(r.sample(orb,F::Shape).i==int(F::Visual::Sphere));
+    CHECK(std::abs(r.sample(orb,F::Orientation).f[1])<.001f);
+    CHECK(std::abs(r.sample(gate,F::Scale).f[2]-3)<.01f);
+    auto& host = w.server.entities();
+    CHECK(host.set(gate,"Pose.pos",Json::parse("[10,1,2]")));
+    CHECK(host.set(gate,"Pose.rot",Json::parse("[0,1,0,1]")));
+    bool interpolated=false;
+    for(int i=0;i<30;++i) {
+        w.frame();
+        auto x = r.sample(gate,F::Position).f[0];
+        if (x>.01f && x<9.99f) interpolated=true;
+    }
+    CHECK(interpolated);
+    CHECK(std::abs(b.replica().sample(gate,F::Position).f[0]-10)<.01f);
+    CHECK(std::abs(r.sample(gate,F::Orientation).f[1]-.7071f)<.002f);
+    CHECK(host.set(gate,"Pose.size",Json::parse("[0,1,2]")));
+    w.run(.5);
+    CHECK(!r.sample(gate,F::Shape).i);
+    CHECK(host.unbind(gate));
+    w.run(.5);
+    CHECK(!r.exists(gate) && !b.replica().exists(gate));
+    auto row = fields[size_t(0)];
+    row.erase("target");
+    for (auto key : {"read","visual","binding"}) {
+        auto bad = row;
+        bad.set(key, Json::string(std::string(key)=="read" ? "owner" : std::string(key)=="visual" ? "unknown" : "LocalTransform.scale"));
+        Json rows = Json::array(), config = Json::object();
+        rows.push(bad);
+        config.set("replication",rows);
+        bool rejected=false;
+        try { replica::EcsFields::read(config); } catch (const std::runtime_error&) { rejected=true; }
+        CHECK(rejected);
+    }
+}
+
 TEST(typed_entity_replication_tracks_native_components) {
     auto scene = smallScene();
     scene.set("replication", Json::parse(R"([

@@ -43,3 +43,16 @@ test('native fields reject aliases, type confusion and invalid vectors',()=>{
   assert.throws(()=>validateFields([{...row,type:'string',initial:'ы'.repeat(128)}]));
   assert.throws(()=>validateFields(Array.from({length:18},(_,i)=>({...row,key:'K.x'+i,type:'string',initial:''}))));
 });
+
+test('visuals require one public native position and survive save and reopen',()=>{
+  const pose={...row,...changeType('vec3','LocalTransform.position'),read:'public',target:'gate',visual:'box'};
+  for(const visual of ['box','sphere']){
+    const text=sceneFields('{"bodies":[]}').replace([{...pose,visual}]);
+    assert.deepEqual(sceneFields(text).rows,[{...pose,visual}]);
+  }
+  for(const delta of [{visual:'other'},{read:'owner'},{read:'server',write:'server'},
+    {binding:'LocalTransform.scale'},{binding:undefined},{max:1025},{min:-1025}])
+    assert.throws(()=>validateFields([{...pose,...delta}]));
+  assert.throws(()=>validateFields([pose,{...pose,key:'Gate.second',binding:'Transform.pos'}]));
+  validateFields([pose,{...pose,target:'other'}]);
+});

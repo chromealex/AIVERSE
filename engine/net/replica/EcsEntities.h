@@ -20,9 +20,16 @@ class EcsEntities {
     std::map<ObjectId, Record> records_;
     std::map<std::string, ObjectId> names_;
 public:
-    enum { Name, Fields };
+    enum { Name, Fields, Shape, Position, Orientation, Scale };
+    enum class Visual { Hidden, Box, Sphere };
     static ClassId define(Schema& schema) {
-        return schema.add({"entity.v1", {{"name",FieldKind::String},{"fields",FieldKind::String}}, 1,0,true,-1});
+        return schema.add({"entity.v2", {
+            {"name",FieldKind::String},{"fields",FieldKind::String},
+            {"visual",FieldKind::Int,0,2},
+            {"position",FieldKind::Vec3,-1024,1024,0.005,0,false,true},
+            {"orientation",FieldKind::Quat,0,0,0,11,false,true},
+            {"scale",FieldKind::Vec3,0,100,0.01,0,false,true}
+        }, 1,0,true,-1});
     }
     EcsEntities(World& world, EcsReplica& bridge, ClassId cls) : world_(world), bridge_(bridge), cls_(cls) {}
     Entity entity(ObjectId id) const {
@@ -82,6 +89,42 @@ public:
         auto* f = world_.tryGet<EcsFields>(e);
         return f && f->write(key,value,EcsFields::Origin::VerifiedOwner,&world_,e);
     }
+private:
+    // Only expressly public native members may affect the presentation.
+    // The existing Replica clock owns interpolation, including quaternion arcs.
+    void publishVisual(Entity id, const EcsFields& fields) {
+        if (fields.visual_.empty()) return;
+        std::array<FieldUpdate,4> batch{{{Shape,{}},{Position,{}},{Orientation,{}},{Scale,{}}}};
+        auto vec = [](Vec3 v) -> std::array<float,4> {
+            return {float(v.x.toDouble()),float(v.y.toDouble()),float(v.z.toDouble()),0};
+        };
+        auto& rotation = batch[2].value.f;
+        auto& scale = batch[3].value.f;
+        scale = {1,1,1,0};
+        rotation = {0,0,0,1};
+        auto rotate = [&](const Rotation& q) {
+            rotation = {float(q.x.toDouble()),float(q.y.toDouble()),float(q.z.toDouble()),float(q.w.toDouble())};
+        };
+        if (fields.localVisual_) {
+            const auto& t = *world_.tryGetConst<LocalTransform>(id);
+            batch[1].value.f = vec(t.position);
+            if (fields.publicBinding("LocalTransform.rotation")) rotate(t.rotation);
+            if (fields.publicBinding("LocalTransform.scale")) scale = vec(t.scale);
+        } else {
+            const auto& t = *world_.tryGetConst<Transform>(id);
+            batch[1].value.f = vec(t.pos);
+            if (fields.publicBinding("Rotation")) rotate(*world_.tryGetConst<Rotation>(id));
+            else if (fields.publicBinding("Transform.yaw")) {
+                const double half = t.yaw.toDouble() * 3.141592653589793;
+                rotation = {0,float(std::sin(half)),0,float(std::cos(half))};
+            }
+        }
+        bool valid = true;
+        for (int i=0;i<3;++i) valid &= scale[i] >= 0.01f && scale[i] <= 100;
+        if (valid) batch[0].value.i = int(fields.visual_ == "box" ? Visual::Box : Visual::Sphere);
+        bridge_.publish(id,batch);
+    }
+public:
     void flush() {
         for (auto it = records_.begin(); it != records_.end();) {
             auto& [id,r] = *it++;
@@ -89,6 +132,7 @@ public:
             if (!f || !f->sync(world_,r.entity)) { unbind(id); continue; }
             std::string shared, owner;
             if (f->project(shared,owner,r.initial)) {
+                publishVisual(r.entity,*f);
                 r.initial = false;
                 if (!shared.empty()) {
                     FieldUpdate field{Fields,{}};

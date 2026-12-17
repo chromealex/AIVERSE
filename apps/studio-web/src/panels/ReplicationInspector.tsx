@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {invoke} from '../bridge';
 import {StudioButton,StudioInput,StudioSelect} from '../ui';
-import {bindings,changeType,fieldTypes,sceneFields,type FieldType,type ReplicaField} from './replicaFields';
+import {bindings,canShowVisual,changeType,fieldTypes,sceneFields,type FieldType,type ReplicaField} from './replicaFields';
 
 export function ReplicationInspector({project,disabled}:{project:string;disabled:boolean}){
   const [files,setFiles]=useState<string[]>([]);
@@ -37,7 +37,9 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
   }
   function change(next:ReplicaField[]){setRows(next);setDirty(true);setMessage('');}
   function patch(index:number,delta:Partial<ReplicaField>){
-    change(rows.map((r,i)=>i===index?{...r,...delta}:r));
+    const next={...rows[index],...delta};
+    if(!canShowVisual(next)) delete next.visual;
+    change(rows.map((r,i)=>i===index?next:r));
   }
   return <details className="insp-replica" onToggle={e=>{
     if(e.currentTarget.open&&!file&&!busy)void run(refresh);
@@ -78,6 +80,13 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
         }}>
           <option value="server">Server only</option><option value="owner">Owner</option><option value="public">All observers</option>
         </StudioSelect></label>
+        {canShowVisual(r)&&<>
+          <label>Visual shape<StudioSelect value={r.visual??''}
+            onChange={e=>patch(i,{visual:(e.target.value||undefined) as ReplicaField['visual']})}>
+            <option value="">None</option><option value="box">Box</option><option value="sphere">Sphere</option>
+          </StudioSelect></label>
+          {r.visual&&<small>Interpolated on clients. No collider. Position limits −1024 to 1024.</small>}
+        </>}
         <label>Write access<StudioSelect disabled={r.read==='server'} value={r.write}
           onChange={e=>patch(i,{write:e.target.value as ReplicaField['write']})}>
           <option value="server">Server only</option><option value="owner">Server + owner</option>

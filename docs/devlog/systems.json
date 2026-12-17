@@ -3183,6 +3183,15 @@
           "textEn": "Configure visibility and write permissions for player integer fields in Studio Inspector."
         },
         {
+          "id": "replica-visuals",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Сетевые объекты в Place",
+          "titleEn": "Replicated Place visuals",
+          "text": "Отображение публичных трансформаций ECS с интерполяцией и выбором формы в Studio.",
+          "textEn": "Show public ECS transforms with interpolated poses and a shape selector in Studio."
+        },
+        {
           "id": "replica-mirrors",
           "status": "in-progress",
           "target": "5.1.0",

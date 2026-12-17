@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "replica-visuals": {"requires": [], "roadmap": {"system": "network", "id": "replica-visuals"}, "api_paths": []},
     "replica-mirrors": {"requires": [], "roadmap": {"system": "network", "id": "replica-mirrors"}, "api_paths": []},
     "web-transfer": {"requires": [], "roadmap": {"system": "build", "id": "web-transfer"}, "api_paths": []},
     "web-map-ready": {"requires": [], "roadmap": {"system": "build", "id": "web-map-ready"}, "api_paths": []},

@@ -6,9 +6,15 @@ export const bindings:Record<string,FieldType>={
 };
 export type ReplicaField = {
   key:string; read:'server'|'owner'|'public'; write:'server'|'owner';
+  visual?:'box'|'sphere';
   target?:string; owner?:string; binding?:string; type?:FieldType;
   min:number; max:number; initial:number|number[]|boolean|string;
 };
+
+export function canShowVisual(row:ReplicaField) {
+  return !!row.target && row.read==='public' &&
+    (row.binding==='Transform.pos'||row.binding==='LocalTransform.position');
+}
 
 export function changeType(type:FieldType,binding?:string):Partial<ReplicaField>{
   const initial=type==='quat'?[0,0,0,1]:type==='vec3'?(binding==='LocalTransform.scale'?[1,1,1]:[0,0,0]):
@@ -19,6 +25,7 @@ export function changeType(type:FieldType,binding?:string):Partial<ReplicaField>
 
 export function validateFields(rows:ReplicaField[]) {
   if(!Array.isArray(rows))throw Error('Expected a list of replication fields.');
+  const visuals=new Set<string>();
   const groups=new Map<string,{owner:string;keys:Set<string>;members:Set<string>;public:number;ownerBytes:number}>();
   const bytes=new TextEncoder();
   const maxBytes={int:11,float:16,bool:5,string:256,vec2:35,vec3:52,quat:69};
@@ -35,10 +42,15 @@ export function validateFields(rows:ReplicaField[]) {
     if(group.keys.has(key))throw Error('Duplicate field '+key);
     group.keys.add(key);
     if(group.keys.size>32)throw Error('Use up to 32 fields per entity.');
-    if(Object.keys(field).some(k=>!['key','read','write','type','target','owner','binding','min','max','initial'].includes(k))||
+    if(Object.keys(field).some(k=>!['key','read','write','type','target','owner','binding','visual','min','max','initial'].includes(k))||
        !['owner','public','server'].includes(field.read)||!fieldTypes.includes(type)||
        !['owner','server'].includes(field.write)||(field.read==='server'&&field.write!=='server'))
       throw Error('Invalid permissions or properties on '+key);
+    if(field.visual!==undefined){
+      if(!target||!canShowVisual(field)||!['box','sphere'].includes(field.visual)||visuals.has(target)||min< -1024||max>1024)
+        throw Error('Use one public visual position per entity with bounds inside −1024 to 1024.');
+      visuals.add(target);
+    }
     if(binding!==undefined){
       if(!target||!Object.hasOwn(bindings,binding)||bindings[binding]!==type||group.members.has(binding)||
          Math.max(Math.abs(min),Math.abs(max))>1e12||(binding==='Transform.yaw'&&(min<0||max>=1)))
