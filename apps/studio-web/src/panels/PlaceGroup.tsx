@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '../bridge';
+import { networkSummary } from './replicaFields';
 import type { StudioResult } from '../types';
 import { StudioBadge, StudioButton, StudioSelect } from '../ui';
 
@@ -8,6 +9,7 @@ export function PlaceGroup({disabled,project}:{disabled:boolean;project:string})
   const [selection,select]=useState<{name:string;lifetime:string}>();
   const [group,setGroup]=useState<StudioResult['studio.placeGroup']>();
   const [error,setError]=useState('');
+  const [statusUnavailable,setStatusUnavailable]=useState(false);
   const [busy,setBusy]=useState(false);
   const sequence=useRef(0);
   useEffect(()=>{
@@ -17,9 +19,9 @@ export function PlaceGroup({disabled,project}:{disabled:boolean;project:string})
       const current=sequence.current;
       try {
         const status=await invoke('studio.placeGroup',{action:'status',project});
-        if(live&&current===sequence.current)setGroup(status);
+        if(live&&current===sequence.current){setGroup(status);setStatusUnavailable(false);}
       } catch {
-        if(live&&current===sequence.current)setError('Could not read Place status.');
+        if(live&&current===sequence.current)setStatusUnavailable(true);
       } finally {
         if(live)timer=window.setTimeout(refresh,1000);
       }
@@ -30,6 +32,7 @@ export function PlaceGroup({disabled,project}:{disabled:boolean;project:string})
   const scene=selection?.name??'';
   const unavailable=!!scene && (selection?.lifetime!==group?.lifetime||!group?.scenes.includes(scene));
   const active=group?.state==='starting'||group?.state==='reconnecting'||group?.state==='ready'||group?.state==='stopping';
+  const network=active&&!statusUnavailable&&group.network?networkSummary(group.network):undefined;
   async function change(reconnect=false) {
     if(!group||busy)return;
     ++sequence.current;
@@ -55,6 +58,17 @@ export function PlaceGroup({disabled,project}:{disabled:boolean;project:string})
     {active&&group.scene&&<StudioBadge>{group.previousProject?'Previous project · ':''}{group.scene}</StudioBadge>}
     {active&&<StudioBadge role="status">{group?.state==='ready'?`2 clients joined · UDP ${group.port}`:
       group?.state==='reconnecting'?'Reconnecting client 2…':group?.state==='starting'?'Waiting for both clients…':'Stopping Place…'}</StudioBadge>}
+    {network&&<details>
+      <summary><StudioBadge tone="accent">Network · {network.timing}</StudioBadge></summary>
+      <div className="au-stack au-stack--tight">
+        <small>{network.server}</small>
+        {network.peers.map(peer=><div key={peer.slot}>
+          <div className="au-row"><StudioBadge>Slot {peer.slot}</StudioBadge><small>{peer.current}</small></div>
+          <small>Session · {peer.totals}</small>
+        </div>)}
+      </div>
+    </details>}
+    {statusUnavailable&&<StudioBadge role="alert">Could not read Place status.</StudioBadge>}
     {(error||group?.error)&&<StudioBadge role="alert">{error||group?.error}</StudioBadge>}
   </>;
 }

@@ -1147,6 +1147,21 @@ export interface StudioParams {
   'studio.viewportRect': { id: 'importedClip' | 'sourceModel' | 'scene' | 'game' | 'fx' | 'material' | 'shader' | 'facialRig' | 'character' | 'appearance' | 'animationGraph' | 'animationRig' | 'attachments' | 'lensCamera' | 'lighting' | 'effectFile' | 'gpuEmitter' | 'nature'; liveNature?:boolean; x: number; y: number; width: number; height: number; dpr: number; visible: boolean };
   'studio.viewportInput': ({captureGeneration?:string;captureSequence?:string;captureRecover?:boolean;captureOverflow?:boolean} & ({kind:'placeAsset';projectPath:string;asset:string;x:number;y:number;width:number;height:number} | {kind:'sceneCaptureAcquire'} | {kind:'sceneCaptureHeartbeat'} | {kind:'sceneKey';key:string;down:boolean;repeat:boolean;buttons:number;shift:boolean;ctrl:boolean;alt:boolean;command:boolean} | {kind:'scenePointer';cancel:true} | {kind:'scenePointer';phase:'down'|'move'|'up';button:number;x:number;y:number;dx:number;dy:number;width:number;height:number;shift:boolean;ctrl:boolean;alt:boolean;command:boolean} | {kind:'cameraDevice';cancel:true} | {kind:'cameraDevice';device:'touch';touch:StudioPreviewTouch} | {kind:'cameraDevice';device:'pad';pad:StudioPreviewPad;seconds:number} | {kind:'cameraPhysical';cancel:true} | ({kind:'cameraPhysical';buttons:number;alt:boolean;command:boolean;ctrl:boolean;shift:boolean} & ({device:'pointer';dx:number;dy:number}|{device:'wheel';wheel:number}|{device:'keyboard';keys:string[];elapsedMs:number})) | {kind:'focusRoad'|'focusGroup';ids:string[];scope:StudioGraphDocumentScope} | ({kind:'erosionHighlight';index?:number} & StudioGraphDocumentScope) | {kind:'focusLight'; entityId:string; expectedDocumentEpoch:string} | {surface:'character'|'appearance';kind:'brushCursor';x:number;y:number;radius:number} | {surface:'character'|'appearance';kind:'reference';image?:string;opacity:number;scale:number;x:number;y:number;mirror:boolean;visible:boolean} | {surface:'character'|'appearance';kind:'pick';x:number;y:number} | {surface:'character'|'appearance';kind:'orbit';dx:number;dy:number} | {surface:'character'|'appearance';kind:'zoom';amount:number} | { kind: 'orbit' | 'pan' | 'look'; dx: number; dy: number } | { kind: 'move'; right: number; up: number; forward: number } | { kind: 'focus' | 'reset' | 'frameAll' } | { kind: 'camera'; set?: { x: number; y: number; z: number; distance: number; yaw: number; pitch: number; ortho?: boolean } } | { kind: 'zoom'; amount: number } | { kind: 'view'; yaw: number; pitch: number } | { kind: 'projection'; ortho: boolean } | { kind: 'hover'; id: string } | { kind: 'tool'; tool?: 'view' | 'move' | 'rotate' | 'scale'; local?: boolean; snap?: boolean; snapMove?: number; snapRotate?: number; snapScale?: number; gizmos?: boolean; natureRadius?:number; natureSpacing?:number; natureWind?:boolean; natureFire?:boolean; worldAxes?:boolean; objectBounds?:boolean; selectionBox?:boolean; surface?: boolean } | { kind:'areaGesture'; token:string; phase:'down'|'drag'|'up'; x:number; y:number; width:number; height:number } | { kind: 'handle'; phase: 'down' | 'drag' | 'up'; x: number; y: number; width: number; height: number; invertSnap?: boolean } | { kind: 'pick'; x: number; y: number; width: number; height: number; roadToken?:string;chain?:boolean }));
 }
+export interface PlaceNetworkStatus {
+  tick:number;
+  tickMs:number;
+  rpcRateLimited:number;
+  peers:{
+    slot:number;
+    snapshots:number;
+    snapshotBytes:number;
+    reliableBytes:number;
+    starved:number;
+    relevant:number;
+    bytesPerSecond:number;
+  }[];
+}
+
 export interface StudioResult {
   'studio.sceneInput.get': StudioPreviewInputSettings;
   'studio.panelInput': {events:StudioPanelInputEvent[];focused?:false;selection?:'replace'|'toggle'|'range'|'extend'};
@@ -1200,7 +1215,7 @@ export interface StudioResult {
   'studio.nereidFlowSet':NereidFlowState;
   'studio.legacyCameraBookmarks': import('./components/sceneBookmarks').CameraBookmark[];
   'studio.standalonePlay': Record<string,never>;
-  'studio.placeGroup': {scenes:string[];scene:string;previousProject:boolean;lifetime:string;generation:string;state:'idle'|'starting'|'ready'|'reconnecting'|'stopping'|'failed';port:number;error:string};
+  'studio.placeGroup': {network?:PlaceNetworkStatus;scenes:string[];scene:string;previousProject:boolean;lifetime:string;generation:string;state:'idle'|'starting'|'ready'|'reconnecting'|'stopping'|'failed';port:number;error:string};
   'studio.networkPlay': Record<string,never>;
   'studio.gameStart': StudioGameState;
   'studio.gameStop': StudioGameState;

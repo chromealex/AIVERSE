@@ -1,3 +1,5 @@
+import type {PlaceNetworkStatus} from '../types';
+
 export const fieldTypes=['int','float','bool','string','vec2','vec3','quat'] as const;
 export type FieldType=typeof fieldTypes[number];
 export const bindings:Record<string,FieldType>={
@@ -193,7 +195,37 @@ export function validateFields(rows:ReplicaField[],rpc:ReplicaRpc[]=[],prefabs:R
   validateRpc(rpc,rows);
 }
 
-// Locate only owned top-level arrays. Re-encoding the scene would round
+export const networkFields=[
+  {key:'snapshotRate',label:'Snapshots/s',min:1,max:120,defaultValue:20},
+  {key:'bytesPerSecond',label:'Budget (B/s)',min:4096,max:10000000,defaultValue:48000},
+  {key:'maxSnapshotBytes',label:'Snapshot (B)',min:512,max:120000,defaultValue:16000}
+] as const;
+export type SceneNetwork = Partial<Record<typeof networkFields[number]['key'],number>>;
+
+export function validateNetwork(network:SceneNetwork){
+  if(!onlyKeys(network,networkFields.map(field=>field.key)))
+    throw Error('Expected a network object with snapshotRate, bytesPerSecond or maxSnapshotBytes.');
+  for(const {key,min,max,label} of networkFields){
+    const value=network[key];
+    if(value!==undefined&&(!Number.isInteger(value)||!bounded(value,min,max)))
+      throw Error(label+' must be a whole number from '+min+' to '+max+'.');
+  }
+}
+
+// Counters reset on reconnect. Only the configured budget is a byte rate.
+export function networkSummary(status:PlaceNetworkStatus){
+  return {
+    timing:status.tickMs.toFixed(2)+' ms/tick',
+    server:'Server tick '+status.tick+' · '+status.rpcRateLimited+' RPCs rate-limited',
+    peers:status.peers.map(p=>({
+      slot:p.slot,
+      current:p.relevant+' visible · '+p.bytesPerSecond+' B/s budget',
+      totals:p.snapshots+' snapshots ('+p.snapshotBytes+' B) · '+p.reliableBytes+' B reliable · '+p.starved+' deferred updates'
+    }))
+  };
+}
+
+// Locate only owned top-level sections. Re-encoding the scene would round
 // large IDs, and editing one section should leave other sections untouched.
 export function sceneFields(text:string){
   const scene=JSON.parse(text);
@@ -201,8 +233,10 @@ export function sceneFields(text:string){
   const rows:ReplicaField[]=Object.hasOwn(scene,'replication')?scene.replication:[];
   const rpc:ReplicaRpc[]=Object.hasOwn(scene,'rpc')?scene.rpc:[];
   const prefabs:ReplicaPrefab[]=Object.hasOwn(scene,'prefabs')?scene.prefabs:[];
+  const network:SceneNetwork=Object.hasOwn(scene,'network')?scene.network:{};
+  validateNetwork(network);
   validateFields(rows,rpc,prefabs);
-  const original={replication:JSON.stringify(rows),rpc:JSON.stringify(rpc),prefabs:JSON.stringify(prefabs)};
+  const original={replication:JSON.stringify(rows),rpc:JSON.stringify(rpc),prefabs:JSON.stringify(prefabs),network:JSON.stringify(network)};
   const spans=new Map<string,{start:number;end:number}>();
   let depth=0,pending='',start=0;
   for(const hit of text.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\]]/g)){
@@ -223,12 +257,13 @@ export function sceneFields(text:string){
       pending='';
     }
   }
-  return {rows,rpc,prefabs,replace(next:ReplicaField[],calls=rpc,assets=prefabs){
+  return {rows,rpc,prefabs,network,replace(next:ReplicaField[],calls=rpc,assets=prefabs,settings=network){
+    validateNetwork(settings);
     validateFields(next,calls,assets);
     const edits:{start:number;end:number;value:string}[]=[];
     const added:string[]=[];
-    const sections={replication:next,rpc:calls,prefabs:assets};
-    for(const key of ['replication','rpc','prefabs'] as const){
+    const sections={replication:next,rpc:calls,prefabs:assets,network:settings};
+    for(const key of ['replication','rpc','prefabs','network'] as const){
       if(JSON.stringify(sections[key])===original[key])continue;
       const value=JSON.stringify(sections[key],null,2).replaceAll('\n','\n  ');
       const span=spans.get(key);
