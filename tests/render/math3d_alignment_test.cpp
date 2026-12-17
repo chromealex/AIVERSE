@@ -12,6 +12,11 @@ using aiverse::render::mat4;
 
 // External linkage on purpose: inside an anonymous namespace GCC propagated the call site's alignment and did not
 // reproduce the miscompile.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define AIVERSE_TEST_NOINLINE __declspec(noinline)
+#else
+#define AIVERSE_TEST_NOINLINE __attribute__((noinline))
+#endif
 struct alignas(16) Lane { float v[4]; };
 // Plain structs (a class template did not reproduce the miscompile with GCC 13).
 #define AIVERSE_HOLDER(Name, Pad)                                                                                       \
@@ -19,10 +24,10 @@ struct alignas(16) Lane { float v[4]; };
         Lane lane;       /* makes the holder 16-aligned */                                                            \
         char pad[Pad];   /* member offset 16 + Pad */                                                                 \
         mat4 member;                                                                                                  \
-        __attribute__((noinline)) mat4 left(const mat4& w) const { return member * w; }                               \
-        __attribute__((noinline)) mat4 right(const mat4& w) const { return w * member; }                              \
+        AIVERSE_TEST_NOINLINE mat4 left(const mat4& w) const { return member * w; }                               \
+        AIVERSE_TEST_NOINLINE mat4 right(const mat4& w) const { return w * member; }                              \
         /* the crashing shape (Renderer3D::sunCasterVisible): product used in the same function */                    \
-        __attribute__((noinline)) float used(const mat4& w) const {                                                   \
+        AIVERSE_TEST_NOINLINE float used(const mat4& w) const {                                                   \
             const mat4 x = member * w;                                                                                \
             return x.m[0] + x.m[5] + x.m[10] + x.m[15];                                                               \
         }                                                                                                             \
