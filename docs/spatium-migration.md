@@ -15,9 +15,10 @@ Issue #341. Stage 11. The goal is to migrate first-party spatial-query implement
 | `engine/spatial/GpuQueryTypes.h` | Conservative presentation AABB/frustum oracle | Shared conservative CPU predicate; shader code unchanged. Isolated formula parity passes. |
 | `engine/view/game/GameTerrainRender.cpp`, `GamePlanetRender.cpp`, `GameView.cpp` | Existing View visibility callers | Consume shared predicates via the existing Frustum interface; scene-level parity unverified. |
 
-The View side planes use the original multiply and add expression with the caller's floating-point settings.
-Only the conservative query used by the batch SIMD path suppresses contraction. Forcing separate operations
-on the exact path changed which side of a plane an edge fell on in optimized ARM64 builds.
+The View side planes use `viewPlaneRejects` for both boxes and spheres with the caller's floating-point settings.
+View and SPATIUM select the same box corner with `planeSupportPoint`. SPATIUM keeps strict evaluation
+for exact and conservative boxes and for spheres. On ARM64, a fused multiply-add can change the sign
+at a plane boundary. The two suites verify each consumer against its original reference.
 The regression in `tests/view/frustum.cpp` compares the original and shared predicates without a tolerance.
 
 ## Stage 12 — ordered GameCore buckets
