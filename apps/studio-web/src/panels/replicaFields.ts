@@ -6,7 +6,8 @@ export const bindings:Record<string,FieldType>={
 };
 export type ReplicaField = {
   key:string; read:'server'|'owner'|'public'; write:'server'|'owner';
-  visual?:'box'|'sphere';
+  visual?:'box'|'sphere'|'prefab';
+  prefab?:string; clip?:string; speed?:number; loop?:boolean; fade?:number;
   target?:string; owner?:string; binding?:string; type?:FieldType;
   min:number; max:number; initial:number|number[]|boolean|string;
 };
@@ -23,11 +24,85 @@ export function changeType(type:FieldType,binding?:string):Partial<ReplicaField>
   return {type,binding,initial,min:yaw?0:-100,max:yaw?0.99998:100};
 }
 
-export function validateFields(rows:ReplicaField[]) {
+export type ReplicaRpc = {name:string;target?:string;field:string;event:string};
+type ReplicaPart = {model?:string;sprite?:string;parent?:number;offset?:number[];scale?:number[];rotation?:number[]};
+export type ReplicaPrefab = {id:string;parts:ReplicaPart[]};
+
+export type PrefabDraft = {id:string;parts:string};
+export function parsePrefabDrafts(drafts:PrefabDraft[]):ReplicaPrefab[]{
+  return drafts.map(({id,parts})=>{
+    try{return {id,parts:JSON.parse(parts)};}
+    catch{throw Error('Invalid parts JSON for prefab '+(id||'(unnamed)'));}
+  });
+}
+
+const animationKeys=['prefab','clip','speed','loop','fade'] as const;
+const bytes=new TextEncoder();
+const bounded=(value:unknown,min:number,max:number)=>typeof value==='number'&&min<=value&&value<=max;
+const onlyKeys=(item:object,keys:readonly string[])=>item&&typeof item==='object'&&!Array.isArray(item)&&
+  Object.keys(item).every(k=>keys.includes(k));
+
+export function updateField(row:ReplicaField,delta:Partial<ReplicaField>){
+  const next={...row,...delta};
+  if(!canShowVisual(next))delete next.visual;
+  if(next.visual!=='prefab')for(const key of animationKeys)delete next[key];
+  return next;
+}
+
+function validatePrefabs(prefabs:ReplicaPrefab[]){
+  if(!Array.isArray(prefabs)||prefabs.length>64)throw Error('Use up to 64 prefabs.');
+  const ids=new Set<string>();
+  for(const prefab of prefabs){
+    if(!onlyKeys(prefab,['id','parts'])||typeof prefab.id!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(prefab.id)||ids.has(prefab.id))
+      throw Error('Each prefab needs a unique ID of 1–64 letters, digits, underscores or hyphens.');
+    ids.add(prefab.id);
+    if(!Array.isArray(prefab.parts)||!prefab.parts.length||prefab.parts.length>32)
+      throw Error('Use 1–32 parts for prefab '+prefab.id);
+    for(const [index,part] of prefab.parts.entries()){
+      const where=' in '+prefab.id+' part '+index;
+      if(!onlyKeys(part,['model','sprite','parent','offset','scale','rotation'])||
+          Object.hasOwn(part,'model')===Object.hasOwn(part,'sprite'))
+        throw Error('Specify exactly one model or sprite and only supported properties'+where);
+      const path=part.model??part.sprite;
+      if(typeof path!=='string'||!path.trim()||bytes.encode(path).length>240||path.split('/').some(s=>!s||s==='.')||
+          path.includes('..')||/[\\:\x00-\x1f\x7f]/.test(path))
+        throw Error('Use a content-relative asset path up to 240 bytes'+where);
+      if(part.parent!==undefined&&(!Number.isInteger(part.parent)||part.parent<0||part.parent>=index))
+        throw Error('Parent must reference an earlier part, starting at index 0'+where);
+      for(const key of ['offset','scale','rotation'] as const){
+        const vector=part[key];
+        if(vector===undefined)continue;
+        if(!Array.isArray(vector)||vector.length!==(key==='rotation'?4:3)||
+            !vector.every(n=>key==='scale'?bounded(n,0.01,100):bounded(n,-1024,1024))||
+            (key==='rotation'&&Math.hypot(...vector)<=1e-10))
+          throw Error('Invalid '+key+where);
+      }
+    }
+  }
+  return ids;
+}
+
+function validateRpc(rpc:ReplicaRpc[],rows:ReplicaField[]){
+  if(!Array.isArray(rpc)||rpc.length>32)throw Error('Use up to 32 RPCs.');
+  const names=new Set<string>(),events=new Set<string>();
+  const valid=(id:string)=>typeof id==='string'&&/^[A-Za-z_][A-Za-z0-9_]{0,47}$/.test(id);
+  for(const item of rpc){
+    if(!onlyKeys(item,['name','event','target','field'])||!valid(item.name)||!valid(item.event)||
+        names.has(item.name)||events.has(item.event))
+      throw Error('Use unique RPC names and events with 1–48 ASCII letters, digits or underscores. Start with a letter or underscore.');
+    names.add(item.name);
+    events.add(item.event);
+    if((item.target!==undefined&&typeof item.target!=='string')||
+        !rows.some(r=>r.write==='owner'&&(r.target??'')===(item.target??'')&&r.key===item.field))
+      throw Error('Choose an owner-writable field on the selected target for RPC '+item.name);
+  }
+}
+
+export function validateFields(rows:ReplicaField[],rpc:ReplicaRpc[]=[],prefabs:ReplicaPrefab[]=[]){
+  const ids=validatePrefabs(prefabs);
   if(!Array.isArray(rows))throw Error('Expected a list of replication fields.');
   const visuals=new Set<string>();
   const groups=new Map<string,{owner:string;keys:Set<string>;members:Set<string>;public:number;ownerBytes:number}>();
-  const bytes=new TextEncoder();
   const maxBytes={int:11,float:16,bool:5,string:256,vec2:35,vec3:52,quat:69};
   for(const field of rows){
     if(!field||typeof field.key!=='string'||field.key.length>64||!/^[a-zA-Z0-9_]+\.[a-zA-Z0-9_]+$/.test(field.key))
@@ -42,14 +117,24 @@ export function validateFields(rows:ReplicaField[]) {
     if(group.keys.has(key))throw Error('Duplicate field '+key);
     group.keys.add(key);
     if(group.keys.size>32)throw Error('Use up to 32 fields per entity.');
-    if(Object.keys(field).some(k=>!['key','read','write','type','target','owner','binding','visual','min','max','initial'].includes(k))||
+    if(Object.keys(field).some(k=>!['key','read','write','type','target','owner','binding','visual',...animationKeys,'min','max','initial'].includes(k))||
        !['owner','public','server'].includes(field.read)||!fieldTypes.includes(type)||
        !['owner','server'].includes(field.write)||(field.read==='server'&&field.write!=='server'))
       throw Error('Invalid permissions or properties on '+key);
     if(field.visual!==undefined){
-      if(!target||!canShowVisual(field)||!['box','sphere'].includes(field.visual)||visuals.has(target)||min< -1024||max>1024)
+      if(!target||!canShowVisual(field)||!['box','sphere','prefab'].includes(field.visual)||visuals.has(target)||min< -1024||max>1024)
         throw Error('Use one public visual position per entity with bounds inside −1024 to 1024.');
       visuals.add(target);
+    }
+    if(field.visual==='prefab'){
+      const {prefab,clip,speed,loop,fade}=field;
+      if(!prefab||!ids.has(prefab))throw Error('Choose an existing prefab for '+key);
+      if((clip!==undefined&&(typeof clip!=='string'||bytes.encode(clip).length>64))||
+          (speed!==undefined&&!bounded(speed,0,8))||(fade!==undefined&&!bounded(fade,0,5))||
+          (loop!==undefined&&typeof loop!=='boolean'))
+        throw Error('Check clip (64 bytes), speed (0–8), loop and fade (0–5 seconds) on '+key);
+    }else if(animationKeys.some(k=>field[k]!==undefined)){
+      throw Error('Animation settings require a prefab visual on '+key);
     }
     if(binding!==undefined){
       if(!target||!Object.hasOwn(bindings,binding)||bindings[binding]!==type||group.members.has(binding)||
@@ -76,36 +161,55 @@ export function validateFields(rows:ReplicaField[]) {
       if(group[channel]>4095)throw Error('Reliable field budget exceeded on '+key);
     }
   }
+  validateRpc(rpc,rows);
 }
 
-// Replace only the top-level array. Round-tripping the entire scene through
-// JS numbers would corrupt large IDs and change unrelated JSON formatting.
+// Locate only owned top-level arrays. Re-encoding the scene would round
+// large IDs, and editing one section should leave other sections untouched.
 export function sceneFields(text:string){
   const scene=JSON.parse(text);
   if(!Array.isArray(scene?.bodies))throw Error('Choose a Place scene with a bodies array.');
   const rows:ReplicaField[]=Object.hasOwn(scene,'replication')?scene.replication:[];
-  validateFields(rows);
-  let depth=0, start=-1, end=-1, pending=false;
+  const rpc:ReplicaRpc[]=Object.hasOwn(scene,'rpc')?scene.rpc:[];
+  const prefabs:ReplicaPrefab[]=Object.hasOwn(scene,'prefabs')?scene.prefabs:[];
+  validateFields(rows,rpc,prefabs);
+  const original={replication:JSON.stringify(rows),rpc:JSON.stringify(rpc),prefabs:JSON.stringify(prefabs)};
+  const spans=new Map<string,{start:number;end:number}>();
+  let depth=0,pending='',start=0;
   for(const hit of text.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\]]/g)){
     const token=hit[0];
     if(token[0]==='"'){
-      if(depth===1&&JSON.parse(token)==='replication'&&/^\s*:/.test(text.slice(hit.index+token.length))){
-        if(start!==-1)throw Error('Duplicate replication section.');
-        pending=true;
+      if(depth===1&&/^\s*:/.test(text.slice(hit.index+token.length))){
+        const key=JSON.parse(token);
+        if(Object.hasOwn(original,key)){
+          if(pending||spans.has(key))throw Error('Duplicate '+key+' section.');
+          pending=key;
+        }
       }
     }else if(token==='['||token==='{'){
-      if(pending){start=hit.index;pending=false;}
+      if(depth===1&&pending)start=hit.index;
       depth++;
-    }else{
-      depth--;
-      if(depth===1&&start!==-1&&end===-1)end=hit.index+1;
+    }else if(--depth===1&&pending){
+      spans.set(pending,{start,end:hit.index+1});
+      pending='';
     }
   }
-  return {rows,replace(next:ReplicaField[]){
-    validateFields(next);
-    const block=JSON.stringify(next,null,2).replaceAll('\n','\n  ');
-    if(start!==-1)return text.slice(0,start)+block+text.slice(end);
+  return {rows,rpc,prefabs,replace(next:ReplicaField[],calls=rpc,assets=prefabs){
+    validateFields(next,calls,assets);
+    const edits:{start:number;end:number;value:string}[]=[];
+    const added:string[]=[];
+    const sections={replication:next,rpc:calls,prefabs:assets};
+    for(const key of ['replication','rpc','prefabs'] as const){
+      if(JSON.stringify(sections[key])===original[key])continue;
+      const value=JSON.stringify(sections[key],null,2).replaceAll('\n','\n  ');
+      const span=spans.get(key);
+      if(span)edits.push({...span,value});
+      else added.push('\n  "'+key+'": '+value+',');
+    }
+    let result=text;
+    for(const {start,end,value} of edits.sort((a,b)=>b.start-a.start))
+      result=result.slice(0,start)+value+result.slice(end);
     const brace=text.indexOf('{')+1;
-    return text.slice(0,brace)+'\n  "replication": '+block+','+text.slice(brace);
+    return result.slice(0,brace)+added.join('')+result.slice(brace);
   }};
 }

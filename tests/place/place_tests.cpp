@@ -13,6 +13,10 @@
 #include <string>
 #include <vector>
 #include "apps/place/PlaceSim.h"
+#include "engine/net/replica/EcsRpcLua.h"
+extern "C" {
+#include <lauxlib.h>
+}
 
 using namespace aiverse;
 using namespace aiverse::place;
@@ -252,6 +256,49 @@ TEST(push_action_and_walking_move_boxes) {
     CHECK(dist(f0, w.server.scene().position(far)) > 0.5f);
 }
 
+TEST(prefab_playback_late_join) {
+    using F=replica::EcsEntities;
+    auto scene=smallScene();
+    scene.set("prefabs",Json::parse(R"([{"id":"wind","parts":[{"model":"mill.gltf"},{"sprite":"sign.png","parent":0}]}])"));
+    scene.set("replication",Json::parse(R"([{"target":"mill","owner":"alice","key":"Pose.pos","binding":"LocalTransform.position","visual":"prefab","prefab":"wind","clip":"Run","type":"vec3","read":"public","write":"owner","min":-20,"max":20,"initial":[0,1,2]}])"));
+    scene.set("rpc",Json::parse(R"([{"name":"moveMill","target":"mill","field":"Pose.pos","event":"moved"}])"));
+    CHECK(!staticPart(scene).has("prefabs"));
+    CHECK(replica::readPrefabs(scene).at("wind")[1].sprite);
+    for (auto bad:{R"([{"id":"wind","parts":[{"model":"../escape"}]}])",
+                   R"([{"id":"wind","parts":[{"sprite":"sign.png","parent":0}]}])"}) {
+        auto copy=scene;
+        copy.set("prefabs",Json::parse(bad));
+        bool rejected=false;
+        try { replica::readPrefabs(copy); } catch (const std::runtime_error&) { rejected=true; }
+        CHECK(rejected);
+    }
+    Loop w(scene);
+    auto& a=w.add({20,5,1},"alice");
+    w.run(1);
+    auto& host=w.server.entities();
+    auto id=host.find("mill");
+    auto data=[&](auto& c){return c.replica().latest(id,F::Playback).s;};
+    CHECK(a.replica().sample(id,F::Shape).i==int(F::Visual::Prefab));
+    auto initial=replica::ReplicaPlayback::decode(data(a));
+    CHECK(initial && initial->prefab=="wind" && initial->clip.name=="Run");
+    CHECK(a.callRpc(id,"moveMill",Json::parse("[1,2,3]")));
+    w.run(.5);
+    CHECK(!host.play(id,"Stop",9));
+    CHECK(host.play(id,"Stop",.5f,false,.4f));
+    w.run(.5);
+    auto& b=w.add();
+    w.run(1);
+    CHECK(data(a)==data(b));
+    auto late=replica::ReplicaPlayback::decode(data(b));
+    CHECK(late && late->clip.name=="Stop" && late->previous.name=="Run");
+    CHECK(!late->clip.loop && late->clip.tick>late->previous.tick && late->fade==.4f);
+    CHECK(late->clip.time(1,2)==.5f && late->clip.time(6,2)==2);
+    CHECK(!replica::ReplicaPlayback::decode(data(b)+"x"));
+    CHECK(host.unbind(id));
+    w.run(1);
+    CHECK(!b.entityByName("mill"));
+}
+
 TEST(public_ecs_visuals_interpolate_and_hide_private_members) {
     using F = replica::EcsEntities;
     auto scene = smallScene();
@@ -302,6 +349,99 @@ TEST(public_ecs_visuals_interpolate_and_hide_private_members) {
         config.set("replication",rows);
         bool rejected=false;
         try { replica::EcsFields::read(config); } catch (const std::runtime_error&) { rejected=true; }
+        CHECK(rejected);
+    }
+}
+
+TEST(owner_rpc_replies_events_and_lua) {
+    auto scene=smallScene();
+    scene.set("replication",Json::parse(R"([
+      {"key":"Ready.flag","type":"bool","read":"public","write":"owner","min":0,"max":1,"initial":false},
+      {"target":"gate","owner":"alice","key":"Gate.power","read":"owner","write":"owner","min":0,"max":10,"initial":0},
+      {"target":"gate","owner":"alice","key":"Gate.secret","read":"server","write":"server","min":0,"max":10,"initial":0}
+    ])"));
+    auto methods=Json::parse(R"([
+      {"name":"setPower","target":"gate","field":"Gate.power","event":"powerChanged"},
+      {"name":"ready","field":"Ready.flag","event":"readyChanged"}
+    ])");
+    scene.set("rpc",methods);
+    CHECK(!staticPart(scene).has("rpc"));
+    auto explicitPlayer=scene;
+    explicitPlayer.set("rpc",Json::parse(R"([{"name":"ready","target":"","field":"Ready.flag","event":"readyChanged"}])"));
+    CHECK(replica::RpcCatalog(explicitPlayer).call("ready")!=nullptr);
+    Loop w(scene);
+    auto& a=w.add({20,5,1},"alice");
+    auto& b=w.add({20,5,1},"bob");
+    w.run(1);
+    auto id=a.entityByName("gate");
+    auto slot=a.replica().slot();
+    CHECK(id && !b.callRpc(id,"setPower",Json::parse("4")));
+    auto seq=a.callRpc(id,"setPower",Json::parse("4"));
+    CHECK(seq && !a.callRpc(id,"bad.name",Json::parse("5")));
+    w.run(.5);
+    auto command=w.server.takeRpc(slot),reply=a.takeRpc(),event=a.takeRpc();
+    CHECK(command && command->request==seq && command->name=="setPower" && command->value.integer()==4);
+    CHECK(reply && reply->accepted && !reply->event && reply->request==seq);
+    CHECK(event && event->event && event->request==seq && event->name=="powerChanged" && event->value.integer()==4);
+    CHECK(!b.takeRpc() && !b.fieldValue(id,"Gate.power"));
+    CHECK(!w.server.emitEvent(id,"powerChanged",Json::parse("11")));
+    CHECK(!w.server.emitEvent(id,"unlisted",Json::parse("2")));
+    CHECK(a.callRpc(id,"setPower",Json::parse("11")));
+    CHECK(a.callRpc(id,"setPower",Json::string("2")));
+    CHECK(a.callRpc(id,"unknown",Json::parse("2")));
+    CHECK(a.callRpc(a.own(),"setPower",Json::parse("3")));
+    w.run(.5);
+    for (int i=0;i<4;++i) {
+        auto refused=a.takeRpc();
+        CHECK(refused && !refused->accepted && !refused->event);
+    }
+    CHECK(!a.takeRpc() && !w.server.takeRpc(slot));
+    auto power=[&]{return w.server.entities().value(id,"Gate.power").value_or(Json{}).integer();};
+    CHECK(power()==4);
+
+    auto vm=std::unique_ptr<lua_State,decltype(&lua_close)>(luaL_newstate(),lua_close);
+    auto* L=vm.get();
+    auto script=[&](const char* code) {
+        const auto status=luaL_dostring(L,code);
+        if (status!=LUA_OK) std::fprintf(stderr,"RPC Lua: %s\n",lua_tostring(L,-1));
+        CHECK(status==LUA_OK && lua_toboolean(L,-1));
+        lua_settop(L,0);
+    };
+    lua_pushinteger(L,a.own());lua_setglobal(L,"hero");
+    lua_pushinteger(L,id);lua_setglobal(L,"gate");
+    lua_pushinteger(L,slot);lua_setglobal(L,"slot");
+    replica::openRpcClient(L,a);
+    script("seq=rpc.call(hero,'ready',true) return seq>0 and rpc.call(hero,'ready',{1,2,x=3})==nil");
+    w.run(.5);
+    script("local r,e=rpc.take(),rpc.take() return r.accepted and r.request==seq and e.event and e.value");
+    replica::openRpcServer(L,w.server);
+    script("local m=rpc.take(slot) return m.name=='ready' and m.value and rpc.emit(gate,'powerChanged',8)");
+    w.run(.5);
+    replica::openRpcClient(L,a);
+    script("local e=rpc.take() return e.event and e.value==8 and e.request==0 and e.object==gate");
+    CHECK(power()==4 && !b.takeRpc());
+
+    auto previous=w.server.replica().ownerLease(id);
+    auto forged=replica::encodeRpc({id,previous,1,"setPower",Json::parse("9")});
+    b.replica().send(kChannelRpc,forged); // even a known token cannot impersonate another slot
+    a.replica().send(kChannelRpc,forged); // duplicate sequence
+    w.run(.5);
+    CHECK(power()==4 && !w.server.takeRpc(slot));
+    CHECK(w.server.emitEvent(id,"powerChanged",Json::parse("5")));
+    CHECK(a.callRpc(id,"setPower",Json::parse("9")));
+    CHECK(w.server.entities().setOwner(id,b.replica().slot()));
+    w.run(.5);
+    CHECK(!a.takeRpc() && !b.takeRpc() && power()==4);
+    CHECK(b.callRpc(id,"setPower",Json::parse("6")));
+    w.run(.5);
+    CHECK(power()==6);
+
+    for (const auto& bad : {R"({"name":"set","target":"gate","field":"Gate.secret","event":"e"})",
+                            R"({"name":"set","field":"Ready.flag","event":"bad name"})"}) {
+        auto rows=Json::array();rows.push(Json::parse(bad));
+        scene.set("rpc",rows);
+        bool rejected=false;
+        try { PlaceServer invalid(scene); } catch (const std::exception&) { rejected=true; }
         CHECK(rejected);
     }
 }

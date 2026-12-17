@@ -25,6 +25,7 @@ public:
     EcsReplica(const EcsReplica&) = delete;
     EcsReplica& operator=(const EcsReplica&) = delete;
 
+    uint32_t serverTick() const { return server_.serverTick(); }
     ObjectId object(Entity e) const {
         auto it = bindings_.find(e.packed());
         if (!world_.alive(e) || it == bindings_.end()) return kNoObject;

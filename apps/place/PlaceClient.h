@@ -36,6 +36,8 @@ public:
     void poll(uint64_t nowMs);                 // network only (e.g. between ticks)
     void advanceSmoothing(float dtMs) { smoother_.advance(dtMs); cameraSmoother_.advance(dtMs); }
     void spawnBox();
+    uint32_t callRpc(replica::ObjectId id, const std::string& name, const Json& value);
+    std::optional<replica::RpcMessage> takeRpc();
     replica::ObjectId entityByName(const std::string& name) const;
     std::optional<Json> fieldValue(replica::ObjectId id, const std::string& key) const;
     bool requestValue(replica::ObjectId id, const std::string& key, const Json& value);
@@ -96,6 +98,7 @@ private:
     replica::Client client_;
     void syncMirrors();
     replica::EcsReplicaCache privateState_;
+    replica::RpcInbox rpcInbox_;
     replica::EcsMirrors mirrors_;
     physics::CharacterParams params_;
     Json sceneJson_;

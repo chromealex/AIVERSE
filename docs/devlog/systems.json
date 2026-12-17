@@ -3183,6 +3183,15 @@
           "textEn": "Configure visibility and write permissions for player integer fields in Studio Inspector."
         },
         {
+          "id": "multiplayer-wave-two",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Сетевые префабы, анимация и события",
+          "titleEn": "Network prefabs, animation and events",
+          "text": "Модели и спрайты в Place, синхронизация клипов, удалённые вызовы и бинарные дельты.",
+          "textEn": "Place models and sprites, synchronized clips, remote calls and binary field deltas."
+        },
+        {
           "id": "replica-visuals",
           "status": "in-progress",
           "target": "5.1.0",

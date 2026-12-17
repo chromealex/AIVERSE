@@ -129,6 +129,9 @@ struct Server::Impl {
     uint64_t epoch = 1;                          // ++ after every broadcast; set() stamps changes with it
     ServerStats stats;
     std::vector<ObjectId> relDirty;
+    // The ordered stream guarantees one shared base for continuously eligible
+    // peers. Only retain pre-change values until this broadcast.
+    std::map<std::pair<ObjectId, int>, std::string> deltaBases;
     bool inPoll = false;
     float maxRadius = 0, cell = 32;
     aiverse::spatial::SparseCellBuckets<3, GridEnt> cells;   // SPATIUM persistent cell buckets
@@ -788,6 +791,14 @@ struct Server::Impl {
         for (ObjectId id : relDirty) {
             Obj* o = obj(id);
             if (!o || !o->relDirty) continue;
+            std::map<int, Bytes> patches;
+            for (auto it = deltaBases.lower_bound({id, 0}); it != deltaBases.end() && it->first.first == id; ++it) {
+                int f = it->first.second;
+                if (!(o->relDirty & (uint64_t(1) << f))) continue;
+                ByteWriter w;
+                w.u8(uint8_t(Msg::FieldDelta)); w.u32(id); w.u16(o->cls); w.u8(o->gen); w.u8(uint8_t(f));
+                if (writeFieldDelta(w, it->second, o->values[size_t(f)].s)) patches.emplace(f, std::move(w.buf));
+            }
             for (auto& pp : peers) {
                 if (!pp || !pp->welcomed || pp->closing || id >= pp->tracks.size() || !pp->tracks[id].on) continue;
                 Track& t = pp->tracks[id];
@@ -796,12 +807,20 @@ struct Server::Impl {
                     t.deferredFields |= o->relDirty;
                     continue;
                 }
+                for (int f : layout.classes[o->cls].reliableFields) {
+                    const uint64_t bit = uint64_t(1) << f;
+                    if (!(o->relDirty & bit)) continue;
+                    auto patch = patches.find(f);
+                    // Never leak the hidden baseline, even via its checksum.
+                    if (patch != patches.end() && !(t.deferredFields & bit)) sendReliable(*pp, patch->second);
+                    else sendField(*pp, id, *o, f);
+                }
                 t.deferredFields &= ~o->relDirty;
-                for (int f = 0; f < 64; ++f) if (o->relDirty & (uint64_t(1) << f)) sendField(*pp, id, *o, f);
             }
             o->relDirty = 0;
         }
         relDirty.clear();
+        deltaBases.clear();
     }
 };
 
@@ -850,6 +869,8 @@ void Server::destroy(ObjectId id) {
     auto* o = I.obj(id);
     if (!o) return;
     I.invalidateOwner(id, *o);
+    if (o->relDirty)
+        I.deltaBases.erase(I.deltaBases.lower_bound({id, 0}), I.deltaBases.upper_bound({id, 63}));
     const uint32_t refs = o->refs;
     const uint8_t gen = o->gen;
     *o = Impl::Obj{};
@@ -892,6 +913,8 @@ static void setResolvedField(Server::Impl& I, Server::Impl::Obj& o,
     }
     Value n = normalize(f, v);
     if (normalize(f, cur) == n) { cur = v; return; }
+    if (!(o.relDirty & (uint64_t(1) << field)) && I.schema.cls(o.cls).fields[size_t(field)].delta && !cur.s.empty())
+        I.deltaBases.emplace(std::make_pair(id, field), std::move(cur.s));
     cur = (f.kind == FieldKind::String || f.kind == FieldKind::Bytes) ? n : v;
     if (!o.relDirty) I.relDirty.push_back(id);
     o.relDirty |= uint64_t(1) << field;
