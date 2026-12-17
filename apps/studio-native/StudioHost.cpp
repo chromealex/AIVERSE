@@ -936,6 +936,7 @@ bool StudioHost::retirePreviewRenderer(){
     });
 }
 void StudioHost::shutdown() {
+    placeGroup_.shutdown();
     wizardDictation_.cancel();
     *alive_ = false;
     previewPackageScopes_.revokeAll();
@@ -2267,6 +2268,7 @@ void StudioHost::tickSceneGamepad(){
     applySceneNavigationActions(sceneNavigation_.resolvePad(sample,seconds,globe));
 }
 void StudioHost::tick() {
+    placeGroup_.tick(platform_.now());
     if (closeAfterBuild_ && !session_->workspace().building()) { closeAfterBuild_ = false; platform_.requestClose(); }
     if(!projectLoading_)expireSceneInputLease();
     publishBuildingPanelFrame();
@@ -6425,6 +6427,22 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
     });
     if (method == "studio.spectraPreview")
         return answer([&]{return runSpectraPreview(params);});
+    if(method=="studio.placeGroup")return answer([&]{
+        const auto action=params.getStr("action");
+        if(action=="start"){
+            placeGroup_.start(platform_.placePlayer(),platform_.now(),[&](const auto& exe,const auto& args){
+                return platform_.launchPlacePlayer(exe,args);
+            });
+        }else if(action=="stop")placeGroup_.stop(params.getStr("generation"));
+        else if(action=="reconnect")placeGroup_.reconnect(params.getStr("generation"),platform_.now());
+        else if(action!="status")throw std::runtime_error("Unknown multiplayer group operation.");
+        Json result=Json::object();
+        result.set("generation",Json::string(placeGroup_.generation()));
+        result.set("state",Json::string(placeGroup_.state()));
+        result.set("port",Json::number(int64_t(placeGroup_.port())));
+        result.set("error",Json::string(placeGroup_.error()));
+        return result;
+    });
     if(method=="studio.networkPlay" || method=="studio.standalonePlay")return answer([&]{
         const auto& ws=session_->workspace();
         const bool standalone=method=="studio.standalonePlay";
