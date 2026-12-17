@@ -4,6 +4,7 @@
 #include "engine/net/SecureUdp.h"
 #include "engine/net/SimNet.h"
 #include "apps/place/StudioNetwork.h"
+#include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -49,8 +50,7 @@ void publish(const fs::path& name, const std::string& value) {
 
 // The last valid request stays in the private control directory. Reading
 // without deleting avoids losing a newer atomic replacement from Studio.
-void updateProfile(const fs::path& dir,net::SimulatedPort& port,size_t& active) {
-    const auto path=dir/"profile";
+void updateProfile(const fs::path& path,net::SimulatedPort& port,size_t& active) {
     std::error_code ec;
     if (!fs::is_regular_file(fs::symlink_status(path,ec))) return;
     std::ifstream input(path,std::ios::binary);
@@ -67,6 +67,19 @@ void updateProfile(const fs::path& dir,net::SimulatedPort& port,size_t& active) 
         return;
     }
 }
+
+// One adapter per dial. The observer never keeps an obsolete socket alive.
+struct ClientPort final : net::DatagramPort {
+    std::shared_ptr<net::SimulatedPort> port;
+    ClientPort(std::unique_ptr<net::DatagramPort> udp,uint64_t seed):port(std::make_shared<net::SimulatedPort>(std::move(udp),seed)){}
+    bool sendTo(const net::Address& to,const uint8_t* bytes,size_t size) override {
+        return port->sendTo(to,bytes,size);
+    }
+    int recvFrom(net::Address& from,uint8_t* bytes,size_t cap) override {
+        return port->recvFrom(from,bytes,cap);
+    }
+    uint16_t localPort() const override { return port->localPort(); }
+};
 
 // Version 2 appends the active profile and aggregate packet counters to
 // the version 1 peer rows. No user identities or connection secrets.
@@ -220,7 +233,7 @@ int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,const fs
     while (parent.alive() && !fs::exists(dir/"stop")) {
         auto now=net::nowMs();
         if (ready && now>=nextProfile) {
-            updateProfile(dir,simulation,activeProfile);
+            updateProfile(dir/"profile",simulation,activeProfile);
             nextProfile=now+100;
         }
         simulation.advance(now);
@@ -278,7 +291,7 @@ int runStudioGroup(const std::string& binary,const std::string& control,const Js
         publish(dir/"error","Local multiplayer session failed");
     }
     std::error_code ec;
-    for (auto file:{"ticket1","ticket2","joined1","joined2","drop2","ready","network","profile"}) {
+    for (auto file:{"ticket1","ticket2","joined1","joined2","drop2","ready","network","profile","profile1","profile2","client1","client2"}) {
         fs::remove(dir/file,ec);
         fs::remove(dir/(std::string(file)+".tmp"),ec);
     }
@@ -303,7 +316,27 @@ int runStudioPeer(const char* binary,const std::string& control,const std::strin
     auto config=linkConfig("",ticket,"",false);
     config.localScene=scene;
     config.studioSeat=seat=="1"?1:2;
-    config.afterUpdate=[dir,seat,joined=false,previous=replica::ObjectId{}](PlaceLink& link,uint64_t now) mutable {
+    struct Sample {
+        std::weak_ptr<net::SimulatedPort> port;
+        size_t active=0;
+        uint64_t next=0;
+    };
+    auto sample=std::make_shared<Sample>();
+    net::Address server;
+    uint16_t port=0;
+    const auto end=ticket->server.data()+ticket->server.size();
+    const auto parsed=std::from_chars(ticket->server.data()+10,end,port);
+    if(parsed.ec!=std::errc{} || parsed.ptr!=end || !port || !net::Address::resolve("127.0.0.1",uint16_t(port),server))return 2;
+    config.dial=[sample,server,t=*ticket,seed=config.studioSeat+1]() -> std::unique_ptr<net::Conn> {
+        auto udp=net::openUdpPort(0,server.family(),true);
+        if(!udp)return {};
+        auto adapter=std::make_unique<ClientPort>(std::move(udp),seed);
+        sample->port=adapter->port;
+        sample->active=0;
+        sample->next=0;
+        return net::connectSecure(std::move(adapter),server,t);
+    };
+    config.afterUpdate=[dir,seat,sample,joined=false,previous=replica::ObjectId{}](PlaceLink& link,uint64_t now) mutable {
         try {
             if (joined && seat=="2" && fs::remove(dir/"drop2")) {
                 joined=false;
@@ -311,6 +344,21 @@ int runStudioPeer(const char* binary,const std::string& control,const std::strin
                 return;
             }
             auto* client=link.client();
+            if(auto adapter=sample->port.lock()){
+                adapter->advance(now);
+                if(client && now>=sample->next){
+                    sample->next=now+100;
+                    updateProfile(dir/("profile"+seat),*adapter,sample->active);
+                    const auto& packets=adapter->stats();
+                    const auto& prediction=client->predictionStats();
+                    auto row=std::to_string(sample->active);
+                    for(uint64_t value:{packets.sent,packets.dropped,packets.delivered,packets.duplicated,
+                                        prediction.pending,prediction.corrections,prediction.replays})
+                        row+=" "+std::to_string(value);
+                    try { publish(dir/("client"+seat),row); }
+                    catch(...) { std::error_code ec; fs::remove(dir/("client"+seat),ec); }
+                }
+            }
             if (!joined && client && client->spawnCredits(client->own())) {
                 if (previous && (!link.resumedCharacter() || previous!=client->own())) return;
                 previous=client->own();
