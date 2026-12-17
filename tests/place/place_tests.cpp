@@ -71,6 +71,41 @@ struct Loop {
     }
 };
 
+TEST(ecs_owner_prediction_under_asymmetric_load) {
+    auto scene=smallScene();
+    scene.set("replication",Json::parse(R"([{"target":"gate","owner":"alice","key":"Gate.level",
+        "read":"public","write":"owner","min":0,"max":1000,"initial":0,"prediction":true}])"));
+    Loop w(scene);
+    auto& owner=w.add({75,60,1,true,10},"alice");
+    auto& observer=w.add({1,0,2,true,0},"bob");
+    w.run(2);
+    const auto id=w.server.entities().find("gate");
+    CHECK(id && owner.ready() && observer.ready());
+    auto level=[&](PlaceClient& c) {
+        return c.fieldValue(id,"Gate.level").value_or(Json::number(-1)).integer();
+    };
+    CHECK(!observer.requestValue(id,"Gate.level",Json::number(1)));
+    for (int n=1;n<=240;++n) {
+        CHECK(owner.requestValue(id,"Gate.level",Json::number(n)));
+        CHECK(level(owner)==n);
+        CHECK(level(observer)<n);
+        w.frame();
+        CHECK(level(owner)==n);
+    }
+    const auto peak=owner.predictionStats().pending;
+    CHECK(peak>1 && peak<=128);
+    w.run(2);
+    CHECK(owner.predictionStats().pending==0);
+    CHECK(owner.predictionStats().replays>0);
+    CHECK(observer.predictionStats().pending==0);
+    CHECK(level(owner)==240 && level(observer)==240);
+    const double slow=owner.replica().interpolationDelayMs();
+    const double fast=observer.replica().interpolationDelayMs();
+    CHECK(slow>fast && slow<=defaultClientOptions().maxDelayMs);
+    std::printf("  prediction load: 240 writes, %llu outstanding before drain, %.1f / %.1f ms interpolation\n",
+                static_cast<unsigned long long>(peak),slow,fast);
+}
+
 float dist(b3Vec3 a, b3Vec3 b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); }
 
 // A load test runs many thousands of *virtual* 60 Hz ticks. Print an
