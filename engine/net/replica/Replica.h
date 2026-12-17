@@ -22,6 +22,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -111,6 +112,14 @@ struct ServerOptions {
     bool interest3d = true;
 };
 
+// Replica payloads since connection (includes the reliable Welcome). Transport
+// headers and retries are excluded, matching ServerStats.
+struct PeerStats {
+    uint64_t snapshots = 0, snapshotBytes = 0, reliableBytes = 0, starved = 0;
+    uint64_t relevant = 0;          // objects relevant at the latest snapshot
+    int bytesPerSecond = 0;         // effective snapshot budget
+};
+
 struct ServerStats {
     uint64_t snapshots = 0, snapshotBytes = 0, reliableBytes = 0, inputs = 0, rejected = 0, starved = 0;
     uint64_t entries = 0;           // objects written into snapshots (creates + deltas)
@@ -157,6 +166,11 @@ public:
     uint8_t attach(std::unique_ptr<Conn> connection);
     void kick(uint8_t slot);
     std::vector<uint8_t> clients() const;
+    // Both operations require a live, welcomed peer. Reusing the slot starts a new session.
+    std::optional<PeerStats> peerStats(uint8_t slot) const;
+    // Snapshot budget [4096,10000000] bytes/s, or 0 to restore ServerOptions::bytesPerSecond.
+    // Reliable traffic is separate. Owned updates may still use the full hard snapshot cap.
+    bool setPeerBudget(uint8_t slot, int bytesPerSecond);
     // Where the client looks from (its character, camera); several viewers per client are allowed.
     void setViewers(uint8_t slot, const std::vector<std::array<float, 3>>& points);
     // Single-viewer fast path for character-driven cameras: same finite

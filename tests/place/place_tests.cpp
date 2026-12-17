@@ -256,6 +256,50 @@ TEST(push_action_and_walking_move_boxes) {
     CHECK(dist(f0, w.server.scene().position(far)) > 0.5f);
 }
 
+TEST(place_snapshot_delivery_policy) {
+    auto scene=smallScene();
+    scene.set("network",Json::parse(R"({"snapshotRate":10,"bytesPerSecond":32000,"maxSnapshotBytes":512})"));
+    CHECK(!staticPart(scene).has("network"));
+    Loop w(scene);
+    auto& a=w.add({},"alice");
+    auto& b=w.add({},"bob");
+    w.run(1);
+    auto& server=w.server.replica();
+    const auto slot=a.replica().slot();
+    const auto other=b.replica().slot();
+    auto before=server.peerStats(slot);
+    CHECK(before && before->bytesPerSecond==32000 && before->relevant>0);
+    if (!before) return;
+    CHECK(server.setPeerBudget(slot,8192));
+    w.run(2);
+    auto after=server.peerStats(slot);
+    CHECK(after && after->bytesPerSecond==8192);
+    if (!after) return;
+    CHECK(after->snapshots-before->snapshots==20);
+    CHECK(after->snapshotBytes>before->snapshotBytes && after->snapshotBytes-before->snapshotBytes<=20*512);
+    auto second=server.peerStats(other);
+    CHECK(second && second->bytesPerSecond==32000);
+    CHECK(server.setPeerBudget(slot,0));
+    auto restored=server.peerStats(slot);
+    CHECK(restored && restored->bytesPerSecond==32000);
+    for (auto bad:{"null","[]",R"({"snapshotRate":0})",R"({"snapshotRate":121})",
+                   R"({"bytesPerSecond":4095})",R"({"bytesPerSecond":10000001})",
+                   R"({"maxSnapshotBytes":511})",R"({"maxSnapshotBytes":120001})",
+                   R"({"snapshotRate":1.5})",R"({"bytesPerSecond":"5000"})",
+                   R"({"maxSnapshotBytes":false})",R"({"unknown":1})"}) {
+        scene.set("network",Json::parse(bad));
+        bool rejected=false;
+        try { PlaceServer invalid(scene); } catch (const JsonError&) { rejected=true; }
+        CHECK(rejected);
+    }
+    scene.set("network",Json::parse(R"({"snapshotRate":120,"bytesPerSecond":4096,"maxSnapshotBytes":120000})"));
+    Loop fast(scene);
+    auto& c=fast.add({});
+    fast.run(1);
+    CHECK(c.ready());
+    CHECK(c.replica().stats().snapshots<=60);
+}
+
 TEST(visual_range_owner_rpc_and_reentry) {
     auto scene=smallScene();
     scene.set("replication",Json::parse(R"([

@@ -18,6 +18,28 @@ float num(const Json& j, const char* key, float def, float lo, float hi) {
     if (!std::isfinite(v) || v < lo || v > hi) fail(std::string(key) + " must be a number in [" + std::to_string(lo) + ", " + std::to_string(hi) + "]");
     return float(v);
 }
+// GPU-TWIN: exempt — parse the optional host policy once when opening a scene.
+replica::ServerOptions deliveryOptions(const Json& scene, replica::ServerOptions options,
+                                       int tickRate, float relevance) {
+    options.tickRate = tickRate;
+    options.defaultRadius = relevance;
+    if (!scene.has("network")) return options;
+    const auto& policy = scene["network"];
+    if (!policy.isObject()) fail("network must be an object");
+    for (const auto& [key, value] : policy.members()) {
+        auto bounded = [&](int low, int high) {
+            const double n = value.isNumber() ? value.toDouble(NAN) : NAN;
+            if (!(n >= low && n <= high && n == std::floor(n)))
+                fail("network." + key + " must be an integer in [" + std::to_string(low) + ", " + std::to_string(high) + "]");
+            return int(n);
+        };
+        if (key == "snapshotRate") options.snapshotRate = std::min(tickRate, bounded(1,120));
+        else if (key == "bytesPerSecond") options.bytesPerSecond = bounded(4096,10000000);
+        else if (key == "maxSnapshotBytes") options.maxSnapshotBytes = bounded(512,120000);
+        else fail("unknown network property");
+    }
+    return options;
+}
 b3Vec3 vec(const Json& j, const std::string& what) {
     if (!j.isArray() || j.size() != 3) fail(what + " must be an array of three numbers");
     float o[3];
@@ -81,7 +103,7 @@ PlaceConfig PlaceConfig::read(const Json& scene) {
 
 PlaceServer::PlaceServer(const Json& scene, replica::ServerOptions options, int workers)
     : rpcCatalog_(scene), config_(PlaceConfig::read(scene)), params_(characterParams()), scene_(physics::Scene::fromJson(scene, physics::Scene::Load::All, workers)),
-      server_(schema_.schema, [&] { options.tickRate = scene_->tickRate(); options.defaultRadius = config_.relevance; return options; }()) {
+      server_(schema_.schema, deliveryOptions(scene,options,scene_->tickRate(),config_.relevance)) {
     (void)replica::readPrefabs(scene); // validate declarations before binding entity IDs
     if (scene.has("replication")) {
         const auto& rows = scene["replication"];

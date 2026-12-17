@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parsePrefabDrafts,rpcFieldAvailable,sceneFields,updateField,validateFields,changeType,fieldTypes,bindings} from '../src/panels/replicaFields.ts';
+import {networkFields,networkSummary,validateNetwork,parsePrefabDrafts,rpcFieldAvailable,sceneFields,updateField,validateFields,changeType,fieldTypes,bindings} from '../src/panels/replicaFields.ts';
 
 const row={key:'Bag.slot',read:'owner',write:'owner',min:0,max:5,initial:2};
 test('Place editing preserves unrelated JSON bytes and nested sections',()=>{
@@ -197,4 +197,61 @@ test('replication limits preserve missing defaults, explicit zeroes and untouche
     assert.deepEqual(loaded.rpc,calls);
     assert.equal(loaded.replace([pose],[call]),original);
   }
+});
+
+test('scene network settings are optional and only patch the root object',()=>{
+  const text='{"bodies":[],"id":9007199254740993,"other":{"network":{"v":"}["}},"rpc":[],"replication" : [ ]}';
+  const base=sceneFields(text);
+  assert.deepEqual(base.network,{});
+  assert.equal(base.replace([],[],[],{snapshotRate:undefined}),text);
+  const network={snapshotRate:30,bytesPerSecond:64000,maxSnapshotBytes:8192};
+  const first=base.replace([],[],[],network);
+  assert.ok(first.endsWith(text.slice(1)));
+  const loaded=sceneFields(first);
+  assert.deepEqual(loaded.network,network);
+  assert.equal(loaded.replace([]),first);
+  const changed=loaded.replace([],[],[],{snapshotRate:1});
+  assert.ok(changed.endsWith(text.slice(1)));
+  assert.deepEqual(sceneFields(changed).network,{snapshotRate:1});
+  assert.deepEqual(sceneFields(sceneFields(changed).replace([],[],[],{})).network,{});
+  const compact='{"bodies":[],"net\\u0077ork": { "bytesPerSecond": 48000 },"id":9007199254740993}';
+  assert.ok(sceneFields(compact).replace([row]).endsWith(compact.slice(1)));
+  const together=sceneFields(compact).replace([pose],[call],[asset],network);
+  const roundtrip=sceneFields(together);
+  assert.deepEqual(roundtrip.network,network);
+  assert.deepEqual(roundtrip.rows,[pose]);
+  assert.deepEqual(roundtrip.prefabs,[asset]);
+  assert.deepEqual(roundtrip.rpc,[call]);
+  assert.ok(together.includes('"id":9007199254740993'));
+  assert.throws(()=>sceneFields('{"bodies":[],"network":{},"net\\u0077ork":{}}'),/Duplicate/);
+});
+
+test('snapshot budgets require known integer fields within server bounds',()=>{
+  const fields={snapshotRate:[1,120,20],bytesPerSecond:[4096,10000000,48000],maxSnapshotBytes:[512,120000,16000]};
+  assert.deepEqual(Object.fromEntries(networkFields.map(f=>[f.key,[f.min,f.max,f.defaultValue]])),fields);
+  const base=sceneFields('{"bodies":[]}');
+  for(const settings of [null,[],true,42,'', {unknown:1}]){
+    assert.throws(()=>sceneFields(JSON.stringify({bodies:[],network:settings})));
+    assert.throws(()=>base.replace([],[],[],settings));
+  }
+  for(const [key,[min,max]] of Object.entries(fields)){
+    for(const value of [min,max])validateNetwork({[key]:value});
+    for(const value of [min-1,max+1,min+0.1,null,String(min),true,NaN,Infinity])
+      assert.throws(()=>base.replace([],[],[],{[key]:value}));
+  }
+});
+
+test('Place status reports live slots and session counters separately from byte budgets',()=>{
+  const peer={slot:1,snapshots:44,snapshotBytes:60010,reliableBytes:503,starved:4,relevant:9,bytesPerSecond:48000};
+  const status={tick:5931,tickMs:0.342,rpcRateLimited:3,peers:[peer,{...peer,slot:2,snapshots:77}]};
+  const view=networkSummary(status);
+  assert.equal(view.timing,'0.34 ms/tick');
+  assert.equal(view.server,'Server tick 5931 · 3 RPCs rate-limited');
+  assert.deepEqual(view.peers[0],{slot:1,current:'9 visible · 48000 B/s budget',
+    totals:'44 snapshots (60010 B) · 503 B reliable · 4 deferred updates'});
+  assert.match(view.peers[1].totals,/^77 snapshots/);
+  const reconnect=networkSummary({...status,peers:[{...peer,slot:255,snapshots:0,snapshotBytes:0}]});
+  assert.deepEqual(reconnect.peers.map(p=>p.slot),[255]);
+  assert.match(reconnect.peers[0].totals,/^0 snapshots \(0 B\)/);
+  assert.deepEqual(networkSummary({...status,peers:[]}).peers,[]);
 });

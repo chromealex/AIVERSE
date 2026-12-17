@@ -22,6 +22,7 @@ def verify(binary, engine, player):
         reply, = call(binary, engine, game, [read])
         assert json.loads(reply["content"][0]["text"])["text"] == original
         doc = json.loads(original)
+        doc["network"] = {"snapshotRate":15,"bytesPerSecond":32000,"maxSnapshotBytes":4096}
         doc["replication"][1]["initial"] = 3
         fields = {r["key"]: r for r in doc["replication"]}
         assert fields["Pose.position"]["binding"] == "LocalTransform.position"

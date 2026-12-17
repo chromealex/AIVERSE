@@ -6456,6 +6456,9 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         result.set("generation",Json::string(placeGroup_.generation()));
         result.set("state",Json::string(placeGroup_.state()));
         result.set("port",Json::number(int64_t(placeGroup_.port())));
+        if(action=="status"){
+            if(auto network=placeGroup_.network())result.set("network",std::move(*network));
+        }
         result.set("error",Json::string(placeGroup_.error()));
         return result;
     });

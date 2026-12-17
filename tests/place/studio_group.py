@@ -47,15 +47,47 @@ def group(args):
                 raise
             if sys.exc_info()[0] is None:
                 assert code == 0 and not (path / "error").exists()
+                assert not (path / "network").exists() and not (path / "network.tmp").exists()
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
             probe.bind(("127.0.0.1", port))
 
+def network(process, path, after=0):
+    def sample():
+        nonlocal snapshot
+        try:
+            raw = (path / "network").read_bytes()
+        except (FileNotFoundError, PermissionError):
+            return False
+        assert len(raw) <= 512 and raw.endswith(b"\n") and set(raw) <= set(b"0123456789 \n")
+        header, *rows = raw.splitlines()
+        version, tick, micros, limited, count = map(int, header.split())
+        assert version == 1 and count == len(rows) <= 2
+        peers = {}
+        for row in rows:
+            slot, snapshots, size, reliable, starved, relevant, budget = map(int, row.split())
+            assert 0 < slot <= 255 and slot not in peers
+            peers[slot] = (snapshots, size, reliable, starved)
+        if tick <= after or count != 2 or not all(p[0] and p[1] for p in peers.values()):
+            return False
+        snapshot = tick, peers
+        return True
+
+    snapshot = None
+    wait_for(process, sample, "active peer traffic", timeout=10)
+    return snapshot
+
 def reconnect(session):
     process, path, port, ids = session
+    tick, peers = network(process, path)
+    later, current = network(process, path, tick)
+    assert peers.keys() == current.keys()
+    for slot, previous in peers.items():
+        assert all(a <= b for a, b in zip(previous, current[slot]))
     first = (path / "joined1").stat().st_mtime_ns
     (path / "reconnect").touch()
     wait_for(process, lambda: not (path / "reconnect").exists() and (path / "ready").exists(), "resume")
     assert int((path / "ready").read_text()) == port
+    network(process, path, later)
     assert (path / "joined1").stat().st_mtime_ns == first
     assert [(path / f"joined{i}").read_text() for i in [1, 2]] == ids
 

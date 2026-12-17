@@ -88,6 +88,7 @@ struct Server::Impl {
     struct Rec { uint32_t seq = 0; uint64_t at = 0; bool acked = false; };
     struct Peer {
         std::unique_ptr<Conn> conn;
+        PeerStats stats;
         uint8_t slot = 0;
         bool welcomed = false, closing = false;
         uint64_t attachedAt = 0, lastPoll = 0, lastTokenAt = 0;
@@ -180,7 +181,11 @@ struct Server::Impl {
     }
 
     // ---------------------------------------------------------------- sending helpers
-    void sendReliable(Peer& p, const Bytes& b) { p.conn->send(b); stats.reliableBytes += b.size(); }
+    void sendReliable(Peer& p, const Bytes& b) {
+        p.conn->send(b);
+        p.stats.reliableBytes += b.size();
+        stats.reliableBytes += b.size();
+    }
     void sendField(Peer& p, ObjectId id, const Obj& o, int f) {
         ByteWriter w;
         w.u8(uint8_t(Msg::Field)); w.u32(id); w.u16(o.cls); w.u8(o.gen); w.u8(uint8_t(f));
@@ -319,7 +324,8 @@ struct Server::Impl {
         const double interval = 1000.0 / opt.snapshotRate;
         p.nextSnap = double(now) + std::fmod(p.slot * 7.0, interval);   // spread clients over the interval
         p.lastTokenAt = now;
-        p.tokens = double(opt.bytesPerSecond) / opt.snapshotRate;
+        p.stats.bytesPerSecond = opt.bytesPerSecond;
+        p.tokens = double(p.stats.bytesPerSecond) / opt.snapshotRate;
         p.msgTokens = opt.maxMessagesPerSecond;
         p.full = true;
         p.logPos = logEnd();
@@ -611,8 +617,8 @@ struct Server::Impl {
     }
 
     void snapshot(Peer& p, uint64_t now) {
-        const double perSnap = double(opt.bytesPerSecond) / opt.snapshotRate;
-        p.tokens = std::min(p.tokens + double(opt.bytesPerSecond) * double(now - std::min(now, p.lastTokenAt)) / 1000.0,
+        const double perSnap = double(p.stats.bytesPerSecond) / opt.snapshotRate;
+        p.tokens = std::min(p.tokens + double(p.stats.bytesPerSecond) * double(now - std::min(now, p.lastTokenAt)) / 1000.0,
                             2 * perSnap);
         p.lastTokenAt = now;
         updateRelevance(p);
@@ -659,7 +665,9 @@ struct Server::Impl {
             t.acc += o.priority * (o.radius > 0 ? 1.0f / (1.0f + t.dist / o.radius) : 1.0f) + 1e-6f;
             cands.push_back({o.owner == p.slot ? 1e30f : t.acc, id});
         }
-        stats.relevant += p.tracked.size() - p.leaving.size();
+        p.stats.relevant = p.tracked.size() - p.leaving.size();
+        stats.relevant += p.stats.relevant;
+        uint64_t starved = 0;
 
         // budget: best first (accumulated priority, then id). Owned objects go first and may use the whole
         // maxSnapshotBytes. A few candidates (the budget likely fits them all) are evaluated in work order and
@@ -667,8 +675,22 @@ struct Server::Impl {
         // pops, stopping when even the smallest entry seen cannot fit or after kMaxMisses misses in a row.
         const uint64_t hardBits = uint64_t(opt.maxSnapshotBytes) * 8;
         const uint64_t budgetBits = std::min<uint64_t>(uint64_t(std::max(0.0, p.tokens) * 8), hardBits);
-        uint64_t used = 8 + 96 + 12;
-        { uint32_t prev = 0; for (ObjectId id : removals) { used += uint64_t(BitWriter::varBits(prev ? id - prev - 1 : id)); prev = id; } }
+        // Reserve both variable-width counts before selecting payloads. Removed
+        // IDs are delta-coded in sorted order. Keep the overflow pending until
+        // another snapshot instead of marking unsent removals as in flight.
+        std::sort(removals.begin(), removals.end());
+        uint64_t used = 8 + 96 + BitWriter::varBits(uint32_t(cands.size()))
+                               + BitWriter::varBits(uint32_t(removals.size()));
+        ObjectId previous = 0;
+        size_t included = 0;
+        for (ObjectId id : removals) {
+            const uint64_t bits = BitWriter::varBits(previous ? id - previous - 1 : id);
+            if (used + bits > hardBits) break;
+            used += bits;
+            previous = id;
+            ++included;
+        }
+        removals.resize(included);
         taken.clear();
         auto worse = [](const Cand& a, const Cand& b) { return a.key != b.key ? a.key < b.key : a.id > b.id; };
         const auto fits = [&](const Cand& c, uint32_t bits) { return used + bits <= (c.key >= 1e29f ? hardBits : budgetBits); };
@@ -688,7 +710,7 @@ struct Server::Impl {
                 std::sort(evals.begin(), evals.end(), [&](const Eval& a, const Eval& b) { return worse(b.c, a.c); });
                 for (auto& e : evals) {
                     if (fits(e.c, e.bits)) { taken.push_back(e.pick); used += e.bits; }
-                    else ++stats.starved;
+                    else ++starved;
                 }
             }
         } else {
@@ -706,13 +728,12 @@ struct Server::Impl {
                 if (!evaluate(p, end->id, pk, bits)) continue;   // changed back to what the client has
                 minBits = minBits ? std::min(minBits, bits) : bits;
                 if (fits(*end, bits)) { taken.push_back(pk); used += bits; misses = 0; }
-                else { ++stats.starved; ++misses; }
+                else { ++starved; ++misses; }
             }
-            stats.starved += uint64_t(end - cands.begin());
+            starved += uint64_t(end - cands.begin());
         }
         p.lastTaken = taken.size();
         std::sort(taken.begin(), taken.end(), [](const Pick& a, const Pick& b) { return a.id < b.id; });
-        std::sort(removals.begin(), removals.end());
 
         // write
         const uint32_t seq = ++p.seq;
@@ -776,6 +797,10 @@ struct Server::Impl {
         p.ring[seq & p.ringMask] = Rec{seq, now, false};
         p.tokens -= double(out.size());
         p.conn->sendLatest(out);
+        ++p.stats.snapshots;
+        p.stats.snapshotBytes += out.size();
+        p.stats.starved += starved;
+        stats.starved += starved;
         ++stats.snapshots;
         stats.snapshotBytes += out.size();
     }
@@ -1058,6 +1083,22 @@ std::vector<uint8_t> Server::clients() const {
     std::vector<uint8_t> out;
     for (auto& p : impl_->peers) if (p && p->welcomed && !p->closing) out.push_back(p->slot);
     return out;
+}
+
+std::optional<PeerStats> Server::peerStats(uint8_t slot) const {
+    const auto& p = impl_->peers[slot];
+    if (!p || !p->welcomed || p->closing) return std::nullopt;
+    return p->stats;
+}
+
+bool Server::setPeerBudget(uint8_t slot, int bytesPerSecond) {
+    auto& p = impl_->peers[slot];
+    if (!p || !p->welcomed || p->closing) return false;
+    if (bytesPerSecond != 0 && (bytesPerSecond < 4096 || bytesPerSecond > 10000000)) return false;
+    p->stats.bytesPerSecond = bytesPerSecond ? bytesPerSecond : impl_->opt.bytesPerSecond;
+    // Preserve debt, and never grant fresh credit just for changing a setting.
+    p->tokens = std::min(p->tokens, 2.0 * p->stats.bytesPerSecond / impl_->opt.snapshotRate);
+    return true;
 }
 
 void Server::setViewers(uint8_t slot, const std::vector<std::array<float, 3>>& points) {

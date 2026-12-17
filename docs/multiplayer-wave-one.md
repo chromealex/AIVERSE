@@ -324,6 +324,54 @@ A limited field accepts only its one declared client method. Legacy integer
 writes and direct typed requests are blocked even with calls available.
 Server gameplay writes remain authoritative. Lua and C++ share the policy.
 
+## Snapshot delivery and live traffic
+
+Choose a project scene under **Network · Place replication** and expand
+**Snapshot budget**. Save replication and restart the group. The optional
+top-level `network` object in `examples/place/prefabs.json` uses these settings.
+
+```json
+{"snapshotRate":15,"bytesPerSecond":32000,"maxSnapshotBytes":4096}
+```
+
+| Studio field | Valid integers | Default | Scope |
+|---|---|---|---|
+| Snapshots/s | 1 to 120 | 20 | Target sends per second per client, capped at the simulation tick rate |
+| Budget (B/s) | 4096 to 10000000 | 48000 | Snapshot payload budget per connection |
+| Snapshot (B) | 512 to 120000 | 16000 | Hard payload limit for one snapshot |
+
+Blank fields inherit the host's options. The defaults above apply to the
+standard Place host. The server sends reliable messages separately.
+Owner updates and removals can exceed the soft budget while respecting
+the per-snapshot limit. Large removal batches span multiple snapshots.
+
+Start the dedicated server and two clients in **Game**, then expand **Network**.
+The host samples every half second and Studio polls about once per second.
+The panel shows the server tick, mean time per tick since startup and
+the number of rate-limited RPCs. Each slot shows the most recent count of
+relevant objects and the configured bytes per second. Snapshot counts,
+snapshot bytes, reliable bytes and deferred updates are cumulative for
+that connection. Payload bytes exclude transport overhead. Deferred
+updates indicate bandwidth pressure and can count an object more than once.
+A reconnect starts new counters for that client. The panel hides when
+the group stops or no sample is available.
+
+Trusted C++ host code can change a single connection without restarting.
+
+```cpp
+auto& replica = server.replica();
+if (auto sample = replica.peerStats(slot)) {
+    const auto previous = sample->bytesPerSecond;
+    if (previous > 24000) replica.setPeerBudget(slot, 24000);
+}
+// Later, restore this server's configured value.
+replica.setPeerBudget(slot, 0);
+```
+
+Read and update the peer on the server thread. Only welcomed, active
+connections accept changes. Reusing a slot starts with the server budget.
+Per-connection changes last until disconnect and do not edit the scene.
+
 ## Verification
 
 Run the Place, Replica, execution and Studio session tests. For the packaged
