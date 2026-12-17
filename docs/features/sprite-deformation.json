@@ -35,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Runtime entity overrides and independent reset for sprite grids and deformation points.",
+      "note": "Persistent ECS control points for sprite and 3D vertex deformation, Lua simulation binding, local interior visibility.",
       "evidence": []
     },
     "architecture": {
