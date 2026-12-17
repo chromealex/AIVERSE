@@ -67,14 +67,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Rebuild static Box3D triangle meshes from ECS deformation snapshots.",
-      "evidence": [
-        "engine/view/game/DeformationMesh.cpp",
-        "engine/physics/Scene.cpp",
-        "tests/physics/deformation_mesh.cpp",
-        "docs/evidence/sprite-deformation-fb210a429c.json"
-      ]
+      "status": "not_run",
+      "note": "Dynamic mesh replacement, ECS motion and Studio controls.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

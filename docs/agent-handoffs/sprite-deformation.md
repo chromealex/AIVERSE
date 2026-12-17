@@ -132,3 +132,5 @@ See docs/evidence/sprite-deformation-fb210a429c.json and tests/physics/deformati
 Web bundle, typecheck and 530 web tests passed. Native Studio and packager built.
 Next before main: Play captures, large-mesh timing, additional platforms, public demo
 and merged-tree Mac quick gate.
+
+5.1.0 plan: opt-in dynamic triangle meshes with stable mass and motion, ECS restore and Studio authoring. Verify real contacts against convex shapes.
