@@ -340,3 +340,35 @@ test('each client confirms its own independent network profile',()=>{
   assert.equal(simulationCommand(group,'3g',2),undefined);
   assert.equal(reconcileSimulation(pending,group).pollsLeft,9);
 });
+
+test('network physics persists independently and leaves unowned Place data intact',()=>{
+  const text='{"bodies":[],"place":{"spawns":[[1,2,3]],"id":9007199254740993,"push":{"speed":2.00,"tag":"x,}","nested":{"lagCompensationMs":8}}}}';
+  const base=sceneFields(text);
+  assert.deepEqual(base.physics,{bodyPredictionRadius:0,lagCompensationMs:0});
+  assert.equal(base.replace([]),text);
+  const settings={bodyPredictionRadius:25,lagCompensationMs:250};
+  const saved=base.replace([row],[],[],{snapshotRate:20},settings);
+  const loaded=sceneFields(saved);
+  assert.deepEqual(loaded.physics,settings);
+  assert.deepEqual(loaded.rows,[row]);
+  assert.match(saved,/"id":9007199254740993/);
+  assert.ok(saved.includes('"speed":2.00,"tag":"x,}","nested":{"lagCompensationMs":8}'));
+  const disabled=loaded.replace([row],[],[],loaded.network,base.physics);
+  assert.deepEqual(sceneFields(disabled).physics,base.physics);
+  assert.equal(JSON.parse(disabled).place.push.nested.lagCompensationMs,8);
+  const minimal=sceneFields('{"bodies":[]}').replace([],[],[],{},settings);
+  assert.deepEqual(JSON.parse(minimal).place,{bodyPredictionRadius:25,push:{lagCompensationMs:250}});
+});
+
+test('network physics rejects invalid values on open and save',()=>{
+  const source=sceneFields('{"bodies":[]}');
+  for(const [key,max] of [['bodyPredictionRadius',25],['lagCompensationMs',250]]){
+    for(const value of [-1,0.5,max+1,null,'3',false,NaN]){
+      const place=key==='bodyPredictionRadius'?{[key]:value}:{push:{[key]:value}};
+      assert.throws(()=>sceneFields(JSON.stringify({bodies:[],place})));
+      assert.throws(()=>source.replace([],[],[],{},{...source.physics,[key]:value}));
+    }
+  }
+  const duplicate=sceneFields('{"bodies":[],"place":{"push":{},"pu\\u0073h":{}}}');
+  assert.throws(()=>duplicate.replace([],[],[],{},{...duplicate.physics,lagCompensationMs:100}),/Duplicate/);
+});
