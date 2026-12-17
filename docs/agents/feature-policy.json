@@ -677,6 +677,18 @@
         "engine/render/StrataModelAdapter.h"
       ]
     },
+    "strata-vertex-pages": {
+      "requires": [],
+      "roadmap": {
+        "system": "strata",
+        "id": "strata-vertex-pages"
+      },
+      "api_paths": [
+        "engine/render/StrataDiskPages.h",
+        "engine/render/StrataIndexResidency.h",
+        "engine/render/StrataPortableRender.h"
+      ]
+    },
     "strata-two-pass-hiz": {
       "requires": [],
       "roadmap": {
