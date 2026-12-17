@@ -1,0 +1,115 @@
+{
+  "schema": 1,
+  "id": "web-parallel-bootstrap",
+  "owner": "build",
+  "changed_paths": [
+    "tools/web/stage_static.py",
+    "platform/web/static/start.js",
+    "tests/web/stage_static_test.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Awaiting staged browser checks.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
