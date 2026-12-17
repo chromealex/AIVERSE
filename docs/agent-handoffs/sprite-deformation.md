@@ -396,3 +396,26 @@ Plan finer native Box3D solver integration for Continue, same ECS tick and budge
 Check one configured substep, a reversal, a detour, ECS and Studio.
 
 Planning commit 218fe4a449de77255e7ef21dd436545c21c1b7d0 updated docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement native solver refinement.
+
+## Intra-substep convex continuation in 5.1.0
+
+Implementation 5b9d753921420ddfeb3e2e2950fd2e9528a84d19.
+See engine/physics/Scene.cpp, engine/physics/Scene.h, engine/physics/SceneMeshSweep.inl,
+apps/studio-web/src/panels/DeformationBody.tsx, tests/physics/scene_tests.cpp,
+tests/physics/deformation_mesh.cpp and docs/object-deformation.md.
+Continue safely uses four native solver intervals per configured substep when
+two enabled CCD meshes and an eligible dynamic convex obstacle are present.
+The entire world uses the finer cadence even before exhaustion. This may
+affect trajectories and CPU time. Native CCD endpoint correction still
+supersedes the trace. Turns within one interval remain unresolved.
+
+An initial eight-substep fixture already overlapped at exhaustion. Moving
+the sphere farther back isolated the intended later crossing. Reversals
+and detours passed at 1, 4, 8 and 16 configured substeps. Hold, masks, sensors
+and a missing peer retained normal cadence. Sprite and model ECS fixtures
+covered one configured substep, one tick and one impulse.
+Nine Mac CTest cases and the MCP round trip passed. See
+docs/evidence/sprite-deformation-5b9d753921.json.
+Built Mac client and Studio, verified packaged help, rendered controls
+and 530 web tests. Next before main, capture interactive Play, measure
+large scenes, check other platforms, publication and the merged Mac quick gate.
