@@ -58,6 +58,10 @@ Use server.replica().peerStats(slot) and setPeerBudget(slot, bytesPerSecond)
 on the host thread. Zero restores the configured budget. Verify isolation,
 a reconnect, and cleanup when the group stops.
 
+## Check predicted Place contacts
+
+Set `place.bodyPredictionRadius` (0–25 m) and `place.push.lagCompensationMs` (0–250 ms) under Network physics. Start a new group. Both default to zero. Test with one impaired client and one clean client. Compare `PlaceClient::predictedBodyPose` against the server's settled pose and check `PlaceServer::stats().compensatedBodies`. Use the [network physics guide](../../../docs/multiplayer-wave-one.md#place-network-physics) and the Place tests for predicted contact transfer, expiry and delayed pushes. The server compensates push actions only.
+
 ## Predict an owner assignment
 
 Use `prediction:true` only on an owner-writable named ECS row with an owner and no RPC. In Studio select Owner sync → Predict and reconcile. Call `requestValue`, read `fieldValue` and check `predictionStats()`. Validate the confirmed server state after pending commands drain. See [owner prediction](../../../docs/multiplayer-wave-one.md#owner-prediction-for-named-ecs-fields) for the lease, replay and budget rules. Test unequal links with the group profile off and different profiles on clients 1 and 2. Run `ecs_owner_prediction_under_asymmetric_load` to check throttling and adaptive interpolation.
