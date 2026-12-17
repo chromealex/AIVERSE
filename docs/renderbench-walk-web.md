@@ -15,6 +15,10 @@ integrity-checked parts, adds a service worker that supplies COOP/COEP on hosts 
 (GitHub Pages; one reload on the first visit), `_headers` and `.nojekyll`. `tools/web/serve.py <dir>` serves a
 build locally with the headers; `--no-isolation` imitates GitHub Pages.
 
+Standalone player builds without activation pre-JS preload index.wasm and index.data
+as anonymous fetches in the document head. The stager removes these raw hints
+before splitting the archive so the browser never requests both representations.
+
 The static loader preloads JS and WebAssembly concurrently with the integrity-checked data parts
 after isolation succeeds. It reads the manifest embedded in the entry HTML. Keep startup.json for
 old pages. The script executes only after the archive has passed size and integrity checks.
@@ -25,6 +29,14 @@ Keep the originals. Serve the original URLs with Content-Encoding gzip for accep
 Vary Accept-Encoding, and the original MIME type, especially application/wasm. Do not double-compress.
 On a plain file host leave the switch off. Cache content-addressed parts as immutable. Revalidate
 the entry HTML, scripts and other unhashed files on deploy.
+
+For Brotli-capable hosts install the `brotli` command and stage with both
+`--brotli --gzip`. The two options work independently. Brotli quality 10 takes
+extra build time. Enable static Brotli negotiation on the host and serve .br
+variants with Content-Encoding br at the original URLs. Keep gzip and original
+files for other clients. The local HTTP/1.1 preview negotiates both formats and
+uses representation-specific ETags to revalidate files after a rebuild.
+GPU-TWIN: exempt — packaging, browser hints and HTTP I/O.
 
 Preview locally with `python3 tools/web/stage_static.py "$PLAYER" "$SITE" --gzip` then
 `python3 tools/web/serve.py "$SITE"`. The preview server negotiates fresh compressed files and
