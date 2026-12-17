@@ -50,6 +50,14 @@ For limited RPCs use cooldownTicks (1 to 3600) and burst (1 to 16).
 Use callRpc instead of direct requests on those fields. Inspect the reply
 and server.stats().rpcRateLimited. See examples/place/prefabs.json.
 
+Use Network / Place replication / Snapshot budget for the scene's optional
+network object (snapshotRate, bytesPerSecond, maxSnapshotBytes). Restart the
+Place group and inspect Network in Game. Compare changes in per-connection
+counters over time. Reliable payload is separate from the snapshot budget.
+Use server.replica().peerStats(slot) and setPeerBudget(slot, bytesPerSecond)
+on the host thread. Zero restores the configured budget. Verify isolation,
+a reconnect, and cleanup when the group stops.
+
 ## Choose the model first
 
 | Need | Use |
