@@ -11,3 +11,5 @@ d64f6515d16601a01ef10075b04da2a9554ae156 - apps/client/ClientScript.cpp, engine/
 
 9a0cd8f029f94ea4aa9ff5ed6f214bfe9ac1805d - tests/online/online_client_tests.cpp. Added bounded diagnostics after retry failed with peer status 9. Next isolate the stale allocation.
 bca86f0932c680d00620e9bf3ecd5e5ba97fffb4 - tests/online/online_backend_test.py. Cleared old request IDs before new test. Python 3.12 online_backend_test passed with two secure UDP clients, forced process death, changed endpoint, identical match, fresh tickets, and equal confirmed checksums after snapshot and replay. Next verify native suites and package.
+
+a9f7bf43293ed754bd070ecd113132b3827f809e - tools/online/server.py and tests/online/online_backend_test.py. Diff and privacy checks passed. Diagnostic test client compiled. Initial focused CTest wrapper had a shell quoting failure. Next run the corrected command, verify unchanged checkpoint age and check packaged Studio.
