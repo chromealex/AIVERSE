@@ -52,7 +52,7 @@
       "note": "Place prefab catalog, playback, field RPCs and reliable deltas.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "architecture": {
@@ -60,7 +60,7 @@
       "note": "One server ECS authority, client-only presentation and local asset lookup.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "native_api": {
@@ -68,7 +68,7 @@
       "note": "EcsEntities::play, PlaceClient::callRpc, PlaceServer::emitEvent and takeRpc.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "skill": {
@@ -76,7 +76,7 @@
       "note": "aiverse-replica describes setup and client requirements.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "mcp": {
@@ -84,7 +84,7 @@
       "note": "game_file_read and game_file_write verified with prefab and RPC settings.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "studio": {
@@ -92,7 +92,7 @@
       "note": "Packaged Place client launched two windows and reconnected.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "inspector": {
@@ -100,7 +100,7 @@
       "note": "Loop changed to Play once in the Studio browser component with a test bridge.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "persistence": {
@@ -108,7 +108,7 @@
       "note": "Reopened saved project, rejected stale write and ran scene.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "graphs": {
@@ -121,7 +121,7 @@
       "note": "100 public edits required 2411 reliable bytes versus 6992 for full updates.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "platforms": {
@@ -129,7 +129,7 @@
       "note": "macOS arm64 Metal and Studio web component verified. Other hosts untested.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "dependencies": {
@@ -137,7 +137,7 @@
       "note": "Existing renderer, Lua VM, Place and Replica dependencies.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "headless": {
@@ -145,7 +145,7 @@
       "note": "Isolated Place groups and secure tests passed.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "examples": {
@@ -153,7 +153,7 @@
       "note": "Two windmills, animated model parts and child sprite signs.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "tests": {
@@ -161,7 +161,7 @@
       "note": "Four network suites and nine Studio tests passed, including late join and owner RPCs.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "handoff": {
@@ -169,7 +169,7 @@
       "note": "Integration and individual stage notes recorded.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "documentation": {
@@ -177,7 +177,7 @@
       "note": "Multiplayer guide includes setup, ownership, events and API usage.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-two.md",
-        "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+        "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
       ]
     },
     "publishing": {
@@ -203,6 +203,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/multiplayer-wave-two-bfdebed516.json"
+    "docs/evidence/multiplayer-wave-two-8a80b966c1.json"
   ]
 }
