@@ -29,93 +29,130 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Free placement and editing of any number of sprite deformation points.",
-      "evidence": []
+      "status": "pass",
+      "note": "Multiple independent controls, native mesh preview, HP response and rules round trip.",
+      "evidence": [
+        "engine/render/SpriteDeformation.h",
+        "tests/editor/ui_sprites_mcp.py"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared immutable type mesh, existing SpriteBatch and prepared frames. Visual only.",
+      "evidence": [
+        "engine/render/SpriteDeformation.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Exercised by the native fixture.",
+      "evidence": [
+        "engine/render/SpriteDeformation.h",
+        "tests/editor/ui_sprites_mcp.py"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Authoring instructions and example updated.",
+      "evidence": [
+        "skills/world/aiverse-tiles-2d/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified authoring through stdio.",
+      "evidence": [
+        "tests/editor/ui_sprites_mcp.py",
+        "docs/evidence/sprite-deformation-051e2bad6d.json"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native and web checks recorded.",
+      "evidence": [
+        "apps/studio-web/src/panels/SpriteDeformation.tsx",
+        "docs/handoff/studio-html5/510-sprite-deformation.md"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Exposes controls and inspection in the existing panel.",
+      "evidence": [
+        "apps/studio-web/src/panels/SpriteDeformation.tsx"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Authored data round trip tested.",
+      "evidence": [
+        "tests/editor/ui_sprites_mcp.py",
+        "docs/evidence/sprite-deformation-051e2bad6d.json"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "status": "not_applicable",
+      "note": "No graph editor or new graph operations.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "note": "Large scene benchmarks pending.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "note": "Mac development build only. Other platforms pending.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses existing engine and Studio dependencies.",
+      "evidence": [
+        "engine/render/SpriteDeformation.h"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native verification without graphics hardware.",
+      "evidence": [
+        "docs/evidence/sprite-deformation-051e2bad6d.json",
+        "tests/editor/ui_sprites_mcp.py"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Editable example and native fixtures included.",
+      "evidence": [
+        "docs/game-format.md",
+        "tests/editor/ui_sprites_mcp.py"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Focused native verification and web tests logged.",
+      "evidence": [
+        "docs/evidence/sprite-deformation-051e2bad6d.json",
+        "docs/handoff/studio-html5/510-sprite-deformation.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage, tested commit and remaining validation recorded.",
+      "evidence": [
+        "docs/agent-handoffs/sprite-deformation.md",
+        "docs/handoff/studio-html5/510-sprite-deformation.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
-      "evidence": []
+      "status": "pass",
+      "note": "Setup, runtime behavior and limitations documented.",
+      "evidence": [
+        "docs/game-format.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Planned for local sprite mesh deformation in the 2D view.",
+      "note": "Public demo and release site pending main integration.",
       "evidence": []
     }
   },
@@ -136,5 +173,7 @@
       "studio.panelInput"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/sprite-deformation-051e2bad6d.json"
+  ]
 }
