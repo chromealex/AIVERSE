@@ -1307,6 +1307,25 @@ static void b3SolverTask( void* taskContext )
 
 			profile->integratePositions += b3GetMillisecondsAndReset( &ticks );
 
+			// GPU-TWIN: exempt — optional pose copy at the native position barrier.
+			if ( context->traces != NULL )
+			{
+				int count = context->world->solverSets.data[b3_awakeSet].bodySims.count;
+				for ( int i = 0; i < count; ++i )
+				{
+					const b3BodySim* sim = context->sims + i;
+					if ( sim->bodyId >= context->traceCount || context->traces[sim->bodyId] == NULL )
+					{
+						continue;
+					}
+					const b3BodyState* state = context->states + i;
+					b3WorldTransform* pose = context->traces[sim->bodyId] + subStepIndex;
+					pose->q = b3NormalizeQuat( b3MulQuat( state->deltaRotation, sim->transform.q ) );
+					pose->p = b3OffsetPos( b3OffsetPos( sim->center, state->deltaPosition ),
+										   b3Neg( b3RotateVector( pose->q, sim->localCenter ) ) );
+				}
+			}
+
 			// Relax constraints
 			useBias = false;
 			for ( int j = 0; j < RELAX_ITERATIONS; ++j )

@@ -56,6 +56,11 @@ B3_API bool b3World_IsValid( b3WorldId id );
 /// accuracy. Usually 4.
 B3_API void b3World_Step( b3WorldId worldId, float timeStep, int subStepCount );
 
+/// Optional output table indexed by bodyId.index1 - 1. Each non-null entry
+/// receives subStepCount integrated poses before continuous correction for awake bodies.
+/// Sleeping bodies leave the caller's initial poses untouched.
+B3_API void b3World_StepWithTrace( b3WorldId worldId, float timeStep, int subStepCount, b3WorldTransform** traces, int traceCount );
+
 /// Call this to draw shapes and other debug draw data
 B3_API void b3World_Draw( b3WorldId worldId, b3DebugDraw* draw, uint64_t maskBits );
 

@@ -72,9 +72,11 @@
     "third_party/box3d/src/mesh_pair.h",
     "third_party/box3d/src/mesh_pair_axes.h",
     "third_party/box3d/src/mesh_pair_axes.inl",
+    "third_party/box3d/src/physics_world.c",
     "third_party/box3d/src/shape.c",
     "third_party/box3d/src/shape.h",
     "third_party/box3d/src/solver.c",
+    "third_party/box3d/src/solver.h",
     "tools/aiversebuild/main.cpp",
     "tools/mcp/audit_registry.py"
   ],

@@ -254,6 +254,46 @@ int main(int argc, char** argv) {
             }
         }
     });
+    test("mesh CCD convex substep reversal catches crossings and rejects chord hits", [] {
+        for(int steps:{1,4,8,16})for(bool detour:{false,true}){
+            SceneConfig cfg;
+            cfg.workers=steps==8?2:1;
+            cfg.substeps=steps;
+            cfg.gravity=detour?b3Vec3{-1000,0,0}:b3Vec3{0,0,-1000};
+            Scene s(cfg);
+            BodyDesc d;
+            d.shape=ShapeKind::Mesh;d.meshPairs=d.meshCCD=true;
+            d.meshMass=d.meshInertia=1;d.restitution=detour?1:0;
+            d.gravityScale=d.linearDamping=d.angularDamping=d.friction=0;
+            d.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};d.indices={0,1,2};
+            d.meshImpactLimit=1;d.meshImpactPolicy=MeshImpactPolicy::Continue;
+            d.category=1;d.mask=6;d.linearVelocity.z=60;
+            auto moving=s.create(d);
+            d.motion=Motion::Static;d.position.z=.2f;d.linearVelocity={};
+            d.category=2;d.mask=1;
+            auto front=s.create(d);
+            BodyDesc sphere;
+            sphere.category=4;sphere.mask=1;
+            sphere.shape=ShapeKind::Sphere;sphere.radius=.03f;
+            sphere.position.z=-.1f;sphere.linearDamping=0;
+            // Semi-implicit integration returns to the starting point at tick end.
+            float speed=detour?240:110;
+            sphere.linearVelocity=detour?b3Vec3{speed,0,0}:b3Vec3{0,0,speed};
+            sphere.gravityScale=2*speed*steps/((steps+1)*1000*s.dt());
+            auto obstacle=s.create(sphere);
+            require(front&&moving&&obstacle,"turning fixture");
+            s.step();
+            auto p=s.position(obstacle);
+            auto tag=std::to_string(steps)+" substeps "+fmt(p);
+            require(s.meshImpacts().size()==1,"single impulse "+tag);
+            if(detour){
+                float expected=steps==1?-.06f:-.6f;
+                require(std::abs(s.position(moving).z-expected)<.015f,"detour "+tag);
+            }else{
+                require(std::abs(p.z-(steps==1?-.1f:.165f))<.01f,"return crossing "+tag);
+            }
+        }
+    });
     test("mesh CCD moving convex guard clips both trajectories after exhaustion", [] {
         for(int variant=0;variant<12;++variant){
             Scene s;

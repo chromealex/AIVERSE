@@ -181,6 +181,9 @@ typedef struct b3JointPrepareSpan
 // Context for a time step. Recreated each time step.
 typedef struct b3StepContext
 {
+	b3WorldTransform** traces;
+	int traceCount;
+
 	// time step
 	float dt;
 

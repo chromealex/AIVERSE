@@ -510,8 +510,25 @@ void Scene::step() {
         return s.meshImpactPolicy==MeshImpactPolicy::Continue;
     });
     // The obstacle may leave the mesh bounds entirely before the end of the tick.
-    if(guardConvex)for(auto& s:slots_)
-        if(s.live&&!s.mesh&&s.motion!=Motion::Static)s.start=b3Body_GetTransform(s.id);
+    std::vector<b3WorldTransform> samples;
+    std::vector<b3WorldTransform*> traces;
+    if(guardConvex){
+        size_t count=0,capacity=0;
+        for(auto& s:slots_)if(s.live&&!s.mesh&&s.motion!=Motion::Static){
+            s.start=b3Body_GetTransform(s.id);
+            ++count;
+            capacity=std::max(capacity,size_t(s.id.index1));
+        }
+        if(config_.substeps>1){
+            samples.reserve(count*config_.substeps);
+            traces.resize(capacity);
+            for(auto& s:slots_)if(s.live&&!s.mesh&&s.motion!=Motion::Static){
+                auto offset=samples.size();
+                samples.insert(samples.end(),config_.substeps,s.start);
+                traces[s.id.index1-1]=samples.data()+offset;
+            }
+        }
+    }
     for(auto& s:slots_)if(!s.indices.empty()){
         if(!s.deferred.empty()){
             auto target=std::move(s.deferred);
@@ -519,7 +536,7 @@ void Scene::step() {
         }
         s.start=b3Body_GetTransform(s.id);
     }
-    b3World_Step(world_, dt(), config_.substeps);
+    b3World_StepWithTrace(world_,dt(),config_.substeps,traces.empty()?nullptr:traces.data(),int(traces.size()));
     ++tick_;
     contactBegins_.clear();
     sensorEvents_.clear();
@@ -555,7 +572,7 @@ void Scene::step() {
         BodyHandle h = BodyHandle(uintptr_t(bodies.moveEvents[i].userData) & 0xFFFFFFFFu);
         if (valid(h)) moved_.push_back({h, bodies.moveEvents[i].fellAsleep});
     }
-    finishMeshSweeps();
+    finishMeshSweeps(traces);
     std::sort(moved_.begin(), moved_.end(), [](const MoveEvent& a, const MoveEvent& b) { return a.body < b.body; });
 }
 
