@@ -11,6 +11,10 @@
 #include "StrataDebugView.h"
 #include "SunShadowStrataLeaves.h"
 
+// Feature test for hosts that build against several engine pins:
+// PortableSource::setVertexStreaming and mesh-page archives exist.
+#define AIVERSE_STRATA_MESH_PAGES 1
+
 #include <memory>
 #include <map>
 #include <tuple>
