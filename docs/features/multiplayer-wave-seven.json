@@ -1,0 +1,132 @@
+{
+  "schema": 1,
+  "id": "multiplayer-wave-seven",
+  "owner": "network",
+  "changed_paths": [
+    "apps/place/PlaceServer.cpp",
+    "apps/place/PlaceServer.h",
+    "apps/place/PlaceClient.cpp",
+    "apps/place/PlacePredict.cpp",
+    "apps/place/PlacePredict.h",
+    "apps/place/PlaceView.cpp",
+    "tests/place/place_tests.cpp",
+    "apps/studio-web/src/panels/ReplicationInspector.tsx",
+    "docs/multiplayer-wave-one.md"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Wave seven verification pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-replica"
+    ],
+    "mcp_tools": [
+      "game_file_read",
+      "game_file_write"
+    ],
+    "studio_panels": [
+      "game",
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.placeGroup",
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}

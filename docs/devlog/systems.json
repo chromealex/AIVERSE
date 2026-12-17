@@ -3056,6 +3056,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-seven",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Сетевая физика Place",
+          "titleEn": "Place network physics",
+          "text": "Показывать предсказанное движение динамических тел и учитывать задержку при проверке толчков на сервере.",
+          "textEn": "Show predicted rigid body motion and compensate for latency when validating pushes on the server."
+        },
+        {
           "id": "multiplayer-wave-six",
           "status": "in-progress",
           "target": "5.1.0",
