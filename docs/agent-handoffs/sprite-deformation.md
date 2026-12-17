@@ -158,3 +158,5 @@ Next before main: interactive Play captures, large-mesh timing, additional platf
 public demo and merged-tree Mac quick gate.
 
 5.1.0 plan: native Box3D mesh pair contact manifolds, per-type ECS opt-out, Studio control, real response, recook and GPU axis checks.
+
+Planning c530c114802c3d1ed896bf7c680c3d6d982428f2 updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next integrate the Box3D contact path.
