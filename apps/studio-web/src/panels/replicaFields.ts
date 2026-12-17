@@ -285,6 +285,50 @@ export function networkSummary(status:PlaceNetworkStatus){
   };
 }
 
+export const physicsFields=[
+  {key:'bodyPredictionRadius',label:'Prediction radius (m)',max:25},
+  {key:'lagCompensationMs',label:'Push compensation (ms)',max:250}
+] as const;
+export type ScenePhysics=Record<typeof physicsFields[number]['key'],number>;
+
+function validatePhysics(settings:ScenePhysics){
+  for(const {key,label,max} of physicsFields){
+    if(!Number.isInteger(settings[key])||!bounded(settings[key],0,max))
+      throw Error(label+' must be a whole number from 0 to '+max+'.');
+  }
+}
+
+// Scan one level of an already parsed object. Only patch the selected property
+// so large IDs, nested data and formatting elsewhere in place survive editing.
+function member(text:string,key:string){
+  let depth=0,start=-1;
+  let found:{start:number;end:number}|undefined;
+  for(const hit of text.matchAll(/"(?:\\.|[^"\\])*"|[{}\[\],]/g)){
+    const token=hit[0];
+    if(depth===1&&start>=0&&(token===','||token==='}')){
+      found={start,end:start+text.slice(start,hit.index).trimEnd().length};
+      start=-1;
+    }
+    if(token[0]==='"'){
+      if(depth!==1||JSON.parse(token)!==key)continue;
+      const after=hit.index+token.length;
+      const colon=/^\s*:\s*/.exec(text.slice(after));
+      if(!colon)continue;
+      if(found)throw Error('Duplicate '+key+' property.');
+      start=after+colon[0].length;
+    }else if(token==='{'||token==='[')depth++;
+    else if(token==='}'||token===']')depth--;
+  }
+  return found;
+}
+
+function patchMember(text:string,key:string,change:(old:string)=>string){
+  const span=member(text,key);
+  if(span)return text.slice(0,span.start)+change(text.slice(span.start,span.end))+text.slice(span.end);
+  const brace=text.indexOf('{')+1;
+  return text.slice(0,brace)+JSON.stringify(key)+':'+change('{}')+(/^\s*}/.test(text.slice(brace))?'':',')+text.slice(brace);
+}
+
 // Locate only owned top-level sections. Re-encoding the scene would round
 // large IDs, and editing one section should leave other sections untouched.
 export function sceneFields(text:string){
@@ -294,6 +338,16 @@ export function sceneFields(text:string){
   const rpc:ReplicaRpc[]=Object.hasOwn(scene,'rpc')?scene.rpc:[];
   const prefabs:ReplicaPrefab[]=Object.hasOwn(scene,'prefabs')?scene.prefabs:[];
   const network:SceneNetwork=Object.hasOwn(scene,'network')?scene.network:{};
+  const onlyObject=(v:unknown)=>typeof v==='object'&&!Array.isArray(v);
+  const place=scene.place;
+  if((place!=null&&!onlyObject(place))||(place?.push!=null&&!onlyObject(place.push)))
+    throw Error('Expected objects for place and push.');
+  const physics:ScenePhysics={
+    bodyPredictionRadius:place?.bodyPredictionRadius===undefined?0:place.bodyPredictionRadius,
+    lagCompensationMs:place?.push?.lagCompensationMs===undefined?0:place.push.lagCompensationMs
+  };
+  validatePhysics(physics);
+  const previous={...physics};
   validateNetwork(network);
   validateFields(rows,rpc,prefabs);
   const original={replication:JSON.stringify(rows),rpc:JSON.stringify(rpc),prefabs:JSON.stringify(prefabs),network:JSON.stringify(network)};
@@ -317,7 +371,8 @@ export function sceneFields(text:string){
       pending='';
     }
   }
-  return {rows,rpc,prefabs,network,replace(next:ReplicaField[],calls=rpc,assets=prefabs,settings=network){
+  return {rows,rpc,prefabs,network,physics,replace(next:ReplicaField[],calls=rpc,assets=prefabs,settings=network,physical=physics){
+    validatePhysics(physical);
     validateNetwork(settings);
     validateFields(next,calls,assets);
     const edits:{start:number;end:number;value:string}[]=[];
@@ -334,6 +389,15 @@ export function sceneFields(text:string){
     for(const {start,end,value} of edits.sort((a,b)=>b.start-a.start))
       result=result.slice(0,start)+value+result.slice(end);
     const brace=text.indexOf('{')+1;
-    return result.slice(0,brace)+added.join('')+result.slice(brace);
+    result=result.slice(0,brace)+added.join('')+result.slice(brace);
+    const radius=physical.bodyPredictionRadius!==previous.bodyPredictionRadius;
+    const lag=physical.lagCompensationMs!==previous.lagCompensationMs;
+    if(!radius&&!lag)return result;
+    return patchMember(result,'place',block=>{
+      if(block==='null')block='{}';
+      if(radius)block=patchMember(block,'bodyPredictionRadius',()=>String(physical.bodyPredictionRadius));
+      if(lag)block=patchMember(block,'push',push=>patchMember(push==='null'?'{}':push,'lagCompensationMs',()=>String(physical.lagCompensationMs)));
+      return block;
+    });
   }};
 }

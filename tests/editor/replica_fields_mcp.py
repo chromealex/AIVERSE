@@ -24,6 +24,9 @@ def verify(binary, engine, player):
         doc = json.loads(original)
         doc["network"] = {"snapshotRate":15,"bytesPerSecond":32000,"maxSnapshotBytes":4096}
         doc["replication"][1]["initial"] = 3
+        assert doc["place"]["bodyPredictionRadius"] == 8
+        doc["place"]["bodyPredictionRadius"] = 12
+        doc["place"]["push"]["lagCompensationMs"] = 150
         fields = {r["key"]: r for r in doc["replication"]}
         assert fields["Pose.position"]["binding"] == "LocalTransform.position"
         assert fields["Pose.position"]["visual"] == "box"

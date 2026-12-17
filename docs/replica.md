@@ -312,7 +312,7 @@ skipped. Viewers are the characters. On join the server sends the static and kin
 `stepCharacter` (`Predictor`) in a `PredictionWorld` (`apps/place/PlacePredict.h`), reconciling on each
 snapshot; corrections are smoothed (`net/Smoothing.h`, 50 ms half-life, snap above 3 m), the camera follows a
 second smoother with a 150 ms half-life so corrections glide in instead of jolting the view. Remote bodies
-and characters are drawn from `sample()`. Push (E): an input bit; the server applies a mass-scaled impulse to
+and characters normally use `sample()`. Nearby dynamic bodies can opt into predicted presentation. Push (E): an input bit; the server applies a mass-scaled impulse to
 dynamic bodies in a sphere in front of the character (cooldown). Spawn box (F): remote message (channel 2),
 token bucket per player (`perSecond`, `burst`), at most `maxPerPlayer` live boxes per player (the oldest is
 removed), refusals answered on channel 3. A client that sends no input for a second is stepped with neutral
@@ -350,7 +350,7 @@ The client's prediction world (`PredictionWorld`) holds what the server's charac
   by the own character (walking pushes, the E action with its cooldown) and stepped by `Scene::step`;
 - other characters as proxies stepped with `stepCharacter` on a guessed input (they keep moving and turning as
   in the snapshot; their walking pushes act on the local bodies), for at most 0.4 s.
-The bodies drawn stay the server's (interpolated); the local ones only block, carry and get pushed.
+With the default radius the client draws interpolated server poses. See [Place network physics](multiplayer-wave-one.md#place-network-physics) for predicted visuals and server-side push compensation.
 
 Timing: the server applies one input frame per tick from a two-frame buffer (two per tick while more than six
 wait) and reports the last applied one in the character's `input` field (16 bits). Snapshot S with last applied

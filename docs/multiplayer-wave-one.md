@@ -395,6 +395,22 @@ A reliable owner update pairs the authoritative values with a cumulative sequenc
 
 Place now enables Replica's adaptive delay by default. Remote presentation follows measured snapshot jitter and loss up to 300 ms. A custom `ClientOptions` can still request fixed delay.
 
+## Place network physics
+
+Open **Network · Place replication → Network physics** in the Studio inspector. Choose the arena scene, save and start a fresh Place group. Both settings are optional integers. Zero disables each option independently and is the default for older scenes. The arena uses this configuration inside its existing `place` object.
+
+```json
+{"bodyPredictionRadius":8,"push":{"lagCompensationMs":120}}
+```
+
+**Prediction radius (m)** accepts 0–25. The Place client draws nearby dynamic bodies from the same Box3D proxies it already steps when replaying movement and pushes. The pose blends toward normal interpolation over the outer metre. The renderer falls back to Replica samples for distant, kinematic or unavailable proxies and beyond 24 predicted steps since the last snapshot. Reconciliation smooths corrections with a 50 ms half-life and snaps offsets over 3 m. The server remains authoritative. Custom clients call `advanceSmoothing(dtMs)` each frame and use `predictedBodyPose(id, position, rotation)` only when it returns true. `bodyPredictionStats()` counts position corrections over 1 cm and simulated push impulses including replays.
+
+**Push compensation (ms)** accepts 0–250. Each server tick records up to 32 dynamic bodies overlapping the player's push volume, ordered by stable handle. At the push action the live query takes precedence. The server also checks one earlier tick based on half the connection RTT plus one buffered input tick, capped at the configured window rounded down to whole ticks. A missing RTT or sub-tick window uses only live contacts. Historical impulses require a valid handle, facing dot product of at least 0.9 and displacement of both the push centre and the body within the configured push radius. Cooldown and mass limits still apply. `PlaceServer::stats().compensatedBodies` counts these historical hits within `pushedBodies`.
+
+This compensates the explicit push action. Ordinary contacts run at the current server tick. The server never restores the whole world to a past state. GPU-TWIN: exempt — bounded per-connection contact bookkeeping and presentation smoothing reuse existing Box3D queries and the prediction world.
+
+To compare links, set only client 1 to 4G under Game → Network. Push a crate into another crate and compare the immediate local pose with the delayed view on client 2. Repeat with both options set to zero.
+
 ## Live network simulation in Studio
 
 Launch the local Place group with `examples/place/prefabs.json` in desktop Studio. After both clients join, expand **Game → Network**. Select **Poor link**, watch dropped packets increase and compare each slot's snapshots. Switch to **Off** to observe recovery without restarting. Reconnecting client 2 retains the group's profile. A new group starts with simulation off and zero counters. These choices do not edit the scene.

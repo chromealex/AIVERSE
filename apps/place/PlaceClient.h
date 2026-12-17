@@ -35,7 +35,7 @@ public:
     // (when ready). Returns false while not ready.
     bool update(uint64_t nowMs, const Input& input);
     void poll(uint64_t nowMs);                 // network only (e.g. between ticks)
-    void advanceSmoothing(float dtMs) { smoother_.advance(dtMs); cameraSmoother_.advance(dtMs); }
+    void advanceSmoothing(float dtMs) { smoother_.advance(dtMs); cameraSmoother_.advance(dtMs); if (world_) world_->advanceBodySmoothing(dtMs); }
     void spawnBox();
     uint32_t callRpc(replica::ObjectId id, const std::string& name, const Json& value);
     std::optional<replica::RpcMessage> takeRpc();
@@ -78,6 +78,11 @@ public:
     const std::vector<BodyLook>& staticLooks() const { return looks_; }
     // The prediction world: static and kinematic bodies by their scene ids (+ unnamed proxies).
     physics::Scene* staticScene() { return world_ ? &world_->scene() : nullptr; }
+    bool predictedBodyPose(replica::ObjectId id, b3Vec3& position, b3Quat& rotation) const {
+        return ready() && client_.connected() && simulateBodies && client_.classOf(id)==schema_.body &&
+               world_->bodyPose(client_,id,predicted().position,position,rotation);
+    }
+    BodyPredictionStats bodyPredictionStats() const { return world_ ? world_->bodyStats() : BodyPredictionStats{}; }
     PredictionWorld* predictionWorld() { return world_.get(); }
     // Yaw the ground turned the own character by (rotating platforms) since the last call: add it to the look yaw.
     float takeGroundTurn() { float t = groundTurn_; groundTurn_ = 0; return t; }

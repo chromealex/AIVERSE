@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "multiplayer-wave-seven": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-seven"}, "api_paths": []},
     "multiplayer-wave-six": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-six"}, "api_paths": []},
     "multiplayer-wave-five": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-five"}, "api_paths": []},
     "multiplayer-wave-four": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-four"}, "api_paths": []},

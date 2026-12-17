@@ -258,6 +258,145 @@ TEST(example_scene_settles_without_players) {
     CHECK(awake <= 25);
 }
 
+// Start the slot-one capsule at the origin, facing the test crate.
+Json networkPhysicsScene(int radius,int compensationMs) {
+    auto scene=smallScene();
+    auto place=scene["place"];
+    place.set("spawns",Json::parse("[[0.6,0.05,1.8]]"));
+    place.set("bodyPredictionRadius",Json::number(int64_t(radius)));
+    auto push=Json::object();
+    push.set("lagCompensationMs",Json::number(int64_t(compensationMs)));
+    place.set("push",push);
+    scene.set("place",place);
+    return scene;
+}
+
+TEST(place_network_physics_policy) {
+    auto defaults=PlaceConfig::read(smallScene());
+    CHECK(defaults.bodyPredictionRadius==0 && defaults.pushLagCompensationMs==0);
+    auto config=PlaceConfig::read(staticPart(networkPhysicsScene(25,250)));
+    CHECK(config.bodyPredictionRadius==25 && config.pushLagCompensationMs==250);
+    for (auto invalid: {R"({"bodyPredictionRadius":-1})",R"({"bodyPredictionRadius":26})",
+                        R"({"bodyPredictionRadius":2.5})",R"({"bodyPredictionRadius":"8"})",
+                        R"({"push":{"lagCompensationMs":-1}})",R"({"push":{"lagCompensationMs":251}})",
+                        R"({"push":{"lagCompensationMs":1.5}})",R"({"push":{"lagCompensationMs":true}})"}) {
+        auto scene=smallScene();
+        scene.set("place",Json::parse(invalid));
+        bool rejected=false;
+        try { PlaceConfig::read(scene); } catch(const JsonError&) { rejected=true; }
+        CHECK(rejected);
+    }
+}
+
+TEST(place_compensated_push_uses_bounded_contact_history) {
+    // At 100 ms one-way, the server sees the push after the crate has moved.
+    auto trial=[](int window,float drift,bool hit,bool historical) {
+        Loop w(networkPhysicsScene(0,window));
+        auto& c=w.add({100,0,1});
+        w.run(1);
+        CHECK(c.ready());
+        auto& scene=w.server.scene();
+        const auto crate=scene.find("crate");
+        auto p=scene.position(crate);
+        p.z=-2.4f;
+        CHECK(scene.setTransform(crate,p,b3Quat_identity));
+        w.run(.5);
+        // Two successive inputs exercise cooldown, even on historical hits.
+        int n=0;
+        w.input=[&](size_t) { Input in; if(n++<2) in.actions=kActionPush; return in; };
+        for(int i=0;i<4;++i) w.frame();
+        CHECK(w.server.stats().pushes==0);
+        p.z-=drift;
+        CHECK(scene.setTransform(crate,p,b3Quat_identity));
+        for(int i=0;i<10;++i) w.frame();
+        const auto& stats=w.server.stats();
+        CHECK(stats.pushes==1);
+        CHECK(stats.pushedBodies==uint64_t(hit));
+        CHECK(stats.compensatedBodies==uint64_t(historical));
+        CHECK((scene.linearVelocity(crate).z < -1.f)==hit);
+    };
+    trial(160,0,true,false);
+    trial(160,.55f,true,true);
+    trial(0,.55f,false,false);
+    trial(16,.55f,false,false);
+    trial(160,5,false,false);
+}
+
+TEST(place_dynamic_pose_leads_server_and_converges) {
+    for(int radius:{0,10}) {
+        Loop w(networkPhysicsScene(radius,0));
+        auto& c=w.add({100,0,1});
+        w.run(1);
+        CHECK(c.ready());
+        auto& scene=w.server.scene();
+        const auto crate=scene.find("crate");
+        replica::ObjectId id=0,far=0;
+        for(auto object:w.server.bodies()) {
+            if(w.server.bodyHandle(object)==crate) id=object;
+            if(w.server.bodyHandle(object)==scene.find("far")) far=object;
+        }
+        CHECK(id && far);
+        b3Vec3 predicted{};
+        b3Quat rotation{};
+        CHECK(!c.predictedBodyPose(far,predicted,rotation));
+        const auto start=scene.position(crate);
+        int n=0;
+        w.input=[&](size_t) { Input in; if(n++==0) in.actions=kActionPush; return in; };
+        for(int i=0;i<4;++i) w.frame();
+        CHECK(w.server.stats().pushes==0 && dist(start,scene.position(crate))<.01f);
+        CHECK(c.predictedBodyPose(id,predicted,rotation)==(radius>0));
+        if(radius) {
+            CHECK(c.bodyPredictionStats().pushes>0);
+            CHECK(predicted.z<start.z-.05f);
+            CHECK(std::isfinite(rotation.s));
+            std::printf("  predicted crate lead %.3f m before server push\n",start.z-predicted.z);
+        }
+        w.run(3);
+        CHECK(w.server.stats().pushedBodies==1);
+        auto at=scene.position(crate);
+        auto sampled=c.replica().sample(id,Schema::kBodyPos).f;
+        if(!c.predictedBodyPose(id,predicted,rotation)) predicted={sampled[0],sampled[1],sampled[2]};
+        CHECK(dist(at,predicted)<.1f);
+    }
+}
+
+TEST(place_predicted_contact_transfers_impulse_and_expires) {
+    auto scene=networkPhysicsScene(10,150);
+    auto bodies=scene["bodies"];
+    auto rear=bodies[size_t(2)];
+    rear.set("position",Json::parse("[0,0.35,-2.9]"));
+    auto pair=Json::array();
+    pair.push(bodies[size_t(0)]);
+    pair.push(bodies[size_t(1)]);
+    pair.push(rear);
+    scene.set("bodies",pair);
+    Loop w(scene);
+    auto& c=w.add({130,0,1});
+    w.run(1);
+    auto& world=w.server.scene();
+    const auto second=world.find("far");
+    replica::ObjectId id=0;
+    for (auto object:w.server.bodies()) if (w.server.bodyHandle(object)==second) id=object;
+    CHECK(id && c.ready());
+    b3Vec3 pose{};
+    b3Quat rotation{};
+    const auto start=world.position(second);
+    CHECK(c.predictedBodyPose(id,pose,rotation) && dist(start,pose)<.02f);
+    int n=0;
+    w.input=[&](size_t) { Input in; if(n++==0) in.actions=kActionPush; return in; };
+    for(int i=0;i<7;++i) w.frame();
+    CHECK(w.server.stats().pushes==0 && dist(start,world.position(second))<.01f);
+    CHECK(c.predictedBodyPose(id,pose,rotation) && pose.z<start.z-.025f);
+    std::printf("  second crate lead %.3f m from contact before server push\n",start.z-pose.z);
+    w.run(3);
+    CHECK(w.server.stats().pushedBodies==1 && w.server.stats().compensatedBodies==0);
+    CHECK(world.position(second).z<start.z-.1f);
+    CHECK(c.predictedBodyPose(id,pose,rotation) && dist(world.position(second),pose)<.1f);
+    // Keep consuming local frames after all in-flight server snapshots have arrived.
+    for(int i=1;i<=45;++i) c.update(w.now+uint64_t(i)*1000/60,{});
+    CHECK(c.ready() && c.replica().connected() && !c.predictedBodyPose(id,pose,rotation));
+}
+
 TEST(push_action_and_walking_move_boxes) {
     Loop w(smallScene());
     auto& c = w.add();
