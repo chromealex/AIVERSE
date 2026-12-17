@@ -450,3 +450,5 @@ large scenes, check other platforms, publication and the merged Mac quick gate.
 ## Convex contact timing
 Plan impulse-aware interval traces and native CCD stop times with guarded
 motion before and after the stop. Verify native, ECS and Studio behavior.
+
+Planning commit a5c8d668dfb5b179a9c95963a673eaf55efe644a updated docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement native impulse and CCD timing.
