@@ -26,3 +26,24 @@ scenes, verify other platforms, run the merged-tree Mac quick gate and prepare t
 Grid extension planned for 5.1.0. Validate independent dimensions, topology, persistence and Studio preview on the same renderer.
 
 Planning 8a83acaa51b8f2bf32d5b4015e734f101354ca20. Updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next extend engine/render/SpriteDeformation.h and Studio.
+
+## Adjustable sprite grids for 5.1.0
+
+Implementation ef449dfc636f991709cae26baa4667948f02a130 on feature/aiv510_sprite_grid.
+engine/render/SpriteDeformation.h validates columns and rows independently before allocation.
+apps/editor/core/UiOps.cpp exposes effective dimensions. apps/studio-web/src/panels/SpriteDeformation.tsx
+offers two sliders, vertex and triangle counts and Reset grid. See docs/game-format.md for the recipe.
+
+The initial Mac session test build found a duplicate local preview variable. Renamed it and rebuilt.
+Mac Studio built with the new bundle. Native studio_session passed including a read-only 20×5 preview.
+tests/editor/ui_sprites_mcp.py passed with default and omitted axes, 2×2 through 48×48,
+rectangular grids, UVs, winding, invalid dimensions and persisted 20×5 controls.
+See docs/evidence/sprite-deformation-ef449dfc63.json. Web typecheck, bundle and 530 tests passed.
+Skill catalog, strict audit and agent contract checks passed.
+In WebKit the isolated panel used native MCP grid fixtures via a test bridge. Changing both sliders
+from 12×8 to 13×9 showed 140 vertices and 234 triangles, submitted both fields with the original
+control and reset to 117 vertices and 192 triangles. The fixture capture is
+[Studio mesh detail](../handoff/studio-html5/510-sprite-grid.png).
+
+Before main, measure dense sprite scenes and check live GPU output on target platforms including
+trimmed frames, then complete the merged-tree Mac quick gate and demo publication.
