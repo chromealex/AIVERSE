@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '../bridge';
 import type { StudioResult } from '../types';
-import { StudioBadge, StudioButton } from '../ui';
+import { StudioBadge, StudioButton, StudioSelect } from '../ui';
 
 // Semantic Studio widget actions only. No raw device bindings in the toolbar.
-export function PlaceGroup({disabled}:{disabled:boolean}) {
+export function PlaceGroup({disabled,project}:{disabled:boolean;project:string}) {
+  const [selection,select]=useState<{name:string;lifetime:string}>();
   const [group,setGroup]=useState<StudioResult['studio.placeGroup']>();
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
@@ -15,7 +16,7 @@ export function PlaceGroup({disabled}:{disabled:boolean}) {
     async function refresh() {
       const current=sequence.current;
       try {
-        const status=await invoke('studio.placeGroup',{action:'status'});
+        const status=await invoke('studio.placeGroup',{action:'status',project});
         if(live&&current===sequence.current)setGroup(status);
       } catch {
         if(live&&current===sequence.current)setError('Could not read Place status.');
@@ -25,7 +26,9 @@ export function PlaceGroup({disabled}:{disabled:boolean}) {
     }
     void refresh();
     return ()=>{live=false;window.clearTimeout(timer);};
-  },[]);
+  },[project]);
+  const scene=selection?.name??'';
+  const unavailable=!!scene && (selection?.lifetime!==group?.lifetime||!group?.scenes.includes(scene));
   const active=group?.state==='starting'||group?.state==='reconnecting'||group?.state==='ready'||group?.state==='stopping';
   async function change(reconnect=false) {
     if(!group||busy)return;
@@ -33,15 +36,23 @@ export function PlaceGroup({disabled}:{disabled:boolean}) {
     setBusy(true);
     setError('');
     try {
-      setGroup(await invoke('studio.placeGroup',active?{action:reconnect?'reconnect':'stop',generation:group.generation}:{action:'start'}));
+      setGroup(await invoke('studio.placeGroup',active?{action:reconnect?'reconnect':'stop',generation:group.generation}:scene?{action:'start',scene,project,lifetime:group.lifetime}:{action:'start'}));
     } catch(e) {setError(e instanceof Error?e.message:'Could not control the Place session.');}
     finally {++sequence.current;setBusy(false);}
   }
   return <>
-    <StudioButton disabled={busy||!group||group.state==='stopping'||(!active&&disabled)}
-      title={active?'Stop only this Place server and its two clients':'Launch the bundled Place sample with a dedicated server and two client windows'}
+    {!active&&group&&<StudioSelect aria-label="Place scene" value={scene} disabled={busy||disabled}
+      title="Project scenes are JSON files in the place folder. Use the Place scene format."
+      onChange={event=>select({name:event.target.value,lifetime:group.lifetime})}>
+      <option value="">Place · Bundled sample</option>
+      {unavailable&&<option value={scene} disabled>Choose scene again</option>}
+      {group.scenes.filter(name=>!unavailable||name!==scene).map(name=><option key={name} value={name}>place/{name}</option>)}
+    </StudioSelect>}
+    <StudioButton disabled={busy||!group||group.state==='stopping'||(!active&&(disabled||unavailable))}
+      title={active?'Stop only this Place server and its two clients':'Launch the selected Place scene with a dedicated server and two client windows'}
       onClick={()=>void change()}>{active?'Stop all · Place':'Place · Dedicated + 2 clients'}</StudioButton>
     {group?.state==='ready'&&<StudioButton disabled={busy||disabled} onClick={()=>void change(true)}>Reconnect client 2</StudioButton>}
+    {active&&group.scene&&<StudioBadge>{group.previousProject?'Previous project · ':''}{group.scene}</StudioBadge>}
     {active&&<StudioBadge role="status">{group?.state==='ready'?`2 clients joined · UDP ${group.port}`:
       group?.state==='reconnecting'?'Reconnecting client 2…':group?.state==='starting'?'Waiting for both clients…':'Stopping Place…'}</StudioBadge>}
     {(error||group?.error)&&<StudioBadge role="alert">{error||group?.error}</StudioBadge>}

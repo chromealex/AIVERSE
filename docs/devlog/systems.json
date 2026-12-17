@@ -3165,6 +3165,15 @@
           "textEn": "Explicit world permissions, public and private replication, a local dedicated server and two clients with reconnect."
         },
         {
+          "id": "project-place",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Сетевые сцены проекта в Studio",
+          "titleEn": "Project multiplayer scenes in Studio",
+          "text": "Выбор сцены Place из открытого проекта для выделенного сервера и двух клиентов.",
+          "textEn": "Choose a Place scene in the open project for a dedicated server and two clients."
+        },
+        {
           "id": "distributed-world-sim",
           "status": "planned",
           "target": "5.1.0",

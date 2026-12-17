@@ -6429,14 +6429,30 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         return answer([&]{return runSpectraPreview(params);});
     if(method=="studio.placeGroup")return answer([&]{
         const auto action=params.getStr("action");
+        const auto& ws=session_->workspace();
+        const auto lifetime=std::to_string(ws.projectLifetime());
+        const auto project=StudioPlaceGroup::fromUtf8(ws.project.dir);
         if(action=="start"){
+            const auto name=params.getStr("scene");
+            if(params.has("scene") && (name.empty() || ws.project.dir.empty() ||
+                params.getStr("project")!=ws.project.dir || params.getStr("lifetime")!=lifetime))
+                throw std::runtime_error("Project changed. Choose a Place scene again.");
             placeGroup_.start(platform_.placePlayer(),platform_.now(),[&](const auto& exe,const auto& args){
                 return platform_.launchPlacePlayer(exe,args);
-            });
+            },project,name,lifetime);
         }else if(action=="stop")placeGroup_.stop(params.getStr("generation"));
         else if(action=="reconnect")placeGroup_.reconnect(params.getStr("generation"),platform_.now());
         else if(action!="status")throw std::runtime_error("Unknown multiplayer group operation.");
         Json result=Json::object();
+        Json scenes=Json::array();
+        if(action=="status" && (placeGroup_.state()=="idle" || placeGroup_.state()=="failed") &&
+           params.getStr("project")==ws.project.dir && !ws.project.dir.empty())
+            for(const auto& name:StudioPlaceGroup::scenes(project))scenes.push(Json::string(name));
+        result.set("scenes",std::move(scenes));
+        result.set("lifetime",Json::string(lifetime));
+        result.set("scene",Json::string(placeGroup_.sceneName()));
+        result.set("previousProject",Json::fromBool(!placeGroup_.sourceLifetime().empty() &&
+                                                  placeGroup_.sourceLifetime()!=lifetime));
         result.set("generation",Json::string(placeGroup_.generation()));
         result.set("state",Json::string(placeGroup_.state()));
         result.set("port",Json::number(int64_t(placeGroup_.port())));

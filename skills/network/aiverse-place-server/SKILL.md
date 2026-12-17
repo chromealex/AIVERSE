@@ -18,7 +18,11 @@ format, how the sandbox plays). Code: `apps/place/PlaceAdmission.h` (tickets, `P
 
 ## Local Studio group (5.1.0)
 
-Use Game → Place · Dedicated + 2 clients for the bundled sample. Reconnect client 2
+In Game choose the sample or a project scene, then Place · Dedicated + 2 clients.
+Place regular scene files in `place/*.json` under the project root. Start from
+`examples/place/arena.json`. The bridge status call with the active project path
+returns scene names and a project lifetime. Pass that project, lifetime and a
+listed scene name to start. Omit the scene to launch the bundled sample. Reconnect client 2
 and confirm the same character returns. Stop all · Place releases the loopback port.
 For automation see `tests/place/studio_group.py`. Never persist the issued tickets
 or private leases. Build both ends with character.v2. Owner-only spawn budget and

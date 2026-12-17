@@ -177,7 +177,7 @@ export default function GamePanel({snapshot,connected,busy,setBusy,showPanel}:St
       {/* Play / Pause / Step / Stop live in the title bar (⌘P); only what it lacks is here. */}
       {actorSession && <StudioButton onClick={()=>showPanel('actor')}>Actors &amp; Cameras</StudioButton>}
       {!actorSession && <StudioButton disabled={!loaded||busy||!!state?.active} onClick={()=>void act('menu')} title="Start from the project's own menus"><Menu size={14}/>Project menu</StudioButton>}
-      {connected&&<PlaceGroup disabled={busy||!!markupScope}/>}
+      {connected&&<PlaceGroup key={projectPath} project={projectPath} disabled={busy||!!markupScope}/>}
       <StudioButton disabled={!loaded||busy} onClick={()=>void launchStandalone()} title="Open the saved project in AiverseGame"><ExternalLink size={14}/>Standalone player</StudioButton>
       {markupScope?<StudioButton variant="primary" disabled={busy} onClick={()=>void closeMarkup()}>Close MARKUP</StudioButton>:
         <StudioButton disabled={!connected||busy||!state?.inMatch||!state.canControl||actorSession||!!state.markupActive} onClick={()=>void startMarkup()}>MARKUP</StudioButton>}
