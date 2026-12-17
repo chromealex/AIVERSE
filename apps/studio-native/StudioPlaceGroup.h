@@ -30,6 +30,10 @@ public:
 #endif
     }
 
+    static Path fromUtf8(const std::string& value) {
+        return Path(std::u8string(value.begin(),value.end()));
+    }
+
     // Return only direct, regular scene files. Resolve launch requests against
     // this same list so a bridge caller cannot supply a path to the player.
     static std::vector<std::string> scenes(const Path& project) {
@@ -63,7 +67,7 @@ public:
             const auto available=scenes(project);
             if(lifetime.empty()||!std::binary_search(available.begin(),available.end(),name))
                 throw std::runtime_error("Place scene unavailable. Choose a scene in the current project.");
-            scene=project/"place"/std::filesystem::u8path(name);
+            scene=project/"place"/fromUtf8(name);
         }
         std::error_code ec;
         if(!binary.is_absolute()||!std::filesystem::is_regular_file(binary,ec)||!std::filesystem::is_regular_file(scene,ec))

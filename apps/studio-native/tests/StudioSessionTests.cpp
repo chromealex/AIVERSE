@@ -3500,7 +3500,7 @@ static void testPlaceGroup() {
     exit=1;
     group.tick(73);
     AIVERSE_TEST_CHECK(group.state()=="failed"&&!fs::exists(control));
-    const auto project=root/"Project with spaces";
+    const auto project=root/Group::fromUtf8("Project with spaces \xC3\xA9");
     const auto folder=project/"place";
     fs::create_directories(folder);
     fixtureFile(folder/"arena 2.json")<<"{}";

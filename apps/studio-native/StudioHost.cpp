@@ -6431,7 +6431,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         const auto action=params.getStr("action");
         const auto& ws=session_->workspace();
         const auto lifetime=std::to_string(ws.projectLifetime());
-        const auto project=std::filesystem::u8path(ws.project.dir);
+        const auto project=StudioPlaceGroup::fromUtf8(ws.project.dir);
         if(action=="start"){
             const auto name=params.getStr("scene");
             if(params.has("scene") && (name.empty() || ws.project.dir.empty() ||
@@ -6445,7 +6445,8 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         else if(action!="status")throw std::runtime_error("Unknown multiplayer group operation.");
         Json result=Json::object();
         Json scenes=Json::array();
-        if(action=="status" && params.getStr("project")==ws.project.dir && !ws.project.dir.empty())
+        if(action=="status" && (placeGroup_.state()=="idle" || placeGroup_.state()=="failed") &&
+           params.getStr("project")==ws.project.dir && !ws.project.dir.empty())
             for(const auto& name:StudioPlaceGroup::scenes(project))scenes.push(Json::string(name));
         result.set("scenes",std::move(scenes));
         result.set("lifetime",Json::string(lifetime));
