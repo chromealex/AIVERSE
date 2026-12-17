@@ -141,8 +141,8 @@
       ]
     },
     "publishing": {
-      "status": "not_applicable",
-      "note": "Engine plumbing; the visible result is the Taiga demo's buttons.",
+      "status": "not_run",
+      "note": "Devlog entry with frames when this reaches main (the integrator of #628); the Taiga demo shows the buttons.",
       "evidence": []
     }
   }
