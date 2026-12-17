@@ -8,3 +8,6 @@ d64f6515d16601a01ef10075b04da2a9554ae156 - apps/client/ClientScript.cpp, engine/
 78ea5aba72970204277701c8fe3a778e086e0d01 - tools/online/server.py, engine/net/online/OnlineLua.cpp, tests/online/online_{backend_test.py,client_tests.cpp}, tests/net_mobile/battle_tests.cpp. ECS checkpoint parity and online client units passed. Battle tests initially failed to compile due to an unavailable baked template macro, now using platform::templatesDir. Next run the live kill test and Studio bundle.
 
 960610a53e82190e92465d3a83b3c70eda852cb8 - tests/online/online_{backend_test.py,client_tests.cpp} and apps/studio-web/src/panels/LobbySettings.tsx. Web build and 28 Node tests passed. Initial secure peer test saw no checkpoint. Pump secure transport after queuing checksums and retry. Next verify native worker migration and panel.
+
+9a0cd8f029f94ea4aa9ff5ed6f214bfe9ac1805d - tests/online/online_client_tests.cpp. Added bounded diagnostics after retry failed with peer status 9. Next isolate the stale allocation.
+bca86f0932c680d00620e9bf3ecd5e5ba97fffb4 - tests/online/online_backend_test.py. Cleared old request IDs before new test. Python 3.12 online_backend_test passed with two secure UDP clients, forced process death, changed endpoint, identical match, fresh tickets, and equal confirmed checksums after snapshot and replay. Next verify native suites and package.
