@@ -1,0 +1,122 @@
+{
+  "schema": 1,
+  "id": "replica-mirrors",
+  "owner": "network",
+  "changed_paths": [
+    "apps/place/PlaceClient.cpp",
+    "apps/place/PlaceClient.h",
+    "engine/net/replica/EcsFields.h",
+    "engine/net/replica/EcsMirrors.h",
+    "tests/place/place_tests.cpp",
+    "docs/agents/feature-policy.json",
+    "docs/multiplayer-wave-one.md",
+    "skills/network/aiverse-replica/SKILL.md"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Client mirror checks pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-replica"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

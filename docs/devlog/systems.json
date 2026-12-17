@@ -3183,6 +3183,15 @@
           "textEn": "Configure visibility and write permissions for player integer fields in Studio Inspector."
         },
         {
+          "id": "replica-mirrors",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Сетевые компоненты на клиенте",
+          "titleEn": "Client ECS mirrors",
+          "text": "Обновление компонентов клиента из сетевых данных и очистка при смене владельца.",
+          "textEn": "Update client components from replicated fields and clear private state on ownership changes."
+        },
+        {
           "id": "typed-ecs-replication",
           "status": "in-progress",
           "target": "5.1.0",
