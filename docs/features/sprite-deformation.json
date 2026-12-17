@@ -88,16 +88,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Continue checks sampled convex motion after a mesh exhausts its impact limit.",
-      "evidence": [
-        "third_party/box3d/src/solver.c",
-        "engine/physics/Scene.cpp",
-        "engine/physics/SceneMeshSweep.inl",
-        "tests/physics/scene_tests.cpp",
-        "tests/physics/deformation_mesh.cpp",
-        "docs/evidence/sprite-deformation-c0f1f43645.json"
-      ]
+      "status": "not_run",
+      "note": "Resolve convex direction changes inside configured substeps using native Box3D integration intervals.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

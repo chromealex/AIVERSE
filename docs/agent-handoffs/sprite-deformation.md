@@ -390,3 +390,7 @@ docs/evidence/sprite-deformation-c0f1f43645.json.
 Built Mac client and Studio, verified packaged help, rendered controls
 and 530 web tests. Next before main, capture interactive Play, measure
 large scenes, check other platforms, publication and the merged Mac quick gate.
+
+## Intra-substep convex continuation
+Plan finer native Box3D solver integration for Continue, same ECS tick and budget.
+Check one configured substep, a reversal, a detour, ECS and Studio.
