@@ -210,6 +210,61 @@ are outside this recovery path.
 
 GPU-TWIN: exempt — process supervision, signed control I/O and queue lifecycle.
 
+## Authoritative world handoff
+
+For persistent Actor projects, use `aiverse_actor_server` on both hosts. This path uses
+`net::authority::Server` and the unified checkpoint and write-ahead log (WAL) for
+finalized simulation ticks. The Online battle pool above runs its own relay protocol.
+It does not start Actor authorities.
+
+### Prepare a transfer
+
+1. Enable `regionOwnership` in the saved project rules. Create or inspect a world in
+   Studio under World persistence > Overview. The Authority handoff section prepares
+   launch commands using the world UUID, original seed and inspected tick.
+   MCP `world_save_status` and `world_save_checkpoint` return these as
+   `handoff.worldId`, `handoff.seed` (decimal text) and `handoff.minimumTick`.
+   Perform maintenance with both servers stopped.
+2. Install compatible builds and identical project content on both hosts. Give them
+   access to the **same private world directory** on storage with coherent file locks,
+   durable flush and atomic file publication across machines. A replicated folder
+   or independent copies cannot enforce one writer. Never remove the session lock.
+3. Set `PROJECT`, `SHARED_WORLD`, `WORLD_ID`, `SEED`, `MIN_TICK` and a future
+   `CUT` from the inspected world. Start the owner first. This example uses local
+   listeners, suitable behind a separately managed gateway.
+
+```sh
+aiverse_actor_server --loopback --project "$PROJECT" --world-dir "$SHARED_WORLD" \
+  --world-id "$WORLD_ID" --world-seed "$SEED" --world-min-tick "$MIN_TICK" \
+  --world-checkpoint-ticks 300 --world-handoff-tick "$CUT"
+```
+
+4. Once the owner is listening, start the standby on the other host. Choose a wait
+   long enough to reach the cut. For planned transfer use the cut as the minimum.
+   For crash takeover use the last acceptable durable tick instead.
+
+```sh
+aiverse_actor_server --loopback --project "$PROJECT" --world-dir "$SHARED_WORLD" \
+  --world-id "$WORLD_ID" --world-seed "$SEED" --world-min-tick "$CUT" \
+  --world-standby-seconds 120 --world-checkpoint-ticks 300
+```
+
+The owner stops after publishing the handoff checkpoint, including any asynchronous
+write receipt. The standby waits up to 1-86400 seconds for exclusive access, then
+reopens the checkpoint and replays complete WAL frames under the lifetime lock.
+No listener opens before content admission and the tick floor check. Missing manifests,
+wrong UUID or seed, incompatible content, invalid WAL and lost lock races fail closed.
+Use the normal admission file and audience on both hosts for authenticated sessions.
+Route clients to the new endpoint after it becomes ready. Transport connections,
+admission files, pending input outside a committed tick and arbitrary unregistered
+components are not transferred. This does not handle a partitioned lock service.
+
+For verification compare the portable checkpoint bytes at the same tick, UUID and
+retention settings. The process checksum can include local ECS handles remapped on load.
+See `tests/actor/authority_handoff.py` and `authority_world_persistence`.
+
+GPU-TWIN: exempt - host coordination and durable I/O only.
+
 ## Parties
 
 A party is a group of players who play and talk together. It lives on the server, so it survives restarts and works

@@ -58,6 +58,16 @@ Use `engine/world/DurableRaceState.h` for the shared race resource codec. It pre
 
 The persistent ledger retains recent projectile tombstones; W1.25d permits checkpoint-bound compaction without identity reuse. W1.24f adds an opt-in authoritative server loop, content-specific checks and a publication barrier; native acceptance remains outstanding. No native execution evidence yet.
 
+## Authority handoff (5.1.0)
+
+Use Studio World persistence > Overview or offline world_save_status for verified handoff parameters.
+Only use a single shared world directory with cross-host lifetime locking and durable filesystem semantics.
+Pass the original --world-seed to both aiverse_actor_server processes. Start the owner with a future
+--world-handoff-tick, then the standby with --world-standby-seconds and --world-min-tick. A planned
+handoff uses the target tick as the minimum. Crash recovery can use an earlier acceptable floor.
+Move client traffic only after recovery and admission. No automatic endpoint discovery or token migration.
+See docs/online-backend.md for commands, storage requirements and recovery limits.
+
 ## Authoritative server persistence (W1.24f, experimental)
 
 Use `net::authority::Server::enablePersistence(directory, uuid, resume, budget)` before attaching any peer, with `rules.regionOwnership={}` and either static inline map content or a verified hashed streamed manifest. The authority owns `ActorPersistentSession`; it checks an explicit active ECS component/resource allowlist and rejects unmaterialized entities, unknown storage and undrained structural notifications. The ordinary client and rollback paths are not persistence owners. The content identity includes the existing canonical rules/map hash and an explicit portable schema tag. W1.25c enables hashed streamed manifests after full declared-asset audit and admission.
