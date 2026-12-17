@@ -53,11 +53,9 @@
       "evidence": []
     },
     "studio": {
-      "status": "pass",
-      "note": "Text of existing hints only. Checked in packaged Studio on Windows; see the handoff.",
-      "evidence": [
-        "docs/agent-handoffs/studio-key-hints-platform-initial.md"
-      ]
+      "status": "not_applicable",
+      "note": "Wording of existing key hints only: no panel, setting or bridge method changes.",
+      "evidence": []
     },
     "inspector": {
       "status": "not_applicable",
