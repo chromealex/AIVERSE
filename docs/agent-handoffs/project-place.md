@@ -7,3 +7,5 @@ Base d665fbac83. Studio owns scene selection and launch validation. Reuse Place 
 d69f4dd36ec39ac337a3348fffc7b31c967583b5 — StudioPlaceGroup.h, StudioHost.cpp and StudioSessionTests.cpp. Staged diff and privacy scan passed. Native build started. Next connect Game panel, run session tests and exercise a real project launch.
 
 17edd0541f076ddb1ffbd53fc44326ecc01f541f — GamePanel.tsx, PlaceGroup.tsx and typed bridge/mock. Diff and privacy checks passed. Next typecheck, bundle and run web tests plus the project scene fixture.
+
+260f8e67c6242042f7cd35741635a910acd40b8b — examples/place/arena.json, docs/multiplayer-wave-one.md and Place skill. Headless launch passed concurrent sessions, reconnect and cleanup. Web typecheck and bundle passed. Next check desktop packaging and native test fixture.
