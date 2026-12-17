@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {invoke} from '../bridge';
 import {StudioButton,StudioInput,StudioSelect,StudioTextarea} from '../ui';
-import {bindings,canShowVisual,changeType,fieldTypes,networkFields,parsePrefabDrafts,rpcFieldAvailable,sceneFields,updateField,
+import {bindings,canPredict,canShowVisual,changeType,fieldTypes,networkFields,parsePrefabDrafts,rpcFieldAvailable,sceneFields,updateField,
   type FieldType,type PrefabDraft,type ReplicaField,type ReplicaRpc,type SceneNetwork} from './replicaFields';
 
 export function ReplicationInspector({project,disabled}:{project:string;disabled:boolean}){
@@ -48,7 +48,7 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
   function patch(index:number,delta:Partial<ReplicaField>){
     change(rows.map((r,i)=>i===index?updateField(r,delta):r));
   }
-  const writable=rows.filter(r=>r.write==='owner'&&r.key);
+  const writable=rows.filter(r=>r.write==='owner'&&!r.prediction&&r.key);
   const firstFree=writable.find(r=>rpcFieldAvailable(rpc,r.target,r.key));
   function editRpc(next:ReplicaRpc[]){setRpc(next);setDirty(true);setMessage('');}
   function patchRpc(index:number,delta:Partial<ReplicaRpc>){
@@ -95,7 +95,7 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
             patch(i,{target,owner,binding:target?r.binding:undefined});
           }}/></label>
         {r.target&&<label>Owner ID<StudioInput placeholder="Server" value={r.owner??''}
-          onChange={e=>change(rows.map(row=>row.target===r.target?{...row,owner:e.target.value||undefined}:row))}/></label>}
+          onChange={e=>change(rows.map(row=>row.target===r.target?updateField(row,{owner:e.target.value||undefined}):row))}/></label>}
         <label>Field<StudioInput value={r.key} placeholder="Stats.score" onChange={e=>patch(i,{key:e.target.value})}/></label>
         {r.target&&<label>Binding<StudioSelect value={r.binding??''} onChange={e=>{
           const name=e.target.value;
@@ -151,6 +151,15 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
           onChange={e=>patch(i,{write:e.target.value as ReplicaField['write']})}>
           <option value="server">Server only</option><option value="owner">Server + owner</option>
         </StudioSelect></label>
+        {r.target&&<>
+          <label>Owner sync<StudioSelect disabled={!r.prediction&&!canPredict(r,rpc)}
+            value={r.prediction?'predict':'server'}
+            onChange={e=>patch(i,{prediction:e.target.value==='predict'?true:undefined})}>
+            <option value="server">Wait for server</option>
+            <option value="predict">Predict and reconcile</option>
+          </StudioSelect></label>
+          {!canPredict(r,rpc)&&<small>Prediction needs an owner ID, owner write access and no RPC on this field.</small>}
+        </>}
         {!['string','bool','quat'].includes(r.type??'int')&&(['min','max'] as const).map(k=>
           <label key={k}>{k}<StudioInput type="number" step="any" value={Number.isNaN(r[k])?'':r[k]}
             onChange={e=>patch(i,{[k]:e.target.valueAsNumber})}/></label>)}
