@@ -58,6 +58,10 @@ Use server.replica().peerStats(slot) and setPeerBudget(slot, bytesPerSecond)
 on the host thread. Zero restores the configured budget. Verify isolation,
 a reconnect, and cleanup when the group stops.
 
+## Check a local Place session under loss
+
+In desktop Studio launch the two-client prefabs example. Open Game → Network after join. Select Poor link, wait for the server to confirm, then verify the group drop counter grows. Switch to Off, let queued traffic drain and check both slots resume snapshot delivery. Reconnect client 2 and verify identity. The live profile belongs to both clients and both directions for this group only. Do not write it into scene JSON. For automation run `tests/place/studio_group.py` with the Place executable and scene as arguments. See the [profile table](../../../docs/multiplayer-wave-one.md#live-network-simulation-in-studio).
+
 ## Choose the model first
 
 | Need | Use |
