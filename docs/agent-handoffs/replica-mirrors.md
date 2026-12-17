@@ -3,3 +3,5 @@
 From f2bea34774. Track live named objects using trusted local component policies in an isolated client World. Test changes, stale identity, owner clearance and retirement.
 
 f52bcd7e463872675a943170c996938a6bde60cc — docs/features/replica-mirrors.json and network roadmap registered. Feed generation and staged checks passed. Next connect the isolated mirror lifecycle to PlaceClient poll.
+
+e7f0f507ce5ba1034eecdf6891551a201f846d10 — engine/net/replica/EcsMirrors.h, EcsFields.h, apps/place/PlaceClient.cpp and .h, tests/place/place_tests.cpp. Staged checks passed. Next run Place and Replica with owner transfer and invalid snapshots.
