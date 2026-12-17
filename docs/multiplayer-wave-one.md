@@ -39,13 +39,65 @@ channel. Bind a live entity to a schema class, set its authenticated owner
 slot and publish public fields with `publish`. Use `publishOwner` for private
 bytes. Place uses this for the player's remaining spawn budget. A spawn
 request carries the current lease. The server verifies slot, entity, lease
-and budget independently. Old clients need the updated character.v2 schema.
+and budget independently. Old clients need the updated character.v3 schema.
 
 Unbind before entity destruction. Rebuild bindings after world restore.
 Clear the private cache on disconnect. The server keeps player state during
 the configured reconnect grace period. Network slots, tickets, leases and
 local process handles are session data and must never be saved as world state.
 The general ECS bridge requires explicit field selection by each host.
+
+## Player fields in Studio
+
+Stop the Place group. In **Inspector → Network · Place replication** choose a
+project scene. Add a field, enter its range and initial value, and save.
+Launch that same scene from Game. A change to the file takes effect at the
+next group start. If another editor saved first, reload before editing again.
+The editor uses the existing 2 MiB game text file operations.
+
+Each player entity gets an ECS component with dynamic signed integer fields.
+Names such as `Stats.score` are data keys. They do not expose native C++
+members, physics state or scripts. Configuration is stored at the root of
+the Place JSON scene. Here is a minimal section.
+
+```json
+{
+  "replication": [
+    {"key":"Stats.score","read":"public","write":"server","min":0,"max":1000,"initial":0},
+    {"key":"Bag.slot","read":"owner","write":"owner","min":0,"max":5,"initial":1}
+  ]
+}
+```
+
+Use at most 32 unique keys, each up to 64 ASCII characters with two nonempty
+parts separated by a dot. Letters, digits and underscores are accepted.
+Bounds and initial values are signed 32-bit integers. The server may always
+write within bounds. A server-only field cannot accept requests from its owner.
+
+| Read | Who receives the value |
+|---|---|
+| server | Only the authoritative host |
+| owner | The current visible owner via its reliable lease channel |
+| public | Observers to whom Replica exposes the player |
+
+Use `PlaceServer::setPlayerField(slot, key, value)` and
+`PlaceServer::playerField(slot, key)` for trusted gameplay code. On the client,
+`requestField(key, value)` only queues a request. Read the resulting value
+with `PlaceClient::playerField(object, key)`. Unknown or inaccessible values
+are absent. Requests cannot supply a target player. Keep scores, currencies
+and progression server-written. Owner writes are suitable for choices like a
+selected slot where any in-range value is valid.
+
+Values live for the lifetime of the ECS player, including the reconnect grace
+period. A new character starts from the authored defaults. The scene sent
+to clients omits the replication definitions. Local project files themselves
+are visible to their users, so never put credentials in the scene.
+
+The shared component in `engine/net/replica/EcsFields.h` handles authorization
+and message projection on the CPU. These are control and I/O operations.
+Hosts decide when to publish changes and must verify ownership before using
+`VerifiedOwner`. Place coalesces changes once per server tick. Use matching
+character.v3 builds on both ends even for scenes without custom fields.
 
 ## Verification
 

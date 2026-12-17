@@ -12,6 +12,17 @@ wire format, numbers and limits: `docs/replica.md`. Tests: `tests/replica` (`aiv
 `apps/place/PlaceProtocol.cpp`, server loop in `apps/place/PlaceServer.cpp`, prediction in
 `apps/place/PlaceClient.cpp`).
 
+## Dynamic player fields in Place
+
+Use Inspector → Network · Place replication, or use `game_file_read` on
+`place/arena.json` and `game_file_write` with the original `expectedText`.
+Preserve all unrelated scene data. Validate the root replication array with
+`EcsFields::read`. Each row has key, min, initial, max, read and write.
+Keep writes server-only unless any in-range choice by the owner is safe.
+See `docs/multiplayer-wave-one.md` and `tests/editor/replica_fields_mcp.py`.
+Verify another observer cannot read personal values, reconnect, then check
+the former owner loses access. Run both ends with character.v3.
+
 ## Choose the model first
 
 | Need | Use |
