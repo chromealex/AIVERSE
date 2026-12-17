@@ -824,7 +824,7 @@ export interface StudioParams {
   'studio.nereidFlowSet':NereidFlowInput;
   'studio.legacyCameraBookmarks': {project:string};
   'studio.standalonePlay': {project:string};
-  'studio.placeGroup': {action:'start'|'status'}|{action:'stop'|'reconnect';generation:string};
+  'studio.placeGroup': {action:'start'}|{action:'start';scene:string;project:string;lifetime:string}|{action:'status';project?:string}|{action:'stop'|'reconnect';generation:string};
   'studio.networkPlay': {project:string;mode:'listen'|'connect';address?:string};
   'studio.gameStart': {entry: 'map' | 'menu'; fromScene?: boolean;localSeat?:number;scope?:StudioGraphDocumentScope};
   'studio.gameStop': Record<string,never>;
@@ -1200,7 +1200,7 @@ export interface StudioResult {
   'studio.nereidFlowSet':NereidFlowState;
   'studio.legacyCameraBookmarks': import('./components/sceneBookmarks').CameraBookmark[];
   'studio.standalonePlay': Record<string,never>;
-  'studio.placeGroup': {generation:string;state:'idle'|'starting'|'ready'|'reconnecting'|'stopping'|'failed';port:number;error:string};
+  'studio.placeGroup': {scenes:string[];scene:string;previousProject:boolean;lifetime:string;generation:string;state:'idle'|'starting'|'ready'|'reconnecting'|'stopping'|'failed';port:number;error:string};
   'studio.networkPlay': Record<string,never>;
   'studio.gameStart': StudioGameState;
   'studio.gameStop': StudioGameState;

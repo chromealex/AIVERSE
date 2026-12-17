@@ -89,7 +89,7 @@ export async function mockInvoke(method: StudioMethod, params: StudioParams[Stud
   if (method === 'studio.legacyCameraBookmarks') return [];
   if (method === 'studio.placeGroup') {
     if ((params as StudioParams['studio.placeGroup']).action !== 'status') throw new Error('Open desktop Studio to run Place.');
-    return {generation:'0',state:'idle',port:0,error:''};
+    return {generation:'0',state:'idle',port:0,error:'',scenes:[],scene:'',previousProject:false,lifetime:'0'};
   }
   if (method === 'studio.networkPlay' || method === 'studio.gameStart' || method === 'studio.gameStop' || method === 'studio.gameControl' || method === 'studio.gameDevice') throw Error('Play requires the native AIVERSE host');
   if (method === 'studio.cavernsGraphInspect') throw Error('Caverns graph inspection requires native Studio');
