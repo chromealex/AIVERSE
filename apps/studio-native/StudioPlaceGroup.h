@@ -1,5 +1,7 @@
 #pragma once
+#include "engine/data/Json.h"
 #include <algorithm>
+#include <sstream>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -141,6 +143,48 @@ public:
         }
     }
 
+    // Optional numeric-only sample. Never forward raw control-file contents.
+    std::optional<Json> network() const {
+        if(state_!="ready" || !exit_)return {};
+        const auto path=control_/"network";
+        std::error_code ec;
+        if(!std::filesystem::is_regular_file(std::filesystem::symlink_status(path,ec)))return {};
+        std::ifstream input(path,std::ios::binary);
+        char buffer[513];
+        input.read(buffer,sizeof buffer);
+        if(!input.eof() || input.bad() || !input.gcount())return {};
+        std::string text(buffer,size_t(input.gcount()));
+        if(text.back()!='\n' || text.find_first_not_of("0123456789 \n")!=std::string::npos)return {};
+        std::istringstream in(text);
+        // Keep counters exactly representable in the JavaScript status response.
+        constexpr int64_t maxCounter=9007199254740991LL;
+        int64_t version,tick,micros,limited,count;
+        if(!(in>>version>>tick>>micros>>limited>>count) || version!=1 || tick>maxCounter ||
+           micros>maxCounter || limited>maxCounter || count>2)return {};
+        auto peers=Json::array();
+        int64_t previous=0;
+        for(int64_t i=0;i<count;++i){
+            int64_t slot;
+            if(!(in>>slot) || slot<=previous || slot>255)return {};
+            previous=slot;
+            auto peer=Json::object();
+            peer.set("slot",Json::number(slot));
+            for(auto key:{"snapshots","snapshotBytes","reliableBytes","starved","relevant","bytesPerSecond"}){
+                int64_t value;
+                if(!(in>>value) || value>maxCounter)return {};
+                peer.set(key,Json::number(value));
+            }
+            peers.push(std::move(peer));
+        }
+        if(!(in>>std::ws).eof())return {};
+        auto status=Json::object();
+        status.set("tick",Json::number(tick));
+        status.set("tickMs",Json::number(double(micros)/1000));
+        status.set("rpcRateLimited",Json::number(limited));
+        status.set("peers",std::move(peers));
+        return status;
+    }
+
     const std::string& state() const { return state_; }
     const std::string& error() const { return error_; }
     unsigned port() const { return port_; }
@@ -177,7 +221,7 @@ private:
     }
     void cleanup() {
         std::error_code ec;
-        for(auto name:{"ready","error","stop","reconnect"})std::filesystem::remove(control_/name,ec);
+        for(auto name:{"ready","error","stop","reconnect","network","network.tmp"})std::filesystem::remove(control_/name,ec);
         std::filesystem::remove(control_,ec);
         control_.clear();
     }

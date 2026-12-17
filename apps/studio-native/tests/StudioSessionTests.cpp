@@ -3466,7 +3466,23 @@ static void testPlaceGroup() {
     fixtureFile(control/"ready")<<"27300";
     group.tick(2);
     AIVERSE_TEST_CHECK(group.state()=="ready"&&group.port()==27300);
+    AIVERSE_TEST_CHECK(!group.network());
+    const std::string sample="1 100 375 2 2\n1 10 101 20 3 6 32000\n2 12 102 21 4 7 64000\n";
+    fixtureFile(control/"network")<<sample;
+    const auto stats=group.network();
+    AIVERSE_TEST_CHECK(stats&&stats->getInt("tick")==100&&(*stats)["tickMs"].toDouble()==.375&&
+                       stats->getInt("rpcRateLimited")==2&&(*stats)["peers"].size()==2&&
+                       (*stats)["peers"][size_t(0)].getInt("bytesPerSecond")==32000);
+    for(const std::string& bad:std::vector<std::string>{
+            "1 5 1 1 2\n", "1 -1 0 0 0\n", "2 4 0 0 0\n", "1 4 0 0 3\n",
+            "1 4 0 0 0 0\n", "1 4 0 0 2\n1 0 0 0 0 0 0\n1 0 0 0 0 0 0\n",
+            "1 9007199254740992 1 0 0\n",sample+"private\n",std::string(512,'0')+"\n"}){
+        fixtureFile(control/"network")<<bad;
+        AIVERSE_TEST_CHECK(!group.network());
+    }
+    fixtureFile(control/"network")<<sample;
     group.reconnect(first,3);
+    AIVERSE_TEST_CHECK(!group.network());
     group.tick(4);
     AIVERSE_TEST_CHECK(group.state()=="reconnecting"&&fs::exists(control/"reconnect"));
     fs::remove(control/"ready");
@@ -3477,6 +3493,7 @@ static void testPlaceGroup() {
     group.tick(6);
     AIVERSE_TEST_CHECK(group.state()=="ready");
     group.stop(first);
+    AIVERSE_TEST_CHECK(!group.network());
     AIVERSE_TEST_CHECK(fs::exists(control/"stop"));
     exit=0;
     group.tick(7);
