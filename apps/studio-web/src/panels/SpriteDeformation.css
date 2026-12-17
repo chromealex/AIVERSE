@@ -5,3 +5,6 @@
 .sprite-dent input[type=range],.sprite-dent select{flex:1;min-width:65px;max-width:100%}
 .sprite-dent output{width:42px;text-align:right;font-variant-numeric:tabular-nums}
 .sprite-dent small{color:var(--au-text-muted)}
+.sprite-dent__fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:6px}
+.sprite-dent__fields label{display:grid;gap:3px}
+.sprite-dent__fields input{width:100%;min-width:0;box-sizing:border-box}

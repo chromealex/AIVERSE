@@ -2665,6 +2665,9 @@ their 3D `view`, so a map can mix both.
 
 ### Sprite deformation
 
+See [runtime ECS and 3D deformation](object-deformation.md) for per-entity edits, model interiors and Lua.
+Each sprite point accepts optional `strength` in 0–1 (default 1) to scale the push.
+
 Set `types.<id>.sprite` to a sprite such as this one.
 
 ```json

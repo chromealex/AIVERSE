@@ -61,7 +61,7 @@ inline SpriteDeformation makeSpriteDeformation(const Json& recipe){
         const float x=number("x",.5f,0,1),y=number("y",0,0,1);
         const float radius=number("radius",.45f,.15f,1);
         const float dx=number("dx",0,-1,1),dy=number("dy",1,-1,1);
-        const float depth=.44f*radius/std::max(1.f,std::sqrt(dx*dx+dy*dy));
+        const float depth=number("strength",1,0,1)*.44f*radius/std::max(1.f,std::sqrt(dx*dx+dy*dy));
         for(auto& p:mesh.points){
             const float u=p.uv.x-x,v=p.uv.y-y;
             const float r=std::max(0.f,1-(u*u+v*v)/(radius*radius));

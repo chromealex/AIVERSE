@@ -1,4 +1,5 @@
 // Setup, commands, shared queries and state hashing for the generic unit module.
+#include "engine/game/ObjectDeformation.h"
 #include "Internal.h"
 #include "PlaytestHost.h"
 #include "engine/gameplay/ConstructionGrid.h"
@@ -53,6 +54,12 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     const Json mapRules = applyMapRules(baseRules, map);
     const Json& rulesJson = mapRules.isObject() ? mapRules : baseRules;
     rules_ = std::make_shared<Rules>(loadRules(rulesJson));
+    bool deformable=rulesJson.getBool("objectDeformation");
+    for(const auto& type:rules_->types)
+        deformable|=type.view.has("deformation")||type.view["sprite"].has("deformation");
+    for(const auto& placed:map["entities"].items())
+        deformable|=placed["components"].has("Deformation");
+    if(deformable)sim.registerPersistentComponent<ObjectDeformation>("game.deformation",1);
     liveRulesBase_ = std::make_shared<const Json>(rulesJson);   // LivePatch rules tuning folds over this (Stage 33)
     sim.world().setResource<GameState>();
     sim.world().setResource<RulesConfig>(RulesConfig{rules_});   // the same object: systems read it with gameRules(w)
@@ -609,6 +616,12 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
             const Real turns = (Real::fromInt(360) - mp.yaw) / 360;
             w.get<Unit>(e).facing = {fxSinTurns(turns), Real{}, -fxCosTurns(turns)};
             if (mp.posed) w.add<AuthoredPose>(e) = mp.pose;
+        }
+        if(ej["components"].has("Deformation")){
+            const auto& view=rules_->types[w.get<Unit>(e).type].view;
+            const bool sprite=view["sprite"].isObject();
+            if(!setObjectDeformation(w,e,readDeformation(ej["components"]["Deformation"],sprite),sprite))
+                throw std::invalid_argument("Invalid entity deformation");
         }
         if (anyVideo && ej["components"].has(video::kVideoSourceDocumentKey)) {
             try { w.add<video::VideoSource>(e) = video::readVideoSourceDocument(ej["components"][video::kVideoSourceDocumentKey]); }

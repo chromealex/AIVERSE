@@ -7509,6 +7509,13 @@ endif()
 # LENS Stage 20: exercise SpriteBatch partial GPU initialization and
 # failed/retried idle barriers with a fault-injecting CPU-only gfx::Device.
 if(AIVERSE_BUILD_TESTS)
+    add_executable(aiverse_object_deformation_tests tests/render/object_deformation.cpp)
+    target_include_directories(aiverse_object_deformation_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_object_deformation_tests PRIVATE aiverse_runtime aiverse_game_view aiverse_content_reader)
+    add_test(NAME object_deformation COMMAND aiverse_object_deformation_tests)
+    if(AIVERSE_PLATFORM STREQUAL "macos")
+        add_test(NAME object_deformation_metal COMMAND aiverse_object_deformation_tests --metal)
+    endif()
     add_executable(aiverse_lens_sprite_gpu_faults tests/render/lens_sprite_gpu_fault_injection.cpp)
     target_include_directories(aiverse_lens_sprite_gpu_faults PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(aiverse_lens_sprite_gpu_faults PRIVATE aiverse_runtime aiverse_game_view aiverse_content_reader)

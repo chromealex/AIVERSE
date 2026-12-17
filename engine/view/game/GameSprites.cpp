@@ -449,7 +449,7 @@ void Rts2DView::decalShape(const TextureRef& tex, float4 uv, float3 o, float3 aU
 
 void Rts2DView::emit(const SpriteLook& L, float3 ground, float3 facing, int act, double t0, uint32_t team, uint32_t tint, bool corpse, float fade, const SpriteLook* sourceLook,float hp) {
     if (!replayingPrepared_)
-        preparedSprites_.push_back({sourceLook, L.width, L.height, ground, facing, act, t0, team, tint, corpse, fade, hp});
+        preparedSprites_.push_back({sourceLook, L.width, L.height, ground, facing, act, t0, team, tint, corpse, fade, hp, L.deformation});
     const SpriteLook::Anim& an = L.anims[act];
     int k = an.fps > 0 ? int(std::floor((time_ - t0) * an.fps)) : 0;
     k = an.loop ? ((k % an.count) + an.count) % an.count : std::clamp(k, 0, an.count - 1);
@@ -580,7 +580,7 @@ void Rts2DView::emit(const SpriteLook& L, float3 ground, float3 facing, int act,
     }
 }
 
-void Rts2DView::addObject(const SceneObject& o, float groundY, const EntityFxValues* fx) {
+void Rts2DView::addObject(const SceneObject& o, float groundY, const EntityFxValues* fx, const std::shared_ptr<const SpriteDeformation>* overrideMesh) {
     struct Acc {   // AIVERSE_SPRITE_STATS
         double& ms; std::chrono::steady_clock::time_point t;
         ~Acc() { ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
@@ -602,6 +602,15 @@ void Rts2DView::addObject(const SceneObject& o, float groundY, const EntityFxVal
     double t0 = act == kActBuild && L.anims[kActBuild].defined && !L.anims[kActBuild].loop
                     ? time_ - double(std::clamp(o.build, 0.0f, 1.0f)) * L.anims[kActBuild].count / std::max(0.01f, L.anims[kActBuild].fps)
                     : -double(o.entity.index % 97) * 0.37;   // desynchronise identical units
+    if(overrideMesh&&L.mode!=SpriteLook::Ground){
+        SpriteLook custom=L;
+        custom.deformation=*overrideMesh;
+        if(fx){custom.width*=fx->scale(0);custom.height*=fx->scale(1);}
+        const float alpha=std::clamp(o.fade,0.f,1.f)*(fx?std::clamp(fx->opacity(),0.f,1.f):1.f);
+        if(alpha>0&&custom.width>0&&custom.height>0)
+            emit(custom,ground,o.facing,act,t0,team,tint,false,alpha,&L,o.hp);
+        return;
+    }
     if (fx) {   // view.entity_fx: width (x) / height (y) scale, opacity
         const float a = std::clamp(fx->opacity(), 0.0f, 1.0f) * std::clamp(o.fade, 0.0f, 1.0f);
         if (a <= 0 || fx->scale(0) <= 0 || fx->scale(1) <= 0) return;
@@ -748,13 +757,14 @@ void Rts2DView::submitPrepared(Renderer3D& r) {
         emittingBatch_=&secondaryBatch_;
         for(const auto& packet:preparedSprites_) {
             if(!packet.look)continue;
-            if(packet.width==packet.look->width && packet.height==packet.look->height) {
+            if(packet.width==packet.look->width && packet.height==packet.look->height && packet.deformation==packet.look->deformation) {
                 emit(*packet.look,packet.ground,packet.facing,packet.action,
                      packet.startTime,packet.team,packet.tint,packet.corpse,packet.fade,packet.look,packet.hp);
             } else {
-                // Scale is the only per-entity override to the canonical look.
+                // Keep the exact immutable override sampled for the primary camera.
                 // Construct this inexpensive temporary only when necessary.
                 SpriteLook scaled=*packet.look;
+                scaled.deformation=packet.deformation;
                 scaled.width=packet.width;
                 scaled.height=packet.height;
                 emit(scaled,packet.ground,packet.facing,packet.action,

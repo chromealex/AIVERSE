@@ -25,3 +25,14 @@ defaults 12 and 8). For example, choose 24 by 8 for finer horizontal detail.
 Check that the preview returns the requested dimensions and six indices per cell. Call `sprite_deformation_preview` with that
 object as `recipe` and `hp` in 0–1 to inspect UV, XY and triangle indices. Verify with `rules_get`
 and inspect the mesh in Studio Rules → Types. See `docs/game-format.md` for limits and examples.
+
+## Local sprite and model damage (5.1.0)
+
+For direct visual dents, use the persistent game.deformation ECS component. Use
+`game::setObjectDeformation` in native systems or `game.set_deformation` in simulation Lua.
+For a rigid model opt into `types.<id>.view.deformation` via `rules_set`, specify local
+`points` with radius, direction and strength, and use `interiors` with node, x, y, z and
+threshold. Preview with `object_deformation_preview` or Studio Rules → Types → 3D deformation.
+Check the model in Play. For sprites use `types.<id>.sprite.deformation` and
+`sprite_deformation_preview`. See `docs/object-deformation.md` for coordinate conventions,
+native writes and reset. Physics and MORPH spring constraints remain independent.

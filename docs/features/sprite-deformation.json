@@ -3,9 +3,11 @@
   "id": "sprite-deformation",
   "owner": "ui",
   "changed_paths": [
+    "CMakeLists.txt",
     "apps/editor/core/UiOps.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-native/tests/StudioSessionTests.cpp",
+    "apps/studio-web/src/panels/ObjectDeformation.tsx",
     "apps/studio-web/src/panels/RulesPanel.tsx",
     "apps/studio-web/src/panels/SpriteDeformation.css",
     "apps/studio-web/src/panels/SpriteDeformation.tsx",
@@ -14,16 +16,30 @@
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/game-format.md",
+    "docs/object-deformation.md",
     "docs/scripting.md",
+    "engine/game/GameCore.cpp",
+    "engine/game/GameCoreAccess.cpp",
+    "engine/game/GameData.cpp",
+    "engine/game/ObjectDeformation.h",
+    "engine/game/ScriptApi.cpp",
+    "engine/render/PointDeformation.h",
     "engine/render/SpriteDeformation.h",
+    "engine/view/game/DeformationProjection.h",
     "engine/view/game/EntityFx.h",
     "engine/view/game/Game2DView.h",
+    "engine/view/game/GameLook.cpp",
+    "engine/view/game/GamePlanetView.cpp",
     "engine/view/game/GameSprites.cpp",
     "engine/view/game/GameView.cpp",
+    "engine/view/game/GameView.h",
+    "engine/view/game/GameViewDraw.cpp",
     "engine/view/game/GameViewScript.cpp",
+    "engine/view/game/ObjectDeformationCache.h",
+    "skills/world/aiverse-morph/SKILL.md",
     "skills/world/aiverse-tiles-2d/SKILL.md",
     "tests/editor/ui_sprites_mcp.py",
-    "tests/tests_script_commands.cpp",
+    "tests/render/object_deformation.cpp",
     "tools/mcp/audit_registry.py"
   ],
   "traits": {
@@ -161,11 +177,13 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-tiles-2d"
+      "aiverse-tiles-2d",
+      "aiverse-morph"
     ],
     "mcp_tools": [
       "rules_set",
-      "sprite_deformation_preview"
+      "sprite_deformation_preview",
+      "object_deformation_preview"
     ],
     "studio_panels": [
       "rules"

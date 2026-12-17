@@ -10,6 +10,7 @@
 // Everything stays inside the open game's folder; engine files are only read.
 #include "UiOps.h"
 #include "engine/render/SpriteDeformation.h"
+#include "engine/view/game/DeformationProjection.h"
 #include "tools/art2d/UiSprites.h"
 #include "ShellCommand.h"
 #include "BrandingOps.h"            // base64Encode
@@ -324,6 +325,26 @@ void registerUiOps(Workspace& ws) {
         }
         return art2d::bakeUiSprites(recipe);
     };
+    ws.registerOp({"object_deformation_preview",
+        "Sample a local 3D deformation at interior anchors. Save recipe to types.<id>.view.deformation. Positions and radii use mesh-local units.",
+        Json::parse(R"({"type":"object","properties":{"recipe":{"type":"object"},"hp":{"type":"number","minimum":0,"maximum":1}},"required":["recipe"]})"),
+        [](const Json& args){
+            const auto& recipe=args["recipe"];
+            const double hp=args.has("hp")?args["hp"].toDouble(NAN):0;
+            if(!(hp>=0&&hp<=1))throw std::invalid_argument("Invalid preview health");
+            auto shape=game::readDeformation(recipe,false);
+            const auto pushes=game::deformationPushes(shape,float(hp));
+            Json out=Json::object(),zones=Json::array();
+            for(const auto& zone:recipe["interiors"].items()){
+                Json row=Json::object();
+                row.set("node",Json::string(zone.getStr("node")));
+                row.set("visible",Json::fromBool(game::interiorVisible(zone,pushes)));
+                zones.push(std::move(row));
+            }
+            out.set("interiors",std::move(zones));
+            out.set("activePoints",Json::number(int64_t(pushes.size())));
+            return out;
+        }});
     ws.registerOp({"sprite_deformation_preview",
         "Preview sprite deformation with any number of points [{x,y,radius,dx,dy}] in normalized frame coordinates and optional byHealth, columns and rows (integers 2-48, default 12 by 8). Returns source UV and displaced XY for each point and triangle indices. Save recipe to types.<id>.sprite.deformation via rules_set.",
         Json::parse(R"({"type":"object","properties":{"recipe":{"type":"object"},"hp":{"type":"number","minimum":0,"maximum":1}},"required":["recipe"]})"),
