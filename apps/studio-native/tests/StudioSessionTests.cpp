@@ -3457,6 +3457,11 @@ static void testPlaceGroup() {
     group.start(binary,0,launch);
     const auto first=group.generation();
     const auto firstControl=control;
+    auto rejectsProfile=[&](const std::string& id,const std::string& profile){
+        try{group.simulate(id,profile);}catch(const std::runtime_error&){return true;}
+        return false;
+    };
+    AIVERSE_TEST_CHECK(rejectsProfile(first,"wifi")&&!fs::exists(control/"profile"));
     bool duplicate=false;
     try{group.start(binary,0,launch);}catch(const std::runtime_error&){duplicate=true;}
     AIVERSE_TEST_CHECK(duplicate);
@@ -3473,7 +3478,41 @@ static void testPlaceGroup() {
     AIVERSE_TEST_CHECK(stats&&stats->getInt("tick")==100&&(*stats)["tickMs"].toDouble()==.375&&
                        stats->getInt("rpcRateLimited")==2&&(*stats)["peers"].size()==2&&
                        (*stats)["peers"][size_t(0)].getInt("bytesPerSecond")==32000);
+    AIVERSE_TEST_CHECK(stats&&!stats->has("simulation"));
+    AIVERSE_TEST_CHECK(rejectsProfile(first+"0","lan"));
+    for(auto invalid:{"","WiFi","edge","off ","lan\n4g","../bad"})
+        AIVERSE_TEST_CHECK(rejectsProfile(first,invalid));
+    AIVERSE_TEST_CHECK(!fs::exists(control/"profile")&&!fs::exists(control/"profile.tmp"));
+    const auto v2="2"+sample.substr(1);
+    int index=0;
+    for(const std::string profile:{"off","lan","wifi","4g","3g","bad"}){
+        group.simulate(first,profile);
+        AIVERSE_TEST_CHECK(!fs::exists(control/"profile.tmp"));
+        std::ifstream command(control/"profile",std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(command)),std::istreambuf_iterator<char>());
+        AIVERSE_TEST_CHECK(bytes==profile+"\n");
+        const auto previous=group.network();
+        AIVERSE_TEST_CHECK(previous&&(!index ? !previous->has("simulation") :
+            (*previous)["simulation"].getStr("profile")!=profile));
+        fixtureFile(control/"network")<<v2<<index++<<" 12 3 10 1\n";
+        const auto current=group.network();
+        AIVERSE_TEST_CHECK(current&&current->has("simulation")&&(*current)["peers"].size()==2);
+        const auto& simulation=(*current)["simulation"];
+        AIVERSE_TEST_CHECK(simulation.getStr("profile")==profile&&simulation.getInt("sent")==12&&
+                           simulation.getInt("dropped")==3&&simulation.getInt("delivered")==10&&
+                           simulation.getInt("duplicated")==1);
+    }
+    fixtureFile(control/"profile.tmp")<<"occupied";
+    AIVERSE_TEST_CHECK(rejectsProfile(first,"off")&&fs::file_size(control/"profile.tmp")==8);
+    fs::remove(control/"profile.tmp");
+    fs::remove(control/"profile");
+    AIVERSE_TEST_CHECK(fs::create_directory(control/"profile"));
+    AIVERSE_TEST_CHECK(rejectsProfile(first,"off")&&!fs::exists(control/"profile.tmp"));
+    fs::remove(control/"profile");
+    group.simulate(first,"off");
     for(const std::string& bad:std::vector<std::string>{
+            v2,v2+"0 1 0 1\n",v2+"6 0 0 0 0\n",v2+"5 1 0 -1 0\n",v2+"0 0 0 0 9007199254740992\n",
+            v2+"0 1\n0 0 0\n",v2+"0 1 0 1 0 0\n",v2+"0 0 0 0 0",sample+"0 0 0 0 0\n","3 0 0 0 0\n",
             "1 5 1 1 2\n", "1 -1 0 0 0\n", "2 4 0 0 0\n", "1 4 0 0 3\n",
             "1 4 0 0 0 0\n", "1 4 0 0 2\n1 0 0 0 0 0 0\n1 0 0 0 0 0 0\n",
             "1 9007199254740992 1 0 0\n",sample+"private\n",std::string(512,'0')+"\n"}){
@@ -3482,6 +3521,7 @@ static void testPlaceGroup() {
     }
     fixtureFile(control/"network")<<sample;
     group.reconnect(first,3);
+    AIVERSE_TEST_CHECK(rejectsProfile(first,"3g"));
     AIVERSE_TEST_CHECK(!group.network());
     group.tick(4);
     AIVERSE_TEST_CHECK(group.state()=="reconnecting"&&fs::exists(control/"reconnect"));
@@ -3493,6 +3533,8 @@ static void testPlaceGroup() {
     group.tick(6);
     AIVERSE_TEST_CHECK(group.state()=="ready");
     group.stop(first);
+    AIVERSE_TEST_CHECK(rejectsProfile(first,"3g"));
+    fixtureFile(control/"profile.tmp")<<"stale";
     AIVERSE_TEST_CHECK(!group.network());
     AIVERSE_TEST_CHECK(fs::exists(control/"stop"));
     exit=0;

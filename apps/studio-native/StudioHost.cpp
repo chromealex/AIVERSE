@@ -6442,6 +6442,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
             },project,name,lifetime);
         }else if(action=="stop")placeGroup_.stop(params.getStr("generation"));
         else if(action=="reconnect")placeGroup_.reconnect(params.getStr("generation"),platform_.now());
+        else if(action=="simulate")placeGroup_.simulate(params.getStr("generation"),params.getStr("profile"));
         else if(action!="status")throw std::runtime_error("Unknown multiplayer group operation.");
         Json result=Json::object();
         Json scenes=Json::array();
