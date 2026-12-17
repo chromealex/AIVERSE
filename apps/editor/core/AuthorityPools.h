@@ -166,8 +166,8 @@ class AuthorityPools {
             j.set("stopping",Json::fromBool(stopping));j.set("done",Json::fromBool(done));
             for(auto& w:workers){
                 Json row=Json::object();
-                row.set("port",Json::number(w.port));row.set("pid",Json::number(w.pid));
-                row.set("tick",Json::number(int64_t(w.tick)));row.set("starts",Json::number(w.starts));
+                row.set("port",Json::number(int64_t(w.port)));row.set("pid",Json::number(int64_t(w.pid)));
+                row.set("tick",Json::number(int64_t(w.tick)));row.set("starts",Json::number(int64_t(w.starts)));
                 row.set("state",Json::string(w.state));row.set("reason",Json::string(w.reason));
                 rows.push(std::move(row));
             }
