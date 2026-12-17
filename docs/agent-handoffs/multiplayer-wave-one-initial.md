@@ -20,3 +20,5 @@ the PlaceLink callbacks, CMake assets and secure test fixture rename.
 Web typecheck, bundle and 530 tests passed. Replica passed 38 tests, 57561 checks.
 Real group testing pending the native rebuild. Next verify reconnect, visibility
 renewal and the packaged coordinator with concurrent groups.
+
+cdcc5981ceb86329232656d871828bb4521a45a3 — apps/place, tests/place, CMakeLists.txt. Replica 38/38 passed. Fast Debug Place prediction and secure takeover assertions failed. Graphical probe failed resolving the engine directory. Next fix packaged asset discovery and isolate network regressions.
