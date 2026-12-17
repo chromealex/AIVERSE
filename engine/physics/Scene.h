@@ -52,6 +52,7 @@ struct BodyDesc {
     uint64_t mask = ~0ull;
     uint32_t userData = 0;
     float meshMass=0, meshInertia=0; // kg, isotropic kg m² about the local origin
+    bool meshPairs = false; // both surfaces must enable triangle pair contacts
     bool exactMesh = false; // reject degenerates and keep distinct vertices, including close seams
 };
 

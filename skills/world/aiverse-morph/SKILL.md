@@ -92,6 +92,8 @@ contact radius follows local displacement up to twice its base size. For Box3D s
 Navigation remains unchanged. See `docs/object-deformation.md` for coordinate conventions.
 
 For moving meshes enable Dynamic Box3D body and set mass, isotropic inertia and
-gravity scale. Use convex counterparts. Two triangle meshes cannot contact each
-other. Existing scene owners call publishDeformationMotion after their own step.
+gravity scale. Enable Collide with triangle meshes on both ECS recipes
+(`box3dMeshPairs`, enabled by default for exact bodies). For raw Scene meshes
+set `meshPairs` on both. Use at least one dynamic body. Test gaps, changed
+geometry, contact response and opt-out. Collision is discrete. Existing scene owners call publishDeformationMotion after their own step.
 See docs/object-deformation.md and CTest physics_scene and deformation_mesh.

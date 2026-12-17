@@ -40,6 +40,7 @@ bool bake(const Source& src,const DeformationShape& shape,float hp,bool authored
     out.meshInertia=src.inertia;
     out.gravityScale=src.gravity;
     out.exactMesh=true;
+    out.meshPairs=src.recipe.getBool("box3dMeshPairs",true);
     if(!src.model){
         if(!shape.valid(true))return false;
         auto grid=authored?std::make_shared<const SpriteDeformation>(makeSpriteDeformation(src.recipe))

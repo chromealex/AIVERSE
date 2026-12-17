@@ -2111,7 +2111,7 @@ void b3Solve( b3World* world, b3StepContext* stepContext )
 					event.approachSpeed = threshold;
 
 					bool found = false;
-					int triangleIndex = 0;
+					int triangleIndex = 0, triangleIndexB = 0;
 					int manifoldCount = contact->manifoldCount;
 					for ( int i = 0; i < manifoldCount; ++i )
 					{
@@ -2129,6 +2129,7 @@ void b3Solve( b3World* world, b3StepContext* stepContext )
 								event.point = b3OffsetPos( midCenter, b3Lerp( mp->anchorA, mp->anchorB, 0.5f ) );
 								event.normal = manifold->normal;
 								triangleIndex = mp->triangleIndex;
+								triangleIndexB = (int)(mp->featureId >> 3);
 								found = true;
 							}
 						}
@@ -2149,7 +2150,7 @@ void b3Solve( b3World* world, b3StepContext* stepContext )
 						// shapeB is never a compound today (asserted in b3CreateContact), so the
 						// childIndex argument is irrelevant for it. shapeA carries the compound.
 						event.userMaterialIdA = b3GetShapeUserMaterialId( shapeA, contact->childIndex, triangleIndex );
-						event.userMaterialIdB = b3GetShapeUserMaterialId( shapeB, 0, triangleIndex );
+						event.userMaterialIdB = b3GetShapeUserMaterialId( shapeB, 0, triangleIndexB );
 
 						b3Array_Push( world->contactHitEvents, event );
 					}
