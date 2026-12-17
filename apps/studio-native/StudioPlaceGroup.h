@@ -1,6 +1,8 @@
 #pragma once
 #include "engine/data/Json.h"
+#include "apps/place/StudioNetwork.h"
 #include <algorithm>
+#include <cstdio>
 #include <sstream>
 #include <filesystem>
 #include <fstream>
@@ -107,6 +109,33 @@ public:
         deadline_=now+60;
     }
 
+    void simulate(const std::string& id,const std::string& profile) {
+        if(id!=generation() || state_!="ready" || !exit_)
+            throw std::runtime_error("Wait for the current Place group to be ready.");
+        if(std::find(place::studioProfiles.begin(),place::studioProfiles.end(),profile)==place::studioProfiles.end())
+            throw std::runtime_error("Unknown network simulation profile.");
+        const auto tmp=control_/"profile.tmp";
+        const auto path=control_/"profile";
+        const auto command=profile+"\n";
+        // Exclusive creation avoids following stale links or truncating an existing file.
+#ifdef _WIN32
+        std::FILE* out=nullptr;
+        _wfopen_s(&out,tmp.c_str(),L"wbx");
+#else
+        auto* out=std::fopen(tmp.c_str(),"wbx");
+#endif
+        if(out){
+            const auto written=std::fwrite(command.data(),1,command.size(),out);
+            std::error_code ec;
+            if(std::fclose(out)==0 && written==command.size()){
+                std::filesystem::rename(tmp,path,ec);
+                if(!ec)return;
+            }
+            std::filesystem::remove(tmp,ec);
+        }
+        throw std::runtime_error("Could not request the network simulation profile.");
+    }
+
     void shutdown() noexcept {
         if(exit_)requestStop();
     }
@@ -158,26 +187,45 @@ public:
         std::istringstream in(text);
         // Keep counters exactly representable in the JavaScript status response.
         constexpr int64_t maxCounter=9007199254740991LL;
+        in>>std::noskipws;
+        auto number=[&](int64_t& value,char separator=' '){
+            return (in>>value) && value<=maxCounter && in.get()==separator;
+        };
         int64_t version,tick,micros,limited,count;
-        if(!(in>>version>>tick>>micros>>limited>>count) || version!=1 || tick>maxCounter ||
-           micros>maxCounter || limited>maxCounter || count>2)return {};
+        if(!number(version) || (version!=1 && version!=2) || !number(tick) || !number(micros) ||
+           !number(limited) || !number(count,'\n') || count>2)return {};
         auto peers=Json::array();
         int64_t previous=0;
         for(int64_t i=0;i<count;++i){
             int64_t slot;
-            if(!(in>>slot) || slot<=previous || slot>255)return {};
+            if(!number(slot) || slot<=previous || slot>255)return {};
             previous=slot;
             auto peer=Json::object();
             peer.set("slot",Json::number(slot));
-            for(auto key:{"snapshots","snapshotBytes","reliableBytes","starved","relevant","bytesPerSecond"}){
+            for(auto key:{"snapshots","snapshotBytes","reliableBytes","starved","relevant"}){
                 int64_t value;
-                if(!(in>>value) || value>maxCounter)return {};
+                if(!number(value))return {};
                 peer.set(key,Json::number(value));
             }
+            int64_t budget;
+            if(!number(budget,'\n'))return {};
+            peer.set("bytesPerSecond",Json::number(budget));
             peers.push(std::move(peer));
         }
-        if(!(in>>std::ws).eof())return {};
         auto status=Json::object();
+        if(version==2){
+            int64_t profile,sent,dropped,delivered,duplicated;
+            if(!number(profile) || profile>=int64_t(place::studioProfiles.size()) || !number(sent) ||
+               !number(dropped) || !number(delivered) || !number(duplicated,'\n'))return {};
+            auto simulation=Json::object();
+            simulation.set("profile",Json::string(std::string(place::studioProfiles[size_t(profile)])));
+            simulation.set("sent",Json::number(sent));
+            simulation.set("dropped",Json::number(dropped));
+            simulation.set("delivered",Json::number(delivered));
+            simulation.set("duplicated",Json::number(duplicated));
+            status.set("simulation",std::move(simulation));
+        }
+        if(in.peek()!=std::char_traits<char>::eof())return {};
         status.set("tick",Json::number(tick));
         status.set("tickMs",Json::number(double(micros)/1000));
         status.set("rpcRateLimited",Json::number(limited));
@@ -221,7 +269,7 @@ private:
     }
     void cleanup() {
         std::error_code ec;
-        for(auto name:{"ready","error","stop","reconnect","network","network.tmp"})std::filesystem::remove(control_/name,ec);
+        for(auto name:{"ready","error","stop","reconnect","network","network.tmp","profile","profile.tmp"})std::filesystem::remove(control_/name,ec);
         std::filesystem::remove(control_,ec);
         control_.clear();
     }
