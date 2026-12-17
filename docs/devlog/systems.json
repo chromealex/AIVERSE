@@ -9415,6 +9415,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "vulkan-cached-readback",
+          "status": "in-progress",
+          "date": "2026-12-17",
+          "target": "5.0.0",
+          "title": "Vulkan: чтение больших буферов с видеокарты быстрее в несколько раз",
+          "titleEn": "Vulkan: large GPU readbacks are several times faster",
+          "text": "Vulkan: чтение больших буферов с видеокарты быстрее в несколько раз.",
+          "textEn": "Large readbacks on Vulkan used memory that the CPU reads without its cache, which is slow on desktop graphics cards. They now use cached memory when the device offers it as a separate type. On other devices nothing changes. The data read back is the same."
+        },
+        {
           "id": "webgpu-tools-relative-dir",
           "status": "done",
           "date": "2026-12-14",

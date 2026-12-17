@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "id": "vulkan-cached-readback",
+  "owner": "render",
+  "changed_paths": [
+    "engine/gfx/vulkan/VkDevice.h",
+    "engine/gfx/vulkan/VkResources.cpp",
+    "docs/agents/feature-policy.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "engine/gfx/vulkan/VkResources.cpp: host readback buffers over 64 KiB take HOST_CACHED memory as a dedicated allocation, else the previous choice.",
+      "evidence": [
+        "docs/agent-handoffs/vulkan-cached-readback-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "No change of the device interface; the choice stays inside the Vulkan memory allocator.",
+      "evidence": [
+        "docs/agent-handoffs/vulkan-cached-readback-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API change.",
+      "evidence": [
+        "docs/agent-handoffs/vulkan-cached-readback-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "RTX 4080 Laptop, Windows: before and after medians are in the pull request. No recorded report in the repository; see the handoff.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Vulkan tests run on Windows (NVIDIA) and Linux (software Vulkan). Android ran in a build with other open fixes. macOS not run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/vulkan-cached-readback-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The correction runs outside the headless simulation runner.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No recorded test report in the repository. See the handoff for the runs and the two tests that also fail without this change.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/vulkan-cached-readback-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The code comment at the change states the rule.",
+      "evidence": [
+        "docs/agent-handoffs/vulkan-cached-readback-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No capture or web demo was made for this fix.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

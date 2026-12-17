@@ -3028,6 +3028,7 @@
       },
       "api_paths": []
     },
+    "vulkan-cached-readback": {"requires": [], "roadmap": {"system": "render", "id": "vulkan-cached-readback"}, "api_paths": []},
     "web-walk-iteration": {
       "requires": [],
       "roadmap": {
