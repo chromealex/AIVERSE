@@ -546,7 +546,7 @@ void putDouble(std::ostream& out,double value) {
     std::memcpy(&bits,&value,8);
     put64(out,bits);
 }
-bool getDouble(std::istream& in,double& value) {
+[[maybe_unused]] bool getDouble(std::istream& in,double& value) { // unused on Emscripten (no disk pages)
     uint64_t bits=0;
     if(!get64(in,bits))return false;
     std::memcpy(&value,&bits,8);
