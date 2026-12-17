@@ -45,6 +45,33 @@ void publish(const fs::path& name, const std::string& value) {
     fs::rename(tmp, name);
 }
 
+// Version 1: server tick, mean tick duration in microseconds, RPC refusals,
+// peer count, then six counters per slot. Never include player names or ids.
+void publishNetwork(const fs::path& dir,PlaceServer& server) {
+    try {
+        const auto& stats=server.stats();
+        auto slots=server.replica().clients();
+        if(slots.size()>2)return;
+        auto sample="1 "+std::to_string(stats.ticks)+" "+
+                    std::to_string(uint64_t(stats.tickMsAvg()*1000+.5))+" "+
+                    std::to_string(stats.rpcRateLimited)+" "+std::to_string(slots.size());
+        for(auto slot:slots){
+            const auto peer=server.replica().peerStats(slot);
+            if(!peer)return;
+            sample+="\n"+std::to_string(slot)+" "+std::to_string(peer->snapshots)+" "+
+                    std::to_string(peer->snapshotBytes)+" "+std::to_string(peer->reliableBytes)+" "+
+                    std::to_string(peer->starved)+" "+std::to_string(peer->relevant)+" "+
+                    std::to_string(peer->bytesPerSecond);
+        }
+        publish(dir/"network",sample);
+    } catch (const std::exception&) {
+        // Optional diagnostics must never terminate a working multiplayer group.
+        std::error_code ec;
+        fs::remove(dir/"network.tmp",ec);
+        fs::remove(dir/"network",ec);
+    }
+}
+
 struct Parent {
 #ifdef _WIN32
     HANDLE handle = nullptr;
@@ -153,6 +180,7 @@ int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,const fs
     }
 
     auto deadline=net::nowMs()+55000;
+    uint64_t nextNetwork=0;
     bool ready=false;
     replica::ObjectId first=0,second=0;
     const double interval=1000.0/server.scene().tickRate();
@@ -174,6 +202,9 @@ int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,const fs
             fs::remove(dir/"reconnect");
             deadline=now+55000;
             ready=false;
+            nextNetwork=0;
+            std::error_code ec;
+            fs::remove(dir/"network",ec);
         }
         if (!ready && now>deadline) throw std::runtime_error("join timeout");
         if (!ready && server.players()==2 && fs::exists(dir/"joined1") && fs::exists(dir/"joined2")) {
@@ -184,6 +215,10 @@ int supervise(const fs::path& exe,const fs::path& dir,const Json& scene,const fs
             second=b;
             publish(dir/"ready",port);
             ready=true;
+        }
+        if(ready && now>=nextNetwork){
+            publishNetwork(dir,server);
+            nextNetwork=now+500;
         }
         std::this_thread::sleep_for(2ms);
     }
@@ -206,7 +241,7 @@ int runStudioGroup(const std::string& binary,const std::string& control,const Js
         publish(dir/"error","Local multiplayer session failed");
     }
     std::error_code ec;
-    for (auto file:{"ticket1","ticket2","joined1","joined2","drop2","ready"}) {
+    for (auto file:{"ticket1","ticket2","joined1","joined2","drop2","ready","network"}) {
         fs::remove(dir/file,ec);
         fs::remove(dir/(std::string(file)+".tmp"),ec);
     }
