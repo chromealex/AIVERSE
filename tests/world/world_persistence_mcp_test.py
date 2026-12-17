@@ -66,6 +66,9 @@ with tempfile.TemporaryDirectory(prefix="aiverse-world-mcp-") as tmp:
         assert len(page["records"])==2 and not page["resetRequired"],page
         checkpoint=job("world_save_checkpoint",**args,retainRevisions="0")
         assert checkpoint["generation"]=="2",checkpoint
+        assert checkpoint["handoff"]=={"worldId":world,"seed":"1","minimumTick":0}
+        assert job("world_save_status",**args)["handoff"]==checkpoint["handoff"]
+        print("PASS authority handoff metadata from verified checkpoint")
         catalog=job("world_save_backups",**args,verify=True)
         assert catalog["complete"] and all(b["status"]=="recoverable" for b in catalog["backups"]),catalog
         assert job("world_save_fork",**args,generation="1",newWorld=fork)["ok"]
