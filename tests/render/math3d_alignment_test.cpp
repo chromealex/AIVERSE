@@ -52,7 +52,7 @@ mat4 reference(const mat4& a, const mat4& b) {
 }
 int failures = 0;
 template <class Holder> void check() {
-    void* p = std::aligned_alloc(64, 256);
+    void* p = ::operator new(256, std::align_val_t{64});
     auto* h = new (p) Holder{};
     h->member = sample(1.5f + float(sizeof(Holder)));
     const mat4 w = sample(-0.25f);
@@ -64,7 +64,7 @@ template <class Holder> void check() {
         ++failures;
         std::printf("FAIL member offset %d\n", int(reinterpret_cast<char*>(&h->member) - reinterpret_cast<char*>(h)));
     }
-    std::free(p);
+    ::operator delete(p, std::align_val_t{64});
 }
 } // namespace
 
