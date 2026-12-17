@@ -15,7 +15,7 @@ using namespace aiverse::game;
 
 namespace {
 void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
-void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd=false,bool guard=false,bool convex=false){
+void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd=false,bool guard=false,bool convex=false,bool turn=false){
     auto rules=Json::parse(R"({"types":{"plate":{"health":{"max":10}}}})");
     auto& t=rules.member("types").member("plate");
     if(sprite)t.set("sprite",Json::parse(R"({"sheet":"plate.png","size":[2,2],"anchor":[0.5,0.5],"deformation":{"box3dMesh":true,"strength":0}})"));
@@ -125,6 +125,13 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
                 wall.linearVelocity=b3MulSV(12,dir);
                 wall.gravityScale=wall.linearDamping=0;
             }
+            if(turn){
+                // Over four substeps the sphere moves forward, then returns.
+                wall.motion=physics::Motion::Dynamic;
+                b3World_SetGravity(scene->world(),b3MulSV(-1000,dir));
+                wall.gravityScale=1.6f/(1000*scene->dt()*scene->dt());
+                wall.linearVelocity=b3MulSV(1/scene->dt(),dir);
+            }
             auto obstacle=scene->create(wall);
             require(obstacle!=0,"second impact wall");
             sim.step();
@@ -136,7 +143,7 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
                 auto pos=w.get<Transform>(e).pos;
                 require(std::abs(float((sprite?pos.x:pos.z).toDouble())-b3Dot(dir,scene->position(h)))<.001f,
                         "guarded pose published to ECS");
-                std::printf("PASS ECS %s CCD %s\n",sprite?"sprite":"model",convex?"moving convex guard":"safe continuation");
+                std::printf("PASS ECS %s CCD %s\n",sprite?"sprite":"model",turn?"substep reversal":convex?"moving convex guard":"safe continuation");
                 return;
             }
             require(hits.size()>=2&&hits.front().fraction<hits.back().fraction,"multiple ECS impacts");
@@ -354,6 +361,7 @@ int aiverseMain(int argc,char** argv){
             require(reader2.ok()&&restored.meshImpactLimitOverride==7&&
                     restored.meshImpactPolicyOverride==physics::MeshImpactPolicy::None,"v2 inherits policy and keeps limit");
         }
+        exercise(false,true,true,true,true,true,true,true);exercise(true,true,true,true,true,true,true,true);
         exercise(false,true,true,true,true,true,true);exercise(true,true,true,true,true,true,true);
         exercise(false,true,true,true,true,true);exercise(true,true,true,true,true,true);
         exercise(false,true,true,true,true);exercise(true,true,true,true,true);

@@ -364,3 +364,29 @@ Mac client, embedded Play and Studio built. Verified packaged UI, typecheck,
 See docs/evidence/sprite-deformation-c6652910aa.json.
 Next before main: interactive Play captures, large-mesh timing, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## Convex substep trajectories
+Plan native substep samples, chronological mesh guards, turn and near-miss tests and Studio integration.
+
+Planning commit f35ada5b2bd20f47f64ba1b59ca60ba0b44efeca updated docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement native convex substep samples.
+
+## Convex substep trajectories in 5.1.0
+
+Implementation c0f1f43645e1956684748288e6f74ef2c682f761.
+See third_party/box3d/src/solver.c, third_party/box3d/src/physics_world.c,
+engine/physics/Scene.cpp, engine/physics/SceneMeshSweep.inl,
+apps/studio-web/src/panels/DeformationBody.tsx, tests/physics/scene_tests.cpp,
+tests/physics/deformation_mesh.cpp and docs/object-deformation.md.
+Continue safely now follows intermediate convex poses on the remaining
+timeline of the same ECS tick. The corrected chord takes precedence when
+native fast-body CCD replaces the integrated endpoint. Turns within one
+substep are unresolved. No recipe migration is required.
+
+The initial build exposed a missing path argument in the interval helper.
+After correction, reversal and detour tests passed with 1, 4, 8 and 16
+substeps. Sprite and model ECS cases verified clipped poses and one impulse.
+Nine Mac CTest cases and the MCP round trip passed. See
+docs/evidence/sprite-deformation-c0f1f43645.json.
+Built Mac client and Studio, verified packaged help, rendered controls
+and 530 web tests. Next before main, capture interactive Play, measure
+large scenes, check other platforms, publication and the merged Mac quick gate.

@@ -90,14 +90,31 @@ struct ConvexPath {
     b3ShapeId shape;
     b3Sweep sweep;
     b3AABB bounds;
-    float rotationalTravel;
+    float radius;
+    const b3WorldTransform* samples;
+    int count;
     bool stopped=false;
 
+    b3Sweep segment(int k) const {
+        auto part=sweep;
+        if(k>0){
+            part.c1=b3TransformPoint(samples[k-1],sweep.localCenter);
+            part.q1=samples[k-1].q;
+        }
+        if(k+1<count){
+            part.c2=b3TransformPoint(samples[k],sweep.localCenter);
+            part.q2=samples[k].q;
+        }
+        return part;
+    }
+
     void stop(float time){
-        const auto pose=b3GetSweepTransform(&sweep,time);
+        int k=std::min(count-1,int(time*count));
+        auto part=segment(k);
+        const auto pose=b3GetSweepTransform(&part,time*count-k);
         sweep.c1=sweep.c2=b3TransformPoint(pose,sweep.localCenter);
         sweep.q1=sweep.q2=pose.q;
-        rotationalTravel=0;
+        count=1;
         stopped=true;
     }
 };
@@ -227,17 +244,31 @@ struct ConvexGuard {
         if((body.blocked&&path.stopped)||!b3AABB_Overlaps(body.bounds,path.bounds))return;
         b3TOIInput input{};
         if(!b3Shape_GetMeshGuardProxy(body.shape,path.shape,&input.proxyA))return;
-        const auto& sweep=path.sweep;
-        float turn=path.rotationalTravel*(1-elapsed)+body.rotationalTravel;
+        // Intersect each solver interval with the unconsumed part of the tick.
+        // next.time and body.at use remainder time, deformation uses absolute time.
+        for(int k=0;k<path.count;++k){
+            float begin=std::max(elapsed,float(k)/path.count),end=float(k+1)/path.count;
+            if(begin>=end)continue;
+            float first=(begin-elapsed)/(1-elapsed),last=(end-elapsed)/(1-elapsed);
+            if(first>=next.time)break;
+            interval(path,path.segment(k),input,elapsed,first,last,std::clamp(begin*path.count-k,0.f,1.f));
+        }
+    }
+
+    void interval(ConvexPath& path,const b3Sweep& sweep,b3TOIInput& input,float elapsed,float first,float last,float offset){
+        float turn=path.radius*sweepTurn(sweep.q1,sweep.q2)*(1-offset)+body.rotationalTravel*(last-first);
         int count=int(std::clamp(std::ceil(turn/(2*B3_LINEAR_SLOP)),1.f,128.f));
         float padding=2*B3_LINEAR_SLOP+turn/(2*count);
         for(int step=0;step<count;++step){
-            float lo=float(step)/count,hi=float(step+1)/count;
+            float a=float(step)/count,b=float(step+1)/count;
+            float lo=first+(last-first)*a,hi=first+(last-first)*b;
             if(lo>=next.time)break;
+            if(hi<=lo)continue;
             float t0=elapsed+(1-elapsed)*lo,t1=elapsed+(1-elapsed)*hi;
-            auto qa=b3NLerp(sweep.q1,sweep.q2,(t0+t1)*.5f);
+            float u=offset+(1-offset)*a,v=offset+(1-offset)*b;
+            auto qa=b3NLerp(sweep.q1,sweep.q2,(u+v)*.5f);
             auto qb=body.at((lo+hi)*.5f).q;
-            input.sweepA={sweep.localCenter,b3Lerp(sweep.c1,sweep.c2,t0),b3Lerp(sweep.c1,sweep.c2,t1),qa,qa};
+            input.sweepA={sweep.localCenter,b3Lerp(sweep.c1,sweep.c2,u),b3Lerp(sweep.c1,sweep.c2,v),qa,qa};
             input.sweepB={{},body.at(lo).p,body.at(hi).p,qb,qb};
             if(body.blocked)t0=t1=body.elapsed;
             for(size_t base=0;base<body.indices.size();base+=3){
@@ -311,7 +342,7 @@ b3Vec3 resolveImpact(const SweepHit& h,float threshold){
 }
 }
 
-void Scene::finishMeshSweeps(){
+void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces){
     std::vector<SweepBody> bodies;
     for(auto& s:slots_){
         if(s.indices.empty()||!b3Body_IsEnabled(s.id))continue;
@@ -348,7 +379,20 @@ void Scene::finishMeshSweeps(){
                     auto box=b3Shape_GetAABB(shape);
                     float radius=b3Length(b3AABB_Extents(box))+b3Length(b3Sub(b3AABB_Center(box),sweep.c2));
                     auto bounds=b3AABB_Inflate(b3AABB_Union({sweep.c1,sweep.c1},{sweep.c2,sweep.c2}),radius+2*B3_LINEAR_SLOP);
-                    obstacles.push_back({s.id,shape,sweep,bounds,radius*sweepTurn(s.start.q,end.q)});
+                    auto samples=traces.empty()?nullptr:traces[s.id.index1-1];
+                    int count=samples?config_.substeps:1;
+                    // Native fast-body CCD can replace the integrated sweep.
+                    // In that case its corrected chord supersedes the discarded poses.
+                    if(samples){
+                        auto& last=samples[count-1];
+                        if(b3LengthSquared(b3Sub(last.p,end.p))>1e-12f ||
+                           std::abs(b3DotQuat(last.q,end.q))<.999999f)count=1;
+                    }
+                    for(int i=0;i<count-1;++i){
+                        auto c=b3TransformPoint(samples[i],local);
+                        bounds=b3AABB_Union(bounds,b3AABB_Inflate({c,c},radius+2*B3_LINEAR_SLOP));
+                    }
+                    obstacles.push_back({s.id,shape,sweep,bounds,radius,samples,count});
                 }
             }
             ConvexGuard guard{body,next};

@@ -193,7 +193,7 @@ private:
     bool acceptShape(b3ShapeId shape, const QueryFilter& filter) const;
     std::vector<BodyHandle> overlap(b3Vec3 origin, const b3Vec3* points, int count, float radius, const QueryFilter& filter) const;
     void release(Slot& s);
-    void finishMeshSweeps();
+    void finishMeshSweeps(const std::vector<b3WorldTransform*>& traces);
 
     SceneConfig config_;
     b3WorldId world_ = b3_nullWorldId;
