@@ -394,3 +394,5 @@ large scenes, check other platforms, publication and the merged Mac quick gate.
 ## Intra-substep convex continuation
 Plan finer native Box3D solver integration for Continue, same ECS tick and budget.
 Check one configured substep, a reversal, a detour, ECS and Studio.
+
+Planning commit 218fe4a449de77255e7ef21dd436545c21c1b7d0 updated docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement native solver refinement.
