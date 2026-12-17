@@ -5,3 +5,5 @@ Base 79a32327e2. Reuse Replica, Place and Studio game file operations. Deliver b
 b5cb6c2a6893f4746375d61c91f593b3b143467c — docs/features/replica-fields.json and docs/devlog/systems.json. Site feed regenerated and privacy check passed. Next implement field access and native tests.
 
 1ae8887f941dd9082d58f06450ea3bc1a74e2a38 — engine/net/replica/EcsFields.h, apps/place, tests/place/place_tests.cpp, examples/place/arena.json. Fixed const World lookup after initial compilation error. Place tests built. Next run Fast Debug tests and connect the inspector.
+
+0a1f29ea3577e53b782a75f37479638685034053 — Studio InspectorPanel, ReplicationInspector.tsx, replicaFields.ts and web tests. Fast Debug Place passed 87 checks, secure 1260 and Replica 57561. Desktop player built. Next run web and MCP persistence checks.
