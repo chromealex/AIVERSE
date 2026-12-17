@@ -24,3 +24,5 @@ renewal and the packaged coordinator with concurrent groups.
 cdcc5981ceb86329232656d871828bb4521a45a3 — apps/place, tests/place, CMakeLists.txt. Replica 38/38 passed. Fast Debug Place prediction and secure takeover assertions failed. Graphical probe failed resolving the engine directory. Next fix packaged asset discovery and isolate network regressions.
 
 42c659d79bf5877fd0f3ff88b40d530de6d668e7 — apps/place/PlaceView.cpp and tests/place/studio_group.py. Fixed empty resource root after the graphical smoke failed. Headless group passed. Next run the graphical probe against the packaged player.
+
+65916c674d036fccf5b8c8bba2c226d1169160b1 — apps/place/PlaceServer.h and PlaceServer.cpp. Secure suite 1260 checks passed, three replacements then contested. Headless groups and Replica passed. Baseline Place prediction passed but integration missed the mean and correction frequency thresholds. Next compare the predictors on identical inputs.
