@@ -85,6 +85,8 @@ public:
     physics::BodyHandle bodyHandle(replica::ObjectId id) const;
     replica::ObjectId characterOf(uint8_t slot) const;
     const physics::CharacterState* characterState(uint8_t slot) const;
+    bool emitEvent(replica::ObjectId id, const std::string& name, const Json& value);
+    std::optional<replica::RpcMessage> takeRpc(uint8_t slot);
     World& world() { return world_; }
     replica::EcsEntities& entities() { return entities_; }
     std::optional<Json> playerValue(uint8_t slot, const std::string& key) const;
@@ -140,6 +142,8 @@ private:
     void syncCharacters();
     void respawn(Player& p, uint8_t slot);
 
+    void rpc(Player& player, const net::Bytes& payload);
+    replica::RpcCatalog rpcCatalog_;
     Schema schema_;
     replica::EcsFields fieldDefaults_;
     PlaceConfig config_;

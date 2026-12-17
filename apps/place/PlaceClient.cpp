@@ -11,7 +11,13 @@ float yawOf(const replica::Value& q) { return 2 * std::atan2(q.f[1], q.f[3]); }
 PlaceClient::PlaceClient(std::unique_ptr<net::Conn> connection, replica::ClientOptions options)
     : client_(schema_.schema, std::move(connection), options), params_(characterParams()), smoother_({50.0f, 3.0f}), cameraSmoother_({kCameraHalfLifeMs, 3.0f}) {
     client_.onMessage = [this](uint16_t channel, const net::Bytes& payload) {
-        if (channel == kChannelOwner) {
+        if (channel == kChannelRpcReply || channel == kChannelRpcEvent) {
+            replica::RpcMessage m;
+            if (!replica::decodeRpc(payload,m)) return;
+            m.event=channel==kChannelRpcEvent;
+            if ((m.event && !m.accepted) || (!m.event && !m.request)) return;
+            rpcInbox_.push(std::move(m));
+        } else if (channel == kChannelOwner) {
             privateState_.receive(payload);
         } else if (channel == kChannelScene && !world_) {
             try {
@@ -80,6 +86,22 @@ std::optional<Json> PlaceClient::fieldValue(replica::ObjectId id, const std::str
     if (!grant) return {};
     const auto& data = grant->payload;
     return lookup(std::string(data.begin() + 1, data.end()));
+}
+
+uint32_t PlaceClient::callRpc(replica::ObjectId id, const std::string& name, const Json& value) {
+    auto* grant=ownerState(id);
+    if (!grant || !replica::rpcName(name) || value.dump(-1).size()>1024 ||
+        rpcInbox_.lastRequest==UINT32_MAX) return 0;
+    auto request=++rpcInbox_.lastRequest;
+    client_.send(kChannelRpc,replica::encodeRpc({id,grant->lease,request,name,value}));
+    return request;
+}
+
+std::optional<replica::RpcMessage> PlaceClient::takeRpc() {
+    return rpcInbox_.take([&](const auto& m) {
+        const auto* grant=ownerState(m.object);
+        return grant && grant->lease==m.lease;
+    });
 }
 
 bool PlaceClient::requestValue(replica::ObjectId id, const std::string& key, const Json& value) {
@@ -201,6 +223,7 @@ Entity PlaceClient::trackMirror(replica::ObjectId id, replica::EcsFields policy)
 }
 
 void PlaceClient::forgetPrivateState() {
+    rpcInbox_.messages.clear();
     privateState_.clear();
     mirrors_.clear();
 }
