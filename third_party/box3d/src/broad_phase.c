@@ -204,6 +204,19 @@ bool b3Shape_CanSweepMeshPair( b3ShapeId a, b3ShapeId b )
            b3ShouldCreatePair( world, a.index1 - 1, b.index1 - 1 );
 }
 
+bool b3Shape_GetMeshGuardProxy( b3ShapeId mesh, b3ShapeId obstacle, b3ShapeProxy* result )
+{
+    if ( !result || mesh.world0 != obstacle.world0 || !b3Shape_IsValid( mesh ) || !b3Shape_IsValid( obstacle ) ) return false;
+    b3World* world = b3GetWorld( mesh.world0 );
+    const b3Shape* a = b3Array_Get( world->shapes, mesh.index1 - 1 );
+    const b3Shape* b = b3Array_Get( world->shapes, obstacle.index1 - 1 );
+    if ( a->type != b3_meshShape || ( a->flags & b3_enableMeshPairs ) == 0 ||
+         ( b->type != b3_hullShape && b->type != b3_sphereShape && b->type != b3_capsuleShape ) ||
+         !b3ShouldCreatePair( world, mesh.index1 - 1, obstacle.index1 - 1 ) ) return false;
+    *result = b3MakeShapeProxy( b );
+    return true;
+}
+
 typedef struct b3CompoundPairContext
 {
 	b3PairContext* pairContext;

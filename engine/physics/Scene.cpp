@@ -1,4 +1,5 @@
 #include "MeshSweep.h"
+#include <box3d/constants.h>
 #include "Scene.h"
 #include "JointJson.h"
 #include "Character.h"
@@ -252,6 +253,7 @@ bool Scene::replaceMesh(BodyHandle h,const std::vector<b3Vec3>& vertices,const s
     b3DestroyMesh(s->mesh);
     s->mesh=next;
     if(!s->indices.empty()){
+        s->deferred.clear(); // a new authored edit supersedes an unfinished sweep
         if(indices!=s->indices||vertices.size()!=s->vertices.size()){
             s->previous.clear(); // no correspondence across topology changes
             s->indices=indices;
@@ -504,7 +506,13 @@ MeshImpactPolicy Scene::meshImpactPolicy(BodyHandle h) const{
 #include "SceneMeshSweep.inl"
 
 void Scene::step() {
-    for(auto& s:slots_)if(!s.indices.empty())s.start=b3Body_GetTransform(s.id);
+    for(auto& s:slots_)if(!s.indices.empty()){
+        if(!s.deferred.empty()){
+            auto target=std::move(s.deferred);
+            if(!replaceMesh(handleOf(s.id),target,s.indices))s.deferred=std::move(target);
+        }
+        s.start=b3Body_GetTransform(s.id);
+    }
     b3World_Step(world_, dt(), config_.substeps);
     ++tick_;
     contactBegins_.clear();

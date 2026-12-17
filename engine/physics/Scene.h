@@ -176,7 +176,7 @@ private:
         b3BodyId id = b3_nullBodyId;
         b3MeshData* mesh = nullptr;
         // For CCD, preserve the first pre-edit shape through multiple recooks.
-        std::vector<b3Vec3> vertices, previous;
+        std::vector<b3Vec3> vertices, previous, deferred;
         std::vector<int32_t> indices;
         b3WorldTransform start{};
         int meshImpactLimit=0;

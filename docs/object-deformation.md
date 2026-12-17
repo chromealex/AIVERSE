@@ -315,8 +315,8 @@ from a to b, impulse on b and absolute tick fraction in [0,1]. Ordinary
 publishes the final transform and DeformationMotion once per tick.
 
 The pass processes simultaneous contacts sequentially with one witness per
-hit. On reaching the configured limit the body applies its exhaustion policy
-and skips further mesh sweeps involving it for this tick. Increase the tick rate
+hit. On reaching the configured limit the body applies its exhaustion policy.
+No more mesh impulses are spent on it during this tick. Increase the tick rate
 for tight channels, fast rotation or nonlinear edits. The mode remains
 single-authority. The impulse kernel in `engine/physics/MeshImpact.inl` is
 shared by CPU and compute shaders. The Metal test compares all impulse
@@ -346,7 +346,24 @@ The last impulse is always applied first. Each participant uses its own policy.
 |---|---|---|
 | Hold until next tick | `hold` (default) | Keep the hit pose and retain post-impact velocities for the next tick. |
 | Stop and clear velocity | `stop` | Keep the hit pose and clear both linear and angular velocity. Forces can move the body again. |
-| Continue without mesh CCD | `continue` | Move and rotate for the remaining time at post-impact velocities. The body can pass through obstacles. |
+| Continue safely | `continue` | Sweep the remaining path at post-impact velocities. Stop at the next obstacle and retain velocity for the next tick. |
+
+Existing `continue` recipes and saved overrides automatically use the guarded
+path. With a clear path the body completes its motion. Guard checks participate
+in the same chronological search as ordinary impacts. A blocked trajectory
+ends at the next contact without adding a MeshImpact event, applying another
+impulse or spending the other body's impact budget. When two moving meshes
+meet, both trajectories stop there for this tick. Other bodies can still
+encounter the stopped surfaces.
+
+The guard covers eligible CCD triangle pairs and static Box3D hulls, spheres
+and capsules. Collision filters still apply. Moving convex shapes, teleports,
+initial penetration and changes in topology are outside the guard. Conservative
+margins can stop a body slightly early. For a changing mesh the physical surface
+can temporarily lag the authored render shape. The Scene clips the recook at
+contact and retries the remaining edit next tick unless a newer edit replaces
+it. This pending geometry is transient and is rebuilt from the authored shape
+when restoring a save.
 
 Set `box3dMeshImpactPolicy` in the recipe or via MCP `rules_set`. Standalone
 Scene owners use `meshImpactPolicy` in JSON or BodyDesc and
@@ -371,7 +388,8 @@ Component `game.deformation.motion` version 3 saves both overrides. Version 2
 retains its numeric override and inherits the policy. Version 1 inherits both
 settings. The current tick's hit count stays transient.
 GPU-TWIN: exempt — selecting the per-body loop exit and calling native
-velocity setters are host control flow. Continue reuses ordinary motion projection.
+velocity setters are host control flow. Continue reuses the shared mesh sweep,
+native Box3D TOI queries and the existing recook path.
 
 `engine/physics/MeshSweep.inl` shares advancement between CPU and compute
 shaders. Each input has 12 float4 values (six starting vertices then six ending
