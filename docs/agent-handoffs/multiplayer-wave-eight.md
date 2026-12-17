@@ -9,3 +9,5 @@ d358c31d6a7d1025b6218bd6d746539be1762533 and 8a7b50f77147d927385d7765fab2e773c84
 c3f1de3ccf171093cf523e9856435c1a182810e4 - apps/place/PlaceProtocol.cpp, PlaceServer.*, engine/net/replica/EcsEntities.h and WorldReplica.h. Fixed a trailing blank line found during staging. Built aiverse_place on macOS. Next verify native state transitions and late join.
 
 e34934421e78c4575f466ca378b87a22a8ca2be0 - tests/place/place_tests.cpp, examples/place/arena.json and tests/editor/replica_fields_mcp.py. Both new native tests passed 38 checks, including a 145-point multi-field update, max uint64 plant key, grass lineage, oversize retirement, late join, deletion and malformed policies. Browser inspector saved Sprite, species 7 and full-width plant key. Next project into the existing client ECS mirror.
+
+2177842d66974c34b3546556f590887bea915e64 - apps/place/PlaceClient.*, engine/net/replica/EcsMirrors.h and WorldReplica.h, tests/place/place_tests.cpp. Client ECS tracking, replacement and retirement passed 32 checks. Malformed declarations and payloads passed 13 checks. Next verify bundled Studio, MCP and native regression suites.
