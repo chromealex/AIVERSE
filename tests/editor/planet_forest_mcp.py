@@ -79,7 +79,9 @@ def main():
                 before = read()
                 stale = dict(mapPath=before['mapPath'], expectedRevision=before['revision'],
                              species=1, at=dict(body='terra', face=0, x=2, y=3))
-                created = call('planet_forest_plant', stale)
+                call('planet_forest_plant', dict(stale, habit='invalid'), error=True)
+                created = call('planet_forest_plant', dict(stale, habit='grass', ageTicks=0))
+                assert created['forest']['plants'][0]['habit'] == 'grass'
                 key = created['forest']['plants'][0]['key']
                 after = read()
                 call('planet_forest_plant', stale, error=True)
@@ -110,6 +112,7 @@ def main():
                 assert all(p['key'] != marker_key for p in plants())
                 saved = read()['forest']
                 assert saved['species'][0] == traits
+                assert saved['plants'][0]['habit'] == 'grass' and saved['plants'][0]['ageTicks'] == 0
                 call('map_save')
                 call('map_open', dict(file='maps/scene.json'))
                 assert read()['forest'] == saved

@@ -923,13 +923,15 @@ static void checkScheduledPlanetForestPhysics(){
     AIVERSE_TEST_CHECK(sim.world().resourceConst<wp::PlanetConsequenceResource>()->bodies.front().lastMotionTick==0);
 }
 #endif
-static void checkScheduledPlanetForest(){
+static void checkScheduledPlanetForest(bool grass=false){
     const std::string root=sourceRoot()+"/examples/native/world_processes/planet-demo";
     auto map=Json::parseFile(root+"/maps/planet.json");
     auto rules=Json::parseFile(root+"/rules.json");
     rules.set("terrain",Json::parse(R"({"model":"heightfield"})"));
     rules.member("nativeModules").at(0).member("config").set("planetForest",Json::parse(
         R"({"growthInterval":2,"decayInterval":3,"nutrientInterval":4,"species":[{"id":1,"matureTicks":2,"lifespanTicks":20,"seedIntervalTicks":2,"inheritancePermille":800,"variationPermille":100}],"plants":[{"entity":"local_slot","species":1,"key":1}],"weather":[{"entity":"local_slot","x":0,"z":0,"coverageMetres":64}]})"));
+    if(grass)rules.member("nativeModules").at(0).member("config").member("planetForest")
+        .member("plants").at(0).set("habit",Json::string("grass"));
     std::vector<g::NativeDefinition> defs{examples::planet_processes::definition()};
     Simulation sim(SimConfig{1,20,0,true},std::make_unique<g::GameCore>(std::move(defs)));
     sim.setup(rules,map);
@@ -942,6 +944,8 @@ static void checkScheduledPlanetForest(){
     const auto* ecology=sim.world().resourceConst<terraweave::ForestEcologyResource>();
     AIVERSE_TEST_CHECK(ecology && ecology->version==2 && !ecology->plants.empty());
     AIVERSE_TEST_CHECK(ecology->plants.front().lineage.established);
+    if(grass)AIVERSE_TEST_CHECK(sim.world().resourceConst<terraweave::TerraWeaveAuthorityResource>()
+        ->rooted.front().anchor.roots.habit==terraweave::PlantHabit::Grass);
     const auto hash=sim.checksum();
     sim.loadState(saved);sim.step();sim.step();
     AIVERSE_TEST_CHECK(sim.checksum()==hash);
@@ -1051,6 +1055,38 @@ static void checkPlanetForestEcology(){
     ecs=before;
     const auto retry=evolve::advancePlanetForestEcology(ecs,surface,1,{species},cfg);
     AIVERSE_TEST_CHECK(retry&&retry->born.size()==next->born.size());
+
+    World meadow;
+    tree.anchor.roots=defaultRootProfile(PlantHabit::Grass);
+    authority.rooted={tree};
+    meadow.setResource<TerraWeaveAuthorityResource>(authority);
+    meadow.setResource<evolve::PlanetRootDeliveryResource>();
+    bindings.resize(1);
+    AIVERSE_TEST_CHECK(evolve::setPlanetRootBindings(meadow,surface,bindings));
+    AIVERSE_TEST_CHECK(evolve::initializePlanetDeadwood(meadow,surface));
+    species.inheritancePermille=800;species.variationPermille=100;
+    cfg.maxTrackedPlants=2;
+    const auto step=[&](uint32_t t){return evolve::advancePlanetForestEcology(meadow,surface,t,{species},cfg);};
+    AIVERSE_TEST_CHECK(step(0));
+    const auto born=step(1);
+    AIVERSE_TEST_CHECK(born&&born->born.size()==1);
+    const auto child=born->born.front().id;
+    const auto* history=meadow.resourceConst<ForestEcologyResource>();
+    const auto& g=history->plants[history->plants.front().id==child?0:1].lineage;
+    AIVERSE_TEST_CHECK(g.generation==1&&g.parentKey==17);
+    AIVERSE_TEST_CHECK(step(2));
+    const auto* population=meadow.resourceConst<TerraWeaveAuthorityResource>();
+    for(const auto& p:population->rooted){
+        AIVERSE_TEST_CHECK(p.anchor.roots.habit==PlantHabit::Grass&&!p.fallen);
+        if(p.anchor.plantKey==child.key)AIVERSE_TEST_CHECK(p.environment.ageTicks==1);
+    }
+    const auto death=step(90);
+    AIVERSE_TEST_CHECK(death&&death->ecology.died.size()==1);
+    AIVERSE_TEST_CHECK(meadow.resourceConst<TerraWeaveAuthorityResource>()->rooted.size()==1);
+    AIVERSE_TEST_CHECK(meadow.resourceConst<evolve::PlanetRootDeliveryResource>()->bindings.size()==1);
+    AIVERSE_TEST_CHECK(meadow.resourceConst<evolve::PlanetDeadwoodResource>()->ledger.logs.empty());
+    AIVERSE_TEST_CHECK(step(91));
+    AIVERSE_TEST_CHECK(meadow.resourceConst<TerraWeaveAuthorityResource>()->rooted.size()==2);
 }
 static void checkPlanetArborCollision(){
     using namespace terraweave;
@@ -2184,6 +2220,7 @@ int main(){
     checkPlanetDeadwood();
     checkPlanetNutrients();
     checkScheduledPlanetForest();
+    checkScheduledPlanetForest(true);
 #if defined(AIVERSE_PLANET_FOREST_PHYSICS_HOST)
     checkScheduledPlanetForestPhysics();
 #endif

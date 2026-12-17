@@ -3,7 +3,7 @@ import {invoke,onNativeEvent} from '../bridge';
 import type {StudioPlanetForestDocument,StudioPlanetForestLive} from '../types';
 import AssetReferencePicker from '../components/AssetReferencePicker';
 import {StudioInput,StudioSelect} from '../ui';
-import {object,rows,patchRow,removeRow,nextId,collisionMode,setPlacement,type ForestRecord} from './planetForestSchema';
+import {object,rows,patchRow,removeRow,nextId,grassSpecies,collisionMode,setPlacement,type ForestRecord} from './planetForestSchema';
 import './PlanetForestPanel.css';
 
 type NumSpec=readonly [string,string,number,number,number];
@@ -35,7 +35,7 @@ export default function PlanetForestPanel({historyVersion,onChanged}:{historyVer
   const [armPending,setArmPending]=useState(false);
   const [action,setAction]=useState<'plant'|'pick'|'move'>('plant');
   const [selectedPlant,setSelectedPlant]=useState<{species:number;key:number;direct:boolean;body:string}|null>(null);
-  const [armed,setArmed]=useState(false),[plantSpecies,setPlantSpecies]=useState(''),[habit,setHabit]=useState<'tree'|'shrub'>('tree');
+  const [armed,setArmed]=useState(false),[plantSpecies,setPlantSpecies]=useState(''),[habit,setHabit]=useState<'tree'|'shrub'|'grass'>('tree');
   const baseRef=useRef<StudioPlanetForestDocument|null>(null);
   const busyRef=useRef(false);
   function accept(d:StudioPlanetForestDocument){setSelectedPlant(null);baseRef.current=d;setBase(d);setForest(d.forest===null?null:object(d.forest));setCatalog(d.catalog===null?null:object(d.catalog));setOverride(d.override);setDirty(false);setStale(false);setLive(null);}
@@ -71,7 +71,7 @@ export default function PlanetForestPanel({historyVersion,onChanged}:{historyVer
     setArmPending(true);setError('');setAction(mode);
     if(!next||mode==='pick')setSelectedPlant(null);
     try{const r=await invoke('studio.planetForestArm',{armed:next,mapPath:base.mapPath,expectedRevision:base.revision,
-      species:mode==='move'?selectedPlant?.species:Number(plantSpecies||rows(forest?.species)[0]?.id),key:mode==='move'?selectedPlant?.key:undefined,habit,action:mode});setArmed(r.armed);}
+      species:mode==='move'?selectedPlant?.species:Number(selectedSpecies),key:mode==='move'?selectedPlant?.key:undefined,habit,action:mode});setArmed(r.armed);}
     catch(e){setArmed(false);setError(err(e));}finally{setArmPending(false);}
   }
   function editForest(next:ForestRecord|null){setSelectedPlant(null);setForest(next);setOverride(next!==null);setDirty(true);}
@@ -91,6 +91,7 @@ export default function PlanetForestPanel({historyVersion,onChanged}:{historyVer
   if(!base.available)return <section className="rules__form">Planetary map required. <button onClick={()=>void reload()}>Reload</button></section>;
   const species=rows(forest?.species),plants=rows(forest?.plants),weather=rows(forest?.weather),profiles=rows(catalog?.species);
   const bodies=base.bodies??[...new Set(base.markers.map(m=>m.placement.body))];
+  const selectedSpecies=species.find(s=>String(s.id)===plantSpecies)?.id??species[0]?.id;
   const markers=base.markers.filter(m=>!body||m.placement.body===body);
   const patch=(key:string,i:number,p:ForestRecord)=>forest&&editForest(patchRow(forest,key,i,p));
   const markerPicker=(value:unknown,change:(v:string)=>void)=><select className="au-input" value={String(value??'')} onChange={e=>change(e.target.value)}>
@@ -145,10 +146,16 @@ export default function PlanetForestPanel({historyVersion,onChanged}:{historyVer
         <button onClick={()=>editForest(removeRow(forest,'species',i))}>Remove species</button>
       </details>)}
       <button disabled={species.length>=64} onClick={()=>editForest({...forest,species:[...species,{id:nextId(species,'id')}]})}>Add species</button>
+      <button disabled={species.length>=64} onClick={()=>{
+        const preset=grassSpecies(species);
+        editForest({...forest,species:[...species,preset]});
+        setPlantSpecies(String(preset.id));setHabit('grass');
+      }}>Add grass species</button>
     </fieldset>
     <fieldset disabled={busy} className="rules__group"><legend>Rooted plants</legend>
-      <label className="pf-row"><span>Plant species</span><select disabled={armed||armPending} className="au-input" value={plantSpecies||String(species[0]?.id??'')} onChange={e=>setPlantSpecies(e.target.value)}>{species.map((s,i)=><option key={i} value={String(s.id)}>{String(s.id)}</option>)}</select></label>
-      <label className="pf-row"><span>Plant habit</span><select disabled={armed||armPending} className="au-input" value={habit} onChange={e=>setHabit(e.target.value as 'tree'|'shrub')}><option>tree</option><option>shrub</option></select></label>
+      <label className="pf-row"><span>Plant species</span><select disabled={armed||armPending} className="au-input" value={String(selectedSpecies??'')} onChange={e=>setPlantSpecies(e.target.value)}>{species.map((s,i)=><option key={i} value={String(s.id)}>{String(s.id)}</option>)}</select></label>
+      {habit==='grass'&&<p className="pf-note">Each clump grows and seeds as one plant. Set initial age to 0 for new shoots. Enable inheritance under Ecology species. No ARBOR model required.</p>}
+      <label className="pf-row"><span>Plant habit</span><select disabled={armed||armPending} className="au-input" value={habit} onChange={e=>setHabit(e.target.value as 'tree'|'shrub'|'grass')}><option>tree</option><option>shrub</option><option value="grass">Grass clump</option></select></label>
       <button disabled={armPending||(!armed&&(dirty||stale||!species.length))} onClick={()=>void arm(!armed)}>{armed?'Cancel Scene action':'Plant in Scene'}</button>
       <button disabled={armed||armPending||dirty||stale||!plants.length} onClick={()=>void arm(true,'pick')}>Pick plant in Scene</button>
       <button disabled={armed||armPending||dirty||stale||!selectedPlant?.direct} onClick={()=>void arm(true,'move')}>Move selected plant in Scene</button>
@@ -161,11 +168,11 @@ export default function PlanetForestPanel({historyVersion,onChanged}:{historyVer
         {placementEditor('plants',row,i)}
         <label className="pf-row"><span>Species</span><select className="au-input" value={String(row.species??'')} onChange={e=>patch('plants',i,{species:Number(e.target.value)})}><option value="">Choose species</option>{species.map((r,j)=><option key={j} value={String(r.id)}>{String(r.id)}</option>)}</select></label>
         <Numbers data={row} specs={[['key','Stable plant key',1,1,1000000000],['ageTicks','Initial age (ticks; blank = mature)',0,0,1000000000]]} change={p=>patch('plants',i,p)}/>
-        <label className="pf-row"><span>Habit</span><select className="au-input" value={String(row.habit??'tree')} onChange={e=>patch('plants',i,{habit:e.target.value})}><option>tree</option><option>shrub</option></select></label>
+        <label className="pf-row"><span>Habit</span><select className="au-input" value={String(row.habit??'tree')} onChange={e=>patch('plants',i,{habit:e.target.value})}><option>tree</option><option>shrub</option><option value="grass">Grass clump</option></select></label>
         <button onClick={()=>editForest(removeRow(forest,'plants',i))}>Remove plant</button>
       </details>)}
-      <button disabled={!bodies.length||!species.length||plants.length>=4096} onClick={()=>editForest({...forest,plants:[...plants,{at:{body:body||bodies[0],face:0,x:0,y:0},species:species[0].id,key:nextId(plants,'key'),habit:'tree'}]})}>Add plant by coordinates</button>
-      <button disabled={!markers.length||!species.length||plants.length>=4096} onClick={()=>editForest({...forest,plants:[...plants,{entity:markers[0].id,species:species[0].id,key:nextId(plants,'key'),habit:'tree'}]})}>Add plant at marker</button>
+      <button disabled={!bodies.length||!species.length||plants.length>=4096} onClick={()=>editForest({...forest,plants:[...plants,{at:{body:body||bodies[0],face:0,x:0,y:0},species:selectedSpecies,key:nextId(plants,'key'),habit,...(habit==='grass'?{ageTicks:0}:{})}]})}>Add plant by coordinates</button>
+      <button disabled={!markers.length||!species.length||plants.length>=4096} onClick={()=>editForest({...forest,plants:[...plants,{entity:markers[0].id,species:selectedSpecies,key:nextId(plants,'key'),habit,...(habit==='grass'?{ageTicks:0}:{})}]})}>Add plant at marker</button>
       </fieldset>
     </fieldset>
     <fieldset disabled={busy||armed||armPending} className="rules__group"><legend>PHYSIS weather mappings</legend>
@@ -189,7 +196,7 @@ export default function PlanetForestPanel({historyVersion,onChanged}:{historyVer
       {live&&!live.active&&<p className="pf-note">Start local Play with the current saved planetary map.</p>}
       {live?.active&&<><p>Tick {live.tick} · plants {live.plantCount} · dead {live.deadCount} · fallen {live.fallenCount} · spent {live.spentCount} · physical {live.physicalCount} · pending {live.pendingCount}</p>
       <p>{live.focusBody||'All bodies'} · sampled {(live.plants??[]).length} / {live.focusPlantCount??live.plantCount??0} plants; summary counts are global.</p>{live.cameraPrioritized&&<p className="pf-note">Camera priority · {live.viewCandidates??0} near-view candidates (estimated, not exact occlusion).</p>}{live.truncated&&<p className="pf-note">Sample limited by the shared diagnostic budget.</p>}{(live.windZonesCapped||live.stormsCapped)&&<p className="pf-note">Wind field sample capped; local zones or storms omitted.</p>}
-      {(live.plants??[]).map(p=><details key={p.species+':'+p.key}><summary>{p.body} · {p.species}:{p.key} · {p.spent?'spent':p.harvested?'harvested':p.physical?'physical':p.pending?'pending':p.fallen?'fallen':p.dead?'dead':'standing'}</summary><p>Cell {p.cell} · age {p.ageTicks} · root support {p.supportPermille}‰</p>
+      {(live.plants??[]).map(p=><details key={p.species+':'+p.key}><summary>{p.body} · {p.habit==='grass'?'Grass clump · ':''}{p.species}:{p.key} · {p.spent?'spent':p.harvested?'harvested':p.physical?'physical':p.pending?'pending':p.fallen?'fallen':p.dead?'dead':'standing'}</summary><p>Cell {p.cell} · age {p.ageTicks} · root support {p.supportPermille}‰</p>
         {p.generation!==undefined&&<>
           <p>Generation {p.generation} · {p.generation===0?'founder':'parent '+p.parentKey} · {p.established?'maturity at '+p.matureTicks+' ticks':'awaiting site sample'}</p>
           <p>Inherited factors · time to maturity {p.maturityFactor}‰ · water requirement {p.waterFactor}‰</p>

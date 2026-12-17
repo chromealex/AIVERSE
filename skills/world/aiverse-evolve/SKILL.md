@@ -301,3 +301,5 @@ Optional per-species `naturalFallBody: {"fromArbor":true,"density":600,"friction
 ## Rooted plant inheritance (5.1.0)
 
 In Rules → Planet forest enable Map override and open Ecology species → Growth and inheritance. Start with inheritancePermille 800, variationPermille 100 and minSoilWaterPermille 150. Use planet_forest_get and planet_forest_set with the current revision, preserving other species and plants. Save the map, restart local Play and inspect studio_planet_forest_live after a growth interval. Compare generation, parentKey (decimal string), maturityFactor and waterFactor with matureTicks after establishment. Zero parent contribution disables inheritance. See docs/terrain/forest-inheritance.md.
+
+For planetary grass use Rules → Planet forest → Add grass species or planet_forest_plant with habit "grass", ageTicks 0 and the chosen species. Each mapped clump seeds new patches using the same inheritance policy. Inspect generation and parentKey in the completed tick. No ARBOR catalogue is needed for grass. See docs/terrain/forest-inheritance.md.

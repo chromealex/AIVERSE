@@ -955,9 +955,9 @@ export interface StudioParams {
   'studio.rulesDocument': {section:'global'|'document'|'actorSimulation'|'actorMovement'|'actorLoadout'};
   'studio.rulesDocumentSave': {section:'global'|'document'|'actorSimulation'|'actorMovement'|'actorLoadout';projectPath:string;original:string;value:unknown};
   'studio.planetSceneBody': {body?:string;mapPath?:string;expectedRevision?:string};
-  'studio.planetForestArm': {armed:boolean;mapPath?:string;expectedRevision?:string;species?:number;key?:number;habit?:'tree'|'shrub';action?:'plant'|'pick'|'move'};
+  'studio.planetForestArm': {armed:boolean;mapPath?:string;expectedRevision?:string;species?:number;key?:number;habit?:'tree'|'shrub'|'grass';action?:'plant'|'pick'|'move'};
   'studio.planetForestMove': {mapPath:string;expectedRevision:string;species:number;key:number;at:{body:string;face:number;x:number;y:number}};
-  'studio.planetForestPlant': {mapPath:string;expectedRevision:string;species:number;habit:'tree'|'shrub';at:{body:string;face:number;x:number;y:number}};
+  'studio.planetForestPlant': {mapPath:string;expectedRevision:string;species:number;habit:'tree'|'shrub'|'grass';at:{body:string;face:number;x:number;y:number}};
   'studio.planetForest': Record<string, never>;
   'studio.planetForestSet': {mapPath:string;expectedRevision:string;forest:unknown;catalog:unknown};
   'studio.physisNature': Omit<StudioParams['studio.physisLive'],'action'> & {action:'view'|'reset'|'step'|'step60'|'ignite'|'wind'|'playback'|'grid'|'presentation';quality?:number;volume?:number;igniteOnClick?:boolean;forest?:boolean;forestMask?:string;treeGeometry?:string;hierarchical?:boolean;horizon?:boolean;lodScale?:number;grass?:boolean;flames?:boolean;sound?:boolean;humidity?:number;cellMeters?:number;elapsed?:number;speed?:number;windSpeed?:number;windDirection?:number;expectedDocumentEpoch:string};
