@@ -367,3 +367,5 @@ platforms, publication and merged-tree Mac quick gate.
 
 ## Convex substep trajectories
 Plan native substep samples, chronological mesh guards, turn and near-miss tests and Studio integration.
+
+Planning commit f35ada5b2bd20f47f64ba1b59ca60ba0b44efeca updated docs/devlog/systems.json, generated feed, feature manifest and ownership. Feed generation and staged privacy check passed. Next implement native convex substep samples.
