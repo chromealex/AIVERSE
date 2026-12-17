@@ -12,7 +12,7 @@
 #include <filesystem>
 #include <map>
 #include <mutex>
-#include <set>
+#include "apps/place/PlaceInput.h"
 #include <thread>
 #include "apps/place/PlaceLink.h"
 #include "apps/place/PlaceSim.h"
@@ -47,9 +47,9 @@ struct View {
     gfx::Device* device = nullptr;
     Mesh cube, sphere;
     std::map<std::pair<int, int>, Mesh> capsules;   // (radius, halfHeight) in cm
-    std::set<platform::Key> keys;
+    PlaceInput controls;
     float yaw = 0, pitch = 0.35f, distance = 6;
-    bool pushQueued = false, haveYaw = false;
+    bool haveYaw = false;
     float groundTurn = 0;           // yaw a rotating platform turned the character by, not yet in `yaw` (mutex)
     std::unique_ptr<Bot> autopilot; // AIVERSE_PLACE_AUTOPILOT=<seed>: a bot plays (screenshots, soak runs)
     uint64_t resumedUntil = 0;
@@ -119,56 +119,65 @@ struct View {
         sphere = s.upload(d);
     }
 
-    void releaseInput() { platform::setPointerLock(false); keys.clear(); pushQueued = false; }
+    void syncCapture() {
+        bool locked = platform::pointerLocked();
+        if (controls.captured() == locked) return;
+        controls.capture(locked);
+        if (!locked) clearCommands();
+    }
+    void clearCommands() {
+        std::lock_guard<std::mutex> lock(mutex);
+        shared = {};
+        shared.move.yaw = yaw;
+        pushLatch = spawnLatch = false;
+    }
     void event(const platform::Event& e) {
         using E = platform::EventType;
-        using K = platform::Key;
         gui.handleEvent(e);
-        if (e.type == E::FocusLost) {
-            releaseInput();
-            if (suspendOnFocus) { std::lock_guard<std::mutex> lock(mutex); link->suspend(net::nowMs()); }
+        syncCapture();
+        auto actions = controls.event(e);
+        if (actions.release) {
+            platform::setPointerLock(false);
+            controls.capture(false);
+            clearCommands();
         }
-        if (e.type == E::FocusGained && suspendOnFocus) { std::lock_guard<std::mutex> lock(mutex); link->resume(net::nowMs()); }
-        if (e.type == E::KeyDown) {
-            if (e.key == K::Escape) { releaseInput(); return; }
-            if (!platform::pointerLocked()) return;
-            keys.insert(e.key);
-            if (!e.repeat && e.key == K::E) pushQueued = true;
-            if (!e.repeat && e.key == K::F) { std::lock_guard<std::mutex> lock(mutex); spawnLatch = true; }
+        if (suspendOnFocus && (e.type == E::FocusLost || e.type == E::FocusGained)) {
+            std::lock_guard<std::mutex> lock(mutex);
+            if (e.type == E::FocusLost) link->suspend(net::nowMs());
+            else link->resume(net::nowMs());
         }
-        if (e.type == E::KeyUp) keys.erase(e.key);
-        if (e.type == E::MouseDown && e.button == 0 && !platform::pointerLocked()) platform::setPointerLock(true);
-        if (e.type == E::MouseMove && platform::pointerLocked()) {
-            yaw -= e.deltaX * 0.0035f;
-            pitch = std::clamp(pitch + e.deltaY * 0.003f, -0.2f, 1.3f);
+        if (actions.capture) platform::setPointerLock(true);
+        yaw -= actions.lookX * 0.0035f;
+        pitch = std::clamp(pitch + actions.lookY * 0.003f, -0.2f, 1.3f);
+        distance = std::clamp(distance - actions.wheel * 0.5f, 2.5f, 20.0f);
+        if (actions.push || actions.spawn) {
+            std::lock_guard<std::mutex> lock(mutex);
+            pushLatch |= actions.push;
+            spawnLatch |= actions.spawn;
         }
-        if (e.type == E::MouseWheel) distance = std::clamp(distance - e.wheelY * 0.5f, 2.5f, 20.0f);
     }
 
     Input input() {
-        using K = platform::Key;
         Input in;
-        in.move.moveX = float(keys.count(K::D)) - float(keys.count(K::A));
-        in.move.moveZ = float(keys.count(K::W)) - float(keys.count(K::S));
+        auto move = controls.movement();
+        in.move.moveX = move.x;
+        in.move.moveZ = move.y;
         in.move.yaw = yaw;
-        in.move.jump = keys.count(K::Space) > 0;
-        in.move.run = keys.count(K::LeftShift) || keys.count(K::RightShift);
-        if (pushQueued) { in.actions |= kActionPush; pushQueued = false; }
+        in.move.jump = controls.jump();
+        in.move.run = controls.run();
         return in;
     }
 
     void frame(gfx::Device& d, double dt) {
         d.beginFrame(platform::framebufferWidth(), platform::framebufferHeight());
         gui.newFrame(dt);
+        syncCapture();
         std::unique_lock<std::mutex> lock(mutex);
         {
             yaw += groundTurn;
             groundTurn = 0;
             if (autopilot && link->view() && link->view()->ready()) yaw = link->view()->predicted().yaw;   // camera behind the bot
-            Input in = input();
-            if (in.actions & kActionPush) pushLatch = true;
-            in.actions = 0;
-            shared = in;
+            shared = input();
         }
         PlaceClient* client = link->view();
         if (client && !haveYaw && client->ready()) { yaw = client->predicted().yaw; haveYaw = true; }
@@ -307,13 +316,14 @@ View view;
 
 int runPlaceClient(LinkConfig config, const std::string& language, bool suspendOnFocus, const char* argv0) {
     std::filesystem::current_path(platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argv0));
+    const auto seat = config.studioSeat;
     view.link = std::make_unique<PlaceLink>(std::move(config));
     view.language = language;
     view.suspendOnFocus = suspendOnFocus;
     if (const char* seed = std::getenv("AIVERSE_PLACE_AUTOPILOT")) view.autopilot = std::make_unique<Bot>(uint32_t(std::strtoul(seed, nullptr, 10)));
     view.net = std::thread([] { view.netLoop(); });
     platform::AppConfig cfg;
-    cfg.title = "AIVERSE Place";
+    cfg.title = seat ? "AIVERSE Place - Client " + std::to_string(seat) : "AIVERSE Place";
     cfg.width = 1280;
     cfg.height = 800;
     platform::AppCallbacks cb;
