@@ -34,6 +34,18 @@ struct MeshPage {
 bool buildMeshPage(std::span<const uint32_t> indices,
                    std::span<const ModelVertex> vertices, MeshPage& out);
 
+// How mesh pages are stored on disk. Raw keeps the 60-byte records as they
+// are (archive version 2). Compact (version 3) is lossy but crack free:
+// positions and UVs snap to one grid shared by every page of the archive
+// (24 and 20 bits over the asset's extent), so a vertex that two pages share
+// decodes to the same floats; normals and tangent directions are 2x16-bit
+// octahedral (renormalised); tangent w, colour, joints and weights are kept
+// exactly. Fields are delta coded, split into byte planes and, where the
+// build carries the zstd encoder (DiskIndexPages::compactCompression()),
+// compressed per page. Checksums cover the decoded records.
+enum class MeshPageCodec : uint8_t { Raw, Compact };
+#define AIVERSE_STRATA_COMPACT_PAGES 1
+
 // One archive contains exactly one immutable ModelAsset source. Metadata and
 // source signature are validated at open; pages use FNV-1a (not CRC/security
 // signatures). The process-wide executor bounds threads and total ready bytes.
@@ -51,7 +63,12 @@ public:
     // buffer nor its index buffer has to be resident at run time.
     static bool writeArchive(const std::string& path, const ModelAsset& asset,
                              std::string* error=nullptr,
-                             std::span<const ModelVertex> vertices={});
+                             std::span<const ModelVertex> vertices={},
+                             MeshPageCodec codec=MeshPageCodec::Raw);
+    // True when Compact pages are also zstd compressed by this build's
+    // writer (host tool/test builds, or AIVERSE_ZSTD_ENCODER=ON). Every
+    // build reads both forms.
+    static bool compactCompression();
     // Runtime. Fails on missing/stale/corrupt manifest or unsupported target.
     bool open(const std::string& path, const ModelAsset& asset,
               size_t readyBudgetBytes=4u*1024u*1024u,
