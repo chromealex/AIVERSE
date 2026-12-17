@@ -67,18 +67,25 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
+      "status": "pass",
       "note": "Rebuild static Box3D triangle meshes from ECS deformation snapshots.",
-      "evidence": []
+      "evidence": [
+        "engine/view/game/DeformationMesh.cpp",
+        "engine/physics/Scene.cpp",
+        "tests/physics/deformation_mesh.cpp",
+        "docs/evidence/sprite-deformation-fb210a429c.json"
+      ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Persistent simulation controls, derived per-instance streams and shared compute twin.",
+      "note": "Single-authority Box3D host derives static triangle colliders from ECS snapshots using the shared point and sprite kernels.",
       "evidence": [
         "engine/game/ObjectDeformation.h",
         "engine/render/PointDeformation.h",
         "tests/render/object_deformation.cpp",
-        "engine/game/DeformationCollision.h"
+        "engine/game/DeformationCollision.h",
+        "engine/view/game/DeformationMesh.cpp",
+        "apps/client/GameClientMatch.cpp"
       ]
     },
     "native_api": {
@@ -86,7 +93,9 @@
       "note": "Native ECS updates and immutable scene projection.",
       "evidence": [
         "engine/game/ObjectDeformation.h",
-        "tests/render/object_deformation.cpp"
+        "tests/render/object_deformation.cpp",
+        "engine/view/game/DeformationMesh.h",
+        "engine/physics/Scene.h"
       ]
     },
     "skill": {
@@ -94,7 +103,8 @@
       "note": "Runtime integration and model authoring guidance.",
       "evidence": [
         "skills/world/aiverse-morph/SKILL.md",
-        "skills/world/aiverse-tiles-2d/SKILL.md"
+        "skills/world/aiverse-tiles-2d/SKILL.md",
+        "skills/gameplay/aiverse-physics/SKILL.md"
       ]
     },
     "mcp": {
@@ -102,12 +112,12 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-a8b6646127.json"
+        "docs/evidence/sprite-deformation-fb210a429c.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Studio type editors include contact opt-out for sprites and models. Native build, session and web tests verified.",
+      "note": "Exact Box3D controls in both editors, explicit sprite dimensions, native build and web checks.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
@@ -128,7 +138,8 @@
       "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-a8b6646127.json"
+        "docs/evidence/sprite-deformation-fb210a429c.json",
+        "tests/physics/deformation_mesh.cpp"
       ]
     },
     "graphs": {
@@ -150,14 +161,15 @@
       "status": "pass",
       "note": "Uses existing engine and Studio dependencies.",
       "evidence": [
-        "engine/render/SpriteDeformation.h"
+        "engine/render/SpriteDeformation.h",
+        "CMakeLists.txt"
       ]
     },
     "headless": {
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-a8b6646127.json",
+        "docs/evidence/sprite-deformation-fb210a429c.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -173,8 +185,9 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-a8b6646127.json",
-        "docs/handoff/studio-html5/510-sprite-deformation.md"
+        "docs/evidence/sprite-deformation-fb210a429c.json",
+        "docs/handoff/studio-html5/510-sprite-deformation.md",
+        "tests/physics/deformation_mesh.cpp"
       ]
     },
     "handoff": {
@@ -221,6 +234,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-a8b6646127.json"
+    "docs/evidence/sprite-deformation-fb210a429c.json"
   ]
 }
