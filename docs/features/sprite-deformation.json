@@ -36,6 +36,7 @@
     "engine/game/ScriptApi.cpp",
     "engine/game/Units.cpp",
     "engine/physics/MeshImpact.inl",
+    "engine/physics/MeshImpactLimit.h",
     "engine/physics/MeshPairCompute.h",
     "engine/physics/MeshSweep.h",
     "engine/physics/MeshSweep.inl",
@@ -86,18 +87,19 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Time-ordered mesh impacts with same-tick Box3D impulses, ECS motion and Studio restitution.",
+      "note": "Per-body CCD limits inherited from Studio types, with persistent per-entity overrides.",
       "evidence": [
+        "engine/physics/MeshImpactLimit.h",
         "engine/physics/SceneMeshSweep.inl",
         "engine/view/game/DeformationMesh.cpp",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp",
-        "docs/evidence/sprite-deformation-d88310f88d.json"
+        "docs/evidence/sprite-deformation-18cdbbc424.json"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "CCD updates the remaining motion after point impulses. CPU and compute shaders share advancement and the impulse kernel.",
+      "note": "CCD counts hits separately for each dynamic body. Limit changes keep the body and mesh. DeformationMotion v2 persists overrides with a v1 reader.",
       "evidence": [
         "engine/game/ObjectDeformation.h",
         "engine/render/PointDeformation.h",
@@ -110,7 +112,9 @@
         "engine/physics/MeshPairCompute.h",
         "engine/physics/MeshSweep.inl",
         "engine/physics/MeshSweep.h",
-        "engine/physics/MeshImpact.inl"
+        "engine/physics/MeshImpact.inl",
+        "engine/physics/MeshImpactLimit.h",
+        "engine/game/GameCore.cpp"
       ]
     },
     "native_api": {
@@ -138,12 +142,12 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-d88310f88d.json"
+        "docs/evidence/sprite-deformation-18cdbbc424.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Both deformation panels expose restitution. Verified packaged bundle, web tests and rules persistence.",
+      "note": "Both deformation panels expose the integer impact limit on dynamic CCD meshes. Verified packaged entry, static rendering, input validation and rules persistence.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
@@ -166,7 +170,7 @@
       "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-d88310f88d.json",
+        "docs/evidence/sprite-deformation-18cdbbc424.json",
         "tests/physics/deformation_mesh.cpp",
         "engine/game/DeformationMotion.h"
       ]
@@ -200,7 +204,7 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-d88310f88d.json",
+        "docs/evidence/sprite-deformation-18cdbbc424.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -216,7 +220,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-d88310f88d.json",
+        "docs/evidence/sprite-deformation-18cdbbc424.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp"
@@ -267,6 +271,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-d88310f88d.json"
+    "docs/evidence/sprite-deformation-18cdbbc424.json"
   ]
 }

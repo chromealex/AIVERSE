@@ -52,5 +52,8 @@ geometry, contact response and opt-out. For fast pairs enable Continuous mesh co
 on both types (`box3dMeshCCD`, native `meshCCD`, off by default). Keep topology
 stable for vertex sweeps. Set Restitution (`box3dRestitution`, 0–1) on the
 surface. Check ordered `scene.meshImpacts()`, same-tick velocity changes and
-repeated bounces. The cap is 16 impacts per dynamic body per tick. Existing scene owners call publishDeformationMotion after their own step.
+repeated bounces. Set Max impacts per tick on each dynamic type
+(`box3dMeshImpactLimit`, native `meshImpactLimit`, integer 1–256, default 16).
+Override per entity with DeformationMotion::setMeshImpactLimit, reset with
+clearMeshImpactLimit. Verify tick reset, different limits and save/restore. Existing scene owners call publishDeformationMotion after their own step.
 See docs/object-deformation.md and CTest physics_scene and deformation_mesh.

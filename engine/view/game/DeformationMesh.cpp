@@ -18,6 +18,7 @@ struct Source {
     DeformationShape defaults;
     bool dynamic=false;
     float mass=1,inertia=1,gravity=0;
+    int impactLimit=kDefaultMeshImpactLimit;
     float width=0,height=0,ax=.5f,ay=1;
 };
 struct Instance {
@@ -41,6 +42,7 @@ bool bake(const Source& src,const DeformationShape& shape,float hp,bool authored
     out.gravityScale=src.gravity;
     out.restitution=float(src.recipe["box3dRestitution"].toDouble(0));
     out.exactMesh=true;
+    out.meshImpactLimit=src.impactLimit;
     out.meshCCD=src.recipe.getBool("box3dMeshCCD",false);
     out.meshPairs=src.recipe.getBool("box3dMeshPairs",true);
     if(!src.model){
@@ -197,6 +199,14 @@ static void syncMeshes(Simulation& sim,bool advance){
             if(saved&&saved->asleep)scene.setAwake(entry.handle,false);
             ++host.rebuilds;
         }
+        if(src.dynamic&&scene.meshImpactLimit(entry.handle)){
+            const auto* motion=w.tryGetConst<DeformationMotion>(e);
+            int limit=motion&&motion->meshImpactLimitOverride?motion->meshImpactLimitOverride:src.impactLimit;
+            if(!scene.setMeshImpactLimit(entry.handle,limit)){
+                host.error="Invalid mesh impact limit for entity "+std::to_string(e.index);
+                return;
+            }
+        }
         if(live&&(position.x!=entry.position.x||position.y!=entry.position.y||
                   position.z!=entry.position.z||(!src.dynamic&&yaw!=entry.yaw))){
             if(!scene.setTransform(entry.handle,position,src.dynamic?scene.rotation(entry.handle):rot)){host.error="Invalid mesh transform";return;}
@@ -228,6 +238,8 @@ bool installDeformationMeshes(Simulation& sim,const render::FileReader& read,
         auto& src=state->sources[int(i)];
         src.recipe=recipe;
         src.dynamic=dynamicDeformationMesh(recipe);
+        src.impactLimit=readMeshImpactLimit(recipe,"box3dMeshImpactLimit");
+        if(!src.impactLimit)throw std::invalid_argument("box3dMeshImpactLimit must be an integer from 1 to 256");
         if(src.dynamic){
             src.mass=float(recipe["box3dMass"].toDouble(1));
             src.inertia=float(recipe["box3dInertia"].toDouble(1));

@@ -10,11 +10,13 @@ struct SweepBody {
     const std::vector<int32_t>& indices;
     b3ShapeId shape;
     float inverseMass,invDt;
+    int limit;
     float travel=0, curvature=0;
     b3AABB bounds{};
     float elapsed=0;
     int hits=0;
-    static constexpr int limit=16;
+    // GPU-TWIN: exempt — per-body loop bound only.
+    bool exhausted() const { return inverseMass>0 && hits>=limit; }
 
     void advance(float f,float time){
         start=at(f);
@@ -23,7 +25,7 @@ struct SweepBody {
     void project(float remaining){
         ++hits;
         end=start;
-        if(hits>=limit)return; // keep the safe pose on exhaustion
+        if(exhausted())return; // keep the safe pose on exhaustion
         end.p=b3MulAdd(start.p,remaining,b3Body_GetLinearVelocity(id));
         b3Vec3 w=b3Body_GetAngularVelocity(id);
         float speed=b3Length(w);
@@ -191,7 +193,7 @@ void Scene::finishMeshSweeps(){
         if(b3Body_GetShapes(s.id,&shape,1)!=1)continue;
         bodies.push_back({s.id,s.start,b3Body_GetTransform(s.id),s.previous.empty()?s.vertices:s.previous,
                           s.vertices,s.indices,shape,
-                          s.motion==Motion::Dynamic?1.f/b3Body_GetMass(s.id):0.f,1.f/dt()});
+                          s.motion==Motion::Dynamic?1.f/b3Body_GetMass(s.id):0.f,1.f/dt(),s.meshImpactLimit});
     }
     meshImpacts_.clear();
     std::vector<SweepBody*> order;
@@ -207,7 +209,7 @@ void Scene::finishMeshSweeps(){
             auto& a=*order[i];auto& b=*order[j];
             if(b.bounds.lowerBound.x>a.bounds.upperBound.x)break;
             if(!(a.inverseMass+b.inverseMass)||!(a.travel+b.travel)||
-               a.hits>=SweepBody::limit||b.hits>=SweepBody::limit||
+               a.exhausted()||b.exhausted()||
                !b3AABB_Overlaps(a.bounds,b.bounds)||!b3Shape_CanSweepMeshPair(a.shape,b.shape))continue;
             auto hit=firstImpact(a,b);
             if(hit.time<next.time)next=hit;

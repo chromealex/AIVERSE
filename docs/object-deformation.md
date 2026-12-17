@@ -253,6 +253,7 @@ Use `rules_set` on the deformation recipe to set the same flags via MCP.
 
 ```json
 {"collision":true,"box3dMesh":true,"box3dMeshPairs":true,"box3dMeshCCD":true,"box3dRestitution":0.65,
+ "box3dMeshImpactLimit":8,
  "box3dDynamic":true,"box3dMass":2,"box3dInertia":3,"points":[]}
 ```
 
@@ -314,13 +315,42 @@ from a to b, impulse on b and absolute tick fraction in [0,1]. Ordinary
 publishes the final transform and DeformationMotion once per tick.
 
 The pass processes simultaneous contacts sequentially with one witness per
-hit. At 16 impacts per dynamic body it holds that body's pose at the final hit
+hit. On reaching the configured limit the body keeps its last impact pose
 and skips further pairs involving it for this tick. Increase the tick rate
 for tight channels, fast rotation or nonlinear edits. The mode remains
 single-authority. The impulse kernel in `engine/physics/MeshImpact.inl` is
 shared by CPU and compute shaders. The Metal test compares all impulse
 components within 0.0001. GPU-TWIN: exempt — chronological event dispatch,
 Box3D witness queries and native impulse application are sequential host work.
+
+### Per-body impact limit
+
+In either deformation panel enable **Dynamic Box3D body**, **Collide with
+triangle meshes** and **Continuous mesh collision (CCD)**. Set **Max impacts
+per tick** to an integer from 1 to 256. The default is 16. The counter resets
+each tick. Each hit spends one slot on each dynamic participant. Static
+surfaces have no counter. Independent pairs continue when a body stops.
+A higher limit allows more rebounds and can increase the cost of a tick.
+
+Use `box3dMeshImpactLimit` in the ECS recipe or via MCP `rules_set`.
+Use `meshImpactLimit` on native BodyDesc or in Scene JSON. Standalone Scene
+owners can call `scene.setMeshImpactLimit(handle, 8)` between steps.
+`scene.meshImpactLimit(handle)` returns 0 for an invalid or ineligible body.
+
+For ECS-owned bodies change the existing motion component before the
+deformed-mesh system runs. Declare write access to DeformationMotion.
+The next synchronization applies the override without rebuilding the mesh.
+
+```cpp
+if (auto* motion = world.tryGet<aiverse::game::DeformationMotion>(entity)) {
+    motion->setMeshImpactLimit(8); // false for invalid values, previous value retained
+    // Later, call motion->clearMeshImpactLimit() to inherit the type again.
+}
+```
+
+Component `game.deformation.motion` version 2 saves this override. Version 1
+loads with no override. The current tick's hit count stays transient.
+GPU-TWIN: exempt — changing a per-body loop bound is host control flow.
 
 `engine/physics/MeshSweep.inl` shares advancement between CPU and compute
 shaders. Each input has 12 float4 values (six starting vertices then six ending

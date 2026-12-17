@@ -22,6 +22,7 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
     else t.set("view",Json::parse(R"({"model":"plate.obj","forward":"+x","center":false,"deformation":{"box3dMesh":true,"points":[]}})"));
     if(dynamic){
         auto& recipe=t.member(sprite?"sprite":"view").member("deformation");
+        if(ccd)recipe.set("box3dMeshImpactLimit",Json::number(int64_t(1)));
         if(ccd)recipe.set("box3dRestitution",Json::number(int64_t(1)));
         recipe.set("box3dMeshCCD",Json::fromBool(ccd));
         recipe.set("box3dDynamic",Json::fromBool(true));
@@ -63,7 +64,7 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
     require(scene->valid(h)&&scene->bodyCount()==2,"created two separate bodies");
     require(scene->motion(h)==(dynamic?physics::Motion::Dynamic:physics::Motion::Static),"body motion");
     if(pair){
-        const auto k=host().body(other);
+        auto k=host().body(other);
         auto dent=[&](Entity id,bool first){
             DeformationPoint p;
             p.x=realFromDouble(sprite&&first?1:0);
@@ -85,6 +86,21 @@ void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false,bool ccd
             return false;
         };
         if(ccd){
+            require(scene->meshImpactLimit(h)==1&&scene->meshImpactLimit(k)==1,"type limit");
+            auto& m=w.get<DeformationMotion>(e);
+            require(m.setMeshImpactLimit(4)&&!m.setMeshImpactLimit(0)&&!m.setMeshImpactLimit(257),"runtime validation");
+            sim.step();
+            require(scene->meshImpactLimit(h)==4&&scene->meshImpactLimit(k)==1&&
+                    host().body(e)==h&&host().rebuilds==2,"per entity override without rebuild");
+            auto bytes=sim.serialize();
+            w.get<DeformationMotion>(e).clearMeshImpactLimit();
+            sim.step();
+            require(scene->meshImpactLimit(h)==1,"clear restores recipe");
+            std::string error;
+            if(!sim.deserialize(bytes,&error))throw std::runtime_error(error);
+            h=host().body(e);k=host().body(other);
+            require(scene->meshImpactLimit(h)==4&&scene->meshImpactLimit(k)==1,"restored override");
+            std::printf("PASS ECS %s CCD impact limit, reset and save/load\n",sprite?"sprite":"model");
             b3Vec3 dir=sprite?b3Vec3{1,0,0}:b3Vec3{0,0,1};
             scene->setLinearVelocity(h,b3MulSV(90,dir));
             scene->setLinearVelocity(k,b3MulSV(-90,dir));
@@ -286,6 +302,18 @@ int aiverseMain(int argc,char** argv){
 #else
         (void)argc;(void)argv;
 #endif
+        {
+            DeformationMotion old;
+            old.linear.x=Real::fromInt(7);
+            std::string bytes;
+            Archive writer(&bytes);
+            writer(old.rotation,old.linear,old.angular,old.scalar,old.asleep);
+            DeformationMotion restored;
+            restored.setMeshImpactLimit(10);
+            Archive reader(bytes);
+            DeformationMotion::readV1(reader,restored);
+            require(reader.ok()&&restored.linear.x==old.linear.x&&!restored.meshImpactLimitOverride,"legacy motion inherits type");
+        }
         exercise(false,true,true,true,true);exercise(true,true,true,true,true);
         exercise(false,true,true);exercise(true,true,true);
         exercise(false,true,true,true);exercise(true,true,true,true);

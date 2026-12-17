@@ -192,3 +192,25 @@ Studio built. Packaged UI verified, web bundle, typecheck and 530 web tests pass
 See docs/evidence/sprite-deformation-d88310f88d.json.
 Next before main: interactive Play captures, large-mesh timing, additional
 platforms, publication and merged-tree Mac quick gate.
+
+## Configurable CCD limits in 5.1.0
+
+Implementation 18cdbbc424e138543abdcf3dff82139631b46f47.
+See engine/physics/MeshImpactLimit.h, engine/physics/SceneMeshSweep.inl,
+engine/game/DeformationMotion.h, engine/game/GameCore.cpp,
+engine/view/game/DeformationMesh.cpp, apps/studio-web/src/panels/DeformationBody.tsx,
+tests/physics/scene_tests.cpp, tests/physics/deformation_mesh.cpp and docs/object-deformation.md.
+Max impacts per tick is a per-dynamic-body integer from 1 to 256, default 16.
+Use box3dMeshImpactLimit for types. Use DeformationMotion::setMeshImpactLimit
+or clearMeshImpactLimit before ECS synchronization to change one entity.
+
+Mac physics tests checked independent budgets 1 and 4, tick reset, limits above
+16, rejected inputs and stale handles. ECS sprite and model tests checked live
+changes without recooking, clear, save/load, and same-tick impacts. Tested the
+v1 motion field reader on a legacy payload and the v2 save round trip.
+Nine CTest cases and the MCP rules round trip passed. Mac client, embedded Play
+and Studio built. Verified packaged frontend, typecheck, 530 web tests and
+rendered markup for default/custom values, hidden controls and invalid limits.
+See docs/evidence/sprite-deformation-18cdbbc424.json.
+Next before main: interactive Play captures, large-mesh timing, additional
+platforms, publication and merged-tree Mac quick gate.

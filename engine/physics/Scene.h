@@ -2,6 +2,7 @@
 // Runtime physics scene for authoritative hosts: bodies come and go at run time behind stable
 // handles. Independent of World (fixed JSON manifest + save/restore). Float state, one owner thread.
 #include "engine/data/Json.h"
+#include "MeshImpactLimit.h"
 #include <box3d/box3d.h>
 #include <deque>
 #include <map>
@@ -55,6 +56,7 @@ struct BodyDesc {
     bool meshCCD = false; // sweep triangles when enabled on both meshes
     bool meshPairs = false; // both surfaces must enable triangle pair contacts
     bool exactMesh = false; // reject degenerates and keep distinct vertices, including close seams
+    int meshImpactLimit=kDefaultMeshImpactLimit;
 };
 
 struct SceneConfig {
@@ -130,6 +132,9 @@ public:
 
     // One fixed tick (1 / tickRate, substeps). Events below are copied and stay valid until the next step.
     void step();
+    // Between steps. Zero from the getter means no dynamic CCD mesh.
+    bool setMeshImpactLimit(BodyHandle h,int limit);
+    int meshImpactLimit(BodyHandle h) const;
     const std::vector<MeshImpact>& meshImpacts() const { return meshImpacts_; }
     const std::vector<ContactEvent>& contactBegins() const { return contactBegins_; }
     // Sensor begin / end per (sensor, visitor). Destroying either body ends its overlaps: the end events come
@@ -170,6 +175,7 @@ private:
         std::vector<b3Vec3> vertices, previous;
         std::vector<int32_t> indices;
         b3WorldTransform start{};
+        int meshImpactLimit=0;
         uint32_t user = 0;
         uint16_t generation = 1;
         Motion motion = Motion::Static;
