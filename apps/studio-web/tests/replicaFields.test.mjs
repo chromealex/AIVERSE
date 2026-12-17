@@ -318,6 +318,10 @@ test('owner prediction persists for individual named ECS fields only',()=>{
   assert.throws(()=>validateFields([{...predicted,prediction:1}]),/boolean/);
   assert.throws(()=>validateFields([predicted],[call]),/Prediction/);
   validateFields([{...predicted,prediction:false}],[call]);
+  const labels=Array.from({length:14},(_,i)=>({...row,key:'Box.label'+i,target:'crate',owner:'studio-1',
+    type:'string',initial:'a',min:0,max:0,read:'public'}));
+  validateFields(labels);
+  assert.throws(()=>validateFields(labels.map(r=>({...r,prediction:true}))),/budget/);
 });
 
 test('each client confirms its own independent network profile',()=>{

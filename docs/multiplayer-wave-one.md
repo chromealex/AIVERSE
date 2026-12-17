@@ -188,8 +188,7 @@ to override the login assignment, or slot zero to revoke it. An explicit
 override ends automatic owner assignment. Rebind after restoring the World.
 
 Use `PlaceClient::entityByName` and `fieldValue(id,key)` on a client.
-`requestValue(id,key,value)` queues an owner request without predicting
-acceptance. The server verifies object identity, authenticated slot, lease,
+`requestValue(id,key,value)` queues an owner request. Only fields opted into prediction show a speculative value. The server verifies object identity, authenticated slot, lease,
 write policy, shape and bounds. `entities().value` reads the last synchronized
 state. Use `playerValue` and `setPlayerValue` for player data. The integer
 helpers remain available. Client games may apply a received value to an
@@ -372,6 +371,30 @@ Read and update the peer on the server thread. Only welcomed, active
 connections accept changes. Reusing a slot starts with the server budget.
 Per-connection changes last until disconnect and do not edit the scene.
 
+## Owner prediction for named ECS fields
+
+In the Studio replication inspector select a field on a named target, supply its owner, choose **Server + owner** for writes, and select **Owner sync → Predict and reconcile**. Save and restart Place. **Wait for server** is the default. The arena example enables prediction for the private label of the gate. The same row can be saved through MCP with `game_file_read` and `game_file_write` using the previous text as the write precondition.
+
+```json
+{"target":"gate","owner":"studio-1","key":"Gate.label","prediction":true,"type":"string","read":"owner","write":"owner","min":0,"max":0,"initial":"North gate"}
+```
+
+Once the client has the owner grant, issue assignments from game code.
+
+```cpp
+auto id = client.entityByName("gate");
+if (id && client.requestValue(id, "Gate.label", Json::string("West gate"))) {
+    auto displayed = client.fieldValue(id, "Gate.label");
+    auto stats = client.predictionStats();
+}
+```
+
+The client validates the assignment against the granted type and bounds, then updates reads and tracked native mirrors immediately. Box, sphere and prefab visuals overlay predicted public pose bindings on the owner's interpolated sample. Other clients still see the public server stream. RPC fields and player rows do not support this option. Use matching Place builds for predicted scenes.
+
+A reliable owner update pairs the authoritative values with a cumulative sequence number for that object and ownership lease. The client discards the acknowledged prefix, restores the server values, and reapplies later absolute assignments in order. Even a rate-limited command retires without executing. Revocation clears pending changes. This rollback covers field values only. It cannot rewind arbitrary game code, physics or external effects. At 128 outstanding assignments the client refuses more predictions until space becomes available. The metadata and confirmed values share the 4095-byte owner budget. GPU-TWIN: exempt — bounded command bookkeeping and transport I/O.
+
+Place now enables Replica's adaptive delay by default. Remote presentation follows measured snapshot jitter and loss up to 300 ms. A custom `ClientOptions` can still request fixed delay.
+
 ## Live network simulation in Studio
 
 Launch the local Place group with `examples/place/prefabs.json` in desktop Studio. After both clients join, expand **Game → Network**. Select **Poor link**, watch dropped packets increase and compare each slot's snapshots. Switch to **Off** to observe recovery without restarting. Reconnecting client 2 retains the group's profile. A new group starts with simulation off and zero counters. These choices do not edit the scene.
@@ -385,9 +408,11 @@ Launch the local Place group with `examples/place/prefabs.json` in desktop Studi
 | 3g | 75–135 ms | 10% | 1% + 6 | 0 |
 | bad | 75–115 ms | 20% | 1% + 5 | 1% |
 
+For an asymmetric test, leave group simulation off, set client 1 to Poor link and client 2 to LAN. Compare each client's packet counts and pending assignments, corrections and replays under Game → Network. A correction counts a difference from the final local assignment in an acknowledged batch. Replays count later assignments to that field. Without game-issued predicted changes these counters stay at zero. Client controls add impairment to the shared server profile. Reconnecting reapplies the client profile with fresh client counters.
+
 Both clients share a server-side adapter for incoming and outgoing UDP. These are synthetic packet conditions. Poll cadence adds scheduling delay. Group totals are cumulative across switches. Packets still queued retain their deadlines, so fresh packets can overtake them. Delivery here measures local transport activity, not remote application acknowledgement.
 
-The native `studio.placeGroup` method accepts `{action:"simulate", generation:group.generation, profile:"wifi"}` for the ready group. Wait for the active profile in the next matching network status before treating the change as applied. Older version 1 telemetry has no simulation controls. MCP file operations can prepare the scene but cannot change a running group's profile.
+The native `studio.placeGroup` method accepts `{action:"simulate", generation:group.generation, profile:"wifi"}` for the ready group. Add numeric `client:1` or `client:2` to target that client's adapter. Wait for the active profile in the next matching network status before treating the change as applied. Older version 1 telemetry has no simulation controls. MCP file operations can prepare the scene but cannot change a running group's profile.
 
 For C++ hosts, wrap the UDP port in `net::SimulatedPort` with a seed, call `setProfile(net::linkPreset("wifi"))` or `setProfile({})` to disable, and call `advance(nowMs)` with a monotonic clock before every transport poll. Read `stats()` on the same thread. Each direction is bounded to 2048 queued packets and 4 MiB, with up to 512 queued packets pumped per advance. GPU-TWIN: exempt — bounded transport I/O and test controls outside the authoritative simulation.
 

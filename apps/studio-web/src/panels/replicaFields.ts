@@ -133,7 +133,7 @@ export function validateFields(rows:ReplicaField[],rpc:ReplicaRpc[]=[],prefabs:R
   const ids=validatePrefabs(prefabs);
   if(!Array.isArray(rows))throw Error('Expected a list of replication fields.');
   const visuals=new Set<string>();
-  const groups=new Map<string,{owner:string;keys:Set<string>;members:Set<string>;public:number;ownerBytes:number}>();
+  const groups=new Map<string,{owner:string;keys:Set<string>;members:Set<string>;public:number;ownerBytes:number;predicted:boolean}>();
   const maxBytes={int:11,float:16,bool:5,string:256,vec2:35,vec3:52,quat:69};
   for(const field of rows){
     if(!field||typeof field.key!=='string'||field.key.length>64||!/^[a-zA-Z0-9_]+\.[a-zA-Z0-9_]+$/.test(field.key))
@@ -142,7 +142,7 @@ export function validateFields(rows:ReplicaField[],rpc:ReplicaRpc[]=[],prefabs:R
     if((target!==undefined&&(typeof target!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(target)))||
        (owner!==undefined&&(!target||typeof owner!=='string'||bytes.encode(owner).length>64)))
       throw Error('Check entity name and owner ID on '+key);
-    const group=groups.get(target??'')??{owner:owner??'',keys:new Set<string>(),members:new Set<string>(),public:2,ownerBytes:2};
+    const group=groups.get(target??'')??{owner:owner??'',keys:new Set<string>(),members:new Set<string>(),public:2,ownerBytes:2,predicted:false};
     groups.set(target??'',group);
     if(group.owner!==(owner??''))throw Error('Use the same owner ID for every field of '+target);
     if(group.keys.has(key))throw Error('Duplicate field '+key);
@@ -195,7 +195,13 @@ export function validateFields(rows:ReplicaField[],rpc:ReplicaRpc[]=[],prefabs:R
     if(field.read!=='server'){
       const channel=field.read==='public'?'public':'ownerBytes';
       group[channel]+=key.length+4+maxBytes[type];
-      if(group[channel]>4095)throw Error('Reliable field budget exceeded on '+key);
+      if(field.prediction){
+        if(!group.predicted)group.ownerBytes+=40;
+        group.predicted=true;
+        const rule={type,min,max,binding:field.read==='public'?binding:undefined};
+        group.ownerBytes+=key.length+bytes.encode(JSON.stringify(rule)).length+16+maxBytes[type];
+      }
+      if(group[channel]>4095||group.ownerBytes>4095)throw Error('Reliable field budget exceeded on '+key);
     }
   }
   validateRpc(rpc,rows);
