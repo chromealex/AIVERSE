@@ -125,6 +125,72 @@ int main(int argc, char** argv) {
         require(s.setUserData(u, 77) && s.userData(u) == 77, "user data");
     });
 
+    test("mesh pairs use actual triangles, filters and stable support after recooking", [] {
+        Scene s;
+        BodyDesc floor;
+        floor.shape=ShapeKind::Mesh;floor.motion=Motion::Static;floor.meshPairs=true;
+        floor.vertices={{-2,0,-2},{2,0,-2},{2,0,2},{-2,0,2}};
+        floor.indices={0,2,1,0,3,2};
+        auto base=s.create(floor);
+        BodyDesc plate=floor;
+        plate.motion=Motion::Dynamic;plate.meshMass=2;plate.meshInertia=1;
+        plate.position={0,.06f,0};
+        for(auto& v:plate.vertices){v.x*=.4f;v.z*=.4f;}
+        auto body=s.create(plate);
+        bool began=false;
+        for(int i=0;i<60;++i){
+            s.step();
+            for(auto& event:s.contactBegins())
+                began|=(event.a==base&&event.b==body)||(event.b==base&&event.a==body);
+        }
+        require(began&&std::abs(s.position(body).y)<.03f,"triangle support under gravity");
+        for(auto& v:plate.vertices)v.y+=.04f;
+        require(s.replaceMesh(body,plate.vertices,plate.indices),"dynamic recook");
+        for(int i=0;i<60;++i)s.step();
+        require(std::abs(s.position(body).y+.04f)<.03f,"changed triangle support");
+        for(auto& v:floor.vertices)v.y-=.04f;
+        require(s.replaceMesh(base,floor.vertices,floor.indices),"static recook");
+        for(int i=0;i<60;++i)s.step();
+        require(std::abs(s.position(body).y+.08f)<.03f,"recooked support wakes dynamic mesh");
+    });
+    test("mesh pairs reject empty regions and respect bilateral opt-in", [] {
+        auto check=[](bool optIn,bool mask,float shift){
+            Scene s;
+            BodyDesc a;
+            a.motion=Motion::Static;a.shape=ShapeKind::Mesh;a.meshPairs=true;
+            a.vertices={{0,0,0},{1,0,0},{0,1,0}};a.indices={0,1,2};
+            auto h=s.create(a);
+            auto b=a;b.motion=Motion::Dynamic;b.meshPairs=optIn;
+            b.meshMass=1;b.meshInertia=1;b.gravityScale=0;
+            b.vertices={{1,1,0},{.4f,1,0},{1,.4f,0}};
+            b.position={-shift,-shift,0};
+            if(!mask)b.mask=0;
+            auto k=s.create(b);
+            require(s.valid(h)&&s.valid(k),"valid triangle pair");
+            s.step();
+            return !s.contactBegins().empty();
+        };
+        require(!check(true,true,0),"overlapping AABBs separated triangles");
+        require(!check(false,true,.25f)&&!check(true,false,.25f),"disabled or filtered");
+        require(check(true,true,.25f),"coplanar intersection");
+    });
+    test("rotated triangle pair crosses at two edges", [] {
+        Scene s;
+        BodyDesc a;
+        a.motion=Motion::Static;a.shape=ShapeKind::Mesh;a.meshPairs=true;
+        a.vertices={{-1,-1,0},{1,-1,0},{0,1,0}};a.indices={0,1,2};
+        auto h=s.create(a);
+        auto b=a;
+        b.motion=Motion::Dynamic;b.meshMass=2;b.meshInertia=1;b.gravityScale=0;
+        b.rotation=b3MakeQuatFromAxisAngle({0,1,0},1.57079633f);
+        b.position={.2f,.25f,.2f};
+        auto k=s.create(b);
+        s.step();
+        require(s.valid(h)&&s.valid(k)&&!s.contactBegins().empty(),"nonparallel surfaces");
+        auto event=s.contactBegins().front();
+        require(std::isfinite(event.point.x)&&std::abs(event.point.x-.2f)<.001f&&
+            std::abs(event.point.z)<.001f&&b3Length(event.normal)>.99f,"point on intersection");
+    });
     test("dynamic mesh responds to a static convex support", [] {
         auto scene=Scene::fromJson(Json::parse(R"({"bodies":[
             {"id":"plate","motion":"dynamic","shape":"mesh","meshMass":2,"meshInertia":1,

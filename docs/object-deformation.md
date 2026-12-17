@@ -231,8 +231,8 @@ deformation API to modify points during motion.
 A mesh can be open or planar. Its mass centre stays at the asset's local origin.
 Inertia is isotropic and independent of vertex positions. The contact geometry uses
 the actual triangles. Replacement preserves the body, velocities and mass properties
-and wakes the body to resolve changed contacts. Use a sphere, capsule or convex hull
-(including boxes) as the other collider. Mesh–mesh, height-field pairs, mesh sensors
+and wakes the body to resolve changed contacts. Use a sphere, capsule, convex hull
+(including boxes) or another enabled mesh. Height-field pairs, mesh sensors
 and bullet CCD are unsupported. Avoid high speeds relative to the physics tick.
 
 The offline host steps Box3D once and publishes position to Transform plus rotation,
@@ -242,3 +242,39 @@ through the scene body handle. Reacquire the handle after restoring a save. Avoi
 the same body a second movement controller. Keep this mode off for lockstep and replay.
 Run CTest `physics_scene` and `deformation_mesh` to check falling contact, recooking
 while moving, save/load, and both scene ownership modes.
+
+## Mesh pair contacts
+
+In Studio open **Rules → Types → Sprite deformation** or **3D deformation** on
+both types. Enable **Rebuild Box3D triangle mesh** and leave **Collide with
+triangle meshes** checked on both. Enable **Dynamic Box3D body** on at least one.
+For example, a movable plate and a stationary panel can each use a different recipe.
+Use `rules_set` on the deformation recipe to set the same flags via MCP.
+
+```json
+{"collision":true,"box3dMesh":true,"box3dMeshPairs":true,
+ "box3dDynamic":true,"box3dMass":2,"box3dInertia":3,"points":[]}
+```
+
+Pair contacts default on for ECS triangle bodies, including existing recipes.
+Set `box3dMeshPairs: false` on either type to keep only convex counterpart contacts.
+For native Scene bodies set `BodyDesc::meshPairs` explicitly on both, or set
+`meshPairs` in scene JSON. Body collision masks still apply. The native extension
+`b3Shape_EnableMeshPairs` changes the flag between steps. Replacing the triangles
+keeps it. The scene's contact events and the Box3D impulse solver handle both bodies.
+
+Box3D queries both mesh acceleration trees in local space, tests candidate triangles
+on separating axes and uses its convex distance query to obtain contact points.
+The solver retains up to eight distinct normal groups with a reduced set of points.
+Pairs are two-sided surfaces. A fully enclosed surface without a crossing is not a
+solid-volume overlap. Coplanar sprites can contact along their in-plane edges.
+The normal Box3D speculative margin and rest offset apply. A fast object can cross
+a thin surface between ticks. Use a sufficiently high physics tick rate. This mode
+does not add continuous collision detection, network lockstep or a new GameCore solver.
+
+The axis test in `third_party/box3d/src/mesh_pair_axes.h` shares its implementation
+with `engine/physics/MeshPairCompute.h` through `mesh_pair_axes.inl`. The float
+parity test compares the oriented axis and signed separation to tolerance 0.0001.
+GPU-TWIN: exempt — Box3D BVH callbacks, GJK witness lookup and manifold handoff
+reuse the native solver APIs on its owner thread. Run CTest `physics_scene`,
+`deformation_mesh` and, on macOS, `deformation_mesh_metal`.

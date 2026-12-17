@@ -1,6 +1,7 @@
 import {StudioInput} from '../ui';
 
 export type MeshBody={
+  box3dMeshPairs?:boolean;
   box3dDynamic?:boolean;
   box3dMass?:number;
   box3dInertia?:number;
@@ -22,6 +23,9 @@ export function validBody(body:MeshBody){
 
 export function DeformationBody({body,change}:{body:MeshBody;change:(patch:MeshBody)=>void}){
   return <>
+    <label><input type="checkbox" checked={body.box3dMeshPairs??true}
+      onChange={event=>change({box3dMeshPairs:event.target.checked})}/>Collide with triangle meshes</label>
+    <small>Enable on both surfaces. At least one body must be dynamic. Contacts are checked each physics tick.</small>
     <label><input type="checkbox" checked={body.box3dDynamic??false}
       onChange={event=>change({box3dDynamic:event.target.checked})}/>Dynamic Box3D body</label>
     {body.box3dDynamic&&<>
@@ -30,7 +34,7 @@ export function DeformationBody({body,change}:{body:MeshBody;change:(patch:MeshB
           onChange={e=>{const n=e.target.valueAsNumber;if(Number.isFinite(n))change({[key]:n});}}/>
       </label>)}
       {!validBody(body)&&<small role="alert">Mass and inertia must be 0.001–1,000,000. Gravity scale must be −100 to 100.</small>}
-      <small>Motion comes from Box3D. Use spheres, capsules or convex colliders for contact. Triangle meshes pass through each other.</small>
+      <small>Motion comes from Box3D. Use moderate speeds for thin surfaces. Mesh pairs use discrete collision detection.</small>
     </>}
   </>;
 }

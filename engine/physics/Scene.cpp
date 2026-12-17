@@ -140,6 +140,7 @@ void Scene::load(const Json& scene, Load load) {
                 d.halfHeight = number(j, "halfHeight", 0.6f, 0.01f, 100, where);
             } else if (shape == "mesh") {
                 d.shape = ShapeKind::Mesh;
+                d.meshPairs=j.getBool("meshPairs");
                 if(d.motion==Motion::Dynamic){
                     check(j.has("meshMass")&&j.has("meshInertia"),where+"mesh shape requires static motion or explicit meshMass and meshInertia");
                     d.meshMass=number(j,"meshMass",0,.001f,1e6f,where);
@@ -336,6 +337,7 @@ BodyHandle Scene::create(const BodyDesc& d) {
         if(dynamic)sd.updateBodyMass=false; // open triangle surfaces have no implicit volume
         mesh = cookSceneMesh(d.vertices,d.indices,d.exactMesh||dynamic);
         if (mesh) shape = b3CreateMeshShape(body, &sd, mesh, {1, 1, 1});
+        if(d.meshPairs&&b3Shape_IsValid(shape))b3Shape_EnableMeshPairs(shape,true);
         if(dynamic&&b3Shape_IsValid(shape)){
             const float i=d.meshInertia;
             b3Body_SetMassData(body,{d.meshMass,{0,0,0},{{i,0,0},{0,i,0},{0,0,i}}});

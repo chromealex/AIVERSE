@@ -6,13 +6,15 @@
 #include "engine/game/Components.h"
 #include "engine/sim/CommonComponents.h"
 #include <cstdio>
+#include "engine/physics/MeshPairCompute.h"
+#include "third_party/box3d/src/mesh_pair_axes.h"
 
 using namespace aiverse;
 using namespace aiverse::game;
 
 namespace {
 void require(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
-void exercise(bool sprite,bool dynamic){
+void exercise(bool sprite,bool dynamic,bool pair=false,bool bulge=false){
     auto rules=Json::parse(R"({"types":{"plate":{"health":{"max":10}}}})");
     auto& t=rules.member("types").member("plate");
     if(sprite)t.set("sprite",Json::parse(R"({"sheet":"plate.png","size":[2,2],"anchor":[0.5,0.5],"deformation":{"box3dMesh":true,"strength":0}})"));
@@ -39,7 +41,16 @@ void exercise(bool sprite,bool dynamic){
         data="v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nv 0 0 0\nf 1 2 5\nf 2 3 5\nf 3 4 5\nf 4 1 5\n";
         return true;
     };
-    auto existing=sprite?std::make_shared<physics::Scene>():nullptr;
+    Entity other;
+    if(pair)w.each<Unit,Transform>([&](Entity id,Unit&,Transform& tr){
+        if(id==e)return;
+        other=id;
+        tr.pos=w.get<Transform>(e).pos;
+        if(sprite)tr.pos.x+=realFromDouble(bulge?2.4:1.995);
+        else tr.pos.z+=realFromDouble(bulge?.3:.005);
+        tr.prevPos=tr.pos;
+    });
+    auto existing=sprite&&!pair?std::make_shared<physics::Scene>():nullptr;
     require(installDeformationMeshes(sim,read,existing),"installation");
     require(!installDeformationMeshes(sim,read),"no duplicate owner");
     auto host=[&]()->const DeformationMeshes&{return *sim.world().resourceConst<DeformationMeshes>();};
@@ -48,6 +59,56 @@ void exercise(bool sprite,bool dynamic){
     auto h=host().body(e);
     require(scene->valid(h)&&scene->bodyCount()==2,"created two separate bodies");
     require(scene->motion(h)==(dynamic?physics::Motion::Dynamic:physics::Motion::Static),"body motion");
+    if(pair){
+        const auto k=host().body(other);
+        auto dent=[&](Entity id,bool first){
+            DeformationPoint p;
+            p.x=realFromDouble(sprite&&first?1:0);
+            p.y=realFromDouble(sprite?.5:0);
+            p.radius=realFromDouble(sprite?(bulge?.5:1):10);
+            p.dy=Real{};
+            if(sprite)p.dx=realFromDouble(first?-1:1);
+            else p.dz=realFromDouble(first?-.15:.15);
+            if(bulge){
+                if(sprite)p.dx=realFromDouble(first?.46:-.46);
+                else p.dz=-p.dz;
+            }
+            DeformationShape shape;shape.points.push_back(p);
+            require(setObjectDeformation(w,id,shape,sprite),"publish pair dent");
+        };
+        auto touches=[&]{
+            sim.step();
+            for(auto& c:scene->contactBegins())if((c.a==h&&c.b==k)||(c.a==k&&c.b==h))return true;
+            return false;
+        };
+        if(bulge){
+            require(!touches(),"original surfaces separated");
+            dent(e,true);
+            require(!touches(),"one displacement insufficient");
+            dent(other,false);
+            require(touches(),"two independently displaced meshes touch");
+            require(host().rebuilds==4&&host().body(e)==h&&host().body(other)==k,"both body handles preserved");
+            clearObjectDeformation(w,e);clearObjectDeformation(w,other);
+            require(!touches()&&host().error.empty(),"contact removed after reset");
+            std::printf("PASS ECS %s both deformed surfaces required to close gap\n",sprite?"sprite":"model");
+            return;
+        }
+        dent(e,true);dent(other,false);
+        require(!touches(),"both dents leave a gap");
+        clearObjectDeformation(w,e);
+        require(!touches(),"second dent still leaves a gap");
+        clearObjectDeformation(w,other);
+        const b3Vec3 v=sprite?b3Vec3{.1f,0,0}:b3Vec3{0,0,.1f};
+        scene->setLinearVelocity(h,v);scene->setLinearVelocity(k,b3Neg(v));
+        require(touches(),"restoring both surfaces creates a contact");
+        require(b3Dot(scene->linearVelocity(h),v)<.009f&&b3Dot(scene->linearVelocity(k),v)>-.009f,
+                "solver impulse affects both meshes");
+        dent(e,true);dent(other,false);
+        require(!touches()&&host().body(e)==h&&host().body(other)==k,"recook releases contact without changing bodies");
+        require(host().error.empty()&&host().rebuilds==8,"two independent ECS updates");
+        std::printf("PASS ECS %s mesh pair, two dents, restore, bilateral impulse and release\n",sprite?"sprite":"model");
+        return;
+    }
     auto cast=[&](float x,float y){return scene->raycast({x,y,5},{0,0,-4});};
     float y=sprite?.90f:.04f;
     require(cast(3,y).body==h,"original ray");
@@ -131,7 +192,56 @@ void exercise(bool sprite,bool dynamic){
     std::printf("PASS Box3D %s %s triangle count, dynamic contact, HP, query, reset, restore and removal\n",dynamic?"dynamic":"static",sprite?"sprite":"model");
 }
 }
-int aiverseMain(int,char**){
-    try{for(bool dynamic:{false,true}){exercise(false,dynamic);exercise(true,dynamic);}return 0;}
+#if defined(__APPLE__)
+static void axesMetal(){
+    auto device=gfx::createMetalDevice(nullptr);
+    require(device&&device->supportsCompute(),"Metal device");
+    auto& dev=*device;
+    auto pipeline=physics::createMeshPairAxes(dev);
+    if(!pipeline.valid())throw std::runtime_error(dev.lastError());
+    std::vector<render::float4> input,expected;
+    for(int i=-40;i<=40;++i){
+        float z=i*.025f;
+        for(int variant=0;variant<3;variant++){
+            b3Vec3 a[]={{0,0,0},{1,0,0},{0,1,0}};
+            b3Vec3 b[]={{.13f,.24f,z},{1.21f,.31f,z},{.17f,1.15f,z}};
+            if(variant==1)b[2].z+=.42f;
+            if(variant==2)for(auto& v:b){v.x+=z;v.z=0;}
+            const b3Vec3 centres=b[0];
+            b3Vec3 n;
+            float gap=b3MeshPairAxes(a,b,centres,&n);
+            expected.push_back({n.x,n.y,n.z,gap});
+            for(auto v:{a[0],a[1],a[2],b[0],b[1],b[2],centres})input.push_back({v.x,v.y,v.z,0});
+        }
+    }
+    gfx::BufferDesc desc{};desc.type=gfx::BufferType::Storage;
+    desc.size=input.size()*16;desc.data=input.data();auto src=dev.createBuffer(desc);
+    desc.size=expected.size()*16;desc.data=nullptr;auto dst=dev.createBuffer(desc);
+    dev.beginFrame(16,16);
+    bool ok=physics::dispatchMeshPairAxes(dev,pipeline,src,dst,uint32_t(expected.size()));
+    dev.endFrame();
+    std::vector<render::float4> out(expected.size());
+    require(ok&&dev.waitForResourceIdle()&&dev.readBuffer(dst,out.data(),desc.size),"axis dispatch");
+    float error=0;
+    for(size_t i=0;i<out.size();++i){
+        auto a=expected[i],b=out[i];
+        require(std::isfinite(b.x+b.y+b.z+b.w),"finite axis");
+        error=std::max({error,std::abs(a.x-b.x),std::abs(a.y-b.y),std::abs(a.z-b.z),std::abs(a.w-b.w)});
+    }
+    dev.destroyBuffer(src);dev.destroyBuffer(dst);dev.destroyCompute(pipeline);
+    std::printf("Metal mesh axes %zu pairs, maximum error %.8f (limit 0.0001)\n",out.size(),error);
+    require(error<.0001f,"mesh pair CPU/Metal mismatch");
+}
+#endif
+int aiverseMain(int argc,char** argv){
+    try{
+#if defined(__APPLE__)
+        if(argc>1&&std::string(argv[1])=="--metal"){axesMetal();return 0;}
+#else
+        (void)argc;(void)argv;
+#endif
+        exercise(false,true,true);exercise(true,true,true);
+        exercise(false,true,true,true);exercise(true,true,true,true);
+        for(bool dynamic:{false,true}){exercise(false,dynamic);exercise(true,dynamic);}return 0;}
     catch(const std::exception& e){std::fprintf(stderr,"FAIL %s\n",e.what());return 1;}
 }

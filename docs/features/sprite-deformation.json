@@ -35,6 +35,7 @@
     "engine/game/ProjectilePrograms.cpp",
     "engine/game/ScriptApi.cpp",
     "engine/game/Units.cpp",
+    "engine/physics/MeshPairCompute.h",
     "engine/physics/Scene.cpp",
     "engine/physics/Scene.h",
     "engine/render/PointDeformation.h",
@@ -60,6 +61,15 @@
     "tests/physics/deformation_mesh.cpp",
     "tests/physics/scene_tests.cpp",
     "tests/render/object_deformation.cpp",
+    "third_party/box3d/include/box3d/box3d.h",
+    "third_party/box3d/src/contact.c",
+    "third_party/box3d/src/mesh_contact.c",
+    "third_party/box3d/src/mesh_pair.h",
+    "third_party/box3d/src/mesh_pair_axes.h",
+    "third_party/box3d/src/mesh_pair_axes.inl",
+    "third_party/box3d/src/shape.c",
+    "third_party/box3d/src/shape.h",
+    "third_party/box3d/src/solver.c",
     "tools/aiversebuild/main.cpp",
     "tools/mcp/audit_registry.py"
   ],
@@ -72,18 +82,18 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Dynamic mesh replacement, ECS motion and Studio controls.",
+      "note": "Box3D native mesh pair contacts, ECS recook and Studio controls.",
       "evidence": [
+        "third_party/box3d/src/mesh_pair.h",
         "engine/view/game/DeformationMesh.cpp",
-        "engine/physics/Scene.cpp",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp",
-        "docs/evidence/sprite-deformation-e3bc3ff35b.json"
+        "docs/evidence/sprite-deformation-ba23e749ac.json"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Single-authority Box3D dynamic and static triangle bodies use shared model and sprite deformation. ECS publishes motion and restores native bodies.",
+      "note": "Box3D queries both mesh trees and uses a shared separating-axis kernel for discrete mesh pairs. ECS keeps native handles across replacements.",
       "evidence": [
         "engine/game/ObjectDeformation.h",
         "engine/render/PointDeformation.h",
@@ -91,7 +101,9 @@
         "engine/game/DeformationCollision.h",
         "engine/view/game/DeformationMesh.cpp",
         "apps/client/GameClientMatch.cpp",
-        "engine/game/DeformationMotion.h"
+        "engine/game/DeformationMotion.h",
+        "third_party/box3d/src/mesh_pair_axes.inl",
+        "engine/physics/MeshPairCompute.h"
       ]
     },
     "native_api": {
@@ -101,7 +113,8 @@
         "engine/game/ObjectDeformation.h",
         "tests/render/object_deformation.cpp",
         "engine/view/game/DeformationMesh.h",
-        "engine/physics/Scene.h"
+        "engine/physics/Scene.h",
+        "third_party/box3d/include/box3d/box3d.h"
       ]
     },
     "skill": {
@@ -118,12 +131,12 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-e3bc3ff35b.json"
+        "docs/evidence/sprite-deformation-ba23e749ac.json"
       ]
     },
     "studio": {
       "status": "pass",
-      "note": "Studio type editors expose dynamic mesh mass, inertia and gravity for sprites and 3D models. Web tests and native build verified.",
+      "note": "Both deformation panels expose the mesh pair option. Native build, web tests and rules reopen verified.",
       "evidence": [
         "apps/studio-web/src/panels/ObjectDeformation.tsx",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
@@ -146,7 +159,7 @@
       "note": "ECS save/load, checksums and MCP rules reopen.",
       "evidence": [
         "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-e3bc3ff35b.json",
+        "docs/evidence/sprite-deformation-ba23e749ac.json",
         "tests/physics/deformation_mesh.cpp",
         "engine/game/DeformationMotion.h"
       ]
@@ -168,17 +181,18 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "Uses existing engine and Studio dependencies.",
+      "note": "Extends the existing vendored Box3D contact path.",
       "evidence": [
         "engine/render/SpriteDeformation.h",
-        "CMakeLists.txt"
+        "CMakeLists.txt",
+        "third_party/box3d/src/contact.c"
       ]
     },
     "headless": {
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-e3bc3ff35b.json",
+        "docs/evidence/sprite-deformation-ba23e749ac.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -194,7 +208,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-e3bc3ff35b.json",
+        "docs/evidence/sprite-deformation-ba23e749ac.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md",
         "tests/physics/deformation_mesh.cpp",
         "tests/physics/scene_tests.cpp"
@@ -245,6 +259,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-e3bc3ff35b.json"
+    "docs/evidence/sprite-deformation-ba23e749ac.json"
   ]
 }
