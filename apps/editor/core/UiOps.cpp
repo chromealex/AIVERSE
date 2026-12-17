@@ -325,7 +325,7 @@ void registerUiOps(Workspace& ws) {
         return art2d::bakeUiSprites(recipe);
     };
     ws.registerOp({"sprite_deformation_preview",
-        "Preview sprite deformation with any number of points [{x,y,radius,dx,dy}] in normalized frame coordinates and optional byHealth. Returns source UV and displaced XY for each point and triangle indices. Save recipe to types.<id>.sprite.deformation via rules_set.",
+        "Preview sprite deformation with any number of points [{x,y,radius,dx,dy}] in normalized frame coordinates and optional byHealth, columns and rows (integers 2-48, default 12 by 8). Returns source UV and displaced XY for each point and triangle indices. Save recipe to types.<id>.sprite.deformation via rules_set.",
         Json::parse(R"({"type":"object","properties":{"recipe":{"type":"object"},"hp":{"type":"number","minimum":0,"maximum":1}},"required":["recipe"]})"),
         [](const Json& args){
             const auto mesh=render::makeSpriteDeformation(args["recipe"]);
@@ -342,6 +342,8 @@ void registerUiOps(Workspace& ws) {
             mesh.triangles([&](int a,int b,int c){
                 for(int i:{a,b,c})indices.push(Json::number(int64_t(i)));
             });
+            out.set("columns",Json::number(int64_t(mesh.columns)));
+            out.set("rows",Json::number(int64_t(mesh.rows)));
             out.set("points",std::move(points));out.set("indices",std::move(indices));return out;
         }});
     ws.registerOp({"ui_sprites_preview",

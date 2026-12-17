@@ -1103,6 +1103,14 @@ void uiButtonSetWorkflow(aiverse::studio::StudioSession& session, const std::fil
     AIVERSE_TEST_CHECK(grid["points"].size()==117&&grid["indices"].size()==576);
     AIVERSE_TEST_CHECK(grid["points"][6][3].toDouble()>.09&&grid["points"][6][3].toDouble()<.11);
     AIVERSE_TEST_CHECK(grid["points"][88][2].toDouble()>.85);
+    auto& recipe=dent.member("params").member("params").member("recipe");
+    recipe.set("columns",Json::number(int64_t(20)));
+    recipe.set("rows",Json::number(int64_t(5)));
+    const auto custom=session.dispatch(dent);
+    AIVERSE_TEST_CHECK(!custom.has("error")&&!custom["result"].getBool("changed",true));
+    const auto& customGrid=custom["result"]["result"];
+    AIVERSE_TEST_CHECK(customGrid.getInt("columns")==20&&customGrid.getInt("rows")==5);
+    AIVERSE_TEST_CHECK(customGrid["points"].size()==126&&customGrid["indices"].size()==600);
     auto request = Json::parse(R"({"id":2,"method":"studio.op","params":{"op":"ui_sprites_preview","params":{"style":"modern","component":{"kind":"buttons"}}}})");
     auto& params = request.member("params");
     params.set("expectedProject", Json::string(session.workspace().project.dir));

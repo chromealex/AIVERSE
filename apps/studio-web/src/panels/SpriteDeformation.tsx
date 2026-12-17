@@ -4,12 +4,13 @@ import {createPanelInput,StudioButton,StudioSelect} from '../ui';
 import './SpriteDeformation.css';
 
 type Control={x:number;y:number;radius:number;dx:number;dy:number};
-type Recipe={points:Control[];byHealth:boolean};
+const defaultGrid={columns:12,rows:8};
+type Recipe=typeof defaultGrid & {points:Control[];byHealth:boolean};
 function readRecipe(value?:Partial<Control & Recipe>):Recipe{
-  const {byHealth=false,points,...single}=value??{};
-  return {byHealth,points:(Array.isArray(points)&&points.length?points:[single]).map(p=>({...defaults,...p}))};
+  const {byHealth=false,columns=defaultGrid.columns,rows=defaultGrid.rows,points,...single}=value??{};
+  return {byHealth,columns,rows,points:(Array.isArray(points)&&points.length?points:[single]).map(p=>({...defaults,...p}))};
 }
-type Grid={points:[number,number,number,number][];indices:number[]};
+type Grid=typeof defaultGrid & {points:[number,number,number,number][];indices:number[]};
 type Sprite={sheet?:string;frame?:number[];mode?:string;deformation?:Partial<Control & Recipe>};
 const defaults:Control={x:.5,y:0,radius:.45,dx:0,dy:1};
 const controls=[['x','Impact X',0],['y','Impact Y',0],['radius','Radius',.15],['dx','Horizontal push',-1],['dy','Vertical push',-1]] as const;
@@ -165,6 +166,7 @@ export default function SpriteDeformation({project,type,busy,save}:{
     const detach=input.attach(surface);
     return ()=>{detach();drag=null;};
   },[open,handles,busy,project]);
+  const gridReady=grid?.columns===recipe.columns&&grid?.rows===recipe.rows;
   if(sprite?.mode==='ground')return <p className="rules__note">Sprite deformation requires billboard or upright mode.</p>;
   return <details className="sprite-dent rules__group" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary>Sprite deformation</summary>
@@ -175,6 +177,17 @@ export default function SpriteDeformation({project,type,busy,save}:{
         {assets.map(p=><option key={p}>{p}</option>)}
       </StudioSelect></label>
       <canvas ref={canvas} width={760} height={420} aria-label="Deformed sprite mesh"/>
+      <div className="sprite-dent__actions">
+        <strong>Mesh detail</strong>
+        <small>{(recipe.columns+1)*(recipe.rows+1)} vertices · {2*recipe.columns*recipe.rows} triangles</small>
+        <StudioButton disabled={recipe.columns===defaultGrid.columns&&recipe.rows===defaultGrid.rows}
+          onClick={()=>setRecipe({...recipe,...defaultGrid})}>Reset grid</StudioButton>
+      </div>
+      {(['columns','rows'] as const).map(axis=><label key={axis}>{axis==='columns'?'Columns':'Rows'}
+        <input type="range" min="2" max="48" step="1" value={recipe[axis]}
+          onChange={e=>setRecipe({...recipe,[axis]:Number(e.target.value)})}/>
+        <output>{recipe[axis]}</output>
+      </label>)}
       <label><input type="checkbox" checked={handles} onChange={e=>showHandles(e.target.checked)}/>Edit points</label>
       {handles&&<small>Click inside the original frame to add a point. Drag a dot to move it. The ring shows its influence.</small>}
       <div className="sprite-dent__actions">
@@ -197,7 +210,7 @@ export default function SpriteDeformation({project,type,busy,save}:{
       <label><input type="checkbox" checked={recipe.byHealth} onChange={e=>setRecipe({...recipe,byHealth:e.target.checked})}/>Scale with lost health</label>
       {recipe.byHealth&&<label>Preview HP<input type="range" min="0" max="1" step=".01" value={hp} onChange={e=>setHp(Number(e.target.value))}/><output>{Math.round(hp*100)}%</output></label>}
       <div className="sprite-dent__actions">
-        <StudioButton disabled={!sheet||!grid||!!error} onClick={()=>void save({...sprite,sheet,deformation:recipe})}>Apply to sprite</StudioButton>
+        <StudioButton disabled={!sheet||!gridReady||!!error} onClick={()=>void save({...sprite,sheet,deformation:recipe})}>Apply to sprite</StudioButton>
         {sprite?.deformation&&<StudioButton onClick={()=>{const next={...sprite};delete next.deformation;void save(next);}}>Remove deformation</StudioButton>}
       </div>
     </fieldset>}

@@ -103,12 +103,13 @@ def verify_deformation(binary, engine, game):
     pair = [dict(x=.25, y=.25, radius=.2, dx=1, dy=0),
             dict(x=.75, y=.75, radius=.2, dx=0, dy=-1)]
     dense = pair * 512 + [dict(x=.239, y=.291, radius=.3, dx=-.3, dy=.5)]
-    sprite = dict(sheet="sprites/plate.png", mode="upright", deformation=dict(points=pair, byHealth=True))
+    sprite = dict(sheet="sprites/plate.png", mode="upright", deformation=dict(points=pair, byHealth=True, columns=20, rows=5))
     ops = [(op, dict(recipe=recipe, hp=hp)) for hp in [1, .5, 0]]
     ops += [(op, dict(recipe=dict(recipe, x=x))) for x in [0, 1]]
     ops += [(op, dict(recipe=dict(points=controls, byHealth=True), hp=hp))
             for controls, hp in [(pair, 0), (dense, 0), (dense, .5), (dense, 1)]]
     ops += [(op, dict(recipe=dict(recipe, **bad))) for bad in [
+        dict(columns=1), dict(rows=49), dict(rows=4.5), dict(columns="20"), dict(rows=None), dict(columns=False),
         dict(radius=0), dict(y=-1), dict(dx=2), dict(byHealth=1), dict(radius="large"),
         dict(points=[]), dict(points=True), dict(points=pair+[None]), dict(points=pair+[dict(x=2)])]]
     replies = call(binary, engine, game, ops + [
@@ -134,6 +135,24 @@ def verify_deformation(binary, engine, game):
     assert abs(half["points"][6][3]-.099) < .0001
     assert left["points"][0][3] > 0 and left["points"][12][3] == 0
     assert right["points"][12][3] > 0 and right["points"][0][3] == 0
+    sizes = [{}, dict(rows=3), dict(columns=7), dict(columns=2, rows=2), dict(columns=20, rows=5),
+             dict(columns=48, rows=2), dict(columns=2, rows=48), dict(columns=48, rows=48)]
+    grids = call(binary, engine, game, [(op, dict(recipe=dict(points=pair, **size))) for size in sizes])
+    for size, reply in zip(sizes, grids):
+        assert not reply.get("isError"), reply
+        mesh = json.loads(reply["content"][0]["text"])
+        width, height = size.get("columns", 12), size.get("rows", 8)
+        assert (mesh["columns"], mesh["rows"]) == (width, height)
+        points, indices = mesh["points"], mesh["indices"]
+        assert len(points) == (width + 1) * (height + 1)
+        assert len(indices) == width * height * 6 and set(indices) == set(range(len(points)))
+        for i, (u, v, _, _) in enumerate(points):
+            row, col = divmod(i, width + 1)
+            assert abs(u - col / width) < 1e-6 and abs(v - row / height) < 1e-6
+        for i in range(0, len(indices), 3):
+            a, b, c = [points[index][2:] for index in indices[i:i+3]]
+            assert (b[0]-a[0])*(c[1]-a[1]) > (b[1]-a[1])*(c[0]-a[0])
+    print("PASS sprite grids 2-48, independent axes, default grid, row-major UVs, winding and invalid sizes")
     reopened, = call(binary, engine, game, [("rules_get", dict(path="types.unit.sprite"))])
     assert json.loads(reopened["content"][0]["text"])["value"] == sprite
     print("PASS sprite deformation 1025 controls, topology, UV, damage, HP, invalid inputs and reopen")

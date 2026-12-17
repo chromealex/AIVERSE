@@ -30,10 +30,11 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Multiple independent controls, native mesh preview, HP response and rules round trip.",
+      "note": "Independent validated sprite grid axes, 12 by 8 fallback, native preview and Studio controls.",
       "evidence": [
         "engine/render/SpriteDeformation.h",
-        "tests/editor/ui_sprites_mcp.py"
+        "tests/editor/ui_sprites_mcp.py",
+        "docs/evidence/sprite-deformation-4722c81735.json"
       ]
     },
     "architecture": {
@@ -63,7 +64,7 @@
       "note": "Verified authoring through stdio.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-051e2bad6d.json"
+        "docs/evidence/sprite-deformation-4722c81735.json"
       ]
     },
     "studio": {
@@ -71,7 +72,8 @@
       "note": "Native and web checks recorded.",
       "evidence": [
         "apps/studio-web/src/panels/SpriteDeformation.tsx",
-        "docs/handoff/studio-html5/510-sprite-deformation.md"
+        "docs/handoff/studio-html5/510-sprite-deformation.md",
+        "docs/handoff/studio-html5/510-sprite-grid.png"
       ]
     },
     "inspector": {
@@ -86,7 +88,7 @@
       "note": "Authored data round trip tested.",
       "evidence": [
         "tests/editor/ui_sprites_mcp.py",
-        "docs/evidence/sprite-deformation-051e2bad6d.json"
+        "docs/evidence/sprite-deformation-4722c81735.json"
       ]
     },
     "graphs": {
@@ -115,7 +117,7 @@
       "status": "pass",
       "note": "Native verification without graphics hardware.",
       "evidence": [
-        "docs/evidence/sprite-deformation-051e2bad6d.json",
+        "docs/evidence/sprite-deformation-4722c81735.json",
         "tests/editor/ui_sprites_mcp.py"
       ]
     },
@@ -131,7 +133,7 @@
       "status": "pass",
       "note": "Focused native verification and web tests logged.",
       "evidence": [
-        "docs/evidence/sprite-deformation-051e2bad6d.json",
+        "docs/evidence/sprite-deformation-4722c81735.json",
         "docs/handoff/studio-html5/510-sprite-deformation.md"
       ]
     },
@@ -174,6 +176,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-051e2bad6d.json"
+    "docs/evidence/sprite-deformation-4722c81735.json"
   ]
 }
