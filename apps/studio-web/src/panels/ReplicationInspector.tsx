@@ -1,13 +1,16 @@
 import {useState} from 'react';
 import {invoke} from '../bridge';
-import {StudioButton,StudioInput,StudioSelect} from '../ui';
-import {bindings,canShowVisual,changeType,fieldTypes,sceneFields,type FieldType,type ReplicaField} from './replicaFields';
+import {StudioButton,StudioInput,StudioSelect,StudioTextarea} from '../ui';
+import {bindings,canShowVisual,changeType,fieldTypes,parsePrefabDrafts,sceneFields,updateField,
+  type FieldType,type PrefabDraft,type ReplicaField,type ReplicaRpc} from './replicaFields';
 
 export function ReplicationInspector({project,disabled}:{project:string;disabled:boolean}){
   const [files,setFiles]=useState<string[]>([]);
   const [file,setFile]=useState('');
   const [source,setSource]=useState('');
   const [rows,setRows]=useState<ReplicaField[]>([]);
+  const [rpc,setRpc]=useState<ReplicaRpc[]>([]);
+  const [prefabs,setPrefabs]=useState<PrefabDraft[]>([]);
   const [busy,setBusy]=useState(false);
   const [dirty,setDirty]=useState(false);
   const [message,setMessage]=useState('');
@@ -23,23 +26,38 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
       'Add a Place JSON scene under place/ in this project.':'Stop the Place group before choosing a scene.');
   }
   async function load(name:string){
-    setFile(name);setSource('');setRows([]);setDirty(false);
+    setFile(name);setSource('');setRows([]);setRpc([]);setPrefabs([]);setDirty(false);
     if(!name)return;
     const {result}=await invoke('studio.op',{expectedProject:project,op:'game_file_read',params:{path:'place/'+name}});
     const text=(result as {text:string}).text;
-    setRows(sceneFields(text).rows);setSource(text);
+    const scene=sceneFields(text);
+    setRows(scene.rows);
+    setRpc(scene.rpc);
+    setPrefabs(scene.prefabs.map(p=>({id:p.id,parts:JSON.stringify(p.parts,null,2)})));
+    setSource(text);
   }
   async function save(){
-    const text=sceneFields(source).replace(rows);
+    const text=sceneFields(source).replace(rows,rpc,parsePrefabDrafts(prefabs));
     await invoke('studio.op',{expectedProject:project,op:'game_file_write',
       params:{path:'place/'+file,text,expectedText:source}});
     setSource(text);setDirty(false);setMessage('Saved. Start a new group in Game to apply.');
   }
   function change(next:ReplicaField[]){setRows(next);setDirty(true);setMessage('');}
   function patch(index:number,delta:Partial<ReplicaField>){
-    const next={...rows[index],...delta};
-    if(!canShowVisual(next)) delete next.visual;
-    change(rows.map((r,i)=>i===index?next:r));
+    change(rows.map((r,i)=>i===index?updateField(r,delta):r));
+  }
+  const writable=rows.filter(r=>r.write==='owner'&&r.key);
+  const targets=Array.from(new Set(writable.map(r=>r.target??'')));
+  function editRpc(next:ReplicaRpc[]){setRpc(next);setDirty(true);setMessage('');}
+  function patchRpc(index:number,delta:Partial<ReplicaRpc>){
+    editRpc(rpc.map((r,i)=>i===index?{...r,...delta}:r));
+  }
+  function editPrefabs(next:PrefabDraft[]){setPrefabs(next);setDirty(true);setMessage('');}
+  function patchPrefab(index:number,delta:Partial<PrefabDraft>){
+    const old=prefabs[index].id;
+    if(delta.id!==undefined&&old&&prefabs.filter(p=>p.id===old).length===1)
+      change(rows.map(r=>r.prefab===old?{...r,prefab:delta.id}:r));
+    editPrefabs(prefabs.map((p,i)=>i===index?{...p,...delta}:p));
   }
   return <details className="insp-replica" onToggle={e=>{
     if(e.currentTarget.open&&!file&&!busy)void run(refresh);
@@ -84,7 +102,25 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
           <label>Visual shape<StudioSelect value={r.visual??''}
             onChange={e=>patch(i,{visual:(e.target.value||undefined) as ReplicaField['visual']})}>
             <option value="">None</option><option value="box">Box</option><option value="sphere">Sphere</option>
+            <option value="prefab">Prefab</option>
           </StudioSelect></label>
+          {r.visual==='prefab'&&<>
+            <label>Prefab<StudioSelect value={r.prefab??''} onChange={e=>patch(i,{prefab:e.target.value})}>
+              <option value="">Choose prefab</option>
+              {r.prefab&&!prefabs.some(p=>p.id===r.prefab)&&<option value={r.prefab}>Missing · {r.prefab}</option>}
+              {prefabs.map((p,n)=>p.id&&<option key={n} value={p.id}>{p.id}</option>)}
+            </StudioSelect></label>
+            {!prefabs.length&&<small>Add a prefab below to supply the visual.</small>}
+            <label>Clip<StudioInput placeholder="Optional" value={r.clip??''}
+              onChange={e=>patch(i,{clip:e.target.value||undefined})}/></label>
+            {(['speed','fade'] as const).map(k=><label key={k}>{k==='speed'?'Speed':'Fade (s)'}
+              <StudioInput type="number" step="any" min={0} max={k==='speed'?8:5}
+                placeholder={k==='speed'?'1':'0.15'} value={r[k]??''}
+                onChange={e=>patch(i,{[k]:e.target.value===''?undefined:e.target.valueAsNumber})}/></label>)}
+            <label>Loop<StudioSelect value={String(r.loop??true)} onChange={e=>patch(i,{loop:e.target.value==='true'})}>
+              <option value="true">Repeat</option><option value="false">Play once</option>
+            </StudioSelect></label>
+          </>}
           {r.visual&&<small>Interpolated on clients. No collider. Position limits −1024 to 1024.</small>}
         </>}
         <label>Write access<StudioSelect disabled={r.read==='server'} value={r.write}
@@ -109,7 +145,51 @@ export function ReplicationInspector({project,disabled}:{project:string;disabled
       {source&&<div>
         <StudioButton onClick={()=>change([...rows,
           {key:'',read:'server',write:'server',initial:0,min:0,max:100}])}>Add field</StudioButton>
-        <StudioButton disabled={!dirty} onClick={()=>void run(save)}>Save fields</StudioButton>
+        <details>
+          <summary>Visual prefabs · {prefabs.length}/64</summary>
+          <small>Use paths relative to project content. Each part needs one model or sprite.
+            Parent indices start at 0 and refer to earlier parts. Optional transforms use XYZ offset,
+            XYZ scale and XYZW rotation.</small>
+          {prefabs.map((p,i)=><fieldset key={i}>
+            <label>Prefab ID<StudioInput value={p.id} placeholder="crate"
+              onChange={e=>patchPrefab(i,{id:e.target.value})}/></label>
+            <small>Parts · JSON array (1–32)</small>
+            <StudioTextarea aria-label={'Parts for '+(p.id||'prefab '+(i+1))} rows={7} spellCheck={false}
+              placeholder='[{"model":"models/crate.glb"}]' value={p.parts} onChange={e=>patchPrefab(i,{parts:e.target.value})}/>
+            <StudioButton onClick={()=>editPrefabs(prefabs.filter((_,n)=>n!==i))}>Remove prefab</StudioButton>
+          </fieldset>)}
+          <StudioButton disabled={prefabs.length>=64} onClick={()=>editPrefabs([...prefabs,
+            {id:'',parts:JSON.stringify([{model:''}],null,2)}])}>Add prefab</StudioButton>
+        </details>
+        <details>
+          <summary>RPCs · {rpc.length}/32</summary>
+          <small>Choose a field with Server + owner write access. Name and event must be unique.</small>
+          {rpc.map((call,i)=>{
+            const target=call.target??'';
+            const fields=writable.filter(r=>(r.target??'')===target);
+            return <fieldset key={i}>
+              <label>Name<StudioInput value={call.name} placeholder="setPower" maxLength={48}
+                onChange={e=>patchRpc(i,{name:e.target.value})}/></label>
+              <label>Target<StudioSelect value={target} onChange={e=>{
+                const name=e.target.value;
+                patchRpc(i,{target:name||undefined,field:writable.find(r=>(r.target??'')===name)?.key??''});
+              }}>
+                {!targets.includes(target)&&<option value={target}>Missing · {target||'Each player'}</option>}
+                {targets.map(name=><option key={name} value={name}>{name||'Each player'}</option>)}
+              </StudioSelect></label>
+              <label>Field<StudioSelect value={call.field} onChange={e=>patchRpc(i,{field:e.target.value})}>
+                {!fields.some(r=>r.key===call.field)&&<option value={call.field}>Missing · {call.field}</option>}
+                {fields.map((r,n)=><option key={n} value={r.key}>{r.key}</option>)}
+              </StudioSelect></label>
+              <label>Event<StudioInput value={call.event} placeholder="powerChanged" maxLength={48}
+                onChange={e=>patchRpc(i,{event:e.target.value})}/></label>
+              <StudioButton onClick={()=>editRpc(rpc.filter((_,n)=>n!==i))}>Remove RPC</StudioButton>
+            </fieldset>;
+          })}
+          <StudioButton disabled={rpc.length>=32||!writable.length} onClick={()=>editRpc([...rpc,
+            {name:'',event:'',target:writable[0].target,field:writable[0].key}])}>Add RPC</StudioButton>
+        </details>
+        <StudioButton disabled={!dirty} onClick={()=>void run(save)}>Save replication</StudioButton>
       </div>}
       {file&&<StudioButton onClick={()=>void run(()=>load(file))}>{dirty?'Discard and reload':'Reload'}</StudioButton>}
       {message&&<div role="status">{message}</div>}
