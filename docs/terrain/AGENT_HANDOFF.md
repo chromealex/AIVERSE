@@ -4619,3 +4619,7 @@ Planning `e4f6b8d72db8749fd9a1d60654d4cd5868bbe312`, implementation `ae2f42d428e
 ### Verification d40675508fbf2adeb9c56a5861c3c2e7748c4d5a
 
 Enabled world_processes in the test project in `apps/studio-native/tests/StudioSessionTests.cpp` and tested repeatable birth variation in `tests/terraweave_review_fixes_test.cpp`. Mac Studio built. All four CTests passed together (terraweave_review_fixes, world_processes_gamecore_native_test, planet_forest_mcp_stdio, studio_session). During evidence recording the GameCore template override hid a Studio fixture. Unsetting those variables before Studio restored the normal CTest environment. All four passed again, recorded in `docs/evidence/ecosystem-traits-d40675508f.json`. Next verify live visuals and performance before main.
+
+## 5.1.0 grass clumps
+
+Implementation b1595ad4d043a624a96fc3279741262e1f15f99d. See docs/terrain/forest-inheritance.md and docs/agent-handoffs/grass-ecosystem-traits.md. GameCore and MCP tests passed. Studio session passed on retry after unrelated local agent timeout. Web suite 530/530. The visual target was absent in this configuration, so the visual fixture was compiled with the game view flags and linked against client libraries. CPU model and growth checks passed. Next verify native Studio packaging, performance and other platforms.
