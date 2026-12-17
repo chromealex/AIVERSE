@@ -34,6 +34,16 @@ Built `aiverse_strata_*_tests` (17 executables) in a fresh build tree with
 `runMeshPages` (strata_disk_pages) and `testMeshPagePortable` Vulkan/Metal
 (strata_portable) cases. Not run: Mac quick gate, Metal hardware, evidence report.
 
+## Vulkan run through the Genesis lunar flight (Mesa lavapipe, Linux)
+
+With mesh pages both lunar STRATA sources (globe 7,371 clusters, regional
+12,422 clusters) staged with no source VB/IB and reported "streamed with vertex
+pages". A 480 × 270 still at 50 km against the same build with mesh pages off:
+mean absolute difference 0.39/255, 1.1% of pixels differ by more than 8 (the
+streamed frontier after 10 warm-up frames had 1,781 resident nodes against
+2,049). Per-update upload caps must grow about four times, because they now
+count vertex bytes as well.
+
 ## Risks / next
 
 - GeometryScene and `SceneStaging::writeDiskArchives` have no mesh-page opt-in yet.
