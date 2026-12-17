@@ -177,6 +177,35 @@ def worker_checks(tmp, cfg, a):
         time.sleep(1.1)
         pool.maintain(svc)
         check(not pool.children, 'idle pool scales to zero')
+        # Reuse the now-empty pool. Two authenticated clients play through a real process switch.
+        join(0)
+        join(1)
+        old = wait(0)
+        ready = tmp / 'peers-ready'
+        with subprocess.Popen([a.client, '--recovery-peers', str(ready)], stdin=subprocess.PIPE, text=True) as peers:
+            try:
+                print(old['ticket'], wait(1)['ticket'], file=peers.stdin, flush=True)
+                until = time.monotonic() + 16
+                while time.monotonic() < until and peers.poll() is None:
+                    if ready.exists():
+                        svc.checkpoint_matches()
+                        if 'checkpoint' in svc.hosted[old['match']]:
+                            break
+                    time.sleep(.05)
+                check(peers.poll() is None and 'checkpoint' in svc.hosted[old['match']], 'peers did not checkpoint')
+                proc = next(iter(pool.children.values()))
+                proc.kill()
+                proc.wait(timeout=5)
+                resumed = wait(0)
+                check(resumed['match'] == old['match'] and resumed['server'] != old['server'], 'same match on spare')
+                check(resumed['ticket'] != old['ticket'] and resumed['restoreTick'] >= 20, 'checkpoint ticket')
+                print(resumed['restoreTick'], resumed['restoreHash'], resumed['ticket'], wait(1)['ticket'],
+                      file=peers.stdin, flush=True)
+                check(peers.wait(timeout=18) == 0, 'peer continuation failed: %s' % peers.returncode)
+                print('online checkpoint: two secure peers, spare worker, ECS snapshot and replay agree: ok')
+            finally:
+                if peers.poll() is None:
+                    peers.kill()
         print('online managed workers: demand, capacity, crash, fresh tickets, idle shutdown: ok')
     finally:
         pool.close()

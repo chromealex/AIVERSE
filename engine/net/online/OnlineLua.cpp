@@ -221,7 +221,7 @@ void OnlineHost::update(double dt) {
     updateParty(dt);
     const auto& current = client_.match();
     const uint64_t lost = lostBattle && joinOnMatch_ ? lostBattle() : 0;
-    const bool restoring = lost && current.state == "matched" && current.match == std::to_string(lost);
+    const bool restoring = lost && current.match == std::to_string(lost);
     if ((!restoring && current.state != "waiting" && !(immediatePoll_ && current.state == "matched")) || polling_) return;
     pollIn_ -= dt;
     if (pollIn_ > 0) return;

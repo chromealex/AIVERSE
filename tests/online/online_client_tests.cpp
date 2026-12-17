@@ -2,6 +2,8 @@
 // started by tests/online/online_backend_test.py with a real battle server behind its matchmaker.
 //   aiverse_online_tests --url http://127.0.0.1:PORT --authority TOKEN --server-key-file F --queue duel [--voice-key-file K]
 //   aiverse_online_tests --unit       (no server: save header and mode rules only)
+#include <iostream>
+#include "engine/net/BattleJoin.h"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -568,9 +570,71 @@ void partyScenario(const std::string& url, const std::string& voiceKeyFile) {
     std::printf("online parties: %s\n", failures ? "FAILED" : "ok");
 }
 
+// Two real secure UDP peers. The harness kills their relay between phases.
+struct Progress { uint64_t value = 0; };
+class RecoveryGame final : public GameModule {
+public:
+    std::string name() const override { return "recovery"; }
+    void setup(Simulation& s, const Json&, const Json&) override {
+        s.world().setResource<Progress>();
+        s.addSystem("progress", [](Simulation& sim) { ++sim.world().resource<Progress>()->value; });
+    }
+    void applyCommand(Simulation&, const Command&) override {}
+    void hashState(Simulation& s, Hasher& h) override { h.u64(s.world().resource<Progress>()->value); }
+    int result(Simulation&) override { return 0; }
+};
+
+static int recoveryPeers(const char* ready) {
+    std::unique_ptr<Simulation> sims[2];
+    std::unique_ptr<net::NetClient> peers[2];
+    uint64_t seed = 0, matchId = 0, hash = 0;
+    uint32_t tick = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        if (pass && !(std::cin >> tick >> hash)) return 2;
+        for (int i = 0; i < 2; ++i) {
+            std::string ticket;
+            if (!(std::cin >> ticket)) return 3;
+            const auto t = net::ClientTicket::decode(ticket);
+            if (!t || (matchId && matchId != t->claims.matchId)) return 4;
+            matchId = t->claims.matchId;
+            auto state = pass && i == 0 ? peers[i]->session()->checkpoint(tick, hash) : nullptr;
+            if (pass && !i && !state) return 5;
+            peers[i] = net::joinBattle(ticket, {});
+            if (!peers[i]) return 6;
+            peers[i]->enableRecovery(matchId, seed, hash, state);
+            sims[i].reset();
+        }
+        const auto end = nowMs() + 12000;
+        uint64_t seen[2]{};
+        while (nowMs() < end && (!seen[0] || !seen[1])) {
+            for (int i = 0; i < 2; ++i) {
+                auto& p = *peers[i];
+                p.update(nowMs());
+                if (p.matchReady()) {
+                    if ((seed && seed != p.match().seed) || bool(p.match().resumed) != bool(pass)) return 7;
+                    seed = p.match().seed;
+                    sims[i] = std::make_unique<Simulation>(p.simConfig(), std::make_unique<RecoveryGame>());
+                    sims[i]->setup(Json::object(), Json::object());
+                    p.attach(*sims[i]);
+                    if (sims[i]->tick() != (i == 0 ? tick : 0)) return 8;
+                }
+                if (!p.session()) continue;
+                p.advance(.005);
+                for (auto [at, value] : p.session()->confirmedChecksums())
+                    if (at == tick + 20) seen[i] = value;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        if (!seen[0] || seen[0] != seen[1]) return 9;
+        if (!pass) std::ofstream(ready) << "ready";
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::strcmp(argv[1], "--recovery-peers") == 0) return recoveryPeers(argv[2]);
     unit();
     if (argc > 1 && std::strcmp(argv[1], "--unit") == 0) {
         std::printf("online client unit checks: %s\n", failures ? "FAILED" : "ok");

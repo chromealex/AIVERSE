@@ -415,6 +415,8 @@ class Online:
         self.profiles = set()    # accounts known to have a meta profile
         self.last_tick = 0
         self.rooms = {}
+        self.hosted = {}
+        self.recovering = {}
 
     # -- sessions -----------------------------------------------------------------------------------------------
 
@@ -1012,6 +1014,13 @@ class Online:
             m = self.db.execute('SELECT server,players FROM matches WHERE id=?', (row[4],)).fetchone()
             out.update(match=row[4], slot=row[5], team=row[6], server=m[0] if m else '',
                        players=[{'slot': p['slot'], 'team': p['team'], 'display': p['display']} for p in json.loads(m[1])] if m else [])
+            if row[4] in self.hosted:
+                out['managedLockstep'] = True
+                entry = self.hosted[row[4]]
+                if row[4] in self.recovering:
+                    out['state'] = 'waiting'
+                elif 'restore' in entry:
+                    out['restoreTick'], out['restoreHash'] = entry['restore']
             if row[7]:
                 out['ticket'] = row[7]
         return 200, out
@@ -1055,6 +1064,64 @@ class Online:
     def running_on(self, control):
         return self.db.execute("SELECT COUNT(*) FROM matches WHERE control=? AND state='running'", (control,)).fetchone()[0]
 
+    # The supervisor keeps only signed relay data, never a client-provided world.
+    def checkpoint_matches(self):
+        for mid, entry in list(self.hosted.items()):
+            if mid in self.recovering:
+                continue
+            row = self.db.execute("SELECT control FROM matches WHERE id=? AND state='running'", (mid,)).fetchone()
+            if not row:
+                self.hosted.pop(mid, None)
+                continue
+            try:
+                cp = control_call(self.control_key, row[0], {'op': 'checkpoint', 'matchId': mid}, timeout=.25)
+            except (OSError, ValueError):
+                continue
+            alloc = entry['allocation']
+            if (cp.get('ok') and cp.get('matchId') == mid and cp.get('seed') == alloc['seed']
+                    and cp.get('compatKey') == alloc['compatKey'] and 0 < cp.get('tick', 0) <= 1000000
+                    and len(cp.get('history', '')) <= 800000):
+                entry['checkpoint'] = cp
+                entry['captured'] = time.monotonic()
+
+    def restore_matches(self):
+        for mid, deadline in list(self.recovering.items()):
+            entry = self.hosted[mid]
+            cp = entry['checkpoint']
+            if time.monotonic() >= deadline:
+                with self.db:
+                    self.db.execute("UPDATE matches SET state='void' WHERE id=? AND state='recovering'", (mid,))
+                    self.db.execute("UPDATE match_requests SET state='expired',ticket=NULL WHERE match=?", (mid,))
+                del self.recovering[mid], self.hosted[mid]
+                continue
+            alloc = entry['allocation']
+            queue = self.cfg['queues'][entry['queue']]
+            for worker in self.pool.candidates(self):
+                endpoint = worker['control']
+                if entry.get('pending') and entry['pending'] != endpoint:
+                    continue
+                try:
+                    tickets = self.issue_tickets(queue, mid, alloc['compatKey'], entry['players'], worker['address'])
+                    # Pin an ambiguous allocation to one endpoint. A lost reply must not create two matches.
+                    entry['pending'] = endpoint
+                    reply = control_call(self.control_key, endpoint,
+                                         {'op': 'allocate', 'match': alloc, 'checkpoint': cp})
+                    if not reply.get('ok'):
+                        entry.pop('pending', None)
+                        continue
+                except (OSError, ValueError, subprocess.SubprocessError, ApiError):
+                    continue
+                with self.db:
+                    self.db.execute("UPDATE matches SET state='running',server=?,control=?,created=? WHERE id=?",
+                                    (worker['address'], endpoint, self.clock(), mid))
+                    for account, ticket in tickets.items():
+                        self.db.execute("UPDATE match_requests SET ticket=? WHERE match=? AND account=?",
+                                        (ticket, mid, account))
+                entry['restore'] = cp['tick'], cp['hash']
+                entry.pop('pending', None)
+                del self.recovering[mid]
+                break
+
     def worker_lost(self, control):
         # Reuse request identities, never a lost match or its tickets. A changed party must opt in again.
         t = self.clock()
@@ -1063,6 +1130,13 @@ class Online:
                                              (control,)).fetchall():
                 if not self.cfg['queues'].get(qid, {}).get('managed'):
                     continue
+                entry = self.hosted.get(mid)
+                if entry and 'checkpoint' in entry and time.monotonic() - entry['captured'] <= 5:
+                    self.db.execute("UPDATE matches SET state='recovering',server='',control='' WHERE id=?", (mid,))
+                    self.db.execute("UPDATE match_requests SET ticket=NULL WHERE match=?", (mid,))
+                    self.recovering[mid] = time.monotonic() + 60
+                    continue
+                self.hosted.pop(mid, None)
                 rows = self.db.execute("SELECT rowid,account,party,compat FROM match_requests WHERE match=?", (mid,)).fetchall()
                 self.db.execute("UPDATE matches SET state='void',result=? WHERE id=?",
                                 (json.dumps({'reason': 'worker_exit'}), mid))
@@ -1086,6 +1160,7 @@ class Online:
     def matchmake(self):
         if self.pool:
             self.pool.maintain(self)
+            self.restore_matches()
         t = self.clock()
         for queue in self.cfg['queues'].values():
             # Expire requests whose client stopped polling (30 s) or that waited past the queue timeout.
@@ -1188,6 +1263,18 @@ class Online:
                     break
             if not server:
                 return False   # every battle server is full or down: the group stays queued
+        tickets = self.issue_tickets(queue, match_id, compat, players, server)
+        if queue['managed'] and queue['mode'] == 'lockstep':
+            self.hosted[match_id] = dict(allocation=allocation, players=players, queue=queue['id'])
+        self.db.execute('INSERT INTO matches(id,queue,compat,server,control,players,created,state) VALUES(?,?,?,?,?,?,?,?)',
+                        (match_id, queue['id'], compat, server, control,
+                         json.dumps([{k: p[k] for k in ('account', 'slot', 'team', 'display')} for p in players]), self.clock(), 'running'))
+        for p in players:
+            self.db.execute("UPDATE match_requests SET state='matched',match=?,slot=?,team=?,ticket=? WHERE id=?",
+                            (match_id, p['slot'], p['team'], tickets.get(p['account']), p['request']))
+        return True
+
+    def issue_tickets(self, queue, match_id, compat, players, server):
         tickets = {}
         if server:
             if not (self.battle_tool and self.server_key_file):
@@ -1200,13 +1287,7 @@ class Online:
                 if out.returncode != 0 or not out.stdout.strip():
                     raise ApiError(503, 'unavailable', 'aiverse_battle ticket failed')
                 tickets[p['account']] = out.stdout.strip()
-        self.db.execute('INSERT INTO matches(id,queue,compat,server,control,players,created,state) VALUES(?,?,?,?,?,?,?,?)',
-                        (match_id, queue['id'], compat, server, control,
-                         json.dumps([{k: p[k] for k in ('account', 'slot', 'team', 'display')} for p in players]), self.clock(), 'running'))
-        for p in players:
-            self.db.execute("UPDATE match_requests SET state='matched',match=?,slot=?,team=?,ticket=? WHERE id=?",
-                            (match_id, p['slot'], p['team'], tickets.get(p['account']), p['request']))
-        return True
+        return tickets
 
     def apply_result(self, match_id, winner, valid=True):
         """Rates a finished match once (team Elo) and submits the new ratings to the queue's leaderboard."""
@@ -1273,6 +1354,8 @@ class Online:
         try:
             self.matchmake()
             self.collect_reports()
+            if self.pool:
+                self.checkpoint_matches()
         except (ApiError, sqlite3.Error):
             self.db.rollback()
 
