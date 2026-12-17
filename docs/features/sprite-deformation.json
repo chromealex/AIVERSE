@@ -48,13 +48,9 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
-      "note": "Shared runtime ECS controls for 2D and rigid 3D meshes, Metal frames and reset verified.",
-      "evidence": [
-        "engine/game/ObjectDeformation.h",
-        "tests/render/object_deformation.cpp",
-        "docs/evidence/sprite-deformation-ff62414b1c.json"
-      ]
+      "status": "not_run",
+      "note": "ECS deformation in collision queries, movement and projectile contacts.",
+      "evidence": []
     },
     "architecture": {
       "status": "pass",

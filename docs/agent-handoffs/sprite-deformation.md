@@ -85,3 +85,5 @@ Use Rules → Types → 3D deformation. See docs/object-deformation.md and tests
 Current support covers dedicated rigid meshes with a shared local frame and authored interiors.
 Next before main, check large-scene timings, other platforms, shipped model imports in Play, the merged-tree
 Mac gate and public demo. The current images use generated geometry in an offscreen Metal test.
+
+Planned for 5.1.0: project ECS controls onto GameCore collision bodies, integrate movement and projectile hits, sprite picking and Studio settings.
