@@ -6,6 +6,33 @@
 #include <chrono>
 #include <stdexcept>
 using namespace aiverse;
+static void continuity(const Json& rules,const Json& map,net::authority::Snapshot s){
+    auto primary=net::makeLoopbackPair(),other=net::makeLoopbackPair();
+    net::authority::Client client(rules,map,std::move(primary.second));
+    auto require=[](bool ok){if(!ok)throw std::runtime_error("failover continuity check failed");};
+    require(client.enableFailover(std::string(32,'1'),500,[&]{return std::move(other.second);}));
+    primary.first->send(net::authority::encodeSnapshot(s));
+    client.poll(1);require(client.ready()&&s.ack>0&&client.submit({}));
+    client.poll(500);require(client.ready());
+    client.poll(501);require(!client.ready()&&client.pending()==0&&!client.submit({}));
+    client.poll(751);
+    auto send=[&](auto candidate){
+        other.first->send(net::authority::encodeSnapshot(candidate));client.poll(752);
+    };
+    send(s);require(!client.ready());
+    ++s.tick;
+    auto stale=s;--stale.ack;send(stale);require(!client.ready());
+    auto wrong=s;
+    wrong.localSlot=2;
+    wrong.characters={s.characters.at(0)};
+    wrong.characters[0].slot=2;
+    net::authority::Snapshot decoded;
+    require(net::authority::decodeSnapshot(net::authority::encodeSnapshot(wrong),decoded));
+    send(wrong);require(!client.ready());
+    send(s);require(client.ready()&&client.nextSequence()==s.ack+1);
+    std::puts("PASS authority silence deadline, stale tick, stale ack and changed seat");
+}
+
 // Drive the same Client as the actor application while the process test kills its owner.
 static void failover(const Json& rules,const Json& map,const char* primary,const char* standby){
     auto dial=[](const char* port){return net::connectUdp("127.0.0.1",uint16_t(std::stoi(port)));};
@@ -64,6 +91,7 @@ int main(int argc,char** argv) {
             }
             net::setUdpTestFaults({});
             if(!client.ready()||client.snapshot().ack<300||!client.connected())throw std::runtime_error("transport failed to deliver authority updates");
+            if(!websocket)continuity(rules,map,client.snapshot());
             std::printf("%s: authority tick=%u input ack=%u (UDP test loss 10%%)\n",websocket?"WebSocket":"UDP",client.snapshot().tick,client.snapshot().ack);
         }
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
