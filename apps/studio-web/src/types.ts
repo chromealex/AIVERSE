@@ -533,7 +533,15 @@ export interface StudioRegionResidencyConfig {
 export interface StudioRegionResidencySettings extends StudioRegionResidencyConfig {
   ownership:boolean;requiresRestart:boolean;
 }
+export interface AuthorityPair {
+  id:string;world:string;stopping:boolean;done:boolean;
+  workers:{port:number;pid:number;state:string;tick:number;starts:number;reason:string}[];
+}
 export interface StudioWorldOps {
+  world_save_pool_status:{params:Record<string,never>;result:{available:boolean;pools:AuthorityPair[]}};
+  world_save_pool_start:{params:{world:string;seed:string;minimumTick:number;primary:number;standby:number};result:AuthorityPair};
+  world_save_pool_stop:{params:{id:string};result:AuthorityPair};
+  world_save_pool_restart:{params:{id:string;port:number};result:AuthorityPair};
   world_save_list:{params:Record<string,never>;result:{worlds:string[]}};
   world_save_create:{params:{world:string;seed:string};result:StudioWorldStatus};
   world_save_status:{params:{world:string;seed:string};result:StudioWorldStatus};

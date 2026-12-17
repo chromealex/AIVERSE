@@ -1240,6 +1240,9 @@ void worldPersistenceWorkflow() {
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
             }
         };
+        AIVERSE_TEST_CHECK(call("world_save_pool_status",Json::object())["pools"].isArray());
+        for(auto name:{"world_save_pool_status","world_save_pool_start","world_save_pool_restart","world_save_pool_stop"})
+            AIVERSE_TEST_CHECK(dispatch(name,Json::object(),"different-project").has("error"));
         if(reopen){
             AIVERSE_TEST_CHECK(call("world_save_list",Json::object())["worlds"].size()==2);
             AIVERSE_TEST_CHECK(job("world_save_status",scope).getStr("generation")=="2");
