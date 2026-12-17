@@ -3,3 +3,7 @@
 Planned on 5.1.0: reliable public replication of selected native fracture, deformation and plant state. Inspector controls, late join and lifecycle checks.
 
 2682268f8c9919fbd61122ffa3ab05b2c6b346f6 - docs/features/multiplayer-wave-eight.json, docs/agents/feature-policy.json, docs/devlog. Python 3.12 feed, whitespace and privacy checks passed. Next integrate explicit public world streams, native codecs and Studio.
+
+55c14f4f72dea68005129adb4286330824dac9a8 - apps/studio-web replication inspector and policy. Vite build and 24 Node tests passed.
+d358c31d6a7d1025b6218bd6d746539be1762533 and 8a7b50f77147d927385d7765fab2e773c846336f - engine/net/replica/DamageReplica.h and PlantReplica.h. Standalone syntax checks passed.
+c3f1de3ccf171093cf523e9856435c1a182810e4 - apps/place/PlaceProtocol.cpp, PlaceServer.*, engine/net/replica/EcsEntities.h and WorldReplica.h. Fixed a trailing blank line found during staging. Built aiverse_place on macOS. Next verify native state transitions and late join.
