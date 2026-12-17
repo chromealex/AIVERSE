@@ -89,3 +89,21 @@ Mac gate and public demo. The current images use generated geometry in an offscr
 Planned for 5.1.0: project ECS controls onto GameCore collision bodies, integrate movement and projectile hits, sprite picking and Studio settings.
 
 Planning 26fdb5e05ba48c6c5a77214e921ccb4af3c57990 updated docs/devlog/systems.json, generated feed and docs/features/sprite-deformation.json. Manifest check passed. Next implement local-space GameCore contacts and verify before/after/reset.
+
+## 5.1.0 runtime collision (a8b66461278bc5ed9b2d9d31af28cac2a111c98f)
+
+The GameCore type cache in engine/game/DeformationCollision.h samples ECS instance
+controls for movement, projectile contacts and engine/game/ColliderShape.h queries.
+See engine/view/game/GameSprites.cpp for grid picking and apps/studio-web/src/panels/
+SpriteDeformation.tsx and ObjectDeformation.tsx for **Deform collision body**.
+Apply the type, then compare separation on opposite sides and after clearing damage.
+See docs/object-deformation.md for limitations of radial contacts and sweep sampling.
+Box3D meshes, revealed interiors and navigation are unchanged.
+
+Mac debug build including Studio. All 530 web tests passed. The bundled script contains
+the new control. MCP recipe reopen, object_deformation, object_deformation_metal,
+collider_shape and studio_session passed. See docs/evidence/sprite-deformation-a8b6646127.json
+and tests/render/object_deformation.cpp for runtime-only sprite controls, 3D dents,
+contact reset, disabled collisions, health scaling, sweeps and camera probes.
+Next before main: interactive Play and capture, crowd timings, platform coverage,
+public demo and merged-tree Mac quick gate.
