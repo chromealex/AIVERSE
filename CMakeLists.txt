@@ -4291,6 +4291,13 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
         add_test(NAME audio_sound_gen_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/audio/sound_gen_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME speech_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/speech/speech_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME voice_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/voice/voice_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+        # Tools the removed ImGui editor served: standalone refusal + headless device_list (the live Studio
+        # half runs with --studio, see docs/agents/mcp-coverage.md).
+        if(EXISTS "${AIVERSE_TEMPLATES_DIR}/skirmish/game.json")
+            add_test(NAME studio_editor_tool_ports COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/studio_plugins/editor_tool_ports.py
+                --mcp $<TARGET_FILE:aiversemcp> --template "${AIVERSE_TEMPLATES_DIR}/skirmish")
+            set_tests_properties(studio_editor_tool_ports PROPERTIES LABELS "EDITOR" TIMEOUT 120)
+        endif()
     endif()
     if(TARGET aiversemcp AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_test(NAME release_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/release/test_release.py $<TARGET_FILE:aiversemcp> "${AIVERSE_TEMPLATES_DIR}")
