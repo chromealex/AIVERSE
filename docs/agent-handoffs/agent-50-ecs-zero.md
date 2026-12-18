@@ -105,7 +105,7 @@ Evidence (Linux x64, gcc 13, Release, -j1):
 - `.github/scripts/headless-checksums.sh` over the template packages: 108 lines (36 games x seeds 1/3/7). Base and tip are
   identical.
 - In-repo projects (demos, examples, games), seed 1 checksum plus a seed 7 restore verification (save at 20 s, 200 per-tick
-  checks): base and tip are identical. 15 projects report `Restore OK (fresh serialized)`. Projects whose native modules are not
+  checks): base and tip are identical. 14 projects report `Restore OK (fresh serialized)`. Projects whose native modules are not
   compiled into the headless binary exit with 2 on both binaries; `lua_port_parity` covers those.
 - CTest, 18 of 18 passed: `ecs_system_access_test`, `ecs_player_entities_test`, `ecs_derived`, `map_waves`, `map_regions`,
   `script_data`, `native_system`, `prompt_ecs`, `aiverse_tests` (114 s), `ecs_real_host_replay_test`, `lua_port_parity`,
@@ -118,6 +118,13 @@ Evidence (Linux x64, gcc 13, Release, -j1):
   3e1cb5e2 fixes it.
 - Client, Studio and server targets were not configured (`AIVERSE_BUILD_CLIENT/STUDIO_HTML5/SERVER=OFF`). `apps/client`, `apps/editor`
   and `engine/net/city` edits (E5.6, Spine) still need the final run on `main`. Windows, Web, Android and iOS were not built.
+
+## Evidence for 397278f6 + 852b86ab (E5.6; Mac runner job 1797592542-ecs-s56b)
+
+- The first job at 397278f6 (1797589518-ecs-s56) failed to compile `aiverse_tests`. The trigger-state rewrite had cut test
+  lines (a dangling `mod(*`, a dropped `CHECK(`). 852b86ab repairs them.
+- At 852b86ab every target from the earlier job built (rc 0). The 108 template checksums are identical to `main` 4f8862a3, the
+  in-repo project checksums are identical, and 14 projects report `Restore OK`. CTest passed 18 of 18, `aiverse_tests` included (160 s).
 
 ## Remaining object-model debt (inventory)
 
