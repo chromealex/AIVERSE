@@ -5,7 +5,7 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/render/NativePresentationRetirement.h"
 #include "engine/render/ModelVertexStreamOverride.h"
-#include <unordered_map>
+#include "engine/core/SceneRows.h"
 
 namespace aiverse::game {
 class ObjectDeformationCache {
@@ -18,8 +18,15 @@ class ObjectDeformationCache {
         gfx::BufferHandle stream{};
         std::vector<uint8_t> mask,closed;
         std::shared_ptr<const render::SpriteDeformation> sprite;
+        // Move-only: SceneRows pins each entry, so &sprite handed to the 2D view stays valid until sweep.
+        Entry()=default;
+        Entry(const Entry&)=delete;
+        Entry& operator=(const Entry&)=delete;
+        Entry(Entry&&)=default;
+        Entry& operator=(Entry&&)=default;
     };
-    std::unordered_map<uint64_t,Entry> entries_;
+    // Presentation rows keyed by packed entity id (view::SceneRows, no per-entity map).
+    view::SceneRows<Entry> entries_;
     render::NativePresentationRetirement retired_;
 public:
     size_t pending()const{return retired_.pending();}
@@ -32,7 +39,7 @@ public:
         }
     }
     void clear(gfx::Device& dev){
-        for(auto& [key,entry]:entries_)retired_.retireBuffer(dev,entry.stream);
+        entries_.each([&](Entry& entry){retired_.retireBuffer(dev,entry.stream);});
         entries_.clear();
     }
     void shutdown(gfx::Device& dev){

@@ -5,6 +5,7 @@
 #include "engine/game/GameCore.h"
 #include "engine/game/Components.h"
 #include "engine/sim/CommonComponents.h"
+#include "engine/core/SceneRows.h"
 #include <map>
 
 namespace aiverse::game {
@@ -101,11 +102,12 @@ bool bake(const Source& src,const DeformationShape& shape,float hp,bool authored
 
 struct DeformationMeshes::State {
     std::map<int,Source> sources;
-    std::map<uint64_t,Instance> instances;
+    // Presentation rows keyed by packed entity, traversed in key order like the previous ordered map.
+    view::OrderedSceneRows<Instance> instances;
     std::shared_ptr<physics::Scene> scene;
     bool ownsStep=false;
     void clear(){
-        for(auto& [key,instance]:instances)scene->destroy(instance.handle);
+        for(auto [key,instance]:instances)scene->destroy(instance.handle);
         instances.clear();
     }
     ~State(){clear();}
@@ -125,7 +127,7 @@ void publishDeformationMotion(Simulation& sim){
     auto* host=w.resource<DeformationMeshes>();
     if(!host||!sim.canUseSingleAuthorityPhysics())return;
     auto& scene=*host->scene;
-    for(auto& [key,entry]:host->state->instances){
+    for(auto [key,entry]:host->state->instances){
         const auto h=entry.handle;
         const auto e=entry.entity;
         if(!entry.dynamic||!scene.valid(h)||!w.alive(e))continue;
@@ -156,7 +158,7 @@ static void syncMeshes(Simulation& sim,bool advance){
     if(!sim.canUseSingleAuthorityPhysics()){state.clear();return;}
     const auto* rules=gameRules(w);
     if(!rules){state.clear();return;}
-    for(auto& [key,entry]:state.instances)entry.seen=false;
+    state.instances.each([](Instance& entry){entry.seen=false;});
     w.eachExistingConst<Unit>([&](Entity e,const Unit& u){
         const auto found=state.sources.find(u.type);
         if((found==state.sources.end()||!found->second.dynamic)&&w.has<DeformationMotion>(e))
