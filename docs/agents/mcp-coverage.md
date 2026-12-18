@@ -4,7 +4,7 @@ Updated: 2026-11-23. Source of truth: `Workspace::ops()` in `apps/editor/core/Wo
 
 ## Before any authoring task
 
-1. Sync the required branch and **rebuild both** `aiversemcp` and the editor/Studio host. An old server or editor can hide or reject new tools.
+1. Sync the required branch and **rebuild both** `aiversemcp` and the Studio host. An old server or editor can hide or reject new tools.
 2. Call `tools/list`, then `mcp_registry`. The latter exposes `guiOnly` and exact input schemas. Use a prefix (e.g. `fx_graph_`) to inspect one family.
 3. Never assume that a subsystem, editor window, skill, or C++ class has a corresponding MCP operation. Search the actual names. A returned tool name proves registration only; it does **not** prove that the corresponding feature is operational.
 4. For a mutating operation, call `tools/call` on an isolated fixture. Verify changes using its read-back tool, save/reopen, Undo/Redo where applicable, and the matching CTest. GPU features need GPU evidence and an actual Studio visual check.
@@ -25,7 +25,8 @@ python3 tools/skills/audit.py --strict
 ## Known coverage gaps / do not claim complete parity
 
 - Generic attach/remove of arbitrary ECS components on document scene entities is not available from the current `scene_component_set` patch API; implement explicit validated operations rather than guessing JSON fields.
-- HTML5 Studio panels and the native ImGui editor are not feature-parity proof: `docs/studio-html5-parity.md` tracks missing previews, visual workflows and unfinished GUI behaviors.
+- HTML5 Studio is the only live editor host since 5.0; `docs/studio-html5-parity.md` tracks missing previews, visual workflows and unfinished GUI behaviors.
+- The tools that only the removed ImGui editor served now run in the linked Studio; see "Tools ported from the ImGui editor to HTML5 Studio" below for the changed options.
 - Compile-time optional operations (e.g. STRATA builder and battle networking), platform GPU dependencies, loaded project, and editor compatibility must be validated at runtime.
 - `tools/list` describes the **local workspace** registry; GUI-only commands registered by a live editor are not necessarily in that list. Verify the editor transport and version explicitly.
 
