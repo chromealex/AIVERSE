@@ -86,7 +86,7 @@
 | 5.1 | E6.3–4 | World и Scene используют компоненты для тел, коллайдеров и соединений. Box3DBackend содержит решатель и часы. RagdollBone связан с тем же телом и переживает восстановление решателя. | engine/physics/Scene.cpp, tests/animation/ragdoll.cpp |
 | 5.2 | S2 | **Компоненты с объектами внутри:** `AnimationPlayerComponent` (`shared_ptr<AnimationGraphInstance>`), `AnimationMontageSlotsComponent` (`vector<MontagePlayer>`), `AnimationRecoveryComponent` (`PoseInertializer`), `AnimationCrowdComponent` (`render::Animator`). Это объекты со своим состоянием и методами `play/update`. Ссылки на неизменяемые ассеты (`shared_ptr<const AnimationGraph>`, `FacialControlRig`) допустимы. | `animation/EcsAnimationSystems.h:27-90`, `aiverselib/animation/AnimationCrowdSystems.h:12` |
 | 5.3 | E6.6 | ClothState в мире отображения и ClothSystem используют общий шаг XPBD. Отдельный пакетный интерфейс сохранён для GPU и LOD. | engine/cloth/Cloth.h, tests/cloth/tests.cpp |
-| 5.4 | S3 | Spine: `SpinePlayer` в `apps/client/ClientSpine.h` — объект на портрет, вне ECS. | `ClientSpine.h:59` |
+| 5.4 | E7 | Портрет Spine — компонент `SpinePlayback` в мире представления `ClientSpine`. Классы `SpinePlayer` и `SpineFrame` удалены; шаг, анимации, скин и рамка — свободные функции над данными компонента (`stepSkeleton`, `playAnimation`, `setPoseSkin`, `poseBounds`, `drawSkeleton`). | `engine/spine/SpineSkeleton.h`, `engine/spine/SpineRender.h`, `apps/client/ClientSpine.cpp` |
 
 ### 6. Представление: вид, свет, VFX, звук (`engine/view`, `engine/fx`, `engine/audio`, `apps/client`)
 

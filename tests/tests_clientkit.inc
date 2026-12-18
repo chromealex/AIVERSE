@@ -20,7 +20,7 @@ static std::shared_ptr<spine::SkeletonData> mini() {
 }
 } // namespace ckit
 
-#include "render/spine_playback.inc"
+// Spine portrait components: tests/render/spine_playback.inc runs in CTest spine_components.
 
 TEST(spine_atlas_reads_both_layouts_and_rotated_regions) {
     auto a = spine::parseAtlas(ckit::readText("tests/data/spine/mini.atlas"));
