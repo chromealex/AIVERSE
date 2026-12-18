@@ -44,4 +44,44 @@ seven-run recording on SwiftShader, and which twin families still pass on SwiftS
 (trim `TWIN_FAMILIES` if one fails only on the software adapter; never loosen tolerances). The full 21-family
 verdict and hardware parity still need Chrome on Metal; Android Chrome remains open.
 
-Next: renderer3d-split stage on the same branch.
+Next: renderer3d-split stage on the same branch (below).
+
+## Stage 2 · Renderer3D split: shadow map, translucent meshes, overlays · 2026-12-18
+
+What remained after E7.4 (handoffs renderer3d-model-passes, renderer3d-motion-history): `Renderer3D::render()`
+was one 1070-line function in Renderer3D.cpp that still encoded the sun shadow map pass, the translucent mesh
+pass (blend pipeline choice, NEREID range batching, mobile lite route, sun VSM water receiver) and the overlays
+(halos, custom sprites, immediate triangles/lines, selection outline, RT debug, final RT light refresh) inline,
+next to the scheduling. Renderer3D.h (3925 lines) still holds all private state.
+
+Code 367fb8d5468f5bb9a7aa58a53463a5e95c54a42c:
+
+- `Renderer3D::renderSunShadowMap()` in Renderer3DShadows.cpp, `renderTransparentMeshes()` in the new
+  Renderer3DTransparent.cpp, `renderOverlays()` in the new Renderer3DOverlays.cpp. The blocks moved verbatim;
+  render() keeps every section label, the pass order and the scheduling (1103 -> 908 lines).
+- The translucent pass draws non-water meshes with render()'s opaque mesh encoder lambda, which captures the
+  frame's receiver pipelines and fallbacks. It is passed as `MeshDrawRef` (object pointer + call thunk, no
+  copy, no allocation, valid for the call), so the moved body is unchanged.
+- Both renderer consumers (aiverse_runtime and the recording-device aiverse_tests) get the new files through
+  `AIVERSE_RENDERER3D_PASSES`. No shader, uniform layout, draw order, state, public API or data member change.
+  GPU-TWIN and SIMD: no algorithm moved or added (command encoding only); no new exemption needed.
+
+Evidence `docs/evidence/renderer3d-pass-split-linux.json` (+ log) on 367fb8d5, Linux x64 GCC 13.3 Release:
+the three blocks are byte-identical to 18423543 and render() is otherwise unchanged except the three calls;
+the four renderer units compile with -Wall -Wextra -Wpedantic (one -Warray-bounds note from
+SunShadowReceiverFeedback.h also appears when compiling the unchanged base file); layers (0 engine tier
+inversions), subsystem layers and the ECS check passed.
+
+NOT RUN: Metal captures (selection_outline_metal, selection_window_metal, additive_blend_frame), Vulkan, GLES,
+WebGPU frames, the Mac quick gate. The recording-device `aiverse_tests` (which calls render() with water,
+overlays and selection) was building on this shared host when this entry was written; see the next entry for
+its result. Earlier Metal evidence in renderer3d-selection-pass.json predates this stage and is stale for the
+changed renderer files until rerun on the merged tree.
+
+Remaining split (not done here): the main opaque pass (~500 lines: refraction capture choice, mesh receiver
+routing, G-buffer/MRT, MACRO graph routes, Hi-Z, model draws) and the capture replay / opaque finalize block
+still share render()'s locals; extracting them needs an explicit per-frame state struct and new frame
+controls, not a verbatim move. The preparation block (VSM feedback borrowing) and VT feedback scheduling are
+short and stay. Renderer3D.h state grouping and the per-camera GPU ownership stay with E7 (ECS owner).
+Overlap with agent-50-ecs-zero (E7): none in its branch at the time of writing (it touched ECS tools only);
+this stage changes only private Renderer3D methods.
