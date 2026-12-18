@@ -3,6 +3,8 @@
   "id": "strata-vertex-pages",
   "owner": "strata",
   "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/strata-mesh-page-codec.md",
     "docs/agent-handoffs/strata-vertex-pages-initial.md",
     "docs/agents/feature-policy.json",
     "docs/agents/strata.md",
@@ -27,7 +29,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Mesh-page archive v2, vertex arena in IndexResidency, PortableSource::setVertexStreaming. Built and run on Linux (recording RHI); Mac Metal not run.",
+      "note": "Mesh-page archive v2, vertex arena in IndexResidency, PortableSource::setVertexStreaming; compact archive v3 (MeshPageCodec::Compact: shared grid, octahedral normals, byte planes, zstd). Built and run on Linux (recording RHI, lavapipe Vulkan); Mac Metal not run.",
       "evidence": []
     },
     "architecture": {
@@ -37,7 +39,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "DiskIndexPages::writeArchive(vertices), MeshPage, IndexResidency vertexBudgetBytes/vertexBuffer/vertexSpan, PortableSource::setVertexStreaming.",
+      "note": "DiskIndexPages::writeArchive(vertices, codec), MeshPageCodec, DiskIndexPages::compactCompression, MeshPage, IndexResidency vertexBudgetBytes/vertexBuffer/vertexSpan, PortableSource::setVertexStreaming.",
       "evidence": []
     },
     "skill": {
@@ -97,17 +99,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "All 17 aiverse_strata_*_tests built and exited 0 on Linux x86_64 GCC Release, including new runMeshPages and testMeshPagePortable cases. No evidence report recorded yet; Mac quick gate pending.",
+      "note": "All 17 aiverse_strata_*_tests built and exited 0 on Linux x86_64 GCC Release, including runMeshPages, runCompactPages and testMeshPagePortable. No evidence report recorded yet; Mac quick gate pending.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "docs/agent-handoffs/strata-vertex-pages-initial.md",
+      "note": "docs/agent-handoffs/strata-vertex-pages-initial.md, docs/agent-handoffs/strata-mesh-page-codec.md",
       "evidence": []
     },
     "documentation": {
       "status": "not_run",
-      "note": "docs/strata.md section 'Mesh pages'; docs/agents/strata.md owner note.",
+      "note": "docs/strata.md sections 'Mesh pages' and 'Compact pages'; docs/agents/strata.md owner note.",
       "evidence": []
     },
     "publishing": {

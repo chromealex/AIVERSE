@@ -2804,6 +2804,38 @@ vertex bytes and the indices; while the CPU hierarchy still holds its
 indices, the page must be their exact first-use relabelling. The CPU index
 payload may still be discarded after staging.
 
+### Compact pages
+
+```cpp
+DiskIndexPages::writeArchive(path, asset, &error, model.vertices,
+                             MeshPageCodec::Compact);
+```
+
+`MeshPageCodec::Compact` writes archive version 3. It is lossy and stays crack
+free between pages:
+
+| Field | Stored as |
+| --- | --- |
+| Position | 24-bit grid over the asset's largest extent, one grid for the whole archive |
+| UV | 20-bit grid over the UV extent, one grid for the whole archive |
+| Normal, tangent direction | 2×16-bit octahedral, renormalised on read; a zero vector stays zero |
+| Tangent w, colour, joints, weights | Exact |
+| Local indices | Exact |
+
+Because every page uses the same grid, a border vertex that two pages share
+decodes to the same floats in both. Each field is delta coded against the
+previous record and split into byte planes. Where the writer has the zstd
+encoder, each page is then compressed on its own. Host tool and test builds
+have it; a packaged game enables it with `-DAIVERSE_ZSTD_ENCODER=ON`
+(`DiskIndexPages::compactCompression()` reports it). Without the encoder the
+planes are stored uncompressed (45 bytes per vertex instead of 60). Every
+build can read both forms.
+
+The checksum covers the decoded records, so a damaged page fails its read
+like any other. The staging budget still counts decoded bytes. On the lunar
+regional relief (157k clusters) the archive went from 1.30 GB raw to 335 MB,
+and frames matched the raw archive to a mean of 0.015/255.
+
 ### Limits
 
 Mesh pages need the incremental Metal or Vulkan path. GLES3, WebGL2 and

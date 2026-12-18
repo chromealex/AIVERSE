@@ -441,8 +441,12 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
            !validate(entry.geometry.nodes,entry.geometry.roots) ||
            entry.geometry.bounds.size()!=entry.geometry.nodes.size())
             return fail(error,"invalid or duplicate staged rigid material primitive");
+        // A streamed source (index budget given) never uploads or copies the
+        // whole hierarchy; its arena budget is checked by IndexResidency.
         if(entry.geometry.indices.empty() ||
-           stagedIndices+entry.geometry.indices.size()>kMaxIndexBytes/sizeof(uint32_t))
+           (!indexBudgetBytes &&
+            stagedIndices+entry.geometry.indices.size()>kMaxIndexBytes/sizeof(uint32_t)) ||
+           stagedIndices+entry.geometry.indices.size()>uint32_t(-1))
             return fail(error,"portable Strata source index budget exceeded");
         for(uint32_t idx:entry.geometry.indices)
             if(idx>=sourceVertexCeiling)
@@ -485,8 +489,9 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
             return fail(error,"Strata leaf frontier does not cover full source primitive");
         offsets.push_back(uint32_t(stagedIndices));
         stagedIndices+=entry.geometry.indices.size();
-        combined.insert(combined.end(),entry.geometry.indices.begin(),
-                        entry.geometry.indices.end());
+        if(!indexBudgetBytes)
+            combined.insert(combined.end(),entry.geometry.indices.begin(),
+                            entry.geometry.indices.end());
     }
     // A regular prepared Model may contain generated alternate LOD meshes
     // appended by upload preparation. They are not independent source
@@ -504,7 +509,7 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
                !skippedPrims.count({uint32_t(node.mesh),primitive}))
                 return fail(error,"Strata stage misses a live source primitive");
     }
-    if(combined.empty())return fail(error,"no portable Strata indices");
+    if(!stagedIndices)return fail(error,"no portable Strata indices");
     // Allocate the CPU-only proof before any native sidecar allocation.
     auto proof=std::shared_ptr<const PortableImageAliasProof>(
         new PortableImageAliasProof(source,dev,source.imageAliasEpoch.pin()));
