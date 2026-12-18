@@ -19,6 +19,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import io
+from contextlib import ExitStack, closing
 import threading
 import time
 import urllib.error
@@ -65,6 +67,22 @@ def wait_port(port, proc, what):
 def check(cond, what):
     if not cond:
         raise SystemExit('FAIL: ' + what)
+
+
+def rejected_body_checks():
+    # A reset on close depends on socket timing. Check the unread bytes directly.
+    handler = online.handler(None)
+    for method in ('POST', 'PUT'):
+        for size, status, unread in ((2, 415, b'next'), (online.MAX_BODY + 1, 413, b'{}next')):
+            req = handler.__new__(handler)
+            req.headers = {'Content-Length': str(size), 'Content-Type': 'text/plain'}
+            req.rfile = io.BytesIO(b'{}next')
+            replies = []
+            req.send = lambda code, body: replies.append(code)
+            with socket.socket() as req.connection:
+                req.handle_any(method)
+            check(replies == [status], 'one response for rejected body')
+            check(req.rfile.read() == unread, 'consume only the bounded body on 415')
 
 
 def config_checks():
@@ -119,7 +137,7 @@ class FakeControl(threading.Thread):
                 conn.sendall((mac + ' ' + answer + '\n').encode())
 
 
-def fleet_checks(tmp, cfg, a):
+def fleet_checks(tmp, cfg, a, connect):
     nodes, processes = [], []
     path = tmp / 'fleet-config.json'
     fleet = None
@@ -140,7 +158,7 @@ def fleet_checks(tmp, cfg, a):
         path.write_text(json.dumps(config))
         parsed = online.parse_config(config)
         assert 'control' not in json.dumps(online.public_config(parsed))
-        db = online.database(tmp / 'fleet.sqlite')
+        db = connect(tmp / 'fleet.sqlite')
         svc = online.Online(db, parsed, None, a.battle, tmp / 'server.key',
                             online.read_key(tmp / 'control.key'), fleet_path=path)
         fleet = svc.fleet
@@ -201,12 +219,12 @@ def fleet_checks(tmp, cfg, a):
             proc.wait(timeout=5)
 
 
-def worker_checks(tmp, cfg, a):
+def worker_checks(tmp, cfg, a, connect):
     ports = [(free_port(socket.SOCK_DGRAM), free_port()) for _ in range(2)]
     while len({p for pair in ports for p in pair}) != 4:
         ports = [(free_port(socket.SOCK_DGRAM), free_port()) for _ in range(2)]
     queue = dict(cfg['queues'][0], managed=True, servers=[])
-    db = online.database(tmp / 'pool.sqlite')
+    db = connect(tmp / 'pool.sqlite')
     pool = online.BattlePool(a.server, tmp / 'server.key', tmp / 'control.key', ports, capacity=1, idle=1)
     svc = online.Online(db, online.parse_config(dict(cfg, queues=[queue])), None, a.battle,
                         tmp / 'server.key', pool.key, pool=pool)
@@ -322,9 +340,9 @@ def worker_checks(tmp, cfg, a):
         db.close()
 
 
-def room_checks(tmp, cfg):
+def room_checks(tmp, cfg, connect):
     clock = [1_000_000]
-    svc = online.Online(online.database(tmp / 'rooms.sqlite'), online.parse_config(cfg), clock=lambda: clock[0])
+    svc = online.Online(connect(tmp / 'rooms.sqlite'), online.parse_config(cfg), clock=lambda: clock[0])
     t = [svc.guest({'device': 'r%031d' % i}, None)[1] for i in range(4)]
     compat = '1.0|protocol:3|map:squad'
 
@@ -379,10 +397,10 @@ def room_checks(tmp, cfg):
     print('online rooms: ok')
 
 
-def party_checks(tmp, cfg, voice_tool):
+def party_checks(tmp, cfg, voice_tool, connect):
     """Party matchmaking in process with a controllable clock: seating, member drop-out, leadership, voice tickets."""
     clock = [1_000_000]
-    svc = online.Online(online.database(tmp / 'parties.sqlite'), online.parse_config(cfg), clock=lambda: clock[0],
+    svc = online.Online(connect(tmp / 'parties.sqlite'), online.parse_config(cfg), clock=lambda: clock[0],
                         voice_tool=voice_tool, voice_key_file=tmp / 'relay.key')
     compat = '1.0|protocol:3|map:squad'
     t = [svc.guest({'device': 'p%031d' % i}, None)[1] for i in range(6)]
@@ -435,7 +453,7 @@ def party_checks(tmp, cfg, voice_tool):
     check(svc.db.execute('SELECT COUNT(*) FROM parties').fetchone()[0] == 0, 'empty party closed')
     # Without "voice" (or without the relay key) the server says why.
     quiet = {k: v for k, v in cfg.items() if k != 'voice'}
-    svc2 = online.Online(online.database(tmp / 'quiet.sqlite'), online.parse_config(quiet))
+    svc2 = online.Online(connect(tmp / 'quiet.sqlite'), online.parse_config(quiet))
     g = svc2.guest({'device': 'q' * 32}, None)[1]
     svc2.party_create({}, g['token'])
     try:
@@ -446,13 +464,12 @@ def party_checks(tmp, cfg, voice_tool):
     # Schema 1 databases migrate to 2 (parties) in place.
     import sqlite3
     old = tmp / 'schema1.sqlite'
-    db = online.meta_server.database(old)
-    db.execute('CREATE TABLE online_schema (version INTEGER PRIMARY KEY)')
-    db.executescript((online.ROOT / 'tools/online/db/001_online.sql').read_text())
-    db.execute('INSERT INTO online_schema VALUES(1)')
-    db.commit()
-    db.close()
-    db = online.database(old)
+    with closing(online.meta_server.database(old)) as db:
+        db.execute('CREATE TABLE online_schema (version INTEGER PRIMARY KEY)')
+        db.executescript((online.ROOT / 'tools/online/db/001_online.sql').read_text(encoding='utf-8'))
+        db.execute('INSERT INTO online_schema VALUES(1)')
+        db.commit()
+    db = connect(old)
     check(db.execute('SELECT MAX(version) FROM online_schema').fetchone()[0] == 2 and
           'party' in [r[1] for r in db.execute('PRAGMA table_info(match_requests)')], 'migration 1 -> 2')
     print('online parties (in process): ok')
@@ -466,9 +483,14 @@ def main():
     p.add_argument('--meta', required=True)
     p.add_argument('--voice', required=True)
     a = p.parse_args()
+    rejected_body_checks()
     config_checks()
     procs = []
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as databases:
+        # SQLite's transaction context leaves the handle open. Windows needs it closed before cleanup.
+        def connect(path):
+            return databases.enter_context(closing(online.database(path)))
+
         tmp = Path(tmp)
         for name in ('server.key', 'control.key'):
             (tmp / name).write_text(subprocess.run([a.battle, 'keygen'], capture_output=True, text=True, check=True).stdout)
@@ -567,7 +589,7 @@ def main():
                     pr.kill()
 
         # Battle reports -> ratings, through a signed control channel (in process, a fake control port with one report).
-        db2 = online.database(tmp / 'reports.sqlite')
+        db2 = connect(tmp / 'reports.sqlite')
         fake = FakeControl(bytes.fromhex((tmp / 'control.key').read_text().strip()), [])
         fake.start()
         cfg['queues'][0]['servers'] = [{'address': '127.0.0.1:1', 'control': '127.0.0.1:%d' % fake.port}]
@@ -588,10 +610,10 @@ def main():
         fake.reports = [{'matchId': reqs[1]['match'], 'result': 1, 'consensus': True, 'desync': True, 'aborted': False}]
         svc.collect_reports()
         check(db2.execute('SELECT state FROM matches WHERE id=?', (reqs[1]['match'],)).fetchone()[0] == 'void', 'desync voids')
-        fleet_checks(tmp, cfg, a)
-        worker_checks(tmp, cfg, a)
-        room_checks(tmp, cfg)
-        party_checks(tmp, cfg, a.voice)
+        fleet_checks(tmp, cfg, a, connect)
+        worker_checks(tmp, cfg, a, connect)
+        room_checks(tmp, cfg, connect)
+        party_checks(tmp, cfg, a.voice, connect)
     print('online_backend: ok')
 
 
