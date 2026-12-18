@@ -216,6 +216,7 @@ public:
         p->thread=std::thread([raw]{raw->run();});
         pairs_.emplace(dir,std::move(p));return raw->status();
 #else
+        (void)project;(void)dir;(void)world;(void)seed;(void)floor;(void)first;(void)second;
         throw std::runtime_error("local authority supervision unavailable on this platform");
 #endif
     }
