@@ -33,6 +33,29 @@ Evidence (Linux x64, run locally):
 - No C++ was changed, so no C++ target was built and no save, replay or checksum test applies. `ecs_system_access` and the determinism tests were **not run** here.
 - The Mac quick gate cannot be run here. CI was not run for this branch: the owner rule allows a single CI run on `main` after integration. That run covers all other platforms.
 
+## Stage E7-Spine — 8cba8eb0
+
+- `SpinePlayer` and `SpineFrame` (object per portrait and its scoped wrapper) are removed. Each portrait
+  remains a `SpinePlayback` component in the presentation World of `ClientSpine`. Free functions over the
+  component data do the work: `makePose`, `makeTracks`, `stepSkeleton`, `playAnimation`, `setPoseSkin`,
+  `poseBounds` (`engine/spine/SpineSkeleton.h`, GPU-free) and `makePlayback`, `stepPlayback`, `drawSkeleton`
+  (`engine/spine/SpineRender.h`). The runtime classes borrow the buffers for one call and always give them
+  back, also on throw.
+- The component case (`tests/render/spine_playback.inc`) now runs in its own CTest `spine_components`
+  (`tests/render/spine_components.cpp`, links only `aiverse_spine`). Before, it ran in `aiverse_tests`, which
+  needs the template packages. The case additionally checks that an unknown animation or skin changes
+  nothing, that buffers keep their addresses across steps, that no listener is kept, that a copied World
+  steps independently (its 0.75 s event fires there only) and the framing bounds.
+- Presentation only: no simulation, save stream or checksum change.
+
+Evidence (Linux x64, gcc 13, Release, -j1):
+- `aiverse_spine_components_test` → `15 checks, 0 failed`.
+- `g++ -fsyntax-only` passed for `engine/spine/SpineRender.cpp`, `apps/client/ClientSpine.cpp`,
+  `apps/client/ClientSpineDisabled.cpp` (with `AIVERSE_CLIENT_NO_SPINE`) and `tests/tests_gameplay_kits.cpp`.
+  The client targets are not configured in this build tree, so these files were not linked.
+- Not run: on-screen portrait rendering. This needs a GPU and a client build; that check is left to the final
+  main run.
+
 ## Remaining object-model debt the regexes do not see (inventory for E5/E7/E9)
 
 | Area | What | Where | Stage |
