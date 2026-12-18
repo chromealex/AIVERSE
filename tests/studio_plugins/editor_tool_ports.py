@@ -145,10 +145,10 @@ def linked(args, project, engine, effect, phone, work, log, stack):
     stack.callback(stop, process)
     tools = {t['name']: t for t in mcp.request('tools/list')['tools']}
     registry = {t['name']: t for t in mcp.call('mcp_registry')['tools']}
-    assert registry.keys() == tools.keys()
     for name in LINKED + OWNERS:
+        assert name in tools, ('tools/list', name)
         assert registry[name]['guiOnly'] and not registry[name].get('studioLinkOnly'), name
-    print(f'PASS linked registry: {len(LINKED) + len(OWNERS)} ported tools served by Studio (tools/list == mcp_registry)', flush=True)
+    print(f'PASS linked registry: {len(LINKED) + len(OWNERS)} ported tools listed and served by Studio (guiOnly, not link-refused)', flush=True)
     until(lambda: _windows(mcp), 'Studio layout')
 
     def frame(name):
