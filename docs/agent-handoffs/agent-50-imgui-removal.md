@@ -94,3 +94,91 @@ registrations. This is a removal blocker for MCP parity, not for the build.
 - NOT RUN: any CI (owner rule), macOS (no Mac here), Windows.
 
 Next: removal commit.
+
+## Stage 2: port the 15 ImGui-only MCP tools to HTML5 Studio (2026-12-18)
+
+Owner decision: port the tools first, then remove the editor. Commits on local branch `agent-50-port`
+(pushed for the Mac runner as `wip/agent50-imgui`; no CI runs for `wip/*`):
+
+| SHA | Content |
+|---|---|
+| `62451cb2211d6954c56671ce6ead6517fc450a11` | Port (code, web, tests, docs) |
+| `38cad36caab4e908c54d0a2dfc5da0873f5d0456` | Removal (stage 3 below), separate so MAIN can drop it |
+| `551a462e92a9006a7ec857b4c41a366d2ee1e033`, `54803418790efd184aa6fcbbf3eb3b3ee5cd523a` | Fixes to `tests/studio_plugins/editor_tool_ports.py` only; they apply with or without the removal |
+
+The earlier local removal commit `02cff4b9` and handoff `2837a903` (branch `agent-50-imgui-removal`) are
+superseded by this order; the removal content is the same apart from texts that now point to the Studio tools.
+
+### Per-tool status
+
+| Tool | Studio host and owner | Live macOS result |
+|---|---|---|
+| `device_list` | core op, `apps/editor/Devices.h` (headless, no link needed) | PASS (also standalone) |
+| `device_set` | `StudioGameSurface` device frame (`StudioGameDevice`) | PASS: iPhone preset, portrait, then landscape keeps device and safe area; unknown device refused |
+| `play_units` | Game window match, `SimTools::playUnitsJson` | PASS: 534 live objects, owner/type/limit filter, unknown type refused |
+| `play_command` | Game window match, `SimTools::commandFromJson` -> `HostedClient::submitCommand` | PASS: `stop` at tick 4; refused after `play_stop` |
+| `region_ownership_diagnostics` | `SimTools::regionOwnershipJson` on the match world | PASS: `available:false` before a match, answer with epoch during it |
+| `graph_live_owner_snapshot` | `HostedClient` -> `GameClient::hostAnimationGraphSnapshot` / `hostParticleStats` | PASS: spectrafx aggregate counters, motionweave answer for a live entity |
+| `graph_live_owner_profile` | `GameView::sharedAnimationProfile` through the hosted client | PASS (answered for a live entity) |
+| `graph_live_owner_watch` | `graph_telemetry::Watch` in `StudioGameSurface`, captured each Game frame | PASS (status); spectrafx watch refused (no shared Studio preview instance) |
+| `graph_gpu_owner_profile` | `graph_gpu_profile::Capture` around the Game window frame | PASS start/read/stop; 0 samples in the 1.5 s window on Metal (scope timing results not verified) |
+| `view_lighting` | Lighting panel weather preview (`studio.lightingPreview`) | PASS: preview with values, out-of-range refused, off |
+| `fx_preview` | Effects panel preview (`studio.effectFilePreview`) | PASS: plays, ImGui-only options refused, unknown effect refused, stop |
+| `material_preview` | Materials panel GPU preview (`studio.materialPreview`) | PASS: library material shown, unknown refused |
+| `shader_graph_preview` | Shader Graph panel and native preview (`studio.shaderGraphPreview`) | PASS: saved graph opened and previewed |
+| `shader_graph_preview_status` | panel outcome + `shaderSurface_` diagnostic | PASS: `ready` after the preview |
+| `animation_assets_open` | `editor_ui` to `anim_assets` | PASS |
+
+Panel tools go through `editor_ui` with a new `action {tool, args}` that the panel performs itself
+(`apps/studio-web/src/uiAutomation.ts`, `registerUiAction`); outcomes in `editor_ui_state`. No physical input
+is synthesized; InputFlow ownership is unchanged. Changed options: `fx_preview` refuses `x`, `y`, `z`, `scale`,
+`color`, `advance`, `freeze`, `pitch`, `distance`; `material_preview` refuses `shape` and inline materials;
+inline `shader_graph_preview` graphs are previewed, not opened for editing. Agent history policy classifies
+all new tools (`StudioAgentHistoryPolicy.h`).
+
+### Evidence
+
+- Linux x64 (this machine, Debug -O0 build tree): `aiversemcp` built; `tools/mcp/audit_registry.py`: 734 tools,
+  all 38 families PASS incl. `studio_editor_ports` and `devices`, linked-only refusal, `device_list` headless (12
+  iPhone presets), tools/list == mcp_registry. `tests/studio_plugins/editor_tool_ports.py` (standalone): PASS.
+  Studio web suite 555 tests, 550 pass, 0 fail, 5 skipped; typecheck passed. Linking `aiverse_studio` on Linux
+  was not finished (shared machine; the build was stopped by a session restart).
+- macOS arm64 (owner's Mac Studio, Release, runner job at `38cad36c` and `54803418`): built `aiversemcp`,
+  `aiverse_studio` (AiverseStudioHTML5.app) and `aiverse_studio_owner_history_tests`; registry audit same result;
+  CTest `studio_editor_tool_ports` and `studio_owner_history` 2/2 passed; Studio web 555 tests, 550 pass, 0 fail,
+  5 skipped; live `editor_tool_ports.py --studio` with the skirmish template: every line above PASS. Captures
+  (`fx_preview`, `material_preview`, `shader_graph_preview`, `view_lighting`, `play`) stay on the Mac build volume,
+  not committed.
+- Static on the final tree: skill audit 0 errors, catalog check, runtime flags 0 problems, numeric debt ok,
+  contracts 0 errors, README 9/0, layers OK, ECS zero findings, migration audit 0 ImGui files,
+  `check_feature.py` 0 errors.
+- NOT RUN: Mac quick gate, full CTest, Windows, Linux GTK live Studio.
+
+## Stage 3: removal on top of the port (2026-12-18)
+
+`38cad36caab4e908c54d0a2dfc5da0873f5d0456`: same deletions and doc updates as described in the stage 1 plan
+(ImGui UI, `aiverse_editor` target and hooks, `editor.rc`, `EditorInfo.plist.in`, registries, READMEs, overview,
+migration guides, breaking changes, skills), with texts pointing to the Studio-hosted tools. Built on macOS as
+part of the evidence above (the tree has no `aiverse_editor`).
+
+Integration notes for MAIN:
+- The removal deletes paths named in `changed_paths` of 26 manifests; `docs/evidence/ecs-view-objects-645.json`
+  names deleted files in its command. Strict readiness for those goes stale. `CMakeLists.txt` changes have the
+  same effect broadly.
+- `docs/features/fog-of-war-memory.json` loses the deleted `FogWindow.cpp` from its evidence (status unchanged).
+- Conflict-prone: `CMakeLists.txt`, `ci.yml` (one line), `tools/flags/runtime_flags.json`,
+  `docs/runtime-flags.md`, READMEs, `apps/studio-native/StudioHost.cpp`.
+- Left as history: handoffs, evidence, QA logs, `docs/terrain/*`, old build recipes in area docs, the ownership
+  table in `workflow-parallel.md`, the archived genre-integration example, `tools/release/publish_builds.py`.
+- Roadmap `studio/imgui-editor-removal` stays `in-progress` until Windows parity is accepted.
+
+### Windows checks that need a manual owner run (not covered by CI)
+
+From `docs/studio-html5-parity.md`: WebView2 interaction and physical input in Hierarchy and Game; Rules panel
+validation on WebView2; Console, Fog and Frame Capture desktop runs; Materials visual acceptance; Animation Graph
+skinned playback; Actors & Cameras runtime; Game window settings runtime; physical Vulkan; native Unicode overlay
+text. New with this branch: the live `editor_tool_ports.py --studio` run on Windows (WebView2) and Linux GTK.
+The main CI run adds the Windows build, all Windows CTest cases, the Studio web suite step and the packaged Studio
+launch.
+
+Next: MAIN review and squash; after the main CI run record per-job results; owner runs the Windows checks above.

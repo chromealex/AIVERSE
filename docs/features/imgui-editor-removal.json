@@ -15,6 +15,10 @@
     "README.pt-BR.md",
     "README.ru.md",
     "README.zh-CN.md",
+    "apps/client/GameClient.cpp",
+    "apps/client/GameClient.h",
+    "apps/client/HostedClient.cpp",
+    "apps/client/HostedClient.h",
     "apps/editor/DetailsPanel.cpp",
     "apps/editor/DetailsPanel.h",
     "apps/editor/Editor.cpp",
@@ -56,8 +60,12 @@
     "apps/editor/branding/editor.rc",
     "apps/editor/core/FxOps.cpp",
     "apps/editor/core/FxOps.h",
+    "apps/editor/core/LightOps.cpp",
     "apps/editor/core/ModelingOps.cpp",
+    "apps/editor/core/SimTools.cpp",
+    "apps/editor/core/SimTools.h",
     "apps/editor/core/SpectraGraphOps.cpp",
+    "apps/editor/core/Workspace.cpp",
     "apps/editor/main.cpp",
     "apps/editor/windows/ActorWindow.cpp",
     "apps/editor/windows/AgentWindow.cpp",
@@ -116,6 +124,19 @@
     "apps/editor/windows/TilesWindow.cpp",
     "apps/editor/windows/ToolsWindow.cpp",
     "apps/editor/windows/WaterWindow.cpp",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
+    "apps/studio-native/StudioGameSurface.cpp",
+    "apps/studio-native/StudioGameSurface.h",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-native/StudioHost.h",
+    "apps/studio-native/tests/StudioOwnerHistoryTests.cpp",
+    "apps/studio-web/src/panels/EffectPlayback.tsx",
+    "apps/studio-web/src/panels/EffectsPanel.tsx",
+    "apps/studio-web/src/panels/LightingWeatherPreview.tsx",
+    "apps/studio-web/src/panels/MaterialsPanel.tsx",
+    "apps/studio-web/src/panels/ShaderGraphPanel.tsx",
+    "apps/studio-web/src/uiAutomation.ts",
+    "apps/studio-web/tests/uiAutomation.test.mjs",
     "docs/agents/contracts/architecture-common.md",
     "docs/agents/editor-unification.md",
     "docs/agents/feature-policy.json",
@@ -124,19 +145,23 @@
     "docs/de/overview.md",
     "docs/editor-windows.md",
     "docs/es/overview.md",
+    "docs/features/fog-of-war-memory.json",
     "docs/fr/overview.md",
     "docs/game-format.md",
     "docs/ja/overview.md",
     "docs/ko/overview.md",
     "docs/migration-5.0.md",
     "docs/migration-5.0.ru.md",
+    "docs/models.md",
     "docs/overview.md",
+    "docs/particles.md",
     "docs/pt-BR/overview.md",
     "docs/ru/editor-windows.md",
     "docs/ru/game-format.md",
     "docs/ru/native-modules.md",
     "docs/ru/overview.md",
     "docs/runtime-flags.md",
+    "docs/spectrafx.md",
     "docs/studio-html5-parity.md",
     "docs/zh-CN/overview.md",
     "engine/actor/CMakeLists.txt",
@@ -155,6 +180,7 @@
     "skills/world/aiverse-water/SKILL.md",
     "tests/modeling/mcp_preview.py",
     "tests/shader_graph/editor_smoke.py",
+    "tests/studio_plugins/editor_tool_ports.py",
     "third_party/fonts/README.md",
     "tools/branding/logo/make_logo.py",
     "tools/editor/alpine_beauty.py",
@@ -164,6 +190,7 @@
     "tools/editor/terra_forest_perf.py",
     "tools/editor/terra_horizon_shots.py",
     "tools/flags/runtime_flags.json",
+    "tools/mcp/audit_registry.py",
     "tools/mcp/main.cpp",
     "tools/numeric/numeric_mode_debt.json",
     "tools/skills/audit.py"
@@ -176,8 +203,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Removal commit deletes the ImGui UI under apps/editor (38 top-level files, 57 files in windows/, animation/AnimationEditor.h), apps/editor/branding/editor.rc, the unused platform/macos/EditorInfo.plist.in, the aiverse_editor target and its hooks (CMakeLists.txt, engine/actor/CMakeLists.txt). AIVERSE_BUILD_EDITOR=ON stops configure with a pointer to Studio. Linux configure and focused compiles only; full platform builds wait for the main CI run.",
+      "status": "pass",
+      "note": "Stage 2 (6cc3a281..): the 15 ImGui-only MCP tools run in HTML5 Studio. Stage 3: removal commit deletes the ImGui UI (38 top-level files, 57 files of windows/, animation/AnimationEditor.h), branding/editor.rc, platform/macos/EditorInfo.plist.in, the aiverse_editor target and hooks; AIVERSE_BUILD_EDITOR=ON stops configure.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
@@ -204,15 +231,15 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "15 GUI-only MCP operations lose their only live host (list in the handoff and docs/agents/mcp-coverage.md). Built-server audit (tools/mcp/audit_registry.py) NOT RUN: aiversemcp was not linked on this machine.",
+      "status": "pass",
+      "note": "Built-server audit tools/mcp/audit_registry.py passed on Linux (Debug) and macOS (Release) aiversemcp: 734 tools, families studio_editor_ports and devices, linked-only refusal, device_list headless, tools/list == mcp_registry. Live Studio calls of all 15 ported tools passed on macOS (tests/studio_plugins/editor_tool_ports.py --studio).",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "HTML5 Studio is the only editor after removal; per-window parity is tracked in docs/studio-html5-parity.md.",
+      "status": "pass",
+      "note": "macOS AiverseStudioHTML5 Release served every ported tool over a real agent link: panel actions in Effects, Materials, Shader Graph, Lighting and Animation Assets, Game window device frame, play tools and graph owner hooks. Windows and Linux GTK live runs not done.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
@@ -241,7 +268,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux local builds and Studio web tests; Windows and macOS only via the final main CI run.",
+      "note": "macOS arm64 (Release, live Studio) and Linux x64 (Debug aiversemcp, web) verified for the port. Windows, Linux GTK Studio and the Mac quick gate not run; the main CI covers Windows build and CTest. Interactive Windows Studio workflows listed in the handoff need a manual owner check.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
@@ -265,7 +292,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Studio web suite 552 tests (547 pass, 5 skipped) and typecheck on Linux after removal; tools/studio/test_migration_audit.py 4/4; static checkers. No evidence report recorded; CTest and platform runs wait for main CI.",
+      "note": "Real runs without a recorded evidence report: macOS Release at 54803418 built aiversemcp, aiverse_studio and aiverse_studio_owner_history_tests; CTest studio_editor_tool_ports and studio_owner_history 2/2 passed; Studio web 555 tests (550 pass, 0 fail, 5 skipped); live Studio editor_tool_ports.py passed. Linux Debug: aiversemcp built, audit and standalone test passed, web 555 (550/0/5). Full CTest and Windows: main CI.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
@@ -304,9 +331,40 @@
       "aiverse-terraweave-caverns",
       "aiverse-water"
     ],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "device_list",
+      "device_set",
+      "play_units",
+      "play_command",
+      "region_ownership_diagnostics",
+      "graph_live_snapshot",
+      "graph_live_watch",
+      "graph_live_profile",
+      "graph_gpu_profile",
+      "view_lighting",
+      "fx_preview",
+      "material_preview",
+      "shader_graph_preview",
+      "shader_graph_preview_status",
+      "animation_assets_open",
+      "editor_ui_state"
+    ],
+    "studio_panels": [
+      "effects",
+      "materials",
+      "shader_graph",
+      "lighting",
+      "anim_assets",
+      "game"
+    ],
+    "studio_methods": [
+      "studio.uiAutomation",
+      "studio.effectFilePreview",
+      "studio.materialPreview",
+      "studio.shaderGraphPreview",
+      "studio.lightingPreview",
+      "studio.gameDevice"
+    ]
   },
   "test_reports": []
 }
