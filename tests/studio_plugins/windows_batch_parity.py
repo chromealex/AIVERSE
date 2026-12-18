@@ -158,12 +158,12 @@ def changed(a, b, box, threshold=24):
 
 
 def check(call, until, frame, project, request):
-    def tool(name, **arguments):
+    def tool(operation, /, **arguments):
         """A tool call that reports the host's error text (call() cannot pass a 'name' argument)."""
-        reply = request('tools/call', name=name, arguments=arguments)
+        reply = request('tools/call', name=operation, arguments=arguments)
         text = (reply.get('content') or [{}])[0].get('text', '')
         if reply.get('isError'):
-            raise AssertionError(f'{name} failed: {text[:300]}')
+            raise AssertionError(f'{operation} failed: {text[:300]}')
         return json.loads(text)
 
     def ui(panel='', **params):
