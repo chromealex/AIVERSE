@@ -74,8 +74,7 @@ inversions), subsystem layers and the ECS check passed.
 
 NOT RUN: Metal captures (selection_outline_metal, selection_window_metal, additive_blend_frame), Vulkan, GLES,
 WebGPU frames, the Mac quick gate. The recording-device `aiverse_tests` (which calls render() with water,
-overlays and selection) was building on this shared host when this entry was written; see the next entry for
-its result. Earlier Metal evidence in renderer3d-selection-pass.json predates this stage and is stale for the
+overlays and selection) did not finish building on the shared Linux host; it ran on the Mac (stage 3 entry). Earlier Metal evidence in renderer3d-selection-pass.json predates this stage and is stale for the
 changed renderer files until rerun on the merged tree.
 
 Remaining split (not done here): the main opaque pass (~500 lines: refraction capture choice, mesh receiver
@@ -85,3 +84,45 @@ controls, not a verbatim move. The preparation block (VSM feedback borrowing) an
 short and stay. Renderer3D.h state grouping and the per-camera GPU ownership stay with E7 (ECS owner).
 Overlap with agent-50-ecs-zero (E7): none in its branch at the time of writing (it touched ECS tools only);
 this stage changes only private Renderer3D methods.
+
+## Stage 3 · MACRO opaque finalize leaves render() · Mac Metal parity for stages 2-3 · 2026-12-18
+
+Owner rule of 2026-12-18 (later): builds and tests run on the owner's Mac through the agent50 job runner,
+branch pushed only as `wip/agent50-render`. Local Linux C++ builds stopped.
+
+Code a2f791b49 (`Renderer3D split: MACRO opaque finalize leaves render()`):
+
+- The rigid temporal proof / receiver replay block (32 lines) and the MACRO local tile replay (95 lines) move
+  verbatim to `Renderer3D::finishMacroTemporalOpaque()` and `renderMacroOpaqueTiles()` in
+  Renderer3DOpaqueReplay.cpp, next to `runMacroLocalTiles` and the tile replay context. render() calls them at
+  the same point (main.opaqueFinalize, before the translucent meshes). The view-epoch counter is still one
+  function-local static. render() is now 783 lines (1103 before stage 2).
+- Linux evidence `docs/evidence/renderer3d-macro-finalize-linux.json` (+ log) on a2f791b4: both blocks are
+  byte-identical to b819370f and render() is otherwise unchanged except the two calls; both units compile
+  with -Wall -Wextra -Wpedantic without warnings; layers (0 tier inversions) and ECS passed.
+
+`tests/render/renderer3d_split_parity.sh BASE BUILD_DIR [JOBS]` (0a2df6d0) builds the Metal fixtures and
+aiverse_tests at HEAD, runs them through CTest, dumps their frames, checks out engine/render and CMakeLists.txt
+of BASE, rebuilds, dumps again, restores HEAD and compares byte for byte.
+
+Mac evidence `docs/evidence/renderer3d-split-parity-mac.json` (+ log), recorded with tools/agents/evidence.py in
+the runner's clean worktree at 0a2df6d063a4f5dc86105bb794c22c912d3a136b (HEAD = stages 2 and 3) against the
+pre-split renderer 18423543, Apple M3 Ultra, Metal, Release:
+- CTest 5/5 passed: selection_window_metal, selection_outline_metal, aiverse_tests (recording-device cases
+  that call Renderer3D::render with meshes, water, overlays and selection), sun_vsm_renderer_casters_metal,
+  additive_blend_frame.
+- 22 frames compared, 0 different: 12 selection outline colour/depth frames (1622016 bytes, SHA-256 prefix
+  cd1b2390, the same digest as the original selection stage), 4 skinned drawable images and the RGBA16F
+  velocity (28819 moving pixels, outline 4174 / 3580 pixels), 16 additive/blend model and particle captures.
+- An earlier exploratory run (same fixtures, b819370f vs 18423543) gave the same 22 identical frames. Its two
+  Skirmish client screenshots differed between two runs of the same build, so game screenshots are not used as
+  parity evidence (run-to-run animation noise).
+
+Not covered: Vulkan, GLES and WebGPU frames of the split; a Metal fixture that draws NEREID water through the
+translucent pass (water is covered by the recording-device aiverse_tests cases only); the merged-tree Mac quick
+gate (MAIN). The CMake target `aiverse_glsl_webgpu_spv` is not defined on macOS (Vulkan-only block), so the
+WebGPU pack tools cannot record on the Mac without a Vulkan/glslang host build; the Mac also has no emsdk or Tint.
+
+Remaining split: the main opaque pass (~450 lines) still shares render()'s frame locals (capture choice, mesh
+receiver pipelines, G-buffer/MRT, graph routes, Hi-Z); moving it needs a per-frame state struct and is left
+for the E7 owner together with Renderer3D.h state grouping.
