@@ -5512,6 +5512,16 @@
       },
       "roadmap": [
         {
+          "id": "touch-scroll-test-timing",
+          "status": "in-progress",
+          "date": "2026-12-18",
+          "target": "5.0.0",
+          "title": "Тест прокрутки касанием не зависит от загрузки машины",
+          "titleEn": "The touch scroll test does not depend on machine load",
+          "text": "Тест прокрутки касанием не зависит от загрузки машины.",
+          "textEn": "The test flicks a list with real sleeps between the finger moves and expects it to glide to the end. On a busy machine the sleeps get longer, the flick is slower and the list stops early. The flick now starts closer to the end of the list."
+        },
+        {
           "id": "sprite-deformation",
           "status": "in-progress",
           "target": "5.1.0",
