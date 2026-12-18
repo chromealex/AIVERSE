@@ -294,6 +294,7 @@ void gpu(){
 #endif
 }
 int aiverseMain(int argc,char** argv){
+    (void)argc;(void)argv;
     try{
 #ifdef __APPLE__
         if(argc>1&&std::string(argv[1])=="--metal"){gpu();return 0;}

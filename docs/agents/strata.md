@@ -740,5 +740,15 @@ Owner rules: mesh pages are Metal/Vulkan incremental only; never fall back to
 a source VB that does not exist (stage refuses, the host uploads geometry);
 indices in the arena are always rebased by the page's arena offset before
 upload. GPU-TWIN: not applicable, page residency is control and I/O code.
+Compact pages (version 3, `MeshPageCodec::Compact`): one archive-wide grid
+for positions (24 bit) and UVs (20 bit) written after the directory, so shared
+border records decode identically in every page; octahedral 2×16-bit normals
+and tangents; delta-coded byte planes, zstd per page when the build has the
+encoder (`AIVERSE_STRATA_ZSTD_WRITE`, from `aiverse_zstd`, which
+`AIVERSE_ZSTD_ENCODER=ON` also brings into packaged builds). Directory
+offsets are contiguous and a page's stored size is the gap to the next one.
+Owner rules: checksums cover decoded records (the writer decodes before
+hashing); never key a grid per page; staging budgets stay on decoded bytes.
+GPU-TWIN: not applicable, archive encoding is offline I/O.
 Open: `GeometryScene` opt-in and `SceneStaging::writeDiskArchives` mesh mode,
 Mac Metal run, hardware residency-pressure orbit.

@@ -837,8 +837,10 @@ set(AIVERSE_CONTENT_PACK "" CACHE FILEPATH "Prebuilt content.rpak to ship instea
 # Host builds (tools or tests on) also compile the full zstd for pack writers; there aiverse_zstd_dec
 # forwards to it, so a binary that mixes runtime and tool libraries carries one zstd copy instead of two
 # (GNU ld rejects the duplicate symbols). Packaged builds (aiversebuild: tools/tests OFF) keep the
-# small decoder-only library.
-if(AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS)
+# small decoder-only library unless AIVERSE_ZSTD_ENCODER asks for the encoder (a game that writes
+# compressed caches at run time, such as compact STRATA mesh-page archives).
+option(AIVERSE_ZSTD_ENCODER "Link the full zstd (encoder too) into packaged builds" OFF)
+if(AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_TESTS OR AIVERSE_ZSTD_ENCODER)
     find_package(Threads REQUIRED)
     add_library(aiverse_zstd STATIC third_party/zstd/zstd.c)
     target_link_libraries(aiverse_zstd PUBLIC Threads::Threads)
@@ -5956,7 +5958,11 @@ if(AIVERSE_BUILD_STRATA)
     add_library(aiverse_strata_disk STATIC
         engine/render/StrataDiskPages.cpp
         engine/render/StrataStreamingCoordinator.cpp)
-    target_link_libraries(aiverse_strata_disk PUBLIC aiverse_strata_model_adapter)
+    target_link_libraries(aiverse_strata_disk PUBLIC aiverse_strata_model_adapter
+        PRIVATE aiverse_zstd_dec)
+    if(TARGET aiverse_zstd)   # the compact mesh-page writer compresses
+        target_compile_definitions(aiverse_strata_disk PRIVATE AIVERSE_STRATA_ZSTD_WRITE=1)
+    endif()
     target_include_directories(aiverse_strata_disk PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR})
     if(NOT EMSCRIPTEN)

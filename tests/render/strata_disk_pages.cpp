@@ -7,8 +7,10 @@
 #include "engine/render/StrataIndexResidency.h"
 #include "engine/render/StrataView.h"
 #include <cassert>
+#include <cmath>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -468,4 +470,172 @@ static void runMeshPages() {
     }
     std::filesystem::remove_all(folder);
 }
-int main(){runDisk();runMeshPages();return 0;}
+// Compact mesh pages (archive version 3): one shared grid for positions and
+// UVs, 16-bit octahedral normals/tangents, exact tangent w/colour/skin, byte
+// planes and zstd where the writer has it. Lossy but crack free.
+static ModelAsset gridAsset(uint32_t side,std::vector<ModelVertex>& vertices) {
+    vertices.clear();
+    for(uint32_t y=0;y<side;++y)for(uint32_t x=0;x<side;++x){
+        ModelVertex v;
+        const float fx=float(x)*0.37f, fy=float(y)*0.37f;
+        const float h=std::sin(fx*0.21f)*std::cos(fy*0.17f)*3.f;
+        v.pos={1000.f+fx,h,-500.f+fy};
+        const float nx=-std::cos(fx*0.21f)*0.6f, nz=std::sin(fy*0.17f)*0.5f;
+        const float l=std::sqrt(nx*nx+1.f+nz*nz);
+        v.nrm={nx/l,1.f/l,nz/l};
+        v.tangent={1.f,0.f,0.f,(x+y)%7==0 ? -1.f : 1.f};
+        v.uv={float(x)/float(side-1),float(y)/float(side-1)};
+        v.color=0xff000000u|(x*3u)|(y<<8);
+        v.joints[0]=uint8_t(x%5);v.weights[0]=255;
+        vertices.push_back(v);
+    }
+    vertices[5].nrm={0.f,0.f,0.f};   // degenerate data survives as zero
+    vertices[6].tangent={0.f,0.f,0.f,0.f};
+    ModelAsset source;
+    ModelPrimitiveAsset p;
+    auto& g=p.geometry;
+    std::vector<uint32_t> left,right;
+    for(uint32_t y=0;y+1<side;++y)for(uint32_t x=0;x+1<side;++x){
+        const uint32_t a=y*side+x, b=a+1, c=a+side, d=c+1;
+        auto& half=x<side/2 ? left : right;   // halves share column side/2
+        half.insert(half.end(),{a,c,b,b,c,d});
+    }
+    g.indices=left;
+    g.indices.insert(g.indices.end(),right.begin(),right.end());
+    g.indices.insert(g.indices.end(),left.begin(),left.end());
+    g.indices.insert(g.indices.end(),right.begin(),right.end());
+    const uint32_t all=uint32_t(left.size()+right.size());
+    g.roots={0};
+    g.nodes.resize(3);
+    g.bounds.resize(3);
+    g.nodes[0].firstChild=1;g.nodes[0].childCount=2;
+    g.nodes[0].firstIndex=0;g.nodes[0].indexCount=all;
+    g.nodes[0].geometricError=1.f;
+    g.nodes[1].firstIndex=all;g.nodes[1].indexCount=uint32_t(left.size());
+    g.nodes[2].firstIndex=all+uint32_t(left.size());g.nodes[2].indexCount=uint32_t(right.size());
+    for(auto& n:g.nodes){n.resident=true;n.materialGroup=0;}
+    for(auto& b:g.bounds)b={{900.f,-5.f,-600.f},{1100.f,5.f,-400.f}};
+    source.primitives.push_back(std::move(p));
+    return source;
+}
+static void runCompactPages() {
+    const auto folder=std::filesystem::temp_directory_path() /
+        ("strata-compact-pages-" +
+         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(folder);
+    const auto rawPath=folder / "raw.strataidx", path=folder / "compact.strataidx";
+    std::vector<ModelVertex> vertices;
+    const auto source=gridAsset(64,vertices);
+    std::string error;
+    assert(DiskIndexPages::writeArchive(rawPath.string(),source,&error,vertices));
+    assert(DiskIndexPages::writeArchive(path.string(),source,&error,vertices,
+                                        MeshPageCodec::Compact));
+    const auto rawSize=std::filesystem::file_size(rawPath);
+    const auto compactSize=std::filesystem::file_size(path);
+    std::printf("compact pages: %llu -> %llu bytes (%.2fx, zstd %s)\n",
+                (unsigned long long)rawSize,(unsigned long long)compactSize,
+                double(rawSize)/double(compactSize),
+                DiskIndexPages::compactCompression() ? "on" : "off");
+    assert(compactSize*4<rawSize*3); // byte planes alone already drop 25%
+    if(DiskIndexPages::compactCompression())assert(compactSize*3<rawSize);
+    {
+        std::ifstream in(path,std::ios::binary);
+        char head[12]{};
+        in.read(head,12);
+        assert(std::memcmp(head,"STRIDX03",8)==0 && head[8]==3);
+    }
+
+    DiskIndexPages raw, disk;
+    assert(raw.open(rawPath.string(),source,1u<<22,16,&error));
+    assert(disk.open(path.string(),source,1u<<22,16,&error));
+    assert(disk.meshPages());
+    assert(disk.pageVertices(0,0)==raw.pageVertices(0,0));
+    const double step=200.0/double((1u<<24)-1u); // widest axis: x and z span ~23
+    MeshPage exact, root;
+    assert(raw.readRoot(0,0,exact,&error));
+    assert(disk.readRoot(0,0,root,&error));
+    assert(root.indices==exact.indices && root.vertices.size()==exact.vertices.size());
+    for(size_t i=0;i<root.vertices.size();++i){
+        const auto& a=exact.vertices[i]; const auto& b=root.vertices[i];
+        assert(std::abs(a.pos.x-b.pos.x)<=step && std::abs(a.pos.y-b.pos.y)<=step &&
+               std::abs(a.pos.z-b.pos.z)<=step);
+        assert(std::abs(a.uv.x-b.uv.x)<=1e-6f && std::abs(a.uv.y-b.uv.y)<=1e-6f);
+        const float nd=a.nrm.x*b.nrm.x+a.nrm.y*b.nrm.y+a.nrm.z*b.nrm.z;
+        const bool zeroNormal=a.nrm.x==0 && a.nrm.y==0 && a.nrm.z==0;
+        assert(zeroNormal ? (b.nrm.x==0 && b.nrm.y==0 && b.nrm.z==0) : nd>0.99999f);
+        const bool zeroTangent=a.tangent.x==0 && a.tangent.y==0 && a.tangent.z==0;
+        assert(zeroTangent ? (b.tangent.x==0 && b.tangent.z==0) :
+               std::abs(b.tangent.x-1.f)<1e-6f);
+        assert(a.tangent.w==b.tangent.w && a.color==b.color);
+        assert(std::memcmp(a.joints,b.joints,4)==0 && std::memcmp(a.weights,b.weights,4)==0);
+    }
+    // Shared border column: both children decode bit-identical records.
+    disk.retainRequested({{0,1},{0,2}});
+    assert(disk.request(0,1) && disk.request(0,2));
+    MeshPage left,right;
+    assert(within([&]{return disk.ready(0,1,left) && disk.ready(0,2,right);}));
+    size_t shared=0;
+    for(const auto& a:left.vertices)for(const auto& b:right.vertices)
+        if(a.uv.x==b.uv.x && a.uv.y==b.uv.y){
+            assert(std::memcmp(&a,&b,sizeof(ModelVertex))==0);
+            ++shared;
+        }
+    assert(shared==64); // column side/2, one record per row
+    disk.consume(0,1);disk.consume(0,2);
+    disk.close();raw.close();
+
+    // Residency streams compact pages like raw ones.
+    {
+        auto runtime=gridAsset(64,vertices);
+        auto pages=std::make_shared<DiskIndexPages>();
+        assert(pages->open(path.string(),runtime,1u<<22,16,&error));
+        DiskRecorder device;
+        IndexResidency cache;
+        assert(cache.initialize(device,runtime,1u<<20,&error,true,0,pages,1u<<20));
+        assert(cache.meshPages());
+        assert(within([&]{
+            assert(cache.update({{0,1,4.f},{0,2,4.f}},&error));
+            return cache.resident(0,1) && cache.resident(0,2);
+        }));
+        cache.shutdown(device);
+        pages->close();
+    }
+
+    // Non-finite positions cannot be put on a grid.
+    {
+        auto broken=vertices;
+        broken[3].pos.y=std::nanf("");
+        assert(!DiskIndexPages::writeArchive((folder/"nan.strataidx").string(),source,
+                                             &error,broken,MeshPageCodec::Compact));
+        assert(!std::filesystem::exists(folder/"nan.strataidx"));
+    }
+    // A corrupted payload byte fails its page; the root still loads.
+    {
+        std::fstream edit(path,std::ios::binary|std::ios::in|std::ios::out);
+        edit.seekp(std::streamoff(compactSize-20),std::ios::beg);
+        const char corrupted=char(0x5a);
+        edit.write(&corrupted,1);
+        edit.close();
+        DiskIndexPages broken;
+        assert(broken.open(path.string(),source,1u<<22,16,&error));
+        MeshPage again;
+        assert(broken.readRoot(0,0,again,&error));
+        broken.retainRequested({{0,2}});
+        assert(broken.request(0,2));
+        assert(within([&]{return broken.failed(0,2);}));
+        broken.close();
+    }
+    // Truncation moves the last page's end: rejected at open or on read.
+    {
+        std::filesystem::resize_file(path,compactSize-200);
+        DiskIndexPages cut;
+        if(cut.open(path.string(),source,1u<<22,16,&error)){
+            cut.retainRequested({{0,2}});
+            assert(cut.request(0,2));
+            assert(within([&]{return cut.failed(0,2);}));
+            cut.close();
+        }
+    }
+    std::filesystem::remove_all(folder);
+}
+int main(){runDisk();runMeshPages();runCompactPages();return 0;}
