@@ -289,12 +289,15 @@ def check(call, until, frame, project, request):
           f'blue material {colours["parity_blue"]} blue pixels', flush=True)
 
     # 4. Actors & Cameras: a camera record previewed natively and captured to captures/lens/*.png.
+    show('scene')
+    tool('view_focus', x=info['width'] / 2, z=info['height'] / 2, distance=24)
     show('actor')
     click('actor', 'Cameras')
-    click('actor', 'New camera')
+    click('actor', 'New from Scene')  # the camera looks at the map, not at an empty sky
     click('actor', 'Save cameras')
     click('actor', 'Preview camera')
     rect('actor', '[aria-label="Selected camera preview"]', 'Selected camera preview viewport')
+    time.sleep(1.5)  # first native frames of the camera preview
     captures = project / 'captures/lens'
     before = set(captures.glob('*.png')) if captures.is_dir() else set()
     click('actor', 'Capture PNG')
@@ -304,6 +307,7 @@ def check(call, until, frame, project, request):
     w, h, rgb = read_png(written[0].read_bytes())
     lum = [rgb[i] + rgb[i + 1] + rgb[i + 2] for i in range(0, len(rgb), 3 * 7)]
     spread = max(lum) - min(lum)
+    debug('lens', (w, h, rgb), spread=spread)
     assert w >= 64 and h >= 64 and spread > 30, f'Actors & Cameras capture {w}x{h} is blank (luminance spread {spread})'
     print(f'PASS Actors & Cameras native capture {w}x{h}, luminance spread {spread}', flush=True)
 
