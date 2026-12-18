@@ -2409,6 +2409,7 @@ set(AIVERSE_RENDERER3D_PASSES
     engine/render/Renderer3DRipples.cpp
     engine/render/Renderer3DOpaqueReplay.cpp
     engine/render/Renderer3DSurfaces.cpp
+    engine/render/Renderer3DMainOpaque.cpp
     engine/render/Renderer3DTransparent.cpp
     engine/render/Renderer3DOverlays.cpp
 )
