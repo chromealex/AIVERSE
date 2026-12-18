@@ -126,3 +126,14 @@ WebGPU pack tools cannot record on the Mac without a Vulkan/glslang host build; 
 Remaining split: the main opaque pass (~450 lines) still shares render()'s frame locals (capture choice, mesh
 receiver pipelines, G-buffer/MRT, graph routes, Hi-Z); moving it needs a per-frame state struct and is left
 for the E7 owner together with Renderer3D.h state grouping.
+
+## WebGPU script tests on the Mac · 2026-12-18
+
+`docs/evidence/webgpu-scripts-mac-2.json` (+ log), runner worktree at 0a2df6d0, macOS arm64: built
+aiverse_wgsl_pack_test, aiverse_web_graphics_settings_test and aiversebuild; CTest 8/8 passed (webgpu_pack_extend,
+webgpu_record_pack_python, webgpu_ship_pack, webgpu_chrome_flags, webgpu_twin_results,
+aiversebuild_content_skips_wgslpack, webgpu_wgsl_pack, webgpu_web_graphics_settings). A first attempt
+(not kept) also asked for aiverse_glsl_webgpu_spv, which macOS does not define, and failed at the build step.
+Pack recording, shipping and the browser twin families still need the Linux CI job `web-webgpu` and the
+release `web` job (emsdk, Tint, headless Chromium): first run on main CI. Hardware 21/21 parity stays the
+earlier Chrome-on-Metal evidence; it was not repeated for this stage.
