@@ -10,8 +10,8 @@ Scans engine, library, game, plugin and runtime-app code for five kinds of objec
                      (shared_ptr<const Asset> references to immutable assets are allowed)
   entity_store       member vectors / maps documented as kept per entity ("sorted by entity", "ascending entity
                      index", "per entity index", ...): entity data hidden in a resource or a manager
-  entity_map         std::map / std::unordered_map keyed by Entity anywhere, or keyed by uint64_t (packed entity
-                     ids) in presentation code (engine/view, engine/fx, engine/audio, apps/client): per-entity state
+  entity_map         std::map / std::unordered_map / multimap (also std::pmr) keyed by Entity in any namespace,
+                     anywhere, or keyed by uint64_t (packed entity ids) in presentation code (engine/view, engine/fx, engine/audio, apps/client): per-entity state
                      in a manager instead of components
   virtual_sim        `virtual` in simulation code (game, sim, mechanics, actor, vehicles, buildings, physics,
                      world, physis, nav, animation, destruction, fluid, xr, gameplay, libraries): object
@@ -50,8 +50,9 @@ BEHAVIOUR_FIELD = re.compile(r"std::function\s*<|(?:shared|unique)_ptr\s*<\s*(?!
 STORE_COMMENT = re.compile(r"(sorted by (?:entity|entityPacked)|ascending entity|by entity index|per entity index|"
                            r"keyed by entity|indexed by entity)", re.I)
 MEMBER_CONTAINER = re.compile(r"std::(?:vector|map|unordered_map|set|unordered_set|deque)\s*<.*>\s*\w+\s*(?:=[^;]*|\{[^}]*\})?;")
-ENTITY_MAP = re.compile(r"std::(?:unordered_)?map\s*<\s*(?:aiverse::)?Entity\b")
-U64_MAP = re.compile(r"std::(?:unordered_)?map\s*<\s*(?:std::)?uint64_t\s*,")
+# Any namespace qualification (aiverse::, ecs::, ::), std::pmr containers and multimaps count as well.
+ENTITY_MAP = re.compile(r"std::(?:pmr::)?(?:unordered_)?(?:multi)?map\s*<\s*(?:::)?(?:\w+::)*Entity\b")
+U64_MAP = re.compile(r"std::(?:pmr::)?(?:unordered_)?(?:multi)?map\s*<\s*(?:::)?(?:std::)?uint64_t\s*,")
 VIRTUAL = re.compile(r"\bvirtual\b")
 
 

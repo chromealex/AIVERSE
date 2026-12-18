@@ -30,6 +30,20 @@ with tempfile.TemporaryDirectory() as folder:
             result = run(root, *options)
             assert result.returncode == 1 and category in result.stdout, result
         print("Rejected", category)
+    # Qualified, pmr and multimap spellings of an entity-keyed map are the same debt.
+    for code in ("std::unordered_map<aiverse::ecs::Entity, int> values;",
+                 "std::pmr::map<::aiverse::Entity, int> values;",
+                 "std::multimap<Entity, int> values;"):
+        source.write_text(code + "\n")
+        result = run(root)
+        assert result.returncode == 1 and "entity_map" in result.stdout, (code, result)
+    view = root / "engine/view/Fixture.cpp"
+    view.parent.mkdir()
+    view.write_text("std::unordered_multimap<std::uint64_t, int> looks;\n")
+    result = run(root)
+    assert result.returncode == 1 and "entity_map" in result.stdout, result
+    view.unlink()
+    print("Rejected qualified entity maps")
     source.unlink()
     hidden = root / "engine/experiments/Fixture.cpp"
     hidden.parent.mkdir()
