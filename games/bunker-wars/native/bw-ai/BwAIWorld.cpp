@@ -440,22 +440,20 @@ Real BwAI::Ctx::kothScore(uint8_t player) {
     GameState& gs = m.state(sim);
     const uint8_t team = world().players[player].team;
     if (aiverse::game::modesRules(sim.world()).koh && team < gs.modes.kohScore.size()) return gs.modes.kohScore[team];
-    auto it = gs.trig.vars.find(fill(cfg.kothScoreVar, player));
-    if (it != gs.trig.vars.end()) return it->second;
+    auto it = game::triggerState(sim.world()).vars.find(fill(cfg.kothScoreVar, player));
+    if (it != game::triggerState(sim.world()).vars.end()) return it->second;
     return team < gs.score.size() ? gs.score[team] : Real{};
 }
 Real BwAI::Ctx::kothMax() {   // MapHeader.kingOfTheHillFFAScore
     if (aiverse::game::modesRules(sim.world()).koh) return aiverse::game::modesRules(sim.world()).kohScore;
-    GameState& gs = m.state(sim);
-    auto it = gs.trig.vars.find(cfg.kothMaxVar);
-    return it != gs.trig.vars.end() ? it->second : Real::fromInt(300);
+    auto it = game::triggerState(sim.world()).vars.find(cfg.kothMaxVar);
+    return it != game::triggerState(sim.world()).vars.end() ? it->second : Real::fromInt(300);
 }
 // Environment.IsBlizzard (map environment weather), else the trigger variable vars.blizzard != 0.
 bool BwAI::Ctx::blizzard() {
     if (const EnvDef* env = environmentDef(sim.world())) { const EnvState* st = envState(sim); return st && env->weather.blizzard && st->blizzardState == 0; }
-    GameState& gs = m.state(sim);
-    auto it = gs.trig.vars.find(cfg.blizzardVar);
-    return it != gs.trig.vars.end() && it->second != Real{};
+    auto it = game::triggerState(sim.world()).vars.find(cfg.blizzardVar);
+    return it != game::triggerState(sim.world()).vars.end() && it->second != Real{};
 }
 
 // ---- commands

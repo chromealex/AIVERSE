@@ -455,9 +455,9 @@ SystemAccess coreSystemAccess(const std::string& name) {
         access.write<ScriptAreaMembership>().writeResource<ScriptAreaMembership>();
     // ECS-only E5: settler roads and lanes left GameState for their own resources (conservative: same reach).
     if (access.mayWriteResource(accessId<GameState>()))
-        access.writeResource<SettlerRoads, LaneNetwork, DungeonRooms, ResurfaceQueue>();
+        access.writeResource<SettlerRoads, LaneNetwork, DungeonRooms, ResurfaceQueue, TriggerState>();
     else if (std::find(access.resourceReads.begin(), access.resourceReads.end(), accessId<GameState>()) != access.resourceReads.end())
-        access.readResource<SettlerRoads, LaneNetwork, DungeonRooms, ResurfaceQueue>();
+        access.readResource<SettlerRoads, LaneNetwork, DungeonRooms, ResurfaceQueue, TriggerState>();
     return access;
 }
 

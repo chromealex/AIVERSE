@@ -432,7 +432,6 @@ struct GameState {
     uint32_t nextWaveTick = 0;
     std::vector<Real> score;            // per team
     int winnerTeam = -1;                 // set by timed modes / triggers
-    TriggerState trig;                 // handler pool and shared script globals
     // dungeon / territory
     int territoryTotal = 0;              // claimable cells (ground or diggable)
     bool territoryDirty = true;          // presentation: territory / dig / room layers changed
@@ -461,6 +460,17 @@ struct LaneNetwork {
     uint32_t laneSignature = 0;              // garrisons/obstacles the lanes were built for
     std::vector<uint32_t> laneRoundRobin;    // garrison entity index -> next lane slot (kept with its stream layout)
 };
+// Trigger handler pool, shared script variables and message texts (Triggers.h): a World resource of its own
+// (ECS-only E5), created at setup; the save stream keeps its former place inside the GameState block.
+inline TriggerState& triggerState(World& w) {
+    if (auto* t = w.resource<TriggerState>()) return *t;
+    return w.setResource<TriggerState>();
+}
+inline const TriggerState& triggerState(const World& w) {
+    static const TriggerState kNone;
+    const auto* t = w.resourceConst<TriggerState>();
+    return t ? *t : kNone;
+}
 // Connected painted dungeon rooms (Dungeon.cpp recomputeRooms; derived from the room cells, saved with the match).
 struct DungeonRooms { std::vector<RoomZone> roomZones; };
 // Eaters (sandworms) that submerged and come back later (Originals.cpp).

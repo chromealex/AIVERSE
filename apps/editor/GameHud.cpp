@@ -123,7 +123,7 @@ void GameHud::prepare(Editor& ed, const Viewport& vp, float density, bool touch,
         row.style="left: "+std::to_string(box.x*k)+"px; top: "+std::to_string(box.y*k)+"px; width: "+std::to_string(box.w*k)+"px; height: "+std::to_string(box.h*k)+"px;";
         s.entityActions.push_back(std::move(row));
     }
-    for(const auto& counter:game::worldCounters(ed.simModule()->state(*ed.sim()).trig.vars,ed.ws().project.manifest["worldCounters"])) {
+    for(const auto& counter:game::worldCounters(game::triggerState(ed.sim()->world()).vars,ed.ws().project.manifest["worldCounters"])) {
         render::float2 point;
         if(!ed.gameCam.worldToScreen(counter.position,vp.pointsW,vp.pointsH,point)||point.x<0||point.y<0||point.x>=vp.pointsW||point.y>=vp.pointsH)continue;
         const float k=float(vp.w)/vp.pointsW;client::UiItem row;row.text=std::to_string(counter.value);
@@ -151,7 +151,7 @@ void GameHud::prepare(Editor& ed, const Viewport& vp, float density, bool touch,
     s.overTitle=loc_.tr(ed.sim()->result()>0 && player && player->team==ed.sim()->result()?"pause.victory":"pause.match_over");
     s.overTime=loc_.tr("pause.time",Args().str("time",s.clock));
     actions_.clear();
-    if(ed.humanSlot()>0) for(const auto& panel:game::scriptHud(ed.ws().project.manifest,gs,rules,uint8_t(ed.humanSlot()),loc_)) {
+    if(ed.humanSlot()>0) for(const auto& panel:game::scriptHud(ed.ws().project.manifest,game::triggerState(std::as_const(ed.sim()->world())),rules,uint8_t(ed.humanSlot()),loc_)) {
         std::vector<UiAction>* rows=&s.card;
         if(panel.layout=="cards") { rows=&s.scriptCards; s.scriptTitle=panel.title; }
         else if(panel.layout=="status") rows=&s.scriptStatus;

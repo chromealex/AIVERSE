@@ -102,6 +102,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     sim.world().setResource<LaneNetwork>();
     sim.world().setResource<DungeonRooms>();
     sim.world().setResource<ResurfaceQueue>();
+    sim.world().setResource<TriggerState>();
     sim.world().setResource<RulesConfig>(RulesConfig{rules_});   // the same object: systems read it with gameRules(w)
     // map generation (map "generate" / world body "generate"): deterministic, regenerated identically by every
     // client, the server arbiter and replays ("seed": "match" = the match seed). Maps without it are untouched.
@@ -133,7 +134,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     setupRaid(sim, *this, mapIn);   // extraction raids (rules "raid"); nothing without them
     modesSetup(sim, rulesJson, mapIn);   // match modes (Modes.cpp; before the scripts read the victory rules)
     validateInitialVars(mapIn["initialVars"]);
-    for (const auto& [key, value] : mapIn["initialVars"].members()) state(sim).trig.vars[key] = value.fx();
+    for (const auto& [key, value] : mapIn["initialVars"].members()) triggerState(sim.world()).vars[key] = value.fx();
     setupGridFields(sim, *this, mapIn);   // grid fields (rules "fields", map "gridFields"); nothing without them
     setupDirectControl(sim, *this, rulesJson);   // directly controlled heroes (rules "topDown"); nothing without the block
     setupProgression(sim, *this, mapIn);   // in-match progression (rules "progression"); nothing without the block
@@ -2040,7 +2041,7 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     for (auto t : gs.tickets) h.fx(t);
     for (auto t : gs.score) h.fx(t);
     h.section("game.variables");
-    for (auto& [k, v] : gs.trig.vars) { h.str(k); h.fx(v); }
+    for (auto& [k, v] : triggerState(std::as_const(w)).vars) { h.str(k); h.fx(v); }
     if (rules_->fog.memory) {   // fog memory (FogMemory.cpp); absent from the hash of matches without it
         h.section("game.fogMemory");
         for (size_t p = 0; p < sideCount<SideFogMemory>(w); ++p) {
@@ -2072,7 +2073,7 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
         for (auto rr : lanes.laneRoundRobin) h.u32(rr);
     }
     h.section("game.triggers");
-    hashTriggerEnabled(h, gs.trig);
+    hashTriggerEnabled(h, triggerState(std::as_const(w)));
     h.u32(gs.nextWaveTick);
     h.section("game.paths");
     if (rules_->movement.asyncPaths) {   // async unit paths only: every other game keeps its exact checksums
@@ -2214,7 +2215,7 @@ namespace aiverse::game {
 void GameCore::gameplayClock(Simulation& sim) {
     // rules progression.pauseOnOffer: an open level-up offer holds the battle (commands still reach the offer)
     if (progressionConfig(sim.world()) && progressionPausesGameplay(sim)) { gameplayRun_ = false; return; }
-    auto& vars = state(sim).trig.vars;
+    auto& vars = triggerState(sim.world()).vars;
     auto it = vars.find("gameplay_scale");
     if (it == vars.end() || it->second >= Real::fromInt(1)) { gameplayRun_ = true; return; }
     const Real scale = std::max(Real{}, it->second);

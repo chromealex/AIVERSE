@@ -408,7 +408,7 @@ void ioState(Archive& a, World& w, GameState& s) {
     if (a.formatVersion < 21) ioLegacyWaves(a, w, s);
     if (!a.ok()) return;
     a(s.fieldsDirty,
-      s.nextWaveTick, s.score, autoBuilt, s.winnerTeam, s.trig, territoryCells, s.territoryTotal, s.territoryDirty, dungeonRooms(w).roomZones, roomCells,
+      s.nextWaveTick, s.score, autoBuilt, s.winnerTeam, triggerState(w), territoryCells, s.territoryTotal, s.territoryDirty, dungeonRooms(w).roomZones, roomCells,
       s.roomsDirty, hand, possessed, playerAbilities, s.nextGroupId);
     ioRle(a, roads.roadComp);
     a(roads.roadsDirty, lanes.lanes, lanes.lanesDirty, lanes.laneSignature, lanes.laneRoundRobin);
