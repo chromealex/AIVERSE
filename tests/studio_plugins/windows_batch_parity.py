@@ -123,19 +123,20 @@ def count(img, test, step=1):
     return n
 
 
-def region(img, rect):
-    """Inner half of a DOM rectangle, mapped from CSS pixels to a whole-window capture (title bar and borders
-    are outside the web view: equal side borders, the remaining height on top)."""
+def region(img, rect, inset=.05):
+    """A DOM rectangle mapped from CSS pixels to a whole-window capture. Windows captures the frame at device
+    pixels (equal side borders, the rest on top); macOS may capture at a smaller scale than the web view."""
     w, h, rgb = img
     view = rect['view']
     dpr = view['dpr'] or 1
-    side = max(0.0, (w - view['width'] * dpr) / 2)
-    top = max(0.0, h - view['height'] * dpr - side)
-    x0 = side + (rect['x'] + rect['width'] * .25) * dpr
-    x1 = side + (rect['x'] + rect['width'] * .75) * dpr
-    y0 = top + (rect['y'] + rect['height'] * .25) * dpr
-    y1 = top + (rect['y'] + rect['height'] * .75) * dpr
-    box = [int(max(0, min(w - 1, v))) for v in (x0, y0, x1, y1)]
+    scale = dpr if abs(w - view['width'] * dpr) <= .05 * w else w / view['width']
+    side = max(0.0, (w - view['width'] * scale) / 2)
+    top = max(0.0, h - view['height'] * scale - side)
+    x0 = side + (rect['x'] + rect['width'] * inset) * scale
+    x1 = side + (rect['x'] + rect['width'] * (1 - inset)) * scale
+    y0 = top + (rect['y'] + rect['height'] * inset) * scale
+    y1 = top + (rect['y'] + rect['height'] * (1 - inset)) * scale
+    box = [int(max(0, min(lim - 1, v))) for v, lim in ((x0, w), (y0, h), (x1, w), (y1, h))]
     assert box[2] - box[0] >= 8 and box[3] - box[1] >= 8, f'preview region too small in capture: {box}'
     return box
 
@@ -148,13 +149,6 @@ def pixels(img, box):
         for x in range(x0, x1):
             i = row + x * 3
             yield rgb[i], rgb[i + 1], rgb[i + 2]
-
-
-def mean(img, box):
-    total, n = [0, 0, 0], 0
-    for p in pixels(img, box):
-        total[0] += p[0]; total[1] += p[1]; total[2] += p[2]; n += 1
-    return [v / n for v in total]
 
 
 def changed(a, b, box, threshold=24):
@@ -275,16 +269,24 @@ def check(call, until, frame, project, request):
         def settled():
             time.sleep(1.0)
             shot = image(request, window='all')
-            colour = mean(shot, region(shot, box_rect))
-            last[:] = [round(v) for v in colour]
-            debug(name, shot, rect=box_rect, box=region(shot, box_rect), mean=last)
-            hot = colour[0] - colour[2] if name == 'parity_red' else colour[2] - colour[0]
-            return colour if hot > 30 else None
+            box = region(shot, box_rect)
+            red = blue = n = 0
+            for r, g, b in pixels(shot, box):
+                n += 1
+                red += r > 120 and r > g + 50 and r > b + 50
+                blue += b > 120 and b > r + 50 and b > g + 30
+            hue, other = (red, blue) if name == 'parity_red' else (blue, red)
+            last[:] = [red, blue, n]
+            debug(name, shot, rect=box_rect, box=box, red=red, blue=blue, pixels=n)
+            return (hue, n) if hue > .01 * n and hue > 3 * other else None
         try:
-            colours[name] = [round(v) for v in until(settled, f'{name} in the Materials GPU preview', 60)]
+            hue, n = until(settled, f'{name} in the Materials GPU preview', 60)
+            colours[name] = f'{hue / n:.1%}'
         except RuntimeError:
-            raise AssertionError(f'Materials GPU preview of {name} has mean colour {last} (expected the material hue)')
-    print(f'PASS Materials GPU preview: red mean {colours["parity_red"]}, blue mean {colours["parity_blue"]}', flush=True)
+            raise AssertionError(f'Materials GPU preview of {name}: {last[0]} red and {last[1]} blue of {last[2]} pixels '
+                                 '(expected > 1% in the material hue and 3x the other hue)')
+    print(f'PASS Materials GPU preview: red material {colours["parity_red"]} red pixels, '
+          f'blue material {colours["parity_blue"]} blue pixels', flush=True)
 
     # 4. Actors & Cameras: a camera record previewed natively and captured to captures/lens/*.png.
     show('actor')

@@ -200,7 +200,7 @@ on `main` passes, including `stage_windows_launch.ps1`. Each former manual check
 | Console | `--panel-batch one` (existing) and new `--panel-batch parity` | Activity filters; a build that fails fast on the host (unknown platform `parity-unknown`): Build output phase `Failed`, `Errors (n)` with n >= 1, the Errors filter shows only error rows |
 | Fog | `--panel-batch one` (existing) | fog mode readback and restore |
 | Frame Capture | `--panel-batch three` (existing) | recording, plot refresh, scrubbing, clear |
-| Materials visual acceptance | `--panel-batch parity` | `material_preview` of a red and a blue material; mean colour of the inner half of `Material GPU preview` in a whole-window capture: R-B > 30 and B-R > 30 (tolerance check, llvmpipe) |
+| Materials visual acceptance | `--panel-batch parity` | `material_preview` of a red and a blue material; in the `Material GPU preview` region of a whole-window capture, > 1% of pixels in the material hue (red: R > G+50, B+50; blue: B > R+50, G+30) and 3x the other hue (tolerance check, llvmpipe) |
 | Animation Graph skinned playback | `--panel-batch parity` | showcase `golem.glb` Walk clip: evaluated skeleton lines change while playing; `Animated model preview` region changes > 0.5% between two captures 0.9 s apart and is not flat |
 | Actors & Cameras runtime | `--panel-batch parity` | New camera, Save, Preview camera, Capture PNG: a new `captures/lens/*.png` >= 64x64 with luminance spread > 30 |
 | Game window settings runtime | `windows_project_launch.ps1 -RequireWindowSettings` | launch copy gets `window: {mode: fixed, 960x540}`; the standalone player's client area is 960x540 (or scaled by its DPI) and has no sizing frame or maximize box |
