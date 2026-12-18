@@ -49,3 +49,12 @@ Stage commit: 1449571f196b5dfbf4b86e026637f8f4de989107 "STRATA compact mesh page
 
 Mac Metal run of the lunar flight with compact pages; `GeometryScene` and
 `SceneStaging::writeDiskArchives` opt-in remain open from stage 1.
+
+## Stage 2b: streamed sources skip the resident hierarchy copy
+
+Commit 85518b9b96464b6668cd5a1b2e0cc91d6acc7e33. `PortableSource::stage` with an
+index budget no longer builds the combined CPU copy of every hierarchy index
+nor applies the 256 MB resident cap to it (it is never uploaded in that mode;
+`IndexResidency` checks its own arena budget, max 64 MB). A 4097-square lunar
+grid (626,672 clusters, 904 MB of hierarchy indices) staged and streamed with
+compact mesh pages on lavapipe Vulkan. All 17 `aiverse_strata_*_tests` pass.
