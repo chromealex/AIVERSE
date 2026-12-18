@@ -17,7 +17,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/visual'))
-from compare import read_png  # noqa: E402
+from compare import read_png, write_png  # noqa: E402
 
 # Same glyph repeated against five distinct glyphs: a font without Cyrillic draws one fallback glyph for all of
 # them, so both labels would rasterize identically.
@@ -103,6 +103,15 @@ def image(request, **arguments):
     if reply.get('isError') or content[0].get('type') != 'image':
         raise AssertionError('view_screenshot failed: ' + str(content[0].get('text', ''))[:300])
     return read_png(base64.b64decode(content[0]['data']))
+
+
+def debug(name, img, **info):
+    """With AIVERSE_PARITY_DEBUG set (local runs only), keep a failing capture and its measurement."""
+    folder = os.environ.get('AIVERSE_PARITY_DEBUG')
+    if folder:
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        write_png(Path(folder) / (name + '.png'), *img)
+        (Path(folder) / (name + '.json')).write_text(json.dumps(info, default=str))
 
 
 def count(img, test, step=1):
@@ -268,6 +277,7 @@ def check(call, until, frame, project, request):
             shot = image(request, window='all')
             colour = mean(shot, region(shot, box_rect))
             last[:] = [round(v) for v in colour]
+            debug(name, shot, rect=box_rect, box=region(shot, box_rect), mean=last)
             hot = colour[0] - colour[2] if name == 'parity_red' else colour[2] - colour[0]
             return colour if hot > 30 else None
         try:
@@ -320,6 +330,7 @@ def check(call, until, frame, project, request):
         fraction = changed(a, b, box)
         detail = sum(1 for p in pixels(a, box) if max(p) - min(p) > 20)
         last[:] = [fraction, detail]
+        debug('anim', a, rect=box_rect, box=box, fraction=fraction, detail=detail)
         return (fraction, detail) if fraction > .005 and detail > 50 else None
     try:
         fraction, detail = until(moving, 'skinned golem moving in the Animated model preview', 90)
