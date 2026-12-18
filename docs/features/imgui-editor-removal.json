@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "id": "imgui-editor-removal",
+  "owner": "studio",
+  "changed_paths": [
+    ".github/workflows/ci.yml",
+    "docs/agents/feature-policy.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stage 1: inventory, removal plan and a Windows Studio web-suite step on main CI. The removal itself is a separate later commit.",
+      "evidence": [
+        "docs/agent-handoffs/agent-50-imgui-removal.md"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "The shared editor core (apps/editor/core, aiverse_editor_core) and the 26 shared headers under apps/editor stay in place; only the ImGui UI is removed. No layer change.",
+      "evidence": [
+        "docs/agent-handoffs/agent-50-imgui-removal.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "No public engine API changes; aiverse_editor_core keeps its sources and target name.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Skills that point at deleted ImGui window sources are updated with the removal commit.",
+      "evidence": [
+        "docs/agent-handoffs/agent-50-imgui-removal.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "15 GUI-only MCP operations were registered only by the ImGui editor; recorded as gaps in the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/agent-50-imgui-removal.md"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "HTML5 Studio is the only editor after removal; per-window parity is tracked in docs/studio-html5-parity.md.",
+      "evidence": [
+        "docs/agent-handoffs/agent-50-imgui-removal.md"
+      ]
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector behavior changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No file format change.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph change.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Build-system and UI deletion only.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux local builds and Studio web tests; Windows and macOS only via the final main CI run.",
+      "evidence": [
+        "docs/agent-handoffs/agent-50-imgui-removal.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency. third_party/imgui stays: game debug HUDs, apps/modelview, apps/renderbench and tools still use it.",
+      "evidence": [
+        "docs/agent-handoffs/agent-50-imgui-removal.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Headless targets are unchanged.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "No example changes.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Studio web suite and focused CTest cases on Linux; recorded in the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/agent-50-imgui-removal.md"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "See the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/agent-50-imgui-removal.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "READMEs, breaking changes and migration guides updated with the removal commit.",
+      "evidence": [
+        "docs/agent-handoffs/agent-50-imgui-removal.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Not a visible runtime feature; the roadmap item is flipped by MAIN after integration.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
