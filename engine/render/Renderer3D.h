@@ -2993,6 +2993,10 @@ private:
     void renderTransparentMeshes(const gfx::PassDesc& mainPass, int sw, int sh, bool forwardSsrShade, bool gbufferPass,
                                  MeshDrawRef drawItem);
     void renderOverlays(const gfx::PassDesc& mainPass, int sw, int sh, bool rtPublished);
+    // MACRO opaque finalize of render() (Renderer3DOpaqueReplay.cpp): temporal proof / receiver replay, local tiles.
+    void finishMacroTemporalOpaque(const gfx::PassDesc& mainPass, int sw, int sh,
+                                   bool rigidInventory, bool receiverInventory, bool macroCommandsComplete);
+    void renderMacroOpaqueTiles(const gfx::PassDesc& mainPass, int sw, int sh, bool macroCommandsComplete);
 
     void renderReflection();        // water planar reflection (Renderer3DReflect.cpp, lighting agent)
     void renderSpotShadow();        // depth of the casters seen from the main spot light (same file)
