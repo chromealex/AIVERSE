@@ -130,6 +130,9 @@
     "apps/studio-native/StudioHost.cpp",
     "apps/studio-native/StudioHost.h",
     "apps/studio-native/tests/StudioOwnerHistoryTests.cpp",
+    "apps/studio-native/tests/stage_windows_launch.ps1",
+    "apps/studio-native/tests/windows_project_launch.ps1",
+    "apps/studio-native/tests/windows_project_launch_test.ps1",
     "apps/studio-web/src/panels/EffectPlayback.tsx",
     "apps/studio-web/src/panels/EffectsPanel.tsx",
     "apps/studio-web/src/panels/LightingWeatherPreview.tsx",
@@ -137,6 +140,7 @@
     "apps/studio-web/src/panels/ShaderGraphPanel.tsx",
     "apps/studio-web/src/uiAutomation.ts",
     "apps/studio-web/tests/uiAutomation.test.mjs",
+    "docs/agent-handoffs/agent-50-imgui-removal.md",
     "docs/agents/contracts/architecture-common.md",
     "docs/agents/editor-unification.md",
     "docs/agents/feature-policy.json",
@@ -181,6 +185,9 @@
     "tests/modeling/mcp_preview.py",
     "tests/shader_graph/editor_smoke.py",
     "tests/studio_plugins/editor_tool_ports.py",
+    "tests/studio_plugins/project_compatibility.py",
+    "tests/studio_plugins/windows_batch_parity.py",
+    "tests/studio_plugins/windows_physical.py",
     "third_party/fonts/README.md",
     "tools/branding/logo/make_logo.py",
     "tools/editor/alpine_beauty.py",
@@ -239,7 +246,7 @@
     },
     "studio": {
       "status": "pass",
-      "note": "macOS AiverseStudioHTML5 Release served every ported tool over a real agent link: panel actions in Effects, Materials, Shader Graph, Lighting and Animation Assets, Game window device frame, play tools and graph owner hooks. Windows and Linux GTK live runs not done.",
+      "note": "macOS AiverseStudioHTML5 Release served every ported tool over a real agent link. Windows Studio workflows are automated assertions in the main Windows MSVC job (tests/studio_plugins/windows_batch_parity.py, --play --windows-physical, windows_project_launch.ps1 -RequireWindowSettings, editor_tool_ports.py --require-lavapipe); accepted only when that run passes. Linux GTK live runs not done.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]
@@ -268,7 +275,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "macOS arm64 (Release, live Studio) and Linux x64 (Debug aiversemcp, web) verified for the port. Windows, Linux GTK Studio and the Mac quick gate not run; the main CI covers Windows build and CTest. Interactive Windows Studio workflows listed in the handoff need a manual owner check.",
+      "note": "macOS arm64 (Release, live Studio) and Linux x64 (Debug aiversemcp, web) verified for the port. Windows acceptance = the Windows MSVC job of the main CI run passes stage_windows_launch.ps1: Hierarchy and Game physical InputFlow input, Rules, Console, Fog, Frame Capture, Materials colour, Animation Graph skinned playback, Actors & Cameras capture, Game window settings, native Unicode labels and editor_tool_ports.py on the packaged Studio (handoff stage 4 maps each check). Not run yet. Physical Vulkan GPUs are not covered (lavapipe only). Linux GTK Studio and the Mac quick gate not run.",
       "evidence": [
         "docs/agent-handoffs/agent-50-imgui-removal.md"
       ]

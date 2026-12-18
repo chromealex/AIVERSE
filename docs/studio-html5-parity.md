@@ -4,8 +4,10 @@ The `aiverse_editor` target and the `apps/editor/windows` sources named in the R
 removed. Read them from the history before the removal commit (see
 [the handoff](agent-handoffs/agent-50-imgui-removal.md)). The table remains the inventory of legacy window IDs:
 `tools/studio/migration_audit.py` maps each ID to its Studio panel. The removal does not add workflow evidence.
-Windows checks named as open in the rows below stay open; the main CI run adds only the Studio web suite, the
-Studio CTest cases and the packaged Studio launch on Windows.
+Windows checks named as open in the rows below are automated in the Windows MSVC job of the `main` CI run
+(`apps/studio-native/tests/stage_windows_launch.ps1`, packaged Studio, WebView2, Mesa llvmpipe; Play, FX and
+the ported MCP tools on the isolated lavapipe Vulkan copy). They count as accepted only when that run passes;
+the handoff maps each row to its step. Physical Vulkan GPUs are not covered by CI.
 
 ## Project migration and native preview on Linux, 2026-12-17
 

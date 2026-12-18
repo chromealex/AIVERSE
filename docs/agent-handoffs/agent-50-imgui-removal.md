@@ -182,3 +182,36 @@ The main CI run adds the Windows build, all Windows CTest cases, the Studio web 
 launch.
 
 Next: MAIN review and squash; after the main CI run record per-job results; owner runs the Windows checks above.
+
+## Stage 4: Windows parity in the main CI run (2026-12-18)
+
+Owner decision: no manual Windows checks; Windows parity is verified only by the Windows MSVC job of the single
+`main` CI run. Branch `agent-50-win-parity` (pushed as `wip/agent50-winparity`) on top of
+`wip/agent50-integration` (97bc07f8). Code commit: `cd2b9199`.
+
+Acceptance of `studio/imgui-editor-removal` on Windows = the `Tests (all CTest cases)` step of the Windows MSVC job
+on `main` passes, including `stage_windows_launch.ps1`. Each former manual check maps to an assertion:
+
+| Former manual Windows check | CI step (packaged Studio, WebView2) | What is asserted |
+|---|---|---|
+| Hierarchy WebView2 interaction, physical input | `project_compatibility.py --hierarchy --windows-physical` (existing) | real click selects and focuses a row, InputFlow F2 rename and Escape cancel, captured drag reorder and reverse |
+| Game WebView2 interaction and input through InputFlow | `--play --windows-physical --require-lavapipe` (extended) | existing pause/step/device/live selection; new `Desktop.drive`: real click focuses the Game surface, holding A or D moves the owner-1 hero along x by more than idle drift + 0.5 (`play_units`), i.e. `TopDownMove` of `Units.DirectControl` |
+| Rules panel validation | `--rules` (existing) | malformed JSON flagged `aria-invalid`, discard, globals, trigger, damage table, full document saved and read back |
+| Console | `--panel-batch one` (existing) and new `--panel-batch parity` | Activity filters; a build that fails fast on the host (`ios` on Windows): Build output phase `Failed`, `Errors (n)` with n >= 1, the Errors filter shows only error rows |
+| Fog | `--panel-batch one` (existing) | fog mode readback and restore |
+| Frame Capture | `--panel-batch three` (existing) | recording, plot refresh, scrubbing, clear |
+| Materials visual acceptance | `--panel-batch parity` | `material_preview` of a red and a blue material; mean colour of the inner half of `Material GPU preview` in a whole-window capture: R-B > 30 and B-R > 30 (tolerance check, llvmpipe) |
+| Animation Graph skinned playback | `--panel-batch parity` | showcase `golem.glb` Walk clip: evaluated skeleton lines change while playing; `Animated model preview` region changes > 0.5% between two captures 0.9 s apart and is not flat |
+| Actors & Cameras runtime | `--panel-batch parity` | New camera, Save, Preview camera, Capture PNG: a new `captures/lens/*.png` >= 64x64 with luminance spread > 30 |
+| Game window settings runtime | `windows_project_launch.ps1 -RequireWindowSettings` | launch copy gets `window: {mode: fixed, 960x540}`; the standalone player's client area is 960x540 (or scaled by its DPI) and has no sizing frame or maximize box |
+| Native Unicode overlay text | `--panel-batch parity` | `editor/extensions.lua` labels: Cyrillic `ЖБЯЩШ` (magenta) and `?????` (cyan) both drawn over the clean Scene capture; Cyrillic pixels > 1.15x the `?????` pixels (a font without Cyrillic draws the same `?` glyphs) |
+| Ported MCP tools live on Windows | `editor_tool_ports.py --studio <lavapipe copy> --require-lavapipe` | standalone refusal and all 15 tools live, plus the `Game Vulkan staged` receipt |
+| Physical Vulkan | not covered | hosted runners have no GPU; only the isolated lavapipe ICD that the job already stages is used (Play, FX, tool ports) |
+
+Other changes: `windows_project_launch_test.ps1` tests `Get-WindowSettingsFailure` (sizes, DPI, frames) and checks
+that the stage script keeps the parity batch, the tool ports run and the window block.
+
+Validation here: `python -m py_compile` of all changed Python; `prepare()` of the parity batch on a scratch
+project (Lua labels, golem copy, Walk clip found). PowerShell is not installed here or on the Mac: the `.ps1`
+changes and `windows_physical.py` (Win32 only) are unexecuted until the main CI run. Mac run of the
+cross-platform parity batch and tool ports: see below.
