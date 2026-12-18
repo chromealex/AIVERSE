@@ -39,6 +39,11 @@ def payload(reply):
     return json.loads(reply["content"][0]["text"])
 
 
+def game_json(project):
+    # Explicit UTF-8, and no open handle left behind: Windows cannot delete the temp project otherwise.
+    return json.loads((project / "game.json").read_text(encoding="utf-8"))
+
+
 def error(reply):
     assert reply.get("isError"), reply
     return reply["content"][0]["text"]
@@ -74,13 +79,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "https" in error(r[1])                                                   # ok=false: refused, nothing saved
     after = payload(r[3])
     assert after["configured"] and after["online"] == {"url": "https://play.example.com", "protocol": 4, "map": "duel", "autoJoin": False}, after
-    assert after["compatibilityKey"].startswith(json.load(open(project / "game.json")).get("version", "0") + "|protocol:4|map:duel"), after
+    assert after["compatibilityKey"].startswith(game_json(project).get("version", "0") + "|protocol:4|map:duel"), after
     assert "lockstep" in error(r[4]) and "deterministic" in error(r[4])            # refused before the mode is explicit
     written = payload(r[6])
     assert written["ok"] and written["queues"] == 2 and written["leaderboards"] == 2 and "serve --config online/online.json" in written["serve"], written
     got = payload(r[7])
     cfg = got["config"]
-    assert cfg["game"] == json.load(open(project / "game.json"))["id"] and cfg["saves"] == {"slots": 4, "maxBytes": 65536}
+    assert cfg["game"] == game_json(project)["id"] and cfg["saves"] == {"slots": 4, "maxBytes": 65536}
     assert cfg["queues"][0]["allocate"]["map"]["slotTeams"] == [1, 2] and cfg["queues"][1]["mode"] == "authoritative"
     assert got["metaConfig"]["boards"] == {"rating": {"update": "latest"}, "arcade": {"update": "best"}}, got["metaConfig"]
     assert cfg["parties"] == {"maxSize": 4} and cfg["voice"] == {"relays": ["voice.example.com:27030"], "ticketMinutes": 120}, cfg
@@ -89,7 +94,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "board missing" in error(r[8])
     assert "escapes" in error(r[9]) or "project-relative" in error(r[9])
     assert payload(r[11])["configured"] is False
-    assert json.load(open(project / "game.json")).get("online", {}) == {}
+    assert game_json(project).get("online", {}) == {}
     assert "voice needs parties" in error(r[12])
     # Narrow lobby edits must preserve queues, voice, custom limits and the meta service.
     initial = payload(run(project, [call("online_rooms_get")])[0])
@@ -145,6 +150,6 @@ with tempfile.TemporaryDirectory() as tmp:
     empty = payload(run(fresh, [call("online_rooms_get")])[0])
     assert empty["maxSize"] == 0 and not empty["queues"]
     assert payload(run(fresh, [rooms(3, True, empty["revision"])])[0])["maxSize"] == 3
-    assert online_server.parse_config(json.loads((fresh / "online/online.json").read_text()))["publicRooms"]
+    assert online_server.parse_config(json.loads((fresh / "online/online.json").read_text(encoding="utf-8")))["publicRooms"]
     print("PASS Studio lobby settings: fresh project, revision conflict, read-back and config preservation")
     print("online_mcp: ok (project block, https rule, lockstep refusal, parties and voice, config written and accepted by server.py)")
