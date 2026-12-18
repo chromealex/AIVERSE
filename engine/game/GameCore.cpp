@@ -98,6 +98,10 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     rules_ = std::make_shared<Rules>(loadRules(rulesJson));
     liveRulesBase_ = std::make_shared<const Json>(rulesJson);   // LivePatch rules tuning folds over this (Stage 33)
     sim.world().setResource<GameState>();
+    sim.world().setResource<RoadNetwork>();   // ECS-only E5: settler roads and lanes beside GameState
+    sim.world().setResource<LaneNetwork>();
+    sim.world().setResource<DungeonRooms>();
+    sim.world().setResource<ResurfaceQueue>();
     sim.world().setResource<RulesConfig>(RulesConfig{rules_});   // the same object: systems read it with gameRules(w)
     // map generation (map "generate" / world body "generate"): deterministic, regenerated identically by every
     // client, the server arbiter and replays ("seed": "match" = the match seed). Maps without it are untouched.
@@ -683,15 +687,16 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
         if (auto* rs = w.tryGet<ResourceStock>(e); rs && ej.has("amount")) rs->amount = ej.getFx("amount");
         if (ej.has("id")) ids.emplace_back(ej.getStr("id"), e);
     }
+    RoadGraph& roads = roadNetwork(w).roads;   // ECS-only E5: the RoadNetwork resource
     for (auto& r : map["roads"].items()) {
         Entity a, b;
         for (auto& [id, e] : ids) { if (id == r[0].str()) a = e; if (id == r[1].str()) b = e; }
         if (!a.valid() || !b.valid()) throw std::runtime_error("map road: unknown entity id");
-        int ia = gs.roads.nodeOf(a), ib = gs.roads.nodeOf(b);
-        if (ia < 0) { gs.roads.nodes.push_back(a); gs.roads.adj.emplace_back(); ia = int(gs.roads.nodes.size() - 1); }
-        if (ib < 0) { gs.roads.nodes.push_back(b); gs.roads.adj.emplace_back(); ib = int(gs.roads.nodes.size() - 1); }
-        gs.roads.adj[size_t(ia)].push_back(uint16_t(ib));
-        gs.roads.adj[size_t(ib)].push_back(uint16_t(ia));
+        int ia = roads.nodeOf(a), ib = roads.nodeOf(b);
+        if (ia < 0) { roads.nodes.push_back(a); roads.adj.emplace_back(); ia = int(roads.nodes.size() - 1); }
+        if (ib < 0) { roads.nodes.push_back(b); roads.adj.emplace_back(); ib = int(roads.nodes.size() - 1); }
+        roads.adj[size_t(ia)].push_back(uint16_t(ib));
+        roads.adj[size_t(ib)].push_back(uint16_t(ia));
     }
     gs.colliders.build(gs.grid.w, gs.grid.h);
     w.setResource<MapPlacement>(MapPlacement{placed});
@@ -2060,10 +2065,11 @@ void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
     if (modes_->any) hashModes(sim, h);   // match modes only (Modes.cpp)
     h.section("game.lanes");
     if (rules_->lanes.enabled) {
-        h.u32(gs.laneSignature); h.u32(uint32_t(gs.lanes.size()));
-        for (auto& l : gs.lanes) { h.u32(uint32_t(l.points.size())); if (!l.points.empty()) h.v3(l.points[l.points.size() / 2]); }
+        const LaneNetwork& lanes = laneNetwork(std::as_const(w));
+        h.u32(lanes.laneSignature); h.u32(uint32_t(lanes.lanes.size()));
+        for (auto& l : lanes.lanes) { h.u32(uint32_t(l.points.size())); if (!l.points.empty()) h.v3(l.points[l.points.size() / 2]); }
         w.each<LaneWalker>([&](Entity e, LaneWalker& lw) { h.u64(e.packed()); h.i32(lw.lane); h.u32(lw.pos); h.u32(lw.reverse); });
-        for (auto rr : gs.laneRoundRobin) h.u32(rr);
+        for (auto rr : lanes.laneRoundRobin) h.u32(rr);
     }
     h.section("game.triggers");
     hashTriggerEnabled(h, gs.trig);

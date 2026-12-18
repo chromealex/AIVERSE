@@ -1032,8 +1032,8 @@ int gSetPos(lua_State* L, Vm& vm) {
     Transform& tr = w.get<Transform>(e);
     tr.pos = flat(p); tr.prevPos = tr.pos;
     m.stopMoving(sim, e);
-    if (auto* lw = w.tryGet<LaneWalker>(e); lw && lw->lane >= 0 && size_t(lw->lane) < gs.lanes.size()) {
-        const auto& pts = gs.lanes[size_t(lw->lane)].points;   // continue from the nearest point of the own lane
+    if (auto* lw = w.tryGet<LaneWalker>(e); lw && lw->lane >= 0 && size_t(lw->lane) < laneNetwork(w).lanes.size()) {
+        const auto& pts = laneNetwork(w).lanes[size_t(lw->lane)].points;   // continue from the nearest point of the own lane
         Real best{}; uint16_t bi = lw->pos;
         for (size_t i = 0; i < pts.size(); ++i) {
             Real d = dist2D(pts[lw->reverse ? pts.size() - 1 - i : i], tr.pos);

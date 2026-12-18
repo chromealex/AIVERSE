@@ -312,7 +312,7 @@ TEST(orig_sandworm_eats_submerges_and_resurfaces) {
     run(*sim, 6);
     CHECK(countType(*sim, "quad", 1) + countType(*sim, "quad", 2) == 1);   // two eaten
     CHECK(countType(*sim, "worm", game::kHostileNeutral) == 0);            // full: dived
-    CHECK(gs.resurface.size() == 1);
+    CHECK(game::resurfaceQueue(std::as_const(sim->world())).resurface.size() == 1);
     run(*sim, 6);
     CHECK(countType(*sim, "worm", game::kHostileNeutral) == 1);            // back somewhere on the sand
 }
