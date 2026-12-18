@@ -187,7 +187,7 @@ Next: MAIN review and squash; after the main CI run record per-job results; owne
 
 Owner decision: no manual Windows checks; Windows parity is verified only by the Windows MSVC job of the single
 `main` CI run. Branch `agent-50-win-parity` (pushed as `wip/agent50-winparity`) on top of
-`wip/agent50-integration` (97bc07f8). Code commit: `cd2b9199`.
+`wip/agent50-integration` (97bc07f8). Code commits: `cd2b9199` and the fixes listed below; docs `ef5a13e9`.
 
 Acceptance of `studio/imgui-editor-removal` on Windows = the `Tests (all CTest cases)` step of the Windows MSVC job
 on `main` passes, including `stage_windows_launch.ps1`. Each former manual check maps to an assertion:
@@ -213,5 +213,24 @@ that the stage script keeps the parity batch, the tool ports run and the window 
 
 Validation here: `python -m py_compile` of all changed Python; `prepare()` of the parity batch on a scratch
 project (Lua labels, golem copy, Walk clip found). PowerShell is not installed here or on the Mac: the `.ps1`
-changes and `windows_physical.py` (Win32 only) are unexecuted until the main CI run. Mac run of the
-cross-platform parity batch and tool ports: see below.
+changes and `windows_physical.py` (Win32 only) are unexecuted until the main CI run.
+
+Mac runner (AiverseStudioHTML5 Release built from this branch, not packaged, Metal, road_race copy):
+- `editor_tool_ports.py --studio` at `ef5a13e9`: all PASS (same lines as stage 3).
+- `project_compatibility.py --panel-batch parity` failed and was fixed in turn: fixtures written before the
+  migration review (3cf9563a), `windows` build did not fail fast on the Mac (5a7c72d8: unknown target
+  `parity-unknown` instead; `ios` would even succeed on Windows), non-clean Scene capture takes no size
+  (e782c2d8), the colour-count Unicode heuristic failed with a correct font (02d58b40: glyph-difference check),
+  helper argument clash (d5d1cfd4, f766870a), whole-window capture scaled below the web view and a mostly
+  dark preview (7645491b: scaled rectangle, hue-pixel count), blank PNG from a sky-facing camera (17ef1230).
+- At `17ef1230` the whole batch passed: Console 10 lines, 2 errors, phase Failed, Errors filter; Unicode 276 px
+  `ЖЖЖЖЖ` / 244 px `БЯЩШЖ`, 77% differ, clean capture without the label; Materials red 7.5% red pixels, blue
+  7.6% blue pixels; Actors & Cameras PNG 267x243, luminance spread 102; Animation Graph Walk: skeleton moved,
+  9.7% of the model preview changed (debug crop showed the skinned golem). Debug captures stay on the Mac.
+
+NOT RUN: anything on Windows (the parity batch on WebView2/llvmpipe, `Desktop.drive`, the window settings check,
+`editor_tool_ports.py --require-lavapipe`, the PowerShell test), Linux GTK, Mac quick gate. All Windows steps run
+for the first time in the main CI run; a failure there names the workflow in its message.
+
+Next: MAIN takes `wip/agent50-winparity` (or cherry-picks its commits onto the integration branch) before the main
+CI run; after it, record the Windows MSVC job result here and set the manifest `platforms` check.
