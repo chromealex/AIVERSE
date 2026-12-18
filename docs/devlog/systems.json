@@ -5863,6 +5863,16 @@
       ],
       "roadmap": [
         {
+          "id": "windows-launch-check-project",
+          "status": "in-progress",
+          "date": "2026-12-18",
+          "target": "5.0.0",
+          "title": "Проверка запуска игры из Studio на Windows использует подходящий проект",
+          "titleEn": "The Windows Studio launch check uses a project that the stock Studio can start",
+          "text": "Проверка запуска игры из Studio на Windows использует подходящий проект.",
+          "textEn": "The packaged Studio check opened a demo with its own native module. The stock Studio does not contain that module and correctly refused to start the player, so the check failed. It now opens a demo without a native module."
+        },
+        {
           "id": "studio-hierarchy-groups-50",
           "status": "in-progress",
           "date": "2026-12-17",

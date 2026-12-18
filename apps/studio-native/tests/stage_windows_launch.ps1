@@ -14,7 +14,8 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 python -B apps/studio-native/tests/standalone_bundle.py --require-build-tool --require-windows-player $stage.FullName
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $project = Join-Path $env:RUNNER_TEMP 'Studio launch project'
-Copy-Item demos/order-upgrade $project -Recurse
+# A project with its own native modules needs its own build: the stock Studio refuses to launch its player.
+Copy-Item demos/client-command-controls $project -Recurse
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 if ($SoftwareGL) {
     # Never add test DLLs to the checked package or artifact upload.

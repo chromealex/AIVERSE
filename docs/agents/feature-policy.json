@@ -2076,6 +2076,7 @@
         "engine/render/QualityGovernor.h"
       ]
     },
+    "windows-launch-check-project": {"requires": [], "roadmap": {"system": "studio", "id": "windows-launch-check-project"}, "api_paths": []},
     "disabled-sim-adapters-build": {
       "requires": [],
       "roadmap": {
