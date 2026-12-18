@@ -293,8 +293,9 @@ presenter.<span class="hl-fn">consumeTickEvents</span>(tick, sim.<span class="hl
 <pre><code class="lang-text">fx_graph_set {&quot;name&quot;:&quot;engine_fire&quot;,&quot;graph&quot;:&lt;graph v1 object&gt;}
 fx_graph_validate {&quot;name&quot;:&quot;engine_fire&quot;,&quot;overrides&quot;:{&quot;color&quot;:[[0,&quot;#ffffffff&quot;],[1,&quot;#ffffff00&quot;]]}}
 fx_graph_bake {&quot;name&quot;:&quot;engine_fire&quot;,&quot;effect&quot;:&quot;engine_fire_cpu&quot;}
-fx_preview {&quot;effect&quot;:&quot;engine_fire_cpu&quot;,&quot;advance&quot;:1,&quot;freeze&quot;:true}
-view_screenshot {&quot;window&quot;:&quot;scene&quot;}</code></pre>
+fx_preview {&quot;effect&quot;:&quot;engine_fire_cpu&quot;,&quot;loop&quot;:true}
+editor_ui_state {}
+view_screenshot {&quot;window&quot;:&quot;all&quot;}</code></pre>
 <p><strong>Scope:</strong> baking is a CPU-compatible materialization step, not GPU graph execution and not a live reference: editing the graph again does not update an already baked effect until re-baked. Graphs still have no dedicated node canvas in the editor; that is the next authoring stage. The old <code>fx/&lt;name&gt;.json</code>, <code>fx/fx.json</code> and RTS event bindings are unaffected. The new <code>vfx_graph_ops</code> test requires <code>aiverse_editor_core</code> to be built; the test is committed but was <strong>NOT RUN</strong> in the connector-only environment.</p>
 <h2 id="visual-spectrafx-graph-editor-stage-8">Visual SpectraFX graph editor (stage 8)<a class="anchor" href="#visual-spectrafx-graph-editor-stage-8" aria-label="#">#</a></h2>
 <p>The standard AIVERSE Editor has an optional <strong>SpectraFX</strong> window in the <strong>Графика / Look</strong> group, defined in <code>apps/editor/windows/SpectraGraphWindow.cpp</code>. Its source is automatically included by the editor's <code>apps/editor/windows/*.cpp</code> CMake GLOB.</p>
