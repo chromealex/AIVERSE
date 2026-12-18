@@ -63,9 +63,12 @@ void merge(ClusterBounds& a, const ClusterBounds& b) {
 bool build(const BuildInput& input, const BuildOptions& options,
            Asset& out, std::string* error) {
     if (error) error->clear();
+    // Hard caps per primitive: 128M indices (a 4097-square terrain grid is
+    // 100M) and 40M vertices. Each group simplifies over a local vertex copy,
+    // so build time grows with the mesh, not with mesh x groups.
     if (!input.indices || !input.positions || input.indexCount == 0 ||
-        input.indexCount % 3 || input.indexCount > 30000000 ||
-        input.vertexCount == 0 || input.vertexCount > 16000000 ||
+        input.indexCount % 3 || input.indexCount > 128000000 ||
+        input.vertexCount == 0 || input.vertexCount > 40000000 ||
         input.positionStride < 12 || input.positionStride % 4 ||
         input.positionStride > 4096 ||
         options.maxVertices < 3 || options.maxVertices > 255 ||
