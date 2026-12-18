@@ -197,7 +197,7 @@ on `main` passes, including `stage_windows_launch.ps1`. Each former manual check
 | Hierarchy WebView2 interaction, physical input | `project_compatibility.py --hierarchy --windows-physical` (existing) | real click selects and focuses a row, InputFlow F2 rename and Escape cancel, captured drag reorder and reverse |
 | Game WebView2 interaction and input through InputFlow | `--play --windows-physical --require-lavapipe` (extended) | existing pause/step/device/live selection; new `Desktop.drive`: real click focuses the Game surface, holding A or D moves the owner-1 hero along x by more than idle drift + 0.5 (`play_units`), i.e. `TopDownMove` of `Units.DirectControl` |
 | Rules panel validation | `--rules` (existing) | malformed JSON flagged `aria-invalid`, discard, globals, trigger, damage table, full document saved and read back |
-| Console | `--panel-batch one` (existing) and new `--panel-batch parity` | Activity filters; a build that fails fast on the host (`ios` on Windows): Build output phase `Failed`, `Errors (n)` with n >= 1, the Errors filter shows only error rows |
+| Console | `--panel-batch one` (existing) and new `--panel-batch parity` | Activity filters; a build that fails fast on the host (unknown platform `parity-unknown`): Build output phase `Failed`, `Errors (n)` with n >= 1, the Errors filter shows only error rows |
 | Fog | `--panel-batch one` (existing) | fog mode readback and restore |
 | Frame Capture | `--panel-batch three` (existing) | recording, plot refresh, scrubbing, clear |
 | Materials visual acceptance | `--panel-batch parity` | `material_preview` of a red and a blue material; mean colour of the inner half of `Material GPU preview` in a whole-window capture: R-B > 30 and B-R > 30 (tolerance check, llvmpipe) |

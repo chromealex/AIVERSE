@@ -188,12 +188,13 @@ def check(call, until, frame, project, request):
 
     fixtures(project)
 
-    # 1. Console: the build transcript and its error filter, from a build that fails fast on this host.
-    target = 'windows' if sys.platform == 'darwin' else 'ios'
+    # 1. Console: the build transcript and its error filter, from a build that fails fast on every host
+    # (aiversebuild ends an unknown platform with "ОШИБКА: неизвестная платформа", exit 1).
+    target = 'parity-unknown'
     tool('build_start', target=target)
     status = until(lambda: (s := tool('build_status', tail=200000)) and not s['running'] and s,
-                   f'{target} build to finish', 300)
-    assert status['exitCode'] != 0, f'{target} build was expected to fail fast on this host, exit {status["exitCode"]}'
+                   f'{target} build to finish', 120)
+    assert status['exitCode'] != 0, f'build of unknown target {target} did not fail (exit {status["exitCode"]})'
     show('console')
     click('console', 'Build output')
 
