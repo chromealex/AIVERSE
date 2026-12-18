@@ -507,8 +507,8 @@ Entity GameCore::releaseUnit(Simulation& sim, Entity from, Entity target, uint16
         tagGroup(n, r);
         auto* m = w.tryGet<Mobile>(n);
         if (!m) return n;
-        int a = roadNetwork(w).roads.nodeOf(r.from), b = roadNetwork(w).roads.nodeOf(r.target);
-        if (a >= 0 && b >= 0) m->roadPath = roadNetwork(w).roads.path(w, a, b);
+        int a = settlerRoads(w).roads.nodeOf(r.from), b = settlerRoads(w).roads.nodeOf(r.target);
+        if (a >= 0 && b >= 0) m->roadPath = settlerRoads(w).roads.path(w, a, b);
         Order ord;
         ord.type = OrderType::Enter; ord.target = r.target; ord.point = flat(to);
         ord.state = m->roadPath.empty() ? 0 : 2; // 2 = road route prepared

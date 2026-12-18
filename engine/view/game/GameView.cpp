@@ -2778,11 +2778,11 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         }
         out.objects.push_back(std::move(so));
     });
-    for (size_t i = 0; i < game::roadNetwork(std::as_const(w)).roads.nodes.size(); ++i)
-        for (uint16_t j : game::roadNetwork(std::as_const(w)).roads.adj[i]) {
+    for (size_t i = 0; i < game::settlerRoads(std::as_const(w)).roads.nodes.size(); ++i)
+        for (uint16_t j : game::settlerRoads(std::as_const(w)).roads.adj[i]) {
             if (j <= i) continue;
-            auto* ta = w.tryGet<Transform>(game::roadNetwork(std::as_const(w)).roads.nodes[i]);
-            auto* tb = w.tryGet<Transform>(game::roadNetwork(std::as_const(w)).roads.nodes[j]);
+            auto* ta = w.tryGet<Transform>(game::settlerRoads(std::as_const(w)).roads.nodes[i]);
+            auto* tb = w.tryGet<Transform>(game::settlerRoads(std::as_const(w)).roads.nodes[j]);
             if (ta && tb) out.roads.push_back({toF(ta->pos), toF(tb->pos)});
         }
 }

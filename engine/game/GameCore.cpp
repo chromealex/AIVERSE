@@ -98,7 +98,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     rules_ = std::make_shared<Rules>(loadRules(rulesJson));
     liveRulesBase_ = std::make_shared<const Json>(rulesJson);   // LivePatch rules tuning folds over this (Stage 33)
     sim.world().setResource<GameState>();
-    sim.world().setResource<RoadNetwork>();   // ECS-only E5: settler roads and lanes beside GameState
+    sim.world().setResource<SettlerRoads>();   // ECS-only E5: settler roads and lanes beside GameState
     sim.world().setResource<LaneNetwork>();
     sim.world().setResource<DungeonRooms>();
     sim.world().setResource<ResurfaceQueue>();
@@ -687,7 +687,7 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
         if (auto* rs = w.tryGet<ResourceStock>(e); rs && ej.has("amount")) rs->amount = ej.getFx("amount");
         if (ej.has("id")) ids.emplace_back(ej.getStr("id"), e);
     }
-    RoadGraph& roads = roadNetwork(w).roads;   // ECS-only E5: the RoadNetwork resource
+    RoadGraph& roads = settlerRoads(w).roads;   // ECS-only E5: the SettlerRoads resource
     for (auto& r : map["roads"].items()) {
         Entity a, b;
         for (auto& [id, e] : ids) { if (id == r[0].str()) a = e; if (id == r[1].str()) b = e; }

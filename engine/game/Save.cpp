@@ -383,7 +383,7 @@ void ioState(Archive& a, World& w, GameState& s) {
     const auto tiles = a.writing() ? std::vector<int16_t>{} : s.grid.region;
     ioGrid(a, s.grid);
     if (!a.writing() && (width != s.grid.w || height != s.grid.h || tiles != s.grid.region)) { a.fail(); return; }
-    RoadNetwork& roads = roadNetwork(w);   // ECS-only E5: own resources, former GameState stream layout
+    SettlerRoads& roads = settlerRoads(w);   // ECS-only E5: own resources, former GameState stream layout
     LaneNetwork& lanes = laneNetwork(w);
     a(roads.roads, s.hash, s.roadsOnly);
     // Per-side vectors are Side* components (ECS-only E1.3); the stream keeps the former slot-ordered layout.

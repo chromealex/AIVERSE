@@ -450,7 +450,7 @@ struct GameState {
 // ECS-only E5: the settler road graph and the lane set are World resources of their own, not GameState fields.
 // Setup creates both beside GameState; the save stream and the checksum keep the former GameState layout
 // (Save.cpp, GameCore::hashState).
-struct RoadNetwork {
+struct SettlerRoads {
     RoadGraph roads;                         // map "roads" between placed entities (settlers economy)
     std::vector<int32_t> roadComp;           // per cell: road network component (-1 none)
     bool roadsDirty = true;
@@ -486,13 +486,13 @@ inline const ResurfaceQueue& resurfaceQueue(const World& w) {
     const auto* r = w.resourceConst<ResurfaceQueue>();
     return r ? *r : kNone;
 }
-inline RoadNetwork& roadNetwork(World& w) {
-    if (auto* r = w.resource<RoadNetwork>()) return *r;
-    return w.setResource<RoadNetwork>();
+inline SettlerRoads& settlerRoads(World& w) {
+    if (auto* r = w.resource<SettlerRoads>()) return *r;
+    return w.setResource<SettlerRoads>();
 }
-inline const RoadNetwork& roadNetwork(const World& w) {
-    static const RoadNetwork kNone;
-    const auto* r = w.resourceConst<RoadNetwork>();
+inline const SettlerRoads& settlerRoads(const World& w) {
+    static const SettlerRoads kNone;
+    const auto* r = w.resourceConst<SettlerRoads>();
     return r ? *r : kNone;
 }
 inline LaneNetwork& laneNetwork(World& w) {
