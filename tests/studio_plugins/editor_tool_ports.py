@@ -145,8 +145,11 @@ def linked(args, project, engine, effect, phone, work, log, stack):
     stack.callback(stop, process)
     tools = {t['name']: t for t in mcp.request('tools/list')['tools']}
     registry = {t['name']: t for t in mcp.call('mcp_registry')['tools']}
-    for name in LINKED + OWNERS:
+    # tools/list is the local registry (LINKED appear link-only there); the owner hooks are internal to the
+    # live host and reached through graph_live_snapshot / _watch / _profile / graph_gpu_profile.
+    for name in LINKED:
         assert name in tools, ('tools/list', name)
+    for name in LINKED + OWNERS:
         assert registry[name]['guiOnly'] and not registry[name].get('studioLinkOnly'), name
     print(f'PASS linked registry: {len(LINKED) + len(OWNERS)} ported tools listed and served by Studio (guiOnly, not link-refused)', flush=True)
     until(lambda: _windows(mcp), 'Studio layout')
