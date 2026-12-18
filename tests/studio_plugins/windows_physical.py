@@ -88,7 +88,7 @@ class Desktop:
             ('GetGUIThreadInfo', w.BOOL, w.DWORD, c.POINTER(Gui)),
             ('SendInput', w.UINT, w.UINT, c.POINTER(Input), c.c_int),
             ('GetDC', w.HDC, w.HWND), ('ReleaseDC', c.c_int, w.HWND, w.HDC),
-            ('GetWindowLongW', w.LONG, w.HWND, c.c_int)
+            ('GetWindowLongW', w.LONG, w.HWND, c.c_int), ('GetWindowLongPtrW', c.c_ssize_t, w.HWND, c.c_int)
         ]:
             fn = getattr(u, name)
             fn.restype, fn.argtypes = result, args
@@ -160,6 +160,59 @@ class Desktop:
         self.guard()
         assert code in (0x71, 0x1B, 0x27, 0x26, 0xBB, 0x09)
         self.send(Input(1, Payload(key=Key(vk=code))), Input(1, Payload(key=Key(vk=code, flags=2))))
+
+    def hold(self, code, seconds):
+        """Hold a gameplay key (A or D: TopDownMove in the Units.DirectControl InputFlow context)."""
+        assert code in (0x41, 0x44)
+        self.guard()
+        self.send(Input(1, Payload(key=Key(vk=code))))
+        try:
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                time.sleep(.1)
+                self.guard()
+        finally:
+            self.send(Input(1, Payload(key=Key(vk=code, flags=2))))
+
+    def drive(self, call, width):
+        """Real keyboard input on the focused Game surface moves the local hero through InputFlow."""
+        u = self.api
+
+        def surface():
+            # Studio tags each native surface with its index (Scene 0, Game 1) in GWLP_USERDATA.
+            for child in self.windows(self.root, 'AiverseStudioSurface'):
+                if u.GetWindowLongPtrW(child, -21) == 1 and min(self.size(child)) >= 64:
+                    return child
+            return None
+
+        game = self.until(surface, 'visible Game surface for gameplay input')
+
+        def focus():
+            gui = Gui(size=c.sizeof(Gui))
+            assert u.GetGUIThreadInfo(0, c.byref(gui))
+            return gui.focus == game
+
+        gw, gh = self.size(game)
+        self.mouse(game, (gw // 2, gh - 12))
+        self.until(focus, 'keyboard focus on the Game surface')
+
+        def hero():
+            units = [x for x in call('play_units', owner=1, type='drone')['units'] if x.get('alive', True)]
+            return (units[0]['x'], units[0]['z']) if units else None
+
+        start = self.until(hero, 'local hero (owner 1 drone) in play_units')
+        time.sleep(1.2)
+        idle = self.until(hero, 'local hero after idle')
+        drift = abs(idle[0] - start[0]) + abs(idle[1] - start[1])
+        code, sign = (0x44, 1) if idle[0] < width / 2 else (0x41, -1)
+        self.hold(code, 1.2)
+        moved = self.until(hero, 'local hero after key hold')
+        travel = (moved[0] - idle[0]) * sign
+        if not travel > drift + 0.5:
+            raise AssertionError(f"InputFlow TopDownMove: holding {'D' if sign > 0 else 'A'} on the focused Game surface "
+                                 f'moved the hero {travel:.2f} along x (idle drift {drift:.2f}); keyboard input did not reach gameplay')
+        print(f"PASS physical Game input: {'D' if sign > 0 else 'A'} moved the hero {travel:.2f} through InputFlow "
+              f'(idle drift {drift:.2f})', flush=True)
 
     def hierarchy(self, call):
         call('editor_ui', panel='hierarchy')

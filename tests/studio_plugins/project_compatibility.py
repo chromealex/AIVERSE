@@ -348,6 +348,9 @@ def run(args, work, stack):
                 batch.check(call, until, desktop, project)
                 assert snapshot() == before, 'Effect preview changed the project'
                 return
+            if args.panel_batch == 'parity':
+                batch.check(call, until, frame, project, request)
+                return
             batch.check(call, until, frame, project)
             return
         if args.window_inventory:
@@ -594,6 +597,8 @@ def run(args, work, stack):
         click('Resume')
         available('Pause')
         until(lambda: game()['tick'] > tick + 1, 'running Game tick')
+        if args.windows_physical:
+            desktop.drive(call, call('map_info')['width'])
         click('Stop')
         available('Play')
         until(lambda: not call('play_status')['playing'] and game()['edit'], 'return to map')
@@ -635,7 +640,7 @@ if __name__ == '__main__':
     parser.add_argument('--lua-inspector', action='store_true', help='Author a custom Lua inspector in Road Circuit')
     parser.add_argument('--windows-physical', action='store_true',
                         help='Use real Windows input on a disposable GitHub-hosted desktop only')
-    parser.add_argument('--panel-batch', choices=('one', 'two', 'three', 'camera'),
+    parser.add_argument('--panel-batch', choices=('one', 'two', 'three', 'camera', 'parity'),
                         help='Exercise Windows panel workflows on a disposable Road Circuit copy')
     options = parser.parse_args()
     if options.panel_batch and (not options.studio or not options.template or options.template.name != 'road_race'

@@ -17,6 +17,12 @@ $project = Join-Path $env:RUNNER_TEMP 'Studio launch project'
 # A format 4 project (no "format" field) opens migration review. It must need no native module:
 # the package carries only its build content's modules, and Studio refuses to launch a project without them.
 Copy-Item demos/construction-preview $project -Recurse
+# Game window settings (studio/imgui-editor-removal): the standalone player must open at the game.json
+# "window" content size, without a sizing frame. Only the disposable launch copy gets the block.
+$launchManifest = Join-Path $project 'game.json'
+$launchGame = Get-Content -LiteralPath $launchManifest -Raw | ConvertFrom-Json
+$launchGame | Add-Member -NotePropertyName window -NotePropertyValue ([pscustomobject]@{mode='fixed'; width=960; height=540}) -Force
+[IO.File]::WriteAllText($launchManifest, ($launchGame | ConvertTo-Json -Depth 32), [Text.UTF8Encoding]::new($false))
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility'
 if ($SoftwareGL) {
     # Never add test DLLs to the checked package or artifact upload.
@@ -28,7 +34,7 @@ if ($SoftwareGL) {
 } else {
     $launch = $stage.FullName
 }
-& (Join-Path $PSScriptRoot 'windows_project_launch.ps1') -Package $launch -Project $project
+& (Join-Path $PSScriptRoot 'windows_project_launch.ps1') -Package $launch -Project $project -RequireWindowSettings
 
 # The main job stages software GL and installs the catalog templates.
 # Each case creates its own profile, plugin fixtures and writable project copy.
@@ -71,6 +77,18 @@ if ($SoftwareGL) {
         python -B -u tests/studio_plugins/project_compatibility.py --packaged --studio $studio --mcp $mcp --template $road --panel-batch $batch
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
+
+    # ImGui editor removal parity (studio/imgui-editor-removal): Console build output, native Unicode Scene
+    # labels, Materials GPU preview colour, Actors & Cameras capture and Animation Graph skinned playback.
+    Write-Output 'WebView2 ImGui removal parity batch'
+    python -B -u tests/studio_plugins/project_compatibility.py --packaged --studio $studio --mcp $mcp --template $road --panel-batch parity
+    if ($LASTEXITCODE -ne 0) { throw "ImGui removal parity batch failed (exit $LASTEXITCODE): see the first non-PASS line above." }
+
+    # The 15 MCP tools ported from the ImGui editor, standalone refusal and live in the packaged Studio.
+    # Play needs the Game surface, so this runs on the isolated software Vulkan copy like --play.
+    Write-Output 'Ported editor MCP tools against the packaged Studio'
+    python -B -u tests/studio_plugins/editor_tool_ports.py --mcp $vkMcp --studio $vkStudio --template (Join-Path $env:AIVERSE_TEMPLATES_DIR 'skirmish') --require-lavapipe
+    if ($LASTEXITCODE -ne 0) { throw "Ported editor MCP tools failed in the packaged Studio (exit $LASTEXITCODE)." }
 
     if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
         python -B -u tests/studio_plugins/project_compatibility.py --packaged --studio $studio --mcp $mcp --template $road --panel-batch camera --windows-physical

@@ -128,7 +128,17 @@ def linked(args, project, engine, effect, phone, work, log, stack):
     link = work / 'link'
     env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / 'config'), XDG_CACHE_HOME=str(home / 'cache'),
                XDG_DATA_HOME=str(home / 'data'), AIVERSE_PACKAGES_OFFLINE='1', AIVERSE_AGENT_LINK_DIR=str(link),
-               AIVERSE_STUDIO_PLUGIN_HOME=str(work / 'plugins'), AIVERSE_NO_FOCUS='1', AIVERSE_AUDIO='off')
+               AIVERSE_STUDIO_PLUGIN_HOME=str(work / 'plugins'), AIVERSE_NO_FOCUS='1', AIVERSE_AUDIO='off',
+               USERPROFILE=str(home), WEBVIEW2_USER_DATA_FOLDER=str(home / 'WebView2'))
+    if args.require_lavapipe:
+        # The Windows MSVC job's isolated software Vulkan copy (lavapipe); never a physical GPU.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/studio'))
+        from validate_staged_vulkan import HASHES, ICD, verify
+        for name in HASHES:
+            verify(name, (args.studio.parent / name).read_bytes())
+        env = {k: v for k, v in env.items() if not k.startswith('VK_') and k != 'AIVERSE_STUDIO_OPENGL'}
+        env.update(VK_DRIVER_FILES=str(args.studio.parent / ICD), VK_LOADER_LAYERS_DISABLE='~implicit~',
+                   AIVERSE_STUDIO_VERIFY_VULKAN='1')
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = str(sock.getsockname()[1])
@@ -248,6 +258,10 @@ def linked(args, project, engine, effect, phone, work, log, stack):
     until(lambda: not mcp.call('play_status').get('playing', False), 'stop')
     mcp.refused('play_command', 'no play-test running', command='stop', units=[own[0]['id']])
     print('PASS play_command refuses after play_stop', flush=True)
+    if args.require_lavapipe:
+        from validate_staged_vulkan import check_host
+        check_host((args.studio.parent / ('vk-surface-' + str(host.pid) + '.log')).read_bytes(), True)
+        print('PASS Studio Game surface used the isolated software Vulkan driver', flush=True)
 
 
 def _windows(mcp):
@@ -264,7 +278,11 @@ def main():
     parser.add_argument('--studio', type=Path)
     parser.add_argument('--frames', type=Path, help='Store view_screenshot captures here')
     parser.add_argument('--log', type=Path)
+    parser.add_argument('--require-lavapipe', action='store_true',
+                        help='Run Studio on the staged isolated Windows software Vulkan driver and verify its receipt')
     args = parser.parse_args()
+    if args.require_lavapipe and not args.studio:
+        parser.error('--require-lavapipe needs --studio')
     engine = Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory(prefix='aiverse-tool-ports-') as tmp, ExitStack() as stack:
         work = Path(tmp)

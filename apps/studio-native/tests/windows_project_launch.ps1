@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)][string]$Project)
+param([Parameter(Mandatory)][string]$Package, [Parameter(Mandatory)][string]$Project, [switch]$RequireWindowSettings)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -90,6 +90,56 @@ function Get-GamePanelErrors($Root) {
             ForEach-Object { $_.Current.Name } | Where-Object { $_ -match $pattern } | Select-Object -Unique -First 3)
     } catch { return @() }
 }
+function Get-WindowSettingsFailure($Window, [int]$ClientWidth, [int]$ClientHeight, [long]$Style, [int]$Dpi) {
+    # game.json "window" (engine/platform/WindowSettings.h): width and height are the content size;
+    # "fixed" (or windowed with resizable false) drops the sizing frame and the maximize box.
+    if (!$Window) { return $null }
+    $mode = if ($Window.mode) { [string]$Window.mode } else { 'windowed' }
+    $scale = if ($Dpi -gt 0) { $Dpi / 96.0 } else { 1.0 }
+    $problems = @()
+    if ($mode -in 'windowed', 'fixed') {
+        foreach ($axis in @(@('width', $ClientWidth), @('height', $ClientHeight))) {
+            $want = [int]$Window.($axis[0])
+            if ($want -le 0) { continue }
+            $scaled = [int][Math]::Round($want * $scale)
+            if ([Math]::Abs($axis[1] - $want) -gt 2 -and [Math]::Abs($axis[1] - $scaled) -gt 2) {
+                $problems += "client $($axis[0]) $($axis[1]) px, expected $want points ($scaled px at $Dpi DPI)"
+            }
+        }
+    }
+    $sizable = ($Style -band 0x00040000) -ne 0
+    $maximize = ($Style -band 0x00010000) -ne 0
+    $fixed = $mode -eq 'fixed' -or ($mode -eq 'windowed' -and $Window.resizable -eq $false)
+    if ($fixed -and ($sizable -or $maximize)) { $problems += "mode $mode still has a sizing frame or maximize box" }
+    if ($mode -eq 'windowed' -and !$fixed -and !$sizable) { $problems += 'mode windowed lost its sizing frame' }
+    if ($problems.Count) { return "The standalone player window does not follow game.json window: $($problems -join '; ')." }
+    return $null
+}
+function Test-PlayerWindowSettings($Handle, $Window) {
+    if (!('AiversePlayerWindow' -as [type])) {
+        Add-Type -Namespace '' -Name AiversePlayerWindow -MemberDefinition @'
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+public struct RECT { public int Left, Top, Right, Bottom; }
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool GetClientRect(System.IntPtr h, out RECT r);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern System.IntPtr GetWindowLongPtrW(System.IntPtr h, int index);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern uint GetDpiForWindow(System.IntPtr h);
+'@
+    }
+    $until = [DateTime]::UtcNow.AddSeconds(10)
+    do {
+        $rect = New-Object 'AiversePlayerWindow+RECT'
+        if (![AiversePlayerWindow]::GetClientRect($Handle, [ref]$rect)) { throw 'The standalone player window closed before its size could be read.' }
+        $style = [AiversePlayerWindow]::GetWindowLongPtrW($Handle, -16).ToInt64()
+        $dpi = [int][AiversePlayerWindow]::GetDpiForWindow($Handle)
+        $failure = Get-WindowSettingsFailure $Window ($rect.Right - $rect.Left) ($rect.Bottom - $rect.Top) $style $dpi
+        if (!$failure) {
+            Write-Output "Standalone player window follows game.json window: $($Window.mode) $($rect.Right - $rect.Left)x$($rect.Bottom - $rect.Top) px at $dpi DPI."
+            return
+        }
+        Start-Sleep -Milliseconds 250
+    } while ([DateTime]::UtcNow -lt $until)
+    throw $failure
+}
 function Test-StandalonePlayer($Root, $Studio, [string]$ExpectedExe, [string]$ExpectedProject) {
     $dock = Wait-NamedControl $Root 'Dock dock-center'
     $tab = Wait-NamedControl $dock 'Game'
@@ -119,6 +169,9 @@ function Test-StandalonePlayer($Root, $Studio, [string]$ExpectedExe, [string]$Ex
                 $player.Refresh()
                 if ($player.MainWindowHandle -ne [IntPtr]::Zero) {
                     Write-Output "Standalone player opened its own window from the staged package."
+                    $window = (Get-Content (Join-Path $ExpectedProject 'game.json') -Raw | ConvertFrom-Json).window
+                    if ($window) { Test-PlayerWindowSettings $player.MainWindowHandle $window }
+                    elseif ($RequireWindowSettings) { throw 'The launch project has no game.json window block to verify.' }
                     return
                 }
             }
