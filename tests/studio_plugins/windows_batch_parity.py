@@ -28,10 +28,17 @@ def templates():
 
 
 def prepare(project):
+    """Only checks the inputs: the fixtures are added after the migration review ("Later" must not change files,
+    while Studio indexes new content and extensions as soon as they appear)."""
+    assert (templates() / 'showcase/models/golem.glb').is_file(), \
+        'showcase template with models/golem.glb is required for the skinned playback check'
+    assert not (project / 'editor/extensions.lua').exists(), 'fixture already has editor/extensions.lua'
+
+
+def fixtures(project):
     """Scene labels from the project's Lua extension and a skinned model for the Animation Graph."""
     ext = project / 'editor/extensions.lua'
     ext.parent.mkdir(parents=True, exist_ok=True)
-    assert not ext.exists(), 'fixture already has editor/extensions.lua'
     ext.write_text(
         'function scene_gizmos(ctx)\n'
         '  local x, z = ctx.map_width / 2, ctx.map_height / 2\n'
@@ -39,7 +46,6 @@ def prepare(project):
         f"          {{kind='label', x=x+3, y=1, z=z, text='{LABEL_FALLBACK}', r=0.25, g=0.86, b=1}}}}\n"
         'end\n', encoding='utf-8')
     golem = templates() / 'showcase/models/golem.glb'
-    assert golem.is_file(), 'showcase template with models/golem.glb is required for the skinned playback check'
     target = project / 'content/parity/golem.glb'
     target.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(golem, target)
@@ -179,6 +185,8 @@ def check(call, until, frame, project, request):
             r = ui(panel, command='rect', css=css)
             return r if r.get('present') and r['width'] > 16 and r['height'] > 16 else None
         return until(present, label, 60)
+
+    fixtures(project)
 
     # 1. Console: the build transcript and its error filter, from a build that fails fast on this host.
     target = 'windows' if sys.platform == 'darwin' else 'ios'

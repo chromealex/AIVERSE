@@ -340,7 +340,9 @@ def run(args, work, stack):
         frame('review')
         controls('later')
         until(lambda: not controls()['visible'], 'Later')
-        assert snapshot() == before, 'Later modified project files'
+        later = snapshot()
+        assert later == before, 'Later modified project files: ' + ', '.join(
+            sorted(k for k in set(later) | set(before) if later.get(k) != before.get(k))[:8])
         if args.windows_physical:
             desktop = windows_physical.Desktop(host, until)
         if args.panel_batch:
