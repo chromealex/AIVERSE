@@ -225,7 +225,7 @@ TEST(modes_king_of_the_hill_trigger_vars) {
     auto sim = makeSimJson(rules(R"("modes": {"kingOfTheHill": {"score": 10}})"),
         map({1, 2}, ent("village", 1, 10, 5, R"(,"modePoint":"kingOfTheHill")") + "," + ent("village", 2, 30, 15)));
     run(*sim, 1.0);
-    auto& vars = mod(*game::triggerState(sim->world()).vars;
+    auto& vars = game::triggerState(sim->world()).vars;
     CHECK(vars.count("koth_1") && vars.count("koth_2") && vars.count("koth_max"));
     CHECK(vars["koth_2"] == Real::fromInt(10) && vars["koth_1"] < Real::fromInt(10) && vars["koth_max"] == Real::fromInt(10));
 }

@@ -1409,7 +1409,7 @@ TEST(match_chat_replays_player_text_to_simulation_script) {
         for (const auto& command : commands) sim->submit(command);
         for (int tick = 0; tick < 5; ++tick) sim->step();
         CHECK(mod(*sim).scripts()->errorCount() == 0);
-        CHECK(mod(*game::triggerState(sim->world()).vars["sender_total"] == Real::fromInt(3));
+        CHECK(game::triggerState(sim->world()).vars["sender_total"] == Real::fromInt(3));
         return sim->checksum();
     };
     Replay live;
@@ -1491,7 +1491,7 @@ TEST(script_sandbox) {
         on("tick", function(tick) if tick == 9 then for k in pairs({[{}] = 1}) do end end end)
     )"}});
     for (int i = 0; i < 12; ++i) sim->step();
-    auto& vars = mod(*game::triggerState(sim->world()).vars;
+    auto& vars = game::triggerState(sim->world()).vars;
     CHECK(vars["os_absent"] == Real::fromInt(1));
     CHECK(vars["alive"] == Real::fromInt(1));                     // the game and other handlers go on
     CHECK(scriptLogHas(*sim, "float arithmetic is not allowed"));
@@ -1520,15 +1520,15 @@ TEST(script_state_hashed_and_rollback) {
     )";
     auto a = scriptSim({{"scripts/a.lua", src}});
     auto b = scriptSim({{"scripts/a.lua", src}});
-    mod(*game::triggerState(a->world()).vars["step"] = Real::fromInt(1);
-    mod(*game::triggerState(b->world()).vars["step"] = Real::fromInt(1);
+    game::triggerState(a->world()).vars["step"] = Real::fromInt(1);
+    game::triggerState(b->world()).vars["step"] = Real::fromInt(1);
     for (int i = 0; i < 10; ++i) { a->step(); b->step(); }
     CHECK(a->checksum() == b->checksum());
     // a script-only difference changes the hash
     auto* sb = b->world().resource<game::ScriptStore>();
     const std::string before = sb->state;
-    mod(*game::triggerState(b->world()).vars["step"] = Real::fromInt(2);
-    mod(*game::triggerState(a->world()).vars["step"] = Real::fromInt(2);
+    game::triggerState(b->world()).vars["step"] = Real::fromInt(2);
+    game::triggerState(a->world()).vars["step"] = Real::fromInt(2);
     a->step(); b->step();
     b->checksum();                  // state reaches the world lazily (when observed)
     CHECK(sb->state != before);
@@ -1563,7 +1563,7 @@ TEST(script_data_hooks) {
     const Real g0 = gold(*sim, 1);
     for (int i = 0; i < 25; ++i) sim->step();
     CHECK(gold(*sim, 1) == g0);                                       // condition false
-    mod(*game::triggerState(sim->world()).vars["go"] = Real::fromInt(1);
+    game::triggerState(sim->world()).vars["go"] = Real::fromInt(1);
     for (int i = 0; i < 20; ++i) sim->step();
     CHECK(gold(*sim, 1) == g0 + Real::fromInt(7));
     CHECK(mod(*sim).scripts()->errorCount() == 0);
@@ -2200,7 +2200,7 @@ TEST(region_dispatch_preview_excludes_accepted) {
     CHECK(swipe.preview().size()==1);CHECK(swipe.preview()[0].x==Real::fromRatio(5,2));
     CHECK(sim->checksum()==hash);
     const auto sent=swipe.preview()[0].entity;
-    mod(*game::triggerState(sim->world()).vars["dispatch_"+std::to_string(sent.index)]=Real::fromInt(17);
+    game::triggerState(sim->world()).vars["dispatch_"+std::to_string(sent.index)]=Real::fromInt(17);
     sim->step();swipe.refresh(*sim,mod(*sim),1);
     CHECK(swipe.accepted().size()==1);CHECK(swipe.accepted()[0].entity==sent);
     CHECK(swipe.preview().size()==1);CHECK(swipe.preview()[0].x==Real::fromRatio(3,2));
@@ -2426,7 +2426,7 @@ TEST(script_initial_vars_setup_validation_and_hash) {
     auto run = [&](const Json& m) {
         auto sim = std::make_unique<Simulation>(SimConfig{}, std::make_unique<game::GameCore>());
         sim->setup(rules, m);
-        CHECK(mod(*game::triggerState(sim->world()).vars.at("loadout.support") == Real::fromInt(3));
+        CHECK(game::triggerState(sim->world()).vars.at("loadout.support") == Real::fromInt(3));
         for (int i = 0; i < 20; ++i) sim->step();
         return sim->checksum();
     };
@@ -2453,7 +2453,7 @@ TEST(region_swipe_single_unit_command) {
     CHECK(cmds.size()==1);CHECK(cmds[0].units.size()==1);CHECK(cmds[0].units[0]==caster);CHECK(cmds[0].param==0);
     CHECK(cmds[0].point.x==Real::fromInt(5));CHECK(swipe.arrows[0].from.z==1);CHECK(sim->checksum()==hash);
     // A same-tick refresh must invalidate both preview selection and accepted orders.
-    mod(*game::triggerState(sim->world()).vars["dispatch_"+std::to_string(caster.index)]=Real::fromInt(18);
+    game::triggerState(sim->world()).vars["dispatch_"+std::to_string(caster.index)]=Real::fromInt(18);
     swipe.refresh(*sim,mod(*sim),1);swipe.begin({1,0,1});swipe.move({5,0,2});
     CHECK(!swipe.valid());CHECK(swipe.preview().empty());CHECK(swipe.accepted().size()==1);
     swipe.release(2,[&](Command c){cmds.push_back(c);});CHECK(cmds.size()==1);
@@ -2875,7 +2875,7 @@ TEST(entity_action_controls_preserve_source_and_cancel_invalid_drags) {
     CHECK(controls.press(camera,640,480,boxes[0].x+10,boxes[0].y+10));CHECK(!controls.active());
     CHECK(!controls.press(camera,640,480,-10,-10));
     CHECK(!controls.begin(a,"launch"));
-    auto& vars=mod(*game::triggerState(sim->world()).vars;
+    auto& vars=game::triggerState(sim->world()).vars;
     for(auto e:{a,b}) {vars["ready_"+std::to_string(e.packed())]=Real::fromInt(1);vars["total_"+std::to_string(e.packed())]=Real::fromInt(20);}
     vars["cost_"+std::to_string(b.packed())]=Real::fromInt(300);
     vars["left_"+std::to_string(b.packed())]=Real::fromInt(5);
@@ -2966,7 +2966,7 @@ TEST(entity_action_fractional_progress_binding) {
     game::EntityActionControls controls;controls.refresh(*sim,mod(*sim),1,defs);
     CHECK(controls.items().size()==1);
     const auto suffix=std::to_string(controls.items()[0].entity.packed());
-    auto& vars=mod(*game::triggerState(sim->world()).vars;
+    auto& vars=game::triggerState(sim->world()).vars;
     vars["left_"+suffix]=Real::fromInt(5);vars["total_"+suffix]=Real::fromInt(20);
     controls.refresh(*sim,mod(*sim),1,defs);CHECK(controls.items()[0].progress()==.75f);
     vars["charge_"+suffix]=Real::fromRatio(151,200);
@@ -3223,7 +3223,7 @@ TEST(script_g4_unit_control) {   // direct control, state queries, all commands,
     auto b = scriptSim({{"scripts/c.lua", src}});
     for (int i = 0; i < 60; ++i) { a->step(); b->step(); }
     CHECK(a->checksum() == b->checksum());
-    auto& vars = mod(*game::triggerState(a->world()).vars;
+    auto& vars = game::triggerState(a->world()).vars;
     for (const char* k : {"setpos", "setpos_at", "structure_stays", "facing", "hp", "stat_base", "stat_restored", "transform", "idle",
                           "order", "impulse", "knockback", "grid", "near_first", "owner", "killer"}) {
         if (vars[k] != Real::fromInt(1)) std::printf("  g4: %s failed\n", k);
