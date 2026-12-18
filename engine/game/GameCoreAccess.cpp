@@ -210,6 +210,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"weapon.cadence", [] {
             return SystemAccess::named("weapon.cadence")
+                .readResource<RulesConfig>()
                 .write<Buffs, Combat, Hero, ItemBag, Morale, Owner, PlayerEconomy, ProgUnit, Statuses, Suppression, Transform, Unit, Veteran>()
                 .readResource<EncounterConfig, ProgressionConfig, SideRoster>()
                 .writeResource<GameState, NeutralSide, ProgressionStore>()
@@ -421,6 +422,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"outcome", [] {
             return SystemAccess::named("outcome")
+                .readResource<RulesConfig>()
                 .write<Owner, PlayerInfo, Unit>()
                 .readResource<PlayerRoster, RaidRules>()
                 .writeResource<GameState, MatchOutcome>()
