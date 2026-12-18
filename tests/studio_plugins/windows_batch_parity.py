@@ -229,7 +229,7 @@ def check(call, until, frame, project, request):
 
     stamp = time.time() - 600
     label(project, LABEL_SAME, stamp)
-    same = until(lambda: (m := mask()) if len(m) > 20 else None, f'Scene label "{LABEL_SAME}" from editor/extensions.lua', 60)
+    same = until(lambda: m if len(m := mask()) > 20 else None, f'Scene label "{LABEL_SAME}" from editor/extensions.lua', 60)
     time.sleep(.6)
     same = mask()
     label(project, LABEL_DISTINCT, stamp + 60)
