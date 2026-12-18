@@ -19,8 +19,10 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools/visual'))
 from compare import read_png  # noqa: E402
 
-LABEL_OK = 'ЖБЯЩШ'     # five distinct Cyrillic glyphs
-LABEL_FALLBACK = '?????'  # what a font without Cyrillic would draw instead
+# Same glyph repeated against five distinct glyphs: a font without Cyrillic draws one fallback glyph for all of
+# them, so both labels would rasterize identically.
+LABEL_SAME = 'ЖЖЖЖЖ'
+LABEL_DISTINCT = 'БЯЩШЖ'
 
 
 def templates():
@@ -35,16 +37,19 @@ def prepare(project):
     assert not (project / 'editor/extensions.lua').exists(), 'fixture already has editor/extensions.lua'
 
 
-def fixtures(project):
-    """Scene labels from the project's Lua extension and a skinned model for the Animation Graph."""
+def label(project, text, stamp):
+    """editor/extensions.lua with one magenta Scene label in the middle of the map. Studio reloads on mtime."""
     ext = project / 'editor/extensions.lua'
     ext.parent.mkdir(parents=True, exist_ok=True)
     ext.write_text(
         'function scene_gizmos(ctx)\n'
-        '  local x, z = ctx.map_width / 2, ctx.map_height / 2\n'
-        f"  return {{{{kind='label', x=x-3, y=1, z=z, text='{LABEL_OK}', r=1, g=0.25, b=0.86}},\n"
-        f"          {{kind='label', x=x+3, y=1, z=z, text='{LABEL_FALLBACK}', r=0.25, g=0.86, b=1}}}}\n"
+        f"  return {{{{kind='label', x=ctx.map_width / 2, y=1, z=ctx.map_height / 2, text='{text}', r=1, g=0.25, b=0.86}}}}\n"
         'end\n', encoding='utf-8')
+    os.utime(ext, (stamp, stamp))
+
+
+def fixtures(project):
+    """A skinned model for the Animation Graph."""
     golem = templates() / 'showcase/models/golem.glb'
     target = project / 'content/parity/golem.glb'
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -211,23 +216,41 @@ def check(call, until, frame, project, request):
     click('console', f'All ({found["All"]})')
     print(f'PASS Console build output: {found["All"]} lines, {found["Errors"]} errors, phase Failed, Errors filter', flush=True)
 
-    # 2. Native Unicode overlay text: Lua labels drawn by the Scene in the caption font.
+    # 2. Native Unicode overlay text: a Lua label drawn by the Scene in the caption font. Five copies of one
+    # Cyrillic glyph and five distinct ones must rasterize differently (a missing-glyph fallback would not).
     show('scene')
     info = tool('map_info')
     tool('view_focus', x=info['width'] / 2, z=info['height'] / 2, distance=24)
     magenta = lambda r, g, b: r > 170 and b > 140 and g < 110
-    cyan = lambda r, g, b: r < 110 and g > 150 and b > 170
-    clean = image(request, window='scene', clean=True)
-    base_m, base_c = count(clean, magenta), count(clean, cyan)
 
-    def labelled():
-        shot = image(request, window='scene', clean=False)
-        m, c = count(shot, magenta) - base_m, count(shot, cyan) - base_c
-        return (m, c) if m > 20 and c > 20 else None
-    m, c = until(labelled, 'Scene caption labels from editor/extensions.lua (non-clean capture)', 60)
-    assert m > c * 1.15, (f'Cyrillic label drew {m} pixels against {c} for "?????": '
-                          'the caption font did not render distinct Cyrillic glyphs')
-    print(f'PASS native Unicode overlay text: Cyrillic {m} px, "?????" {c} px over the clean capture', flush=True)
+    def mask():
+        w, h, rgb = image(request, window='scene', clean=False)
+        return {i for i in range(0, w * h * 3, 3) if magenta(rgb[i], rgb[i + 1], rgb[i + 2])}
+
+    stamp = time.time() - 600
+    label(project, LABEL_SAME, stamp)
+    same = until(lambda: (m := mask()) if len(m) > 20 else None, f'Scene label "{LABEL_SAME}" from editor/extensions.lua', 60)
+    time.sleep(.6)
+    same = mask()
+    label(project, LABEL_DISTINCT, stamp + 60)
+    last = [0.0]
+
+    def distinct():
+        time.sleep(.5)
+        m = mask()
+        last[0] = len(m ^ same) / max(1, len(m | same))
+        return m if len(m) > 20 and last[0] > .2 else None
+    try:
+        other = until(distinct, f'Scene label "{LABEL_DISTINCT}" drawn with distinct glyphs', 30)
+    except RuntimeError:
+        raise AssertionError(f'Scene label "{LABEL_DISTINCT}" rasterized like "{LABEL_SAME}" ({last[0]:.0%} of label '
+                             'pixels differ): the caption font did not render distinct Cyrillic glyphs')
+    clean = image(request, window='scene', clean=True)
+    w, h, rgb = clean
+    leftover = sum(1 for i in range(0, w * h * 3, 3) if magenta(rgb[i], rgb[i + 1], rgb[i + 2]))
+    assert leftover < len(other) * .25, f'clean Scene capture still shows the overlay label ({leftover} px)'
+    print(f'PASS native Unicode overlay text: {len(same)} px for "{LABEL_SAME}", {len(other)} px for "{LABEL_DISTINCT}", '
+          f'{last[0]:.0%} differ; clean capture without the label', flush=True)
 
     # 3. Materials GPU preview: a red and a blue material, measured inside the panel's native preview.
     tool('material_set', name='parity_red', material={'color': [0.9, 0.05, 0.05], 'metallic': 0, 'roughness': 0.6})

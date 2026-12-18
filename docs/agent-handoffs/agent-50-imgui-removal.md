@@ -204,7 +204,7 @@ on `main` passes, including `stage_windows_launch.ps1`. Each former manual check
 | Animation Graph skinned playback | `--panel-batch parity` | showcase `golem.glb` Walk clip: evaluated skeleton lines change while playing; `Animated model preview` region changes > 0.5% between two captures 0.9 s apart and is not flat |
 | Actors & Cameras runtime | `--panel-batch parity` | New camera, Save, Preview camera, Capture PNG: a new `captures/lens/*.png` >= 64x64 with luminance spread > 30 |
 | Game window settings runtime | `windows_project_launch.ps1 -RequireWindowSettings` | launch copy gets `window: {mode: fixed, 960x540}`; the standalone player's client area is 960x540 (or scaled by its DPI) and has no sizing frame or maximize box |
-| Native Unicode overlay text | `--panel-batch parity` | `editor/extensions.lua` labels: Cyrillic `ЖБЯЩШ` (magenta) and `?????` (cyan) both drawn over the clean Scene capture; Cyrillic pixels > 1.15x the `?????` pixels (a font without Cyrillic draws the same `?` glyphs) |
+| Native Unicode overlay text | `--panel-batch parity` | an `editor/extensions.lua` label in the Scene: `ЖЖЖЖЖ`, then `БЯЩШЖ` at the same place; both drawn (> 20 px) and > 20% of label pixels differ (a font without Cyrillic draws one fallback glyph for all); the clean capture has no label |
 | Ported MCP tools live on Windows | `editor_tool_ports.py --studio <lavapipe copy> --require-lavapipe` | standalone refusal and all 15 tools live, plus the `Game Vulkan staged` receipt |
 | Physical Vulkan | not covered | hosted runners have no GPU; only the isolated lavapipe ICD that the job already stages is used (Play, FX, tool ports) |
 
