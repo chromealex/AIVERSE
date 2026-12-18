@@ -217,11 +217,11 @@ def check(call, until, frame, project, request):
     tool('view_focus', x=info['width'] / 2, z=info['height'] / 2, distance=24)
     magenta = lambda r, g, b: r > 170 and b > 140 and g < 110
     cyan = lambda r, g, b: r < 110 and g > 150 and b > 170
-    clean = image(request, window='scene', clean=True, width=640, height=360)
+    clean = image(request, window='scene', clean=True)
     base_m, base_c = count(clean, magenta), count(clean, cyan)
 
     def labelled():
-        shot = image(request, window='scene', clean=False, width=640, height=360)
+        shot = image(request, window='scene', clean=False)
         m, c = count(shot, magenta) - base_m, count(shot, cyan) - base_c
         return (m, c) if m > 20 and c > 20 else None
     m, c = until(labelled, 'Scene caption labels from editor/extensions.lua (non-clean capture)', 60)
