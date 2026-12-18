@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as tmp:
         ("clip_list", {}),
         ("clip_record", {"seconds": 1, "out": "../outside"}),
         ("clip_record", {"seconds": 3, "replay_seconds": 1, "map": 0, "width": 320, "height": 180, "out": "captures/clips/replay"}),
-    ])
+    ], timeout=540 if sys.platform == "win32" else 60)  # Two software GL runs within CTest's 600 s budget.
     rec, listed, outside, replay = out[:4]
     check("failure" not in rec, f"clip_record failed: {str(rec)[:600]}")
     path = rec.get("path", "")
