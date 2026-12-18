@@ -10285,8 +10285,8 @@
           "target": "5.0.0",
           "title": "GPU-двойники проверяются и на WebGPU",
           "titleEn": "GPU twins also checked on WebGPU",
-          "text": "В Chrome на Mac все 21 группы вычислений WebGPU совпали с эталонами CPU. В локальной релизной сборке Skirmish проверили загрузку шейдеров на разных уровнях качества. Публикация пакета ещё впереди.",
-          "textEn": "All 21 WebGPU groups matched CPU references in Chrome on Mac. A local Skirmish release build loaded its shaders across tested quality levels. Distribution is pending."
+          "text": "В Chrome на Mac все 21 группы вычислений WebGPU совпали с эталонами CPU. Релизная веб-сборка теперь сама записывает, включает и проверяет пакет шейдеров WebGPU, а CI проверяет этот путь в Chromium. Первый прогон этих шагов в CI ещё впереди.",
+          "textEn": "All 21 WebGPU groups matched CPU references in Chrome on Mac. The release web build now records, ships and checks its WebGPU shader pack, and CI covers that path in Chromium. The first CI run of these steps is pending."
         },
         {
           "id": "webgpu-pack-quality-tiers",
