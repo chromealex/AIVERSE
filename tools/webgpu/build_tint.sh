@@ -27,7 +27,7 @@ gen=(); command -v ninja >/dev/null && gen=(-G Ninja)
 # Dawn enables its C++20 module target when a test module compiles, but GCC 13 cannot scan module
 # dependencies under Ninja ("dawncpp_module ... compiler does not provide a way to discover the import graph").
 # Tint needs no modules: pre-set the check result so the target is never created.
-cmake -S "$src" -B "$bld" "${gen[@]}" -DCMAKE_BUILD_TYPE=Release -DDAWN_SUPPORTS_CXX_MODULES=OFF \
+cmake -S "$src" -B "$bld" ${gen[@]+"${gen[@]}"} -DCMAKE_BUILD_TYPE=Release -DDAWN_SUPPORTS_CXX_MODULES=OFF \
     -DDAWN_FETCH_DEPENDENCIES=ON -DDAWN_BUILD_SAMPLES=OFF -DDAWN_BUILD_TESTS=OFF \
     -DDAWN_ENABLE_VULKAN=OFF -DDAWN_ENABLE_DESKTOP_GL=OFF -DDAWN_ENABLE_OPENGLES=OFF -DDAWN_ENABLE_NULL=ON \
     -DDAWN_USE_X11=OFF -DDAWN_USE_WAYLAND=OFF -DDAWN_USE_GLFW=OFF \
