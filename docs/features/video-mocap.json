@@ -3,6 +3,8 @@
   "id": "video-mocap",
   "owner": "motionweave",
   "changed_paths": [
+    "docs/agent-handoffs/mimic-finger-tracks.md",
+    "tests/animation/video_mocap_hands.py",
     "CMakeLists.txt",
     "apps/editor/core/MocapOps.cpp",
     "apps/editor/core/MocapOps.h",
@@ -131,8 +133,9 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Linux GTK repeated Mac file recognition and overlay checks with real weights. Device input remains outside the requested scope. C12 video range, stride, sampled timestamps, final picture and overlay verified in Mac Studio on two saved RTMPose takes. Device coverage remains outside this file-only run.",
+      "note": "Finger retention and baking are under review. Linux GTK repeated Mac file recognition and overlay checks with real weights. Device input remains outside the requested scope. C12 video range, stride, sampled timestamps, final picture and overlay verified in Mac Studio on two saved RTMPose takes. Device coverage remains outside this file-only run.",
       "evidence": [
+        "docs/agent-handoffs/mimic-finger-tracks.md",
         "docs/evidence/studio-mimic-real-1216.json",
         "docs/agent-handoffs/studio-mimic-real-1216.md",
         "docs/evidence/studio-gtk-mimic-1217.json",
