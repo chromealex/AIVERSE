@@ -177,3 +177,36 @@ Not covered: Vulkan, GLES and WebGPU frames; a Metal fixture drawing NEREID wate
 (covered by the recording-device aiverse_tests cases); the merged-tree Mac quick gate (MAIN).
 The split of Renderer3D::render() is complete. Renderer3D.h private state grouping and per-camera GPU ownership
 remain with E7 (not required for this roadmap item).
+
+## Stage 5: pack recording on the release runner records nothing (v5.0.0 Release run)
+
+Symptom: `ship_pack.sh record` runs `record_pack.sh`; every run prints `misses this run: 0`, then `wgsl_corpus.py`
+reports `no programs in corpus` and the step dies on the missing report.json.
+
+Cause (not yet established, see "Not run"):
+- A page that never creates a WebGPU device (no adapter in the runner's headless Chromium, so the engine logs
+  `using WebGL2`) lists no missing programs, which is exactly `misses this run: 0` on an empty pack. The recorder
+  treated that as success and stopped after the first run of each query.
+- A regression in the WebGPU draw path after the Renderer3D split is unlikely: no WebGPU program is requested before
+  a device exists, and the split moved no code that creates or selects the device. This is reasoning, not a run.
+- CI pins Playwright 1.48.2 (Chromium 130); the SwiftShader recordings of W1-W6 were made with other Chromium builds.
+
+Changes (this branch, from dd994f3c):
+- `tools/webgpu/probe_adapter.mjs` (new): opens a localhost page with the flags of `chrome_flags.mjs`, prints the
+  browser version, the adapter (default and forced fallback) and whether a device can be created; exit 1 with a
+  readable message when there is none. `--platform`, `--chrome <flags>` select the flag set.
+- `record_misses.mjs --require-webgpu 1`: exit 3 plus the page's WebGPU/adapter messages when no WebGPU device line
+  was seen. `record_pack.sh` passes it and stops with the failing profile and query instead of looping.
+- `ship_pack.sh record` runs the probe first; `CHROME_FLAGS` (comma-separated, no dashes) is passed to the probe,
+  the recorder and the verify runs, so a flag fix needs no code change once the probe shows which one works.
+- `tests/web/webgpu_ship_pack_test.py` checks the probe and `--require-webgpu 1` are used.
+
+Evidence (what ran): `python3 tests/web/webgpu_ship_pack_test.py` and `webgpu_record_pack_python_test.py` pass in the
+cloud; `bash -n` and `node --check` on the changed scripts. Nothing else.
+
+Not run: the Mac runner never took the jobs `1797700001-webpack-probe` and `1797700002-webpack-adapter` (queue
+stayed unclaimed for more than 10 minutes, no runner process wrote to runner.txt since the previous day), so there is
+no Metal web build, no `record_misses.mjs --verbose` run and no adapter probe on Chromium 130 yet. The Mac has no
+`emcc` on the runner PATH either (not confirmed: the probe job did not run). Next step: start the runner, then the
+second job prints the adapter report for the darwin flags, the Linux flags and two SwiftShader flag variants; set the
+winning variant as `CHROME_FLAGS` in the `web-webgpu` and release `web` jobs (or bump the Playwright pin).

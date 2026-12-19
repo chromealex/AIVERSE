@@ -17,6 +17,8 @@
 // --fail-on-miss 1: exit code 1 when the run found programs missing from the pack (pack freshness check).
 // --mobile 1: record as a phone (portrait, touch); record_pack.sh MOBILE=1 adds those runs.
 // --chrome <a,b>: extra Chromium flags without the dashes, e.g. disable-gpu-watchdog for long kernels on SwiftShader.
+// --require-webgpu 1: exit code 3 with the page's WebGPU/adapter messages when the page never created a WebGPU device
+// (no adapter: it ran on WebGL2 and recorded nothing, which must not pass for "no misses"); record_pack.sh sets it.
 // --play 1: open the page as a player would (no record mode): a missing pack or a pack miss must end on WebGL2;
 // the last line then names the backend the page settled on ("settled: webgpu" / "settled: webgl2").
 //
@@ -122,6 +124,12 @@ if (args.verbose) for (const l of logs.slice(-40)) console.log('  >', l.slice(0,
 await browser.close().catch(() => {});
 server.close();
 // --fail-on-miss 1: freshness check for CI / before publishing (exit 1 while the pack lacks programs).
+if (args['require-webgpu'] && !args.play && backend.startsWith('(no WebGPU')) {
+    console.error('WebGPU: the page never created a WebGPU device, so nothing was recorded (no adapter in this browser? ' +
+                  'run tools/webgpu/probe_adapter.mjs with the same flags). Page messages:');
+    for (const l of logs.filter(l => /gfx|WebGPU|WebGL|adapter|GPU/i.test(l)).slice(0, 12)) console.error('   ', l.slice(0, 300));
+    process.exit(3);
+}
 const errors = verifyTwins ? twinFailures(logs, Number(args['check-twins']), misses.length, args['require-adapter']) : [];
 for (const error of errors) console.error('WebGPU twins:', error);
 process.exit(errors.length || (args['fail-on-miss'] && misses.length) ? 1 : 0);

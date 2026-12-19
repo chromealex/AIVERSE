@@ -99,6 +99,8 @@ def main():
         node_log = (tmp / "node.log").read_text() if (tmp / "node.log").exists() else ""
         if "--mobile 1" not in node_log or "adaptive-fake-ms" not in node_log:
             failures.append("record: phone profile or quality ladder not recorded")
+        if "probe_adapter.mjs" not in node_log or "--require-webgpu 1" not in node_log:
+            failures.append("record: adapter probe or --require-webgpu missing (a WebGL2 run would pass as 'no misses')")
 
         web = tmp / "shipped"
         web.mkdir()

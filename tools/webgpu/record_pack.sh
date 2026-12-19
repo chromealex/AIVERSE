@@ -43,8 +43,11 @@ for load in '' "&adaptive-fake-ms=$ladder_load_ms"; do
 for q in "$@"; do
     q=$q$load seconds=60; [ -n "$load" ] && seconds=$ladder_seconds
     for run in 1 2 3 4 5 6; do
+        # --require-webgpu: a page without a WebGPU adapter ran on WebGL2 ("misses this run: 0" on an empty pack) -> stop.
+        # CHROME_FLAGS: extra Chromium flags without the dashes (record_misses --chrome), e.g. for a software adapter.
         out=$(node "$here/record_misses.mjs" --dir "$build" --corpus "$corpus" --seconds $seconds ${q:+--query "$q"} \
-              --show '\[quality\]' $([ "$dev" = mobile ] && echo --mobile 1))
+              --show '\[quality\]' --require-webgpu 1 ${CHROME_FLAGS:+--chrome "$CHROME_FLAGS"} \
+              $([ "$dev" = mobile ] && echo --mobile 1)) || { echo "record_pack.sh: recording failed on $dev query '$q' (exit $?)" >&2; exit 1; }
         # ladder runs: the [quality] lines show how far down the governor got (a slow adapter may end mid-ladder)
         echo "$out" | grep -E 'misses this run|\[quality\]' || true
         # Stop when the pack covers the scene; pairs already in the corpus (an earlier run) still need a repack.

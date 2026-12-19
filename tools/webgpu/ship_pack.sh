@@ -56,6 +56,9 @@ game['graphics'] = g
 with open(p, 'w', encoding='utf-8') as f:
     json.dump(game, f, indent=2, ensure_ascii=False)
 EOF
+    # Fail early and readably when the browser offers no WebGPU adapter (CHROME_FLAGS: extra Chromium flags, no dashes).
+    node "$here/probe_adapter.mjs" ${CHROME_FLAGS:+--chrome "$CHROME_FLAGS"} || \
+        { echo "ship_pack.sh: no WebGPU adapter in headless Chromium; the pack cannot be recorded here" >&2; exit 1; }
     "$aiversebuild" --project "$work/project" --target web --out "$work/record" "$@"
     web=$work/record/web
     [ -f "$web/index.html" ] || { echo "ship_pack.sh: no web build in $web" >&2; exit 1; }
@@ -73,7 +76,7 @@ verify)
     fail=0
     play() {   # play <expected backend> <dir> <seconds> <mobile 0|1> <query>
         local want=$1 dir=$2 seconds=$3 mobile=$4 q=$5 out
-        out=$(node "$here/record_misses.mjs" --dir "$dir" --corpus "$work/verify-corpus" --gfx default --play 1 \
+        out=$(node "$here/record_misses.mjs" --dir "$dir" --corpus "$work/verify-corpus" --gfx default --play 1 ${CHROME_FLAGS:+--chrome "$CHROME_FLAGS"} \
               --seconds "$seconds" ${q:+--query "$q"} $([ "$mobile" = 1 ] && echo --mobile 1)) || true
         local got; got=$(echo "$out" | sed -n 's/^settled: //p' | tail -1)
         echo "verify mobile=$mobile query='$q': settled ${got:-none}, expected $want"
