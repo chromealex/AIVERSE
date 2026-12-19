@@ -12,6 +12,59 @@ C++-модули статически входят в
 DLL/dylib и hot reload не используются. Механизм не зависит от динамического
 загрузчика и предназначен также для iOS, Android и web.
 
+## Типизированные системы
+
+Подключите `engine/game/NativeSystem.h`. Фабрика с прежней сигнатурой возвращает
+`game::NativeSystem::create<Logic>()`. Объявите копируемый `Logic::State` с конструктором по умолчанию,
+постоянное имя `schema` в ASCII, положительную версию `version` и функцию `io(Archive&, State&)`
+с явным порядком полей. См. [пример](../../tests/game/native_system.cpp).
+
+* В `setup(Simulation&, State&, const Json&)` заполните ресурс матча и зарегистрируйте миграции.
+  Метод `validate(const World&, const State&, std::string&)` может отклонить загружаемый мир.
+  Отсутствие обязательного ресурса всегда считается ошибкой.
+* В `tickAccess()` перечислите дополнительные зависимости `tick(Simulation&, State&)` и укажите,
+  важен ли порядок эффектов. Движок добавит запись состояния и вызовет систему в порядке правил.
+* Объявите `commandAccess()`, если есть `command` или `scriptCommand`. Перед командой передаются
+  симуляция и состояние, а для `scriptCommand` ещё и определение из правил. Обработчик сообщает,
+  принял ли команду. Проверки, оплату и время готовности ведёт движок. Ссылку на состояние
+  можно использовать только во время вызова.
+
+Для перехода со скалярных полей v1 используйте `NativeSystem::ported<Logic>()`.
+В функции `fields(auto& state, auto emit)` перечислите уникальные ключи по возрастанию.
+Передавайте настройку как `emit("limit", state.limit)`, а изменяемый счётчик int64 как
+`emit("count", state.count, 0, state.limit)`. Обе границы входят в диапазон. Набор полей
+должен оставаться постоянным для данной конфигурации. При загрузке движок отклонит лишние ключи,
+массивы, несовпадение настроек и выход за границы до установки состояния.
+См. [пример арены](../../examples/genres/rts/moba/native/GameRules.cpp).
+
+Для модуля с массивами используйте `NativeSystem::encoded<Logic>()` и прежнюю версию модуля.
+Метод `encode(const State&)` возвращает полный NativeState. Метод `decode(const NativeState&, State&)`
+заполняет копию состояния и возвращает false при ошибке. Перед установкой движок кодирует копию
+повторно и сравнивает все поля. Кодирование выполняется также при расчёте контрольной суммы.
+Замерьте его стоимость на целевой нагрузке. Дополнительный метод `hashEncoded(const State&, Hasher&)`
+должен воспроизводить исходные размеры, ключи и значения полей. Сверьте контрольную сумму каждого
+тика со старой фабрикой. Для новых форматов используйте регистрацию ресурса.
+См. [пример стратегии](../../examples/native/strategy/Strategy.cpp).
+
+Если модуль только регистрирует системы, используйте `NativeSystem::installer<Logic>()`
+и статическую функцию `setup(Simulation&, const Json&)`. Регистрация компонентов остаётся
+внутри setup. У статических функций `inspectComponents` и `viewSnapshot` прежние сигнатуры.
+Движок запишет две пустые таблицы старого формата и пропустит пустой вызов на каждом тике.
+
+Локальный контроллер регистрируется через `makeAIController<State, update, archive>("kind")`.
+Состояние должно независимо копироваться и принимать номер места и seed. Обработчики получают
+`(Simulation&, State&)` и `(Archive&, State&, uint8_t)`. Функция load при проверке правил
+получает нулевой указатель на World, при запуске матча получает мир. Читайте настройки из мира
+при каждом решении. См. [тест контроллера](../../tests/libraries/bots/aiverse_tests.cpp).
+
+Если старая версия модуля хранила только неизменяемые настройки, используйте
+[`configured<Logic>()`](../../examples/genres/rts/idle/native/GameRules.cpp). Для хэша и сохранения
+движок воспроизводит прежние поля, а при загрузке сверяет их с настройками матча.
+Метод `legacyConfig` возвращает скалярные поля с отсортированными уникальными ключами.
+Для расчёта хэша движок обходит их по порядку, без временной таблицы.
+Изменение типизированной системы требует пересборки. Для горячей замены кода и Lua-двойников,
+которым нужны старые таблицы, сохраняется путь через `NativeModule`.
+
 ## Быстрый старт
 
 1. Скопируйте `examples/native/income/` в `<project>/native/`.
@@ -28,7 +81,7 @@ DLL/dylib и hot reload не используются. Механизм не з�
 ```sh
 cmake -S /path/to/AIVERSE -B build/my-game -DCMAKE_BUILD_TYPE=Release \
   -DAIVERSE_CONTENT_DIR=/path/to/project
-cmake --build build/my-game --target aiverse_client aiverse_editor aiverse_headless
+cmake --build build/my-game --target aiverse_client aiverse_headless
 build/my-game/aiverse_headless --project /path/to/project --seed 3
 ```
 
@@ -43,38 +96,25 @@ C++ не включается в ресурс-пак.
 
 ## Редактор с модулями проекта
 
-Обычный редактор не содержит C++ проекта. Если при открытии проекта (хаб, недавние, аргумент
-командной строки, двойной клик по `.aiverse`) или по кнопке «Играть» в нём нет модулей из
-`nativeModules`, редактор поступает так:
+На macOS, Windows и Linux откройте в HTML Studio **Build → Project C++ modules**. Список показывает каждый модуль,
+который требуют правила открытого проекта, и есть ли он в запущенной Studio. **Build Studio with project modules**
+запускает фоновую сборку. Вывод виден в окне Build; **Show log file** показывает текущий журнал в
+`logs/native-editor-*.log` движка.
 
-- в `<project>/Builds/.temp/editor-<платформа>` уже есть собранный редактор, он новее исходников
-  `native/` и самого движка и содержит все нужные модули — редактор без вопросов перезапускается
-  в нём на том же проекте (о несохранённых изменениях спросит, как при открытии другого проекта);
-  в Console и `logs/editor.log` пишется строка о переключении;
-- иначе показывает баннер «Модули C++ проекта» со списком недостающих модулей и кнопкой
-  «Собрать редактор с модулями проекта». Сборка идёт в фоне, вывод — в окне Console и в
-  `logs/native-editor-*.log`; после успешной сборки редактор сам перезапускается в собранном.
+Сборка конфигурирует движок с `-DAIVERSE_CONTENT_DIR=<project>` в `<project>/Builds/.temp/editor-<платформа>` и
+собирает Release-цели `aiverse_studio`, `aiverse_headless` и `aiverse_client`; каждая получает нативные модули
+проекта. `AIVERSE_NATIVE_BUILD_JOBS` задаёт число потоков. На Linux редактор проекта лежит в
+`apps/studio-native/AiverseStudio` внутри папки сборки.
 
-Собирается `cmake -S <движок> -B <project>/Builds/.temp/editor-<платформа> -DAIVERSE_CONTENT_DIR=<project>
--DCMAKE_BUILD_TYPE=Release` и цели `aiverse_editor` + `aiverse_headless` (`AIVERSE_NATIVE_BUILD_JOBS` задаёт число
-потоков). CMake и Ninja ищутся так же, как для окна «Сборка» (`aiversebuild --check-toolchain`: Homebrew,
-`~/.aiverse/toolchains` и т. п.); если CMake нет, баннер предлагает его установить.
+Когда сборка готова, сохраните изменения проекта и выберите **Open project Studio**: тот же проект откроется в
+новом окне. Подсказка кнопки содержит путь к исполняемому файлу или бандлу. Вручную на macOS:
+`open -n "<путь к AiverseStudioHTML5.app>" --args --project "<папка проекта>"`, на Windows:
+`"<путь к AiverseStudio.exe>" --project "<папка проекта>"`. Бандл проекта на Mac имеет идентификатор
+`com.aiverse.studio.html5.project`.
 
-Вся папка сборки CMake лежит в скрытой `Builds/.temp/` (там же промежуточные файлы `aiversebuild`):
-в самой `Builds/` остаются только готовые сборки.
-
-Движок и его репозиторий при этом не меняются. Папка `Builds/` игнорируется git движка на любой
-глубине (и для проектов внутри `templates/`), а в саму папку сборки кладётся `.gitignore` с `*` —
-на случай, если проект лежит в собственном репозитории. Реестр модулей генерируется в папку сборки;
-папки `build/` движка и обычный редактор не трогаются. Собранный редактор — инструмент одного
-проекта: он не регистрируется обработчиком `.aiverse` (файлы по-прежнему открывает основной
-редактор; на macOS у его `AiverseEditor.app` свой bundle id `com.aiverse.editor.project`), запускается только переключением и получает `--native-editor`
-(`AIVERSE_NATIVE_EDITOR=1`), поэтому сам дальше не переключается. `aiversebuild`, `aiversemcp` и `AiverseGame`
-он берёт из обычной сборки (`--tools-from`).
-
-Агенты делают то же через MCP: `native_status` (чего не хватает, где сборка, актуальна ли она) и
-`native_build` (`{"wait": true}` — дождаться конца и получить путь к бинарнику; без него — следить через
-`build_status`). Перезапуск в собранном редакторе — только из окна редактора.
+Через MCP `native_status` показывает требуемые, собранные и недостающие модули и пути сборки проекта.
+`native_build` запускает сборку, ход читается через `build_status`. В отдельном процессе MCP
+`native_build` с `{"wait": true}` ждёт завершения.
 
 ## Регистрация
 
@@ -274,3 +314,31 @@ helper связывает object target и итоговую библиотеку
 (`engine/platform/Plugins.h`, `docs/plugins.md`) или существующий UI-host проекта;
 Client::pump вызывается вне sim. Подключение CMake само по себе не устанавливает UI.
 Вызов helper без стороны сохраняет старое поведение и подключает все мета-политики.
+
+## Запросы к состоянию матча
+
+Подключите `engine/game/GameQueries.h` и `engine/sim/Simulation.h`. Передавайте мир после настройки
+матча. Полученные ссылки нужно запросить заново после структурных изменений, отката или загрузки.
+
+```cpp
+bool activeSeat(const aiverse::World& world, int64_t slot) {
+    const auto* info = aiverse::game::playerInfoAt(world, slot);
+    return info && info->alive;
+}
+```
+
+Для playerInfoAt и hostileSides объявите чтение ресурса PlayerRoster и компонента PlayerInfo.
+Передавайте номер места до преобразования в uint8_t. За пределами 1–254, при отсутствии места
+или смене поколения сущности playerInfoAt вернёт nullptr. У выбывшего игрока остаётся PlayerInfo.
+Для hasScriptDataKey объявите чтение ScriptData и выполняйте запрос после scripts. Значение false
+означает, что ключ существует.
+
+| Запрос | Зависимости для чтения |
+|---|---|
+| mapLevel, mapHeight, connectingLanes | ресурс GameState |
+| maySend, laneLength, matchScreen, withinScreen | ресурсы GameState, RoutesConfig и RulesConfig, компоненты Statuses и SendGate |
+| abilityAvailable | ресурсы RulesConfig и SideRoster, компоненты PlayerEconomy, SideDeck и SideAbilities |
+| scriptCommands, scriptCommandCooldown | ScriptCommandsConfig, PlayerRoster и ScriptCooldowns |
+
+Для abilityDefinition нужен корректный индекс способности. Передавайте в scriptCommandCooldown
+текущий тик и частоту симуляции. Владелец 0 нейтрален, 255 враждебен всем игрокам.

@@ -139,11 +139,12 @@ void registerLightOps(Workspace& ws) {
     add("lighting_set", "Set the map's 'lighting' block (overrides game.json 'lighting', which set_manifest edits): time 0..1 "
         "(0 midnight, 0.25 dawn, 0.5 noon, 0.75 dusk), dayLength = game seconds per day (0 = time stays), nightLevel 0..1, "
         "clouds 0..1, cloudStrength, cloudScale, wind [x,z] cells/s, storm 0..1 (overcast + lightning), preset desert | snow | volcanic | "
-        "overcast | cave (cave = underground: permanent night, only lights). sunVsmMode off|auto|combined|split and sunVsmPageJobs 0..32 request VSM; runtime may fall back until the source is certified. Omitted fields are kept; an empty preset inherits the project palette; remove=true deletes the block.",
+        "overcast | cave (cave = underground: permanent night, only lights). sunVsmMode off|auto|combined|split and sunVsmPageJobs 0..32 request VSM; runtime may fall back until the source is certified. skyDome = true or {zenith [r,g,b], glow [r,g,b], glowStrength, height, disc}: gradient sky behind the scene (horizon = fog colour) instead of the flat clear colour. Omitted fields are kept; an empty preset inherits the project palette; remove=true deletes the block.",
         R"({"properties": {"time": {"type": "number"}, "dayLength": {"type": "number"}, "nightLevel": {"type": "number"}, "clouds": {"type": "number"},
             "cloudStrength": {"type": "number"}, "cloudScale": {"type": "number"}, "wind": {"type": "array", "items": {"type": "number"}},
             "storm": {"type": "number"}, "preset": {"type": "string", "enum": ["", "desert", "snow", "volcanic", "overcast", "cave"]},
             "sunVsmMode": {"type":"string","enum":["off","auto","combined","split"]}, "sunVsmPageJobs":{"type":"integer","minimum":0,"maximum":32},
+            "skyDome": {"type": ["boolean", "object"]},
             "remove": {"type": "boolean"}}})", [w](const Json& p) {
             if(w->map.data.worldSpace){
                 // The FPS document is serialized through the same validated
@@ -170,10 +171,11 @@ void registerLightOps(Workspace& ws) {
             r.set("lighting", extra["lighting"]);
             return r;
         });
-    add("view_lighting", "Editor preview of time of day / clouds / storm (does not change the map): time 0..1, clouds 0..1, "
-        "storm 0..1; off=true returns to the map's own lighting. Combine with view_screenshot to check night scenes.",
-        R"({"properties": {"time": {"type": "number"}, "clouds": {"type": "number"}, "storm": {"type": "number"}, "off": {"type": "boolean"}}})",
-        [](const Json&) -> Json { throw std::runtime_error("Open HTML5 Studio and connect its agent link to use this tool"); }, true);
+    // Served by the linked HTML5 Studio (Scene weather preview, the same path as the Lighting panel).
+    ws.registerOp({"view_lighting", "Studio Scene preview of time of day / clouds / storm (does not change the map): time 0..1, "
+        "clouds 0..1, storm 0..1; off=true returns to the map's own lighting. Combine with view_screenshot to check night scenes.",
+        Json::parse(R"({"properties": {"time": {"type": "number", "minimum": 0, "maximum": 1}, "clouds": {"type": "number", "minimum": 0, "maximum": 1}, "storm": {"type": "number", "minimum": 0, "maximum": 1}, "off": {"type": "boolean"}}})"),
+        [](const Json&) -> Json { throw std::runtime_error("Requires an authenticated HTML5 Studio agent link"); }, false, true});
 }
 
 } // namespace aiverse::editor

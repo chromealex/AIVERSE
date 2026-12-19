@@ -1,3 +1,4 @@
+#include "engine/data/ProjectKeys.h"
 #include "ActorModule.h"
 #include "engine/mechanics/world/RegionResidencyConfig.h"
 #include "engine/mechanics/LocomotionMap.h"
@@ -57,20 +58,14 @@ void io(Archive& a,State& s) {
     }
     lastStandingIo(a,s.lastStanding);
 }
-// Moves a block written under its legacy name to the current one; both names at once is an error.
-void legacyKey(Json& o,const char* legacy,const char* key,const std::string& where){
-    if(!o.has(legacy))return;
-    if(o.has(key))throw JsonError(where+legacy+" and "+where+key+": keep one of them");
-    o.set(key,o[legacy]);o.erase(legacy);
-}
 Config readConfig(const Json& root) {
     if(!root["actor"].isObject())throw JsonError("rules.actor: expected object");
     // Capability blocks that are not specific to this host may sit at the top level of the rules (shared names,
     // docs/no-genre-split-audit.md G6); the legacy place rules.actor.<key> still loads. One place per block.
     Json j=root["actor"];
     Json top=root;
-    // "royale" is the legacy name of the lastStanding block, in either place.
-    legacyKey(top,"royale","lastStanding","rules.");legacyKey(j,"royale","lastStanding","rules.actor.");
+    project_keys::upgradeStanding(top);
+    project_keys::upgradeStanding(j);
     for(const char* key:{"lastStanding","gear","crate","vehicleTypes","bots","weapons","weapon","locomotion"}){
         if(!top.has(key))continue;
         if(j.has(key))throw JsonError(std::string("rules.")+key+" and rules.actor."+key+": keep one of them");
@@ -85,8 +80,7 @@ Config readConfig(const Json& root) {
     c.inputTimeout=uint32_t(integer(j,"inputTimeout",15,1,120));
     c.interestRadius=number(j,"interestRadius",250_fx,10_fx,10000_fx);
     c.worldLimit=number(j,"worldLimit",100000_fx,10_fx,100000_fx);
-    c.mode=j.getStr("mode","deathmatch");
-    if(c.mode=="battleRoyale")c.mode="lastStanding";   // legacy name of the mode
+    c.mode=project_keys::actorMode(j);
     if(c.mode!="deathmatch"&&c.mode!="elimination"&&c.mode!="lastStanding"&&c.mode!="bomb")throw JsonError("actor.mode: unknown mode");
     c.friendlyFire=j.getBool("friendlyFire",false);
     c.roundTicks=uint32_t(integer(j,"roundTicks",7200,1,10000000));
@@ -437,23 +431,41 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
     // Destination admission has already completed in readyToStep. Commit
     // authorized region moves ahead of every movement/projectile system.
     if(sim.world().resourceConst<world::RegionMoveRequests>())
-        sim.addSystem("actor.regionMoves",[this](Simulation& s){
-            applyRegionMoves(s);
+        sim.addSystem(SystemAccess::named("actor.regionMoves")
+            .read<world::RegionStableIdentity, world::RegionDormant, vehicles::VehicleOccupant>()
+            .write<CharacterBody, Vehicle, vehicles::VehicleDrive>()
+            .readResource<CharacterIndex, world::RegionEntityLedger>()
+            .writeResource<world::RegionMoveRequests, world::RegionDirtyQueue>(),[](Simulation& s){
+            host(s).applyRegionMoves(s);
         });
     // Stage order: programmed projectiles, ordinary projectiles (bullets, grenades, smoke), then the
     // match / lastStanding / character tick. Immediate hits of the projectile stages precede everything else.
-    sim.addSystem("actor.projectilePrograms",[this](Simulation& s) {
-        if(state(s).winner)return;
-        tickProjectilePrograms(s);
+    // Both simulation stages may resolve a character event through the same mutable
+    // CharacterRef and create or retire entities. Keep their event order explicit.
+    SystemAccess actorAccess;
+    actorAccess.write<CharacterId, CharacterBody, CharacterHealth, CharacterWeapons,
+                      CharacterInventory, CharacterControl, CharacterAction, CharacterMelee>()
+        .write<Projectile, Vehicle, Loot, lib::systems::GearLoadout>()
+        .readResource<CharacterIndex>()
+        .writeResource<State, world::RegionDirtyQueue>().changesStructure().hasOrderedEffects();
+    sim.addSystem(SystemAccess::named("actor.projectilePrograms").include(actorAccess),[](Simulation& s) {
+        ActorHost& actor=host(s);
+        if(actor.state(s).winner)return;
+        actor.tickProjectilePrograms(s);
     });
-    sim.addSystem("actor.ordinaryProjectiles",[this](Simulation& s) {
-        if(state(s).winner || !config_.systems.enabled)return;
-        tickOrdinaryProjectiles(s);
+    sim.addSystem(SystemAccess::named("actor.ordinaryProjectiles").include(actorAccess),[](Simulation& s) {
+        ActorHost& actor=host(s);
+        if(actor.state(s).winner || !actor.config_.systems.enabled)return;
+        actor.tickOrdinaryProjectiles(s);
     });
-    sim.addSystem("actor",[this](Simulation& s){tick(s);});
+    sim.addSystem(SystemAccess::named("actor").include(actorAccess)
+        .write<BotMemory, LocomotionBody, vehicles::VehicleDrive, vehicles::VehicleOccupant>()
+        .read<world::RegionStableIdentity, world::RegionDormantAnchor>()
+        .readResource<world::RegionEntityLedger>()
+        .writeResource<world::SimulationLodDiagnostics, vehicles::RaceState>(),[](Simulation& s){host(s).tick(s);});
     if(sim.world().resourceConst<world::RegionEntityLedger>())
-        sim.addSystem("actor.regionOwnership",[this](Simulation& s){
-            synchronizeRegionOwnership(s);
+        sim.addSystem(regionOwnershipAccess(),[](Simulation& s){
+            host(s).synchronizeRegionOwnership(s);
         });
 }
 void ActorHost::applyCommand(Simulation& sim,const Command& c) {

@@ -82,7 +82,7 @@ TEST(script_g1_commands) {
         c.args = {q16((hp.x + Real::fromInt(6))), q16(hp.z), power, mode};
         a->submit(c);
     };
-    auto& vars = m.state(*a).trig.vars;
+    auto& vars = game::triggerState(a->world()).vars;
     const Real g0 = gold(*a, 1);
     rally(1, {f1, enemy, hall}, 2);                       // the enemy unit and the hall are dropped
     for (int i = 0; i < 3; ++i) a->step();
@@ -160,34 +160,32 @@ TEST(script_g1_view_send) {   // view.send encodes by name; the simulation runs 
     for (auto& e : vs.log()) if (e.error) std::printf("  view log: %s\n", e.text.c_str());
     for (auto& c : cmds) { c.player = 1; sim->submit(c); }
     for (int i = 0; i < 3; ++i) sim->step();
-    CHECK(mod(*sim).state(*sim).trig.vars["n_rally"] == Real::fromInt(1));
+    CHECK(game::triggerState(sim->world()).vars["n_rally"] == Real::fromInt(1));
 }
 
 
 // Native extensions share the same snapshot/save/replay path as Lua and RTS state.
 namespace {
-class NativeProbe final : public game::NativeModule {
-public:
-    NativeProbe() { tickAccess_ = game::nativeOpsAccess(game::NativeOps::None); }   // tick: own state and rng
-    void setup(game::GameCore&, Simulation&, game::NativeState& s, const Json& cfg) const override {
+struct NativeProbe {
+    static aiverse::SystemAccess tickAccess() { return game::nativeOpsAccess(game::NativeOps::None); }   // tick: own state and rng
+    static void setup(game::GameCore&, Simulation&, game::NativeState& s, const Json& cfg) {
         s.values["value"] = cfg.getInt("initial", 2);
         s.arrays["history"] = {7, 9};
     }
-    void tick(game::GameCore&, Simulation& sim, game::NativeState& s) const override {
+    static void tick(game::GameCore&, Simulation& sim, game::NativeState& s) {
         s.values["value"] += sim.rng().next() % 7;
         s.arrays["history"].push_back(sim.tick());
     }
-    void command(game::GameCore&, Simulation&, game::NativeState& s, const Command& c) const override {
+    static void command(game::GameCore&, Simulation&, game::NativeState& s, const Command& c) {
         if (c.param < 0 || c.param > 10) return;
         s.values["commands"] += c.param;
     }
 };
-std::unique_ptr<game::NativeModule> nativeProbe() { return std::make_unique<NativeProbe>(); }
+std::unique_ptr<game::NativeModule> nativeProbe() { return game::NativeModule::bind<NativeProbe>(); }
 // openLua: a pure Lua library of the module, visible to the scripts from their first line
-class NativeLuaProbe final : public game::NativeModule {
-public:
-    void setup(game::GameCore&, Simulation&, game::NativeState&, const Json&) const override {}
-    void openLua(lua_State* L) const override {
+struct NativeLuaProbe {
+    static void setup(game::GameCore&, Simulation&, game::NativeState&, const Json&) {}
+    static void openLua(lua_State* L) {
         static const luaL_Reg fns[] = {{"twice", [](lua_State* S) -> int {
             if (!lua_isinteger(S, 1)) return luaL_error(S, "twice: integer expected");
             lua_pushinteger(S, lua_tointeger(S, 1) * 2); return 1; }}, {nullptr, nullptr}};
@@ -195,7 +193,7 @@ public:
         lua_setglobal(L, "probe_native");
     }
 };
-std::unique_ptr<game::NativeModule> nativeLuaProbe() { return std::make_unique<NativeLuaProbe>(); }
+std::unique_ptr<game::NativeModule> nativeLuaProbe() { return game::NativeModule::bind<NativeLuaProbe>(); }
 std::unique_ptr<Simulation> nativeSim(const std::string& list, uint32_t version = 1, bool lua = true) {
     Json rules = Json::parseFile(kSkirmish + "/rules.json");
     rules.set("nativeModules", Json::parse(list));
@@ -339,7 +337,7 @@ TEST(script_g2_view_ui) {   // view scripts drive the script UI: ui.set / open /
     CHECK(cmds.size() == 1 && cmds[0].args.size() == 4 && cmds[0].args[3] == 0 && cmds[0].units.size() == 1);
     for (auto& c : cmds) { c.player = 1; sim.submit(c); }
     for (int i = 0; i < 3; ++i) sim.step();
-    CHECK(mod(sim).state(sim).trig.vars["n_rally"] == Real::fromInt(1));
+    CHECK(game::triggerState(sim.world()).vars["n_rally"] == Real::fromInt(1));
     int errs = 0;
     for (auto& e : vs.log()) if (e.error && e.text.find("nope") == std::string::npos) { ++errs; std::printf("  view log: %s\n", e.text.c_str()); }
     CHECK(errs == 0);
@@ -396,7 +394,7 @@ TEST(script_g12_events_and_hooks) {   // every GameEvent in Lua; before_damage /
     sim->submit(st);
     for (int i = 0; i < 6; ++i) sim->step();
     CHECK(!w.get<game::Orders>(e2).queue.empty());
-    auto& msgs = m.state(*sim).trig.messages;
+    auto& msgs = game::triggerState(sim->world()).messages;
     CHECK(std::find(msgs.begin(), msgs.end(), "no stopping") != msgs.end());
     // can_build: farms refused at order time
     Entity peasant;
@@ -462,7 +460,7 @@ TEST(script_command_map_click) {
     c.args = {q16(Real::fromInt(7)), q16(Real::fromInt(9))};
     sim->submit(c);
     for (int i = 0; i < 3; ++i) sim->step();
-    CHECK(mod(*sim).state(*sim).trig.vars["tap_x"] == Real::fromInt(7));
+    CHECK(game::triggerState(sim->world()).vars["tap_x"] == Real::fromInt(7));
 }
 
 // OpenWar presentation hooks (agent-openwar): game.json "playerColors", flat lighting, view camera API
@@ -674,6 +672,94 @@ view.on_frame(function() if frame == 3 then error('bug') end; view.notice('fails
     CHECK(sim.checksum() == before);
 }
 
+TEST(view_visual_position_follows_presented_unit) {
+    Json rules = Json::parse(R"({"types":{"scout":{"health":{"max":10}}},"viewScripts":["scripts/view/follow.lua"]})");
+    Json sources = Json::object();
+    sources.set("scripts/view/follow.lua", Json::string(R"LUA(
+view.on_frame(function()
+ local hero = view.selection()[1]
+ local x,z,y = view.visual_position(hero)
+ if not x then return end
+ local sx,sz = game.pos(hero)
+ assert(fx.num(sx) == 5 and fx.num(sz) == 3)
+ view.set_camera{x=x,z=z,zoom=10+y}
+end)
+)LUA"));
+    rules.set("$scriptSources", sources);
+    Json map = Json::parse(flatMap(8,8,R"(,"entities":[{"type":"scout","owner":1,"pos":[3,3]}])"));
+    Simulation sim(SimConfig{}, std::make_unique<game::GameCore>()); sim.setup(rules, map);
+    Entity scout;
+    sim.world().each<game::Unit>([&](Entity e, game::Unit&) { scout = e; });
+    CHECK(scout.valid());
+    if (!scout.valid()) return;
+    auto& t = sim.world().get<Transform>(scout);
+    t.prevPos = t.pos;
+    t.pos.x = Real::fromInt(5);
+    const auto before = sim.checksum();
+    game::GameScene scene;
+    game::ViewScripts view; CHECK(view.load(sim, rules, map, 1));
+    view.setSelection({scout});
+    game::ViewCameraRequest cr{};
+    auto frame = [&] { view.update(sim, 1.f / 60); return view.takeCameraRequest(cr); };
+    CHECK(!frame());
+    view.setVisualPositionReader([&](uint64_t key, render::float3& p) {
+        const auto* o = scene.visibleObject(Entity::fromPacked(key));
+        if (!o) return false;
+        p = o->pos;
+        return true;
+    });
+    for (float alpha : {0.f, .25f, .5f, .75f, 1.f}) {
+        game::sceneFromSim(sim, scene, alpha, 0);
+        CHECK(frame() && cr.x == 3 + 2 * alpha && cr.z == 3);
+    }
+    CHECK(!scene.visibleObject({scout.index, scout.gen + 1}));
+    CHECK(!scene.visibleObject({}));
+    CHECK(scene.objects.size() == 1);
+    if (scene.objects.size() != 1) return;
+    auto& object = scene.objects.front();
+    object.pos = {5.25f, 2.f, 3.5f}; // final local prediction offset
+    CHECK(frame() && cr.x == 5.25f && cr.z == 3.5f && cr.zoom == 12);
+    object.visible = false; CHECK(!frame());
+    object.visible = true; object.remembered = true; CHECK(!frame());
+    object.remembered = false; object.blip = true; CHECK(!frame());
+    object.blip = false; view.setVisualPositionReader({}); CHECK(!frame());
+    CHECK(sim.checksum() == before);
+}
+
+TEST(view_match_script_lifetime) {
+    Json rules = Json::parseFile(kSkirmish + "/rules.json");
+    rules.set("viewScripts", Json::parse(R"(["scripts/view/match.lua"])"));
+    Json sources = Json::object();
+    sources.set("scripts/view/match.lua", Json::string(R"LUA(
+ui.on("match_action", function() return true end)
+view.on_frame(function()
+    view.notice(tostring(view.player()))
+    ui.set("match_slot", view.player())
+end)
+)LUA"));
+    rules.set("$scriptSources", sources);
+    Json map = Json::parseFile(kSkirmish + "/maps/valley.json");
+    game::ViewScripts view;
+    for (uint8_t slot : {2, 0}) {
+        Simulation sim(SimConfig{}, std::make_unique<game::GameCore>());
+        sim.setup(rules, map);
+        const auto before = sim.checksum();
+        CHECK(view.load(sim, rules, map, slot));
+        view.attach(sim);
+        CHECK(view.hasUiHandler("match_action"));
+        view.update(sim, .016f);
+        const auto requests = view.takeRequests();
+        CHECK(requests.size() == 1 && requests[0].text == std::to_string(slot));
+        CHECK(!view.takeUiRequests().empty());
+        view.update(sim, .016f);
+        CHECK(view.log().empty());
+        view.clear();
+        CHECK(!view.active() && !view.hasUiHandler("match_action"));
+        CHECK(view.takeRequests().empty() && view.takeUiRequests().empty());
+        CHECK(sim.checksum() == before);
+    }
+}
+
 TEST(view_screen_host_state) {
     // view.screen() reports the host's screen over the match (setScreen): "playing" by default, "paused", "over";
     // reading it never touches the simulation
@@ -813,6 +899,30 @@ end)
     CHECK(sim.checksum() == before);
 }
 
+TEST(view_control_button_requests) {
+    // view.control_button(id, shown) queues show / hide requests for the host's touch buttons in call order
+    Json rules = Json::parseFile(kSkirmish + "/rules.json");
+    rules.set("viewScripts", Json::parse(R"(["scripts/view/buttons.lua"])"));
+    Json sources = Json::object(); sources.set("scripts/view/buttons.lua", Json::string(R"LUA(
+view.on_frame(function()
+ view.control_button("swat", true)
+ view.control_button("call", false)
+ assert(not pcall(view.control_button, 5, true))
+end)
+)LUA")); rules.set("$scriptSources", sources);
+    Json map = Json::parseFile(kSkirmish + "/maps/valley.json");
+    Simulation sim(SimConfig{}, std::make_unique<game::GameCore>()); sim.setup(rules, map);
+    const auto before = sim.checksum();
+    game::ViewScripts view; CHECK(view.load(sim, rules, map, 1));
+    view.update(sim, .016f);
+    for (auto& e : view.log()) std::printf("  view log: %s\n", e.text.c_str());
+    CHECK(view.log().empty());
+    auto b = view.takeControlButtons();
+    CHECK(b.size() == 2 && b[0].first == "swat" && b[0].second && b[1].first == "call" && !b[1].second);
+    CHECK(view.takeControlButtons().empty());
+    CHECK(sim.checksum() == before);
+}
+
 TEST(view_ground_shadow_option) {
     // a type's "groundShadow" (OpenWar footprint sprites): image, size, offset, colour, lift, flips; invalid -> none
     auto s = game::GameView::parseGroundShadow(Json::parse(R"({"image": "ui/shadows/Tank.png", "size": [2, 3], "offset": [0, -0.5],
@@ -909,7 +1019,7 @@ view.on_frame(function() last = view.entity_fx(a) end)
     view.update(sim, .75f);
     CHECK(fx->lookup(mine[0].packed(), v) && v.scale(1) == 1);
     Entity second;
-    for (auto& [k, en] : fx->entries) if (en.to.scale(2) == 3) second = Entity::fromPacked(k);
+    for (const auto& [k, en] : fx->entries) if (en.to.scale(2) == 3) second = Entity::fromPacked(k);
     CHECK(second.valid() && fx->lookup(second.packed(), v) && v.scale(2) == 3 && v.v[V::kShadowScale + 1] == 1);
     if (!second.valid()) return;
     mine[1] = second;

@@ -1,0 +1,206 @@
+{
+  "schema": 1,
+  "id": "studio-effects-modules-50",
+  "owner": "HTML5 Studio",
+  "changed_paths": [
+    "apps/studio-web/src/panels/EffectEmitters.tsx",
+    "apps/studio-web/src/panels/EffectLifetimeColor.tsx",
+    "apps/studio-web/src/panels/EffectModules.tsx",
+    "apps/studio-web/src/panels/EffectRangeEditor.tsx",
+    "apps/studio-web/src/panels/effectModuleEdit.ts",
+    "apps/studio-web/tests/effectModules.test.mjs",
+    "apps/studio-web/package.json",
+    "apps/studio-native/StudioPreviewInput.h",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-native/StudioHost.h",
+    "apps/studio-native/linux/StudioPreviewPointer.h",
+    "apps/studio-native/win/Main.cpp",
+    "apps/studio-native/mac/Main.mm",
+    "apps/studio-native/tests/StudioPreviewInputTests.cpp",
+    "apps/studio-web/src/panels/EffectPlayback.tsx",
+    "apps/studio-web/src/types.ts"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "The selected emitter has seven additional sets of module controls in the existing Effects window.",
+      "evidence": [
+        "apps/studio-web/src/panels/EffectModules.tsx",
+        "apps/studio-web/src/panels/EffectEmitters.tsx"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "No second solver or project writer. Studio widgets only edit a draft. No physical input mappings or native viewport changes.",
+      "evidence": [
+        "apps/studio-web/src/panels/effectModuleEdit.ts",
+        "apps/studio-web/src/panels/EffectsPanel.tsx"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Existing loader and fx_set validated the actual edited text through a local Mac MCP executable. Native engine sources unchanged.",
+      "evidence": [
+        "apps/editor/core/FxOps.cpp",
+        "engine/fx/FxEffect.cpp",
+        "docs/evidence/studio-web-a9b87a8c.json"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Reuse existing effect file workflow. No competing recipe.",
+      "evidence": [
+        "skills/visuals/aiverse-fx/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Real native fx_list, fx_get, fx_set in a temporary project. Includes save, validation failure and source conflict.",
+      "evidence": [
+        "docs/evidence/studio-web-a9b87a8c.json",
+        "apps/studio-native/StudioTools.h"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Actual Mac Studio WKWebView with isolated production web assets and native bridge. Edited all seven groups, saved and reloaded. Retained unsaved draft and external content on conflict.",
+      "evidence": [
+        "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
+        "docs/evidence/studio-web-a9b87a8c.json",
+        "docs/evidence/studio-effects-modules-50-noise.png",
+        "docs/evidence/studio-effects-modules-50-trail.png",
+        "docs/evidence/studio-effects-7dd03459.json"
+      ]
+    },
+    "inspector": {
+      "status": "pass",
+      "note": "English and Russian forms use the existing selected-emitter inspector. Checked three panel widths, edits, saving and conflict behavior.",
+      "evidence": [
+        "apps/studio-web/src/panels/EffectModules.tsx",
+        "docs/evidence/studio-effects-modules-50-noise.png",
+        "docs/evidence/studio-effects-modules-50-trail.png",
+        "docs/evidence/studio-web-a9b87a8c.json",
+        "docs/evidence/studio-effects-7dd03459.json"
+      ]
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Exact disk and fx_get readback, preserved line comments, trailing commas, failed save and external replacement without draft loss.",
+      "evidence": [
+        "docs/evidence/studio-web-a9b87a8c.json",
+        "apps/studio-web/src/panels/effectModuleEdit.ts",
+        "docs/evidence/studio-effects-7dd03459.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The file editor uses the particle effect JSON format. No SpectraFX graph topology or graph execution changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Editor-only controls on demand. No runtime, rendering or simulation hot paths added.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Mac WKWebView and Linux ARM64 WebKitGTK passed the seven forms, save, reload, invalid draft and external change checks. Windows WebView2 coverage remains open.",
+      "evidence": [
+        "docs/evidence/studio-web-a9b87a8c.json",
+        "docs/evidence/studio-effects-7dd03459.json",
+        "docs/evidence/studio-panels-mac-a9b87a8c.json",
+        "docs/evidence/studio-gtk-a9b87a8c.json",
+        "docs/evidence/studio-effects-gtk-e8c7df80.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses existing React and jsonc-parser with the shared Studio controls. No new shipping dependency.",
+      "evidence": [
+        "apps/studio-web/package.json",
+        "apps/studio-web/src/panels/EffectModules.tsx"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Existing MCP wrote and reloaded a temporary project with no editor process.",
+      "evidence": [
+        "docs/evidence/studio-web-a9b87a8c.json"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Isolated effect fixture, manual authoring steps and tested JSONC examples.",
+      "evidence": [
+        "docs/handoff/studio-html5/effects-modules-50.md",
+        "apps/studio-web/tests/effectModules.test.mjs"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Mac TypeScript, Vite, design checks 8/8, JSONC 5/5, Chrome with native MCP and WKWebView in Studio. test:web 540 passed and 5 skipped initially, 545/545 with the isolated Collab helper. At 739e19f00f all 552 web tests passed. Seven module forms, save and reload, validation and external changes passed again in WKWebView with a private copy of the current production assets. At 52875697, Mac and Linux preview input tests passed. Linux GTK with XTest verified drag, wheel, reset, arrow keys, zoom, blur and unchanged effect source. Web suite passed 552 tests without skips. This does not certify Windows interactions.",
+      "evidence": [
+        "docs/evidence/studio-web-52875697.json",
+        "docs/evidence/studio-effects-input-52875697.json",
+        "docs/evidence/studio-web-a9b87a8c.json",
+        "docs/evidence/studio-effects-7dd03459.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage scope, source SHA, coverage and follow-up checks.",
+      "evidence": [
+        "docs/handoff/studio-html5/effects-modules-50.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Controls, native file format and limits.",
+      "evidence": [
+        "docs/handoff/studio-html5/effects-modules-50.md",
+        "docs/particles.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Verified both language feeds on the public site and both Studio captures byte for byte against the checked-in files. This is an editor tool.",
+      "evidence": [
+        "docs/evidence/studio-effects-modules-50-noise.png",
+        "docs/evidence/studio-effects-modules-50-trail.png",
+        "docs/devlog/entries/2026-12-17-studio-effects-modules-50.json",
+        "docs/evidence/site50-public-a9b87a8c.json"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-fx"
+    ],
+    "mcp_tools": [
+      "fx_list",
+      "fx_get",
+      "fx_set"
+    ],
+    "studio_panels": [
+      "effects"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/studio-web-a9b87a8c.json",
+    "docs/evidence/studio-effects-7dd03459.json",
+    "docs/evidence/site50-public-a9b87a8c.json",
+    "docs/evidence/studio-panels-mac-a9b87a8c.json",
+    "docs/evidence/studio-gtk-a9b87a8c.json",
+    "docs/evidence/studio-effects-gtk-e8c7df80.json",
+    "docs/evidence/studio-effects-input-52875697.json"
+  ]
+}

@@ -262,7 +262,10 @@ Json toContent(const std::string& name,const Json& result) {
     Json content = Json::array();
     // These status documents include the preview's error string even on a successful read.
     const bool editorStatus=(name=="animation_editor_status" || name=="rig_editor_status") && result["ready"].type()==Json::Type::Bool;
-    const bool isError=result.has("error") && !editorStatus;
+    // SpectraFX commands also return this status. Keep nonempty command errors visible.
+    const bool previewStatus = name == "fx_graph_preview" && result["ready"].type() == Json::Type::Bool &&
+                               result["error"].isString() && result.getStr("error").empty();
+    const bool isError=result.has("error") && !editorStatus && !previewStatus;
     if (result.has("png_base64")) {
         Json img = Json::object();
         img.set("type", Json::string("image"));
@@ -321,7 +324,7 @@ const char* kInstructions =
     "Import projects: port_scan {path}, port_import {path,out,scale?}, port_report, port_item {id}. For missing mechanics use rules_schema, "
     "then Lua, then native modules. Verify scenario_run/bot matches and source screenshots; port_resolve {id,how,reason} records verified work. "
     "Visual effects: fx_templates (explosion, fire, smoke, magic, weather, ...) or fx_import_unity {source: a Unity .prefab / folder} "
-    "to make the same effect as a Unity one, tune with fx_get / fx_set, look with fx_preview {effect, advance, freeze} + view_screenshot, "
+    "to make the same effect as a Unity one, tune with fx_get / fx_set, look with fx_preview {effect, loop} in the linked Studio + view_screenshot, "
     "attach to events with fx_bind (died, hit, attack, ability, spawned per type / weapon / ability). "
     "LENS cameras: lens_scene_get -> lens_scene_validate -> lens_camera_set / lens_scene_set / lens_camera_delete; "
     "lens_camera_presets lists camera presets for game.json camera, topDown.camera, camera.chase / firstPerson and a camera's follow block. "
@@ -383,7 +386,7 @@ int main(int argc, char** argv) {
         std::error_code ec2;
         if (fs::exists(c, ec2)) { local.gameExe = c.string(); break; }
     }
-    if (!opt.game.empty()) { std::string err; local.openGame(opt.game, &err); }
+    if (!opt.game.empty()) { std::string err; local.openGame(opt.game, &err, Workspace::DescriptorPolicy::DeferUntilMigration); }
     EditorLink link(opt, self, local.project.dir);
 
     std::string line;

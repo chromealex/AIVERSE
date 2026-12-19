@@ -141,7 +141,7 @@ Server::Server(const Json& rules, const Json& map, uint64_t seed, Options option
     cfg.recordCommands = false;
     sim_ = std::make_unique<Simulation>(cfg, std::make_unique<GameCore>());
     sim_->setup(rules, map);
-    if (!game::directControlRules(sim_->world())) throw std::runtime_error("city server: the rules have no \"topDown\" heroes");
+    if (!game::directControlRules(sim_->world())) throw std::runtime_error("city server: the rules have no \"directControl\" heroes");
     // The city goes on from where it was: everybody's property is theirs again before anyone comes in.
     if (const game::CommerceRules* c = game::commerceRules(sim_->world()); accounts_ && c)
         for (auto& [player, doc] : accounts_->known())
@@ -162,7 +162,7 @@ Server::Server(const Json& rules, const Json& map, uint64_t seed, Options option
     opt_.maxEntities = std::clamp(opt_.maxEntities, 8, 4000);
 }
 Server::~Server() = default;
-GameCore& Server::module() { return static_cast<GameCore&>(sim_->module()); }
+GameCore& Server::module() { return sim_->module().as<GameCore>(); }
 
 std::vector<uint8_t> Server::seats() const { return seats_; }
 bool Server::occupied(uint8_t slot) const { for (auto& p : peers_) if (p.slot == slot) return true; return false; }
@@ -403,7 +403,7 @@ void Server::collectEvents() {
         if (ev.type == game::kEvMessage || ev.type == game::kEvChat) {
             r.message = ev.message;
             if (!r.message) {
-                const auto& texts = module().state(*sim_).trig.messages;
+                const auto& texts = game::triggerState(sim_->world()).messages;
                 if (ev.value < 0 || size_t(ev.value) >= texts.size()) continue;
                 auto msg = std::make_shared<MatchMessage>();
                 msg->text = texts[size_t(ev.value)];

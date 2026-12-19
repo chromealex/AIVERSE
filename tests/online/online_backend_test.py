@@ -13,18 +13,18 @@ Usage: online_backend_test.py --client aiverse_online_tests --battle aiverse_bat
 import argparse
 import base64
 import hashlib
+import io
 import json
 import os
 import socket
 import subprocess
 import sys
 import tempfile
-import io
-from contextlib import ExitStack, closing
 import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import ExitStack, closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -462,7 +462,6 @@ def party_checks(tmp, cfg, voice_tool, connect):
     except online.ApiError as e:
         check(e.code == 'disabled', 'voice off')
     # Schema 1 databases migrate to 2 (parties) in place.
-    import sqlite3
     old = tmp / 'schema1.sqlite'
     with closing(online.meta_server.database(old)) as db:
         db.execute('CREATE TABLE online_schema (version INTEGER PRIMARY KEY)')
@@ -587,6 +586,7 @@ def main():
                     pr.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     pr.kill()
+                    pr.wait()
 
         # Battle reports -> ratings, through a signed control channel (in process, a fake control port with one report).
         db2 = connect(tmp / 'reports.sqlite')

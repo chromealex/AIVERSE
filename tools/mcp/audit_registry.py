@@ -3,6 +3,8 @@
 
 Usage: python3 tools/mcp/audit_registry.py /path/to/aiversemcp [--engine /path/to/AIVERSE]
 This checks registration and the mcp_registry tool; it is not a GPU/runtime parity test.
+Manifests declaring scoped Agent Bridge operations also require its pinned SDK in
+this Python environment. The audit uses temporary sessions, never a project token.
 """
 import argparse
 import json
@@ -22,7 +24,7 @@ REQUIRED = {
     # Motion Director (4.1.0, CMake AIVERSE_MOTION_DIRECTOR, default ON); an OFF build fails this family by design.
     "motion_director": ("motion_list", "motion_create", "motion_get", "motion_set", "motion_validate", "motion_providers",
                         "motion_sample", "motion_generate", "motion_retarget"),
-    "terrain": ("terraweave_photo_preview", "terraweave_photo_import", "terrain_sculpt", "terrain_material", "terraweave_meadow_get", "terraweave_meadow_set"),
+    "terrain": ("terrain_season_get", "terrain_season_set", "terraweave_photo_preview", "terraweave_photo_import", "terrain_sculpt", "terrain_material", "terraweave_meadow_get", "terraweave_meadow_set"),
     "planet_forest": ("planet_forest_get", "planet_forest_set", "planet_forest_plant", "planet_forest_move", "planet_forest_remove"),
     "lighting": ("light_list", "scene_light_create", "lightbake_get", "lightbake_set", "lightbake_bake", "lightbake_status"),
     "physis": ("physis_get", "physis_set"),
@@ -49,6 +51,11 @@ REQUIRED = {
     "mcp": ("mcp_registry", "feature_readiness_get", "feature_readiness_query", "feature_readiness_status_get", "feature_readiness_refresh"),
     "simulation": ("simulation_budget_plan", "time_series_preview", "scenario_timeline_preview"),
     "studio_preview": ("studio_preview_session",),
+    # Tools the removed ImGui editor served; the linked HTML5 Studio hosts them (refused standalone).
+    "studio_editor_ports": ("play_units", "play_command", "region_ownership_diagnostics", "device_set",
+                            "animation_assets_open", "fx_preview", "material_preview", "shader_graph_preview",
+                            "shader_graph_preview_status", "view_lighting"),
+    "devices": ("device_list",),
     "studio_planet_view": ("studio_planet_forest_live", "studio_planet_scene_get", "studio_planet_scene_body_set", "studio_planet_scene_camera_set"),
     "studio_assets": ("studio_asset_history", "studio_asset_catalog", "studio_asset_meta_patch",
                       "studio_asset_folder_create", "studio_asset_dependencies",
@@ -62,6 +69,37 @@ REQUIRED = {
                       "studio_owner_history", "studio_owner_history_step",
                       "studio_save_documents", "studio_asset_history_reset_review"),
 }
+
+# Exact server ownership, independent of both manifests and observed results.
+# New names default to Workspace. An identically named tool on the wrong
+# server must never satisfy a registration check.
+BRIDGE_TOOLS = frozenset({
+    "bridge_session", "bridge_create_pairing",
+    "markup_list_feedback", "markup_wait_feedback", "markup_get_feedback",
+    "markup_get_screenshot", "markup_history",
+    "livepatch_propose", "livepatch_upload_module", "livepatch_list_results",
+    "livepatch_record_project_patch", "livepatch_mark_project_patch",
+    "livepatch_patch_state", "livepatch_get_relaunch", "livepatch_mark_relaunch",
+    "livepatch_get_project_patch", "device_submit_feedback", "device_get_patch",
+    "device_report_patch",
+})
+
+
+def bridge_registry():
+    # The helper starts the actual SDK server with synthetic credentials and
+    # verifies roles and session isolation before returning its tools/list.
+    audit = Path(__file__).resolve().parents[1] / "agent_bridge" / "audit_markup.py"
+    done = subprocess.run([sys.executable, "-B", str(audit), "--registry-json"],
+                          capture_output=True, text=True, timeout=120, check=False)
+    if done.returncode:
+        raise ValueError("Bridge audit failed")
+    names = json.loads(done.stdout)
+    if (not isinstance(names, list) or not names or
+            not all(isinstance(name, str) and name in BRIDGE_TOOLS for name in names) or
+            len(names) != len(set(names))):
+        raise ValueError("Bad Bridge registry")
+    return set(names)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -107,7 +145,8 @@ def main():
         {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}},
         {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mcp_registry","arguments":{}}},
         *[{"jsonrpc":"2.0","id":100+i,"method":"tools/call","params":{"name":name,"arguments":{}}}
-          for i,name in enumerate(REQUIRED["studio_assets"] + REQUIRED["studio_planet_view"] + REQUIRED["studio_preview"])],
+          for i,name in enumerate(REQUIRED["studio_assets"] + REQUIRED["studio_planet_view"] + REQUIRED["studio_preview"] + REQUIRED["studio_editor_ports"])],
+        {"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"device_list","arguments":{"filter":"iphone"}}},
     ]
     try:
         done = subprocess.run(cmd, input="\n".join(map(json.dumps, requests))+"\n",
@@ -189,7 +228,7 @@ def main():
     if any(not isinstance(t.get("guiOnly"), bool) for t in registry.values()):
         print("ERROR: missing guiOnly metadata", file=sys.stderr)
         return 2
-    for i,name in enumerate(REQUIRED["studio_assets"] + REQUIRED["studio_planet_view"] + REQUIRED["studio_preview"]):
+    for i,name in enumerate(REQUIRED["studio_assets"] + REQUIRED["studio_planet_view"] + REQUIRED["studio_preview"] + REQUIRED["studio_editor_ports"]):
         if not registry.get(name, {}).get("studioLinkOnly"):
             print("ERROR: missing Studio link restriction:", name, file=sys.stderr)
             return 2
@@ -198,9 +237,36 @@ def main():
             print("ERROR: standalone Studio operation did not refuse:", name, file=sys.stderr)
             return 2
     print("PASS Studio linked-only metadata and standalone refusal")
+    # device_list needs no editor host: the shared presets answer headless.
+    devices = responses.get(99, {}).get("result", {})
+    text = next((item.get("text", "") for item in devices.get("content", []) if item.get("type") == "text"), "")
+    try:
+        listed_devices = json.loads(text).get("devices", []) if text else []
+    except ValueError:
+        listed_devices = []
+    if devices.get("isError") or registry.get("device_list", {}).get("studioLinkOnly") or not listed_devices or \
+            any("iphone" not in (d.get("id", "") + d.get("name", "") + d.get("group", "")).lower() for d in listed_devices):
+        print("ERROR: device_list did not answer headless with filtered presets", file=sys.stderr)
+        return 2
+    print(f"PASS device_list headless ({len(listed_devices)} iPhone presets)")
     print("PASS tools/list == mcp_registry (count, names, guiOnly metadata)")
+    bridge = set()
+    if any(names & BRIDGE_TOOLS for _, names in features.values()):
+        if listed & BRIDGE_TOOLS:
+            print("ERROR: Agent Bridge operation exposed by Workspace", file=sys.stderr)
+            return 2
+        try:
+            bridge = bridge_registry()
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            # Avoid disclosing any private paths, protocol bodies or tokens.
+            print("ERROR: Agent Bridge registry failed; check the pinned SDK and run "
+                  "tools/agent_bridge/audit_markup.py", file=sys.stderr)
+            return 2
+        print(f"PASS Agent Bridge scoped registry ({len(bridge)} tools)")
     for ident, (status, names) in sorted(features.items()):
-        absent = sorted(names - listed)
+        scoped = names & BRIDGE_TOOLS
+        workspace = names - scoped
+        absent = sorted((workspace - listed) | (scoped - bridge))
         if absent:
             missing["feature:" + ident] = absent
         registration = ("missing" if absent else "registered") if names else (
@@ -208,6 +274,7 @@ def main():
         print("FEATURE", json.dumps({"id": ident, "declared_status": status,
                                      "registration": registration,
                                      "tools": sorted(names), "missing": absent,
+                                     "workspace": sorted(workspace), "agent_bridge": sorted(scoped),
                                      "runtime_verification": "not_run"}, sort_keys=True))
     if missing:
         print("MISSING:", json.dumps(missing, sort_keys=True))

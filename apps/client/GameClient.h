@@ -85,6 +85,7 @@
 #include "ClientGamepad.h"
 #include "ClientInputRouting.h"
 #include "ScreenReaderInput.h"
+#include "UiDebuggerInput.h"
 #include "ClientClip.h"
 #include "ClientCutscene.h"
 #include "ClientVoice.h"
@@ -105,6 +106,7 @@ namespace aiverse::view { class ModelPreview; }
 namespace aiverse::game { class GameView; struct GameScene; struct SceneObject; class Portrait; class RegionSwipe;
     class EntityActionControls; struct OverlayPing; }
 namespace aiverse::client { class ClientFx; class Minimap; class ClientPulse; }
+namespace aiverse::graph_telemetry { class History; }
 namespace aiverse::online { class OnlineHost; }
 namespace aiverse::video { class VideoSystem; }
 namespace aiverse::client { class ClientSplats; }
@@ -257,6 +259,7 @@ public:
     // MARKUP's pause authority (docs/markup.md "Multiplayer"): the local pause in single player; in a network
     // match the whole match pauses for every player at one tick (Msg::MarkupPause), only the pausing client
     // resumes it. markupPaused() is true once this client stopped at that tick.
+    const i18n::Localization& markupLanguage() const { return loc_; }
     bool markupCanControl() const;
     bool markupPaused() const;
     bool setMarkupPaused(bool paused);
@@ -266,6 +269,12 @@ public:
     // the pause / resume messages, other players' notices). The sim stays at the stop tick.
     void markupNetKeepAlive() { if (netMatch_ && net_) { bool advanced = false; updateNet(0, advanced); } }
     size_t hostMapIndex() const{return mapIndex_;}
+    // Agent tools of an editor host (HTML5 Studio): presentation-only reads of the running match's
+    // shared owners. epoch is the host's match epoch; history is optional telemetry storage.
+    Json hostAnimationGraphSnapshot(uint64_t entityKey,uint64_t epoch,graph_telemetry::History* history) const;
+    Json hostAnimationGraphProfile(uint64_t entityKey,uint64_t epoch,const std::string& action);
+    Json hostParticleStats() const;
+    uint8_t hostHumanSlot() const{return spectator_?uint8_t(0):human_;}
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
     // Debug-only, one-shot presentation frame under the existing local pause.
     bool canRenderPausedPresentation() const;
@@ -283,6 +292,7 @@ public:
     std::string livePatchMaterialContext(const markup::Annotation&,const markup::SceneContext*) const;
     // LivePatch Stage 39: game logic targets of the running match (modules, active Lua twins, code loading).
     std::string livePatchLogicContext() const;
+    bool markupUiReadsScreen() const { return ui_.linearBlending(); }
     void requestMarkupContext(std::uint64_t epoch) {
         markupContextRequested_=true;markupContextEpoch_=epoch;markupOpaqueCapture_.reset();markupContext_.reset();markupUiCoverage_.reset();markupReactiveCoverage_.reset();markupPostExecution_.reset();
     }
@@ -438,6 +448,8 @@ private:
     void framePostLoadWarm(gfx::Device& dev);
     size_t loadingCursor_ = 0;
     std::chrono::steady_clock::time_point loadingStarted_;
+    void clearMatchView();
+    void startMatchView(const Json& rules, const Json& map, uint8_t slot);
     void fitCamera();
     float startCamera_[5] = {};
     bool hasStartCamera_ = false;
@@ -449,7 +461,7 @@ private:
                            const std::vector<std::string>& actions);
     bool objectScreen(const SceneObject& o, float lift, float2& sp) const;   // flat maps: worldToScreen({x, lift, z})
     static Vec3 simPoint(float3 g);   // planets: picked sim-space point -> command point (1/256 units)
-    GameCore& mod() { return *static_cast<GameCore*>(&sim_->module()); }
+    GameCore& mod() { return sim_->module().as<GameCore>(); }
     bool groundAt(float sx, float sy, float3& out) const;
     // targets: also remembered objects (fog memory ghosts), for order targets; never for selection
     Entity pick(float sx, float sy, bool targets = false) const;
@@ -569,14 +581,13 @@ private:
     game::DirectControlPrediction tdPredict_;
     direct_control::Input tdInput_;         // the input composed this frame (prediction)
     net::RollbackSession* tdHooked_ = nullptr;
-    bool tdMouseHeld_ = false, tdFireHeld_ = false;
     std::vector<bool> tdAbilityKeysHeld_;
     bool tdAutoAbilityContext_=false; // authored project context is never overwritten
     // ClientCommerce.cpp: the city economy (rules "commerce"): the deals at the door in front of the hero
     struct CommerceChoice { std::string label; game::CommerceOp op; int premise; int64_t value; int career = -1; };
     int commerceDoor();
     std::vector<CommerceChoice> commerceChoices(int premise, std::string& title);
-    bool commerceKey(platform::Key key);
+    bool commerceAction(int choice);
     void commerceTop(std::vector<UiItem>& top);
     bool comMenu_ = false;
     float tdClock_ = 0;                                  // seconds of top-down frames (aim-assist taps, lock marker)
@@ -824,6 +835,7 @@ private:
     bool messageLogOpen_ = false;
 
     // input
+    UiDebuggerInput debuggerInput_;
     ScreenReaderInput readerInput_;      // Ctrl+Alt+R / Ctrl+Alt+Space: screen reader on/off, read again (any screen)
     void setupScreenReader();            // narrator -> VOCE, saved setting, UI language
     void setScreenReader(bool on, bool save);
@@ -842,7 +854,6 @@ private:
     int roomIndex_ = -1;          // Mode::Room: rules.rooms index, -1 = erase
     bool rectDrag_ = false;       // rect tools: dragging from (rectX_, rectY_)
     float rectX_ = 0, rectY_ = 0;
-    bool fireHeld_ = false, walkHeld_ = false;   // possession: mouse buttons held
     float steerX_ = 0, steerZ_ = 0;
     bool steerFire_ = false, steerCrouching_ = false;
     float steerYaw_ = 0;

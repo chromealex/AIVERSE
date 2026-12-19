@@ -29,15 +29,20 @@ struct VideoCaptureResult {
     std::vector<std::array<HandPose, 2>> hands;      // per frame when the estimator gives hands, else empty
     int pictures = 0, people = 0;                    // pictures estimated, pictures with a person
     std::string backend;                             // estimator name / video decoder
+    std::vector<int64_t> videoPtsUs;                 // exact presentation times of kept pictures in the source movie
 };
 
 inline VideoCaptureResult captureFromVideo(video::VideoFrameReader& reader, PoseEstimator& est, const VideoCaptureSettings& s = {}) {
     VideoCaptureResult r;
     if (!reader.isOpen() || !reader.videoTrack()) { r.error = "video is not open or has no picture track"; return r; }
+    if (s.startUs < 0 || (s.endUs != -1 && s.endUs < s.startUs) || s.stride < 1 || s.maxFrames < 0) {
+        r.error = "invalid video range, stride or frame limit";
+        return r;
+    }
     const int rotation = reader.videoTrack()->rotation;
     if (s.startUs > 0 && !reader.seek(s.startUs)) { r.error = "seek failed"; return r; }
-    est.reset();
-    r.backend = std::string(est.name()) + " / " + std::string(reader.videoBackend());
+    est.next = {};
+    r.backend = std::string(est.backend) + " / " + std::string(reader.videoBackend());
     const int64_t duration = reader.durationUs();
     const int total = duration > 0 ? int((std::min(duration, s.endUs >= 0 ? s.endUs : duration) - s.startUs) / 33333 / std::max(1, s.stride)) + 1 : 0;
     std::vector<std::vector<float3>> faces;
@@ -55,16 +60,17 @@ inline VideoCaptureResult captureFromVideo(video::VideoFrameReader& reader, Pose
         if (r.track.imageWidth == 0) { r.track.imageWidth = img.displayWidth(); r.track.imageHeight = img.displayHeight(); }
         EstimateResult e;
         std::string err;
-        if (!est.estimate(img, e, &err)) { r.error = err; return r; }
+        if (!estimatePose(est, img, e, &err)) { r.error = err; return r; }
         ++r.pictures;
         if (firstPts < 0) firstPts = frame.ptsUs;
         lastPts = frame.ptsUs;
         e.body.time = float(double(frame.ptsUs - s.startUs) * 1e-6);
-        CaptureFrame cf = e.person ? toCaptureFrame(est.landmarkSet(), e.body, CaptureSpace::Image, r.track.imageHeight)
+        CaptureFrame cf = e.person ? toCaptureFrame(est.set, e.body, CaptureSpace::Image, r.track.imageHeight)
                                    : CaptureFrame{};
         cf.time = e.body.time;
         if (e.person) ++r.people;
         r.track.frames.push_back(cf);
+        r.videoPtsUs.push_back(frame.ptsUs);
         r.keypoints.push_back(e.body);
         if (!e.face68.empty()) anyFace = true;
         if (e.hasHands) anyHands = true;
@@ -75,7 +81,7 @@ inline VideoCaptureResult captureFromVideo(video::VideoFrameReader& reader, Pose
     }
     if (r.pictures == 0) { r.error = reader.videoBackend().empty() ? "no decodable pictures" : "no pictures in the range"; return r; }
     r.track.space = CaptureSpace::Image;
-    r.track.source = est.landmarkSet().id;
+    r.track.source = est.set.id;
     r.track.fps = r.pictures > 1 ? float(double(r.pictures - 1) * 1e6 / double(std::max<int64_t>(1, lastPts - firstPts))) : 30.f;
     if (anyFace) r.face = faceFromLandmarks68(faces, faceTimes, r.track.fps);
     if (!anyHands) r.hands.clear();

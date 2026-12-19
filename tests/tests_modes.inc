@@ -225,7 +225,7 @@ TEST(modes_king_of_the_hill_trigger_vars) {
     auto sim = makeSimJson(rules(R"("modes": {"kingOfTheHill": {"score": 10}})"),
         map({1, 2}, ent("village", 1, 10, 5, R"(,"modePoint":"kingOfTheHill")") + "," + ent("village", 2, 30, 15)));
     run(*sim, 1.0);
-    auto& vars = mod(*sim).state(*sim).trig.vars;
+    auto& vars = game::triggerState(sim->world()).vars;
     CHECK(vars.count("koth_1") && vars.count("koth_2") && vars.count("koth_max"));
     CHECK(vars["koth_2"] == Real::fromInt(10) && vars["koth_1"] < Real::fromInt(10) && vars["koth_max"] == Real::fromInt(10));
 }
@@ -243,7 +243,7 @@ TEST(modes_team_conquest_rule_sets_and_hud_vars) {
     bool has = false;
     for (auto& in : sideEconomy(sim->world(), 3).statuses) has = has || in.def == rush;
     CHECK(has);
-    auto& V = m.state(*sim).trig.vars;
+    auto& V = game::triggerState(sim->world()).vars;
     CHECK(fxAbs(V["mode_time_left"] - Real::fromInt(49)) < Real::fromRatio(1, 10));
     CHECK(V["mode_sd_phase"] == Real{} && fxAbs(V["mode_sd_left"] - Real::fromInt(9)) < Real::fromRatio(1, 10));
     // without team conquest player 2 is out
@@ -261,10 +261,9 @@ namespace hooks_t {
 // A synthetic module: sends only from "village" types (command hook), neutral garrisons grow at half rate up to 7,
 // player 2 grows at double rate (GarrisonGrowthMod), upgrades of player 1 cost nothing and take twice as long,
 // upgrades of player 2 are refused (UpgradeModifier): the gameplay data is written in setup (ECS-only E4.2).
-class HookProbe final : public game::NativeModule {
-public:
-    HookProbe() { tickAccess_ = game::nativeOpsAccess(game::NativeOps::None); }   // tick reads events only
-    void setup(game::GameCore& g, Simulation& sim, game::NativeState& s, const Json&) const override {
+struct HookProbe {
+    static aiverse::SystemAccess tickAccess() { return game::nativeOpsAccess(game::NativeOps::None); }   // tick reads events only
+    static void setup(game::GameCore& g, Simulation& sim, game::NativeState& s, const Json&) {
         s.values["mapKey"] = g.matchMap().getInt("probeKey", -1);
         World& w = sim.world();
         std::vector<std::pair<Entity, uint8_t>> structures;
@@ -276,19 +275,18 @@ public:
             if (owner == 2) w.add<game::UpgradeModifier>(e, game::UpgradeModifier{Real::fromInt(1), Real::fromInt(1), -1, 1});
         }
     }
-    uint32_t hooks() const override { return game::kNativeHookCommand; }
-    bool filterCommand(game::GameCore& g, Simulation& sim, game::NativeState& s, Command& c) const override {
+    static bool filterCommand(game::GameCore& g, Simulation& sim, game::NativeState& s, Command& c) {
         if (c.type != game::kCmdSend || c.units.empty() || !sim.world().alive(c.units[0])) return true;
         ++s.values["sends"];
         if (g.rules().types[sim.world().get<game::Unit>(c.units[0]).type].id != "village") return false;
         if (c.param == 100) c.param = -2;   // changed: exactly two units
         return true;
     }
-    void tick(game::GameCore&, Simulation& sim, game::NativeState& s) const override {
+    static void tick(game::GameCore&, Simulation& sim, game::NativeState& s) {
         for (auto& ev : sim.events()) if (ev.type == game::kEvAssault) { ++s.values["assaults"]; s.values["defendersLost"] += ev.value; }
     }
 };
-std::unique_ptr<game::NativeModule> hookProbe() { return std::make_unique<HookProbe>(); }
+std::unique_ptr<game::NativeModule> hookProbe() { return game::NativeModule::bind<HookProbe>(); }
 std::unique_ptr<Simulation> sim(const std::string& entities, bool withModule = true) {
     const std::string r = std::string(R"({"lanes": {"left": 0, "right": 0}, "resources": {"mana": {"start": 0}},
       "playerAbilities": [{"id": "gift", "target": "structure", "cost": {"mana": 50}, "cooldown": 30, "effects": [{"type": "garrisonAdd", "amount": 5, "affects": "own"}]}],)") +

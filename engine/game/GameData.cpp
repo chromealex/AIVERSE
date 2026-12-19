@@ -1,4 +1,5 @@
 #include "engine/game/ObjectDeformation.h"
+#include "engine/data/ProjectKeys.h"
 #include "GameData.h"
 #include "engine/mechanics/MultiTargetSelection.h"
 #include "../../engine/data/JsonCompose.h"
@@ -185,7 +186,8 @@ Rules loadRules(const Json& j) {
     if (j.has("designs")) return loadRules(expandDesigns(j));   // agent-mech UD
     // Module blocks whose parsers treat a non-object as "no block": a JSON text stored as a string (an agent's rules_set)
     // would otherwise switch the whole module off without an error. null still means no block.
-    for (const char* block : {"encounters", "topDown", "arsenal", "careers", "commerce"})
+    const char* controlKey = project_keys::readKey(j, project_keys::directControl, project_keys::oldControl);
+    for (const char* block : {"encounters", controlKey, "arsenal", "careers", "commerce"})
         if (j.has(block) && !j[block].isNull() && !j[block].isObject())
             throw std::runtime_error(std::string(block) + ": expected an object");
     Rules r;
@@ -987,7 +989,7 @@ Rules loadRules(const Json& j) {
     r.armor.plainFloor = !r.originals && !r.mech.any && !j.has("armor") && !j.has("armorModel");   // old games: damage - armor, at least raw / 5
     loadGridFieldRules(r, j);   // GridFieldData.cpp: rules "fields", type "field" emitters, "field" effects
     loadRaidRules(r, j);        // RaidData.cpp: rules "raid" (extraction raids)
-    if (auto* k = findAIController(r.aiController); k && k->load) k->load(j["ai"], Json(), r);   // validate the controller settings now (map part at setup)
+    if (auto* k = findAIController(r.aiController); k && k->load) k->load(nullptr, j["ai"], Json(), r);   // validate the controller settings now (map part at setup)
     return r;
 }
 

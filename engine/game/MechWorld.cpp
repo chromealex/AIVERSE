@@ -1,6 +1,7 @@
 // agent-mech stage 2, world: gates (own side walks through, enemies are stopped and attack them), bridges
 // (walkable ground over water while they stand), hazards (fields / areas that hurt), cycles (day/night,
 // seasons: a player status per phase), ammo and docks (aircraft rearm), tunnel networks (nydus).
+#include "engine/game/MapZone.h"
 #include "Internal.h"
 #include <algorithm>
 
@@ -95,7 +96,7 @@ void GameCore::mechTickWorld(Simulation& sim) {
                 if (!(ut.layer & h.layers) || (h.tags && !(ut.tags & h.tags))) continue;
                 bool in = false;
                 if (h.field >= 0) in = g.fieldRes[ci] == h.field && g.fieldAmt[ci] > Real{};
-                else { int a = triggers_->findArea(h.area); in = a >= 0 && triggers_->areas[size_t(a)].contains(t.pos); }
+                else { int a = triggers_->findArea(h.area); in = a >= 0 && mapZone(w, size_t(a)).bounds.contains(t.pos); }
                 if (in) hits.push_back({e, &h});
             }
         });
@@ -132,7 +133,7 @@ void GameCore::mechTickWorld(Simulation& sim) {
                 int16_t ns = c.phases[size_t(ph)].status;
                 if (ns >= 0 && rules_->advancedEffects) { EffectCtx ctx; ctx.owner = p.slot; addPlayerStatus(sim, p.slot, ns, Real::fromInt(1000000), ctx); }
             }
-            gs.trig.vars["cycle." + c.id] = Real::fromInt(ph);
+            triggerState(w).vars["cycle." + c.id] = Real::fromInt(ph);
             sim.emit({kEvCyclePhase, 0, kNullEntity, kNullEntity, int64_t(ci) << 8 | ph, {}});
         }
     }

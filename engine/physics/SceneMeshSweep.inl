@@ -390,15 +390,18 @@ b3Vec3 resolveImpact(const SweepHit& h,float threshold){
 }
 
 void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces,
-                          const std::vector<b3CurveSample*>& curves,int intervals){
+                          const std::vector<b3CurveSample*>& curves,
+                          const std::vector<b3WorldTransform>& starts,int intervals){
     std::vector<SweepBody> bodies;
-    for(auto& s:slots_){
-        if(s.indices.empty()||!b3Body_IsEnabled(s.id))continue;
+    for(auto& cell:slots_){
+        auto* body=ecs_.tryGetConst<SceneBody>(cell.entity);
+        auto* s=ecs_.tryGetConst<MeshSweepState>(cell.entity);
+        if(!body||!s||s->indices.empty()||!b3Body_IsEnabled(body->id))continue;
         b3ShapeId shape=b3_nullShapeId;
-        if(b3Body_GetShapes(s.id,&shape,1)!=1)continue;
-        bodies.push_back({s.id,s.start,b3Body_GetTransform(s.id),s.previous.empty()?s.vertices:s.previous,
-                          s.vertices,s.indices,shape,
-                          s.motion==Motion::Dynamic?1.f/b3Body_GetMass(s.id):0.f,1.f/dt(),s.meshImpactLimit,s.meshImpactPolicy});
+        if(b3Body_GetShapes(body->id,&shape,1)!=1)continue;
+        bodies.push_back({body->id,s->start,b3Body_GetTransform(body->id),s->previous.empty()?s->vertices:s->previous,
+                          s->vertices,s->indices,shape,
+                          body->motion==Motion::Dynamic?1.f/b3Body_GetMass(body->id):0.f,1.f/dt(),s->meshImpactLimit,s->meshImpactPolicy});
     }
     meshImpacts_.clear();
     std::vector<SweepBody*> order;
@@ -417,20 +420,23 @@ void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces,
             // cannot find a collider that crossed the mesh and moved away.
             if(!collected){
                 collected=true;
-                for(auto& s:slots_){
-                    if(!s.live||s.mesh||s.motion==Motion::Static||!b3Body_IsEnabled(s.id))continue;
+                for(auto& cell:slots_){
+                    auto* ob=ecs_.tryGetConst<SceneBody>(cell.entity);
+                    if(!ob||cell.mesh||ob->motion==Motion::Static||!b3Body_IsEnabled(ob->id))continue;
+                    const auto bodyId=ob->id;
                     b3ShapeId shape=b3_nullShapeId;
-                    if(b3Body_GetShapes(s.id,&shape,1)!=1||b3Shape_IsSensor(shape))continue;
-                    auto end=b3Body_GetTransform(s.id);
-                    auto local=b3Body_GetLocalCenter(s.id);
-                    b3Sweep sweep{local,b3TransformPoint(s.start,local),b3TransformPoint(end,local),s.start.q,end.q};
+                    if(b3Body_GetShapes(bodyId,&shape,1)!=1||b3Shape_IsSensor(shape))continue;
+                    const auto start=size_t(bodyId.index1)<=starts.size()?starts[bodyId.index1-1]:b3Body_GetTransform(bodyId);
+                    auto end=b3Body_GetTransform(bodyId);
+                    auto local=b3Body_GetLocalCenter(bodyId);
+                    b3Sweep sweep{local,b3TransformPoint(start,local),b3TransformPoint(end,local),start.q,end.q};
                     auto box=b3Shape_GetAABB(shape);
                     float radius=b3Length(b3AABB_Extents(box))+b3Length(b3Sub(b3AABB_Center(box),sweep.c2));
                     auto bounds=b3AABB_Inflate(b3AABB_Union({sweep.c1,sweep.c1},{sweep.c2,sweep.c2}),radius+2*B3_LINEAR_SLOP);
-                    auto samples=traces.empty()?nullptr:traces[s.id.index1-1];
+                    auto samples=traces.empty()?nullptr:traces[bodyId.index1-1];
                     int count=samples?intervals:1;
                     float cutoff=1;
-                    auto trace=curves.empty()?nullptr:curves[s.id.index1-1];
+                    auto trace=curves.empty()?nullptr:curves[bodyId.index1-1];
                     if(trace&&trace->stopFraction>0&&trace->stopFraction<1){
                         cutoff=trace->stopFraction;
                         // segment(0) uses the uncorrected endpoint for native time.
@@ -451,14 +457,14 @@ void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces,
                         for(int i=0;i<count;++i)margin=std::max(margin,b3LengthSquared(curve[i].bend));
                         bounds=b3AABB_Inflate(bounds,.25f*std::sqrt(margin));
                     }
-                    obstacles.push_back({s.id,shape,sweep,bounds,radius,samples,curve,count,cutoff});
+                    obstacles.push_back({bodyId,shape,sweep,bounds,radius,samples,curve,count,cutoff});
                 }
             }
             ConvexGuard guard{body,next};
             for(auto& path:obstacles)guard.moving(path,elapsed);
             if(body.blocked||body.travel<=0||next.time<=0)continue;
             auto filter=b3Shape_GetFilter(body.shape);
-            b3World_OverlapAABB_Static(world_,b3AABB_Inflate(body.bounds,2*B3_LINEAR_SLOP),
+            b3World_OverlapAABB_Static(world(),b3AABB_Inflate(body.bounds,2*B3_LINEAR_SLOP),
                 {filter.categoryBits,filter.maskBits,0,nullptr},ConvexGuard::visit,&guard);
         }
         for(size_t i=0;i<order.size();++i)for(size_t j=i+1;j<order.size();++j){
@@ -483,7 +489,7 @@ void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces,
             if(next.b)next.b->block();
             continue;
         }
-        auto impulse=resolveImpact(next,b3World_GetRestitutionThreshold(world_));
+        auto impulse=resolveImpact(next,b3World_GetRestitutionThreshold(world()));
         for(auto* body:{next.a,next.b})if(body->inverseMass)
             body->project(dt()*(1-elapsed));
         meshImpacts_.push_back({handleOf(next.a->id),handleOf(next.b->id),next.point,next.normal,impulse,elapsed,
@@ -504,7 +510,8 @@ void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces,
     // the far side of the barrier. Retry the rest of the edit next tick.
     for(auto& body:bodies)if(body.blocked && &body.from!=&body.to){
         auto h=handleOf(body.id);
-        auto* s=slot(h);
+        auto* s=ecs_.tryGet<MeshSweepState>(entity(h));
+        if(!s)continue;
         auto clipped=body.from;
         for(size_t i=0;i<clipped.size();++i)
             clipped[i]=b3Lerp(body.from[i],body.to[i],body.elapsed);
@@ -512,5 +519,5 @@ void Scene::finishMeshSweeps(const std::vector<b3WorldTransform*>& traces,
         if(replaceMesh(h,clipped,s->indices)||replaceMesh(h,body.from,s->indices))
             s->deferred=std::move(target);
     }
-    for(auto& s:slots_)s.previous.clear();
+    ecs_.eachExisting<MeshSweepState>([](Entity,MeshSweepState& s){s.previous.clear();});
 }

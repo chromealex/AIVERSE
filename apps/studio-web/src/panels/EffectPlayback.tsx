@@ -4,11 +4,10 @@ import type {StudioParams} from '../types';
 import {StudioAlert,StudioButton,StudioSelect} from '../ui';
 import SpectraDockViewport from './SpectraDockViewport';
 
-const cameraKeys:Record<string,{orbitX?:number;orbitY?:number;zoom?:number}> = {
-  ArrowLeft:{orbitX:-12},ArrowRight:{orbitX:12},ArrowUp:{orbitY:12},ArrowDown:{orbitY:-12},
-  '+':{zoom:1},'=':{zoom:1},'-':{zoom:-1}
-};
-export default function EffectPlayback({project,source}:{project:string;source:string}){
+/** An agent request (MCP fx_preview): start or stop playback with optional settings, then report through done. */
+export type EffectPlaybackRequest={token:number;stop:boolean;loop?:boolean;moving?:boolean;speed?:number;quality?:number;done:(error?:string)=>void};
+
+export default function EffectPlayback({project,source,request}:{project:string;source:string;request?:EffectPlaybackRequest}){
   const [open,setOpen]=useState(false),[busy,setBusy]=useState(false);
   const [speed,setSpeed]=useState(1),[loop,setLoop]=useState(true);
   const [moving,setMoving]=useState(false),[quality,setQuality]=useState(3);
@@ -37,6 +36,21 @@ export default function EffectPlayback({project,source}:{project:string;source:s
     catch(e){setError(String(e));}
     finally{setBusy(false);}
   }
+  useEffect(()=>{
+    if(!request||!source)return;
+    const next={speed:request.speed??speed,loop:request.loop??loop,moving:request.moving??moving,quality:request.quality??quality};
+    if(request.stop){
+      setOpen(false);
+      void command({close:true}).then(()=>request.done(),e=>request.done(String(e)));
+      return;
+    }
+    setSpeed(next.speed);setLoop(next.loop);setMoving(next.moving);setQuality(next.quality);
+    setBusy(true);setError('');
+    void command({source,...next}).then(()=>{setOpen(true);request.done();},e=>{setError(String(e));request.done(String(e));})
+      .finally(()=>setBusy(false));
+    // Run once per request token; the source is read when the request arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[request?.token,source===''?'':'loaded']);
   function change(params:Omit<StudioParams['studio.effectFilePreview'],'project'>){
     if(open)void command(params).catch(e=>setError(String(e)));
   }
@@ -46,8 +60,13 @@ export default function EffectPlayback({project,source}:{project:string;source:s
       <StudioButton disabled={busy||!nativeConnected()} onClick={()=>void replay()}>{open?'Replay':'Preview effect'}</StudioButton>
       {open&&<StudioButton onClick={()=>{setOpen(false);void command({close:true}).catch(e=>setError(String(e)));}}>Close preview</StudioButton>}
       {open&&<StudioButton onClick={()=>change({resetCamera:true})} onKeyDown={event=>{
-        const step=cameraKeys[event.key];
-        if(step){event.preventDefault();change(step);}
+        if(event.defaultPrevented||event.nativeEvent.isComposing||event.altKey||event.metaKey||event.ctrlKey)return;
+        // Only capture navigation samples on this focused widget. Native InputFlow
+        // resolves bindings. Tab, Space and Enter keep their usual button behavior.
+        const inputCode=event.code||event.key;
+        if(!/^(Key[A-Z]|Arrow(Left|Right|Up|Down)|Equal|Minus|NumpadAdd|NumpadSubtract|[+=-])$/.test(inputCode))return;
+        event.preventDefault();event.stopPropagation();
+        change({inputCode});
       }} title="Drag to orbit, scroll to zoom. With this button focused, use arrow keys and + or −.">Reset camera</StudioButton>}
       {open&&<span>{stats}</span>}
     </div>

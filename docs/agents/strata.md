@@ -752,3 +752,22 @@ hashing); never key a grid per page; staging budgets stay on decoded bytes.
 GPU-TWIN: not applicable, archive encoding is offline I/O.
 Open: `GeometryScene` opt-in and `SceneStaging::writeDiskArchives` mesh mode,
 Mac Metal run, hardware residency-pressure orbit.
+
+## Diagnostic SPATIUM selection on physical GPUs (2026-12-16, #545)
+
+Build `aiverse_strata_spatial_benchmark` in Release with
+`AIVERSE_BUILD_STRATA=ON` and `AIVERSE_STRATA_PREFILTER_BENCHMARK=ON`.
+On macOS enable tests and run `ctest -R '^strata_spatial_benchmark$' -V`.
+For Android also enable Vulkan, use the NDK arm64 toolchain with the static
+C++ runtime, then run the standalone executable on a physical device.
+The benchmark requires compute, MDI, valid GPU timestamps and GPU readback.
+It asserts physical execution and fails on missing samples or selection
+differences. This target is off by default.
+
+[Measured medians](../evidence/strata-spatial-gpus-545.log.txt) for
+256 and 1,024 single-cluster instances support keeping the ordinary selector.
+Even when all 1,024 instances were outside the frustum, Vulkan snapshot
+reuse saved 14.27 µs of GPU time but added 1,573.23 µs of CPU dispatch time.
+Keep the diagnostic opt-in. Repeat with representative cluster trees,
+moving instances and real pass scheduling before selecting a production route.
+[Method and test provenance](../agent-handoffs/strata-spatial-prefilter-initial.md).

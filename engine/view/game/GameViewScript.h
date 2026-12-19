@@ -93,6 +93,8 @@ public:
     // Collects the simulation's events every tick (a read-only system, like the fx bridge).
     void attach(Simulation& sim);
     void detach();
+    // End the match and discard Lua state and queued output. Keep host callbacks for the next load.
+    void clear();
     // Per frame: dispatches the collected events and on_frame(dt).
     void update(Simulation& sim, float dt);
     // Queue an input event for the next frame's view.on('order', fn) handlers.
@@ -116,6 +118,8 @@ public:
     void setScreen(const std::string& screen);
     // The last view.set_camera of this update (fields NaN = unchanged); false when there was none.
     bool takeCameraRequest(ViewCameraRequest& out);
+    // view.control_button(id, shown) calls since the last take: button id -> shown (DirectControls::setShown)
+    std::vector<std::pair<std::string, bool>> takeControlButtons();
     std::vector<ViewRequest> takeRequests();
     // view.send(id, args): script commands (kCmdScript) for the host to issue as the local player
     std::vector<Command> takeCommands();

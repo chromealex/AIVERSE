@@ -155,8 +155,7 @@ public:
     void humanOrbit(StudioSurface surface,double dx,double dy);
     void humanZoom(StudioSurface surface,double amount);
     void natureClick(double x,double y,double width,double height);
-    void fxCameraOrbit(StudioSurface surface,double dx,double dy);
-    void fxCameraZoom(StudioSurface surface,double wheel);
+    void fxPointerSample(StudioSurface surface,unsigned buttons,double dx,double dy,double wheel);
     bool projectLoading() const { return projectLoading_; }
     bool htmlComposite() const { return htmlComposite_; }
 
@@ -256,6 +255,11 @@ public:
     Json panelInventory_;
     uint64_t uiAutomationRequest_=0; // editor_ui request counter
     Json uiAutomationReport_;         // latest editor_ui outcome, filled by the owning WebView
+    Json shaderGraphReport_;          // latest shader_graph_preview outcome (shader_graph_preview_status)
+    // editor_ui and the agent tools that a panel performs (fx_preview, material_preview, ...): send one
+    // ui.automation request; the owning WebView reports the outcome for editor_ui_state.
+    Json requestUiAutomation(Json command,const std::string& summary);
+    void registerEditorToolPorts();   // tools the removed ImGui editor served (docs/agents/mcp-coverage.md)
     void stopGame();
     Json gameState(bool includeScriptErrors = false);
 
@@ -271,6 +275,7 @@ private:
         int width = 0, height = 0;
         std::shared_ptr<const editor::MapDoc> map;
         std::shared_ptr<const StudioSceneDocument> document;
+        std::shared_ptr<const StudioHierarchyFrame> hierarchy;
         std::shared_ptr<const Json> rules;
         std::shared_ptr<const game::TerrainLook> planetLook;
         bool brushArmed=false,editBaseTerrain=false;
@@ -303,6 +308,9 @@ private:
     void tickAnimationPreview(StudioSurface surface);
     void tickCharacterPreview(StudioSurface surface);
     StudioScene* activeHumanRenderer();
+    std::map<StudioSurface,StudioPreviewInput> fxInputs_;
+    void fxCameraOrbit(StudioSurface surface,double dx,double dy);
+    void fxCameraZoom(StudioSurface surface,double wheel);
     void tickAssetPreview(StudioSurface surface);
     void ensureScene();
     void ensurePreviewRenderer();

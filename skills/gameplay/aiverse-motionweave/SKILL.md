@@ -40,6 +40,15 @@ with `render::measureWalkLoop` (`engine/render/WalkLoopQuality.h`), which report
 heel/toe skating and floor penetration, before and after any change. Hosts that turn the path use
 `render::BvhWalkStanceLock` at run time. See `docs/motionweave.md`, section "Captured walk cycle".
 
+## Playback records in 5.0
+
+Each AnimationPlayerComponent owns its AnimationGraphPlayback by value.
+Use animationPresentationAccess() for serial updates, motionWeaveScheduleAccess()
+for the hybrid scheduler, animationRebindAccess() for graph replacement and
+animationCrowdAccess() for baked playback. Use playAnimationSlot for overlays.
+Register generators with MotionProviderRegistry::add(info, generate). For MIMIC,
+register kernels once at startup and keep a separate PoseEstimator per input.
+
 ## Multithreading and backend selection
 
 To enable persistent multithreading in a native host:
@@ -98,7 +107,7 @@ This compiles explicit importer-authored **mesh-local morph names** and
 optional existing native `render::AnimationRig` `rig` operators
 (`aim`, `angularLimit`, `twoBoneIK`, `fullBodyIK`,
 `transform`). Never infer a morph channel from its index on a different
-mesh. Bind per-actor `FacialControlState`; call `apply()` AFTER the
+mesh. Bind per-actor FacialControlState and call FacialControlRig::apply(program, ...) AFTER the
 single Graph/Animator pose evaluation and BEFORE final matrices.
 Failure leaves source pose and facial state unchanged. On asset reimport,
 recompile and reset state; the runtime rejects stale node/bind/morph
@@ -177,6 +186,8 @@ Turn a video or a keypoint file into a skeleton clip on any humanoid authoring m
   `mocap_solve`, `mocap_frame` (a video picture as PNG for overlays), `mocap_estimate_picture` (one PNG/JPEG picture,
   e.g. a webcam frame; nothing written), `mocap_record_camera` (records a capture live from a REEL camera: a device
   from `camera_list`, or `file:<video>` to replay a clip as a camera). The Studio "Video mocap" panel drives the same operations.
+- For file estimates, use inclusive `start` / `end` seconds, a positive integer `stride` and optional `maxFrames`.
+  Inspect `mocap_get.frameData` and pass the selected frame's `videoTime` to `mocap_frame`. Older data uses `t`.
 - Workflow: get keypoints, either `mocap_estimate` (project video, `estimator: "neural"`, `options.model` = the
   project's own ONNX pose model, `options.preset` e.g. `rtmpose-coco17`) or an external file through `mocap_import`
   (MediaPipe via `tools/mocap/mediapipe_landmarks.py`, OpenPose, raw sets) → `mocap_get` to check coverage →

@@ -1,0 +1,177 @@
+{
+  "schema": 1,
+  "id": "ci-windows-5",
+  "owner": "build",
+  "changed_paths": [
+    "apps/studio-native/win/Main.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "tools/studio/validate_staged_vulkan.py",
+    "tests/studio_plugins/windows_batch_one.py",
+    "tests/studio_plugins/windows_batch_two.py",
+    "tests/studio_plugins/windows_batch_three.py",
+    "tests/studio_plugins/lua_inspector_workflow.py",
+    "tests/studio_plugins/windows_physical.py",
+    ".github/workflows/ci.yml",
+    ".github/workflows/studio-html5-web.yml",
+    "apps/studio-native/tests/stage_windows_launch.ps1",
+    "tools/studio/test_preview_workflow.py",
+    "tests/studio_plugins/project_compatibility.py",
+    "tests/studio_plugins/rules_workflow.py",
+    "tools/studio/migration_audit.py",
+    "tests/online/online_backend_test.py",
+    "tests/online_mcp.py",
+    "tests/speech/speech_mcp.py",
+    "tests/speech/fake_tts_provider.py",
+    "tests/video/video_clip_ops.py",
+    "tools/mcp/workspace_stdio.py",
+    "tools/speech/bake_lines.py",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/agent-handoffs/verify-5-stages-dec16.md",
+    "tools/flags/runtime_flags.json",
+    "docs/runtime-flags.md",
+    "apps/studio-native/tests/windows_project_launch.ps1",
+    "apps/studio-native/tests/windows_project_launch_test.ps1"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Bounded clip launches, scoped software GL, explicit UTF-8 streams and SQLite cleanup.",
+      "evidence": [
+        "docs/agent-handoffs/verify-5-stages-dec16.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Uses the same MCP, SQLite, recording and game client paths as ordinary runs.",
+      "evidence": [
+        "docs/agent-handoffs/verify-5-stages-dec16.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the native api surface.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Native MCP passed the speech, online and REEL tests on Mac. Methods and payloads are unchanged.",
+      "evidence": [
+        "docs/evidence/combined-5-win-fixtures.json"
+      ]
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the persistence surface.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the performance surface.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Main job 154853962925 in run 50210631616 passed 1035 CTest cases, deferred migration without changing game.json and resized and restored the Scene dock. The standalone check then found no AiverseGame child: demos/order-upgrade needs the courtyard native module, which the package lacks, so Studio refused the launch. Stage 02627cfb uses the module-free format 4 demos/construction-preview. The standalone window, physical input and Vulkan scenarios remain pending the next main run.",
+      "evidence": [
+        "docs/evidence/combined-5-ci-windows-linux.json",
+        "docs/agent-handoffs/agent-50-windows-player.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Isolated Windows tests use Mesa 26.3.1 for OpenGL and Lavapipe, with a pinned LunarG Vulkan loader 1.4.309.0. Validate package cleanliness, archive digests and local driver hashes before launching the test copy.",
+      "evidence": [
+        "docs/agent-handoffs/verify-5-stages-dec16.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the headless surface.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "PowerShell 7.7.1 on Mac parsed both launch scripts and passed a simulated delayed migration prompt and visible dock. Four CP1252 cases, ten workflow tests, both workflow shell checks, bundle tools and site validation passed. Windows WebView2 execution is pending. Stage 02627cfb adds fixture and failure message cases to windows_project_launch_test.ps1; pwsh was not available to run them in that stage.",
+      "evidence": [
+        "docs/evidence/combined-5-win-fixtures.json",
+        "docs/evidence/combined-5-ci-windows-linux.json",
+        "docs/evidence/ci-studio-msvc-main-50.json",
+        "docs/evidence/release50-windows-fixtures-a9b87a8c.json",
+        "docs/evidence/studio-web-a9b87a8c.json",
+        "docs/evidence/studio-catalog-a9b87a8c.json",
+        "docs/evidence/studio-windows-startup-f9a02ef8.json",
+        "docs/agent-handoffs/agent-50-windows-player.md"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "The handoff identifies the previous failures, source revision, exact paths, results and remaining checks.",
+      "evidence": [
+        "docs/agent-handoffs/verify-5-stages-dec16.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The CI step and handoff describe driver lifetime, verification scope and test limits.",
+      "evidence": [
+        "docs/agent-handoffs/verify-5-stages-dec16.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Internal CI and UTF-8 transport fix. No change to the publishing surface.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [
+      "speech_lines",
+      "speech_bake",
+      "speech_preview",
+      "online_project_get",
+      "online_project_set",
+      "online_server_config_get",
+      "online_server_config_set",
+      "clip_record",
+      "clip_list"
+    ],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/studio-windows-startup-f9a02ef8.json"
+  ]
+}

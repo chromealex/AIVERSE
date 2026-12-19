@@ -78,14 +78,14 @@ void GameCore::setupRoutes(Simulation& sim, const Json& map, const std::vector<E
     rs.screenCenter = {RD.screen.center.x, Real{}, RD.screen.center.y};
     if (RD.defs.empty()) return;
     // every route keeps its lanes for the whole match (stable lane indices for walkers); closed routes only refuse sends
-    gs.lanes.clear(); rs.laneRoute.clear(); rs.laneScale.clear(); rs.laneFlying.clear();
+    laneNetwork(w).lanes.clear(); rs.laneRoute.clear(); rs.laneScale.clear(); rs.laneFlying.clear();
     for (size_t r = 0; r < RD.defs.size(); ++r) {
         const auto& lines = RD.lines[r];
         const Real len0 = polylineLength(lines[0]);
         for (size_t k = 0; k < lines.size(); ++k) {
             Lane lane{rs.ends[2 * r], rs.ends[2 * r + 1], routeLineOffset(int(k)), {}};
             for (Vec2 p : lines[k]) lane.points.push_back({p.x, Real{}, p.y});
-            gs.lanes.push_back(std::move(lane));
+            laneNetwork(w).lanes.push_back(std::move(lane));
             rs.laneRoute.push_back(int32_t(r));
             rs.laneScale.push_back(len0 > Real{} ? polylineLength(lines[k]) / len0 : kOne);
             rs.laneFlying.push_back(0);
@@ -121,50 +121,59 @@ void GameCore::rebuildRoutes(Simulation& sim) {
         rs.routeOpen[r] = open ? 1 : 0;
         mix(open);
     }
-    for (size_t l = 0; l < gs.lanes.size(); ++l) {
+    for (size_t l = 0; l < laneNetwork(w).lanes.size(); ++l) {
         if (rs.laneFlying[l]) continue;
         const size_t r = size_t(rs.laneRoute[l]);
-        gs.lanes[l].a = rs.ends[2 * r]; gs.lanes[l].b = rs.ends[2 * r + 1];
+        laneNetwork(w).lanes[l].a = rs.ends[2 * r]; laneNetwork(w).lanes[l].b = rs.ends[2 * r + 1];
     }
     if (h == rs.signature) return;
     rs.signature = h;
-    gs.laneSignature = h ^ 0x9e3779b9u ^ uint32_t(gs.lanes.size());
-    gs.lanesDirty = true;
-    sim.emit({kEvLanesChanged, 0, kNullEntity, kNullEntity, int64_t(gs.lanes.size()), {}});
+    laneNetwork(w).laneSignature = h ^ 0x9e3779b9u ^ uint32_t(laneNetwork(w).lanes.size());
+    laneNetwork(w).lanesDirty = true;
+    sim.emit({kEvLanesChanged, 0, kNullEntity, kNullEntity, int64_t(laneNetwork(w).lanes.size()), {}});
 }
 
 // sysLanes for maps with routes: ends / blockers every 20 ticks; finished walkers dropped every tick
-void GameCore::sysRoutes(Simulation& sim) {
+void sysRoutes(Simulation& sim) {
+    GameCore& core = hostOf(sim);
     World& w = sim.world();
-    RouteState& rs = state(sim).routes;
+    RouteState& rs = w.resource<GameState>()->routes;
     for (auto it = rs.walks.begin(); it != rs.walks.end();) {
         Entity e; e.index = uint32_t(it->first & 0xFFFFFFFFu); e.gen = uint32_t(it->first >> 32);
         if (!w.alive(e) || !w.has<LaneWalker>(e)) it = rs.walks.erase(it); else ++it;
     }
-    if (sim.tick() % 20 == 0) rebuildRoutes(sim);
+    if (sim.tick() % 20 == 0) core.rebuildRoutes(sim);
 }
 
-int GameCore::routeIndex(Simulation& sim, Entity a, Entity b) const {
-    const RoutesData& RD = routesData(sim.world());
-    const RouteState& rs = sim.world().resource<GameState>()->routes;
+static int routeBetween(const World& w, Entity a, Entity b) {
+    const RoutesData& RD = routesData(w);
+    const RouteState& rs = w.resourceConst<GameState>()->routes;
     for (size_t r = 0; r < RD.defs.size(); ++r)
         if ((rs.ends[2 * r] == a && rs.ends[2 * r + 1] == b) || (rs.ends[2 * r] == b && rs.ends[2 * r + 1] == a)) return int(r);
     return -1;
 }
 
-std::vector<int> GameCore::routeLanes(Simulation& sim, Entity from, Entity to, bool flying) const {
-    const RoutesData& RD = routesData(sim.world());
-    if (RD.defs.empty() && !flying) return lanesBetween(sim, from, to);
-    const GameState& gs = *sim.world().resource<GameState>();
+int GameCore::routeIndex(Simulation& sim, Entity a, Entity b) const {
+    return routeBetween(sim.world(), a, b);
+}
+
+static std::vector<int> matchingLanes(const World& w, Entity from, Entity to, bool flying) {
+    const RoutesData& RD = routesData(w);
+    if (RD.defs.empty() && !flying) return connectingLanes(w, from, to);
+    const GameState& gs = *w.resourceConst<GameState>();
     const RouteState& rs = gs.routes;
     std::vector<int> out;
     if (!flying) {
-        const int r = routeIndex(sim, from, to);
+        const int r = routeBetween(w, from, to);
         if (r < 0 || !rs.routeOpen[size_t(r)]) return out;
     }
-    for (int l : lanesBetween(sim, from, to))
+    for (int l : connectingLanes(w, from, to))
         if (size_t(l) < rs.laneFlying.size() ? bool(rs.laneFlying[size_t(l)]) == flying : !flying) out.push_back(l);
     return out;
+}
+
+std::vector<int> GameCore::routeLanes(Simulation& sim, Entity from, Entity to, bool flying) const {
+    return matchingLanes(sim.world(), from, to, flying);
 }
 
 std::vector<int> GameCore::flyingLanes(Simulation& sim, Entity from, Entity to) {
@@ -173,8 +182,8 @@ std::vector<int> GameCore::flyingLanes(Simulation& sim, Entity from, Entity to) 
     World& w = sim.world();
     GameState& gs = state(sim);
     RouteState& rs = gs.routes;
-    if (rs.laneFlying.size() < gs.lanes.size()) {   // generated lanes before: mark them ground
-        rs.laneFlying.resize(gs.lanes.size(), 0); rs.laneRoute.resize(gs.lanes.size(), -1); rs.laneScale.resize(gs.lanes.size(), kOne);
+    if (rs.laneFlying.size() < laneNetwork(w).lanes.size()) {   // generated lanes before: mark them ground
+        rs.laneFlying.resize(laneNetwork(w).lanes.size(), 0); rs.laneRoute.resize(laneNetwork(w).lanes.size(), -1); rs.laneScale.resize(laneNetwork(w).lanes.size(), kOne);
     }
     const Vec3 a = w.get<Transform>(from).pos, b = w.get<Transform>(to).pos;
     const RouteDef fr = flyingRoute({a.x, a.z}, {b.x, b.z}, rules_->routes);
@@ -183,41 +192,55 @@ std::vector<int> GameCore::flyingLanes(Simulation& sim, Entity from, Entity to) 
     for (size_t k = 0; k < lines.size(); ++k) {
         Lane lane{from, to, routeLineOffset(int(k)), {}};
         for (Vec2 p : lines[k]) lane.points.push_back({p.x, Real{}, p.y});
-        gs.lanes.push_back(std::move(lane));
+        laneNetwork(w).lanes.push_back(std::move(lane));
         rs.laneRoute.push_back(-1);
         rs.laneScale.push_back(len0 > Real{} ? polylineLength(lines[k]) / len0 : kOne);
         rs.laneFlying.push_back(1);
     }
-    gs.laneSignature ^= 0x5bd1e995u;   // the view rebuilds its lane ribbons
-    gs.lanesDirty = true;
+    laneNetwork(w).laneSignature ^= 0x5bd1e995u;   // the view rebuilds its lane ribbons
+    laneNetwork(w).lanesDirty = true;
     return routeLanes(sim, from, to, true);
 }
 
-bool GameCore::sendsFlying(Simulation& sim, Entity from) const {
-    if (!rules_->advancedEffects || !(statusFlags(sim, from) & kStFlying)) return false;
-    if (!rules_->routes.flySingle) return true;
-    for (const auto& g : sim.world().resource<GameState>()->routes.groups) if (g.from == from && g.flying) return false;
+static bool flyingSend(const World& w, Entity from) {
+    const Rules& rules = *gameRules(w);
+    const auto* status = rules.advancedEffects ? w.tryGetConst<Statuses>(from) : nullptr;
+    if (!status || !(status->flags & kStFlying)) return false;
+    if (!rules.routes.flySingle) return true;
+    for (const auto& g : w.resourceConst<GameState>()->routes.groups) if (g.from == from && g.flying) return false;
     return true;
 }
 
-bool GameCore::canSend(Simulation& sim, Entity from, Entity to) const {
-    const RoutesData& RD = routesData(sim.world());
-    const World& cw = sim.world();   // SendGate written by game code (ECS-only E4.2, was kHookSend)
-    if (const auto* g = cw.tryGetConst<SendGate>(from); g && g->refuseOutgoing) return false;
-    if (const auto* g = cw.tryGetConst<SendGate>(to); g && g->refuseIncoming) return false;
-    if (sendsFlying(sim, from)) return true;   // flying sends ignore ground routes and locks
+bool GameCore::sendsFlying(Simulation& sim, Entity from) const {
+    return flyingSend(sim.world(), from);
+}
+
+bool maySend(const World& w, Entity from, Entity to) {
+    const RoutesData& RD = routesData(w);
+    if (const auto* g = w.tryGetConst<SendGate>(from); g && g->refuseOutgoing) return false;
+    if (const auto* g = w.tryGetConst<SendGate>(to); g && g->refuseIncoming) return false;
+    if (flyingSend(w, from)) return true;   // flying sends ignore ground routes and locks
     if (RD.defs.empty()) return true;
-    return !routeLanes(sim, from, to, false).empty();
+    return !matchingLanes(w, from, to, false).empty();
+}
+
+bool GameCore::canSend(Simulation& sim, Entity from, Entity to) const {
+    return maySend(sim.world(), from, to);
+}
+
+Real laneLength(const World& w, Entity from, Entity to) {
+    auto lanes = matchingLanes(w, from, to, false);
+    if (lanes.empty()) return Real::fromInt(-1);
+    // SIMD: exempt — preserve the exact ordered Real sum over one selected polyline.
+    // GPU-TWIN: exempt — synchronous single-route lookup for an individual command or callback.
+    Real l{};
+    const auto& pts = laneNetwork(w).lanes[size_t(lanes[0])].points;
+    for (size_t i = 1; i < pts.size(); ++i) l += dist2D(pts[i], pts[i - 1]);
+    return l;
 }
 
 Real GameCore::routeLength(Simulation& sim, Entity from, Entity to) const {
-    const GameState& gs = *sim.world().resource<GameState>();
-    auto lanes = routeLanes(sim, from, to, false);
-    if (lanes.empty()) return Real::fromInt(-1);
-    Real l{};
-    const auto& pts = gs.lanes[size_t(lanes[0])].points;
-    for (size_t i = 1; i < pts.size(); ++i) l += dist2D(pts[i], pts[i - 1]);
-    return l;
+    return laneLength(sim.world(), from, to);
 }
 
 Real GameCore::routeAiLength(Simulation& sim, Entity from, Entity to) const {
@@ -302,45 +325,47 @@ bool GameCore::sendAlongRoute(Simulation& sim, Entity from, Entity to, uint8_t p
 }
 
 // Groups: spawn rows, pay per row, close on owner change / shortage / done
-void GameCore::sysSendGroups(Simulation& sim) {
+void sysSendGroups(Simulation& sim) {
+    GameCore& core = hostOf(sim);
     World& w = sim.world();
-    GameState& gs = state(sim);
+    const Rules& rules = *gameRules(w);
+    GameState& gs = *w.resource<GameState>();
     auto& groups = gs.routes.groups;
     const Real dt = sim.dt();
     std::vector<SendGroup> keep;
     for (size_t gi = 0; gi < groups.size(); ++gi) {
         SendGroup sg = groups[gi];
         if (!w.alive(sg.from) || !w.alive(sg.to) || !w.has<Garrison>(sg.from) || w.get<Owner>(sg.from).player != (sg.payer ? sg.payer : sg.owner)) continue;
-        const UnitType& ft = rules_->types[w.get<Unit>(sg.from).type];
+        const UnitType& ft = rules.types[w.get<Unit>(sg.from).type];
         if (ft.spawnUnit == kNoType) continue;
         // a group keeps its route once sent (a closed route only refuses new sends)
         std::vector<int> lanes;
-        if (sg.flying) lanes = flyingLanes(sim, sg.from, sg.to);
-        else for (int l : lanesBetween(sim, sg.from, sg.to)) if (size_t(l) >= gs.routes.laneFlying.size() || !gs.routes.laneFlying[size_t(l)]) lanes.push_back(l);
+        if (sg.flying) lanes = core.flyingLanes(sim, sg.from, sg.to);
+        else for (int l : core.lanesBetween(sim, sg.from, sg.to)) if (size_t(l) >= gs.routes.laneFlying.size() || !gs.routes.laneFlying[size_t(l)]) lanes.push_back(l);
         if (lanes.empty()) continue;
         Garrison& g = w.get<Garrison>(sg.from);
         bool closed = false;
-        const Real spacing = sg.flying ? rules_->routes.flyRowSpacing : rules_->routes.rowSpacing;
+        const Real spacing = sg.flying ? rules.routes.flyRowSpacing : rules.routes.rowSpacing;
         if (sg.spawned < sg.need) {
             if (sg.rowDist >= spacing) {
-                const int perRow = std::min<int>(rules_->routes.lines, int(lanes.size()));
+                const int perRow = std::min<int>(rules.routes.lines, int(lanes.size()));
                 const int toAlloc = std::min(perRow, sg.need - sg.spawned);
                 const int alloc = std::clamp(std::min(toAlloc, g.count), 0, toAlloc);
                 g.count -= alloc;
                 const Vec3 to = w.get<Transform>(sg.to).pos;
                 for (int k = 0; k < alloc; ++k) {
                     const int lane = lanes[size_t(k)];
-                    const Lane& L = gs.lanes[size_t(lane)];
+                    const Lane& L = laneNetwork(w).lanes[size_t(lane)];
                     const bool reverse = L.a != sg.from;
                     const Vec3 start = L.points[reverse ? L.points.size() - 1 : 0];
-                    Entity n = spawn(sim, ft.spawnUnit, sg.owner, start);
+                    Entity n = core.spawn(sim, ft.spawnUnit, sg.owner, start);
                     if (!w.has<Orders>(n)) continue;
                     w.add<LaneWalker>(n, LaneWalker{lane, 0, reverse});
-                    startRouteWalk(sim, n, lane);
-                    tagReleased(sim, n, sg.id, sg.from, sg.to);
+                    core.startRouteWalk(sim, n, lane);
+                    core.tagReleased(sim, n, sg.id, sg.from, sg.to);
                     Order ord;
                     ord.type = OrderType::Enter; ord.target = sg.to; ord.point = flat(to); ord.state = 3;   // 3 = lane walk
-                    issue(sim, n, ord, false);
+                    core.issue(sim, n, ord, false);
                 }
                 sg.spawned += alloc;
                 if (alloc < toAlloc || alloc < perRow || sg.spawned >= sg.need) closed = true;
@@ -349,7 +374,7 @@ void GameCore::sysSendGroups(Simulation& sim) {
         } else closed = true;
         if (closed) continue;
         const uint16_t ut = ft.spawnUnit;
-        sg.rowDist += typeStat(sim, sg.owner, ut, Stat::Speed, rules_->types[ut].speed) * dt;
+        sg.rowDist += core.typeStat(sim, sg.owner, ut, Stat::Speed, rules.types[ut].speed) * dt;
         keep.push_back(sg);
     }
     groups = std::move(keep);
@@ -360,8 +385,8 @@ bool GameCore::routeWalkerDistances(Simulation& sim, Entity e, Real& walked, Rea
     const GameState& gs = *w.resource<GameState>();
     if (!w.alive(e)) return false;
     const auto* lw = w.tryGet<LaneWalker>(e);
-    if (!lw || lw->lane < 0 || size_t(lw->lane) >= gs.lanes.size()) return false;
-    const auto& pts = gs.lanes[size_t(lw->lane)].points;
+    if (!lw || lw->lane < 0 || size_t(lw->lane) >= laneNetwork(w).lanes.size()) return false;
+    const auto& pts = laneNetwork(w).lanes[size_t(lw->lane)].points;
     if (pts.size() < 2) return false;
     auto at = [&](size_t i) { return pts[lw->reverse ? pts.size() - 1 - i : i]; };
     Vec3 cur = w.get<Transform>(e).pos;
@@ -405,17 +430,25 @@ std::vector<Entity> GameCore::routeWalkerTargets(Simulation& sim, const WalkerQu
 
 Vec3 GameCore::screenCenter(Simulation& sim) const { return sim.world().resource<GameState>()->routes.screenCenter; }
 
-bool GameCore::onScreen(Simulation& sim, Vec3 p) const {
-    const RoutesData& RD = routesData(sim.world());
+bool withinScreen(const World& w, Vec3 p) {
+    const RoutesData& RD = routesData(w);
     if (!RD.screen.enabled) return true;
-    const Vec3 c = screenCenter(sim);
+    const Vec3 c = w.resourceConst<GameState>()->routes.screenCenter;
     return fxAbs(p.x - c.x) <= RD.screen.size.x / 2 && fxAbs(p.z - c.z) <= RD.screen.size.y / 2;
 }
 
-bool GameCore::screenView(Simulation& sim, Vec3& center, Vec2& size) const {
-    const RoutesData& RD = routesData(sim.world());
-    if (RD.screen.enabled) { center = screenCenter(sim); size = RD.screen.size; return true; }
+bool GameCore::onScreen(Simulation& sim, Vec3 p) const {
+    return withinScreen(sim.world(), p);
+}
+
+bool matchScreen(const World& w, Vec3& center, Vec2& size) {
+    const RoutesData& RD = routesData(w);
+    if (RD.screen.enabled) { center = w.resourceConst<GameState>()->routes.screenCenter; size = RD.screen.size; return true; }
     return false;
+}
+
+bool GameCore::screenView(Simulation& sim, Vec3& center, Vec2& size) const {
+    return matchScreen(sim.world(), center, size);
 }
 
 void GameCore::setScreenCenter(Simulation& sim, Vec3 c) {

@@ -265,18 +265,6 @@
    "area": "engine/sim",
    "summary": "tools: file to append each system's real ECS reads/writes to (tools/ecs/declare_access.py)"
   },
-  "AIVERSE_EDITOR_EAGER_MODELS": {
-   "area": "apps/editor",
-   "summary": ""
-  },
-  "AIVERSE_EDITOR_PROFILE": {
-   "area": "apps/editor",
-   "summary": ""
-  },
-  "AIVERSE_EDITOR_SCENE_CACHE": {
-   "area": "apps/editor",
-   "summary": ""
-  },
   "AIVERSE_ENGINE_DIR": {
    "area": "engine/platform",
    "summary": ""
@@ -517,6 +505,10 @@
    "area": "apps/client",
    "summary": ""
   },
+  "AIVERSE_LIQUA_MESH": {
+   "area": "engine/view",
+   "summary": "Override mesh rendering for LIQUA volumes with 1 or 0. Other values keep the normal selection."
+  },
   "AIVERSE_LIVEPATCH_MODULES": {
    "area": "apps/client",
    "summary": ""
@@ -684,6 +676,14 @@
   "AIVERSE_MARKUP_E2E_ROLLBACK": {
    "area": "apps/client",
    "summary": "optional: check the exact rollback instead"
+  },
+  "AIVERSE_MARKUP_HOST_FIXTURE": {
+   "area": "apps/client",
+   "summary": "Set to enable the MARKUP host integration fixture. Presence of the variable selects this mode."
+  },
+  "AIVERSE_MARKUP_TRACE_FIXTURE": {
+   "area": "apps/client",
+   "summary": "Set to run the MARKUP end-to-end trace fixture. Presence of the variable selects this mode."
   },
   "AIVERSE_MATERIALS": {
    "area": "engine/render",
@@ -861,10 +861,6 @@
    "area": "apps/editor",
    "summary": ""
   },
-  "AIVERSE_NATIVE_EDITOR": {
-   "area": "apps/editor",
-   "summary": ""
-  },
   "AIVERSE_NEREID_CAPTURE_OPT": {
    "area": "engine/render",
    "summary": ""
@@ -1021,20 +1017,12 @@
    "area": "engine/render",
    "summary": ""
   },
-  "AIVERSE_PRISMA_RETIRE_BUDGET_MB": {
-   "area": "apps/editor",
-   "summary": ""
-  },
   "AIVERSE_PRISMA_TEMPORAL": {
    "area": "engine/render",
    "summary": ""
   },
   "AIVERSE_PRISMA_UPSCALE": {
    "area": "engine/render",
-   "summary": ""
-  },
-  "AIVERSE_PRISMA_VIEWPORT_GPU_TIMING": {
-   "area": "apps/editor",
    "summary": ""
   },
   "AIVERSE_PULSE_BASELINE": {
@@ -1185,6 +1173,10 @@
    "area": "engine/render",
    "summary": ""
   },
+  "AIVERSE_SIMD": {
+   "area": "engine/core",
+   "summary": "Cap automatic SIMD selection for the process. Use scalar for the reference path, or sse2, avx2, neon or wasm128 for a supported backend."
+  },
   "AIVERSE_SIM_SPEED": {
    "area": "apps/client",
    "summary": ""
@@ -1325,6 +1317,10 @@
    "area": "apps/studio-native",
    "summary": ""
   },
+  "AIVERSE_STUDIO_VERIFY_VULKAN": {
+   "area": "apps/studio-native",
+   "summary": "Windows Studio packaging test. Record the Game and Effects surface backend and verify the isolated loader and driver."
+  },
   "AIVERSE_STUDIO_WIND_SHOTS": {
    "area": "apps/studio-native",
    "summary": ""
@@ -1422,14 +1418,6 @@
    "summary": ""
   },
   "AIVERSE_VK_CACHE_DIR": {
-   "area": "engine/gfx",
-   "summary": ""
-  },
-  "AIVERSE_VK_DEPS": {
-   "area": "engine/gfx",
-   "summary": ""
-  },
-  "AIVERSE_VK_DEPTH_STORE": {
    "area": "engine/gfx",
    "summary": ""
   },
@@ -1536,18 +1524,12 @@
   "AIVERSE_WEB_MAX_PIXELS": {
    "area": "engine/platform",
    "summary": ""
-  },
-  "AIVERSE_WIZARD_PAGE": {
-   "area": "apps/editor",
-   "summary": "screenshots"
   }
  },
  "not_flags": [
   "AIVERSE_CAMERA_BOOKMARKS_V1",
   "AIVERSE_MACRO_COMPOSITE",
-  "AIVERSE_MAP_ENTITIES",
   "AIVERSE_MARKUP_E2E_COMMENT_",
-  "AIVERSE_MISSING_TOOLCHAIN",
   "AIVERSE_PARTICLE_OWNER_COMPOSITE",
   "AIVERSE_UB4_SCALE_"
  ]

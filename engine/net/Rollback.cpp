@@ -1,5 +1,6 @@
 #include "Rollback.h"
 #include "LockstepMode.h"
+#include "../sim/LocalInputHistory.h"
 #include <algorithm>
 #include <chrono>
 
@@ -145,6 +146,10 @@ void RollbackSession::rollback() {
     const size_t slot = from % ring_.size();
     if (ringTick_[slot] != from) { broken_ = true; return; }
     if (rollbackHook_) rollbackHook_(true);
+    // Already submitted inputs are replayed below. Keep the local producer
+    // clock at the send frontier even when the predicted world rolls back.
+    if (const auto* history = sim_.world().resourceConst<LocalInputHistory>(); history && history->carryToPrediction)
+        history->carryToPrediction(sim_.world(), ring_[slot].world);
     sim_.loadState(ring_[slot]);
     ++stats_.rollbacks;
     stats_.maxRollback = std::max(stats_.maxRollback, target - from);
@@ -155,6 +160,11 @@ void RollbackSession::rollback() {
         ++stats_.resimulatedTicks;
     }
     if (rollbackHook_) rollbackHook_(false);
+}
+
+double RollbackSession::renderAlpha() const {
+    // A stall or the catch-up budget can leave one or more full ticks queued. Never extrapolate.
+    return std::clamp(acc_ * sim_.tickRate(), 0.0, 1.0);
 }
 
 int RollbackSession::update(double seconds, uint64_t nowMs) {

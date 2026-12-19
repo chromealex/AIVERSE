@@ -101,7 +101,14 @@ night / moonlight palette (`sunK` 0..1: moon strength, so shadows stay readable 
 `"tonemap": false` (lit shaders clamp instead of the ACES fit; with `sunK` 0 and white sky / ground an unlit material
 shows its colour unchanged), `"modelOutput": "srgb"` (model shaders encode their linear result with the exact sRGB curve,
 as a Unity project in linear colour space does, instead of the engine's default sqrt, which renders midtones darker; GLSL
-and MSL). Map keys win over game keys.
+and MSL), `"skyDome": true` or `{"zenith": [r, g, b], "glow": [r, g, b], "glowStrength": k, "height": h, "disc": bool}`
+(a gradient sky drawn first in the main pass, behind all geometry, instead of the flat clear colour: the fog colour at
+the horizon, the zenith colour from `height` = sin(elevation) up, two additive sun glow lobes and a sun disc; display
+colours like `fog`; the zenith darkens with the night palette and the glow warms at dusk, fades in storms and goes out
+below the horizon; every quality tier and backend, `Renderer3D::drawSkyDome`; the PRISMA physical sky still paints over
+it where it runs), `"snowFog": [r, g, b]` with `"snowFogAmount"` (0.6): the air (fog and the sky dome horizon) moves
+towards that colour by amount x the snow coat of models (`terrain.cover` `"models"`), so the winter haze pales. Map keys
+win over game keys.
 
 Optional `"editor": {"hierarchy": {...}}`: how the editor's world tree (Hierarchy / Inspector «Детали») shows this
 game's objects — `previewTicks` (ticks the edit-mode preview runs after setup, default 2), `label` (a `game.data(h)` key
@@ -493,7 +500,7 @@ values fail loading with `map players[i].ai...`. Only decisions change, never st
   "waves": [{"time": 60, "player": 2, "at": [60, 24], "spread": 3, "spawn": [{"type": "zombie", "count": 10}],
              "every": 45, "growth": 1.3, "repeats": 10}],
   "victory": {"mode": "survive", "seconds": 900},                     // overrides rules.victory
-  "rules": {"topDown": {"escape": null}},                              // per-map overrides of rules blocks (below)
+  "rules": {"directControl": {"escape": null}},                              // per-map overrides of rules blocks (below)
   "triggers": []
 }
 ```
@@ -507,14 +514,14 @@ replaces the rules value; `null` removes the key (`"escape": null` switches the 
 
 ```json
 "rules": {
-  "topDown": {"escape": {"cooldown": 45}, "squad": {"fireWhileMoving": true}, "bot": {"orbRange": "weapon"}},
+  "directControl": {"escape": {"cooldown": 45}, "squad": {"fireWhileMoving": true}, "bot": {"orbRange": "weapon"}},
   "raid": {"duration": 300, "pickupRadius": 2},
   "progression": {"offerAt": "summonPoints", "xp": {"toNext": [10, 20, 35]}, "pauseOnOffer": true},
   "encounters": {"mobs": {"zombie": {"aggroRange": 12}}, "preferTags": ["cargo"]}
 }
 ```
 
-Patchable: `topDown.{respawn, move, aim, abilities, squad, escape, autoFire, bot}` (not `heroes`/`input`: they decide
+Patchable: `directControl.{respawn, move, aim, abilities, squad, escape, autoFire, bot}` (not `heroes`/`input`: they decide
 who is steered and how commands are quantized), the whole `raid`, `progression` and `encounters` blocks. Any other
 block (types, resources, abilities, ...) is an error: `map rules.types: this block cannot be overridden per map
 (allowed: ...)`. The map's own `raid` block (points, objectives by id) and `progression.summonPoints` still apply on top.
@@ -1917,7 +1924,7 @@ player = triggering slot) — presentation/tools only, not hashed. `rules_lint` 
 `native_status` compares rules.json `nativeModules` with what the running editor binary has compiled in
 (`required`, `compiled`, `missing`) and describes the per-project editor build in `<project>/Builds/.temp/editor-<host>`
 (`editor`, `headless`, `built`, `buildModules`, `upToDate`, `ready`, `why`). `native_build` configures and builds
-`aiverse_editor` + `aiverse_headless` there with `-DAIVERSE_CONTENT_DIR=<project>` (Release), streaming into the build log
+`aiverse_studio`, `aiverse_headless` and `aiverse_client` there with `-DAIVERSE_CONTENT_DIR=<project>` (Release), streaming into the build log
 (`build_status`); `wait: true` blocks until it ends and returns the binary paths. See docs/native-modules.md.
 
 ## Texture atlases (game.json `atlas`, optional)
@@ -2246,7 +2253,44 @@ kind. Painted with the editor's **Рельеф** window or `terrain_material`.
 game without `layers`), Medium = splat textures + cliff texture, High = + normal maps and triplanar cliffs. Shaders:
 `engine/view/game/GameTerrainShaders.h` (GLSL + MSL, sun + soft shadows + point lights + clouds as the lit shader).
 
+### Ground cover
+
+Optional `terrain.groundCover` (visual, heightfield maps): small models scattered over the ground around the camera by
+the cell's terrain layer (`terrainMaterial` row value, otherwise the layer of the cell kind in `cells`) - undergrowth,
+moss cushions, leaf litter, pebbles. Presentation only: no entities, nothing in the simulation, the checksum or a save
+(like TerraWeave grass); the same cell always shows the same plants (hash of `seed`, cell and kind). Water cells and
+cells steeper than a kind's `maxSlope` get none. Without the block nothing changes.
+
+```jsonc
+"terrain": {
+  "groundCover": {
+    "radius": 30,                          // world units around the camera at High materials (x0.7 Medium, x0.45 Low as the QualityGovernor steps down)
+    "chunk": 8,                            // cells per chunk side (placements of a chunk are built once, <= 6 chunks a frame)
+    "seed": 909,
+    "kinds": [
+      {"id": "fern", "model": ["models/fern_0.glb", "models/fern_1.glb"],   // one picked per placement
+       "perCell": {"moss": 0.25, "litter": 0.1},   // expected placements per cell on each terrain.layers id
+       "scale": [0.8, 1.2], "maxSlope": 0.7,       // rise per cell unit
+       "sink": 0.01,                               // world units below the ground (x scale)
+       "castShadow": false}                        // default: receives shadows, casts none
+    ]
+  }
+}
+```
+
+A kind with many small plants is best authored as a patch model (a square metre or more of plants) with `perCell`
+below 1, so a frame draws hundreds of instances rather than thousands. Code: `engine/view/game/GameGroundCover.h`
+(`parseGroundCover`, `groundCoverCell`), drawn from `GameView` as the "ground cover" surface layer; test
+`tests/view/ground_cover.cpp`. Sample: the Bear demo (`taiga/game.json`, patches baked from its original three.js
+`forest.js`).
+
 ### Season cover
+
+On an elevated lake, omit `cover.ice.top` to follow the lowest water surface plus
+0.034 m. The current bounded rise is added to either the default or an explicit
+top. A raised water mesh extends into a partially submerged bank up to the slope.
+A dry cell centre still stops the spread. This does not change navigation or
+the stored water mask.
 
 Optional `terrain.cover` (visual, every tier): snow on land cells and ice on water cells. How much snow and ice there
 is comes from **PHYSIS** (`Surface.snowpack`, `Surface.ice` of the climate grid, `docs/physis.md`); where it shows is
@@ -2262,6 +2306,7 @@ the fields, the map or the checksum. Without the block nothing changes.
     "lift": 0.15,                          // metres of snow at depth 1 (vertices lift)
     "slope": 0.75,                         // 1 - normal.y above which snow slides off
     "color": [0.73, 0.79, 0.87], "specular": 0.06,
+    "models": 0.25,                        // optional: mean snowpack of a full snow coat on scenery models
     "ice": {"field": "ice_edge", "level": "physis", "range": 1, "band": [-0.046, 0.046],
             "top": 0.514,                  // world height of the frozen surface (default: lowest water level + 0.034)
             "color": [0.6, 0.79, 0.84], "specular": 0.5}
@@ -2271,8 +2316,26 @@ the fields, the map or the checksum. Without the block nothing changes.
 
 | mode | field holds | drawn |
 |---|---|---|
-| amount (no `level`) | the cover amount 0..1 per cell | snow depth = amount (lift, colour with ragged edges), ice = amount |
+| amount (no `level` or `"level": "amount"`) | the cover amount 0..1 per cell | snow depth = amount (lift, colour with ragged edges), ice = amount |
 | threshold (`"level": "physis"`) | a static per-cell threshold, `0` = never | level = PHYSIS `Surface.snowpack` (metres SWE) / `Surface.ice` (0..1) under the cell; snow depth = smoothstep(band, level - t), the colour follows the margin level - t with ragged static edges; ice = smoothstep(ice band, level - t) |
+
+`"models"` (threshold mode only) also whitens scenery models: the coat is the mean PHYSIS snowpack / `models`, 0..1
+(`render::Lighting::snowCoat`). On PBR model materials, upward faces and green foliage take a powder colour broken by
+world-fixed wind drifts and crystals (GLSL and MSL model shaders, every tier); units that move (`speed` > 0, not
+structures) keep their colour (`kDrawNoSnowCoat`). MCP: `terrain_season_set {"modelSnow": 0.25}`.
+
+In Studio open **Terrain → Seasonal cover** on a map, choose shared fields and sources for snow and ice,
+then set snow lift (0–2 m) and maximum water rise (0–10 m). **Apply seasonal cover** saves one project
+history step in game.json. A map field can provide the amount directly or define a PHYSIS threshold.
+Choose Off to clear a binding. Explicit `"level": "amount"` overrides a threshold inherited from rules.json.
+Changing the rise limit leaves the live level under NEREID control.
+
+For MCP, call `terrain_season_get` for current bindings and available field IDs. Then call
+`terrain_season_set` with any subset of the following settings. Empty field IDs clear bindings.
+
+```json
+{"snowField":"snow","snowMode":"physis","snowLift":0.15,"iceField":"ice","iceMode":"amount","floodMax":1}
+```
 
 Threshold mode is a deposition model: the module writes the thresholds once (a snow line from wind, paths and tree
 shade; a freeze point per shore cell) and PHYSIS drives the season. A game whose seasons follow its own calendar
@@ -3164,14 +3227,14 @@ knobs in rules `ai` (above). What it does with the terrain:
   reached only through orbit; towers that hit the orbit when attacks come from there.
 - **Per-slot styles**: map `players[i].ai` (see "Maps") gives one slot a preset and its own knobs; applied before
   the first think (and again identically after a load), so `thinkTicks` from the slot is used from the start.
-- **Save states**: `ComputerPlayer::saveState()` / `loadState()` (headless `--save F` writes `F.ai` next to the sim state,
+- **Save states**: `ComputerPlayer::saveState(sim)` / `loadState(sim, bytes)` (headless `--save F` writes `F.ai` next to the sim state,
   `--load F` reads it): a restored bot plays on exactly like the saved one.
 
 
 ## Top-down heroes
 
-Rules block `topDown` (one directly controlled hero per player: stick movement with acceleration and wall sliding,
-aim snap cone, auto-fire policy, abilities along the aim, respawn) and game.json block `topDown` (virtual joystick,
+Rules block `directControl` (one directly controlled hero per player: stick movement with acceleration and wall sliding,
+aim snap cone, auto-fire policy, abilities along the aim, respawn) and game.json block `directControl` (virtual joystick,
 aim stick, ability buttons, keyboard / mouse / gamepad, follow camera). Keys, defaults and behaviour:
 [docs/direct-control.md](direct-control.md). Sample: `templates/topdown_arena`.
 
@@ -3216,7 +3279,7 @@ Lua events `boss_engaged`, `boss_phase`, `boss_enraged`, `boss_adds`, `boss_defe
 `telegraph_start`, `telegraph_strike`, `telegraph_end` (statuses: `status_start`); table `encounters`.
 ## City traffic
 
-Rules block `traffic` (with `topDown` + `driving`): computer-driven cars on lanes built from the map's tile
+Rules block `traffic` (with `directControl` + `driving`): computer-driven cars on lanes built from the map's tile
 characters, signalised junctions with light props, pedestrians on the sidewalks who cross on "walk" and panic at
 gunfire; map `"traffic": false` switches it off. Keys, defaults and behaviour: [docs/traffic.md](traffic.md).
 

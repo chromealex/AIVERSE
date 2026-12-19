@@ -311,11 +311,37 @@ struct Overlay2D {
         float3 o,d; if(!view.screenRay(x,y,W,H,o,d))return false;
         out=o+d*depth; return true;
     }
+    enum class Caption { Gizmo, Zone };
+    void caption(float2 at,const std::string& text,uint32_t color,Caption style) const {
+        // Engine font bytes and glyph masks stay on the render thread.
+        thread_local StudioCaptionFont font(platform::engineAssetsDir());
+        const bool zone=style==Caption::Zone;
+        const float scale=zone?std::max(.95f,std::min(W,H)/850.f):std::max(1.f,std::min(W,H)/800.f);
+        const auto layout=font.layout(text);
+        if(layout.glyphs.empty()){
+            if(!zone && !text.empty())bitmapText(at.x+8.4f*scale,at.y-8.4f*scale,1.4f*scale,text,color);
+            return;
+        }
+        const float left=zone?at.x-layout.advance*scale*.5f:at.x+8.4f*scale;
+        const float baseline=at.y+font.baselineOffset()*scale;
+        if(zone)segment(left-5,at.y,2*at.x-left+5,at.y,21*scale,rgba(0,0,0,190));
+        for(int pass=zone?1:0;pass<2;++pass){
+            const float offset=pass?0:scale;
+            const uint32_t tint=pass?color:rgba(0,0,0,170);
+            for(const auto& item:layout.glyphs)for(const auto& run:item.glyph->runs){
+                const float x=left+(item.x+run.x)*scale+offset;
+                const float y=baseline+(run.y+.5f)*scale+offset;
+                const uint32_t ink=(tint&0xffffff)|((((tint>>24)*run.alpha)/255)<<24);
+                segment(x,y,x+run.width*scale,y,scale,ink);
+            }
+        }
+    }
     void bitmapText(float left,float top,float cell,const std::string& text,uint32_t color) const {
         for(int pass=0;pass<2;++pass){
             const uint32_t col=pass==0?rgba(0,0,0,170):color;const float off=pass==0?cell*0.6f:0;
             float cx=left;
-            for(unsigned char ch:text){
+            for(Rml::StringIteratorU8 it(text);it;++it){
+                auto ch=static_cast<unsigned>(*it);
                 if(ch<32||ch>126)ch='?';
                 const unsigned char* g=kStudioFont6x11[ch-32];
                 for(int row=0;row<11;++row)for(int col0=0;col0<6;){
@@ -994,7 +1020,7 @@ void StudioScene::clearDocumentModels() {
 
 void StudioScene::syncDocumentModels(
     const editor::MapDoc& doc,const std::string& projectPath,
-    const Json& rules,const std::vector<StudioDocumentProxy>& proxies) {
+    const Json& rules,const std::vector<StudioDocumentProxy>& proxies,bool includeHierarchy) {
     modelInstances_.clear();
     terrainTileSurface_.reset();
     instanceTeams_.clear();
@@ -1135,11 +1161,26 @@ void StudioScene::syncDocumentModels(
     // One filesystem check per unique model path per sync: hundreds of entities
     // share one file and the project may live on a slow external disk.
     std::map<std::string,std::optional<fs::file_time_type>> checkedFiles;
-    for (const auto& proxy:proxies) {
-        if (proxy.id.rfind("entity:",0)!=0) continue;
-        const int index=studioMapEntityIndex(proxy.id,doc);
-       if(index<0)continue;
-       const auto& entity=entities[size_t(index)];
+    // Append generated rows after authored ones so they cannot displace document assets.
+    // They share the exact same shape, asset, terrain and material path, but no editor proxy.
+    const size_t extra=includeHierarchy && hierarchyFrame_ && hierarchyFrame_->document.path==doc.path &&
+        hierarchyFrame_->document.revision==doc.revision && hierarchyFrame_->document.project==projectPath ? hierarchyFrame_->items.size() : 0;
+    StudioDocumentProxy marker;
+    editor::DocEntity source;
+    for(size_t i=0;i<proxies.size()+extra;++i){
+        const bool generated=i>=proxies.size();
+        if(generated){
+            const auto& row=hierarchyFrame_->items[i-proxies.size()];
+            marker.id=row.id;
+            marker.center={row.x,terrainPreviewHeight(doc.data,row.x,row.z,terrainLevelHeight_)+marker.half.y,row.z};
+            source.type=row.type;
+            source.owner=row.owner;
+        }
+        const auto& proxy=generated?marker:proxies[i];
+        if(!generated && !proxy.id.starts_with("entity:"))continue;
+        const int index=generated?-1:studioMapEntityIndex(proxy.id,doc);
+        if(!generated && index<0)continue;
+        const auto& entity=generated?source:entities[size_t(index)];
        const render::mat4* planetFrame=nullptr;
        if(planetMode_){
            if(!planetPreview_)continue;
@@ -2432,9 +2473,10 @@ std::string StudioScene::pickWithCamera(const render::Camera& view,float x,float
             (index>=0 && map.data.entities[size_t(index)].extra["components"].has("NereidWater"));
     }),proxies.end());
     // These are the exact model instances submitted by the previous frame.
-    if(hidden_.empty() && locked_.empty())return studioPickSceneSurfaces(modelInstances_,proxies,origin,direction);
+    if(sceneCacheValid_ && !hierarchyFrame_ && hidden_.empty() && locked_.empty())return studioPickSceneSurfaces(modelInstances_,proxies,origin,direction);
     std::vector<StudioModelPickInstance> instances;
-    for(const auto& instance:modelInstances_)if(!hidden_.count(instance.id)&&!locked_.count(instance.id))instances.push_back(instance);
+    for(const auto& instance:modelInstances_)
+        if(!instance.id.starts_with("preview:")&&!hidden_.count(instance.id)&&!locked_.count(instance.id))instances.push_back(instance);
     return studioPickSceneSurfaces(instances,proxies,origin,direction);
 }
 std::vector<std::string> StudioScene::idsInRect(float x0,float y0,float x1,float y1,float width,float height,
@@ -2720,6 +2762,10 @@ Json StudioScene::textureResources() const {
     out.set("textures",list);out.set("totalBytes",Json::number(int64_t(total)));
     return out;
 }
+void StudioScene::setOverlayShapes(std::vector<OverlayShape> shapes) {
+    for(auto& shape:shapes)if(shape.kind==4)StudioCaptionFont::limitLabel(shape.text);
+    overlayShapes_=std::move(shapes);
+}
 void StudioScene::drawBrushCursor(const Camera& view,int width,int height) {
     const float W=float(width),H=float(height);
     Overlay2D o{renderer_,view,W,H,view.ortho?0.5f:view.zNear*1.6f};
@@ -2730,9 +2776,7 @@ void StudioScene::drawBrushCursor(const Camera& view,int width,int height) {
         if(!view.worldToScreen(s.a,W,H,a))continue;
         const float t=s.thickness*px;
         if(s.kind==4){
-            // Bitmap text (6x11 glyphs), one horizontal run per lit row segment, with a dark outline pass.
-            const float cell=std::max(1.f,px*1.4f);
-            o.bitmapText(a.x+6*cell,a.y-6*cell,cell,s.text.substr(0,64),color);
+            o.caption(a,s.text,color,Overlay2D::Caption::Gizmo);
             continue;
         }
         if(s.kind==1&&view.worldToScreen(s.b,W,H,b))o.segment(a.x,a.y,b.x,b.y,t,color);
@@ -4586,7 +4630,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 nereid_.configure(fpsProject?Json::object():editor::authoredWaterDocument(doc));
             }
             sceneCacheValid_=false; // stays invalid if the sync below throws
-            syncDocumentModels(doc,projectPath,rules,proxies_);
+            syncDocumentModels(doc,projectPath,rules,proxies_,!planetaryChart&&!fpsProject&&!map.worldSpace);
             rebuildProxyDraws(doc);
             sceneKey_=key;sceneCacheValid_=true;
             nextFileCheck_=now+std::chrono::seconds(1);
@@ -5267,20 +5311,7 @@ void StudioScene::frame(int framebufferWidth, int framebufferHeight, const edito
                 },[&](float3 centre,const std::string& text,uint32_t color){
                     float2 at;
                     if(!project(centre,at)||at.x<0||at.y<0||at.x>overlay.W||at.y>overlay.H)return;
-                    // Engine font bytes and glyph masks stay on the render thread.
-                    thread_local StudioCaptionFont font(platform::engineAssetsDir());
-                    const float scale=std::max(.95f,std::min(overlay.W,overlay.H)/850.f);
-                    const auto caption=font.layout(text);
-                    if(caption.glyphs.empty())return;
-                    const float left=at.x-caption.advance*scale*.5f;
-                    const float baseline=at.y+font.baselineOffset()*scale;
-                    overlay.segment(left-5,at.y,2*at.x-left+5,at.y,21*scale,rgba(0,0,0,190));
-                    for(const auto& item:caption.glyphs)for(const auto& run:item.glyph->runs){
-                        const float x=left+(item.x+run.x)*scale;
-                        const float y=baseline+(run.y+.5f)*scale;
-                        const uint32_t ink=(color&0xffffff)|((((color>>24)*run.alpha)/255)<<24);
-                        overlay.segment(x,y,x+run.width*scale,y,scale,ink);
-                    }
+                    overlay.caption(at,text,color,Overlay2D::Caption::Zone);
                 });
             }
         }
@@ -6636,7 +6667,7 @@ uint64_t StudioScene::frameSignature(int width,int height,const editor::MapDoc& 
     value(natureLayers_.mapRoutes);value(natureLayers_.playerStarts);value(natureLayers_.resourceFields);value(natureLayers_.rampTiles);value(natureLayers_.regionBorders);value(regionBorderLetter_);value(brushVisible_);vec(brushCenter_);value(brushRadius_);
     value(overlayShapes_.size());
     for(const auto& shape:overlayShapes_){value(shape.kind);vec(shape.a);vec(shape.b);value(shape.radius);
-        value(shape.thickness);value(shape.r);value(shape.g);value(shape.bl);}
+        value(shape.thickness);value(shape.r);value(shape.g);value(shape.bl);if(shape.kind==4)text(shape.text);}
     value(lightingRevision_);value(terrainRevision_);
     value(modelInstances_.size());value(documentModels_.size());value(loadProgress_.done);
     return h;

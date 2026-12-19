@@ -141,11 +141,19 @@ contraction and a check of the default floating-point environment: `engine/game/
 ### State: `state`, `game.data(h)`, not upvalues
 
 Everything a script remembers between ticks must be in the global table **`state`**, in an
-entity's own table **`game.data(h)`**, or in trigger variables (`game.set_var`). The engine writes
-them into the simulation canonically (sorted keys) **when the world is observed** — before a
-checksum, a rollback snapshot or a save — not after every tick: they are hashed into the checksum
-(desync detection), copied by rollback snapshots, saved, and read back into the VM when the
-netcode rewinds or a save is loaded. A tick that only changes Lua tables costs nothing until then.
+entity's own table **`game.data(h)`**, or in trigger variables (`game.set_var`). The system
+`scripts.flush` follows `scripts` even while gameplay is paused. It commits the global table to
+`ScriptStore` and touched entity tables to `ScriptData` with sorted keys. A checksum, snapshot or
+save also commits later writes. Rewinding reloads these tables from the world, including when
+a snapshot separates two calls in the same tick.
+
+A command with a cooldown starts it only after its handler accepts. The deadline lives in
+`ScriptCooldowns` on the issuing seat. Games with user scripts keep their existing archive layout.
+For a native handler without user scripts, saves use v19 after the first cooldown starts.
+Older native-only saves omitted deadlines and load with commands ready.
+
+Native systems use [hasScriptDataKey](native-modules.md#read-committed-lua-entity-data) after `scripts.flush`.
+The Lua key test and unit filter read the same component, with pending edits visible in the current handler.
 
 - **`game.data(h)`** returns the entity's own table (created on first use, gone when the entity
   dies, kept by `transform`). Only tables handed out since the last write are serialized again, and
@@ -214,7 +222,7 @@ Handlers are registered at the top level of a file (while it loads):
 | `on("damage", fn)` | damage dealt | `e.unit`, `e.source`, `e.player` (source owner), `e.amount` (fx) |
 | `on("level_up", fn)` | a hero levelled | `e.unit`, `e.player`, `e.level` |
 | `on_area(name, "enter" \| "leave", fn)` | a unit entered / left a map area (map `"areas"`, checked every 5 ticks) | `e.unit`, `e.owner`, `e.area`, `e.x`, `e.z` |
-| `game.after(seconds, "fn_name", arg)` | once, later (a timer kept in the simulation state) | `arg` (storable like `state`) |
+| `game.after(seconds, "fn_name", arg)` | once, at least one tick later. Timers due on the same tick run in registration order | `arg` (storable like `state`) |
 
 Every event table also has `e.event`, `e.tick`, `e.player`. Scripts run in the **scripts** phase at
 the end of the tick (after triggers) and see every event of that tick.
@@ -256,10 +264,13 @@ Queries (simulation and view scripts):
 
 | function | result |
 |---|---|
+| `game.api_version()` | public API version as a string, e.g. `"5.0"`, shared with C++ and MCP |
 | `game.tick()`, `game.time()`, `game.tick_rate()` | tick, seconds (fx), ticks per second |
-| `game.players()` | player slots `{1, 2, ...}` |
-| `game.player(p)` | `{slot, team, alive, name, faction, supply, supply_cap}` |
-| `game.player_alive(p)`, `game.team(p)`, `game.hostile(a, b)` | |
+| `game.players()` | player seats in slot order, including defeated players |
+| `game.player(p)` | `{slot, team, alive, name, controller, faction, supply, supply_cap}` or nil for an unknown seat |
+| `game.player_alive(p)` | false for a missing or defeated seat. Slots must be in 1..254. Slot 257 never aliases slot 1. |
+| `game.team(p)` | team number. An unknown player raises an error. |
+| `game.hostile(a, b)` | hostility according to match rules |
 | `game.resource(p, "gold")`, `game.resources(p)` | fx / `{gold = fx, ...}` |
 | `game.units(filter)`, `game.count(filter)`, `game.nearest(x, z, filter)` | handles sorted by index / count / nearest handle |
 | `game.unit(h)` | `{id, type, name, owner, x, y, z, hp, max_hp, energy, structure, under_construction, level, garrison, tags, statuses}` |
@@ -703,6 +714,30 @@ finite values). The world scene and `view.to_screen` use the resulting camera in
 (OpenWar: `scripts/view/openwar/camera.lua`, Unity's ArmyMapView). Presentation only; the client applies it, the
 editor Game view does not yet. Test: `openwar_player_colors_flat_lighting_view_camera`.
 
+During the game client's `view.on_frame`, `view.visual_position(hero)` returns
+the current scene position as Lua numbers in **x, z, y** order, including
+interpolation and local prediction. It returns `nil` when unavailable, hidden,
+remembered or only a radar contact. `game.pos(hero)` still reads simulation
+coordinates. For a hero using the Mobile component's velocity, use this
+inside your view callback with the current hero handle.
+
+```lua
+local x, z = view.visual_position(hero)
+if not x then return end
+local vx, vz = game.velocity(hero)
+local lead = 0.1  -- seconds
+if vx then
+    x, z = x + lead * fx.num(vx), z + lead * fx.num(vz)
+end
+view.set_camera{x = x, z = z}
+```
+
+If movement uses a custom velocity, sample `game.pos(hero)` only when
+`game.tick()` changes. Divide the displacement by the elapsed tick count
+over `game.tick_rate()`. Hold this velocity between ticks and reset the
+sample on a target change, a teleport or a rewind. Use the visual position
+as the camera origin on every frame.
+
 ### Screen canvas (view scripts)
 
 `view.to_screen(x, z [, y])` returns `sx, sy, onScreen`: the window point (logical points, top-left origin) of a world
@@ -731,6 +766,11 @@ same image and layer merge; one frame only; the texture alpha below .02 is cut (
 errors as `view.draw` (1048576 vertices a frame). Client only; presentation only (`modules/rts/view/GameGroundCanvas.*`).
 OpenWar draws its ground ability areas, railways and nuclear target rings with it, as Unity's ground canvases under
 the units. Test: `view_draw_ground_world_triangles`.
+
+`view.control_button(id, shown)` shows or hides a touch button of game.json `directControl.buttons` (`topDown`) by
+its `id` (default: its `action`): contextual buttons such as "strike" only while a threat is near. The host applies
+the calls after the frame's scripts; a hidden button is not drawn and takes no touches (docs/direct-control.md
+"Action buttons"). Client only; presentation only. Test: `view_control_button_requests`.
 
 A unit type's view can carry a flat ground shadow image drawn through the same ground canvas (layer -1, before the
 view scripts' `draw_ground` batches of layer >= 0): `"groundShadow": {"image": "ui/shadows/Tank.png", "size": [w, d],
@@ -878,3 +918,12 @@ Use `view.shake_camera{amplitude=0.4,frequency=12,duration=0.5,x=20,z=15,radius=
 ### Native game-view data
 
 `view.native_snapshot(module_id)` returns a detached viewer-authorized JSON object as a Lua table, or nil if no loaded module provides one or its snapshot is refused. This is view-only and uses the existing local viewer; it does not expose the privileged editor Inspector. The native owner is responsible for current visibility and permissions, bounded work and excluding private data. No simulation writes, external calls or implicit network replication. See `docs/native-modules.md`. Use existing `view.visual_position`, `view.to_screen`, `view.draw` (flat numeric triangle array) and script HUD documents to present that data. Source acceptance pending.
+
+## Shared match queries in 5.0
+
+The game query table reads existing ECS components and configuration. Both simulation and view VMs
+can read `game.modes()` and `game.player_abilities(p)`. The view has no command actions. Use
+`game.commands()` for immutable definitions and `game.command_cooldown(p, id)` for remaining
+time. `game.hostile(a, b)` accepts owners 0 through 255 and rejects larger integers before conversion.
+Owner 0 is passive, 255 is hostile to all players. The owner filter also accepts -1 for any owner.
+Native equivalents and access declarations are in [match queries](native-modules.md#native-and-lua-match-queries).

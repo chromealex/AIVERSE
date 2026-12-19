@@ -74,7 +74,6 @@ bool GameCore::spawnSkillObjects(Simulation& sim, const EffectDef& e, int list, 
 
 void GameCore::spawnArea(Simulation& sim, const EffectDef& e, int list, int index, const EffectCtx& ctx, Vec3 at, Entity source) {
     World& w = sim.world();
-    GameState& gs = state(sim);
     const uint32_t tick = sim.tick();
     const DeliveryDef& dl = e.delivery;
     const Vec3 casterPos = w.alive(ctx.caster) && w.has<Transform>(ctx.caster) ? w.get<Transform>(ctx.caster).pos : ctx.origin;
@@ -104,22 +103,22 @@ void GameCore::spawnArea(Simulation& sim, const EffectDef& e, int list, int inde
     if (dl.motion == AreaMotion::Follow) ar.follow = w.alive(source) ? source : w.alive(ctx.target) ? ctx.target : ctx.caster;
     if (dl.motion == AreaMotion::Lane) {
         auto* slw = w.alive(source) ? w.tryGet<LaneWalker>(source) : nullptr;
-        if (slw && slw->lane >= 0 && size_t(slw->lane) < gs.lanes.size()) {
+        if (slw && slw->lane >= 0 && size_t(slw->lane) < laneNetwork(w).lanes.size()) {
             // a unit turned into a walker keeps rolling along its own lane from where it was
             ar.lane = slw->lane; ar.laneReverse = slw->reverse; ar.lanePos = slw->pos;
         } else {
             // along the lane of the targeted group, from its start
             Entity m = ctx.target;
             if (!w.alive(m) || !w.has<LaneWalker>(m)) { auto mem = groupMembers(sim, ctx.group); m = mem.empty() ? kNullEntity : mem[0]; }
-            if (auto* lw = w.alive(m) ? w.tryGet<LaneWalker>(m) : nullptr; lw && lw->lane >= 0 && size_t(lw->lane) < gs.lanes.size()) {
+            if (auto* lw = w.alive(m) ? w.tryGet<LaneWalker>(m) : nullptr; lw && lw->lane >= 0 && size_t(lw->lane) < laneNetwork(w).lanes.size()) {
                 ar.lane = lw->lane; ar.laneReverse = lw->reverse; ar.lanePos = 0;
-                const auto& pts = gs.lanes[size_t(lw->lane)].points;
+                const auto& pts = laneNetwork(w).lanes[size_t(lw->lane)].points;
                 Vec3 p0 = pts[lw->reverse ? pts.size() - 1 : 0];
                 w.get<Transform>(a).pos = p0; w.get<Transform>(a).prevPos = p0;
             }
         }
         if (ar.lane >= 0 && !ar.goal.valid() && (dl.onArrive >= 0 || dl.goal != kGoalNone)) {
-            const Lane& ln = gs.lanes[size_t(ar.lane)];
+            const Lane& ln = laneNetwork(w).lanes[size_t(ar.lane)];
             ar.goal = ar.laneReverse ? ln.a : ln.b;   // the structure at the end it rolls to
         }
     }
@@ -372,15 +371,20 @@ void GameCore::staggerCastAt(Simulation& sim, int list, int index, const EffectC
     sim.emit({kEvAreaStart, ctx.owner, a, ctx.caster, list, at});
 }
 
-bool GameCore::silencedFor(Simulation& sim, uint8_t player, int index) const {
-    if (player >= sideEconomySlots(sim.world())) return false;
-    const int slot = player < game::sideCount<game::SideAbilities>(sim.world()) && size_t(index) < game::sideOf<game::SideAbilities>(sim.world(), player).list.size() ? game::sideOf<game::SideAbilities>(sim.world(), player).list[size_t(index)].slot : -1;
-    for (auto& in : sideEconomy(sim.world(), player).statuses) {
-        const StatusDef& d = rules_->statuses[in.def];
-        if (!(d.flags & kStSilence) || in.until <= sim.tick()) continue;
+bool abilitySilenced(const World& w, uint32_t tick, uint8_t player, int index) {
+    const Rules& rules = *gameRules(w);
+    if (player >= sideEconomySlots(w)) return false;
+    const int slot = player < game::sideCount<game::SideAbilities>(w) && size_t(index) < game::sideOf<game::SideAbilities>(w, player).list.size() ? game::sideOf<game::SideAbilities>(w, player).list[size_t(index)].slot : -1;
+    for (auto& in : sideEconomy(w, player).statuses) {
+        const StatusDef& d = rules.statuses[in.def];
+        if (!(d.flags & kStSilence) || in.until <= tick) continue;
         if (!d.slots || (slot >= 0 && (d.slots >> slot) & 1u)) return true;   // PlayersSilence slotIndexes
     }
     return false;
+}
+
+bool GameCore::silencedFor(Simulation& sim, uint8_t player, int index) const {
+    return abilitySilenced(sim.world(), sim.tick(), player, index);
 }
 
 void GameCore::endCaptureStatuses(Simulation& sim, Entity s) {

@@ -27,6 +27,11 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/file.h>
+#if defined(__linux__)
+#include <cerrno>
+#include <sys/syscall.h>
+#include <linux/fs.h>
+#endif
 #endif
 
 #include "ProjectFileEdits.h"
@@ -172,7 +177,15 @@ inline fs::path safeTarget(const fs::path& root,const std::string& relative,bool
         filename.substr(mapPrefix.size(),64).find_first_not_of("0123456789abcdef")==std::string::npos;
     if(allowCreation){
         const auto ext=rel.extension().string();
-        if(!rootMapCheckpoint && !aiAssetRelative(relative) && relative!=".aiverse-cache/asset-history.json"&&
+        // A confirmed project migration may create only the root descriptor.
+        const bool descriptor=rel.parent_path().empty() && ext==".aiverse" && !rel.stem().empty();
+        // A project inspector is always a single sanitized type name. Reject
+        // alternative separators, dots in the stem, subdirectories and aliases.
+        const auto stem=rel.stem().string();
+        const bool inspector=ext==".lua" && !stem.empty() && stem.size()<=251 &&
+            stem.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")==std::string::npos &&
+            relative=="editor/inspectors/"+stem+".lua";
+        if(!descriptor && !inspector && !rootMapCheckpoint && !aiAssetRelative(relative) && relative!=".aiverse-cache/asset-history.json"&&
            !(relative.starts_with("scripts/")&&ext==".lua")&&
            (!relative.starts_with("maps/")||(ext!=".json"&&ext!=".r16"&&ext!=".splat")))
             throw std::runtime_error("Unsupported new save output");
@@ -382,9 +395,22 @@ private:
             if(!MoveFileExW(staged.c_str(),s.path.c_str(),MOVEFILE_WRITE_THROUGH))
                 throw std::runtime_error("Cannot create save output");
 #else
-            fs::create_hard_link(staged,s.path);
-            sync(s.path.parent_path());
-            fs::remove(staged);
+            bool moved=false;
+#if defined(__linux__) && defined(SYS_renameat2) && defined(RENAME_NOREPLACE)
+            // Some shared mounts return ENOENT on open after unlinking a
+            // hard-link alias. Publish once without replacing a concurrent file.
+            moved=::syscall(SYS_renameat2,AT_FDCWD,staged.c_str(),AT_FDCWD,
+                            s.path.c_str(),RENAME_NOREPLACE)==0;
+            const int error=errno;
+            if(!moved&&error!=ENOSYS&&error!=EINVAL&&error!=EOPNOTSUPP)
+                throw fs::filesystem_error("Cannot create save output",s.path,
+                                           std::error_code(error,std::generic_category()));
+#endif
+            if(!moved){
+                fs::create_hard_link(staged,s.path);
+                sync(s.path.parent_path());
+                fs::remove(staged);
+            }
 #endif
             sync(s.path.parent_path());sync(folder_);
         }else replace(staged,s.path);

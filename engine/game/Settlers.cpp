@@ -75,23 +75,24 @@ void GameCore::syncStorehouses(Simulation& sim) {
 // ================================================================= roads
 
 void GameCore::recomputeRoads(Simulation& sim) {
+    World& w = sim.world();
     GameState& gs = state(sim);
     MapGrid& g = gs.grid;
-    gs.roadsDirty = false;
-    gs.roadComp.assign(g.flags.size(), -1);
+    settlerRoads(w).roadsDirty = false;
+    settlerRoads(w).roadComp.assign(g.flags.size(), -1);
     int comp = 0;
     for (size_t i = 0; i < g.flags.size(); ++i) {
-        if (!(g.flags[i] & kCellRoad) || gs.roadComp[i] >= 0) continue;
+        if (!(g.flags[i] & kCellRoad) || settlerRoads(w).roadComp[i] >= 0) continue;
         std::vector<int> q{int(i)};
-        gs.roadComp[i] = comp;
+        settlerRoads(w).roadComp[i] = comp;
         for (size_t qi = 0; qi < q.size(); ++qi) {
             int x = q[qi] % g.w, y = q[qi] / g.w;
             for (int k = 0; k < 4; ++k) {
                 int nx = x + kDx4[k], ny = y + kDy4[k];
                 if (!g.inside(nx, ny)) continue;
                 size_t n = size_t(g.index(nx, ny));
-                if (!(g.flags[n] & kCellRoad) || gs.roadComp[n] >= 0) continue;
-                gs.roadComp[n] = comp;
+                if (!(g.flags[n] & kCellRoad) || settlerRoads(w).roadComp[n] >= 0) continue;
+                settlerRoads(w).roadComp[n] = comp;
                 q.push_back(int(n));
             }
         }
@@ -104,10 +105,10 @@ std::vector<int32_t> roadCompsOf(World& w, const GameState& gs, Entity e) {
     std::vector<int32_t> out;
     const MapGrid& g = gs.grid;
     auto* f = w.tryGet<Footprint>(e);
-    if (!f || gs.roadComp.empty()) return out;
+    if (!f || settlerRoads(w).roadComp.empty()) return out;
     forRing(*f, [&](int x, int y) {
         if (!g.inside(x, y)) return;
-        int32_t c = gs.roadComp[size_t(g.index(x, y))];
+        int32_t c = settlerRoads(w).roadComp[size_t(g.index(x, y))];
         if (c >= 0 && std::find(out.begin(), out.end(), c) == out.end()) out.push_back(c);
     });
     return out;
@@ -118,7 +119,7 @@ bool GameCore::roadConnected(Simulation& sim, Entity a, Entity b) {
     if (!rules_->roadNetwork.enabled || !rules_->roadNetwork.required) return true;
     World& w = sim.world();
     GameState& gs = state(sim);
-    if (gs.roadsDirty) recomputeRoads(sim);
+    if (settlerRoads(w).roadsDirty) recomputeRoads(sim);
     if (!w.has<Footprint>(a) || !w.has<Footprint>(b)) return true; // units deliver anywhere
     auto ca = roadCompsOf(w, gs, a), cb = roadCompsOf(w, gs, b);
     for (auto c : ca) if (std::find(cb.begin(), cb.end(), c) != cb.end()) return true;
@@ -141,7 +142,7 @@ void GameCore::applySettlersCommand(Simulation& sim, const Command& cmd) {
             g.flags[i] |= kCellRoad;
             sim.emit({kEvRoadBuilt, pl, kNullEntity, kNullEntity, int64_t(i), g.cellCenter(int(i) % g.w, int(i) / g.w)});
         }
-        gs.roadsDirty = true;
+        settlerRoads(w).roadsDirty = true;
         gs.territoryDirty = true;
     };
     auto pavable = [&](size_t i) {
@@ -161,7 +162,7 @@ void GameCore::applySettlersCommand(Simulation& sim, const Command& cmd) {
                 if (extra == 1) {
                     if ((g.flags[i] & kCellRoad) && (!rules_->territory.enabled || g.territory[i] == pl)) {
                         g.flags[i] &= uint8_t(~kCellRoad);
-                        gs.roadsDirty = gs.territoryDirty = true;
+                        settlerRoads(w).roadsDirty = gs.territoryDirty = true;
                         sim.emit({kEvRoadBuilt, 0, kNullEntity, kNullEntity, int64_t(i), g.cellCenter(x, y)});
                     }
                 } else if (pavable(i)) cells.push_back(i);
@@ -170,7 +171,7 @@ void GameCore::applySettlersCommand(Simulation& sim, const Command& cmd) {
         return;
     }
     if (cmd.type != kCmdConnectRoad) return;
-    if (gs.roadsDirty) recomputeRoads(sim);
+    if (settlerRoads(w).roadsDirty) recomputeRoads(sim);
     // targets: road components touching an own storehouse, else the storehouse rings themselves
     std::vector<Entity> stores;
     w.each<Unit, Owner, Footprint>([&](Entity e, Unit& u, Owner& o, Footprint&) {
@@ -183,7 +184,7 @@ void GameCore::applySettlersCommand(Simulation& sim, const Command& cmd) {
         forRing(w.get<Footprint>(s), [&](int x, int y) { if (g.inside(x, y)) targetCell[size_t(g.index(x, y))] = 1; });
     }
     for (size_t i = 0; i < g.flags.size(); ++i)
-        if (gs.roadComp[i] >= 0 && std::find(targetComps.begin(), targetComps.end(), gs.roadComp[i]) != targetComps.end()) targetCell[i] = 1;
+        if (settlerRoads(w).roadComp[i] >= 0 && std::find(targetComps.begin(), targetComps.end(), settlerRoads(w).roadComp[i]) != targetComps.end()) targetCell[i] = 1;
     for (Entity e : cmd.units) {
         auto* o = w.tryGet<Owner>(e);
         auto* f = w.tryGet<Footprint>(e);
@@ -218,7 +219,7 @@ void GameCore::applySettlersCommand(Simulation& sim, const Command& cmd) {
         pave(cells);
         recomputeRoads(sim);
         for (size_t i = 0; i < g.flags.size(); ++i)
-            if (gs.roadComp[i] >= 0) for (Entity s : stores) for (auto c : roadCompsOf(w, gs, s)) if (gs.roadComp[i] == c) targetCell[i] = 1;
+            if (settlerRoads(w).roadComp[i] >= 0) for (Entity s : stores) for (auto c : roadCompsOf(w, gs, s)) if (settlerRoads(w).roadComp[i] == c) targetCell[i] = 1;
     }
 }
 
@@ -274,27 +275,29 @@ bool GameCore::runHaul(Simulation& sim, Entity e, Order& o) {
 
 // ================================================================= per-tick system
 
-void GameCore::sysSettlers(Simulation& sim) {
+void sysSettlers(Simulation& sim) {
+    GameCore& core = hostOf(sim);
     World& w = sim.world();
-    GameState& gs = state(sim);
+    const Rules& rules = *gameRules(w);
+    GameState& gs = *w.resource<GameState>();
     MapGrid& g = gs.grid;
     const Real dt = sim.dt();
-    const size_t nr = rules_->resources.size();
-    if (gs.roadsDirty && rules_->roadNetwork.enabled) recomputeRoads(sim);
+    const size_t nr = rules.resources.size();
+    if (settlerRoads(w).roadsDirty && rules.roadNetwork.enabled) core.recomputeRoads(sim);
 
     // ---- workshops: consume inputs, produce outputs (raw producers deplete nearby nodes / fields)
     struct Deplete { Entity node; Real amount; int cell; };
     std::vector<Deplete> depletes;
     w.each<Workshop, Inventory, Unit, Owner, Transform>([&](Entity e, Workshop& ws, Inventory& inv, Unit& u, Owner& o, Transform& tr) {
         if ((u.flags & (kUnitUnderConstruction | kUnitDisabled)) || o.player == 0 || o.player >= sideEconomySlots(w)) return;
-        const RecipeDef& rc = rules_->types[u.type].recipe;
+        const RecipeDef& rc = rules.types[u.type].recipe;
         auto source = [&](Entity& node, int& cell) -> bool {
             node = kNullEntity; cell = -1;
             if (rc.fromRes < 0) return true;
-            node = findNearestResource(sim, o.player, tr.pos, rc.fromRes, rc.radius);
+            node = core.findNearestResource(sim, o.player, tr.pos, rc.fromRes, rc.radius);
             if (node.valid()) return true;
             Vec3 c;
-            if (findNearestFieldCell(sim, tr.pos, rc.fromRes, c, int(rc.radius.toInt())).valid() && dist2D(c, tr.pos) <= rc.radius) {
+            if (core.findNearestFieldCell(sim, tr.pos, rc.fromRes, c, int(rc.radius.toInt())).valid() && dist2D(c, tr.pos) <= rc.radius) {
                 cell = g.index(g.cellX(c.x), g.cellY(c.z));
                 return true;
             }
@@ -304,15 +307,15 @@ void GameCore::sysSettlers(Simulation& sim) {
         // straight into the stock) are taken from and credited to the player
         auto& eco = sideEconomy(w, o.player);
         if (!ws.running) {
-            for (auto& a : rc.in) if ((isGood(a.res) ? inv.have[a.res] : eco.stock[a.res]) < a.value) return;
-            for (auto& a : rc.out) if (isGood(a.res) && inv.have[a.res] >= a.value * rc.buffer) return;
+            for (auto& a : rc.in) if ((core.isGood(a.res) ? inv.have[a.res] : eco.stock[a.res]) < a.value) return;
+            for (auto& a : rc.out) if (core.isGood(a.res) && inv.have[a.res] >= a.value * rc.buffer) return;
             Entity node; int cell;
             if (!source(node, cell)) return;
-            for (auto& a : rc.in) { if (isGood(a.res)) inv.have[a.res] -= a.value; else eco.stock[a.res] -= a.value; }
+            for (auto& a : rc.in) { if (core.isGood(a.res)) inv.have[a.res] -= a.value; else eco.stock[a.res] -= a.value; }
             ws.running = true;
             ws.progress = Real{};
         }
-        ws.progress += dt * sideEconomy(w, o.player).productionMult * stat(sim, e, Stat::ProductionSpeed) / rc.time;
+        ws.progress += dt * sideEconomy(w, o.player).productionMult * core.stat(sim, e, Stat::ProductionSpeed) / rc.time;
         if (ws.progress < kOne) return;
         Entity node; int cell;
         if (!source(node, cell)) return; // resource ran out meanwhile: wait
@@ -320,8 +323,8 @@ void GameCore::sysSettlers(Simulation& sim) {
         ws.progress = Real{};
         Real taken{};
         for (auto& a : rc.out) {
-            if (isGood(a.res)) inv.have[a.res] += a.value;
-            else addResource(sim, o.player, a.res, a.value);
+            if (core.isGood(a.res)) inv.have[a.res] += a.value;
+            else core.addResource(sim, o.player, a.res, a.value);
             if (a.res == rc.fromRes || taken == Real{}) taken = a.value;
         }
         if (rc.fromRes >= 0) depletes.push_back({node, taken, cell});
@@ -357,7 +360,7 @@ void GameCore::sysSettlers(Simulation& sim) {
         std::vector<Entity> idle;
         w.each<Inventory, Unit, Owner, Transform>([&](Entity e, Inventory&, Unit& u, Owner& o, Transform& tr) {
             if (o.player != p) return;
-            const UnitType& t = rules_->types[u.type];
+            const UnitType& t = rules.types[u.type];
             const bool site = (u.flags & kUnitUnderConstruction) && w.has<Construction>(e);
             blds.push_back({e, tr.pos, t.storeCapacity > Real{} && !site, t.recipe.enabled && !site, site, t.storeCapacity});
         });
@@ -374,11 +377,11 @@ void GameCore::sysSettlers(Simulation& sim) {
                 if (k == 0 || d < bd) { bd = d; bi = k; }
             }
             Entity cr = idle[bi];
-            Real amount = fxMin(want, rules_->types[w.get<Unit>(cr).type].carrierCapacity);
+            Real amount = fxMin(want, rules.types[w.get<Unit>(cr).type].carrierCapacity);
             idle.erase(idle.begin() + long(bi));
             w.get<Carrier>(cr) = Carrier{from, to, int16_t(res), amount, Real{}};
             Order o; o.type = OrderType::Haul; o.target = to;
-            issue(sim, cr, o, false);
+            core.issue(sim, cr, o, false);
             w.get<Inventory>(from).reserved[res] += amount;
             w.get<Inventory>(to).incoming[res] += amount;
             return amount;
@@ -391,12 +394,12 @@ void GameCore::sysSettlers(Simulation& sim) {
                 if (s.e == dest.e || !(s.store || s.work)) continue;
                 if (s.work) {
                     bool outputs = false;
-                    for (auto& a : rules_->types[w.get<Unit>(s.e).type].recipe.out) if (a.res == res) outputs = true;
+                    for (auto& a : rules.types[w.get<Unit>(s.e).type].recipe.out) if (a.res == res) outputs = true;
                     if (!outputs) continue;
                 }
                 auto& inv = w.get<Inventory>(s.e);
                 if (inv.have[res] - inv.reserved[res] <= Real{}) continue;
-                if (!roadConnected(sim, s.e, dest.e)) continue;
+                if (!core.roadConnected(sim, s.e, dest.e)) continue;
                 int rank = s.work ? 0 : 1;   // fresh output before the storehouse buffer
                 Real d = dist2D(s.pos, dest.pos);
                 if (!best.valid() || rank < bestRank || (rank == bestRank && d < bestD)) { best = s.e; bestD = d; bestRank = rank; }
@@ -409,18 +412,18 @@ void GameCore::sysSettlers(Simulation& sim) {
             for (auto& s : blds) {
                 if (idle.empty()) break;
                 if (!s.work) continue;
-                const RecipeDef& rc = rules_->types[w.get<Unit>(s.e).type].recipe;
+                const RecipeDef& rc = rules.types[w.get<Unit>(s.e).type].recipe;
                 for (auto& a : rc.out) {
                     auto& inv = w.get<Inventory>(s.e);
                     Real avail = inv.have[a.res] - inv.reserved[a.res];
                     if (avail <= Real{} || idle.empty()) continue;
-                    if (blockedOnly && (!isGood(a.res) || inv.have[a.res] < a.value * rc.buffer)) continue;
+                    if (blockedOnly && (!core.isGood(a.res) || inv.have[a.res] < a.value * rc.buffer)) continue;
                     Entity best;
                     Real bestD{};
                     for (auto& st : blds) {
                         if (!st.store) continue;
                         auto& si = w.get<Inventory>(st.e);
-                        if (sum(si.have) + sum(si.incoming) >= st.cap || !roadConnected(sim, s.e, st.e)) continue;
+                        if (sum(si.have) + sum(si.incoming) >= st.cap || !core.roadConnected(sim, s.e, st.e)) continue;
                         Real d = dist2D(st.pos, s.pos);
                         if (!best.valid() || d < bestD) { best = st.e; bestD = d; }
                     }
@@ -432,9 +435,9 @@ void GameCore::sysSettlers(Simulation& sim) {
         for (auto& d : blds) {
             if (idle.empty()) break;
             if (!d.site && !d.work) continue;
-            const UnitType& t = rules_->types[w.get<Unit>(d.e).type];
+            const UnitType& t = rules.types[w.get<Unit>(d.e).type];
             std::vector<Amount> wants;
-            if (d.site) { for (auto& c : t.cost) if (isGood(c.res)) wants.push_back(c); }
+            if (d.site) { for (auto& c : t.cost) if (core.isGood(c.res)) wants.push_back(c); }
             else for (auto& a : t.recipe.in) wants.push_back({a.res, a.value * t.recipe.buffer});
             for (auto& a : wants) {
                 for (int guard = 0; guard < 8 && !idle.empty(); ++guard) {

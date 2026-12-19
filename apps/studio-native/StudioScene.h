@@ -4,6 +4,7 @@
 // macOS-only native preview: AIVERSE gfx::Device + Renderer3D over a CAMetalLayer.
 // No ImGui, no CPU texture readback, no dependency on UI component hierarchy.
 #pragma once
+#include "apps/studio-native/StudioHierarchyFrame.h"
 #include "engine/physis/PhysisSceneGeometry.h"
 #include <future>
 #include "apps/editor/core/RouteOps.h"
@@ -345,6 +346,12 @@ public:
     std::string shaderPreviewError() const;
     std::string lightingStatus() const { return sunVsmPreviewStatus_.empty()?lightingStatus_:lightingStatus_+" · VSM: "+sunVsmPreviewStatus_; }
     // Preview wind for every rigged model (<model>.wind.json) + debug view.
+    void setHierarchyFrame(std::shared_ptr<const StudioHierarchyFrame> frame) {
+        if(hierarchyFrame_==frame)return;
+        hierarchyFrame_=std::move(frame);
+        sceneCacheValid_=false;
+        lastFrameSignature_=0;
+    }
     void setWindPreview(const StudioWindState& state) { wind_ = state; }
     Json windStats() const;
     bool facialReady() const noexcept{return facialReady_;}
@@ -546,7 +553,7 @@ public:
     uint32_t drawCalls() const { return renderer_.drawCalls(); }
     // Project extension gizmos (editor/extensions.lua scene_gizmos): world-space lines, circles (screen px), points.
     struct OverlayShape { int kind = 0; render::float3 a{}, b{}; float radius = 8, thickness = 2; uint8_t r = 90, g = 180, bl = 255; std::string text; };   // kind: 1 line, 2 circle, 3 point, 4 label
-    void setOverlayShapes(std::vector<OverlayShape> shapes) { overlayShapes_ = std::move(shapes); }
+    void setOverlayShapes(std::vector<OverlayShape> shapes);
     void setPlanetSceneBody(std::string project,std::string path,std::string body){
         planetBodyProject_=std::move(project);planetBodyPath_=std::move(path);planetBodyOverride_=std::move(body);
         forestSelection_=Json{};forestDragPreview_=Json{};clearTransformPreview();
@@ -852,7 +859,7 @@ private:
     void releasePreviewModel(render::Model& model);
     void clearDocumentModels();
     void syncDocumentModels(const editor::MapDoc& doc, const std::string& projectPath,
-                            const Json& rules, const std::vector<StudioDocumentProxy>& proxies);
+                            const Json& rules, const std::vector<StudioDocumentProxy>& proxies, bool includeHierarchy=false);
     StudioWindState wind_;
     size_t riggedInstances_ = 0, riggedParts_ = 0;
     std::map<const render::Model*, std::optional<render::wind::ModelWindRigView>> windRigs_;
@@ -968,6 +975,7 @@ private:
     SceneCacheKey sceneKey_;
     bool sceneCacheValid_ = false;
     std::chrono::steady_clock::time_point nextFileCheck_{};
+    std::shared_ptr<const StudioHierarchyFrame> hierarchyFrame_;
     std::vector<StudioDocumentProxy> proxies_;
     std::vector<ProxyDraw> proxyDraws_;
     std::vector<render::PointLight> activeLights_;

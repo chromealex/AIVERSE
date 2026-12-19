@@ -2132,3 +2132,71 @@ Roadmap update f82b75b4735942141728f52372c230ff10113bf1 in docs/devlog/systems.j
 - Built aiverse_studio. In the real macOS WebView and Metal scene (1440 × 900), Hierarchy selection showed Allow ledge grab off for the ground and on for the marked box. Unchecked it, observed unsaved state, pressed Cmd-Z, reselected, verified checked, Cmd-S saved with zero errors. Verified true on disk. Narrow dock and other operating systems not exercised.
 
 Next run the merged-tree quick gate, regenerate portable evidence and publish only on success.
+
+### LIQUA F13 · 2026-12-16
+
+The existing `liqua_preview` operation accepts a standalone lattice experiment and
+returns pressure-flow diagnostics without touching workspace state or history.
+Use the existing Liquids operation panel. The native MCP path is exercised by
+`tests/liqua_mcp.py`. A live Studio UI run remains pending.
+
+### LIQUA F15 · 2026-12-16
+
+The existing Liquids panel exposes solver selection through the volume JSON.
+`apps/studio-native/tests/StudioLiquaTests.cpp` uses real StudioSession dispatch
+and a temporary project. Preview is read-only. Set, undo/redo, save, reopen,
+override, FLIP hash and D3Q19 probe checks passed. No changes to the web UI.
+
+### LIQUA F17 · 2026-12-16
+
+APIC joins PBF and FLIP in the existing Liquids operation schema. The separate
+native StudioSession test exercises replacement of a FLIP volume, undo/redo,
+save, reopen and repeated APIC previews. No web UI or tool allowlist changes.
+
+### E5.1 · 2026-12-16
+
+e9574d4d1212ee3631e86e315976f547bf788cca exposes MapRegion via WorldInspect
+with slot, owner, name, centre and neighbours. Focused native row probe passed.
+No document write or input change. See docs/agent-handoffs/ecs-only-migration-e5.md.
+
+### E5.2 · 2026-12-17
+
+WorldInspect reads MapZone rows and exposes name, slot, rectangle and centre.
+The focused native probe verified both named and inline zones. The inventory
+test now uses the same non-scene count as the archive. See the E5 handoff.
+
+### E5.3 · 2026-12-17
+
+Read-only MapWave rows in WorldInspect expose owner, spawn position, timing,
+repeat count, completion count, units and route. The document layout is
+unchanged. See the E5 handoff for verification.
+
+### E7 · Ordered preview components
+
+The internal GameScene adapter will append editor placements as components of
+presentation entities. Keep document selection, authored transforms and native
+module ABI unchanged. Check the borrowed FX input and measure frame rebuilds.
+
+The first syntax check found legacy GameState.vision and GameState.players
+reads in the same file. Use the existing side vision and economy components.
+The native scene_history test passed with the detached rows. The repeated
+Editor.cpp syntax check using modelview flags passed. No editor launch
+or interaction test. See docs/agent-handoffs/ecs-view-objects.md for
+the final stage commit, measurements and integration gate.
+
+### 2026-12-17 · E5.6 Road and body document storage
+
+codex/50-world-processes-planet-perf, 3ae64a30fbe4bcd75a032c08a5344325f1bfc678.
+One authoring World, preserved order and remapped road endpoints.
+Mac standalone JSON, undo/redo and copy/move cases passed 22 checks,
+also under ASan and UBSan. See docs/agent-handoffs/ecs-mapdoc-50.md for
+files, dependency corrections and open host checks. Selection is next.
+
+### 2026-12-17 · E5.7 Road and body selection
+
+codex/50-world-processes-planet-perf, d7d84fa3fc0afb94d9fde504e8f099fdd0a92120.
+Selection resolves by document stamp and entity generation, including
+Hierarchy deletion, Inspector and focus. See docs/agent-handoffs/ecs-mapdoc-50.md
+for exact files, syntax coverage and the existing Studio terrain warning.
+Mac arm64 ASan + UBSan document/selection regression passed 32 checks.
+No integrated host or interaction run. Integrator to rebuild Editor and Studio.

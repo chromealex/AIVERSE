@@ -1,5 +1,6 @@
 #include "engine/view/Frustum.h"
 #include "../AlwaysCheck.h"
+#include <cmath>
 #include <limits>
 using namespace aiverse;
 int main() {
@@ -14,6 +15,8 @@ int main() {
     AIVERSE_TEST_CHECK(!s.visibleSphere({3,0,0},.5f));
     AIVERSE_TEST_CHECK(s.visibleSphere({1.15f,0,0},.2f));
     AIVERSE_TEST_CHECK(!s.visibleSphere({0,3,0},.5f));
+    // View inherits caller FP contraction. Keep these independent expressions
+    // in the same mode, unlike the strict public SPATIUM batch predicates.
     // Preserve the exact old View side-plane predicate, including edge
     // equality, normalized planes and fail-open unordered comparisons.
     auto legacyBox=[](const view::SideFrustum& f,render::float3 mn,render::float3 mx){

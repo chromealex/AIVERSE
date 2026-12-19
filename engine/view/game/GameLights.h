@@ -54,6 +54,7 @@
 #include <vector>
 #include "../../data/Json.h"
 #include "../../render/Renderer3D.h"
+#include "GameFlashLights.h"
 #include "../../game/GameData.h"
 #include "engine/nav/MapGrid.h"
 
@@ -120,14 +121,12 @@ public:
     struct Palette { render::float3 sun{1, 1, 1}, sky, ground, fog; float sunK = -1; };   // sunK < 0: unset
 
 private:
-    struct Active { render::float3 pos, color; float radius, intensity, born, life, halo; };
     void consumeEvents(const GameScene& s, double time, const std::vector<uint8_t>* vision, const MapGrid& grid, const GameView& view);
-    void emitActive(render::LightSystem& ls, double time);
     void addContactShadows(render::Renderer3D& r, const GameScene& s, const MapGrid& grid, const GameView& view);
 
     const Rules* rules_ = nullptr;
     std::vector<TypeLights> types_;
-    std::vector<Active> active_;
+    GameFlashLights active_;
     uint32_t lastTick_ = UINT32_MAX;
     // day/night
     bool cycle_ = false;                 // a lighting block or a test override is present
@@ -139,6 +138,14 @@ private:
     float fogDensity_ = -1;             // "fogDensity": distance fog, < 0 = renderer default
     bool tonemap_ = true;               // "tonemap": false = lit shaders clamp (flat art), map > game
     bool srgbModels_ = false;           // "modelOutput": "srgb" = models encode with the sRGB curve, map > game
+    // "skyDome": gradient sky behind the scene (render::Lighting::skyDome): true or {zenith, height, glow, glowStrength,
+    // disc}; map > game per field. The zenith and glow follow day, dusk and night.
+    struct SkyDome { bool on = false; render::float3 zenith{0.39f, 0.568f, 0.67f}; float height = 0.73f;
+                     render::float3 glow{1.0f, 0.702f, 0.318f}; float glowK = 1.0f; bool disc = true; };
+    SkyDome skyDome_;
+    // "snowFog": [r, g, b] the air (fog, and with it the sky dome horizon) takes in winter, weighted by
+    // "snowFogAmount" (0.6) x render::Lighting::snowCoat (terrain.cover "models"); unset = the air keeps its palette.
+    bool snowFogSet_ = false; render::float3 snowFog_{0.68f, 0.79f, 0.91f}; float snowFogAmount_ = 0.6f;
     float lightning_ = 0;
     std::string preset_;
     bool waterRefl_ = true, combatFlashes_ = true;
@@ -149,6 +156,58 @@ private:
     float night_ = 0, dusk_ = 0, timeOfDay_ = 0.5f;
     bool haveBase_ = false, touched_ = false;
     render::Lighting base_;
+
+    // GameView::lights() exposes a stable object. Exchange its state in
+    // place so a failed prepared frame neither reallocates nor rebinds it.
+    friend void swap(GameLights& a, GameLights& b) noexcept {
+        const auto exchange = []<class T>(T& lhs, T& rhs) noexcept {
+            static_assert(std::is_nothrow_swappable_v<T>);
+            using std::swap;
+            swap(lhs, rhs);
+        };
+        exchange(a.rules_, b.rules_);
+        exchange(a.types_, b.types_);
+        exchange(a.active_, b.active_);
+        exchange(a.lastTick_, b.lastTick_);
+        exchange(a.cycle_, b.cycle_);
+        exchange(a.startTime_, b.startTime_);
+        exchange(a.dayLength_, b.dayLength_);
+        exchange(a.nightLevel_, b.nightLevel_);
+        exchange(a.forcedNight_, b.forcedNight_);
+        exchange(a.clouds_, b.clouds_);
+        exchange(a.cloudStrength_, b.cloudStrength_);
+        exchange(a.cloudScale_, b.cloudScale_);
+        exchange(a.windX_, b.windX_);
+        exchange(a.windZ_, b.windZ_);
+        exchange(a.storm_, b.storm_);
+        exchange(a.sunDirSet_, b.sunDirSet_);
+        exchange(a.sunDir_, b.sunDir_);
+        exchange(a.shadowSoftness_, b.shadowSoftness_);
+        exchange(a.fogDensity_, b.fogDensity_);
+        exchange(a.tonemap_, b.tonemap_);
+        exchange(a.srgbModels_, b.srgbModels_);
+        exchange(a.skyDome_, b.skyDome_);
+        exchange(a.snowFogSet_, b.snowFogSet_);
+        exchange(a.snowFog_, b.snowFog_);
+        exchange(a.snowFogAmount_, b.snowFogAmount_);
+        exchange(a.lightning_, b.lightning_);
+        exchange(a.preset_, b.preset_);
+        exchange(a.waterRefl_, b.waterRefl_);
+        exchange(a.combatFlashes_, b.combatFlashes_);
+        exchange(a.day_, b.day_);
+        exchange(a.night_p_, b.night_p_);
+        exchange(a.preview_, b.preview_);
+        exchange(a.previewTime_, b.previewTime_);
+        exchange(a.previewClouds_, b.previewClouds_);
+        exchange(a.previewStorm_, b.previewStorm_);
+        exchange(a.mapLights_, b.mapLights_);
+        exchange(a.night_, b.night_);
+        exchange(a.dusk_, b.dusk_);
+        exchange(a.timeOfDay_, b.timeOfDay_);
+        exchange(a.haveBase_, b.haveBase_);
+        exchange(a.touched_, b.touched_);
+        exchange(a.base_, b.base_);
+    }
 };
 
 } // namespace aiverse::game

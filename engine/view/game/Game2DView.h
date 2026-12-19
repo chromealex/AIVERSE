@@ -9,6 +9,7 @@
 // draws the west side flipped.
 #pragma once
 #include <cstdint>
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <memory>
@@ -51,6 +52,43 @@ struct SpriteLook {
     std::optional<render::mat4> meshFrame;
     SpriteShadowSpec shadow;                // blob / cast shadow, lit (GameSpriteShadow.h)
     Anim anims[kActCount];
+};
+
+// Two generations can appear together while a sprite disappears. Expire
+// samples in packed source order to preserve draw order and the corpse cap.
+// SIMD: exempt — ordered identity traversal and sparse structural removals.
+// GPU-TWIN: exempt — view-only lifetime decisions before sprite submission.
+class SpriteHistory {
+public:
+    struct Sample { uint16_t type; uint8_t owner; render::float3 pos, facing; bool visible; uint32_t frame; };
+
+    void put(uint64_t key, Sample sample) {
+        samples_[key] = sample;
+    }
+
+    template<class Emit> void expire(uint32_t frame, Emit emit) {
+        // Sort only disappearing identities, never the active sprite batch.
+        std::vector<uint64_t> expired;
+        for (const auto& [key, sample] : samples_)
+            if (sample.frame != frame) expired.push_back(key);
+        std::sort(expired.begin(), expired.end());
+        for (uint64_t key : expired) {
+            emit(samples_.at(key));
+            samples_.erase(key);
+        }
+    }
+
+    bool empty() const { return samples_.empty(); }
+    void clear() { samples_.clear(); }
+
+    friend void swap(SpriteHistory& a, SpriteHistory& b) noexcept {
+        static_assert(std::is_nothrow_swappable_v<decltype(samples_)>);
+        using std::swap;
+        swap(a.samples_, b.samples_);
+    }
+
+private:
+    view::SceneRows<Sample> samples_;
 };
 
 class Rts2DView {
@@ -139,7 +177,6 @@ private:
         std::optional<render::mat4> meshFrame;
     };
     struct Corpse { uint16_t type; uint8_t owner; render::float3 pos, facing; double start; };
-    struct Seen { uint16_t type; uint8_t owner; render::float3 pos, facing; bool visible; uint32_t frame; };
     void loadLook(SpriteLook& L, const UnitType& t, const Json& s);
     void emit(const SpriteLook& L, render::float3 ground, render::float3 facing, int act, double t0, uint32_t team, uint32_t tint, bool loopHold, float fade, const SpriteLook* sourceLook,float hp);
     void corners(const SpriteLook& L, render::float3 ground, render::float3 (&c)[4], float& sortKey) const;
@@ -185,7 +222,7 @@ private:
     GroundSurface surface_;
     std::vector<render::float3> surfTris_;
     double cpuMs_ = 0;                      // AIVERSE_SPRITE_STATS
-    std::map<uint64_t, Seen> seen_;
+    SpriteHistory seen_;
     std::vector<Corpse> corpses_;
 
     // tiles

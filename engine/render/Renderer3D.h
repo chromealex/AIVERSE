@@ -41,6 +41,7 @@
 #include "NereidRippleFeedback.h"
 #include "NereidWaterGovernor.h"
 #include "PrismaMotionTextureInput.h"
+#include "MotionFrame.h"
 #include "LumaWeaveAoMotionRaster.h"
 #include "HybridAoReceiverRegion.h"
 #include "StaticSurfaceHistory.h"
@@ -185,6 +186,19 @@ struct Lighting {
     // how fast the penumbra widens with the distance to the occluder (tangent of the half angle)
     float terrainShadowDistance = 96.0f;
     float terrainShadowSoftness = 0.05f;
+    // Gradient sky dome (Renderer3D::drawSkyDome, game.json lighting.skyDome): drawn first in the main pass behind all
+    // geometry instead of the flat clear colour. Horizon = fogColor (distant geometry fades into it), zenith above it,
+    // additive sun glow lobes and an optional sun disc. Colours are display values like fogColor. Off by default.
+    bool skyDome = false;
+    float3 zenithColor{0.39f, 0.568f, 0.67f};
+    float zenithHeight = 0.73f;            // sin(elevation) where the zenith colour is reached (smoothstep from 0)
+    float3 sunGlowColor{1.0f, 0.702f, 0.318f};
+    float sunGlow = 1.0f;                  // glow intensity (0 = none); the day/night driver fades it at night
+    bool sunDisc = true;
+    // Seasonal snow coat on PBR models (0 = none .. 1 = full winter): upward faces and green foliage whiten, broken by
+    // a world-space noise. The game view sets it from the PHYSIS snow cover (terrain.cover "level": "physis",
+    // "models"); draws with kDrawNoSnowCoat keep their colour.
+    float snowCoat = 0.0f;
 };
 
 // Height field of the drawn terrain for traced shadows (Renderer3D::setHeightField): a 16-bit
@@ -599,6 +613,8 @@ enum DrawFlags : uint32_t {
     // Ray tracing source class Foliage (grass, flowers, dense small plants): traced only with
     // Renderer3D::setRayTracingFoliage(true). No effect on rasterization.
     kDrawRtFoliage = 1024,
+    // excluded from the seasonal snow coat (Lighting::snowCoat): animals, characters, anything that shakes snow off
+    kDrawNoSnowCoat = 2048,
 };
 
 struct ModelRenderStats {
@@ -2962,7 +2978,20 @@ private:
         ObjectMotionHistory& history, gfx::TextureHandle sceneDepth,
         int width, int height);
     bool initSelectionOutline();
+    bool initSkyDome();
+    void drawSkyDome(int width, int height);
     void renderSelectionOutline(const gfx::PassDesc& scenePass, int width, int height);
+    // Main-view passes scheduled by render(). MainViewFrame (private header Renderer3DMainView.h) carries the
+    // per-frame target, size and opaque mesh encoder state between them.
+    struct MainViewFrame;
+    void renderMainOpaque(MainViewFrame& frame);                                          // Renderer3DMainOpaque.cpp
+    void drawMainMeshItem(MainViewFrame& frame, const DrawItem& item, uint32_t mergedIndexCount);   // same file
+    void renderTransparentMeshes(MainViewFrame& frame);                                   // Renderer3DTransparent.cpp
+    void renderOverlays(const gfx::PassDesc& mainPass, int sw, int sh, bool rtPublished);
+    // MACRO opaque finalize of render() (Renderer3DOpaqueReplay.cpp): temporal proof / receiver replay, local tiles.
+    void finishMacroTemporalOpaque(const gfx::PassDesc& mainPass, int sw, int sh,
+                                   bool rigidInventory, bool receiverInventory, bool macroCommandsComplete);
+    void renderMacroOpaqueTiles(const gfx::PassDesc& mainPass, int sw, int sh, bool macroCommandsComplete);
 
     void renderReflection();        // water planar reflection (Renderer3DReflect.cpp, lighting agent)
     void renderSpotShadow();        // depth of the casters seen from the main spot light (same file)
@@ -2983,6 +3012,7 @@ private:
     bool reflectionProbesBound() const { return (reflectionProbesEnabled_ && probeAtlas_.valid() && probeStats_.baked > 0) || warmProbeVariant_; }
     void computeShadowMatrix(const Camera3D& cam, float aspect);
     void computeFarShadowMatrix(const Camera3D& cam);
+    void renderSunShadowMap();   // Renderer3DShadows.cpp: the sun shadow map pass of render()
     void renderFarSunShadow();
     // GeometryScene alone can separate one complete original caster
     // source from its camera-selected portable raster submissions.
@@ -3103,6 +3133,9 @@ private:
     gfx::PipelineHandle sceneSelectionEdgePipe8_, sceneSelectionEdgePipeHdr_;
     gfx::PipelineHandle sceneSelectionPrimitiveMaskPipe_; // scene-depth-tested, ZWrite off
     gfx::BufferHandle sceneSelectionTriangle_;
+    gfx::ShaderHandle skyDomeShader_;
+    gfx::PipelineHandle skyDomePipe_;
+    gfx::BufferHandle skyDomeTriangle_;
     int sceneSelectionWidth_ = 0, sceneSelectionHeight_ = 0;
     // Depth-only replay of heavy opaque foliage (two-sided / subsurface) before the colour
     // models, so their expensive shading runs about once per pixel under heavy overdraw.
@@ -3224,7 +3257,7 @@ private:
     using AoMotionKey=std::tuple<uint64_t,int,uint32_t,uint32_t>;
     struct AoMotionView {
         uint64_t epoch{},revision{},sequence{};
-        std::map<AoMotionKey,AoMotionRigidPose> previous;
+        detail::MotionFrame<AoMotionKey,AoMotionRigidPose> previous;
     };
     std::map<std::pair<uint64_t,uint64_t>,AoMotionView> aoMotionViews_;
     std::vector<hybrid::HybridAoRigidMotionRow> aoMotionRows_;
@@ -3588,9 +3621,9 @@ private:
         int width = 0, height = 0;
         uint64_t epoch = 0; // last observed PostProcess camera-cut generation
         bool valid = false;
-        std::map<std::pair<uint64_t, int>, MotionRigidPose> previous;
+        detail::MotionFrame<std::pair<uint64_t, int>, MotionRigidPose> previous;
         // Same node can draw different primitives with distinct skin palettes.
-        std::map<std::tuple<uint64_t, int, size_t>, MotionDeformPose> previousDeformed;
+        detail::MotionFrame<std::tuple<uint64_t, int, size_t>, MotionDeformPose> previousDeformed;
     };
     void queueObjectMotionTexture(gfx::TextureHandle& texture,
                                   uint64_t lastSubmittedFence);

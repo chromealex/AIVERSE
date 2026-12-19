@@ -78,6 +78,46 @@ other bulk per-element computation.
 - The feature manifest's `performance` and `platforms` evidence for such a feature names the parity fixture and the
   backends it ran on, or the documented exemption.
 
+## SIMD path for every computational CPU loop (owner rule, 2026-12-16)
+
+**Computational CPU code is written with SIMD.** The owner's words: "agents use SIMD everywhere". Hand-written
+assembly is not used; vector intrinsics through one shared layer are. This covers new code and code you touch in
+spatial structures and queries, navigation, physics, grids and fields, world simulation, visibility and culling,
+mesh, texture and audio processing, and any other bulk per-element loop. It sits next to the GPU twin rule: the GPU
+twin moves large batches to the GPU, the SIMD path makes the CPU reference and the CPU fallback fast.
+
+- **One shared layer.** Include `engine/core/simd/Simd.h` (foundation tier, usable from `engine/` and
+  `libraries/`). It detects SSE2 (x86 baseline), AVX2 (compiled with a per-function target attribute and chosen at run
+  time from CPU and OS support, never assumed), NEON (AArch64 baseline: Apple silicon, Android arm64-v8a) and WASM
+  SIMD128 (web builds pass `-msimd128`, option `AIVERSE_WEB_SIMD`). Kernels take a `SimdBackend` argument with `Auto`
+  as the default and resolve it with `simdResolve`; `AIVERSE_SIMD=scalar|sse2|avx2|neon|wasm128` caps the choice for a
+  whole process (A/B timing, bisecting). Do not add another detection header or a private dispatcher; do not raise the
+  x86 baseline with `-mavx`/`-march` (players' CPUs differ).
+- **Scalar reference stays.** Every vector path has a scalar path next to it that defines the result (usually the code
+  that was there before). The Scalar backend and the tails/borders of a vector loop run it.
+- **Same bits on every backend.** The result of every backend equals the scalar reference bit for bit, and therefore
+  the GPU twin's oracle:
+  - integer and fixed-point kernels: any lane order is fine; keep the scalar wrap, truncation-toward-zero and
+    saturation rules exactly (for example sign-magnitude shifts instead of arithmetic shifts for division);
+  - float kernels: the same IEEE operations in the same order per lane; put `AIVERSE_SIMD_STRICT_FP` at the start of
+    the scalar reference body and of every vector body and `AIVERSE_SIMD_NO_CONTRACT` before them, so no compiler
+    fuses `a*b+c` into an FMA in one path and not in the other; never `-ffast-math`, approximate `rcp`/`rsqrt`,
+    reassociated horizontal sums or a different reduction order;
+  - lockstep simulation (deterministic numeric mode) gets integer/fixed-point SIMD freely and float SIMD only when it
+    is bit-identical by construction as above. A float kernel that cannot be made identical stays presentation-only.
+- **Prove it.** A parity test runs every compiled backend (`Scalar`, `Sse2`, `Avx2`, `Neon`, `Wasm128`) against the
+  scalar reference on random and edge-case input (NaN, infinities, signed zero, extreme values, sizes below and around
+  the lane width) and is registered in CTest (pattern: `tests/simd/`). Record which backends really ran: NEON on a Mac
+  or under `qemu-aarch64`, WASM SIMD128 under node; an unrun backend is NOT RUN. The handoff and the area doc state
+  before/after timings from `aiverse_simd_bench` or the area bench (same workload, median of runs, machine named).
+- **Use it where it pays.** Vectorize loops whose per-element work is independent or row/column separable. Control
+  flow, orchestration, I/O, parsing and rarely run code are out of scope. A hot loop that cannot be vectorized
+  (sequential dependence, data-dependent recursion, scattered memory) carries a `SIMD: exempt — <reason>` comment at
+  the entry point and the reason in the area doc; "later" is not a reason.
+- **Existing scalar hot code is debt.** Do not copy scalar-only patterns into new code. When you touch a hot loop,
+  add its vector path with a parity test, or record why not. The kernel table in `docs/simd.md` lists what is
+  vectorized, its parity test and the measured speedup.
+
 ## ECS only — no object model, ever (owner rule, 2026-12-14)
 
 **Every engine and game system is written for ECS: data lives in components, logic lives in systems. AIVERSE never
@@ -112,9 +152,12 @@ plugins, mods, Lua and every other place where world, scene or gameplay state is
   declaration (`engine/sim/SystemAccess.h`): `sim.addSystem(SystemAccess::named("x").read<A>().write<B>()
   .writeResource<R>().stage("..."), fn)`. `Simulation::setAccessAudit(true)` (tests, Studio profiler) reports every
   component or resource a declared system changes without declaring it. CTest `ecs_only_engine`
-  (`tools/ecs/check_ecs.py`) counts the existing object-model debt per file in `tools/ecs/ecs_debt.json`
-  (undeclared systems, objects in components, per-entity stores and maps, `virtual` in simulation code); a new hit
-  fails, and the limits only go down (`--lower` after a migration). Audit and migration stages E0-E9:
+  (`tools/ecs/check_ecs.py`) rejects undeclared systems, objects in components, per-entity stores
+  and maps, virtual methods in simulation code, system callables that capture `this` or everything by
+  default (reach a host's services through its registration, e.g. `hostOf(sim)`), and containers of records
+  in `GameState` (lists of map or scene objects go on entities or into resources of their own). There is no
+  debt allowance.
+  Use `--report` for totals. Audit and migration stages E0-E9:
   `docs/agents/ecs-only-audit.md`.
 
 ## Все объекты сцены — Entity (обязательное правило, 2026-11-20)
@@ -239,7 +282,7 @@ the *engine* add mechanics generically — never a special case for one game.
 - Product name: **AIVERSE**. Use this name in UI, documentation, logs and agent responses.
 - Shared C++ namespace: `aiverse`; CMake project/exports: `AIVERSE` / `AIVERSE::`.
 - Common targets, macros and environment variables use `aiverse_` / `AIVERSE_`.
-- Apps: `AiverseEditor`, `AiverseGame`; tools: `aiversebuild`, `aiversemcp`.
+- Apps: `AiverseStudio` (HTML5 Studio), `AiverseGame`; tools: `aiversebuild`, `aiversemcp`.
 - RTS is a genre, not the engine name: keep `modules/rts`, `GameCore`, `RtsData`,
   `Rts*` gameplay types and JSON `module: "rts"`. FPS remains `modules/fps`.
 - Keep existing project/save/pack formats, published URLs and compatibility fields stable.

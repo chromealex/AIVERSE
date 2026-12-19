@@ -497,3 +497,87 @@ vendor/architecture/description names a Qualcomm Adreno of generation 6 or older
 W0 translator spike (done) · W1 skeleton + fallback (done) · W2 drawing (done) · W3 WGSL pack (done) · W4 compute and twins in
 the browser (done) · W5 GPU timers, WebGPU by default, device checks (done) · W6 compute GI / shadows / GPU culling (4.2: W6a resident compute + GI, W6b GI page, W6c GPU-authored draws, W6d async ORCA twin, W6e Hi-Z, W6f VSM done; Chrome on Mac checked) ·
 W7 Studio, MCP, skill, devlog (done).
+
+## 5.0 browser twin verification
+
+Build `aiverse_compute_gpu_web` with `AIVERSE_WEBGPU=ON` and place the current
+`shaders.wgslpack` next to `compute-gpu-web.html`. Run the recording tool
+in strict mode to test the 21 current families, including GI and ORCA.
+In Release and MinSizeRel with SIMD and size optimization, the test page
+limits LLVM link-time optimization to O1 for Emscripten's JS exceptions.
+This keeps vector arguments out of JS exception calls during Asyncify
+rewind. The neural fixtures use a 2 MiB regular stack, separate from the
+1 MiB Asyncify buffer. Game targets retain their normal link options.
+The Mac check below uses installed Chrome through Playwright.
+
+```sh
+node tools/webgpu/record_misses.mjs --dir "$WEB_BUILD" --corpus "$CORPUS" \
+    --channel chrome --check-twins 21 --require-adapter metal --seconds 240
+```
+
+The count is explicit so a stale page with fewer families cannot pass. For a
+focused run use e.g. `--query '&only=noise' --check-twins 1`. Omit
+`--require-adapter` on a portable run, and record the actual device in its report.
+Mac tools request Metal by default. Windows uses ANGLE D3D11 and Linux uses
+ANGLE Vulkan. A software adapter run does not establish hardware parity.
+
+The verifier rejects missing shader programs, missing or duplicate results,
+failed or skipped families, page exceptions, timeouts without a complete
+summary, and a mismatched device when one was requested. Missing kernels are
+still recorded for translation. Repeat the check after updating the pack.
+A normal recording run without `--check-twins` keeps its previous exit policy.
+
+## Shipping the pack (5.0)
+
+A web build starts on WebGPU only when it ships a pack recorded from the same build configuration
+(W3, W5). Three scripts make this a release step instead of a manual one:
+
+- `tools/webgpu/build_tint.sh $OUT` builds the Tint command line tool with the SPIR-V reader from a pinned
+  Dawn release tag (`DAWN_TAG`), without Dawn backends, samples or tests. CI caches `$OUT` keyed on the script.
+- `tools/webgpu/ship_pack.sh record $AIVERSEBUILD $PROJECT $TINT $GLSL_TOOL $WORK [aiversebuild args]` builds a
+  copy of the project with `graphics.web = "webgpu"` (the project's own game.json is untouched), records it
+  with `MOBILE=1 record_pack.sh` (menu and `&map=0&spectate`, desktop and phone, including the quality ladder)
+  and writes `<project>/webgpu/shaders.wgslpack`. The next ordinary `aiversebuild --target web` run then
+  builds WebGPU by default and copies the pack next to `index.html`. Pass the same aiversebuild arguments
+  (for example `--portable-paths`) to both runs so the shader texts match.
+- `tools/webgpu/ship_pack.sh verify $WEB_DIR $WORK` opens the shipped page as a player (no `?gfx=`) on
+  desktop and phone profiles, in the menu, in a match and down the quality ladder, and requires
+  `settled: webgpu` each time. A program missing from the pack would reload the page on WebGL2 and fail
+  the check. The same build without its pack must settle on WebGL2.
+- `tools/webgpu/record_twins.sh $DIR $CORPUS $TINT $GLSL_TOOL $FAMILIES` records the compute kernels of
+  `compute-gpu-web.html` from an empty pack (one missing kernel per family per run, so it repeats until a
+  run finds nothing new) and then runs the strict twin verdict for exactly those families.
+
+The release workflow (`.github/workflows/release.yml`, job `web`) records, ships and verifies the sample
+game's pack on every release. The CI job `web-webgpu` runs the same steps on every push, then the twin page
+on SwiftShader for the families that pass on a software adapter (`TWIN_FAMILIES`). SwiftShader shows that
+translation, packing, shipping and the player fallback work. It does not establish hardware parity: the
+full 21-family verdict still needs Chrome on a hardware adapter (Metal on a Mac, see above). CTest
+`webgpu_ship_pack` checks the scripts with stub tools (no browser, Emscripten or Tint).
+
+## Extending a format 2 pack with missing compute programs
+
+Use a separate compute-only corpus when testing the twin page. Keep the
+original pack and test the result in a copy of the web build. Start with
+the pack from the same shader toolchain and runtime. The recorder can
+report just the first missing kernel in a family. Repeat after each batch
+until the strict verdict passes. A numerical failure with no misses needs
+a fixture or algorithm investigation.
+
+```sh
+node tools/webgpu/record_misses.mjs --dir "$WEB_BUILD" --corpus "$COMPUTE" \
+    --channel chrome --check-twins 21 --query '&log=1' --seconds 195
+# When there are misses, translate and extend, then repeat the command above.
+python3 tools/webgpu/wgsl_corpus.py --corpus "$COMPUTE" --out "$WGSL" \
+    --tint "$TINT" --glsl-tool "$GLSL_TOOL"
+python3 tools/webgpu/wgsl_pack.py --wgsl "$WGSL" \
+    --base-pack "$WEB_BUILD/shaders.wgslpack" --out "$WEB_BUILD/shaders.wgslpack"
+```
+
+The check returns a failure while a kernel is missing. The corpus is still saved.
+For a Metal run add `--require-adapter metal`. Use a SPIR-V-enabled Tint.
+In extension mode a rejected translation, conflicting compute key or invalid
+format 2 record fails before replacing the output. Each existing graphics
+pair stays mapped to its original modules. Identical WGSL text reuses the
+existing module. Reapplying the same translations leaves the pack unchanged.
+For a translator change, regenerate the full corpus and pack with the new toolchain.

@@ -71,7 +71,7 @@ online::Reply wait(Http& http, online::OnlineClient& c, const std::function<void
 std::string fakeSave(uint32_t version, NumericMode mode, const std::string& tail) {
     std::string b;
     auto put = [&](uint64_t v, int n) { for (int i = 0; i < n; ++i) b.push_back(char((v >> (8 * i)) & 0xFF)); };
-    put(0x56535452, 4); put(version, 4); put(7, 8); put(20, 4);
+    put(0x35535641, 4); put(version, 4); put(7, 8); put(20, 4);
     if (version >= 15) put(uint8_t(mode), 1);
     return b + tail;
 }
@@ -163,6 +163,10 @@ void unit() {
     h = online::inspectSimulationSave(fakeSave(11, NumericMode::Float, "x"));
     CHECK(h && h->version == 11 && h->numericMode == NumericMode::Deterministic);   // before v15: always deterministic
     CHECK(!online::inspectSimulationSave("not a save state at all"));
+    auto old = fakeSave(17, kNumericMode, "old");
+    old.replace(0, 4, "RTSV");
+    CHECK(!online::inspectSimulationSave(old));
+    CHECK(!online::cloudSaveFromSimulation("old", old, "build", "label"));
     auto s = online::cloudSaveFromSimulation("a", fakeSave(15, kNumericMode, "state"), "b1", "label");
     CHECK(s && s->format == 15 && s->numericMode == kNumericMode && s->build == "b1");
     auto sess = online::Session::fromJson(online::Session{"u_1", "", "Guest", "tok", true, 9}.toJson());
@@ -572,16 +576,16 @@ void partyScenario(const std::string& url, const std::string& voiceKeyFile) {
 
 // Two real secure UDP peers. The harness kills their relay between phases.
 struct Progress { uint64_t value = 0; };
-class RecoveryGame final : public GameModule {
+class RecoveryGame final {
 public:
-    std::string name() const override { return "recovery"; }
-    void setup(Simulation& s, const Json&, const Json&) override {
+    std::string name() const { return "recovery"; }
+    void setup(Simulation& s, const Json&, const Json&) {
         s.world().setResource<Progress>();
         s.addSystem("progress", [](Simulation& sim) { ++sim.world().resource<Progress>()->value; });
     }
-    void applyCommand(Simulation&, const Command&) override {}
-    void hashState(Simulation& s, Hasher& h) override { h.u64(s.world().resource<Progress>()->value); }
-    int result(Simulation&) override { return 0; }
+    void applyCommand(Simulation&, const Command&) {}
+    void hashState(Simulation& s, Hasher& h) { h.u64(s.world().resource<Progress>()->value); }
+    int result(Simulation&) { return 0; }
 };
 
 static int recoveryPeers(const char* ready) {

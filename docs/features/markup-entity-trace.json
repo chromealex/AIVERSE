@@ -1,0 +1,315 @@
+{
+  "schema": 1,
+  "id": "markup-entity-trace",
+  "owner": "studio",
+  "changed_paths": [
+    ".gitattributes",
+    "CMakeLists.txt",
+    "apps/client/GameClient.h",
+    "apps/client/MarkupCausesView.h",
+    "apps/client/MarkupDebugHost.h",
+    "apps/client/main.cpp",
+    "docs/agent-handoffs/markup-causal-chains.md",
+    "docs/agent-handoffs/markup-entity-trace-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-16-markup-causal-chains.json",
+    "docs/devlog/live/entries/2026-12-16.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/media/2026-12-16-markup-causal-chains/history.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/markup-causal-catalog.json",
+    "docs/evidence/markup-causal-catalog.log.txt",
+    "docs/evidence/markup-causal-discovery.json",
+    "docs/evidence/markup-causal-discovery.log.txt",
+    "docs/evidence/markup-causal-e42b.json",
+    "docs/evidence/markup-causal-e42b.log.txt",
+    "docs/evidence/markup-causal-mac.json",
+    "docs/evidence/markup-causal-mac.log.txt",
+    "docs/evidence/markup-causal-observer.json",
+    "docs/evidence/markup-causal-observer.log.txt",
+    "docs/evidence/markup-causal-packed.json",
+    "docs/evidence/markup-causal-packed.log.txt",
+    "docs/evidence/markup-causal-synced.json",
+    "docs/evidence/markup-causal-synced.log.txt",
+    "docs/evidence/markup-entity-trace-mac.json",
+    "docs/evidence/markup-entity-trace-mac.log.txt",
+    "docs/evidence/markup-entity-trace-verified.json",
+    "docs/evidence/markup-entity-trace-verified.log.txt",
+    "docs/features/ecs-only-migration.json",
+    "docs/features/studio-simulation-profiler.json",
+    "docs/markup.md",
+    "engine/assets/lang/en.json",
+    "engine/assets/lang/ru.json",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/game/ScriptEngine.cpp",
+    "engine/markup/MarkupCauses.h",
+    "engine/markup/MarkupRepro.h",
+    "engine/sim/ExecutionTrace.h",
+    "engine/sim/Simulation.cpp",
+    "engine/sim/Simulation.h",
+    "skills/workflow/aiverse-markup-bridge/SKILL.md",
+    "tests/agent_bridge/test_native_module.py",
+    "tests/markup/markup_causes.cpp",
+    "tests/markup/markup_causes_game.cpp",
+    "tests/markup/markup_causes_metal.mm",
+    "tests/markup/markup_repro.cpp",
+    "tests/markup/trace_host.inc",
+    "tests/markup/trace_host.py",
+    "tools/agent_bridge/native_module.py",
+    "docs/agent-handoffs/markup-5-acceptance.md",
+    "docs/devlog/media/2026-12-16-markup-causal-chains/overlay.png",
+    "docs/evidence/markup5-bridge-mac-py312.txt",
+    "apps/client/GameClient.cpp",
+    "tests/markup/markup_clip.cpp",
+    "tests/markup/host_acceptance.py",
+    "engine/markup/MarkupClip.h",
+    "docs/evidence/markup5-local.json",
+    "docs/evidence/markup5-local.log.txt",
+    "docs/evidence/markup5-workload.json",
+    "docs/evidence/markup5-workload.log.txt",
+    "docs/evidence/markup5-probe.json",
+    "docs/evidence/markup5-probe.log.txt",
+    "docs/evidence/markup5-integrated-bridge.json",
+    "docs/evidence/markup5-integrated-bridge.log.txt",
+    "docs/evidence/markup5-e43-local.json",
+    "docs/evidence/markup5-e43-local.log.txt",
+    "docs/evidence/markup5-integrated-numeric.json",
+    "docs/evidence/markup5-integrated-numeric.log.txt",
+    "docs/evidence/markup5-integrated-game.json",
+    "docs/evidence/markup5-integrated-game.log.txt",
+    "docs/evidence/markup5-native.json",
+    "docs/evidence/markup5-native.log.txt",
+    "docs/evidence/markup-components-50.json",
+    "docs/evidence/markup-components-50.log.txt"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "architecture": {
+      "status": "pass",
+      "note": "Isolated field sampling preserves ECS access discovery during the command phase and nested delivery. Real writes remain audited. No new input bindings or simulation state. GPU-TWIN: exempt — optional diagnostics for a single field.",
+      "evidence": [
+        "engine/sim/ExecutionTrace.h",
+        "engine/sim/Simulation.cpp",
+        "engine/game/ScriptEngine.cpp",
+        "docs/evidence/markup-causal-mac.log.txt",
+        "engine/compute/ComputeTwinCatalog.h",
+        "docs/evidence/markup-causal-catalog.json",
+        "docs/evidence/markup-causal-observer.log.txt",
+        "docs/evidence/markup-causal-synced.log.txt",
+        "docs/evidence/markup-causal-packed.log.txt"
+      ]
+    },
+    "implementation": {
+      "status": "pass",
+      "note": "The MARKUP watch retains generational identity across two pauses and exports changes with Include repro. The packed client uses the projected picker and actual script writes. The widget and InputFlow have separate tests. The Bridge receives only approved feedback and images.",
+      "evidence": [
+        "apps/client/MarkupCausesView.h",
+        "apps/client/MarkupDebugHost.h",
+        "tests/markup/markup_causes.cpp",
+        "docs/evidence/markup-causal-mac.log.txt",
+        "docs/evidence/markup-causal-synced.log.txt",
+        "docs/evidence/markup-causal-packed.log.txt"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Simulation::traceField, executionTrace, deliverEvent, stopTracing and clearTrace use a frozen LiveEdit registry. CauseReport copies the retained window. Tests cover generation loss and exact tick links. ExecutionTrace::Value names its three signed integer values components. Direct readers of the old member raw must update their source. Layout, order and serialized data are unchanged.",
+      "evidence": [
+        "engine/sim/Simulation.h",
+        "engine/markup/MarkupCauses.h",
+        "tests/markup/markup_causes.cpp",
+        "docs/evidence/markup5-native.json",
+        "docs/evidence/markup5-native.log.txt"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "The existing MARKUP skill distinguishes reference matches, execution context, previous values and unobserved inputs. Catalog and strict audit passed.",
+      "evidence": [
+        "skills/workflow/aiverse-markup-bridge/SKILL.md",
+        "docs/evidence/markup-causal-mac.log.txt",
+        "docs/evidence/markup-causal-observer.log.txt",
+        "docs/evidence/markup-causal-synced.log.txt",
+        "docs/evidence/markup-causal-packed.log.txt"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Local private replay exports never enter the Agent Bridge. There is no new authoring operation.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Standalone client repro bundles only. Studio uses another capture path.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Read-only local diagnostics with no new editable properties.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Optional entityTrace and causalTrace in schema 1 repro.json. A real GameCore session saves and reloads a client MatchFiles replay slot, then compares the checksum and complete cause report in a fresh simulation. No world save or replay format change.",
+      "evidence": [
+        "engine/markup/MarkupRepro.h",
+        "tests/markup/markup_causes_game.cpp",
+        "docs/evidence/markup-causal-mac.log.txt"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Diagnostic references only. No authored graph or graph evaluator.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "On c56ecb3538 with optimized AppleClang arm64, a 601-tick sample with two systems took 13 us with watching off and 59 us with one watched field in each numeric mode. Retained 512 nodes at 128 bytes before allocator and label overhead. The compact report measured 46661 bytes. These are local samples.",
+      "evidence": [
+        "tests/markup/markup_causes.cpp",
+        "docs/evidence/markup-causal-mac.log.txt",
+        "docs/agent-handoffs/markup-causal-chains.md",
+        "docs/evidence/markup-causal-observer.log.txt",
+        "docs/evidence/markup-causal-synced.log.txt",
+        "docs/evidence/markup-causal-packed.log.txt",
+        "docs/evidence/markup5-integrated-numeric.json",
+        "docs/evidence/markup5-integrated-numeric.log.txt",
+        "docs/evidence/markup-replay-c56ecb35.json"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Mac arm64 optimized deterministic and float checks, Debug float packed Metal client, normal and late drawable and loopback Bridge verified. Earlier Android, iOS, Intel Mac and MinGW checks were syntax only. No other runtime or device acceptance claimed.",
+      "evidence": [
+        "docs/evidence/markup-causal-mac.json",
+        "docs/evidence/markup-causal-mac.log.txt",
+        "docs/agent-handoffs/markup-causal-chains.md",
+        "docs/evidence/markup-causal-packed.log.txt"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "Uses existing simulation dispatch, Lua callbacks, LiveEdit readers, replay, MatchFiles, ImGui, localization and redaction. No new runtime libraries.",
+      "evidence": [
+        "CMakeLists.txt",
+        "engine/sim/ExecutionTrace.h",
+        "engine/game/ScriptEngine.cpp"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "Matched observation on/off with actual simulation. Ran all 36 installed templates with seed 3 and a 20-second limit except Skirmish and Mushrooms, both finishing with a winner and successful state restore checks.",
+      "evidence": [
+        "tests/markup/markup_causes_game.cpp",
+        "docs/evidence/markup-causal-mac.json",
+        "docs/evidence/markup-causal-mac.log.txt",
+        "docs/evidence/markup-causal-synced.log.txt",
+        "docs/evidence/markup-causal-packed.log.txt",
+        "docs/evidence/markup5-integrated-numeric.json",
+        "docs/evidence/markup5-integrated-numeric.log.txt",
+        "docs/evidence/markup5-integrated-game.json",
+        "docs/evidence/markup5-integrated-game.log.txt"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Investigation workflow, native consumer example and a real Lua captured event restoring Owner.player.",
+      "evidence": [
+        "docs/markup.md",
+        "tests/markup/markup_causes_game.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Recompiled arm64 causes, replay and simulation profile tests in float and deterministic modes. Both passed. Debug GameCore on the integrated ABI verified command 28763, captured event, Lua delivery, Owner.player 2 to 1, both ECS-backed script stores before checksum, equality to untraced control and identical replay. The packaged application and late Metal reports describe the earlier build. Open integrated host and platform checks belong to the prerequisite. The 5.0 numeric debt check reports three trace array accesses as Fixed operations. Verify the diagnostic field rename in both numeric modes. On 1e55ef247f the numeric mode guard, layers and site passed. AppleClang built and ran markup_causes and markup_repro in both float and deterministic modes. The game fixture passed syntax checking in both modes. Earlier packaged, workload and browser results apply to their original revisions. The c56ecb3538 repeat passed all 30 Mac MARKUP cases, both numeric modes with simulation profiling, 50 web and 50 Agent Bridge tests, MCP registry and negative checks. Replayed command 28763 and compared 33 Lua outcomes.",
+      "evidence": [
+        "docs/evidence/markup-causal-mac.json",
+        "docs/evidence/markup-causal-mac.log.txt",
+        "docs/agent-handoffs/markup-causal-chains.md",
+        "docs/evidence/markup-causal-e42b.json",
+        "docs/evidence/markup-causal-e42b.log.txt",
+        "docs/evidence/markup-causal-catalog.json",
+        "docs/evidence/markup-causal-observer.log.txt",
+        "docs/evidence/markup-causal-observer.json",
+        "docs/evidence/markup-causal-discovery.log.txt",
+        "docs/evidence/markup-causal-discovery.json",
+        "docs/evidence/markup-causal-synced.log.txt",
+        "docs/evidence/markup-causal-synced.json",
+        "docs/evidence/markup-causal-packed.log.txt",
+        "docs/evidence/markup-causal-packed.json",
+        "docs/evidence/markup5-local.json",
+        "docs/evidence/markup5-local.log.txt",
+        "docs/evidence/markup5-workload.json",
+        "docs/evidence/markup5-workload.log.txt",
+        "docs/evidence/markup5-probe.json",
+        "docs/evidence/markup5-probe.log.txt",
+        "docs/evidence/markup5-integrated-bridge.json",
+        "docs/evidence/markup5-integrated-bridge.log.txt",
+        "docs/evidence/markup5-integrated-numeric.json",
+        "docs/evidence/markup5-integrated-numeric.log.txt",
+        "docs/evidence/markup5-integrated-game.json",
+        "docs/evidence/markup5-integrated-game.log.txt",
+        "docs/evidence/markup5-native.json",
+        "docs/evidence/markup5-native.log.txt",
+        "docs/evidence/markup-components-50.json",
+        "docs/evidence/markup-bridge-c56ecb35.json",
+        "docs/evidence/markup-numeric-c56ecb35.json",
+        "docs/evidence/markup-replay-c56ecb35.json",
+        "docs/evidence/markup-bridge-14bc1acc.json",
+        "docs/evidence/markup-numeric-14bc1acc.json",
+        "docs/evidence/markup-replay-14bc1acc.json",
+        "docs/evidence/trace-field-14bc1acc.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "E4.2b access discovery, packed Metal capture, Agent Bridge isolation, numeric compatibility, known prerequisite blockers and handoff verified.",
+      "evidence": [
+        "docs/agent-handoffs/markup-entity-trace-initial.md",
+        "docs/agent-handoffs/markup-causal-chains.md",
+        "docs/evidence/markup-causal-packed.log.txt"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Added local workflow, delivery API, limits, replay verification, privacy and temporal ambiguity to MARKUP docs and skill.",
+      "evidence": [
+        "docs/markup.md",
+        "skills/workflow/aiverse-markup-bridge/SKILL.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Local bilingual devlog and two actual Metal captures, including the packaged game. The editor/debugging tool exception applies. Normal web games exclude the overlay. Local feed validated, no deployment.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-16-markup-causal-chains.json",
+        "docs/devlog/media/2026-12-16-markup-causal-chains/history.png",
+        "docs/devlog/live/entries/2026-12-16.json",
+        "docs/evidence/markup-causal-mac.log.txt",
+        "docs/devlog/media/2026-12-16-markup-causal-chains/overlay.png",
+        "docs/agent-handoffs/markup-5-acceptance.md",
+        "docs/evidence/markup5-local.json",
+        "docs/evidence/markup5-local.log.txt"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-markup-bridge"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/markup-bridge-14bc1acc.json",
+    "docs/evidence/markup-numeric-14bc1acc.json",
+    "docs/evidence/markup-replay-14bc1acc.json",
+    "docs/evidence/trace-field-14bc1acc.json"
+  ]
+}

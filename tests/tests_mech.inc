@@ -21,6 +21,8 @@ TEST(tools_json_access_log) {
     CHECK(log.keys.size() == n);
 }
 
+#include "game/trigger_runtime.inc"
+
 TEST(tools_trigger_fired_event) {
     const char* rules = R"({"resources": {"gold": {"start": 0}}, "types": {"hq": {"structure": {"footprint": [2, 2]}}},
       "triggers": [{"id": "salary", "event": {"type": "every", "seconds": 1}, "forEachPlayer": true, "actions": [{"type": "give", "resource": "gold", "amount": 1}]}]})";
@@ -46,6 +48,25 @@ static bool mechRoundTrip(Simulation& a, const std::string& rules, const std::st
     if (!b.deserialize(bytes, &err)) { std::printf("  round trip: %s\n", err.c_str()); return false; }
     for (int i = 0; i < ticks; ++i) { a.step(); b.step(); if (a.checksum() != b.checksum()) { std::printf("  round trip diverged at %d\n", i); return false; } }
     return a.serialize() == b.serialize();
+}
+
+TEST(trigger_scheduler_snapshot_and_save_continuation) {
+    const std::string rules = R"({"resources":{"gold":{"start":0}},"types":{"hq":{"structure":{"footprint":[2,2]}}},
+      "triggers":[{"id":"grant","event":{"type":"start"},"forEachPlayer":true,
+      "actions":[{"type":"give","resource":"gold","amount":7}]}]})";
+    const auto map = flatMap(16, 8, R"(,"entities":[{"type":"hq","owner":1,"pos":[2,2]},{"type":"hq","owner":2,"pos":[12,4]}])");
+    auto sim = makeSimJson(rules, map);
+    SimSnapshot before;
+    sim->saveState(before);
+    sim->step();
+    const auto first = sim->checksum();
+    const auto bytes = sim->serialize();
+    CHECK(stockOf(*sim, 1, "gold") == Real::fromInt(7));
+    sim->loadState(before);
+    sim->step();
+    CHECK(sim->checksum() == first && sim->serialize() == bytes);
+    CHECK(mechRoundTrip(*sim, rules, map, 40));
+    CHECK(stockOf(*sim, 1, "gold") == Real::fromInt(7));
 }
 
 // ---------------------------------------------------------------- ST: stances and retreat
@@ -470,7 +491,7 @@ TEST(mech_items_cycles_hazards) {
     // night halves sight (second half of the 20 s cycle)
     run(*sim, 12 - 6.6);
     CHECK(mod(*sim).stat(*sim, hero, game::Stat::Sight) == Real::fromInt(5));
-    CHECK(mod(*sim).state(*sim).trig.vars["cycle.day"] == Real::fromInt(1));
+    CHECK(game::triggerState(sim->world()).vars["cycle.day"] == Real::fromInt(1));
     // standing on the ore field hurts bio units
     CHECK(mechRoundTrip(*sim, rules, flatMap(40, 12, R"(,"fields":[{"resource":"ore","center":[30,8],"radius":2,"amount":50}],"entities":[{"type":"hero","owner":1,"pos":[5,5]},{"type":"shop","owner":0,"pos":[8,5]},{"type":"kobold","owner":2,"pos":[20,5]}])"), 60));
     sim->submit(mechCmd(1, game::kCmdMove, {hero}, kNullEntity, at(30, 8)));

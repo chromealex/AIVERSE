@@ -5,6 +5,23 @@ You don't need a suit or markers. It ships in release 4.2.0: the CMake flag `AIV
 once the engine version is 4.2.0. In earlier builds, configure with `-DAIVERSE_VIDEO_MOCAP=ON` to get the operations
 and the Studio panel.
 
+## Native streams in 5.0
+
+Register the neural estimator at startup. createPoseEstimator returns a stream
+record with its landmark set, crop and inference resources. Pass it by reference
+to captureFromVideo or call estimatePose(state, image, result, error) for one
+picture. A cut resets state.next. Register another kernel at startup using
+registerPoseEstimator(name, description, setup, estimate). Repeating an
+identical registration is safe. A conflicting operation for a live ID is rejected.
+
+The optional file regression uses the Halpe26 model and both silent Mixkit
+excerpts described in the MIMIC acceptance handoff. Run the estimate test with
+the arguments below. It checks all 36 timestamps, detections and keypoint counts.
+
+```sh
+"$BUILD_ROOT/aiverse_video_mocap_estimate_tests" --halpe26-pair "$POSE_MODEL" "$CLIP_4855" "$CLIP_32743"
+```
+
 ## Pipeline
 
 1. **Keypoints.** There are two ways to get them:
@@ -27,6 +44,54 @@ and the Studio panel.
 
 Every heavy step has a GPU twin (Vulkan, GLES and Metal) that is checked against the CPU code within a stated
 tolerance. Details are in [docs/agents/motionweave.md](agents/motionweave.md), section "Video mocap (MIMIC)".
+
+## 5.0 file workflow
+
+To process a short take from a longer file, set **Start (s)** and **End (s)**
+in Studio. Both bounds are inclusive. Leave the end empty to continue to the
+last frame. **Frame step** 2 keeps the first picture inside the range and then
+every second picture. **Frame limit** counts only kept pictures. An empty limit
+or zero keeps them all.
+
+A matching MCP request looks like this.
+
+```json
+{"name":"walk_cut","video":"video/take.mov","start":1.2,"end":3.8,"stride":2,"maxFrames":20,
+ "options":{"model":"models/rtmpose.onnx","preset":"rtmpose-coco17"}}
+```
+
+Pass it to `mocap_estimate`, then use `mocap_get` with `name`, `from` and
+`count`. Each returned frame has the capture time `t` in seconds from the
+requested start. For new file estimates, `videoTime` is the actual source
+presentation time in seconds. Pass that value to `mocap_frame` as `time`.
+The native reader keeps exact microseconds in `VideoCaptureResult::videoPtsUs`.
+The saved track stores these as an optional `videoPtsUs` array alongside
+`frames`. Range settings are in `mimic` and returned as `meta`.
+Validation and timestamp serialization are I/O and control work, exempt
+from a GPU twin. The kernels and their tolerances are unchanged.
+
+When paused, Studio retrieves the picture for the selected pose even on
+variable-rate movies. The timeline starts at the first saved pose. The ruler
+steps through saved poses in order. With the slider focused, use the arrow
+keys to advance or go back one pose. The counter starts at 1 and the time
+comes from the saved timestamps, so steps may span different intervals.
+Playback
+hides the still picture while the skeleton advances. For external keypoints
+and older tracks without source timestamps, the overlay uses `t`. Re-estimate
+old trimmed tracks to recover their original file alignment.
+
+To check the file workflow without opening a device, run the following
+commands from the repository root in an enabled Mac build.
+
+```sh
+"$BUILD_ROOT/aiverse_video_mocap_estimate_tests" --files-only
+python3 tests/animation/video_mocap_ops.py "$BUILD_ROOT/aiverse_modeling" . \
+  "$BUILD_ROOT/aiverse_video_core_test" "$BUILD_ROOT/aiverse_video_mocap_estimate_tests" --files-only
+```
+
+These checks use generated MJPEG, a rotated test movie and the synthetic
+REEL demo. The SimCC test graph checks the file and timestamp workflow.
+Evaluating accuracy on people requires separate pose weights and footage.
 
 ## In Studio
 

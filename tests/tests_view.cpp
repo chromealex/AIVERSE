@@ -1301,7 +1301,10 @@ TEST(vision_fast_equals_reference_planet) {
 
 // ---------------- Lighting (lighting agent): GPU-free logic ----------------
 #include "engine/view/game/GameLights.h"
+#include "render/game_flash_lights.inc"
+#include "engine/view/game/GameTerrainRender.h"
 #include "engine/render/QualityGovernor.h"
+#include "engine/render/StrataTriangleBudget.h"
 
 TEST(lighting_day_night_cycle) {
     const game::Rules rules = game::loadRules(Json::parseFile(kSkirmish + "/rules.json"));
@@ -1335,6 +1338,85 @@ TEST(lighting_day_night_cycle) {
       render::Lighting l = base; L.updateSky(l, 0, 0.5f); CHECK(L.night() < 0.01f); }   // and wins over the block's clock
     // no block: the renderer's lighting is left alone
     { game::GameLights L; L.init(rules); render::Lighting l = base; L.updateSky(l, 1234); CHECK(l.sunIntensity == base.sunIntensity && L.night() == 0); }
+}
+
+// Gradient sky dome (lighting.skyDome) and the seasonal snow coat (terrain.cover "models"): parsing and the
+// day/night drive of the dome colours. The shaders draw these values (Renderer3DSkyDome.cpp, ModelShaders.h).
+TEST(lighting_sky_dome_and_snow_coat) {
+    static_assert(std::is_nothrow_swappable_v<game::GameLights>);
+    static_assert(std::is_nothrow_swappable_v<game::GameFlashLights>);
+    using std::swap;
+    {
+        game::GameFlashLights live, candidate;
+        const auto first = live.spawn({{1,0,0}, {}, 4, 1, 0, 1, 0});
+        live.spawn({{2,0,0}, {}, 4, 1, 0, 1, 0});
+        swap(live, candidate);
+        CHECK(!live.size() && candidate.size() == 2 && candidate.alive(first));
+        swap(live, candidate);
+        int emitted = 0;
+        live.emit(0, [&](const render::PointLight& light) { ++emitted; CHECK(light.pos.x == float(emitted)); });
+        CHECK(emitted == 2 && !candidate.size());
+    }
+    const game::Rules rules = game::loadRules(Json::parseFile(kSkirmish + "/rules.json"));
+    const render::Lighting base;
+    CHECK(!base.skyDome && base.snowCoat == 0.0f);   // off by default: other games keep the flat clear colour
+    {
+        game::GameLights live, candidate;
+        live.init(rules);
+        candidate.init(rules);
+        live.configure(Json::parse(R"({"time":0.5,"skyDome":{"height":0.35,"disc":false},
+            "snowFog":[0.25,0.5,0.75],"snowFogAmount":1})"), Json{}, Json{});
+        candidate.configure(Json::parse(R"({"time":0.5,"skyDome":false})"), Json{}, Json{});
+        auto& published = live;
+        swap(live, candidate);
+        auto l = base;
+        published.updateSky(l, 0);
+        CHECK(!l.skyDome);
+        swap(live, candidate);
+        l = base;
+        l.snowCoat = 1;
+        published.updateSky(l, 0);
+        CHECK(l.skyDome && !l.sunDisc && std::fabs(l.zenithHeight - .35f) < 1e-4f);
+        CHECK(std::fabs(l.fogColor.x - .25f) < 1e-4f && std::fabs(l.fogColor.z - .75f) < 1e-4f);
+    }
+    auto sky = [&](const char* game, const char* map) {
+        game::GameLights L;
+        L.init(rules);
+        L.configure(Json::parse(game), Json::parse(map), Json{});
+        render::Lighting l = base;
+        L.updateSky(l, 0);
+        return l;
+    };
+    const render::Lighting on = sky(R"({"time": 0.5, "skyDome": true})", "{}");
+    CHECK(on.skyDome && on.sunDisc && on.sunGlow > 0.9f);
+    CHECK(std::fabs(on.zenithColor.y - 0.568f) < 1e-4f);   // the three.js taiga zenith by default
+    const render::Lighting own = sky(R"({"time": 0.5, "skyDome": {"zenith": [0.2, 0.4, 0.8], "glow": [1, 0.5, 0.2],
+        "glowStrength": 2, "height": 0.5, "disc": false}})", R"({"skyDome": {"height": 9}})");
+    CHECK(own.skyDome && !own.sunDisc && std::fabs(own.zenithColor.z - 0.8f) < 1e-4f && std::fabs(own.sunGlow - 2.0f) < 0.05f);
+    CHECK(own.zenithHeight == 1.0f);                       // the map block wins per field, clamped
+    CHECK(!sky(R"({"skyDome": true})", R"({"skyDome": false})").skyDome);
+    const render::Lighting night = sky(R"({"time": 0.0, "skyDome": true})", "{}");
+    CHECK(night.sunGlow < 0.01f && night.zenithColor.y < on.zenithColor.y * 0.5f);   // no glow, dark zenith at night
+    const render::Lighting stormy = sky(R"({"time": 0.5, "storm": 1, "skyDome": true})", "{}");
+    CHECK(stormy.sunGlow < on.sunGlow * 0.2f);
+    {   // winter air: the fog pales towards snowFog with the snow coat
+        game::GameLights L;
+        L.init(rules);
+        L.configure(Json::parse(R"({"time": 0.5, "day": {"fog": [0.8, 0.7, 0.5]}, "snowFog": [0.6, 0.8, 1.0]})"), Json{}, Json{});
+        render::Lighting l = base;
+        L.updateSky(l, 0);
+        const float autumn = l.fogColor.z;
+        l.snowCoat = 1.0f;
+        L.updateSky(l, 0);
+        CHECK(std::fabs(autumn - 0.5f) < 1e-4f && std::fabs(l.fogColor.z - (0.5f + 0.6f * 0.5f)) < 1e-3f);
+    }
+    // Snow coat from the mean PHYSIS snowpack: terrain.cover "models" is the level of a full coat.
+    game::TerrainLook look;
+    CHECK(look.cover.models == 0.0f);
+    game::applyTerrainLook(look, Json::parse(R"({"cover": {"field": "snow", "level": "physis", "models": 0.4}})"));
+    CHECK(std::fabs(look.cover.models - 0.4f) < 1e-6f && look.cover.physis);
+    game::applyTerrainLook(look, Json::parse(R"({"cover": {"models": -3}})"));
+    CHECK(look.cover.models == 0.0f);
 }
 
 TEST(lighting_presets) {
@@ -1806,6 +1888,95 @@ TEST(lighting_quality_governor_absolute_materials) {
     const auto ra = run(a, 90, noisy(7)), rb = run(b, 90, noisy(7));
     CHECK(!ra.empty() && ra == rb && a.stepsDown() == b.stepsDown() && a.stepsUp() == b.stepsUp());
 }
+
+// The adaptive STRATA target follows the same resolution steps in both directions.
+TEST(lighting_quality_governor_strata_triangle_budget) {
+    using render::QualityGovernor;
+    using render::strata::TriangleBudget;
+    using render::strata::adaptiveTriangleTarget;
+    const auto feed = [](QualityGovernor& q, int count, double seconds) {
+        while (count-- > 0) q.update(seconds);
+    };
+    QualityGovernor g;
+    g.reset(1, 1, 0);
+    feed(g, 240, 0.095);
+    CHECK(adaptiveTriangleTarget(g, 1200, 540) == 0); // no resolution opt-in
+    g.setResolutionSteps(2);
+    g.reset(1, 1, 0);
+    feed(g, 600, 1.0 / 30);
+    CHECK(adaptiveTriangleTarget(g, 1200, 540) == 0);
+    feed(g, 150, 0.095);
+    CHECK(g.resolutionLevel() == 2);
+    const auto reduced = adaptiveTriangleTarget(g, 800, 360);
+    CHECK(reduced == 128000);
+    CHECK(adaptiveTriangleTarget(g, 1600, 720) == 4 * reduced);
+    CHECK(adaptiveTriangleTarget(g, 0, 360) == 0);
+    CHECK(adaptiveTriangleTarget(g, 800, -1) == 0);
+    TriangleBudget b;
+    b.setAdaptive(reduced, 1234567);
+    CHECK(b.target == reduced && b.lastTotal == 1234567);
+    b.scale = 5.f;
+    b.setAdaptive(reduced, 1235000);
+    CHECK(b.lastTotal == 1234567 && b.scale == 5.f); // keep the next per-frame delta
+    feed(g, 3500, 0.010);
+    CHECK(g.resolutionLevel() == 1);
+    const auto recovering = adaptiveTriangleTarget(g, 960, 432);
+    CHECK(recovering == 265421 && recovering > reduced);
+    b.setAdaptive(recovering, 2000000);
+    CHECK(b.lastTotal == 2000000 && b.scale == 5.f);
+    feed(g, 7500, 0.010);
+    CHECK(g.resolutionLevel() == 0 && adaptiveTriangleTarget(g, 1200, 540) == 0);
+    b.setAdaptive(adaptiveTriangleTarget(g, 1200, 540), 5000000);
+    CHECK(!b.target && b.scale == 1.f);
+    g.reset(1, 1, 0);
+    feed(g, 160, 0.095);
+    CHECK(adaptiveTriangleTarget(g, 800, 360) == reduced);
+    g.lock();
+    CHECK(adaptiveTriangleTarget(g, 800, 360) == 0);
+    for (double authored : {0.0, 90000.0, 420000.0}) {
+        b.configure(true, authored, nullptr);
+        b.setAdaptive(reduced, 200);
+        CHECK(b.pinned && b.target == uint64_t(authored));
+        b.setAdaptive(0, 250);
+        CHECK(b.target == uint64_t(authored));
+    }
+    for (bool authored : {true, false}) {
+        b.configure(authored, 420000, "0");
+        b.setAdaptive(reduced, 0);
+        CHECK(b.pinned && !b.target);
+        b.configure(authored, 420000, "150000");
+        b.setAdaptive(reduced, 0);
+        CHECK(b.pinned && b.target == 150000);
+        b.configure(authored, 420000, "nan");
+        CHECK(b.pinned && !b.target);
+    }
+    b.configure(false, 0, "");
+    CHECK(!b.pinned && !b.target && b.scale == 1.f && b.lastTotal == 0);
+    b.setAdaptive(reduced, 0);
+    CHECK(b.target == reduced);
+    const char* setting = std::getenv("AIVERSE_ADAPTIVE");
+    const std::string saved = setting ? setting : "";
+#ifdef _WIN32
+    _putenv_s("AIVERSE_ADAPTIVE", "off");
+#else
+    setenv("AIVERSE_ADAPTIVE", "off", 1);
+#endif
+    g.reset(1, 1, 0);
+#ifdef _WIN32
+    _putenv_s("AIVERSE_ADAPTIVE", saved.c_str());
+#else
+    if (setting) setenv("AIVERSE_ADAPTIVE", saved.c_str(), 1);
+    else unsetenv("AIVERSE_ADAPTIVE");
+#endif
+    feed(g, 240, 0.095);
+    CHECK(g.resolutionLevel() == 0 && adaptiveTriangleTarget(g, 800, 360) == 0);
+    g.setMinFps(0);
+    g.reset(1, 1, 0);
+    feed(g, 240, 0.010);
+    feed(g, 240, 0.095);
+    CHECK(adaptiveTriangleTarget(g, 800, 360) == 0);
+}
+
 // A05s 30 fps: resolution steps after the tiers (host opt-in: platform::setRenderScaleFactor on Android).
 // Fill-bound synthetic cost: frame = 10 ms + 45 ms x pixel share (scale^2). CPU only.
 TEST(lighting_quality_governor_resolution) {
@@ -2251,7 +2422,7 @@ TEST(overlay_conditions_on_sim_state) {
     ctx.placeType = R.findType("barracks");
     ov.setContext(ctx);
     auto& gs = m.state(*sim);
-    gs.trig.vars["alarm"] = Real::fromInt(3);
+    game::triggerState(sim->world()).vars["alarm"] = Real::fromInt(3);
     ov.prepare(scene, 1.0, &game::sideOf<game::SideVision>(sim->world(), 1).cells, gs.grid, 30);
     auto cond = [&](const char* when) {
         Json e = Json::parse(std::string(R"({"id": "t", "shape": "ring", "anchor": "cursor", "when": )") + when + "}");

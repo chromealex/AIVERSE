@@ -1,7 +1,8 @@
-// Top-down direct control (rules "topDown", DirectControl.h): hero adoption / respawn, sticky quantized input, movement
+// Top-down direct control (rules "directControl", DirectControl.h): hero adoption / respawn, sticky quantized input, movement
 // with acceleration, wall sliding and unit push-out, facing, aim snap and auto-fire targeting, abilities aimed along
 // the stick, a computer pilot for bots. Integer / Fixed maths only; every loop runs in player-slot or entity order.
 #include "DeformationCollision.h"
+#include "engine/data/ProjectKeys.h"
 #include "DirectControl.h"
 #include "engine/mechanics/WeaponCadence.h"
 #include "Driving.h"
@@ -17,7 +18,7 @@ namespace aiverse::game {
 
 namespace {
 const DirectControlConfig& directControlConfigOf(const World& w) {
-    static const DirectControlConfig kNone{};   // no "topDown": rules off
+    static const DirectControlConfig kNone{};   // no "directControl": rules off
     const DirectControlConfig* c = w.resourceConst<DirectControlConfig>();
     return c ? *c : kNone;
 }
@@ -26,24 +27,24 @@ const DirectControlRules* directControlRules(const World& w) {
     const DirectControlConfig* c = w.resourceConst<DirectControlConfig>();
     return c ? &c->rules : nullptr;
 }
-static void dcAdopt(Simulation& sim, GameHost& m, DirectControlPilot& p, Entity e);
-static void dcRespawnAndAdopt(Simulation& sim, GameHost& m, DirectControlStore& /*st*/);
-static bool dcHolds(Simulation& sim, GameHost& m, Entity hero, int index);
-static bool dcRequestCast(Simulation& sim, GameHost& m, DirectControlPilot& p, const DirectControlCast& req);
-static void dcCastNow(Simulation& sim, GameHost& m, DirectControlPilot& p, const DirectControlCast& c);
-static void dcTickCasts(Simulation& sim, GameHost& m, DirectControlPilot& p);
-static void dcDoEscape(Simulation& sim, GameHost& m, DirectControlPilot& p, uint8_t player, Vec3 to);
-static bool dcWalkable(Simulation& sim, GameHost& m, Vec3 from, Vec3 to, Real radius, uint8_t layer, Vec3* stop);
-static void dcAdoptSquad(Simulation& sim, GameHost& m, DirectControlStore& /*st*/);
-static void dcTickSquad(Simulation& sim, GameHost& m, DirectControlPilot& p, uint8_t);
-static void dcFreeFire(Simulation& sim, GameHost& m, DirectControlPilot& p, uint8_t owner);
-static void dcMoveHero(Simulation& sim, GameHost& m, DirectControlPilot& p);
-static Real dcWeaponRange(Simulation& sim, GameHost& m, Entity hero);
-static bool dcLineOfFire(Simulation& sim, GameHost& m, Vec3 from, Entity target);
-static bool dcValidTarget(Simulation& sim, GameHost& m, Entity hero, uint8_t owner, Entity c, Real range, Vec3 coneDir, Real coneCos, Real* dist);
-static void dcAimHero(Simulation& sim, GameHost& m, DirectControlPilot& p, uint8_t owner);
-static Vec3 dcWalkDir(Simulation& sim, GameHost& m, Entity e, Vec3 to);
-static bool dcBodyLine(Simulation& sim, GameHost& m, Vec3 from, Vec3 to, Real radius, uint8_t layer);
+static void dcAdopt(Simulation& sim, GameCore& m, DirectControlPilot& p, Entity e);
+static void dcRespawnAndAdopt(Simulation& sim, GameCore& m, DirectControlStore& /*st*/);
+static bool dcHolds(Simulation& sim, GameCore& m, Entity hero, int index);
+static bool dcRequestCast(Simulation& sim, GameCore& m, DirectControlPilot& p, const DirectControlCast& req);
+static void dcCastNow(Simulation& sim, GameCore& m, DirectControlPilot& p, const DirectControlCast& c);
+static void dcTickCasts(Simulation& sim, GameCore& m, DirectControlPilot& p);
+static void dcDoEscape(Simulation& sim, GameCore& m, DirectControlPilot& p, uint8_t player, Vec3 to);
+static bool dcWalkable(Simulation& sim, GameCore& m, Vec3 from, Vec3 to, Real radius, uint8_t layer, Vec3* stop);
+static void dcAdoptSquad(Simulation& sim, GameCore& m, DirectControlStore& /*st*/);
+static void dcTickSquad(Simulation& sim, GameCore& m, DirectControlPilot& p, uint8_t);
+static void dcFreeFire(Simulation& sim, GameCore& m, DirectControlPilot& p, uint8_t owner);
+static void dcMoveHero(Simulation& sim, GameCore& m, DirectControlPilot& p);
+static Real dcWeaponRange(Simulation& sim, GameCore& m, Entity hero);
+static bool dcLineOfFire(Simulation& sim, GameCore& m, Vec3 from, Entity target);
+static bool dcValidTarget(Simulation& sim, GameCore& m, Entity hero, uint8_t owner, Entity c, Real range, Vec3 coneDir, Real coneCos, Real* dist);
+static void dcAimHero(Simulation& sim, GameCore& m, DirectControlPilot& p, uint8_t owner);
+static Vec3 dcWalkDir(Simulation& sim, GameCore& m, Entity e, Vec3 to);
+static bool dcBodyLine(Simulation& sim, GameCore& m, Vec3 from, Vec3 to, Real radius, uint8_t layer);
 
 using namespace detail;
 static_assert(kCmdDirectControl == net::kCmdHeroInput && kCmdDirectControlAbility == net::kCmdHeroAbility, "one hero command scheme");
@@ -76,32 +77,32 @@ DirectControlRules parseDirectControl(const Json& j, const std::vector<std::stri
     DirectControlRules r;
     if (!j.isObject()) return r;
     r.enabled = true;
-    r.heroTypes = typeList(j["heroes"], ids, "topDown.heroes");
-    if (r.heroTypes.empty()) throw std::runtime_error("topDown.heroes: list at least one unit type");
-    r.respawn = nonNegative(j, "respawn", Real{}, "topDown");
+    r.heroTypes = typeList(j["heroes"], ids, "directControl.heroes");
+    if (r.heroTypes.empty()) throw std::runtime_error("directControl.heroes: list at least one unit type");
+    r.respawn = nonNegative(j, "respawn", Real{}, "directControl");
     if (const Json& mv = j["move"]; mv.isObject()) {
-        r.accel = nonNegative(mv, "accel", r.accel, "topDown.move");
-        r.decel = nonNegative(mv, "decel", r.decel, "topDown.move");
-        r.turnRate = nonNegative(mv, "turnRate", Real{}, "topDown.move") / 360;
+        r.accel = nonNegative(mv, "accel", r.accel, "directControl.move");
+        r.decel = nonNegative(mv, "decel", r.decel, "directControl.move");
+        r.turnRate = nonNegative(mv, "turnRate", Real{}, "directControl.move") / 360;
         r.collideUnits = mv.getBool("collideUnits", true);
     }
     if (const Json& in = j["input"]; in.isObject()) {
         r.sectors = int(in.getInt("sectors", 0));
         r.magnitudeSteps = int(in.getInt("magnitudeSteps", 0));
-        if (r.sectors < 0 || r.sectors > 3600) throw std::runtime_error("topDown.input.sectors: 0 (full resolution) or 1..3600");
-        if (r.magnitudeSteps < 0 || r.magnitudeSteps > 1000) throw std::runtime_error("topDown.input.magnitudeSteps: 0 (full resolution) or 1..1000");
+        if (r.sectors < 0 || r.sectors > 3600) throw std::runtime_error("directControl.input.sectors: 0 (full resolution) or 1..3600");
+        if (r.magnitudeSteps < 0 || r.magnitudeSteps > 1000) throw std::runtime_error("directControl.input.magnitudeSteps: 0 (full resolution) or 1..1000");
         Real dz = in.getFx("deadzone", Real::fromRatio(5, 100));
-        if (dz < Real{} || dz >= Real::fromInt(1)) throw std::runtime_error("topDown.input.deadzone: 0 <= deadzone < 1");
+        if (dz < Real{} || dz >= Real::fromInt(1)) throw std::runtime_error("directControl.input.deadzone: 0 <= deadzone < 1");
         r.deadzone = int32_t((dz * 1000).toInt());
     }
     const Json& aim = j["aim"];
     {
         Real cone = aim.getFx("snapCone", Real::fromInt(15));
-        if (cone < Real{} || cone > Real::fromInt(180)) throw std::runtime_error("topDown.aim.snapCone: 0..180 degrees");
+        if (cone < Real{} || cone > Real::fromInt(180)) throw std::runtime_error("directControl.aim.snapCone: 0..180 degrees");
         r.snapOn = cone > Real{};
         r.snapCos = cosDegrees(cone);
         r.aimFires = aim.getBool("fires", true);
-        r.aimRange = nonNegative(aim, "range", Real{}, "topDown.aim");
+        r.aimRange = nonNegative(aim, "range", Real{}, "directControl.aim");
         r.freeFire = aim.getBool("freeFire", false);
         r.faceTarget = aim.getBool("faceTarget", false);
     }
@@ -114,25 +115,25 @@ DirectControlRules parseDirectControl(const Json& j, const std::vector<std::stri
     if (const Json& sq = j["squad"]; sq.isObject()) {
         auto& q = r.squad;
         q.enabled = true;
-        q.types = typeList(sq["types"], ids, "topDown.squad.types");
-        if (q.types.empty()) throw std::runtime_error("topDown.squad.types: list at least one unit type");
+        q.types = typeList(sq["types"], ids, "directControl.squad.types");
+        if (q.types.empty()) throw std::runtime_error("directControl.squad.types: list at least one unit type");
         q.size = int(sq.getInt("size", 0));
-        if (q.size < 0 || q.size > 64) throw std::runtime_error("topDown.squad.size: 0 (every unit) or 1..64");
-        q.radius = nonNegative(sq, "radius", q.radius, "topDown.squad");
-        q.tolerance = nonNegative(sq, "tolerance", q.tolerance, "topDown.squad");
+        if (q.size < 0 || q.size > 64) throw std::runtime_error("directControl.squad.size: 0 (every unit) or 1..64");
+        q.radius = nonNegative(sq, "radius", q.radius, "directControl.squad");
+        q.tolerance = nonNegative(sq, "tolerance", q.tolerance, "directControl.squad");
         q.rotate = sq.getBool("rotate", true);
         q.fireWhileMoving = sq.getBool("fireWhileMoving", false);
-        q.repathSeconds = nonNegative(sq, "repath", q.repathSeconds, "topDown.squad");
+        q.repathSeconds = nonNegative(sq, "repath", q.repathSeconds, "directControl.squad");
     }
     if (const Json& es = j["escape"]; es.isObject() || es.boolean(false)) {
         auto& e = r.escape;
         e.enabled = es.isObject() ? es.getBool("enabled", true) : true;
         if (es.isObject()) {
-            e.duration = nonNegative(es, "duration", e.duration, "topDown.escape");
-            e.cooldown = nonNegative(es, "cooldown", e.cooldown, "topDown.escape");
+            e.duration = nonNegative(es, "duration", e.duration, "directControl.escape");
+            e.cooldown = nonNegative(es, "cooldown", e.cooldown, "directControl.escape");
             e.pause = es.getBool("pause", true);
         }
-        if (e.enabled && e.duration <= Real{}) throw std::runtime_error("topDown.escape.duration: must be positive");
+        if (e.enabled && e.duration <= Real{}) throw std::runtime_error("directControl.escape.duration: must be positive");
     }
     const Json& af = j["autoFire"];
     {
@@ -140,19 +141,19 @@ DirectControlRules parseDirectControl(const Json& j, const std::vector<std::stri
         if (af.isObject()) {
             r.fireWhileMoving = af.getBool("whileMoving", false);
             Real cone = af.getFx("cone", Real::fromInt(360));
-            if (cone <= Real{} || cone > Real::fromInt(360)) throw std::runtime_error("topDown.autoFire.cone: 0 < cone <= 360 degrees");
+            if (cone <= Real{} || cone > Real::fromInt(360)) throw std::runtime_error("directControl.autoFire.cone: 0 < cone <= 360 degrees");
             r.autoCos = cone >= Real::fromInt(360) ? Real::fromInt(-2) : cosDegrees(cone / 2);
-            r.autoRange = nonNegative(af, "range", Real{}, "topDown.autoFire");
+            r.autoRange = nonNegative(af, "range", Real{}, "directControl.autoFire");
             r.lineOfFire = af.getBool("lineOfFire", true);
             r.preferArmed = af.getBool("preferArmed", false);
             const std::string mode = af.getStr("retarget", "nearest");
             if (mode == "nearest") r.retarget = RetargetMode::Nearest;
             else if (mode == "keep") r.retarget = RetargetMode::Keep;
-            else throw std::runtime_error("topDown.autoFire.retarget: 'nearest' or 'keep' (got '" + mode + "')");
-            r.retargetSeconds = nonNegative(af, "interval", Real{}, "topDown.autoFire");
-            r.switchMargin = nonNegative(af, "switchMargin", Real{}, "topDown.autoFire");
-            r.priority = typeList(af["priority"], ids, "topDown.autoFire.priority");
-            r.movingSpeed = nonNegative(af, "movingSpeed", r.movingSpeed, "topDown.autoFire");
+            else throw std::runtime_error("directControl.autoFire.retarget: 'nearest' or 'keep' (got '" + mode + "')");
+            r.retargetSeconds = nonNegative(af, "interval", Real{}, "directControl.autoFire");
+            r.switchMargin = nonNegative(af, "switchMargin", Real{}, "directControl.autoFire");
+            r.priority = typeList(af["priority"], ids, "directControl.autoFire.priority");
+            r.movingSpeed = nonNegative(af, "movingSpeed", r.movingSpeed, "directControl.autoFire");
         }
     }
     r.botProgression = j["bot"].getBool("progression", false);
@@ -165,19 +166,19 @@ DirectControlRules parseDirectControl(const Json& j, const std::vector<std::stri
             return (q16(v) * 1000 + 32768) >> 16;   // milli, rounded (0.6 -> 600)
         };
         if (b["orbRange"].isString()) {
-            if (b.getStr("orbRange") != "weapon") throw std::runtime_error("topDown.bot.orbRange: cells or \"weapon\"");
+            if (b.getStr("orbRange") != "weapon") throw std::runtime_error("directControl.bot.orbRange: cells or \"weapon\"");
             B.orbWeapon = true;
-        } else B.orbRange = nonNegative(b, "orbRange", B.orbRange, "topDown.bot");
+        } else B.orbRange = nonNegative(b, "orbRange", B.orbRange, "directControl.bot");
         if (const Json& k = b["kite"]; k.isObject()) {
-            B.swarmHealthMilli = share(k, "swarmHealth", B.swarmHealthMilli, "topDown.bot.kite");
-            B.hitShareMilli = share(k, "hitShare", B.hitShareMilli, "topDown.bot.kite");
+            B.swarmHealthMilli = share(k, "swarmHealth", B.swarmHealthMilli, "directControl.bot.kite");
+            B.hitShareMilli = share(k, "hitShare", B.hitShareMilli, "directControl.bot.kite");
             B.swarmCount = int(k.getInt("swarmCount", B.swarmCount));
-            if (B.swarmCount < 1 || B.swarmCount > 64) throw std::runtime_error("topDown.bot.kite.swarmCount: 1..64");
-            B.margin = nonNegative(k, "margin", B.margin, "topDown.bot.kite");
+            if (B.swarmCount < 1 || B.swarmCount > 64) throw std::runtime_error("directControl.bot.kite.swarmCount: 1..64");
+            B.margin = nonNegative(k, "margin", B.margin, "directControl.bot.kite");
         }
         for (size_t i = 0; i < b["pickups"].size(); ++i) {
             const Json& pj = b["pickups"][i];
-            const std::string where = "topDown.bot.pickups[" + std::to_string(i) + "]";
+            const std::string where = "directControl.bot.pickups[" + std::to_string(i) + "]";
             if (!pj.isObject()) throw std::runtime_error(where + ": expected {\"type\": id, \"hurtBelow\": share, \"range\": cells}");
             DirectControlRules::BotPickup p;
             if (pj.has("type")) {
@@ -201,21 +202,21 @@ DirectControlStore* directControlStore(Simulation& sim) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
  return T.rules.enabled ? sim.world().resource<DirectControlStore>() : nullptr; }
 
-void setupDirectControl(Simulation& sim, GameHost& m, const Json& rulesJson) {
+void setupDirectControl(Simulation& sim, GameCore& m, const Json& rulesJson) {
     sim.world().eraseResource<DirectControlConfig>();
     std::vector<std::string> ids;
     for (auto& t : m.rules().types) ids.push_back(t.id);
-    DirectControlRules parsed = parseDirectControl(rulesJson["topDown"], ids);
+    DirectControlRules parsed = parseDirectControl(project_keys::control(rulesJson), ids);
     if (!parsed.enabled) return;
-    DirectControlConfig& T = sim.world().setResource<DirectControlConfig>();   // set only with "topDown"
+    DirectControlConfig& T = sim.world().setResource<DirectControlConfig>();   // set only with "directControl"
     T.rules = std::move(parsed);
-    if (m.state(sim).surface) throw std::runtime_error("topDown: planet maps are not supported (flat maps only)");
+    if (m.state(sim).surface) throw std::runtime_error("directControl: planet maps are not supported (flat maps only)");
     T.rules.retargetTicks = uint32_t((T.rules.retargetSeconds * int64_t(sim.tickRate())).toInt());
     T.rules.squad.repathTicks = uint32_t(std::max<int64_t>(1, (T.rules.squad.repathSeconds * int64_t(sim.tickRate())).toInt()));
     for (auto& id : T.rules.holdIds) {   // hold abilities must exist on some hero type
         bool found = false;
         for (uint16_t ht : T.rules.heroTypes) for (auto& a : m.rules().types[ht].abilities) found |= a.id == id;
-        if (!found) throw std::runtime_error("topDown.abilities.hold: no hero type has an ability '" + id + "'");
+        if (!found) throw std::runtime_error("directControl.abilities.hold: no hero type has an ability '" + id + "'");
     }
     for (uint16_t ht : T.rules.heroTypes)   // windups run in the sim: their state is hashed / saved
         for (auto& a : m.rules().types[ht].abilities) {
@@ -229,7 +230,7 @@ void setupDirectControl(Simulation& sim, GameHost& m, const Json& rulesJson) {
     dcRespawnAndAdopt(sim, m, st);
 }
 
-static void dcAdopt(Simulation& sim, GameHost& m, DirectControlPilot& p, Entity e) {
+static void dcAdopt(Simulation& sim, GameCore& m, DirectControlPilot& p, Entity e) {
     World& w = sim.world();
     Unit& u = w.get<Unit>(e);
     p.hero = e;
@@ -244,7 +245,7 @@ static void dcAdopt(Simulation& sim, GameHost& m, DirectControlPilot& p, Entity 
     if (auto* c = w.tryGet<Combat>(e)) { c->target = kNullEntity; c->autoTarget = false; }
 }
 
-static void dcRespawnAndAdopt(Simulation& sim, GameHost& m, DirectControlStore& /*st*/) {
+static void dcRespawnAndAdopt(Simulation& sim, GameCore& m, DirectControlStore& /*st*/) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     World& w = sim.world();
     const uint32_t tick = sim.tick();
@@ -335,7 +336,7 @@ void ioDirectControl(Simulation& sim, Archive& a) {
 
 // ================================================================= commands
 
-bool directControlCommand(Simulation& sim, GameHost& m, const Command& cmd) {
+bool directControlCommand(Simulation& sim, GameCore& m, const Command& cmd) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     if (cmd.type != kCmdDirectControl && cmd.type != kCmdDirectControlAbility) return false;
     auto* st = directControlStore(sim);
@@ -391,7 +392,7 @@ bool directControlCommand(Simulation& sim, GameHost& m, const Command& cmd) {
     return true;
 }
 
-static bool dcHolds(Simulation& sim, GameHost& m, Entity hero, int index) {
+static bool dcHolds(Simulation& sim, GameCore& m, Entity hero, int index) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     if (T.rules.holdIds.empty() || index < 0 || !sim.world().alive(hero)) return false;
     const UnitType& t = m.rules().types[sim.world().get<Unit>(hero).type];
@@ -401,7 +402,7 @@ static bool dcHolds(Simulation& sim, GameHost& m, Entity hero, int index) {
 
 // Resolves where / at whom an ability goes (button stick, given point / target, aim, current or nearest target),
 // then starts its windup (castTime) or casts at once. false: nothing valid to cast at.
-static bool dcRequestCast(Simulation& sim, GameHost& m, DirectControlPilot& p, const DirectControlCast& req) {
+static bool dcRequestCast(Simulation& sim, GameCore& m, DirectControlPilot& p, const DirectControlCast& req) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     World& w = sim.world();
     const Entity e = p.hero;
@@ -457,11 +458,11 @@ static bool dcRequestCast(Simulation& sim, GameHost& m, DirectControlPilot& p, c
     return true;
 }
 
-static void dcCastNow(Simulation& sim, GameHost& m, DirectControlPilot& p, const DirectControlCast& c) {
+static void dcCastNow(Simulation& sim, GameCore& m, DirectControlPilot& p, const DirectControlCast& c) {
     m.castAbility(sim, p.hero, c.index, c.target, c.point);
 }
 
-static void dcTickCasts(Simulation& sim, GameHost& m, DirectControlPilot& p) {
+static void dcTickCasts(Simulation& sim, GameCore& m, DirectControlPilot& p) {
     World& w = sim.world();
     const Entity e = p.hero;
     if (p.casting >= 0) {
@@ -497,7 +498,7 @@ uint32_t directControlEscapeReadyAt(Simulation& sim, uint8_t player) {
     return st && player < sideCount<DirectControlPilot>(sim.world()) ? sideOf<DirectControlPilot>(sim.world(), player).escapeReadyAt : 0;
 }
 
-Real directControlEscapeBudget(Simulation& sim, GameHost& m, uint8_t player) {
+Real directControlEscapeBudget(Simulation& sim, GameCore& m, uint8_t player) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     if (!T.rules.escape.enabled) return {};
     const Entity h = directControlHeroOf(sim, player);
@@ -505,7 +506,7 @@ Real directControlEscapeBudget(Simulation& sim, GameHost& m, uint8_t player) {
     return m.stat(sim, h, Stat::Speed) * T.rules.escape.duration;
 }
 
-bool directControlEscapeAllowed(Simulation& sim, GameHost& m, uint8_t player, Vec3 to, std::string* why) {
+bool directControlEscapeAllowed(Simulation& sim, GameCore& m, uint8_t player, Vec3 to, std::string* why) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     auto fail = [&](const char* w) { if (why) *why = w; return false; };
     if (!T.rules.escape.enabled) return fail("escape is off");
@@ -532,7 +533,7 @@ bool directControlEscapeAllowed(Simulation& sim, GameHost& m, uint8_t player, Ve
     return true;
 }
 
-static void dcDoEscape(Simulation& sim, GameHost& m, DirectControlPilot& p, uint8_t player, Vec3 to) {
+static void dcDoEscape(Simulation& sim, GameCore& m, DirectControlPilot& p, uint8_t player, Vec3 to) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     if (!directControlEscapeAllowed(sim, m, player, to)) return;
     World& w = sim.world();
@@ -579,7 +580,7 @@ bool directControlIsFollower(Simulation& sim, Entity e) {
     return u && (u->flags & kUnitFollower);
 }
 
-static bool dcWalkable(Simulation& sim, GameHost& m, Vec3 from, Vec3 to, Real radius, uint8_t layer, Vec3* stop) {
+static bool dcWalkable(Simulation& sim, GameCore& m, Vec3 from, Vec3 to, Real radius, uint8_t layer, Vec3* stop) {
     const MapGrid& g = m.state(sim).grid;
     const Vec3 d = flat(to - from);
     const Real len = d.length();
@@ -603,7 +604,7 @@ static bool dcWalkable(Simulation& sim, GameHost& m, Vec3 from, Vec3 to, Real ra
     return true;
 }
 
-Vec3 directControlSquadSlot(Simulation& sim, GameHost& m, Vec3 centre, int32_t facingAngle, int i, int n, Real memberRadius) {
+Vec3 directControlSquadSlot(Simulation& sim, GameCore& m, Vec3 centre, int32_t facingAngle, int i, int n, Real memberRadius) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     if (n <= 0) return centre;
     // ring around the hero, member 0 straight behind it (spread over the alive members)
@@ -615,7 +616,7 @@ Vec3 directControlSquadSlot(Simulation& sim, GameHost& m, Vec3 centre, int32_t f
     return stop;
 }
 
-static void dcAdoptSquad(Simulation& sim, GameHost& m, DirectControlStore& /*st*/) {
+static void dcAdoptSquad(Simulation& sim, GameCore& m, DirectControlStore& /*st*/) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     World& w = sim.world();
     for (size_t pl = 1; pl < sideCount<DirectControlPilot>(sim.world()); ++pl) {
@@ -640,7 +641,7 @@ static void dcAdoptSquad(Simulation& sim, GameHost& m, DirectControlStore& /*st*
     }
 }
 
-static void dcTickSquad(Simulation& sim, GameHost& m, DirectControlPilot& p, uint8_t) {
+static void dcTickSquad(Simulation& sim, GameCore& m, DirectControlPilot& p, uint8_t) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     World& w = sim.world();
     if (p.squad.empty() || !w.alive(p.hero)) return;
@@ -670,7 +671,7 @@ static void dcTickSquad(Simulation& sim, GameHost& m, DirectControlPilot& p, uin
 // Aiming (or fire held) with nothing to shoot at: the weapons fire along the aim. A weapon with a flight program
 // flies it (the program stops on bodies / walls); otherwise the shot travels to the first hostile body on the line
 // or the first wall, whichever comes first, within the weapon range.
-static void dcFreeFire(Simulation& sim, GameHost& m, DirectControlPilot& p, uint8_t owner) {
+static void dcFreeFire(Simulation& sim, GameCore& m, DirectControlPilot& p, uint8_t owner) {
     World& w = sim.world();
     const Entity e = p.hero;
     auto* c = w.tryGet<Combat>(e);
@@ -757,7 +758,7 @@ static void dcFreeFire(Simulation& sim, GameHost& m, DirectControlPilot& p, uint
 
 // ================================================================= per tick
 
-void tickDirectControl(Simulation& sim, GameHost& m) {
+void tickDirectControl(Simulation& sim, GameCore& m) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     auto* st = directControlStore(sim);
     if (!st) return;
@@ -776,7 +777,7 @@ void tickDirectControl(Simulation& sim, GameHost& m) {
     }
 }
 
-static void dcMoveHero(Simulation& sim, GameHost& m, DirectControlPilot& p) {
+static void dcMoveHero(Simulation& sim, GameCore& m, DirectControlPilot& p) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     World& w = sim.world();
     GameState& gs = m.state(sim);
@@ -923,12 +924,12 @@ static void dcMoveHero(Simulation& sim, GameHost& m, DirectControlPilot& p) {
     u.facing = directControlDirection(cur + diff);
 }
 
-static Real dcWeaponRange(Simulation& sim, GameHost& m, Entity hero) {
+static Real dcWeaponRange(Simulation& sim, GameCore& m, Entity hero) {
     const UnitType& t = m.rules().types[sim.world().get<Unit>(hero).type];
     return maxWeaponRange(t) + m.stat(sim, hero, Stat::Range);
 }
 
-static bool dcLineOfFire(Simulation& sim, GameHost& m, Vec3 from, Entity target) {
+static bool dcLineOfFire(Simulation& sim, GameCore& m, Vec3 from, Entity target) {
     World& w = sim.world();
     const MapGrid& g = m.state(sim).grid;
     const Vec3 to = w.get<Transform>(target).pos;
@@ -951,7 +952,7 @@ static bool dcLineOfFire(Simulation& sim, GameHost& m, Vec3 from, Entity target)
     return true;
 }
 
-static bool dcValidTarget(Simulation& sim, GameHost& m, Entity hero, uint8_t owner, Entity c, Real range, Vec3 coneDir, Real coneCos, Real* dist) {
+static bool dcValidTarget(Simulation& sim, GameCore& m, Entity hero, uint8_t owner, Entity c, Real range, Vec3 coneDir, Real coneCos, Real* dist) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     World& w = sim.world();
     if (c == hero || !w.alive(c)) return false;
@@ -981,7 +982,7 @@ static bool dcValidTarget(Simulation& sim, GameHost& m, Entity hero, uint8_t own
     return true;
 }
 
-std::vector<DirectControlAimCandidate> directControlAimCandidates(Simulation& sim, GameHost& m, uint8_t player, Real range) {
+std::vector<DirectControlAimCandidate> directControlAimCandidates(Simulation& sim, GameCore& m, uint8_t player, Real range) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     std::vector<DirectControlAimCandidate> out;
     World& w = sim.world();
@@ -999,7 +1000,7 @@ std::vector<DirectControlAimCandidate> directControlAimCandidates(Simulation& si
     return out;
 }
 
-static void dcAimHero(Simulation& sim, GameHost& m, DirectControlPilot& p, uint8_t owner) {
+static void dcAimHero(Simulation& sim, GameCore& m, DirectControlPilot& p, uint8_t owner) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     World& w = sim.world();
     const Entity e = p.hero;
@@ -1061,7 +1062,7 @@ static void dcAimHero(Simulation& sim, GameHost& m, DirectControlPilot& p, uint8
 
 // ================================================================= computer pilot
 
-bool directControlBotCommand(Simulation& sim, GameHost& m, uint8_t player, Command& out) {
+bool directControlBotCommand(Simulation& sim, GameCore& m, uint8_t player, Command& out) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     auto* st = directControlStore(sim);
     if (!st || player == 0 || player >= sideCount<DirectControlPilot>(sim.world())) return false;
@@ -1103,7 +1104,7 @@ bool directControlBotCommand(Simulation& sim, GameHost& m, uint8_t player, Comma
     return true;
 }
 
-static Vec3 dcWalkDir(Simulation& sim, GameHost& m, Entity e, Vec3 to) {
+static Vec3 dcWalkDir(Simulation& sim, GameCore& m, Entity e, Vec3 to) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     World& w = sim.world();
     const Vec3 pos = w.get<Transform>(e).pos;
@@ -1121,7 +1122,7 @@ static Vec3 dcWalkDir(Simulation& sim, GameHost& m, Entity e, Vec3 to) {
     return {};
 }
 
-static bool dcBodyLine(Simulation& sim, GameHost& m, Vec3 from, Vec3 to, Real radius, uint8_t layer) {
+static bool dcBodyLine(Simulation& sim, GameCore& m, Vec3 from, Vec3 to, Real radius, uint8_t layer) {
     const MapGrid& g = m.state(sim).grid;
     const Vec3 d = flat(to - from);
     const Real len = d.length();
@@ -1134,7 +1135,7 @@ static bool dcBodyLine(Simulation& sim, GameHost& m, Vec3 from, Vec3 to, Real ra
     return true;
 }
 
-bool directControlReachable(Simulation& sim, GameHost& m, Entity e, Vec3 to) {
+bool directControlReachable(Simulation& sim, GameCore& m, Entity e, Vec3 to) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     if (!T.rules.bot.pathCheck || !sim.world().alive(e)) return true;
     World& w = sim.world();
@@ -1147,14 +1148,14 @@ bool directControlReachable(Simulation& sim, GameHost& m, Entity e, Vec3 to) {
     return g.findPath(pos, flat(to), t.pathLayer, path, 4000, MapGrid::clearanceFor(t.radius));
 }
 
-Real directControlBotOrbRange(Simulation& sim, GameHost& m, uint8_t player) {
+Real directControlBotOrbRange(Simulation& sim, GameCore& m, uint8_t player) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     if (!T.rules.bot.orbWeapon) return T.rules.bot.orbRange;
     const Entity h = directControlHeroOf(sim, player);
     return h.valid() ? dcWeaponRange(sim, m, h) : T.rules.bot.orbRange;
 }
 
-bool directControlBotPickupGoal(Simulation& sim, GameHost& m, uint8_t player, Vec3& goal, Real& stand) {
+bool directControlBotPickupGoal(Simulation& sim, GameCore& m, uint8_t player, Vec3& goal, Real& stand) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     if (T.rules.bot.pickups.empty()) return false;
     const Entity h = directControlHeroOf(sim, player);
@@ -1179,7 +1180,7 @@ bool directControlBotPickupGoal(Simulation& sim, GameHost& m, uint8_t player, Ve
     return false;
 }
 
-bool directControlSteerCommand(Simulation& sim, GameHost& m, uint8_t player, Vec3 goal, Real stand, Command& out, Real kite) {
+bool directControlSteerCommand(Simulation& sim, GameCore& m, uint8_t player, Vec3 goal, Real stand, Command& out, Real kite) {
     const DirectControlConfig& T = directControlConfigOf(sim.world());
     auto* st = directControlStore(sim);
     if (!st || player == 0 || player >= sideCount<DirectControlPilot>(sim.world())) return false;
@@ -1222,11 +1223,12 @@ bool directControlSteerCommand(Simulation& sim, GameHost& m, uint8_t player, Vec
     // telegraphs (rules "encounters"): standing in a hostile area in windup / active steps out of it first
     Vec3 dodge{};
     if (encounterConfig(w)) {
-        if (EncounterStore* es = encounterStore(sim)) {
+        if (const auto* casts = w.resourceConst<EncounterCasts>()) {
             const int64_t mine = encTeamKey(sim, m, player);
             const Real r = m.rules().types[w.get<Unit>(e).type].radius + Real::fromInt(1);
             const Vec2 me{pos.x, pos.z};
-            for (const EncCast& c : es->casts) {   // ascending instance id: deterministic
+            for (Entity id : casts->order) {   // ascending instance id: deterministic
+                const auto& c = *casts->world.tryGetConst<EncCast>(id);
                 const lib::mechanics::TelegraphView v = encView(w, c, sim.tick());
                 if (!v.live || v.team == mine || (v.phase != lib::mechanics::AttackPhase::Windup && v.phase != lib::mechanics::AttackPhase::Active)) continue;
                 lib::mechanics::AreaDef a;

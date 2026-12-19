@@ -5,7 +5,7 @@ import {AssetShelf,useBottomShelf} from './components/AssetShelf';
 import {windowPanelGroups} from './windowGroups';
 import { ReferenceProvider } from './components/ReferenceProvider';
 import { revealProjectAsset } from './assetNavigation';
-import { menuShortcut, shortcutKey } from './keyboard';
+import { keyLabels, menuShortcut, shortcutKey } from './keyboard';
 import { ChevronDown, Search, Settings2 } from 'lucide-react';
 import { invoke, nativeConnected, nativeWindowAction, nativeWindowResize, onNativeEvent } from './bridge';
 import { parseUiAutomation, runUiAutomation } from './uiAutomation';
@@ -32,6 +32,7 @@ import NestedDockWorkspace from './components/NestedDockWorkspace';
 import StudioMenuBar, { type StudioMenu } from './components/StudioMenuBar';
 import WelcomeTour, { tourSeen } from './components/WelcomeTour';
 import ProjectHub from './components/ProjectHub';
+import ProjectMigration from './components/ProjectMigration';
 import ProjectSplash from './components/ProjectSplash';
 import { renderStudioPanel } from './panels/StudioPanelRenderer';
 import { resetLive } from './panels/livePlay';
@@ -209,6 +210,8 @@ export default function App() {
   }, [settingsOpen]);
   const [tourOpen, setTourOpen] = useState(() => !tourSeen());
   const [hubOpen, setHubOpen] = useState(false);
+  const migrationLifetime = snapshot?.project.migrationLifetime;
+  const [migrationDismissed, setMigrationDismissed] = useState('');
   const [uiScale, setUiScale] = useState<number>(() => {
     const stored = Number(window.localStorage.getItem('aiverse.studio.uiScale'));
     return Number.isFinite(stored) && stored >= 0.75 && stored <= 2 ? stored : 1;
@@ -340,6 +343,8 @@ export default function App() {
       } else if (!FLOAT && (event === 'ui.showPanel' || event === 'ui.dockPanel')) {
         const panel = field(payload, 'panel');
         if (knownPanel(panel)) window.dispatchEvent(new CustomEvent(event === 'ui.dockPanel' ? 'studio:dock-panel' : 'studio:show-panel', { detail: panel }));
+      } else if (!FLOAT && event === 'ui.reviewMigration') {
+        setMigrationDismissed(current => current === field(payload, 'lifetime') ? '' : current);
       } else if (event === 'project.selection') {
         const group=field(payload,'group'),key=field(payload,'key');
         if ((group==='types'||group==='resources'||group==='techs'||group==='factions') && typeof key==='string') setProjectRecord({group,key});
@@ -655,6 +660,8 @@ export default function App() {
     { id: 'file', label: 'File', items: () => [
       { id: 'hub', label: 'Project Hub…', disabled: !connected || busy, onSelect: () => setHubOpen(true) },
       { id: 'open', label: 'Open Project…', shortcut: menuShortcut('O'), disabled: !connected || busy, onSelect: () => void openProject() },
+      ...(migrationLifetime && !FLOAT ? [{ id: 'migrate', label: 'Migrate Project…', disabled: !connected || busy,
+        onSelect: () => setMigrationDismissed('') }] : []),
       { id: 'maps', label: 'New / Open Map…', separator: true, disabled: !project, onSelect: showMaps },
       { id: 'save', label: 'Save', shortcut: menuShortcut('S'), disabled: !project || busy || !snapshot?.project.dirty,
         onSelect: () => void historyAction('studio.save') },
@@ -671,7 +678,7 @@ export default function App() {
         onSelect: () => entityAction('studio.entityDelete') },
       { id: 'frame', label: 'Frame Selected', shortcut: 'F', disabled: !selectedEntity || !connected,
         onSelect: () => void invoke('studio.viewportInput', { kind: 'focus' }).catch(console.warn) },
-      { id: 'frameAll', label: 'Frame All', shortcut: '⇧F', disabled: !connected || !project,
+      { id: 'frameAll', label: 'Frame All', shortcut: keyLabels('⇧F'), disabled: !connected || !project,
         onSelect: () => void invoke('studio.viewportInput', { kind: 'frameAll' }).catch(console.warn) },
       { id: 'align', label: 'Align', caption: true, separator: true, onSelect: () => {} },
       ...([['minX', 'Align Left (min X)', 2], ['centerX', 'Align Centre X', 2], ['maxX', 'Align Right (max X)', 2],
@@ -850,6 +857,11 @@ export default function App() {
     </ReferenceProvider>
     {FLOAT ? <ProjectLoadingDialog state={loading} onClose={clearLoading}/> : <ProjectSplash state={loading} onClose={clearLoading} onHub={() => setHubOpen(true)}/>}
     {dockHover && <div className="dock-drop-hint" data-native-overlay role="status">Release to dock the window's tabs here</div>}
+    {!FLOAT && connected && snapshot && migrationLifetime && migrationDismissed !== migrationLifetime &&
+      !tourOpen && !hubOpen && !loading && <ProjectMigration key={migrationLifetime} name={snapshot.project.name}
+        project={projectPath} lifetime={migrationLifetime} blocked={busy || snapshot.project.dirty || !!game?.active}
+        onClose={() => setMigrationDismissed(migrationLifetime)}
+        onOpened={next => { setInspectorPin(null); setSnapshot(next); setError(''); }}/>}
     {tourOpen && !FLOAT && <WelcomeTour onClose={() => setTourOpen(false)}/>}
     {hubOpen && !FLOAT && <StudioDialog className="hub-modal" label="Project hub" onDismiss={() => setHubOpen(false)}>
       <ProjectHub onOpened={(next, openAgent, warning) => { setHubOpen(false); setInspectorPin(null); setSnapshot(next); if (openAgent) showPanel('agent'); if (warning) setError(warning); }} openOther={() => { setHubOpen(false); void openProject(); }}/></StudioDialog>}

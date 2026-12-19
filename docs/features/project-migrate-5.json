@@ -4,7 +4,6 @@
   "owner": "build",
   "changed_paths": [
     "engine/core/ApiVersion.h",
-    "tools/migrate",
     "tools/aiversebuild/main.cpp",
     "tools/mcp/main.cpp",
     "apps/editor/core/ProjectFile.h",
@@ -16,34 +15,107 @@
     "CMakeLists.txt",
     "docs/api-versioning.md",
     "docs/breaking-changes-5.0.md",
-    "skills/workflow/aiverse-release-build/SKILL.md"
+    "skills/workflow/aiverse-release-build/SKILL.md",
+    "tools/migrate/ProjectMigrate.cpp",
+    "tools/migrate/ProjectMigrate.h",
+    "apps/studio-native/StudioProjectMigration.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/StudioSession.h",
+    "apps/studio-native/StudioHost.cpp",
+    "apps/studio-web/src/App.tsx",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/src/components/ProjectMigration.tsx",
+    "apps/studio-web/src/components/ProjectMigration.css",
+    "apps/studio-web/src/projectMigration.ts",
+    "apps/studio-web/tests/projectMigration.test.mjs",
+    "apps/studio-web/package.json",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "docs/devlog/systems.json",
+    "docs/devlog/live/site.json",
+    "docs/agent-handoffs/project-migrate-5-studio.md",
+    "apps/studio-web/src/bridge.ts",
+    "apps/studio-web/src/locale.ts",
+    "docs/handoff/studio-html5/project-migrate-5.md",
+    "docs/evidence/project-migrate-5-studio.json",
+    "docs/evidence/project-migrate-5-studio.log.txt",
+    "tests/studio_plugins/project_compatibility.py",
+    "tools/studio/migration_audit.py",
+    "tools/studio/test_migration_audit.py",
+    "docs/agent-handoffs/studio-5-acceptance.md",
+    "docs/evidence/studio-5-acceptance.json",
+    "docs/evidence/studio-5-acceptance.log.txt",
+    "apps/studio-web/src/panels/generated/ProjectPanel.tsx",
+    "docs/devlog/entries/2026-12-16-studio-project-migration.json",
+    "docs/devlog/media/2026-12-16-studio-project-migration/review.png",
+    "docs/devlog/media/2026-12-16-studio-project-migration/conflict.png",
+    "docs/devlog/media/2026-12-16-studio-project-migration/confirm.png",
+    "docs/devlog/live/entries/2026-12-16.json",
+    "docs/agent-handoffs/studio-plugin-package-1216.md",
+    "docs/agent-handoffs/studio-compat-1216.md",
+    "apps/editor/core/Workspace.h",
+    "apps/editor/core/ProjectDocumentJournal.h",
+    "docs/evidence/studio-compat-1216.json",
+    "docs/evidence/studio-compat-1216.log.txt",
+    "docs/agent-handoffs/studio-finish-5.md",
+    "tests/project_migrate_template.py",
+    "engine/data/ProjectKeys.h",
+    "docs/studio-html5-parity.md",
+    "docs/evidence/studio-project-linux-1216.json",
+    "docs/evidence/studio-project-linux-1216.log.txt",
+    "docs/agent-handoffs/studio-project-linux-1216.md",
+    "apps/client/MatchFiles.h",
+    "tests/pulse/match.cpp",
+    "engine/core/SaveFormat.h",
+    "engine/sim/Simulation.cpp",
+    "engine/sim/Replay.h",
+    "engine/sim/Replay.cpp",
+    "engine/net/online/Online.cpp",
+    "tests/online/online_client_tests.cpp",
+    "tests/net_tests.cpp",
+    "tests/ecs_native_persistence_test.cpp",
+    "docs/lockstep.md",
+    "docs/numeric-mode.md",
+    "docs/agent-handoffs/project-migrate-5-files.md",
+    "docs/migration-5.0.md",
+    "docs/migration-5.0.ru.md",
+    "docs/devlog/media/2026-12-16-studio-project-migration/play.png",
+    "docs/evidence/studio-parity-mac-1217.json",
+    "docs/evidence/studio-parity-mac-1217.log.txt",
+    "docs/agent-handoffs/studio-parity-mac-1217.md",
+    "apps/studio-native/linux/Main.cpp",
+    "docs/evidence/studio-gtk-1217.json",
+    "docs/evidence/studio-gtk-1217.log.txt",
+    "docs/agent-handoffs/studio-gtk-1217.md"
   ],
   "traits": {
     "editable": false,
-    "simulation": false,
-    "visible": false,
+    "simulation": true,
+    "visible": true,
     "runtime": false
   },
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "P0 of 5.0: engine/core/ApiVersion.h (one API version 5.0), tools/migrate/ProjectMigrate (plan / apply, steps map-royale, native-target, project-file; text edits keep comments; conflicts block all writes), aiversebuild --migrate/--dry-run/--version, MCP project_migrate, MCP serverInfo.apiVersion, project file format 5.",
+      "note": "P0 of 5.0: engine/core/ApiVersion.h (one API version 5.0), tools/migrate/ProjectMigrate (plan / apply, steps map-royale, native-target, project-file; text edits keep comments; conflicts block all writes), aiversebuild --migrate/--dry-run/--version, MCP project_migrate, MCP serverInfo.apiVersion, project file format 5. Studio reviews the same plan, validates confirmation and publishes through the editor document journal. Follow-up covers deferred descriptor creation, template boundaries and explicit boolean apply.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/agent-handoffs/project-migrate-5-initial.md",
+        "docs/agent-handoffs/project-migrate-5-studio.md"
       ]
     },
     "architecture": {
       "status": "pass",
-      "note": "Tool-side library (aiverse_project_migrate) over engine Json; no simulation state, no ECS involvement. Shared by aiversebuild and the editor/MCP Workspace so there is one migration owner.",
+      "note": "Tool-side library (aiverse_project_migrate) over engine Json; no simulation state, no ECS involvement. Shared by aiversebuild and the editor/MCP Workspace so there is one migration owner. The match reader separately checks save generation before world deserialization. Online metadata shares that signature.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/agent-handoffs/project-migrate-5-initial.md",
+        "docs/agent-handoffs/project-migrate-5-studio.md"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "aiverse::migrate::migrateProject / projectFormat / currentProjectFormat (tools/migrate/ProjectMigrate.h); aiverse::kApiVersion* and apiCompatible (engine/core/ApiVersion.h).",
+      "note": "aiverse::migrate::migrateProject / projectFormat / currentProjectFormat (tools/migrate/ProjectMigrate.h); aiverse::kApiVersion* and apiCompatible (engine/core/ApiVersion.h). reviewProject returns exact edits for the native transaction.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/agent-handoffs/project-migrate-5-initial.md",
+        "docs/agent-handoffs/project-migrate-5-studio.md"
       ]
     },
     "skill": {
@@ -56,15 +128,23 @@
     },
     "mcp": {
       "status": "pass",
-      "note": "project_migrate {dryRun} (default dry run) on the open project; initialize serverInfo.version = engine version, serverInfo.apiVersion.",
+      "note": "Native tools/call project_migrate dry run, conflict, apply and idempotence in an isolated profile. Linked Studio rechecked the opened project.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/evidence/studio-5-acceptance.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Studio wizard (open a 4.x project -> offer migration with the dry-run report) is the next stage; Studio can already call project_migrate through its MCP bridge.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac WebView: deferred, reopened from Project, rejected changed files, confirmed and reopened format 5.",
+      "evidence": [
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/evidence/studio-5-acceptance.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json"
+      ]
     },
     "inspector": {
       "status": "not_applicable",
@@ -73,9 +153,11 @@
     },
     "persistence": {
       "status": "pass",
-      "note": "Writes the project file format/engine and renamed keys; saves/replays are reported as not convertible (owned by the ECS migration).",
+      "note": "On Mac, 5.0 native saves round-trip and earlier saves leave the live state unchanged. Online metadata checks, replay v3 and client slot rejection passed. Cross-platform verification is tracked separately.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/evidence/migration-match-50-mac.json",
+        "docs/migration-5.0.md",
+        "docs/migration-5.0.ru.md"
       ]
     },
     "graphs": {
@@ -90,12 +172,20 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Linux build and tests in this stage; Mac/Windows through the Mac gate after landing (std::filesystem only).",
-      "evidence": []
+      "note": "Mac and Linux project copies, plugin activation and migration passed. MSVC project_migrate passed. Windows Studio recovery failed on an unresolved fixture ID before the linked checks. The correction passed on Mac and awaits Windows.",
+      "evidence": [
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/evidence/studio-5-acceptance.json",
+        "docs/evidence/combined-5-ci-windows-linux.json",
+        "docs/evidence/studio-parity-mac-1217.json",
+        "docs/evidence/studio-gtk-1217.json",
+        "docs/evidence/release50-ci-contracts-387a4d7c.json",
+        "docs/evidence/release50-msvc-contracts-387a4d7c.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
-      "note": "Depends on aiverse_engine (Json) only.",
+      "note": "Migration planner uses engine Json, Studio reuses SHA-256 and the editor project document journal.",
       "evidence": [
         "docs/agent-handoffs/project-migrate-5-initial.md"
       ]
@@ -117,18 +207,69 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Linux gcc Release, tested commit fdde693d04: aiverse_project_migrate_tests 0 failures; aiverse_tests 280058 checks 0 failed; skill_catalog/routing/audit, ecs_only_engine, numeric_mode_debt, compute_twin_catalog, mods_mcp pass; audit_registry tools/list == mcp_registry. E4.2 notice step (retired gameplay hooks) tested at d221eeb39e: project_migrate 0 failures.",
+      "note": "Focused Studio rerun on 7fd21a4c5f and its evidence-only descendants passed Mac API negotiation and migrations in six standalone and six linked runs, five CLI templates on Mac and Linux, six Linux WebKitGTK component tests, 94 web tests and 77 tool tests. On 7fdbc79d70 and evidence-only descendants, the full Linux ARM64 host passed six migrations each in standalone, packaged and linked modes, five CLI templates, Road Circuit window and Project scrolling, Game and SpectraFX on Mesa software Vulkan. Windows cross-links only. Earlier reports follow. Linux 4770a736b9 six projects each in Linux standalone, packaged and linked WebKit modes, software Vulkan Game and FX, Mac Studio tool and take readback. Mac c556eb3bf2 six standalone and six linked projects with API negotiation, Game and Metal FX, 94 web tests, 77 tools, file-only take readback. Mac 3bb0fb2667 InputFlow and mixed-map checks, Linux GCC planner, loader, CLI and standalone MCP, 94 web tests, 77 Studio tool tests and Windows cross-links. Mac 6377bf7987 passed ARM64 Studio, standalone and linked MCP, plugin API negotiation and the 108-file catalog copy. CLI and Studio migrated only the reviewed files. No cross-platform or full parity claim. On 4881b1188d the Mac loader and packaged MCP passed with a rebuilt StudioPlugin object. The migration fixture verified InputFlow and CMake changes, conflicts and idempotence. The linked WebView regression reused the previous Mac acceptance host. Focused Mac retest after the network clock change passed project_migrate. Previous evidence follows with its original scope. Focused Mac native migration, StudioSession migration, Web bridge, TypeScript and Studio tools. See handoff for one skipped test and scope. Clean Mac MCP, WebView and panel regression run on 8fde4a8bad. Mac a161f04800 passed project_migrate. See the combined handoff for scope and historical reports. On 1da6f21ff6, Mac passed project_migrate. Earlier results remain in the evidence history. Linux gcc Release, tested commit fdde693d04: aiverse_project_migrate_tests 0 failures; aiverse_tests 280058 checks 0 failed; skill_catalog/routing/audit, ecs_only_engine, numeric_mode_debt, compute_twin_catalog, mods_mcp pass; audit_registry tools/list == mcp_registry. E4.2 notice step (retired gameplay hooks) tested at d221eeb39e: project_migrate 0 failures. Mac 583dac5621 passed the original main and Studio migration suites, their combined E4.2 regression tests and 22 bridge and preview tests. The native WebView was not rerun in this focused check. Mac rerun covered five CLI template migrations, six packaged MCP and six linked WebView migrations, session recovery and API negotiation. Previous Linux checks are historical. The platform gate remains open.",
       "evidence": [
+        "docs/agent-handoffs/project-migrate-5-studio.md",
+        "docs/evidence/project-migrate-5-studio.json",
+        "docs/evidence/api-version-policy-plugins.json",
+        "docs/evidence/studio-5-acceptance.json",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json",
+        "docs/agent-handoffs/verify-5-stages-dec16.md",
+        "docs/evidence/combined-5-verified-dec16.json",
+        "docs/evidence/combined-5-studio-proof-1216.json",
+        "docs/evidence/combined-5-capture-dec16.json",
         "docs/agent-handoffs/project-migrate-5-initial.md",
         "docs/evidence/project-migrate-5-linux.json",
-        "docs/evidence/project-migrate-5-e42-notice.json"
+        "docs/evidence/project-migrate-5-e42-notice.json",
+        "docs/evidence/combined-5-migrate-e42-1216.json",
+        "docs/evidence/combined-5-clock-platforms.json",
+        "docs/agent-handoffs/studio-plugin-package-1216.md",
+        "docs/evidence/studio-plugin-package-1216.json",
+        "docs/evidence/studio-compat-1216.json",
+        "docs/agent-handoffs/studio-compat-1216.md",
+        "docs/evidence/studio-project-linux-1216.json",
+        "docs/agent-handoffs/studio-project-linux-1216.md",
+        "docs/evidence/migration-match-50-mac.json",
+        "docs/evidence/studio-parity-mac-1217.json",
+        "docs/agent-handoffs/studio-parity-mac-1217.md",
+        "docs/evidence/studio-gtk-1217.json",
+        "docs/agent-handoffs/studio-gtk-1217.md",
+        "docs/handoff/studio-html5/native-window-scroll-645.md",
+        "docs/evidence/studio-mac-migrate-645.json",
+        "docs/evidence/studio-linux-migrate-645.json",
+        "docs/evidence/studio-web-migrate-645.json",
+        "docs/evidence/studio-gtk-standalone-645.json",
+        "docs/evidence/studio-gtk-window-645.json",
+        "docs/evidence/studio-gtk-linked-645.json",
+        "docs/evidence/native-lockstep-render-50.json",
+        "docs/evidence/studio-versioned-mac-50.json",
+        "docs/evidence/studio-migrate-a9b87a8c.json",
+        "docs/evidence/studio-packaged-a9b87a8c.json",
+        "docs/evidence/studio-arm64-a9b87a8c.json",
+        "docs/evidence/studio-catalog-a9b87a8c.json",
+        "docs/evidence/release50-quick-mac-4e1b95a0.json",
+        "docs/evidence/release50-ecs-lua-a9b87a8c.json",
+        "docs/evidence/release50-quick-mac-699261a5.json",
+        "docs/evidence/release50-render-six-5ef184d0.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Stage handoff.",
       "evidence": [
-        "docs/agent-handoffs/project-migrate-5-initial.md"
+        "docs/agent-handoffs/project-migrate-5-initial.md",
+        "docs/agent-handoffs/project-migrate-5-studio.md",
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/agent-handoffs/legacy-removal-5-input.md",
+        "docs/evidence/legacy-removal-5-input.json",
+        "docs/agent-handoffs/studio-plugin-package-1216.md",
+        "docs/agent-handoffs/studio-compat-1216.md",
+        "docs/agent-handoffs/studio-finish-5.md",
+        "docs/agent-handoffs/studio-project-linux-1216.md",
+        "docs/agent-handoffs/project-migrate-5-files.md",
+        "docs/agent-handoffs/studio-parity-mac-1217.md",
+        "docs/agent-handoffs/studio-gtk-1217.md"
       ]
     },
     "documentation": {
@@ -141,9 +282,13 @@
       ]
     },
     "publishing": {
-      "status": "not_applicable",
-      "note": "Not a visible feature; site roadmap items updated.",
-      "evidence": []
+      "status": "pass",
+      "note": "Desktop editor operation. Three native Studio captures, bilingual devlog, regenerated feed and local site validation passed. External publication follows main.",
+      "evidence": [
+        "docs/agent-handoffs/studio-5-acceptance.md",
+        "docs/devlog/entries/2026-12-16-studio-project-migration.json",
+        "docs/devlog/media/2026-12-16-studio-project-migration/review.png"
+      ]
     }
   },
   "integrations": {
@@ -153,11 +298,21 @@
     "mcp_tools": [
       "project_migrate"
     ],
-    "studio_panels": [],
-    "studio_methods": []
+    "studio_panels": [
+      "project"
+    ],
+    "studio_methods": [
+      "studio.projectMigration",
+      "studio.projectMigrationApply"
+    ]
   },
   "test_reports": [
-    "docs/evidence/project-migrate-5-linux.json",
-    "docs/evidence/project-migrate-5-e42-notice.json"
+    "docs/evidence/studio-migrate-a9b87a8c.json",
+    "docs/evidence/studio-packaged-a9b87a8c.json",
+    "docs/evidence/studio-arm64-a9b87a8c.json",
+    "docs/evidence/studio-catalog-a9b87a8c.json",
+    "docs/evidence/release50-quick-mac-699261a5.json",
+    "docs/evidence/release50-ecs-lua-a9b87a8c.json",
+    "docs/evidence/release50-render-six-5ef184d0.json"
   ]
 }

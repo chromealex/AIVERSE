@@ -175,7 +175,6 @@ void GameCore::effectGarrison(Simulation& sim, const EffectDef& e, EffectCtx& ct
 
 void GameCore::effectGroup(Simulation& sim, const EffectDef& e, EffectCtx& ctx, const std::vector<Entity>& targets) {
     World& w = sim.world();
-    GameState& gs = state(sim);
     const int n = e.percent > Real{} ? std::max(1, int((e.percent * int64_t(targets.size()) + fromQ16(65535)).floorInt())) : int(targets.size());
     int done = 0;
     for (Entity h : targets) {
@@ -197,8 +196,8 @@ void GameCore::effectGroup(Simulation& sim, const EffectDef& e, EffectCtx& ctx, 
             Order& o = ord->queue.front();
             o.target = home;
             o.point = flat(w.get<Transform>(home).pos);
-            if (lw && lw->lane >= 0 && size_t(lw->lane) < gs.lanes.size()) {
-                size_t len = gs.lanes[size_t(lw->lane)].points.size();
+            if (lw && lw->lane >= 0 && size_t(lw->lane) < laneNetwork(w).lanes.size()) {
+                size_t len = laneNetwork(w).lanes[size_t(lw->lane)].points.size();
                 lw->reverse = !lw->reverse;
                 lw->pos = uint16_t(len > lw->pos ? len - 1 - lw->pos : 0);
             } else { o.state = 0; stopMoving(sim, h); }
@@ -219,10 +218,10 @@ void GameCore::effectGroup(Simulation& sim, const EffectDef& e, EffectCtx& ctx, 
             if (!gt || !lw) break;
             auto lanes = lanesBetween(sim, gt->from, gt->to);
             if (lanes.empty() || lanes[0] == lw->lane || lw->lane < 0) break;
-            size_t oldLen = gs.lanes[size_t(lw->lane)].points.size(), newLen = gs.lanes[size_t(lanes[0])].points.size();
+            size_t oldLen = laneNetwork(w).lanes[size_t(lw->lane)].points.size(), newLen = laneNetwork(w).lanes[size_t(lanes[0])].points.size();
             lw->pos = uint16_t(oldLen ? size_t(lw->pos) * newLen / oldLen : 0);
             lw->lane = lanes[0];
-            lw->reverse = gs.lanes[size_t(lanes[0])].a != gt->from;
+            lw->reverse = laneNetwork(w).lanes[size_t(lanes[0])].a != gt->from;
             break;
         }
         case EffectKind::Convert: {
@@ -314,11 +313,16 @@ void GameCore::effectPlayer(Simulation& sim, const EffectDef& e, EffectCtx& ctx)
 
 // ================================================================= player skills
 
-const PlayerAbilityDef& GameCore::playerAbilityFor(Simulation& sim, uint8_t player, int index) const {
-    const PlayerAbilityDef& base = rules_->playerAbilities[size_t(index)];
-    int level = player < game::sideCount<game::SideAbilities>(sim.world()) ? game::sideOf<game::SideAbilities>(sim.world(), player).list[size_t(index)].level : 1;
+const PlayerAbilityDef& abilityDefinition(const World& w, uint8_t player, int index) {
+    const Rules& rules = *gameRules(w);
+    const PlayerAbilityDef& base = rules.playerAbilities[size_t(index)];
+    int level = player < game::sideCount<game::SideAbilities>(w) ? game::sideOf<game::SideAbilities>(w, player).list[size_t(index)].level : 1;
     if (level >= 2 && !base.levels.empty()) return base.levels[size_t(std::min<int>(level - 2, int(base.levels.size()) - 1))];
     return base;
+}
+
+const PlayerAbilityDef& GameCore::playerAbilityFor(Simulation& sim, uint8_t player, int index) const {
+    return abilityDefinition(sim.world(), player, index);
 }
 
 void GameCore::setupSkills(Simulation& sim, const Json& map) {

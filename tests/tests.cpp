@@ -798,16 +798,16 @@ TEST(mech_regions_claim) {
     for (int y = 0; y < 8; ++y) regions += std::string(y ? "," : "") + "\"AAAAAAAABBBBBBBBCCCCCCCC\"";
     auto sim = makeSimJson(rules, flatMap(24, 8, ",\"regions\":{\"rows\":[" + regions + "]},\"entities\":[{\"type\":\"hall\",\"owner\":1,\"pos\":[3,3]},{\"type\":\"hall\",\"owner\":2,\"pos\":[21,3]}]"));
     auto& gs = mod(*sim).state(*sim);
-    CHECK(gs.regionCount == 3 && gs.regionOwner[0] == 1 && gs.regionOwner[2] == 2);
+    CHECK(gs.regions.size() == 3 && game::mapRegion(sim->world(), gs, 0).owner == 1 && game::mapRegion(sim->world(), gs, 2).owner == 2);
     Command c; c.player = 1; c.type = game::kCmdClaim; c.point = {Real::fromInt(12), Real{}, Real::fromInt(4)};
     sim->submit(c);
     run(*sim, 1);
-    CHECK(gs.regionOwner[1] == 1);
+    CHECK(game::mapRegion(sim->world(), gs, 1).owner == 1);
     CHECK(stockOf(*sim, 1, "food") == Real::fromInt(200));
     Command c2 = c; c2.player = 2; // no longer free
     sim->submit(c2);
     run(*sim, 1);
-    CHECK(gs.regionOwner[1] == 1);
+    CHECK(game::mapRegion(sim->world(), gs, 1).owner == 1);
 }
 
 TEST(mech_survive_waves) {
@@ -1965,7 +1965,6 @@ TEST(mech_dungeon_dig_and_claim) {
 TEST(mech_dungeon_rooms_portal_recruit) {
     auto sim = makeSimJson(kDungeonRules, dungeonMap(R"(,{"type":"portal","owner":0,"pos":[8,9]},{"type":"imp","owner":1,"pos":[7,6]})"));
     auto& m = mod(*sim);
-    auto& gs = m.state(*sim);
     run(*sim, 6);
     Entity portal = findType(*sim, "portal", 1);
     CHECK(portal.valid());                                    // claimed when the imp claimed the floor next to it
@@ -1983,7 +1982,7 @@ TEST(mech_dungeon_rooms_portal_recruit) {
     sim->submit(rectCmd(1, game::kCmdPaintRoom, 1, 3, 2, 2, -1)); // erase: refunds half
     run(*sim, 0.5);
     CHECK(m.roomCellsOf(*sim, 1, m.rules().findRoom("lair")) == 0);
-    CHECK(gs.roomZones.empty());
+    CHECK(game::dungeonRooms(std::as_const(sim->world())).roomZones.empty());
 }
 
 TEST(mech_dungeon_needs_work_and_leaving) {
@@ -2354,28 +2353,28 @@ TEST(mech_lanes_generated_and_followed) {
     auto& gs = m.state(*sim);
     World& w = sim->world();
     run(*sim, 0.1);
-    CHECK(gs.lanes.size() == 3 * 4);                                     // 3 pairs x (1 main + 2 left + 1 right)
+    CHECK(game::laneNetwork(std::as_const(w)).lanes.size() == 3 * 4);                                     // 3 pairs x (1 main + 2 left + 1 right)
     Entity a, b;
     w.each<game::Garrison, Owner, Transform>([&](Entity e, game::Garrison&, Owner& o, Transform& t) {
         if (o.player == 1) a = e;
         if (o.player == 0 && t.pos.x > Real::fromInt(20)) b = e;
     });
     auto lanes = m.lanesBetween(*sim, a, b);
-    CHECK(lanes.size() == 4 && gs.lanes[size_t(lanes[0])].offset == 0);
+    CHECK(lanes.size() == 4 && game::laneNetwork(std::as_const(w)).lanes[size_t(lanes[0])].offset == 0);
     bool clear = true, apart = false;
     for (int li : lanes) {
-        const auto& L = gs.lanes[size_t(li)];
+        const auto& L = game::laneNetwork(std::as_const(w)).lanes[size_t(li)];
         for (auto& p : L.points) {
             int cx = gs.grid.cellX(p.x), cy = gs.grid.cellY(p.z);
             if (cx >= 15 && cx <= 16 && cy >= 4 && cy <= 11) clear = false;  // never through the rock
         }
-        if (L.offset != 0 && (L.points[L.points.size() / 2] - gs.lanes[size_t(lanes[0])].points[gs.lanes[size_t(lanes[0])].points.size() / 2]).xz().length() > Real::fromRatio(3, 10)) apart = true;
+        if (L.offset != 0 && (L.points[L.points.size() / 2] - game::laneNetwork(std::as_const(w)).lanes[size_t(lanes[0])].points[game::laneNetwork(std::as_const(w)).lanes[size_t(lanes[0])].points.size() / 2]).xz().length() > Real::fromRatio(3, 10)) apart = true;
     }
     CHECK(clear && apart);
     Command c; c.player = 1; c.type = game::kCmdSend; c.units = {a}; c.target = b; c.param = 50;
     sim->submit(c);
     run(*sim, 1.5);
-    std::vector<int> used(gs.lanes.size(), 0);
+    std::vector<int> used(game::laneNetwork(std::as_const(w)).lanes.size(), 0);
     int walkers = 0;
     w.each<game::LaneWalker>([&](Entity, game::LaneWalker& lw) { used[size_t(lw.lane)]++; ++walkers; });
     int lanesUsed = 0;

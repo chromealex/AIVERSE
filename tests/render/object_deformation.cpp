@@ -89,7 +89,7 @@ void collision(bool sprite,bool enabled,bool runtimeOnly=false){
     auto& w=sim.world();
     Entity a{},b{};
     w.each<Unit,Owner>([&](Entity e,Unit&,Owner& owner){(owner.player==1?a:b)=e;});
-    const auto& types=static_cast<GameCore&>(sim.module()).rules();
+    const auto& types=sim.module().as<GameCore>().rules();
     const auto one=Real::fromInt(1),base=one/2;
     const Vec3 right{one,Real{},Real{}},left=right*Real::fromInt(-1);
     auto contact=[&]{return deformationContact(w,types,a);};

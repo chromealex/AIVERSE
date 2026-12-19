@@ -182,3 +182,71 @@ over a newer version. No green CI logs means no passing-CI claim.
 - **Fix:** const accessor permits read-only World queries on const Simulation without casting or weakening the fixture's contract; keeps mutable accessor unchanged. No ECS state ownership, save format, checksums, gameplay behavior or network wire changes.
 - **Checks actually executed:** inspected latest branch `Simulation.h` and native fixture via GitHub; source edit committed. Local Mac Studio compilation after this change, CTest, full unified test runner and CI: **NOT RUN** by this agent; successful build not claimed.
 - **Next exact step:** on Mac Studio, `git pull --ff-only` and `./run-tests.sh --quick` to rebuild all native test executables. Then `./run-tests.sh` if CTest passes. Capture **first compiler or test assertion failure** and add the next handoff entry. The previous model sidecar `Json::Type::Bool` fix and Debug/assert-enabled test runner changes are already in this branch.
+
+### 2026-12-16 · LIQUA F13 · 763cc8683b9aedd3b3455a1e71cd0e9533fddfe5
+
+`engine/fluid/LiquaLatticeEcs.h` registers `liqua.lattice` v1 only when requested.
+`tests/fluid/liqua_lattice_test.cpp` passed access audit, CPU fallback, save/load
+continuation, snapshot rewind and truncated archive rejection. See `docs/evidence/liqua-lattice-f13-mac.json`.
+Next exercise a host-supplied device runner across a save/load boundary.
+
+### 2026-12-16 · LIQUA F14 · ec7b40ac78cd7ba23f6b3438be84a2651773bbcf
+
+The host selects `flipSubstep` for ordinary `liqua.volume` v3. No new schema.
+Use the same selection when restoring. `tests/fluid/liqua_flip_test.cpp`
+confirmed rehydration and eight ticks with matching checksums, and recovery
+from rejection in the second substep. See `docs/evidence/liqua-flip-f14-mac.json`.
+
+### 2026-12-16 · LIQUA F15 · fc69e5cc1f1884009ee8caa4b3433fe097b2decb
+
+`engine/fluid/LiquaInstall.h` registers v4 and explicit v1–3 migrations.
+`liqua_flip` confirmed legacy PBF migration, selected FLIP continuation,
+rollback on refusal and recovery. No scratch in the archive. See `docs/evidence/liqua-studio-f15-mac.json`.
+
+### 2026-12-16 · LIQUA F16 · 5bf8b208d437c2a16ea4ea7763dda8eb431c4d25
+
+`engine/fluid/LiquaLatticeEcs.h` saves optional tracer mass in v2, reads v1
+as marker-free. Migration, replay continuation, truncated tail and rollback
+passed in the lattice test. See `docs/evidence/liqua-smoke-f16-mac.json`.
+
+### 2026-12-16 · LIQUA F17 · a5e9542ecf6138249137cd552f0c9e3e4a2af8ab
+
+`engine/fluid/LiquaInstall.h` registers `liqua.volume` v5. Versions 1–3 restore
+PBF, v4 retains FLIP and v5 serializes the affine flag and nine gradient values
+per APIC particle. The test in `tests/fluid/liqua_flip_test.cpp` confirms v3/v4
+migration and continuation from a mid-flight APIC save. See `docs/evidence/liqua-apic-f17-mac.json`.
+
+## LIQUA F18 · finite flood ports
+
+Optional `liqua.flood` v1 stores the volume entity, intake or return port
+coordinates, direction, enable flag, intake limits, nozzle velocity and
+residual cubic millimetres. The NEREID grid remains `nereid.flood` v2.
+`tests/fluid/liqua_nereid_test.cpp` resumes a partial transfer and compares
+checksums through the return path. Hosts without installLiquaFlood keep
+their existing component catalog.
+
+## 2026-12-16 · typed native lifecycle
+
+Code 040ed3fc8a33bda5774609e703621ba230d66266. NativeSystem uses the existing registry, per-load
+validation and typed command writes. ScriptCooldowns has a v19 stream only when native commands
+lack a Lua stream. See ecs-only-migration-native-system.md for code paths, rejected state, save byte
+parity, same-tick rollback, typed/legacy tests, benchmark and remaining work.
+
+### E5.1 · 2026-12-16
+
+e9574d4d1212ee3631e86e315976f547bf788cca adds the built-in MapRegion pool
+on maps with regions, v19. No native registry schema change. Legacy allocator
+collision and rollback checks in docs/agent-handoffs/ecs-only-migration-e5.md.
+
+### E5.2 · 2026-12-17
+
+Save v20 supersedes the local E5.1 draft. MapRegion and MapZone belong to
+the built-in stream. The native registry schema is unchanged. Keep v19 for
+native command cooldowns and select v20 first if either scene pool is used.
+See docs/agent-handoffs/ecs-only-migration-e5.md.
+
+### E5.3 · 2026-12-17
+
+Select v21 for scripted waves before v20 for painted regions or trigger
+rectangles and v19 for native command cooldowns. The built-in MapWave pool
+requires no native registry change. See the E5 handoff.

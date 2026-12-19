@@ -6,6 +6,7 @@
 // gameplay data components (E4.2) are added by hand where the measured runs had none of that data.
 #include "DeformationCollision.h"
 #include "engine/game/ObjectDeformation.h"
+#include "engine/game/MapZone.h"
 #include "Internal.h"
 #include "Native.h"
 #include "Arsenal.h"
@@ -48,6 +49,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"economy", [] {
             return SystemAccess::named("economy")
+                .readResource<RulesConfig>()
                 .write<Buffs, Capture, Hero, Inventory, Owner, PlayerEconomy, Production, SideRoomCells, SideTerritory, Statuses, Transform, Transport, Unit>()
                 .readResource<EncounterConfig, FieldOpsRules, NeutralSideOf<SideTerritory>, ProgressionConfig, SideRoster>()
                 .writeResource<FieldOpsStore, GameState, NeutralSide, NeutralSideOf<SideRoomCells>>()
@@ -55,12 +57,14 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"fields", [] {
             return SystemAccess::named("fields")
+                .readResource<RulesConfig>()
                 .write<Transform, Unit>()
                 .writeResource<GameState>()
                 .hasOrderedEffects();
         }},
         {"production", [] {
             return SystemAccess::named("production")
+                .readResource<RulesConfig>()
                 .read<Garrison>()
                 .write<AbilityState, Buffs, Cargo, Carrier, ClaimState, Combat, Footprint, Hero, Mobile, Needs, Orders, Owner, PlayerEconomy, PlayerInfo, Production, RallyPath, Shield, Squad, Statuses, Transform, Unit>()
                 .readResource<DirectControlConfig, DrivingConfig, EncounterConfig, FieldOpsRules, PlayerRoster, ProgressionConfig, SideRoster>()
@@ -70,6 +74,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"construction", [] {
             return SystemAccess::named("construction")
+                .readResource<RulesConfig>()
                 .write<Construction, Footprint, Inventory, Orders, Owner, PlayerEconomy, Transform, Unit>()
                 .readResource<SideRoster>()
                 .writeResource<GameState>()
@@ -78,6 +83,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"settlers", [] {
             return SystemAccess::named("settlers")
+                .readResource<RulesConfig>()
                 .read<Construction>()
                 .write<Buffs, Carrier, Footprint, Inventory, Mobile, Orders, Owner, PlayerEconomy, ResourceStock, Transform, Unit, Workshop>()
                 .readResource<EncounterConfig, ProgressionConfig, SideRoster>()
@@ -94,6 +100,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"garrison", [] {
             return SystemAccess::named("garrison")
+                .readResource<RulesConfig>()
                 .read<GarrisonGrowthMod>()   // gameplay data (E4.2)
                 .write<Buffs, Footprint, Garrison, GroupTag, LaneWalker, Mobile, ModePointStats, Orders, Owner, PlayerEconomy, Statuses, Transform, Unit>()
                 .readResource<EncounterConfig, NeutralSideOf<SideMatch>, ProgressionConfig, RoutesConfig, SideRoster>()
@@ -111,6 +118,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"neutrals", [] {
             return SystemAccess::named("neutrals")
+                .readResource<RulesConfig>()
                 .write<Buffs, Combat, Guard, Mobile, Owner, Transform, Unit>()
                 .readResource<EncounterConfig, ProgressionConfig, SideRoster>()
                 .writeResource<GameState>()
@@ -118,6 +126,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"dungeon", [] {
             return SystemAccess::named("dungeon")
+                .readResource<RulesConfig>()
                 .write<Advancer, AutoTrainState, Buffs, CampaignFight, ClaimState, Combat, Footprint, Mobile, Needs, Orders, Owner, PlayerEconomy, PlayerInfo, PortalState, Possessed, Production, SideAbilities, SidePossessed, SideRoomCells, SideTerritory, Statuses, Transform, Unit>()
                 .readResource<EncounterConfig, NeutralSideOf<SideAbilities>, NeutralSideOf<SidePossessed>, NeutralSideOf<SideRoomCells>, PlayerRoster, ProgressionConfig, SideRoster>()
                 .writeResource<GameState, NeutralSideOf<SideTerritory>>()
@@ -126,6 +135,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"orders", [] {
             return SystemAccess::named("orders")
+                .readResource<RulesConfig>()
                 .read<DamageTaken, SendGate, SpeedModifier, UpgradeModifier>()   // gameplay data (E4.2)
                 .read<EnvBlizzard, SideFogMemory>()
                 .write<AbilityState, Ammo, Area, Boarded, Buffs, Cargo, Carrier, Channel, Combat, Construction, Extractor, Footprint, Garrison, Hero, Inventory, ItemBag, LaneWalker, Merging, Mobile, Morale, Needs, Orders, Owner, PlayerEconomy, PlayerInfo, Production, ProgUnit, Projectile, Pulled, ResourceStock, Shield, SideTerritory, SideVision, Statuses, Trader, Transform, Transport, Unit, Veteran, Workshop>()
@@ -136,6 +146,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"mech", [] {
             return SystemAccess::named("mech")
+                .readResource<RulesConfig>()
                 .read<DamageTaken>()   // gameplay data (E4.2)
                 .write<Altitude, Ammo, Belt, Boarded, BridgeLaid, Buffs, Combat, Crafter, Footprint, Formation, GrowState, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, Retreating, SideVision, Stance, Statuses, Suppression, Transform, Transport, TurnBudget, Turret, Unit, Veteran>()
                 .readResource<EncounterConfig, NeutralSideOf<SideVision>, PlayerRoster, ProgressionConfig, SideRoster>()
@@ -145,6 +156,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"abilities", [] {
             return SystemAccess::named("abilities")
+                .readResource<RulesConfig>()
                 .read<DamageTaken>()   // gameplay data (E4.2)
                 .read<FieldStockpile, Retreating>()
                 .write<AbilityState, Buffs, Combat, Hero, Orders, Owner, PlayerEconomy, PlayerInfo, Production, Statuses, Summon, Transform, Unit>()
@@ -163,6 +175,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"originals", [] {
             return SystemAccess::named("originals")
+                .readResource<RulesConfig>()
                 .write<Buffs, Combat, Eater, Guard, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, Shield, SideTerritory, Statuses, Transform, Unit>()
                 .readResource<EncounterConfig, PlayerRoster, ProgressionConfig, SideRoster>()
                 .writeResource<GameState, NeutralSideOf<SideTerritory>>()
@@ -171,6 +184,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"fidelity", [] {
             return SystemAccess::named("fidelity")
+                .readResource<RulesConfig>()
                 .read<DamageTaken>()   // gameplay data (E4.2)
                 .write<Buffs, Combat, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, Statuses, TeleportBack, Transform, TrapState, Unit, Weathering>()
                 .readResource<EncounterConfig, PlayerRoster, ProgressionConfig, SideRoster>()
@@ -180,6 +194,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"targeting", [] {
             return SystemAccess::named("targeting")
+                .readResource<RulesConfig>()
                 .read<Possessed, Retreating>()
                 .write<Boarded, Buffs, CampaignFight, Combat, Guard, Hero, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, Projectile, SideVision, Stance, Statuses, Suppression, Transform, Unit, Veteran>()
                 .readResource<EncounterConfig, NeutralSideOf<SideVision>, PlayerRoster, ProgressionConfig, SensorRules, SideRoster>()
@@ -197,6 +212,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"weapon.cadence", [] {
             return SystemAccess::named("weapon.cadence")
+                .readResource<RulesConfig>()
                 .write<Buffs, Combat, Hero, ItemBag, Morale, Owner, PlayerEconomy, ProgUnit, Statuses, Suppression, Transform, Unit, Veteran>()
                 .readResource<EncounterConfig, ProgressionConfig, SideRoster>()
                 .writeResource<GameState, NeutralSide, ProgressionStore>()
@@ -205,11 +221,12 @@ SystemAccess coreSystemAccess(const std::string& name) {
         {"movement", [] {
             return SystemAccess::named("movement")
                 .read<ObjectDeformation>().readResource<DeformationContacts>()
+                .readResource<RulesConfig>()
                 .read<DamageTaken, SpeedModifier>()   // gameplay data (E4.2)
                 .read<EncBossState, LaneWalker, Retreating, ServiceHold, Transport>()
                 .write<AbilityState, ArsenalCrate, Buffs, CampaignFight, Combat, CrossingWait, CustodyCar, DirectControlPilot, Footprint, Formation, Hero, InCustody, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, Possessed, ProgUnit, Projectile, ServiceCrew, ServicePassenger, SideVision, StandIn, Statuses, Suppression, TrafficCar, TrafficPerson, Transform, TurnBudget, Unit, Veteran, vehicles::VehicleDrive, vehicles::VehicleOccupant>()
                 .readResource<ArsenalRules, DirectControlConfig, DrivingConfig, EncounterConfig, EnvironmentConfig, FieldOpsRules, GridFieldsConfig, NeutralSideOf<SideVision>, PlayerRoster, ProgressionConfig, SideRoster, TrafficConfig>()
-                .writeResource<ArsenalStore, DirectControlStore, DrivingDecks, EncounterStore, GameState, GridFieldStore, NeutralSide, NeutralSideOf<DirectControlPilot>, ProgressionStore, ServiceLedger, TrafficStore, vehicles::RaceState>()
+                .writeResource<ArsenalStore, DirectControlStore, DrivingDecks, EncounterCasts, EncounterStore, GameState, GridFieldStore, NeutralSide, NeutralSideOf<DirectControlPilot>, ProgressionStore, ServiceLedger, TrafficStore, vehicles::RaceState>()
                 .changesStructure()
                 .hasOrderedEffects();
         }},
@@ -221,17 +238,19 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"weapons", [] {
             return SystemAccess::named("weapons")
+                .readResource<RulesConfig>()
                 .read<DamageTaken>()   // gameplay data (E4.2)
                 .read<EncBossState, Possessed, Retreating>()
                 .write<Ammo, Buffs, CampaignFight, Combat, Eater, Footprint, Guard, Hero, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, ProgUnit, Projectile, Shield, Stance, Statuses, Suppression, Transform, TurnBudget, Turret, Unit, Veteran>()
                 .readResource<EncounterConfig, PlayerRoster, ProgressionConfig, SensorRules, SideRoster>()
-                .writeResource<EncounterStore, GameState, NeutralSide, ProgressionStore, ScriptStore>()
+                .writeResource<EncounterCasts, EncounterStore, GameState, NeutralSide, ProgressionStore, ScriptStore>()
                 .changesStructure()
                 .hasOrderedEffects();
         }},
         {"projectiles", [] {
             return SystemAccess::named("projectiles")
                 .read<ObjectDeformation>().readResource<DeformationContacts>()
+                .readResource<RulesConfig>()
                 .read<DamageTaken>()   // gameplay data (E4.2)
                 .read<Retreating>()
                 .write<Buffs, Garrison, Mobile, Owner, PlayerEconomy, PlayerInfo, ProgUnit, Projectile, Statuses, Transform, Unit>()
@@ -245,7 +264,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
                 .read<DamageTaken>()   // gameplay data (E4.2)
                 .write<Buffs, Combat, EncAdd, EncBossState, EncMobState, Mobile, Orders, Owner, PlayerEconomy, PlayerInfo, Statuses, Transform, Unit>()
                 .readResource<DirectControlConfig, EncounterConfig, PlayerRoster, ProgressionConfig, SideRoster>()
-                .writeResource<EncPreferred, EncounterStore, GameState>()
+                .writeResource<EncPreferred, EncounterCasts, EncounterStore, GameState>()
                 .changesStructure()
                 .hasOrderedEffects();
         }},
@@ -272,6 +291,15 @@ SystemAccess coreSystemAccess(const std::string& name) {
                 .changesStructure()
                 .hasOrderedEffects();
         }},
+        {"environmentDamage", [] {
+            return SystemAccess::named("environmentDamage")
+                .read<DamageTaken, Retreating>()
+                .write<Unit, Owner, Transform, Guard, Shield, Statuses, Hero, Buffs, ScriptStats,
+                       PlayerEconomy, ProgUnit, Veteran, Morale, ItemBag, Suppression>()
+                .readResource<EncounterConfig, SideRoster, ProgressionConfig>()
+                .writeResource<GameState, NeutralSide, ProgressionStore>()
+                .hasOrderedEffects();
+        }},
         {"environment", [] {
             return SystemAccess::named("environment")
                 .read<LaneWalker>()
@@ -283,6 +311,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"death", [] {
             return SystemAccess::named("death")
+                .readResource<RulesConfig>()
                 .read<DamageTaken>()   // gameplay data (E4.2)
                 .read<TrafficCar>()
                 .write<Area, Boarded, BridgeLaid, Buffs, Combat, Footprint, Hero, ItemBag, Mobile, Morale, Orders, Owner, PlayerEconomy, PlayerInfo, Projectile, ResourceStock, Statuses, Transform, Transport, Unit, Veteran>()
@@ -293,6 +322,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"capture", [] {
             return SystemAccess::named("capture")
+                .readResource<RulesConfig>()
                 .read<Mobile>()
                 .write<Capture, Owner, PlayerInfo, Production, Transform, Unit>()
                 .readResource<PlayerRoster>()
@@ -301,6 +331,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"creep", [] {
             return SystemAccess::named("creep")
+                .readResource<RulesConfig>()
                 .write<Transform, Unit>()
                 .writeResource<GameState>()
                 .hasOrderedEffects();
@@ -315,6 +346,8 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"vision", [] {
             return SystemAccess::named("vision")
+                .read<Construction>()
+                .readResource<RulesConfig>()
                 .write<Area, Buffs, Footprint, Hero, ItemBag, Morale, Owner, PlayerEconomy, PlayerInfo, SideFogMemory, SideVisibleCells, SideVision, Statuses, Suppression, Transform, Unit, Veteran>()
                 .readResource<EncounterConfig, GridFieldsConfig, NeutralSideOf<SideVision>, PlayerRoster, ProgressionConfig, SideRoster>()
                 .writeResource<GameState, GridFieldStore, NeutralSideOf<SideFogMemory>, NeutralSideOf<SideVisibleCells>, VisionScratch>()
@@ -330,6 +363,8 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"modes", [] {
             return SystemAccess::named("modes")
+                .readResource<RulesConfig>()
+                .readResource<ModesConfig>()
                 .read<DefeatGuard>()   // gameplay data (E4.2)
                 .read<Garrison>()
                 .write<Footprint, Owner, PlayerEconomy, PlayerInfo, SideMatch, Transform, Unit>()
@@ -351,6 +386,9 @@ SystemAccess coreSystemAccess(const std::string& name) {
                 .writeResource<GameState, ScriptStore>()
                 .hasOrderedEffects();
         }},
+        {"scripts.flush", [] {   // ScriptEngine::flush after the scripts system (ECS-only E4.3)
+            return SystemAccess::named("scripts.flush").write<ScriptData>().writeResource<ScriptStore>().hasOrderedEffects();
+        }},
         {"scripts", [] {
             return SystemAccess::named("scripts")
                 .write<ObjectDeformation>()
@@ -364,6 +402,9 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"matchstats", [] {
             return SystemAccess::named("matchstats")
+                .readResource<RulesConfig, ModesConfig>()
+                .write<ModePointStats>()
+                .changesStructure()
                 .read<Garrison>()
                 .write<Owner, PlayerInfo, SideMatch, Unit>()
                 .readResource<NeutralSideOf<SideMatch>, PlayerRoster, SideRoster>()
@@ -386,6 +427,7 @@ SystemAccess coreSystemAccess(const std::string& name) {
         }},
         {"outcome", [] {
             return SystemAccess::named("outcome")
+                .readResource<RulesConfig>()
                 .write<Owner, PlayerInfo, Unit>()
                 .readResource<PlayerRoster, RaidRules>()
                 .writeResource<GameState, MatchOutcome>()
@@ -394,7 +436,34 @@ SystemAccess coreSystemAccess(const std::string& name) {
     };
     const auto it = table.find(name);
     if (it == table.end()) throw std::logic_error("GameCore system without an access declaration: " + name);
-    return it->second();
+    auto access = it->second();
+    // Any system invoking Lua may schedule game.after, including commands and hooks.
+    if (name != "scripts.flush" && access.mayWriteResource(accessId<ScriptStore>()))
+        access.write<ScriptTimers>().writeResource<ScriptTimers>()
+            .readResource<RulesConfig, TriggersConfig, ModesConfig, ScriptCommandsConfig, TrafficConfig, RoutesConfig, TrafficStore>()
+            .read<ScriptCooldowns, SideDeck, SideMatch, SideAbilities, Hero, Garrison, TrafficCar, TrafficPerson>()
+            .readResource<NeutralSideOf<SideMatch>, NeutralSideOf<SideAbilities>, NeutralSideOf<SideDeck>>();
+    // Lua hooks and abilities can start attacks, including while processing commands.
+    if (name == "abilities" || name == "commands" || (name != "scripts.flush" && access.mayWriteResource(accessId<ScriptStore>())))
+        access.readResource<EncounterConfig>().writeResource<EncounterCasts, EncounterStore>();
+    if (name == "commands") access.write<ScriptCooldowns>().include(promptCommandAccess());
+    if (name == "waves") access.write<MapWave>();
+    if (name == "commands" || name == "capture" || name == "originals" || name == "triggers")
+        access.write<MapRegion>();
+    else if (name == "economy" || name == "production" || name == "orders" || name == "scripts" || name == "victory")
+        access.read<MapRegion>();
+    // Trigger queries, target filters, scripted effects and map hazards resolve rectangles by entity.
+    if (access.mayWriteResource(accessId<ScriptStore>()) || name == "mech" || name == "abilities" ||
+        name == "effects" || name == "fidelity" || name == "targeting" || name == "weapons" || name == "projectiles")
+        access.read<MapZone>().readResource<MapZoneIndex>();
+    if (name == "scripts")
+        access.write<ScriptAreaMembership>().writeResource<ScriptAreaMembership>();
+    // ECS-only E5: settler roads and lanes left GameState for their own resources (conservative: same reach).
+    if (access.mayWriteResource(accessId<GameState>()))
+        access.writeResource<SettlerRoads, LaneNetwork, DungeonRooms, ResurfaceQueue, TriggerState>();
+    else if (std::find(access.resourceReads.begin(), access.resourceReads.end(), accessId<GameState>()) != access.resourceReads.end())
+        access.readResource<SettlerRoads, LaneNetwork, DungeonRooms, ResurfaceQueue, TriggerState>();
+    return access;
 }
 
 } // namespace aiverse::game

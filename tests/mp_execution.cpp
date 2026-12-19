@@ -5,17 +5,17 @@
 using namespace aiverse;
 
 namespace {
-class Probe final : public GameModule {
+class Probe final {
 public:
     explicit Probe(WorldRole expected) : expected_(expected) {}
-    std::string name() const override { return "execution-test"; }
-    void setup(Simulation& sim, const Json&, const Json&) override {
+    std::string name() const { return "execution-test"; }
+    void setup(Simulation& sim, const Json&, const Json&) {
         AIVERSE_TEST_CHECK(sim.role() == expected_);
         AIVERSE_TEST_CHECK(sim.canUseSingleAuthorityPhysics() == ownsWorld(expected_));
     }
-    void applyCommand(Simulation&, const Command&) override {}
-    void hashState(Simulation&, Hasher&) override {}
-    int result(Simulation&) override { return 0; }
+    void applyCommand(Simulation&, const Command&) {}
+    void hashState(Simulation&, Hasher&) {}
+    int result(Simulation&) { return 0; }
 private:
     WorldRole expected_;
 };

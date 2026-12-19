@@ -162,8 +162,30 @@ jobs:
       - name: Template packages (sample games from the package catalog)
         shell: bash
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/pkg/fetch_templates.py
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          node-version: '22'
+      - name: Build the Studio frontend for the main Windows validation
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        working-directory: apps/studio-web
+        shell: bash
+        run: |
+          set -eo pipefail
+          npm install --no-audit --no-fund
+          npm run typecheck
+          # The HTML5 Studio replaces the ImGui editor (studio/imgui-editor-removal): its web suite runs on Windows too.
+          npm run test:web
+          npm run build
       - name: Configure
-        run: cmake --preset windows-msvc
+        shell: bash
+        run: |
+          set -e
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            cmake --preset windows-msvc -DAIVERSE_VULKAN=ON -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_STUDIO_WEB_BUILD=OFF
+          else
+            cmake --preset windows-msvc
+          fi
       - name: Native TerraWeave clipmap contracts on Windows
         if: inputs.terrain_receivers
         shell: bash
@@ -174,7 +196,28 @@ jobs:
         run: cmake --build build/windows-msvc --config Release
       - name: Tests (all CTest cases)
         shell: bash
-        run: ctest --test-dir build/windows-msvc -C Release --output-on-failure --no-tests=error -j4 -LE "$CTEST_GPU_LABELS"
+        run: |
+          # The hosted VM lacks OpenGL 3.3. Give the real clip/replay client a software
+          # driver for tests only. Never include these DLLs in the packaged game.
+          set -euo pipefail
+          mesa=$(mktemp -d)
+          bin=build/windows-msvc/Release
+          curl -fsSL --retry 3 -o "$mesa/mesa.7z" https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-msvc.7z
+          (cd "$mesa" && echo '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  mesa.7z' | sha256sum -c -)
+          (cd "$mesa" && 7z e mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll)
+          test ! -e "$bin/opengl32.dll" && test ! -e "$bin/libgallium_wgl.dll" || exit 1
+          trap 'rm -f "$bin/opengl32.dll" "$bin/libgallium_wgl.dll"' EXIT
+          cp "$mesa/opengl32.dll" "$mesa/libgallium_wgl.dll" "$bin/"
+          GALLIUM_DRIVER=llvmpipe ctest --test-dir build/windows-msvc -C Release --output-on-failure --no-tests=error -j4 -LE "$CTEST_GPU_LABELS"
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            # Build definitions and extracted files are checked before any Vulkan test is launched.
+            grep -q 'AIVERSE_WITH_VULKAN=1' build/windows-msvc/apps/studio-native/aiverse_studio.vcxproj
+            (cd "$mesa" && 7z e mesa.7z x64/lvp_icd.x86_64.json x64/vulkan_lvp.dll)
+            curl -fsSL --retry 3 -o "$mesa/runtime.zip" https://sdk.lunarg.com/sdk/download/1.4.309.0/windows/VulkanRT-1.4.309.0-Components.zip
+            # Reuse the test-only GL driver in an isolated launch tree, never the distribution.
+            GALLIUM_DRIVER=llvmpipe pwsh -NoProfile -File apps/studio-native/tests/stage_windows_launch.ps1 \
+              -OutputDirectory build/windows-msvc/apps/studio-native/Release -SoftwareGL "$bin" -SoftwareVulkan "$mesa"
+          fi
       - name: Repeat selected tests (manual flake hunting)
         if: inputs.repeat_tests != ''
         shell: bash
@@ -315,8 +358,10 @@ jobs:
           export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
           cmake --preset android-arm64 -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build build/android-arm64
+      - name: Test Maven Central retry behavior
+        run: python3 .github/scripts/test-retry-maven.py
       - name: APK (aiversebuild → Gradle)
-        run: build/host/aiversebuild --project "$AIVERSE_TEMPLATES_DIR/skirmish" --target android --out dist
+        run: python3 .github/scripts/retry-maven.py build/host/aiversebuild --project "$AIVERSE_TEMPLATES_DIR/skirmish" --target android --out dist
       - uses: actions/upload-artifact@v4
         with: { name: game-android, path: dist/android/*.apk }
       - name: Enable KVM
@@ -366,6 +411,62 @@ jobs:
         if: always()
         with: { name: game-web, path: "build/web/index.*\nweb-smoke/\nweb-smoke-no-khr/" }
 
+  # WebGPU distribution (docs/webgpu.md, "Shipping the pack"): Tint from a pinned Dawn tag (cached), the pack of
+  # the sample game recorded on headless Chromium (SwiftShader) and shipped by aiversebuild, the shipped page
+  # checked to stay on WebGPU (desktop, phone, quality ladder) and to fall back without its pack, then the browser
+  # GPU twin page from an empty pack. SwiftShader checks translation and packaging, not hardware parity.
+  web-webgpu:
+    name: Web WebGPU pack and twins (Emscripten) + Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      GAME: ${{ github.workspace }}/.aiverse-templates/skirmish
+      TINT_DIR: ${{ github.workspace }}/.tint
+      # Families that passed on SwiftShader in W4; the full 21 need a hardware adapter (Chrome on Metal).
+      TWIN_FAMILIES: noise,grid-fields,bc,gen,vision,caves,terrain-brush,fx-evolution,video-color
+    steps:
+      - uses: actions/checkout@v4
+      - name: Template packages (sample games from the package catalog)
+        run: python3 tools/pkg/fetch_templates.py
+      - uses: mymindstorm/setup-emsdk@v14
+        with: { version: 6.0.13 }
+      - name: Tint cache
+        uses: actions/cache@v4
+        with:
+          path: .tint
+          key: tint-${{ runner.os }}-${{ hashFiles('tools/webgpu/build_tint.sh') }}
+      - name: Tint (SPIR-V reader, pinned Dawn tag)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build
+          tools/webgpu/build_tint.sh "$TINT_DIR"
+      - name: Host tools (aiversebuild, GLSL -> SPIR-V step)
+        run: |
+          cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_FETCH_TEMPLATES=OFF
+          cmake --build build/host --target aiversebuild aiverse_glsl_webgpu_spv
+      - name: Browser
+        run: |
+          npm install --no-save playwright@1.48.2
+          npx playwright install --with-deps chromium
+      - name: Record the sample game's pack
+        run: tools/webgpu/ship_pack.sh record build/host/aiversebuild "$GAME" "$TINT_DIR/tint" build/host/aiverse_glsl_webgpu_spv build/.temp/webgpu-record --portable-paths
+      - name: Shipped web build (WebGPU by default)
+        run: |
+          build/host/aiversebuild --project "$GAME" --target web --out dist --portable-paths | tee aiversebuild-web.log
+          grep -q 'Web graphics: WebGPU by default' aiversebuild-web.log
+          ls -la dist/web/shaders.wgslpack
+      - name: Shipped page stays on WebGPU; falls back without its pack
+        run: tools/webgpu/ship_pack.sh verify dist/web build/.temp/webgpu-verify
+      - name: Smoke test (WebGL2 page path unchanged)
+        run: node platform/web/smoke.mjs dist/web web-webgpu-smoke
+      - name: Browser GPU twins from an empty pack
+        run: |
+          emcmake cmake -S . -B build/web-twins -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_WEBGPU=ON -DAIVERSE_FETCH_TEMPLATES=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF
+          cmake --build build/web-twins --target aiverse_compute_gpu_web
+          tools/webgpu/record_twins.sh build/web-twins build/.temp/twin-corpus "$TINT_DIR/tint" build/host/aiverse_glsl_webgpu_spv "$TWIN_FAMILIES" --chrome disable-gpu-watchdog
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: game-web-webgpu, path: "dist/web/shaders.wgslpack\nweb-webgpu-smoke/" }
+
   # ---------------------------------------------------------------- Native plugins (docs/plugins.md)
   # Compiles every plugin against the real SDKs: Gradle (Play Billing, RuStore Pay, AdMob, Yandex Ads,
   # AppLovin MAX, ironSource LevelPlay) and CocoaPods + Xcode (StoreKit, AdMob, Yandex Ads, AppLovin,
@@ -388,7 +489,7 @@ jobs:
           cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF
           cmake --build build/host --target aiversebuild
           python3 .github/scripts/plugins-testgame.py build/plugins-game
-          build/host/aiversebuild --project build/plugins-game --target android --out build/plugins-dist --config Debug
+          python3 .github/scripts/retry-maven.py build/host/aiversebuild --project build/plugins-game --target android --out build/plugins-dist --config Debug
           ls -la build/plugins-dist/android/*.apk
       - name: Only selected plugins get into a build
         run: python3 .github/scripts/check-plugin-isolation.py build/host/aiversebuild build/isolation

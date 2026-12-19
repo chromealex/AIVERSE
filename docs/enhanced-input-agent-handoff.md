@@ -1225,3 +1225,75 @@ Branch `feature/studio_graphite` at `697b8f3e305ecb71e3cf6293617b4b96997cb85c`. 
 ## 2026-12-13 · Captured dividers and reference widgets
 
 Branch `feature/studio_graphite` at `e382dcadf938e26cf389f4b8844d3738c3a790f2`. Use `latestPosition` only for absolute-position gestures. The window transport keeps the first press and last held position across a slow native reply. Studio tracks folder and workspace splitters and uses a separate transfer owner per source panel. The macOS fixture verified captures across Metal, field assignment and ground placement. See the [complete stage](handoff/studio-html5/graphite-workspace.md) and [automated results](evidence/studio-graphite-fields-1213.json). Check Windows and Linux next.
+
+### 2026-12-16 · Units fallback removal
+
+7a89f0f5b3063172f4b3677df36cf80ecae229c8. See
+docs/agent-handoffs/studio-finish-5.md. Units.Pointer appends
+CameraDragHold and CameraDrag. Units.DirectControl appends prompt
+interaction and choices. Units.Possession appends crouch and look.
+GameClient ignores omitted bindings for direct movement, planet camera,
+possession and camera gestures. Existing IDs and authored action names
+are unchanged. Strict ARM64 enhanced_units_input_tests and
+enhanced_input_config_tests passed. Native device testing remains open.
+
+## Stage 72 - Game UI debugger, 2026-12-17
+
+Plan on codex/50-ui-debug-inputflow, base d53ed77c5b. Replace the client key check with
+the UI.Debugger context and test failure, retry and isolation with real RmlUi in ui_viewport.
+
+Implemented in apps/client/UiDebuggerInput.h, apps/client/GameClient.h and
+apps/client/GameClientInput.cpp. UI.ToggleDebugger uses the canonical keyboard
+adapter and Pressed in a dedicated UI.Debugger context. No new gameplay
+action or profile. See docs/enhanced-input.md for the default and remapping.
+engine/ui/UiLayer.cpp guards the global plugin and releases unused managers
+before destroying a secondary renderer. tests/ui_viewport.cpp exercises the
+real RmlUi context. docs/features/ui-debugger-on-demand.json and
+docs/devlog/systems.json track this correction.
+
+PASS on Mac with isolated objects and cached libraries. Run
+`cmake --build "$BUILD_ROOT" --target aiverse_ui_viewport_tests -j 1` then
+`ctest --test-dir "$BUILD_ROOT" -R '^aiverse_ui_viewport_tests$' --output-on-failure`
+in a matching configured checkout to reproduce. The old UiLayer failed
+six new checks. The fixed version had zero failures and no RmlUi assertions.
+AppleClang syntax check passed for GameClientInput.cpp. NOT RUN here
+are full client launch, device and merged Mac checks. Next test an actual
+menu and text field before the platform gate.
+
+
+## Studio Effects camera, 2026-12-18
+
+Implementation `52875697045d34f865db2f1e8675e26561023e35` routes camera samples in
+`apps/studio-native/StudioHost.cpp` to isolated InputFlow owners in
+`apps/studio-native/StudioPreviewInput.h`. The GTK, Cocoa and Windows hosts
+forward pointer samples. The focused Reset camera button in
+`apps/studio-web/src/panels/EffectPlayback.tsx` forwards key codes.
+
+Mac preview input CTest passed 1/1. Linux GCC preview input tests passed,
+including cancellation and remapping. The first XTest helper failed to
+compile due to a button variable scope error. The second returned a reserved
+error field to MCP. After correcting both test harness issues, GTK under Xvfb
+reported yaw 0.6 to 0.3 and pitch 0.42 to 0.56 on drag, then distance 10 to
+8.1 on wheel. Reset, keyboard orbit and zoom, Tab focus loss and identical
+file contents passed. See `docs/evidence/studio-effects-input-52875697.json`
+and `docs/evidence/studio-web-52875697.json` for the focused run and web
+checks. Next verify native Windows interaction and complete the remaining
+Studio parity checks before retiring the legacy editor.
+
+### 2026-12-18 Hosted camera workflow
+
+Commit `ca82cf59865fb950658a0d65b5e599365e7185d5` wires
+`tests/studio_plugins/windows_batch_camera.py` through
+`tests/studio_plugins/project_compatibility.py` and
+`tests/studio_plugins/windows_physical.py` into
+`apps/studio-native/tests/stage_windows_launch.ps1`. The stage requires
+a packaged build on a GitHub-hosted Windows desktop. Both accidental
+invocations on Mac, with and without the physical flag, were rejected
+before startup. The first tools suite skipped bundle verification without
+a dist. With AIVERSE_STUDIO_WEB_DIST set to the rebuilt Vite output,
+`python3 -B -m unittest discover -s tools/studio` passed 86/86 including
+`tools/studio/test_preview_workflow.py`. The camera scenario passed with
+a Linux XTest driver under Xvfb on a disposable Road Circuit copy, from
+drag through two fresh samples after Tab and unchanged source. This
+checks the scenario and GTK only. Next verify actual SendInput and
+WebView2 with the next main build.

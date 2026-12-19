@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Generate a project C++ gameplay module for a LivePatch logic edit (docs/livepatch.md, Stage 34).
 
-Gameplay logic ships as C++ in the project's native modules (docs/native-modules.md); Lua is only for UI. This tool
+Gameplay logic ships as C++ in the project's native modules (docs/native-modules.md).
+Use tools/libraries/native_codegen.py for strict typed ECS schemas that rebuild on changes.
+This generator preserves arbitrary LOGIC regions, live configuration and Lua twins through NativeState.
+It
 writes <project>/native/<id>/ (CMakeLists.txt and <Name>Module.cpp) and adds the module to rules.json
 "nativeModules". Parameters come from the rules.json "config" object, are validated, kept in NativeState (rollback,
 save states, replay) and can be changed in a running Debug build through the LivePatch Logic target native:<id>
@@ -94,17 +97,17 @@ def read_params_body(module_id, params):
         lines.append(f"    {{   // {n}: {k}, default {p['default']}" + (f", min {p['min']}" if p["min"] else ""))
         lines.append(f"        const Json& v = config[{key}];")
         if k == "int":
-            lines.append(f"        if (!v.isNull() && (!v.isNumber() || v.fx().raw % Fixed::kOne != 0)) return fail(why, \"{n}: integer expected\");")
+            lines.append(f"        if (!v.isNull() && (!v.isNumber() || q16(v.fx()) % kQ16One != 0)) return fail(why, \"{n}: integer expected\");")
             lines.append(f"        const int64_t x = v.isNull() ? int64_t({p['default']}) : v.fx().toInt();")
             if p["min"] is not None:
                 lines.append(f"        if (x < int64_t({p['min']})) return fail(why, \"{n}: below {p['min']}\");")
             lines.append(f"        out.values[{slot}] = x;")
         elif k == "fixed":
             lines.append(f"        if (!v.isNull() && !v.isNumber()) return fail(why, \"{n}: number expected\");")
-            lines.append(f"        const Fixed x = v.isNull() ? Json::numberText({cxx_string(p['default'])}).fx() : v.fx();")
+            lines.append(f"        const Real x = v.isNull() ? Json::numberText({cxx_string(p['default'])}).fx() : v.fx();")
             if p["min"] is not None:
                 lines.append(f"        if (x < Json::numberText({cxx_string(p['min'])}).fx()) return fail(why, \"{n}: below {p['min']}\");")
-            lines.append(f"        out.values[{slot}] = x.raw;")
+            lines.append(f"        out.values[{slot}] = q16(x);")
         elif k == "bool":
             lines.append(f"        if (!v.isNull() && v.type() != Json::Type::Bool) return fail(why, \"{n}: boolean expected\");")
             lines.append(f"        out.values[{slot}] = v.isNull() ? {1 if p['default'] == 'true' else 0} : (v.boolean() ? 1 : 0);")
@@ -158,9 +161,8 @@ bool readParams(const GameCore& game, const Json& config, NativeState& out, std:
     return true;
 }}
 
-class {name}Module final : public NativeModule {{
-public:
-    void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) const override {{
+struct {name}Module {{
+    static void setup(GameCore& game, Simulation& sim, NativeState& state, const Json& config) {{
         std::string why;
         NativeState params;
         if (!readParams(game, config, params, &why)) throw std::runtime_error("native module '{module_id}': " + why);
@@ -168,15 +170,14 @@ public:
         (void)sim;
 {region("SETUP", "        ")}
     }}
-    void tick(GameCore& game, Simulation& sim, NativeState& state) const override {{
+    static void tick(GameCore& game, Simulation& sim, NativeState& state) {{
         (void)game; (void)sim; (void)state;
 {region("TICK", "        ")}
     }}
     // LivePatch Stage 33: config reload at a paused tick boundary (also during replay). Validate everything first;
     // on success only the cfg.* values change, logic state is kept.
-    bool liveConfigSupported() const override {{ return true; }}
-    bool liveConfig(GameCore& game, Simulation&, NativeState& state, const Json&, const Json& next,
-                    bool migrate) const override {{
+    static bool liveConfig(GameCore& game, Simulation&, NativeState& state, const Json&, const Json& next,
+                    bool migrate) {{
         NativeState params;
         if (!readParams(game, next, params, nullptr)) return false;
         if (migrate)
@@ -186,7 +187,7 @@ public:
 }};
 }} // namespace
 
-std::unique_ptr<NativeModule> create{name}Module() {{ return std::make_unique<{name}Module>(); }}
+std::unique_ptr<NativeModule> create{name}Module() {{ return NativeModule::bind<{name}Module>(); }}
 
 #if defined(AIVERSE_NATIVE_HOT)   // desktop Debug hot-reload library (docs/livepatch.md Stage 35)
 #include "engine/game/NativeAbi.h"

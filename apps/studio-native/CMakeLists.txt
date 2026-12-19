@@ -258,6 +258,8 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
     target_link_libraries(aiverse_studio_metal_lighting_tests PRIVATE aiverse_ui aiverse_audio SQLite::SQLite3 aiverse_editor_core aiverse_runtime aiverse_fx aiverse_game_view AIVERSE::libraries "-framework Cocoa")
     target_sources(aiverse_studio_metal_lighting_tests PRIVATE $<TARGET_OBJECTS:aiverse_runtime>)
     add_test(NAME studio_metal_lighting COMMAND aiverse_studio_metal_lighting_tests "${CMAKE_CURRENT_BINARY_DIR}/metal-lighting-captures")
+    add_test(NAME studio_scene_utf8_labels COMMAND aiverse_studio_metal_lighting_tests
+        "${CMAKE_CURRENT_BINARY_DIR}/scene-label-captures" "${PROJECT_SOURCE_DIR}/engine/assets")
     set_tests_properties(studio_metal_lighting PROPERTIES LABELS "EDITOR;LIGHTING" TIMEOUT 180 PASS_REGULAR_EXPRESSION "Studio Metal lighting PASS" FAIL_REGULAR_EXPRESSION "Studio Metal lighting FAIL")
     # Real GPU SpectraFX preview: the Scene owns all device work and renders
     # into its normal depth-tested HDR pass; no browser/ImGui fake frames.
@@ -296,6 +298,11 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
     target_link_libraries(aiverse_studio_human_appearance_session_tests PRIVATE aiverse_lua aiverse_editor_core SQLite::SQLite3)
     add_test(NAME studio_human_appearance_session COMMAND aiverse_studio_human_appearance_session_tests)
     set_tests_properties(studio_human_appearance_session PROPERTIES LABELS "EDITOR")
+    add_executable(aiverse_studio_liqua_session_tests tests/StudioLiquaTests.cpp StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
+    target_include_directories(aiverse_studio_liqua_session_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(aiverse_studio_liqua_session_tests PRIVATE aiverse_lua aiverse_editor_core SQLite::SQLite3 aiverse_vivid_human aiverse_modeling)
+    add_test(NAME studio_liqua_session COMMAND aiverse_studio_liqua_session_tests)
+    set_tests_properties(studio_liqua_session PROPERTIES LABELS "EDITOR;LIQUA" TIMEOUT 90)
     add_executable(aiverse_studio_human_creator_tests tests/StudioHumanCreatorTests.cpp)
     target_include_directories(aiverse_studio_human_creator_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(aiverse_studio_human_creator_tests PRIVATE aiverse_zstd_dec)
@@ -531,6 +538,8 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
     target_link_libraries(aiverse_studio_render_thread_tests PRIVATE Threads::Threads)
     add_test(NAME studio_render_thread COMMAND aiverse_studio_render_thread_tests)
     set_tests_properties(studio_render_thread PROPERTIES LABELS "EDITOR")
+    add_test(NAME splat_studio COMMAND aiverse_studio_session_tests --splats "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(splat_studio PROPERTIES LABELS "EDITOR;SPLAT")
     add_test(NAME pulse_studio COMMAND aiverse_studio_session_tests --pulse "${PROJECT_SOURCE_DIR}")
     set_tests_properties(pulse_studio PROPERTIES LABELS "EDITOR")
     add_test(NAME studio_session COMMAND aiverse_studio_session_tests)
@@ -538,7 +547,12 @@ if(AIVERSE_BUILD_TESTS AND APPLE)
         add_test(NAME terraweave_photo_studio COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/tests/terraweave_photo_mcp.py
             $<TARGET_FILE:aiversemcp> ${PROJECT_SOURCE_DIR} $<TARGET_FILE:aiverse_studio_session_tests>)
     endif()
-    set_tests_properties(studio_session PROPERTIES LABELS "EDITOR" ENVIRONMENT "AIVERSE_AGENT_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}/session-test-agent-link")
+    # The recovery test opens "fixture" by ID from its temporary engine root.
+    # An inherited package catalog would redirect that lookup outside the fixture.
+    set_tests_properties(studio_session PROPERTIES
+        LABELS "EDITOR"
+        ENVIRONMENT "AIVERSE_AGENT_LINK_DIR=${CMAKE_CURRENT_BINARY_DIR}/session-test-agent-link"
+        ENVIRONMENT_MODIFICATION "AIVERSE_TEMPLATES_DIR=unset:")
 endif()
 
 # Keep dependency-light input/history contracts in the ordinary CTest inventory.
