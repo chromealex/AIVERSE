@@ -25,6 +25,7 @@
     "docs/agent-handoffs/transmute-demo.md",
     "docs/agent-handoffs/transmute-initial.md",
     "docs/agent-handoffs/transmute-tools.md",
+    "docs/agent-handoffs/transmute-warning.md",
     "docs/agent-handoffs/transmute.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/entries/2026-12-20-gameplay-transmute.json",
@@ -105,8 +106,10 @@
     "tests/ecs_transmute_host_test.cpp",
     "tests/ecs_transmute_test.cpp",
     "tests/libraries/transmute_document_test.cpp",
+    "tests/site_web_demos.py",
     "tools/mcp/audit_registry.py",
     "tools/mcp/test_transmute_stdio.py",
+    "tools/site/web_demos.py",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -282,7 +285,8 @@
         "docs/agent-handoffs/transmute.md",
         "docs/agent-handoffs/transmute-tools.md",
         "docs/evidence/transmute-rhi-510.log.txt",
-        "docs/evidence/transmute-main-510.log.txt"
+        "docs/evidence/transmute-main-510.log.txt",
+        "docs/agent-handoffs/transmute-warning.md"
       ]
     },
     "documentation": {
