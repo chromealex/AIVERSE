@@ -24,6 +24,8 @@
     "docs/evidence/transmute-stage3.log.txt",
     "docs/evidence/transmute-stage4.json",
     "docs/evidence/transmute-stage4.log.txt",
+    "docs/evidence/transmute-stage4b.json",
+    "docs/evidence/transmute-stage4b.log.txt",
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
     "docs/handoff/studio-html5/transmute.md",
@@ -55,7 +57,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Adding an optional action budget to the native body adapter.",
+      "note": "Native commands, timed operations and host-side registration covered. Shipping game and visible workflows pending.",
       "evidence": [
         "engine/mechanics/EcsTransmute.h"
       ]
@@ -108,10 +110,10 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Seven optional schemas exercised through serialization, snapshots, rollback, replay, mismatch and orphan cases. Shipping game integration pending.",
+      "note": "Seven optional body schemas and an optional budget schema exercised through serialization, snapshots, rollback, replay, mismatch and orphan cases. Shipping game integration pending.",
       "evidence": [
         "tests/ecs_transmute_host_test.cpp",
-        "docs/evidence/transmute-stage4.json"
+        "docs/evidence/transmute-stage4b.json"
       ]
     },
     "graphs": {
@@ -121,8 +123,11 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Stage 4b native policy microbenchmark recorded medians at 2048 bodies with credits. End-to-end shipping workload pending.",
+      "evidence": [
+        "docs/evidence/transmute-stage4b.json",
+        "docs/agent-handoffs/transmute.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
@@ -146,12 +151,14 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 4b extends the native host tests with action costs and limits. Awaiting current evidence.",
-      "evidence": []
+      "note": "Stage 4b Direct Clang and CTest passed policy and host cases including source payment and rollback in both numeric modes.",
+      "evidence": [
+        "docs/evidence/transmute-stage4b.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "See stage 4 host and replay evidence. Additional workflow checks pending.",
+      "note": "Stage 4b returned to version integrator for combined workflow checks.",
       "evidence": [
         "docs/agent-handoffs/transmute.md"
       ]
@@ -186,5 +193,7 @@
       "studio.componentRemove"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/transmute-stage4b.json"
+  ]
 }

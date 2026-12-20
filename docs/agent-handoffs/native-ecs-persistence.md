@@ -258,3 +258,7 @@ requires no native registry change. See the E5 handoff.
 ### TRANSMUTE host · 2026-12-20
 
 `932ffe4111ce272e643754103b83424c2373e155` registers seven opt-in body schemas and cross-validates loaded property bounds, access and lease pairs. [Host validation](transmute.md) covers both numeric modes, including an orphan before cleanup. Existing projects do not register these automatically.
+
+### TRANSMUTE costs · 2026-12-20
+
+`ec365257cc9114ee80a8cd8dfb3bbada269c471c` adds the separate `transmute.budget` v1 schema. Register only for worlds using action budgets. [Host tests](transmute.md) verify save and replay of shared credits.
