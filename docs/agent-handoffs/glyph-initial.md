@@ -44,3 +44,29 @@ visible resident actions, register saves, submit commands and recheck
 permissions. Next validate gate execution in two hosts and verify client
 privacy across reconnect. Mac quick, full host saves, network replay,
 MCP/Studio, graphics and other platforms NOT RUN. CI unknown. Keep in progress.
+
+## Gate execution · 2026-12-20
+
+Code 85842417ccab67493e19fa89c0e20ec1d6d85f85 on feature/aiv520_glyph.
+libraries/include/aiverselib/systems/Glyph.h passes an authored lockMode
+to authorization. Use 2 for unlock, 1 for lock and 0 for an intentional
+toggle. engine/game/MechLogistics.cpp now delegates kCmdLock to
+engine/game/GateLock.h. The extracted handler checks the live owner, type,
+footprint and BridgeLaid at execution. It ignores malformed mode values
+instead of treating an unknown mode as an unlock. No save schema changed.
+
+tests/libraries/glyph_tests.cpp runs the same handler against live ECS
+entities and a grid probe. CTest library_glyph passed 1/1 in Mac Debug.
+Checked incomplete gates, owner changes, explicit unlock redelivery,
+legacy toggle, rollback, cell invalidation and stale references. Native
+Clang syntax check passed for MechLogistics.cpp. Catalogs and strict skill
+audit passed. Full GameCore map, pathfinding regression and sanitizer
+rerun NOT RUN. Next validate a resident-driven puzzle in a running host.
+See libraries/catalog.json, skills/gameplay/aiverse-object-interactions/SKILL.md,
+docs/gameplay-systems.md, docs/agents/feature-policy.json,
+docs/features/glyph.json and docs/handoffs/glyph-delivery.md.
+
+[Commands and revision](../evidence/glyph-gate.json) and [Mac results](../evidence/glyph-gate.log.txt).
+Full merged-tree Mac quick, client deployment, networking, MCP and Studio,
+web demos and other platforms NOT RUN. CI unknown. No release integration.
+Hand back for the next milestone on the in-progress roadmap.

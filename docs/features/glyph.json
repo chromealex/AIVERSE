@@ -8,6 +8,8 @@
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
+    "docs/evidence/glyph-gate.json",
+    "docs/evidence/glyph-gate.log.txt",
     "docs/evidence/glyph-native.json",
     "docs/evidence/glyph-native.log.txt",
     "docs/features/glyph.json",
@@ -32,8 +34,9 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Resolve authored lock, toggle or unlock phrases through the same gate command handler used by GameCore. Check permission changes, incomplete gates, repeated unlock and footprint updates on live ECS entities.",
+      "note": "Shared gate command execution and authored explicit modes implemented. Full map integration and host permissions pending.",
       "evidence": [
+        "engine/game/GateLock.h",
         "libraries/include/aiverselib/systems/Glyph.h"
       ]
     },
@@ -109,9 +112,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Focused Mac Debug and sanitizer tests passed. Multi-host and network checks remain open.",
+      "note": "Gate execution passed focused Mac checks. Full host and platform acceptance remain pending.",
       "evidence": [
-        "docs/evidence/glyph-native.json"
+        "docs/evidence/glyph-native.json",
+        "docs/evidence/glyph-gate.json"
       ]
     },
     "handoff": {
@@ -141,6 +145,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/glyph-native.json"
+    "docs/evidence/glyph-native.json",
+    "docs/evidence/glyph-gate.json"
   ]
 }
