@@ -1717,7 +1717,7 @@ class Online:
             for _ in range(queue['teamSize'] - sum(1 for p in players if p['team'] == team)):
                 bots.append({'slot': slot + 1 + len(bots), 'team': team, 'bot': True})
         server, control = '', ''
-        lease = None
+        lease = tickets = None
         remote = 'fleet' in queue
         if remote or queue['managed'] or queue['servers']:
             allocation = dict(queue['allocate'])
@@ -1730,6 +1730,11 @@ class Online:
                 if not s['control'] or not self.control_key:
                     server = s['address']   # pre-allocated / self-seating server: tickets only
                     break
+                # Ticket creation may start a subprocess per player. Prepare
+                # the complete batch before starting the short regional lease.
+                # Publish nothing until this exact relay confirms allocation.
+                if remote and s.get('recovery') and self.fast_recovery:
+                    tickets = self.issue_tickets(queue, match_id, compat, players, s['address'])
                 try:
                     options = dict(timeout=1.5, correlate=True) if remote else {}
                     if remote and s.get('recovery'):
@@ -1753,7 +1758,8 @@ class Online:
                     break
             if not server:
                 return False   # every battle server is full or down: the group stays queued
-        tickets = self.issue_tickets(queue, match_id, compat, players, server)
+        if tickets is None:
+            tickets = self.issue_tickets(queue, match_id, compat, players, server)
         if (queue['managed'] or lease) and queue['mode'] == 'lockstep':
             self.hosted[match_id] = dict(allocation=allocation, players=players, queue=queue['id'])
         self.db.execute('INSERT INTO matches(id,queue,compat,server,control,players,created,state) VALUES(?,?,?,?,?,?,?,?)',

@@ -389,7 +389,26 @@ def regional_recovery(tmp, cfg, a, connect):
                         api.handle_request()
                         svc.matchmake()
 
-                serve_until(ready.exists)
+                # Ticket creation may launch a process per player. It must not
+                # spend the short initial lease before either peer can join.
+                startup = []
+                original_issue, original_lease = svc.issue_tickets, svc.new_lease
+
+                def issue(*args, **kwargs):
+                    tickets = original_issue(*args, **kwargs)
+                    startup.append('issued')
+                    return tickets
+
+                def lease():
+                    startup.append('leased')
+                    return original_lease()
+
+                svc.issue_tickets, svc.new_lease = issue, lease
+                try:
+                    serve_until(ready.exists)
+                finally:
+                    svc.issue_tickets, svc.new_lease = original_issue, original_lease
+                assert startup == ['issued', 'leased'], startup
                 requests = [db.execute('SELECT id FROM match_requests WHERE account=?',
                                        (u['account'],)).fetchone()[0] for u in users]
 

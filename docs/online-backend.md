@@ -315,6 +315,8 @@ renewal every 200 ms and services pending replies between regular sweeps. This c
 about five times the normal renewal traffic and increases journal write load. A slow
 or stalled supervisor may lose a healthy relay. Use the default mode where these
 timing requirements cannot be met. The one-second clock margin remains unchanged.
+Online prepares tickets before starting the short initial lease and makes
+them available only after the selected relay confirms allocation.
 The latest sent deadline is persisted before transmission. An unanswered renewal
 is retried with the same deadline. A retry by the same owner cannot revive an
 expired lease. Keep one Online writer and protect its SQLite journal.
