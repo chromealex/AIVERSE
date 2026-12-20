@@ -1,0 +1,3 @@
+# TRANSMUTE · 5.1.0 authoring and native consumer
+
+Branch `feature/aiv510_transmute_tools`, base `1a4e6ef295`, gameplay A2. Existing [plan](../gameplay/transmute.md) and [implementation log](transmute.md). The gameplay/transmute item is already in progress. This delivery slice adds a single typed body document, Inspector editing with revision guards, workspace MCP operations, a catalog entry and a native consumer. The owner of exchange and duration remains the ECS policy. Acceptance requires invalid edits to leave history untouched, stable save/reopen and independent command checks. Work pending, no runtime or platform claim.

@@ -4,20 +4,36 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/editor/core/LightOps.cpp",
+    "apps/editor/core/TransmuteOps.h",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
     "docs/agent-handoffs/transmute-initial.md",
+    "docs/agent-handoffs/transmute-tools.md",
     "docs/agent-handoffs/transmute.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/editor-unification-handoff.md",
     "docs/evidence/transmute-stage1.json",
     "docs/evidence/transmute-stage1.log.txt",
     "docs/evidence/transmute-stage2.json",
     "docs/evidence/transmute-stage2.log.txt",
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
+    "docs/handoff/studio-html5/transmute.md",
     "engine/mechanics/EcsTransmute.h",
-    "tests/ecs_transmute_test.cpp"
+    "engine/mechanics/TransmuteDocument.h",
+    "libraries/catalog.json",
+    "skills/catalog.json",
+    "skills/gameplay/aiverse-transmute/SKILL.md",
+    "tests/ecs_transmute_test.cpp",
+    "tests/libraries/transmute_document_test.cpp",
+    "tools/mcp/audit_registry.py",
+    "tools/mcp/test_transmute_stdio.py",
+    "tools/skills/catalog.py"
   ],
   "traits": {
     "editable": true,
@@ -49,23 +65,34 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Catalog and routing checks on the typed exchange and authored component.",
+      "evidence": [
+        "skills/gameplay/aiverse-transmute/SKILL.md",
+        "skills/catalog.json"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Map revision and validated config edits. Built process checks pending.",
+      "evidence": [
+        "apps/editor/core/TransmuteOps.h",
+        "tools/mcp/test_transmute_stdio.py"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native Add Component and scoped editing through the existing Inspector. Live verification pending.",
+      "evidence": [
+        "apps/studio-native/StudioSession.cpp",
+        "docs/handoff/studio-html5/transmute.md"
+      ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Number limits and edit history tests added. Native session test pending.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp"
+      ]
     },
     "persistence": {
       "status": "not_run",
@@ -130,10 +157,21 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-transmute"
+    ],
+    "mcp_tools": [
+      "transmute_get",
+      "transmute_set"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.componentAdd",
+      "studio.setProperties",
+      "studio.componentRemove"
+    ]
   },
   "test_reports": [
     "docs/evidence/transmute-stage2.json"

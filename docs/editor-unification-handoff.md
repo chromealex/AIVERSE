@@ -2200,3 +2200,7 @@ Hierarchy deletion, Inspector and focus. See docs/agent-handoffs/ecs-mapdoc-50.m
 for exact files, syntax coverage and the existing Studio terrain warning.
 Mac arm64 ASan + UBSan document/selection regression passed 32 checks.
 No integrated host or interaction run. Integrator to rebuild Editor and Studio.
+
+## 2026-12-20 · TRANSMUTE document authoring
+
+The native Inspector maps TransmuteBody fields to scoped studio.setProperties. Studio and MCP share engine/mechanics/TransmuteDocument.h. See [the stage record](agent-handoffs/transmute-tools.md) for exact checks and remaining runtime work.
