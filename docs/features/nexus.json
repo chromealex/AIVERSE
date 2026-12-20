@@ -23,6 +23,7 @@
     "demos/mechanics520/viewer.js",
     "demos/transmute/.gitattributes",
     "demos/transmute/shader_pack.py",
+    "docs/agent-handoffs/mechanics-520-actions.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
@@ -66,6 +67,7 @@
     "docs/handoff/studio-html5/mechanics520.md",
     "docs/handoffs/nexus-delivery.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "engine/game/NativeSystem.h",
     "engine/mechanics/EcsDamageSystems.h",
     "engine/mechanics/EcsLocomotionSystems.h",
     "engine/mechanics/MechanicDocument.h",
@@ -80,6 +82,7 @@
     "examples/native/mechanics520/rules.json",
     "libraries/catalog.json",
     "libraries/include/aiverselib/mechanics/NexusHeat.h",
+    "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "libraries/include/aiverselib/mechanics/project/RulesBindings.h",
     "skills/catalog.json",
@@ -90,6 +93,7 @@
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/RulesBindings.cpp",
+    "tests/libraries/mechanics520_actions_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_project_tests.cpp",
@@ -114,7 +118,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Share one heat event through utility-networks and protect the heat cursor independently of damage, movement and body impulse. Production host acceptance remains open.",
+      "note": "Share one heat event through utility-networks and protect the heat cursor independently of damage, movement and body impulse. Production host acceptance remains open. Verify Workshop command authorization, effects, replay and restore.",
       "evidence": [
         "engine/mechanics/EcsDamageSystems.h",
         "engine/mechanics/EcsLocomotionSystems.h",
@@ -264,7 +268,8 @@
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/agent-handoffs/rules-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
-        "docs/handoff/studio-html5/mechanics520.md"
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/agent-handoffs/mechanics-520-actions.md"
       ]
     },
     "documentation": {

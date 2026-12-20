@@ -23,6 +23,7 @@
     "demos/mechanics520/viewer.js",
     "demos/transmute/.gitattributes",
     "demos/transmute/shader_pack.py",
+    "docs/agent-handoffs/mechanics-520-actions.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
@@ -58,6 +59,7 @@
     "docs/gameplay/polaris.md",
     "docs/handoff/studio-html5/mechanics520.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "engine/game/NativeSystem.h",
     "engine/mechanics/GpuPolaris.h",
     "engine/mechanics/MechanicDocument.h",
     "engine/mechanics/MechanicFields.h",
@@ -73,10 +75,12 @@
     "examples/native/mechanics520/native/Workshop.cpp",
     "examples/native/mechanics520/rules.json",
     "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
+    "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "libraries/include/aiverselib/world/PolarisHost.h",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/PhysicsBindings.cpp",
+    "tests/libraries/mechanics520_actions_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_physics_host_tests.cpp",
@@ -100,7 +104,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Confirm CIRCUIT power and polarity once before Scene stepping, limit acceleration and weld or release a live part.",
+      "note": "Confirm CIRCUIT power and polarity once before Scene stepping, limit acceleration and weld or release a live part. Verify Workshop command authorization, effects, replay and restore.",
       "evidence": [
         "engine/mechanics/Polaris.h",
         "engine/mechanics/GpuPolaris.h"
@@ -244,7 +248,8 @@
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/agent-handoffs/physics-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
-        "docs/handoff/studio-html5/mechanics520.md"
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/agent-handoffs/mechanics-520-actions.md"
       ]
     },
     "documentation": {

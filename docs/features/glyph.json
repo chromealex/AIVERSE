@@ -24,6 +24,7 @@
     "demos/transmute/.gitattributes",
     "demos/transmute/shader_pack.py",
     "docs/agent-handoffs/glyph-initial.md",
+    "docs/agent-handoffs/mechanics-520-actions.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
@@ -64,6 +65,7 @@
     "engine/compute/ComputeTwinCatalog.h",
     "engine/game/GateLock.h",
     "engine/game/MechLogistics.cpp",
+    "engine/game/NativeSystem.h",
     "engine/mechanics/MechanicDocument.h",
     "engine/mechanics/MechanicFields.h",
     "engine/mechanics/RulesFields.h",
@@ -74,6 +76,7 @@
     "examples/native/mechanics520/native/Workshop.cpp",
     "examples/native/mechanics520/rules.json",
     "libraries/catalog.json",
+    "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "libraries/include/aiverselib/mechanics/project/RulesBindings.h",
     "libraries/include/aiverselib/systems/Glyph.h",
@@ -83,6 +86,7 @@
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/RulesBindings.cpp",
     "tests/libraries/glyph_tests.cpp",
+    "tests/libraries/mechanics520_actions_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_project_tests.cpp",
@@ -102,7 +106,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Learn from a confirmed visible gate transition and check permission before applying a learned phrase to the actual MapGrid. Production host acceptance remains open.",
+      "note": "Learn from a confirmed visible gate transition and check permission before applying a learned phrase to the actual MapGrid. Production host acceptance remains open. Verify Workshop command authorization, effects, replay and restore.",
       "evidence": [
         "engine/game/GateLock.h",
         "libraries/include/aiverselib/systems/Glyph.h"
@@ -247,7 +251,8 @@
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/agent-handoffs/rules-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
-        "docs/handoff/studio-html5/mechanics520.md"
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/agent-handoffs/mechanics-520-actions.md"
       ]
     },
     "documentation": {

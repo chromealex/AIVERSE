@@ -23,6 +23,7 @@
     "demos/mechanics520/viewer.js",
     "demos/transmute/.gitattributes",
     "demos/transmute/shader_pack.py",
+    "docs/agent-handoffs/mechanics-520-actions.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
@@ -62,6 +63,7 @@
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "engine/game/NativeSystem.h",
     "engine/mechanics/MechanicDocument.h",
     "engine/mechanics/MechanicFields.h",
     "engine/mechanics/TimeFields.h",
@@ -74,6 +76,7 @@
     "libraries/catalog.json",
     "libraries/include/aiverselib/mechanics/PortalsRewind.h",
     "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h",
+    "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
     "skills/catalog.json",
@@ -81,6 +84,7 @@
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/TimeBindings.cpp",
+    "tests/libraries/mechanics520_actions_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_project_tests.cpp",
@@ -101,7 +105,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Recheck a surviving debris claim and atomically restore one piece, collision and navigation.",
+      "note": "Recheck a surviving debris claim and atomically restore one piece, collision and navigation. Verify Workshop command authorization, effects, replay and restore.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h"
       ]
@@ -239,7 +243,8 @@
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/agent-handoffs/time-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
-        "docs/handoff/studio-html5/mechanics520.md"
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/agent-handoffs/mechanics-520-actions.md"
       ]
     },
     "documentation": {

@@ -24,6 +24,7 @@
     "demos/transmute/.gitattributes",
     "demos/transmute/shader_pack.py",
     "docs/agent-handoffs/forensics-initial.md",
+    "docs/agent-handoffs/mechanics-520-actions.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
@@ -61,6 +62,7 @@
     "docs/handoff/studio-html5/mechanics520.md",
     "docs/handoffs/world-processes-stage-forensics.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "engine/game/NativeSystem.h",
     "engine/mechanics/MechanicDocument.h",
     "engine/mechanics/MechanicFields.h",
     "engine/mechanics/RulesFields.h",
@@ -71,6 +73,7 @@
     "examples/native/mechanics520/native/Workshop.cpp",
     "examples/native/mechanics520/rules.json",
     "libraries/include/aiverselib/mechanics/EcsInventorySystems.h",
+    "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "libraries/include/aiverselib/mechanics/project/RulesBindings.h",
     "libraries/include/aiverselib/world/SocietyForensics.h",
@@ -80,6 +83,7 @@
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/RulesBindings.cpp",
     "tests/libraries/forensics_tests.cpp",
+    "tests/libraries/mechanics520_actions_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_project_tests.cpp",
@@ -99,7 +103,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Bind private item custody to an authorized inventory transfer, checking rejected transactions, redelivery and rollback. Production host acceptance remains open.",
+      "note": "Bind private item custody to an authorized inventory transfer, checking rejected transactions, redelivery and rollback. Production host acceptance remains open. Verify Workshop command authorization, effects, replay and restore.",
       "evidence": [
         "libraries/include/aiverselib/world/SocietyForensics.h"
       ]
@@ -242,7 +246,8 @@
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/agent-handoffs/rules-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
-        "docs/handoff/studio-html5/mechanics520.md"
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/agent-handoffs/mechanics-520-actions.md"
       ]
     },
     "documentation": {
