@@ -61,3 +61,7 @@ Mac arm64 and Chrome WebGPU are the tested interactive targets. No physical mobi
 ## Check the shared Studio hierarchy API after Inspector changes · 09fec5354495a8b9c289a991c3c0414ede8ef9a4
 
 The TRANSMUTE gate passed. Strict branch audit also identified the existing API owner for apps/studio-native/StudioSession.cpp. Reviewed that change against the group, MCP, Studio and skill surfaces. The Inspector adds the scoped TRANSMUTE component to existing methods. Group operations and their bridge names are unchanged. Mac StudioSession --hierarchy-groups passed on f12c600a5f. See docs/evidence/transmute-hierarchy-510.json and its log. Retained the original platform reports in the hierarchy manifest as historical evidence. Windows interaction coverage was already open in studio-hierarchy-groups-50 and is still NOT RUN. The focused regression cannot close that check.
+
+## Main acceptance plan
+
+The release item remains in progress. Extend tests/ecs_transmute_gamecore_test.cpp on the current main base cee45320b5 to check delayed input, a real RollbackSession correction, a repeated history batch and a reconnect during the transfer. Compare serial and concurrent independent GameCore hosts. Keep all existing tests. The full Mac quick, Windows Studio group acceptance, re-recorded feature gates, site metadata and publication follow.

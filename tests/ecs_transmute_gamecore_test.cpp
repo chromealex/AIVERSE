@@ -4,11 +4,94 @@
 #include "tests/AlwaysCheck.h"
 #include "examples/native/transmute/TransmuteIntent.h"
 #include <aiverselib/BehaviorData.h>
+#include "engine/net/LockstepMode.h"
+#include "engine/net/Protocol.h"
+#include "engine/net/Rollback.h"
+#include <future>
 #include <iostream>
 
 using namespace aiverse;
 namespace tx = lib::mechanics::transmute;
 namespace g = game;
+
+// Run the same history on a predicted peer and a late joiner. The network
+// transport stays on its owner thread. Separate worlds may advance in parallel.
+static void checkNetwork(const Json& rules, const Json& map, const Command& transfer) {
+    if (!net::lockstepSupported()) return;
+    auto create = [&] {
+        auto sim = std::make_unique<Simulation>(SimConfig{29,20,0,true}, std::make_unique<g::GameCore>());
+        sim->setup(rules, map);
+        return sim;
+    };
+    auto [client, server] = net::makeLoopbackPair({15, 5, 29});
+    auto sender = create();
+    net::SessionConfig cfg;
+    cfg.inputDelay = 1;
+    cfg.incrementalWorldSnapshots = true;
+    const auto ignoreHash = [](uint32_t, uint64_t) {};
+    net::RollbackSession local(*sender, cfg, {1}, [&](uint32_t tick, const std::vector<Command>& commands) {
+        client->send(net::encode(net::InputFrameMsg{tick, commands}));
+    }, ignoreHash);
+    AIVERSE_TEST_CHECK(sender->submit(transfer) == 1);
+    AIVERSE_TEST_CHECK(local.update(.05, 0) == 1);
+    net::Bytes bytes;
+    AIVERSE_TEST_CHECK(!server->recv(bytes));
+    server->update(21);
+    AIVERSE_TEST_CHECK(server->recv(bytes));
+    net::InputFrameMsg frame;
+    ByteReader input(bytes.data(), bytes.size());
+    AIVERSE_TEST_CHECK(net::Msg(input.u8()) == net::Msg::InputFrame && net::decode(input, frame));
+    AIVERSE_TEST_CHECK(frame.tick == 1 && frame.commands.size() == 1);
+    server->send(net::encode(net::TickBatchMsg{2, 0, 2, frame.commands}));
+    client->update(42);
+    AIVERSE_TEST_CHECK(client->recv(bytes));
+    ByteReader reply(bytes.data(), bytes.size());
+    net::TickBatchMsg batch;
+    AIVERSE_TEST_CHECK(net::Msg(reply.u8()) == net::Msg::TickBatch && net::decode(reply, batch));
+    local.confirm(batch.first, batch.count, batch.commands);
+    AIVERSE_TEST_CHECK(local.update(.05, 50) == 1);
+    const auto source = transfer.units.front();
+    const auto target = transfer.target;
+    const auto check = [&](const Simulation& sim, bool active) {
+        const auto& w = sim.world();
+        AIVERSE_TEST_CHECK(w.tryGetConst<tx::BodyProperties>(source)->massKg == (active ? 6_fx : 9_fx));
+        AIVERSE_TEST_CHECK(w.tryGetConst<tx::BodyProperties>(target)->massKg == (active ? 4_fx : 1_fx));
+        AIVERSE_TEST_CHECK(w.tryGetConst<tx::ActionBudget>(source)->credits == 2);
+    };
+    check(*sender, true);
+    const auto activeHash = sender->checksum();
+    local.confirm(2, 2, {});
+    AIVERSE_TEST_CHECK(local.update(.10, 150) == 2);
+    check(*sender, false);
+    const auto expiredHash = sender->checksum();
+
+    auto replay = [&](bool late) {
+        auto sim = create();
+        auto noInput = [](uint32_t, const std::vector<Command>&) {};
+        // A spectator waits for history. Only the player predicts unconfirmed ticks.
+        std::vector<uint8_t> slots;
+        if (late) slots.push_back(2);
+        net::RollbackSession peer(*sim, cfg, slots, noInput, ignoreHash);
+        if (late) {
+            AIVERSE_TEST_CHECK(peer.update(.10, 100) == 2);
+            AIVERSE_TEST_CHECK(sim->world().tryGetConst<tx::ActionBudget>(source)->credits == 4);
+        }
+        peer.confirm(batch.first, batch.count, batch.commands);
+        peer.confirm(batch.first, batch.count, batch.commands); // resume delivered history twice
+        peer.update(late ? 0. : .10, 120);
+        AIVERSE_TEST_CHECK(!peer.broken() && peer.stats().rollbacks == (late ? 1u : 0u));
+        check(*sim, true);
+        AIVERSE_TEST_CHECK(sim->checksum() == activeHash);
+        peer.confirm(2, 2, {});
+        AIVERSE_TEST_CHECK(peer.update(.10, 220) == 2);
+        check(*sim, false);
+        AIVERSE_TEST_CHECK(sim->checksum() == expiredHash);
+    };
+    auto prediction = std::async(std::launch::async, replay, true);
+    replay(false);
+    prediction.get();
+    std::cout << "PASS TRANSMUTE loopback, delayed correction, concurrent resume and duplicate history\n";
+}
 
 int main(int argc, char** argv) {
     AIVERSE_TEST_CHECK(argc == 3);
@@ -67,6 +150,7 @@ int main(int argc, char** argv) {
     const auto proposal = propose(tree, true, 1, {a, b, 3_fx, 1}, 2);
     AIVERSE_TEST_CHECK(proposal);
     const auto move = *proposal;
+    checkNetwork(rules, map, move);
     const auto credits = [&] { return w.tryGetConst<tx::ActionBudget>(a)->credits; };
     auto invalid = move;
     invalid.args[3] = 0;

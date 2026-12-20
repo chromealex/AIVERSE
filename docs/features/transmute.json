@@ -226,8 +226,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Clean-tree feature run includes six registered TRANSMUTE tests, six external consumer tests, StudioSession, MCP, shader validation, native capture, site checks and browser regression. Mac quick on the eventual main integration tree remains separate.",
+      "status": "not_run",
+      "note": "Recheck command transport, late confirmation and concurrent peers on the combined 5.1.0 and main source.",
       "evidence": [
         "docs/evidence/transmute-rhi-510.json",
         "docs/evidence/transmute-stage4b.json",
