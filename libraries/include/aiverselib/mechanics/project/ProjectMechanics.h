@@ -5,6 +5,10 @@
 #include "PhysicsBindings.h"
 #include "RulesBindings.h"
 #include "TimeBindings.h"
+#include "ProjectActions.h"
+#include "TimeActions.h"
+#include "PhysicsActions.h"
+#include "RulesActions.h"
 
 namespace aiverse::lib::mechanics::authoring {
 
@@ -41,6 +45,33 @@ struct ProjectMechanics {
         installTime(sim,bindings);
         installPhysics(sim,bindings);
         installRules(sim,bindings);
+        bool time=false, physics=false, rules=false;
+        for (const auto& def : game::scriptCommands(sim.world())) {
+            if (def.native!="project_mechanics") continue;
+            switch (actionGroup(def.id)) {
+            case ActionGroup::Time: time=true; break;
+            case ActionGroup::Physics: physics=true; break;
+            case ActionGroup::Rules: rules=true; break;
+            case ActionGroup::None: throw std::invalid_argument("Unknown mechanics command group: "+def.id);
+            }
+        }
+        if (!time && !physics && !rules) return;
+        installActionCursors(sim);
+        if (time) installTimeActions(sim,bindings);
+        if (physics) installPhysicsActions(sim,bindings);
+        if (rules) installRulesActions(sim,bindings);
+    }
+    static SystemAccess commandAccess() {
+        return actionAccess().include(timeActionAccess())
+            .include(physicsActionAccess()).include(rulesActionAccess());
+    }
+    static bool scriptCommand(Simulation& sim,const game::ScriptCommandDef& def,const Command& cmd) {
+        switch (actionGroup(def.id)) {
+        case ActionGroup::Time: return runProjectAction(sim,def,cmd,timeAction);
+        case ActionGroup::Physics: return runProjectAction(sim,def,cmd,physicsAction);
+        case ActionGroup::Rules: return runProjectAction(sim,def,cmd,rulesAction);
+        default: return false;
+        }
     }
 };
 inline std::unique_ptr<game::NativeModule> createProjectMechanics() {

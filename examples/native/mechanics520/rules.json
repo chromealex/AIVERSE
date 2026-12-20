@@ -3,7 +3,31 @@
   "fogOfWar": {"mode":"none"},
   "ai": {"controller":"scripted"},
   "nativeModules": [{"id":"project_mechanics"}],
+  "commands": {
+    "chronos_move": {"label":"Record move","native":"project_mechanics","targets":"runner","args":{"destination":{"type":"point"}}},
+    "chronos_echo": {"label":"Replay move","native":"project_mechanics","targets":"runner"},
+    "nexus_pulse": {"label":"Share damage","native":"project_mechanics","targets":"runner"},
+    "oath_equip": {"label":"Equip forbidden item","native":"project_mechanics","targets":"runner"},
+    "forensics_interview": {"label":"Interview witness","native":"project_mechanics","targets":"runner","args":{"target":{"type":"unit","own":true}}},
+    "glyph_learn": {"label":"Learn gate sign","native":"project_mechanics","targets":"runner","args":{"target":{"type":"unit","own":true}}},
+    "glyph_toggle": {"label":"Speak gate phrase","native":"project_mechanics","targets":"runner","args":{"target":{"type":"unit","own":true}}},
+    "fold_cross": {"label":"Cross seam","native":"project_mechanics","targets":"witness","args":{"target":{"type":"unit","own":true}}},
+    "polaris_engage": {"label":"Link magnet","native":"project_mechanics","targets":"stand","args":{"target":{"type":"unit","own":true}}},
+    "polaris_release": {"label":"Release magnet","native":"project_mechanics","targets":"stand"},
+    "resonance_drive": {"label":"Drive resonator","native":"project_mechanics","targets":"stand","args":{"frequency":{"type":"int","min":1,"max":20000,"default":160}}},
+    "resonance_stop": {"label":"Stop resonator","native":"project_mechanics","targets":"stand"},
+    "umbra_pin": {"label":"Pin shadow","native":"project_mechanics","targets":"stand","args":{"target":{"type":"unit","own":true}}},
+    "umbra_release": {"label":"Release shadow","native":"project_mechanics","targets":"stand"},
+    "fold_toggle": {"label":"Toggle seam","native":"project_mechanics","targets":"portal"},
+    "palimpsest_break": {"label":"Break panel","native":"project_mechanics","targets":"portal"},
+    "palimpsest_restore": {"label":"Restore panel","native":"project_mechanics","targets":"portal"},
+    "parallax_far": {"label":"Place farther","native":"project_mechanics","targets":"portal"},
+    "parallax_near": {"label":"Place nearer","native":"project_mechanics","targets":"portal"}
+  },
   "types": {
+    "witness": {"name":"Witness","health":{"max":100},"move":{"speed":4,"radius":0.25},"sight":10,"view":{"shape":"soldier","scale":0.8}},
+    "gate": {"name":"Gate","health":{"max":100},"structure":{"footprint":[1,1]},"gate":"own","view":{"shape":"tower","scale":0.6}},
+    "portal": {"name":"Seam and panel","health":{"max":100},"view":{"shape":"tower","scale":0.5}},
     "runner": {"name":"Runner","health":{"max":100},"move":{"speed":4,"radius":0.25},"sight":10,"view":{"shape":"soldier","scale":0.8}},
     "stand": {"name":"Test stand","health":{"max":100},"view":{"shape":"tower","scale":0.5}}
   }

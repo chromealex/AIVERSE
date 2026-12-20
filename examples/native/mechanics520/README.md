@@ -9,11 +9,32 @@ From the engine checkout with the build volume configured, select the native mod
 ```sh
 build="$BUILD_VOLUME/AIVERSE-builds/workshop"
 cmake -S . -B "$build" -DAIVERSE_NATIVE_DIR="$PWD/examples/native/mechanics520/native" -DAIVERSE_BUILD_TESTS=ON
-cmake --build "$build" --target aiverse_headless aiversemcp aiverse_mechanics520_project_tests
+cmake --build "$build" --target aiverse_headless aiversemcp aiverse_mechanics520_project_tests aiverse_mechanics520_actions_tests
+"$build/aiverse_mechanics520_actions_tests" examples/native/mechanics520 "$build/actions.rpl"
+"$build/aiverse_headless" --project examples/native/mechanics520 --replay "$build/actions.rpl"
 "$build/aiverse_headless" --project examples/native/mechanics520 --max-seconds 8 --seed 41 --record "$build/workshop.rpl"
 "$build/aiverse_headless" --project examples/native/mechanics520 --replay "$build/workshop.rpl"
 python3 tools/mcp/test_mechanics_stdio.py "$build/aiversemcp" "$build/aiverse_mechanics520_project_tests"
 ```
+
+The first replay contains 27 commands and compares all 160 ticks. The second runs the map without commands to check the baseline. Keep the same working directory when recording and replaying relative asset paths.
+
+## Try the action cards
+
+Use a native game client built with this project's module and the normal command UI. Select one object owned by the Workshop player. The command card supplies defaults for scalar arguments. For a point or a target, pick it on the map. All 19 definitions are in `rules.json`.
+
+| Select | Cards | What to try |
+| --- | --- | --- |
+| Runner | Share damage, Equip forbidden item | Pulse once while the witness is nearby. The two health totals become 85 and 95. Equip before tick 90 to lose the vow and another 10 HP. |
+| Runner | Interview witness, Learn gate sign, Speak gate phrase | Interview the witness, then learn the missing sign at the friendly gate. Repeat the phrase to reopen the gate. |
+| Test stand | Link magnet, Release magnet | Pick the runner. Watch the runner move toward the stand, then release it. |
+| Test stand | Drive resonator, Stop resonator | Drive at 160 Hz to flip the pole when the level first crosses the threshold. |
+| Test stand | Pin shadow, Release shadow | Release any magnet first. Pin the runner in the projected shadow and then release it. |
+| Runner | Record move, Replay move | Pick a nearby point and wait 10–20 ticks before creating a movement echo. |
+| Seam and panel | Break panel, Restore panel, Place farther, Place nearer | Restore the broken support within 60 ticks. The placement changes the board's depth and dimensions on this stand. |
+| Seam and panel, then Witness | Toggle seam, Cross seam | Close and reopen the passage on the panel. Select the witness and target the panel to cross. |
+
+Restart the match to repeat one-time actions. The echo has a transform and motor without player rights. Placement and panel geometry belong to the local stand. Magnetic guidance needs a flat grid with synchronous movement. Holding uses the ordinary stun status and temporarily suspends other actions. The workshop exercises ECS behavior. Separate visual models for echoes and local board changes remain open.
 
 ## Edit a copy
 
@@ -33,4 +54,6 @@ This checks all eleven Inspector cards on a copy. MCP changes the force to 110 N
 
 Register the installer as in `native/CMakeLists.txt`, enable `project_mechanics` in the project rules and add component objects to map entities. Omitted fields use the schema defaults. The installer binds placed entities before play. For NEXUS, place exactly two partners on the same channel.
 
-The host still supplies authorized actions and motion. For example, route an original hit through `deliverProjectNexus` and apply each resulting hit once through the damage owner. Do not feed shared damage back into NEXUS. Recording a CHRONOS double requires an authorized command. Keep physical input in InputFlow. Loading a map sets initial configuration. Restoring a running match uses the simulation snapshot and the same registered module. The workshop checks state and timers, without saving external controller or device state.
+Maps without native action definitions keep the passive installer. In an active project, GameCore validates the command card and the module checks the live seat, source and target. The last accepted tick and sequence for each seat persist with the world. The action schemas are opt-in. Restore a match with the same project rules and map. Existing passive saves have no action state.
+
+The shared damage pulse is explicit. To include a project's other hits, route an original hit through `deliverProjectNexus` and apply each resulting hit once through the damage owner. Do not feed shared damage back into NEXUS. Recording a CHRONOS double requires an authorized command. Keep physical input in InputFlow. Loading a map sets initial configuration. Restoring a running match uses the simulation snapshot and the same registered module. The workshop checks state and timers, without saving external controller or device state.

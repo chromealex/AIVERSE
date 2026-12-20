@@ -310,6 +310,10 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("gameplay.umbra_projection", "gameplay", "engine/mechanics/Umbra.h", "engine/mechanics/GpuUmbra.h", Tolerance) \
     X("gameplay.umbra_support", "gameplay", "engine/mechanics/UmbraSupport.h", "engine/mechanics/GpuUmbra.h", Tolerance) \
     X("gameplay.project_document", "gameplay", "engine/mechanics/MechanicDocument.h", "", Exempt) \
+    X("gameplay.actions_project", "gameplay", "libraries/include/aiverselib/mechanics/project/ProjectActions.h", "", Exempt) \
+    X("gameplay.actions_rules", "gameplay", "libraries/include/aiverselib/mechanics/project/RulesActions.h", "", Exempt) \
+    X("gameplay.actions_time", "gameplay", "libraries/include/aiverselib/mechanics/project/TimeActions.h", "", Exempt) \
+    X("gameplay.actions_physics", "gameplay", "libraries/include/aiverselib/mechanics/project/PhysicsActions.h", "", Exempt) \
     X("gameplay.project_map", "gameplay", "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h", "", Exempt) \
     X("gameplay.project_time", "gameplay", "libraries/include/aiverselib/mechanics/project/TimeBindings.h", "", Exempt) \
     X("gameplay.project_rules", "gameplay", "libraries/include/aiverselib/mechanics/project/RulesBindings.h", "", Exempt) \

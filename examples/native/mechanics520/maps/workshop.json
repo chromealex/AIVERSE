@@ -7,26 +7,29 @@
   ],
   "entities": [
     {"type":"runner","owner":1,"pos":[4,4],"components":{
+      "Polaris":{"pole":-1,"radiusCm":600},
+      "Forensics":{"topicBit":1},
       "Chronos":{"player":1,"maxDoubles":2},
       "Nexus":{"channel":7,"shareBps":2500},
       "Oath":{"durationTicks":90,"rewardBit":2},
       "Glyph":{"player":1,"knownSigns":1}
     }},
-    {"type":"runner","owner":1,"pos":[7,4],"components":{
+    {"type":"witness","owner":1,"pos":[7,4],"components":{
       "Nexus":{"channel":7,"shareBps":5000},
-      "Forensics":{"credibility":800,"topicBit":2}
+      "Forensics":{"credibility":800,"topicBit":2,"shareEvidence":1}
     }},
     {"type":"stand","owner":1,"pos":[4,8],"components":{
-      "Polaris":{"pole":1,"maxForceN":75},
+      "Polaris":{"pole":1,"radiusCm":600,"maxForceN":75},
       "Resonance":{"naturalHz":160},
-      "Umbra":{"lightXcm":75}
+      "Umbra":{"lightXcm":75,"halfWidthCm":500}
     }},
-    {"type":"stand","owner":1,"pos":[7,8],"components":{
+    {"type":"portal","owner":1,"pos":[7,8],"components":{
       "Polaris":{"pole":-1},
       "Parallax":{"keepDensity":0,"maxScalePercent":250},
       "Palimpsest":{"health":80,"historyTicks":60},
       "Fold":{"exitOffsetM":12}
     }},
-    {"type":"stand","owner":2,"pos":[19,12]}
+    {"type":"stand","owner":2,"pos":[19,12]},
+    {"type":"gate","owner":1,"pos":[5,6]}
   ]
 }

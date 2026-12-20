@@ -24,11 +24,13 @@
     "demos/transmute/.gitattributes",
     "demos/transmute/shader_pack.py",
     "docs/agent-handoffs/glyph-initial.md",
+    "docs/agent-handoffs/mechanics-520-actions.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
+    "docs/agent-handoffs/rules-actions-520.md",
     "docs/agent-handoffs/rules-host-520.md",
     "docs/agent-handoffs/rules-lab-520.md",
     "docs/agent-handoffs/rules-project-520.md",
@@ -40,6 +42,8 @@
     "docs/evidence/glyph-gate.log.txt",
     "docs/evidence/glyph-native.json",
     "docs/evidence/glyph-native.log.txt",
+    "docs/evidence/mechanics-520-actions.json",
+    "docs/evidence/mechanics-520-actions.log.txt",
     "docs/evidence/mechanics-520-combined.json",
     "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/mechanics-520-compute.json",
@@ -64,6 +68,9 @@
     "engine/compute/ComputeTwinCatalog.h",
     "engine/game/GateLock.h",
     "engine/game/MechLogistics.cpp",
+    "engine/game/NativeSystem.h",
+    "engine/game/Script.h",
+    "engine/game/ScriptCommands.cpp",
     "engine/mechanics/MechanicDocument.h",
     "engine/mechanics/MechanicFields.h",
     "engine/mechanics/RulesFields.h",
@@ -74,15 +81,19 @@
     "examples/native/mechanics520/native/Workshop.cpp",
     "examples/native/mechanics520/rules.json",
     "libraries/catalog.json",
+    "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
+    "libraries/include/aiverselib/mechanics/project/RulesActions.h",
     "libraries/include/aiverselib/mechanics/project/RulesBindings.h",
     "libraries/include/aiverselib/systems/Glyph.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-object-interactions/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/RulesActions.cpp",
     "tests/libraries/RulesBindings.cpp",
     "tests/libraries/glyph_tests.cpp",
+    "tests/libraries/mechanics520_actions_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_project_tests.cpp",
@@ -102,10 +113,13 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Learn from a confirmed visible gate transition and check permission before applying a learned phrase to the actual MapGrid. Production host acceptance remains open.",
+      "note": "Learn from a confirmed visible gate transition and check permission before applying a learned phrase to the actual MapGrid. Production host acceptance remains open. Workshop commands, effects, replay and active restore verified. Full client and network acceptance remain open.",
       "evidence": [
         "engine/game/GateLock.h",
-        "libraries/include/aiverselib/systems/Glyph.h"
+        "libraries/include/aiverselib/systems/Glyph.h",
+        "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
+        "tests/libraries/mechanics520_actions_tests.cpp",
+        "docs/evidence/mechanics-520-actions.log.txt"
       ]
     },
     "architecture": {
@@ -114,12 +128,16 @@
       "evidence": []
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Map components opt in via the GameCore native installer. The host supplies authorized actions and motion. Full gameplay acceptance is open.",
+      "status": "pass",
+      "note": "GameCore runs validated rule cards through the optional native installer hook and ECS action owners. Seat and target checks precede dispatch.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
         "tests/libraries/mechanics520_project_tests.cpp",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "engine/game/NativeSystem.h",
+        "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
+        "tests/libraries/mechanics520_actions_tests.cpp",
+        "docs/evidence/mechanics-520-actions.log.txt"
       ]
     },
     "skill": {
@@ -161,13 +179,18 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "GameCore restored the workshop in a fresh simulation, rejected a truncated snapshot and matched 100 ticks. NEXUS duplicate suppression and OATH expiry passed. Active gameplay and migration coverage remain open.",
+      "note": "Three in-progress saves resumed through new GameCore instances. Truncated data was rejected. Full and COW rollback snapshots resumed at the next tick. The active schema requires matching rules. Passive maps allocate no action cursor. Cross-version migration remains open.",
       "evidence": [
         "docs/evidence/glyph-native.json",
         "docs/agent-handoffs/rules-project-520.md",
         "tests/libraries/RulesBindings.cpp",
         "tests/libraries/mechanics520_project_tests.cpp",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "docs/agent-handoffs/rules-actions-520.md",
+        "tests/libraries/RulesActions.cpp",
+        "tests/libraries/mechanics520_actions_tests.cpp",
+        "docs/evidence/mechanics-520-actions.log.txt",
+        "docs/agent-handoffs/mechanics-520-actions.md"
       ]
     },
     "graphs": {
@@ -195,15 +218,17 @@
     },
     "headless": {
       "status": "pass",
-      "note": "The linked native workshop replay matched 160 ticks and eight checkpoints without player commands. Command-driven coverage belongs to the individual gameplay cases.",
+      "note": "The Workshop replay ran all 19 cards plus repeated and rejected input through GameCore. A separate headless process matched 160/160 checkpoints on 27 recorded commands.",
       "evidence": [
         "examples/native/mechanics520/README.md",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "tests/libraries/mechanics520_actions_tests.cpp",
+        "docs/evidence/mechanics-520-actions.log.txt"
       ]
     },
     "examples": {
       "status": "pass",
-      "note": "Interactive GLYPH exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host. See the native project and the interactive AIVERSE lab.",
+      "note": "Interactive GLYPH exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host. See the native project and the interactive AIVERSE lab. The workshop includes selectable command cards and steps to record and replay the action scenario.",
       "evidence": [
         "demos/mechanics520/Glyph.cpp",
         "docs/agent-handoffs/rules-lab-520.md",
@@ -216,7 +241,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Gate execution passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Gate execution passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open.",
       "evidence": [
         "docs/evidence/glyph-native.json",
         "docs/evidence/glyph-gate.json",
@@ -233,12 +258,17 @@
         "tests/libraries/RulesBindings.cpp",
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/evidence/mechanics-520-project.log.txt",
-        "docs/evidence/mechanics-520-project.json"
+        "docs/evidence/mechanics-520-project.json",
+        "docs/agent-handoffs/rules-actions-520.md",
+        "tests/libraries/RulesActions.cpp",
+        "docs/agent-handoffs/mechanics-520-actions.md",
+        "docs/evidence/mechanics-520-actions.log.txt",
+        "docs/evidence/mechanics-520-actions.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Project integration and remaining gameplay responsibilities recorded.",
+      "note": "Native project commands and active state checks recorded. See the latest Workshop handoff for host and platform limits.",
       "evidence": [
         "docs/agent-handoffs/glyph-initial.md",
         "docs/agent-handoffs/rules-host-520.md",
@@ -247,12 +277,14 @@
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/agent-handoffs/rules-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
-        "docs/handoff/studio-html5/mechanics520.md"
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/agent-handoffs/mechanics-520-actions.md",
+        "docs/agent-handoffs/rules-actions-520.md"
       ]
     },
     "documentation": {
       "status": "pass",
-      "note": "Project setup, map fields, editor operations and host responsibilities documented.",
+      "note": "Workshop documents the 19 cards, permissions, replay, saves and limitations.",
       "evidence": [
         "examples/native/mechanics520/README.md",
         "docs/gameplay/mechanics-5.2.md"
@@ -286,6 +318,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-project.json"
+    "docs/evidence/mechanics-520-actions.json"
   ]
 }

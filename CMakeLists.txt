@@ -5241,6 +5241,16 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world)
         add_test(NAME mechanics520_project_${_group} COMMAND aiverse_project_${_group}_tests)
     endforeach()
     if(EXISTS "${PROJECT_SOURCE_DIR}/examples/native/mechanics520/native/Workshop.cpp")
+        foreach(_group IN ITEMS Time Rules Physics)
+            add_executable(aiverse_actions_${_group}_tests tests/libraries/${_group}Actions.cpp)
+            target_link_libraries(aiverse_actions_${_group}_tests PRIVATE AIVERSE::gameplay_native aiverse_game)
+            add_test(NAME mechanics520_actions_${_group} COMMAND aiverse_actions_${_group}_tests
+                "${PROJECT_SOURCE_DIR}/examples/native/mechanics520")
+        endforeach()
+        add_executable(aiverse_mechanics520_actions_tests tests/libraries/mechanics520_actions_tests.cpp)
+        target_link_libraries(aiverse_mechanics520_actions_tests PRIVATE AIVERSE::gameplay_native aiverse_game)
+        add_test(NAME mechanics520_actions COMMAND aiverse_mechanics520_actions_tests
+            "${PROJECT_SOURCE_DIR}/examples/native/mechanics520")
         add_executable(aiverse_mechanics520_project_tests tests/libraries/mechanics520_project_tests.cpp)
         target_link_libraries(aiverse_mechanics520_project_tests PRIVATE AIVERSE::gameplay_native aiverse_game)
         add_test(NAME mechanics520_project COMMAND aiverse_mechanics520_project_tests

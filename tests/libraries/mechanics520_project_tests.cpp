@@ -53,7 +53,7 @@ bool hit(Simulation& sim, Entity target, uint64_t event) {
 }
 
 void checkWorld(const World& world,const std::vector<Entity>& ids,int strength) {
-    AIVERSE_TEST_CHECK(ids.size()==5);
+    AIVERSE_TEST_CHECK(ids.size()==6);
     const auto a=ids[0], b=ids[1], c=ids[2], d=ids[3];
     AIVERSE_TEST_CHECK(world.has<ma::ChronosSource>(a));
     const auto* link=world.tryGetConst<m::NexusDamageLink>(a);
@@ -91,6 +91,7 @@ int main(int argc,char** argv) {
     for (auto& row : blank.member("entities").itemsMut()) row.erase("components");
     auto legacy=rules;
     legacy.erase("nativeModules");
+    legacy.erase("commands");
     AIVERSE_TEST_CHECK(start(rules,blank)->persistentSchemas().size()==start(legacy,blank)->persistentSchemas().size());
     for (int i=0;i<20;++i) first->step();
     // A single environmental hit is split 75/25 and goes through the real damage owner.
