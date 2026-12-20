@@ -253,6 +253,9 @@ void endToEnd(const std::string& url, const std::string& authority, const std::s
     // --- matchmaking: lockstep queue, same compatibility key, real allocation and tickets
     r = wait(http, b, [&](online::Done d) { b.signInGuest(online::OnlineClient::newDeviceSecret(), d); });
     CHECK(r.ok());
+    r = wait(http, b, [&](online::Done d) { b.probeRegions("regional", d); });
+    CHECK(r.ok() && online::replyInt(r.data, "accepted") == 1);
+    std::puts("PASS native regional battle UDP probe");
     const std::string compat = net::compatibilityKey("1.0.0", 3, "duel");   // "|numeric:float" in a float build
     r = wait(http, c, [&](online::Done d) { c.signInGuest(online::OnlineClient::newDeviceSecret(), d); });
     r = wait(http, c, [&](online::Done d) { c.joinQueue(queue, "1.0.0|protocol:3|map:duel|numeric:float", d); });

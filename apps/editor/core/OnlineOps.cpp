@@ -92,12 +92,15 @@ Json fleetNodes(const Json& nodes) {
     auto result=Json::array();
     for(const auto& item:nodes.items()){
         auto id=item.getStr("id"),address=item.getStr("address"),control=item.getStr("control");
+        if(item.has("region")&&!std::regex_match(item.getStr("region"),idPattern()))
+            throw std::runtime_error("Invalid region ID");
         if(!std::regex_match(id,idPattern())||!endpoint(address)||!endpoint(control)||
            !ids.insert(id).second||!addresses.insert(address).second||!controls.insert(control).second||
            (item.has("drain")&&item["drain"].type()!=Json::Type::Bool))
             throw std::runtime_error("Use unique node IDs and distinct game and control endpoints in host:port format");
         Json node=Json::object();
         node.set("id",Json::string(id));node.set("address",Json::string(address));
+        if(item.has("region"))node.set("region",Json::string(item.getStr("region")));
         node.set("control",Json::string(control));node.set("drain",Json::fromBool(item.getBool("drain")));
         result.push(std::move(node));
     }
