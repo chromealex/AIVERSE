@@ -16,3 +16,7 @@ network acceptance, performance and publication remain pending.
 [Focused Mac evidence](../agent-handoffs/forensics-initial.md) covers
 custody, disclosure and re-evaluation after an alibi. Host adoption,
 transport privacy, authoring and release acceptance remain open.
+
+## Viewer projection
+
+Expose a fixed-size aggregate to authorized clients, clear it on revocation and reject stale deliveries. Test identical unauthorized payloads across secret changes and a reinstated viewer after reconnect.

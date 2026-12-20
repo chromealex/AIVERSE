@@ -56,6 +56,32 @@ static void scenario(bool cow) {
     check(!investigate(w,item,judge,suspect,1),"hidden facts leaked before disclosure");
     w.add<Message>(w.create(),Message{witness,1});
     check(advance(w,8) && advance(w,9),"rumor propagation");
+    auto publish=[&](Entity viewer,uint64_t sequence,bool authorized,uint64_t incident=1) {
+        return investigationUpdate(w,viewer,item,suspect,incident,sequence,
+            [&](Entity who,Entity object,Entity accused,uint64_t id) {
+                return authorized && who==viewer && object==item && accused==suspect && id==incident;
+            });
+    };
+    const auto invisible=publish(outsider,1,true);
+    const auto accusation=publish(judge,1,true);
+    check(invisible.size()==11 && invisible==publish(judge,1,false) &&
+          invisible==publish(judge,1,true,999) && invisible!=accusation,"existence oracle");
+    check(publish(judge,0,true).empty(),"reserved sequence");
+    InvestigationView view;
+    check(applyInvestigationUpdate(view,accusation) && view.visible() &&
+          view.counts.supportPermille()==500,"initial projection");
+    check(applyInvestigationUpdate(view,publish(judge,2,false)) && !view.visible() &&
+          !applyInvestigationUpdate(view,accusation) && !view.visible(),"late update after revocation");
+    for(int i=0;i<5;++i) {
+        auto malformed=publish(judge,3,true);
+        if(i==0)malformed.pop_back();
+        if(i==1)malformed.push_back(1);
+        if(i==2)malformed[0]=2;
+        if(i==3)malformed[9]=17;
+        if(i==4){malformed[9]=9;malformed[10]=8;}
+        check(!applyInvestigationUpdate(view,malformed) && !view.visible() && view.sequence==2,
+              "bad view replaced latest result");
+    }
     const auto initial=investigate(w,item,judge,suspect,1);
     check(initial && initial->accusations==1 && initial->supportPermille()==500 && !initial->disputed(),"retelling counted twice");
     check(!investigate(w,item,outsider,suspect,1) && !investigate(w,item,judge,thief,1),
@@ -68,6 +94,13 @@ static void scenario(bool cow) {
         check(hidden && !hidden->disputed(),"undisclosed alibi");
         w.add<Message>(w.create(),Message{guard,2});
         check(advance(w,10),"alibi propagation");
+        check(publish(outsider,1,true)==invisible && publish(judge,1,false)==invisible,
+              "private alibi changed hidden payload");
+        InvestigationView reconnected;
+        const auto review=publish(judge,3,true);
+        check(review.size()==11 && applyInvestigationUpdate(reconnected,review) &&
+              reconnected.counts.disputed() && reconnected.counts.supportPermille()==333 &&
+              !applyInvestigationUpdate(reconnected,review),"reconnect or duplicate");
         const auto revised=investigate(w,item,judge,suspect,1);
         check(revised && revised->accusations==1 && revised->contradictions==1 && revised->supportPermille()==333,"alibi ignored");
         check(!investigate(w,item,outsider,suspect,1),"unrelated observer got evidence");
@@ -105,5 +138,5 @@ static void scenario(bool cow) {
 int main() {
     scenario(false);
     scenario(true);
-    std::cout<<"PASS FORENSICS custody, IMPRINT, disclosure, rumor, alibi, archive and COW replay\n";
+    std::cout<<"PASS FORENSICS custody, IMPRINT, disclosure, private projection, revocation, reconnect, rumor, alibi, archive and COW replay\n";
 }

@@ -83,3 +83,10 @@ suspect and incident. Return only that viewer's aggregate. Never send the
 private file, trace cells or raw source handles to clients. Use io schema 1
 with server-private saves. See `docs/ecs-mechanic-composition.md` and
 `tests/libraries/forensics_tests.cpp`. Run CTest library_forensics.
+
+For a viewer stream call investigationUpdate with the server-resolved
+identity and authorization predicate. Supply a public refresh counter and
+use fixed cadence. Apply via applyInvestigationUpdate to an InvestigationView.
+Keep different subscribers, sessions and cases separate. Send an empty
+update on revocation and discard the view on disconnect. See the FORENSICS
+client projection example in `docs/ecs-mechanic-composition.md`.

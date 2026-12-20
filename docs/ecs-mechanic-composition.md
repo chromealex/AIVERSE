@@ -517,3 +517,20 @@ The first permanent seat anchors match scheduling independent of who issued a co
 ## Anatomical damage and dismemberment (`anatomy-damage`, 2026-12-05)
 
 `AIVERSE::lib_anatomy_damage` (`libraries/include/aiverselib/mechanics/anatomy/Anatomy.h` and optional `AnatomyEcs.h`) exposes deterministic data-driven body-zone hierarchies with layered tissue/armour mitigation, bone fractures, cross-cut severing with cascading subtree detachment, overkill gibbing, bounded active fragment budgets, limb capability loss and repair/reattachment. Register persistent `"anatomy.body"` v1 and `"anatomy.queue"` v1 via `AnatomyEcsSystem::registerPersistence(sim)`, install an immutable `AnatomyProfileRegistry`, and schedule `AnatomyEcsSystem::addSystem`. Existing health (`HitPointsComponent`), bleeding/infection (`WoundsDisease`), status timers, physics and presentation remain separate owners. Verified on Windows MSVC x64 (`library_anatomy_damage`, `library_anatomy_example`, and two-host `ecs_cross_genre_anatomy_test` covering humanoid FLESH + `WoundsDisease` and a repairable combat mech with v10 save/load and COW rollback). GCC/Clang/ASan/UBSan and the merged-tree Mac quick gate remain pending. See `skills/gameplay/aiverse-anatomy-damage/SKILL.md` and `docs/features/anatomy-damage.json`.
+
+### FORENSICS client projection
+
+Bind a viewer to the authenticated session on the host. For a known case,
+call investigationUpdate with the host's read-only authorization predicate,
+the selected suspect and a monotonically increasing public refresh counter.
+The counter belongs to one subscription. Emit at a fixed public cadence
+even when hidden evidence changes. Deriving it from private custody would
+leak the timing of events. A schema 1 refresh is always 11 bytes and carries
+only the sequence and the two public counts. Missing evidence, unknown
+incidents, denied requests and empty testimony have identical empty results
+for a given sequence. Use applyInvestigationUpdate to replace the client's
+InvestigationView. On revocation send an empty refresh before closing the
+stream. On reconnect discard the old view and request a full refresh. Bind
+the stream to its session so deliveries from the old session cannot enter
+the new one. The host owns transport and authentication. Never serialize
+ForensicFile to a client. GPU-TWIN: exempt — disclosure and archive I/O.

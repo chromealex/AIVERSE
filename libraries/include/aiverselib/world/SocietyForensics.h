@@ -34,8 +34,9 @@ struct WitnessClaim {
 };
 
 struct ForensicFile {
+    static constexpr size_t kMaxClaims=16;
     std::array<CustodyRecord,16> transfers{};
-    std::array<WitnessClaim,16> claims{};
+    std::array<WitnessClaim,kMaxClaims> claims{};
     uint8_t transferCount=0,claimCount=0;
 };
 
@@ -122,6 +123,46 @@ inline std::optional<Investigation> investigate(const World& world,Entity item,E
     }
     if(!result.accusations && !result.contradictions)return {};
     return result;
+}
+
+// One host-owned, authenticated subscription per known case and recipient.
+// Sequence numbers count public refreshes, never private custody mutations.
+// Emit on a fixed cadence, including empty updates after access is revoked.
+// GPU-TWIN: exempt — bounded per-viewer authorization and archive I/O.
+template<class CanView>
+[[nodiscard]] std::string investigationUpdate(const World& world,Entity viewer,Entity item,
+                                               Entity suspect,uint64_t incident,uint64_t sequence,
+                                               CanView canView) {
+    if(!sequence)return {};
+    Investigation publicCounts;
+    if(world.alive(viewer) && canView(viewer,item,suspect,incident))
+        publicCounts=investigate(world,item,viewer,suspect,incident).value_or(Investigation{});
+    std::string bytes;
+    Archive write(&bytes);
+    uint8_t schema=1;
+    write(schema,sequence,publicCounts.accusations,publicCounts.contradictions);
+    return bytes;
+}
+
+// Presentation only. Recreate with an empty state for a new authenticated
+// stream. The enclosing transport owns identity, ordering across sessions
+// and integrity. No hidden file or actor identifier crosses this boundary.
+struct InvestigationView {
+    uint64_t sequence=0;
+    Investigation counts{};
+    bool visible()const{return counts.accusations || counts.contradictions;}
+};
+
+[[nodiscard]] inline bool applyInvestigationUpdate(InvestigationView& view,const std::string& bytes) {
+    if(bytes.size()!=11)return false;
+    Archive read(bytes);
+    InvestigationView next;
+    uint8_t schema=0;
+    read(schema,next.sequence,next.counts.accusations,next.counts.contradictions);
+    if(!read.ok() || read.remaining() || schema!=1 || next.sequence<=view.sequence ||
+       size_t(next.counts.accusations)+next.counts.contradictions>ForensicFile::kMaxClaims)return false;
+    view=next;
+    return true;
 }
 
 // Decode into a clean file. Historical handles remain generation-stamped

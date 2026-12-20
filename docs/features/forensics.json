@@ -29,7 +29,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Private custody history and SOCIETY claim assessment are implemented. Host integration remains pending.",
+      "note": "Expose a fixed-size aggregate to authorized clients, clear it on revocation and reject stale deliveries. Test identical unauthorized payloads across secret changes and a reinstated viewer after reconnect.",
       "evidence": [
         "libraries/include/aiverselib/world/SocietyForensics.h"
       ]
