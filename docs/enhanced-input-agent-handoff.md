@@ -1300,7 +1300,7 @@ WebView2 with the next main build.
 
 ## Stage 73 · Workshop command cards · 2026-12-20
 
-Implemented in `feature/aiv520_input_client`. Private client integration only. The existing InputFlow instance resolves `Card.Script.<id>`, HUD slot defaults and `Card.TouchConfirm` in `Units.CommandCards`. Default mappings are added once. A disabled context stays disabled. UI capture and page/selection checks precede dispatch. Mouse targets use `Select`, single touch uses release, focus loss and touch cancellation disarm targeting. GameCore still owns command validation.
+Implemented in `feature/aiv520_input_client` at `65f88a7ce01be007043940a791ea5a72b71c6869`. Private client integration only. The existing InputFlow instance resolves `Card.Script.<id>`, HUD slot defaults and `Card.TouchConfirm` in `Units.CommandCards`. Default mappings are added once. A disabled context stays disabled. UI capture and page/selection checks precede dispatch. Mouse targets use `Select`, single touch uses release, focus loss and touch cancellation disarm targeting. GameCore still owns command validation.
 
 Files in this stage
 
