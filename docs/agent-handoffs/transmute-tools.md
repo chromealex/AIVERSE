@@ -29,3 +29,7 @@ Combined the web sample in `demos/transmute/` with both host and map tests. Insp
 ## Planned action graph check
 
 Reuse the Studio AI graph editor, immutable behavior tree asset and native behavior planner for the plate puzzle. Bind an intent to one command in the example project. Only GameCore authorizes the operation. Validate a cycle rejection and project roundtrip through MCP. The initial MCP executable predated the budget fields and rejected price edits, while the same process accepted a patch of mass, restitution and send, with undo/redo. Rebuild and recheck all fields.
+
+## Drive a TRANSMUTE command from a validated behavior tree · 2cdb7a92eeb62d7bce080c2dd4d69e65ae10df70
+
+The project example in `examples/native/transmute/` consumes an existing AI planning asset. GameCore test passed with the updated `tests/ecs_transmute_gamecore_test.cpp` on Mac arm64. False fact yields no proposal, true fact goes through the command owner. The rebuilt MCP with current LightOps and GameCore passed registry audit and `tools/mcp/test_transmute_stdio.py` including cyclic graph rejection, the full paid-body patch, stale edits, undo/redo, save, reopen and removal. Structural feature check passed. Next complete Studio and record the combined checks on the committed tree.
