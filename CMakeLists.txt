@@ -3563,7 +3563,8 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     endif()
 endif()
 
-if(AIVERSE_DESKTOP)
+# Exported game sources omit the optional desktop examples.
+if(AIVERSE_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/transmute/NativeHost.cpp")
     add_executable(aiverse_transmute_native EXCLUDE_FROM_ALL
         demos/transmute/NativeHost.cpp demos/transmute/Scene.cpp demos/transmute/main.cpp)
     target_compile_definitions(aiverse_transmute_native PRIVATE TRANSMUTE_NATIVE_WINDOW=1)
