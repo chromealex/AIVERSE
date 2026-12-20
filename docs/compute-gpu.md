@@ -57,6 +57,11 @@ and the three native adapters. These are bounded property decoding, ECS
 schema registration, individual command dispatch and ordered expiry. They
 use existing owner policies and do not add bulk simulation kernels.
 
+The four `gameplay.actions_*` entries cover ordered command admission, one
+seat cursor, action-specific ECS state and calls to existing motion, force,
+projection, transfer, damage and knowledge owners. These sparse control
+paths are exempt. Existing numeric kernels retain their own twin policies.
+
 One catalog id covers both numeric modes of each dispatch. The Metal fixture
 checks Fixed bit for bit and FloatReal against the limits below. All five
 rows use `Tolerance` because the policy has one check per id. In Auto,

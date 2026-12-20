@@ -29,6 +29,7 @@
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
+    "docs/agent-handoffs/physics-actions-520.md",
     "docs/agent-handoffs/physics-project-520.md",
     "docs/agent-handoffs/umbra-initial.md",
     "docs/agent-handoffs/umbra.md",
@@ -60,6 +61,8 @@
     "docs/handoff/studio-html5/mechanics520.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/game/NativeSystem.h",
+    "engine/game/Script.h",
+    "engine/game/ScriptCommands.cpp",
     "engine/mechanics/GpuUmbra.h",
     "engine/mechanics/MechanicDocument.h",
     "engine/mechanics/MechanicFields.h",
@@ -72,10 +75,12 @@
     "examples/native/mechanics520/native/CMakeLists.txt",
     "examples/native/mechanics520/native/Workshop.cpp",
     "examples/native/mechanics520/rules.json",
+    "libraries/include/aiverselib/mechanics/project/PhysicsActions.h",
     "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
     "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "tests/compute/compute_policy_test.cpp",
+    "tests/libraries/PhysicsActions.cpp",
     "tests/libraries/PhysicsBindings.cpp",
     "tests/libraries/mechanics520_actions_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
@@ -121,7 +126,8 @@
         "engine/mechanics/UmbraSupport.h",
         "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
         "tests/libraries/mechanics520_project_tests.cpp",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "libraries/include/aiverselib/mechanics/project/PhysicsActions.h"
       ]
     },
     "skill": {
@@ -160,13 +166,14 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "GameCore restored the workshop in a fresh simulation, rejected a truncated snapshot and matched 100 ticks. NEXUS duplicate suppression and OATH expiry passed. Active gameplay and migration coverage remain open.",
+      "note": "GameCore active effects survived save/load with matching continuation checksums in Fixed and Float. Combined Workshop checks pending.",
       "evidence": [
         "engine/mechanics/PhysicsFields.h",
         "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
         "tests/libraries/PhysicsBindings.cpp",
         "tests/libraries/mechanics520_project_tests.cpp",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "tests/libraries/PhysicsActions.cpp"
       ]
     },
     "graphs": {
@@ -231,7 +238,9 @@
         "tests/libraries/PhysicsBindings.cpp",
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/evidence/mechanics-520-project.log.txt",
-        "docs/evidence/mechanics-520-project.json"
+        "docs/evidence/mechanics-520-project.json",
+        "tests/libraries/PhysicsActions.cpp",
+        "docs/agent-handoffs/mechanics-520-actions.md"
       ]
     },
     "handoff": {
@@ -244,7 +253,8 @@
         "docs/agent-handoffs/physics-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/handoff/studio-html5/mechanics520.md",
-        "docs/agent-handoffs/mechanics-520-actions.md"
+        "docs/agent-handoffs/mechanics-520-actions.md",
+        "docs/agent-handoffs/physics-actions-520.md"
       ]
     },
     "documentation": {

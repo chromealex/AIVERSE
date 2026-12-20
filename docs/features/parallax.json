@@ -30,6 +30,7 @@
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
     "docs/agent-handoffs/parallax-initial.md",
+    "docs/agent-handoffs/time-actions-520.md",
     "docs/agent-handoffs/time-host-520.md",
     "docs/agent-handoffs/time-lab-520.md",
     "docs/agent-handoffs/time-project-520.md",
@@ -64,6 +65,8 @@
     "docs/ru/mechanics-packages.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/game/NativeSystem.h",
+    "engine/game/Script.h",
+    "engine/game/ScriptCommands.cpp",
     "engine/mechanics/MechanicDocument.h",
     "engine/mechanics/MechanicFields.h",
     "engine/mechanics/TimeFields.h",
@@ -78,11 +81,13 @@
     "libraries/include/aiverselib/mechanics/PhysicalInteractions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
+    "libraries/include/aiverselib/mechanics/project/TimeActions.h",
     "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-physical-interactions/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/TimeActions.cpp",
     "tests/libraries/TimeBindings.cpp",
     "tests/libraries/mechanics520_actions_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
@@ -116,13 +121,14 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Map components opt in via the GameCore native installer. The host supplies authorized actions and motion. Full gameplay acceptance is open.",
+      "note": "GameCore action callbacks passed on Mac in Fixed and Float. Project dispatch remains open.",
       "evidence": [
         "engine/mechanics/TimeFields.h",
         "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
         "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
         "tests/libraries/mechanics520_project_tests.cpp",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "libraries/include/aiverselib/mechanics/project/TimeActions.h"
       ]
     },
     "skill": {
@@ -228,7 +234,10 @@
         "docs/agent-handoffs/time-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/evidence/mechanics-520-project.log.txt",
-        "docs/evidence/mechanics-520-project.json"
+        "docs/evidence/mechanics-520-project.json",
+        "tests/libraries/TimeActions.cpp",
+        "docs/agent-handoffs/time-actions-520.md",
+        "docs/agent-handoffs/mechanics-520-actions.md"
       ]
     },
     "handoff": {
@@ -243,7 +252,8 @@
         "docs/agent-handoffs/time-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/handoff/studio-html5/mechanics520.md",
-        "docs/agent-handoffs/mechanics-520-actions.md"
+        "docs/agent-handoffs/mechanics-520-actions.md",
+        "docs/agent-handoffs/time-actions-520.md"
       ]
     },
     "documentation": {

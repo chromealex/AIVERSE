@@ -30,6 +30,7 @@
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
+    "docs/agent-handoffs/rules-actions-520.md",
     "docs/agent-handoffs/rules-host-520.md",
     "docs/agent-handoffs/rules-lab-520.md",
     "docs/agent-handoffs/rules-project-520.md",
@@ -63,6 +64,8 @@
     "docs/handoffs/world-processes-stage-forensics.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/game/NativeSystem.h",
+    "engine/game/Script.h",
+    "engine/game/ScriptCommands.cpp",
     "engine/mechanics/MechanicDocument.h",
     "engine/mechanics/MechanicFields.h",
     "engine/mechanics/RulesFields.h",
@@ -75,12 +78,14 @@
     "libraries/include/aiverselib/mechanics/EcsInventorySystems.h",
     "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
+    "libraries/include/aiverselib/mechanics/project/RulesActions.h",
     "libraries/include/aiverselib/mechanics/project/RulesBindings.h",
     "libraries/include/aiverselib/world/SocietyForensics.h",
     "skills/catalog.json",
     "skills/world/aiverse-society/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/RulesActions.cpp",
     "tests/libraries/RulesBindings.cpp",
     "tests/libraries/forensics_tests.cpp",
     "tests/libraries/mechanics520_actions_tests.cpp",
@@ -161,13 +166,15 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "GameCore restored the workshop in a fresh simulation, rejected a truncated snapshot and matched 100 ticks. NEXUS duplicate suppression and OATH expiry passed. Active gameplay and migration coverage remain open.",
+      "note": "GameCore restored the workshop in a fresh simulation, rejected a truncated snapshot and matched 100 ticks. NEXUS duplicate suppression and OATH expiry passed. Active gameplay and migration coverage remain open. Active Workshop actions resumed with matching checksums.",
       "evidence": [
         "docs/evidence/forensics-native.json",
         "docs/agent-handoffs/rules-project-520.md",
         "tests/libraries/RulesBindings.cpp",
         "tests/libraries/mechanics520_project_tests.cpp",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "docs/agent-handoffs/rules-actions-520.md",
+        "tests/libraries/RulesActions.cpp"
       ]
     },
     "graphs": {
@@ -232,7 +239,10 @@
         "tests/libraries/RulesBindings.cpp",
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/evidence/mechanics-520-project.log.txt",
-        "docs/evidence/mechanics-520-project.json"
+        "docs/evidence/mechanics-520-project.json",
+        "docs/agent-handoffs/rules-actions-520.md",
+        "tests/libraries/RulesActions.cpp",
+        "docs/agent-handoffs/mechanics-520-actions.md"
       ]
     },
     "handoff": {
@@ -247,7 +257,8 @@
         "docs/agent-handoffs/rules-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/handoff/studio-html5/mechanics520.md",
-        "docs/agent-handoffs/mechanics-520-actions.md"
+        "docs/agent-handoffs/mechanics-520-actions.md",
+        "docs/agent-handoffs/rules-actions-520.md"
       ]
     },
     "documentation": {

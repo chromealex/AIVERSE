@@ -93,6 +93,10 @@ std::vector<ScriptCommandDef> parseScriptCommands(const Json& rules, const Rules
     return out;
 }
 
+Vec3 scriptCommandPoint(int64_t x, int64_t z) {
+    return {fromQ16(x), Real{}, fromQ16(z)};
+}
+
 int scriptArgIndex(const ScriptCommandDef& d, const std::string& name) {
     int k = 0;
     for (auto& a : d.args) {
@@ -185,7 +189,7 @@ bool validateScriptCommand(GameCore& m, Simulation& sim, const ScriptCommandDef&
         case ScriptArgDef::Bool: if (v != 0 && v != 1) return false; break;
         case ScriptArgDef::Point: {
             int cx, cy;
-            if (!m.state(sim).grid.cellXY(Vec3{fromQ16(v), Real{}, fromQ16(c.args[k + 1])}, cx, cy)) return false;
+            if (!m.state(sim).grid.cellXY(scriptCommandPoint(v, c.args[k + 1]), cx, cy)) return false;
             break;
         }
         case ScriptArgDef::Unit: case ScriptArgDef::Entity: {
