@@ -357,7 +357,26 @@ int aiverseMain(int argc, char** argv) {
             case 45:
                 require(button(ru ? "Закрепить тень" : "Pin shadow"), "first click selects the stand after cancellation");
                 require(sim.executedCommands().size() == 20, "stale targeting dispatched");
+                // Moving into the top edge can scroll the camera. Do this only
+                // after the fixed-view picking checks are complete.
+                press(ru ? "Закрепить тень" : "Pin shadow");
+                {
+                    platform::Event move;
+                    move.type = platform::EventType::MouseMove;
+                    move.x = hosted.width / 2;
+                    move.y = 1;
+                    client.event(move);
+                }
+                break;
+            case 46: {
+                armed(ru ? "Закрепить тень" : "Pin shadow");
+                auto* bar = element("#topbar");
+                require(bar, "scoreboard");
+                const auto edge = Rml::BoxArea::Border;
+                const float bottom = bar->GetAbsoluteOffset(edge).y + bar->GetBox().GetSize(edge).y;
+                require(element("#modehint")->GetAbsoluteOffset(edge).y >= bottom, "hint over score");
                 done = true;
+            }
                 break;
             }
             if (done)
