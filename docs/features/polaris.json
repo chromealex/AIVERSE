@@ -35,6 +35,7 @@
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
+    "docs/agent-handoffs/mechanics-520-perf.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
     "docs/agent-handoffs/mechanics-520-qa.md",
@@ -142,6 +143,7 @@
     "tests/libraries/PhysicsBindings.cpp",
     "tests/libraries/TimeView.cpp",
     "tests/libraries/mechanics520_actions_tests.cpp",
+    "tests/libraries/mechanics520_bench.cpp",
     "tests/libraries/mechanics520_capture.py",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_input_tests.cpp",
@@ -280,8 +282,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Mac arm64 Debug deterministic Workshop measured idle and 19-card steps, ordinary C++ allocations and save sizes. Per-mechanic budgets, scale and target hardware remain open.",
+      "evidence": [
+        "tests/libraries/mechanics520_bench.cpp",
+        "docs/evidence/mechanics-520-perf.log.txt",
+        "docs/agent-handoffs/mechanics-520-perf.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
@@ -417,6 +423,7 @@
   },
   "test_reports": [
     "docs/evidence/mechanics-520-qa.json",
-    "docs/evidence/workshop-locale-520.json"
+    "docs/evidence/workshop-locale-520.json",
+    "docs/evidence/mechanics-520-perf.json"
   ]
 }
