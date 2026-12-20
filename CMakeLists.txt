@@ -8860,6 +8860,11 @@ endif()
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Register historical standalone regressions as ordinary native CTests.
     # This also makes the unified root runner discover them.
+    add_executable(aiverse_resonance_test tests/physics/resonance.cpp engine/core/Fixed.cpp)
+    target_include_directories(aiverse_resonance_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_resonance_test PRIVATE cxx_std_20)
+    add_test(NAME resonance_policy COMMAND aiverse_resonance_test)
+    set_tests_properties(resonance_policy PROPERTIES LABELS "Gameplay;RESONANCE")
     add_executable(aiverse_spatium_base_tests tests/libraries/spatium.cpp)
     target_include_directories(aiverse_spatium_base_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(aiverse_spatium_base_tests PRIVATE cxx_std_20)

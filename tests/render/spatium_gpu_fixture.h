@@ -7,6 +7,7 @@
 #include "spatium_gpu_temporal_fixture.h"
 #include "spatium_gpu_neighbor_fixture.h"
 #include "spatium_gpu_hzb_fixture.h"
+#include "resonance_gpu_fixture.h"
 #include "spatium_gpu_ray_fixture.h"
 #include "spatium_gpu_lights_fixture.h"
 #include "spatium_gpu_jfa_fixture.h"
@@ -30,6 +31,11 @@ inline void require(bool ok,const char* why,const gfx::Device& d) {
 }
 inline int run(gfx::Device& d) {
     try {
+        if (const char* only = std::getenv("AIVERSE_SPATIUM_GPU_ONLY"); !only || std::string(only) == "resonance") {
+            lib::mechanics::resonance::test::run<Fixed>(d);
+            lib::mechanics::resonance::test::run<FloatReal>(d);
+            if (only) return 0;
+        }
         // AIVERSE_SPATIUM_GPU_ONLY=45, 47, 48 or 49 runs only that stage's fixtures (local iteration).
         if(const char* only=std::getenv("AIVERSE_SPATIUM_GPU_ONLY");only&&std::string(only)=="45"){
             test45::runStage45(d);

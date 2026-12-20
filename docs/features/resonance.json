@@ -3,12 +3,20 @@
   "id": "resonance",
   "owner": "gameplay",
   "changed_paths": [
+    "CMakeLists.txt",
     "docs/agent-handoffs/resonance-initial.md",
     "docs/agent-handoffs/resonance.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
-    "docs/features/resonance.json"
+    "docs/ecs-mechanic-composition.md",
+    "docs/features/resonance.json",
+    "docs/gameplay/resonance.md",
+    "engine/mechanics/GpuResonance.h",
+    "engine/mechanics/Resonance.h",
+    "tests/physics/resonance.cpp",
+    "tests/render/resonance_gpu_fixture.h",
+    "tests/render/spatium_gpu_fixture.h"
   ],
   "traits": {
     "editable": true,
