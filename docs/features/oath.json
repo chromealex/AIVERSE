@@ -15,9 +15,11 @@
     "docs/handoffs/oath-delivery.md",
     "libraries/catalog.json",
     "libraries/include/aiverselib/systems/Oath.h",
+    "libraries/include/aiverselib/systems/OathInventory.h",
     "skills/catalog.json",
     "skills/core/aiverse-tag-conditions/SKILL.md",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/oath_inventory_tests.cpp",
     "tests/libraries/oath_tests.cpp",
     "tools/skills/catalog.py"
   ],
@@ -30,7 +32,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Admission, inventory outcome settlement and grant removal are implemented. Host integration remains pending.",
+      "note": "Bind forbidden use to an authorized inventory removal, settle only matching committed results and dispatch the breach once. Verify rejected and forced requests, interleaved commands, two adapters and rollback.",
       "evidence": [
         "libraries/include/aiverselib/systems/Oath.h"
       ]
@@ -132,7 +134,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-tag-conditions"
+      "aiverse-tag-conditions",
+      "aiverse-ecs-inventory"
     ],
     "mcp_tools": [],
     "studio_panels": [],

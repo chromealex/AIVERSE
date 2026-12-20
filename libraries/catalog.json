@@ -1015,7 +1015,7 @@
     },
     {
       "id": "tag-conditions",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "engine/toolkit/Tags.h",
@@ -1026,7 +1026,9 @@
       "cmakeTarget": "AIVERSE::lib_tag_conditions",
       "dependencies": [
         "libraries/include/aiverselib/systems/Oath.h",
-        "tests/libraries/oath_tests.cpp"
+        "tests/libraries/oath_tests.cpp",
+        "libraries/include/aiverselib/systems/OathInventory.h",
+        "tests/libraries/oath_inventory_tests.cpp"
       ],
       "runtime": "header",
       "linkDependencies": [],

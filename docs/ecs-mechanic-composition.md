@@ -515,3 +515,22 @@ The first permanent seat anchors match scheduling independent of who issued a co
 ## Anatomical damage and dismemberment (`anatomy-damage`, 2026-12-05)
 
 `AIVERSE::lib_anatomy_damage` (`libraries/include/aiverselib/mechanics/anatomy/Anatomy.h` and optional `AnatomyEcs.h`) exposes deterministic data-driven body-zone hierarchies with layered tissue/armour mitigation, bone fractures, cross-cut severing with cascading subtree detachment, overkill gibbing, bounded active fragment budgets, limb capability loss and repair/reattachment. Register persistent `"anatomy.body"` v1 and `"anatomy.queue"` v1 via `AnatomyEcsSystem::registerPersistence(sim)`, install an immutable `AnatomyProfileRegistry`, and schedule `AnatomyEcsSystem::addSystem`. Existing health (`HitPointsComponent`), bleeding/infection (`WoundsDisease`), status timers, physics and presentation remain separate owners. Verified on Windows MSVC x64 (`library_anatomy_damage`, `library_anatomy_example`, and two-host `ecs_cross_genre_anatomy_test` covering humanoid FLESH + `WoundsDisease` and a repairable combat mech with v10 save/load and COW rollback). GCC/Clang/ASan/UBSan and the merged-tree Mac quick gate remain pending. See `skills/gameplay/aiverse-anatomy-damage/SKILL.md` and `docs/features/anatomy-damage.json`.
+
+### OATH and the ECS inventory barrier
+
+With tag-conditions 0.3.0 and ecs-inventory, attach OathUses to a bearer
+alongside OathState and InventoryComponent. For a validated consumption
+command call queueOathUse with trusted type tags and the forced-action flag.
+It queues a removal in the existing inventory system. Trades and discards
+stay on their normal path. Never enqueue the same use twice.
+
+In the same tick run addInventoryTransactionSystem, then call settleOathUses
+once per bearer with any additional equipment events. Merge oathUseAccess
+and oathSettlementAccess into the appropriate producers and consumers.
+Declare the dispatch callback's writes separately. Reject a false result
+before advancing the tick. Save after settlement while OathUses is empty.
+Persist inventory, the sequencer, OathState and the host's consequence state.
+The receipt list is transient. A failed removal or forced use cannot trigger
+a breach. See tests/libraries/oath_inventory_tests.cpp for both command
+and bot consumers, ordered effect delivery and rollback.
+GPU-TWIN: exempt — bounded matching of at most 64 ordered receipts per bearer.

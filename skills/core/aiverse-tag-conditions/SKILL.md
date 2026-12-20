@@ -38,3 +38,10 @@ Archive and hash OathState using its v1 io overload. Keep all item success
 decisions and damage calculations with their existing owners.
 See `docs/ecs-mechanic-composition.md` and `tests/libraries/oath_tests.cpp`
 for a working arrow ward. Run CTest library_oath.
+
+For consumables use `aiverselib/systems/OathInventory.h` with
+`aiverse-ecs-inventory`. Bind OathUses to the bearer, queue authorized
+uses through queueOathUse, and settleOathUses immediately after inventory.
+Supply trusted tags and forcing policy from the host. Never treat a generic
+removal as consumption. Check the return value, declare callback writes
+and save after settlement. Run CTest library_oath_inventory.

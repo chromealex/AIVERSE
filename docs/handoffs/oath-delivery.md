@@ -19,3 +19,7 @@ performance, visual acceptance and publication.
 violation, consequence ordering and removal of the oath reward. The native
 fixture also restores the bearer immediately before a breach. Real host
 equipment events, effect dispatch and release acceptance remain open.
+
+## Confirmed consumption
+
+Bind forbidden use to an authorized inventory removal, settle only matching committed results and dispatch the breach once. Verify rejected and forced requests, interleaved commands, two adapters and rollback.
