@@ -4,11 +4,13 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "demos/mechanics520/Parallax.cpp",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/parallax-initial.md",
     "docs/agent-handoffs/time-host-520.md",
+    "docs/agent-handoffs/time-lab-520.md",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/compute-gpu.md",
@@ -118,8 +120,10 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Interactive AIVERSE Lab exhibit with two host actions. Verification pending.",
+      "evidence": [
+        "demos/mechanics520/Parallax.cpp"
+      ]
     },
     "tests": {
       "status": "not_run",
@@ -136,11 +140,12 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Host stage recorded at 61f77e64e4. The joint host run passed. Full acceptance remains open.",
+      "note": "Demo stage on feature/aiv520_time_lab. Combined integration pending.",
       "evidence": [
         "docs/agent-handoffs/parallax-initial.md",
         "docs/agent-handoffs/time-host-520.md",
-        "docs/agent-handoffs/mechanics-520-host.md"
+        "docs/agent-handoffs/mechanics-520-host.md",
+        "docs/agent-handoffs/time-lab-520.md"
       ]
     },
     "documentation": {
@@ -162,7 +167,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/mechanics-520-host-matrix.json"
-  ]
+  "test_reports": []
 }
