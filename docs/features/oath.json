@@ -9,6 +9,8 @@
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/oath-lifecycle.json",
+    "docs/evidence/oath-lifecycle.log.txt",
     "docs/features/oath.json",
     "docs/handoffs/oath-delivery.md",
     "libraries/catalog.json",
@@ -28,8 +30,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Implement bounded tag-based obligations, committed action checks and independent benefit lifetime.",
-      "evidence": []
+      "note": "Admission, inventory outcome settlement and grant removal are implemented. Host integration remains pending.",
+      "evidence": [
+        "libraries/include/aiverselib/systems/Oath.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
@@ -42,9 +46,12 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tag conditions document oath grants. Catalog checks, routing tests and strict audit passed.",
+      "evidence": [
+        "docs/evidence/oath-lifecycle.json",
+        "skills/core/aiverse-tag-conditions/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
@@ -63,8 +70,10 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Bounded schema 1 archive and COW restore covered in a native fixture. Full host save and migration are pending.",
+      "evidence": [
+        "docs/evidence/oath-lifecycle.json"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -98,13 +107,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Verify acceptance, conflicts, failed attempts, forced equipment, expiration, cancellation, rollback and preservation of unrelated rewards.",
-      "evidence": []
+      "note": "Focused Mac Debug and sanitizer tests passed, including COW replay. Multi-host and network checks remain open.",
+      "evidence": [
+        "docs/evidence/oath-lifecycle.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Lifecycle handoff records code, checks, scope and remaining integrations.",
+      "evidence": [
+        "docs/agent-handoffs/oath-initial.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
@@ -125,5 +138,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/oath-lifecycle.json"
+  ]
 }

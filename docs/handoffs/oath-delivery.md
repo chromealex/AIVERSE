@@ -12,3 +12,10 @@ for committed, attempted and forced item actions. Then check revocation,
 ordering and a single breach consequence under restore and replay. Later
 work includes native hosts, game authoring, Studio, MCP, network checks,
 performance, visual acceptance and publication.
+
+## Native lifecycle · 2026-12-20
+
+[Focused Mac evidence](../agent-handoffs/oath-initial.md) covers admission,
+violation, consequence ordering and removal of the oath reward. The native
+fixture also restores the bearer immediately before a breach. Real host
+equipment events, effect dispatch and release acceptance remain open.
