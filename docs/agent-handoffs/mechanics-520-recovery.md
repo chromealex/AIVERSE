@@ -43,3 +43,7 @@ apps/client/ClientUi.cpp uses the actual RmlUi bar border, including wrapped tra
 ## Record localized Workshop frames and restore the tools-off test configuration · fb5931cc476cfbbf56c8d99caad1b249749bc5b9
 
 Integrated codex/aiv520_locale 6f22b853c4 and codex/aiv520_tools_off cc2f430d8d. See docs/agent-handoffs/workshop-locale-520.md and tests-tools-off-520-initial.md. 43/43 strings, 6/6 CTest, both text and target labels in Russian. tests/tests_editor.cpp registers 131 cases without tools and 153 with tools. Next import the CPU benchmark and authoring workflow.
+
+## Combine the idle and active Workshop benchmark with replay coverage · 1313f465c6f7c23207b6cb2f77eb50563248939b
+
+Integrated codex/aiv520_perf dfc5a51f0f. CMakeLists.txt registers tests/libraries/mechanics520_bench.cpp and the actions fixture. The agent recorded a passing 2/2 CTest run, a matching 160-tick replay and 20 pairs of trials. docs/agent-handoffs/mechanics-520-perf.md describes limitations. Repeat on the combined executable after importing authoring coverage.
