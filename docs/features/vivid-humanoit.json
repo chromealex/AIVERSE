@@ -3,6 +3,7 @@
   "id": "vivid-humanoit",
   "owner": "vivid",
   "changed_paths": [
+    "engine/compute/ComputeTwinCatalog.h",
     "engine/character/vivid/HumanAppearance.h",
     "engine/character/vivid/HumanMaterials.cpp",
     "tests/vivid/human_appearance.cpp",
