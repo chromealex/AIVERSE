@@ -14,11 +14,13 @@ def prepare(root, game):
     view = Path('scripts/view/recovery.lua')
     (game / view.parent).mkdir(exist_ok=True, parents=True)
     (game / view).write_text("""
-view.on_frame(function()
+local elapsed = 0
+view.on_frame(function(dt)
+    elapsed = elapsed + dt
     local a = game.units({owner=1, type="runner"})[1]
     local b = game.units({owner=1, type="witness"})[1]
     if not a or not b then return end
-    local ok, action = view.ui_call("recoveryProbe", game.tick(), view.player(), game.hp(a):int(), game.hp(b):int())
+    local ok, action = view.ui_call("recoveryProbe", game.tick(), view.player(), game.hp(a):int(), game.hp(b):int(), elapsed)
     if ok and action and action ~= "" and view.player() == 1 then
         view.send(action, {units={a}})
     end
@@ -33,7 +35,7 @@ end)
 # Wait for the restored state before sending NEXUS, even on a slow client.
 PROBE = """
 local requested, observations = {}, {}
-function recoveryProbe(tick, seat, runner, witness)
+function recoveryProbe(tick, seat, runner, witness, elapsed)
     local phase = #joins
     if phase == 0 then return "" end
     local start = joins[phase].tick
@@ -51,7 +53,7 @@ function recoveryProbe(tick, seat, runner, witness)
     local changed = not prev or prev.phase ~= phase or prev.a ~= runner or prev.b ~= witness
     local save = changed or action ~= "" or (phase == 2 and prev.tick < start + 45 and tick >= start + 45)
     if save or tick ~= prev.tick then
-        table.insert(observations, {phase=phase, tick=tick, a=runner, b=witness})
+        table.insert(observations, {phase=phase, tick=tick, a=runner, b=witness, action=action, elapsed=elapsed})
     end
     if save then
         storage.save("measure", {requests=requested, observations=observations})
@@ -70,7 +72,7 @@ def observed(out, name, phase, hp, earliest=0):
     return last['phase'] == phase and last['tick'] >= earliest and (last['a'], last['b']) == hp
 
 
-def compare_views(traces, expected=None):
+def compare_views(traces, oath, nexus):
     """Check actual view samples only. Never fill gaps between rendered frames."""
     for phase in (1, 2):
         seats = []
@@ -82,8 +84,17 @@ def compare_views(traces, expected=None):
                 tick = row['tick']
                 hp = row['a'], row['b']
                 assert seen.setdefault(tick, hp) == hp, ('HP changed on the same tick', phase, tick)
-                if expected is not None:
-                    assert expected.get(tick) == hp, ('HP differs from replay', phase, tick, hp, expected.get(tick))
+                # The view at tick T includes inputs through T-1. The primary
+                # can render beyond the last agreed tick before failover.
+                expected = (100, 100) if tick <= oath else (90, 100)
+                if phase == 2 and tick > nexus:
+                    expected = (75, 95)
+                assert hp == expected, ('HP differs from journal', phase, tick, hp, expected)
+                if row['action']:
+                    effect = next(s for s in trace if s['phase'] == phase and s['tick'] > tick
+                                  and (s['a'], s['b']) != hp)
+                    print('View latency', row['action'], 'ticks', effect['tick'] - tick,
+                          'frame ms', round(1000 * (effect['elapsed'] - row['elapsed'])), flush=True)
             seats.append(seen)
         common = sorted(seats[0].keys() & seats[1].keys())
         unequal = [t for t in common if seats[0][t] != seats[1][t]]
@@ -107,7 +118,10 @@ def verify(build, out, before, after):
     # Check the confirmed inputs and both hashes before comparing actual rendered frames.
     for name, cp in [('before', before), ('after', after)]:
         (out / name).write_text(json.dumps(cp))
-    subprocess.run([build / 'aiverse_mechanics520_network_tests', out / 'game',
-                    out / 'before', out / 'after'], check=True)
-    compare_views(traces)
+    replay = subprocess.run([build / 'aiverse_mechanics520_network_tests', out / 'game',
+                             out / 'before', out / 'after'], check=True, stdout=subprocess.PIPE, text=True)
+    print(replay.stdout, end='', flush=True)
+    events = {line.split()[1]: int(line.split()[-1]) for line in replay.stdout.splitlines()
+              if line.startswith('Journal ')}
+    compare_views(traces, events['oath_equip'], events['nexus_pulse'])
     print('PASS both Workshop views retained OATH 90/100 and converged after NEXUS 75/95')

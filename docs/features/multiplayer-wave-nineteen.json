@@ -3,6 +3,7 @@
   "id": "multiplayer-wave-nineteen",
   "owner": "network",
   "changed_paths": [
+    "CMakeLists.txt",
     "apps/client/ClientScript.cpp",
     "apps/client/Lobby.cpp",
     "apps/editor/core/OnlineOps.cpp",
@@ -24,6 +25,8 @@
     "engine/net/online/OnlineLua.h",
     "engine/net/server/BattleControl.cpp",
     "engine/net/server/ServerMatch.cpp",
+    "examples/native/mechanics520/README.md",
+    "examples/native/mechanics520/online/allocate.json",
     "skills/network/aiverse-online-backend/SKILL.md",
     "tests/ecs_cow_rollback_session_test.cpp",
     "tests/libraries/mechanics520_network_tests.cpp",

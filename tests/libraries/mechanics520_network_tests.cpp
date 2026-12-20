@@ -245,7 +245,7 @@ Checksums play(const Json& rules,const Json& map,bool cow) {
 
 // Replay both relay journals through GameCore. A matching final hash alone
 // cannot establish which input history survived the handover.
-void verifyRecovery(const Json& rules,const Json& map,const Json& before,const Json& after) {
+void verifyRecovery(const Json& rules,const Json& map,const Json& before,const Json& after,uint32_t delay) {
     auto decode=[](const Json& cp) {
         net::Bytes bytes;
         AIVERSE_TEST_CHECK(net::fromHexString(cp.getStr("history"),bytes));
@@ -274,7 +274,7 @@ void verifyRecovery(const Json& rules,const Json& map,const Json& before,const J
     cfg.role=WorldRole::Replay;
     cfg.seed=std::stoull(before.getStr("seed"));
     cfg.tickRate=rate;
-    cfg.inputDelayTicks=1;
+    cfg.inputDelayTicks=delay;
     std::vector<game::NativeDefinition> defs{{"project_mechanics",1,ma::createProjectMechanics}};
     Simulation sim(cfg,std::make_unique<game::GameCore>(std::move(defs)));
     sim.setup(rules,map);
@@ -291,10 +291,13 @@ void verifyRecovery(const Json& rules,const Json& map,const Json& before,const J
     for(uint32_t tick=0;tick<spare.count;++tick) {
         for(const auto& cmd:spare.commands)if(cmd.tick==tick)sim.inject(cmd);
         sim.step();
+        // Compare the entire HP timeline, including the first changed tick.
+        const bool equipped=tick>=primary.commands.back().tick;
+        const bool hit=tick>=spare.commands.back().tick;
+        AIVERSE_TEST_CHECK(sim.world().tryGetConst<game::Unit>(runner)->hp==(hit ? 75_fx : equipped ? 90_fx : 100_fx));
+        AIVERSE_TEST_CHECK(sim.world().tryGetConst<game::Unit>(witness)->hp==(hit ? 95_fx : 100_fx));
         const bool first=sim.tick()==primary.count;
         if(!first && sim.tick()!=spare.count)continue;
-        AIVERSE_TEST_CHECK(sim.world().tryGetConst<game::Unit>(runner)->hp==(first ? 90_fx : 75_fx));
-        AIVERSE_TEST_CHECK(sim.world().tryGetConst<game::Unit>(witness)->hp==(first ? 100_fx : 95_fx));
         AIVERSE_TEST_CHECK(std::to_string(sim.checksum())==(first ? before : after).getStr("hash"));
         std::cout<<"PASS Workshop replay tick "<<sim.tick()<<" checksum "<<sim.checksum()<<std::endl;
     }
@@ -308,7 +311,10 @@ int main(int argc,char** argv) {
     const auto rules=Json::parseFile(root+"/rules.json");
     const auto map=Json::parseFile(root+"/maps/workshop.json");
     if(argc==4) {
-        verifyRecovery(rules,map,Json::parseFile(argv[2]),Json::parseFile(argv[3]));
+        const auto allocation=Json::parseFile(root+"/online/allocate.json");
+        AIVERSE_TEST_CHECK(allocation.getInt("tickRate")==rate && allocation.getInt("rollbackWindow",-1)==0);
+        verifyRecovery(rules,map,Json::parseFile(argv[2]),Json::parseFile(argv[3]),
+                       uint32_t(allocation.getInt("inputDelay")));
         return 0;
     }
     const auto full=play(rules,map,false);

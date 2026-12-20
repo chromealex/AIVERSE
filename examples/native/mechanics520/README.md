@@ -79,6 +79,25 @@ The capture fixture uses a temporary copy. The active and shadow runs add tempor
 
 With the native Workshop module and client enabled, build `aiverse_mechanics520_controls_frame` and run `ctest --test-dir "$build" -R '^mechanics520_hud_' --output-on-failure`. The four tests use a 1440 × 880 hosted viewport in English and Russian. Mouse and touch events enter through GameClient. They activate all 19 cards, including two rapid toggles, and verify 20 accepted commands. They also check invalid targets and cancellation. Physical devices are outside this test.
 
+## Two-player Workshop
+
+For a two-human map, use [online/allocate.json](online/allocate.json) as the
+base of the Online lockstep queue's `allocate` object. Supply the actual
+deployed map descriptor, choose two one-player teams and configure the
+two relay endpoints on the server. Keep these allocation settings on the
+spare. The single-player map retains its computer opponent.
+
+The Workshop shows confirmed state. At 20 Hz the five-tick input delay
+requests execution 250 ms ahead. The updated health becomes visible on
+the following step. Slow delivery can stall a client or move the command
+to a later tick. This is a queue policy for the Workshop. Other projects
+can use speculative rollback as before. Use the standard lease cadence
+unless the control service can reliably sustain fast recovery.
+
+See [online recovery](../../../docs/online-backend.md) for the two-client
+fixture. Run `mechanics520_recovery_loss` to exercise both relays under
+loss and compare the observations against a native replay.
+
 ## Edit a copy
 
 Open the project in Studio. In the Inspector, select the first stand (entity index 2) and change the POLARIS maximum force from 75 to 123 N. Save the map and start a fresh match. The Inspector and the MCP workspace share the typed component definitions.

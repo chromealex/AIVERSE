@@ -367,9 +367,16 @@ OATH before relay loss and NEXUS after resuming. Both views must show 90/100 HP
 at recovery and converge to 75/95. The test checks the seats and match identity
 before counting a fresh agreement. The native Workshop test replays the
 confirmed command prefix from the primary and the longer history from the spare
-and checks both hashes. Temporary prediction differences within the rollback
-window do not imply a divergence in the confirmed history. All services are
-local, including HTTP and the control channel.
+and checks both hashes. With the [Workshop allocation](../examples/native/mechanics520/online/allocate.json)
+the relay releases the delay prefix at startup and again at the restored tick.
+The views present confirmed ticks only. The test compares each observed HP
+pair with the journal and compares ticks drawn on both clients without filling
+in skipped frames. Different network delays can still put two devices on
+different ticks at a given instant. Other queues retain their existing policy.
+
+Run the additional `mechanics520_recovery_loss` case with the default leases
+and simulated packet loss on both paths. The original smoke test uses fast
+leases. Both use local processes, including HTTP and the control channel.
 
 ### On-demand battle workers
 
