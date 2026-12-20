@@ -31,3 +31,7 @@ Source d4d0c880a1f86206e6ca577d8cb04ef8400e90ad on codex/aiv520_locale. ClientSc
 ## Plan authored behavior tree coverage for the eleven Workshop mechanics · 09233d1245597e343b91d337ddc740d7dac90234
 
 Updated docs/gameplay/mechanics-5.2.md, all eleven gameplay manifests and planned integration paths. Reuse BehaviorData and BehaviorRuntime with the existing script command registry and simulation. Verify offers against the existing tests/libraries/mechanics520_actions_tests.cpp, then exercise tools/mcp/test_mechanics_stdio.py.
+
+## Select Workshop commands through authored AI priorities and verify MCP edits · 564cb56d581aff5a20f67e414c1f4518b5ba8709
+
+examples/native/mechanics520/{WorkshopIntent.h,ai/workshop.json,README.md} provide an opt-in tree and command adapter. tests/libraries/mechanics520_actions_tests.cpp matched the direct stream for all 19 cards and 160 ticks with COW. Replays, negative arguments, foreign ownership and duplicate delivery stayed on the native command path. tests/ai_graph_mcp_test.py passed the reorder, stale/cycle refusal, reopen and changed selection using ai_graph_list for projectLifetime after an initial missing-field error in the probe. CMakeLists.txt also registers the graphical Workshop recovery fixture in deterministic Mac native builds. All 11 manifests updated. Locale run passed 6/6 including both input paths in both languages on d4ac14abdc. Next adjust apps/client/ClientUi.cpp so the hint background stays clear of the scoreboard at smaller widths.
