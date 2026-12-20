@@ -1,0 +1,38 @@
+// Exercise the actual EM_ASM miss callbacks across navigation before the first poll.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = new URL('../../', import.meta.url);
+const source = fs.readFileSync(new URL('engine/gfx/webgpu/GfxWebGPU.cpp', root), 'utf8');
+const callbacks = [...source.matchAll(/EM_ASM\(\{\s*(Module\.aiverseWgslMisses = [\s\S]*?)\n\s*\},/g)].map(m => m[1]);
+assert.equal(callbacks.length, 2);
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'wgsl-reload-'));
+try {
+    const v = '2dd17bd37064c54f', f = '63ba3a7abc1602fc', c = '1234567890abcdef';
+    fs.writeFileSync(path.join(work, 'index.html'), `<script>
+        var Module = {};
+        function UTF8ToString(value) { return value; }
+        if (location.search.includes('wgslrecord=1')) {
+            (function($0,$1){${callbacks[0]}})('${c}', 'compute');
+            (function($0,$1,$2,$3){${callbacks[1]}})('${v}', '${f}', 'vertex', 'fragment');
+            console.warn('AIVERSE: WebGPU device lost; reloading on WebGL2');
+            location.replace('?gfx=webgl2');
+        } else console.log('reload complete');
+    </script>`);
+    const args = [fileURLToPath(new URL('tools/webgpu/record_misses.mjs', root)),
+        '--dir', work, '--corpus', work, '--until', 'reload complete', '--seconds', '8'];
+    const run = spawnSync(process.execPath, args, { encoding: 'utf8', timeout: 30000 });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /settled: webgl2/);
+    assert.match(run.stdout, /misses this run: 2, new pairs written: 2/);
+    for (const [file, text] of [[v + '.vert.glsl', 'vertex'], [f + '.frag.glsl', 'fragment'],
+                                [c + '.comp.glsl', 'compute'], [v + '-' + f + '.pair', '']])
+        assert.equal(fs.readFileSync(path.join(work, file), 'utf8'), text);
+    console.log('WebGPU reload retained both callbacks and reported fallback');
+} finally {
+    fs.rmSync(work, { recursive: true, force: true });
+}

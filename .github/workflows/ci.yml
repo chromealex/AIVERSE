@@ -427,7 +427,7 @@ jobs:
       GAME: ${{ github.workspace }}/.aiverse-templates/skirmish
       TINT_DIR: ${{ github.workspace }}/.tint
       # Keep the recording, shipped player and twins on the same software adapter.
-      AIVERSE_WEBGPU_CHROME_FLAGS: use-webgpu-adapter=swiftshader,enable-unsafe-swiftshader,disable-gpu-watchdog
+      AIVERSE_WEBGPU_SWIFTSHADER: '1'
       # Families that passed on SwiftShader in W4; the full 21 need a hardware adapter (Chrome on Metal).
       TWIN_FAMILIES: noise,grid-fields,bc,gen,vision,caves,terrain-brush,fx-evolution,video-color
     steps:
@@ -453,6 +453,8 @@ jobs:
         run: |
           npm install --no-save playwright@1.59.1
           npx playwright install --with-deps chromium
+          node tests/web/webgpu_chrome_flags_test.mjs
+          node tests/web/webgpu_miss_reload_test.mjs
       - name: Record the sample game's pack
         run: tools/webgpu/ship_pack.sh record build/host/aiversebuild "$GAME" "$TINT_DIR/tint" build/host/aiverse_glsl_webgpu_spv build/.temp/webgpu-record --portable-paths
       - name: Shipped web build (WebGPU by default)
