@@ -37,3 +37,7 @@ Added .github/workflows/mechanics520-portable.yml with checkout permissions limi
 ## Plan WebAssembly audit and GLES execution for Workshop · 2c77eccb2947984b20bbc131192157d2b731e8dd
 
 The first native [Windows and Linux matrix](https://github.com/chromealex/AIVERSE/actions/runs/50677068747) passed on b1ba173c80785b4d3f385fda5102c18ccad988fb. The original WebAssembly fixture failed before its first command. See docs/agent-handoffs/mechanics-520-platforms.md. The eleven manifests already include the fixture and workflow, all passed structural validation. Next import the verified fixture and run the revised matrix.
+
+## Check fresh ECS instances on WebAssembly and execute Mesa GLES fixtures · 7dd6c3a48834d4c10e9d11755336c8f35af5694d
+
+The approved test blob 0ab538337765315e0a79b2e3fdae7a626591d2bc from the platform investigation is included in tests/libraries/mechanics520_lab_tests.cpp. See docs/agent-handoffs/mechanics-520-platforms.md for the simulator, Mac, Node and native negative control. No production audit flags changed. Shell syntax, YAML, whitespace and manifest checks passed here. Next inspect all three hosted jobs in .github/workflows/mechanics520-portable.yml and run the integrated Mac matrix.
