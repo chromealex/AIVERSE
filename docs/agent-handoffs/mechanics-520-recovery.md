@@ -23,3 +23,7 @@ tools/online/server.py advances the tick watermark only for fresh agreements. Te
 See docs/online-backend.md for commands. tests/online/graphical_recovery.py checks the identity before restore and ignores an inherited journal entry. tests/online/workshop_recovery.py uses a temporary native project, two human seats and two commands. tests/libraries/mechanics520_network_tests.cpp decodes the real TickBatch payloads and replays the commands in GameCore.
 
 The first assertion counted only player commands. Two server-owned seat assignments at tick zero were present too. Checking them and comparing the full prefix fixed the test. The next local accelerated run passed. OATH at 11 and NEXUS at 76, matching confirmed hashes 6084623479477800814 at 60 and 16606567220764044568 at 120. Both Metal clients resumed at 60. Next test the combined candidate with the RU/EN HUD and simulate impaired game links.
+
+## Integrate the Workshop localization candidate for combined checks · 9b6dd35d57894f8dc6bdfcb9c2c3141cfdb3639e
+
+Source d4d0c880a1f86206e6ca577d8cb04ef8400e90ad on codex/aiv520_locale. ClientScriptCmd.cpp and engine/i18n/SourceStrings.cpp share localization keys for hints and labels. Project strings in examples/native/mechanics520/lang/ru.json. Agent verified 43 of 43 keys and the CLI. Metal tests in tests/render/mechanics520_controls_frame.cpp building, no acceptance claimed yet. Follow up with language-specific results.
