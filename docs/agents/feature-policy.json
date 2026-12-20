@@ -93,6 +93,7 @@
     "project-history-utf8-label": {"requires": [], "roadmap": {"system": "studio", "id": "accept-project-history-utf8-label"}, "api_paths": []},
     "studio-win-webview-controller-hresult": {"requires": [], "roadmap": {"system": "studio", "id": "accept-studio-win-webview-controller-hresult"}, "api_paths": []},
     "vivid-layers-facade": {"requires": [], "roadmap": {"system": "vivid", "id": "accept-vivid-layers-facade"}, "api_paths": ["apps/studio-web/src/humanCreatorApi.ts", "apps/studio-native/StudioHumanCreator.h"]},
+    "vivid-humanoit": {"requires": [], "roadmap": {"system": "vivid", "id": "vivid-humanoit"}, "api_paths": ["engine/character/vivid/HumanAppearance.h"]},
     "human-creator-plugin": {"requires": ["vivid-layers-facade", "studio-plugin-extensions"], "roadmap": {"system": "vivid", "id": "accept-human-creator-plugin"}, "api_paths": ["apps/studio-web/src/pluginHost.ts"]},
     "reel-video": {"requires": [], "roadmap": {"system": "render", "id": "reel-video-playback"}, "api_paths": ["engine/video/Mp4.h", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", "engine/video/VideoCodec.h", "engine/video/VideoClock.h"]},
     "reel-capture-game-clock": {"requires": [], "roadmap": {"system": "render", "id": "accept-reel-capture-game-clock"}, "api_paths": ["engine/video/VideoSystem.h"]},

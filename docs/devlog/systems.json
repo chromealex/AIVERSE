@@ -1772,7 +1772,7 @@
         },
         {
           "id": "vivid-humanoit",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.1.0",
           "title": "Редактор персонажей VIVID по образцу Humanoit: тело, лицо, волосы, одежда и текстуры",
           "titleEn": "VIVID character editor after Humanoit: body, face, hair, clothing and textures",
