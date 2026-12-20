@@ -19,3 +19,7 @@ Mac arm64 Debug deterministic initial CTest selection passed 6/6 including the s
 Clean tested commit 62fe9f5ee312efd874448f07145d5dac9d5381ca. docs/evidence/mechanics-520-project.json and its log reproduce the six Mac CTest cases, session, registry, linked native Studio test, deterministic replay and policy checks. docs/handoff/studio-html5/mechanics520.md records the launcher correction, inspector frame and remaining platform checks. The host opened eleven cards, MCP changed the force to 110 N and Inspector saved 123 N. GameCore verified the edited value, NEXUS health and duplicate handling across restore, OATH expiry, corrupt snapshot rejection and 100 matching ticks.
 
 Next integrate the verified tree into 5.2.0. Continue with authorized project commands, motion, original-hit routing and active interactions during saves. Keep all eleven features in development until the platform and release gates are complete.
+
+## 5.2.0 integration · 7f9be4534d160579fe18ef64a7ddc5c6c96b6b9b
+
+GitHub confirmed the single-parent squash on 8739de38e571577b031f5e73f458592a30d03eaf. Tree 65245eecd428686ca6940da76da5b3db60135f47 exactly matched feature/aiv520_project at 3ff243c480e0b4af7621a37625380443165003da. The version commit passed all eleven evidence scope checks, structural compliance, numeric, compute, library, skill and site checks. See docs/evidence/mechanics-520-project.log.txt and examples/native/mechanics520 for the tested scope. The next development stage covers project actions and active gameplay persistence. No release or website change.
