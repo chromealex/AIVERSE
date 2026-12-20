@@ -21,3 +21,7 @@ All 19 structural checks passed. Next enforce strict checks for the twelve mecha
 ## Restore pending acceptance records from the shared Workshop base · 551fb87b3c4bc144610e28bad84f3a4f5e48be92
 
 Strict verification of e221206065bb197be1df599ba0cef36aa57b0769 reported the same 29 earlier deliveries for each of 16 features (464 errors). On the 5.1.0 base the feature registry still mapped unfinished checks to completed release history. Restored the 29 planned rows and mappings already present in cee45320b515dd0de3ffa27cdb9a57053e67d2a3 and 4554c13c3f9ed2cd961b90f34b9077ac1d4f5df4. Verified the same mapping in main. Existing roadmap records are unchanged. Site feed regenerated and checked, 321 entries and zero errors. Next repeat the combined suite on the new feed, then validate strict evidence on the resulting version tree.
+
+## Verify the combined tree with the restored acceptance records · d7c196188040db2780eb8e53414931f9d56133e2
+
+Repeated all 82 tests on d37a1d85f01ba3de456652ab894658a2db74daca. See docs/evidence/workshop-510-verified.json and docs/evidence/workshop-510-verified.log.txt. No executable sources changed since the first suite. Site check passed 321 entries. Registry analysis returned zero policy errors and no ownership conflicts after restoring the 29 planned records. The prior 82-case run and first strict failure remain in the branch record. Next check strict readiness for the selected 16 records and publish the verified tree as one 5.1.0 commit.
