@@ -51,3 +51,25 @@ Resume Q4 from b29e1230b1. Reuse the portal intersection predicate, preserve
 the remaining segment, orientation and velocity, reject oversized objects
 and verify cyclic traversal stops at the budget. Spatial ordering stays
 with the authoritative owner. No navigation or rendering changes.
+
+## Stage 2 · Q4 returned
+
+Code 9a93a972aefd40546da2a13b01b0c2c639bd6bd9 on feature/aiv520_fold.
+Updated libraries/include/aiverselib/mechanics/PortalsRewind.h and
+portals-rewind/Fold.h to share the front-plane hit test across ordinary
+portals and FOLD. The host chooses the nearest admitted seam and feeds back
+the remaining segment. Keep a single FoldBudget per object or ray for
+the entire tick and persist it with the owner as needed. The limit is eight
+crossings. Tests in tests/libraries/fold_tests.cpp compare ordinary portal
+results, verify velocity and orientation after a rolled and diagonal exit,
+retain projectile age and bounce count, reject a closed and too-small exit
+and stop a cyclic trace at its ninth attempt. See the skill, generator and
+mechanics guides in the manifest. Next integrate navigation, visibility
+and region availability with the movement owner's nearest collision check.
+
+Mac Clang with ASan and UBSan passed in fixed and float modes on the recorded
+commit. Exact commands and output in docs/evidence/fold-520-stage2.json
+and its .log.txt. Python 3.12 skill catalog and manifest checks passed.
+No full CTest, CI, linked network, other platforms, WebGPU demo or merged-tree
+Mac gate in this stage. No main integration. Return Q4 to the integrator
+after this increment of the 5.2.0 queue.
