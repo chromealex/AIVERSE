@@ -24,6 +24,7 @@
     "demos/transmute/.gitattributes",
     "demos/transmute/shader_pack.py",
     "docs/agent-handoffs/mechanics-520-actions.md",
+    "docs/agent-handoffs/mechanics-520-client.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
@@ -62,6 +63,8 @@
     "docs/gameplay/umbra.md",
     "docs/handoff/studio-html5/mechanics520.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "engine/game/Native.cpp",
+    "engine/game/Native.h",
     "engine/game/NativeSystem.h",
     "engine/game/Script.h",
     "engine/game/ScriptCommands.cpp",
@@ -71,6 +74,7 @@
     "engine/mechanics/PhysicsFields.h",
     "engine/mechanics/Umbra.h",
     "engine/mechanics/UmbraSupport.h",
+    "engine/view/game/GameView.cpp",
     "examples/native/mechanics520/README.md",
     "examples/native/mechanics520/game.json",
     "examples/native/mechanics520/maps/workshop.json",
@@ -81,6 +85,7 @@
     "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
     "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
+    "libraries/include/aiverselib/mechanics/project/ProjectView.h",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/PhysicsActions.cpp",
     "tests/libraries/PhysicsBindings.cpp",
@@ -89,6 +94,7 @@
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_physics_host_tests.cpp",
     "tests/libraries/mechanics520_project_tests.cpp",
+    "tests/libraries/mechanics520_view_tests.cpp",
     "tests/physics/umbra.cpp",
     "tests/render/spatium_gpu_fixture.h",
     "tests/render/umbra_gpu_fixture.h",
@@ -270,7 +276,8 @@
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/handoff/studio-html5/mechanics520.md",
         "docs/agent-handoffs/mechanics-520-actions.md",
-        "docs/agent-handoffs/physics-actions-520.md"
+        "docs/agent-handoffs/physics-actions-520.md",
+        "docs/agent-handoffs/mechanics-520-client.md"
       ]
     },
     "documentation": {
