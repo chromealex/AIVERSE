@@ -23,3 +23,16 @@ Mac arm64 verification on that code:
 - Mac quick, full host matches, gameplay networking, persistence, Studio, GPU backends, other platforms and CI NOT RUN. No release readiness claimed. No remote push.
 
 Next implement conservative quantity transfer with capacity and overflow checks. Deduplicate commands before introducing network transport. Keep the existing mechanic state on the owning components and exercise the action through two actual hosts before release.
+
+## 2026-12-20 · Stage 2 · Conservative quantity transfer
+
+Branch `feature/aiv510_transmute`, implementation `fa8c1089a7a5efa7428cffb9839696808cf02555`. The stage extends `engine/mechanics/EcsTransmute.h` with `TransferAccess<Property>`, `Transfer`, `previewTransfer` and `transfer`. A strictly increasing sequence on the sending entity and property rejects repeat debits. Denial leaves the sequence, both owner fields and their change journals intact. Both sides opt in separately. Fixed overflow checks precede arithmetic. Float rejects any rounded debit or credit. The host must provide the ordered sequence and retain the component, including on permission changes. ECS snapshots include the sequence. No disk save, replay protocol or game data format change.
+
+Scope in [the delivery record](transmute-initial.md), [plan and API example](../gameplay/transmute.md), [composition guide](../ecs-mechanic-composition.md), [manifest](../features/transmute.json). The entry in `docs/agents/feature-policy.json` binds gameplay/transmute to the public header. The stage 1 report remains historical. Current evidence uses the new implementation SHA.
+
+- Mac arm64, same Release build tree. `cmake --build "$BUILD_ROOT/rel" --target aiverse_ecs_transmute_test --parallel 4` succeeded. `ctest --test-dir "$BUILD_ROOT/rel" -R '^ecs_transmute_test$' --output-on-failure` passed 1/1. `tests/ecs_transmute_test.cpp` exercises both directions of denial, range and overflow, duplicate and older sequences, precision loss, limits, command replay after snapshot restore and two storage modes.
+- [Recorded commands and SHA](../evidence/transmute-stage2.json), [log](../evidence/transmute-stage2.log.txt). Clang C++20 with warnings as errors in Release and ASan/UBSan passed in both numeric modes.
+- `python3.12 -B tools/layers/check_layers.py` found no inversions. `python3.12 -B tools/genre/check_registry.py` reported 49 existing areas. `python3.12 -B tools/agents/check_feature.py docs/features/transmute.json` and `python3.12 -B tools/agents/audit_compliance.py --base origin/5.1.0 --allow-partial` reported zero errors. Compared the policy entry and exact manifest scope against the Git delta and two new evidence files.
+- Mac quick, host integrations, save/load, networking, visual workflows, other platforms and CI NOT RUN. No public release or push.
+
+Next reserve both property slots for time-limited operations. Test simultaneous expiry and cancellation, owner destruction and entity index reuse. Copy without debit must use a separate opt-in policy for non-conserved properties. Server command identity and duplicate filtering for full exchanges remain open.

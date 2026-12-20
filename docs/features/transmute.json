@@ -12,6 +12,8 @@
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/transmute-stage1.json",
     "docs/evidence/transmute-stage1.log.txt",
+    "docs/evidence/transmute-stage2.json",
+    "docs/evidence/transmute-stage2.log.txt",
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
     "engine/mechanics/EcsTransmute.h",
@@ -40,7 +42,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Rule, preview and exchange exercised in the native test. External game build still pending.",
+      "note": "Exchange and conservative transfer with per-source sequence tested in ECS. External game build still pending.",
       "evidence": [
         "docs/gameplay/transmute.md"
       ]
@@ -102,8 +104,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 evidence retained in handoff. Re-run both numeric modes, sanitizer checks and CTest for the new source.",
-      "evidence": []
+      "note": "Stage 2 native tests passed on Mac arm64 in both numeric modes, including ASan and UBSan. Full host and platform checks pending.",
+      "evidence": [
+        "docs/evidence/transmute-stage2.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
@@ -131,5 +135,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/transmute-stage2.json"
+  ]
 }
