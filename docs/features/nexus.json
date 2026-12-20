@@ -49,6 +49,8 @@
     "docs/enhanced-input-agent-handoff.md",
     "docs/evidence/mechanics-520-actions.json",
     "docs/evidence/mechanics-520-actions.log.txt",
+    "docs/evidence/mechanics-520-client.json",
+    "docs/evidence/mechanics-520-client.log.txt",
     "docs/evidence/mechanics-520-client/active.png",
     "docs/evidence/mechanics-520-client/idle.png",
     "docs/evidence/mechanics-520-client/shadow.png",
@@ -160,14 +162,17 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Share one heat event through utility-networks and protect the heat cursor independently of damage, movement and body impulse. Production host acceptance remains open. Workshop commands, effects, replay and active restore verified. Full client and network acceptance remain open.",
+      "note": "Share one heat event through utility-networks and protect the heat cursor independently of damage, movement and body impulse. Production host acceptance remains open. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Remote and device acceptance remain open.",
       "evidence": [
         "engine/mechanics/EcsDamageSystems.h",
         "engine/mechanics/EcsLocomotionSystems.h",
         "engine/physics/NexusImpulse.h",
         "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
         "tests/libraries/mechanics520_actions_tests.cpp",
-        "docs/evidence/mechanics-520-actions.log.txt"
+        "docs/evidence/mechanics-520-actions.log.txt",
+        "libraries/include/aiverselib/mechanics/project/ProjectView.h",
+        "tests/libraries/mechanics520_view_tests.cpp",
+        "docs/evidence/mechanics-520-client.log.txt"
       ]
     },
     "architecture": {
@@ -177,7 +182,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "GameCore runs validated rule cards through the optional native installer hook and ECS action owners. Seat and target checks precede dispatch.",
+      "note": "GameCore runs validated rule cards through the optional native installer hook and ECS action owners. Seat and target checks precede dispatch. The typed presentation hook supplies viewer-scoped scene bodies from the read-only world. Legacy scene callbacks keep their signature.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
         "tests/libraries/mechanics520_project_tests.cpp",
@@ -185,7 +190,10 @@
         "engine/game/NativeSystem.h",
         "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
         "tests/libraries/mechanics520_actions_tests.cpp",
-        "docs/evidence/mechanics-520-actions.log.txt"
+        "docs/evidence/mechanics-520-actions.log.txt",
+        "libraries/include/aiverselib/mechanics/project/ProjectView.h",
+        "tests/libraries/mechanics520_view_tests.cpp",
+        "docs/evidence/mechanics-520-client.log.txt"
       ]
     },
     "skill": {
@@ -228,7 +236,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Three in-progress saves resumed through new GameCore instances. Truncated data was rejected. Full and COW rollback snapshots resumed at the next tick. The active schema requires matching rules. Passive maps allocate no action cursor. Cross-version migration remains open.",
+      "note": "Three in-progress saves resumed through new GameCore instances. Truncated data was rejected. Full and COW rollback snapshots resumed at the next tick. The active schema requires matching rules. Passive maps allocate no action cursor. Cross-version migration remains open. Client scene rebuilt after a fresh load. Full and COW snapshots agreed in the deterministic loopback match.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "tests/libraries/nexus_channels_tests.cpp",
@@ -240,7 +248,10 @@
         "tests/libraries/RulesActions.cpp",
         "tests/libraries/mechanics520_actions_tests.cpp",
         "docs/evidence/mechanics-520-actions.log.txt",
-        "docs/agent-handoffs/mechanics-520-actions.md"
+        "docs/agent-handoffs/mechanics-520-actions.md",
+        "tests/libraries/mechanics520_view_tests.cpp",
+        "docs/evidence/mechanics-520-client.log.txt",
+        "docs/agent-handoffs/mechanics-520-client.md"
       ]
     },
     "graphs": {
@@ -278,7 +289,7 @@
     },
     "examples": {
       "status": "pass",
-      "note": "Interactive NEXUS exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host. See the native project and the interactive AIVERSE lab. The workshop includes selectable command cards and steps to record and replay the action scenario.",
+      "note": "Interactive NEXUS exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host. See the native project and the interactive AIVERSE lab. The workshop includes selectable command cards and steps to record and replay the action scenario. See the native client frames and the command-to-effect guide.",
       "evidence": [
         "demos/mechanics520/Nexus.cpp",
         "docs/agent-handoffs/rules-lab-520.md",
@@ -286,12 +297,15 @@
         "demos/mechanics520/check.cjs",
         "docs/evidence/mechanics-520-lab/nexus.jpg",
         "docs/evidence/mechanics-520-lab/narrow-en.jpg",
-        "examples/native/mechanics520/README.md"
+        "examples/native/mechanics520/README.md",
+        "docs/evidence/mechanics-520-client/idle.png",
+        "docs/evidence/mechanics-520-client/active.png",
+        "docs/evidence/mechanics-520-client/shadow.png"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open. Mac arm64 Fixed Debug client checkpoint passed 15 selected CTests, two input cases per card and a full loopback match. Physical devices, remote transport and release gates remain open.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "docs/evidence/nexus-impulse.json",
@@ -318,12 +332,14 @@
         "docs/evidence/mechanics-520-actions.json",
         "docs/agent-handoffs/network-client-520.md",
         "tests/libraries/mechanics520_network_tests.cpp",
-        "docs/agent-handoffs/mechanics-520-client.md"
+        "docs/agent-handoffs/mechanics-520-client.md",
+        "docs/evidence/mechanics-520-client.log.txt",
+        "docs/evidence/mechanics-520-client.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Native project commands and active state checks recorded. See the latest Workshop handoff for host and platform limits.",
+      "note": "See the Workshop client entry for the integrated scene, controls, loopback and outstanding platform checks.",
       "evidence": [
         "docs/agent-handoffs/nexus-initial.md",
         "docs/agent-handoffs/rules-host-520.md",
@@ -341,7 +357,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "Workshop documents the 19 cards, permissions, replay, saves and limitations.",
+      "note": "Workshop documents marker meanings and how to reproduce the frames and network check.",
       "evidence": [
         "examples/native/mechanics520/README.md",
         "docs/gameplay/mechanics-5.2.md"
@@ -377,6 +393,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-actions.json"
+    "docs/evidence/mechanics-520-client.json"
   ]
 }
