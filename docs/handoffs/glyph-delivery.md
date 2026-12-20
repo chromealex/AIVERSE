@@ -9,3 +9,9 @@ an explicit host rule and the existing interactionCommand. Test two players,
 a gate, refutation of similar gestures, wrong order, stale observations,
 save and rollback. Authoring, network acceptance, host integration,
 performance and publication remain pending.
+
+## Native observations · 2026-12-20
+
+[Focused Mac evidence](../agent-handoffs/glyph-initial.md) covers
+observations, independent books, scoped exchange, command construction
+and replay. Full execution, privacy, authoring and release acceptance remain open.

@@ -8,6 +8,8 @@
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
+    "docs/evidence/glyph-native.json",
+    "docs/evidence/glyph-native.log.txt",
     "docs/features/glyph.json",
     "docs/gameplay-systems.md",
     "docs/handoffs/glyph-delivery.md",
@@ -28,8 +30,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Author vocabulary and approved phrases separately from learner observations.",
-      "evidence": []
+      "note": "Contextual observations, authorized sharing and phrase-to-command construction implemented. Host execution remains pending.",
+      "evidence": [
+        "libraries/include/aiverselib/systems/Glyph.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
@@ -42,9 +46,12 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Object interactions document GLYPH phrases. Catalogs, routing and strict audit passed.",
+      "evidence": [
+        "docs/evidence/glyph-native.json",
+        "skills/gameplay/aiverse-object-interactions/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
@@ -63,8 +70,10 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Archive and rollback covered in a native fixture. Full host save and migration are pending.",
+      "evidence": [
+        "docs/evidence/glyph-native.json"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -98,13 +107,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Test ambiguous gestures, two players, sharing, denial, persistence and gate command.",
-      "evidence": []
+      "note": "Focused Mac Debug and sanitizer tests passed. Multi-host and network checks remain open.",
+      "evidence": [
+        "docs/evidence/glyph-native.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage handoff records code, checks, scope and remaining integrations.",
+      "evidence": [
+        "docs/agent-handoffs/glyph-initial.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
@@ -125,5 +138,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/glyph-native.json"
+  ]
 }
