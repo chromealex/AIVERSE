@@ -221,7 +221,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac hardware Metal bench, game ORCA, Studio session, catalog, TypeScript and dock tests. Linux reports retained for historical context. Rechecked on the local squash candidate. CMake targets rebuilt from the combined tree. Workspace probes reused the arm64 source branch executable. F30 reran the profile and policy executables, the 211-row catalogue audit and the scoped LIQUA consumer.",
+      "note": "TRANSMUTE exemption entries checked on Mac arm64 with the compute catalog, profile and policy tests. Mac hardware Metal bench, game ORCA, Studio session, catalog, TypeScript and dock tests. Linux reports retained for historical context. Rechecked on the local squash candidate. CMake targets rebuilt from the combined tree. Workspace probes reused the arm64 source branch executable. F30 reran the profile and policy executables, the 211-row catalogue audit and the scoped LIQUA consumer.",
       "evidence": [
         "docs/evidence/compute-profiler-linux-gpu.json",
         "docs/evidence/compute-profiler-studio-web.json",
@@ -231,7 +231,9 @@
         "docs/evidence/tuning-compute-merged-mac.log.txt",
         "docs/agent-handoffs/tuning-compute-merged-mac.md",
         "docs/evidence/tuning-main-mac.json",
-        "docs/evidence/liqua-neighbors-f30.json"
+        "docs/evidence/liqua-neighbors-f30.json",
+        "docs/evidence/transmute-verified-version-510.json",
+        "docs/evidence/transmute-verified-version-510.log.txt"
       ]
     },
     "handoff": {
@@ -275,6 +277,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/liqua-neighbors-f30.json"
+    "docs/evidence/transmute-verified-version-510.json"
   ]
 }
