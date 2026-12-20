@@ -26,7 +26,7 @@
       "note": "SQLite schema 3 persists the agreed checkpoint, lease bound and pending recovery window.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "architecture": {
@@ -34,7 +34,7 @@
       "note": "Existing Online controller, signed relay control and native ECS replay are reused. Single writer.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "native_api": {
@@ -42,7 +42,7 @@
       "note": "Existing native autoJoin and checkpoint recovery with fresh tickets. OnlineOps exposes aggregate counts.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "skill": {
@@ -50,7 +50,7 @@
       "note": "Updated aiverse-online-backend restart instructions.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "mcp": {
@@ -58,7 +58,7 @@
       "note": "online_fleet_status returns fresh checkpoint and recovering counts.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "studio": {
@@ -66,7 +66,7 @@
       "note": "Packaged Studio includes counters and native registry.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "inspector": {
@@ -74,7 +74,7 @@
       "note": "Chromium registration and recovery counts exercised with a mock bridge.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "persistence": {
@@ -82,7 +82,7 @@
       "note": "Cold SQLite reopen, supervisor termination, lease fencing and corrupt record cleanup tested.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "graphs": {
@@ -95,7 +95,7 @@
       "note": "One checkpoint write per changed agreement and a deadline update before renewal. No WAN or write throughput benchmark.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "platforms": {
@@ -103,7 +103,7 @@
       "note": "Mac native Online and Chromium Studio component tested. Other platforms pending.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "dependencies": {
@@ -111,7 +111,7 @@
       "note": "Existing SQLite service, signed control and synchronized clocks.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "headless": {
@@ -119,7 +119,7 @@
       "note": "Killed a relay and an Online HTTP process, recovered on a cold agent, dropped acknowledgement, checked two peers.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "examples": {
@@ -127,7 +127,7 @@
       "note": "Deployment and telemetry in docs/online-backend.md.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "tests": {
@@ -135,7 +135,7 @@
       "note": "Three CTest suites, Node tests, packaged Studio checks and live registry audit.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "handoff": {
@@ -143,7 +143,7 @@
       "note": "Stage commits and test results recorded.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "documentation": {
@@ -151,7 +151,7 @@
       "note": "Guide covers deployment, timing, checkpoint loss, requeue and restart.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
       ]
     },
     "publishing": {
@@ -177,6 +177,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+    "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
   ]
 }
