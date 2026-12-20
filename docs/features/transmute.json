@@ -18,6 +18,11 @@
     "docs/agents/feature-policy.json",
     "docs/ecs-mechanic-composition.md",
     "docs/editor-unification-handoff.md",
+    "docs/evidence/transmute-demo-510.json",
+    "docs/evidence/transmute-demo-510.log.txt",
+    "docs/evidence/transmute-demo-after.jpg",
+    "docs/evidence/transmute-demo-before.jpg",
+    "docs/evidence/transmute-demo-mobile.jpg",
     "docs/evidence/transmute-stage1.json",
     "docs/evidence/transmute-stage1.log.txt",
     "docs/evidence/transmute-stage2.json",
@@ -110,21 +115,27 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "5.1.0 browser scenario in progress. Native plate threshold, exchange and temporary floor response.",
-      "evidence": []
+      "note": "Interactive ECS, InputFlow, WASM and Chrome scenario verified on Mac. Release publication pending.",
+      "evidence": [
+        "demos/transmute/README.md",
+        "docs/evidence/transmute-demo-510.json",
+        "docs/evidence/transmute-demo-after.jpg"
+      ]
     },
     "tests": {
       "status": "not_run",
       "note": "Stage 3 Mac arm64 Clang Release, ASan and UBSan in both numeric modes. Host verification pending.",
       "evidence": [
-        "docs/evidence/transmute-stage3.json"
+        "docs/evidence/transmute-stage3.json",
+        "docs/evidence/transmute-demo-510.json"
       ]
     },
     "handoff": {
       "status": "not_run",
       "note": "Stage 1 recorded. Further stages remain.",
       "evidence": [
-        "docs/agent-handoffs/transmute.md"
+        "docs/agent-handoffs/transmute.md",
+        "docs/agent-handoffs/transmute-demo.md"
       ]
     },
     "documentation": {
@@ -146,5 +157,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/transmute-demo-510.json"
+  ]
 }

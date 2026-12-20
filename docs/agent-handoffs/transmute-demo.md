@@ -6,3 +6,21 @@ Same gameplay/transmute release target and owner. Use real ECS rules for a coin,
 weight, plate, floor and spring, with a ball simulated by the engine's projectile
 policy. Test the mass threshold, rebound height, expiry, reset and browser input.
 No changes to site metadata, publishing, runtime versions or main.
+
+## Stage 1 — playable browser scenario
+
+Code 73e0d6d81b833ee54808c5f51b910f14387cfc87 on feature/aiv510_transmute_demo.
+See demos/transmute/{main.cpp,index.html,viewer.js,build.sh,check.cjs,README.md},
+CMakeLists.txt and docs/features/transmute.json.
+Mac Clang C++20 with warnings as errors ran the native scenario with ECS
+access audit. Emscripten built the same C++ module and the portable asset check
+passed. Playwright drove local Chrome with mouse, touch and keyboard at 1140×840
+and 390×844, including the 5 kg gate threshold, 20% to 90% floor rebound,
+six-second return, reset and both locales. Observed one cold visit at 250 ms
+and a repeat at 44 ms with zero WASM bytes transferred on repeat. These are
+loopback observations, including the browser readiness check.
+Evidence is docs/evidence/transmute-demo-510.json and its .log.txt plus
+docs/evidence/transmute-demo-{before,after,mobile}.jpg. The UI shows the plate
+signal as a gate, and the ball uses engine motion. No persistent demo session.
+Next, adopt the shared body component from the parallel host stage and retest.
+Full merged-tree gate, publication and non-Chrome browser checks remain open.
