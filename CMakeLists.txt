@@ -6868,6 +6868,20 @@ endif()
 # aiverse_protobuf_generate (docs/native-modules.md § Engine libraries); before the Windows manifest pass below.
 aiverse_native_configure()
 
+# Exercise real HUD clicks only when this project is linked into the host.
+if(TARGET aiverse_client_controls_frame AND TARGET aiverse_native_project_mechanics
+        AND EXISTS "${PROJECT_SOURCE_DIR}/tests/render/mechanics520_controls_frame.cpp")
+    add_executable(aiverse_mechanics520_controls_frame tests/render/mechanics520_controls_frame.cpp)
+    target_link_libraries(aiverse_mechanics520_controls_frame PRIVATE
+        aiverse_client_runtime aiverse_hosted_client AIVERSE::gameplay_native)
+    foreach(_device IN ITEMS mouse touch)
+        add_test(NAME mechanics520_hud_${_device} COMMAND aiverse_mechanics520_controls_frame
+            "${PROJECT_SOURCE_DIR}/examples/native/mechanics520" "${PROJECT_SOURCE_DIR}/engine/assets" ${_device})
+        set_tests_properties(mechanics520_hud_${_device} PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
+            ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_AUDIO=off;AIVERSE_SHADOWS=off")
+    endforeach()
+endif()
+
 # Windows: every executable gets platform/windows/utf8.manifest (activeCodePage UTF-8). Paths in the
 # engine are UTF-8 std::strings; without it the narrow CRT/STL file APIs use the legacy ANSI code page
 # and a project in a folder like "Моя стратегия" cannot be opened. MSVC merges .manifest sources into
