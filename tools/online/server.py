@@ -210,7 +210,7 @@ class BattleFleet:
                             'full' if row['running'] >= row['capacity'] else 'ready')
         return row
 
-    def poll(self):
+    def poll(self, db=None):
         now = time.monotonic()
         refresh = now >= self.refresh_at
         if refresh:
@@ -235,7 +235,22 @@ class BattleFleet:
                 self.pending[control] = self.workers.submit(self.probe, control)
                 self.next_probe[control] = now+1
         if self.path:
-            rows = [dict(queue=q, **self.view(n, now)) for q, nodes in self.queues.items() for n in nodes]
+            counts = {}
+            if db is not None:
+                for qid, endpoint, fresh, pending in db.execute("""
+                        SELECT m.queue,r.previous_control,
+                               SUM(m.state='running' AND r.captured_ms BETWEEN ? AND ?),
+                               SUM(m.state='recovering')
+                        FROM online_recovery r JOIN matches m ON m.id=r.match_id
+                        GROUP BY m.queue,r.previous_control""", (now_ms()-15000, now_ms())):
+                    counts[qid, endpoint] = (fresh or 0, pending)
+            rows = []
+            for qid, nodes in self.queues.items():
+                for node in nodes:
+                    row = dict(queue=qid, **self.view(node, now))
+                    if db is not None:
+                        row['checkpoints'], row['recovering'] = counts.get((qid, node['control']), (0, 0))
+                    rows.append(row)
             path = self.path.with_name('fleet-status.json')
             if path == self.path:
                 return
@@ -1359,8 +1374,7 @@ class Online:
                     self.db.execute("UPDATE matches SET state='void',result=NULL WHERE id=?", (mid,))
                     continue
                 entry['captured_ms'] = at
-                entry['captured'] = time.monotonic()
-                entry['captured_ms'] = now_ms() - (now - at)/1000
+                entry['captured'] = time.monotonic() - (now - at)/1000
                 self.db.execute("UPDATE matches SET state='recovering',server='',control='' WHERE id=?", (mid,))
                 self.db.execute("UPDATE match_requests SET ticket=NULL WHERE match=?", (mid,))
                 self.db.execute("UPDATE online_recovery SET deadline_ms=? WHERE match_id=?", (deadline, mid))
@@ -1391,6 +1405,7 @@ class Online:
                 and len(cp.get('history', '')) <= 800000):
             if cp['tick'] > entry.get('checkpoint', {}).get('tick', 0):
                 entry['captured'] = time.monotonic()
+                entry['captured_ms'] = now_ms()
             entry['checkpoint'] = cp
         elif 'restore' not in entry or not isinstance(cp, dict) or cp.get('error') == 'checkpoint too large':
             entry.pop('checkpoint', None)
@@ -1599,7 +1614,7 @@ class Online:
 
     def matchmake(self):
         if self.fleet:
-            self.fleet.poll()
+            self.fleet.poll(self.db)
             self.maintain_leases()
         if self.pool:
             self.pool.maintain(self)

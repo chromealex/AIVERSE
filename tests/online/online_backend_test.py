@@ -385,6 +385,7 @@ def regional_recovery(tmp, cfg, a, connect):
             try:
                 print(old['ticket'], state(1)['ticket'], file=peers.stdin, flush=True)
                 wait_for(lambda: ready.exists() and 'checkpoint' in entry)
+                assert db.execute('SELECT captured_ms FROM online_recovery WHERE match_id=?', (mid,)).fetchone()[0] > 0
                 procs[0].kill()
                 procs[0].wait(timeout=5)
                 fence = entry['lease']['sent'] + 1000
