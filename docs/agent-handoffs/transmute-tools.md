@@ -7,3 +7,7 @@ Branch `feature/aiv510_transmute_tools`, base `1a4e6ef295`, gameplay A2. Existin
 - Added `engine/mechanics/TransmuteDocument.h`, `apps/editor/core/TransmuteOps.h`, `apps/studio-native/StudioSession.cpp`, the Studio history policy, catalog entries and `skills/gameplay/aiverse-transmute/SKILL.md`. Regression sources in `tests/libraries/transmute_document_test.cpp`, `tools/mcp/test_transmute_stdio.py` and `apps/studio-native/tests/StudioSessionTests.cpp`.
 - On Mac arm64 the standalone document test passed in both numeric modes. Syntax checks of LightOps, StudioSession and StudioSessionTests passed with target flags. Library and skill catalog, layer and genre checks passed. The full MCP and Studio builds are still in progress. No process or UI acceptance yet.
 - Next integrate the runtime owner, connect map placement and test the command boundary. Verify with a fresh project via stdio and native session undo/redo.
+
+## Host integration · 0a488a5518810d440da1e5da30919eff402f8463
+
+Incorporated the native host and reconciled `docs/agents/feature-policy.json` and `docs/devlog/live/site.json` with main at cee45320b5. Preserved main's online backend, tests and unrelated release records. The diff against that baseline contains 38 TRANSMUTE paths and passed whitespace and path checks. Next exercise real map placement, rejection of foreign owners and out-of-order operation IDs, and a mid-effect save through GameCore.
