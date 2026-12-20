@@ -16,6 +16,7 @@
 #include "spatium_gpu47_fixture.h"
 #include "spatium_gpu48_fixture.h"
 #include "spatium_gpu49_fixture.h"
+#include "umbra_gpu_fixture.h"
 #include <algorithm>
 #include <cstdlib>
 #include <array>
@@ -38,6 +39,11 @@ inline int run(gfx::Device& d) {
         if(const char* only=std::getenv("AIVERSE_SPATIUM_GPU_ONLY");only&&std::string(only)=="47"){
             test47::runStage47(d);
             return 0;
+        }
+        if (const char* only = std::getenv("AIVERSE_SPATIUM_GPU_ONLY"); !only || std::string(only) == "umbra") {
+            lib::mechanics::umbra::test::run<Fixed>(d);
+            lib::mechanics::umbra::test::run<FloatReal>(d);
+            if (only) return 0;
         }
         if(const char* only=std::getenv("AIVERSE_SPATIUM_GPU_ONLY");only&&std::string(only)=="48"){
             test48::runStage48(d);
