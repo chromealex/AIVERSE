@@ -149,3 +149,7 @@ Both strict checks reached only the baseline 29 pending roadmap records each. Th
 ## Bring 5.1.0 export and numeric verification records into the main candidate · be1116d5556cc74090964b91c8422707b85ecd8b
 
 Version f03224632c and combined source f744733a7c have identical TRANSMUTE engine, demo and test files. See docs/evidence/transmute-verified-version-510.json and docs/evidence/transmute-export-version-510.json for version checks. Next capture the combined source on Mac and Web.
+
+## Verify TRANSMUTE on the combined Mac and Web source · f5e5b5c9f1815218494c15e4494207995b7b61c9
+
+Source 406b63626a. Mac arm64 checks and commands in docs/evidence/transmute-verified-main-510.json and its .log.txt. All eight selected tests, six external consumers, StudioSession and hierarchy, MCP, Metal, shaders, catalogs, numeric and both sanitizer modes passed. The bundled AIVERSE WebGPU sample matched the five pinned assets and passed cold and repeat, English and Russian modal interaction, emulated touch and no-WebGPU checks. The first combined quick run at b7a87af518 built after reducing compile parallelism from 22 to 7 to avoid memory pressure. CTest reported 6 failures of 1050. TRANSMUTE owned export_configure, compute_twin_catalog and numeric_mode_debt. The outer generator override affected aiverse_tests (native_editor_build_helpers) and skill_library_isolation. editor_shell_command timed out at load and passed in the focused check. See the preceding fixes. Next run the full quick suite without the override and complete the Windows Studio gate.
