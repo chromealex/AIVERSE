@@ -90,9 +90,12 @@
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Integrated studio verification pending on the version branch.",
-      "evidence": []
+      "status": "pass",
+      "note": "Studio authored lights and Studio session tests passed.",
+      "evidence": [
+        "docs/agent-handoffs/510-combined-wave19.md",
+        "docs/evidence/combined-510-68ef07ad93.json"
+      ]
     },
     "inspector": {
       "status": "not_applicable",
@@ -100,9 +103,12 @@
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Integrated persistence verification pending on the version branch.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native persistence, planetary cave save and rollback and GameCore replay passed.",
+      "evidence": [
+        "docs/agent-handoffs/510-combined-wave19.md",
+        "docs/evidence/combined-510-68ef07ad93.json"
+      ]
     },
     "graphs": {
       "status": "not_applicable",
@@ -193,6 +199,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/ecs-planet-light-92df398a3c.json"
+    "docs/evidence/combined-510-68ef07ad93.json"
   ]
 }

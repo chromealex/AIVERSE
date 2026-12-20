@@ -50,9 +50,12 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "HumanCreatorOps.cpp syntax passed. Extended portrait_mcp.py awaits integration host.",
-      "evidence": []
+      "status": "pass",
+      "note": "Tailored body save, invalid overwrite and reopen through native MCP passed.",
+      "evidence": [
+        "docs/agent-handoffs/510-combined-wave19.md",
+        "docs/evidence/combined-510-68ef07ad93.json"
+      ]
     },
     "studio": {
       "status": "not_run",
@@ -158,6 +161,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/vivid-humanoit-907e98d0ad.json"
+    "docs/evidence/combined-510-68ef07ad93.json"
   ]
 }

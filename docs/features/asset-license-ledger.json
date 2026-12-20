@@ -60,14 +60,20 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native asset_license_check refused a declared denial.",
+      "evidence": [
+        "docs/agent-handoffs/510-combined-wave19.md",
+        "docs/evidence/combined-510-68ef07ad93.json"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Build panel in Chromium with mock bridge plus packaged controls and native registry.",
+      "evidence": [
+        "docs/agent-handoffs/510-combined-wave19.md",
+        "docs/evidence/combined-510-68ef07ad93.json"
+      ]
     },
     "inspector": {
       "status": "not_applicable",
@@ -169,6 +175,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/asset-license-ledger-8c3cadf050.json"
+    "docs/evidence/combined-510-68ef07ad93.json"
   ]
 }
