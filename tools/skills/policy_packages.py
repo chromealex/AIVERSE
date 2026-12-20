@@ -122,6 +122,7 @@ P = {
   ['Fluid: `FluidNetwork` (nodes, pipes); each tick `stepFluid(network, state, tick)`; valves in `state.valves`; report has flow per pipe, delivered/shortfall per sink, spill.',
    'Heat: `HeatNetwork` (rooms, links, devices); each tick `stepHeat(network, state, tick, outdoorMilliDegrees)`; doors in `state.doorOpen`, devices in `state.deviceOn`.',
    'Electricity stays in ColonyPower.h; item transport in production-networks.',
+   'For one confirmed NEXUS pulse, include `<aiverselib/mechanics/NexusHeat.h>`. Call `stepNexusHeat` in place of that tick’s heat step. Give each endpoint a distinct idle device in a different room, authorize it on the host and persist NexusHeatEmitter beside HeatState. See `tests/libraries/rules_host_tests.cpp`.',
    'Persist FluidState (kind 211) and HeatState (kind 212).'],
   'Pressure is a relaxed approximation, not a hydraulic solver; no gas mixing.',
   'pipes pressure pump valve water supply fluid network heat temperature rooms heating cooling thermostat трубы давление насос клапан водопровод тепло отопление термостат', []),
@@ -280,7 +281,28 @@ entity order. Let the existing action owner accept or refuse each request.
 At an authorized command boundary use `cancelChronosDouble(sim, source, actor, player)`
 instead of destroying the actor directly. Cleanup releases held devices
 before removal. See `tests/libraries/chronos_vault.inc` for stepMotion and
-a two-lever vault. Network replication and authoring are pending."""
+a two-lever vault.
+
+## Host commands
+
+- For delayed spawns, add a persistent `ChronosAdmission` component to
+  the recording owner and declare its command write. Submit a
+  `chronosSpawnRequest` with the original tick and the next serial.
+  Invoke `confirmChronosSpawn` from the live handler with the current
+  seat authorization and a trusted copy limit. A rejected request leaves
+  the serial available. Keep the receipt on save and restore.
+- A double can replay an already confirmed hit. Retain the original
+  world event identity for a retry. The native example in
+  `tests/libraries/mechanics520_replay_tests.cpp` uses NEXUS, restores a
+  saved double and corrects delayed input through Fixed lockstep.
+- For PALIMPSEST, issue a `PalimpsestRequest` using the spatial mutation
+  version and claimed debris. Call `confirmPalimpsestRestore` under
+  exclusive access with the live collision adapter, trusted template,
+  reserved collider and disabled navigation link. Rebuild requests after load.
+- For FOLD, call `refreshFoldLink` on seam or residency changes and use
+  `visibleFoldPoint` for line of sight. Check `confirmFoldBody` with the
+  current revision and resident endpoints before consuming a crossing.
+  The host still owns collision queries and travel permissions."""
 }
 
 def skill_md(pid, spec):
@@ -299,7 +321,7 @@ def skill_md(pid, spec):
     return '\n'.join(lines)
 
 # Packages that grew after 2026-11-22 keep their version and link dependencies on re-registration.
-VERSION = {'secret-state': '0.2.0', 'portals-rewind': '0.4.0'}
+VERSION = {'utility-networks': '0.2.0', 'secret-state': '0.2.0', 'portals-rewind': '0.4.0'}
 LINK = {'secret-state': ['aiverse_engine', 'aiverse_pack']}
 
 def main():
@@ -318,6 +340,8 @@ def main():
                  'notes': f'Capability {area}. {limits} Tests: {TEST}.', 'verifiedPlatforms': [], 'runtime': 'header',
                  'cmakeTarget': f'AIVERSE::lib_{pid.replace("-", "_")}', 'linkDependencies': LINK.get(pid, ['aiverse_engine'] if pid != 'follow-camera' else []),
                  'packageDependencies': deps}
+        if pid == 'utility-networks':
+            entry['dependencies'] = [L+'mechanics/NexusHeat.h']
         if pid == 'portals-rewind':
             entry['dependencies'] = [L+'mechanics/portals-rewind/'+name+'.h'
                                      for name in ('Chronos', 'ChronosEcs', 'Palimpsest', 'Fold')]

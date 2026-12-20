@@ -80,4 +80,25 @@ entity order. Let the existing action owner accept or refuse each request.
 At an authorized command boundary use `cancelChronosDouble(sim, source, actor, player)`
 instead of destroying the actor directly. Cleanup releases held devices
 before removal. See `tests/libraries/chronos_vault.inc` for stepMotion and
-a two-lever vault. Network replication and authoring are pending.
+a two-lever vault.
+
+## Host commands
+
+- For delayed spawns, add a persistent `ChronosAdmission` component to
+  the recording owner and declare its command write. Submit a
+  `chronosSpawnRequest` with the original tick and the next serial.
+  Invoke `confirmChronosSpawn` from the live handler with the current
+  seat authorization and a trusted copy limit. A rejected request leaves
+  the serial available. Keep the receipt on save and restore.
+- A double can replay an already confirmed hit. Retain the original
+  world event identity for a retry. The native example in
+  `tests/libraries/mechanics520_replay_tests.cpp` uses NEXUS, restores a
+  saved double and corrects delayed input through Fixed lockstep.
+- For PALIMPSEST, issue a `PalimpsestRequest` using the spatial mutation
+  version and claimed debris. Call `confirmPalimpsestRestore` under
+  exclusive access with the live collision adapter, trusted template,
+  reserved collider and disabled navigation link. Rebuild requests after load.
+- For FOLD, call `refreshFoldLink` on seam or residency changes and use
+  `visibleFoldPoint` for line of sight. Check `confirmFoldBody` with the
+  current revision and resident endpoints before consuming a crossing.
+  The host still owns collision queries and travel permissions.

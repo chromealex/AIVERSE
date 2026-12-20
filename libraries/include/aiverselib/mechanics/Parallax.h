@@ -1,5 +1,8 @@
 #pragma once
+#include <engine/nav/OffMeshLinks.h>
 #include "Carry.h"
+#include "engine/core/ECS.h"
+#include <utility>
 
 namespace aiverse::lib::mechanics {
 
@@ -63,7 +66,7 @@ inline bool valid(const ParallaxLimits& l) {
     return ParallaxPlacement{prop.id, center, half, scale};
 }
 
-enum class ParallaxRefusal { None, InvalidProposal, StaleProp, Occupied, Obscured, Unsupported };
+enum class ParallaxRefusal { None, InvalidProposal, StaleProp, Occupied, Obscured, Unsupported, OwnershipDenied, StaleSupport, PublishFailed };
 struct ParallaxReview {
     ParallaxRefusal reason = ParallaxRefusal::InvalidProposal;
     std::optional<ParallaxPlacement> placement{};
@@ -99,6 +102,60 @@ struct ParallaxReview {
     const auto floor = collision.sweep(plan->center, delta, {}, ignore);
     if (!floor.hit || floor.normal.y < Real::fromRatio(7, 10)) return {R::Unsupported};
     return {R::None, plan, floor.id, space.colliderGeneration(floor.id)};
+}
+
+
+enum class ParallaxMass { KeepMass, KeepDensity };
+struct ParallaxRequest {
+    Entity entity;
+    uint64_t generation;
+    uint32_t support;
+    uint64_t supportGeneration;
+    Real depth;
+};
+
+// Exclusive host phase. Resolve the player's live views, rights (including
+// carry/flight locks) and the dedicated top-surface navigation link locally.
+// Only the free object's instance components may change, never asset defaults.
+// GPU-TWIN: exempt — confirm one object placement through SpatialWorld.
+// SIMD: exempt — serial arbitration of a single collider generation.
+template<class Authorize>
+[[nodiscard]] ParallaxReview confirmParallaxPlacement(
+        World& ecs, world::SpatialWorld& space, const ParallaxRequest& request,
+        const ParallaxView& from, const ParallaxView& to, const ParallaxLimits& limits,
+        ParallaxMass policy, nav::NavLink& link, Authorize authorize) {
+    using R = ParallaxRefusal;
+    if (!ecs.alive(request.entity) || !authorize(std::as_const(ecs), request.entity))
+        return {R::OwnershipDenied};
+    auto* prop = ecs.tryGet<CarryableDef>(request.entity);
+    auto* current = ecs.tryGet<CarryObjectPose>(request.entity);
+    if (!prop || !current || space.colliderGeneration(prop->collider) != request.generation)
+        return {R::StaleProp};
+    const auto review = checkParallaxPlacement(space, request.generation, *prop, *current,
+                                               from, to, request.depth, limits);
+    if (!review.placement) return review;
+    if (request.support != review.support || request.supportGeneration != review.supportGeneration)
+        return {R::StaleSupport};
+    const auto& plan = *review.placement;
+    auto staged = *prop;
+    staged.half = plan.half;
+    if (policy == ParallaxMass::KeepDensity) {
+        for (int axis = 0; axis < 3; ++axis) {
+            staged.mass = staged.mass * plan.scale;
+            if (!valid(staged)) return {};
+        }
+    } else if (policy != ParallaxMass::KeepMass) return {};
+    auto route = link;
+    route.from = plan.center + Vec3{-plan.half.x, plan.half.y, {}};
+    route.to = plan.center + Vec3{plan.half.x, plan.half.y, {}};
+    route.enabled = true;
+    if (!nav::valid(route)) return {};
+    if (!space.applyBoxBatch({{prop->collider, request.generation, physBox(plan.center, plan.half)}}))
+        return {R::PublishFailed};
+    *prop = staged;
+    current->position = plan.center;
+    link = route;
+    return review;
 }
 
 } // namespace aiverse::lib::mechanics

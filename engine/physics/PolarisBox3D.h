@@ -13,7 +13,17 @@ namespace aiverse::physics {
 
 // Host-owned mapping rebuilt from live handles at the pre-step barrier.
 // Use one Scene per gameplay World. Resolve handles again on restore.
-struct PolarisBinding { Entity owner{}; BodyHandle body = kNoBody; };
+struct PolarisBinding {
+    Entity owner{};
+    BodyHandle body = kNoBody;
+    bool reverse = false;
+    Real maxAcceleration{}; // magnetic m/s², 0 retains the authored force limit
+};
+inline lib::mechanics::polaris::Pole effectivePole(lib::mechanics::polaris::Pole pole, bool reverse) {
+    using lib::mechanics::polaris::Pole;
+    if (!reverse || pole == Pole::Passive) return pole;
+    return pole == Pole::North ? Pole::South : Pole::North;
+}
 struct PolarisPass { uint64_t lastTick{}; bool applied{}; };
 struct PolarisReport { size_t candidates{}, activePairs{}, impulses{}; };
 
@@ -42,7 +52,19 @@ inline std::optional<PolarisReport> applyPolaris(aiverse::World& world, Scene& s
         if (!m || !valid(*m)) return {};
         const b3Vec3 pos = scene.position(link.body);
         if (!finite(pos.x) || !finite(pos.y) || !finite(pos.z)) return {};
-        if (!bodies.emplace(link.body,Body{*m,pos,scene.motion(link.body) == Motion::Dynamic}).second) return {};
+        if (!(link.maxAcceleration >= 0_fx && link.maxAcceleration <= 10000_fx)) return {};
+        Body body{*m,pos,scene.motion(link.body) == Motion::Dynamic};
+        body.magnet.pole = effectivePole(m->pole,link.reverse);
+        if (body.dynamic && link.maxAcceleration > 0_fx && bindings.size() > 1) {
+            // Reserve equal headroom for every possible partner. The shared
+            // kernel takes the lower force limit, preserving paired reactions.
+            const double mass = b3Body_GetMass(scene.native(link.body));
+            if (!std::isfinite(mass) || mass <= 0) return {};
+            const double cap = (mass * link.maxAcceleration.toDouble()) / (bindings.size()-1);
+            if (cap < 0.001) body.magnet.susceptibility = {};
+            else if (cap < m->maxForceN.toDouble()) body.magnet.maxForceN = realFromDouble(cap);
+        }
+        if (!bodies.emplace(link.body,body).second) return {};
     }
 
     // Both endpoints must be returned by the existing non-sensor shape query.

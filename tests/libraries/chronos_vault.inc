@@ -5,22 +5,24 @@ struct Walker {
     Vec3 position{};
     MotionState motion;
     Vec2 wish{};
+    uint8_t owner = 1;
 };
 struct Lock {
     Entity left{}, right{};
     uint32_t openedAt = UINT32_MAX;
 };
-void io(Archive& ar, Walker& w) { ar(w.position, w.motion, w.wish); }
+void io(Archive& ar, Walker& w) { ar(w.position, w.motion, w.wish, w.owner); }
 void io(Archive& ar, Lock& v) { ar(v.left, v.right, v.openedAt); }
-constexpr uint16_t move = 45110, grip = 45111, open = 45112;
+constexpr uint16_t move = 45110, grip = 45111, open = 45112, spawn = 45113;
 
 struct VaultHost {
     std::string name() const { return "chronos-vault"; }
     void setup(Simulation& sim, const Json&, const Json&) {
+        sim.registerPersistentComponent<ChronosAdmission>("chronos.admission");
         sim.registerPersistentComponent<Walker>("vault.walker");
         sim.registerPersistentComponent<Lock>("vault.lock");
         const auto actions = SystemAccess::named("vault.controls").write<Lock, Walker>().read<ChronosClip>();
-        sim.setCommandAccess(chronosCommandAccess().include(actions));
+        sim.setCommandAccess(chronosCommandAccess().write<ChronosAdmission>().include(actions));
         addChronosPlayback(sim, apply, actions);
         sim.addSystem(SystemAccess::named("vault.motor").write<Walker>().stage("motion"),
             [](Simulation& current) {
@@ -64,6 +66,15 @@ struct VaultHost {
         return true;
     }
     void applyCommand(Simulation& sim, const Command& cmd) {
+        if (cmd.type == spawn) {
+            const auto actor = confirmChronosSpawn(sim, cmd, spawn, 2,
+                [](const World& world, Entity source, uint8_t player) {
+                    const auto* walker = world.tryGetConst<Walker>(source);
+                    return walker && walker->owner == player;
+                });
+            if (actor.valid()) sim.world().add<Walker>(actor);
+            return;
+        }
         if (apply(sim, cmd) && cmd.type != open) (void)captureChronosAction(sim, cmd);
     }
     void hashState(Simulation&, Hasher&) {}
@@ -71,7 +82,67 @@ struct VaultHost {
     int result(Simulation&) { return 0; }
 };
 
+void delayedSpawn() {
+    SimConfig cfg;
+    cfg.inputDelayTicks = 2;
+    Simulation sim(cfg, std::make_unique<VaultHost>());
+    setup(sim);
+    const auto source = sim.world().create();
+    sim.world().add<Walker>(source);
+    sim.world().add<ChronosAdmission>(source);
+    AIVERSE_TEST_CHECK(beginChronosRecording(sim, source, 1));
+    auto count = [](Simulation& current) {
+        size_t actors = 0;
+        current.world().eachExistingConst<ChronosClip>([&](Entity, const ChronosClip& c) {
+            if (c.actor.valid()) ++actors;
+        });
+        return actors;
+    };
+    for (int i = 0; i < 6; ++i) sim.step();
+    auto request = chronosSpawnRequest(spawn, 1, source, sim.tick(), 1);
+    sim.submit(request);
+    sim.step();
+    sim.world().get<Walker>(source).owner = 2;
+    sim.step();
+    sim.step();
+    AIVERSE_TEST_CHECK(count(sim) == 0 && !sim.world().get<ChronosAdmission>(source).accepted);
+    sim.world().get<Walker>(source).owner = 1;
+    sim.submit(request); // stale issued tick
+    sim.submit(chronosSpawnRequest(spawn, 1, source, sim.tick(), 2)); // missing serial 1
+    auto malformed = chronosSpawnRequest(spawn, 1, source, sim.tick(), 1);
+    malformed.args.push_back(1);
+    sim.submit(malformed);
+    for (int i = 0; i < 3; ++i) sim.step();
+    AIVERSE_TEST_CHECK(count(sim) == 0);
+    request = chronosSpawnRequest(spawn, 1, source, sim.tick(), 1);
+    sim.submit(request);
+    sim.submit(request);
+    sim.step();
+    Simulation loaded(cfg, std::make_unique<VaultHost>());
+    setup(loaded);
+    AIVERSE_TEST_CHECK(loaded.deserialize(sim.serialize()));
+    for (auto* run : {&sim, &loaded}) {
+        run->step();
+        AIVERSE_TEST_CHECK(count(*run) == 0);
+        run->step();
+        AIVERSE_TEST_CHECK(count(*run) == 1 && run->world().get<ChronosAdmission>(source).accepted == 1);
+        AIVERSE_TEST_CHECK(run->accessViolations().empty());
+    }
+    AIVERSE_TEST_CHECK(sim.checksum() == loaded.checksum());
+    Simulation resumed(cfg, std::make_unique<VaultHost>());
+    setup(resumed);
+    AIVERSE_TEST_CHECK(resumed.deserialize(loaded.serialize()));
+    resumed.submit(chronosSpawnRequest(spawn, 1, source, resumed.tick(), 1));
+    for (int i = 0; i < 3; ++i) resumed.step();
+    AIVERSE_TEST_CHECK(count(resumed) == 1);
+    resumed.submit(chronosSpawnRequest(spawn, 1, source, resumed.tick(), 2));
+    for (int i = 0; i < 3; ++i) resumed.step();
+    AIVERSE_TEST_CHECK(count(resumed) == 2 && resumed.accessViolations().empty());
+    std::cout << "CHRONOS delayed authority, pending restore and persistent replay protection passed\n";
+}
+
 void exercise() {
+    delayedSpawn();
     SimConfig cfg;
     cfg.inputDelayTicks = 0;
     Simulation sim(cfg, std::make_unique<VaultHost>());

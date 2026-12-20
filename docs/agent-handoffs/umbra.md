@@ -22,3 +22,11 @@ One-way locomotion admission, complete square footprint and barycentric movement
 
 - [Recorded commands](../evidence/umbra-stage2.json) and [log](../evidence/umbra-stage2.log.txt). Apple Clang arm64. Layers and registry checked. Direct focused builds only. CTest, merged-tree Mac quick, Studio, network sessions, non-Mac targets, Vulkan, GLES, WebGPU demo and CI NOT RUN. No release or site publication.
 - The host supplies authorized contours with a stationary horizontal receiver and handles vertical landing. No live locomotion, graphics-quality comparison or character network session. Next integrate owner lifetime and pinning, then test release on removal.
+
+## Stage 3 · Confirmed host · 2026-12-20
+
+Implementation `7beaad9fd473e43a94010136803286bf5e87f331` on `feature/aiv520_physics_host` from `5aa63c4ea151d1dcf14af63e6e1d81c7af050ac7`. Changed `engine/mechanics/UmbraSupport.h`, `tests/libraries/mechanics520_physics_host_tests.cpp`, [delivery](umbra-initial.md), [manifest](../features/umbra.json), [plan](../gameplay/mechanics-5.2.md) and [usage](../gameplay/umbra.md).
+
+Confirmed a single sweep and actual motor suppression on a rotated projection. Verified wrong and duplicate ticks, overlapping lights, loss of one light without pin transfer, blocked carry, gravity, caster recycling and deleted rider. The host supplies admitted contours, a collision sweep and one exclusive locomotion pass. Next test the moving support across save/load and a live chase with graphical shadows off.
+
+[Recorded commands](../evidence/mechanics520-physics-host.json) and [output](../evidence/mechanics520-physics-host.log.txt). Apple Clang C++20 with warnings as errors, ASan and UBSan on the C++ host passed Fixed and Float using the unchanged Release Box3D archive from POLARIS stage 2. ECS and layer audits passed. Genre registry checked. Feature checks remain partial. The standalone compute catalog check flagged the two new host exemption records. The integrator owns these entries, feature policy and CMake test registration. No new compute kernel. CTest, full Mac quick, Studio, network, non-Mac targets, device backends, CI and AIVERSE demos NOT RUN for stage 3. No release claim.

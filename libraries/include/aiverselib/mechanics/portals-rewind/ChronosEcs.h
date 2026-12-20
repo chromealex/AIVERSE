@@ -61,6 +61,45 @@ inline SystemAccess chronosCommandAccess() {
     return actor;
 }
 
+// Opt in per recording source. Register the component for persistence and
+// declare its write access at the command barrier. A retry can carry a new
+// transport seq, so the accepted application serial belongs to the source.
+struct ChronosAdmission { uint32_t accepted = 0; };
+inline void io(Archive& ar, ChronosAdmission& state) { ar(state.accepted); }
+
+[[nodiscard]] inline Command chronosSpawnRequest(uint16_t type, uint8_t player,
+        Entity source, uint32_t issued, uint32_t serial) {
+    Command cmd;
+    cmd.type = type;
+    cmd.player = player;
+    cmd.tick = issued;
+    cmd.units = {source};
+    cmd.args = {issued, serial};
+    return cmd;
+}
+
+// Use in the real command handler only, never the playback callback. The
+// transport authenticates player, the host rechecks control at the due tick.
+// GPU-TWIN: exempt — ordered admission of one structural command.
+// SIMD: exempt — application serials and ownership are sequential checks.
+template<class Authorize>
+[[nodiscard]] Entity confirmChronosSpawn(Simulation& sim, const Command& cmd,
+        uint16_t type, uint32_t limit, Authorize authorize) {
+    if (!type || cmd.type != type || !cmd.player || cmd.units.size() != 1 || cmd.flags ||
+        cmd.target != kNullEntity || cmd.point != Vec3{} || cmd.param || cmd.args.size() != 2 ||
+        cmd.args[0] < 0 || cmd.args[0] > UINT32_MAX || cmd.args[1] <= 0 ||
+        cmd.args[1] > UINT32_MAX || cmd.tick != sim.tick() ||
+        uint64_t(cmd.args[0]) + sim.config().inputDelayTicks != cmd.tick) return {};
+    auto& world = sim.world();
+    const auto source = cmd.units.front();
+    const auto* receipt = world.tryGetConst<ChronosAdmission>(source);
+    if (!receipt || int64_t(receipt->accepted) + 1 != cmd.args[1] ||
+        !authorize(static_cast<const World&>(world), source, cmd.player)) return {};
+    const auto actor = spawnChronosDouble(sim, source, cmd.player, limit);
+    if (actor.valid()) world.get<ChronosAdmission>(source).accepted = uint32_t(cmd.args[1]);
+    return actor;
+}
+
 inline bool chronosSourcePresent(const World& world, const ChronosClip& c) {
     const auto* recording = world.tryGetConst<ChronosClip>(c.source);
     return recording && !recording->actor.valid() && recording->source == c.source &&

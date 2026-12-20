@@ -55,3 +55,19 @@ Scene bodies. Validate a generation-safe mapping, handle stale peers, cap
 the route to one hop and reject redelivery independently of the damage
 cursor. Confirm momentum and contact using real Box3D bodies. Keep the
 host's floating-point scene separate from deterministic gameplay.
+
+## Host integration checkpoint
+
+Share one heat event through utility-networks and protect the heat cursor independently of damage, movement and body impulse. See [host checks](../agent-handoffs/rules-host-520.md).
+
+| CPU | GPU | Exemption |
+|---|---|---|
+| `aiverselib/mechanics/NexusHeat.h` | - | Ordered dispatch of a single pulse into the existing heat owner. Two endpoint checks and one state commit do not form a SIMD batch. |
+
+Provide one HeatState resource and two reserved, zero-power devices with
+no thermostat in separate rooms. Pass a per-tick network to stepNexusHeat
+instead of another stepHeat. The host issues ascending ids per emitter.
+Persist its generation-checked peer, share and cursor. A disabled or stale
+peer keeps the full pulse local. A blocked source rejects the action.
+Conservation applies to signed device energy before room capacity and
+temperature clamping.

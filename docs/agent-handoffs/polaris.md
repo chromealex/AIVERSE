@@ -23,3 +23,11 @@ The optional pre-step bridge applies one impulse per dynamic endpoint via Scene:
 
 - [Recorded commands](../evidence/polaris-stage2.json) and [log](../evidence/polaris-stage2.log.txt). Apple Clang arm64. Layers and registry checked. Direct focused builds only. CTest, merged-tree Mac quick, Studio, network sessions, non-Mac targets, Vulkan, GLES, WebGPU demo and CI NOT RUN. No release or site publication.
 - Requires explicit host opt-in and one authoritative Scene. No cross-device trajectory guarantee or disk schema. Next connect CIRCUIT, acceleration limits and grip release.
+
+## Stage 3 · Confirmed host · 2026-12-20
+
+Implementation `7beaad9fd473e43a94010136803286bf5e87f331` on `feature/aiv520_physics_host` from `5aa63c4ea151d1dcf14af63e6e1d81c7af050ac7`. Changed `engine/physics/Scene.h`, `engine/physics/PolarisBox3D.h`, `libraries/include/aiverselib/world/PolarisHost.h`, `tests/libraries/mechanics520_physics_host_tests.cpp`, [delivery](polaris-initial.md), [manifest](../features/polaris.json), [plan](../gameplay/mechanics-5.2.md) and [usage](../gameplay/polaris.md).
+
+Confirmed an accelerated free part stayed within its magnetic impulse cap. Applied a transverse impulse under a native weld and verified the held position. Verified reversal, power loss, stale sample, owner recycling, native body deletion and replay rejection. One controlled pair consumes this Scene pass. Rebuild transient grip handles with the Scene. Next test multi-part sorting, deflection, a suspended platform and sparse/dense performance.
+
+[Recorded commands](../evidence/mechanics520-physics-host.json) and [output](../evidence/mechanics520-physics-host.log.txt). Apple Clang C++20 with warnings as errors, ASan and UBSan on the C++ host passed Fixed and Float using the unchanged Release Box3D archive from POLARIS stage 2. ECS and layer audits passed. Genre registry checked. Feature checks remain partial. The standalone compute catalog check flagged the two new host exemption records. The integrator owns these entries, feature policy and CMake test registration. No new compute kernel. CTest, full Mac quick, Studio, network, non-Mac targets, device backends, CI and AIVERSE demos NOT RUN for stage 3. No release claim.
