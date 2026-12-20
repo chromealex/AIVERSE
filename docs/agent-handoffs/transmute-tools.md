@@ -101,3 +101,7 @@ Identical GameCore regression and documentation to c2cb179218. Explicit link to 
 ## Record the 5.1.0 loopback regression · 08df0f7bb9abfc1fe29c71847d3d31a831f7e062
 
 Version source 9be31588ec. Commands and results in docs/evidence/transmute-net-version-510.json and its .log.txt. Both maps passed on Mac arm64 with the same GameCore binary. Independent consumer 6/6, MCP, catalog, layers, site and Chrome passed. No change to the web bundle. Next verify main and publish the pinned demo.
+
+## Prepare TRANSMUTE site and 5.1.0 evidence for main · f72cb74752d87d2c4b530ad0acb75d2fd1b1f0e2
+
+The 5.1.0 source and version evidence come from b56edb7491. Confirmed no demo, GameCore or TRANSMUTE regression source differences. The main candidate includes the dated roadmap item, bilingual guide and devlog, frames, pins and regenerated feed. Site check passed 321 entries. Tested both English and Russian documentation links in the local site popup with Chrome. Each opened the AIVERSE surface with only a webgpu context, mass exchange and timed floor change both passed. The published status on the release candidate is for the squash into main only. Next verify the exact candidate before pushing main, then publish the pinned package and retest the public URLs.
