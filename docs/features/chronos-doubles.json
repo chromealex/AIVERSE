@@ -30,6 +30,7 @@
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
     "docs/agent-handoffs/native-ecs-persistence.md",
+    "docs/agent-handoffs/time-actions-520.md",
     "docs/agent-handoffs/time-host-520.md",
     "docs/agent-handoffs/time-lab-520.md",
     "docs/agent-handoffs/time-project-520.md",
@@ -80,11 +81,13 @@
     "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h",
     "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
+    "libraries/include/aiverselib/mechanics/project/TimeActions.h",
     "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-portals-rewind/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/TimeActions.cpp",
     "tests/libraries/TimeBindings.cpp",
     "tests/libraries/chronos_ecs_tests.cpp",
     "tests/libraries/chronos_tests.cpp",
@@ -121,13 +124,14 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Map components opt in via the GameCore native installer. The host supplies authorized actions and motion. Full gameplay acceptance is open.",
+      "note": "Project commands with persistent effects. Validation pending.",
       "evidence": [
         "engine/mechanics/TimeFields.h",
         "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
         "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
         "tests/libraries/mechanics520_project_tests.cpp",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "libraries/include/aiverselib/mechanics/project/TimeActions.h"
       ]
     },
     "skill": {
@@ -240,7 +244,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Project integration and remaining gameplay responsibilities recorded.",
+      "note": "Action stage on feature/aiv520_time_actions.",
       "evidence": [
         "docs/agent-handoffs/chronos-doubles-initial.md",
         "docs/agent-handoffs/time-host-520.md",
@@ -249,7 +253,8 @@
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/agent-handoffs/time-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
-        "docs/handoff/studio-html5/mechanics520.md"
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/agent-handoffs/time-actions-520.md"
       ]
     },
     "documentation": {
@@ -287,7 +292,5 @@
       "studio.setProperties"
     ]
   },
-  "test_reports": [
-    "docs/evidence/mechanics-520-project.json"
-  ]
+  "test_reports": []
 }
