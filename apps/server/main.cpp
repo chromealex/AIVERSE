@@ -142,8 +142,8 @@ int main(int argc, char** argv) {
     uint64_t lastStats = net::nowMs();
     while (!g_stop) {
         const uint64_t now = net::nowMs();
+        if (control) control->update(now);  // Fence expired matches before advancing simulation.
         server.update(now);
-        if (control) control->update(now);
         for (auto& e : extensions) e->update(now);
         if (now - lastStats >= 60000) {
             lastStats = now;

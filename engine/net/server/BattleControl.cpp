@@ -139,6 +139,17 @@ uint32_t BattleControl::running() const {
     return n;
 }
 
+// GPU-TWIN: exempt — signed control I/O and match lifetime.
+void BattleControl::expireLeases() {
+    if (leases_.empty()) return;
+    const auto now = cfg_.clock();
+    for (auto it = leases_.begin(); it != leases_.end();) {
+        if (it->second.until > now) { ++it; continue; }
+        server_.expireHostedLease(it->first);
+        it = leases_.erase(it);
+    }
+}
+
 Json BattleControl::handle(const Json& req) {
     const std::string op = req.getStr("op");
     Json r = Json::object();
@@ -146,7 +157,29 @@ Json BattleControl::handle(const Json& req) {
     r.set("op", Json::string(op));
     r.set("nonce", Json::string(req.getStr("nonce")));
     r.set("ts", Json::string(u64Str(cfg_.clock())));
-    if (op == "allocate") {
+    const bool leased = op == "allocate-leased" || op == "renew";
+    const auto until = leased ? u64Of(req["until"]) : 0;
+    const auto owner = req.getStr("owner");
+    if (leased) {
+        const auto now = cfg_.clock();
+        if (owner.empty() || owner.size() > 64 || until <= now || until - now > 8000)
+            return err("invalid lease");
+        r.set("until", Json::string(u64Str(until)));
+        r.set("owner", Json::string(owner));
+    }
+    if (op == "renew") {
+        const auto id = u64Of(req["matchId"]);
+        auto it = leases_.find(id);
+        if (it == leases_.end() || it->second.owner != owner || until <= it->second.until)
+            return err("unknown or superseded lease");
+        it->second.until = until;
+        Json query = Json::object();
+        query.set("op", Json::string("checkpoint"));
+        query.set("matchId", Json::string(u64Str(id)));
+        r.set("checkpoint", handle(query));
+        return r;
+    }
+    if (op == "allocate" || op == "allocate-leased") {
         if (running() >= cfg_.maxMatches) return err("full: " + std::to_string(cfg_.maxMatches) + " matches running");
         MatchAllocation a;
         std::string e;
@@ -168,6 +201,8 @@ Json BattleControl::handle(const Json& req) {
                                                    std::move(batch.commands), a.seed, a.compatKey};
         }
         if (!server_.allocateMatch(a, &e)) return err(e);
+        if (leased) leases_[a.matchId] = {owner, until};
+        else leases_.erase(a.matchId);
         r.set("matchId", Json::string(u64Str(a.matchId)));
         r.set("server", Json::string(cfg_.publicAddress));
         return r;
@@ -209,7 +244,10 @@ Json BattleControl::handle(const Json& req) {
     }
     if (op == "reports") {
         Json rs = Json::array();
-        for (auto& rep : server_.takeReports()) rs.push(reportToJson(rep));
+        for (auto& rep : server_.takeReports()) {
+            leases_.erase(rep.matchId);
+            rs.push(reportToJson(rep));
+        }
         r.set("reports", std::move(rs));
         return r;
     }
@@ -231,6 +269,7 @@ std::string BattleControl::handleLine(const std::string& line) {
             else {
                 nonces_.insert(nonce); nonceOrder_.push_back(nonce);
                 if (nonceOrder_.size() > 8192) { nonces_.erase(nonceOrder_.front()); nonceOrder_.pop_front(); }
+                expireLeases();
                 resp = handle(req);
             }
         } catch (const std::exception& e) { resp = err(std::string("bad request: ") + e.what()); }
@@ -246,6 +285,7 @@ bool BattleControl::listen(uint16_t port, bool loopbackOnly, std::string* error)
 uint16_t BattleControl::port() const { return net_->listener.localPort(); }
 
 void BattleControl::update(uint64_t) {
+    expireLeases();
     auto& N = *net_;
     while (auto s = N.listener.accept()) { if (N.peers.size() < 16) N.peers.push_back({std::move(s), {}, {}}); }
     for (auto& p : N.peers) {

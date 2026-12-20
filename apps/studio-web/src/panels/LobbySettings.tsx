@@ -16,6 +16,8 @@ function RemoteHosts({queue,rows,disabled,save}:{queue:LobbyPolicy['queues'][num
   return <div className="au-stack">
     <strong>Remote servers · {queue.id}</strong>
     {queue.fleet&&nodes.length===0&&<StudioAlert>No hosts registered. Matches wait in this queue.</StudioAlert>}
+    {nodes.length>0&&<small>Enable recovery on two or more updated hosts with synchronized clocks. Changes apply to new matches.</small>}
+    {nodes.filter(n=>n.recovery&&!n.drain).length===1&&<StudioAlert>Enable a second recovery host for failover.</StudioAlert>}
     {nodes.map(node=>{
       const load=rows.find(r=>r.id===node.id&&r.queue===queue.id);
       return <div className="au-stack au-stack--tight" key={node.id}>
@@ -34,6 +36,12 @@ function RemoteHosts({queue,rows,disabled,save}:{queue:LobbyPolicy['queues'][num
           <StudioProgress label={load.running+' / '+load.capacity+' matches'} value={load.running} max={load.capacity}/>
           <small>{load.clients} clients · {load.latencyMs} ms control round trip</small>
         </>}
+        <div className="au-row">
+          <StudioBadge tone={node.recovery?'success':'neutral'}>{node.recovery?'Recovery on':'Recovery off'}</StudioBadge>
+          <StudioButton disabled={disabled} size="sm" onClick={()=>save(nodes.map(n=>n.id===node.id?{...n,recovery:!n.recovery}:n))}>
+            {node.recovery?'Disable recovery':'Enable recovery'}
+          </StudioButton>
+        </div>
         <div className="au-row">
           <StudioButton disabled={disabled} size="sm" onClick={()=>save(nodes.map(n=>n.id===node.id?{...n,drain:!n.drain}:n))}>{node.drain?'Resume placement':'Drain'}</StudioButton>
           {node.drain&&<StudioButton disabled={disabled||!!load?.running} size="sm" onClick={()=>save(nodes.filter(n=>n.id!==node.id))}>Remove</StudioButton>}

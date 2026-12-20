@@ -115,12 +115,15 @@ class Slot:
             self.start()
         elif op == 'worker-auto':
             self.paused = False
-        elif op == 'allocate':
+        elif op in ('allocate', 'allocate-leased'):
             if not isinstance(req.get('match'), dict):
                 raise ValueError('missing allocation')
             self.start()
             self.idle_since = None
-            return self.rpc(op, match=req['match'])
+            fields = {k: req[k] for k in ('match', 'owner', 'until', 'checkpoint') if k in req}
+            return self.rpc(op, **fields)
+        elif op == 'renew' and self.live():
+            return self.rpc(op, matchId=req.get('matchId'), owner=req.get('owner'), until=req.get('until'))
         elif op == 'reports':
             if self.saved:
                 result, self.saved = self.saved, []

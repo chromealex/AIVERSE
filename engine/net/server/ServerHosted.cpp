@@ -151,6 +151,17 @@ std::vector<HostedMatchInfo> Server::hostedMatches() const {
 
 std::vector<MatchReport> Server::takeReports() { auto out = std::move(impl_->reports); impl_->reports.clear(); return out; }
 
+void Server::expireHostedLease(uint64_t matchId) {
+    auto& i = *impl_;
+    Room* room = i.hostedRoom(matchId);
+    if (!room || room->hosted->done) return;
+    // Disconnect before release so clients recover instead of accepting a final result.
+    for (auto& [id, c] : i.clients) if (c->roomId == room->id) c->conn->close();
+    const auto count = i.reports.size();
+    releaseMatch(matchId);
+    if (i.reports.size() > count && i.reports.back().matchId == matchId) i.reports.pop_back();
+}
+
 bool Server::releaseMatch(uint64_t matchId) {
     auto& i = *impl_;
     Room* r = i.hostedRoom(matchId);
