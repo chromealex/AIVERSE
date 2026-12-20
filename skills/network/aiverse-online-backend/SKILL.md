@@ -26,13 +26,17 @@ References: `docs/online-backend.md` (guide and HTTP protocol), `engine/net/onli
 
 For remote lockstep battle servers use Studio Online > Lobby settings > Remote servers.
 Read online_rooms_get, then online_rooms_set with queueId, expectedRevision and fleet
-(a list of {id,address,control,drain} entries). Only use trusted operator endpoints.
+(a list of {id,address,control,drain,region?,recovery?} entries). Only use trusted operator endpoints.
 Use online_fleet_status for match load, capacity, clients and control latency. A stale
 snapshot is not proof of a stopped node. Drain before removing, wait for zero matches.
 Use fleet=[] to pause placement and managed=false on an empty fleet to return to game hosting.
 Restart Online on hosting mode changes. Live edits to existing fleets require the matchmaker
 to read the updated online.json and Studio to see its sibling fleet-status.json.
-This does not provision remote processes or move existing matches. See docs/online-backend.md.
+For regional lockstep failover, enable recovery on at least two updated nodes in
+one queue with distinct game and control addresses. Keep clocks within one second,
+monitor renewal load and enable autoJoin. Test a relay crash, a lost restore reply
+and lease expiry. An Online restart loses in-memory checkpoints and expires tickets.
+See [regional recovery](../../../docs/online-backend.md#regional-lockstep-recovery).
 
 For demand-based remote capacity, run tools/online/worker_agent.py per preconfigured slot.
 Register the forwarded agent control port in the fleet. Keep the child control port private.

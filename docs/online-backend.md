@@ -247,6 +247,48 @@ round trip measures a separate path. Old clients can continue queueing directly.
 
 GPU-TWIN: exempt — bounded network I/O on public game ports and scheduling.
 
+### Regional lockstep recovery
+
+In Studio Online > Remote servers choose **Enable recovery** on at least two
+updated hosts in the same queue. For MCP read `online_rooms_get`, preserve
+the other fields and submit the full fleet with `online_rooms_set`, queue ID
+and expected revision. Example node in a fleet array follows.
+
+```json
+{"id":"east","region":"eu-east","address":"east.example.com:27017","control":"east.internal:27018","drain":false,"recovery":true}
+```
+
+* Update Online, all participating battle binaries and any worker agents first.
+  Use one Online supervisor, matching game builds, compatible ticket keys,
+  private signed control links and synchronized clocks. Keep the difference
+  between hosts below one second and avoid clock jumps. Test renewal latency
+  under peak load before enabling. The setting is off by default. Only new
+  matches allocated to enabled nodes receive protection.
+* Online grants a six-second lease via `allocate-leased`. About once per second
+  it requests a signed `renew` bound to the same owner and match. This also
+  returns the latest agreed checkpoint. A relay that loses its lease closes
+  the match before advancing simulation without producing a scored result.
+  Slow control links, overloaded workers or a stalled supervisor can trigger
+  this safeguard even when gameplay traffic is healthy.
+* Online waits until one second past the last deadline **sent**, including
+  requests whose replies were lost. It withdraws the old tickets and prefers
+  a different region among enabled, ready spares with a different game and
+  control address. A spare in the same region can serve if needed. During
+  recovery clients poll the original request. A lost allocation reply is
+  checked by renewing the same lease before tickets are released.
+* Recovery preserves the match ID, seed, players, slots and teams. Use
+  `autoJoin` or the [manual recovery flow](#lockstep-worker-recovery).
+  Progress after the agreed tick may be lost. Online accepts a checkpoint
+  that advanced in the last 15 seconds, including the fencing delay.
+  Without one, eligible players requeue for a new match. Without capacity,
+  recovery expires after 60 seconds. Neither failure awards Elo.
+* Checkpoints live in Online memory. Restarting Online expires orphaned
+  requests and voids those matches. Drain before scheduled maintenance.
+  This feature does not replicate the Online database or migrate an
+  authoritative world. The tests use local processes to model two regions.
+
+GPU-TWIN: exempt — signed control I/O and match lifetime.
+
 ### On-demand battle workers
 
 Install one agent per preconfigured process slot on a trusted host. The agent
