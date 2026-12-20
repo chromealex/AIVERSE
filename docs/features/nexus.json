@@ -4,11 +4,13 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "demos/mechanics520/Nexus.cpp",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/nexus-initial.md",
     "docs/agent-handoffs/rules-host-520.md",
+    "docs/agent-handoffs/rules-lab-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/ecs-mechanic-composition.md",
@@ -140,7 +142,7 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Add a two-action interactive C++ scene for the shared AIVERSE lab. Web acceptance pending.",
       "evidence": []
     },
     "tests": {
