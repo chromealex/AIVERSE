@@ -22,6 +22,7 @@
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
+    "docs/agent-handoffs/physics-project-520.md",
     "docs/agent-handoffs/resonance-initial.md",
     "docs/agent-handoffs/resonance.md",
     "docs/agents/feature-policy.json",
@@ -48,10 +49,13 @@
     "docs/gameplay/resonance.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/mechanics/GpuResonance.h",
+    "engine/mechanics/PhysicsFields.h",
     "engine/mechanics/Resonance.h",
     "engine/world/ResonanceLinks.h",
+    "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
     "libraries/include/aiverselib/world/ResonanceHost.h",
     "tests/compute/compute_policy_test.cpp",
+    "tests/libraries/PhysicsBindings.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_physics_host_tests.cpp",
@@ -112,8 +116,12 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Opt in to the native resonance::Resonator schema for authored entities. Exercise Simulation save/load and checked field bounds.",
+      "evidence": [
+        "engine/mechanics/PhysicsFields.h",
+        "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
+        "tests/libraries/PhysicsBindings.cpp"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -178,7 +186,8 @@
       "evidence": [
         "docs/agent-handoffs/resonance.md",
         "docs/agent-handoffs/mechanics-520-host.md",
-        "docs/agent-handoffs/mechanics-520-lab.md"
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/agent-handoffs/physics-project-520.md"
       ]
     },
     "documentation": {
@@ -203,7 +212,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/mechanics-520-lab.json"
-  ]
+  "test_reports": []
 }

@@ -22,6 +22,7 @@
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
+    "docs/agent-handoffs/physics-project-520.md",
     "docs/agent-handoffs/umbra-initial.md",
     "docs/agent-handoffs/umbra.md",
     "docs/agents/feature-policy.json",
@@ -48,9 +49,12 @@
     "docs/gameplay/umbra.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/mechanics/GpuUmbra.h",
+    "engine/mechanics/PhysicsFields.h",
     "engine/mechanics/Umbra.h",
     "engine/mechanics/UmbraSupport.h",
+    "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
     "tests/compute/compute_policy_test.cpp",
+    "tests/libraries/PhysicsBindings.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_physics_host_tests.cpp",
@@ -111,8 +115,12 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Opt in to the native umbra::Projection schema for authored entities. Exercise Simulation save/load and checked field bounds.",
+      "evidence": [
+        "engine/mechanics/PhysicsFields.h",
+        "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
+        "tests/libraries/PhysicsBindings.cpp"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -177,7 +185,8 @@
       "evidence": [
         "docs/agent-handoffs/umbra.md",
         "docs/agent-handoffs/mechanics-520-host.md",
-        "docs/agent-handoffs/mechanics-520-lab.md"
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/agent-handoffs/physics-project-520.md"
       ]
     },
     "documentation": {
@@ -202,7 +211,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/mechanics-520-lab.json"
-  ]
+  "test_reports": []
 }
