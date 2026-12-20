@@ -10,6 +10,8 @@
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/polaris-stage1.json",
+    "docs/evidence/polaris-stage1.log.txt",
     "docs/features/polaris.json",
     "docs/gameplay/polaris.md",
     "engine/mechanics/GpuPolaris.h",
@@ -27,18 +29,26 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Stateless paired magnetic force and RHI twin tested. ECS/Box3D host application, devices and examples pending.",
+      "evidence": [
+        "engine/mechanics/Polaris.h",
+        "engine/mechanics/GpuPolaris.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Shared SPATIUM kernel infrastructure and GpuReal for both simulation modes. No hidden persistent state. Host integration pending.",
+      "evidence": [
+        "docs/ecs-mechanic-composition.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "C++20 CPU policy and RHI upload and dispatch verified in native fixtures. Project consumers pending.",
+      "evidence": [
+        "engine/mechanics/Polaris.h",
+        "engine/mechanics/GpuPolaris.h"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -77,8 +87,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Apple Silicon CPU and Metal passed in both numeric modes. Vulkan, GLES and non-Mac hosts untested.",
+      "evidence": [
+        "docs/evidence/polaris-stage1.log.txt"
+      ]
     },
     "dependencies": {
       "status": "not_run",
@@ -97,18 +109,25 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Pair force policy with ASan and UBSan, Metal parity, layer and registry checks passed. Host tests pending.",
+      "evidence": [
+        "docs/evidence/polaris-stage1.json",
+        "docs/evidence/polaris-stage1.log.txt"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Stage log records the roadmap and the first native pair policy. Remaining stages pending.",
+      "evidence": [
+        "docs/agent-handoffs/polaris.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native pair use and limitations documented. Host and authoring instructions pending.",
+      "evidence": [
+        "docs/gameplay/polaris.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
@@ -122,5 +141,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/polaris-stage1.json"
+  ]
 }
