@@ -300,6 +300,11 @@ and expected revision. Example node in a fleet array follows.
   (running matches with fresh saved progress) and `recovering` (waiting for
   replacement, attributed to the previous node). The status file contains
   counts only. Tickets and checkpoint contents stay out of telemetry.
+* For each live allocation Online accepts a checkpoint only when its tick
+  advances. Duplicate and older replies cannot change either the recorded
+  history or its age. If a relay withdraws its checkpoint before recovery,
+  a later tick is required to resume checkpointing. On supervisor restart
+  the stored checkpoint establishes the initial tick.
 * Local pools still keep their own checkpoints in memory. Online database
   replication, active standby and authoritative world handoff are separate.
   The tests use local processes to model two regions.
