@@ -2736,8 +2736,8 @@
           "date": "2026-12-19",
           "title": "Движения пальцев в анимации по видео",
           "titleEn": "Finger animation from video",
-          "text": "MIMIC сохраняет по 21 точке каждой кисти из WholeBody и переносит движения пальцев на скелет персонажа. Проверка на реальной съёмке ещё впереди.",
-          "textEn": "MIMIC keeps 21 WholeBody points per hand and animates fingers on a rigged character. Tests with real hand footage are still pending.",
+          "text": "MIMIC сохраняет по 21 точке каждой кисти из WholeBody и переносит движения пальцев на скелет персонажа. На записи жестов проверили перенос движения правой кисти на тестовый скелет.",
+          "textEn": "MIMIC keeps 21 WholeBody points per hand and animates fingers on a rigged character. A recorded hand sequence verified the right-hand motion on a test rig.",
           "displaySystem": "mimic"
         },
         {
@@ -7847,7 +7847,7 @@
         {
           "id": "accept-feature-gate",
           "acceptanceOf": "feature-gate",
-          "status": "planned",
+          "status": "in-progress",
           "target": null,
           "title": "Приёмка — Отчёты о готовности функций в Studio",
           "titleEn": "Verification — Feature readiness reports in Studio",

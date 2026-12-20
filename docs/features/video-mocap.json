@@ -6,6 +6,7 @@
     "docs/agent-handoffs/mimic-finger-tracks.md",
     "docs/evidence/mimic-fingers-windows-1219.log.txt",
     "docs/evidence/mimic-fingers-windows-1219.json",
+    "tests/animation/video_mocap_asl.py",
     "tests/animation/video_mocap_hands.py",
     "CMakeLists.txt",
     "apps/editor/core/MocapOps.cpp",

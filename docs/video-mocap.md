@@ -192,3 +192,24 @@ The `.task` model comes from Google's MediaPipe model page.
 - The in-engine estimator follows one person. It has no person detector; the crop follows the previous frame.
 - The webcam preview runs at a few pictures per second through the operation bridge. It is for checking poses and
   recording short takes.
+
+### Replaying recorded hand motion
+
+The optional Mac acceptance uses the TensorFlow.js
+[ASL fixture](https://github.com/tensorflow/tfjs-models/tree/master/hand-pose-detection/test_data).
+Place `asl_hand_3d.full.json` in `$FIXTURES`. With MIMIC enabled, run
+
+```sh
+python3 -B tests/animation/video_mocap_asl.py "$BUILD_ROOT/aiversemcp" "$FIXTURES"
+```
+
+For fresh inference add `--detect`, place `asl_hand.25fps.mp4` from the same
+source and the [MediaPipe hand model](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task)
+in that folder, and provide FFmpeg, NumPy and MediaPipe (tested with 1.5.0).
+The test checks file hashes before use. It reads a file and never opens a camera.
+
+The clip supplies one hand. The fixture anchors its 21 points to a stationary
+body at 25 fps, leaving the other hand absent. MCP imports the WholeBody track,
+bakes finger rotations, saves the clip and verifies undo and redo across opens.
+This exercises the external keypoint import workflow. It does not assess ASL
+meaning, a full-body detector or physical camera behavior.
