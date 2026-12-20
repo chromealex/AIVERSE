@@ -395,6 +395,26 @@ def regional_recovery(tmp, cfg, a, connect):
                 for restart in range(2):
                     fleet.close()
                     db.close()
+                    if restart:
+                        path = tmp/'restart.json'
+                        path.write_text(json.dumps(dict(cfg, queues=[queue])))
+                        port = free_port()
+                        cmd = [sys.executable, '-B', str(ROOT/'tools/online/server.py'), '--db',
+                               str(tmp/'regional.sqlite'), 'serve', '--config', str(path), '--port', str(port),
+                               '--battle-tool', a.battle, '--server-key-file', str(tmp/'server.key'),
+                               '--control-key-file', str(tmp/'control.key')]
+                        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as supervisor:
+                            try:
+                                wait_port(port, supervisor, 'restart supervisor')
+                                url = 'http://127.0.0.1:%d/v1/match/requests/%s' % (port, requests[0])
+                                status, request = http(url, token=users[0]['token'])
+                                assert status == 200 and request['state'] == 'waiting' and 'ticket' not in request
+                                snapshot = json.loads((tmp/'fleet-status.json').read_text())
+                                assert any(n['id']=='relay0' and n['recovering']==1 for n in snapshot['nodes'])
+                            finally:
+                                supervisor.kill()
+                                supervisor.wait(timeout=5)
+                        print('PASS Online process killed during recovery with waiting clients')
                     db = connect(tmp/'regional.sqlite')
                     svc = online.Online(db, svc.cfg, None, a.battle, tmp/'server.key', key)
                     fleet = svc.fleet

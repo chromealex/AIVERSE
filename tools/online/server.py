@@ -1343,17 +1343,18 @@ class Online:
                   (r.match_id IS NOT NULL OR m.result='{"lease":true}'))
         """)
         with self.db:
-            for mid, qid, compat, seats, raw, game, control, server, region, fence, deadline, data, at in rows.fetchall():
+            for mid, qid, compat, seats, raw, game, control, server, region, fence, deadline, data, at in rows:
                 try:
                     if not self.fleet or qid not in self.fleet.queues or game != self.cfg['game']:
                         raise ValueError('incompatible queue')
-                    if not data or not at or at > now or fence > now + 8000:
+                    if (not data or type(at) is not int or not 0 < at <= now or type(fence) is not int
+                            or not 0 < fence <= now + 8000):
                         raise ValueError('missing checkpoint or clock moved backwards')
                     if deadline is None:
                         if now - at > 15000:
                             raise ValueError('stale checkpoint')
                         deadline = now + 60000
-                    if not now < deadline <= now + 60000:
+                    if type(deadline) is not int or not now < deadline <= now + 60000:
                         raise ValueError('expired recovery')
                     alloc, players, cp = json.loads(raw), json.loads(seats), json.loads(data)
                     queue = self.cfg['queues'][qid]
@@ -1367,7 +1368,8 @@ class Online:
                     entry = dict(queue=qid, allocation=alloc, players=players, lease={}, region=region,
                                  lost=control, old_address=server, fence_ms=fence)
                     self.accept_checkpoint(mid, entry, cp)
-                    if 'checkpoint' not in entry:
+                    if ('checkpoint' not in entry or not re.fullmatch('[a-fA-F0-9]+', cp['history'])
+                            or len(cp['history']) % 2 or not re.fullmatch('[0-9]{1,20}', cp['hash'])):
                         raise ValueError('invalid checkpoint')
                 except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
                     self.db.execute("UPDATE match_requests SET state='expired',ticket=NULL WHERE match=?", (mid,))
