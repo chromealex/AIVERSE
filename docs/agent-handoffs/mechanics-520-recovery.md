@@ -59,3 +59,7 @@ Integrated codex/aiv520_rating_glyph 9954fe6a3d. The nine engine/assets/lang tab
 ## Document recovery observations and measured GPU parity · 5175565f696d43d1459ad766cca062da8e37052b
 
 `docs/gameplay/mechanics-5.2.md` records six local two-client recoveries and the corrected 1024 × 640 targeting overlay. `docs/compute-gpu.md` distinguishes real Metal and MoltenVK dispatch from GLES offline compilation. All three Metal Fixed comparisons returned zero error, FloatReal projection reached 0.00032918 m on Metal and 0.00038293 m via Vulkan. Next run the 73 selected CTests on the assembled revision and attach the separate transport and shader observations.
+
+## Retain the first integrated Workshop run and its two failures · e0e08e127d8f42f23b052ba01c03587a48af628c
+
+On d3e868a4fa2a5db4349cadb9d8086e0caac7e35d the first 73-test selection passed 71. `mechanics520_project_stdio` exceeded the 60 s subprocess deadline during a patch request. `online_backend` did not see one candidate within eight seconds after draining host 0 at tests/online/online_backend_test.py:357. Both passed immediately in separate invocations with the same executables, flags and deadlines after concurrent compilation ended. This does not establish a root cause. Core 280927/280927, network 1199/1199 and graphical recovery passed. See `docs/evidence/mechanics-520-recovery.json` for the nonzero exit. Next rerun the full selection unchanged and refresh the compute prerequisite.
