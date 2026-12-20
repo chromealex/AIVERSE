@@ -11,6 +11,8 @@
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/forensics-native.json",
     "docs/evidence/forensics-native.log.txt",
+    "docs/evidence/forensics-view.json",
+    "docs/evidence/forensics-view.log.txt",
     "docs/features/forensics.json",
     "docs/handoffs/world-processes-stage-forensics.md",
     "libraries/include/aiverselib/world/SocietyForensics.h",
@@ -29,7 +31,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Expose a fixed-size aggregate to authorized clients, clear it on revocation and reject stale deliveries. Test identical unauthorized payloads across secret changes and a reinstated viewer after reconnect.",
+      "note": "Private custody, scoped claims and revocable viewer archives implemented. Inventory and authenticated transport pending.",
       "evidence": [
         "libraries/include/aiverselib/world/SocietyForensics.h"
       ]
@@ -106,9 +108,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Focused Mac Debug and sanitizer tests passed. Multi-host and network checks remain open.",
+      "note": "Viewer projection passed focused Mac checks. Full host and platform acceptance remain pending.",
       "evidence": [
-        "docs/evidence/forensics-native.json"
+        "docs/evidence/forensics-native.json",
+        "docs/evidence/forensics-view.json"
       ]
     },
     "handoff": {
@@ -139,6 +142,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/forensics-native.json"
+    "docs/evidence/forensics-native.json",
+    "docs/evidence/forensics-view.json"
   ]
 }

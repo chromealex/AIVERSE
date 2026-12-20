@@ -43,3 +43,29 @@ are pending. Next connect authoritative transfers and server-filtered
 queries in two hosts and verify redaction across reconnect. Mac quick,
 host saves, actual network replay, MCP/Studio, graphics and other platforms
 NOT RUN. CI unknown. Keep in progress on the roadmap.
+
+## Viewer projection · 2026-12-20
+
+Code 50b0d8309572909cd4e01588d0d4121ae02ed38d on feature/aiv520_forensics.
+libraries/include/aiverselib/world/SocietyForensics.h adds a schema 1
+public archive. investigationUpdate evaluates a host permission predicate
+and sends only public refresh sequence and counts. applyInvestigationUpdate
+replaces an InvestigationView on a newer valid refresh. Session identity
+and cadence are host obligations. Reconnect starts a separate stream.
+No full trace file or case key appears in the 11-byte update.
+
+tests/libraries/forensics_tests.cpp passed library_forensics 1/1 in Mac
+Debug, and a direct Clang ASan/UBSan run. A revoked view clears immediately
+and a late update cannot restore it. Checked equality of denied, unknown
+and uninformed payloads before and after the hidden alibi. Tested malformed
+input, stale and duplicate updates, reconnect through a fresh local view,
+save and rollback. Both catalogs and strict skill audit passed.
+See docs/features/forensics.json, docs/handoffs/world-processes-stage-forensics.md,
+skills/world/aiverse-society/SKILL.md and docs/ecs-mechanic-composition.md.
+Next wire the inventory and the host's authenticated session layer.
+The reconnect fixture exercises local bytes without a live transport.
+
+[Commands and revision](../evidence/forensics-view.json) and [Mac results](../evidence/forensics-view.log.txt).
+Full merged-tree Mac quick, client deployment, networking, MCP and Studio,
+web demos and other platforms NOT RUN. CI unknown. No release integration.
+Hand back for the next milestone on the in-progress roadmap.
