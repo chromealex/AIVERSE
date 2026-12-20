@@ -1,6 +1,9 @@
 // A confirmed impact belongs to the world, even when a double replays the intent.
 #include "aiverselib/mechanics/portals-rewind/ChronosEcs.h"
 #include "engine/mechanics/EcsDamageSystems.h"
+#include "engine/net/LockstepMode.h"
+#include "engine/net/Protocol.h"
+#include "engine/net/Rollback.h"
 #include "tests/AlwaysCheck.h"
 #include "tests/RuntimeAccess.h"
 #include <iostream>
@@ -136,6 +139,49 @@ uint64_t exercise(bool cow) {
     AIVERSE_TEST_CHECK(resume(joined, *peerLog) == expected);
     sim.loadState(before);
     AIVERSE_TEST_CHECK(resume(sim, *primaryLog) == expected);
+    if (net::lockstepSupported()) {
+        // Resume at tick 1 with a live double. The remote confirmation arrives
+        // after prediction has already removed it. A rollback must recreate it.
+        Simulation remote(cfg, std::make_unique<Host>());
+        remote.setup(Json::object(), Json::object());
+        AIVERSE_TEST_CHECK(remote.deserialize(bytes));
+        runtime_test::traceAccess(remote);
+        const auto start = remote.tick();
+        std::vector<Command> history;
+        for (const auto& cmd : sim.executedCommands())
+            if (cmd.tick >= start) history.push_back(cmd);
+        AIVERSE_TEST_CHECK(history.size() == 4);
+        net::SessionConfig config;
+        config.incrementalWorldSnapshots = cow;
+        const auto ignore = [](auto, const auto&) {};
+        net::RollbackSession peerSession(remote, config, {2}, ignore, ignore);
+        auto [server, client] = net::makeLoopbackPair({120, 10, 31});
+        const auto message = net::encode(net::TickBatchMsg{sim.tick(), start, 2, history});
+        server->send(message);
+        server->send(message);
+        client->update(100);
+        net::Bytes packet;
+        AIVERSE_TEST_CHECK(!client->recv(packet));
+        AIVERSE_TEST_CHECK(peerSession.update(.10, 100) == 2);
+        verify(remote, 1);
+        AIVERSE_TEST_CHECK(!remote.world().alive(copy));
+        client->update(135);
+        for (int i = 0; i < 2; ++i) {
+            AIVERSE_TEST_CHECK(client->recv(packet));
+            ByteReader reader(packet.data(), packet.size());
+            net::TickBatchMsg batch;
+            AIVERSE_TEST_CHECK(net::Msg(reader.u8()) == net::Msg::TickBatch &&
+                               net::decode(reader, batch) && reader.atEnd());
+            peerSession.confirm(batch.first, batch.count, batch.commands);
+            AIVERSE_TEST_CHECK(peerSession.update(0., 135) == 0);
+            AIVERSE_TEST_CHECK(!peerSession.broken() && peerSession.confirmedNext() == sim.tick());
+            AIVERSE_TEST_CHECK(peerSession.stats().rollbacks == 1 && peerSession.stats().resimulatedTicks == 2);
+            verify(remote, 2);
+            AIVERSE_TEST_CHECK(remote.checksum() == expected.second);
+        }
+        runtime_test::checkAccess(remote, {"chronos.playback", "resolve", "chronos.cleanup"});
+        std::cout << "PASS delayed TickBatch, two corrected ticks and duplicate history, COW=" << cow << '\n';
+    }
     return expected.second;
 }
 } // namespace

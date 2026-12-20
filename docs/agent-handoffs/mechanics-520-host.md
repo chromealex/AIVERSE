@@ -7,3 +7,5 @@ Check the live player and double against the same authoritative event. Refuse un
 ## Exercise a linked impact across CHRONOS playback and ECS restore · edfb002e76ae0a2fc33fee9ccef527e171f5d6f2
 
 CMakeLists.txt registers tests/libraries/mechanics520_replay_tests.cpp. A first Float build requested the new target before the baseline project configuration had picked it up. Reconfiguring the same tree resolved that. Mac x86_64 CTest mechanics520_replay 1/1 passed separately in deterministic and float modes. Clang arm64 -O0 -ffp-contract=off -Wall -Wextra -Werror -pedantic with ASan and UBSan passed both modes. Initial library_chronos_ecs and mechanics520_combined passed 2/2 per mode. Tested live command authority, shared damage, duplicate double delivery, independent same-shot impacts, byte restore and rollback with and without COW. Next confirm delayed history with the native lockstep peer.
+
+Network plan. Attach RollbackSession to a byte-restored world with an active double, replay a delayed TickBatch and a duplicate through loopback. Keep Float on local save and rollback only.

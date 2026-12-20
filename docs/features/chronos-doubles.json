@@ -124,7 +124,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
+      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending. Combined headless consumer passed on Mac. Release and host checks remain open. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW.",
       "evidence": [
         "docs/evidence/chronos-doubles-520-stage3.json",
         "docs/evidence/mechanics-520-combined.json",

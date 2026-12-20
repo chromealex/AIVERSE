@@ -5226,7 +5226,7 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world)
     add_test(NAME library_chronos_ecs COMMAND aiverse_chronos_ecs_tests)
     add_executable(aiverse_mechanics520_replay_tests tests/libraries/mechanics520_replay_tests.cpp)
     target_link_libraries(aiverse_mechanics520_replay_tests PRIVATE
-        AIVERSE::lib_portals_rewind AIVERSE::lib_ecs_impact_damage aiverse_engine)
+        AIVERSE::lib_portals_rewind AIVERSE::lib_ecs_impact_damage aiverse_net)
     add_test(NAME mechanics520_replay COMMAND aiverse_mechanics520_replay_tests)
 endif()
 
