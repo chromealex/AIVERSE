@@ -65,3 +65,7 @@ The TRANSMUTE gate passed. Strict branch audit also identified the existing API 
 ## Main acceptance plan
 
 The release item remains in progress. Extend tests/ecs_transmute_gamecore_test.cpp on the current main base cee45320b5 to check delayed input, a real RollbackSession correction, a repeated history batch and a reconnect during the transfer. Compare serial and concurrent independent GameCore hosts. Keep all existing tests. The full Mac quick, Windows Studio group acceptance, re-recorded feature gates, site metadata and publication follow.
+
+## Check delayed TRANSMUTE input and history replay across GameCore peers · c2cb179218a3a6d8de88ddec6b1832b5116ab906
+
+CMake now links the GameCore regression directly to aiverse_net. Updated docs/gameplay/transmute.md and tests/ecs_transmute_gamecore_test.cpp. The first run tried to predict on a spectator, which has a zero rollback window. Repeated with a controlled player for prediction and a separate spectator for late join. Both triggerlab and lua_lab passed deterministic Mac arm64 CMake tests with the built GameCore executable. The in-memory link uses 15 ms latency and up to 5 ms jitter. Confirmed one rollback, equal checksums before and after mass return, single charging and identical duplicate history on concurrent peers. No WAN claim. Next re-run the combined Mac gate and confirm Windows Studio acceptance.
