@@ -67,3 +67,7 @@ On d3e868a4fa2a5db4349cadb9d8086e0caac7e35d the first 73-test selection passed 7
 ## Verify the integrated 73-test Workshop selection without changing deadlines · db5ac4400ed2f32ac292a5c2dce0bc1eaee4e142
 
 The unchanged selection passed 73/73 on 1129296a955eca64f0d2bc6dd5c849f57d077ad3. See `docs/evidence/mechanics-520-recovery-verified.json` for commands and digest. MCP project edits completed in 30.45 s and online_backend in 40.81 s. Core 280927/280927, network 1199/1199. The 27-command recording kept all 160 checksums and matched the earlier artifact byte for byte. Confirmed Metal transfer and the mouse and touch HUDs in both languages. Next repeat the shared compute gate because the documentation is in its declared scope.
+
+## Attach Workshop transfer diagnostics and refresh shared Metal evidence · c2f462ac1889cd706d0a7bc057336fed618fc5eb
+
+`docs/evidence/mechanics-520-recovery/README.md` records 73/73 on 1129296a95, separate diagnostic failures for predicted HP on lossy links (4/6 frame equality, 6/6 transfers and converged results), the original two timeouts, 24 compiled objects and remaining limits. `docs/evidence/mechanics-520-twins.json` covers the 9/9 Mac repeat and exact Metal comparisons for POLARIS, RESONANCE and UMBRA at 908d759d5fe5576c2b248747a782bc46ed790115. Updated the eleven mechanics and their network, compute, configuration and translation records under `docs/features`. Next validate scoped provenance, publish the branch and squash it on 5.2.0. Production host, migration, platform, performance and publication remain pending.
