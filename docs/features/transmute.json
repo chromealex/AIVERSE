@@ -51,6 +51,8 @@
     "docs/evidence/transmute-hierarchy-510.log.txt",
     "docs/evidence/transmute-integration-510.json",
     "docs/evidence/transmute-integration-510.log.txt",
+    "docs/evidence/transmute-main-510.json",
+    "docs/evidence/transmute-main-510.log.txt",
     "docs/evidence/transmute-net-version-510.json",
     "docs/evidence/transmute-net-version-510.log.txt",
     "docs/evidence/transmute-rhi-510.json",
@@ -111,7 +113,8 @@
         "engine/mechanics/EcsTransmute.h",
         "engine/game/TransmuteMap.cpp",
         "tests/ecs_transmute_gamecore_test.cpp",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "architecture": {
@@ -121,7 +124,8 @@
         "docs/ecs-mechanic-composition.md",
         "tests/ecs_transmute_gamecore_test.cpp",
         "docs/gameplay/transmute.md",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "native_api": {
@@ -130,7 +134,8 @@
       "evidence": [
         "engine/mechanics/EcsTransmuteHost.h",
         "tests/ecs_transmute_host_test.cpp",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "skill": {
@@ -139,7 +144,8 @@
       "evidence": [
         "skills/catalog.json",
         "skills/gameplay/aiverse-transmute/SKILL.md",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "mcp": {
@@ -148,7 +154,8 @@
       "evidence": [
         "apps/editor/core/TransmuteOps.h",
         "tools/mcp/test_transmute_stdio.py",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "studio": {
@@ -158,7 +165,8 @@
         "apps/studio-native/StudioSession.cpp",
         "docs/handoff/studio-html5/transmute.md",
         "docs/agent-handoffs/transmute-tools.md",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "inspector": {
@@ -166,16 +174,18 @@
       "note": "Native session exercised the existing Inspector component methods, typed properties, bounds, history and stale revisions. No mouse automation in the Inspector window.",
       "evidence": [
         "apps/studio-native/tests/StudioSessionTests.cpp",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "persistence": {
       "status": "pass",
-      "note": "Host snapshot, rollback, duplicate and orphan checks passed. GameCore restores a paid pair during a lease with peer checksum parity through expiry. Legacy maps retain the old schemas.",
+      "note": "Host snapshot, rollback, duplicate and orphan checks passed. GameCore restores a paid pair during a lease with peer checksum parity through expiry. Legacy maps retain the old schemas. Concurrent peers with copy-on-write snapshots agree after late correction and expiry. Re-sent history charges once.",
       "evidence": [
         "tests/ecs_transmute_host_test.cpp",
         "docs/evidence/transmute-stage4b.json",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "graphs": {
@@ -184,7 +194,8 @@
       "evidence": [
         "examples/native/transmute/ai/transmute.json",
         "examples/native/transmute/TransmuteIntent.h",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "performance": {
@@ -193,7 +204,8 @@
       "evidence": [
         "docs/evidence/transmute-stage4b.json",
         "docs/agent-handoffs/transmute.md",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "platforms": {
@@ -203,7 +215,8 @@
         "docs/evidence/transmute-stage4b.json",
         "demos/transmute/NativeHost.cpp",
         "demos/transmute/WebHost.cpp",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "dependencies": {
@@ -212,16 +225,18 @@
       "evidence": [
         "libraries/catalog.json",
         "demos/transmute/build.sh",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "headless": {
       "status": "pass",
-      "note": "Headless GameCore command tests on triggerlab and lua_lab, two-host persistence test, independent consumer and workspace MCP passed. Network transport not tested.",
+      "note": "GameCore on triggerlab and lua_lab, two contact hosts, and workspace MCP. InputFrame through Loopback and TickBatch confirmation through RollbackSession. This is an in-process check, without live internet players.",
       "evidence": [
         "tests/ecs_transmute_gamecore_test.cpp",
         "tests/ecs_transmute_host_test.cpp",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "examples": {
@@ -231,16 +246,19 @@
         "demos/transmute/README.md",
         "demos/transmute/check.cjs",
         "docs/devlog/media/2026-12-20-gameplay-transmute/after.jpg",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Recheck command transport, late confirmation and concurrent peers on the combined 5.1.0 and main source.",
+      "status": "pass",
+      "note": "Registered Mac feature tests 6/6 and external CMake 6/6, concurrent GameCore peers, StudioSession, MCP, shader validation, native capture, site package and popup checks passed. Mac quick recorded separately for main.",
       "evidence": [
         "docs/evidence/transmute-rhi-510.json",
         "docs/evidence/transmute-stage4b.json",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt",
+        "docs/evidence/transmute-main-510.json"
       ]
     },
     "handoff": {
@@ -250,7 +268,8 @@
         "docs/agent-handoffs/transmute-demo.md",
         "docs/agent-handoffs/transmute.md",
         "docs/agent-handoffs/transmute-tools.md",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "documentation": {
@@ -260,18 +279,20 @@
         "docs/gameplay/transmute.md",
         "docs/ru/gameplay/transmute.md",
         "docs/en/gameplay/transmute.md",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     },
     "publishing": {
       "status": "pass",
-      "note": "Real desktop and narrow Chrome captures and bilingual entry. Five pinned assets reproduced byte for byte. Tested the packaged site demo locally with no WebGL fallback. Public deployment follows main integration.",
+      "note": "Five verified assets, bilingual entry and real frames. Chrome cold, warm, unsupported and embedded tests passed. Both English and Russian guides open the working demo in the deployed layout. Public delivery checked separately after main.",
       "evidence": [
         "site/manifest.json",
         "docs/devlog/entries/2026-12-20-gameplay-transmute.json",
         "docs/devlog/media/2026-12-20-gameplay-transmute/before.jpg",
         "docs/devlog/media/2026-12-20-gameplay-transmute/mobile.jpg",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-main-510.log.txt"
       ]
     }
   },
@@ -293,6 +314,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/transmute-rhi-510.json"
+    "docs/evidence/transmute-main-510.json"
   ]
 }
