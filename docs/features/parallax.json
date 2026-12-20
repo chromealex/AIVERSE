@@ -9,6 +9,8 @@
     "docs/capability-status.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
+    "docs/evidence/parallax-520-stage1.json",
+    "docs/evidence/parallax-520-stage1.log.txt",
     "docs/features/parallax.json",
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
@@ -102,12 +104,14 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Clang with ASan and UBSan, both numeric modes. Integration pending.",
+      "evidence": [
+        "docs/evidence/parallax-520-stage1.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Planning and scope only.",
+      "note": "Native geometric proposal recorded. Q3 returned for the 5.2.0 queue.",
       "evidence": [
         "docs/agent-handoffs/parallax-initial.md"
       ]
@@ -131,5 +135,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/parallax-520-stage1.json"
+  ]
 }

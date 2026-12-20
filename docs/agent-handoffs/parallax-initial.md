@@ -17,3 +17,28 @@ The first stage is a pure single-command preview. It owns no simulation
 state, device bindings or presentation camera. GPU and SIMD exemptions
 cover this one per-command bounds and scale calculation. The host supplies
 authoritative camera values derived from admitted commands.
+
+## Stage 1 · Q3 returned
+
+Planning 925e96e922f291a42ec3fb328de2158b05e9de88, code
+5d60b0267ee70e6a2af71654b45ccd054554dbd8. See libraries/include/aiverselib/mechanics/Parallax.h,
+the PhysicalInteractions.h umbrella and tests/libraries/parallax_tests.cpp.
+All changed paths are listed in docs/features/parallax.json. The proposal
+uses CarryableDef, CarryObjectPose and physForward in physical-interactions
+0.2.0. It preserves apparent height on a plane through the centre. It does
+not authorize placement or compute the silhouette of a rotated mesh.
+
+Mac Clang with ASan and UBSan passed in both numeric modes on the recorded
+commit. Verified depth and scale bounds, camera yaw, changed FOV,
+world limits, mismatched object ID, invalid input and repeatability. Exact argv
+and logs in docs/evidence/parallax-520-stage1.json and its .log.txt. With
+Python 3.12 tools/libraries/generate_gameplay.py --check,
+tools/skills/catalog.py check, tools/libraries/catalog.py check,
+tools/skills/audit.py --strict, tools/genre/check_registry.py,
+tools/layers/check_layers.py, tools/agents/check_feature.py,
+tests/skills/catalog_test.py and tools/site/build.py check passed.
+
+No CTest, broader native host suite, CI, other platforms or merged-tree Mac
+quick run. No main integration or publication. Hand Q3 back to the integrator
+to advance the 5.2.0 queue. Next check visibility, support and overlap before
+commit in the authoritative world.
