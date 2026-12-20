@@ -77,18 +77,21 @@ path for UMBRA is separate from the parallel support geometry above.
 |---|---|---|---|
 | `gameplay.chronos_clip` | `libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h` | - | One command and bounded archive validation |
 | `gameplay.chronos_lifetime` | `libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h` | - | Ordered ECS admission and lifetime management |
-| `gameplay.fold_crossing` | `libraries/include/aiverselib/mechanics/portals-rewind/Fold.h` | - | One seam validation and crossing selected by the spatial owner |
+| `gameplay.fold_crossing` | `libraries/include/aiverselib/mechanics/portals-rewind/Fold.h` | - | One seam, current residency, navigation link and crossing selected by the spatial owner |
 | `gameplay.forensics_disclosure` | `libraries/include/aiverselib/world/SocietyForensics.h` | - | Single-item evidence admission, viewer authorization and archive I/O |
 | `gameplay.glyph_commands` | `libraries/include/aiverselib/systems/Glyph.h` | - | One language command and archive validation |
 | `gameplay.glyph_gate` | `engine/game/GateLock.h` | - | Existing lock dispatch and grid edits |
 | `gameplay.nexus_damage` | `engine/mechanics/EcsDamageSystems.h` | - | Ordered event routing with a receiver dependency at each hop |
+| `gameplay.nexus_heat` | `libraries/include/aiverselib/mechanics/NexusHeat.h` | - | One confirmed transfer delegated to the heat owner |
 | `gameplay.nexus_impulse` | `engine/physics/NexusImpulse.h` | - | One pre-step host event |
 | `gameplay.nexus_movement` | `engine/mechanics/EcsLocomotionSystems.h` | - | One generation-checked command selection |
 | `gameplay.oath_lifecycle` | `libraries/include/aiverselib/systems/Oath.h` | - | One command and bounded archive validation |
 | `gameplay.oath_inventory` | `libraries/include/aiverselib/systems/OathInventory.h` | - | Bounded receipts and ordered effect dispatch |
 | `gameplay.palimpsest_history` | `libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h` | - | Single-piece archive and restoration through existing collision and support queries |
-| `gameplay.parallax_placement` | `libraries/include/aiverselib/mechanics/Parallax.h` | - | One proposal and spatial placement query |
+| `gameplay.parallax_placement` | `libraries/include/aiverselib/mechanics/Parallax.h` | - | One proposal, spatial query and exclusive placement commit |
+| `gameplay.polaris_host` | `libraries/include/aiverselib/world/PolarisHost.h` | - | Ordered CIRCUIT command and Box3D dispatch |
 | `gameplay.polaris_scene` | `engine/physics/PolarisBox3D.h` | - | Scene queries, ECS validation and ordered Box3D commands |
+| `gameplay.resonance_host` | `libraries/include/aiverselib/world/ResonanceHost.h` | - | One confirmed pulse delivered to the circuit and destruction owners |
 | `gameplay.resonance_links` | `engine/world/ResonanceLinks.h` | - | Endpoint validation, existing BFS and event ordering |
 | `gameplay.umbra_arbitration` | `engine/mechanics/UmbraSupport.h` | - | ECS admission and ordered contact arbitration |
 

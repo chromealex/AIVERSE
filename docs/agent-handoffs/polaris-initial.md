@@ -7,3 +7,7 @@ Existing pickup attraction only collects XP. Keep this interaction independent. 
 ## Stage 2
 
 Base 01fa4bfbf16488748b38a06a4a71ed3accc115f7. Synced the in-progress gameplay roadmap and the live feed from origin/5.2.0. Apply pair impulses once through the existing optional Box3D Scene, test generation checks, moving pairs and an anchored magnet. Keep one motion authority, both numeric modes and the AIVERSE-only WebGPU demo boundary. No demo delivered by this native stage.
+
+## Stage 3 · confirmed gameplay host
+
+Confirm CIRCUIT power and polarity once before Scene stepping, limit acceleration and weld or release a live part. Test in Fixed and Float using `tests/libraries/mechanics520_physics_host_tests.cpp`, including duplicate delivery and entity destruction. Keep gameplay opt-in and use existing native owners.

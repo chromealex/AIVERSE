@@ -8,6 +8,7 @@
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/native-ecs-persistence.md",
+    "docs/agent-handoffs/time-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/compute-gpu.md",
@@ -23,6 +24,8 @@
     "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/mechanics-520-compute.json",
     "docs/evidence/mechanics-520-compute.log.txt",
+    "docs/evidence/time-host-520.json",
+    "docs/evidence/time-host-520.log.txt",
     "docs/features/chronos-doubles.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/mechanics-packages.md",
@@ -52,7 +55,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stable reservation order, actor cancellation and a second vault host tested. Live networking pending.",
+      "note": "Admit delayed spawn commands once with live authority and a persistent sequence.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h"
       ]
@@ -124,18 +127,20 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending. Combined headless consumer passed on Mac. Release and host checks remain open. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW.",
+      "note": "Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW.",
       "evidence": [
         "docs/evidence/chronos-doubles-520-stage3.json",
         "docs/evidence/mechanics-520-combined.json",
-        "docs/evidence/mechanics-520-compute.json"
+        "docs/evidence/mechanics-520-compute.json",
+        "docs/evidence/time-host-520.json"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 3 recorded. Q4 returned after the requested increment.",
+      "note": "Host stage recorded at 61f77e64e4. Combined version run and full acceptance pending.",
       "evidence": [
-        "docs/agent-handoffs/chronos-doubles-initial.md"
+        "docs/agent-handoffs/chronos-doubles-initial.md",
+        "docs/agent-handoffs/time-host-520.md"
       ]
     },
     "documentation": {
@@ -158,8 +163,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/chronos-doubles-520-stage3.json",
-    "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
+    "docs/evidence/time-host-520.json"
   ]
 }

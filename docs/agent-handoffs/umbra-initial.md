@@ -9,3 +9,7 @@ Compare the Real policy and the shared RHI twin in both numeric modes. Studio au
 ## Stage 2
 
 Base f9a1e854db13c7e04b64ec3b15dae0628b2080c3. Synced the in-progress gameplay roadmap and the live feed from origin/5.2.0. Test one-way support, footprint clearance, overlapping contacts and swept rider carry for a moving contour. Keep one motion authority, both numeric modes and the AIVERSE-only WebGPU demo boundary. No demo delivered by this native stage.
+
+## Stage 3 · confirmed gameplay host
+
+Filter horizontal locomotion on one proven contact per tick and release a generation-bound pin on light or caster loss. Test in Fixed and Float using `tests/libraries/mechanics520_physics_host_tests.cpp`, including duplicate delivery and entity destruction. Keep gameplay opt-in and use existing native owners.

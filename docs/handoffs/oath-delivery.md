@@ -23,3 +23,7 @@ equipment events, effect dispatch and release acceptance remain open.
 ## Confirmed consumption
 
 Bind forbidden use to an authorized inventory removal, settle only matching committed results and dispatch the breach once. Verify rejected and forced requests, interleaved commands, two adapters and rollback.
+
+## Host integration checkpoint
+
+Bind equipment to committed inventory results, including failed and forced actions and once-only revocation. See [host checks](../agent-handoffs/rules-host-520.md).

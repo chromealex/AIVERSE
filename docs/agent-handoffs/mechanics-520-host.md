@@ -13,3 +13,9 @@ Network plan. Attach RollbackSession to a byte-restored world with an active dou
 ## Replay delayed impact history across double cleanup on a lockstep peer · 0438949bacec35cbf0599e484e17817872c1570e
 
 tests/libraries/mechanics520_replay_tests.cpp links the existing aiverse_net target in CMakeLists.txt. A fresh Simulation resumes at tick 1. Two predicted ticks remove the double before the confirmed TickBatch arrives through Loopback. The first delivery restores and resimulates both ticks. The second leaves the rollback count at one. Both peers end with matching checksums and no duplicate damage. Mac x86_64 CTest mechanics520_replay passed 1/1 per mode. Clang arm64 ASan + UBSan passed both modes. Only Fixed ran lockstep, with COW on and off. No external server or WAN claim. Next integrate the host owner changes.
+
+## Common host registration plan
+
+Register the new physics and rules host consumers in the root CMake project. Extend the API registry and the non-bulk catalog for NEXUS heat delivery, CIRCUIT control of POLARIS and RESONANCE event routing. Keep all existing simulation owners and numeric mode limits. Rerun the root consumers and compute checks in both modes.
+
+Host guidance. Keep the generated portals-rewind instructions in sync with their source and explain exclusive placement in physical-interactions. Verify catalog consistency and library isolation. No change to public skill names or runtime dependencies.

@@ -6,6 +6,8 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/glyph-initial.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/mechanics-520-host.md",
+    "docs/agent-handoffs/rules-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/live/site.json",
@@ -18,6 +20,8 @@
     "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/mechanics-520-compute.json",
     "docs/evidence/mechanics-520-compute.log.txt",
+    "docs/evidence/rules-host-520.json",
+    "docs/evidence/rules-host-520.log.txt",
     "docs/features/glyph.json",
     "docs/gameplay-systems.md",
     "docs/gameplay/mechanics-5.2.md",
@@ -33,6 +37,7 @@
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/glyph_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/rules_host_tests.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -44,7 +49,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Shared gate command execution and authored explicit modes implemented. Full map integration and host permissions pending.",
+      "note": "Learn from a confirmed visible gate transition and check permission before applying a learned phrase to the actual MapGrid. Production host acceptance remains open.",
       "evidence": [
         "engine/game/GateLock.h",
         "libraries/include/aiverselib/systems/Glyph.h"
@@ -122,19 +127,21 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Gate execution passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
+      "note": "Gate execution passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan.",
       "evidence": [
         "docs/evidence/glyph-native.json",
         "docs/evidence/glyph-gate.json",
         "docs/evidence/mechanics-520-combined.json",
-        "docs/evidence/mechanics-520-compute.json"
+        "docs/evidence/mechanics-520-compute.json",
+        "docs/evidence/rules-host-520.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Stage handoff records code, checks, scope and remaining integrations.",
       "evidence": [
-        "docs/agent-handoffs/glyph-initial.md"
+        "docs/agent-handoffs/glyph-initial.md",
+        "docs/agent-handoffs/rules-host-520.md"
       ]
     },
     "documentation": {
@@ -160,6 +167,7 @@
     "docs/evidence/glyph-native.json",
     "docs/evidence/glyph-gate.json",
     "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/rules-host-520.json"
   ]
 }

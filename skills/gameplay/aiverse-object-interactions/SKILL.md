@@ -47,3 +47,7 @@ For a gate phrase set the authored GlyphRule lockMode to 2 for unlock,
 Explicit modes keep retries idempotent on an unchanged gate. Recheck
 authority at the command barrier. The shared GameCore handler checks the
 current unit type, owner, completion and footprint before changing occupancy.
+
+## Host barrier
+
+Attach `GlyphGateCursor` to each speaking entity. During a command barrier call `demonstrateGlyphGate` with an authored explicit lock mode, a trusted global event sequence, the host observer list and visibility predicate. Only a confirmed gate change teaches both signs. Recheck the seat and access policy with `executeGlyphGate`. Include the cursor in snapshots and hashes. The host owns the grid and must serialize edits. See `tests/libraries/rules_host_tests.cpp`.

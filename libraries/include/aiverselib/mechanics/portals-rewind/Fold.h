@@ -1,4 +1,5 @@
 #pragma once
+#include <engine/nav/OffMeshLinks.h>
 #include <aiverselib/mechanics/PortalsRewind.h>
 
 namespace aiverse::lib::mechanics {
@@ -166,6 +167,74 @@ inline std::optional<Transfer> traverse(const PortalSet& set, int64_t seam,
     projectile.position = crossing->remainder.end;
     projectile.velocity = crossing->velocity;
     return crossing->remainder;
+}
+
+
+// Refresh at seam and residency changes, before navigation or visibility queries.
+// The host supplies the same authoritative availability predicate as movement.
+// A disabled link is opaque. Never keep a second visibility flag.
+// GPU-TWIN: exempt — one host link update under exclusive world access.
+// SIMD: exempt — one selected seam and a serial residency query.
+template<class Resident>
+[[nodiscard]] inline bool refreshFoldLink(const PortalSet& set, int64_t seam,
+        nav::NavLink& link, const Resident& resident) {
+    link.enabled = false;
+    const auto mapped = mapFoldPoint(set, seam, {});
+    if (!mapped) return false;
+    auto candidate = link;
+    candidate.from = set.at(seam).center;
+    candidate.to = mapped->world;
+    candidate.kind = nav::LinkKind::Teleport;
+    candidate.bidirectional = true;
+    if (!nav::valid(candidate) || !resident(candidate.from) || !resident(candidate.to)) return false;
+    candidate.enabled = true;
+    link = candidate;
+    return true;
+}
+
+// Query through the same gate as navigation. Refresh before the visibility
+// pass and reject a point if it lies outside the loaded part of the seam.
+template<class Resident>
+[[nodiscard]] inline std::optional<FoldPoint> visibleFoldPoint(
+        const PortalSet& set, int64_t seam, const nav::NavLink& link,
+        Vec3 local, const Resident& resident) {
+    if (!link.enabled || link.kind != nav::LinkKind::Teleport) return {};
+    const auto mapped = mapFoldPoint(set, seam, local);
+    if (!mapped || link.from != set.at(seam).center || link.to != set.at(mapped->surface).center ||
+        !resident(link.from) || !resident(link.to) ||
+        !resident(fold::position(set.at(seam), local)) || !resident(mapped->world)) return {};
+    return mapped;
+}
+
+struct FoldRequest {
+    // The host invalidates this revision on geometry, pairing or residency changes.
+    uint64_t revision;
+    int64_t seam, body;
+    uint32_t tick;
+    FoldBudget budget;
+    FoldSegment path;
+};
+
+// Only the navigation/visibility gate may change on rejection. A missing
+// destination, including the remaining displacement, cannot consume a crossing.
+template<class Resident>
+[[nodiscard]] inline std::optional<FoldSegment> confirmFoldBody(
+        const PortalSet& set, int64_t seam, nav::NavLink& link, const Resident& resident,
+        uint64_t revision, const FoldRequest& request, uint32_t tick,
+        Vec3 start, PortalBody& body, Vec3& up, Real radius, FoldBudget& budget) {
+    if (!refreshFoldLink(set, seam, link, resident) || !revision || request.revision != revision ||
+        request.seam != seam || request.tick != tick || request.body != body.id ||
+        request.budget.tick != budget.tick || request.budget.used != budget.used ||
+        !(request.path.start == start) || !(request.path.end == body.position)) return {};
+    auto nextBody = body;
+    auto nextUp = up;
+    auto nextBudget = budget;
+    const auto path = foldBody(set, seam, start, nextBody, nextUp, radius, tick, nextBudget);
+    if (!path || !resident(path->start) || !resident(path->end)) return {};
+    body = nextBody;
+    up = nextUp;
+    budget = nextBudget;
+    return path;
 }
 
 } // namespace aiverse::lib::mechanics

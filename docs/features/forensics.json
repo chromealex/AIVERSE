@@ -6,6 +6,8 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/forensics-initial.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/mechanics-520-host.md",
+    "docs/agent-handoffs/rules-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/live/site.json",
@@ -19,10 +21,13 @@
     "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/mechanics-520-compute.json",
     "docs/evidence/mechanics-520-compute.log.txt",
+    "docs/evidence/rules-host-520.json",
+    "docs/evidence/rules-host-520.log.txt",
     "docs/features/forensics.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoffs/world-processes-stage-forensics.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "libraries/include/aiverselib/mechanics/EcsInventorySystems.h",
     "libraries/include/aiverselib/world/SocietyForensics.h",
     "skills/catalog.json",
     "skills/world/aiverse-society/SKILL.md",
@@ -30,6 +35,7 @@
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/forensics_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/rules_host_tests.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -41,7 +47,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Private custody, scoped claims and revocable viewer archives implemented. Inventory and authenticated transport pending.",
+      "note": "Bind private item custody to an authorized inventory transfer, checking rejected transactions, redelivery and rollback. Production host acceptance remains open.",
       "evidence": [
         "libraries/include/aiverselib/world/SocietyForensics.h"
       ]
@@ -118,19 +124,21 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Viewer projection passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
+      "note": "Viewer projection passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan.",
       "evidence": [
         "docs/evidence/forensics-native.json",
         "docs/evidence/forensics-view.json",
         "docs/evidence/mechanics-520-combined.json",
-        "docs/evidence/mechanics-520-compute.json"
+        "docs/evidence/mechanics-520-compute.json",
+        "docs/evidence/rules-host-520.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Stage handoff records code, checks, scope and remaining integrations.",
       "evidence": [
-        "docs/agent-handoffs/forensics-initial.md"
+        "docs/agent-handoffs/forensics-initial.md",
+        "docs/agent-handoffs/rules-host-520.md"
       ]
     },
     "documentation": {
@@ -157,6 +165,7 @@
     "docs/evidence/forensics-native.json",
     "docs/evidence/forensics-view.json",
     "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/rules-host-520.json"
   ]
 }

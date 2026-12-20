@@ -1,6 +1,7 @@
 #pragma once
 #include "aiverselib/world/ImprintEcs.h"
 #include "aiverselib/world/SocietyEcs.h"
+#include "aiverselib/mechanics/EcsInventorySystems.h"
 #include <array>
 #include <bit>
 #include <optional>
@@ -82,6 +83,49 @@ inline SystemAccess custodyAccess() {
     if(!validCustody(*file,record))return false;
     auto& out=world.get<ForensicFile>(item);
     out.transfers[out.transferCount++]=record;
+    return true;
+}
+
+inline SystemAccess evidenceTransferAccess() {
+    return custodyAccess().write<lib::mechanics::InventoryComponent>()
+        .readResource<lib::mechanics::InventoryCatalog>();
+}
+
+// Synchronous, ordered host barrier. Bind a unique item Entity to its
+// server-owned inventory type. Do not also enqueue a transfer for this item.
+// The caller authenticates the actor, kind, cell and both endpoints and
+// returns the bound type, or zero to deny. Never use a client-supplied type.
+template<class Authorize>
+[[nodiscard]] bool transferEvidence(Simulation& sim,Entity item,const CustodyEvent& event,
+                                    Authorize authorize) {
+    using namespace lib;
+    auto& w=sim.world();
+    if(event.tick!=sim.tick() || !w.alive(item) || !w.alive(event.actor) ||
+       event.from==event.to || !event.id)return false;
+    const auto* from=w.tryGetConst<mechanics::InventoryComponent>(event.from);
+    const auto* to=w.tryGetConst<mechanics::InventoryComponent>(event.to);
+    const auto* catalog=w.resourceConst<mechanics::InventoryCatalog>();
+    if(!from || !to || !catalog)return false;
+    const int64_t type=authorize(item,event);
+    auto lookup=[&](int64_t id)->std::optional<gameplay::ItemType> {
+        auto it=catalog->byType.find(id);
+        if(it==catalog->byType.end())return {};
+        return it->second;
+    };
+    const auto definition=lookup(type);
+    if(type<=0 || !definition || definition->id!=type || definition->maxStack!=1)return false;
+    auto matches=[type](const auto& stack){return stack.type==type;};
+    if(std::count_if(from->items.begin(),from->items.end(),matches)!=1 ||
+       std::any_of(to->items.begin(),to->items.end(),matches) ||
+       !gameplay::checkInventory(from->items,from->config,lookup))return false;
+    // Stage both bags through the canonical inventory operation. The private
+    // file append validates the live IMPRINT sample and ascending incident id.
+    // No dispatch or caller callbacks occur between the three commits.
+    auto source=from->items,destination=to->items;
+    if(!gameplay::transferItem(source,destination,to->config,{type,1},lookup) ||
+       !recordCustody(w,item,event))return false;
+    w.get<mechanics::InventoryComponent>(event.from).items.swap(source);
+    w.get<mechanics::InventoryComponent>(event.to).items.swap(destination);
     return true;
 }
 

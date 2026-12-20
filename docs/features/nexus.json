@@ -7,6 +7,7 @@
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/nexus-initial.md",
+    "docs/agent-handoffs/rules-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/ecs-mechanic-composition.md",
@@ -22,6 +23,8 @@
     "docs/evidence/nexus-one-hop.log.txt",
     "docs/evidence/nexus-routes.json",
     "docs/evidence/nexus-routes.log.txt",
+    "docs/evidence/rules-host-520.json",
+    "docs/evidence/rules-host-520.log.txt",
     "docs/features/nexus.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoffs/nexus-delivery.md",
@@ -30,18 +33,22 @@
     "engine/mechanics/EcsLocomotionSystems.h",
     "engine/physics/NexusImpulse.h",
     "libraries/catalog.json",
+    "libraries/include/aiverselib/mechanics/NexusHeat.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
     "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
     "skills/gameplay/aiverse-physics/SKILL.md",
+    "skills/gameplay/aiverse-utility-networks/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_replay_tests.cpp",
     "tests/libraries/nexus_channels_tests.cpp",
     "tests/libraries/nexus_damage_tests.cpp",
+    "tests/libraries/rules_host_tests.cpp",
     "tests/physics/nexus_impulse.cpp",
-    "tools/skills/catalog.py"
+    "tools/skills/catalog.py",
+    "tools/skills/policy_packages.py"
   ],
   "traits": {
     "editable": true,
@@ -52,7 +59,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Damage, movement and one-hop dynamic body impulses implemented. Heat and application host adoption remain pending.",
+      "note": "Share one heat event through utility-networks and protect the heat cursor independently of damage, movement and body impulse. Production host acceptance remains open.",
       "evidence": [
         "engine/mechanics/EcsDamageSystems.h",
         "engine/mechanics/EcsLocomotionSystems.h",
@@ -133,19 +140,21 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW.",
+      "note": "Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "docs/evidence/nexus-impulse.json",
         "docs/evidence/mechanics-520-combined.json",
-        "docs/evidence/mechanics-520-compute.json"
+        "docs/evidence/mechanics-520-compute.json",
+        "docs/evidence/rules-host-520.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Stages 1, 2 and 3a record the tested commits, remaining work and limitations.",
       "evidence": [
-        "docs/agent-handoffs/nexus-initial.md"
+        "docs/agent-handoffs/nexus-initial.md",
+        "docs/agent-handoffs/rules-host-520.md"
       ]
     },
     "documentation": {
@@ -173,6 +182,7 @@
     "docs/evidence/nexus-movement.json",
     "docs/evidence/nexus-impulse.json",
     "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/rules-host-520.json"
   ]
 }

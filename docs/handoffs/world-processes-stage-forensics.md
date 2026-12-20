@@ -20,3 +20,7 @@ transport privacy, authoring and release acceptance remain open.
 ## Viewer projection
 
 Expose a fixed-size aggregate to authorized clients, clear it on revocation and reject stale deliveries. Test identical unauthorized payloads across secret changes and a reinstated viewer after reconnect.
+
+## Host integration checkpoint
+
+Bind private item custody to an authorized inventory transfer, checking rejected transactions, redelivery and rollback. See [host checks](../agent-handoffs/rules-host-520.md).

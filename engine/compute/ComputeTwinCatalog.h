@@ -316,13 +316,16 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("gameplay.glyph_commands", "gameplay", "libraries/include/aiverselib/systems/Glyph.h", "", Exempt) \
     X("gameplay.glyph_gate", "gameplay", "engine/game/GateLock.h", "", Exempt) \
     X("gameplay.nexus_damage", "gameplay", "engine/mechanics/EcsDamageSystems.h", "", Exempt) \
+    X("gameplay.nexus_heat", "gameplay", "libraries/include/aiverselib/mechanics/NexusHeat.h", "", Exempt) \
     X("gameplay.nexus_impulse", "gameplay", "engine/physics/NexusImpulse.h", "", Exempt) \
     X("gameplay.nexus_movement", "gameplay", "engine/mechanics/EcsLocomotionSystems.h", "", Exempt) \
     X("gameplay.oath_lifecycle", "gameplay", "libraries/include/aiverselib/systems/Oath.h", "", Exempt) \
     X("gameplay.oath_inventory", "gameplay", "libraries/include/aiverselib/systems/OathInventory.h", "", Exempt) \
     X("gameplay.palimpsest_history", "gameplay", "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h", "", Exempt) \
     X("gameplay.parallax_placement", "gameplay", "libraries/include/aiverselib/mechanics/Parallax.h", "", Exempt) \
+    X("gameplay.polaris_host", "gameplay", "libraries/include/aiverselib/world/PolarisHost.h", "", Exempt) \
     X("gameplay.polaris_scene", "gameplay", "engine/physics/PolarisBox3D.h", "", Exempt) \
+    X("gameplay.resonance_host", "gameplay", "libraries/include/aiverselib/world/ResonanceHost.h", "", Exempt) \
     X("gameplay.resonance_links", "gameplay", "engine/world/ResonanceLinks.h", "", Exempt) \
     X("gameplay.umbra_arbitration", "gameplay", "engine/mechanics/UmbraSupport.h", "", Exempt) \
     X("anatomy.damage_policy", "anatomy", "libraries/include/aiverselib/mechanics/anatomy/AnatomyDamagePolicy.h", "", Exempt) \

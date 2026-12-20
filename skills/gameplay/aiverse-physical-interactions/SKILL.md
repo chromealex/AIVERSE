@@ -72,3 +72,11 @@ The shared collision adapter checks strict overlap against indexed bounds.
 Triangle bounds can conservatively reject a proposal. On success retain
 the support ID and generation. Recheck all queries and permissions before
 applying changes. A preview never moves a collider.
+
+For a free object, store the instance's `CarryableDef` and `CarryObjectPose`
+on the same entity. Pass the entity, both collider generations, support ID
+and requested depth in `ParallaxRequest`. During the exclusive world update,
+call `confirmParallaxPlacement` with the current views, a server-selected
+mass policy and the dedicated top-surface navigation link. The authorization
+callback checks ownership and any carry or flight lock. On refusal refresh
+the preview before trying again. Rebuild tickets after loading a scene.

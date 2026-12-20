@@ -5,7 +5,9 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/parallax-initial.md",
+    "docs/agent-handoffs/time-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/compute-gpu.md",
@@ -19,6 +21,8 @@
     "docs/evidence/parallax-520-stage1.log.txt",
     "docs/evidence/parallax-520-stage2.json",
     "docs/evidence/parallax-520-stage2.log.txt",
+    "docs/evidence/time-host-520.json",
+    "docs/evidence/time-host-520.log.txt",
     "docs/features/parallax.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/mechanics-packages.md",
@@ -44,7 +48,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Spatial visibility, occupancy, support and stale generation checks passed. Server commit pending.",
+      "note": "Apply an approved placement with object and support generation checks, mass policy and navigation.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/Parallax.h"
       ]
@@ -116,18 +120,20 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
+      "note": "Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending.",
       "evidence": [
         "docs/evidence/parallax-520-stage2.json",
         "docs/evidence/mechanics-520-combined.json",
-        "docs/evidence/mechanics-520-compute.json"
+        "docs/evidence/mechanics-520-compute.json",
+        "docs/evidence/time-host-520.json"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 2 recorded. Q3 returned after the requested increment.",
+      "note": "Host stage recorded at 61f77e64e4. Combined version run and full acceptance pending.",
       "evidence": [
-        "docs/agent-handoffs/parallax-initial.md"
+        "docs/agent-handoffs/parallax-initial.md",
+        "docs/agent-handoffs/time-host-520.md"
       ]
     },
     "documentation": {
@@ -150,8 +156,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/parallax-520-stage2.json",
-    "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
+    "docs/evidence/time-host-520.json"
   ]
 }
