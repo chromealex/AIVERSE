@@ -100,7 +100,7 @@ void GameCore::initProjectileProgram(Simulation& sim, Projectile& p, Vec3 start)
     p.start=start;
     const auto* f=projectileFlight(p);
     if (!f || !f->enabled) return;
-    const auto* surface=sim.world().resource<GameState>()->surface.get();
+    const auto* surface=sim.world().resource<GameState>()->grid.surf.get();
     Vec3 toward=surface ? fxNormalize(surface->tangent(start,p.aim-start)) : direction(p.aim-start);
     projectile::initialize(p.program,p.speed,*f,toward);
     if (f->arc) {
@@ -132,7 +132,7 @@ void sysProjectilePrograms(Simulation& sim, const std::vector<Entity>& projectil
     const Rules& rules = *gameRules(w);
     struct Spawn { Projectile p; Vec3 at; };
     std::vector<Spawn> spawns;
-    const auto* surface=gs.surface.get();
+    const auto* surface=gs.grid.surf.get();
     Real maxRadius=Real::fromRatio(6,10);
     for (const auto& t:rules.types) maxRadius=fxMax(maxRadius,t.radius);
     for (Entity entity:projectiles) {

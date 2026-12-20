@@ -210,7 +210,7 @@ void setupDirectControl(Simulation& sim, GameCore& m, const Json& rulesJson) {
     if (!parsed.enabled) return;
     DirectControlConfig& T = sim.world().setResource<DirectControlConfig>();   // set only with "directControl"
     T.rules = std::move(parsed);
-    if (m.state(sim).surface) throw std::runtime_error("directControl: planet maps are not supported (flat maps only)");
+    if (m.state(sim).grid.surf) throw std::runtime_error("directControl: planet maps are not supported (flat maps only)");
     T.rules.retargetTicks = uint32_t((T.rules.retargetSeconds * int64_t(sim.tickRate())).toInt());
     T.rules.squad.repathTicks = uint32_t(std::max<int64_t>(1, (T.rules.squad.repathSeconds * int64_t(sim.tickRate())).toInt()));
     for (auto& id : T.rules.holdIds) {   // hold abilities must exist on some hero type

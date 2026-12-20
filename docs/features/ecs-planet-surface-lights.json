@@ -3,7 +3,47 @@
   "id": "ecs-planet-surface-lights",
   "owner": "ecs",
   "changed_paths": [
-    "engine/game/GameState.h"
+    "apps/client/GameClientMatch.cpp",
+    "apps/client/Lobby.cpp",
+    "apps/editor/core/LightBakeCapture.h",
+    "apps/editor/core/WorldInspect.cpp",
+    "apps/headless/main.cpp",
+    "apps/studio-native/CMakeLists.txt",
+    "apps/studio-native/StudioAuthoredLights.h",
+    "apps/studio-native/tests/StudioAuthoredLightsTests.cpp",
+    "docs/agents/feature-policy.json",
+    "docs/planets.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/game/Combat.cpp",
+    "engine/game/DirectControl.cpp",
+    "engine/game/Encounters.cpp",
+    "engine/game/Fidelity.cpp",
+    "engine/game/GameCore.cpp",
+    "engine/game/GameState.h",
+    "engine/game/PlanetSurfaceState.h",
+    "engine/game/Planets.cpp",
+    "engine/game/ProjectilePrograms.cpp",
+    "engine/game/Save.cpp",
+    "engine/game/ScriptApi.cpp",
+    "engine/game/Units.cpp",
+    "engine/game/Vision.cpp",
+    "engine/view/game/GameLights.cpp",
+    "engine/view/game/GameLights.h",
+    "engine/view/game/GameLightsData.cpp",
+    "engine/view/game/GameView.cpp",
+    "libraries/include/aiverselib/world/CrowdGameCoreSurface.h",
+    "libraries/include/aiverselib/world/GranularGameCorePlanetSoil.h",
+    "libraries/include/aiverselib/world/NereidPlanetBankErosion.h",
+    "libraries/include/aiverselib/world/NereidPlanetSedimentTransport.h",
+    "libraries/include/aiverselib/world/WorldProcessesNativeModule.h",
+    "libraries/include/aiverselib/world/WorldProcessesPlanetBankPipeline.h",
+    "libraries/include/aiverselib/world/WorldProcessesPlanetForestPipeline.h",
+    "libraries/include/aiverselib/world/WorldProcessesPlanetPhysicsHost.h",
+    "skills/visuals/aiverse-lighting/SKILL.md",
+    "skills/world/aiverse-planets/SKILL.md",
+    "tests/ecs_library_surface_access_test.cpp",
+    "tests/tests_view.cpp",
+    "tests/world_processes_gamecore_native_test.cpp"
   ],
   "traits": {
     "editable": false,
@@ -104,10 +144,23 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-lighting",
+      "aiverse-planets"
+    ],
+    "mcp_tools": [
+      "lightbake_get",
+      "lightbake_set",
+      "lightbake_bake",
+      "lightbake_status"
+    ],
+    "studio_panels": [
+      "lightbake"
+    ],
+    "studio_methods": [
+      "studio.lightBakeJob",
+      "studio.lightBakeDisplay"
+    ]
   },
   "test_reports": []
 }

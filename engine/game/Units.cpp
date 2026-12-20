@@ -245,7 +245,7 @@ bool GameCore::attackSlot(Simulation& sim, Entity e, Entity target, Real range, 
     Real rT = tt.structure ? Real::fromInt(std::max(tt.footprintW, tt.footprintH)) / 2 : tt.radius;
     Real ring = rT + t.radius + range / 2 + Real::fromRatio(1, 20);
     if (c->slotTarget == target && c->slot >= 0 && sim.tick() < c->slotTick + 20) {
-        const Surface* S0 = state(sim).surface.get();
+        const Surface* S0 = state(sim).grid.surf.get();
         out = S0 ? S0->project(tp + S0->fromPlane(tp, dir32(c->slot) * ring)) : tp + dir32(c->slot) * ring;
         return true;
     }
@@ -255,7 +255,7 @@ bool GameCore::attackSlot(Simulation& sim, Entity e, Entity target, Real range, 
     n = std::clamp(n, 4, 32);
     const int stride = 32 / n;
     n = 32 / stride;
-    const Surface* S = state(sim).surface.get();
+    const Surface* S = state(sim).grid.surf.get();
     Vec3 d = S ? S->toPlane(tp, me - tp) : flat(me - tp);
     if (d.length() == Real{}) d = {kOne, Real{}, Real{}};
     int k0 = 0;
@@ -816,7 +816,7 @@ void sysMovement(Simulation& sim) {
     core.servePathWaits(sim);   // async unit paths (rules movement.pathRequests)
     sysFlowFields(sim);
 
-    if (gs.surface) { core.moveSphere(sim); return; }   // planets (Planets.cpp)
+    if (gs.grid.surf) { core.moveSphere(sim); return; }   // planets (Planets.cpp)
 
     // 1) desired movement along paths
     if (rules.movement.rvo) core.moveAgents(sim);

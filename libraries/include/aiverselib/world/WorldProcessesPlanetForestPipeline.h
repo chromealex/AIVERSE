@@ -242,13 +242,13 @@ inline PlanetForestPipelineConfig installPlanetForestPipeline(game::GameCore& co
     using namespace evolve;
     auto& world=sim.world();
     const auto* gs=world.resourceConst<game::GameState>();
-    if(!json.isObject()||!gs||!gs->surface||!gs->grid.hf||
+    if(!json.isObject()||!gs||!gs->grid.surf||!gs->grid.hf||
        world.resourceConst<TerraWeaveAuthorityResource>()||
        world.resourceConst<ForestEcologyResource>()||world.resourceConst<ForestDeadwoodResource>()||
        !json["species"].isArray()||!json["species"].size()||json["species"].size()>64||
        !json["plants"].isArray()||json["plants"].size()>kMaxPlanetRootBindings)
         throw std::invalid_argument("planetForest requires heightfield and exclusive rooted authority");
-    const auto surface=gs->surface;
+    const auto surface=gs->grid.surf;
     auto cfg=parsePlanetForestConfig(json,core.matchMap());
     for(const auto& body:surface->bodies)cfg.floraScales.try_emplace(body.id,Real::fromRatio(6,100));
     const auto number=[](const Json& j,const std::string& key,int64_t def,int64_t lo,int64_t hi){
@@ -354,8 +354,8 @@ inline PlanetForestPipelineConfig installPlanetForestPipeline(game::GameCore& co
         .hasOrderedEffects().stage("planet.forest"), // publishes the entire staged World
         [cfg](Simulation& current){
         const auto* state=current.world().resourceConst<game::GameState>();
-        if(!state||!state->surface)return;
-        const auto surface=state->surface;
+        if(!state||!state->grid.surf)return;
+        const auto surface=state->grid.surf;
         (void)runPlanetForestPipeline(current.world(),*surface,current.tick(),cfg);
     });
     return cfg;

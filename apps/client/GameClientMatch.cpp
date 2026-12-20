@@ -379,7 +379,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
     {   // generated maps (map / world body "generate"): the view reads the map the simulation was built from
         const Json& vm = mod().generatedMap() ? *mod().generatedMap() : map;
         // planets: bodies / heights / cells from the simulation's Surface (visual keys from the map); flat: unchanged
-        if (mod().surface(*sim_)) view_->setSimWorld(mod().state(*sim_).surface, mod().state(*sim_).grid, vm);
+        if (mod().surface(*sim_)) view_->setSimWorld(mod().state(*sim_).grid.surf, mod().state(*sim_).grid, vm);
         else view_->setWorld(vm);
         view_->setTerrainMaterial(vm["terrainMaterial"], mod().state(*sim_).grid.w, mod().state(*sim_).grid.h);
         view_->setTerrainDetail(vm);

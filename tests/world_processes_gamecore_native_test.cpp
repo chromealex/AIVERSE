@@ -901,7 +901,7 @@ static void checkScheduledPlanetForestPhysics(){
     sim.setup(rules,map);
     // Inject one durable consequence through the existing native owner,
     // not a fake physics result. This isolates host scheduling from ecology cadence.
-    const auto surface=sim.world().resourceConst<g::GameState>()->surface;
+    const auto surface=sim.world().resourceConst<g::GameState>()->grid.surf;
     const auto binding=sim.world().resourceConst<evolve::PlanetRootDeliveryResource>()->bindings.front();
     const auto frame=wp::surfaceFrame(surface.get(),binding.plantedPosition);
     AIVERSE_TEST_CHECK(frame);
@@ -1917,8 +1917,8 @@ static void checkGameCorePlanetTerrainPersistence(){
     auto& core=sim->module().as<g::GameCore>();
     auto& w=sim->world();
     const auto* gs=w.resourceConst<g::GameState>();
-    AIVERSE_TEST_CHECK(gs&&gs->grid.hf&&gs->surface&&gs->planetTerrainRevision==0);
-    const auto base=gs->surface;
+    AIVERSE_TEST_CHECK(gs&&gs->grid.hf&&g::planetSurfaceState(w).surface&&g::planetSurfaceState(w).revision==0);
+    const auto base=g::planetSurfaceState(w).surface;
     const auto legacy=sim->serialize();
     AIVERSE_TEST_CHECK(!legacy.empty()&&uint8_t(legacy[4])==(aiverse::kDeterministicSimulation?10:15));
     // Main used v11 for nondefault seats on unedited maps.
@@ -1952,8 +1952,8 @@ static void checkGameCorePlanetTerrainPersistence(){
     const auto newStation=w.get<Transform>(station).pos;
     AIVERSE_TEST_CHECK(newStation!=oldStation&&edit->surface->cellAt(newStation)==target.surfaceCell);
     gs=w.resourceConst<g::GameState>();
-    AIVERSE_TEST_CHECK(gs->planetTerrainRevision==1&&gs->surface==gs->grid.surf&&gs->surface==gs->hash.surf);
-    AIVERSE_TEST_CHECK(gs->surface->corners==edit->surface->corners&&sim->checksum()!=initialHash);
+    AIVERSE_TEST_CHECK(g::planetSurfaceState(w).revision==1&&g::planetSurfaceState(w).surface==gs->grid.surf&&g::planetSurfaceState(w).surface==gs->hash.surf);
+    AIVERSE_TEST_CHECK(g::planetSurfaceState(w).surface->corners==edit->surface->corners&&sim->checksum()!=initialHash);
     AIVERSE_TEST_CHECK(!core.stagePlanetTerrain(w,*base,0,*edit->surface));
     const auto saved=sim->serialize();
     AIVERSE_TEST_CHECK(!saved.empty()&&uint8_t(saved[4])==(aiverse::kDeterministicSimulation?12:15));
@@ -1985,11 +1985,13 @@ static void checkGameCorePlanetTerrainPersistence(){
     std::string error;
     AIVERSE_TEST_CHECK(peer->deserialize(saved,&error)&&peer->checksum()==sim->checksum());
     const auto* loaded=peer->world().resourceConst<g::GameState>();
-    AIVERSE_TEST_CHECK(loaded->planetTerrainRevision==1&&loaded->surface->corners==edit->surface->corners&&loaded->surface==loaded->grid.surf&&loaded->surface==loaded->hash.surf);
+    const auto& restoredPlanet=g::planetSurfaceState(peer->world());
+    AIVERSE_TEST_CHECK(restoredPlanet.revision==1&&restoredPlanet.surface->corners==edit->surface->corners);
+    AIVERSE_TEST_CHECK(restoredPlanet.surface==loaded->grid.surf&&restoredPlanet.surface==loaded->hash.surf);
     AIVERSE_TEST_CHECK(peer->world().get<Transform>(station).pos==newStation);
     AIVERSE_TEST_CHECK(peer->deserialize(legacy,&error)&&peer->checksum()==initialHash);
     sim->loadState(rollback);
-    AIVERSE_TEST_CHECK(sim->checksum()==initialHash&&w.resourceConst<g::GameState>()->surface==base);
+    AIVERSE_TEST_CHECK(sim->checksum()==initialHash&&w.resourceConst<g::GameState>()->grid.surf==base);
 }
 static void checkPlanetCurrentDrift(){
     namespace nw = aiverse::lib::nereid;

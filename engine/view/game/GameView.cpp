@@ -2618,7 +2618,7 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         if (!out.liquids) out.liquids = std::make_shared<LiquidSceneFrame>();
         liquidsFromWorld(w, alpha, sim.tickRate(), *out.liquids);
     } else out.liquids.reset();
-    if (const Surface* surf = gs.surface.get()) { sceneFromSphere(sim, *m, *surf, out, alpha, viewer); return; }   // GamePlanetView.cpp
+    if (const Surface* surf = gs.grid.surf.get()) { sceneFromSphere(sim, *m, *surf, out, alpha, viewer); return; }   // GamePlanetView.cpp
     out.planetForestMotion.clear();
     const DrivingData* drivingCars = drivingData(sim.world());
     // The view configuration is shared by every entity of a type. Avoid
