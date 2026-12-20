@@ -62,7 +62,9 @@ const server = http.createServer((req, res) => {
 await new Promise(r => server.once('listening', r));
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const browser = await chromium.launch({ channel: args.channel, args: chromeFlags(process.platform, args.chrome) });
+const extraFlags = [process.env.AIVERSE_WEBGPU_CHROME_FLAGS, args.chrome]
+    .filter(value => typeof value === 'string').join(',');
+const browser = await chromium.launch({ channel: args.channel, args: chromeFlags(process.platform, extraFlags) });
 // --mobile 1: a phone (portrait 412x915, DPR 2.625, touch, coarse pointer): the game picks its mobile/touch tier
 // and portrait layout, whose programs a desktop run never compiles (A05s pack misses, W7 follow-up).
 const tab = await browser.newPage(args.mobile

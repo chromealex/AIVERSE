@@ -398,6 +398,10 @@ jobs:
           emcmake cmake -S . -B build/web -G Ninja -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_EDITOR=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_TESTS=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
           cmake --build build/web
           ls -la build/web/index.*
+      - name: Compile the WebGL client without the optional FX module (issue 655)
+        run: |
+          cmake -S . -B build/web -DAIVERSE_CLIENT_WITH_FX=OFF
+          ninja -C build/web CMakeFiles/aiverse_client.dir/apps/client/GameClient.cpp.o
       - name: Smoke test in headless Chromium
         run: |
           npm install --no-save playwright@1.48.2
@@ -422,6 +426,8 @@ jobs:
     env:
       GAME: ${{ github.workspace }}/.aiverse-templates/skirmish
       TINT_DIR: ${{ github.workspace }}/.tint
+      # Keep the recording, shipped player and twins on the same software adapter.
+      AIVERSE_WEBGPU_CHROME_FLAGS: use-webgpu-adapter=swiftshader,enable-unsafe-swiftshader,disable-gpu-watchdog
       # Families that passed on SwiftShader in W4; the full 21 need a hardware adapter (Chrome on Metal).
       TWIN_FAMILIES: noise,grid-fields,bc,gen,vision,caves,terrain-brush,fx-evolution,video-color
     steps:
@@ -445,7 +451,7 @@ jobs:
           cmake --build build/host --target aiversebuild aiverse_glsl_webgpu_spv
       - name: Browser
         run: |
-          npm install --no-save playwright@1.48.2
+          npm install --no-save playwright@1.59.1
           npx playwright install --with-deps chromium
       - name: Record the sample game's pack
         run: tools/webgpu/ship_pack.sh record build/host/aiversebuild "$GAME" "$TINT_DIR/tint" build/host/aiverse_glsl_webgpu_spv build/.temp/webgpu-record --portable-paths

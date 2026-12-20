@@ -529,6 +529,11 @@ A normal recording run without `--check-twins` keeps its previous exit policy.
 
 ## Shipping the pack (5.0)
 
+Headless CI selects the SwiftShader WebGPU adapter explicitly. A recording that
+falls back to WebGL2 must stop before translation. Web players still fall back
+when their device does not support WebGPU. The standard WebGL build also checks
+the client without the optional FX module, which reports zero particle counters.
+
 A web build starts on WebGPU only when it ships a pack recorded from the same build configuration
 (W3, W5). Three scripts make this a release step instead of a manual one:
 
