@@ -4,6 +4,11 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/client/ClientInputRouting.h",
+    "apps/client/ClientScriptCmd.cpp",
+    "apps/client/GameClient.h",
+    "apps/client/GameClientInput.cpp",
+    "apps/client/ScriptCommandInput.h",
     "apps/editor/core/LightOps.cpp",
     "apps/editor/core/MechanicOps.h",
     "apps/studio-native/StudioAgentHistoryPolicy.h",
@@ -23,6 +28,7 @@
     "demos/mechanics520/viewer.js",
     "demos/transmute/.gitattributes",
     "demos/transmute/shader_pack.py",
+    "docs/agent-handoffs/input-client-520.md",
     "docs/agent-handoffs/mechanics-520-actions.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
@@ -36,6 +42,7 @@
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/ecs-mechanic-composition.md",
+    "docs/enhanced-input-agent-handoff.md",
     "docs/evidence/mechanics-520-actions.json",
     "docs/evidence/mechanics-520-actions.log.txt",
     "docs/evidence/mechanics-520-combined.json",
@@ -86,6 +93,7 @@
     "tests/libraries/PhysicsBindings.cpp",
     "tests/libraries/mechanics520_actions_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/mechanics520_input_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_physics_host_tests.cpp",
     "tests/libraries/mechanics520_project_tests.cpp",
@@ -235,7 +243,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Stage 3 passed focused Fixed and Float ASan and UBSan. Mac quick on a main candidate remains pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Stage 3 passed focused Fixed and Float ASan and UBSan. Mac quick on a main candidate remains pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open. Mac arm64 Fixed passed both 19-card runs through InputFlow and GameCore, plus the units input regression. Rendered HUD and physical devices remain open.",
       "evidence": [
         "docs/evidence/umbra-stage2.json",
         "docs/evidence/umbra-stage2.log.txt",
@@ -256,7 +264,8 @@
         "tests/libraries/PhysicsActions.cpp",
         "docs/agent-handoffs/mechanics-520-actions.md",
         "docs/evidence/mechanics-520-actions.log.txt",
-        "docs/evidence/mechanics-520-actions.json"
+        "docs/evidence/mechanics-520-actions.json",
+        "tests/libraries/mechanics520_input_tests.cpp"
       ]
     },
     "handoff": {
@@ -270,7 +279,8 @@
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/handoff/studio-html5/mechanics520.md",
         "docs/agent-handoffs/mechanics-520-actions.md",
-        "docs/agent-handoffs/physics-actions-520.md"
+        "docs/agent-handoffs/physics-actions-520.md",
+        "docs/agent-handoffs/input-client-520.md"
       ]
     },
     "documentation": {
@@ -307,7 +317,5 @@
       "studio.setProperties"
     ]
   },
-  "test_reports": [
-    "docs/evidence/mechanics-520-actions.json"
-  ]
+  "test_reports": []
 }
