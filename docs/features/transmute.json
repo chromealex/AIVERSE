@@ -10,11 +10,16 @@
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/tests/StudioSessionTests.cpp",
     "demos/transmute/.gitattributes",
+    "demos/transmute/NativeHost.cpp",
     "demos/transmute/README.md",
+    "demos/transmute/Scene.cpp",
+    "demos/transmute/Scene.h",
+    "demos/transmute/WebHost.cpp",
     "demos/transmute/build.sh",
     "demos/transmute/check.cjs",
     "demos/transmute/index.html",
     "demos/transmute/main.cpp",
+    "demos/transmute/shader_pack.py",
     "demos/transmute/viewer.js",
     "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agent-handoffs/transmute-demo.md",
@@ -22,8 +27,11 @@
     "docs/agent-handoffs/transmute-tools.md",
     "docs/agent-handoffs/transmute.md",
     "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-20-gameplay-transmute.json",
+    "docs/devlog/live/entries/2026-12-20.json",
     "docs/ecs-mechanic-composition.md",
     "docs/editor-unification-handoff.md",
+    "docs/en/gameplay/transmute.md",
     "docs/evidence/transmute-demo-510.json",
     "docs/evidence/transmute-demo-510.log.txt",
     "docs/evidence/transmute-demo-after.jpg",
@@ -34,6 +42,8 @@
     "docs/evidence/transmute-demo-body-before.jpg",
     "docs/evidence/transmute-demo-body-mobile.jpg",
     "docs/evidence/transmute-demo-mobile.jpg",
+    "docs/evidence/transmute-integration-510.json",
+    "docs/evidence/transmute-integration-510.log.txt",
     "docs/evidence/transmute-stage1.json",
     "docs/evidence/transmute-stage1.log.txt",
     "docs/evidence/transmute-stage2.json",
@@ -47,6 +57,7 @@
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
     "docs/handoff/studio-html5/transmute.md",
+    "docs/ru/gameplay/transmute.md",
     "engine/game/GameCore.cpp",
     "engine/game/TransmuteMap.cpp",
     "engine/game/TransmuteMap.h",
@@ -58,6 +69,8 @@
     "examples/native/transmute/TransmuteIntent.h",
     "examples/native/transmute/ai/transmute.json",
     "libraries/catalog.json",
+    "site/docs.json",
+    "site/manifest.json",
     "skills/catalog.json",
     "skills/gameplay/aiverse-transmute/SKILL.md",
     "tests/ecs_transmute_gamecore_test.cpp",
@@ -203,7 +216,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Switch the presentation to the AIVERSE RHI. Initial browser presentation superseded. Recapture both experiments and replace asset pins before publishing.",
       "evidence": []
     }
   },
@@ -225,6 +238,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/transmute-demo-body-510.json"
+    "docs/evidence/transmute-integration-510.json"
   ]
 }

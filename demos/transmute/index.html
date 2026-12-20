@@ -13,11 +13,15 @@ header{padding-bottom:14px;border-bottom:1px solid #bbb9ae}
 .brand{font-size:17px;letter-spacing:.14em}.brand:before{content:'◩';color:#087b68;margin-right:10px;font-size:23px}
 h1{font-size:clamp(34px,6.6vw,80px);margin:14px 0 0;letter-spacing:-.055em;line-height:1.04}
 .lede{margin:8px 0 25px;color:#49595a;font-size:clamp(15px,1.8vw,20px)}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
-section{background:#fffcf6;overflow:hidden;border:1px solid #ccc9bc;border-radius:20px;display:flex;flex-direction:column}
+.grid{position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+section{overflow:hidden;border:1px solid #ccc9bc;border-radius:20px;display:flex;flex-direction:column}
 .row,.stats,.toolbar{padding:18px 22px}h2{font-size:21px;letter-spacing:-.04em;margin:0}
 .tag{color:#297362}.row{align-items:baseline}.row span{white-space:nowrap}
-canvas{display:block;width:100%;height:auto;background:#102633}
+#canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
+.scene{width:100%;aspect-ratio:500/270}
+.row,.toolbar,.desc{background:#fffcf6}
+body[data-ready="unsupported"] .scene{background:#102633}
+body[data-ready="unsupported"] #status{font-size:16px;color:#913e25}
 p.desc{margin:0;padding:16px 22px 4px;flex:1}
 .stats{border-bottom:1px solid #ddd7cc;background:#f5f2ea;font-size:13px;font-weight:500;letter-spacing:0;padding-block:12px}
 .stats strong{color:#086652;font-weight:700}
@@ -36,17 +40,18 @@ p.desc{padding:13px 15px 3px}button{font-size:15px;padding:12px}.tag{font-size:1
 <header><div class="brand">AIVERSE</div><button id="reset" data-widget="3" disabled>↺ Сбросить</button></header>
 <h1>TRANSMUTE</h1>
 <p class="lede" id="lede">Поменяйте свойства предметов и посмотрите, как изменится их поведение.</p>
-<div class="grid">
+<div class="grid" id="stage">
+<canvas id="canvas" aria-hidden="true"></canvas>
 <section>
 <div class="row"><h2 id="massTitle">Масса предметов</h2><span class="tag">01 / kg</span></div>
-<canvas id="mass" width="1000" height="540" role="img" aria-labelledby="massTitle"></canvas>
+<div class="scene" id="mass" role="img" aria-labelledby="massTitle"></div>
 <div class="stats"><span id="load">…</span><strong id="gate" aria-live="polite"></strong></div>
 <p class="desc" id="massHint">Монета лежит на нажимной плите. Передайте ей массу гири, чтобы открыть ворота.</p>
 <div class="toolbar"><button class="primary" data-widget="0" id="swap" disabled>Обменять массу</button></div>
 </section>
 <section>
 <div class="row"><h2 id="floorTitle">Упругость пола</h2><span class="tag">02 / %</span></div>
-<canvas id="bounce" width="1000" height="540" role="img" aria-labelledby="floorTitle"></canvas>
+<div class="scene" id="bounce" role="img" aria-labelledby="floorTitle"></div>
 <div class="stats"><span id="retention">…</span><strong id="peak"></strong></div>
 <p class="desc" id="bounceHint">Дайте полу упругость пружины на 6 секунд. Сравните высоту отскока мяча до и после обмена.</p>
 <div class="toolbar"><button class="primary" id="spring" data-widget="1" disabled>Обменять на 6 с</button><button id="drop" data-widget="2" disabled>Бросить мяч</button></div>
@@ -54,7 +59,7 @@ p.desc{padding:13px 15px 3px}button{font-size:15px;padding:12px}.tag{font-size:1
 </div>
 <footer><span id="status" class="status">…</span><a id="credits" href="THIRD_PARTY_NOTICES.txt">Лицензии</a></footer>
 </main>
-<script>var Module={onRuntimeInitialized(){startDemo()},onAbort(){document.querySelector("#status").textContent="WebAssembly error"}};</script>
+<script>var Module={canvas:document.getElementById("canvas"),onAbort(){document.querySelector("#status").textContent="WebAssembly error"}};</script>
 <script src="viewer.js"></script>
 <script src="index.js"></script>
 </html>

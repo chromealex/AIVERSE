@@ -11,7 +11,8 @@ const types = {
 };
 async function run() {
     fs.mkdirSync(frames, {recursive:true});
-    const browser = await chromium.launch({ channel:process.env.CHROME_CHANNEL || "chrome" });
+    const { chromeFlags } = await import("../../tools/webgpu/chrome_flags.mjs");
+    const browser = await chromium.launch({ channel:process.env.CHROME_CHANNEL || "chrome", args:chromeFlags() });
     const server = http.createServer((req, res) => {
         const name = new URL(req.url, "http://localhost").pathname.slice(1) || "index.html";
         if (!Object.hasOwn(types, name)) return res.writeHead(404).end();
@@ -23,12 +24,30 @@ async function run() {
         const url = "http://127.0.0.1:" + server.address().port + "/?lang=ru";
         const page = await browser.newPage({ viewport:{width:1140,height:840}, hasTouch:true });
         page.setDefaultTimeout(15000);
+        await page.addInitScript(() => {
+            window.graphicsContexts = [];
+            const original = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = function(name, ...args) {
+                if (this.id === "canvas" || /webgl/i.test(name)) window.graphicsContexts.push(name);
+                if (/webgl/i.test(name)) throw new Error("Unexpected WebGL context");
+                return original.call(this,name,...args);
+            };
+        });
         const errors = [];
+        let devices = 0, programs = 0;
+        page.on("console", msg => {
+            // The engine also writes successful device and pack diagnostics to stderr.
+            if (/^\[gfx\] WebGPU: WGSL pack 1 programs, 0 compute, 2 modules$/.test(msg.text())) { programs++; return; }
+            if (/^\[gfx\] WebGPU .+ \(surface .+, present .+\)$/.test(msg.text())) { devices++; return; }
+            if (msg.type() === "error") errors.push(msg.text().slice(0,200));
+        });
         page.on("pageerror", e => errors.push(e.message));
         page.on("response", r => { if (!r.ok()) errors.push(String(r.status())); });
         const load = async (label, address) => {
             await page.goto(address);
-            await page.waitForSelector("body[data-ready=true]");
+            await page.waitForSelector("body[data-ready]").catch(e => { throw Error([e.message,...errors].join("\n")); });
+            assert.equal(await page.getAttribute("body","data-ready"), "true");
+            assert.deepEqual(await page.evaluate(() => [...new Set(window.graphicsContexts)]), ["webgpu"]);
             const metrics = await page.evaluate(() => {
                 const wasm = performance.getEntriesByType("resource").find(r => new URL(r.name).pathname.endsWith(".wasm"));
                 return { ms:Math.round(performance.now()), bytes:wasm.transferSize, decoded:wasm.decodedBodySize,
@@ -69,6 +88,14 @@ async function run() {
         await load("english", url.replace("=ru","=en"));
         await wait("#gate","Gate closed");
         assert.deepEqual(errors,[]);
+        assert.equal(devices,3);
+        assert.equal(programs,3);
+        await page.addInitScript(() => Object.defineProperty(navigator,"gpu",{value:undefined}));
+        await page.goto(url);
+        await page.waitForSelector('body[data-ready="unsupported"]');
+        assert.equal(await page.locator("button:enabled").count(),0);
+        assert.deepEqual(await page.evaluate(() => window.graphicsContexts),[]);
+        console.log("AIVERSE WebGPU active. Missing WebGPU disables controls without a WebGL fallback.");
         console.log("TRANSMUTE desktop, narrow layout, mouse, touch, keyboard, expiry and reset passed");
     } finally {
         server.close();

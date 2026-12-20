@@ -182,7 +182,7 @@ DEMO_API double readLab(int field) {
     }
 }
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(TRANSMUTE_NATIVE_WINDOW)
 int main() {
     AIVERSE_TEST_CHECK(initialize());
     runtime->setAccessAudit(true);

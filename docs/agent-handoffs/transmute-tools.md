@@ -33,3 +33,9 @@ Reuse the Studio AI graph editor, immutable behavior tree asset and native behav
 ## Drive a TRANSMUTE command from a validated behavior tree · 2cdb7a92eeb62d7bce080c2dd4d69e65ae10df70
 
 The project example in `examples/native/transmute/` consumes an existing AI planning asset. GameCore test passed with the updated `tests/ecs_transmute_gamecore_test.cpp` on Mac arm64. False fact yields no proposal, true fact goes through the command owner. The rebuilt MCP with current LightOps and GameCore passed registry audit and `tools/mcp/test_transmute_stdio.py` including cyclic graph rejection, the full paid-body patch, stale edits, undo/redo, save, reopen and removal. Structural feature check passed. Next complete Studio and record the combined checks on the committed tree.
+
+## Integrated gameplay · 1f2e6c619b759a2d3a35c5f5d9a91b83e2329971
+
+The real Mac arm64 session test, command consumer and six external CMake tests, workspace MCP registry and process, catalog and dependency checks and Chrome all passed. See `docs/evidence/transmute-integration-510.json` and its log. The external CMake project uses add_subdirectory(libraries), links AIVERSE::lib_transmute for tests/ecs_transmute_test.cpp and tests/libraries/transmute_document_test.cpp in both modes, and links the engine for tests/ecs_transmute_host_test.cpp and the engine, world and InputFlow for demos/transmute/main.cpp. GameCore and Studio use the generated target flags and link lists against the built libraries, compiling the changed sources separately to avoid waiting on unrelated rendering targets.
+
+The first browser implementation ran the engine in WASM with a browser-owned 2D view. Owner direction requires engine rendering for the web demo as well. The superseded browser captures are historical only. Next move the two scenes into AIVERSE ImGuiLayer and gfx::Device with the WebGPU backend and no WebGL fallback, then verify the published asset set. Keep the 5.1.0 roadmap item active.

@@ -3563,6 +3563,14 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     endif()
 endif()
 
+if(AIVERSE_DESKTOP)
+    add_executable(aiverse_transmute_native EXCLUDE_FROM_ALL
+        demos/transmute/NativeHost.cpp demos/transmute/Scene.cpp demos/transmute/main.cpp)
+    target_compile_definitions(aiverse_transmute_native PRIVATE TRANSMUTE_NATIVE_WINDOW=1)
+    target_link_libraries(aiverse_transmute_native PRIVATE
+        aiverse_runtime aiverse_world AIVERSE::InputFlow AIVERSE::lib_transmute)
+endif()
+
 # Model viewer (models agent): models, materials, clips and quality tiers as the game renders them.
 if(AIVERSE_BUILD_TOOLS AND AIVERSE_DESKTOP)
     add_executable(aiverse_modelview
