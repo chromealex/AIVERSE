@@ -365,7 +365,8 @@ def regional_recovery(tmp, cfg, a, connect):
             wait_port(tcp, procs[-1], 'regional host')
         queue = dict(cfg['queues'][0], managed=False, servers=[], fleet=nodes)
         db = connect(tmp/'regional.sqlite')
-        svc = online.Online(db, online.parse_config(dict(cfg, queues=[queue])), None, a.battle, tmp/'server.key', key)
+        svc = online.Online(db, online.parse_config(dict(cfg, queues=[queue])), None, a.battle, tmp/'server.key', key,
+                            fast_recovery=True)
         fleet = svc.fleet
         wait_for(lambda: len(fleet.candidates('duel')) == 2)
         users = [svc.guest({'device':'r%031d' % i}, None)[1] for i in range(2)]
@@ -388,7 +389,26 @@ def regional_recovery(tmp, cfg, a, connect):
                         api.handle_request()
                         svc.matchmake()
 
-                serve_until(ready.exists)
+                # Ticket creation may launch a process per player. It must not
+                # spend the short initial lease before either peer can join.
+                startup = []
+                original_issue, original_lease = svc.issue_tickets, svc.new_lease
+
+                def issue(*args, **kwargs):
+                    tickets = original_issue(*args, **kwargs)
+                    startup.append('issued')
+                    return tickets
+
+                def lease():
+                    startup.append('leased')
+                    return original_lease()
+
+                svc.issue_tickets, svc.new_lease = issue, lease
+                try:
+                    serve_until(ready.exists)
+                finally:
+                    svc.issue_tickets, svc.new_lease = original_issue, original_lease
+                assert startup == ['issued', 'leased'], startup
                 requests = [db.execute('SELECT id FROM match_requests WHERE account=?',
                                        (u['account'],)).fetchone()[0] for u in users]
 
@@ -402,6 +422,27 @@ def regional_recovery(tmp, cfg, a, connect):
                 assert not online.control_call(key, nodes[0]['control'], dict(op='renew', owner='wrong', matchId=mid,
                                                until=str(online.now_ms()+6500)))['ok']
                 wait_for(lambda: 'checkpoint' in entry)
+                # The relay saw the first renewal, but the supervisor did not
+                # receive its response. A retry must not move the fence.
+                delivered, deadlines = online.control_call, []
+
+                def drop_renewal(key, addr, message, **kwargs):
+                    reply = delivered(key, addr, message, **kwargs)
+                    if message['op'] == 'renew' and reply.get('ok'):
+                        deadlines.append(int(message['until']))
+                        if len(deadlines) == 1:
+                            raise OSError('lost renewal reply')
+                    return reply
+
+                online.control_call = drop_renewal
+                try:
+                    wait_for(lambda: len(deadlines) >= 2, timeout=3)
+                finally:
+                    online.control_call = delivered
+                assert deadlines[0] == deadlines[1]
+                persisted = db.execute('SELECT fence_ms FROM online_recovery WHERE match_id=?', (mid,)).fetchone()[0]
+                assert persisted == entry['lease']['sent'] + 1000
+                print('PASS repeated signed renewal without extending a lost reply fence')
                 assert db.execute('SELECT captured_ms FROM online_recovery WHERE match_id=?', (mid,)).fetchone()[0] > 0
                 procs[0].kill()
                 procs[0].wait(timeout=5)
@@ -409,12 +450,17 @@ def regional_recovery(tmp, cfg, a, connect):
                 # Simulate an Online restart with a fresh connection, then restart
                 # again during recovery. Neither restart can shorten the fence or
                 # reset the time available for obtaining a spare.
+                # A slow process start can outlast the short lease fence. Keep
+                # the spare drained across both restarts until the test explicitly
+                # enables restore and installs the lost-acknowledgement hook.
+                restart_queue = dict(queue, fleet=[nodes[0], dict(nodes[1], drain=True)])
+                restart_config = dict(cfg, queues=[restart_queue])
                 for restart in range(2):
                     fleet.close()
                     db.close()
                     if restart:
                         path = tmp/'restart.json'
-                        path.write_text(json.dumps(dict(cfg, queues=[queue])))
+                        path.write_text(json.dumps(restart_config))
                         port = free_port()
                         cmd = [sys.executable, '-B', str(ROOT/'tools/online/server.py'), '--db',
                                str(tmp/'regional.sqlite'), 'serve', '--config', str(path), '--port', str(port),
@@ -433,7 +479,8 @@ def regional_recovery(tmp, cfg, a, connect):
                                 supervisor.wait(timeout=5)
                         print('PASS Online process killed during recovery with waiting clients')
                     db = connect(tmp/'regional.sqlite')
-                    svc = online.Online(db, svc.cfg, None, a.battle, tmp/'server.key', key)
+                    svc = online.Online(db, online.parse_config(restart_config), None, a.battle,
+                                        tmp/'server.key', key)
                     fleet = svc.fleet
                     entry = svc.hosted[mid]
                     assert mid in svc.recovering and 'ticket' not in state(0) and state(1)['state'] == 'waiting'
@@ -442,10 +489,12 @@ def regional_recovery(tmp, cfg, a, connect):
                     if restart:
                         assert saved == original and saved[0] == fence
                     original = saved
-                    wait_for(lambda: bool(fleet.candidates('duel')))
+                    spare = fleet.queues['duel'][1]
+                    wait_for(lambda: fleet.view(spare, time.monotonic())['state'] == 'draining')
+                    assert not fleet.candidates('duel')
                     assert state(0)['state'] == 'waiting'
                 print('PASS durable checkpoint across two Online restarts with original lease fence')
-                fleet.queues['duel'][1]['drain'] = True
+                assert spare['drain']
                 api.RequestHandlerClass = online.handler(svc)
                 # Keep the spare drained through a complete host polling interval even on slow restarts.
                 until = max(fence, online.now_ms() + 2500)
@@ -592,6 +641,10 @@ def worker_checks(tmp, cfg, a, connect):
                 proc = next(iter(pool.children.values()))
                 proc.kill()
                 proc.wait(timeout=5)
+                pool.maintain(svc)
+                # A scheduling delay can outlast the dead process backoff.
+                # Prefer the spare even if both port pairs are eligible again.
+                pool.retry.clear()
                 # A mismatched seed or damaged log must not reserve a seat. Drop the
                 # first successful restore reply and reconcile via signed status.
                 deliver = online.control_call
