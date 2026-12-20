@@ -2,6 +2,8 @@
 #include "engine/game/TransmuteMap.h"
 #include "engine/mechanics/EcsTransmuteHost.h"
 #include "tests/AlwaysCheck.h"
+#include "examples/native/transmute/TransmuteIntent.h"
+#include <aiverselib/BehaviorData.h>
 #include <iostream>
 
 using namespace aiverse;
@@ -9,7 +11,7 @@ namespace tx = lib::mechanics::transmute;
 namespace g = game;
 
 int main(int argc, char** argv) {
-    AIVERSE_TEST_CHECK(argc == 2);
+    AIVERSE_TEST_CHECK(argc == 3);
     const std::string root = argv[1];
     const auto rules = Json::parseFile(root + "/rules.json");
     auto map = Json::parseFile(root + "/maps/valley.json");
@@ -58,7 +60,13 @@ int main(int argc, char** argv) {
     const auto mass = [&](Entity e) { return w.tryGetConst<tx::BodyProperties>(e)->massKg; };
     using enum tx::BodyField;
     using enum tx::BodyAction;
-    const auto move = tx::bodyCommand(g::kCmdTransmute, 1, Mass, Transfer, {a, b, 3_fx, 1}, 2);
+    const auto graph = lib::readAiPlanning(Json::parseFile(argv[2]));
+    const auto& tree = graph.definitions.at(0);
+    using transmute_example::propose;
+    AIVERSE_TEST_CHECK(!propose(tree, false, 1, {a, b, 3_fx, 1}, 2));
+    const auto proposal = propose(tree, true, 1, {a, b, 3_fx, 1}, 2);
+    AIVERSE_TEST_CHECK(proposal);
+    const auto move = *proposal;
     const auto credits = [&] { return w.tryGetConst<tx::ActionBudget>(a)->credits; };
     auto invalid = move;
     invalid.args[3] = 0;

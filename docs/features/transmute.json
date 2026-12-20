@@ -55,6 +55,8 @@
     "engine/mechanics/EcsTransmuteHost.h",
     "engine/mechanics/EcsTransmuteLease.h",
     "engine/mechanics/TransmuteDocument.h",
+    "examples/native/transmute/TransmuteIntent.h",
+    "examples/native/transmute/ai/transmute.json",
     "libraries/catalog.json",
     "skills/catalog.json",
     "skills/gameplay/aiverse-transmute/SKILL.md",
@@ -136,8 +138,11 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Project example maps action 1 from an existing AI planning asset to a checked mass transfer. Runtime and MCP regression pending.",
+      "evidence": [
+        "examples/native/transmute/ai/transmute.json",
+        "examples/native/transmute/TransmuteIntent.h"
+      ]
     },
     "performance": {
       "status": "not_run",

@@ -4921,9 +4921,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/native/universal_ai)
     set_tests_properties(ecs_ai_waypoints_gamecore_test PROPERTIES LABELS "AI;ECS" TIMEOUT 120)
     add_executable(aiverse_ecs_transmute_gamecore_test tests/ecs_transmute_gamecore_test.cpp)
-    target_link_libraries(aiverse_ecs_transmute_gamecore_test PRIVATE aiverse_game)
+    target_link_libraries(aiverse_ecs_transmute_gamecore_test PRIVATE aiverse_game AIVERSE::lib_behavior AIVERSE::lib_transmute)
     add_test(NAME ecs_transmute_gamecore_test COMMAND aiverse_ecs_transmute_gamecore_test
-        "${PROJECT_SOURCE_DIR}/tests/checksums/games/triggerlab")
+        "${PROJECT_SOURCE_DIR}/tests/checksums/games/triggerlab"
+        "${PROJECT_SOURCE_DIR}/examples/native/transmute/ai/transmute.json")
 
     add_executable(aiverse_ecs_ai_gather_gamecore_test tests/ecs_ai_gather_gamecore_test.cpp
         examples/native/universal_ai_gather/native/GatherModule.cpp)

@@ -1,5 +1,6 @@
 """Exercise TRANSMUTE through a real standalone workspace server."""
 from pathlib import Path
+import json
 import shutil
 import sys
 import tempfile
@@ -13,7 +14,17 @@ def main(binary):
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp) / 'scene'
         shutil.copytree(root / 'tests/checksums/games/triggerlab', project)
-        initial, = run(binary, project, [(get, ref)])
+        graph = json.loads((root / "examples/native/transmute/ai/transmute.json").read_text())
+        folder = project / "ai"
+        folder.mkdir(exist_ok=True)
+        (folder / "transmute.json").write_text(json.dumps(graph))
+        invalid_graph = json.loads(json.dumps(graph))
+        invalid_graph["definitions"][0]["nodes"][0]["children"] = [0]
+        initial, asset, invalid_tree = run(binary, project, [
+            (get, ref), ("ai_graph_get", {"name": "transmute"}),
+            ("ai_graph_validate", {"graph": invalid_graph})])
+        assert asset["ok"] and asset["original"] == graph
+        assert "failure" in invalid_tree or "error" in invalid_tree
         assert initial['present'] is False
         key = dict(ref, map=initial['map'], revision=initial['revision'])
         patch = dict(massKg=8, restitution=0.25, minMassKg=2, send=True, cost=1, credits=2, maxDurationTicks=60)

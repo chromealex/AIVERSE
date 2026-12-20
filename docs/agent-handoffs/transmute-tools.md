@@ -21,3 +21,11 @@ The first run using the library-only stage validator failed on the existing Game
 ## Expose TRANSMUTE budgets to maps and reject invalid or unauthorized commands · 84679f5c86a9ecd42ad2d693511c69af7e6bc0e4
 
 Changed `TransmuteDocument.h`, `TransmuteMap.cpp`, `TransmuteOps.h`, `StudioSession.cpp`, the project skill, gameplay documentation, and their native and stdio tests. PASS on Mac arm64 for the document in both numeric modes, GameCore using the built deterministic libraries (two paid actions, permanent or overlong refusals, empty budget, restore and replay), and syntax checks for the MCP and Studio source and session test. Next verify native executables and graph bindings.
+
+## Demo integration · c4ed5cfe2261cfd36f8e01d011be06206017f9ed
+
+Combined the web sample in `demos/transmute/` with both host and map tests. Inspected both desktop frames and the mobile frame for content and privacy. The two sets of screenshots are identical byte-for-byte. The browser test is recorded at bb5192ea23 in `docs/evidence/transmute-demo-body-510.json`. Combined build pending.
+
+## Planned action graph check
+
+Reuse the Studio AI graph editor, immutable behavior tree asset and native behavior planner for the plate puzzle. Bind an intent to one command in the example project. Only GameCore authorizes the operation. Validate a cycle rejection and project roundtrip through MCP. The initial MCP executable predated the budget fields and rejected price edits, while the same process accepted a patch of mass, restitution and send, with undo/redo. Rebuild and recheck all fields.
