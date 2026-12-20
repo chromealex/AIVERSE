@@ -52,6 +52,8 @@
     "docs/evidence/network-repeat-50.log.txt",
     "docs/evidence/workshop-510-combined.json",
     "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
     "docs/features/lockstep-module.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/lockstep.md",
@@ -247,7 +249,9 @@
         "docs/evidence/mechanics-520-recovery-verified.json",
         "docs/evidence/mechanics-520-recovery/README.md",
         "docs/evidence/workshop-510-combined.json",
-        "docs/evidence/workshop-510-combined.log.txt"
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt"
       ]
     },
     "handoff": {
@@ -302,6 +306,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/workshop-510-combined.json"
+    "docs/evidence/workshop-510-verified.json"
   ]
 }

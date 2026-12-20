@@ -74,6 +74,8 @@
     "docs/evidence/transmute-version-510.log.txt",
     "docs/evidence/workshop-510-combined.json",
     "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
     "docs/features/compute-profiler.json",
     "docs/features/studio-hierarchy-groups-50.json",
     "docs/features/transmute.json",
@@ -257,7 +259,9 @@
         "docs/evidence/transmute-verified-version-510.json",
         "docs/evidence/transmute-verified-version-510.log.txt",
         "docs/evidence/workshop-510-combined.json",
-        "docs/evidence/workshop-510-combined.log.txt"
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt"
       ]
     },
     "handoff": {
@@ -311,6 +315,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/workshop-510-combined.json"
+    "docs/evidence/workshop-510-verified.json"
   ]
 }

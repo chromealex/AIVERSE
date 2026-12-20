@@ -23,6 +23,8 @@
     "docs/evidence/mechanics-520-twins.log.txt",
     "docs/evidence/workshop-510-combined.json",
     "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
     "engine/cloth/CMakeLists.txt",
     "engine/cloth/ClothComputeShaders.h",
     "engine/cloth/ClothGpu.cpp",
@@ -163,7 +165,9 @@
         "docs/evidence/ready-50-sound-compute-sdk-repeat.json",
         "docs/evidence/mechanics-520-twins.json",
         "docs/evidence/workshop-510-combined.json",
-        "docs/evidence/workshop-510-combined.log.txt"
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt"
       ]
     },
     "handoff": {
@@ -208,6 +212,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/workshop-510-combined.json"
+    "docs/evidence/workshop-510-verified.json"
   ]
 }

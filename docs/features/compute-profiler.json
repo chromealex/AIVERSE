@@ -73,6 +73,8 @@
     "docs/evidence/tuning-compute-merged-mac.log.txt",
     "docs/evidence/workshop-510-combined.json",
     "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
     "docs/features/compute-profiler.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoff/studio-html5/compute-tuning-metal.md",
@@ -250,7 +252,9 @@
         "docs/evidence/mechanics-520-host-matrix.json",
         "docs/evidence/mechanics-520-host-matrix.log.txt",
         "docs/evidence/workshop-510-combined.json",
-        "docs/evidence/workshop-510-combined.log.txt"
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt"
       ]
     },
     "handoff": {
@@ -296,6 +300,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/workshop-510-combined.json"
+    "docs/evidence/workshop-510-verified.json"
   ]
 }

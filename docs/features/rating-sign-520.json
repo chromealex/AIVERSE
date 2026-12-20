@@ -16,6 +16,8 @@
     "docs/evidence/rating-sign-520.png",
     "docs/evidence/workshop-510-combined.json",
     "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
     "engine/assets/lang/de.json",
     "engine/assets/lang/en.json",
     "engine/assets/lang/es.json",
@@ -129,7 +131,9 @@
         "docs/evidence/mechanics-520-recovery-verified.json",
         "docs/evidence/mechanics-520-recovery/README.md",
         "docs/evidence/workshop-510-combined.json",
-        "docs/evidence/workshop-510-combined.log.txt"
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt"
       ]
     },
     "handoff": {
@@ -165,6 +169,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/workshop-510-combined.json"
+    "docs/evidence/workshop-510-verified.json"
   ]
 }
