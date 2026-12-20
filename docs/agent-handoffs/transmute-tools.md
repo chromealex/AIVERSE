@@ -79,3 +79,7 @@ Identical GameCore regression and documentation to c2cb179218. Explicit link to 
 ## Record the 5.1.0 loopback regression · 08df0f7bb9abfc1fe29c71847d3d31a831f7e062
 
 Version source 9be31588ec. Commands and results in docs/evidence/transmute-net-version-510.json and its .log.txt. Both maps passed on Mac arm64 with the same GameCore binary. Independent consumer 6/6, MCP, catalog, layers, site and Chrome passed. No change to the web bundle. Next verify main and publish the pinned demo.
+
+## Allow 5.1.0 source exports to omit the desktop demo · cc8c4cad4c963b059d9c8052459eb4ba939bea3a
+
+Same CMake guard as 42a6fbaf1e. First main quick exposed the missing host in exported game sources. Mac arm64 tests/build/export_configure_test.py passed on this 5.1.0 source and the desktop target still builds on the combined source. Next capture new version evidence.
