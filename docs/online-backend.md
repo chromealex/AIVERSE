@@ -264,7 +264,7 @@ and expected revision. Example node in a fleet array follows.
   between hosts below one second and avoid clock jumps. Test renewal latency
   under peak load before enabling. The setting is off by default. Only new
   matches allocated to enabled nodes receive protection.
-* Online grants a six-second lease via `allocate-leased`. About once per second
+* By default Online grants a six-second lease via `allocate-leased`. About once per second
   it requests a signed `renew` bound to the same owner and match. This also
   returns the latest agreed checkpoint. A relay that loses its lease closes
   the match before advancing simulation without producing a scored result.
@@ -300,11 +300,83 @@ and expected revision. Example node in a fleet array follows.
   (running matches with fresh saved progress) and `recovering` (waiting for
   replacement, attributed to the previous node). The status file contains
   counts only. Tickets and checkpoint contents stay out of telemetry.
+* For each live allocation Online accepts a checkpoint only when its tick
+  advances. Duplicate and older replies cannot change either the recorded
+  history or its age. If a relay withdraws its checkpoint before recovery,
+  a later tick is required to resume checkpointing. On supervisor restart
+  the stored checkpoint establishes the initial tick.
 * Local pools still keep their own checkpoints in memory. Online database
   replication, active standby and authoritative world handoff are separate.
   The tests use local processes to model two regions.
 
 GPU-TWIN: exempt — signed control I/O, SQLite recovery journal and remote lease coordination.
+
+### Fast regional failover
+
+Run Online with `serve --fast-recovery` on a low-latency, monitored control network.
+Keep recovery enabled on two separate ready relays. Keep clocks synchronized and
+measure renewal latency at peak load. The supervisor grants 1450 ms leases, requests
+renewal every 200 ms and services pending replies between regular sweeps. This costs
+about five times the normal renewal traffic and increases journal write load. A slow
+or stalled supervisor may lose a healthy relay. Use the default mode where these
+timing requirements cannot be met. The one-second clock margin remains unchanged.
+Online prepares tickets before starting the short initial lease and makes
+them available only after the selected relay confirms allocation.
+The latest sent deadline is persisted before transmission. An unanswered renewal
+is retried with the same deadline. A retry by the same owner cannot revive an
+expired lease. Keep one Online writer and protect its SQLite journal.
+
+After 1200 ms without incoming match messages the native client polls for replacement
+tickets while keeping its current session. A transient stall and an unchanged ticket
+do not force a disconnect. During recovery the managed host polls at 150 ms intervals.
+Clients restore the matching confirmed local snapshot from history, verify its hash
+and continue from that tick. After two new steps the restored session schedules an
+extra checksum alongside the regular cadence. A late input correction recomputes
+it before publication. Only confirmed ticks agreed by all participating seats
+can advance the checkpoint. A missing or invalid snapshot still requires replay.
+
+On macOS build aiverse_client, aiverse_server, aiverse_battle and aiverse_online_tests
+in the same deterministic build. For example, run
+
+```sh
+python3.12 -B tests/online/graphical_recovery.py "$BUILD_ROOT" --profile 4g --seed 52000 --max-seconds 5
+```
+
+Add `--min-tick 600` to delay the failure until at least 600 agreed ticks.
+The acceptance window runs from termination of the primary to the first newly
+agreed checkpoint beyond the restored tick. Both clients must start from the
+recorded tick. The test continues for at least 60 ticks and verifies both render
+loops. The optional profile affects both directions of gameplay UDP on both
+relays. Online HTTP and signed control stay on loopback. A passing run is not
+a bound for a WAN or a cold worker.
+
+### Workshop transfer check
+
+Use a deterministic Debug build with the Workshop native module linked into the
+client. Build aiverse_client, aiverse_server, aiverse_battle, aiverse_online_tests
+and aiverse_mechanics520_network_tests. On a Mac with a graphical session run
+
+```sh
+python3.12 -B tests/online/graphical_recovery.py "$BUILD_ROOT" --workshop
+python3.12 -B tests/online/graphical_recovery.py "$BUILD_ROOT" --workshop --standard
+python3.12 -B tests/online/graphical_recovery.py "$BUILD_ROOT" --workshop --profile 3g --seed 53000
+```
+
+The temporary project gives the second seat to a human. The first client sends
+OATH before relay loss and NEXUS after resuming. Both views must show 90/100 HP
+at recovery and converge to 75/95. The test checks the seats and match identity
+before counting a fresh agreement. The native Workshop test replays the
+confirmed command prefix from the primary and the longer history from the spare
+and checks both hashes. With the [Workshop allocation](../examples/native/mechanics520/online/allocate.json)
+the relay releases the delay prefix at startup and again at the restored tick.
+The views present confirmed ticks only. The test compares each observed HP
+pair with the journal and compares ticks drawn on both clients without filling
+in skipped frames. Different network delays can still put two devices on
+different ticks at a given instant. Other queues retain their existing policy.
+
+Run the additional `mechanics520_recovery_loss` case with the default leases
+and simulated packet loss on both paths. The original smoke test uses fast
+leases. Both use local processes, including HTTP and the control channel.
 
 ### On-demand battle workers
 
@@ -388,6 +460,8 @@ for matches and TCP 28001 and 28003 for signed control. Allow 1-16 processes, 1-
 each and 1-86400 idle seconds. The matchmaker prefers the least occupied available worker,
 starts one when needed and keeps requests waiting at capacity. Normal queue expiry applies.
 The first allocation can require another poll while the listener starts. Idle workers exit.
+A local worker awaiting signed confirmation of a restore stays reserved until the
+supervisor resolves that allocation or recovery expires. A dead worker is still removed.
 Use externally configured servers for remote clients.
 
 ### Lockstep worker recovery

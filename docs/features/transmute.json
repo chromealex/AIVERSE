@@ -26,6 +26,7 @@
     "docs/agent-handoffs/transmute-initial.md",
     "docs/agent-handoffs/transmute-tools.md",
     "docs/agent-handoffs/transmute.md",
+    "docs/agent-handoffs/workshop-510-delivery.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/entries/2026-12-20-gameplay-transmute.json",
     "docs/devlog/live/entries/2026-12-20.json",
@@ -71,6 +72,10 @@
     "docs/evidence/transmute-verified-version-510.log.txt",
     "docs/evidence/transmute-version-510.json",
     "docs/evidence/transmute-version-510.log.txt",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
     "docs/features/compute-profiler.json",
     "docs/features/studio-hierarchy-groups-50.json",
     "docs/features/transmute.json",
@@ -242,7 +247,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac arm64 Fixed and Float ASan + UBSan, compute catalog, policy, profile and numeric mode checks passed. Consumer 6/6, GameCore loopback, MCP and Chrome WebGPU passed. Version repeat against two games used the Mac binary built from matching gameplay sources.",
+      "note": "Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Mac arm64 Fixed and Float ASan + UBSan, compute catalog, policy, profile and numeric mode checks passed. Consumer 6/6, GameCore loopback, MCP and Chrome WebGPU passed. Version repeat against two games used the Mac binary built from matching gameplay sources.",
       "evidence": [
         "docs/evidence/transmute-rhi-510.json",
         "docs/evidence/transmute-stage4b.json",
@@ -252,7 +257,11 @@
         "docs/evidence/transmute-net-version-510.log.txt",
         "docs/evidence/transmute-net-version-510.json",
         "docs/evidence/transmute-verified-version-510.json",
-        "docs/evidence/transmute-verified-version-510.log.txt"
+        "docs/evidence/transmute-verified-version-510.log.txt",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt"
       ]
     },
     "handoff": {
@@ -262,7 +271,8 @@
         "docs/agent-handoffs/transmute-demo.md",
         "docs/agent-handoffs/transmute.md",
         "docs/agent-handoffs/transmute-tools.md",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/agent-handoffs/workshop-510-delivery.md"
       ]
     },
     "documentation": {
@@ -305,6 +315,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/transmute-verified-version-510.json"
+    "docs/evidence/workshop-510-verified.json"
   ]
 }

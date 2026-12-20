@@ -3,17 +3,50 @@
   "id": "multiplayer-wave-nineteen",
   "owner": "network",
   "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/ClientScript.cpp",
+    "apps/client/Lobby.cpp",
     "apps/editor/core/OnlineOps.cpp",
     "apps/studio-web/src/panels/LobbySettings.tsx",
+    "docs/agent-handoffs/mechanics-520-confirmed.md",
+    "docs/agent-handoffs/mechanics-520-recovery.md",
+    "docs/agent-handoffs/workshop-510-delivery.md",
     "docs/agents/feature-policy.json",
+    "docs/evidence/mechanics-520-confirmed.json",
+    "docs/evidence/mechanics-520-confirmed.log.txt",
+    "docs/evidence/mechanics-520-confirmed/README.md",
+    "docs/evidence/mechanics-520-confirmed/loss.md",
+    "docs/evidence/mechanics-520-recovery-verified.json",
+    "docs/evidence/mechanics-520-recovery-verified.log.txt",
+    "docs/evidence/mechanics-520-recovery/README.md",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
+    "docs/gameplay/mechanics-5.2.md",
     "docs/online-backend.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/net/NetClient.cpp",
+    "engine/net/NetClient.h",
+    "engine/net/Rollback.cpp",
+    "engine/net/Rollback.h",
+    "engine/net/online/OnlineLua.cpp",
+    "engine/net/online/OnlineLua.h",
+    "engine/net/server/BattleControl.cpp",
+    "engine/net/server/ServerMatch.cpp",
+    "examples/native/mechanics520/README.md",
+    "examples/native/mechanics520/online/allocate.json",
     "skills/network/aiverse-online-backend/SKILL.md",
+    "tests/ecs_cow_rollback_session_test.cpp",
+    "tests/libraries/mechanics520_network_tests.cpp",
+    "tests/net_mobile/battle_tests.cpp",
+    "tests/online/graphical_recovery.py",
     "tests/online/online_backend_test.py",
     "tests/online/online_client_tests.cpp",
+    "tests/online/workshop_recovery.py",
     "tests/online_mcp.py",
     "tools/online/db/003_recovery.sql",
-    "tools/online/server.py",
-    "engine/compute/ComputeTwinCatalog.h"
+    "tools/online/server.py"
   ],
   "traits": {
     "editable": true,
@@ -24,10 +57,12 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "SQLite schema 3 persists the agreed checkpoint, lease bound and pending recovery window.",
+      "note": "SQLite schema 3 persists the agreed checkpoint, lease bound and pending recovery window. A delayed renewal cannot replace a later agreed tick. Revoked allocations remain closed.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "architecture": {
@@ -133,18 +168,33 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Three CTest suites, Node tests, packaged Studio checks and live registry audit.",
+      "note": "Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. All 74 integrated Mac tests passed. Real Metal clients matched confirmed per-tick HP before and after transfer with loss on both legs. Verified native replay, 149 battle checks and rejection of four invalid view traces.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/evidence/mechanics-520-confirmed.json",
+        "docs/evidence/mechanics-520-confirmed.log.txt",
+        "docs/evidence/mechanics-520-confirmed/README.md",
+        "docs/evidence/mechanics-520-confirmed/loss.md",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage commits and test results recorded.",
+      "note": "Stage commits and test results recorded. The earlier 5.2.0 results are retained. The combined 5.1.0 checks are recorded in the delivery handoff.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "docs/agent-handoffs/mechanics-520-confirmed.md",
+        "docs/evidence/mechanics-520-confirmed/README.md",
+        "docs/agent-handoffs/workshop-510-delivery.md"
       ]
     },
     "documentation": {
@@ -157,7 +207,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "5.1.0 development branch only. Publication pending before main.",
+      "note": "The Workshop web preview covers the eleven gameplay scenes. It does not publish the separate online service or verify geographical failover.",
       "evidence": []
     }
   },
@@ -178,6 +228,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/online-host-recovery-510.json"
+    "docs/evidence/workshop-510-verified.json"
   ]
 }

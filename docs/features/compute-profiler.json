@@ -38,7 +38,11 @@
     "docs/agent-handoffs/compute-tuning-metal.md",
     "docs/agent-handoffs/liqua-authoring-f25.md",
     "docs/agent-handoffs/liqua-mesh-surface.md",
+    "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/mechanics-520-host.md",
+    "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/tuning-compute-merged-mac.md",
+    "docs/agent-handoffs/workshop-510-delivery.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/systems.json",
@@ -61,9 +65,18 @@
     "docs/evidence/compute-tuning-metal.log.txt",
     "docs/evidence/liqua-neighbors-f30.json",
     "docs/evidence/liqua-neighbors-f30.log.txt",
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/mechanics-520-compute.log.txt",
+    "docs/evidence/mechanics-520-host-matrix.json",
+    "docs/evidence/mechanics-520-host-matrix.log.txt",
     "docs/evidence/tuning-compute-merged-mac.json",
     "docs/evidence/tuning-compute-merged-mac.log.txt",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
     "docs/features/compute-profiler.json",
+    "docs/gameplay/mechanics-5.2.md",
     "docs/handoff/studio-html5/compute-tuning-metal.md",
     "docs/vulkan.md",
     "engine/compute/ComputePolicy.h",
@@ -221,7 +234,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "TRANSMUTE exemption entries checked on Mac arm64 with the compute catalog, profile and policy tests. Mac hardware Metal bench, game ORCA, Studio session, catalog, TypeScript and dock tests. Linux reports retained for historical context. Rechecked on the local squash candidate. CMake targets rebuilt from the combined tree. Workspace probes reused the arm64 source branch executable. F30 reran the profile and policy executables, the 211-row catalogue audit and the scoped LIQUA consumer.",
+      "note": "Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Combined coverage includes the TRANSMUTE exemption entries, Workshop kernels and shared compute policy, profile and catalog tests.",
       "evidence": [
         "docs/evidence/compute-profiler-linux-gpu.json",
         "docs/evidence/compute-profiler-studio-web.json",
@@ -233,7 +246,15 @@
         "docs/evidence/tuning-main-mac.json",
         "docs/evidence/liqua-neighbors-f30.json",
         "docs/evidence/transmute-verified-version-510.json",
-        "docs/evidence/transmute-verified-version-510.log.txt"
+        "docs/evidence/transmute-verified-version-510.log.txt",
+        "docs/evidence/mechanics-520-compute.json",
+        "docs/agent-handoffs/mechanics-520-host.md",
+        "docs/evidence/mechanics-520-host-matrix.json",
+        "docs/evidence/mechanics-520-host-matrix.log.txt",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt"
       ]
     },
     "handoff": {
@@ -242,7 +263,9 @@
       "evidence": [
         "docs/agent-handoffs/compute-profiler-c3.md",
         "docs/agent-handoffs/compute-profiler-c4.md",
-        "docs/agent-handoffs/compute-tuning-metal.md"
+        "docs/agent-handoffs/compute-tuning-metal.md",
+        "docs/agent-handoffs/mechanics-520-host.md",
+        "docs/agent-handoffs/workshop-510-delivery.md"
       ]
     },
     "documentation": {
@@ -277,6 +300,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/transmute-verified-version-510.json"
+    "docs/evidence/workshop-510-verified.json"
   ]
 }
