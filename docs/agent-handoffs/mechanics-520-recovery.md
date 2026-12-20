@@ -55,3 +55,7 @@ Integrated codex/aiv520_authoring_skill b14d1ba019. The shared skill, tests/skil
 ## Use the supported rating loss sign in all client languages · 9c38a6199b09c819a1c693a96675421bad06ca5d
 
 Integrated codex/aiv520_rating_glyph 9954fe6a3d. The nine engine/assets/lang tables and tests/net_tests.cpp now use the same supported sign. A mixed-header run failed, the matching binary passed 1199 checks including the new table assertions. The additional missing CJK glyphs in the built-in font are separate from this rating change. See docs/agent-handoffs/rating-sign-520-initial.md. Next run the combined network and game suites.
+
+## Document recovery observations and measured GPU parity · 5175565f696d43d1459ad766cca062da8e37052b
+
+`docs/gameplay/mechanics-5.2.md` records six local two-client recoveries and the corrected 1024 × 640 targeting overlay. `docs/compute-gpu.md` distinguishes real Metal and MoltenVK dispatch from GLES offline compilation. All three Metal Fixed comparisons returned zero error, FloatReal projection reached 0.00032918 m on Metal and 0.00038293 m via Vulkan. Next run the 73 selected CTests on the assembled revision and attach the separate transport and shader observations.
