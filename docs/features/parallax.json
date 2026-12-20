@@ -32,7 +32,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pure perspective scale proposal. Spatial admission and authoritative commit pending.",
+      "note": "Check occupied volume, visibility, support and current collider generation.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/Parallax.h"
       ]
@@ -111,7 +111,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Native geometric proposal recorded. Q3 returned for the 5.2.0 queue.",
+      "note": "Stage 2 in progress. Existing reports retained as historical evidence.",
       "evidence": [
         "docs/agent-handoffs/parallax-initial.md"
       ]
@@ -135,7 +135,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/parallax-520-stage1.json"
-  ]
+  "test_reports": []
 }

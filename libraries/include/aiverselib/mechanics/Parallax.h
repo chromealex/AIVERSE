@@ -63,4 +63,42 @@ inline bool valid(const ParallaxLimits& l) {
     return ParallaxPlacement{prop.id, center, half, scale};
 }
 
+enum class ParallaxRefusal { None, InvalidProposal, StaleProp, Occupied, Obscured, Unsupported };
+struct ParallaxReview {
+    ParallaxRefusal reason = ParallaxRefusal::InvalidProposal;
+    std::optional<ParallaxPlacement> placement{};
+    uint32_t support = 0;
+    uint64_t supportGeneration = 0;
+};
+
+// GPU-TWIN: exempt — one placement query through the shared spatial owner.
+// SIMD: exempt — ordered validation of a single command.
+// The proposed volume must be free, both centres visible from their respective
+// views, and the centre of the base supported by a walkable surface.
+[[nodiscard]] inline ParallaxReview checkParallaxPlacement(
+        const world::SpatialWorld& space, uint64_t generation, const CarryableDef& prop,
+        const CarryObjectPose& current, const ParallaxView& from, const ParallaxView& to,
+        Real depth, const ParallaxLimits& limits = {}, Real supportGap = Real::fromRatio(1, 100)) {
+    using R = ParallaxRefusal;
+    const auto plan = previewParallax(prop, current, from, to, depth, limits);
+    if (!plan || !(supportGap > Real{} && supportGap <= Real::fromRatio(1, 4))) return {};
+    if (!generation || !space.isBoxCollider(prop.collider) ||
+        space.colliderGeneration(prop.collider) != generation) return {R::StaleProp};
+    const auto expected = physBox(current.position, prop.half);
+    const auto actual = space.colliders().at(prop.collider).bounds;
+    const auto same = [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+    if (!same(expected.min, actual.min) || !same(expected.max, actual.max)) return {R::StaleProp};
+
+    const WorldCollision collision(space);
+    const uint32_t ignore[]{prop.collider};
+    const auto box = physBox(plan->center, plan->half);
+    if (!collision.overlapping(box, ignore).empty()) return {R::Occupied};
+    if (collision.sweep(from.eye, current.position - from.eye, {}, ignore).hit ||
+        collision.sweep(to.eye, plan->center - to.eye, {}, ignore).hit) return {R::Obscured};
+    const Vec3 delta{{}, -plan->half.y - supportGap, {}};
+    const auto floor = collision.sweep(plan->center, delta, {}, ignore);
+    if (!floor.hit || floor.normal.y < Real::fromRatio(7, 10)) return {R::Unsupported};
+    return {R::None, plan, floor.id, space.colliderGeneration(floor.id)};
+}
+
 } // namespace aiverse::lib::mechanics

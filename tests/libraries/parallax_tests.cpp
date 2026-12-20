@@ -6,7 +6,52 @@
 using namespace aiverse;
 using namespace aiverse::lib::mechanics;
 
+namespace {
+void spatialReview() {
+    using R = ParallaxRefusal;
+    world::SpatialWorld space;
+    CarryableDef prop;
+    prop.id = 7;
+    prop.collider = 11;
+    prop.half = {1_fx, Real::fromRatio(1, 2), Real::fromRatio(1, 2)};
+    CarryObjectPose current{prop.id, {{}, 1_fx, 4_fx}};
+    ParallaxView view;
+    view.eye.y = 1_fx;
+    const auto original = physBox(current.position, prop.half);
+    AIVERSE_TEST_CHECK(space.add({prop.collider, original}));
+    const auto generation = space.colliderGeneration(prop.collider);
+    auto review = [&] {
+        const auto version = space.mutationVersion();
+        const auto check = checkParallaxPlacement(space, generation, prop, current, view, view, 8_fx);
+        AIVERSE_TEST_CHECK(space.mutationVersion() == version);
+        AIVERSE_TEST_CHECK(check.placement.has_value() == (check.reason == R::None));
+        return check;
+    };
+    AIVERSE_TEST_CHECK(review().reason == R::Unsupported);
+    AIVERSE_TEST_CHECK(space.add({2, {{-5_fx, -1_fx, 6_fx}, {5_fx, {}, 10_fx}}}));
+    const auto ok = review();
+    AIVERSE_TEST_CHECK(ok.reason == R::None && ok.support == 2 && ok.placement->scale == 2_fx);
+    AIVERSE_TEST_CHECK(ok.supportGeneration == space.colliderGeneration(2));
+    AIVERSE_TEST_CHECK(space.add({3, {{-1_fx, {}, 5_fx}, {1_fx, 3_fx, 6_fx}}}));
+    AIVERSE_TEST_CHECK(review().reason == R::Obscured);
+    space.remove(3);
+    AIVERSE_TEST_CHECK(space.add({4, {{1_fx, {}, 8_fx}, {3_fx, 2_fx, 9_fx}}}));
+    AIVERSE_TEST_CHECK(review().reason == R::Occupied);
+    AIVERSE_TEST_CHECK(space.colliderGeneration(prop.collider) == generation);
+    space.remove(4);
+    current.position.z = 5_fx;
+    AIVERSE_TEST_CHECK(review().reason == R::StaleProp);
+    current.position.z = 4_fx;
+    AIVERSE_TEST_CHECK(review().reason == R::None);
+    space.remove(prop.collider);
+    AIVERSE_TEST_CHECK(space.add({prop.collider, original}));
+    AIVERSE_TEST_CHECK(review().reason == R::StaleProp);
+    std::cout << "PARALLAX spatial support, visibility, stale generation and occupied bounds passed\n";
+}
+} // namespace
+
 int main() {
+    spatialReview();
     CarryableDef plank;
     plank.id = 7;
     plank.half = {2_fx, Real::fromRatio(1, 8), Real::fromRatio(1, 2)};

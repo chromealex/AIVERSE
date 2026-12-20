@@ -847,6 +847,15 @@ Views outside 10–160 degrees, clipped centres, invalid extents or out-of-range
 an empty optional. Recheck visibility, occupancy, ownership and support before any mutation.
 The preview has no persistent state. Test with `library_parallax`.
 
+For a world-aware preview use `checkParallaxPlacement(space, generation, prop, pose,
+from, to, depth, limits, supportGap)`. Supply the live box collider generation.
+Both centres must be visible. The centre of the base must be supported
+within supportGap (default 1 cm) by a surface with normal.y at least 0.7.
+The shared collision adapter checks strict overlap against indexed bounds.
+Triangle bounds can conservatively reject a proposal. On success retain
+the support ID and generation. Recheck all queries and permissions before
+applying changes. A preview never moves a collider.
+
 **Carry/throw.** `stepCarry` processes flights first (ascending object), then carriers (ascending id): drop, throw
 when the `charge` level falls, pickup, hold update. Pickup is refused (`PickupRefused`: TooHeavy above `maxMass`,
 OutOfReach beyond `reach` from the hold anchor = feet + `holdHeight`, Busy when held/flying). The held object follows

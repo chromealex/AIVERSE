@@ -42,3 +42,10 @@ No CTest, broader native host suite, CI, other platforms or merged-tree Mac
 quick run. No main integration or publication. Hand Q3 back to the integrator
 to advance the 5.2.0 queue. Next check visibility, support and overlap before
 commit in the authoritative world.
+
+## Stage 2 scope
+
+Check occupied volume, visibility, support and current collider generation.
+Resume Q3 from 7b6b489dcd. Use the existing WorldCollision and SpatialWorld
+owners. Rejection must preserve the object and world mutation version.
+The existing roadmap item remains in progress. Authoritative commit is stage 3.

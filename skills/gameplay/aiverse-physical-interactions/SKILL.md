@@ -63,3 +63,12 @@ object ID, centre, half extents and relative scale. Reject an empty result.
 Recheck occupancy, line of sight, support and permissions before any change.
 The helper cannot grant rights or change a collider. Use the existing InputFlow
 context for any player-facing gesture. See tests/libraries/parallax_tests.cpp.
+
+For a world-aware preview use `checkParallaxPlacement(space, generation, prop, pose,
+from, to, depth, limits, supportGap)`. Supply the live box collider generation.
+Both centres must be visible. The centre of the base must be supported
+within supportGap (default 1 cm) by a surface with normal.y at least 0.7.
+The shared collision adapter checks strict overlap against indexed bounds.
+Triangle bounds can conservatively reject a proposal. On success retain
+the support ID and generation. Recheck all queries and permissions before
+applying changes. A preview never moves a collider.
