@@ -49,3 +49,24 @@ Check occupied volume, visibility, support and current collider generation.
 Resume Q3 from 7b6b489dcd. Use the existing WorldCollision and SpatialWorld
 owners. Rejection must preserve the object and world mutation version.
 The existing roadmap item remains in progress. Authoritative commit is stage 3.
+
+## Stage 2 · Q3 returned
+
+Code 69c21f7326e4649d49a5c01c0bb76fd9a94e9251 on feature/aiv520_parallax.
+Added checkParallaxPlacement in libraries/include/aiverselib/mechanics/Parallax.h
+with real SpatialWorld queries and the physical-interactions WorldCollision
+adapter. tests/libraries/parallax_tests.cpp and its CMake linkage exercise
+support, stale collider generation, mismatched bounds, a blocking wall and an
+off-centre overlap. Space and collider versions remain unchanged on rejection.
+The physical-interactions skill and mechanics package guides describe the
+support gap, centre rays and conservative triangle bounds. This preview
+checks centre support only. Next atomically commit the size, mass policy,
+collision and navigation state after rechecking permissions, versions and
+simultaneous player requests.
+
+Mac Clang with ASan and UBSan passed in fixed and float modes on the recorded
+commit. Exact commands and output in docs/evidence/parallax-520-stage2.json
+and its .log.txt. Python 3.12 skill catalog and manifest checks passed.
+No full CTest, CI, linked network, other platforms, WebGPU demo or merged-tree
+Mac gate in this stage. No main integration. Return Q3 to the integrator
+after this increment of the 5.2.0 queue.

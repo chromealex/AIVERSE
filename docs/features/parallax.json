@@ -11,6 +11,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/parallax-520-stage1.json",
     "docs/evidence/parallax-520-stage1.log.txt",
+    "docs/evidence/parallax-520-stage2.json",
+    "docs/evidence/parallax-520-stage2.log.txt",
     "docs/features/parallax.json",
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
@@ -32,7 +34,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Check occupied volume, visibility, support and current collider generation.",
+      "note": "Spatial visibility, occupancy, support and stale generation checks passed. Server commit pending.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/Parallax.h"
       ]
@@ -104,14 +106,14 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Clang with ASan and UBSan, both numeric modes. Integration pending.",
+      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending.",
       "evidence": [
-        "docs/evidence/parallax-520-stage1.json"
+        "docs/evidence/parallax-520-stage2.json"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 2 in progress. Existing reports retained as historical evidence.",
+      "note": "Stage 2 recorded. Q3 returned after the requested increment.",
       "evidence": [
         "docs/agent-handoffs/parallax-initial.md"
       ]
@@ -135,5 +137,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/parallax-520-stage2.json"
+  ]
 }
