@@ -1,0 +1,12 @@
+# FORENSICS · 5.2.0 · A4
+
+[Stages and acceptance](../gameplay/mechanics-5.2.md). Native gameplay
+extension of SOCIETY and IMPRINT. Existing World Processes skills own
+knowledge and trace data. No additional feature prerequisite identified.
+Store the append-only private custody history on the item. Existing
+inventory is the sole owner of transfers. Author a separate claim per
+independent account, gate it through SOCIETY knowledge and pass only
+filtered conclusions to the client. Re-evaluate the hypothesis for a known
+alibi without rewriting the history. Check repeated disclosures, a planted
+item, stale handles, saves and snapshots. Host integration, authoring,
+network acceptance, performance and publication remain pending.

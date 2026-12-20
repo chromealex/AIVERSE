@@ -11305,7 +11305,7 @@
         },
         {
           "id": "forensics",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "FORENSICS — расследования и подложные улики",
           "titleEn": "FORENSICS — Investigations and planted evidence",
