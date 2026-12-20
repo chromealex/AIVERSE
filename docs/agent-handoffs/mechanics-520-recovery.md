@@ -51,3 +51,7 @@ Integrated codex/aiv520_perf dfc5a51f0f. CMakeLists.txt registers tests/librarie
 ## Integrate Workshop authoring guidance and the bilingual discovery test · 12b046c13652a03c1d6a289d4f3507a945dacf13
 
 Integrated codex/aiv520_authoring_skill b14d1ba019. The shared skill, tests/skills/catalog_test.py, generated catalog and nine README translations now cover all eleven mechanics. The original action test mismatch and the successful isolated repeat remain recorded in docs/agent-handoffs/mechanics-520-authoring.md. Catalog check and partial audit on the combined tree passed. Next rebuild consumers, run the focused quick suite and replace stale report pointers with combined evidence.
+
+## Use the supported rating loss sign in all client languages · 9c38a6199b09c819a1c693a96675421bad06ca5d
+
+Integrated codex/aiv520_rating_glyph 9954fe6a3d. The nine engine/assets/lang tables and tests/net_tests.cpp now use the same supported sign. A mixed-header run failed, the matching binary passed 1199 checks including the new table assertions. The additional missing CJK glyphs in the built-in font are separate from this rating change. See docs/agent-handoffs/rating-sign-520-initial.md. Next run the combined network and game suites.
