@@ -3,7 +3,11 @@
 #include "examples/native/mechanics520/WorkshopIntent.h"
 #include <aiverselib/BehaviorData.h>
 #include "tests/AlwaysCheck.h"
+#include "engine/core/SaveFormat.h"
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <set>
 
 namespace {
@@ -199,6 +203,8 @@ void play(Replay& rep,bool cow,const lib::AiPlanningDefinition* tree=nullptr) {
     rep.commands=sim.executedCommands();
 }
 
+#include "mechanics520_persistence.inc"
+
 void verify(const Replay& rep,bool cow) {
     auto live=start(rep,cow);
     for (const auto& cmd:rep.commands) live->submit(cmd);
@@ -249,7 +255,10 @@ int main(int argc,char** argv) {
     std::cout<<"PASS Workshop AI graph, 19 offers and 160 matching ticks\n";
     Replay decoded;
     AIVERSE_TEST_CHECK(decoded.decode(rep.encode()) && decoded.playableHere());
-    for (bool cow:{false,true}) verify(decoded,cow);
+    for (bool cow:{false,true}) {
+        verifyHistoricalSaves(decoded,cow);
+        verify(decoded,cow);
+    }
     if (argc==3) AIVERSE_TEST_CHECK(rep.save(argv[2]));
     std::cout<<"PASS Workshop 19 cards, duplicate and denied commands, "<<rep.commands.size()
              <<" recorded, 3 active saves, full and COW, 160 checksums\n";

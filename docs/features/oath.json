@@ -46,6 +46,7 @@
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-perf.md",
+    "docs/agent-handoffs/mechanics-520-persistence.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
     "docs/agent-handoffs/mechanics-520-qa.md",
@@ -179,6 +180,15 @@
     "tests/libraries/RulesActions.cpp",
     "tests/libraries/RulesBindings.cpp",
     "tests/libraries/TimeView.cpp",
+    "tests/libraries/fixtures/mechanics520/.gitattributes",
+    "tests/libraries/fixtures/mechanics520/README.md",
+    "tests/libraries/fixtures/mechanics520/capture.py",
+    "tests/libraries/fixtures/mechanics520/fixed-13.sav",
+    "tests/libraries/fixtures/mechanics520/fixed-31.sav",
+    "tests/libraries/fixtures/mechanics520/fixed-8.sav",
+    "tests/libraries/fixtures/mechanics520/float-13.sav",
+    "tests/libraries/fixtures/mechanics520/float-31.sav",
+    "tests/libraries/fixtures/mechanics520/float-8.sav",
     "tests/libraries/mechanics520_actions_tests.cpp",
     "tests/libraries/mechanics520_bench.cpp",
     "tests/libraries/mechanics520_capture.py",
@@ -186,6 +196,7 @@
     "tests/libraries/mechanics520_input_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_network_tests.cpp",
+    "tests/libraries/mechanics520_persistence.inc",
     "tests/libraries/mechanics520_project_tests.cpp",
     "tests/libraries/mechanics520_view_tests.cpp",
     "tests/libraries/oath_inventory_tests.cpp",
@@ -441,7 +452,8 @@
         "docs/agent-handoffs/network-client-520.md",
         "docs/agent-handoffs/mechanics-520-qa.md",
         "docs/agent-handoffs/mechanics-520-authoring.md",
-        "docs/agent-handoffs/mechanics-520-recovery.md"
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "docs/agent-handoffs/mechanics-520-persistence.md"
       ]
     },
     "documentation": {
