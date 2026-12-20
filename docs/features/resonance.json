@@ -328,12 +328,18 @@
       ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Mac arm64 Debug deterministic Workshop measured idle and 19-card steps, ordinary C++ allocations and save sizes. Measure this card group at 1, 8 and 32 sets of Workshop entities against matched idle worlds. Resource limits remain open.",
+      "status": "pass",
+      "note": "Workshop CPU simulation only, Mac Debug arm64 Fixed and x86_64 Float. At 1, 8 and 32 groups all 480 timed steps fit the 20 Hz interval (50 ms, max 0.9565 ms). With 192 entities mean CPU above idle was 28.0 and 61.9 µs/step respectively. Up to 151436 bytes of ordinary new requests per four steps. Persistent chunks fit 32 MiB. No separate allocation, RSS or device budget. Separate resonance_gpu_fixture.h parity ran on Metal and Vulkan via MoltenVK. GLES offline compilation only. GPU performance unmeasured.",
       "evidence": [
         "tests/libraries/mechanics520_bench.cpp",
         "docs/evidence/mechanics-520-perf.log.txt",
-        "docs/agent-handoffs/mechanics-520-perf.md"
+        "docs/agent-handoffs/mechanics-520-perf.md",
+        "tests/libraries/mechanics520_scale.h",
+        "docs/evidence/mechanics-520-scale.log.txt",
+        "docs/agent-handoffs/mechanics-520-scale.md",
+        "docs/compute-gpu.md",
+        "tests/render/resonance_gpu_fixture.h",
+        "docs/evidence/mechanics-520-recovery-verified.log.txt"
       ]
     },
     "platforms": {
@@ -480,6 +486,7 @@
   },
   "test_reports": [
     "docs/evidence/mechanics-520-recovery-verified.json",
-    "docs/evidence/mechanics-520-twins.json"
+    "docs/evidence/mechanics-520-twins.json",
+    "docs/evidence/mechanics-520-scale.json"
   ]
 }
