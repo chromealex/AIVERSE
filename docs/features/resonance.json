@@ -161,13 +161,14 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "GameCore restored the workshop in a fresh simulation, rejected a truncated snapshot and matched 100 ticks. NEXUS duplicate suppression and OATH expiry passed. Active gameplay and migration coverage remain open.",
+      "note": "GameCore active effects survived save/load with matching continuation checksums in Fixed and Float. Combined Workshop checks pending.",
       "evidence": [
         "engine/mechanics/PhysicsFields.h",
         "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
         "tests/libraries/PhysicsBindings.cpp",
         "tests/libraries/mechanics520_project_tests.cpp",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "tests/libraries/PhysicsActions.cpp"
       ]
     },
     "graphs": {
