@@ -123,3 +123,25 @@ The full quick suite reported four uncatalogued GPU exemptions, four accesses to
 ## Catalog TRANSMUTE operations and guard numeric bounds through Real · dd7b8f73fa3e90bfb4b41f154959e893449a5d6d
 
 In engine/compute/ComputeTwinCatalog.h and engine/mechanics/EcsTransmute.h register the four non-bulk adapters and remove the four direct representation accesses. The first combined quick run exposed both failures. The export rerun before these fixes passed, see docs/evidence/transmute-export-main-510.json. Mac combined source now passes check_twin_catalog (281), check_numeric_mode, compute profile and policy, Fixed and Float ASan + UBSan and consumer checks 6/6. With the global generator unset the unchanged library isolation test (22 selections) and native_editor_build_helpers (50 checks) passed. Next verify the exact source and repeat the main quick suite.
+
+## 5.1.0 branch history through f03224632c
+
+## Allow 5.1.0 source exports to omit the desktop demo · cc8c4cad4c963b059d9c8052459eb4ba939bea3a
+
+Same CMake guard as 42a6fbaf1e. First main quick exposed the missing host in exported game sources. Mac arm64 tests/build/export_configure_test.py passed on this 5.1.0 source and the desktop target still builds on the combined source. Next capture new version evidence.
+
+## Numeric mode and catalog acceptance
+
+The full quick suite reported four uncatalogued GPU exemptions, four accesses to the fixed representation and a nested skill fixture expecting Makefiles when CMAKE_GENERATOR was exported for the outer Ninja build. Register the command, lease, document and map adapters. Compare Real thresholds using the public numeric API. Repeat the fixture with its default generator and leave the outer generator in its CMake cache.
+
+## Catalog TRANSMUTE operations and guard numeric bounds through Real · 49686294c48913a083385d0e887ada6a7f75aeee
+
+In engine/compute/ComputeTwinCatalog.h and engine/mechanics/EcsTransmute.h register the four non-bulk adapters and remove the four direct representation accesses. The first combined quick run exposed both failures. The export rerun before these fixes passed, see docs/evidence/transmute-export-version-510.json. Mac combined source now passes check_twin_catalog (281), check_numeric_mode, compute profile and policy, Fixed and Float ASan + UBSan and consumer checks 6/6. With the global generator unset the unchanged library isolation test (22 selections) and native_editor_build_helpers (50 checks) passed. Next verify the exact source and repeat the main quick suite.
+
+## Verify the 5.1.0 numeric and export fixes · 0b78a62b0720a2639442ae84b2e5eb618d7056dd
+
+Version source 4add2f53fb. Mac checks in docs/evidence/transmute-verified-version-510.json and its .log.txt pass for both numeric modes with sanitizers, compute consumers, two GameCore fixtures, MCP, six external consumers, site checks and Chrome WebGPU. The shared compute-profiler record keeps prior coverage. Next squash the fixes onto 5.1.0 and complete the main gate.
+
+## 5.1.0 readiness comparison · ec2ed50e85fd9e975591b85a82cc2650eef2dbe3
+
+Both strict checks reached only the baseline 29 pending roadmap records each. The 5.1.0 roadmap comparator found no delta, and the scoped partial audit passed for the two manifests. These are version-branch checks only. Run strict checks on the combined main candidate before delivery.
