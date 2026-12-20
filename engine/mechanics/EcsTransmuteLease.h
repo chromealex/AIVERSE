@@ -58,18 +58,25 @@ Result cancel(World& world, Entity source, uint64_t sequence) {
 // GPU-TWIN: exempt — discrete lease lifecycle and generational handle checks.
 // SIMD: exempt — dependent peer checks and sparse component writes.
 template<class Property>
-void advance(World& world, uint32_t tick) {
+void advanceEndpoint(World& world, Entity entity, uint32_t tick) {
     using Slot = Lease<Property>;
     using Owner = typename Property::Component;
-    world.eachExistingRange<Slot>(0, world.countExisting<Slot>(), [&](Entity entity, const Slot& slot) {
-        if (!slot.sequence) return;
-        const Entity peer = entity == slot.source ? slot.target : slot.source;
-        if (tick >= slot.expires || !detail::matches(slot, world.tryGetConst<Slot>(peer)) ||
-            !world.has<Owner>(entity) || !world.has<Owner>(peer)) {
-            const auto token = slot;
-            detail::restore(world, entity, token);
-            detail::restore(world, peer, token);
-        }
+    const auto* slot = world.tryGetConst<Slot>(entity);
+    if (!slot || !slot->sequence) return;
+    const Entity peer = entity == slot->source ? slot->target : slot->source;
+    if (tick >= slot->expires || !detail::matches(*slot, world.tryGetConst<Slot>(peer)) ||
+        !world.has<Owner>(entity) || !world.has<Owner>(peer)) {
+        const auto token = *slot;
+        detail::restore(world, entity, token);
+        detail::restore(world, peer, token);
+    }
+}
+
+template<class Property>
+void advance(World& world, uint32_t tick) {
+    // Read through the const pool. Only expiring rows detach a shared COW page.
+    world.eachExistingConst<Lease<Property>>([&](Entity entity, const Lease<Property>& slot) {
+        if (slot.sequence) advanceEndpoint<Property>(world, entity, tick);
     });
 }
 

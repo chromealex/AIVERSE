@@ -4,6 +4,11 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/editor/core/LightOps.cpp",
+    "apps/editor/core/TransmuteOps.h",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
     "demos/transmute/.gitattributes",
     "demos/transmute/README.md",
     "demos/transmute/build.sh",
@@ -14,6 +19,7 @@
     "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agent-handoffs/transmute-demo.md",
     "docs/agent-handoffs/transmute-initial.md",
+    "docs/agent-handoffs/transmute-tools.md",
     "docs/agent-handoffs/transmute.md",
     "docs/agents/feature-policy.json",
     "docs/ecs-mechanic-composition.md",
@@ -31,9 +37,21 @@
     "docs/evidence/transmute-stage3.log.txt",
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
+    "docs/handoff/studio-html5/transmute.md",
     "engine/mechanics/EcsTransmute.h",
+    "engine/mechanics/EcsTransmuteBody.h",
+    "engine/mechanics/EcsTransmuteHost.h",
     "engine/mechanics/EcsTransmuteLease.h",
-    "tests/ecs_transmute_test.cpp"
+    "engine/mechanics/TransmuteDocument.h",
+    "libraries/catalog.json",
+    "skills/catalog.json",
+    "skills/gameplay/aiverse-transmute/SKILL.md",
+    "tests/ecs_transmute_host_test.cpp",
+    "tests/ecs_transmute_test.cpp",
+    "tests/libraries/transmute_document_test.cpp",
+    "tools/mcp/audit_registry.py",
+    "tools/mcp/test_transmute_stdio.py",
+    "tools/skills/catalog.py"
   ],
   "traits": {
     "editable": true,
@@ -44,7 +62,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Timed operations, locked endpoints, conservative transfer and copy covered in native tests. Host integration pending.",
+      "note": "Authorable body and simulation integration in progress.",
       "evidence": [
         "engine/mechanics/EcsTransmute.h"
       ]
@@ -65,23 +83,34 @@
     },
     "skill": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Catalog and routing checks on the typed exchange and authored component.",
+      "evidence": [
+        "skills/catalog.json",
+        "skills/gameplay/aiverse-transmute/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Map revision and validated config edits. Built process checks pending.",
+      "evidence": [
+        "apps/editor/core/TransmuteOps.h",
+        "tools/mcp/test_transmute_stdio.py"
+      ]
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native Add Component and scoped editing through the existing Inspector. Live verification pending.",
+      "evidence": [
+        "apps/studio-native/StudioSession.cpp",
+        "docs/handoff/studio-html5/transmute.md"
+      ]
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Number limits and edit history tests added. Native session test pending.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp"
+      ]
     },
     "persistence": {
       "status": "not_run",
@@ -115,7 +144,7 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Interactive ECS, InputFlow, WASM and Chrome scenario verified on Mac. Release publication pending.",
+      "note": "Browser and native checks available on the original demo. Migrating to BodyProperties and BodyConfig.",
       "evidence": [
         "demos/transmute/README.md",
         "docs/evidence/transmute-demo-510.json",
@@ -124,18 +153,18 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 3 Mac arm64 Clang Release, ASan and UBSan in both numeric modes. Host verification pending.",
+      "note": "Stage 4 extends stage 3 native coverage with two Simulation hosts. Awaiting current evidence.",
       "evidence": [
-        "docs/evidence/transmute-stage3.json",
-        "docs/evidence/transmute-demo-510.json"
+        "docs/evidence/transmute-demo-510.json",
+        "docs/evidence/transmute-stage3.json"
       ]
     },
     "handoff": {
       "status": "not_run",
       "note": "Stage 1 recorded. Further stages remain.",
       "evidence": [
-        "docs/agent-handoffs/transmute.md",
-        "docs/agent-handoffs/transmute-demo.md"
+        "docs/agent-handoffs/transmute-demo.md",
+        "docs/agent-handoffs/transmute.md"
       ]
     },
     "documentation": {
@@ -152,10 +181,21 @@
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-transmute"
+    ],
+    "mcp_tools": [
+      "transmute_get",
+      "transmute_set"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.componentAdd",
+      "studio.componentRemove",
+      "studio.setProperties"
+    ]
   },
   "test_reports": [
     "docs/evidence/transmute-demo-510.json"
