@@ -21,12 +21,14 @@
     "demos/transmute/main.cpp",
     "demos/transmute/shader_pack.py",
     "demos/transmute/viewer.js",
+    "docs/agent-handoffs/main-510-workshop.md",
     "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agent-handoffs/transmute-demo.md",
     "docs/agent-handoffs/transmute-initial.md",
     "docs/agent-handoffs/transmute-tools.md",
     "docs/agent-handoffs/transmute-warning.md",
     "docs/agent-handoffs/transmute.md",
+    "docs/agent-handoffs/workshop-510-delivery.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/entries/2026-12-20-gameplay-transmute.json",
     "docs/devlog/live/entries/2026-12-20.json",
@@ -87,6 +89,10 @@
     "docs/evidence/transmute-warning-web.json",
     "docs/evidence/transmute-warning-web.log.txt",
     "docs/evidence/transmute-warning-webkit.jpg",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
     "docs/features/compute-profiler.json",
     "docs/features/studio-hierarchy-groups-50.json",
     "docs/features/transmute.json",
@@ -285,7 +291,17 @@
         "docs/evidence/transmute-warning-web.json",
         "docs/evidence/transmute-warning-web.log.txt",
         "docs/evidence/transmute-warning-combined.json",
-        "docs/evidence/transmute-warning-combined.log.txt"
+        "docs/evidence/transmute-warning-combined.log.txt",
+        "docs/evidence/transmute-verified-510.json",
+        "docs/evidence/transmute-verified-510.log.txt",
+        "docs/evidence/transmute-net-version-510.log.txt",
+        "docs/evidence/transmute-net-version-510.json",
+        "docs/evidence/transmute-verified-version-510.json",
+        "docs/evidence/transmute-verified-version-510.log.txt",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt"
       ]
     },
     "handoff": {
@@ -297,7 +313,9 @@
         "docs/agent-handoffs/transmute-tools.md",
         "docs/evidence/transmute-rhi-510.log.txt",
         "docs/evidence/transmute-main-510.log.txt",
-        "docs/agent-handoffs/transmute-warning.md"
+        "docs/agent-handoffs/transmute-warning.md",
+        "docs/agent-handoffs/main-510-workshop.md",
+        "docs/agent-handoffs/workshop-510-delivery.md"
       ]
     },
     "documentation": {
