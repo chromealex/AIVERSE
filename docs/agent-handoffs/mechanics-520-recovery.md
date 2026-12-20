@@ -63,3 +63,7 @@ Integrated codex/aiv520_rating_glyph 9954fe6a3d. The nine engine/assets/lang tab
 ## Retain the first integrated Workshop run and its two failures · e0e08e127d8f42f23b052ba01c03587a48af628c
 
 On d3e868a4fa2a5db4349cadb9d8086e0caac7e35d the first 73-test selection passed 71. `mechanics520_project_stdio` exceeded the 60 s subprocess deadline during a patch request. `online_backend` did not see one candidate within eight seconds after draining host 0 at tests/online/online_backend_test.py:357. Both passed immediately in separate invocations with the same executables, flags and deadlines after concurrent compilation ended. This does not establish a root cause. Core 280927/280927, network 1199/1199 and graphical recovery passed. See `docs/evidence/mechanics-520-recovery.json` for the nonzero exit. Next rerun the full selection unchanged and refresh the compute prerequisite.
+
+## Verify the integrated 73-test Workshop selection without changing deadlines · db5ac4400ed2f32ac292a5c2dce0bc1eaee4e142
+
+The unchanged selection passed 73/73 on 1129296a955eca64f0d2bc6dd5c849f57d077ad3. See `docs/evidence/mechanics-520-recovery-verified.json` for commands and digest. MCP project edits completed in 30.45 s and online_backend in 40.81 s. Core 280927/280927, network 1199/1199. The 27-command recording kept all 160 checksums and matched the earlier artifact byte for byte. Confirmed Metal transfer and the mouse and touch HUDs in both languages. Next repeat the shared compute gate because the documentation is in its declared scope.
