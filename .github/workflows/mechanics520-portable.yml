@@ -9,6 +9,9 @@ on:
       - 'libraries/include/aiverselib/mechanics/**'
       - 'engine/net/Rollback.*'
       - 'tests/libraries/mechanics520_lab_tests.cpp'
+      - 'tests/render/*gpu_fixture.h'
+      - 'tests/render/spatium_gpu_gles.cpp'
+      - 'engine/gfx/gl/**'
 
 permissions:
   contents: read
@@ -55,4 +58,32 @@ jobs:
             if [[ "$mode" == 0 ]]; then
               grep -F '44 delayed and duplicate TickBatch scenarios passed' lab-0.log
             fi
+          done
+
+  gles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      EGL_PLATFORM: surfaceless
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Compare Fixed and Float GPU fixtures with CPU using Mesa GLES
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libegl-dev libgles-dev libgl1-mesa-dri
+          g++ -std=c++20 -O0 -DNDEBUG -ffunction-sections -fdata-sections -fno-fast-math -ffp-contract=off \
+            -I. -Ilibraries/include -Ithird_party/imgui tests/render/spatium_gpu_gles.cpp \
+            engine/gfx/gl/GfxGL.cpp engine/core/{Fixed,FixedMath}.cpp engine/spatial/CubeSphere.cpp \
+            -Wl,--gc-sections -lEGL -lGLESv2 -pthread -o lab-gles
+          for scene in polaris resonance umbra; do
+            AIVERSE_SPATIUM_GPU_ONLY="$scene" ./lab-gles | tee "$scene.log"
+            for mode in fixed float; do
+              grep -i "^$scene $mode " "$scene.log"
+            done
           done
