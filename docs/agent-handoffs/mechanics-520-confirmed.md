@@ -33,3 +33,7 @@ The project already has a cross-platform CTest for the lab. Run that source and 
 ## Run the portable Workshop scenarios on Windows and Linux · 60a35e509d7dbdc813ae687eb6f94eba4eb5a1e8
 
 Added .github/workflows/mechanics520-portable.yml with checkout permissions limited to read. Both hosts compile and run the lab in Fixed and Float. YAML parse, shell syntax and eleven structural manifest checks passed locally. Next inspect actual hosted jobs and retain the platform gaps until there is execution evidence.
+
+## Plan WebAssembly audit and GLES execution for Workshop · 2c77eccb2947984b20bbc131192157d2b731e8dd
+
+The first native [Windows and Linux matrix](https://github.com/chromealex/AIVERSE/actions/runs/50677068747) passed on b1ba173c80785b4d3f385fda5102c18ccad988fb. The original WebAssembly fixture failed before its first command. See docs/agent-handoffs/mechanics-520-platforms.md. The eleven manifests already include the fixture and workflow, all passed structural validation. Next import the verified fixture and run the revised matrix.
