@@ -5,6 +5,7 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/nexus-initial.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
@@ -36,6 +37,7 @@
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/mechanics520_replay_tests.cpp",
     "tests/libraries/nexus_channels_tests.cpp",
     "tests/libraries/nexus_damage_tests.cpp",
     "tests/physics/nexus_impulse.cpp",

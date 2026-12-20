@@ -6,6 +6,7 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/chronos-doubles-initial.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
@@ -38,6 +39,7 @@
     "tests/libraries/chronos_tests.cpp",
     "tests/libraries/chronos_vault.inc",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/mechanics520_replay_tests.cpp",
     "tools/skills/policy_aliases.json",
     "tools/skills/policy_packages.py"
   ],
