@@ -121,3 +121,15 @@ passed including the new compute catalog. The combined graphical repeat
 in docs/evidence/recovery-sync-04553032.json passed 4g in 3.457 s but
 stopped at the second profile after tick 60 without a fresh agreement.
 Do not count that attempt as a successful run. Repeat with the same seeds.
+
+## Repeat on 117870ffb176bbd565e6b0cae7d3d749803a4c29
+
+docs/evidence/recovery-sync-repeat.json records nine checks and two
+graphical clients on each profile. The clients used the existing Mac build
+of the recovery sources. The synchronized tree supplied the service,
+fixtures, catalog and incremental native test programs. The same seeds
+as before yielded 3.770 s at tick 60 (4g), 4.417 s at tick 60 (bad)
+and 4.206 s at tick 600 (3g) to first new agreement, all within 5 s.
+The earlier incomplete run remains in the history. These are local
+measurements with impaired game traffic and loopback control.
+Next run full Mac quick on the integration tree with the revised test.
