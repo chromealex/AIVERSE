@@ -69,3 +69,35 @@ The release item remains in progress. Extend tests/ecs_transmute_gamecore_test.c
 ## Check delayed TRANSMUTE input and history replay across GameCore peers · c2cb179218a3a6d8de88ddec6b1832b5116ab906
 
 CMake now links the GameCore regression directly to aiverse_net. Updated docs/gameplay/transmute.md and tests/ecs_transmute_gamecore_test.cpp. The first run tried to predict on a spectator, which has a zero rollback window. Repeated with a controlled player for prediction and a separate spectator for late join. Both triggerlab and lua_lab passed deterministic Mac arm64 CMake tests with the built GameCore executable. The in-memory link uses 15 ms latency and up to 5 ms jitter. Confirmed one rollback, equal checksums before and after mass return, single charging and identical duplicate history on concurrent peers. No WAN claim. Next re-run the combined Mac gate and confirm Windows Studio acceptance.
+
+## Version branch records
+
+Full 5.1.0 delivery up to b56edb7491. Main carries the same feature and test sources, along with the approved main roadmap, current MIMIC work and the updated guides.
+
+## Stage the isolated TRANSMUTE changes for 5.1.0 · 4d4cdc73154a2138feef09458f5eed06810bd1c6
+
+Base origin/5.1.0 at 134427c88e828dda024fae7a4b4c2d47e3c38a28. Source feature/aiv510_transmute_tools at fe0c660ae2. Compared both sets of 82 paths against their respective bases. The only differences in those files concern the base versions of CMakeLists.txt, docs/agents/feature-policy.json, docs/devlog/systems.json and two generated feed files. Checked identical CMake and policy additions, regenerated the version feed, site check 321 entries zero errors, manifest structure and privacy checks passed. No unrelated main changes included.
+
+Both scenes use the engine on Metal and in Chrome via WebGPU. The site build with the five pinned files passed the browser checks including repeat load (68 ms with no WASM transfer) and no WebGPU. Next run the isolated version consumer, headless process tests and a fresh web rebuild against the pins before squash.
+
+## Record the failed first version asset comparison · 280a0fa8853866e52bbcbb94eaa35db70cc0f9c9
+
+Version source 77a154c19c. See docs/evidence/transmute-version-510.json. Consumer, two maps, MCP, catalogs, site and shader checks passed. The first copy of index.html and viewer.js in the patch worktree had CRLF before the local .gitattributes took effect. JS glue, WASM and notices were identical. Confirmed LF-normalized input equals every committed blob in demos/transmute, then used the actual checked-in bytes for a clean rebuild. No change to source blobs or expected hashes. Also verify the existing hierarchy contract because StudioSession.cpp is shared.
+
+## Verify the AIVERSE build on the 5.1.0 delivery tree · 42b6955406aa76b286fecab9902734301335f86d
+
+Tested 8efe55fd45. See docs/evidence/transmute-verified-510.json and its log. Rebuilt all five pinned demo files from the version tree, byte-for-byte identical. Chrome 105 ms cold, 42 ms repeat with zero WASM bytes transferred, 55 ms English, WebGPU device and one shader pair confirmed in each. Explicit unsupported mode without WebGL passed. External CMake consumer 6/6 on this checkout. Matching Mac binaries exercised triggerlab, lua_lab, MCP and the Studio hierarchy regression. CMake-registered 6/6 and full StudioSession results, desktop Metal and local site build in the companion report docs/evidence/transmute-rhi-510.json on fe0c660ae2. Version differences verified above. No network transport or physical mobile device run.
+
+The strict audit on the source integration identified an existing StudioSession API owner. Reviewed the Inspector change alongside its unchanged hierarchy operations and MCP names. Rechecked group flags, atomic failure, history and reopen. Updated docs/features/studio-hierarchy-groups-50.json with the fresh regression and preserved historical platform evidence. Windows interaction testing remains open in that pre-existing manifest. The common gate must stay open for main until that owner completes Windows and the integrator runs Mac quick on the exact combined tree. No publication or release.
+
+## Include the shared Studio review in the version scope · ce84bfb82481f9c25cd26258f271371cf03aed49
+
+Version feature gate check on 1790894e3f reported 29 roadmap items marked done despite pending manifest checks. Compared feature_policy.roadmap_report for the base 134427c88e and this candidate with their respective policy, roadmap and manifests. The two sets of 29 errors are identical. The TRANSMUTE source based on main passed check_feature.py --ready. The cross-feature audit on that source also reports Windows interactions pending in studio-hierarchy-groups-50. The 5.1.0 partial coverage audit passed with two manifests. No item was closed or policy relaxed to work around an inherited failure. Next reconcile the version records with the approved main roadmap, close Windows coverage and run the combined main gate before publication. Mac quick NOT RUN. The version branch is for development only.
+
+## Bring the rollback and history checks to the 5.1.0 version branch · c8245784f53bb05c3f8dc405b3e26c463af7e2a4
+
+Identical GameCore regression and documentation to c2cb179218. Explicit link to aiverse_net. Mac arm64 deterministic checks passed for both projects on the combined source, using the existing loopback, InputFrame, TickBatch and RollbackSession. A spectator has a zero prediction window, so the role which predicts is a player. The spectator joins using the confirmed history. Next check both projects again on version fixtures, refresh evidence and retain the branch audit baseline.
+
+## Record the 5.1.0 loopback regression · 08df0f7bb9abfc1fe29c71847d3d31a831f7e062
+
+Version source 9be31588ec. Commands and results in docs/evidence/transmute-net-version-510.json and its .log.txt. Both maps passed on Mac arm64 with the same GameCore binary. Independent consumer 6/6, MCP, catalog, layers, site and Chrome passed. No change to the web bundle. Next verify main and publish the pinned demo.

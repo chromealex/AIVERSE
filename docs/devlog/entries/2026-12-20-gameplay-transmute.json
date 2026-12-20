@@ -2,7 +2,7 @@
   "id": "2026-12-20-gameplay-transmute",
   "date": "2026-12-20",
   "system": "gameplay",
-  "status": "in-progress",
+  "status": "done",
   "author": "gameplay",
   "title": "TRANSMUTE. Как открыть ворота одной монетой",
   "titleEn": "TRANSMUTE. Opening a gate with a single coin",
@@ -18,12 +18,12 @@
     "In the second experiment the floor gains the spring’s bounce for six seconds. Drop the ball during the countdown and again after the properties return. A dashed line marks the rebound height.",
     "To set up an exchange in your own scene, add TRANSMUTE to two objects in the Studio Inspector. Choose which properties they can send or receive. Set an action cost and a time limit in ticks."
   ],
-  "verified": "В Chrome на Mac обе сцены работают с мышью, клавиатурой и сенсорным вводом. При повторном открытии браузер берёт модуль из кеша.",
-  "verifiedEn": "Both scenes ran in Chrome on Mac with mouse, keyboard and touch input. On a repeat visit the browser reused the cached module.",
+  "verified": "Обе сцены AIVERSE проверили на Mac с Metal и в Chrome с WebGPU. В браузере проверили мышь, клавиатуру, эмуляцию касаний и запуск из кеша. В сетевом тесте опоздавшая команда и повторная доставка истории дали тот же результат без двойного списания.",
+  "verifiedEn": "Both AIVERSE scenes ran on Mac with Metal and in Chrome with WebGPU. Browser tests covered mouse, keyboard, emulated touch and a warm cache. A delayed command and repeated history produced matching results without a second charge in the network test.",
   "limits": "Для запуска AIVERSE в браузере нужен WebGPU. В примере заданы две пары предметов. После перезагрузки страницы оба опыта начинаются заново.",
   "limitsEn": "The AIVERSE browser build requires WebGPU. The demo uses two preset pairs of objects. Reloading the page resets both experiments.",
   "branch": "feature/aiv510_transmute_tools",
-  "commit": "5a75db19f0844bf91acafc0ad98e89942f7bce7b",
+  "commit": "c2cb179218a3a6d8de88ddec6b1832b5116ab906",
   "media": [
     {
       "src": "docs/devlog/media/2026-12-20-gameplay-transmute/before.jpg",

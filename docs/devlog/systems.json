@@ -11239,7 +11239,8 @@
       "roadmap": [
         {
           "id": "transmute",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-20",
           "target": "5.1.0",
           "title": "TRANSMUTE — обмен свойствами предметов",
           "titleEn": "TRANSMUTE — swap object properties",

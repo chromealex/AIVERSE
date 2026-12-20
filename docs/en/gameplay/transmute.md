@@ -25,6 +25,12 @@ sim.submit(tx::bodyCommand(aiverse::game::kCmdTransmute, 1, tx::BodyField::Mass,
     tx::BodyAction::Transfer, {live.at(2), live.at(3), 3_fx, 1}, 2));
 ```
 
+## Delayed commands
+
+For deterministic multiplayer, submit actions through sim.submit. Each source tracks mass and restitution separately. Start at one and reuse the next number if the action is rejected. To cancel, send the original pair and sequence number with zero amount and duration.
+
+RollbackSession replays the affected tick when input arrives late. Repeated confirmed history costs no additional credits. The browser demo runs locally. The ecs_transmute_gamecore_test case exercises the network path.
+
 ## MCP / AI Graph
 
 For automation, call transmute_get for the map, revision and current settings. Pass entityId, map, revision and patch to transmute_set. Refresh the revision after every change. The example AI Graph at examples/native/transmute/ai/transmute.json tests whether the plate needs more mass and proposes action 1. The binding in TransmuteIntent.h builds an ordinary command. The simulation enforces permissions and charges the sender.
