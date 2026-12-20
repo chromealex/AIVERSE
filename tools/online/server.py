@@ -168,8 +168,16 @@ class BattleFleet:
         if not r.get('ok') or any(type(r.get(k)) is not int or not 0 <= r[k] <= 2147483647
                                   for k in ('capacity', 'running', 'clients')) or not r['capacity']:
             raise ValueError('bad capacity reply')
-        return dict(at=start, latencyMs=round((time.monotonic()-start)*1000),
-                    running=r['running'], capacity=r['capacity'], clients=r['clients'])
+        sample = dict(at=start, latencyMs=round((time.monotonic()-start)*1000),
+                      running=r['running'], capacity=r['capacity'], clients=r['clients'])
+        if 'worker' in r:
+            if r['worker'] not in ('running', 'paused', 'idle', 'draining'):
+                raise ValueError('bad worker state')
+            sample['worker'] = r['worker']
+            for field in ('cpuTenths', 'rssKiB'):
+                value = r.get(field, -1)
+                sample[field] = value if type(value) is int and -1 <= value < 2**53 else -1
+        return sample
 
     def reload(self):
         # Only node edits for queues opted in at startup are live.
@@ -191,7 +199,9 @@ class BattleFleet:
             row.update(state='config-error')
         elif sample and now-sample['at'] < 5:
             row.update({k: sample[k] for k in ('capacity', 'running', 'clients', 'latencyMs')})
-            row['state'] = ('draining' if node['drain'] else
+            if 'worker' in sample:
+                row.update({k:sample[k] for k in ('worker','cpuTenths','rssKiB')})
+            row['state'] = ('draining' if node['drain'] or sample.get('worker') in ('paused','draining') else
                             'full' if row['running'] >= row['capacity'] else 'ready')
         return row
 
@@ -239,7 +249,9 @@ class BattleFleet:
         for n in self.queues[queue]:
             row = self.view(n, time.monotonic())
             if row['state'] == 'ready':
-                eligible.append((row['running']/row['capacity'], row['running'], n['id'], n))
+                # Fill warm capacity before asking an idle agent to start another process.
+                eligible.append((row.get('worker') == 'idle', row['running']/row['capacity'],
+                                 row['running'], n['id'], n))
         return [entry[-1] for entry in sorted(eligible)]
 
     def allocated(self, control):
@@ -247,6 +259,8 @@ class BattleFleet:
         sample = self.samples.get(control)
         if sample:
             sample['running'] += 1
+            if sample.get('worker') == 'idle':
+                sample['worker'] = 'running'
         self.pending.pop(control, None)
 
 
@@ -505,16 +519,17 @@ class BattlePool:
             elif now - self.unused.setdefault(port, now) >= self.idle:
                 self.stop(port)
 
-    def launch(self, udp, port):
+    def launch(self, udp, port, *, public=None, loopback=True):
         # Never adopt another service already listening on a configured port.
         with socket.socket() as tcp, socket.socket(type=socket.SOCK_DGRAM) as data:
             tcp.bind(('127.0.0.1', port))
             data.bind(('127.0.0.1', udp))
         self.children[port] = subprocess.Popen([
-            self.binary, '--udp-port', '0', '--ws-port', '0', '--hosted-only', '--loopback', '--quiet',
+            self.binary, '--udp-port', '0', '--ws-port', '0', '--hosted-only', '--quiet',
+            *(['--loopback'] if loopback else ['--control-loopback']),
             '--battle-port', str(udp), '--server-key-file', self.keys[0],
             '--control-port', str(port), '--control-key-file', self.keys[1],
-            '--max-matches', str(self.capacity), '--public-address', self.address(udp)],
+            '--max-matches', str(self.capacity), '--public-address', public or self.address(udp)],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.starting[port] = self.unused[port] = time.monotonic()
 
