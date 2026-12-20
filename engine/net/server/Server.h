@@ -254,6 +254,7 @@ public:
     // ---- hosted battles
     bool allocateMatch(const MatchAllocation& a, std::string* error = nullptr);
     std::optional<MatchAllocation::Checkpoint> hostedCheckpoint(uint64_t matchId) const;
+    void expireHostedLease(uint64_t matchId);                 // interrupt transport for recovery, no final score
     bool releaseMatch(uint64_t matchId);                       // aborts a waiting or running match
     // Would this ticket be seated? (SecureListener's admit callback.)
     bool admits(const TicketClaims& claims) const;
