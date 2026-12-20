@@ -131,10 +131,11 @@ with tempfile.TemporaryDirectory() as tmp:
     assert online_server.parse_config(payload(replies[4])["config"])["queues"]["duel"]["fleet"] == [node]
     assert not payload(replies[5])["fresh"]
     telemetry=project/"online"/"fleet-status.json"
-    snapshot={"schema":1,"at":int(time.time()*1000),"nodes":[dict(node,queue="duel",running=1,capacity=4,state="ready")]}
+    snapshot={"schema":1,"at":int(time.time()*1000),"nodes":[dict(node,queue="duel",running=1,capacity=4,state="ready",worker="running",cpuTenths=123,rssKiB=4096)]}
     telemetry.write_text(json.dumps(snapshot))
     current=payload(run(project,[call("online_fleet_status")])[0])
     assert current["fresh"] and current["nodes"][0]["running"]==1 and "control" not in current["nodes"][0]
+    assert current["nodes"][0]["cpuTenths"]==123 and current["nodes"][0]["rssKiB"]==4096
     snapshot["at"]-=30000
     telemetry.write_text(json.dumps(snapshot))
     assert not payload(run(project,[call("online_fleet_status")])[0])["fresh"]

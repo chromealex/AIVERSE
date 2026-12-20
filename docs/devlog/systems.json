@@ -3115,6 +3115,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-sixteen",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Серверы по запросу",
+          "titleEn": "On-demand battle workers",
+          "text": "Запускать игровой сервер для новых матчей, отслеживать нагрузку CPU и память и останавливать свободные процессы.",
+          "textEn": "Start battle workers on demand, track CPU and memory and retire idle processes."
+        },
+        {
           "id": "multiplayer-wave-fifteen",
           "status": "in-progress",
           "target": "5.1.0",

@@ -137,6 +137,93 @@ class FakeControl(threading.Thread):
                 conn.sendall((mac + ' ' + answer + '\n').encode())
 
 
+def agent_checks(tmp, cfg, a, connect):
+    key = online.read_key(tmp / 'control.key')
+    nodes, agents, fleet = [], [], None
+    private = tmp / 'agent-worker.key'
+    private.write_bytes(os.urandom(32).hex().encode())
+    os.chmod(private, 0o600)
+    used = set()
+
+    def port(kind=socket.SOCK_STREAM):
+        n = free_port(kind)
+        while n in used:
+            n = free_port(kind)
+        used.add(n)
+        return n
+
+    def rpc(i, op, **args):
+        return online.control_call(key, nodes[i]['control'], dict(op=op, **args), correlate=True)
+
+    def wait(test):
+        deadline = time.monotonic()+12
+        while not test():
+            assert time.monotonic() < deadline, 'agent timeout'
+            time.sleep(.1)
+
+    try:
+        for i in range(2):
+            udp, tcp, internal = port(socket.SOCK_DGRAM), port(), port()
+            node = dict(id='slot%d' % i, address='127.0.0.1:%d' % udp, control='127.0.0.1:%d' % tcp)
+            nodes.append(node)
+            proc = subprocess.Popen([sys.executable, '-B', str(ROOT/'tools/online/worker_agent.py'),
+                '--worker-binary', a.server, '--control-key-file', str(tmp/'control.key'),
+                '--worker-key-file', str(private), '--server-key-file', str(tmp/'server.key'),
+                '--battle-port', str(udp), '--port', str(tcp), '--worker-port', str(internal),
+                '--public-address', node['address'], '--loopback', '--capacity', '2', '--idle', '2'],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            agents.append(proc)
+            wait_port(tcp, proc, 'worker agent')
+            assert rpc(i, 'status')['worker'] == 'idle'
+        try:
+            online.control_call(online.read_key(private), nodes[0]['control'], {'op':'worker-start'})
+            raise AssertionError('wrong key accepted')
+        except OSError:
+            pass
+        assert rpc(0, 'status')['worker']=='idle'
+        assert not rpc(0, 'unknown')['ok']
+        queue = dict(cfg['queues'][0], managed=False, servers=[], fleet=nodes)
+        svc = online.Online(connect(tmp/'agents.sqlite'), online.parse_config(dict(cfg, queues=[queue])),
+                            None, a.battle, tmp/'server.key', key)
+        fleet = svc.fleet
+
+        def ready():
+            fleet.poll()
+            return len(fleet.candidates('duel'))==2
+
+        wait(ready)
+        matches = []
+        for i in range(6):
+            user = svc.guest({'device':'s%031d' % i}, None)[1]
+            result = svc.queue_join({'queue':'duel','compatibilityKey':'1.0|protocol:3|map:duel'},user['token'])[1]
+            if i%2:
+                assert result['server']==nodes[i//4]['address'] and result['ticket']
+                matches.append(result['match'])
+                if i==3:
+                    assert rpc(1,'status')['worker']=='idle'
+        assert rpc(0,'status')['running']==2 and rpc(1,'status')['running']==1
+        status = fleet.probe(nodes[1]['control'])
+        assert status['worker']=='running'
+        if sys.platform in ('darwin','linux'):
+            assert status['rssKiB']>0 and status['cpuTenths']>=0
+        assert rpc(0,'worker-stop')['worker']=='draining'
+        assert rpc(0,'status')['running']==2
+        for i, mid in enumerate(matches):
+            assert rpc(i//2,'release',matchId=mid)['ok']
+        wait(lambda:rpc(0,'status')['worker']=='paused' and rpc(1,'status')['worker']=='idle')
+        assert rpc(0,'worker-start')['worker']=='running'
+        assert rpc(0,'worker-stop')['worker']=='paused'
+        assert rpc(0,'worker-auto')['worker']=='idle'
+        print('PASS agents signed demand, warm capacity, overflow, CPU/RAM, drain, idle retirement and restart')
+    finally:
+        if fleet:
+            fleet.close()
+        for proc in agents:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=8)
+
+
 def fleet_checks(tmp, cfg, a, connect):
     nodes, processes = [], []
     path = tmp / 'fleet-config.json'
@@ -610,6 +697,7 @@ def main():
         fake.reports = [{'matchId': reqs[1]['match'], 'result': 1, 'consensus': True, 'desync': True, 'aborted': False}]
         svc.collect_reports()
         check(db2.execute('SELECT state FROM matches WHERE id=?', (reqs[1]['match'],)).fetchone()[0] == 'void', 'desync voids')
+        agent_checks(tmp, cfg, a, connect)
         fleet_checks(tmp, cfg, a, connect)
         worker_checks(tmp, cfg, a, connect)
         room_checks(tmp, cfg, connect)

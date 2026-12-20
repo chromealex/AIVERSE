@@ -27,6 +27,13 @@ Restart Online on hosting mode changes. Live edits to existing fleets require th
 to read the updated online.json and Studio to see its sibling fleet-status.json.
 This does not provision remote processes or move existing matches. See docs/online-backend.md.
 
+For demand-based remote capacity, run tools/online/worker_agent.py per preconfigured slot.
+Register the forwarded agent control port in the fleet. Keep the child control port private.
+Use distinct controller, ticket and local worker keys. Check online_fleet_status for worker,
+cpuTenths and rssKiB. Use worker-stop to pause and drain, worker-auto to resume demand or
+worker-start to prewarm. See docs/online-backend.md for commands and trust boundaries.
+Validate with online_backend and online_mcp before deployment.
+
 For local dedicated workers enable the pool per queue in Studio Online or use online_rooms_set with
 queueId, managed and expectedRevision. Remove external endpoints first. Supply --worker-binary,
 battle tool and both key files at serve time. Managed lockstep uses signed input checkpoints and
