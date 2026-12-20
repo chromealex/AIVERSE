@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "oath": {"requires": [], "roadmap": {"system": "gameplay", "id": "oath"}, "api_paths": ["libraries/include/aiverselib/systems/Oath.h"]},
     "multiplayer-wave-nineteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-nineteen"}, "api_paths": []},
     "multiplayer-wave-eighteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-eighteen"}, "api_paths": []},
     "multiplayer-wave-seventeen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-seventeen"}, "api_paths": []},

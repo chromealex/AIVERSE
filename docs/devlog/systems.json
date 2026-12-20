@@ -11278,7 +11278,7 @@
         },
         {
           "id": "oath",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "OATH — клятвы и обязательства",
           "titleEn": "OATH — Oaths and obligations",
