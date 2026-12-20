@@ -9214,6 +9214,16 @@
           "textEn": "Each roadmap item now occupies a separate line, making edits to different items easier to merge."
         },
         {
+          "id": "tests-tools-off-520",
+          "status": "in-progress",
+          "date": "2026-12-20",
+          "target": "5.2.0",
+          "title": "Сборка тестов без инструментов редактора",
+          "titleEn": "Building tests without editor tools",
+          "text": "Проверку имён событий сценария включаем при подключении ядра редактора. Проверяем сборку остальных тестов в обоих режимах.",
+          "textEn": "Run the scenario event name test when the editor core is linked. Check that the remaining tests in the same file compile in both configurations."
+        },
+        {
           "id": "math3d-alignment-test-msvc",
           "status": "done",
           "date": "2026-12-17",

@@ -1,0 +1,137 @@
+{
+  "schema": 1,
+  "id": "tests-tools-off-520",
+  "owner": "build",
+  "changed_paths": [
+    "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/tests-tools-off-520.json",
+    "docs/evidence/tests-tools-off-520.log.txt",
+    "tests/tests_editor.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Guard the one event-name test that calls SimTools.",
+      "evidence": [
+        "docs/agent-handoffs/tests-tools-off-520-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Use the same target capability as the SimTools header.",
+      "evidence": [
+        "docs/agent-handoffs/tests-tools-off-520-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "The compile guard changes only registration of an internal test. It has no impact on native api.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The compile guard changes only registration of an internal test. It has no impact on skill.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The compile guard changes only registration of an internal test. It has no impact on mcp.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The compile guard changes only registration of an internal test. It has no impact on studio.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The compile guard changes only registration of an internal test. It has no impact on inspector.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "The compile guard changes only registration of an internal test. It has no impact on persistence.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The compile guard changes only registration of an internal test. It has no impact on graphs.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "The compile guard changes only registration of an internal test. It has no impact on performance.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Apple Clang arm64 Debug with editor tools off and on. Other targets were untested.",
+      "evidence": [
+        "docs/agent-handoffs/tests-tools-off-520-initial.md",
+        "docs/evidence/tests-tools-off-520.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "CMake defines AIVERSE_TESTS_EDITOR_CORE exactly when it links aiverse_editor_core.",
+      "evidence": [
+        "docs/agent-handoffs/tests-tools-off-520-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "The compile guard changes only registration of an internal test. It has no impact on headless.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The compile guard changes only registration of an internal test. It has no impact on examples.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pass",
+      "note": "Both objects compiled. All 131 non-editor tests remained registered in both modes. The editor test and its three references occur only when linked to editor core.",
+      "evidence": [
+        "docs/agent-handoffs/tests-tools-off-520-initial.md",
+        "docs/evidence/tests-tools-off-520.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "The handoff records the build matrix, tested SHA, scope, limitations and next step.",
+      "evidence": [
+        "docs/agent-handoffs/tests-tools-off-520-initial.md",
+        "docs/evidence/tests-tools-off-520.json"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The internal build record explains the error and expected configurations.",
+      "evidence": [
+        "docs/agent-handoffs/tests-tools-off-520-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "The compile guard changes only registration of an internal test. It has no impact on publishing.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/tests-tools-off-520.json"
+  ]
+}
