@@ -13,7 +13,9 @@
     "apps/editor/core/Workspace.cpp",
     "apps/headless/CommunityLlmHost.cpp",
     "apps/headless/main.cpp",
+    "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/StudioTools.h",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
     "apps/studio-web/src/nestedDock.ts",
     "apps/studio-web/src/panels/StudioPanelRenderer.tsx",
     "apps/studio-web/src/panels/toolPanels.ts",
@@ -23,8 +25,13 @@
     "docs/agent-handoffs/lockstep-module-L2-2026-12-12.md",
     "docs/agent-handoffs/lockstep-module-L3-2026-12-12.md",
     "docs/agent-handoffs/lockstep-module-L4-L5-2026-12-12.md",
+    "docs/agent-handoffs/mechanics-520-recovery.md",
+    "docs/agent-handoffs/network-match-view.md",
+    "docs/agent-handoffs/network-pong-rtt.md",
+    "docs/agent-handoffs/workshop-510-delivery.md",
     "docs/agents/feature-policy.json",
     "docs/battle-net.md",
+    "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.json",
     "docs/evidence/lockstep-module-aiverse-tests-2026-12-12.log.txt",
@@ -36,7 +43,15 @@
     "docs/evidence/lockstep-module-net-2026-12-12.log.txt",
     "docs/evidence/lockstep-module-studio-web-2026-12-12.json",
     "docs/evidence/lockstep-module-studio-web-2026-12-12.log.txt",
+    "docs/evidence/mechanics-520-recovery-verified.json",
+    "docs/evidence/mechanics-520-recovery-verified.log.txt",
+    "docs/evidence/mechanics-520-recovery/README.md",
+    "docs/evidence/network-pong-50.json",
+    "docs/evidence/network-pong-50.log.txt",
+    "docs/evidence/network-repeat-50.json",
+    "docs/evidence/network-repeat-50.log.txt",
     "docs/features/lockstep-module.json",
+    "docs/gameplay/mechanics-5.2.md",
     "docs/lockstep.md",
     "docs/numeric-mode.md",
     "docs/ui-scripting.md",
@@ -48,6 +63,7 @@
     "engine/net/MatchTicket.cpp",
     "engine/net/MatchTicket.h",
     "engine/net/NetClient.cpp",
+    "engine/net/NetClient.h",
     "engine/net/NetText.h",
     "engine/net/Protocol.h",
     "engine/net/Rollback.cpp",
@@ -66,26 +82,16 @@
     "engine/sim/ReplayKeyframes.h",
     "engine/sim/Simulation.cpp",
     "engine/sim/Simulation.h",
+    "engine/view/game/GameViewScript.cpp",
+    "engine/view/game/GameViewScript.h",
     "skills/catalog.json",
     "skills/network/aiverse-lockstep/SKILL.md",
     "tests/lockstep_mcp.py",
     "tests/net_tests.cpp",
+    "tests/tests_script_commands.cpp",
     "tools/aiversebuild/main.cpp",
     "tools/mcp/audit_registry.py",
-    "tools/skills/catalog.py",
-    "docs/devlog/live/site.json",
-    "docs/agent-handoffs/network-pong-rtt.md",
-    "engine/net/NetClient.h",
-    "docs/agent-handoffs/network-match-view.md",
-    "engine/view/game/GameViewScript.cpp",
-    "engine/view/game/GameViewScript.h",
-    "tests/tests_script_commands.cpp",
-    "docs/evidence/network-pong-50.json",
-    "docs/evidence/network-pong-50.log.txt",
-    "docs/evidence/network-repeat-50.json",
-    "docs/evidence/network-repeat-50.log.txt",
-    "apps/studio-native/StudioSession.cpp",
-    "apps/studio-native/tests/StudioSessionTests.cpp"
+    "tools/skills/catalog.py"
   ],
   "traits": {
     "editable": true,
@@ -223,7 +229,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. For #630 the view script lifecycle, local order, selection and lighting cases passed 54 checks. Both GameClient translation units passed syntax checks. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. On 0de9830107 the six focused cases including both interpolation cases passed 184 checks on Mac. A real two-browser latency test remains outstanding. The initial full 5.0 run failed one replay assertion after two matches received identical file timestamps. Repeat after isolating test artifacts. At 908b913722 the replay case passed. The first run failed the separate LAN discovery case. It passed three isolated runs and the same complete suite then passed 1175 checks on Mac. Browser and wider Lockstep readiness are still pending.",
+      "note": "aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. For #630 the view script lifecycle, local order, selection and lighting cases passed 54 checks. Both GameClient translation units passed syntax checks. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. On 0de9830107 the six focused cases including both interpolation cases passed 184 checks on Mac. A real two-browser latency test remains outstanding. The initial full 5.0 run failed one replay assertion after two matches received identical file timestamps. Repeat after isolating test artifacts. At 908b913722 the replay case passed. The first run failed the separate LAN discovery case. It passed three isolated runs and the same complete suite then passed 1175 checks on Mac. Browser and wider Lockstep readiness are still pending. 5.2.0 recovery validation is pending for the synchronized networking code. See the Workshop handoff. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
       "evidence": [
         "docs/evidence/lockstep-module-net-2026-12-12.json",
         "docs/evidence/lockstep-module-mcp-2026-12-12.json",
@@ -234,12 +240,15 @@
         "docs/evidence/network-regression-630.json",
         "docs/evidence/network-pong-50.json",
         "docs/evidence/network-repeat-50.json",
-        "docs/evidence/lockstep-wk-1217.json"
+        "docs/evidence/lockstep-wk-1217.json",
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage handoffs L1, L2, L3 and final. Follow-up for #631, network-pong-rtt. Follow-up for #630, network-match-view. Follow-up for #631, network-pong-rtt.",
+      "note": "Stage handoffs L1, L2, L3 and final. Follow-up for #631, network-pong-rtt. Follow-up for #630, network-match-view. Follow-up for #631, network-pong-rtt. The earlier 5.2.0 results are retained. The combined 5.1.0 checks are recorded in the delivery handoff.",
       "evidence": [
         "docs/agent-handoffs/lockstep-module-L1-2026-12-12.md",
         "docs/agent-handoffs/lockstep-module-L2-2026-12-12.md",
@@ -248,7 +257,9 @@
         "docs/agent-handoffs/network-pong-rtt.md",
         "docs/agent-handoffs/network-match-view.md",
         "docs/agent-handoffs/lockstep-wk-1217.md",
-        "docs/handoff/studio-html5/lockstep-wk-1217.md"
+        "docs/handoff/studio-html5/lockstep-wk-1217.md",
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "docs/agent-handoffs/workshop-510-delivery.md"
       ]
     },
     "documentation": {
@@ -287,9 +298,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/release50-mac-quick-4412.json",
-    "docs/evidence/ecs-issues-world-50.json",
-    "docs/evidence/native-lockstep-render-50.json",
-    "docs/evidence/site-tooling-rc-toolkit.json"
+    "docs/evidence/mechanics-520-recovery-verified.json"
   ]
 }

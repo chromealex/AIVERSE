@@ -26,6 +26,7 @@
     "docs/agent-handoffs/transmute-initial.md",
     "docs/agent-handoffs/transmute-tools.md",
     "docs/agent-handoffs/transmute.md",
+    "docs/agent-handoffs/workshop-510-delivery.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/entries/2026-12-20-gameplay-transmute.json",
     "docs/devlog/live/entries/2026-12-20.json",
@@ -262,7 +263,8 @@
         "docs/agent-handoffs/transmute-demo.md",
         "docs/agent-handoffs/transmute.md",
         "docs/agent-handoffs/transmute-tools.md",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/agent-handoffs/workshop-510-delivery.md"
       ]
     },
     "documentation": {

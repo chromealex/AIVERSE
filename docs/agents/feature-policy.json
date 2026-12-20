@@ -2,19 +2,29 @@
   "schema": 1,
   "features": {
     "transmute": {"requires": [], "roadmap": {"system": "gameplay", "id": "transmute"}, "api_paths": ["engine/mechanics/EcsTransmute.h", "engine/mechanics/EcsTransmuteLease.h", "engine/mechanics/EcsTransmuteBody.h", "engine/mechanics/EcsTransmuteHost.h"]},
+    "nexus": {"requires": [], "roadmap": {"system": "gameplay", "id": "nexus"}, "api_paths": ["engine/mechanics/EcsDamageSystems.h", "engine/mechanics/EcsLocomotionSystems.h", "engine/physics/NexusImpulse.h", "libraries/include/aiverselib/mechanics/NexusHeat.h"]},
+    "polaris": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "gameplay", "id": "polaris"}, "api_paths": ["engine/mechanics/Polaris.h", "engine/mechanics/GpuPolaris.h", "engine/physics/PolarisBox3D.h", "libraries/include/aiverselib/world/PolarisHost.h"]},
+    "oath": {"requires": [], "roadmap": {"system": "gameplay", "id": "oath"}, "api_paths": ["libraries/include/aiverselib/systems/Oath.h", "libraries/include/aiverselib/systems/OathInventory.h", "libraries/include/aiverselib/mechanics/EcsInventorySystems.h"]},
+    "resonance": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "gameplay", "id": "resonance"}, "api_paths": ["engine/mechanics/Resonance.h", "engine/mechanics/GpuResonance.h", "engine/world/ResonanceLinks.h", "libraries/include/aiverselib/world/ResonanceHost.h"]},
+    "forensics": {"requires": [], "roadmap": {"system": "gameplay", "id": "forensics"}, "api_paths": ["libraries/include/aiverselib/world/SocietyForensics.h"]},
+    "umbra": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "gameplay", "id": "umbra"}, "api_paths": ["engine/mechanics/Umbra.h", "engine/mechanics/GpuUmbra.h", "engine/mechanics/UmbraSupport.h"]},
+    "glyph": {"requires": [], "roadmap": {"system": "gameplay", "id": "glyph"}, "api_paths": ["libraries/include/aiverselib/systems/Glyph.h", "engine/game/GateLock.h"]},
     "multiplayer-wave-nineteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-nineteen"}, "api_paths": []},
     "multiplayer-wave-eighteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-eighteen"}, "api_paths": []},
     "multiplayer-wave-seventeen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-seventeen"}, "api_paths": []},
     "multiplayer-wave-sixteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-sixteen"}, "api_paths": []},
     "multiplayer-wave-fifteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-fifteen"}, "api_paths": []},
     "multiplayer-wave-fourteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-fourteen"}, "api_paths": []},
+    "parallax": {"requires": [], "roadmap": {"system": "gameplay", "id": "parallax"}, "api_paths": ["libraries/include/aiverselib/mechanics/Parallax.h"]},
     "multiplayer-wave-thirteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-thirteen"}, "api_paths": []},
     "multiplayer-wave-twelve": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-twelve"}, "api_paths": []},
     "multiplayer-wave-eleven": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-eleven"}, "api_paths": []},
+    "fold": {"requires": [], "roadmap": {"system": "gameplay", "id": "fold"}, "api_paths": ["libraries/include/aiverselib/mechanics/portals-rewind/Fold.h"]},
     "multiplayer-wave-ten": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-ten"}, "api_paths": []},
     "multiplayer-wave-nine": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-nine"}, "api_paths": []},
     "multiplayer-wave-eight": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-eight"}, "api_paths": []},
     "multiplayer-wave-seven": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-seven"}, "api_paths": []},
+    "palimpsest": {"requires": [], "roadmap": {"system": "gameplay", "id": "palimpsest"}, "api_paths": ["libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h"]},
     "multiplayer-wave-six": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-six"}, "api_paths": []},
     "multiplayer-wave-five": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-five"}, "api_paths": []},
     "multiplayer-wave-four": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-four"}, "api_paths": []},
@@ -110,6 +120,7 @@
     "numeric-mode": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-numeric-mode"}, "api_paths": ["engine/core/Fixed.h", "engine/core/NumericMode.h", "engine/core/FixedMath.h"]},
     "compute-gpu-twins": {"requires": [], "roadmap": {"system": "ecs", "id": "compute-gpu-twins"}, "api_paths": []},
     "device-telemetry": {"requires": [], "roadmap": {"system": "build", "id": "accept-device-telemetry"}, "api_paths": ["engine/services/Telemetry.h", "engine/platform/DeviceVitals.h", "engine/platform/CrashCapture.h"]},
+    "rating-sign-520": {"requires": [], "roadmap": {"system": "ui", "id": "rating-sign-520"}, "api_paths": []},
     "game-localization": {"requires": [], "roadmap": {"system": "ui", "id": "accept-game-localization"}, "api_paths": ["engine/i18n/Translation.h", "engine/i18n/ProjectLocalization.h", "engine/i18n/TextDirection.h", "engine/i18n/FontSet.h", "engine/ui/UiLanguage.h"]},
     "compute-profiler": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "ecs", "id": "compute-profiler"}, "api_paths": ["engine/compute/ComputeTwinCatalog.h"]},
     "pack-bcrypt-link": {"requires": [], "roadmap": {"system": "build", "id": "accept-pack-bcrypt-link"}, "api_paths": []},
@@ -2249,6 +2260,7 @@
         "engine/platform/input/InputFlowCore.h"
       ]
     },
+    "tests-tools-off-520": {"requires": [], "roadmap": {"system": "build", "id": "tests-tools-off-520"}, "api_paths": []},
     "math3d-alignment-test-msvc": {"requires": [], "roadmap": {"system": "build", "id": "math3d-alignment-test-msvc"}, "api_paths": []},
     "inputflow-xr": {
       "requires": [],
@@ -2609,6 +2621,7 @@
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
     },
+    "chronos-doubles": {"requires": [], "roadmap": {"system": "gameplay", "id": "chronos-doubles"}, "api_paths": ["libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h", "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h"]},
     "anatomy-damage": {
       "requires": [],
       "roadmap": {

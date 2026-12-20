@@ -17,6 +17,7 @@ import io
 import json
 import os
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -24,6 +25,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import Future
 from contextlib import ExitStack, closing
 from pathlib import Path
 
@@ -83,6 +85,56 @@ def rejected_body_checks():
                 req.handle_any(method)
             check(replies == [status], 'one response for rejected body')
             check(req.rfile.read() == unread, 'consume only the bounded body on 415')
+
+
+def checkpoint_order_checks():
+    # Deliver completed renewals through the same memory and journal path as a real relay.
+    supervisor = online.Online.__new__(online.Online)
+    supervisor.lease_ms, supervisor.renew_ms = 6000, 1000
+    supervisor.recovering = {}
+    lease = dict(owner='fixture', sent=online.now_ms()+60000)
+    entry = dict(allocation=dict(seed=42, compatKey='workshop'), lease=lease)
+    supervisor.hosted = {'m': entry}
+    with closing(sqlite3.connect(':memory:')) as db:
+        supervisor.db = db
+        db.execute('CREATE TABLE matches(id TEXT, control TEXT, state TEXT)')
+        db.execute("INSERT INTO matches VALUES ('m', 'local', 'running')")
+        db.execute('CREATE TABLE online_recovery(match_id TEXT, checkpoint TEXT, captured_ms INTEGER)')
+        db.execute("INSERT INTO online_recovery(match_id) VALUES ('m')")
+
+        def deliver(cp):
+            job = Future()
+            job.set_result(dict(ok=True, owner=lease['owner'], until=str(lease['sent']), checkpoint=cp))
+            lease['job'] = job
+            supervisor.maintain_leases()
+            raw, captured = db.execute('SELECT checkpoint, captured_ms FROM online_recovery').fetchone()
+            check((json.loads(raw) if raw else None) == entry.get('checkpoint'), 'journal and memory agree')
+            check(captured == (entry['captured_ms'] if raw else None), 'journal age matches snapshot')
+
+        base = dict(entry['allocation'], matchId='m', ok=True, hash='60', history='aabb', tick=60)
+        deliver(dict(base, tick=20, hash='20', history='aa'))
+        deliver(base.copy())
+        age = entry['captured'], entry['captured_ms']
+        changes = db.total_changes
+        for tick in (20, 60):
+            deliver(dict(base, tick=tick, hash='20', history='aa'))
+            check(entry['checkpoint'] == base, 'keep newest agreement on reordered and duplicate delivery')
+            check((entry['captured'], entry['captured_ms']) == age, 'do not refresh checkpoint age')
+            check(db.total_changes == changes, 'do not rewrite stale checkpoint')
+        deliver(dict(ok=False, error='no agreed checkpoint'))
+        check('checkpoint' not in entry, 'revocation still clears recovery')
+        deliver(base.copy())
+        check('checkpoint' not in entry, 'old delivery cannot revive revoked history')
+        advanced = dict(base, tick=80, hash='80', history='aabbcc')
+        deliver(advanced)
+        check(entry['checkpoint'] == advanced, 'fresh progress resumes recovery')
+        entry['restore'] = (80, '80')
+        deliver(dict(ok=False, error='no agreed checkpoint'))
+        deliver(base.copy())
+        check(entry['checkpoint'] == advanced, 'spare retains confirmed restore prefix')
+        deliver(dict(ok=False, error='checkpoint too large'))
+        check('checkpoint' not in entry, 'oversize revokes even after a restore')
+    print('PASS checkpoint order, duplicate, age, revocation, progress and spare')
 
 
 def config_checks():
@@ -365,7 +417,8 @@ def regional_recovery(tmp, cfg, a, connect):
             wait_port(tcp, procs[-1], 'regional host')
         queue = dict(cfg['queues'][0], managed=False, servers=[], fleet=nodes)
         db = connect(tmp/'regional.sqlite')
-        svc = online.Online(db, online.parse_config(dict(cfg, queues=[queue])), None, a.battle, tmp/'server.key', key)
+        svc = online.Online(db, online.parse_config(dict(cfg, queues=[queue])), None, a.battle, tmp/'server.key', key,
+                            fast_recovery=True)
         fleet = svc.fleet
         wait_for(lambda: len(fleet.candidates('duel')) == 2)
         users = [svc.guest({'device':'r%031d' % i}, None)[1] for i in range(2)]
@@ -388,7 +441,26 @@ def regional_recovery(tmp, cfg, a, connect):
                         api.handle_request()
                         svc.matchmake()
 
-                serve_until(ready.exists)
+                # Ticket creation may launch a process per player. It must not
+                # spend the short initial lease before either peer can join.
+                startup = []
+                original_issue, original_lease = svc.issue_tickets, svc.new_lease
+
+                def issue(*args, **kwargs):
+                    tickets = original_issue(*args, **kwargs)
+                    startup.append('issued')
+                    return tickets
+
+                def lease():
+                    startup.append('leased')
+                    return original_lease()
+
+                svc.issue_tickets, svc.new_lease = issue, lease
+                try:
+                    serve_until(ready.exists)
+                finally:
+                    svc.issue_tickets, svc.new_lease = original_issue, original_lease
+                assert startup == ['issued', 'leased'], startup
                 requests = [db.execute('SELECT id FROM match_requests WHERE account=?',
                                        (u['account'],)).fetchone()[0] for u in users]
 
@@ -402,6 +474,27 @@ def regional_recovery(tmp, cfg, a, connect):
                 assert not online.control_call(key, nodes[0]['control'], dict(op='renew', owner='wrong', matchId=mid,
                                                until=str(online.now_ms()+6500)))['ok']
                 wait_for(lambda: 'checkpoint' in entry)
+                # The relay saw the first renewal, but the supervisor did not
+                # receive its response. A retry must not move the fence.
+                delivered, deadlines = online.control_call, []
+
+                def drop_renewal(key, addr, message, **kwargs):
+                    reply = delivered(key, addr, message, **kwargs)
+                    if message['op'] == 'renew' and reply.get('ok'):
+                        deadlines.append(int(message['until']))
+                        if len(deadlines) == 1:
+                            raise OSError('lost renewal reply')
+                    return reply
+
+                online.control_call = drop_renewal
+                try:
+                    wait_for(lambda: len(deadlines) >= 2, timeout=3)
+                finally:
+                    online.control_call = delivered
+                assert deadlines[0] == deadlines[1]
+                persisted = db.execute('SELECT fence_ms FROM online_recovery WHERE match_id=?', (mid,)).fetchone()[0]
+                assert persisted == entry['lease']['sent'] + 1000
+                print('PASS repeated signed renewal without extending a lost reply fence')
                 assert db.execute('SELECT captured_ms FROM online_recovery WHERE match_id=?', (mid,)).fetchone()[0] > 0
                 procs[0].kill()
                 procs[0].wait(timeout=5)
@@ -409,12 +502,17 @@ def regional_recovery(tmp, cfg, a, connect):
                 # Simulate an Online restart with a fresh connection, then restart
                 # again during recovery. Neither restart can shorten the fence or
                 # reset the time available for obtaining a spare.
+                # A slow process start can outlast the short lease fence. Keep
+                # the spare drained across both restarts until the test explicitly
+                # enables restore and installs the lost-acknowledgement hook.
+                restart_queue = dict(queue, fleet=[nodes[0], dict(nodes[1], drain=True)])
+                restart_config = dict(cfg, queues=[restart_queue])
                 for restart in range(2):
                     fleet.close()
                     db.close()
                     if restart:
                         path = tmp/'restart.json'
-                        path.write_text(json.dumps(dict(cfg, queues=[queue])))
+                        path.write_text(json.dumps(restart_config))
                         port = free_port()
                         cmd = [sys.executable, '-B', str(ROOT/'tools/online/server.py'), '--db',
                                str(tmp/'regional.sqlite'), 'serve', '--config', str(path), '--port', str(port),
@@ -433,7 +531,8 @@ def regional_recovery(tmp, cfg, a, connect):
                                 supervisor.wait(timeout=5)
                         print('PASS Online process killed during recovery with waiting clients')
                     db = connect(tmp/'regional.sqlite')
-                    svc = online.Online(db, svc.cfg, None, a.battle, tmp/'server.key', key)
+                    svc = online.Online(db, online.parse_config(restart_config), None, a.battle,
+                                        tmp/'server.key', key)
                     fleet = svc.fleet
                     entry = svc.hosted[mid]
                     assert mid in svc.recovering and 'ticket' not in state(0) and state(1)['state'] == 'waiting'
@@ -442,10 +541,12 @@ def regional_recovery(tmp, cfg, a, connect):
                     if restart:
                         assert saved == original and saved[0] == fence
                     original = saved
-                    wait_for(lambda: bool(fleet.candidates('duel')))
+                    spare = fleet.queues['duel'][1]
+                    wait_for(lambda: fleet.view(spare, time.monotonic())['state'] == 'draining')
+                    assert not fleet.candidates('duel')
                     assert state(0)['state'] == 'waiting'
                 print('PASS durable checkpoint across two Online restarts with original lease fence')
-                fleet.queues['duel'][1]['drain'] = True
+                assert spare['drain']
                 api.RequestHandlerClass = online.handler(svc)
                 # Keep the spare drained through a complete host polling interval even on slow restarts.
                 until = max(fence, online.now_ms() + 2500)
@@ -592,6 +693,10 @@ def worker_checks(tmp, cfg, a, connect):
                 proc = next(iter(pool.children.values()))
                 proc.kill()
                 proc.wait(timeout=5)
+                pool.maintain(svc)
+                # A scheduling delay can outlast the dead process backoff.
+                # Prefer the spare even if both port pairs are eligible again.
+                pool.retry.clear()
                 # A mismatched seed or damaged log must not reserve a seat. Drop the
                 # first successful restore reply and reconcile via signed status.
                 deliver = online.control_call
@@ -607,6 +712,14 @@ def worker_checks(tmp, cfg, a, connect):
                         check(not rejected.get('ok'), 'invalid checkpoint accepted')
                     reply = deliver(key, addr, message)
                     check(reply.get('ok'), 'restore rejected')
+                    # Make the worker appear idle before the next signed status
+                    # poll. A pending restore must survive even a slow tick.
+                    port = int(addr.rpartition(':')[2])
+                    spare = pool.children[port]
+                    pool.unused[port] = time.monotonic() - pool.idle - 1
+                    pool.maintain(svc)
+                    check(pool.children.get(port) is spare and port not in pool.unused,
+                          'idle shutdown during unresolved recovery')
                     raise OSError('simulated dropped allocation reply')
 
                 online.control_call = lossy
@@ -775,6 +888,7 @@ def main():
     p.add_argument('--voice', required=True)
     a = p.parse_args()
     rejected_body_checks()
+    checkpoint_order_checks()
     config_checks()
     procs = []
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as databases:
