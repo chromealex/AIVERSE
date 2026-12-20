@@ -124,8 +124,9 @@ inline Result calculate(Real x, Real y, Real amount, Balances& next) {
     if (!finite(amount) || amount <= Real{}) return Result::InvalidAmount;
 #if !AIVERSE_NUMERIC_FLOAT
     // Both thresholds are representable because amount is strictly positive.
-    if (x.raw < std::numeric_limits<int64_t>::min() + amount.raw ||
-        y.raw > std::numeric_limits<int64_t>::max() - amount.raw)
+    constexpr Real lowest = realFromBits(uint64_t(std::numeric_limits<int64_t>::min()));
+    constexpr Real highest = realFromBits(uint64_t(std::numeric_limits<int64_t>::max()));
+    if (x < lowest + amount || y > highest - amount)
         return Result::Overflow;
 #endif
     next = {x - amount, y + amount};

@@ -83,3 +83,7 @@ Version source 9be31588ec. Commands and results in docs/evidence/transmute-net-v
 ## Allow 5.1.0 source exports to omit the desktop demo · cc8c4cad4c963b059d9c8052459eb4ba939bea3a
 
 Same CMake guard as 42a6fbaf1e. First main quick exposed the missing host in exported game sources. Mac arm64 tests/build/export_configure_test.py passed on this 5.1.0 source and the desktop target still builds on the combined source. Next capture new version evidence.
+
+## Numeric mode and catalog acceptance
+
+The full quick suite reported four uncatalogued GPU exemptions, four accesses to the fixed representation and a nested skill fixture expecting Makefiles when CMAKE_GENERATOR was exported for the outer Ninja build. Register the command, lease, document and map adapters. Compare Real thresholds using the public numeric API. Repeat the fixture with its default generator and leave the outer generator in its CMake cache.

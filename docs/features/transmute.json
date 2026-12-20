@@ -67,11 +67,13 @@
     "docs/evidence/transmute-verified-510.log.txt",
     "docs/evidence/transmute-version-510.json",
     "docs/evidence/transmute-version-510.log.txt",
+    "docs/features/compute-profiler.json",
     "docs/features/studio-hierarchy-groups-50.json",
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
     "docs/handoff/studio-html5/transmute.md",
     "docs/ru/gameplay/transmute.md",
+    "engine/compute/ComputeTwinCatalog.h",
     "engine/game/GameCore.cpp",
     "engine/game/TransmuteMap.cpp",
     "engine/game/TransmuteMap.h",
@@ -235,8 +237,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Clean-tree feature run includes six registered TRANSMUTE tests, six external consumer tests, StudioSession, MCP, shader validation, native capture, site checks and browser regression. Mac quick on the eventual main integration tree remains separate. Version recheck built the external consumer and web package here, reused matching Mac binaries for the two project fixtures, Studio hierarchy and MCP. Compared all five demo assets. Version network regression checked with the Mac executable built from matching GameCore and test sources.",
+      "status": "not_run",
+      "note": "Recheck bounds in both numeric modes, catalog consumers and exports.",
       "evidence": [
         "docs/evidence/transmute-rhi-510.json",
         "docs/evidence/transmute-stage4b.json",
