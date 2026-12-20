@@ -13,3 +13,7 @@ Base f9a1e854db13c7e04b64ec3b15dae0628b2080c3. Synced the in-progress gameplay r
 ## Stage 3 · confirmed gameplay host
 
 Filter horizontal locomotion on one proven contact per tick and release a generation-bound pin on light or caster loss. Test in Fixed and Float using `tests/libraries/mechanics520_physics_host_tests.cpp`, including duplicate delivery and entity destruction. Keep gameplay opt-in and use existing native owners.
+
+## Stage 4 · AIVERSE interactive exhibit
+
+Carry an ECS rider on the projection of a moving light and compare walking with a pinned shadow. Use the common AIVERSE Canvas, InputFlow commands and a 60 Hz simulation. Exercise both actions repeatedly in Fixed and Float. Browser integration, capture and publication belong to the combined lab.

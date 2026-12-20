@@ -4,6 +4,7 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "demos/mechanics520/Polaris.cpp",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
@@ -128,8 +129,10 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Compare magnetic sled motion after reversing polarity and changing field strength on a guided track. Native lab checks first. Browser acceptance pending.",
+      "evidence": [
+        "demos/mechanics520/Polaris.cpp"
+      ]
     },
     "tests": {
       "status": "not_run",
@@ -173,7 +176,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/mechanics-520-host-matrix.json"
-  ]
+  "test_reports": []
 }

@@ -4,6 +4,7 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "demos/mechanics520/Resonance.cpp",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
@@ -124,8 +125,10 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Route a drive into two differently tuned resonators, switch the frequency and disconnect their shared coupling. Native lab checks first. Browser acceptance pending.",
+      "evidence": [
+        "demos/mechanics520/Resonance.cpp"
+      ]
     },
     "tests": {
       "status": "not_run",
@@ -169,7 +172,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/mechanics-520-host-matrix.json"
-  ]
+  "test_reports": []
 }
