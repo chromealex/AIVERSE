@@ -55,3 +55,26 @@ Preflight links, debris ownership, support and occupied volume before structural
 Resume Q4 from 671a2c9921. Use the existing structural owner and a collision adapter
 for a single intact source piece, retaining exact ticks and generational ownership.
 A preview must never consume the debris or mutate live collision. Commit is stage 3.
+
+## Stage 2 · Q4 returned
+
+Code d2b9eddc64f2cb66982f08752f829f51f323c9ac on feature/aiv520_palimpsest.
+Added checkPalimpsestRestore in libraries/include/aiverselib/mechanics/
+portals-rewind/Palimpsest.h, extended tests/libraries/palimpsest_tests.cpp
+and test linkage in both CMake files. Documentation, catalog and skill
+sources are listed in docs/features/palimpsest.json. Verified a real
+stepStructure collapse and the WorldCollision adapter. The live piece,
+history, collision version and debris remain untouched after each request.
+Checks cover a missing snapshot, duplicate piece, missing or ambiguous
+debris, collected resources, occupied space and a removed support.
+The host supplies an immutable matching template and verifies the current
+inventory ledger. This first permission check covers an intact piece
+with one surviving debris record. Recheck under world exclusion before
+implementing atomic structural, collision and navigation changes.
+
+Mac Clang with ASan and UBSan passed in fixed and float modes on the recorded
+commit. Exact commands and output in docs/evidence/palimpsest-520-stage2.json
+and its .log.txt. Python 3.12 skill catalog and manifest checks passed.
+No full CTest, CI, linked network, other platforms, WebGPU demo or merged-tree
+Mac gate in this stage. No main integration. Return Q4 to the integrator
+after this increment of the 5.2.0 queue.

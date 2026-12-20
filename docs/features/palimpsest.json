@@ -11,6 +11,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/palimpsest-520-stage1.json",
     "docs/evidence/palimpsest-520-stage1.log.txt",
+    "docs/evidence/palimpsest-520-stage2.json",
+    "docs/evidence/palimpsest-520-stage2.log.txt",
     "docs/features/palimpsest.json",
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
@@ -33,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Preflight links, debris ownership, support and occupied volume before structural restoration.",
+      "note": "Preflight validated through a real collapse and spatial occupancy. Atomic commit pending.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h"
       ]
@@ -105,14 +107,14 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac single-target Release CTest plus ASan and UBSan float mode. Integration pending.",
+      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending.",
       "evidence": [
-        "docs/evidence/palimpsest-520-stage1.json"
+        "docs/evidence/palimpsest-520-stage2.json"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 2 in progress. Existing reports retained as historical evidence.",
+      "note": "Stage 2 recorded. Q4 returned after the requested increment.",
       "evidence": [
         "docs/agent-handoffs/palimpsest-initial.md"
       ]
@@ -136,5 +138,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/palimpsest-520-stage2.json"
+  ]
 }
