@@ -89,7 +89,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Map parameters and opt-in owner bindings. Verification pending.",
+      "note": "Opt-in owner bindings passed on Mac in Fixed and Float. Shared host checks pending.",
       "evidence": [
         "engine/mechanics/TimeFields.h",
         "libraries/include/aiverselib/mechanics/project/TimeBindings.h"
@@ -160,7 +160,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks.",
+      "note": "TimeBindings.cpp passed in both numeric modes with ASan and UBSan. Combined report pending.",
       "evidence": [
         "docs/evidence/fold-520-stage2.json",
         "docs/evidence/mechanics-520-combined.json",
@@ -172,12 +172,14 @@
         "docs/agent-handoffs/time-lab-520.md",
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/evidence/mechanics-520-lab.json",
-        "docs/evidence/mechanics-520-lab.log.txt"
+        "docs/evidence/mechanics-520-lab.log.txt",
+        "tests/libraries/TimeBindings.cpp",
+        "docs/agent-handoffs/time-project-520.md"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Project bindings stage on feature/aiv520_time_project.",
+      "note": "Project checks recorded at 6f6c643f43. Integration pending.",
       "evidence": [
         "docs/agent-handoffs/fold-initial.md",
         "docs/agent-handoffs/time-host-520.md",

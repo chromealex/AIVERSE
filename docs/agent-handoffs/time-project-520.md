@@ -37,3 +37,48 @@ Multiple mechanics can share an entity. Repeated entries keep its first owner.
 GPU-TWIN and SIMD exemptions cover only map decoding, ECS registration and
 one-command authorization. Movement, collision, structure, replay and
 transformation remain with their existing owners.
+
+## Project binding checks · 6f6c643f43d288ace6fcd2fae8f5c910107b3bd4
+
+tests/libraries/TimeBindings.cpp and the two headers above cover all four
+map sections of docs/gameplay/mechanics-5.2.md. Updated their four manifests.
+The test ignored foreign, null and stale bindings, loaded three entities each
+with four mechanics, and registered eight schemas across separate batches.
+It checked minimum, maximum and selected authored values. Refused missing,
+empty and dead seats, a denied owner and an extra double. Resumed the second
+action of a live double after restore. A hit reduced the armored piece to
+100 health. The two-tick history evicted the old sample. A placement at
+9 m failed and one at 8 m doubled size but preserved mass. The rotated seam
+mapped the ray to X=14. The closed exit and used crossing budget survived
+loading. A newly constructed host using different defaults read the save and
+returned identical bytes and checksum in each numeric mode.
+
+Mac Clang C++20 with -DNDEBUG, -ffile-prefix-map and -fno-fast-math. Compile
+the six engine sources and test using the same numeric mode. Add the common
+MechanicFields.h from the project integration branch under the temporary
+include root. Its SHA-256 is e61656ec43efc0c89341be57c15127ea3441d531aef3e3cd29997ba8916d1ab7.
+
+```bash
+for mode in 0 1; do
+  flags=(-std=c++20 -O0 -DNDEBUG -I. -Ilibraries/include -DAIVERSE_NUMERIC_FLOAT="$mode"
+         -ffile-prefix-map="$PWD"=. -fno-fast-math)
+  mkdir -p "$BUILD_ROOT/$mode"
+  for src in engine/core/{Fixed,FixedMath}.cpp engine/sim/Simulation.cpp engine/data/Json.cpp \
+             engine/world/{SpatialWorld,TriangleCollision}.cpp; do
+    clang++ "${flags[@]}" -c "$src" -o "$BUILD_ROOT/$mode/$(basename "$src" .cpp).o"
+  done
+  clang++ "${flags[@]}" -I"$BUILD_ROOT/include" -Wall -Wextra -Werror -pedantic \
+    tests/libraries/TimeBindings.cpp "$BUILD_ROOT/$mode/"*.o -o "$BUILD_ROOT/$mode/TimeBindings"
+  "$BUILD_ROOT/$mode/TimeBindings"
+done
+```
+
+Both modes passed. Both binaries repeated on the clean code commit. A fresh
+build using -fsanitize=address,undefined -fno-sanitize-recover=all for all
+sources and linking also passed both modes. Four structural manifest checks,
+partial feature compliance and the patch privacy scan passed.
+
+Next, integrate with GameCore, the common descriptor ABI, Studio and MCP.
+No shared build files, project module, live UI, platform matrix, remote
+session or merged-tree Mac gate were tested here. The standalone feature
+branch requires the integration header. Return Q3/Q4 to the integrator.
