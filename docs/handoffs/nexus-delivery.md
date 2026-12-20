@@ -14,3 +14,9 @@ cycle handling, queue limits, COW replay and archive consistency. Other
 channels, multi-hop budgets, replay deduplication, Studio and MCP editing,
 network and host integration, performance, publishing and acceptance are
 outstanding. Do not mark the roadmap item done on a feature branch.
+
+## 2026-12-20
+
+[Stage 1](../agent-handoffs/nexus-initial.md) implements a one-hop shared
+damage request and a typed archive field. The focused Mac test and
+sanitizers passed. Host save integration and the remaining stages are open.

@@ -7,6 +7,8 @@
     "docs/agent-handoffs/nexus-initial.md",
     "docs/agents/feature-policy.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/nexus-one-hop.json",
+    "docs/evidence/nexus-one-hop.log.txt",
     "docs/features/nexus.json",
     "docs/handoffs/nexus-delivery.md",
     "engine/mechanics/EcsDamageSystems.h",
@@ -26,8 +28,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "First slice targets a single hit and one outgoing link. Other channels and graph routing remain pending.",
-      "evidence": []
+      "note": "Single-hit queue split implemented. Multi-hop routing and non-damage channels are pending.",
+      "evidence": [
+        "engine/mechanics/EcsDamageSystems.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
@@ -40,9 +44,12 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing impact skill documents one-hop sharing. Catalog checks, routing tests and strict audit passed.",
+      "evidence": [
+        "docs/evidence/nexus-one-hop.json",
+        "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
@@ -96,13 +103,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Verify rounding, queue capacity, stale and reciprocal handles, archive, rollback and access declarations.",
-      "evidence": []
+      "note": "Focused Mac Debug, sanitizers and HP regression passed. Cross-host, network and full acceptance are pending.",
+      "evidence": [
+        "docs/evidence/nexus-one-hop.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage 1 records the tested commit, remaining work and limitations.",
+      "evidence": [
+        "docs/agent-handoffs/nexus-initial.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
@@ -123,5 +134,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/nexus-one-hop.json"
+  ]
 }
