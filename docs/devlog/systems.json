@@ -11296,7 +11296,7 @@
         },
         {
           "id": "parallax",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "PARALLAX — перспектива меняет размер",
           "titleEn": "PARALLAX — Perspective and scale",

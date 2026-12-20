@@ -7,6 +7,7 @@
     "multiplayer-wave-sixteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-sixteen"}, "api_paths": []},
     "multiplayer-wave-fifteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-fifteen"}, "api_paths": []},
     "multiplayer-wave-fourteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-fourteen"}, "api_paths": []},
+    "parallax": {"requires": [], "roadmap": {"system": "gameplay", "id": "parallax"}, "api_paths": ["libraries/include/aiverselib/mechanics/Parallax.h"]},
     "multiplayer-wave-thirteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-thirteen"}, "api_paths": []},
     "multiplayer-wave-twelve": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-twelve"}, "api_paths": []},
     "multiplayer-wave-eleven": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-eleven"}, "api_paths": []},
