@@ -9,6 +9,8 @@
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/forensics-native.json",
+    "docs/evidence/forensics-native.log.txt",
     "docs/features/forensics.json",
     "docs/handoffs/world-processes-stage-forensics.md",
     "libraries/include/aiverselib/world/SocietyForensics.h",
@@ -27,8 +29,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Record authoritative custody events and separate per-witness claims from the private history.",
-      "evidence": []
+      "note": "Private custody history and SOCIETY claim assessment are implemented. Host integration remains pending.",
+      "evidence": [
+        "libraries/include/aiverselib/world/SocietyForensics.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
@@ -41,9 +45,12 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "SOCIETY documents scoped claims. Catalog checks, routing tests and strict audit passed.",
+      "evidence": [
+        "docs/evidence/forensics-native.json",
+        "skills/world/aiverse-society/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
@@ -62,8 +69,10 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Archive and rollback covered in a native fixture. Full host save and migration are pending.",
+      "evidence": [
+        "docs/evidence/forensics-native.json"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -97,13 +106,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Verify event order, recycling, disclosure, repeated rumors, planted items, alibi and replay.",
-      "evidence": []
+      "note": "Focused Mac Debug and sanitizer tests passed. Multi-host and network checks remain open.",
+      "evidence": [
+        "docs/evidence/forensics-native.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage handoff records code, checks, scope and remaining integrations.",
+      "evidence": [
+        "docs/agent-handoffs/forensics-initial.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
@@ -125,5 +138,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/forensics-native.json"
+  ]
 }

@@ -10,3 +10,9 @@ filtered conclusions to the client. Re-evaluate the hypothesis for a known
 alibi without rewriting the history. Check repeated disclosures, a planted
 item, stale handles, saves and snapshots. Host integration, authoring,
 network acceptance, performance and publication remain pending.
+
+## Trace and testimony · 2026-12-20
+
+[Focused Mac evidence](../agent-handoffs/forensics-initial.md) covers
+custody, disclosure and re-evaluation after an alibi. Host adoption,
+transport privacy, authoring and release acceptance remain open.
