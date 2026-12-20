@@ -4,7 +4,15 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "demos/transmute/.gitattributes",
+    "demos/transmute/README.md",
+    "demos/transmute/build.sh",
+    "demos/transmute/check.cjs",
+    "demos/transmute/index.html",
+    "demos/transmute/main.cpp",
+    "demos/transmute/viewer.js",
     "docs/agent-handoffs/native-ecs-persistence.md",
+    "docs/agent-handoffs/transmute-demo.md",
     "docs/agent-handoffs/transmute-initial.md",
     "docs/agent-handoffs/transmute.md",
     "docs/agents/feature-policy.json",
@@ -102,7 +110,7 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "5.1.0 browser scenario in progress. Native plate threshold, exchange and temporary floor response.",
       "evidence": []
     },
     "tests": {
@@ -138,7 +146,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/transmute-stage3.json"
-  ]
+  "test_reports": []
 }
