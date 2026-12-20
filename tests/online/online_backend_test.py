@@ -5,7 +5,7 @@ Also checks the server's HTTP surface directly: config validation, body limits, 
 through a signed control channel, and authority-only endpoints.
 
 Parties: join codes, leader-only queueing, party seating on one team, a member dropping out takes the party out of the
-queue, voice tickets from aiverse_voicerelay, schema migration 1 -> 2.
+queue, voice tickets from aiverse_voicerelay, schema migration 1 -> 3.
 
 Usage: online_backend_test.py --client aiverse_online_tests --battle aiverse_battle --server aiverse_server --meta aiverse_meta_service
        --voice aiverse_voicerelay
@@ -388,9 +388,28 @@ def regional_recovery(tmp, cfg, a, connect):
                 procs[0].kill()
                 procs[0].wait(timeout=5)
                 fence = entry['lease']['sent'] + 1000
+                # Simulate an Online restart with a fresh connection, then restart
+                # again during recovery. Neither restart can shorten the fence or
+                # reset the time available for obtaining a spare.
+                for restart in range(2):
+                    fleet.close()
+                    db.close()
+                    db = connect(tmp/'regional.sqlite')
+                    svc = online.Online(db, svc.cfg, None, a.battle, tmp/'server.key', key)
+                    fleet = svc.fleet
+                    entry = svc.hosted[mid]
+                    assert mid in svc.recovering and 'ticket' not in state(0) and state(1)['state'] == 'waiting'
+                    saved = db.execute('SELECT fence_ms,deadline_ms FROM online_recovery WHERE match_id=?',
+                                       (mid,)).fetchone()
+                    if restart:
+                        assert saved == original and saved[0] == fence
+                    original = saved
+                    wait_for(lambda: bool(fleet.candidates('duel')))
+                    assert state(0)['state'] == 'waiting'
+                print('PASS durable checkpoint across two Online restarts with original lease fence')
                 fleet.queues['duel'][1]['drain'] = True
-                wait_for(lambda: mid in svc.recovering)
-                assert online.now_ms() >= fence and 'ticket' not in state(0) and state(1)['state'] == 'waiting'
+                wait_for(lambda: online.now_ms() >= fence)
+                assert state(0)['state'] == 'waiting'
                 fleet.queues['duel'][1]['drain'] = False
                 deliver, attempts = online.control_call, []
 
@@ -429,13 +448,16 @@ def regional_recovery(tmp, cfg, a, connect):
         assert not online.control_call(key, target, dict(op='reports'))['reports']
         assert not db.execute('SELECT COUNT(*) FROM ratings').fetchone()[0]
         print('PASS expired lease fences old relay without rating or late renewal')
+        db.execute('UPDATE online_recovery SET checkpoint=? WHERE match_id=?', ('broken', mid))
+        db.commit()
         restarted = online.Online(db, svc.cfg, None, a.battle, tmp/'server.key', key)
         try:
             assert state(0)['state'] == 'expired' and 'ticket' not in state(0)
             assert restarted.apply_result(mid, 1)['state'] == 'void'
+            assert not db.execute('SELECT 1 FROM online_recovery').fetchone()
         finally:
             restarted.fleet.close()
-        print('PASS regional supervisor restart expires orphan requests')
+        print('PASS malformed checkpoint expires orphan requests and removes journal')
     finally:
         if fleet:
             fleet.close()
@@ -687,7 +709,7 @@ def party_checks(tmp, cfg, voice_tool, connect):
         raise SystemExit('FAIL: voice ticket without voice config')
     except online.ApiError as e:
         check(e.code == 'disabled', 'voice off')
-    # Schema 1 databases migrate to 2 (parties) in place.
+    # Schema 1 databases gain parties and the recovery journal in place.
     old = tmp / 'schema1.sqlite'
     with closing(online.meta_server.database(old)) as db:
         db.execute('CREATE TABLE online_schema (version INTEGER PRIMARY KEY)')
@@ -695,8 +717,9 @@ def party_checks(tmp, cfg, voice_tool, connect):
         db.execute('INSERT INTO online_schema VALUES(1)')
         db.commit()
     db = connect(old)
-    check(db.execute('SELECT MAX(version) FROM online_schema').fetchone()[0] == 2 and
-          'party' in [r[1] for r in db.execute('PRAGMA table_info(match_requests)')], 'migration 1 -> 2')
+    check(db.execute('SELECT MAX(version) FROM online_schema').fetchone()[0] == 3 and
+          'fence_ms' in [r[1] for r in db.execute('PRAGMA table_info(online_recovery)')] and
+          'party' in [r[1] for r in db.execute('PRAGMA table_info(match_requests)')], 'migration 1 -> 3')
     print('online parties (in process): ok')
 
 
