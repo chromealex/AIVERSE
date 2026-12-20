@@ -43,6 +43,7 @@
     "docs/agent-handoffs/mechanics-520-authoring.md",
     "docs/agent-handoffs/mechanics-520-client.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/mechanics-520-confirmed.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-perf.md",
@@ -398,8 +399,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "The first selection passed 71/73. The two failures passed alone and the full 73/73 repeat passed unchanged. Includes command selection, replay, invalid input, localized Metal HUDs, server recovery and save checks. All nine translated rating messages use the supported sign.",
+      "status": "not_run",
+      "note": "The first selection passed 71/73. The two failures passed alone and the full 73/73 repeat passed unchanged. Includes command selection, replay, invalid input, localized Metal HUDs, server recovery and save checks. All nine translated rating messages use the supported sign. Pending strict agreement between rendered HP and the confirmed Workshop journal on lossy links.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "docs/evidence/nexus-impulse.json",

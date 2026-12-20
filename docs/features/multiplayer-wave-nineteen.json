@@ -7,6 +7,7 @@
     "apps/client/Lobby.cpp",
     "apps/editor/core/OnlineOps.cpp",
     "apps/studio-web/src/panels/LobbySettings.tsx",
+    "docs/agent-handoffs/mechanics-520-confirmed.md",
     "docs/agent-handoffs/mechanics-520-recovery.md",
     "docs/agents/feature-policy.json",
     "docs/evidence/mechanics-520-recovery-verified.json",
@@ -154,8 +155,8 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Passed online backend, network, battle, MCP, graphical transfer and native journal checks in the 73-case repeat. The two initial failures and scope of local transport coverage are recorded separately.",
+      "status": "not_run",
+      "note": "Passed online backend, network, battle, MCP, graphical transfer and native journal checks in the 73-case repeat. The two initial failures and scope of local transport coverage are recorded separately. Pending strict agreement between rendered HP and the confirmed Workshop journal on lossy links.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
         "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
