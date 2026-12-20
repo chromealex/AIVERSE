@@ -309,6 +309,11 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("gameplay.resonance_transfer", "gameplay", "engine/mechanics/Resonance.h", "engine/mechanics/GpuResonance.h", Tolerance) \
     X("gameplay.umbra_projection", "gameplay", "engine/mechanics/Umbra.h", "engine/mechanics/GpuUmbra.h", Tolerance) \
     X("gameplay.umbra_support", "gameplay", "engine/mechanics/UmbraSupport.h", "engine/mechanics/GpuUmbra.h", Tolerance) \
+    X("gameplay.project_document", "gameplay", "engine/mechanics/MechanicDocument.h", "", Exempt) \
+    X("gameplay.project_map", "gameplay", "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h", "", Exempt) \
+    X("gameplay.project_time", "gameplay", "libraries/include/aiverselib/mechanics/project/TimeBindings.h", "", Exempt) \
+    X("gameplay.project_rules", "gameplay", "libraries/include/aiverselib/mechanics/project/RulesBindings.h", "", Exempt) \
+    X("gameplay.project_physics", "gameplay", "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h", "", Exempt) \
     X("gameplay.chronos_clip", "gameplay", "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h", "", Exempt) \
     X("gameplay.chronos_lifetime", "gameplay", "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h", "", Exempt) \
     X("gameplay.fold_crossing", "gameplay", "libraries/include/aiverselib/mechanics/portals-rewind/Fold.h", "", Exempt) \

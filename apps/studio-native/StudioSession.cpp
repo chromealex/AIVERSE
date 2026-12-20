@@ -1,5 +1,6 @@
 #include "engine/render/Subsurface.h"
 #include "StudioMapBlocks.h"
+#include "engine/mechanics/MechanicDocument.h"
 #include "engine/platform/EnhancedInputPresets.h"
 #include "StudioHierarchyGroups.h"
 #include "engine/game/Components.h"
@@ -312,6 +313,7 @@ Json genericField(const std::string& key,const Json& value) {
 }
 // Numeric Inspector keys map to the same document the game and splat_place read.
 // Rotation is authored as yaw, pitch, roll, not Euler X/Y/Z.
+namespace mechanicsDoc = lib::mechanics::authoring;
 namespace scans = render::splat;
 struct ScanField {
     const char* key;
@@ -492,6 +494,14 @@ Json StudioSession::componentCatalog(const std::string& entityId) const {
         !comps.has("SpectraSource"),comps.has("SpectraSource")?"Already on this entity":"");
     item("Light","Point Light","Rendering","Adds a light entity at this position","light",true,"");
     item("NereidWater","NEREID Water","World","Rivers, lakes and sea are authored in World › NEREID Water","water",false,"Create water from the NEREID Water panel");
+    const auto type=ws_.project.rules.findType(e.type);
+    const bool collider=type>=0 && ws_.project.rules.types[size_t(type)].collider;
+    const bool blocked=lockedIds().contains(entityId) || hiddenIds().contains(entityId);
+    for (auto group : mechanicsDoc::groups) for (const auto& spec : group) {
+        const auto* reason=collider?"Requires a spawned ECS entity":blocked?"Unlock and show the entity":
+            comps.has(spec.id)?"Already on this entity":"";
+        item(spec.id,spec.title,"Gameplay",spec.description,"native",!*reason,reason);
+    }
     item("Unit","Unit","Gameplay","Type, owner and stats come from rules.json","native",false,"Defined by the entity type");
     for(const auto& name:{"EchoZone","FractureMember","AetherGasCell",
                           "EchoPortal","EchoEmitter","EchoReceiver",
@@ -684,6 +694,24 @@ Json StudioSession::inspectorFor(const std::string& entityId) const {
                     } catch (const std::runtime_error&) {
                         // Malformed authoring remains inspectable via the generic read-only fields.
                     }
+                }
+                if (const auto* spec=mechanicsDoc::findSpec(name)) {
+                    auto config=mechanicsDoc::defaults(*spec);
+                    if (mechanicsDoc::mergeConfig(*spec,value,config)) {
+                        auto fields=Json::array();
+                        for (const auto& field : spec->fields) {
+                            auto row=numericProp(field.key,field.label,config[field.key],true);
+                            row.set("step",Json::number(int64_t(1)));
+                            row.set("min",Json::number(int64_t(field.low)));
+                            row.set("max",Json::number(int64_t(field.high)));
+                            fields.push(std::move(row));
+                        }
+                        auto card=component(spec->id,spec->title,fields,spec->description);
+                        card.set("scope",graphDocumentScope());
+                        components.push(std::move(card));
+                        continue;
+                    }
+                    // Malformed data remains visible through the read-only inspector.
                 }
                 if(name=="SpectraSource"){
                     Json fields=Json::array();
@@ -6514,8 +6542,21 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             const int index=indexFor(entityId);
             const auto& source=ws_.map.data.entities[size_t(index)];
             auto candidate=source;
+            const auto* spec=mechanicsDoc::findSpec(componentId);
+            if (spec && (lockedIds().contains(entityId) || hiddenIds().contains(entityId)))
+                throw std::runtime_error("Mechanics require an editable entity");
             if(method=="studio.componentAdd") {
-                if(componentId=="SpectraSource"){
+                if (spec) {
+                    const auto type=ws_.project.rules.findType(source.type);
+                    if (type>=0 && ws_.project.rules.types[size_t(type)].collider)
+                        throw std::runtime_error("Requires a spawned ECS entity");
+                    auto components=source.extra["components"];
+                    if (components.isNull()) components=Json::object();
+                    if (!components.isObject() || components.has(spec->id))
+                        throw std::runtime_error("Cannot add a mechanic to invalid or occupied slot");
+                    components.set(spec->id,mechanicsDoc::defaults(*spec));
+                    candidate.extra.set("components",std::move(components));
+                } else if(componentId=="SpectraSource"){
                     if(source.extra["components"].has("SpectraSource"))throw std::runtime_error("VFX Renderer is already on this entity");
                     candidate=promotedAuthored(index);
                     auto components=candidate.extra["components"];
@@ -6525,7 +6566,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                     ws_.map.beginEdit();ws_.map.data.entities[size_t(index)]=std::move(candidate);ws_.map.touched();
                     reply.set("result",snapshot());return reply;
                 }
-                if(componentId=="MeshRenderer") {
+                else if(componentId=="MeshRenderer") {
                     if(source.extra["components"].has("StaticModel"))throw std::runtime_error("Mesh Renderer is already on this entity");
                     if(source.extra["components"].has("NereidWater"))throw std::runtime_error("Water entities are drawn by NEREID");
                     candidate=promotedAuthored(index);
@@ -6638,7 +6679,38 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 for(const auto& id:targets)if(lockedIds().contains(id)||hiddenIds().contains(id))throw std::runtime_error("Transform requires editable entity");
             }
             const std::string componentId=params.getStr("componentId");
-            if (componentId == scans::kSplatSceneDocumentKey) {
+            if (const auto* spec=mechanicsDoc::findSpec(componentId)) {
+                if (!sameDocumentScope(params["scope"],graphDocumentScope()))
+                    throw std::runtime_error("Map changed. Reload mechanic properties");
+                if (params.has("entityIds") && (!params["entityIds"].isArray() ||
+                    params["entityIds"].size()!=targets.size()))
+                    throw std::runtime_error("Malformed mechanic targets");
+                std::map<size_t,Json> changes;
+                std::set<int> seen;
+                const auto locked=lockedIds(), hidden=hiddenIds();
+                for (const auto& id : targets) {
+                    if (!id.starts_with("entity:") || locked.contains(id) || hidden.contains(id))
+                        throw std::runtime_error("Mechanics require editable map entities");
+                    const int index=indexFor(id);
+                    if (!seen.insert(index).second) throw std::runtime_error("Duplicate mechanic target");
+                    const auto& target=ws_.map.data.entities.at(size_t(index));
+                    const int type=ws_.project.rules.findType(target.type);
+                    if (type>=0 && ws_.project.rules.types[size_t(type)].collider)
+                        throw std::runtime_error("Requires a spawned ECS entity");
+                    auto extra=target.extra;
+                    const auto& original=extra["components"][componentId];
+                    auto config=mechanicsDoc::editedConfig(*spec,original,values);
+                    if (config==mechanicsDoc::readConfig(*spec,original)) continue;
+                    extra.member("components").set(componentId,std::move(config));
+                    changes.emplace(size_t(index),std::move(extra));
+                }
+                if (!changes.empty()) {
+                    ws_.map.beginEdit();
+                    for (auto& [index,extra] : changes)
+                        ws_.map.data.entities[index].extra=std::move(extra);
+                    ws_.map.touched();
+                }
+            } else if (componentId == scans::kSplatSceneDocumentKey) {
                 if (!sameDocumentScope(params["scope"], graphDocumentScope()))
                     throw std::runtime_error("Map changed. Reload scan properties.");
                 std::map<size_t, Json> updates;
@@ -6769,6 +6841,8 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             if (entityId.empty()) throw std::runtime_error("Missing document entity ID");
             const std::string key = params.getStr("key");
             const Json& value = params["value"];
+            if (mechanicsDoc::findSpec(params.getStr("componentId")))
+                throw std::runtime_error("Mechanic edits require scoped studio.setProperties");
             if (params.getStr("componentId") == scans::kSplatSceneDocumentKey)
                 throw std::runtime_error("Scan edits require scoped studio.setProperties");
             if(params.getStr("componentId")=="SpectraSource"){

@@ -4,6 +4,11 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/editor/core/LightOps.cpp",
+    "apps/editor/core/MechanicOps.h",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
     "demos/mechanics520/.gitattributes",
     "demos/mechanics520/Canvas.cpp",
     "demos/mechanics520/Lab.h",
@@ -22,6 +27,8 @@
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
+    "docs/agent-handoffs/mechanics-520-project.md",
+    "docs/agent-handoffs/physics-project-520.md",
     "docs/agent-handoffs/polaris-initial.md",
     "docs/agent-handoffs/polaris.md",
     "docs/agents/feature-policy.json",
@@ -33,10 +40,13 @@
     "docs/evidence/mechanics-520-compute.log.txt",
     "docs/evidence/mechanics-520-host-matrix.json",
     "docs/evidence/mechanics-520-host-matrix.log.txt",
+    "docs/evidence/mechanics-520-inspector.png",
     "docs/evidence/mechanics-520-lab.json",
     "docs/evidence/mechanics-520-lab.log.txt",
     "docs/evidence/mechanics-520-lab/README.md",
     "docs/evidence/mechanics-520-lab/polaris.jpg",
+    "docs/evidence/mechanics-520-project.json",
+    "docs/evidence/mechanics-520-project.log.txt",
     "docs/evidence/mechanics520-physics-host.json",
     "docs/evidence/mechanics520-physics-host.log.txt",
     "docs/evidence/polaris-stage1.json",
@@ -46,22 +56,40 @@
     "docs/features/polaris.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/gameplay/polaris.md",
+    "docs/handoff/studio-html5/mechanics520.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/mechanics/GpuPolaris.h",
+    "engine/mechanics/MechanicDocument.h",
+    "engine/mechanics/MechanicFields.h",
+    "engine/mechanics/PhysicsFields.h",
     "engine/mechanics/Polaris.h",
     "engine/physics/PolarisBox3D.h",
     "engine/physics/Scene.cpp",
     "engine/physics/Scene.h",
+    "examples/native/mechanics520/README.md",
+    "examples/native/mechanics520/game.json",
+    "examples/native/mechanics520/maps/workshop.json",
+    "examples/native/mechanics520/native/CMakeLists.txt",
+    "examples/native/mechanics520/native/Workshop.cpp",
+    "examples/native/mechanics520/rules.json",
+    "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
+    "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "libraries/include/aiverselib/world/PolarisHost.h",
     "tests/compute/compute_policy_test.cpp",
+    "tests/libraries/PhysicsBindings.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_physics_host_tests.cpp",
+    "tests/libraries/mechanics520_project_tests.cpp",
     "tests/physics/polaris.cpp",
     "tests/physics/polaris_scene.cpp",
     "tests/physics/scene_tests.cpp",
     "tests/render/polaris_gpu_fixture.h",
-    "tests/render/spatium_gpu_fixture.h"
+    "tests/render/spatium_gpu_fixture.h",
+    "tests/studio_plugins/mechanics_workshop.py",
+    "tests/studio_plugins/project_compatibility.py",
+    "tools/mcp/audit_registry.py",
+    "tools/mcp/test_mechanics_stdio.py"
   ],
   "traits": {
     "editable": true,
@@ -87,11 +115,14 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Stage 3 confirmed host exercised. Automatic installation pending.",
+      "note": "Map components opt in via the GameCore native installer. The host supplies authorized actions and motion. Full gameplay acceptance is open.",
       "evidence": [
         "engine/mechanics/Polaris.h",
         "engine/mechanics/GpuPolaris.h",
-        "libraries/include/aiverselib/world/PolarisHost.h"
+        "libraries/include/aiverselib/world/PolarisHost.h",
+        "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
+        "tests/libraries/mechanics520_project_tests.cpp",
+        "docs/evidence/mechanics-520-project.log.txt"
       ]
     },
     "skill": {
@@ -100,24 +131,44 @@
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified registry and real workspace stdio edits, invalid requests, history, save, reopen and removal on Mac.",
+      "evidence": [
+        "apps/editor/core/MechanicOps.h",
+        "tools/mcp/test_mechanics_stdio.py",
+        "docs/evidence/mechanics-520-project.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the native Mac session, component catalog and live WebView Inspector on the workshop. Other desktop platforms remain open.",
+      "evidence": [
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/evidence/mechanics-520-inspector.png",
+        "docs/evidence/mechanics-520-project.log.txt",
+        "tests/studio_plugins/mechanics_workshop.py"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Scoped integer properties, bounds, stale edits, history and removal verified for each component. The live edit used POLARIS.",
+      "evidence": [
+        "docs/handoff/studio-html5/mechanics520.md",
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/mechanics-520-project.log.txt",
+        "docs/evidence/mechanics-520-inspector.png"
+      ]
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "GameCore restored the workshop in a fresh simulation, rejected a truncated snapshot and matched 100 ticks. NEXUS duplicate suppression and OATH expiry passed. Active gameplay and migration coverage remain open.",
+      "evidence": [
+        "engine/mechanics/PhysicsFields.h",
+        "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
+        "tests/libraries/PhysicsBindings.cpp",
+        "tests/libraries/mechanics520_project_tests.cpp",
+        "docs/evidence/mechanics-520-project.log.txt"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -144,23 +195,27 @@
       "evidence": []
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The linked native workshop replay matched 160 ticks and eight checkpoints without player commands. Command-driven coverage belongs to the individual gameplay cases.",
+      "evidence": [
+        "examples/native/mechanics520/README.md",
+        "docs/evidence/mechanics-520-project.log.txt"
+      ]
     },
     "examples": {
       "status": "pass",
-      "note": "Interactive POLARIS exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host.",
+      "note": "Interactive POLARIS exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host. See the native project and the interactive AIVERSE lab.",
       "evidence": [
         "demos/mechanics520/Polaris.cpp",
         "demos/mechanics520/README.md",
         "demos/mechanics520/check.cjs",
-        "docs/evidence/mechanics-520-lab/polaris.jpg"
+        "docs/evidence/mechanics-520-lab/polaris.jpg",
+        "examples/native/mechanics520/README.md"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Stage 3 passed focused Fixed and Float ASan and UBSan. Mac quick on a main candidate remains pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Stage 3 passed focused Fixed and Float ASan and UBSan. Mac quick on a main candidate remains pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open.",
       "evidence": [
         "docs/evidence/polaris-stage2.json",
         "docs/evidence/polaris-stage2.log.txt",
@@ -173,23 +228,32 @@
         "docs/evidence/mechanics-520-host-matrix.log.txt",
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/evidence/mechanics-520-lab.json",
-        "docs/evidence/mechanics-520-lab.log.txt"
+        "docs/evidence/mechanics-520-lab.log.txt",
+        "tests/libraries/PhysicsBindings.cpp",
+        "docs/agent-handoffs/mechanics-520-project.md",
+        "docs/evidence/mechanics-520-project.log.txt",
+        "docs/evidence/mechanics-520-project.json"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log.",
+      "status": "pass",
+      "note": "Project integration and remaining gameplay responsibilities recorded.",
       "evidence": [
         "docs/agent-handoffs/polaris.md",
         "docs/agent-handoffs/mechanics-520-host.md",
-        "docs/agent-handoffs/mechanics-520-lab.md"
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/agent-handoffs/physics-project-520.md",
+        "docs/agent-handoffs/mechanics-520-project.md",
+        "docs/handoff/studio-html5/mechanics520.md"
       ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Native usage and limitations documented. Authoring instructions pending.",
+      "status": "pass",
+      "note": "Project setup, map fields, editor operations and host responsibilities documented.",
       "evidence": [
-        "docs/gameplay/polaris.md"
+        "docs/gameplay/polaris.md",
+        "examples/native/mechanics520/README.md",
+        "docs/gameplay/mechanics-5.2.md"
       ]
     },
     "publishing": {
@@ -203,11 +267,21 @@
   },
   "integrations": {
     "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "mechanic_list",
+      "mechanic_get",
+      "mechanic_set"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.componentAdd",
+      "studio.componentRemove",
+      "studio.setProperties"
+    ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-lab.json"
+    "docs/evidence/mechanics-520-project.json"
   ]
 }

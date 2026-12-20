@@ -4,6 +4,11 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/editor/core/LightOps.cpp",
+    "apps/editor/core/MechanicOps.h",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
     "demos/mechanics520/.gitattributes",
     "demos/mechanics520/Canvas.cpp",
     "demos/mechanics520/Chronos.cpp",
@@ -23,9 +28,11 @@
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
+    "docs/agent-handoffs/mechanics-520-project.md",
     "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agent-handoffs/time-host-520.md",
     "docs/agent-handoffs/time-lab-520.md",
+    "docs/agent-handoffs/time-project-520.md",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/compute-gpu.md",
@@ -45,30 +52,51 @@
     "docs/evidence/mechanics-520-host-matrix.log.txt",
     "docs/evidence/mechanics-520-host-replay.json",
     "docs/evidence/mechanics-520-host-replay.log.txt",
+    "docs/evidence/mechanics-520-inspector.png",
     "docs/evidence/mechanics-520-lab.json",
     "docs/evidence/mechanics-520-lab.log.txt",
     "docs/evidence/mechanics-520-lab/README.md",
     "docs/evidence/mechanics-520-lab/chronos.jpg",
+    "docs/evidence/mechanics-520-project.json",
+    "docs/evidence/mechanics-520-project.log.txt",
     "docs/evidence/time-host-520.json",
     "docs/evidence/time-host-520.log.txt",
     "docs/features/chronos-doubles.json",
     "docs/gameplay/mechanics-5.2.md",
+    "docs/handoff/studio-html5/mechanics520.md",
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "engine/mechanics/MechanicDocument.h",
+    "engine/mechanics/MechanicFields.h",
+    "engine/mechanics/TimeFields.h",
+    "examples/native/mechanics520/README.md",
+    "examples/native/mechanics520/game.json",
+    "examples/native/mechanics520/maps/workshop.json",
+    "examples/native/mechanics520/native/CMakeLists.txt",
+    "examples/native/mechanics520/native/Workshop.cpp",
+    "examples/native/mechanics520/rules.json",
     "libraries/catalog.json",
     "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h",
     "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h",
+    "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
+    "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-portals-rewind/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/TimeBindings.cpp",
     "tests/libraries/chronos_ecs_tests.cpp",
     "tests/libraries/chronos_tests.cpp",
     "tests/libraries/chronos_vault.inc",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
+    "tests/libraries/mechanics520_project_tests.cpp",
     "tests/libraries/mechanics520_replay_tests.cpp",
+    "tests/studio_plugins/mechanics_workshop.py",
+    "tests/studio_plugins/project_compatibility.py",
+    "tools/mcp/audit_registry.py",
+    "tools/mcp/test_mechanics_stdio.py",
     "tools/skills/policy_aliases.json",
     "tools/skills/policy_packages.py"
   ],
@@ -93,8 +121,14 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Map components opt in via the GameCore native installer. The host supplies authorized actions and motion. Full gameplay acceptance is open.",
+      "evidence": [
+        "engine/mechanics/TimeFields.h",
+        "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
+        "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
+        "tests/libraries/mechanics520_project_tests.cpp",
+        "docs/evidence/mechanics-520-project.log.txt"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -102,24 +136,41 @@
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified registry and real workspace stdio edits, invalid requests, history, save, reopen and removal on Mac.",
+      "evidence": [
+        "apps/editor/core/MechanicOps.h",
+        "tools/mcp/test_mechanics_stdio.py",
+        "docs/evidence/mechanics-520-project.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the native Mac session, component catalog and live WebView Inspector on the workshop. Other desktop platforms remain open.",
+      "evidence": [
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/evidence/mechanics-520-inspector.png",
+        "docs/evidence/mechanics-520-project.log.txt",
+        "tests/studio_plugins/mechanics_workshop.py"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Scoped integer properties, bounds, stale edits, history and removal verified for each component. The live edit used POLARIS.",
+      "evidence": [
+        "docs/handoff/studio-html5/mechanics520.md",
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/mechanics-520-project.log.txt",
+        "docs/evidence/mechanics-520-inspector.png"
+      ]
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "GameCore restored the workshop in a fresh simulation, rejected a truncated snapshot and matched 100 ticks. NEXUS duplicate suppression and OATH expiry passed. Active gameplay and migration coverage remain open.",
+      "evidence": [
+        "tests/libraries/mechanics520_project_tests.cpp",
+        "docs/evidence/mechanics-520-project.log.txt"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -145,23 +196,27 @@
       "evidence": []
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The linked native workshop replay matched 160 ticks and eight checkpoints without player commands. Command-driven coverage belongs to the individual gameplay cases.",
+      "evidence": [
+        "examples/native/mechanics520/README.md",
+        "docs/evidence/mechanics-520-project.log.txt"
+      ]
     },
     "examples": {
       "status": "pass",
-      "note": "Interactive CHRONOS exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host.",
+      "note": "Interactive CHRONOS exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host. See the native project and the interactive AIVERSE lab.",
       "evidence": [
         "demos/mechanics520/Chronos.cpp",
         "demos/mechanics520/README.md",
         "demos/mechanics520/check.cjs",
-        "docs/evidence/mechanics-520-lab/chronos.jpg"
+        "docs/evidence/mechanics-520-lab/chronos.jpg",
+        "examples/native/mechanics520/README.md"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open.",
       "evidence": [
         "docs/evidence/chronos-doubles-520-stage3.json",
         "docs/evidence/mechanics-520-combined.json",
@@ -175,24 +230,35 @@
         "docs/agent-handoffs/time-lab-520.md",
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/evidence/mechanics-520-lab.json",
-        "docs/evidence/mechanics-520-lab.log.txt"
+        "docs/evidence/mechanics-520-lab.log.txt",
+        "tests/libraries/TimeBindings.cpp",
+        "docs/agent-handoffs/time-project-520.md",
+        "docs/agent-handoffs/mechanics-520-project.md",
+        "docs/evidence/mechanics-520-project.log.txt",
+        "docs/evidence/mechanics-520-project.json"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log.",
+      "status": "pass",
+      "note": "Project integration and remaining gameplay responsibilities recorded.",
       "evidence": [
         "docs/agent-handoffs/chronos-doubles-initial.md",
         "docs/agent-handoffs/time-host-520.md",
         "docs/agent-handoffs/mechanics-520-host.md",
         "docs/agent-handoffs/time-lab-520.md",
-        "docs/agent-handoffs/mechanics-520-lab.md"
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/agent-handoffs/time-project-520.md",
+        "docs/agent-handoffs/mechanics-520-project.md",
+        "docs/handoff/studio-html5/mechanics520.md"
       ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Project setup, map fields, editor operations and host responsibilities documented.",
+      "evidence": [
+        "examples/native/mechanics520/README.md",
+        "docs/gameplay/mechanics-5.2.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
@@ -207,11 +273,21 @@
     "skills": [
       "aiverse-portals-rewind"
     ],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "mechanic_list",
+      "mechanic_get",
+      "mechanic_set"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.componentAdd",
+      "studio.componentRemove",
+      "studio.setProperties"
+    ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-lab.json"
+    "docs/evidence/mechanics-520-project.json"
   ]
 }
