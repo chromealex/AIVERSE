@@ -200,7 +200,9 @@
     "tools/mcp/test_mechanics_stdio.py",
     "tools/numeric/numeric_mode_debt.json",
     "tools/skills/catalog.py",
-    "tools/skills/intents.json"
+    "tools/skills/intents.json",
+    "tests/libraries/mechanics520_scale.h",
+    "docs/agent-handoffs/mechanics-520-scale.md"
   ],
   "traits": {
     "editable": true,
@@ -327,7 +329,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Mac arm64 Debug deterministic Workshop measured idle and 19-card steps, ordinary C++ allocations and save sizes. Per-mechanic budgets, scale and target hardware remain open.",
+      "note": "Mac arm64 Debug deterministic Workshop measured idle and 19-card steps, ordinary C++ allocations and save sizes. Measure this card group at 1, 8 and 32 sets of Workshop entities against matched idle worlds. Resource limits remain open.",
       "evidence": [
         "tests/libraries/mechanics520_bench.cpp",
         "docs/evidence/mechanics-520-perf.log.txt",
