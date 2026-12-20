@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "id": "nexus",
+  "owner": "gameplay",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/nexus-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/ecs-mechanic-composition.md",
+    "docs/features/nexus.json",
+    "docs/handoffs/nexus-delivery.md",
+    "engine/mechanics/EcsDamageSystems.h",
+    "libraries/catalog.json",
+    "skills/catalog.json",
+    "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
+    "tests/libraries/CMakeLists.txt",
+    "tests/libraries/nexus_damage_tests.cpp",
+    "tools/skills/catalog.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "First slice targets a single hit and one outgoing link. Other channels and graph routing remain pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Opt-in data on the hit target with one ordered queue and existing health authority.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Extend ecs-impact-damage without switching on links in existing hosts.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Verify rounding, queue capacity, stale and reciprocal handles, archive, rollback and access declarations.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-ecs-impact-damage"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

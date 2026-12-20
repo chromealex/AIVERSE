@@ -1,0 +1,16 @@
+# NEXUS · 5.2.0 · Q3
+
+Follow [the implementation plan](../gameplay/mechanics-5.2.md) and
+[feature manifest](../features/nexus.json). Owner is gameplay. Stage 1
+uses the existing ecs-impact-damage package, which has no separate
+prerequisite feature manifest. No changes to the health owner or
+projectile order. Add one optional link per target and route original
+events through the canonical queue. Conserve the raw amount before
+mitigation, keep the remainder on the target, preserve shot credit and
+reject insufficient queue space without a partial write.
+
+The first slice needs a C++ focused test of rounding, generation safety,
+cycle handling, queue limits, COW replay and archive consistency. Other
+channels, multi-hop budgets, replay deduplication, Studio and MCP editing,
+network and host integration, performance, publishing and acceptance are
+outstanding. Do not mark the roadmap item done on a feature branch.
