@@ -67,6 +67,9 @@
     "docs/evidence/mechanics-520-lab/polaris.jpg",
     "docs/evidence/mechanics-520-project.json",
     "docs/evidence/mechanics-520-project.log.txt",
+    "docs/evidence/mechanics-520-qa.json",
+    "docs/evidence/mechanics-520-qa.log.txt",
+    "docs/evidence/mechanics-520-qa/README.md",
     "docs/evidence/mechanics520-physics-host.json",
     "docs/evidence/mechanics520-physics-host.log.txt",
     "docs/evidence/polaris-stage1.json",
@@ -151,7 +154,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Confirm CIRCUIT power and polarity once before Scene stepping, limit acceleration and weld or release a live part. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Remote and device acceptance remain open.",
+      "note": "Confirm CIRCUIT power and polarity once before Scene stepping, limit acceleration and weld or release a live part. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Metal HUD picking and Android browser input verified. Server failover was intermittent on loopback. Wider platform coverage and remote network acceptance remain open.",
       "evidence": [
         "engine/mechanics/Polaris.h",
         "engine/mechanics/GpuPolaris.h",
@@ -160,7 +163,10 @@
         "docs/evidence/mechanics-520-actions.log.txt",
         "libraries/include/aiverselib/mechanics/project/ProjectView.h",
         "tests/libraries/mechanics520_view_tests.cpp",
-        "docs/evidence/mechanics-520-client.log.txt"
+        "docs/evidence/mechanics-520-client.log.txt",
+        "apps/client/ScriptCommandInput.h",
+        "tests/render/mechanics520_controls_frame.cpp",
+        "docs/evidence/mechanics-520-qa.log.txt"
       ]
     },
     "architecture": {
@@ -254,11 +260,12 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac native and Chrome WebGPU with desktop and narrow touch emulation verified. Physical mobile and other platforms pending.",
+      "note": "Mac native and Chrome WebGPU with desktop and narrow touch emulation verified. Physical mobile and other platforms pending. Physical Android API 35 Chrome WebGPU passed via browser touch events. The iOS 26.2 simulator reported WebGPU unavailable. Physical iOS, Windows and Linux remain open.",
       "evidence": [
         "docs/evidence/polaris-stage1.log.txt",
         "docs/evidence/mechanics-520-lab.json",
-        "docs/evidence/mechanics-520-lab.log.txt"
+        "docs/evidence/mechanics-520-lab.log.txt",
+        "docs/evidence/mechanics-520-qa/README.md"
       ]
     },
     "dependencies": {
@@ -292,7 +299,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Stage 3 passed focused Fixed and Float ASan and UBSan. Mac quick on a main candidate remains pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open. Mac arm64 Fixed Debug client checkpoint passed 15 selected CTests, two input cases per card and a full loopback match. Physical devices, remote transport and release gates remain open.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Stage 3 passed focused Fixed and Float ASan and UBSan. Mac quick on a main candidate remains pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open. Mac arm64 Fixed Debug client checkpoint passed 15 selected CTests, two input cases per card and a full loopback match. Physical devices, remote transport and release gates remain open. Real HUD picking on Mac Metal accepted all 19 cards via mouse and touch event injection. Two rapid toggles now yield two receipts. A change of source clears targeting before the next click. See the QA matrix for other checks and failures.",
       "evidence": [
         "docs/evidence/polaris-stage2.json",
         "docs/evidence/polaris-stage2.log.txt",
@@ -317,12 +324,17 @@
         "tests/libraries/mechanics520_input_tests.cpp",
         "docs/agent-handoffs/mechanics-520-client.md",
         "docs/evidence/mechanics-520-client.log.txt",
-        "docs/evidence/mechanics-520-client.json"
+        "docs/evidence/mechanics-520-client.json",
+        "docs/evidence/mechanics-520-qa.log.txt",
+        "docs/evidence/mechanics-520-qa.json",
+        "docs/agent-handoffs/mechanics-520-qa.md",
+        "tests/render/mechanics520_controls_frame.cpp",
+        "docs/evidence/mechanics-520-qa/README.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "See the Workshop client entry for the integrated scene, controls, loopback and outstanding platform checks.",
+      "note": "The QA handoff records device, client, server and tool results, scoped to this checkpoint.",
       "evidence": [
         "docs/agent-handoffs/polaris.md",
         "docs/agent-handoffs/mechanics-520-host.md",
@@ -339,11 +351,12 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "Workshop documents marker meanings and how to reproduce the frames and network check.",
+      "note": "Workshop includes Mac HUD checks and separate QA evidence for the 5.2.0 branch.",
       "evidence": [
         "docs/gameplay/polaris.md",
         "examples/native/mechanics520/README.md",
-        "docs/gameplay/mechanics-5.2.md"
+        "docs/gameplay/mechanics-5.2.md",
+        "docs/evidence/mechanics-520-qa/README.md"
       ]
     },
     "publishing": {
@@ -372,6 +385,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-client.json"
+    "docs/evidence/mechanics-520-qa.json"
   ]
 }
