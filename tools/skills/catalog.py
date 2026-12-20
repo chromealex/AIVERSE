@@ -20,6 +20,8 @@ def load_meta():
 
 # Search vocabulary is routing metadata, not another copy of skill instructions.
 ALIASES = {
+ 'aiverse-ecs-impact-damage':'nexus damage sharing redirect linked entities разделение урона связь сущностей',
+ 'aiverse-tag-conditions':'oath vow commitment grant breach клятва клятвы обязательство нарушение',
  'aiverse-geometry-algorithms':'polygon hull intersection',
  'aiverse-random':'random pcg sampling',
  'aiverse-spatial':'spatial grid hash bvh quadtree octree nearest radius segment пространство сетка дерево',
@@ -41,7 +43,7 @@ ALIASES = {
  'aiverse-circuit':'circuit power electric wires switches gates light doors motor pump сеть питание электричество провода выключатель двери',
  'aiverse-granular':'granular sand loose material grains sediment terrain dig fill brush песок осыпание грунт сыпучие земля',
  'aiverse-evolve':'evolve ecology region fertility succession pollution climate forest growth эволюция регион природа лес плодородие',
- 'aiverse-society':'society npc knowledge rumors trust contact messages dialogue quest relations общество память слухи npc доверие отношения',
+ 'aiverse-society':'society forensics alibi accusation custody testimony улики расследование алиби показания npc knowledge rumors trust contact messages dialogue quest relations общество память слухи npc доверие отношения',
  'aiverse-character-locomotion':'wallrun wall-run wall slide walljump dash air dash grapple hook glide glider one-way platform drop through parkour паркур бег по стене рывок крюк кошка планирование односторонн платформ locomotion movement jump coyote slope ledge ladder swim climb mantle vault движение прыжок склон уступ лестница плавание лазание',
  'aiverse-ecs-shared-static':'ecs shared static immutable configuration prefab interned dedup memory snapshot rollback staticref sharedref scene read-only component component storage game editor общие статические компоненты префаб память конфиг дедупликация снапшот откат',
  'aiverse-voxel-world':'voxel voxels block blocks chunk chunks minecraft dig mine place raycast region save воксел блок чанк майнкрафт копат ставит регион',
@@ -99,7 +101,8 @@ ALIASES = {
  'aiverse-vehicle-controllers':'vehicle car kart truck tank hover plane flight drive gear drift traction seat race lap checkpoint racing машин авто танк самолет гонк круг чекпоинт сиден дрифт',
  'aiverse-sports-rules':'sport football soccer hockey basketball ball goal pass shot tackle foul penalty formation спорт футбол хоккей мяч гол пас удар отбор фол пенальти расстановк',
  'aiverse-match-progression':'perk modifier xp experience level levelup offer reroll summon ally deck loadout pickup magnet перк модификатор опыт уровень прокачк призыв союзник колод лут магнит',
- 'aiverse-physical-interactions':'carry pickup throw push pull rope joint door lock key platform elevator breakable debris destructible переноск подня брос толка тянут верев канат двер замок ключ платформ лифт разруш обломк',
+ 'aiverse-object-interactions':'glyph vocabulary gestures phrase context hypotheses learned sign глиф изучение незнакомый грамматика фраза жесты',
+ 'aiverse-physical-interactions':'parallax perspective placement перспектива размер предмета carry pickup throw push pull rope joint door lock key platform elevator breakable debris destructible переноск подня брос толка тянут верев канат двер замок ключ платформ лифт разруш обломк',
  'aiverse-roads':'road roads spline street avenue junction crossing bridge tunnel parking bay highway rural дорог сплайн улиц проспект перекрест переход мост тоннел парковк карман шоссе грунтовк',
  'aiverse-building-gen':'building house procedural interior floors stairs stairwell door window room enterable здание дом процедурн этаж лестниц дверь окно комнат интерьер',
  'aiverse-building-style':'building style setting sci-fi scifi facade cladding mesh look glb city стиль сеттинг сайфай фасад облицовк здани застройк город вид architecture settings medieval fantasy steampunk cyberpunk alien post-apocalypse modern ancient asian solarpunk underwater industrial hangar wasteland pgs blondel stairs fire-escape ladder elevator strata lod PBR procedural textures архитектура сеттинги материалы текстуры лестниц пожарная ангар башня штаб лифт',
@@ -433,7 +436,7 @@ def generate():
         ('aiverse-circuit','CIRCUIT powered logic gates, switches and real game devices','libraries/include/aiverselib/world/CircuitEcs.h',['aiverse-world-processes']),
         ('aiverse-granular','GRANULAR loose solids, Studio grid authoring and TerraWeave transfer','libraries/include/aiverselib/world/GranularEcs.h',['aiverse-world-processes']),
         ('aiverse-evolve','EVOLVE long-term regions, PHYSIS climate and TerraWeave ecology','libraries/include/aiverselib/world/EvolveEcs.h',['aiverse-world-processes']),
-        ('aiverse-society','SOCIETY trusted NPC knowledge, rumors and quest event triggers','libraries/include/aiverselib/world/SocietyEcs.h',['aiverse-world-processes']),
+        ('aiverse-society','SOCIETY trusted NPC knowledge, rumors, quest triggers and FORENSICS custody and witness claims','libraries/include/aiverselib/world/SocietyEcs.h',['aiverse-world-processes']),
     ]
     for name,summary,source,deps in world_process_skills:
         entries.append(dict(id=name,package=None,path=skill_path(name),domain='gameplay',

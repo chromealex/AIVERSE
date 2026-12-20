@@ -1,0 +1,165 @@
+{
+  "schema": 1,
+  "id": "glyph",
+  "owner": "gameplay",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/glyph-initial.md",
+    "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agents/feature-policy.json",
+    "docs/compute-gpu.md",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/glyph-gate.json",
+    "docs/evidence/glyph-gate.log.txt",
+    "docs/evidence/glyph-native.json",
+    "docs/evidence/glyph-native.log.txt",
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-combined.log.txt",
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/mechanics-520-compute.log.txt",
+    "docs/features/glyph.json",
+    "docs/gameplay-systems.md",
+    "docs/gameplay/mechanics-5.2.md",
+    "docs/handoffs/glyph-delivery.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/game/GateLock.h",
+    "engine/game/MechLogistics.cpp",
+    "libraries/catalog.json",
+    "libraries/include/aiverselib/systems/Glyph.h",
+    "skills/catalog.json",
+    "skills/gameplay/aiverse-object-interactions/SKILL.md",
+    "tests/compute/compute_policy_test.cpp",
+    "tests/libraries/CMakeLists.txt",
+    "tests/libraries/glyph_tests.cpp",
+    "tests/libraries/mechanics520_combined_tests.cpp",
+    "tools/skills/catalog.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Shared gate command execution and authored explicit modes implemented. Full map integration and host permissions pending.",
+      "evidence": [
+        "engine/game/GateLock.h",
+        "libraries/include/aiverselib/systems/Glyph.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Object interactions document GLYPH phrases. Catalogs, routing and strict audit passed.",
+      "evidence": [
+        "docs/evidence/glyph-native.json",
+        "skills/gameplay/aiverse-object-interactions/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Archive and rollback covered in a native fixture. Full host save and migration are pending.",
+      "evidence": [
+        "docs/evidence/glyph-native.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Gate execution passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
+      "evidence": [
+        "docs/evidence/glyph-native.json",
+        "docs/evidence/glyph-gate.json",
+        "docs/evidence/mechanics-520-combined.json",
+        "docs/evidence/mechanics-520-compute.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff records code, checks, scope and remaining integrations.",
+      "evidence": [
+        "docs/agent-handoffs/glyph-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-object-interactions"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/glyph-native.json",
+    "docs/evidence/glyph-gate.json",
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-compute.json"
+  ]
+}

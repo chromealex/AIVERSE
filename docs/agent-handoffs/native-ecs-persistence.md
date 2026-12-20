@@ -250,3 +250,10 @@ See docs/agent-handoffs/ecs-only-migration-e5.md.
 Select v21 for scripted waves before v20 for painted regions or trigger
 rectangles and v19 for native command cooldowns. The built-in MapWave pool
 requires no native registry change. See the E5 handoff.
+
+### 2026-12-20 · CHRONOS doubles
+
+Optional chronos.clip v1 in feature/aiv520_chronos at
+079bbbb2933eea50ca5bee20b825fc7f1d03ee73. Register through addChronosPlayback.
+Host devices and actors need their own registration. See
+[stage 2](chronos-doubles-initial.md) for Simulation COW and disk tests.

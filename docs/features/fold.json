@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "id": "fold",
+  "owner": "gameplay",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/fold-initial.md",
+    "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agents/feature-policy.json",
+    "docs/capability-status.json",
+    "docs/compute-gpu.md",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/fold-520-stage1.json",
+    "docs/evidence/fold-520-stage1.log.txt",
+    "docs/evidence/fold-520-stage2.json",
+    "docs/evidence/fold-520-stage2.log.txt",
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-combined.log.txt",
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/mechanics-520-compute.log.txt",
+    "docs/features/fold.json",
+    "docs/gameplay/mechanics-5.2.md",
+    "docs/mechanics-packages.md",
+    "docs/ru/mechanics-packages.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "libraries/catalog.json",
+    "libraries/include/aiverselib/mechanics/PortalsRewind.h",
+    "libraries/include/aiverselib/mechanics/portals-rewind/Fold.h",
+    "skills/catalog.json",
+    "skills/gameplay/aiverse-portals-rewind/SKILL.md",
+    "tests/compute/compute_policy_test.cpp",
+    "tests/libraries/CMakeLists.txt",
+    "tests/libraries/fold_tests.cpp",
+    "tests/libraries/mechanics520_combined_tests.cpp",
+    "tools/skills/policy_aliases.json",
+    "tools/skills/policy_packages.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Shared seam transit with per-tick budget for bodies, projectiles and rays. Navigation pending.",
+      "evidence": [
+        "libraries/include/aiverselib/mechanics/portals-rewind/Fold.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
+      "evidence": [
+        "docs/evidence/fold-520-stage2.json",
+        "docs/evidence/mechanics-520-combined.json",
+        "docs/evidence/mechanics-520-compute.json"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Stage 2 recorded. Q4 returned after the requested increment.",
+      "evidence": [
+        "docs/agent-handoffs/fold-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-portals-rewind"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/fold-520-stage2.json",
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-compute.json"
+  ]
+}
