@@ -10,6 +10,14 @@ const root = new URL('../../', import.meta.url);
 const source = fs.readFileSync(new URL('engine/gfx/webgpu/GfxWebGPU.cpp', root), 'utf8');
 const callbacks = [...source.matchAll(/EM_ASM\(\{\s*(Module\.aiverseWgslMisses = [\s\S]*?)\n\s*\},/g)].map(m => m[1]);
 assert.equal(callbacks.length, 2);
+// Check the C macro boundary too. Braces alone do not protect commas in EM_ASM.
+const preprocessed = spawnSync('c++', ['-E', '-P', '-x', 'c++', '-'], {
+    input: '#define EM_ASM(code, ...) code\n' + callbacks.map(body =>
+        'EM_ASM({' + body + '}, args)').join('\n'), encoding: 'utf8'
+});
+assert.equal(preprocessed.status, 0, preprocessed.stderr);
+assert.equal(preprocessed.stdout.replace(/\s/g, ''),
+    callbacks.map(body => '{' + body + '}').join('').replace(/\s/g, ''));
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'wgsl-reload-'));
 try {
     const v = '2dd17bd37064c54f', f = '63ba3a7abc1602fc', c = '1234567890abcdef';
