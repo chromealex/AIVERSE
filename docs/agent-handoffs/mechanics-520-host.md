@@ -46,3 +46,15 @@ At 6d2b330a5d the expanded deterministic matrix exposed physics_scene failing it
 ## Record the complete 5.2 host matrix in Fixed and Float · 437eb2c921563d943c81410797443f4cc4a6ebbb
 
 Source 7946d1267b11f7d3881957b9ca63574613d4eb78. Mac x86_64 Debug, AIVERSE_ENABLE_PHYSICS enabled. See docs/evidence/mechanics-520-host-matrix.json and .log.txt. All 27 selected root tests passed in both numeric modes, including the original physics_scene assertion, added mesh access regression, cross-host inventory, rules and physics consumers, network replay, and the eleven-mechanic world. Float used local snapshots only. No changes to the site feed or main. The 11 mechanics remain in progress. Next integrate this development checkpoint into 5.2.0. Full product hosts, remote sessions, save coverage, editor surfaces, platform parity, AIVERSE web demos and merged-tree Mac quick remain open.
+
+## 5.2.0 integration · 3a6fcad1607661c1fc0476952de7a6cc9f80df3a
+
+The version squash has one parent, 5aa63c4ea151d1dcf14af63e6e1d81c7af050ac7.
+Its tree 0b2a4c9c9291fc0cd0fe193bae83089e6d773930 matched the integration
+source ce34b096f43e63845cfb3c130986dfb01c9f6e7e before and after the push.
+Only records differ from the 27/27 per mode CTest source 7946d1267b.
+Both the source and squash passed 12 structural manifests, partial audit,
+site checks, skill and library catalog checks, numeric and compute guards.
+The main branch remained at b7e28d2e52. No version release or site deploy.
+See [next tasks by mechanic](mechanics-520-progress.md) and
+[the acceptance plan](../gameplay/mechanics-5.2.md).
