@@ -96,4 +96,59 @@ public:
 inline bool valid(const PalimpsestHistory& history) { return history.consistent(); }
 inline uint16_t stateKind(const PalimpsestHistory&) { return 177; }
 
+enum class PalimpsestRefusal {
+    None, MissingHistory, AlreadyPresent, InvalidTemplate, MissingDebris,
+    AmbiguousDebris, OwnershipDenied, Occupied, Unsupported, Capacity
+};
+struct PalimpsestCheck {
+    PalimpsestRefusal reason = PalimpsestRefusal::MissingHistory;
+    int64_t debris = 0;
+    [[nodiscard]] bool allowed() const { return reason == PalimpsestRefusal::None; }
+};
+
+// A proposal for a previously intact piece, never a commit token. The host
+// supplies the trusted original template and checks both the originating
+// debris and its inventory claim in authorize. Recheck before any mutation.
+// GPU-TWIN: exempt — one restoration request using existing collision and support owners.
+// SIMD: exempt — authority checks and sparse ID lookups.
+template<class Collision, class Authorize>
+[[nodiscard]] PalimpsestCheck checkPalimpsestRestore(
+        const World& world, Entity owner, uint32_t tick, StructurePiece original,
+        const StructureConfig& config, const Collision& collision, Authorize authorize) {
+    using R = PalimpsestRefusal;
+    if (!world.alive(owner)) return {R::MissingHistory};
+    const auto* history = world.tryGetConst<PalimpsestHistory>(owner);
+    const auto* state = world.tryGetConst<StructureState>(owner);
+    if (!history || !state) return {R::MissingHistory};
+    const auto sample = history->at(world, owner, original.id, tick);
+    if (!sample || !sample->present) return {R::MissingHistory};
+    if (state->pieces.contains(original.id)) return {R::AlreadyPresent};
+    if (state->pieces.size() >= config.maxPieces) return {R::Capacity};
+    original.health = sample->health;
+    original.armor = sample->armor;
+    original.anchored = sample->anchored;
+    if (original.id >= state->nextId || !valid(config) || config.contactTolerance > kPolicyCoordLimit ||
+        original.fractureX > 64 || original.fractureY > 64 || original.fractureZ > 64 ||
+        !valid(original)) return {R::InvalidTemplate};
+    const DebrisBody* debris = nullptr;
+    for (const auto& [id, body] : state->debris) {
+        if (body.piece != original.id) continue;
+        if (debris) return {R::AmbiguousDebris};
+        if (id <= 0 || id >= state->nextDebris || body.id != id || body.spawnTick <= tick ||
+            body.spawnTick > state->lastTick) return {R::MissingDebris};
+        debris = &body;
+    }
+    if (!debris) return {R::MissingDebris};
+    if (!authorize(world, owner, *debris)) return {R::OwnershipDenied};
+    if (!collision.overlapping(original.box, std::span<const uint32_t>{}).empty()) return {R::Occupied};
+    if (!original.anchored && config.collapseUnsupported) {
+        StructureState candidate;
+        candidate.pieces = state->pieces;
+        candidate.pieces.emplace(original.id, original);
+        if (!supportedPieces(candidate, config.contactTolerance).contains(original.id))
+            return {R::Unsupported};
+    }
+    return {R::None, debris->id};
+}
+
 } // namespace aiverse::lib::mechanics

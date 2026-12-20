@@ -1749,7 +1749,7 @@ Linked portals with position/velocity/facing transfer and recursive view transfo
 - This is gameplay rewind; engine/actor rewind history stays lag compensation.
 - Persist PortalCooldowns (kind 203); RewindHistory (kind 204) only for small histories (save limit 1 MB).
 
-Limits: No portal-in-portal physics for bodies larger than the opening; PALIMPSEST only previews health, armour, presence and anchoring. Restoration and debris ownership checks remain with the host.
+Limits: No portal-in-portal physics for bodies larger than the opening; PALIMPSEST: call `checkPalimpsestRestore(world, owner, tick, original, config, collision, authorize)` with a trusted template and the live collision adapter. The read-only inventory callback checks the current debris ID. Invalid or ambiguous debris, missing support and occupied volume reject the whole proposal. Repeat checks at commit. World mutation remains with the host.
 
 ### Item affixes, sockets and reactions (item-affixes 0.1.0, A2)
 

@@ -5188,7 +5188,7 @@ endif()
 
 if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_palimpsest_tests tests/libraries/palimpsest_tests.cpp)
-    target_link_libraries(aiverse_palimpsest_tests PRIVATE AIVERSE::lib_portals_rewind)
+    target_link_libraries(aiverse_palimpsest_tests PRIVATE AIVERSE::lib_portals_rewind AIVERSE::lib_physical_interactions)
     add_test(NAME library_palimpsest COMMAND aiverse_palimpsest_tests)
 endif()
 

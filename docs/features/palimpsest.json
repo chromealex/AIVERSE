@@ -33,7 +33,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Bounded history and exact lookups for one structural piece. Restoration pending.",
+      "note": "Preflight links, debris ownership, support and occupied volume before structural restoration.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h"
       ]
@@ -112,7 +112,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Native history stage recorded. Q4 returned for the 5.2.0 queue.",
+      "note": "Stage 2 in progress. Existing reports retained as historical evidence.",
       "evidence": [
         "docs/agent-handoffs/palimpsest-initial.md"
       ]
@@ -136,7 +136,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/palimpsest-520-stage1.json"
-  ]
+  "test_reports": []
 }

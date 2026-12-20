@@ -62,7 +62,7 @@ P = {
    'After damage call history.record(world, owner, tick). The first sample requires a live piece. Query history.at(world, owner, pieceId, tick) for an exact observation. An absent piece differs from an unavailable tick. Neither call changes the structural owner or world clock. Persist with mechanics::save/load (kind 177).',
    'This is gameplay rewind; engine/actor rewind history stays lag compensation.',
    'Persist PortalCooldowns (kind 203); RewindHistory (kind 204) only for small histories (save limit 1 MB).'],
-  'No portal-in-portal physics for bodies larger than the opening; PALIMPSEST only previews health, armour, presence and anchoring. Restoration and debris ownership checks remain with the host.',
+  'No portal-in-portal physics for bodies larger than the opening; PALIMPSEST: call `checkPalimpsestRestore(world, owner, tick, original, config, collision, authorize)` with a trusted template and the live collision adapter. The read-only inventory callback checks the current debris ID. Invalid or ambiguous debris, missing support and occupied volume reject the whole proposal. Repeat checks at commit. World mutation remains with the host.',
   'portal portals teleport velocity transfer recursive portal rewind time rewind braid prince of persia time travel портал порталы перемотка времени отмотка palimpsest история объекта мост', ['structure-destruction']),
  'item-affixes': (L+'mechanics/ItemAffixes.h', 'gameplay', 'A2',
   'Seeded item generation with prefix/suffix affix pools, tiers, groups and item level, crafting rerolls, coloured sockets and gems, elemental auras and reactions, item migration',

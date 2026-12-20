@@ -22,4 +22,4 @@ Deterministic policy: Fixed/integer math, ascending ids, strictly increasing tic
 
 ## Limits
 
-No portal-in-portal physics for bodies larger than the opening; PALIMPSEST only previews health, armour, presence and anchoring. Restoration and debris ownership checks remain with the host.
+No portal-in-portal physics for bodies larger than the opening; PALIMPSEST: call `checkPalimpsestRestore(world, owner, tick, original, config, collision, authorize)` with a trusted template and the live collision adapter. The read-only inventory callback checks the current debris ID. Invalid or ambiguous debris, missing support and occupied volume reject the whole proposal. Repeat checks at commit. World mutation remains with the host.

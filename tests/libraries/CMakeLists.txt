@@ -755,7 +755,9 @@ else()
 endif()
 add_test(NAME library_mesh_fracture COMMAND aiverse_mesh_fracture_tests)
 
-add_executable(aiverse_palimpsest_tests palimpsest_tests.cpp)
+add_executable(aiverse_palimpsest_tests palimpsest_tests.cpp
+    ../../engine/core/Fixed.cpp ../../engine/core/FixedMath.cpp
+    ../../engine/world/SpatialWorld.cpp ../../engine/world/TriangleCollision.cpp)
 target_compile_features(aiverse_palimpsest_tests PRIVATE cxx_std_20)
 target_include_directories(aiverse_palimpsest_tests PRIVATE ../../libraries/include ../..)
 if(MSVC)

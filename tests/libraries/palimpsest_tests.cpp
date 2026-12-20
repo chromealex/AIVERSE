@@ -1,11 +1,73 @@
 #include <aiverselib/mechanics/portals-rewind/Palimpsest.h>
 #include "tests/AlwaysCheck.h"
+#include <aiverselib/mechanics/PhysicalCommon.h>
 #include <iostream>
 
 using namespace aiverse;
 using namespace aiverse::lib::mechanics;
 
+namespace {
+struct Claim { int64_t debris; bool collected; };
+
+void preflight() {
+    using R = PalimpsestRefusal;
+    World world;
+    const auto bridge = world.create();
+    auto& state = world.add<StructureState>(bridge);
+    StructurePiece pier, deck;
+    pier.id = 1;
+    pier.anchored = true;
+    pier.box = {{}, {2_fx, 1_fx, 2_fx}};
+    deck.id = 2;
+    deck.box = {{{}, 1_fx, {}}, {4_fx, 2_fx, 2_fx}};
+    AIVERSE_TEST_CHECK(addPiece(state, pier) && addPiece(state, deck));
+    auto& history = world.add<PalimpsestHistory>(bridge, PalimpsestHistory{bridge, deck.id, 12});
+    AIVERSE_TEST_CHECK(history.record(world, bridge, 0));
+    world::SpatialWorld spatial;
+    AIVERSE_TEST_CHECK(spatial.add({1, pier.box}));
+    const WorldCollision collision(spatial);
+    const auto authorize = [](const World& w, Entity entity, const DebrisBody& body) {
+        const auto* record = w.tryGetConst<Claim>(entity);
+        return record && record->debris == body.id && !record->collected;
+    };
+    auto check = [&](uint32_t tick = 0) {
+        const auto oldHistory = save(history);
+        const auto oldStructure = save(state);
+        const auto version = spatial.mutationVersion();
+        const auto result = checkPalimpsestRestore(world, bridge, tick, deck, {}, collision, authorize);
+        AIVERSE_TEST_CHECK(oldHistory == save(history) && oldStructure == save(state));
+        AIVERSE_TEST_CHECK(spatial.mutationVersion() == version);
+        return result;
+    };
+    AIVERSE_TEST_CHECK(check().reason == R::AlreadyPresent);
+    StructureDamage damage{1, {3_fx, Real::fromRatio(3, 2), 1_fx}, Real::fromRatio(1, 4), 200, {}};
+    auto report = stepStructure({}, state, 1, Real::fromRatio(1, 60), std::span(&damage, 1));
+    AIVERSE_TEST_CHECK(report && report->spawned.size() == 1 && history.record(world, bridge, 1));
+    AIVERSE_TEST_CHECK(check(1).reason == R::MissingHistory);
+    AIVERSE_TEST_CHECK(check().reason == R::OwnershipDenied);
+    const auto id = report->spawned.front().id;
+    auto& claim = world.add<Claim>(bridge, Claim{id, true});
+    AIVERSE_TEST_CHECK(check().reason == R::OwnershipDenied);
+    claim.collected = false;
+    AIVERSE_TEST_CHECK(check().allowed() && check().debris == id);
+    AIVERSE_TEST_CHECK(spatial.add({3, {{{}, 1_fx, {}}, {1_fx, 3_fx, 1_fx}}}));
+    AIVERSE_TEST_CHECK(check().reason == R::Occupied);
+    spatial.remove(3);
+    state.pieces.erase(pier.id);
+    AIVERSE_TEST_CHECK(check().reason == R::Unsupported);
+    state.pieces.emplace(pier.id, pier);
+    auto extra = state.debris.at(id);
+    extra.id = state.nextDebris++;
+    state.debris.emplace(extra.id, extra);
+    AIVERSE_TEST_CHECK(check().reason == R::AmbiguousDebris);
+    state.debris.clear();
+    AIVERSE_TEST_CHECK(check().reason == R::MissingDebris);
+    std::cout << "PALIMPSEST real collapse, claim, occupancy, support and immutable preflight passed\n";
+}
+} // namespace
+
 int main() {
+    preflight();
     World world;
     const auto bridge = world.create(), neighbour = world.create();
     world.add<StructureState>(bridge);

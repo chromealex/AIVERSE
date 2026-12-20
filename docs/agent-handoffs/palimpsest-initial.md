@@ -48,3 +48,10 @@ Restore, ownership checks, world integration, broader regressions, other
 platforms, CI and merged-tree Mac quick remain pending. No main integration.
 Hand Q4 back to the integrator to advance the agreed 5.2.0 queue before
 preparing Q3. Next implement admission against claimed debris and occupancy.
+
+## Stage 2 scope
+
+Preflight links, debris ownership, support and occupied volume before structural restoration.
+Resume Q4 from 671a2c9921. Use the existing structural owner and a collision adapter
+for a single intact source piece, retaining exact ticks and generational ownership.
+A preview must never consume the debris or mutate live collision. Commit is stage 3.
