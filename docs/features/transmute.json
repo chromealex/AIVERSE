@@ -1,0 +1,248 @@
+{
+  "schema": 1,
+  "id": "transmute",
+  "owner": "gameplay",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/LightOps.cpp",
+    "apps/editor/core/TransmuteOps.h",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
+    "demos/transmute/.gitattributes",
+    "demos/transmute/NativeHost.cpp",
+    "demos/transmute/README.md",
+    "demos/transmute/Scene.cpp",
+    "demos/transmute/Scene.h",
+    "demos/transmute/WebHost.cpp",
+    "demos/transmute/build.sh",
+    "demos/transmute/check.cjs",
+    "demos/transmute/index.html",
+    "demos/transmute/main.cpp",
+    "demos/transmute/shader_pack.py",
+    "demos/transmute/viewer.js",
+    "docs/agent-handoffs/native-ecs-persistence.md",
+    "docs/agent-handoffs/transmute-demo.md",
+    "docs/agent-handoffs/transmute-initial.md",
+    "docs/agent-handoffs/transmute-tools.md",
+    "docs/agent-handoffs/transmute.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-20-gameplay-transmute.json",
+    "docs/devlog/live/entries/2026-12-20.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/media/2026-12-20-gameplay-transmute/after.jpg",
+    "docs/devlog/media/2026-12-20-gameplay-transmute/before.jpg",
+    "docs/devlog/media/2026-12-20-gameplay-transmute/mobile.jpg",
+    "docs/devlog/systems.json",
+    "docs/ecs-mechanic-composition.md",
+    "docs/editor-unification-handoff.md",
+    "docs/en/gameplay/transmute.md",
+    "docs/evidence/transmute-demo-510.json",
+    "docs/evidence/transmute-demo-510.log.txt",
+    "docs/evidence/transmute-demo-after.jpg",
+    "docs/evidence/transmute-demo-before.jpg",
+    "docs/evidence/transmute-demo-body-510.json",
+    "docs/evidence/transmute-demo-body-510.log.txt",
+    "docs/evidence/transmute-demo-body-after.jpg",
+    "docs/evidence/transmute-demo-body-before.jpg",
+    "docs/evidence/transmute-demo-body-mobile.jpg",
+    "docs/evidence/transmute-demo-mobile.jpg",
+    "docs/evidence/transmute-integration-510.json",
+    "docs/evidence/transmute-integration-510.log.txt",
+    "docs/evidence/transmute-stage1.json",
+    "docs/evidence/transmute-stage1.log.txt",
+    "docs/evidence/transmute-stage2.json",
+    "docs/evidence/transmute-stage2.log.txt",
+    "docs/evidence/transmute-stage3.json",
+    "docs/evidence/transmute-stage3.log.txt",
+    "docs/evidence/transmute-stage4.json",
+    "docs/evidence/transmute-stage4.log.txt",
+    "docs/evidence/transmute-stage4b.json",
+    "docs/evidence/transmute-stage4b.log.txt",
+    "docs/features/transmute.json",
+    "docs/gameplay/transmute.md",
+    "docs/handoff/studio-html5/transmute.md",
+    "docs/ru/gameplay/transmute.md",
+    "engine/game/GameCore.cpp",
+    "engine/game/TransmuteMap.cpp",
+    "engine/game/TransmuteMap.h",
+    "engine/mechanics/EcsTransmute.h",
+    "engine/mechanics/EcsTransmuteBody.h",
+    "engine/mechanics/EcsTransmuteHost.h",
+    "engine/mechanics/EcsTransmuteLease.h",
+    "engine/mechanics/TransmuteDocument.h",
+    "examples/native/transmute/TransmuteIntent.h",
+    "examples/native/transmute/ai/transmute.json",
+    "libraries/catalog.json",
+    "site/docs.json",
+    "site/manifest.json",
+    "skills/catalog.json",
+    "skills/gameplay/aiverse-transmute/SKILL.md",
+    "tests/ecs_transmute_gamecore_test.cpp",
+    "tests/ecs_transmute_host_test.cpp",
+    "tests/ecs_transmute_test.cpp",
+    "tests/libraries/transmute_document_test.cpp",
+    "tools/mcp/audit_registry.py",
+    "tools/mcp/test_transmute_stdio.py",
+    "tools/skills/catalog.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Native commands, timed operations and host-side registration covered. Shipping game and visible workflows pending.",
+      "evidence": [
+        "engine/mechanics/EcsTransmute.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Only the property owner stores the value. Scheduler integration and cross-host checks pending.",
+      "evidence": [
+        "docs/ecs-mechanic-composition.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Native body adapter exercised via two Simulation hosts and project-defined authorization. External project packaging pending.",
+      "evidence": [
+        "engine/mechanics/EcsTransmuteHost.h",
+        "tests/ecs_transmute_host_test.cpp"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Catalog and routing checks on the typed exchange and authored component.",
+      "evidence": [
+        "skills/catalog.json",
+        "skills/gameplay/aiverse-transmute/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Map revision and validated config edits. Built process checks pending.",
+      "evidence": [
+        "apps/editor/core/TransmuteOps.h",
+        "tools/mcp/test_transmute_stdio.py"
+      ]
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Native Add Component and scoped editing through the existing Inspector. Live verification pending.",
+      "evidence": [
+        "apps/studio-native/StudioSession.cpp",
+        "docs/handoff/studio-html5/transmute.md"
+      ]
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Number limits and edit history tests added. Native session test pending.",
+      "evidence": [
+        "apps/studio-native/tests/StudioSessionTests.cpp"
+      ]
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Seven optional body schemas and an optional budget schema exercised through serialization, snapshots, rollback, replay, mismatch and orphan cases. Shipping game integration pending.",
+      "evidence": [
+        "tests/ecs_transmute_host_test.cpp",
+        "docs/evidence/transmute-stage4b.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Project example maps action 1 from an existing AI planning asset to a checked mass transfer. Runtime and MCP regression pending.",
+      "evidence": [
+        "examples/native/transmute/ai/transmute.json",
+        "examples/native/transmute/TransmuteIntent.h"
+      ]
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Stage 4b native policy microbenchmark recorded medians at 2048 bodies with credits. End-to-end shipping workload pending.",
+      "evidence": [
+        "docs/evidence/transmute-stage4b.json",
+        "docs/agent-handoffs/transmute.md"
+      ]
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "BodyConfig and BodyProperties used for both interactions. Mac Clang and Chrome WASM verified. Publication pending.",
+      "evidence": [
+        "demos/transmute/README.md",
+        "docs/evidence/transmute-demo-body-510.json",
+        "docs/evidence/transmute-demo-body-after.jpg"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Native ECS and Chrome demo on shared bodies passed. Earlier reports preserved as historical evidence. Full Mac gate pending.",
+      "evidence": [
+        "docs/evidence/transmute-demo-510.json",
+        "docs/evidence/transmute-stage3.json",
+        "docs/evidence/transmute-demo-body-510.json",
+        "docs/evidence/transmute-stage4b.json"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Stage 4b returned to version integrator for combined workflow checks.",
+      "evidence": [
+        "docs/agent-handoffs/transmute-demo.md",
+        "docs/agent-handoffs/transmute.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Roadmap and native API recorded. End-to-end documentation pending.",
+      "evidence": [
+        "docs/gameplay/transmute.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Switch the presentation to the AIVERSE RHI. Initial browser presentation superseded. Recapture both experiments and replace asset pins before publishing.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-transmute"
+    ],
+    "mcp_tools": [
+      "transmute_get",
+      "transmute_set"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.componentAdd",
+      "studio.componentRemove",
+      "studio.setProperties"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/transmute-integration-510.json"
+  ]
+}
