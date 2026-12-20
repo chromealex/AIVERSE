@@ -4,7 +4,20 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "demos/mechanics520/.gitattributes",
+    "demos/mechanics520/Canvas.cpp",
     "demos/mechanics520/Lab.h",
+    "demos/mechanics520/README.md",
+    "demos/mechanics520/Resonance.cpp",
+    "demos/mechanics520/Runtime.cpp",
+    "demos/mechanics520/Runtime.h",
+    "demos/mechanics520/WebHost.cpp",
+    "demos/mechanics520/build.sh",
+    "demos/mechanics520/check.cjs",
+    "demos/mechanics520/index.html",
+    "demos/mechanics520/viewer.js",
+    "demos/transmute/.gitattributes",
+    "demos/transmute/shader_pack.py",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
@@ -36,6 +49,7 @@
     "libraries/include/aiverselib/world/ResonanceHost.h",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_physics_host_tests.cpp",
     "tests/physics/resonance.cpp",
     "tests/render/resonance_gpu_fixture.h",
@@ -126,8 +140,10 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Route a drive into two differently tuned resonators, switch the frequency and disconnect their shared coupling. Native lab checks first. Browser acceptance pending.",
+      "evidence": [
+        "demos/mechanics520/Resonance.cpp"
+      ]
     },
     "tests": {
       "status": "not_run",
@@ -141,7 +157,8 @@
         "docs/evidence/mechanics520-physics-host.log.txt",
         "docs/agent-handoffs/mechanics-520-host.md",
         "docs/evidence/mechanics-520-host-matrix.json",
-        "docs/evidence/mechanics-520-host-matrix.log.txt"
+        "docs/evidence/mechanics-520-host-matrix.log.txt",
+        "docs/agent-handoffs/mechanics-520-lab.md"
       ]
     },
     "handoff": {
@@ -149,7 +166,8 @@
       "note": "Three native stages recorded. Full delivery pending.",
       "evidence": [
         "docs/agent-handoffs/resonance.md",
-        "docs/agent-handoffs/mechanics-520-host.md"
+        "docs/agent-handoffs/mechanics-520-host.md",
+        "docs/agent-handoffs/mechanics-520-lab.md"
       ]
     },
     "documentation": {

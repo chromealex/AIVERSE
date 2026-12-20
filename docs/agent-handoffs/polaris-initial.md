@@ -11,3 +11,7 @@ Base 01fa4bfbf16488748b38a06a4a71ed3accc115f7. Synced the in-progress gameplay r
 ## Stage 3 · confirmed gameplay host
 
 Confirm CIRCUIT power and polarity once before Scene stepping, limit acceleration and weld or release a live part. Test in Fixed and Float using `tests/libraries/mechanics520_physics_host_tests.cpp`, including duplicate delivery and entity destruction. Keep gameplay opt-in and use existing native owners.
+
+## Stage 4 · AIVERSE interactive exhibit
+
+Compare magnetic sled motion after reversing polarity and changing field strength on a guided track. Use the common AIVERSE Canvas, InputFlow commands and a 60 Hz simulation. Exercise both actions repeatedly in Fixed and Float. Browser integration, capture and publication belong to the combined lab.

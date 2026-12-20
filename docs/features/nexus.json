@@ -4,13 +4,27 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "demos/mechanics520/.gitattributes",
+    "demos/mechanics520/Canvas.cpp",
     "demos/mechanics520/Lab.h",
+    "demos/mechanics520/Nexus.cpp",
+    "demos/mechanics520/README.md",
+    "demos/mechanics520/Runtime.cpp",
+    "demos/mechanics520/Runtime.h",
+    "demos/mechanics520/WebHost.cpp",
+    "demos/mechanics520/build.sh",
+    "demos/mechanics520/check.cjs",
+    "demos/mechanics520/index.html",
+    "demos/mechanics520/viewer.js",
+    "demos/transmute/.gitattributes",
+    "demos/transmute/shader_pack.py",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/nexus-initial.md",
     "docs/agent-handoffs/rules-host-520.md",
+    "docs/agent-handoffs/rules-lab-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/ecs-mechanic-composition.md",
@@ -49,6 +63,7 @@
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_replay_tests.cpp",
     "tests/libraries/nexus_channels_tests.cpp",
     "tests/libraries/nexus_damage_tests.cpp",
@@ -142,8 +157,11 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "C++ two-action exhibit exercised with native Simulation and a Canvas stub. Browser and visual acceptance pending.",
+      "evidence": [
+        "demos/mechanics520/Nexus.cpp",
+        "docs/agent-handoffs/rules-lab-520.md"
+      ]
     },
     "tests": {
       "status": "not_run",
@@ -158,7 +176,8 @@
         "docs/evidence/mechanics-520-host-matrix.json",
         "docs/evidence/mechanics-520-host-matrix.log.txt",
         "docs/evidence/mechanics-520-host-replay.json",
-        "docs/evidence/mechanics-520-host-replay.log.txt"
+        "docs/evidence/mechanics-520-host-replay.log.txt",
+        "docs/agent-handoffs/mechanics-520-lab.md"
       ]
     },
     "handoff": {
@@ -167,7 +186,9 @@
       "evidence": [
         "docs/agent-handoffs/nexus-initial.md",
         "docs/agent-handoffs/rules-host-520.md",
-        "docs/agent-handoffs/mechanics-520-host.md"
+        "docs/agent-handoffs/mechanics-520-host.md",
+        "docs/agent-handoffs/rules-lab-520.md",
+        "docs/agent-handoffs/mechanics-520-lab.md"
       ]
     },
     "documentation": {
