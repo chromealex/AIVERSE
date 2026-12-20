@@ -22,92 +22,122 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "First body authoring milestone only. Other Humanoit roadmap tools remain.",
       "evidence": []
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Reuses VIVID appearance, presentation pass and typed Studio schema. Layer audit passed.",
+      "evidence": [
+        "docs/agent-handoffs/vivid-humanoit.md",
+        "docs/evidence/vivid-humanoit-907e98d0ad.json"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "C++ measureHumanBody and fitHumanBody tested at two source heights.",
+      "evidence": [
+        "docs/agent-handoffs/vivid-humanoit.md",
+        "docs/evidence/vivid-humanoit-907e98d0ad.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Updated existing aiverse-human-creator recipe. Catalog check passed.",
+      "evidence": [
+        "docs/agent-handoffs/vivid-humanoit.md",
+        "docs/evidence/vivid-humanoit-907e98d0ad.json"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "HumanCreatorOps.cpp syntax passed. Extended portrait_mcp.py awaits integration host.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Existing Studio plugin builds sliders from appearance schema. Interactive preview verification pending.",
       "evidence": []
     },
     "inspector": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Body inspector visual checks pending in installed catalog plugin.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Legacy v1 defaults, double profile round-trip and failed fit rollback checked.",
+      "evidence": [
+        "docs/agent-handoffs/vivid-humanoit.md",
+        "docs/evidence/vivid-humanoit-907e98d0ad.json"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No new graph domain.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No large-rig frame benchmark yet.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Mac Debug native tested only.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new dependencies, imported assets or copied upstream code.",
+      "evidence": [
+        "docs/agent-handoffs/vivid-humanoit.md",
+        "docs/evidence/vivid-humanoit-907e98d0ad.json"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Two focused CTests on macOS Debug.",
+      "evidence": [
+        "docs/agent-handoffs/vivid-humanoit.md",
+        "docs/evidence/vivid-humanoit-907e98d0ad.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native and MCP examples in docs/vivid.md and the existing skill.",
+      "evidence": [
+        "docs/agent-handoffs/vivid-humanoit.md",
+        "docs/evidence/vivid-humanoit-907e98d0ad.json"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "C++ body measurements, duplicated garment rigs, invalid edit, neutral defaults and previous creator tests.",
+      "evidence": [
+        "docs/agent-handoffs/vivid-humanoit.md",
+        "docs/evidence/vivid-humanoit-907e98d0ad.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Source SHA, results, risks and next step recorded.",
+      "evidence": [
+        "docs/agent-handoffs/vivid-humanoit.md",
+        "docs/evidence/vivid-humanoit-907e98d0ad.json"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Body stage and presentation-only limits documented.",
+      "evidence": [
+        "docs/agent-handoffs/vivid-humanoit.md",
+        "docs/evidence/vivid-humanoit-907e98d0ad.json"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "No plugin release or site publication in this stage.",
       "evidence": []
     }
   },
@@ -127,5 +157,7 @@
       "studio.humanAppearanceInfo"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/vivid-humanoit-907e98d0ad.json"
+  ]
 }
