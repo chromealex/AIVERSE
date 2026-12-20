@@ -10,6 +10,8 @@
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/resonance-stage1.json",
     "docs/evidence/resonance-stage1.log.txt",
+    "docs/evidence/resonance-stage2.json",
+    "docs/evidence/resonance-stage2.log.txt",
     "docs/features/resonance.json",
     "docs/gameplay/resonance.md",
     "engine/mechanics/GpuResonance.h",
@@ -108,15 +110,15 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Policy with ASan and UBSan, Metal parity, layer and registry checks passed. Host tests pending.",
+      "note": "Stage 2 native checks recorded. Live project acceptance pending.",
       "evidence": [
-        "docs/evidence/resonance-stage1.json",
-        "docs/evidence/resonance-stage1.log.txt"
+        "docs/evidence/resonance-stage2.json",
+        "docs/evidence/resonance-stage2.log.txt"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage log records roadmap and first policy. Remaining stages pending.",
+      "note": "First two native stages recorded, full delivery pending.",
       "evidence": [
         "docs/agent-handoffs/resonance.md"
       ]
@@ -140,5 +142,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/resonance-stage2.json"
+  ]
 }
