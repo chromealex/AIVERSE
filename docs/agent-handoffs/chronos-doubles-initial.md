@@ -22,3 +22,12 @@ order and require separate worktrees, plans and acceptance.
 Stage 1 has no new dependency on the debugger or snapshots. The command owner
 retains admission and effects. The library produces proposals only. No raw device
 input, gameplay mutation or global timeline rewind. No changes to existing saves.
+
+## 2026-12-20 · scope
+
+Base . Planning commit 47cbc1636a788fb03a2aeaa6fb65016d8dfc5cbb added this delivery record,
+`docs/features/chronos-doubles.json` and `docs/agents/feature-policy.json`.
+Checked the unique in-progress gameplay roadmap target and ran
+`python3.12 tools/agents/check_feature.py docs/features/chronos-doubles.json` and
+`git diff --cached --check`. Both passed. Native, CI and Mac quick NOT RUN at
+the planning stage. No runtime or format change. Next implement stage 1.
