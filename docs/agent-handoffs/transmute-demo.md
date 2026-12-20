@@ -31,3 +31,23 @@ After merging 0a488a5518 into this branch, switch both experiments to
 TransmuteDocument BodyConfig and EcsTransmuteBody installBody. Scope is
 demos/transmute/main.cpp, docs and CMake link metadata. Recheck the original
 two interactions on a fresh WebAssembly build and capture the integrated scene.
+
+## Stage 2 — shared TRANSMUTE bodies
+
+Code bb5192ea23f335d68a6464a09b0bb55c940d3ef3 after d074587930983c303383cd216289d21d0646f574.
+CMakeLists.txt links AIVERSE::lib_transmute for the demo. demos/transmute/main.cpp
+uses TransmuteDocument.h plus EcsTransmuteBody.h for both properties and checks
+the transfer sequence. No parallel live values. See demos/transmute/README.md
+and docs/features/transmute.json.
+
+Mac Clang syntax passed for AIVERSE_NUMERIC_FLOAT=0 and 1. Default-mode native
+execution with ECS access audit and the rebuilt 259593-byte WASM in local Chrome
+passed. One cold load measured 136 ms, repeat 46 ms with cached WASM. Mouse,
+touch, Enter and Space exercised the gate, rebound, expiry, reset, and both
+locales. The web bundle passed the portable path scan. Evidence in
+docs/evidence/transmute-demo-body-510.json, its .log.txt and
+docs/evidence/transmute-demo-body-{before,after,mobile}.jpg. Initial stage
+report retained under checks as history. Structural compliance passed against
+0a488a5518. No CTest build, full Mac quick, non-Chrome browser or publication
+claim. Hand back to the 5.1.0 integrator for merged-tree verification, release
+capture selection and website publication after main.

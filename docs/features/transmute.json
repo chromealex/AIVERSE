@@ -28,6 +28,11 @@
     "docs/evidence/transmute-demo-510.log.txt",
     "docs/evidence/transmute-demo-after.jpg",
     "docs/evidence/transmute-demo-before.jpg",
+    "docs/evidence/transmute-demo-body-510.json",
+    "docs/evidence/transmute-demo-body-510.log.txt",
+    "docs/evidence/transmute-demo-body-after.jpg",
+    "docs/evidence/transmute-demo-body-before.jpg",
+    "docs/evidence/transmute-demo-body-mobile.jpg",
     "docs/evidence/transmute-demo-mobile.jpg",
     "docs/evidence/transmute-stage1.json",
     "docs/evidence/transmute-stage1.log.txt",
@@ -144,19 +149,20 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Browser and native checks available on the original demo. Migrating to BodyProperties and BodyConfig.",
+      "note": "BodyConfig and BodyProperties used for both interactions. Mac Clang and Chrome WASM verified. Publication pending.",
       "evidence": [
         "demos/transmute/README.md",
-        "docs/evidence/transmute-demo-510.json",
-        "docs/evidence/transmute-demo-after.jpg"
+        "docs/evidence/transmute-demo-body-510.json",
+        "docs/evidence/transmute-demo-body-after.jpg"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 4 extends stage 3 native coverage with two Simulation hosts. Awaiting current evidence.",
+      "note": "Native ECS and Chrome demo on shared bodies passed. Earlier reports preserved as historical evidence. Full Mac gate pending.",
       "evidence": [
         "docs/evidence/transmute-demo-510.json",
-        "docs/evidence/transmute-stage3.json"
+        "docs/evidence/transmute-stage3.json",
+        "docs/evidence/transmute-demo-body-510.json"
       ]
     },
     "handoff": {
@@ -198,6 +204,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/transmute-demo-510.json"
+    "docs/evidence/transmute-demo-body-510.json"
   ]
 }
