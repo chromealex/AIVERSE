@@ -115,7 +115,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Opt in to the native umbra::Projection schema for authored entities. Exercise Simulation save/load and checked field bounds.",
+      "note": "Native settings passed all 16 boundary combinations and Simulation save/load in Fixed and Float. Combined project and host runtime checks pending.",
       "evidence": [
         "engine/mechanics/PhysicsFields.h",
         "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
@@ -176,7 +176,8 @@
         "docs/evidence/mechanics-520-host-matrix.log.txt",
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/evidence/mechanics-520-lab.json",
-        "docs/evidence/mechanics-520-lab.log.txt"
+        "docs/evidence/mechanics-520-lab.log.txt",
+        "tests/libraries/PhysicsBindings.cpp"
       ]
     },
     "handoff": {
