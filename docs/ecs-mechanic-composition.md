@@ -135,6 +135,48 @@ explicit feature components or supplied policies. Do not add genre branches
 to the shared algorithm or claim old FPS/RTS save/network parity until
 those adapters and tests exist.
 
+### FORENSICS investigation records
+
+Use `aiverselib/world/SocietyForensics.h` from the existing World Processes
+owner. Attach a private `society::ForensicFile` component to a tracked item.
+The inventory owner validates a transfer. After IMPRINT samples the location
+at the same tick, the authoritative system appends its confirmed action.
+
+```cpp
+namespace s = aiverse::society;
+const bool recorded = s::recordCustody(world, item,
+    {1, tick, previousHolder, thief, thief, cell, s::TransferKind::Theft});
+const bool claimed = s::recordClaim(world, item,
+    {topic, 1, witness, accused, s::ClaimKind::Accusation});
+```
+
+Record a planted item as a later Plant transfer. Historical handles retain
+their generations. Event IDs strictly increase per item. Each event starts
+with the preceding holder. Each file accepts at most sixteen transfers and
+sixteen statements. A full file rejects new records without losing the old
+ones. Check the return values. Resolve committed facts at a single ordered
+barrier. Use custodyAccess() for recordCustody, read Person and write
+ForensicFile for recordClaim, and read both for investigate.
+
+Allocate one single-bit SOCIETY topic for every original statement, unique
+across the entire host knowledge domain while it can be retained. Use
+existing messages, trust and disclosure scopes for propagation. Forward
+the same topic on retelling. One origin contributes at most once to an
+incident and suspect pair. The host must authenticate the original witness.
+The server binds the viewer to the requesting seat. The private file
+and its schema 1 archive must stay outside client snapshots.
+
+Only known accusations and contradictions influence investigate. A known
+access denial contradicts the accusation. An alibi does so when the lower
+travel bound from the host navigation owner exceeds the available time.
+The score is 1000 times accusations divided by one plus all contributing
+claims, rounded down. The extra vote represents uncertainty. A game can
+use a disputed result to withhold punishment. There is no automatic verdict.
+Missing knowledge and missing incidents return the same empty result.
+GPU-TWIN and SIMD exemptions cover ordered admission, archive checks and
+permission filtering for one bounded item. No new spatial solver or bulk
+pass is involved. See `tests/libraries/forensics_tests.cpp`.
+
 ### Shared ECS impact and damage stage
 
 `engine/mechanics/EcsDamageSystems.h` builds on the same

@@ -41,7 +41,7 @@ ALIASES = {
  'aiverse-circuit':'circuit power electric wires switches gates light doors motor pump сеть питание электричество провода выключатель двери',
  'aiverse-granular':'granular sand loose material grains sediment terrain dig fill brush песок осыпание грунт сыпучие земля',
  'aiverse-evolve':'evolve ecology region fertility succession pollution climate forest growth эволюция регион природа лес плодородие',
- 'aiverse-society':'society npc knowledge rumors trust contact messages dialogue quest relations общество память слухи npc доверие отношения',
+ 'aiverse-society':'society forensics alibi accusation custody testimony улики расследование алиби показания npc knowledge rumors trust contact messages dialogue quest relations общество память слухи npc доверие отношения',
  'aiverse-character-locomotion':'wallrun wall-run wall slide walljump dash air dash grapple hook glide glider one-way platform drop through parkour паркур бег по стене рывок крюк кошка планирование односторонн платформ locomotion movement jump coyote slope ledge ladder swim climb mantle vault движение прыжок склон уступ лестница плавание лазание',
  'aiverse-ecs-shared-static':'ecs shared static immutable configuration prefab interned dedup memory snapshot rollback staticref sharedref scene read-only component component storage game editor общие статические компоненты префаб память конфиг дедупликация снапшот откат',
  'aiverse-voxel-world':'voxel voxels block blocks chunk chunks minecraft dig mine place raycast region save воксел блок чанк майнкрафт копат ставит регион',
@@ -433,7 +433,7 @@ def generate():
         ('aiverse-circuit','CIRCUIT powered logic gates, switches and real game devices','libraries/include/aiverselib/world/CircuitEcs.h',['aiverse-world-processes']),
         ('aiverse-granular','GRANULAR loose solids, Studio grid authoring and TerraWeave transfer','libraries/include/aiverselib/world/GranularEcs.h',['aiverse-world-processes']),
         ('aiverse-evolve','EVOLVE long-term regions, PHYSIS climate and TerraWeave ecology','libraries/include/aiverselib/world/EvolveEcs.h',['aiverse-world-processes']),
-        ('aiverse-society','SOCIETY trusted NPC knowledge, rumors and quest event triggers','libraries/include/aiverselib/world/SocietyEcs.h',['aiverse-world-processes']),
+        ('aiverse-society','SOCIETY trusted NPC knowledge, rumors, quest triggers and FORENSICS custody and witness claims','libraries/include/aiverselib/world/SocietyEcs.h',['aiverse-world-processes']),
     ]
     for name,summary,source,deps in world_process_skills:
         entries.append(dict(id=name,package=None,path=skill_path(name),domain='gameplay',
