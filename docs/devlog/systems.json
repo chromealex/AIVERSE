@@ -10400,7 +10400,7 @@
         },
         {
           "id": "flito-image-to-3d",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.1.0",
           "title": "Объекты из одной картинки: интеграция Apple FLiTo",
           "titleEn": "Objects from a single image: Apple FLiTo integration",
@@ -13046,7 +13046,7 @@
       "roadmap": [
         {
           "id": "asset-license-ledger",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.1.0",
           "title": "Учёт лицензий ресурсов и моделей в проекте",
           "titleEn": "A licence ledger for assets and models in a project",

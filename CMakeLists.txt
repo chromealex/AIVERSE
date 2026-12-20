@@ -4211,6 +4211,13 @@ if(TARGET aiverse_branding)
 endif()
 # Project-local C++ module build selection (no graphics or game execution).
 if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
+    if(NOT CMAKE_CROSSCOMPILING)
+        add_executable(aiverse_asset_license_audit tests/asset_license_audit.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+        target_include_directories(aiverse_asset_license_audit PRIVATE ${PROJECT_SOURCE_DIR})
+        add_test(NAME asset_license_import COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_license_import.py $<TARGET_FILE:aiverse_asset_license_audit>)
+        set_tests_properties(asset_license_import PROPERTIES TIMEOUT 60 LABELS "Build")
+    endif()
     add_test(NAME native_project_build COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_project_build.py ${CMAKE_COMMAND})
     # The game's WGSL pack ships next to index.html, not inside content.rpak (aiversebuild --estimate, no toolchain).
     if(TARGET aiversebuild)

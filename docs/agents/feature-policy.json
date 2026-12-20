@@ -1681,6 +1681,15 @@
       "roadmap": {"system": "terraweave", "id": "accept-terrain-editor"},
       "api_paths": ["engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", "engine/world/TerrainScatter.h", "engine/livepatch/TerrainPatch.h"]
     },
+    "asset-license-ledger": {
+      "roadmap": {"system": "asset-packs", "id": "asset-license-ledger"},
+      "api_paths": ["engine/data/AssetLicenses.h"]
+    },
+    "flito-image-to-3d": {
+      "requires": ["asset-license-ledger"],
+      "roadmap": {"system": "render", "id": "flito-image-to-3d"},
+      "api_paths": ["tools/models/flito_import.py"]
+    },
     "modeling-from-image": {
       "requires": ["modeling-library"],
       "roadmap": {"system": "studio", "id": "accept-modeling-from-image"},

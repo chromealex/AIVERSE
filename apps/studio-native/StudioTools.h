@@ -63,6 +63,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"xr", {"xr_bindings", "xr_ar_recording_info", "xr_ar_recording_hit"}},
         {"liqua", {"liqua_presets", "liqua_list", "liqua_get", "liqua_set", "liqua_delete", "liqua_preview"}},
         {"lockstep", {"lockstep_project_get", "lockstep_project_set", "lockstep_replay_verify", "lockstep_desync_report", "lockstep_desync_diff"}},
+        {"build", {"asset_license_check"}},
         {"online", {"online_project_get", "online_project_set", "online_server_config_set", "online_server_config_get", "online_rooms_get", "online_rooms_set", "online_fleet_status"}},
         {"mods", {"mods_policy_get", "mods_policy_set", "mods_resolve", "mods_preview_file", "mods_new", "mods_manifest_update"}},
         {"playtest", {"playtest_report_get", "playtest_run"}},   // agent playtest (docs/playtest.md)
@@ -121,6 +122,7 @@ inline bool studioToolAllowed(const std::string& op) {
 // Ops that never change the project or the map: the panel runs them without an undo step or a
 // document refresh.
 inline bool studioToolReadOnly(const std::string& op) {
+    if (op=="asset_license_check") return true;
     if (op=="terraweave_photo_preview") return true;
     if(op=="balance_curve_study"||op=="balance_curve_evaluate"||op=="balance_curve_trial"||op=="balance_curve_catalog")return true;
     if(op=="animation_graph_edit"||op=="animation_graph_preview"||op=="animation_ragdoll_generate"||op=="animation_root_motion_generate")return true;
