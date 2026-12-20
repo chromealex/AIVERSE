@@ -475,3 +475,18 @@ The first permanent seat anchors match scheduling independent of who issued a co
 ## Anatomical damage and dismemberment (`anatomy-damage`, 2026-12-05)
 
 `AIVERSE::lib_anatomy_damage` (`libraries/include/aiverselib/mechanics/anatomy/Anatomy.h` and optional `AnatomyEcs.h`) exposes deterministic data-driven body-zone hierarchies with layered tissue/armour mitigation, bone fractures, cross-cut severing with cascading subtree detachment, overkill gibbing, bounded active fragment budgets, limb capability loss and repair/reattachment. Register persistent `"anatomy.body"` v1 and `"anatomy.queue"` v1 via `AnatomyEcsSystem::registerPersistence(sim)`, install an immutable `AnatomyProfileRegistry`, and schedule `AnatomyEcsSystem::addSystem`. Existing health (`HitPointsComponent`), bleeding/infection (`WoundsDisease`), status timers, physics and presentation remain separate owners. Verified on Windows MSVC x64 (`library_anatomy_damage`, `library_anatomy_example`, and two-host `ecs_cross_genre_anatomy_test` covering humanoid FLESH + `WoundsDisease` and a repairable combat mech with v10 save/load and COW rollback). GCC/Clang/ASan/UBSan and the merged-tree Mac quick gate remain pending. See `skills/gameplay/aiverse-anatomy-damage/SKILL.md` and `docs/features/anatomy-damage.json`.
+
+## CHRONOS time doubles · Q4
+
+Use `ChronosClip` as a data-only component on the source, then copy it onto
+the double at a structural barrier. The original can keep recording.
+Acquire component references again after structural changes. Capture reads
+accepted single-actor commands and writes the source clip. Playback reads
+entity liveness and writes only the double's cursor. Route proposals through
+normal validation in stable entity order. Never feed their output back into
+capture. The current policy has no automatic scheduler, movement or spawn hook.
+
+`GPU-TWIN: exempt — single command dispatch and bounded archive validation`.
+`SIMD: exempt — scalar control and save I/O, no bulk simulation kernel`.
+Persistence uses the mechanics codec and policyHash on record 176 in the
+current numeric mode. World registration and cross-host rollback remain pending.

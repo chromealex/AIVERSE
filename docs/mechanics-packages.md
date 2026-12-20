@@ -57,7 +57,9 @@ block of eight here before using it.
 | 120..127 | last-standing (own `lastStandingSave` / `lastStandingLoad`, engine/mechanics/laststanding/Persistence.h) |
 | 128..135 | vehicle-controllers race sessions (128 `RaceSessionState`) |
 | 136..143 | anatomy-damage (136 `AnatomyBodyState`, 137 `AnatomyBodyComponent`, 138 `AnatomyCommandQueue`) |
-| 144..199 | free |
+| 144..175 | free |
+| 176..183 | portals-rewind (176 ChronosClip, 177..183 reserved) |
+| 184..199 | free |
 
 ## Native/host integration
 
@@ -1735,11 +1737,11 @@ Destructible structures of box pieces: area damage, fracture into fragments, sup
 
 Limits: Box pieces only (no arbitrary mesh slicing); support is connectivity, not stress analysis; no soft bodies.
 
-### Portals and time rewind (portals-rewind 0.1.0, Q4)
+### Portals and time rewind (portals-rewind 0.2.0, Q4)
 
 `libraries/include/aiverselib/mechanics/PortalsRewind.h`, target `AIVERSE::lib_portals_rewind`, skill `skills/gameplay/aiverse-portals-rewind/SKILL.md`.
 
-Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget.
+Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget and CHRONOS command clips for time doubles.
 
 - Portals: define pairs (`Portal`: center, normal, up, half size, link). Each tick call `crossPortals(portals, cooldowns, tick, previous, bodies)` after movement and apply the crossings.
 - Rendering recursion: apply `portalTransformPoint/Direction` to the camera once per depth level.
@@ -1747,7 +1749,39 @@ Linked portals with position/velocity/facing transfer and recursive view transfo
 - This is gameplay rewind; engine/actor rewind history stays lag compensation.
 - Persist PortalCooldowns (kind 203); RewindHistory (kind 204) only for small histories (save limit 1 MB).
 
-Limits: No portal-in-portal physics for bodies larger than the opening; rewind of single objects (local time bubbles) is left to the owner.
+Limits: CHRONOS proposes one action per tick for host validation (kind 176, tests/libraries/chronos_tests.cpp). No portal-in-portal physics for bodies larger than the opening; rewind of single objects (local time bubbles) is left to the owner.
+
+Use `<aiverselib/mechanics/portals-rewind/Chronos.h>` and the same target
+(`aiverse_native_use_libraries(target portals-rewind)`). Record approved single-actor
+commands only, one per tick or an explicit idle. Exclude opaque arguments, grants,
+spawn actions, system commands and all output from doubles at the host boundary.
+Use a real simulation tick rate of 1..120. Clips retain at most 30 seconds.
+
+```cpp
+namespace m = aiverse::lib::mechanics;
+// source and actor are distinct live handles. accepted belongs to source.
+auto& recording = world.add<m::ChronosClip>(source);
+recording.source = source;
+recording.player = accepted.player;
+recording.firstTick = accepted.tick;
+recording.tickRate = 20;
+if (!m::recordChronos(recording, world, accepted.tick, &accepted)) return;
+auto copy = recording;
+if (!m::startChronos(copy, world, actor, playbackTick)) return;
+auto& clip = world.add<m::ChronosClip>(actor, std::move(copy));
+auto result = m::stepChronos(clip, world, playbackTick);
+```
+
+Record consecutive ticks using nullptr during pauses. Start after capture ends.
+Call stepChronos on consecutive ticks until cursor reaches frames.size().
+Rejected leaves the cursor unchanged. Idle and StaleTarget consume one slot.
+Proposed carries a fresh command with seq zero. The authoritative host rechecks
+ownership, allowed type and payload, resources and current geometry, then
+assigns sequence and dispatches once. Self targets follow the double.
+The policy never submits external input. Persist and hash the ECS row through
+save/load and policyHash (kind 176, same numeric mode). See
+`tests/libraries/chronos_tests.cpp` and CTest library_chronos.
+Hosting, automatic spawning, replication and authoring are pending.
 
 ### Item affixes, sockets and reactions (item-affixes 0.1.0, A2)
 

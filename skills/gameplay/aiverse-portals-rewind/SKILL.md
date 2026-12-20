@@ -1,6 +1,6 @@
 ---
 name: aiverse-portals-rewind
-description: Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget.
+description: Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget and CHRONOS command clips for time doubles.
 ---
 
 # Portals and time rewind
@@ -20,4 +20,38 @@ Deterministic policy: Fixed/integer math, ascending ids, strictly increasing tic
 
 ## Limits
 
-No portal-in-portal physics for bodies larger than the opening; rewind of single objects (local time bubbles) is left to the owner.
+CHRONOS proposes one action per tick for host validation (kind 176, tests/libraries/chronos_tests.cpp). No portal-in-portal physics for bodies larger than the opening; rewind of single objects (local time bubbles) is left to the owner.
+
+## Example
+
+Use `<aiverselib/mechanics/portals-rewind/Chronos.h>` and the same target
+(`aiverse_native_use_libraries(target portals-rewind)`). Record approved single-actor
+commands only, one per tick or an explicit idle. Exclude opaque arguments, grants,
+spawn actions, system commands and all output from doubles at the host boundary.
+Use a real simulation tick rate of 1..120. Clips retain at most 30 seconds.
+
+```cpp
+namespace m = aiverse::lib::mechanics;
+// source and actor are distinct live handles. accepted belongs to source.
+auto& recording = world.add<m::ChronosClip>(source);
+recording.source = source;
+recording.player = accepted.player;
+recording.firstTick = accepted.tick;
+recording.tickRate = 20;
+if (!m::recordChronos(recording, world, accepted.tick, &accepted)) return;
+auto copy = recording;
+if (!m::startChronos(copy, world, actor, playbackTick)) return;
+auto& clip = world.add<m::ChronosClip>(actor, std::move(copy));
+auto result = m::stepChronos(clip, world, playbackTick);
+```
+
+Record consecutive ticks using nullptr during pauses. Start after capture ends.
+Call stepChronos on consecutive ticks until cursor reaches frames.size().
+Rejected leaves the cursor unchanged. Idle and StaleTarget consume one slot.
+Proposed carries a fresh command with seq zero. The authoritative host rechecks
+ownership, allowed type and payload, resources and current geometry, then
+assigns sequence and dispatches once. Self targets follow the double.
+The policy never submits external input. Persist and hash the ECS row through
+save/load and policyHash (kind 176, same numeric mode). See
+`tests/libraries/chronos_tests.cpp` and CTest library_chronos.
+Hosting, automatic spawning, replication and authoring are pending.

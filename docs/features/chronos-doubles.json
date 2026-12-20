@@ -10,12 +10,15 @@
     "docs/ecs-mechanic-composition.md",
     "docs/features/chronos-doubles.json",
     "docs/mechanics-packages.md",
+    "docs/ru/mechanics-packages.md",
     "libraries/catalog.json",
     "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-portals-rewind/SKILL.md",
     "tests/libraries/CMakeLists.txt",
-    "tests/libraries/chronos_tests.cpp"
+    "tests/libraries/chronos_tests.cpp",
+    "tools/skills/policy_aliases.json",
+    "tools/skills/policy_packages.py"
   ],
   "traits": {
     "editable": true,
