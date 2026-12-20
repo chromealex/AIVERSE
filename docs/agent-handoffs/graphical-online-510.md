@@ -74,3 +74,14 @@ all regional tests passed but local managed recovery reused the same address.
 See docs/evidence/recovery-fast-2a006a01.json for the failed repeat.
 Clearing the retry backoff after the primary exited reproduced that failure
 in worker_checks. Check the spare selection independently of elapsed time.
+
+## Managed worker selection
+
+Commit dcbafe068591494e0225ba6527d701bf846a6cdd on codex/fast-recovery-510.
+tools/online/server.py preserves the lost control address for the local pool.
+tests/online/online_backend_test.py forces expired backoff. The original code
+failed the spare address assertion and the new code passed with both ECS peers.
+All eight native suites passed. In the combined measurement 4g and bad passed
+in 3.992 and 4.775 seconds. The 3g setup stopped at tick 340 before the kill.
+No time was measured for that attempt. The failed aggregate is recorded in
+docs/evidence/recovery-fast-dcbafe06.json. Repeat separately with diagnostics.
