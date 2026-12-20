@@ -57,6 +57,7 @@
     "docs/agent-handoffs/rules-lab-520.md",
     "docs/agent-handoffs/rules-project-520.md",
     "docs/agent-handoffs/time-client-520.md",
+    "docs/agent-handoffs/workshop-host-acceptance-520.md",
     "docs/agent-handoffs/workshop-locale-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
@@ -118,6 +119,8 @@
     "docs/evidence/oath-lifecycle.log.txt",
     "docs/evidence/rules-host-520.json",
     "docs/evidence/rules-host-520.log.txt",
+    "docs/evidence/workshop-host-520.json",
+    "docs/evidence/workshop-host-520.log.txt",
     "docs/evidence/workshop-locale-520.json",
     "docs/evidence/workshop-locale-520.log.txt",
     "docs/features/oath.json",
@@ -183,6 +186,7 @@
     "tests/libraries/mechanics520_bench.cpp",
     "tests/libraries/mechanics520_capture.py",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/mechanics520_host_checks.h",
     "tests/libraries/mechanics520_input_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_network_tests.cpp",
@@ -212,7 +216,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Bind equipment to committed inventory results, including failed and forced actions and once-only revocation. Production host acceptance remains open. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Metal HUD picking and Android browser input verified. Confirmed recovery kept the agreed command history and effects across a local server switch. External deployment and final production integration remain unverified.",
+      "note": "Bind equipment to committed inventory results, including failed and forced actions and once-only revocation. Production host acceptance remains open. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Metal HUD picking and Android browser input verified. Confirmed recovery kept the agreed command history and effects across a local server switch. External deployment and final production integration remain unverified. Compiled GameCore registry and native command effects under verification.",
       "evidence": [
         "libraries/include/aiverselib/systems/Oath.h",
         "libraries/include/aiverselib/systems/OathInventory.h",
@@ -226,7 +230,8 @@
         "tests/render/mechanics520_controls_frame.cpp",
         "docs/evidence/mechanics-520-qa.log.txt",
         "docs/evidence/mechanics-520-recovery/README.md",
-        "docs/evidence/mechanics-520-recovery-verified.json"
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/agent-handoffs/workshop-host-acceptance-520.md"
       ]
     },
     "architecture": {
