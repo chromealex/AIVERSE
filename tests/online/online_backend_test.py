@@ -365,7 +365,8 @@ def regional_recovery(tmp, cfg, a, connect):
             wait_port(tcp, procs[-1], 'regional host')
         queue = dict(cfg['queues'][0], managed=False, servers=[], fleet=nodes)
         db = connect(tmp/'regional.sqlite')
-        svc = online.Online(db, online.parse_config(dict(cfg, queues=[queue])), None, a.battle, tmp/'server.key', key)
+        svc = online.Online(db, online.parse_config(dict(cfg, queues=[queue])), None, a.battle, tmp/'server.key', key,
+                            fast_recovery=True)
         fleet = svc.fleet
         wait_for(lambda: len(fleet.candidates('duel')) == 2)
         users = [svc.guest({'device':'r%031d' % i}, None)[1] for i in range(2)]
@@ -402,6 +403,27 @@ def regional_recovery(tmp, cfg, a, connect):
                 assert not online.control_call(key, nodes[0]['control'], dict(op='renew', owner='wrong', matchId=mid,
                                                until=str(online.now_ms()+6500)))['ok']
                 wait_for(lambda: 'checkpoint' in entry)
+                # The relay saw the first renewal, but the supervisor did not
+                # receive its response. A retry must not move the fence.
+                delivered, deadlines = online.control_call, []
+
+                def drop_renewal(key, addr, message, **kwargs):
+                    reply = delivered(key, addr, message, **kwargs)
+                    if message['op'] == 'renew' and reply.get('ok'):
+                        deadlines.append(int(message['until']))
+                        if len(deadlines) == 1:
+                            raise OSError('lost renewal reply')
+                    return reply
+
+                online.control_call = drop_renewal
+                try:
+                    wait_for(lambda: len(deadlines) >= 2, timeout=3)
+                finally:
+                    online.control_call = delivered
+                assert deadlines[0] == deadlines[1]
+                persisted = db.execute('SELECT fence_ms FROM online_recovery WHERE match_id=?', (mid,)).fetchone()[0]
+                assert persisted == entry['lease']['sent'] + 1000
+                print('PASS repeated signed renewal without extending a lost reply fence')
                 assert db.execute('SELECT captured_ms FROM online_recovery WHERE match_id=?', (mid,)).fetchone()[0] > 0
                 procs[0].kill()
                 procs[0].wait(timeout=5)

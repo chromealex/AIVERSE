@@ -123,8 +123,9 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Wave eleven adds SessionConfig::retainCheckpoints and RollbackSession::checkpoint for managed battle recovery. See docs/features/multiplayer-wave-eleven.json. engine/net/lockstep/Lockstep.h (facade), ProjectMultiplayer.h, Desync.h, MatchRecord.h, engine/net/LockstepMode.h, engine/sim/ReplayKeyframes.h, Hasher::section, Simulation::checksumSections, RollbackSession::confirmedChecksums, Replay v2.",
+      "note": "5.1 regional recovery adds a private first-check tick to RollbackSession. Public signatures, clock-rate handling and the regular checksum interval are unchanged. Wave eleven adds SessionConfig::retainCheckpoints and RollbackSession::checkpoint for managed battle recovery. See docs/features/multiplayer-wave-eleven.json. engine/net/lockstep/Lockstep.h (facade), ProjectMultiplayer.h, Desync.h, MatchRecord.h, engine/net/LockstepMode.h, engine/sim/ReplayKeyframes.h, Hasher::section, Simulation::checksumSections, RollbackSession::confirmedChecksums, Replay v2.",
       "evidence": [
+        "docs/agent-handoffs/graphical-online-510.md",
         "engine/net/lockstep/Lockstep.h",
         "engine/core/Hash.h",
         "engine/sim/Replay.h"

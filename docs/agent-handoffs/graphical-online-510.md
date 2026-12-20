@@ -15,3 +15,36 @@ Two early fixture attempts lacked shared UI assets and the demo extension respec
 ## Main integration
 
 Owner authorized a one-time exception to strict acceptance and Mac quick for transferring ongoing development to main without a release. The quick build was stopped at 21% before CTest. No gate settings changed. Of 40 changed manifests, 34 had pending publication and 17 pending platform work. FLiTo, STRATA vertex pages and VIVID still have open implementation checks. Follow up on release evidence and the full merged-tree Mac gate before release. No version bump or tag.
+
+## Fast regional recovery on main
+
+Local working tree based on b0723e838a0060c29691a10ad2c9c2a37d8172ea. See
+docs/online-backend.md for deployment and tests/online/graphical_recovery.py
+for reproduction with --max-seconds 5. The final row adds --min-tick 600.
+Debug deterministic Mac, two real Metal processes, two warm regional relays,
+Online with --fast-recovery. SimNet affected gameplay UDP in both directions.
+HTTP and the signed control path stayed local. Drops include both relay links.
+
+| Profile | Seed | Restore tick | Both attached (s) | New agreement (s) | Drops / packets |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| wifi | 51000 | 60 | 2.993 | 3.258 | 28 / 2508 |
+| 4g | 52000 | 60 | 3.223 | 3.694 | 316 / 3339 |
+| 3g | 53000 | 60 | 3.567 | 4.161 | 603 / 3869 |
+| bad | 51000 | 60 | 3.669 | 4.309 | 904 / 3625 |
+| 3g | 52000 | 60 | 3.519 | 4.109 | 719 / 3748 |
+| 3g | 53000 | 600 | 3.548 | 4.141 | 2843 / 17576 |
+
+Time starts before killing the primary. Both local simulations started at the
+agreed restore tick. Match, seed, slots and teams survived. First new agreement
+was two ticks later. All six runs also recorded regular checkpoints at +20,
++40 and +60 and continued rendering. The first iteration with regular checks
+alone took 4.658 to 5.277 s and missed the deadline in four of five runs.
+The final implementation keeps the 1450 ms lease and 1000 ms clock margin.
+See engine/net/Rollback.cpp for the early confirmation, engine/net/server/ServerMatch.cpp
+for the quorum and tools/online/server.py for renewal handling.
+
+After a partial build crashed in the battle suite, rebuilding dependencies
+resolved it. Final CTest passed ecs_cow_rollback_session_test, aiverse_net_tests
+(1181 checks), aiverse_battle_tests (141 checks), online_backend and online_mcp.
+Next steps include WAN and loaded fleet measurements, full Mac quick and
+strict release checks on a clean tree. These local runs establish no WAN bound.

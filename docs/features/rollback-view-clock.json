@@ -44,8 +44,9 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Uses the single renderAlpha API from PR #627 and the existing Lua visual_position query.",
+      "note": "5.1 regional recovery adds a private first-check tick to RollbackSession. Public signatures, clock-rate handling and the regular checksum interval are unchanged. Uses the single renderAlpha API from PR #627 and the existing Lua visual_position query.",
       "evidence": [
+        "docs/agent-handoffs/graphical-online-510.md",
         "engine/net/Rollback.h",
         "apps/client/GameClient.cpp",
         "docs/scripting.md",
