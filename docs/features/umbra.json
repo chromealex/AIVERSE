@@ -10,6 +10,8 @@
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/umbra-stage1.json",
+    "docs/evidence/umbra-stage1.log.txt",
     "docs/features/umbra.json",
     "docs/gameplay/umbra.md",
     "engine/mechanics/GpuUmbra.h",
@@ -27,18 +29,26 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native UMBRA policy and RHI twin tested. Host application, workflows and examples pending.",
+      "evidence": [
+        "engine/mechanics/Umbra.h",
+        "engine/mechanics/GpuUmbra.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Shared SPATIUM kernel infrastructure and GpuReal for both simulation modes. No hidden persistent state. Host integration pending.",
+      "evidence": [
+        "docs/ecs-mechanic-composition.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "C++20 CPU policy and RHI upload and dispatch verified in native fixtures. Project consumers pending.",
+      "evidence": [
+        "engine/mechanics/Umbra.h",
+        "engine/mechanics/GpuUmbra.h"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -77,8 +87,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Apple Silicon CPU and Metal passed in both numeric modes. Vulkan, GLES and non-Mac hosts untested.",
+      "evidence": [
+        "docs/evidence/umbra-stage1.log.txt"
+      ]
     },
     "dependencies": {
       "status": "not_run",
@@ -97,18 +109,25 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Policy with ASan and UBSan, Metal parity, layer and registry checks passed. Host tests pending.",
+      "evidence": [
+        "docs/evidence/umbra-stage1.json",
+        "docs/evidence/umbra-stage1.log.txt"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Stage log records roadmap and first policy. Remaining stages pending.",
+      "evidence": [
+        "docs/agent-handoffs/umbra.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native use and limitations documented. Host and authoring instructions pending.",
+      "evidence": [
+        "docs/gameplay/umbra.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
@@ -122,5 +141,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/umbra-stage1.json"
+  ]
 }
