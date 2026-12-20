@@ -53,3 +53,11 @@ Ran six input pairs twice with tests/online/graphical_recovery.py against 56c80b
 ## Record verified live AIVERSE scenes for all eleven mechanics · 7be0b99e0f84240a923a8f87092a546bdfc722c3
 
 Site squash a1055bd6f3500e154adba30ae43a425160dac2f7, Pages 692677cad36c6fe4fbe4346ec764d25aa0c9cc4a, [site receipt](https://github.com/chromealex/AIVERSE/blob/03f2adbc0da8631470b38775d08cb41c6d38780c/docs/agent-handoffs/workshop-520-preview.md). See docs/evidence/mechanics-520-confirmed/README.md for the failed initial attempt, the successful deployment and all eleven live tests. The exact site candidate passed Mac quick with 1044 passes and seven skips. The public bundle uses WebGPU only. All twelve structural manifests passed. Next enforce strict checks on the eleven gameplay records and verify the squash tree on 5.2.0.
+
+## Integration receipt for 5.2.0
+
+Source 82511ddc23473b820bbbbaaae316331a96ecef4e landed on 6693d65b73487f31e2851a8e62374f3304c92dd4 as 4554c13c3f9ed2cd961b90f34b9077ac1d4f5df4. Both trees matched f6225f278c5b620f7c9dc7e0ac8be369470f68a6. Checks on both clean checkouts passed 11 strict gameplay manifests, the compute dependency, 12 evidence scopes, compliance and catalog validation. Compared with the parent, exactly 11 records each now pass implementation, persistence, performance, platforms and publishing. The wider online service retains its own deployment gate.
+
+The [5.2.0 verification run](https://github.com/chromealex/AIVERSE/actions/runs/50683498505) passed all three jobs. Both native runners executed Fixed and Float. Software Mesa repeated all three GLES comparisons. The [acceptance report](../evidence/mechanics-520-confirmed/README.md) includes the scope and limitations of each check. Main only received the preview at a1055bd6f3500e154adba30ae43a425160dac2f7. Its Site job succeeded. CI and pose checks on main were pending at receipt time.
+
+Next run the full release gate on the exact future integration tree, measure geographical failover and repeat on physical iOS and native Android. This receipt stays on the source branch.
