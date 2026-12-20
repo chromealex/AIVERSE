@@ -57,6 +57,10 @@
     "docs/evidence/mechanics-520-client.log.txt",
     "docs/evidence/mechanics-520-client/active.png",
     "docs/evidence/mechanics-520-client/idle.png",
+    "docs/evidence/mechanics-520-client/ru-hint.png",
+    "docs/evidence/mechanics-520-client/ru-portal.png",
+    "docs/evidence/mechanics-520-client/ru-stand.png",
+    "docs/evidence/mechanics-520-client/ru-witness.png",
     "docs/evidence/mechanics-520-client/shadow.png",
     "docs/evidence/mechanics-520-combined.json",
     "docs/evidence/mechanics-520-combined.log.txt",
@@ -80,6 +84,8 @@
     "docs/evidence/parallax-520-stage2.log.txt",
     "docs/evidence/time-host-520.json",
     "docs/evidence/time-host-520.log.txt",
+    "docs/evidence/workshop-locale-520.json",
+    "docs/evidence/workshop-locale-520.log.txt",
     "docs/features/parallax.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoff/studio-html5/mechanics520.md",
@@ -292,12 +298,16 @@
         "examples/native/mechanics520/README.md",
         "docs/evidence/mechanics-520-client/idle.png",
         "docs/evidence/mechanics-520-client/active.png",
-        "docs/evidence/mechanics-520-client/shadow.png"
+        "docs/evidence/mechanics-520-client/shadow.png",
+        "docs/evidence/mechanics-520-client/ru-hint.png",
+        "docs/evidence/mechanics-520-client/ru-stand.png",
+        "docs/evidence/mechanics-520-client/ru-witness.png",
+        "docs/evidence/mechanics-520-client/ru-portal.png"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open. Mac arm64 Fixed Debug client checkpoint passed 15 selected CTests, two input cases per card and a full loopback match. Physical devices, remote transport and release gates remain open. Real HUD picking on Mac Metal accepted all 19 cards via mouse and touch event injection. Two rapid toggles now yield two receipts. A change of source clears targeting before the next click. See the QA matrix for other checks and failures. Workshop localization checks are in progress for English and Russian cards and targeting hints.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open. Mac arm64 Fixed Debug client checkpoint passed 15 selected CTests, two input cases per card and a full loopback match. Physical devices, remote transport and release gates remain open. Real HUD picking on Mac Metal accepted all 19 cards via mouse and touch event injection. Two rapid toggles now yield two receipts. A change of source clears targeting before the next click. See the QA matrix for other checks and failures. Both languages passed the Metal mouse and touch cases. All 43 Workshop keys are translated. Standalone Russian HUD text fit in seven captures. The engine rating label still lacks a minus glyph.",
       "evidence": [
         "docs/evidence/parallax-520-stage2.json",
         "docs/evidence/mechanics-520-combined.json",
@@ -330,7 +340,8 @@
         "docs/agent-handoffs/mechanics-520-qa.md",
         "tests/render/mechanics520_controls_frame.cpp",
         "docs/evidence/mechanics-520-qa/README.md",
-        "docs/agent-handoffs/workshop-locale-520.md"
+        "docs/agent-handoffs/workshop-locale-520.md",
+        "docs/evidence/workshop-locale-520.json"
       ]
     },
     "handoff": {
@@ -389,6 +400,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-qa.json"
+    "docs/evidence/mechanics-520-qa.json",
+    "docs/evidence/workshop-locale-520.json"
   ]
 }
