@@ -10,6 +10,8 @@
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/polaris-stage1.json",
     "docs/evidence/polaris-stage1.log.txt",
+    "docs/evidence/polaris-stage2.json",
+    "docs/evidence/polaris-stage2.log.txt",
     "docs/features/polaris.json",
     "docs/gameplay/polaris.md",
     "engine/mechanics/GpuPolaris.h",
@@ -109,15 +111,15 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pair force policy with ASan and UBSan, Metal parity, layer and registry checks passed. Host tests pending.",
+      "note": "Stage 2 native checks recorded. Live project acceptance pending.",
       "evidence": [
-        "docs/evidence/polaris-stage1.json",
-        "docs/evidence/polaris-stage1.log.txt"
+        "docs/evidence/polaris-stage2.json",
+        "docs/evidence/polaris-stage2.log.txt"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage log records the roadmap and the first native pair policy. Remaining stages pending.",
+      "note": "First two native stages recorded, full delivery pending.",
       "evidence": [
         "docs/agent-handoffs/polaris.md"
       ]
@@ -141,5 +143,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/polaris-stage2.json"
+  ]
 }
