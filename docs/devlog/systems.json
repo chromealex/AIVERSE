@@ -5799,6 +5799,16 @@
       },
       "roadmap": [
         {
+          "id": "rating-sign-520",
+          "status": "in-progress",
+          "date": "2026-12-20",
+          "target": "5.2.0",
+          "title": "Знак снижения рейтинга",
+          "titleEn": "Rating loss sign",
+          "text": "Исправляем знак минуса в сообщениях об изменении рейтинга. Проверяем, что встроенный шрифт показывает знак перед числом во всех девяти переводах.",
+          "textEn": "Use a minus sign supported by the built-in font. Verify that the sign appears before the rating loss in all nine translations."
+        },
+        {
           "id": "ui-touch-scroll",
           "status": "done",
           "date": "2026-12-13",
