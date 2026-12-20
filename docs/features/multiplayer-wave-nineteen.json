@@ -13,7 +13,22 @@
     "tests/online_mcp.py",
     "tools/online/db/003_recovery.sql",
     "tools/online/server.py",
-    "engine/compute/ComputeTwinCatalog.h"
+    "engine/compute/ComputeTwinCatalog.h",
+    "apps/client/ClientScript.cpp",
+    "apps/client/Lobby.cpp",
+    "tests/ecs_cow_rollback_session_test.cpp",
+    "engine/net/Rollback.h",
+    "engine/net/Rollback.cpp",
+    "engine/net/NetClient.h",
+    "engine/net/NetClient.cpp",
+    "engine/net/online/OnlineLua.cpp",
+    "engine/net/online/OnlineLua.h",
+    "engine/net/server/BattleControl.cpp",
+    "engine/net/server/ServerMatch.cpp",
+    "tests/online/graphical_recovery.py",
+    "tests/net_mobile/battle_tests.cpp",
+    "docs/agent-handoffs/mechanics-520-recovery.md",
+    "docs/gameplay/mechanics-5.2.md"
   ],
   "traits": {
     "editable": true,
@@ -23,7 +38,7 @@
   },
   "checks": {
     "implementation": {
-      "status": "pass",
+      "status": "not_run",
       "note": "SQLite schema 3 persists the agreed checkpoint, lease bound and pending recovery window.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
@@ -132,11 +147,12 @@
       ]
     },
     "tests": {
-      "status": "pass",
-      "note": "Three CTest suites, Node tests, packaged Studio checks and live registry audit.",
+      "status": "not_run",
+      "note": "Three CTest suites, Node tests, packaged Studio checks and live registry audit. 5.2.0 recovery validation is pending for the synchronized networking code. See the Workshop handoff.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
+        "docs/agent-handoffs/mechanics-520-recovery.md"
       ]
     },
     "handoff": {
