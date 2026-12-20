@@ -156,7 +156,9 @@
     "examples/native/mechanics520/ai/workshop.json",
     "tests/online/graphical_recovery.py",
     "tests/online/workshop_recovery.py",
-    "docs/agent-handoffs/mechanics-520-recovery.md"
+    "docs/agent-handoffs/mechanics-520-recovery.md",
+    "tests/ai_graph_mcp_test.py",
+    "apps/client/ClientUi.cpp"
   ],
   "traits": {
     "editable": true,
@@ -260,10 +262,14 @@
       ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Workshop behavior tree selection, canonical GameCore commands, MCP edits and replay parity pending.",
+      "status": "pass",
+      "note": "Workshop selector offers all 19 cards across eleven mechanics. Direct and AI-proposed commands and 160 checksums match. MCP cycle and stale edit rejected. Reopening the graph changed native priority without rewriting simulation state.",
       "evidence": [
-        "docs/agent-handoffs/mechanics-520-recovery.md"
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "examples/native/mechanics520/WorkshopIntent.h",
+        "examples/native/mechanics520/ai/workshop.json",
+        "tests/libraries/mechanics520_actions_tests.cpp",
+        "tests/ai_graph_mcp_test.py"
       ]
     },
     "performance": {
