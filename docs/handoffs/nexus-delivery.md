@@ -47,3 +47,11 @@ between the locomotion and damage packages.
 [Stage 3a](../agent-handoffs/nexus-initial.md) adds the optional motion
 channel. The two-host Mac scenario verifies motion and damage together
 through save, load and rollback. Other channel integrations remain open.
+
+## Stage 3b · independent impulse channel
+
+On the physics owner thread, split one live interaction between dynamic
+Scene bodies. Validate a generation-safe mapping, handle stale peers, cap
+the route to one hop and reject redelivery independently of the damage
+cursor. Confirm momentum and contact using real Box3D bodies. Keep the
+host's floating-point scene separate from deterministic gameplay.

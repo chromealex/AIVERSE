@@ -17,13 +17,16 @@
     "docs/handoffs/nexus-delivery.md",
     "engine/mechanics/EcsDamageSystems.h",
     "engine/mechanics/EcsLocomotionSystems.h",
+    "engine/physics/NexusImpulse.h",
     "libraries/catalog.json",
     "skills/catalog.json",
     "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
     "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
+    "skills/gameplay/aiverse-physics/SKILL.md",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/nexus_channels_tests.cpp",
     "tests/libraries/nexus_damage_tests.cpp",
+    "tests/physics/nexus_impulse.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -35,7 +38,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Bounded ordered damage and one-edge movement wish implemented. Impulse and heat are pending.",
+      "note": "Damage and movement implemented. Add an independent opt-in pre-step impulse share through the native Scene authority. Heat pending.",
       "evidence": [
         "engine/mechanics/EcsDamageSystems.h",
         "engine/mechanics/EcsLocomotionSystems.h"
@@ -141,7 +144,8 @@
   "integrations": {
     "skills": [
       "aiverse-ecs-impact-damage",
-      "aiverse-ecs-locomotion"
+      "aiverse-ecs-locomotion",
+      "aiverse-physics"
     ],
     "mcp_tools": [],
     "studio_panels": [],

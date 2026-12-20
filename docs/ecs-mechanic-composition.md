@@ -570,3 +570,17 @@ The first permanent seat anchors match scheduling independent of who issued a co
 ## Anatomical damage and dismemberment (`anatomy-damage`, 2026-12-05)
 
 `AIVERSE::lib_anatomy_damage` (`libraries/include/aiverselib/mechanics/anatomy/Anatomy.h` and optional `AnatomyEcs.h`) exposes deterministic data-driven body-zone hierarchies with layered tissue/armour mitigation, bone fractures, cross-cut severing with cascading subtree detachment, overkill gibbing, bounded active fragment budgets, limb capability loss and repair/reattachment. Register persistent `"anatomy.body"` v1 and `"anatomy.queue"` v1 via `AnatomyEcsSystem::registerPersistence(sim)`, install an immutable `AnatomyProfileRegistry`, and schedule `AnatomyEcsSystem::addSystem`. Existing health (`HitPointsComponent`), bleeding/infection (`WoundsDisease`), status timers, physics and presentation remain separate owners. Verified on Windows MSVC x64 (`library_anatomy_damage`, `library_anatomy_example`, and two-host `ecs_cross_genre_anatomy_test` covering humanoid FLESH + `WoundsDisease` and a repairable combat mech with v10 save/load and COW rollback). GCC/Clang/ASan/UBSan and the merged-tree Mac quick gate remain pending. See `skills/gameplay/aiverse-anatomy-damage/SKILL.md` and `docs/features/anatomy-damage.json`.
+
+### NEXUS · Box3D impulse
+
+Link `AIVERSE::physics`. The host calls `physics::applyNexusImpulse` once
+before stepping, outside callbacks. For 2500 basis points a 16 N·s impact
+gives the target 12 N·s and the other body 4 N·s regardless of mass. Apply
+only in a shared Scene and frame. Supply an immutable live mapping from
+generation-stamped entities to current Scene handles. Register the schema 1
+link component and ordered cursor resource in the host archive, and restore
+them consistently with the physics state. Never persist raw Scene handles.
+Malformed shares reject the event. Invalid, aliased or fixed peers leave
+the entire impulse on the dynamic primary. A reciprocal link cannot emit
+a second event. Float tolerance in the mass fixture is 1e-5 m/s.
+GPU-TWIN: exempt — one ordered pre-step dispatch to at most two bodies.
