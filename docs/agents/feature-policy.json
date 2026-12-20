@@ -113,6 +113,7 @@
     "compute-profiler": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "ecs", "id": "compute-profiler"}, "api_paths": ["engine/compute/ComputeTwinCatalog.h"]},
     "pack-bcrypt-link": {"requires": [], "roadmap": {"system": "build", "id": "accept-pack-bcrypt-link"}, "api_paths": []},
     "liqua-heatpass-unused-pi": {"requires": [], "roadmap": {"system": "physics", "id": "accept-liqua-heatpass-unused-pi"}, "api_paths": []},
+    "touch-scroll-test-timing": {"requires": [], "roadmap": {"system": "ui", "id": "touch-scroll-test-timing"}, "api_paths": []},
     "modeling-asset-pack-warnings-dangling": {"requires": [], "roadmap": {"system": "studio", "id": "accept-modeling-asset-pack-warnings-dangling"}, "api_paths": []},
     "tests-clean-under-asan": {"requires": [], "roadmap": {"system": "build", "id": "accept-tests-clean-under-asan"}, "api_paths": []},
     "protected-build": {

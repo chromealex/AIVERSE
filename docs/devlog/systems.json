@@ -2690,11 +2690,12 @@
         {
           "id": "video-mocap",
           "status": "in-progress",
-          "date": "2026-12-16",
-          "title": "Мокап по обычному видео и веб-камере",
-          "titleEn": "Motion capture from ordinary video and a webcam",
-          "text": "В тестовых видеороликах проверили чтение кадров и наложение скелета. Точность распознавания движений ещё оцениваем. Съёмку с веб-камеры пока не проверяли.",
-          "textEn": "We checked frame decoding and skeleton overlays on test videos. Motion recognition accuracy is still under evaluation. Webcam capture has not been tested.",
+          "target": "5.1.0",
+          "date": "2026-12-19",
+          "title": "Движения пальцев в анимации по видео",
+          "titleEn": "Finger animation from video",
+          "text": "MIMIC сохраняет по 21 точке каждой кисти из WholeBody и переносит движения пальцев на скелет персонажа. Проверка на реальной съёмке ещё впереди.",
+          "textEn": "MIMIC keeps 21 WholeBody points per hand and animates fingers on a rigged character. Tests with real hand footage are still pending.",
           "displaySystem": "mimic"
         },
         {
@@ -5703,6 +5704,16 @@
           "titleEn": "Finger scrolling with inertia in menus and lists",
           "text": "Меню, лобби, диалоги и любые прокручиваемые списки игры листаются пальцем и продолжают скользить после взмаха, как в приложениях iOS и Android. Свайп по кнопке её не нажимает, касание останавливает скольжение. Меню, которое не влезает на экран телефона, теперь прокручивается.",
           "textEn": "Menus, the lobby, dialogs and any scrolling list in a game follow the finger and keep gliding after a flick, as in iOS and Android apps. A swipe over a button does not press it, and a touch stops the glide. A menu taller than the phone screen now scrolls."
+        },
+        {
+          "id": "touch-scroll-test-timing",
+          "status": "in-progress",
+          "date": "2026-12-18",
+          "target": "5.1.0",
+          "title": "Проверка прокрутки касанием под нагрузкой",
+          "titleEn": "Touch scrolling test under load",
+          "text": "В тесте список прокручивается по инерции до конца даже при задержках между движениями пальца.",
+          "textEn": "The test checks that a flick carries the list to its end even when touch events are delayed."
         },
         {
           "id": "sprite-deformation",
