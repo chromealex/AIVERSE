@@ -17,3 +17,9 @@ Python fixture import and config_checks, catalog check (342 skills) and partial 
 ## Keep the latest agreed tick across delayed renewals and withdrawals · 878171d257d310cc74f6343975551258b15c2f00
 
 tools/online/server.py advances the tick watermark only for fresh agreements. Tests in tests/online/online_backend_test.py failed before the change (20 replaced 60) and passed afterward including SQLite, duplicate age, withdrawal and a spare. docs/online-backend.md documents lifetime. Mac Debug deterministic network tests passed 9/9 with online_backend, online_mcp, lockstep_mcp, aiverse_net_tests, aiverse_battle_tests, ecs_cow_rollback_session_test, numeric_mode, numeric_mode_float and compute_twin_catalog. The first external Workshop test resumed both peers at 60 and reached a fresh agreement in 3.138 seconds. Next extend the graphical fixture and the Workshop network test listed in docs/features/multiplayer-wave-nineteen.json with native replay of both recorded command prefixes.
+
+## Replay transferred Workshop inputs against both relay checksums · bb9d8692d6ab6edbdee7b81bca554987ef4c14d7
+
+See docs/online-backend.md for commands. tests/online/graphical_recovery.py checks the identity before restore and ignores an inherited journal entry. tests/online/workshop_recovery.py uses a temporary native project, two human seats and two commands. tests/libraries/mechanics520_network_tests.cpp decodes the real TickBatch payloads and replays the commands in GameCore.
+
+The first assertion counted only player commands. Two server-owned seat assignments at tick zero were present too. Checking them and comparing the full prefix fixed the test. The next local accelerated run passed. OATH at 11 and NEXUS at 76, matching confirmed hashes 6084623479477800814 at 60 and 16606567220764044568 at 120. Both Metal clients resumed at 60. Next test the combined candidate with the RU/EN HUD and simulate impaired game links.
