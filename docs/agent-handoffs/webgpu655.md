@@ -60,3 +60,7 @@ before the first poll, recovered both shader records and still reported WebGL2.
 Python 3.12 tests/web/webgpu_record_pack_python_test.py and tests/web/webgpu_ship_pack_test.py
 passed with their existing stubs. Manifest structure and git diff --cached --check passed.
 Next run the full WebGPU browser job including real shipped playback and twins on Linux.
+
+## Linux macro regression — ee3d40ce155b512272a42d94e31f551e935bc9bd
+
+Run 50621306137 failed compiling the EM_ASM calls in engine/gfx/webgpu/GfxWebGPU.cpp. Parenthesized both object literals. tests/web/webgpu_miss_reload_test.mjs now checks C++ preprocessing before execution. The assertion failed before this change and passed afterwards. Local Chromium retained both records and detected fallback. Repeat the Linux job before integration.
