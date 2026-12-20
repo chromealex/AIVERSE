@@ -509,11 +509,13 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Reviewed local WebGPU capture. Site publication remains pending main integration.",
+      "status": "pass",
+      "note": "Published experimental AIVERSE WebGPU lab at https://chromealex.github.io/AIVERSE/demos/mechanics520/?lang=ru&scene=palimpsest on main a1055bd6f3. All five payload hashes and the live Chrome run passed, including cold and repeat visits, localization and input.",
       "evidence": [
         "docs/evidence/mechanics-520-lab/palimpsest.jpg",
-        "docs/evidence/mechanics-520-lab/README.md"
+        "docs/evidence/mechanics-520-lab/README.md",
+        "docs/evidence/mechanics-520-confirmed/README.md",
+        "docs/agent-handoffs/mechanics-520-confirmed.md"
       ]
     }
   },
