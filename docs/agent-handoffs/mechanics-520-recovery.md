@@ -27,3 +27,7 @@ The first assertion counted only player commands. Two server-owned seat assignme
 ## Integrate the Workshop localization candidate for combined checks · 9b6dd35d57894f8dc6bdfcb9c2c3141cfdb3639e
 
 Source d4d0c880a1f86206e6ca577d8cb04ef8400e90ad on codex/aiv520_locale. ClientScriptCmd.cpp and engine/i18n/SourceStrings.cpp share localization keys for hints and labels. Project strings in examples/native/mechanics520/lang/ru.json. Agent verified 43 of 43 keys and the CLI. Metal tests in tests/render/mechanics520_controls_frame.cpp building, no acceptance claimed yet. Follow up with language-specific results.
+
+## Plan authored behavior tree coverage for the eleven Workshop mechanics · 09233d1245597e343b91d337ddc740d7dac90234
+
+Updated docs/gameplay/mechanics-5.2.md, all eleven gameplay manifests and planned integration paths. Reuse BehaviorData and BehaviorRuntime with the existing script command registry and simulation. Verify offers against the existing tests/libraries/mechanics520_actions_tests.cpp, then exercise tools/mcp/test_mechanics_stdio.py.
