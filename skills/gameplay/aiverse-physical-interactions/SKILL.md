@@ -51,3 +51,15 @@ presentation-only for these mechanics.
 Build selection: `AIVERSE::lib_physical_interactions` (depends on `AIVERSE::lib_configuration`, `aiverse_engine`,
 `aiverse_world`); native OBJECT modules call `aiverse_native_use_libraries(target physical-interactions)`. Only this
 header library and its declared dependencies are selected. See `skills/catalog.json` for dependency routing.
+
+## PARALLAX
+
+Use `<aiverselib/mechanics/Parallax.h>` from physical-interactions for a
+single geometric proposal. Resolve the free object's CarryObjectPose and
+CarryableDef from the owner. Supply approved old and new ParallaxView values
+with eye position in metres and yaw, pitch and vertical FOV in turns.
+`previewParallax(prop, pose, from, to, depthMetres, limits)` returns an optional
+object ID, centre, half extents and relative scale. Reject an empty result.
+Recheck occupancy, line of sight, support and permissions before any change.
+The helper cannot grant rights or change a collider. Use the existing InputFlow
+context for any player-facing gesture. See tests/libraries/parallax_tests.cpp.

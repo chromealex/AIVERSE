@@ -808,7 +808,7 @@ priority/cooldowns/once/tie-break, backlog limits, skip-read and auto-advance, s
 continuation, rejected ticks/commands and invalid data paths, and the ActionBotsConsumer chain in a standalone driver.
 Not run: CMake/isolation, `aiverse_tests`, native module export, headless restore matches, clang/MSVC.
 
-## Physical interactions (physical-interactions 0.1.0)
+## Physical interactions (physical-interactions 0.2.0)
 
 Headers under `genre/`: `PhysicalInteractions.h` (umbrella + `InteractionDefinitions`), `Carry.h`, `Push.h`, `Ropes.h`,
 `Doors.h`, `Platforms.h`, `Breakables.h`, shared `PhysicalCommon.h` (events, `WorldCollision`, swept move) and
@@ -837,6 +837,15 @@ or a repeated/backwards tick return nullopt with the state untouched. Inputs may
 processed by ascending ids. Outputs are the updated state plus `InteractionEvent{kind, object, actor, value, collider,
 position}` (value = reason code, impulse/tension in milli-units, stage id, ...) and per-mechanic status lists. No
 rendering, audio or animation. Units: metres, kilograms, seconds, newtons; yaw/pitch in turns (yaw 0 faces +Z).
+
+**PARALLAX preview.** `Parallax.h` adds `previewParallax(prop, pose, from, to, depth, limits)`.
+Supply the approved eye positions, yaw, pitch and vertical FOV in turns. Depth in metres is
+measured along the view axis. The result places the centre on the new ray, scaling half
+extents by the ratio of the two visible heights at the object centre. This preserves the
+apparent size of a camera-facing slice. It does not depend on pixels or viewport resolution.
+Views outside 10–160 degrees, clipped centres, invalid extents or out-of-range scale return
+an empty optional. Recheck visibility, occupancy, ownership and support before any mutation.
+The preview has no persistent state. Test with `library_parallax`.
 
 **Carry/throw.** `stepCarry` processes flights first (ascending object), then carriers (ascending id): drop, throw
 when the `charge` level falls, pickup, hold update. Pickup is refused (`PickupRefused`: TooHeavy above `maxMass`,

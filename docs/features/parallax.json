@@ -30,8 +30,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Pure perspective scale proposal. Spatial admission and authoritative commit pending.",
+      "evidence": [
+        "libraries/include/aiverselib/mechanics/Parallax.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
