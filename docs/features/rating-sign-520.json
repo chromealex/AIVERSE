@@ -3,9 +3,13 @@
   "id": "rating-sign-520",
   "owner": "ui",
   "changed_paths": [
+    "docs/agent-handoffs/mechanics-520-recovery.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
+    "docs/evidence/mechanics-520-recovery-verified.json",
+    "docs/evidence/mechanics-520-recovery-verified.log.txt",
+    "docs/evidence/mechanics-520-recovery/README.md",
     "docs/evidence/rating-sign-520.json",
     "docs/evidence/rating-sign-520.log.txt",
     "docs/evidence/rating-sign-520.png",
@@ -115,18 +119,21 @@
     },
     "tests": {
       "status": "pass",
-      "note": "18/18 signed messages and 1199 network checks passed with matching libraries. All nine catalogs dropped the unsupported sign. Three non-Latin script font checks still report unrelated missing glyphs.",
+      "note": "18/18 signed messages and 1199 network checks passed with matching libraries. All nine catalogs dropped the unsupported sign. Three non-Latin script font checks still report unrelated missing glyphs. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
       "evidence": [
         "docs/agent-handoffs/rating-sign-520-initial.md",
-        "docs/evidence/rating-sign-520.json"
+        "docs/evidence/rating-sign-520.json",
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "The handoff records the regression, integration library mismatch and corrected run, evidence, and scope limitations.",
+      "note": "The handoff records the regression, integration library mismatch and corrected run, evidence, and scope limitations. See the combined 5.2.0 Workshop results for the current revision.",
       "evidence": [
         "docs/agent-handoffs/rating-sign-520-initial.md",
-        "docs/evidence/rating-sign-520.json"
+        "docs/evidence/rating-sign-520.json",
+        "docs/agent-handoffs/mechanics-520-recovery.md"
       ]
     },
     "documentation": {
@@ -152,6 +159,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/rating-sign-520.json"
+    "docs/evidence/mechanics-520-recovery-verified.json"
   ]
 }

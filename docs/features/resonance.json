@@ -92,6 +92,25 @@
     "docs/evidence/mechanics-520-qa.json",
     "docs/evidence/mechanics-520-qa.log.txt",
     "docs/evidence/mechanics-520-qa/README.md",
+    "docs/evidence/mechanics-520-recovery-verified.json",
+    "docs/evidence/mechanics-520-recovery-verified.log.txt",
+    "docs/evidence/mechanics-520-recovery.json",
+    "docs/evidence/mechanics-520-recovery.log.txt",
+    "docs/evidence/mechanics-520-recovery/README.md",
+    "docs/evidence/mechanics-520-recovery/base-hashes",
+    "docs/evidence/mechanics-520-recovery/hint-after.png",
+    "docs/evidence/mechanics-520-recovery/hint-before.png",
+    "docs/evidence/mechanics-520-recovery/network.md",
+    "docs/evidence/mechanics-520-recovery/post01.txt",
+    "docs/evidence/mechanics-520-recovery/post02.txt",
+    "docs/evidence/mechanics-520-recovery/post03.txt",
+    "docs/evidence/mechanics-520-recovery/post04.txt",
+    "docs/evidence/mechanics-520-recovery/post05.txt",
+    "docs/evidence/mechanics-520-recovery/post06.txt",
+    "docs/evidence/mechanics-520-recovery/updated-hashes",
+    "docs/evidence/mechanics-520-recovery/vulkan-gles.txt",
+    "docs/evidence/mechanics-520-twins.json",
+    "docs/evidence/mechanics-520-twins.log.txt",
     "docs/evidence/mechanics520-physics-host.json",
     "docs/evidence/mechanics520-physics-host.log.txt",
     "docs/evidence/resonance-stage1.json",
@@ -190,7 +209,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Drive a CIRCUIT switch from a mechanical threshold and queue SHATTER damage on rising edges independently of ECHO. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Metal HUD picking and Android browser input verified. Server failover was intermittent on loopback. Wider platform coverage and remote network acceptance remain open.",
+      "note": "Drive a CIRCUIT switch from a mechanical threshold and queue SHATTER damage on rising edges independently of ECHO. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Metal HUD picking and Android browser input verified. Confirmed recovery kept the agreed command history and effects across a local server switch. External deployment and final production integration remain unverified.",
       "evidence": [
         "engine/mechanics/Resonance.h",
         "engine/mechanics/GpuResonance.h",
@@ -202,14 +221,18 @@
         "docs/evidence/mechanics-520-client.log.txt",
         "apps/client/ScriptCommandInput.h",
         "tests/render/mechanics520_controls_frame.cpp",
-        "docs/evidence/mechanics-520-qa.log.txt"
+        "docs/evidence/mechanics-520-qa.log.txt",
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/evidence/mechanics-520-recovery-verified.json"
       ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Opt-in native adapter with declared ECS access. Layers and ECS passed. Shared compute registration pending.",
+      "status": "pass",
+      "note": "Shared ECS and GameCore own simulation. InputFlow and authored behavior select existing actions. Checked ECS ownership, registry, layers, numeric mode and compute catalog on the combined revision.",
       "evidence": [
-        "docs/ecs-mechanic-composition.md"
+        "docs/ecs-mechanic-composition.md",
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "native_api": {
@@ -274,7 +297,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Three in-progress saves resumed through new GameCore instances. Truncated data was rejected. Full and COW rollback snapshots resumed at the next tick. The active schema requires matching rules. Passive maps allocate no action cursor. Cross-version migration remains open. Client scene rebuilt after a fresh load. Full and COW snapshots agreed in the deterministic loopback match.",
+      "note": "Three in-progress saves resumed through new GameCore instances. Truncated data was rejected. Full and COW rollback snapshots resumed at the next tick. The active schema requires matching rules. Passive maps allocate no action cursor. Cross-version migration remains open. Client scene rebuilt after a fresh load. Full and COW snapshots agreed in the deterministic loopback match. The earlier 27-command recording matched 160 checkpoints in the rebuilt host. Same-rules playback does not prove a save migration.",
       "evidence": [
         "engine/mechanics/PhysicsFields.h",
         "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
@@ -287,7 +310,8 @@
         "docs/agent-handoffs/mechanics-520-actions.md",
         "tests/libraries/mechanics520_view_tests.cpp",
         "docs/evidence/mechanics-520-client.log.txt",
-        "docs/agent-handoffs/mechanics-520-client.md"
+        "docs/agent-handoffs/mechanics-520-client.md",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "graphs": {
@@ -312,18 +336,22 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac native and Chrome WebGPU with desktop and narrow touch emulation verified. Physical mobile and other platforms pending. Physical Android API 35 Chrome WebGPU passed via browser touch events. The iOS 26.2 simulator reported WebGPU unavailable. Physical iOS, Windows and Linux remain open.",
+      "note": "Mac arm64 native and desktop Chrome WebGPU verified. Earlier physical Android Chrome passed. The iOS simulator lacked WebGPU. Windows and Linux object compilation passed for twelve sources each. Native execution there and physical iOS remain open.",
       "evidence": [
         "docs/evidence/resonance-stage1.log.txt",
         "docs/evidence/mechanics-520-lab.json",
         "docs/evidence/mechanics-520-lab.log.txt",
-        "docs/evidence/mechanics-520-qa/README.md"
+        "docs/evidence/mechanics-520-qa/README.md",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The shared compute-gpu-twins prerequisite was retested on Mac, including these Metal fixtures.",
+      "evidence": [
+        "docs/agents/feature-policy.json",
+        "docs/evidence/mechanics-520-twins.json"
+      ]
     },
     "headless": {
       "status": "pass",
@@ -354,8 +382,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Stage 3 passed focused Fixed and Float ASan and UBSan. Mac quick on a main candidate remains pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open. Mac arm64 Fixed Debug client checkpoint passed 15 selected CTests, two input cases per card and a full loopback match. Physical devices, remote transport and release gates remain open. Real HUD picking on Mac Metal accepted all 19 cards via mouse and touch event injection. Two rapid toggles now yield two receipts. A change of source clears targeting before the next click. See the QA matrix for other checks and failures. Both languages passed the Metal mouse and touch cases. All 43 Workshop keys are translated. Standalone Russian HUD text fit in seven captures. The engine rating label still lacks a minus glyph.",
+      "status": "pass",
+      "note": "The first selection passed 71/73. The two failures passed alone and the full 73/73 repeat passed unchanged. Includes command selection, replay, invalid input, localized Metal HUDs, server recovery and save checks. All nine translated rating messages use the supported sign.",
       "evidence": [
         "docs/evidence/resonance-stage2.json",
         "docs/evidence/resonance-stage2.log.txt",
@@ -387,12 +415,14 @@
         "tests/render/mechanics520_controls_frame.cpp",
         "docs/evidence/mechanics-520-qa/README.md",
         "docs/agent-handoffs/workshop-locale-520.md",
-        "docs/evidence/workshop-locale-520.json"
+        "docs/evidence/workshop-locale-520.json",
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "The QA handoff records device, client, server and tool results, scoped to this checkpoint.",
+      "note": "The QA handoff records device, client, server and tool results, scoped to this checkpoint. See the combined 5.2.0 Workshop results for the current revision.",
       "evidence": [
         "docs/agent-handoffs/resonance.md",
         "docs/agent-handoffs/mechanics-520-host.md",
@@ -405,7 +435,8 @@
         "docs/agent-handoffs/mechanics-520-client.md",
         "docs/agent-handoffs/input-client-520.md",
         "docs/agent-handoffs/mechanics-520-qa.md",
-        "docs/agent-handoffs/mechanics-520-authoring.md"
+        "docs/agent-handoffs/mechanics-520-authoring.md",
+        "docs/agent-handoffs/mechanics-520-recovery.md"
       ]
     },
     "documentation": {
@@ -446,9 +477,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-qa.json",
-    "docs/evidence/workshop-locale-520.json",
-    "docs/evidence/mechanics-520-perf.json",
-    "docs/evidence/mechanics-520-authoring-verified.json"
+    "docs/evidence/mechanics-520-recovery-verified.json",
+    "docs/evidence/mechanics-520-twins.json"
   ]
 }

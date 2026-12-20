@@ -3,9 +3,13 @@
   "id": "tests-tools-off-520",
   "owner": "build",
   "changed_paths": [
+    "docs/agent-handoffs/mechanics-520-recovery.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
+    "docs/evidence/mechanics-520-recovery-verified.json",
+    "docs/evidence/mechanics-520-recovery-verified.log.txt",
+    "docs/evidence/mechanics-520-recovery/README.md",
     "docs/evidence/tests-tools-off-520.json",
     "docs/evidence/tests-tools-off-520.log.txt",
     "tests/tests_editor.cpp"
@@ -98,18 +102,21 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Both objects compiled. All 131 non-editor tests remained registered in both modes. The editor test and its three references occur only when linked to editor core.",
+      "note": "Both objects compiled. All 131 non-editor tests remained registered in both modes. The editor test and its three references occur only when linked to editor core. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
       "evidence": [
         "docs/agent-handoffs/tests-tools-off-520-initial.md",
-        "docs/evidence/tests-tools-off-520.json"
+        "docs/evidence/tests-tools-off-520.json",
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "The handoff records the build matrix, tested SHA, scope, limitations and next step.",
+      "note": "The handoff records the build matrix, tested SHA, scope, limitations and next step. See the combined 5.2.0 Workshop results for the current revision.",
       "evidence": [
         "docs/agent-handoffs/tests-tools-off-520-initial.md",
-        "docs/evidence/tests-tools-off-520.json"
+        "docs/evidence/tests-tools-off-520.json",
+        "docs/agent-handoffs/mechanics-520-recovery.md"
       ]
     },
     "documentation": {
@@ -132,6 +139,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/tests-tools-off-520.json"
+    "docs/evidence/mechanics-520-recovery-verified.json"
   ]
 }
