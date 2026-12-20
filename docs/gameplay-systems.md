@@ -159,7 +159,7 @@ durability, wears it and removes broken pieces; `equipGear` returns the replaced
 
 ## GLYPH · learning a command by observation
 
-Object-interactions 0.2.0 adds `systems/Glyph.h`. A host can teach a
+Object-interactions 0.3.0 includes `systems/Glyph.h`. A host can teach a
 player to distinguish two similar gestures. Assign signs 1 and 2 to
 unlock and knock, 3 to gate and 4 to chest. The symbols and possible
 meanings have separate IDs. Each meaning occupies one bit. Localize
@@ -175,7 +175,7 @@ observeGlyph(world,learner,words,1,1,unlock|knock);
 observeGlyph(world,learner,words,2,3,gate);
 observeGlyph(world,learner,words,3,1,unlock|chest);
 const auto command=glyphCommand(world,learner,player,words,{1,3},
-    {unlock,gate,BuiltinInteraction::ToggleLock},door,kNullEntity,authorize);
+    {unlock,gate,BuiltinInteraction::ToggleLock,2},door,kNullEntity,authorize);
 ```
 
 The example assumes an authorized simulation handler with a live gate.
@@ -201,3 +201,15 @@ host registration and network filtering remain open.
 
 GPU-TWIN: exempt — bounded command validation, 32-entry observation records
 and archive control. No bulk solver or spatial search runs here.
+
+### GLYPH gate execution
+
+Use lockMode 2 for an unlock phrase, 1 for lock and 0 only for intentional
+toggles. The server authors this field. Authorization sees the final command.
+Validate ownership and permission at execution and submit through the normal
+command path. GameCore delegates kCmdLock to applyGateLockCommand. It checks
+the current owner, unit type, gate and footprint before changing BridgeLaid
+and invalidating occupied cells. Unknown mode values are ignored. Duplicate
+explicit unlocks leave an open gate alone. The fixture uses this handler
+with a footprint probe. Full game pathfinding remains a separate check.
+GPU-TWIN: exempt — existing ordered lock dispatch and grid edits.

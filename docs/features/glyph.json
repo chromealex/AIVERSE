@@ -13,6 +13,8 @@
     "docs/features/glyph.json",
     "docs/gameplay-systems.md",
     "docs/handoffs/glyph-delivery.md",
+    "engine/game/GateLock.h",
+    "engine/game/MechLogistics.cpp",
     "libraries/catalog.json",
     "libraries/include/aiverselib/systems/Glyph.h",
     "skills/catalog.json",
@@ -30,7 +32,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Contextual observations, authorized sharing and phrase-to-command construction implemented. Host execution remains pending.",
+      "note": "Resolve authored lock, toggle or unlock phrases through the same gate command handler used by GameCore. Check permission changes, incomplete gates, repeated unlock and footprint updates on live ECS entities.",
       "evidence": [
         "libraries/include/aiverselib/systems/Glyph.h"
       ]

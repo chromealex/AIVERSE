@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "features": {
-    "glyph": {"requires": [], "roadmap": {"system": "gameplay", "id": "glyph"}, "api_paths": ["libraries/include/aiverselib/systems/Glyph.h"]},
+    "glyph": {"requires": [], "roadmap": {"system": "gameplay", "id": "glyph"}, "api_paths": ["libraries/include/aiverselib/systems/Glyph.h", "engine/game/GateLock.h"]},
     "multiplayer-wave-nineteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-nineteen"}, "api_paths": []},
     "multiplayer-wave-eighteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-eighteen"}, "api_paths": []},
     "multiplayer-wave-seventeen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-seventeen"}, "api_paths": []},

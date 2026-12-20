@@ -41,3 +41,9 @@ Check player ownership, distance and the selected interaction at execution.
 The command constructor does not change the world. Follow the example in
 `docs/gameplay-systems.md` and run the library_glyph test. Register the
 archive in host saves, verify the revision, and test replay in the host.
+
+For a gate phrase set the authored GlyphRule lockMode to 2 for unlock,
+1 for lock and 0 for an intentional toggle. Never accept it from a client.
+Explicit modes keep retries idempotent on an unchanged gate. Recheck
+authority at the command barrier. The shared GameCore handler checks the
+current unit type, owner, completion and footprint before changing occupancy.

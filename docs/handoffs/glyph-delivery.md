@@ -15,3 +15,7 @@ performance and publication remain pending.
 [Focused Mac evidence](../agent-handoffs/glyph-initial.md) covers
 observations, independent books, scoped exchange, command construction
 and replay. Full execution, privacy, authoring and release acceptance remain open.
+
+## Gate execution
+
+Resolve authored lock, toggle or unlock phrases through the same gate command handler used by GameCore. Check permission changes, incomplete gates, repeated unlock and footprint updates on live ECS entities.

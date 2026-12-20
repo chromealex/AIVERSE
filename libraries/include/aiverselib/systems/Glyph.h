@@ -28,6 +28,7 @@ struct GlyphPhrase {
 struct GlyphRule {
     uint32_t verb=0,object=0;
     BuiltinInteraction action=BuiltinInteraction::ToggleLock;
+    uint8_t lockMode=0; // authored kCmdLock parameter: 0 toggle, 1 lock, 2 unlock
 };
 
 // GPU-TWIN: exempt — bounded per-command validation and archive control.
@@ -87,7 +88,9 @@ std::optional<Command> glyphCommand(const World& world,Entity learner,uint8_t pl
         return sign && sign<=book->entries.size() && book->entries[sign-1].possible==meaning;
     };
     if(!known(phrase.verb,rule.verb) || !known(phrase.object,rule.object))return {};
-    const auto command=interactionCommand(rule.action,player,actor,target);
+    if(rule.lockMode>2 || (rule.lockMode && rule.action!=BuiltinInteraction::ToggleLock))return {};
+    auto command=interactionCommand(rule.action,player,actor,target);
+    if(command && rule.action==BuiltinInteraction::ToggleLock)command->param=rule.lockMode;
     if(!command || !authorize(learner,*command))return {};
     return command;
 }

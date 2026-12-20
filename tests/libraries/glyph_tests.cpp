@@ -1,4 +1,5 @@
 #include "aiverselib/systems/Glyph.h"
+#include "engine/game/GateLock.h"
 #include "engine/i18n/Localization.h"
 #include "engine/data/Json.h"
 #include <iostream>
@@ -15,6 +16,65 @@ static std::string serialize(GlyphBook book) {
     write(book);
     check(write.ok(),"serialize");
     return bytes;
+}
+
+// Observe the production gate handler's map calls without another path solver.
+struct GridProbe {
+    int delta=0,invalidations=0;
+    void block(int x,int y,int w,int h,int change) {
+        check(x==3 && y==5 && w==1 && h==2,"wrong footprint");
+        delta+=change;
+    }
+    bool inside(int x,int y)const{return x==3 && (y==5 || y==6);}
+    void cellChanged(int,int){++invalidations;}
+};
+
+static void executeGate(World& world,Entity door,Entity learner,const GlyphVocabulary& words) {
+    std::vector<game::UnitType> types(1);
+    types[0].mech.gate=1;
+    world.add<Owner>(door,Owner{1});
+    world.add<game::Unit>(door);
+    world.add<game::BridgeLaid>(door);
+    constexpr GlyphRule unlock{1,4,BuiltinInteraction::ToggleLock,2};
+    auto issue=[&](GlyphRule rule) {
+        return glyphCommand(world,learner,1,words,{1,3},rule,door,kNullEntity,
+            [&](Entity who,const Command& c) {
+                return who==learner && c.type==game::kCmdLock && c.param==2;
+            });
+    };
+    check(!issue({1,4,BuiltinInteraction::ToggleLock,3}) &&
+          !issue({1,4,BuiltinInteraction::UseItem,2}),"invalid action mode");
+    const auto cmd=issue(unlock);
+    check(cmd && cmd->units.size()==1 && cmd->units.front()==door,"explicit unlock");
+    GridProbe grid;
+    auto apply=[&](const Command& action){game::applyGateLockCommand(world,grid,types,action);};
+    auto open=[&]{return world.tryGetConst<game::BridgeLaid>(door)->laid;};
+    apply(*cmd);
+    check(!open() && !grid.delta,"unfinished gate");
+    world.add<game::Footprint>(door,game::Footprint{3,5,1,2});
+    world.get<Owner>(door).player=2;
+    apply(*cmd);
+    check(!open() && !grid.delta,"owner changed after phrase");
+    world.get<Owner>(door).player=1;
+    const World before=world;
+    apply(*cmd);
+    apply(*cmd);
+    check(open() && grid.delta==-1 && grid.invalidations==2,"replayed unlock closed gate");
+    auto lock=*cmd;
+    lock.param=1;
+    apply(lock);
+    check(!open() && !grid.delta && grid.invalidations==4,"explicit lock");
+    lock.param=0;
+    apply(lock);
+    check(open() && grid.delta==-1,"legacy toggle");
+    world=before;
+    grid={};
+    apply(*cmd);
+    check(open() && grid.delta==-1 && grid.invalidations==2,"gate rollback");
+    world.destroy(door);
+    const auto replacement=world.create();
+    apply(*cmd);
+    check(replacement.index==door.index && grid.invalidations==2,"recycled gate");
 }
 
 static void scenario(bool cow) {
@@ -91,11 +151,11 @@ static void scenario(bool cow) {
         check(ui.tr("word.gate")== (lang=="en"?"Gate":"Ворота"),"change language");
         check(speak(second,2,{1,3}) && serialize(notes(second))==final,"label independence");
     }
-    world.destroy(door);
-    check(world.create().index==door.index && !speak(first,1,{1,3}),"recycled gate");
+    executeGate(world,door,first,words);
+    check(!speak(first,1,{1,3}),"stale phrase target");
 }
 int main() {
     scenario(false);
     scenario(true);
-    std::cout<<"PASS GLYPH observations, refutations, scoped sharing, gate command, archive and COW replay\n";
+    std::cout<<"PASS GLYPH observations, refutations, scoped sharing, gate lock execution, archive and COW replay\n";
 }
