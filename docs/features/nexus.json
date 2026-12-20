@@ -14,10 +14,13 @@
     "docs/features/nexus.json",
     "docs/handoffs/nexus-delivery.md",
     "engine/mechanics/EcsDamageSystems.h",
+    "engine/mechanics/EcsLocomotionSystems.h",
     "libraries/catalog.json",
     "skills/catalog.json",
     "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
+    "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/nexus_channels_tests.cpp",
     "tests/libraries/nexus_damage_tests.cpp",
     "tools/skills/catalog.py"
   ],
@@ -30,7 +33,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "One-hop and bounded ordered routes implemented. Non-damage channels and host adoption remain pending.",
+      "note": "Stage 3a adds opt-in motion intent through the existing character motor. Impulse and heat remain separate.",
       "evidence": [
         "engine/mechanics/EcsDamageSystems.h"
       ]
@@ -46,8 +49,8 @@
       "evidence": []
     },
     "skill": {
-      "status": "pass",
-      "note": "Existing impact skill documents one-hop and ordered routing. Catalog checks, routing tests and strict audit passed.",
+      "status": "not_run",
+      "note": "Add locomotion routing to the existing ECS recipe and verify package selection.",
       "evidence": [
         "docs/evidence/nexus-routes.json",
         "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md"
@@ -105,7 +108,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 2 Mac Debug, rollback, restore, sanitizers and HP regression passed. Cross-host, network and full acceptance are pending.",
+      "note": "Stage 2 evidence is historical. Check motion and damage together in command and autonomous hosts.",
       "evidence": [
         "docs/evidence/nexus-routes.json"
       ]
@@ -130,13 +133,12 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-ecs-impact-damage"
+      "aiverse-ecs-impact-damage",
+      "aiverse-ecs-locomotion"
     ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/nexus-routes.json"
-  ]
+  "test_reports": []
 }

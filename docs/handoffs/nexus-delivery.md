@@ -33,3 +33,13 @@ capacity rejection, recycled handles and a full-share path.
 [Stage 2](../agent-handoffs/nexus-initial.md) implements bounded ordered
 delivery. The Mac fixture restores the link and the delivery cursor in
 separate checks. Full host saves and cross-channel wiring remain open.
+
+## Stage 3a scope
+
+The recipient may copy an issued movement wish from another entity. Keep
+the recipient's jump edge and collision samples local. Preserve its own
+input for immediate fallback at unlink and on stale handles. The existing
+locomotion policy still owns speed and the damage resolver still owns HP.
+Exercise the two channels together in command and autonomous hosts with
+access discovery, COW rollback and matching checksums. No hard dependency
+between the locomotion and damage packages.

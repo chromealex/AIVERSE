@@ -202,6 +202,34 @@ hop needs the previous target and remainder, with at most eight lookups of
 an outgoing edge. There is no bulk pass. See
 `tests/libraries/nexus_damage_tests.cpp`.
 
+### NEXUS movement intent
+
+Use the existing locomotion package independently of the damage package.
+After validating authority and assigning movement from Commands or AI, add
+a leader reference to the recipient at a structural barrier.
+
+```cpp
+namespace m = aiverse::lib::mechanics;
+world.add<m::NexusMotionLink>(guard, m::NexusMotionLink{leader});
+```
+
+The existing `addLocomotionPolicySystem` samples the leader's original
+movement wish, before its own stepMotion call for the recipient. Use the
+same input frame for both entities. This transfers direction and magnitude
+only. A linked guard still uses its own speed, acceleration, jump intent,
+ground and ceiling contacts. Reciprocal links exchange the two original
+wishes in either iteration order. Invalid or absent leader input and stale
+generations fall back to local intent. Removing the link resumes the
+recipient's held input and leaves damage links alone. The movement owner
+still handles collision and transforms. GPU-TWIN and SIMD exemptions cover
+the single conditional input lookup. No new bulk motion computation runs.
+
+Persist each optional link using schema 1 and archive the owning motor
+state, commands and contacts with the same snapshot. A host that opts into
+new schema IDs must plan its own migration. The cross-host test in
+`tests/libraries/nexus_channels_tests.cpp` uses test-local field layouts,
+the public Simulation save pipeline and the existing damage resolver.
+
 ### Shared ECS impact and damage stage
 
 `engine/mechanics/EcsDamageSystems.h` builds on the same

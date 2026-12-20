@@ -2779,18 +2779,19 @@
     },
     {
       "id": "ecs-locomotion",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "engine/mechanics/EcsLocomotionSystems.h",
       "skill": "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
-      "summary": "Reusable ECS movement input/state/output components over the existing deterministic stepMotion character locomotion policy, with jump edges and rollback.",
+      "summary": "Reusable ECS movement input/state/output components over the existing deterministic stepMotion character locomotion policy, with jump edges, rollback and optional NEXUS movement intent links.",
       "notes": "Independent movement policy only. Collision, position integration, advanced mode machine and FPS/RTS authority migration remain separate. Native compile/CTest not yet verified.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_ecs_locomotion",
       "dependencies": [
         "docs/ecs-all-features-migration-plan.md",
         "tests/ecs_cross_host_locomotion_test.cpp",
+        "tests/libraries/nexus_channels_tests.cpp",
         "engine/mechanics/Locomotion.h"
       ],
       "runtime": "header",

@@ -2789,7 +2789,7 @@
       "package": "ecs-locomotion",
       "path": "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
       "domain": "gameplay",
-      "summary": "Reusable ECS movement input/state/output components over the existing deterministic stepMotion character locomotion policy, with jump edges and rollback.",
+      "summary": "Reusable ECS movement input/state/output components over the existing deterministic stepMotion character locomotion policy, with jump edges, rollback and optional NEXUS movement intent links.",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_ecs_locomotion",
