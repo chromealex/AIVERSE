@@ -1,0 +1,16 @@
+
+# Multiplayer wave nineteen · 2026-12-20
+
+Branch codex/aiv510-multiplayer-wave19 from 1ef5e0c06f. e5ec9f623230cb46c18ffd797789ca55e685e249 updated docs/features/multiplayer-wave-nineteen.json, docs/agents/feature-policy.json and docs/devlog/systems.json. Site feed regenerated and staged checks passed. Next persist confirmed relay checkpoints and lease deadlines and test restart between worker failure and restoration.
+
+c59c548000afa606d65d6cc87066fb7a2948de03 added tools/online/db/003_recovery.sql, tools/online/server.py and tests/online/online_backend_test.py. online_backend failed at 18.86 s on the first cold reopen because captured_ms was absent when saving the agreed checkpoint. Next fix capture time, assert its persistence before shutdown and rerun.
+
+542d3cc942e539ae51c26a9b2626027ea472f66c corrects agreement timestamps, adds counters in tools/online/server.py, apps/editor/core/OnlineOps.cpp and apps/studio-web/src/panels/LobbySettings.tsx with tests/online/online_backend_test.py and tests/online_mcp.py. online_backend passed (38.80 s), including two cold database reopens and a dropped acknowledgement. Studio TypeScript/Vite passed. Chromium initially sampled before registration. With longer waits it registered two hosts, enabled recovery and verified the displayed counts using a mock bridge. Next strengthen restart validation and check the package.
+
+1a4cfab2d331c649b2af23873749215156e2b54a hardened tools/online/server.py and tests/online/online_backend_test.py. online_backend passed in 38.01 s with a separate Online HTTP process killed after a verified waiting response, actual fleet telemetry, subsequent cold reopen and two peers recovering through a cold agent. online_mcp passed in 4.95 s including the checkpoint counters. Next update the deployment guide, then run the combined evidence check.
+
+cfa67f0f14b7cc252fb04b6f3646859cc6910096 updates docs/online-backend.md and skills/network/aiverse-online-backend/SKILL.md. The [test record](../evidence/multiplayer-wave-nineteen-cfa67f0f14.json) covers online_backend, online_mcp, studio_session, Node tests, packaged web assets and MCP registry. [Studio panel](../evidence/multiplayer-wave-nineteen-studio.png) captured in Chromium with mock bridge. The peers were supplied replacement tickets by the test harness. No real WAN, capacity benchmark or end-to-end graphical autoJoin run. Use one supervisor on a trusted database and keep clocks synchronized. Checkpoint loss remains possible outside the recovery window.
+
+Next squash into 5.1.0. Before main run the merged-tree Mac quick gate, validate deployment across physical regions and complete publication.
+
+70a1e5b428ebcab68256697a811750df14e9f2e9 registered net control exemptions in engine/compute/ComputeTwinCatalog.h. The initial readiness check detected the changed catalog. Repeated the full [focused run](../evidence/multiplayer-wave-nineteen-70a1e5b428.json) with that catalog. Three CTest suites and web tests passed. Next integrate the version tree.

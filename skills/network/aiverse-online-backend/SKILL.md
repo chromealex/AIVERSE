@@ -35,7 +35,10 @@ to read the updated online.json and Studio to see its sibling fleet-status.json.
 For regional lockstep failover, enable recovery on at least two updated nodes in
 one queue with distinct game and control addresses. Keep clocks within one second,
 monitor renewal load and enable autoJoin. Test a relay crash, a lost restore reply
-and lease expiry. An Online restart loses in-memory checkpoints and expires tickets.
+and lease expiry. Keep one Online writer with the same SQLite database, game and keys.
+Schema 3 persists fresh remote checkpoints and fences old leases before restoring
+on a spare. Verify checkpoints and recovering counts in online_fleet_status. Test
+restart with connected peers and invalid records. Local pools remain memory-only.
 See [regional recovery](../../../docs/online-backend.md#regional-lockstep-recovery).
 
 For demand-based remote capacity, run tools/online/worker_agent.py per preconfigured slot.

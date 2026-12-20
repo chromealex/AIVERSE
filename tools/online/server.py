@@ -51,8 +51,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA = 2
-MIGRATIONS = ('001_online.sql', '002_parties.sql')   # tools/online/db, applied in order
+SCHEMA = 3
+MIGRATIONS = ('001_online.sql', '002_parties.sql', '003_recovery.sql')   # tools/online/db, applied in order
 CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'   # party join codes: no 0/O or 1/I
 NAME = re.compile(r'^[A-Za-z0-9_.-]{3,32}$')
 SLOT = re.compile(r'^[A-Za-z0-9_.-]{1,64}$')
@@ -210,7 +210,7 @@ class BattleFleet:
                             'full' if row['running'] >= row['capacity'] else 'ready')
         return row
 
-    def poll(self):
+    def poll(self, db=None):
         now = time.monotonic()
         refresh = now >= self.refresh_at
         if refresh:
@@ -235,7 +235,22 @@ class BattleFleet:
                 self.pending[control] = self.workers.submit(self.probe, control)
                 self.next_probe[control] = now+1
         if self.path:
-            rows = [dict(queue=q, **self.view(n, now)) for q, nodes in self.queues.items() for n in nodes]
+            counts = {}
+            if db is not None:
+                for qid, endpoint, fresh, pending in db.execute("""
+                        SELECT m.queue,r.previous_control,
+                               SUM(m.state='running' AND r.captured_ms BETWEEN ? AND ?),
+                               SUM(m.state='recovering')
+                        FROM online_recovery r JOIN matches m ON m.id=r.match_id
+                        GROUP BY m.queue,r.previous_control""", (now_ms()-15000, now_ms())):
+                    counts[qid, endpoint] = (fresh or 0, pending)
+            rows = []
+            for qid, nodes in self.queues.items():
+                for node in nodes:
+                    row = dict(queue=qid, **self.view(node, now))
+                    if db is not None:
+                        row['checkpoints'], row['recovering'] = counts.get((qid, node['control']), (0, 0))
+                    rows.append(row)
             path = self.path.with_name('fleet-status.json')
             if path == self.path:
                 return
@@ -551,7 +566,13 @@ class BattlePool:
         if online:
             # Process-local checkpoints cannot outlive this supervisor.
             online.hosted.clear()
-            online.expire_recoveries()
+            with online.db:
+                online.db.execute("UPDATE match_requests SET state='expired',ticket=NULL WHERE match IN "
+                                  "(SELECT id FROM matches WHERE state='recovering' AND id NOT IN "
+                                  "(SELECT match_id FROM online_recovery))")
+                online.db.execute("UPDATE matches SET state='void' WHERE state='recovering' "
+                                  "AND id NOT IN (SELECT match_id FROM online_recovery)")
+            online.recovering.clear()
             for port in ports:
                 online.worker_lost(self.address(port))
 
@@ -644,13 +665,7 @@ class Online:
         self.rooms = {}
         self.hosted = {}
         self.recovering = {}
-        if pool or self.fleet:
-            self.expire_recoveries()
-            # A new supervisor has no trusted in-memory checkpoint for old leases.
-            with self.db:
-                self.db.execute("UPDATE match_requests SET state='expired',ticket=NULL WHERE match IN "
-                                "(SELECT id FROM matches WHERE state='running' AND result='{\"lease\":true}')")
-                self.db.execute("UPDATE matches SET state='void' WHERE state='running' AND result='{\"lease\":true}'")
+        self.resume_journal()
 
     # -- sessions -----------------------------------------------------------------------------------------------
 
@@ -1299,12 +1314,74 @@ class Online:
         return self.db.execute("SELECT COUNT(*) FROM matches WHERE control=? AND state='running'", (control,)).fetchone()[0]
 
     # The supervisor keeps only signed relay data, never a client-provided world.
-    def expire_recoveries(self):
+    # GPU-TWIN: exempt — SQLite recovery journal and remote lease coordination.
+    def persist_fence(self, mid, until):
+        # Record the outer bound BEFORE sending anything that can extend a
+        # relay's authority. A lost reply or process crash cannot shorten it.
         with self.db:
-            self.db.execute("UPDATE match_requests SET state='expired',ticket=NULL "
-                            "WHERE match IN (SELECT id FROM matches WHERE state='recovering')")
-            self.db.execute("UPDATE matches SET state='void' WHERE state='recovering'")
-        self.recovering.clear()
+            row = self.db.execute("UPDATE online_recovery SET fence_ms=max(fence_ms,?) WHERE match_id=?",
+                                  (until + 1000, mid))
+            if row.rowcount != 1:
+                raise sqlite3.IntegrityError('missing lease journal')
+
+    def persist_checkpoint(self, mid, entry):
+        cp = entry.get('checkpoint')
+        with self.db:
+            self.db.execute("UPDATE online_recovery SET checkpoint=?,captured_ms=? WHERE match_id=?",
+                            (json.dumps(cp, separators=(',', ':')) if cp else None,
+                             entry.get('captured_ms') if cp else None, mid))
+
+    def resume_journal(self):
+        # SQLite is trusted like the account and ticket tables. Never take
+        # destination addresses from storage: only current fleet members qualify.
+        now = now_ms()
+        rows = self.db.execute("""
+            SELECT m.id,m.queue,m.compat,m.players,r.allocation,r.game,r.previous_control,
+                   r.previous_server,r.region,r.fence_ms,r.deadline_ms,r.checkpoint,r.captured_ms
+            FROM matches m LEFT JOIN online_recovery r ON r.match_id=m.id
+            WHERE m.state='recovering' OR (m.state='running' AND
+                  (r.match_id IS NOT NULL OR m.result='{"lease":true}'))
+        """)
+        with self.db:
+            for mid, qid, compat, seats, raw, game, control, server, region, fence, deadline, data, at in rows:
+                try:
+                    if not self.fleet or qid not in self.fleet.queues or game != self.cfg['game']:
+                        raise ValueError('incompatible queue')
+                    if (not data or type(at) is not int or not 0 < at <= now or type(fence) is not int
+                            or not 0 < fence <= now + 8000):
+                        raise ValueError('missing checkpoint or clock moved backwards')
+                    if deadline is None:
+                        if now - at > 15000:
+                            raise ValueError('stale checkpoint')
+                        deadline = now + 60000
+                    if type(deadline) is not int or not now < deadline <= now + 60000:
+                        raise ValueError('expired recovery')
+                    alloc, players, cp = json.loads(raw), json.loads(seats), json.loads(data)
+                    queue = self.cfg['queues'][qid]
+                    expected = dict(queue['allocate'], matchId=mid, compatKey=compat,
+                                    seed=alloc['seed'], players=alloc['players'])
+                    if alloc != expected or len(alloc['players']) != queue['teams'] * queue['teamSize']:
+                        raise ValueError('allocation changed')
+                    humans = [(p['playerId'], p['slot'], p['team']) for p in alloc['players'] if not p.get('bot')]
+                    if not humans or humans != [(p['account'], p['slot'], p['team']) for p in players]:
+                        raise ValueError('inconsistent roster')
+                    entry = dict(queue=qid, allocation=alloc, players=players, lease={}, region=region,
+                                 lost=control, old_address=server, fence_ms=fence)
+                    self.accept_checkpoint(mid, entry, cp)
+                    if ('checkpoint' not in entry or not re.fullmatch('[a-fA-F0-9]+', cp['history'])
+                            or len(cp['history']) % 2 or not re.fullmatch('[0-9]{1,20}', cp['hash'])):
+                        raise ValueError('invalid checkpoint')
+                except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
+                    self.db.execute("UPDATE match_requests SET state='expired',ticket=NULL WHERE match=?", (mid,))
+                    self.db.execute("UPDATE matches SET state='void',result=NULL WHERE id=?", (mid,))
+                    continue
+                entry['captured_ms'] = at
+                entry['captured'] = time.monotonic() - (now - at)/1000
+                self.db.execute("UPDATE matches SET state='recovering',server='',control='' WHERE id=?", (mid,))
+                self.db.execute("UPDATE match_requests SET ticket=NULL WHERE match=?", (mid,))
+                self.db.execute("UPDATE online_recovery SET deadline_ms=? WHERE match_id=?", (deadline, mid))
+                self.hosted[mid] = entry
+                self.recovering[mid] = time.monotonic() + (deadline - now)/1000
 
     def checkpoint_matches(self):
         for mid, entry in list(self.hosted.items()):
@@ -1330,6 +1407,7 @@ class Online:
                 and len(cp.get('history', '')) <= 800000):
             if cp['tick'] > entry.get('checkpoint', {}).get('tick', 0):
                 entry['captured'] = time.monotonic()
+                entry['captured_ms'] = now_ms()
             entry['checkpoint'] = cp
         elif 'restore' not in entry or not isinstance(cp, dict) or cp.get('error') == 'checkpoint too large':
             entry.pop('checkpoint', None)
@@ -1356,10 +1434,14 @@ class Online:
                 if (reply.get('ok') and reply.get('owner') == lease['owner']
                         and reply.get('until') == str(lease['sent'])):
                     lease['confirmed'] = lease['sent']
+                    previous = entry.get('checkpoint', {}).get('tick')
                     self.accept_checkpoint(mid, entry, reply.get('checkpoint', {}))
+                    if previous != entry.get('checkpoint', {}).get('tick'):
+                        self.persist_checkpoint(mid, entry)
             if now >= lease['sent'] + 1000:
                 self.worker_lost(row[0], mid)
             elif now < lease['confirmed'] and now >= lease['sent'] - 5000 and 'job' not in lease:
+                self.persist_fence(mid, now + 6000)
                 lease['sent'] = now + 6000
                 message = dict(op='renew', owner=lease['owner'], until=str(lease['sent']), matchId=mid)
                 lease['job'] = self.fleet.renewals.submit(control_call, self.control_key, row[0],
@@ -1390,6 +1472,8 @@ class Online:
                     self.db.execute("UPDATE match_requests SET state='expired',ticket=NULL WHERE match=?", (mid,))
                 del self.recovering[mid], self.hosted[mid]
                 continue
+            if now_ms() < entry.get('fence_ms', 0):
+                continue
             alloc = entry['allocation']
             queue = self.cfg['queues'][entry['queue']]
             pending = entry.get('pending')
@@ -1404,6 +1488,7 @@ class Online:
                     pending = None
                 elif now < attempt['confirmed'] and now + 6000 > attempt['sent'] and not attempt.get('checked'):
                     # Only the relay holding this particular lease can acknowledge a renewal.
+                    self.persist_fence(mid, now + 6000)
                     attempt['checked'] = True
                     attempt['sent'] = now + 6000
                     try:
@@ -1452,6 +1537,7 @@ class Online:
                         if not pending:
                             entry['pending'] = worker
                             entry['attempt'] = self.new_lease()
+                            self.persist_fence(mid, entry['attempt']['sent'])
                             self.allocate_leased(endpoint, alloc, entry['attempt'], checkpoint=cp)
                         elif now_ms() >= entry['attempt']['confirmed']:
                             break
@@ -1472,6 +1558,10 @@ class Online:
                 with self.db:
                     self.db.execute("UPDATE matches SET state='running',server=?,control=?,created=? WHERE id=?",
                                     (worker['address'], endpoint, self.clock(), mid))
+                    if remote:
+                        self.db.execute("UPDATE online_recovery SET previous_control=?,previous_server=?,region=?,"
+                                        "deadline_ms=NULL WHERE match_id=?",
+                                        (endpoint, worker['address'], entry['region'], mid))
                     for account, ticket in tickets.items():
                         self.db.execute("UPDATE match_requests SET ticket=? WHERE match=? AND account=?",
                                         (ticket, mid, account))
@@ -1495,6 +1585,8 @@ class Online:
                 max_age = 15 if leased_mid else 5
                 if entry and 'checkpoint' in entry and time.monotonic() - entry['captured'] <= max_age:
                     if leased_mid:
+                        self.db.execute("UPDATE online_recovery SET deadline_ms=? WHERE match_id=?",
+                                        (now_ms()+60000, mid))
                         entry['lost'] = control
                         entry['old_address'] = self.db.execute('SELECT server FROM matches WHERE id=?', (mid,)).fetchone()[0]
                     self.db.execute("UPDATE matches SET state='recovering',server='',control='' WHERE id=?", (mid,))
@@ -1524,7 +1616,7 @@ class Online:
 
     def matchmake(self):
         if self.fleet:
-            self.fleet.poll()
+            self.fleet.poll(self.db)
             self.maintain_leases()
         if self.pool:
             self.pool.maintain(self)
@@ -1658,7 +1750,10 @@ class Online:
                          json.dumps([{k: p[k] for k in ('account', 'slot', 'team', 'display')} for p in players]), self.clock(), 'running'))
         if lease:
             self.hosted[match_id].update(lease=lease, region=s.get('region'))
-            self.db.execute("UPDATE matches SET result='{\"lease\":true}' WHERE id=?", (match_id,))
+            self.db.execute("INSERT INTO online_recovery(match_id,allocation,game,previous_control,"
+                            "previous_server,region,fence_ms) VALUES(?,?,?,?,?,?,?)",
+                            (match_id, json.dumps(allocation), self.cfg['game'], control, server,
+                             s.get('region'), lease['sent'] + 1000))
         for p in players:
             self.db.execute("UPDATE match_requests SET state='matched',match=?,slot=?,team=?,ticket=? WHERE id=?",
                             (match_id, p['slot'], p['team'], tickets.get(p['account']), p['request']))
