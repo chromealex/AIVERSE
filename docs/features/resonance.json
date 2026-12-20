@@ -28,6 +28,7 @@
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
+    "docs/agent-handoffs/physics-actions-520.md",
     "docs/agent-handoffs/physics-project-520.md",
     "docs/agent-handoffs/resonance-initial.md",
     "docs/agent-handoffs/resonance.md",
@@ -70,10 +71,12 @@
     "examples/native/mechanics520/native/CMakeLists.txt",
     "examples/native/mechanics520/native/Workshop.cpp",
     "examples/native/mechanics520/rules.json",
+    "libraries/include/aiverselib/mechanics/project/PhysicsActions.h",
     "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "libraries/include/aiverselib/world/ResonanceHost.h",
     "tests/compute/compute_policy_test.cpp",
+    "tests/libraries/PhysicsActions.cpp",
     "tests/libraries/PhysicsBindings.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
@@ -96,7 +99,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Drive a CIRCUIT switch from a mechanical threshold and queue SHATTER damage on rising edges independently of ECHO.",
+      "note": "Start and stop the native envelope, reverse a colocated coil on each rising edge and save its progress.",
       "evidence": [
         "engine/mechanics/Resonance.h",
         "engine/mechanics/GpuResonance.h"
@@ -118,7 +121,8 @@
         "libraries/include/aiverselib/world/ResonanceHost.h",
         "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
         "tests/libraries/mechanics520_project_tests.cpp",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "libraries/include/aiverselib/mechanics/project/PhysicsActions.h"
       ]
     },
     "skill": {
@@ -228,7 +232,8 @@
         "tests/libraries/PhysicsBindings.cpp",
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/evidence/mechanics-520-project.log.txt",
-        "docs/evidence/mechanics-520-project.json"
+        "docs/evidence/mechanics-520-project.json",
+        "tests/libraries/PhysicsActions.cpp"
       ]
     },
     "handoff": {
@@ -240,7 +245,8 @@
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/agent-handoffs/physics-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
-        "docs/handoff/studio-html5/mechanics520.md"
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/agent-handoffs/physics-actions-520.md"
       ]
     },
     "documentation": {
@@ -277,7 +283,5 @@
       "studio.setProperties"
     ]
   },
-  "test_reports": [
-    "docs/evidence/mechanics-520-project.json"
-  ]
+  "test_reports": []
 }

@@ -28,6 +28,7 @@
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
+    "docs/agent-handoffs/physics-actions-520.md",
     "docs/agent-handoffs/physics-project-520.md",
     "docs/agent-handoffs/umbra-initial.md",
     "docs/agent-handoffs/umbra.md",
@@ -70,9 +71,11 @@
     "examples/native/mechanics520/native/CMakeLists.txt",
     "examples/native/mechanics520/native/Workshop.cpp",
     "examples/native/mechanics520/rules.json",
+    "libraries/include/aiverselib/mechanics/project/PhysicsActions.h",
     "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "tests/compute/compute_policy_test.cpp",
+    "tests/libraries/PhysicsActions.cpp",
     "tests/libraries/PhysicsBindings.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
@@ -95,7 +98,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Filter horizontal locomotion on one proven contact per tick and release a generation-bound pin on light or caster loss.",
+      "note": "Admit a friendly mobile inside a projected plate, hold through the existing unit status and resume on release or lost support.",
       "evidence": [
         "engine/mechanics/Umbra.h",
         "engine/mechanics/GpuUmbra.h"
@@ -117,7 +120,8 @@
         "engine/mechanics/UmbraSupport.h",
         "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
         "tests/libraries/mechanics520_project_tests.cpp",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "libraries/include/aiverselib/mechanics/project/PhysicsActions.h"
       ]
     },
     "skill": {
@@ -227,7 +231,8 @@
         "tests/libraries/PhysicsBindings.cpp",
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/evidence/mechanics-520-project.log.txt",
-        "docs/evidence/mechanics-520-project.json"
+        "docs/evidence/mechanics-520-project.json",
+        "tests/libraries/PhysicsActions.cpp"
       ]
     },
     "handoff": {
@@ -239,7 +244,8 @@
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/agent-handoffs/physics-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
-        "docs/handoff/studio-html5/mechanics520.md"
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/agent-handoffs/physics-actions-520.md"
       ]
     },
     "documentation": {
@@ -276,7 +282,5 @@
       "studio.setProperties"
     ]
   },
-  "test_reports": [
-    "docs/evidence/mechanics-520-project.json"
-  ]
+  "test_reports": []
 }
