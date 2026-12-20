@@ -279,6 +279,8 @@
       "status": "pass",
       "note": "Mac arm64 repeated seven native checks, MCP, Motion Director, recorded hand import and Metal parity. All nine focused Windows mocap tests passed, including animation_video_mocap_hands. Earlier Mac quick passed all eight animation_video_mocap tests. A separate native ARM64 CPU run verified 144 timed samples with real weights plus six warmup samples and measured allocations separately. Linux 0bdc697abf real RTMPose-m on both file excerpts in WebKit, 12 image matches, 3 final stops. Linux 4770a736b9 six projects each in Linux standalone, packaged and linked WebKit modes, software Vulkan Game and FX, Mac Studio tool and take readback. Mac c556eb3bf2 six standalone and six linked projects with API negotiation, Game and Metal FX, 94 web tests, 77 tools, file-only take readback. Mac 5f00abda06 Reopened two real RTMPose takes, read both references back from Motion Director, verified both 18-frame reports, 90 generated frames and 20 web tests. Mac 6131a61588 passed file-only native ops, 20 web tests, 12 exact sample comparisons and three playback stops in the isolated ARM64 WebView. Focused Mac retest after the network clock change passed eight animation_video_mocap file tests. Previous evidence follows with its original scope. C12 timeline follow-up on a8a15d26b1 passed 12 MIMIC and 8 Motion Director tests, TSX range callbacks and TypeScript. Mac C12 file-only tests passed. Rotated MOV, REEL demo, timestamp persistence and range refusals, synthetic solver tests, Metal twins, nine Studio tests, CLI and declared registry. Device workflow not run. Earlier evidence is historical. Mac a161f04800 passed animation_video_mocap_ops, animation_video_mocap_estimate. See the combined handoff for scope and historical reports. The integrated build passed 536 Web tests, TypeScript, native file-only checks and paused overlay comparison. All eight video mocap cases passed in the 1032-case Mac run. On 218a45b1 both test files repeated with matching keypoint signatures and zero retained allocation delta after closing. No camera used.",
       "evidence": [
+        "docs/evidence/pr653-654-acceptance-f1081ce8.json",
+        "docs/agent-handoffs/pr654-hand-catalog.md",
         "docs/evidence/pr653-654-acceptance-2764cc8a.json",
         "docs/agent-handoffs/pr653-654-recheck.md",
         "docs/evidence/pr653-654-acceptance-73edb2bf.json",
@@ -383,6 +385,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/pr653-654-acceptance-2764cc8a.json"
+    "docs/evidence/pr653-654-acceptance-f1081ce8.json"
   ]
 }
