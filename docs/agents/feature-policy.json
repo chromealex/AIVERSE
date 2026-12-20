@@ -3167,6 +3167,7 @@
       },
       "api_paths": []
     },
+    "web-shadow-fit": {"requires": [], "roadmap": {"system": "prisma", "id": "web-shadow-fit"}, "api_paths": ["engine/render/SunShadowFit.h"]},
     "prisma-bright-sun-defaults": {
       "requires": [],
       "roadmap": {
