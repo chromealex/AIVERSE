@@ -34,3 +34,7 @@ Next finish the root Fixed and Float matrix, recheck native consumers and attach
 ## Record delayed correction and shared package checks after integration · 6868bd9943c117654028f02ae5ac80fc240887ab
 
 Source 84ca04af23. See docs/evidence/mechanics-520-host-replay.json for commands and the matching .log.txt for output. Mac arm64 ASan/UBSan, both numeric modes, Fixed delayed peer, ECS access checks, skill and library catalogs, architecture, compute and partial audit of all twelve records passed. Additional Mac checks outside this report: tests/skills/catalog_test.py passed, tests/skills/isolation.py verified 22 selections with the default generator and the root deterministic CTest run passed 24/24. Next complete the Float root pass and repeat the matrix with cross-host inventory and physics regressions.
+
+## Physics access regression
+
+The expanded deterministic run at 6d2b330a5d passed 26 of 27. The existing physics_scene case failed at the scene writes assertion in ECS lifecycle and atomic joint import. Scene::step was borrowing SceneBody for mutation when only its native handle and motion were read. Step access omitted the separate mesh CCD bookkeeping pool. Fix the access contract at the owner without changing collision math or relaxing the original audit. Cover mesh scenes and ordinary joints.

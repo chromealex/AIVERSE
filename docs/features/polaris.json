@@ -28,6 +28,7 @@
     "engine/mechanics/GpuPolaris.h",
     "engine/mechanics/Polaris.h",
     "engine/physics/PolarisBox3D.h",
+    "engine/physics/Scene.cpp",
     "engine/physics/Scene.h",
     "libraries/include/aiverselib/world/PolarisHost.h",
     "tests/compute/compute_policy_test.cpp",
@@ -35,6 +36,7 @@
     "tests/libraries/mechanics520_physics_host_tests.cpp",
     "tests/physics/polaris.cpp",
     "tests/physics/polaris_scene.cpp",
+    "tests/physics/scene_tests.cpp",
     "tests/render/polaris_gpu_fixture.h",
     "tests/render/spatium_gpu_fixture.h"
   ],

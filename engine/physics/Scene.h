@@ -152,7 +152,7 @@ public:
     // One fixed tick (1 / tickRate, substeps). Events below are copied and stay valid until the next step.
     void setAccessAudit(WorldAccessAudit* audit){ecs_.setAccessAudit(audit);}
     static SystemAccess stepAccess(){
-        return SystemAccess::named("physics.scene.step").read<SceneBody>()
+        return SystemAccess::named("physics.scene.step").read<SceneBody>().write<MeshSweepState>()
             .writeResource<Box3DBackend>().hasOrderedEffects().stage("physics");
     }
     void step();
