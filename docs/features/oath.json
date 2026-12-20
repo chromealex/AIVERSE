@@ -6,6 +6,7 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/oath-initial.md",
+    "docs/agent-handoffs/rules-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/live/site.json",
@@ -24,15 +25,18 @@
     "docs/handoffs/oath-delivery.md",
     "engine/compute/ComputeTwinCatalog.h",
     "libraries/catalog.json",
+    "libraries/include/aiverselib/mechanics/EcsInventorySystems.h",
     "libraries/include/aiverselib/systems/Oath.h",
     "libraries/include/aiverselib/systems/OathInventory.h",
     "skills/catalog.json",
     "skills/core/aiverse-tag-conditions/SKILL.md",
+    "skills/gameplay/aiverse-ecs-inventory/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/oath_inventory_tests.cpp",
     "tests/libraries/oath_tests.cpp",
+    "tests/libraries/rules_host_tests.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -44,7 +48,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Oath uses are joined with ordered ECS consumption receipts. Full equipment and host save adoption remain open.",
+      "note": "Bind equipment to committed inventory results, including failed and forced actions and once-only revocation. Production host acceptance remains open.",
       "evidence": [
         "libraries/include/aiverselib/systems/Oath.h",
         "libraries/include/aiverselib/systems/OathInventory.h"

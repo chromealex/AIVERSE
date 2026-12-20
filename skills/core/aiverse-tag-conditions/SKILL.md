@@ -45,3 +45,7 @@ uses through queueOathUse, and settleOathUses immediately after inventory.
 Supply trusted tags and forcing policy from the host. Never treat a generic
 removal as consumption. Check the return value, declare callback writes
 and save after settlement. Run CTest library_oath_inventory.
+
+## Host barrier
+
+Attach `OathEquipCursor` and `InventoryEquipment` to an eligible bearer. Resolve the authenticated player, gear tags and forced changes on the host in `queueOathEquip`. Use a strictly increasing request id per bearer. Settle the inventory results once with `settleOathUses` for the whole tick. A failed slot check or forced equip never breaks a vow. Save at a completed barrier and include the cursor and occupied slots in the host snapshot and hash. See `tests/libraries/rules_host_tests.cpp`.

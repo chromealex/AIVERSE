@@ -90,3 +90,7 @@ use fixed cadence. Apply via applyInvestigationUpdate to an InvestigationView.
 Keep different subscribers, sessions and cases separate. Send an empty
 update on revocation and discard the view on disconnect. See the FORENSICS
 client projection example in `docs/ecs-mechanic-composition.md`.
+
+## Host barrier
+
+At an ordered host barrier after IMPRINT, call `society::transferEvidence` for a privately bound, unique, single-unit inventory type. Pass an authenticated resolver that checks the actor, endpoints, kind, cell and item identity and returns the bound type or zero. Use increasing event ids. This synchronous transaction replaces the ordinary queued transfer for that item. Never replicate the private file. See `tests/libraries/rules_host_tests.cpp`.

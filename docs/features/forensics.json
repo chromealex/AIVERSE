@@ -6,6 +6,7 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/forensics-initial.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/rules-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/live/site.json",
@@ -23,6 +24,7 @@
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoffs/world-processes-stage-forensics.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "libraries/include/aiverselib/mechanics/EcsInventorySystems.h",
     "libraries/include/aiverselib/world/SocietyForensics.h",
     "skills/catalog.json",
     "skills/world/aiverse-society/SKILL.md",
@@ -30,6 +32,7 @@
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/forensics_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/rules_host_tests.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -41,7 +44,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Private custody, scoped claims and revocable viewer archives implemented. Inventory and authenticated transport pending.",
+      "note": "Bind private item custody to an authorized inventory transfer, checking rejected transactions, redelivery and rollback. Production host acceptance remains open.",
       "evidence": [
         "libraries/include/aiverselib/world/SocietyForensics.h"
       ]

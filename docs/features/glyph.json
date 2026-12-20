@@ -6,6 +6,7 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/glyph-initial.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/rules-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/live/site.json",
@@ -33,6 +34,7 @@
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/glyph_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/rules_host_tests.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -44,7 +46,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Shared gate command execution and authored explicit modes implemented. Full map integration and host permissions pending.",
+      "note": "Learn from a confirmed visible gate transition and check permission before applying a learned phrase to the actual MapGrid. Production host acceptance remains open.",
       "evidence": [
         "engine/game/GateLock.h",
         "libraries/include/aiverselib/systems/Glyph.h"

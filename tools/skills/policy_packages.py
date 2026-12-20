@@ -122,6 +122,7 @@ P = {
   ['Fluid: `FluidNetwork` (nodes, pipes); each tick `stepFluid(network, state, tick)`; valves in `state.valves`; report has flow per pipe, delivered/shortfall per sink, spill.',
    'Heat: `HeatNetwork` (rooms, links, devices); each tick `stepHeat(network, state, tick, outdoorMilliDegrees)`; doors in `state.doorOpen`, devices in `state.deviceOn`.',
    'Electricity stays in ColonyPower.h; item transport in production-networks.',
+   'For one confirmed NEXUS pulse, include `<aiverselib/mechanics/NexusHeat.h>`. Call `stepNexusHeat` in place of that tick’s heat step. Give each endpoint a distinct idle device in a different room, authorize it on the host and persist NexusHeatEmitter beside HeatState. See `tests/libraries/rules_host_tests.cpp`.',
    'Persist FluidState (kind 211) and HeatState (kind 212).'],
   'Pressure is a relaxed approximation, not a hydraulic solver; no gas mixing.',
   'pipes pressure pump valve water supply fluid network heat temperature rooms heating cooling thermostat трубы давление насос клапан водопровод тепло отопление термостат', []),
@@ -299,7 +300,7 @@ def skill_md(pid, spec):
     return '\n'.join(lines)
 
 # Packages that grew after 2026-11-22 keep their version and link dependencies on re-registration.
-VERSION = {'secret-state': '0.2.0', 'portals-rewind': '0.4.0'}
+VERSION = {'utility-networks': '0.2.0', 'secret-state': '0.2.0', 'portals-rewind': '0.4.0'}
 LINK = {'secret-state': ['aiverse_engine', 'aiverse_pack']}
 
 def main():
@@ -318,6 +319,8 @@ def main():
                  'notes': f'Capability {area}. {limits} Tests: {TEST}.', 'verifiedPlatforms': [], 'runtime': 'header',
                  'cmakeTarget': f'AIVERSE::lib_{pid.replace("-", "_")}', 'linkDependencies': LINK.get(pid, ['aiverse_engine'] if pid != 'follow-camera' else []),
                  'packageDependencies': deps}
+        if pid == 'utility-networks':
+            entry['dependencies'] = [L+'mechanics/NexusHeat.h']
         if pid == 'portals-rewind':
             entry['dependencies'] = [L+'mechanics/portals-rewind/'+name+'.h'
                                      for name in ('Chronos', 'ChronosEcs', 'Palimpsest', 'Fold')]

@@ -1015,7 +1015,7 @@
     },
     {
       "id": "tag-conditions",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "engine/toolkit/Tags.h",
@@ -1032,11 +1032,13 @@
       ],
       "runtime": "header",
       "linkDependencies": [],
-      "packageDependencies": []
+      "packageDependencies": [
+        "ecs-inventory"
+      ]
     },
     {
       "id": "object-interactions",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "libraries/include/aiverselib/systems/Interactions.h",
@@ -2809,12 +2811,12 @@
     },
     {
       "id": "ecs-inventory",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "libraries/include/aiverselib/mechanics/EcsInventorySystems.h",
       "skill": "skills/gameplay/aiverse-ecs-inventory/SKILL.md",
-      "summary": "Genre-independent authoritative ECS inventory item add/remove/transfer transactions with deterministic request IDs, capacity/weight checks and ordered outcomes.",
+      "summary": "Genre-independent authoritative ECS inventory item add/remove/transfer/equip transactions with deterministic request IDs, capacity/weight checks and ordered outcomes.",
       "notes": "Uses existing gameplay Inventory policies. Permission/faction/distance checks belong to validated host Commands. Built-in FPS/RTS bag integration and native tests remain pending.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_ecs_inventory",
@@ -3142,7 +3144,7 @@
     },
     {
       "id": "utility-networks",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "libraries/include/aiverselib/mechanics/UtilityNetworks.h",
@@ -3155,7 +3157,10 @@
       "linkDependencies": [
         "aiverse_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "libraries/include/aiverselib/mechanics/NexusHeat.h"
+      ]
     },
     {
       "id": "railways",

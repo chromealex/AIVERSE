@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "features": {
-    "nexus": {"requires": [], "roadmap": {"system": "gameplay", "id": "nexus"}, "api_paths": ["engine/mechanics/EcsDamageSystems.h", "engine/mechanics/EcsLocomotionSystems.h", "engine/physics/NexusImpulse.h"]},
+    "nexus": {"requires": [], "roadmap": {"system": "gameplay", "id": "nexus"}, "api_paths": ["engine/mechanics/EcsDamageSystems.h", "engine/mechanics/EcsLocomotionSystems.h", "engine/physics/NexusImpulse.h", "libraries/include/aiverselib/mechanics/NexusHeat.h"]},
     "polaris": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "gameplay", "id": "polaris"}, "api_paths": ["engine/mechanics/Polaris.h", "engine/mechanics/GpuPolaris.h", "engine/physics/PolarisBox3D.h"]},
-    "oath": {"requires": [], "roadmap": {"system": "gameplay", "id": "oath"}, "api_paths": ["libraries/include/aiverselib/systems/Oath.h", "libraries/include/aiverselib/systems/OathInventory.h"]},
+    "oath": {"requires": [], "roadmap": {"system": "gameplay", "id": "oath"}, "api_paths": ["libraries/include/aiverselib/systems/Oath.h", "libraries/include/aiverselib/systems/OathInventory.h", "libraries/include/aiverselib/mechanics/EcsInventorySystems.h"]},
     "resonance": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "gameplay", "id": "resonance"}, "api_paths": ["engine/mechanics/Resonance.h", "engine/mechanics/GpuResonance.h", "engine/world/ResonanceLinks.h"]},
     "forensics": {"requires": [], "roadmap": {"system": "gameplay", "id": "forensics"}, "api_paths": ["libraries/include/aiverselib/world/SocietyForensics.h"]},
     "umbra": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "gameplay", "id": "umbra"}, "api_paths": ["engine/mechanics/Umbra.h", "engine/mechanics/GpuUmbra.h", "engine/mechanics/UmbraSupport.h"]},

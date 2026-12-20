@@ -2753,7 +2753,7 @@
       "package": "ecs-inventory",
       "path": "skills/gameplay/aiverse-ecs-inventory/SKILL.md",
       "domain": "gameplay",
-      "summary": "Genre-independent authoritative ECS inventory item add/remove/transfer transactions with deterministic request IDs, capacity/weight checks and ordered outcomes.",
+      "summary": "Genre-independent authoritative ECS inventory item add/remove/transfer/equip transactions with deterministic request IDs, capacity/weight checks and ordered outcomes.",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_ecs_inventory",
@@ -7938,7 +7938,9 @@
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_tag_conditions",
-      "dependencies": [],
+      "dependencies": [
+        "aiverse-ecs-inventory"
+      ],
       "backendDependencies": [],
       "requiresOwner": null,
       "source": "engine/toolkit/Tags.h",

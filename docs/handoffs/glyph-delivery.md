@@ -19,3 +19,7 @@ and replay. Full execution, privacy, authoring and release acceptance remain ope
 ## Gate execution
 
 Resolve authored lock, toggle or unlock phrases through the same gate command handler used by GameCore. Check permission changes, incomplete gates, repeated unlock and footprint updates on live ECS entities.
+
+## Host integration checkpoint
+
+Learn from a confirmed visible gate transition and check permission before applying a learned phrase to the actual MapGrid. See [host checks](../agent-handoffs/rules-host-520.md).

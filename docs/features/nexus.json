@@ -6,6 +6,7 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/nexus-initial.md",
+    "docs/agent-handoffs/rules-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/ecs-mechanic-composition.md",
@@ -29,17 +30,21 @@
     "engine/mechanics/EcsLocomotionSystems.h",
     "engine/physics/NexusImpulse.h",
     "libraries/catalog.json",
+    "libraries/include/aiverselib/mechanics/NexusHeat.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
     "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
     "skills/gameplay/aiverse-physics/SKILL.md",
+    "skills/gameplay/aiverse-utility-networks/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/nexus_channels_tests.cpp",
     "tests/libraries/nexus_damage_tests.cpp",
+    "tests/libraries/rules_host_tests.cpp",
     "tests/physics/nexus_impulse.cpp",
-    "tools/skills/catalog.py"
+    "tools/skills/catalog.py",
+    "tools/skills/policy_packages.py"
   ],
   "traits": {
     "editable": true,
@@ -50,7 +55,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Damage, movement and one-hop dynamic body impulses implemented. Heat and application host adoption remain pending.",
+      "note": "Share one heat event through utility-networks and protect the heat cursor independently of damage, movement and body impulse. Production host acceptance remains open.",
       "evidence": [
         "engine/mechanics/EcsDamageSystems.h",
         "engine/mechanics/EcsLocomotionSystems.h",
