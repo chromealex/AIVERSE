@@ -17,3 +17,9 @@ Integrated time 60af86e260 (handoff 502d2fe838), input 65f88a7ce0 (e6a7d1aee2) a
 - docs/gameplay/mechanics-5.2.md, docs/native-modules.md, docs/compute-gpu.md, engine/compute/ComputeTwinCatalog.h, docs/features and related handoffs document this development checkpoint. Numeric, privacy and eleven structural checks passed.
 
 Next run the clean combined test matrix and record provenance. Physical touch, end-to-end HUD picking, remote server reconnect, non-Mac coverage and release acceptance remain open.
+
+## Record Workshop client and deterministic match checks · 0119779ea9a254b455e6b3306610552cd90994ac
+
+Tested clean tree cae284ec7f72d5c0ec9e9e446be1074872b6159e with the code from 2e359783e38f0fb6b624f1c601903c24dc119b6f. docs/evidence/mechanics-520-client.json and mechanics-520-client.log.txt cover the native client build and 15/15 selected CTests on arm64 Mac Fixed Debug. The input fixture accepted 19 cards in two runs. Each loopback mode agreed with the reference through 6001 confirmed ticks, 755 duplicate batches and nine rollbacks. The headless replay matched all 160 checkpoints. ECS, layers, genre registry, skills, GPU twin catalog, numeric mode, site and catalogs passed. Updated the eleven docs/features manifests. See examples/native/mechanics520/README.md for the three scene captures and steps.
+
+Next squash this checkpoint to 5.2.0 and verify its tree. Still pending are physical device and HUD interaction checks, network server/reconnect, other platforms and full release gates. This is a development branch checkpoint.
