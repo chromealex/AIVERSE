@@ -98,7 +98,10 @@ void issue(Simulation& sim, Entity source, Entity target, uint16_t type) {
 }
 }
 
+#include "chronos_vault.inc"
+
 int main() {
+    vault::exercise();
     SimConfig cfg;
     cfg.inputDelayTicks = 0;
     Simulation sim(cfg, std::make_unique<Host>());

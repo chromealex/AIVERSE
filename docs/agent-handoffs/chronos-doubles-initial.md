@@ -109,3 +109,11 @@ destruction, replication/reconnection and the two-lever safe. The host owns
 permissions and actor initialization. Do not remove a held actor outside its
 release path. Studio, MCP, web, mobile, CI, full consumers, stage 2 sanitizer
 and float runs and merged-tree Mac quick NOT RUN. No release or main merge.
+
+## Stage 3 scope
+
+Resolve simultaneous attempts in stable actor order and support early cancellation.
+Resume Q4 from 9e8e8f28d1. Verify the per-source cap, a second locomotion host,
+exclusive pressure levers, vault timing, save/load, owner cancellation and release.
+The dispatch owner retains the only item reservation. Keep the existing roadmap
+item in progress. No website or demo in this stage.

@@ -71,4 +71,9 @@ check the returned handle and install only permitted host components. Use one
 trusted limit of 1..8 per source. A copy starts after the last recorded tick.
 The ECS clip uses the native schema chronos.clip v1. The host must persist
 actor and device state too. See `tests/libraries/chronos_ecs_tests.cpp`.
-Network replication and authoring are pending.
+Player commands run first. Competing doubles then dispatch in ascending packed
+entity order. Let the existing action owner accept or refuse each request.
+At an authorized command boundary use `cancelChronosDouble(sim, source, actor, player)`
+instead of destroying the actor directly. Cleanup releases held devices
+before removal. See `tests/libraries/chronos_vault.inc` for stepMotion and
+a two-lever vault. Network replication and authoring are pending.

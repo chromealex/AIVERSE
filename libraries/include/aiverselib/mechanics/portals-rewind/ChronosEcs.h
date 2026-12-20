@@ -67,6 +67,18 @@ inline bool chronosSourcePresent(const World& world, const ChronosClip& c) {
            recording->player == c.player && recording->tickRate == c.tickRate;
 }
 
+// Host-authorized command boundary. Keep the actor and all leases alive
+// until the registered cleanup has released every device exactly once.
+[[nodiscard]] inline bool cancelChronosDouble(Simulation& sim, Entity source, Entity actor, uint8_t player) {
+    auto& world = sim.world();
+    if (!world.alive(source) || !world.alive(actor) || !player) return false;
+    auto* clip = world.tryGet<ChronosClip>(actor);
+    if (!clip || clip->actor != actor || clip->source != source || clip->player != player ||
+        !chronosSourcePresent(world, *clip) || clip->cursor >= clip->frames.size()) return false;
+    clip->cursor = uint32_t(clip->frames.size());
+    return true;
+}
+
 // Register once during setup, before movement and interaction consumers.
 // Dispatch is the same checked owner function used by player commands. It
 // consumes or refuses an intent now, without injecting a second replay input.
@@ -81,6 +93,7 @@ void addChronosPlayback(Simulation& sim, Dispatch dispatch, SystemAccess owner) 
         [dispatch = std::move(dispatch)](Simulation& current) {
             auto& world = current.world();
             const auto tick = current.tick();
+            std::vector<Entity> actors;
             world.eachExisting<ChronosClip>([&](Entity entity, ChronosClip& c) {
                 if (c.tickRate != current.tickRate()) return;
                 if (!c.actor.valid()) {
@@ -88,10 +101,19 @@ void addChronosPlayback(Simulation& sim, Dispatch dispatch, SystemAccess owner) 
                         (void)recordChronos(c, world, tick, nullptr);
                     return;
                 }
-                if (entity != c.actor || !chronosSourcePresent(world, c)) return;
-                auto result = stepChronos(c, world, tick);
-                if (result.proposal) dispatch(current, *result.proposal);
+                if (entity == c.actor && chronosSourcePresent(world, c)) actors.push_back(entity);
             });
+            // A sparse pool's dense order can change on deletion and restore.
+            // Live commands have already run. Let the ordinary action owner
+            // arbitrate conflicting doubles in ascending generational order.
+            std::sort(actors.begin(), actors.end(), [](Entity a, Entity b) {
+                return a.packed() < b.packed();
+            });
+            for (auto entity : actors) {
+                auto& clip = world.get<ChronosClip>(entity);
+                auto result = stepChronos(clip, world, tick);
+                if (result.proposal) dispatch(current, *result.proposal);
+            }
         });
 }
 

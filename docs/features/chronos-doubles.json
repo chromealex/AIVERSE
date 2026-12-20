@@ -25,6 +25,7 @@
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/chronos_ecs_tests.cpp",
     "tests/libraries/chronos_tests.cpp",
+    "tests/libraries/chronos_vault.inc",
     "tools/skills/policy_aliases.json",
     "tools/skills/policy_packages.py"
   ],
@@ -37,7 +38,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "ECS recording, limited spawn, checked dispatch, native persistence and cleanup implemented. Full host integration pending.",
+      "note": "Resolve simultaneous attempts in stable actor order and support early cancellation.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h"
       ]
@@ -116,7 +117,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Two native stages recorded. Q4 returned for 5.1.0 acceptance priority.",
+      "note": "Stage 3 in progress. Existing reports retained as historical evidence.",
       "evidence": [
         "docs/agent-handoffs/chronos-doubles-initial.md"
       ]
@@ -140,7 +141,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/chronos-doubles-520-stage2.json"
-  ]
+  "test_reports": []
 }
