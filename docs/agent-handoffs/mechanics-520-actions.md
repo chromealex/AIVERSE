@@ -21,3 +21,7 @@ Next record a clean rerun. Outstanding work includes native client rendering of 
 Clean revision 4da835e436aa3e6ffa4d2c2a21a353a835ed5dbf includes the implementation f12a5dc071908ec309e1199ae8e1ad626840430b. See docs/evidence/mechanics-520-actions.json and docs/evidence/mechanics-520-actions.log.txt. On Mac arm64 deterministic Debug ten targeted CTests passed. The linked headless executable replayed 27 commands over 160 checkpoints. The test rejected wrong-seat and invalid-target requests, protected repeated damage and resumed snapshots and saves at ticks 8, 13 and 31 under both copying modes. The combined Float, Studio and MCP checks are separate from this report and recorded above.
 
 Next verify the exact version tree after squash and leave client presentation, hardware inputs, cross-version migration and integrated network sessions open. No release sign-off.
+
+## 5.2.0 · 3ee970e7961915f8d09af0f502026dc990da0c17
+
+Confirmed GitHub's single-parent version commit on 7f9be4534d160579fe18ef64a7ddc5c6c96b6b9b. The published tree d338b5a321bb7f023e37cdfd9a9a6ee63b46ef55 equals feature/aiv520_actions at 4f34d39023e7c8f089ca82ae4d606a39708042e1. All eleven evidence scopes matched the recorded revision. Manifests, partial compliance, policy checks and catalogs passed on the version tree. See docs/evidence/mechanics-520-actions.log.txt and examples/native/mechanics520/README.md. Continue with client projections, live control and network acceptance. No main, site or tag change.
