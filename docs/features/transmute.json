@@ -16,6 +16,8 @@
     "docs/evidence/transmute-stage2.log.txt",
     "docs/evidence/transmute-stage3.json",
     "docs/evidence/transmute-stage3.log.txt",
+    "docs/evidence/transmute-stage4.json",
+    "docs/evidence/transmute-stage4.log.txt",
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
     "engine/mechanics/EcsTransmute.h",
@@ -34,7 +36,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Authorable body and simulation integration in progress.",
+      "note": "Native commands, timed operations and host-side registration covered. Shipping game and visible workflows pending.",
       "evidence": [
         "engine/mechanics/EcsTransmute.h"
       ]
@@ -48,9 +50,10 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Exchange and conservative transfer with per-source sequence tested in ECS. External game build still pending.",
+      "note": "Native body adapter exercised via two Simulation hosts and project-defined authorization. External project packaging pending.",
       "evidence": [
-        "docs/gameplay/transmute.md"
+        "engine/mechanics/EcsTransmuteHost.h",
+        "tests/ecs_transmute_host_test.cpp"
       ]
     },
     "skill": {
@@ -75,8 +78,11 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Seven optional schemas exercised through serialization, snapshots, rollback, replay, mismatch and orphan cases. Shipping game integration pending.",
+      "evidence": [
+        "tests/ecs_transmute_host_test.cpp",
+        "docs/evidence/transmute-stage4.json"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -110,12 +116,14 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 4 extends stage 3 native coverage with two Simulation hosts. Awaiting current evidence.",
-      "evidence": []
+      "note": "Stage 4 CTest passed policy and host cases on Mac x86_64. ASan/UBSan passed the policy suite on Mac arm64. Both numeric modes tested.",
+      "evidence": [
+        "docs/evidence/transmute-stage4.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 1 recorded. Further stages remain.",
+      "note": "See stage 4 host and replay evidence. Additional workflow checks pending.",
       "evidence": [
         "docs/agent-handoffs/transmute.md"
       ]
@@ -139,5 +147,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/transmute-stage4.json"
+  ]
 }

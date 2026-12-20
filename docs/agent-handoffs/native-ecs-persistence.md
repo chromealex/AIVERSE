@@ -254,3 +254,7 @@ requires no native registry change. See the E5 handoff.
 ### TRANSMUTE · 2026-12-20
 
 `3f1272389f284650a41af4edb0884679d295db0b` adds field-wise IO for rule, access and lease slots. No implicit registration. See [the stage 3 handoff](transmute.md) for native archive checks and the remaining host registration boundary.
+
+### TRANSMUTE host · 2026-12-20
+
+`932ffe4111ce272e643754103b83424c2373e155` registers seven opt-in body schemas and cross-validates loaded property bounds, access and lease pairs. [Host validation](transmute.md) covers both numeric modes, including an orphan before cleanup. Existing projects do not register these automatically.
