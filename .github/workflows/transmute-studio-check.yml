@@ -1,0 +1,52 @@
+name: TRANSMUTE Studio Windows acceptance
+on:
+  push:
+    branches: [feature/aiv510_transmute_windows]
+    paths: ['.github/workflows/transmute-studio-check.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hierarchy:
+    runs-on: windows-2022
+    timeout-minutes: 100
+    env:
+      AIVERSE_TEMPLATES_DIR: ${{ github.workspace }}/.aiverse-templates
+      PYTHONUTF8: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare the official packages and Studio assets
+        run: |
+          set -euo pipefail
+          python tools/pkg/fetch_templates.py
+          cd apps/studio-web
+          npm install --no-audit --no-fund
+          npm run build
+      - name: Build the native host, authoring tools and tests
+        run: |
+          set -euo pipefail
+          cmake --preset windows-msvc -DAIVERSE_VULKAN=ON -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_STUDIO_WEB_BUILD=OFF
+          cmake --build build/windows-msvc --config Release --parallel 4 --target aiverse_studio aiversemcp aiverse_studio_session_tests aiverse_ecs_transmute_test aiverse_transmute_demo_test aiverse_transmute_document_test aiverse_ecs_transmute_host_test aiverse_ecs_transmute_gamecore_test
+      - name: Exercise packaged Road Circuit groups on a hosted Windows desktop
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          stage=$(mktemp -d)
+          origin=build/windows-msvc/apps/studio-native/Release
+          cp -R "$origin"/{AiverseStudio.exe,AiverseGame.exe,content,aiversemcp.exe,aiversebuild.exe,WebView2Loader.dll,studio-web,engine,tools} "$stage/"
+          mesa=$(mktemp -d)
+          curl -fsSL --retry 3 -o "$mesa/mesa.7z" https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-msvc.7z
+          (cd "$mesa" && echo '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  mesa.7z' | sha256sum -c -)
+          (cd "$stage" && 7z e "$mesa/mesa.7z" x64/opengl32.dll x64/libgallium_wgl.dll)
+          export GALLIUM_DRIVER=llvmpipe WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility
+          python -B -u tests/studio_plugins/project_compatibility.py --packaged --studio "$stage/AiverseStudio.exe" --mcp "$stage/aiversemcp.exe" --template "$AIVERSE_TEMPLATES_DIR/road_race" --hierarchy --windows-physical
+      - name: Run the session and TRANSMUTE contracts
+        run: ctest --test-dir build/windows-msvc -C Release --no-tests=error --output-on-failure -R 'transmute|^studio_session$'
