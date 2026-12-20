@@ -29,3 +29,7 @@ Integrated 49707d405da57630ac7849ba49102536ec4e233e, code e47d3d0f26. Tests in t
 ## Plan native Windows and Linux execution for all eleven lab scenes · bb01ce6fcda3232d67e96227167ce9ebc988670f
 
 The project already has a cross-platform CTest for the lab. Run that source and the same 26 production translation units in a targeted hosted CI matrix. This supplements the local cross-links, simulator and WebGPU checks. The eleven manifests passed structural validation. Next run the portable checks, keep platform status open until execution is verified.
+
+## Run the portable Workshop scenarios on Windows and Linux · 60a35e509d7dbdc813ae687eb6f94eba4eb5a1e8
+
+Added .github/workflows/mechanics520-portable.yml with checkout permissions limited to read. Both hosts compile and run the lab in Fixed and Float. YAML parse, shell syntax and eleven structural manifest checks passed locally. Next inspect actual hosted jobs and retain the platform gaps until there is execution evidence.
