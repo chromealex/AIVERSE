@@ -118,7 +118,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert payload(changes[2])["queues"][1]["managed"]
     assert online_server.parse_config(payload(changes[4])["config"])["queues"]["coop"]["managed"]
     print("PASS Studio managed queue routing and external server conflict")
-    node = dict(id="east",address="play.example.com:27017",control="control.example.com:27018",drain=False)
+    node = dict(id="east",region="us-east",address="play.example.com:27017",control="control.example.com:27018",drain=False)
     args = run(project, [call("online_server_config_set", queues=[dict(queue,servers=[])], leaderboards=boards),
                          call("online_rooms_get")])
     revision = payload(args[1])["revision"]

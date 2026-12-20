@@ -7,10 +7,11 @@ type Load = {id:string;queue:string;state:string;capacity:number;running:number;
 function RemoteHosts({queue,rows,disabled,save}:{queue:LobbyPolicy['queues'][number];rows:Load[];disabled:boolean;save:(nodes:FleetNode[]|null)=>void}){
   const prefix=useId();
   const [id,setId]=useState('');
+  const [region,setRegion]=useState('');
   const [address,setAddress]=useState('');
   const [control,setControl]=useState('');
   const nodes=queue.fleet??[];
-  const candidate={id:id.trim(),address:address.trim(),control:control.trim(),drain:false};
+  const candidate={id:id.trim(),...(region.trim()?{region:region.trim()}:{}),address:address.trim(),control:control.trim(),drain:false};
   const valid=validFleet([...nodes,candidate]);
   return <div className="au-stack">
     <strong>Remote servers · {queue.id}</strong>
@@ -20,6 +21,7 @@ function RemoteHosts({queue,rows,disabled,save}:{queue:LobbyPolicy['queues'][num
       return <div className="au-stack au-stack--tight" key={node.id}>
         <div className="au-row">
           <strong>{node.id}</strong>
+          {node.region&&<StudioBadge tone="neutral">{node.region}</StudioBadge>}
           <StudioBadge tone={load?.state==='ready'?'success':load?.state==='offline'?'danger':'neutral'}>{load?.state??'No recent status'}</StudioBadge>
         </div>
         <small style={{overflowWrap:'anywhere'}}>{node.address}</small>
@@ -40,9 +42,11 @@ function RemoteHosts({queue,rows,disabled,save}:{queue:LobbyPolicy['queues'][num
     })}
     {nodes.length<16&&<>
       <StudioField label="Node ID" htmlFor={prefix+'id'}><StudioInput id={prefix+'id'} placeholder="eu-1" value={id} onChange={e=>setId(e.target.value)}/></StudioField>
+      <StudioField label="Region (optional)" htmlFor={prefix+'region'}><StudioInput id={prefix+'region'} placeholder="eu-west" value={region} onChange={e=>setRegion(e.target.value)}/></StudioField>
+      <small>Setting a region shares this game address with signed-in players for ping tests.</small>
       <StudioField label="Game address" htmlFor={prefix+'game'}><StudioInput id={prefix+'game'} placeholder="play.example.com:27017" value={address} onChange={e=>setAddress(e.target.value)}/></StudioField>
       <StudioField label="Private control address" htmlFor={prefix+'control'}><StudioInput id={prefix+'control'} placeholder="battle.internal:27018" value={control} onChange={e=>setControl(e.target.value)}/></StudioField>
-      {!!id&&!!address&&!!control&&!valid&&<small>Use unique IDs and host:port endpoints.</small>}
+      {!!id&&!!address&&!!control&&!valid&&<small>Check the region, unique IDs and host:port endpoints.</small>}
       <StudioButton disabled={disabled||!valid} onClick={()=>save([...nodes,candidate])}>Register server</StudioButton>
     </>}
     {queue.fleet&&!nodes.length&&<StudioButton disabled={disabled} onClick={()=>save(null)}>Use game host</StudioButton>}

@@ -5,6 +5,8 @@ import {hostingWrite,validFleet,readLobby,lobbyWrite,queueCapacity} from '../src
 test('fleet hosting rejects duplicate nodes, malformed endpoints and conflicting policies',()=>{
   const n={id:'a',address:'play.example.com:28000',control:'10.0.0.1:28001',drain:false};
   assert.ok(validFleet([n]));
+  assert.ok(validFleet([{...n,region:'eu-west'}]));
+  for(const region of ['',null,'a b','a'.repeat(65)])assert.ok(!validFleet([{...n,region}]));
   assert.ok(!validFleet([n,n]));
   for(const control of ['host:0','a:65536','host','file:///game'])assert.ok(!validFleet([{...n,control}]));
   const q={id:'duel',teams:2,teamSize:1,mode:'lockstep',fleet:[n]};
