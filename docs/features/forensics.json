@@ -95,6 +95,8 @@
     "docs/evidence/mechanics-520-lab.log.txt",
     "docs/evidence/mechanics-520-lab/README.md",
     "docs/evidence/mechanics-520-lab/forensics.jpg",
+    "docs/evidence/mechanics-520-persistence.json",
+    "docs/evidence/mechanics-520-persistence.log.txt",
     "docs/evidence/mechanics-520-project.json",
     "docs/evidence/mechanics-520-project.log.txt",
     "docs/evidence/mechanics-520-qa.json",
@@ -302,8 +304,8 @@
       ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Three in-progress saves resumed through new GameCore instances. Truncated data was rejected. Full and COW rollback snapshots resumed at the next tick. The active schema requires matching rules. Passive maps allocate no action cursor. Cross-version migration remains open. Client scene rebuilt after a fresh load. Full and COW snapshots agreed in the deterministic loopback match. The earlier 27-command recording matched 160 checkpoints in the rebuilt host. Same-rules playback does not prove a save migration.",
+      "status": "pass",
+      "note": "Workshop saves from 3c3272df40 at ticks 8, 13 and 31 resume through tick 160 in Fixed and Float. All 32 v1 schemas are unchanged. Incompatible versions and mixed-mode CHRONOS clips fail atomically. Float imports the two Fixed saves without recorded clips. Requires matching project rules and map.",
       "evidence": [
         "docs/evidence/forensics-native.json",
         "docs/agent-handoffs/rules-project-520.md",
@@ -318,7 +320,13 @@
         "tests/libraries/mechanics520_view_tests.cpp",
         "docs/evidence/mechanics-520-client.log.txt",
         "docs/agent-handoffs/mechanics-520-client.md",
-        "docs/evidence/mechanics-520-recovery/README.md"
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "tests/libraries/mechanics520_persistence.inc",
+        "tests/libraries/fixtures/mechanics520/README.md",
+        "docs/agent-handoffs/mechanics-520-persistence.md",
+        "docs/evidence/mechanics-520-persistence.json",
+        "docs/evidence/mechanics-520-persistence.log.txt",
+        "docs/evidence/mechanics-520-recovery-verified.json"
       ]
     },
     "graphs": {
@@ -490,6 +498,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-recovery-verified.json"
+    "docs/evidence/mechanics-520-persistence.json"
   ]
 }
