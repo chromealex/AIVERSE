@@ -119,9 +119,11 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Check project binding serialization and restoration with the native Simulation owner. Product integration remains open.",
+      "note": "Archive and rollback covered in a native fixture. Full host save and migration are pending. Native project bindings passed Simulation byte restore, truncated save rejection and resume in Fixed and Float.",
       "evidence": [
-        "docs/evidence/glyph-native.json"
+        "docs/evidence/glyph-native.json",
+        "docs/agent-handoffs/rules-project-520.md",
+        "tests/libraries/RulesBindings.cpp"
       ]
     },
     "graphs": {
@@ -166,7 +168,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Gate execution passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Gate execution passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Project owner test passed on Mac arm64 under ASan and UBSan in both modes.",
       "evidence": [
         "docs/evidence/glyph-native.json",
         "docs/evidence/glyph-gate.json",
@@ -178,18 +180,21 @@
         "docs/evidence/mechanics-520-host-matrix.log.txt",
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/evidence/mechanics-520-lab.json",
-        "docs/evidence/mechanics-520-lab.log.txt"
+        "docs/evidence/mechanics-520-lab.log.txt",
+        "docs/agent-handoffs/rules-project-520.md",
+        "tests/libraries/RulesBindings.cpp"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log.",
+      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log. Native project settings and remaining integration steps are recorded.",
       "evidence": [
         "docs/agent-handoffs/glyph-initial.md",
         "docs/agent-handoffs/rules-host-520.md",
         "docs/agent-handoffs/mechanics-520-host.md",
         "docs/agent-handoffs/rules-lab-520.md",
-        "docs/agent-handoffs/mechanics-520-lab.md"
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/agent-handoffs/rules-project-520.md"
       ]
     },
     "documentation": {

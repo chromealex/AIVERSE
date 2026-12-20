@@ -133,10 +133,12 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Check project binding serialization and restoration with the native Simulation owner. Product integration remains open.",
+      "note": "Two test modules restore native ECS state, including cursor and link rows. Release migration and network replay are pending. Native project bindings passed Simulation byte restore, truncated save rejection and resume in Fixed and Float.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
-        "tests/libraries/nexus_channels_tests.cpp"
+        "tests/libraries/nexus_channels_tests.cpp",
+        "docs/agent-handoffs/rules-project-520.md",
+        "tests/libraries/RulesBindings.cpp"
       ]
     },
     "graphs": {
@@ -181,7 +183,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Project owner test passed on Mac arm64 under ASan and UBSan in both modes.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "docs/evidence/nexus-impulse.json",
@@ -195,18 +197,21 @@
         "docs/evidence/mechanics-520-host-replay.log.txt",
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/evidence/mechanics-520-lab.json",
-        "docs/evidence/mechanics-520-lab.log.txt"
+        "docs/evidence/mechanics-520-lab.log.txt",
+        "docs/agent-handoffs/rules-project-520.md",
+        "tests/libraries/RulesBindings.cpp"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log.",
+      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log. Native project settings and remaining integration steps are recorded.",
       "evidence": [
         "docs/agent-handoffs/nexus-initial.md",
         "docs/agent-handoffs/rules-host-520.md",
         "docs/agent-handoffs/mechanics-520-host.md",
         "docs/agent-handoffs/rules-lab-520.md",
-        "docs/agent-handoffs/mechanics-520-lab.md"
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/agent-handoffs/rules-project-520.md"
       ]
     },
     "documentation": {
