@@ -43,6 +43,12 @@ struct Selection {
         return false;
     }
 
+    bool stillTargeting(int index, const std::vector<Entity>& original) const {
+        if (units != original || index < 0) return false;
+        const auto& defs = game::scriptCommands(world);
+        return size_t(index) < defs.size() && defs[index].pick >= 0 && fits(defs[index]);
+    }
+
     int shortcut(const std::vector<std::string>& actions, const std::string& page) const {
         const auto& defs = game::scriptCommands(world);
         for (size_t i = 0; i < defs.size(); ++i) {

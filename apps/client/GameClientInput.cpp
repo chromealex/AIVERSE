@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "GameClient.h"
+#include "ScriptCommandInput.h"
 #include "NoticeEvents.h"
 #include "engine/view/game/GameView.h"
 #include "engine/view/game/RegionSwipe.h"
@@ -133,6 +134,14 @@ void GameClient::cleanSelection() {
         const auto* unit = w.tryGetConst<Unit>(e);
         return !unit || (unit->flags & kUnitInHand) || !rules_.types[unit->type].selectable;
     }), selection_.end());
+    // Selection may change through a view script without a pointer event.
+    // Cancel now so returning to the original unit cannot revive its request.
+    if (mode_ == Mode::ScriptCmd &&
+        (spectator_ || !cards::Selection{w, rules_, human_, selection_}.stillTargeting(scriptCmd_, scriptSelection_))) {
+        mode_ = Mode::Normal;
+        scriptCmd_ = -1;
+        scriptSelection_.clear();
+    }
 }
 
 bool GameClient::selectionHasGarrison() const {
