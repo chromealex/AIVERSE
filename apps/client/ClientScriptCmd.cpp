@@ -7,6 +7,7 @@
 
 #include "GameClient.h"
 #include "ScriptCommandInput.h"
+#include "engine/i18n/SourceStrings.h"
 
 namespace aiverse::client {
 
@@ -21,7 +22,10 @@ void pushSection(UiState& s, const UiSection& sec) {   // same layout as ClientU
     for (UiAction a : sec.actions) { a.kind = sec.kind; s.card.push_back(std::move(a)); }
 }
 
-
+std::string commandLabel(const game::ScriptCommandDef& def, const i18n::Localization& loc) {
+    if (def.label.size() > 1 && def.label.front() == '@') return loc.text(def.label);
+    return loc.trOr(game::scriptCommandLabelKey(def.id), def.label);
+}
 
 } // namespace
 
@@ -45,7 +49,7 @@ void GameClient::buildScriptCommands(UiState& s) {
         if (!scriptCommandFits(d)) continue;
         UiAction a;
         applyCardSlot(a, d.cardSlot);
-        a.label = d.label; a.hotkey = d.hotkey;   // the card shows `tip` as a red "why not" line: only for the cooldown
+        a.label = commandLabel(d, loc_); a.hotkey = d.hotkey;   // the card shows `tip` as a red "why not" line: only for the cooldown
         for (auto& [r, v] : d.cost) {
             char b[64];
             std::snprintf(b, sizeof b, "%s%lld %s", a.cost.empty() ? "" : "  ", (long long)v.toInt(), rules_.resources[r].name.c_str());
@@ -169,7 +173,7 @@ bool GameClient::scriptCommandKey(const std::vector<std::string>& actions, bool 
 std::string GameClient::scriptCommandHint() {
     const auto* cs = scriptCommands();
     if (mode_ != Mode::ScriptCmd || !cs || scriptCmd_ < 0 || size_t(scriptCmd_) >= cs->size()) return {};
-    return (*cs)[size_t(scriptCmd_)].label;
+    return commandLabel((*cs)[size_t(scriptCmd_)], loc_);
 }
 
 void GameClient::issueViewCommands() {
