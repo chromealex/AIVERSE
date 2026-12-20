@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "multiplayer-wave-seventeen",
+  "owner": "network",
+  "changed_paths": [
+    "tools/online/server.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Regional placement pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-online-backend"
+    ],
+    "mcp_tools": [
+      "online_rooms_get",
+      "online_rooms_set",
+      "online_fleet_status"
+    ],
+    "studio_panels": [
+      "online"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}

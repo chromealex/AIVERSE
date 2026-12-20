@@ -3115,6 +3115,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-seventeen",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Региональный подбор серверов",
+          "titleEn": "Regional server selection",
+          "text": "Учитывать задержку игроков и загрузку узлов при выборе сервера матча.",
+          "textEn": "Select match hosts using player latency and available capacity."
+        },
+        {
           "id": "multiplayer-wave-sixteen",
           "status": "in-progress",
           "target": "5.1.0",
