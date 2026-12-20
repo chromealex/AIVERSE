@@ -253,8 +253,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Measure idle and 19-card Workshop steps, C++ allocations and save size. Per-mechanic costs and budgets remain open.",
-      "evidence": []
+      "note": "Mac arm64 Debug deterministic Workshop measured idle and 19-card steps, ordinary C++ allocations and save sizes. Per-mechanic budgets, scale and target hardware remain open.",
+      "evidence": [
+        "tests/libraries/mechanics520_bench.cpp",
+        "docs/evidence/mechanics-520-perf.log.txt",
+        "docs/agent-handoffs/mechanics-520-perf.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
@@ -383,6 +387,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-qa.json"
+    "docs/evidence/mechanics-520-qa.json",
+    "docs/evidence/mechanics-520-perf.json"
   ]
 }
