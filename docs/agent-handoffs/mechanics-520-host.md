@@ -19,3 +19,14 @@ tests/libraries/mechanics520_replay_tests.cpp links the existing aiverse_net tar
 Register the new physics and rules host consumers in the root CMake project. Extend the API registry and the non-bulk catalog for NEXUS heat delivery, CIRCUIT control of POLARIS and RESONANCE event routing. Keep all existing simulation owners and numeric mode limits. Rerun the root consumers and compute checks in both modes.
 
 Host guidance. Keep the generated portals-rewind instructions in sync with their source and explain exclusive placement in physical-interactions. Verify catalog consistency and library isolation. No change to public skill names or runtime dependencies.
+
+## Integrate confirmed host actions for all eleven 5.2 mechanics · 14ab85debd1bf7c01fdc142d41c7fe40a7d24f32
+
+From origin/5.2.0 at 5aa63c4ea151d1dcf14af63e6e1d81c7af050ac7. The source branches retain separate stages and evidence. Compared every path before commit. All implementation and test files match the respective branches.
+
+- Time and space at 28bc6d0f3d, implementation 61f77e64e4. See docs/agent-handoffs/time-host-520.md. The six combined replay and time CTests passed in each numeric mode before the last two groups joined.
+- Physics at c50e9c58c3, implementation 7beaad9fd4. See docs/evidence/mechanics520-physics-host.json. CMakeLists.txt registers the physics consumer with Box3D enabled. One grip per scene and a host-provided sweep for UMBRA. RESONANCE queries the existing route for each receiver.
+- Rules at 0272e9fc85, implementation d339bd50d6. See docs/agent-handoffs/rules-host-520.md. CMakeLists.txt links aiverse_game for the real MapGrid owner. One confirmed NEXUS heat step per network and tick. Evidence transfer requires an authenticated unique item.
+- engine/compute/ComputeTwinCatalog.h, docs/compute-gpu.md and docs/agents/feature-policy.json cover the three control headers. The previous missing catalog entries are resolved. tools/compute/check_twin_catalog.py passed with 301 rows. Numeric mode debt remained 67 fixed representation and 1461 Q16 bridge uses. Skills and libraries validated 342 and 166 entries respectively, strict skill audit was clean, layers and genre passed and the site reported 320 entries with no errors. See tools/skills/policy_packages.py for the generated portal instructions.
+
+Next finish the root Fixed and Float matrix, recheck native consumers and attach clean-tree reports. No main or release approval.
