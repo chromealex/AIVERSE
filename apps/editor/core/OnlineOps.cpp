@@ -119,6 +119,11 @@ Json fleetStatus(const Workspace& ws){
         Json row=Json::object();
         for(auto key:{"queue","id","state"})row.set(key,Json::string(n.getStr(key)));
         for(auto key:{"running","capacity","clients","latencyMs"})row.set(key,Json::number(n.getInt(key)));
+        const auto worker=n.getStr("worker");
+        if(worker=="idle"||worker=="running"||worker=="paused"||worker=="draining"){
+            row.set("worker",Json::string(worker));
+            for(auto key:{"cpuTenths","rssKiB"})row.set(key,Json::number(n.getInt(key,-1)));
+        }
         rows.push(std::move(row));
     }
     out.set("fresh",Json::fromBool(true));out.set("nodes",std::move(rows));return out;

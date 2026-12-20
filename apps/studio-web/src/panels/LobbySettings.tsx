@@ -3,7 +3,7 @@ import {invoke} from '../bridge';
 import {StudioAlert,StudioBadge,StudioButton,StudioField,StudioInput,StudioSection,StudioSelect,StudioProgress} from '../ui';
 import {hostingWrite,lobbyWrite,queueCapacity,validFleet,type FleetNode,readLobby,roomSizeValid,type LobbyPolicy} from './lobbyPolicy';
 
-type Load = {id:string;queue:string;state:string;capacity:number;running:number;clients:number;latencyMs:number};
+type Load = {id:string;queue:string;state:string;capacity:number;running:number;clients:number;latencyMs:number;worker?:string;cpuTenths?:number;rssKiB?:number};
 function RemoteHosts({queue,rows,disabled,save}:{queue:LobbyPolicy['queues'][number];rows:Load[];disabled:boolean;save:(nodes:FleetNode[]|null)=>void}){
   const prefix=useId();
   const [id,setId]=useState('');
@@ -23,6 +23,10 @@ function RemoteHosts({queue,rows,disabled,save}:{queue:LobbyPolicy['queues'][num
           <StudioBadge tone={load?.state==='ready'?'success':load?.state==='offline'?'danger':'neutral'}>{load?.state??'No recent status'}</StudioBadge>
         </div>
         <small style={{overflowWrap:'anywhere'}}>{node.address}</small>
+        {load?.worker&&<small>Worker {load.worker}
+          {load.worker==='running'&&<> · CPU {(load.cpuTenths??-1)<0?'—':(load.cpuTenths!/10).toFixed(1)+'%'}
+            {' · RAM '}{(load.rssKiB??-1)<0?'—':(load.rssKiB!/1024).toFixed(1)+' MiB'}</>}
+        </small>}
         {!!load?.capacity&&<>
           <small>{load.running} / {load.capacity} matches</small>
           <StudioProgress label={load.running+' / '+load.capacity+' matches'} value={load.running} max={load.capacity}/>
