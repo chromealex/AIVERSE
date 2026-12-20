@@ -8,6 +8,7 @@
     "docs/devlog/systems.json",
     "docs/evidence/rating-sign-520.json",
     "docs/evidence/rating-sign-520.log.txt",
+    "docs/evidence/rating-sign-520.png",
     "engine/assets/lang/de.json",
     "engine/assets/lang/en.json",
     "engine/assets/lang/es.json",
@@ -88,9 +89,12 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "macOS arm64 Debug network and text tests plus a native Metal HUD capture. Other platforms were not tested.",
+      "evidence": [
+        "docs/agent-handoffs/rating-sign-520-initial.md",
+        "docs/evidence/rating-sign-520.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -110,14 +114,20 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "18/18 signed messages and 1199 network checks passed with matching libraries. All nine catalogs dropped the unsupported sign. Three non-Latin script font checks still report unrelated missing glyphs.",
+      "evidence": [
+        "docs/agent-handoffs/rating-sign-520-initial.md",
+        "docs/evidence/rating-sign-520.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The handoff records the regression, integration library mismatch and corrected run, evidence, and scope limitations.",
+      "evidence": [
+        "docs/agent-handoffs/rating-sign-520-initial.md",
+        "docs/evidence/rating-sign-520.json"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -127,9 +137,12 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The existing rating notice was verified on the native HUD. This text-only correction adds no new interactive surface. Its roadmap entry is tracked under UI.",
+      "evidence": [
+        "docs/agent-handoffs/rating-sign-520-initial.md",
+        "docs/evidence/rating-sign-520.png"
+      ]
     }
   },
   "integrations": {
@@ -138,5 +151,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/rating-sign-520.json"
+  ]
 }
