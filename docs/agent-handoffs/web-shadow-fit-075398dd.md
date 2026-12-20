@@ -21,3 +21,13 @@ approach on WebGL 2, not this engine revision. Next run the merged-tree Mac
 gate and compare Emscripten Medium/High shadows before adopting a new SDK pin.
 Stage 422804b91e581737749f0f9a32afcd235d4c7ba2 recorded evidence. Initial gate required performance and platform notes. Emscripten syntax check of tests/render/sun_shadow_cascade_settings.cpp passed. See docs/features/web-shadow-fit.json.
 Stage 35a279171fd11337166547b81219acb5aca83f75 updated the manifest. The global ready gate also flags 29 unrelated roadmap entries. Site CI detected a stale feed. Regenerated docs/devlog/live/site.json with Python 3.12 and checked 321 entries with zero errors. Next verify CI on 5.1.0.
+
+Stage 0d3e5367b9903011f1f56c991aaf9dbdedf6ba00 adds SunShadowFit::setSurvey in engine/render/SunShadowFit.h.
+See docs/web-shadow-fit.md, docs/features/web-shadow-fit.json, docs/devlog/systems.json
+and docs/devlog/live/site.json. C++20 tests/render/sun_shadow_cascade_settings.cpp
+with Json.cpp and Fixed.cpp passed the pitch invariance and invalid light tests.
+Renderer3D.h syntax passed with a standalone pragma warning. Site check passed
+321 entries. The equivalent SDK calculation on its pinned engine held 2.206 m
+and 4.102 m texels during three Safari pitches each at 2.1 km and 3.9 km.
+The finite map still aliases at some shallow angles. Next check full CI and
+the merged Mac tree before integration to main.
