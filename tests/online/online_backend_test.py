@@ -392,7 +392,22 @@ def regional_recovery(tmp, cfg, a, connect):
                 wait_for(lambda: mid in svc.recovering)
                 assert online.now_ms() >= fence and 'ticket' not in state(0) and state(1)['state'] == 'waiting'
                 fleet.queues['duel'][1]['drain'] = False
-                wait_for(lambda: state(0)['state'] == 'matched')
+                deliver, attempts = online.control_call, []
+
+                def drop_restore(key, addr, message, **kwargs):
+                    reply = deliver(key, addr, message, **kwargs)
+                    if message['op'] == 'allocate-leased' and reply.get('ok'):
+                        attempts.append(addr)
+                        raise OSError('lost cold host acknowledgement')
+                    return reply
+
+                online.control_call = drop_restore
+                try:
+                    wait_for(lambda: state(0)['state'] == 'matched')
+                finally:
+                    online.control_call = deliver
+                assert attempts == [nodes[1]['control']]
+                print('PASS regional lost allocation reply reconciled with a single lease')
                 resumed = state(0)
                 assert resumed['match'] == mid and resumed['server'] == nodes[1]['address']
                 assert resumed['ticket'] != old['ticket'] and resumed['restoreTick'] >= 20
@@ -414,6 +429,13 @@ def regional_recovery(tmp, cfg, a, connect):
         assert not online.control_call(key, target, dict(op='reports'))['reports']
         assert not db.execute('SELECT COUNT(*) FROM ratings').fetchone()[0]
         print('PASS expired lease fences old relay without rating or late renewal')
+        restarted = online.Online(db, svc.cfg, None, a.battle, tmp/'server.key', key)
+        try:
+            assert state(0)['state'] == 'expired' and 'ticket' not in state(0)
+            assert restarted.apply_result(mid, 1)['state'] == 'void'
+        finally:
+            restarted.fleet.close()
+        print('PASS regional supervisor restart expires orphan requests')
     finally:
         if fleet:
             fleet.close()

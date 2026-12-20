@@ -1397,12 +1397,29 @@ class Online:
             if remote and pending:
                 # Never place another copy after an ambiguous reply until its lease is fenced.
                 attempt = entry['attempt']
-                if now_ms() < attempt['sent'] + 1000:
+                now = now_ms()
+                if now >= attempt['sent'] + 1000:
+                    entry.pop('pending')
+                    entry.pop('attempt')
+                    pending = None
+                elif now < attempt['confirmed'] and now + 6000 > attempt['sent'] and not attempt.get('checked'):
+                    # Only the relay holding this particular lease can acknowledge a renewal.
+                    attempt['checked'] = True
+                    attempt['sent'] = now + 6000
+                    try:
+                        reply = control_call(self.control_key, pending['control'],
+                                             dict(op='renew', owner=attempt['owner'], matchId=mid,
+                                                  until=str(attempt['sent'])), timeout=1, correlate=True)
+                    except (OSError, ValueError):
+                        continue
+                    if (not reply.get('ok') or reply.get('owner') != attempt['owner']
+                            or reply.get('until') != str(attempt['sent'])):
+                        continue
+                    attempt['confirmed'] = attempt['sent']
+                    attempt['verified'] = True
+                elif not attempt.get('verified') or now >= attempt['confirmed']:
                     continue
-                entry.pop('pending')
-                entry.pop('attempt')
-                pending = None
-            if pending:
+            if pending and not remote:
                 # A dropped allocation reply may already have reserved the last seat.
                 # Resolve that ambiguity through signed status before allocating again.
                 port = int(pending['control'].rpartition(':')[2])
@@ -1416,10 +1433,14 @@ class Online:
                 if not any(m.get('matchId') == mid for m in status.get('matches', [])):
                     entry.pop('pending')
                     continue
-            if remote:
+            if remote and pending:
+                targets = [pending]
+            elif remote:
                 targets = self.fleet.candidates(entry['queue'], [p['account'] for p in entry['players']])
                 targets = [n for n in targets if n.get('recovery') and n['control'] != entry['lost']
                            and n['address'] != entry['old_address']]
+                if entry.get('region'):
+                    targets.sort(key=lambda n: not n.get('region') or n['region'] == entry['region'])
             else:
                 targets = [pending] if pending else self.pool.candidates(self)
             for worker in targets:
@@ -1428,11 +1449,15 @@ class Online:
                     tickets = self.issue_tickets(queue, mid, alloc['compatKey'], entry['players'], worker['address'])
                     # Pin an ambiguous allocation to one endpoint. A lost reply must not create two matches.
                     if remote:
-                        entry['pending'] = worker
-                        entry['attempt'] = self.new_lease()
-                        self.allocate_leased(endpoint, alloc, entry['attempt'], checkpoint=cp)
+                        if not pending:
+                            entry['pending'] = worker
+                            entry['attempt'] = self.new_lease()
+                            self.allocate_leased(endpoint, alloc, entry['attempt'], checkpoint=cp)
+                        elif now_ms() >= entry['attempt']['confirmed']:
+                            break
                         self.fleet.allocated(endpoint)
                         entry['lease'] = entry.pop('attempt')
+                        entry['region'] = worker.get('region')
                     elif not pending:
                         entry['pending'] = worker
                         reply = control_call(self.control_key, endpoint,
@@ -1632,7 +1657,7 @@ class Online:
                         (match_id, queue['id'], compat, server, control,
                          json.dumps([{k: p[k] for k in ('account', 'slot', 'team', 'display')} for p in players]), self.clock(), 'running'))
         if lease:
-            self.hosted[match_id]['lease'] = lease
+            self.hosted[match_id].update(lease=lease, region=s.get('region'))
             self.db.execute("UPDATE matches SET result='{\"lease\":true}' WHERE id=?", (match_id,))
         for p in players:
             self.db.execute("UPDATE match_requests SET state='matched',match=?,slot=?,team=?,ticket=? WHERE id=?",
