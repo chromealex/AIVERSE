@@ -117,3 +117,26 @@ Resume Q4 from 9e8e8f28d1. Verify the per-source cap, a second locomotion host,
 exclusive pressure levers, vault timing, save/load, owner cancellation and release.
 The dispatch owner retains the only item reservation. Keep the existing roadmap
 item in progress. No website or demo in this stage.
+
+## Stage 3 · Q4 returned
+
+Code 6528693f3161e04400accea4eb87a779a95583ee on feature/aiv520_chronos.
+ChronosEcs.h in libraries/include/aiverselib/mechanics/portals-rewind
+now offers cancelChronosDouble and dispatches simultaneous actors by packed
+handle. Player commands run first. The host still owns authorization and
+grants. Use cancellation before external removal so cleanup can release
+every held object once. See tests/libraries/chronos_ecs_tests.cpp and
+chronos_vault.inc for the second host. The tests use stepMotion, reverse
+the dense pool, race two doubles and the player, cancel one copy and
+reload between lever actions. The vault opens on the same tick and final
+checksums match. The existing door, clip cap and release regressions passed.
+Documentation is in both mechanics package guides and the portals-rewind
+skill and generator. Next check a real reconnect and scheduled input delay.
+A fresh Simulation loading a save covers local restoration only.
+
+Mac Clang with ASan and UBSan passed in fixed and float modes on the recorded
+commit. Exact commands and output in docs/evidence/chronos-doubles-520-stage3.json
+and its .log.txt. Python 3.12 skill catalog and manifest checks passed.
+No full CTest, CI, linked network, other platforms, WebGPU demo or merged-tree
+Mac gate in this stage. No main integration. Return Q4 to the integrator
+after this increment of the 5.2.0 queue.

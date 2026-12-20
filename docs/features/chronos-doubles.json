@@ -14,6 +14,8 @@
     "docs/evidence/chronos-doubles-520-stage1.log.txt",
     "docs/evidence/chronos-doubles-520-stage2.json",
     "docs/evidence/chronos-doubles-520-stage2.log.txt",
+    "docs/evidence/chronos-doubles-520-stage3.json",
+    "docs/evidence/chronos-doubles-520-stage3.log.txt",
     "docs/features/chronos-doubles.json",
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
@@ -38,7 +40,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Resolve simultaneous attempts in stable actor order and support early cancellation.",
+      "note": "Stable reservation order, actor cancellation and a second vault host tested. Live networking pending.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h"
       ]
@@ -110,14 +112,14 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 2 library_chronos and library_chronos_ecs 2/2 on Mac. Independent hosts, network and staged acceptance pending.",
+      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending.",
       "evidence": [
-        "docs/evidence/chronos-doubles-520-stage2.json"
+        "docs/evidence/chronos-doubles-520-stage3.json"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 3 in progress. Existing reports retained as historical evidence.",
+      "note": "Stage 3 recorded. Q4 returned after the requested increment.",
       "evidence": [
         "docs/agent-handoffs/chronos-doubles-initial.md"
       ]
@@ -141,5 +143,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/chronos-doubles-520-stage3.json"
+  ]
 }
