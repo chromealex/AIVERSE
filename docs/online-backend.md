@@ -404,6 +404,8 @@ history through that tick. A signed `allocate` on a replacement process supplies
 original match with its checkpoint. The supervisor issues fresh tickets for the same
 players, slots and teams. Unconfirmed actions and progress after the checkpoint can be lost.
 
+The regional recovery regression exercises two native Online hosts on loopback. It signals transport loss after the first agreed checksum and checks the replacement tickets through the original HTTP requests.
+
 With `autoJoin` enabled the game client polls the original request during transport
 reconnection. It uses the new ticket once the endpoint is ready. Custom clients can poll
 `OnlineClient::pollMatch`, read `managedLockstep`, `restoreTick` and the decimal string

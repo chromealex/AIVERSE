@@ -597,16 +597,77 @@ public:
     int result(Simulation&) { return 0; }
 };
 
-static int recoveryPeers(const char* ready) {
+static int recoveryPeers(const char* ready, const char* url = nullptr) {
+    Http http;
+    std::unique_ptr<online::OnlineHost> hosts[2];
+    std::string tickets[2];
+    if (url) {
+        online::OnlineHostConfig cfg;
+        cfg.url = url;
+        for (auto& host : hosts) {
+            host = std::make_unique<online::OnlineHost>(cfg, http.transport());
+            online::Session session;
+            if (!(std::cin >> session.token)) return 10;
+            host->client().setSession(std::move(session));
+            // Same protocol fixture as the local worker test, independent of the test runner build.
+            auto& client = host->client();
+            auto reply = wait(http, client, [&](online::Done d) {
+                client.joinQueue("duel", "1.0|protocol:3|map:duel", d);
+            });
+            if (!reply.ok()) return 11;
+        }
+        for (int i = 0; i < 2; ++i) {
+            auto& client = hosts[i]->client();
+            if (!wait(http, client, [&](online::Done d) { client.pollMatch(d); }).ok()) return 12;
+            tickets[i] = client.match().ticket;
+        }
+    }
     std::unique_ptr<Simulation> sims[2];
     std::unique_ptr<net::NetClient> peers[2];
     uint64_t seed = 0, matchId = 0, hash = 0;
     uint32_t tick = 0;
     for (int pass = 0; pass < 2; ++pass) {
-        if (pass && !(std::cin >> tick >> hash)) return 2;
+        if (pass && url) {
+            std::string fresh[2], requests[2];
+            bool waited[2]{};
+            bool invalid = false;
+            for (int i = 0; i < 2; ++i) {
+                auto& host = *hosts[i];
+                requests[i] = host.client().match().request;
+                host.lostBattle = [matchId] { return matchId; };
+                host.joinBattle = [&, i](const std::string& value, const std::string&, std::string*) {
+                    if (!fresh[i].empty() || value == tickets[i]) invalid = true;
+                    fresh[i] = value;
+                    return true;
+                };
+            }
+            const auto deadline = nowMs() + 30000;
+            auto last = nowMs();
+            while ((fresh[0].empty() || fresh[1].empty()) && nowMs() < deadline) {
+                const auto now = nowMs();
+                http.client.update(now);
+                for (int i = 0; i < 2; ++i) {
+                    hosts[i]->update(double(now - last) / 1000);
+                    const auto& m = hosts[i]->client().match();
+                    if (m.request != requests[i] || m.match != std::to_string(matchId)) return 14;
+                    if (m.state == "waiting" && m.ticket.empty()) waited[i] = true;
+                }
+                last = now;
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            tick = hosts[0]->recoveryTick;
+            hash = hosts[0]->recoveryHash;
+            for (int i = 0; i < 2; ++i) {
+                hosts[i]->joinBattle = {};
+                if (invalid || !waited[i] || fresh[i].empty() || !hosts[i]->managedLockstep || tick < 20 ||
+                    hosts[i]->recoveryTick != tick || hosts[i]->recoveryHash != hash) return 13;
+                tickets[i] = fresh[i];
+            }
+        } else if (pass && !(std::cin >> tick >> hash)) return 2;
         for (int i = 0; i < 2; ++i) {
             std::string ticket;
-            if (!(std::cin >> ticket)) return 3;
+            if (url) ticket = tickets[i];
+            else if (!(std::cin >> ticket)) return 3;
             const auto t = net::ClientTicket::decode(ticket);
             if (!t || (matchId && matchId != t->claims.matchId)) return 4;
             matchId = t->claims.matchId;
@@ -661,6 +722,7 @@ static int recoveryPeers(const char* ready) {
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 4 && std::strcmp(argv[1], "--regional-peers") == 0) return recoveryPeers(argv[2], argv[3]);
     if (argc == 3 && std::strcmp(argv[1], "--recovery-peers") == 0) return recoveryPeers(argv[2]);
     unit();
     if (argc > 1 && std::strcmp(argv[1], "--unit") == 0) {

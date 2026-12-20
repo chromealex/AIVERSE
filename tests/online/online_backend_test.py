@@ -333,6 +333,7 @@ def fleet_checks(tmp, cfg, a, connect):
 def regional_recovery(tmp, cfg, a, connect):
     key = online.read_key(tmp/'control.key')
     nodes, procs, fleet = [], [], None
+    api = None
 
     def wait_for(test, timeout=20):
         end = time.monotonic() + timeout
@@ -368,23 +369,39 @@ def regional_recovery(tmp, cfg, a, connect):
         fleet = svc.fleet
         wait_for(lambda: len(fleet.candidates('duel')) == 2)
         users = [svc.guest({'device':'r%031d' % i}, None)[1] for i in range(2)]
-        requests = [svc.queue_join({'queue':'duel','compatibilityKey':'1.0|protocol:3|map:duel'},
-                                   u['token'])[1]['request'] for u in users]
-
-        def state(i):
-            return svc.request_state(users[i]['account'], requests[i])[1]
-
-        old = state(0)
-        mid = old['match']
-        assert old['managedLockstep'] and old['server'] == nodes[0]['address']
-        entry = svc.hosted[mid]
-        assert not online.control_call(key, nodes[0]['control'], dict(op='renew', owner='wrong', matchId=mid,
-                                       until=str(online.now_ms()+6500)))['ok']
+        api = online.OnlineHTTPServer(('127.0.0.1', 0), online.handler(svc))
+        api.timeout = .05
+        url = 'http://127.0.0.1:%d' % api.server_port
         ready = tmp/'regional-ready'
-        with subprocess.Popen([a.client, '--recovery-peers', str(ready)], stdin=subprocess.PIPE, text=True) as peers:
+        with subprocess.Popen([a.client, '--regional-peers', str(ready), url], stdin=subprocess.PIPE, text=True) as peers:
             try:
-                print(old['ticket'], state(1)['ticket'], file=peers.stdin, flush=True)
-                wait_for(lambda: ready.exists() and 'checkpoint' in entry)
+                # Supply guest sessions only. Both tickets and the restore metadata must come over HTTP.
+                print(users[0]['token'], users[1]['token'], file=peers.stdin, flush=True)
+
+                def serve_until(test, timeout=18):
+                    end = time.monotonic() + timeout
+                    while not test():
+                        if peers.poll() is not None:
+                            assert test(), peers.returncode
+                            return
+                        assert time.monotonic() < end, 'regional OnlineHost timeout'
+                        api.handle_request()
+                        svc.matchmake()
+
+                serve_until(ready.exists)
+                requests = [db.execute('SELECT id FROM match_requests WHERE account=?',
+                                       (u['account'],)).fetchone()[0] for u in users]
+
+                def state(i):
+                    return svc.request_state(users[i]['account'], requests[i])[1]
+
+                old = state(0)
+                mid = old['match']
+                assert old['managedLockstep'] and old['server'] == nodes[0]['address']
+                entry = svc.hosted[mid]
+                assert not online.control_call(key, nodes[0]['control'], dict(op='renew', owner='wrong', matchId=mid,
+                                               until=str(online.now_ms()+6500)))['ok']
+                wait_for(lambda: 'checkpoint' in entry)
                 assert db.execute('SELECT captured_ms FROM online_recovery WHERE match_id=?', (mid,)).fetchone()[0] > 0
                 procs[0].kill()
                 procs[0].wait(timeout=5)
@@ -429,7 +446,10 @@ def regional_recovery(tmp, cfg, a, connect):
                     assert state(0)['state'] == 'waiting'
                 print('PASS durable checkpoint across two Online restarts with original lease fence')
                 fleet.queues['duel'][1]['drain'] = True
-                wait_for(lambda: online.now_ms() >= fence)
+                api.RequestHandlerClass = online.handler(svc)
+                # Keep the spare drained through a complete host polling interval even on slow restarts.
+                until = max(fence, online.now_ms() + 2500)
+                serve_until(lambda: online.now_ms() >= until)
                 assert state(0)['state'] == 'waiting'
                 fleet.queues['duel'][1]['drain'] = False
                 deliver, attempts = online.control_call, []
@@ -452,9 +472,9 @@ def regional_recovery(tmp, cfg, a, connect):
                 assert resumed['match'] == mid and resumed['server'] == nodes[1]['address']
                 assert resumed['ticket'] != old['ticket'] and resumed['restoreTick'] >= 20
                 assert resumed['team'] == old['team'] and resumed['slot'] == old['slot']
-                print(resumed['restoreTick'], resumed['restoreHash'], resumed['ticket'], state(1)['ticket'],
-                      file=peers.stdin, flush=True)
-                assert peers.wait(timeout=18) == 0
+                serve_until(lambda: peers.poll() is not None)
+                assert peers.returncode == 0, peers.returncode
+                print('PASS two OnlineHost autoJoin callbacks via original HTTP requests')
                 print('PASS regional crash, drain, cold agent restore, fresh tickets and two ECS peers')
             finally:
                 if peers.poll() is None:
@@ -480,6 +500,8 @@ def regional_recovery(tmp, cfg, a, connect):
             restarted.fleet.close()
         print('PASS malformed checkpoint expires orphan requests and removes journal')
     finally:
+        if api:
+            api.server_close()
         if fleet:
             fleet.close()
         for proc in procs:
