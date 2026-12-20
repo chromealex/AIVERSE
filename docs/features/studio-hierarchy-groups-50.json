@@ -105,13 +105,14 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Road Circuit group changes passed on Mac WKWebView and Linux ARM64 WebKitGTK. Windows interactions remain open.",
+      "status": "pass",
+      "note": "Road Circuit group changes passed on Mac WKWebView and Linux ARM64 WebKitGTK. Windows hosted CI ccc22adbfe passed physical selection, F2, Escape, drag reorder and reverse, owner group edits, Inspector refresh, duplicate and delete. The Studio sources match this candidate.",
       "evidence": [
         "docs/evidence/studio-native-a9b87a8c.json",
         "docs/evidence/studio-panels-mac-a9b87a8c.json",
         "docs/evidence/studio-gtk-a9b87a8c.json",
-        "docs/evidence/studio-geometry-a9b87a8c.json"
+        "docs/evidence/studio-geometry-a9b87a8c.json",
+        "docs/agent-handoffs/transmute-tools.md"
       ]
     },
     "dependencies": {

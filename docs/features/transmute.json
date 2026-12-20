@@ -220,13 +220,14 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Mac arm64 C++ and Metal plus Emscripten 6.0.13 in Chrome WebGPU verified. Earlier Mac x86_64 host runs cover both numeric modes. A narrow viewport uses emulated touch. No Windows, Linux, Android, iOS or other browser claim.",
+      "note": "Mac arm64 C++ and Metal plus Emscripten 6.0.13 in Chrome WebGPU verified. Earlier Mac x86_64 host runs cover both numeric modes. A narrow viewport uses emulated touch. Windows Server 2022 hosted CI ccc22adbfe passed six TRANSMUTE CTests and studio_session before the numeric guard and extended peer test. Mac covered those later changes. No Linux, Android, iOS or other browser claim.",
       "evidence": [
         "docs/evidence/transmute-stage4b.json",
         "demos/transmute/NativeHost.cpp",
         "demos/transmute/WebHost.cpp",
         "docs/evidence/transmute-rhi-510.log.txt",
-        "docs/evidence/transmute-main-510.log.txt"
+        "docs/evidence/transmute-main-510.log.txt",
+        "docs/agent-handoffs/transmute-tools.md"
       ]
     },
     "dependencies": {
