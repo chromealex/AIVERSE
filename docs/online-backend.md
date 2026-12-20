@@ -204,12 +204,70 @@ static `servers` on an existing lockstep queue with its allocation settings.
   the same file through `online_fleet_status` and ignores data older than ten
   seconds. With separate operator and service filesystems, synchronize the
   configuration to Online and the status file back to Studio.
-* This controls new allocations on already running battle processes. Host boot,
-  remote process installation, CPU/RAM monitoring and migration of in-flight
-  remote matches are outside this interface. The local persistent actor pool
+* For on-demand processes and CPU/RAM telemetry use the optional agent below.
+  Machine provisioning and migration of live matches require separate tooling. The local persistent actor pool
   and managed lockstep checkpoint recovery remain independent.
 
 GPU-TWIN: exempt — configuration, signed network I/O and match scheduling.
+
+### On-demand battle workers
+
+Install one agent per preconfigured process slot on a trusted host. The agent
+starts an existing battle binary when Online assigns a match. It accepts no
+executable, shell command, filesystem path or port from control requests.
+Slots are independent. This example starts a development slot on loopback.
+Generate three separate key files with the existing battle key generator.
+Online uses the controller key for probes and the server key to issue tickets.
+Keep the worker control key local to the agent and its child process.
+
+```sh
+python3 tools/online/worker_agent.py --port 28101 --worker-port 28102 \
+  --battle-port 28100 --public-address 127.0.0.1:28100 --loopback \
+  --worker-binary "$BIN/aiverse_server" --capacity 2 --idle 60 \
+  --control-key-file "$CONTROL_KEY" --worker-key-file "$WORKER_KEY" \
+  --server-key-file "$SERVER_KEY"
+```
+
+Register the game address and **agent** endpoint (28101 here) in the fleet
+queue. Never register the child's private control endpoint (28102). For a
+remote host, omit `--loopback` to expose game UDP, set the reachable game
+address consistently on both sides and use a private authenticated tunnel
+forwarding the agent's loopback TCP endpoint to the operator and matchmaker.
+The agent always binds locally. The child's `--control-loopback` keeps its
+own signed control endpoint local even when the game port is public.
+Run the agent under an OS supervisor with child cleanup. Avoid overlapping
+ports and keep keys outside game builds.
+
+Send a signed command through the local or forwarded agent port:
+
+```sh
+python3 tools/online/worker_agent.py --port 28101 --control-key-file "$CONTROL_KEY" --command status
+```
+
+| Command | Behavior |
+| --- | --- |
+| `worker-start` | Resume admission and prewarm one process. The idle timeout still applies. |
+| `worker-stop` | Pause admission, wait for running matches and clients to leave, then stop the process. |
+| `worker-auto` | Resume on-demand admission without starting an idle process. |
+| `status` | Read worker state, capacity, running matches and process metrics when available. |
+
+Online fills warm slots first by utilization and starts a cold slot when no warm
+capacity remains. Scaling follows complete match requests, so waiting solo players
+do not launch a server. Studio's **Drain** excludes a node from new allocations.
+The agent retires an unused process after the idle timeout. Its separate command
+pause lasts until resume or agent restart. A stopped agent cannot protect a live
+match. Drain before shutting down the agent itself.
+
+Studio Online and `online_fleet_status` expose optional `worker`, `cpuTenths`
+(tenths of a percent) and `rssKiB` fields. The agent reads the child process
+using the system ps utility at most once per two seconds. CPU averaging follows
+the host OS. A negative value means unavailable. These are process statistics,
+not host totals. Built-in fixed servers still report their original fields.
+Outstanding reports buffered during retirement are held in memory. Agent
+configuration, pause state and live matches are not migrated between hosts.
+
+GPU-TWIN: exempt — process supervision and I/O only.
+SIMD: exempt — process lifecycle and signed control I/O.
 
 ## Managed local battle servers
 
