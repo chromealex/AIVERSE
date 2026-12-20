@@ -142,8 +142,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "5.1 regression covers the idle deadline during a lost allocation reply. Five CTest suites, 28 Studio web tests, registry audit and packaged Studio checks.",
+      "note": "Mac online_backend verified idle expiry during a lost allocation reply, signed reconciliation and two-peer ECS replay. Earlier coverage includes five CTest suites, 28 Studio web tests, registry audit and packaged Studio checks.",
       "evidence": [
+        "docs/evidence/recovery-pending-1aa40f67.json",
+        "docs/agent-handoffs/pr653-654-worker-recovery.md",
         "docs/agent-handoffs/multiplayer-wave-eleven.md",
         "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
       ]
@@ -188,6 +190,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"
+    "docs/evidence/recovery-pending-1aa40f67.json"
   ]
 }
