@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "features": {
+    "umbra": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "gameplay", "id": "umbra"}, "api_paths": ["engine/mechanics/Umbra.h", "engine/mechanics/GpuUmbra.h"]},
     "multiplayer-wave-nineteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-nineteen"}, "api_paths": []},
     "multiplayer-wave-eighteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-eighteen"}, "api_paths": []},
     "multiplayer-wave-seventeen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-seventeen"}, "api_paths": []},

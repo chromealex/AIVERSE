@@ -11314,7 +11314,7 @@
         },
         {
           "id": "umbra",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "UMBRA — материальные тени",
           "titleEn": "UMBRA — Solid shadows",
