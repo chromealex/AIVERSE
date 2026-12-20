@@ -68,7 +68,7 @@ inline bool recordRewind(const RewindConfig& c,RewindHistory& h,uint32_t tick,st
     if(!valid(c)||!policyTickOk(h.initialized,h.lastTick,tick)||snapshot.empty()||snapshot.size()>c.maxBytes)return false;
     if(!h.initialized)h.energy=c.maxEnergy;h.initialized=true;h.lastTick=tick;h.bytes+=snapshot.size();h.snapshots[tick]=std::move(snapshot);
     h.energy=std::min(c.maxEnergy,h.energy+c.refillPerTick);
-    while(!h.snapshots.empty()&&(h.snapshots.begin()->first+c.capacityTicks<=tick||h.bytes>c.maxBytes)){h.bytes-=h.snapshots.begin()->second.size();h.snapshots.erase(h.snapshots.begin());}
+    while(!h.snapshots.empty()&&(tick-h.snapshots.begin()->first>=c.capacityTicks||h.bytes>c.maxBytes)){h.bytes-=h.snapshots.begin()->second.size();h.snapshots.erase(h.snapshots.begin());}
     return true;
 }
 struct RewindResult {uint32_t tick=0;std::string snapshot;uint32_t spent=0;};

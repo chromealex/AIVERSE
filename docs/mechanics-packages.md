@@ -1735,19 +1735,21 @@ Destructible structures of box pieces: area damage, fracture into fragments, sup
 
 Limits: Box pieces only (no arbitrary mesh slicing); support is connectivity, not stress analysis; no soft bodies.
 
-### Portals and time rewind (portals-rewind 0.1.0, Q4)
+### Portals and time rewind (portals-rewind 0.2.0, Q4)
 
 `libraries/include/aiverselib/mechanics/PortalsRewind.h`, target `AIVERSE::lib_portals_rewind`, skill `skills/gameplay/aiverse-portals-rewind/SKILL.md`.
 
-Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget.
+Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget and PALIMPSEST structural object history.
 
 - Portals: define pairs (`Portal`: center, normal, up, half size, link). Each tick call `crossPortals(portals, cooldowns, tick, previous, bodies)` after movement and apply the crossings.
 - Rendering recursion: apply `portalTransformPoint/Direction` to the camera once per depth level.
 - Rewind: `recordRewind(config, history, tick, snapshotBytes)` every tick (use mechanics::save output or a world snapshot); `rewindTo(history, tick)` returns the snapshot to restore and spends energy.
+- PALIMPSEST: include <aiverselib/mechanics/portals-rewind/Palimpsest.h>. Attach PalimpsestHistory{owner, pieceId, windowTicks} to one live entity with StructureState. Use stable piece IDs and 1 to 3600 ticks.
+- After damage call history.record(world, owner, tick). The first sample requires a live piece. Query history.at(world, owner, pieceId, tick) for an exact observation. An absent piece differs from an unavailable tick. Neither call changes the structural owner or world clock. Persist with mechanics::save/load (kind 177).
 - This is gameplay rewind; engine/actor rewind history stays lag compensation.
 - Persist PortalCooldowns (kind 203); RewindHistory (kind 204) only for small histories (save limit 1 MB).
 
-Limits: No portal-in-portal physics for bodies larger than the opening; rewind of single objects (local time bubbles) is left to the owner.
+Limits: No portal-in-portal physics for bodies larger than the opening; PALIMPSEST only previews health, armour, presence and anchoring. Restoration and debris ownership checks remain with the host.
 
 ### Item affixes, sockets and reactions (item-affixes 0.1.0, A2)
 

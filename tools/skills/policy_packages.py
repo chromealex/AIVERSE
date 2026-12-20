@@ -53,15 +53,17 @@ P = {
   'Box pieces only (no arbitrary mesh slicing); support is connectivity, not stress analysis; no soft bodies.',
   'destruction destructible wall building collapse fracture debris structural support demolition разрушение разрушаемые стены обрушение обломки', ['configuration']),
  'portals-rewind': (L+'mechanics/PortalsRewind.h', 'gameplay', 'Q4',
-  'Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget',
+  'Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget and PALIMPSEST structural object history',
   'Portals and time rewind',
   ['Portals: define pairs (`Portal`: center, normal, up, half size, link). Each tick call `crossPortals(portals, cooldowns, tick, previous, bodies)` after movement and apply the crossings.',
    'Rendering recursion: apply `portalTransformPoint/Direction` to the camera once per depth level.',
    'Rewind: `recordRewind(config, history, tick, snapshotBytes)` every tick (use mechanics::save output or a world snapshot); `rewindTo(history, tick)` returns the snapshot to restore and spends energy.',
+   'PALIMPSEST: include <aiverselib/mechanics/portals-rewind/Palimpsest.h>. Attach PalimpsestHistory{owner, pieceId, windowTicks} to one live entity with StructureState. Use stable piece IDs and 1 to 3600 ticks.',
+   'After damage call history.record(world, owner, tick). The first sample requires a live piece. Query history.at(world, owner, pieceId, tick) for an exact observation. An absent piece differs from an unavailable tick. Neither call changes the structural owner or world clock. Persist with mechanics::save/load (kind 177).',
    'This is gameplay rewind; engine/actor rewind history stays lag compensation.',
    'Persist PortalCooldowns (kind 203); RewindHistory (kind 204) only for small histories (save limit 1 MB).'],
-  'No portal-in-portal physics for bodies larger than the opening; rewind of single objects (local time bubbles) is left to the owner.',
-  'portal portals teleport velocity transfer recursive portal rewind time rewind braid prince of persia time travel портал порталы перемотка времени отмотка', []),
+  'No portal-in-portal physics for bodies larger than the opening; PALIMPSEST only previews health, armour, presence and anchoring. Restoration and debris ownership checks remain with the host.',
+  'portal portals teleport velocity transfer recursive portal rewind time rewind braid prince of persia time travel портал порталы перемотка времени отмотка palimpsest история объекта мост', ['structure-destruction']),
  'item-affixes': (L+'mechanics/ItemAffixes.h', 'gameplay', 'A2',
   'Seeded item generation with prefix/suffix affix pools, tiers, groups and item level, crafting rerolls, coloured sockets and gems, elemental auras and reactions, item migration',
   'Item affixes, sockets and reactions',
@@ -237,7 +239,7 @@ def skill_md(pid, spec):
     return '\n'.join(lines)
 
 # Packages that grew after 2026-11-22 keep their version and link dependencies on re-registration.
-VERSION = {'secret-state': '0.2.0'}
+VERSION = {'portals-rewind': '0.2.0', 'secret-state': '0.2.0'}
 LINK = {'secret-state': ['aiverse_engine', 'aiverse_pack']}
 
 def main():

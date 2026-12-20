@@ -5906,11 +5906,13 @@
       "package": "portals-rewind",
       "path": "skills/gameplay/aiverse-portals-rewind/SKILL.md",
       "domain": "gameplay",
-      "summary": "Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget",
+      "summary": "Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget and PALIMPSEST structural object history",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_portals_rewind",
-      "dependencies": [],
+      "dependencies": [
+        "aiverse-structure-destruction"
+      ],
       "backendDependencies": [
         "aiverse_engine"
       ],
@@ -5936,7 +5938,11 @@
         "порталы",
         "перемотка",
         "времени",
-        "отмотка"
+        "отмотка",
+        "palimpsest",
+        "история",
+        "объекта",
+        "мост"
       ],
       "contentPackages": []
     },

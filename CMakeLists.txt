@@ -5186,6 +5186,12 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world)
     add_test(NAME library_policy_mechanics COMMAND aiverse_library_policy_mechanics_tests)
 endif()
 
+if(AIVERSE_BUILD_TESTS)
+    add_executable(aiverse_palimpsest_tests tests/libraries/palimpsest_tests.cpp)
+    target_link_libraries(aiverse_palimpsest_tests PRIVATE AIVERSE::lib_portals_rewind)
+    add_test(NAME library_palimpsest COMMAND aiverse_palimpsest_tests)
+endif()
+
 # boss-encounters (telegraphs, statuses, boss brain, schedule, mob behaviour): tests + headless reference fight.
 if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_library_encounter_tests tests/libraries/encounter_tests.cpp)

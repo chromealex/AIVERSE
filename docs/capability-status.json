@@ -864,11 +864,13 @@
         "portals-rewind"
       ],
       "tests": [
-        "library_policy_mechanics"
+        "library_policy_mechanics",
+        "library_palimpsest"
       ],
-      "gameReady": "Есть связанные порталы с переносом позиции, скорости и направления, преобразования для рекурсивного вида и игровая перемотка времени по истории снимков с запасом энергии (portals-rewind). Осталось: локальные пузыри времени для отдельных объектов, перспективные и неевклидовы миры, рендер рекурсии в View.",
+      "gameReady": "Есть связанные порталы с переносом позиции, скорости и направления, преобразования для рекурсивного вида и игровая перемотка времени по истории снимков с запасом энергии (portals-rewind). PALIMPSEST хранит историю состояния одной детали. Осталось: локальные пузыри времени для отдельных объектов, перспективные и неевклидовы миры, рендер рекурсии в View.",
       "code": [
-        "libraries/include/aiverselib/mechanics/PortalsRewind.h"
+        "libraries/include/aiverselib/mechanics/PortalsRewind.h",
+        "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h"
       ]
     },
     {

@@ -3023,20 +3023,22 @@
     },
     {
       "id": "portals-rewind",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "libraries/include/aiverselib/mechanics/PortalsRewind.h",
       "skill": "skills/gameplay/aiverse-portals-rewind/SKILL.md",
-      "summary": "Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget",
-      "notes": "Capability Q4. No portal-in-portal physics for bodies larger than the opening; rewind of single objects (local time bubbles) is left to the owner. Tests: tests/libraries/policy_mechanics_tests.cpp.",
+      "summary": "Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget and PALIMPSEST structural object history",
+      "notes": "Capability Q4. No portal-in-portal physics for bodies larger than the opening; PALIMPSEST only previews health, armour, presence and anchoring. Restoration and debris ownership checks remain with the host. Tests: tests/libraries/policy_mechanics_tests.cpp.",
       "verifiedPlatforms": [],
       "runtime": "header",
       "cmakeTarget": "AIVERSE::lib_portals_rewind",
       "linkDependencies": [
         "aiverse_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [
+        "structure-destruction"
+      ]
     },
     {
       "id": "item-affixes",
