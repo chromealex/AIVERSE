@@ -71,3 +71,9 @@ The unchanged selection passed 73/73 on 1129296a955eca64f0d2bc6dd5c849f57d077ad3
 ## Attach Workshop transfer diagnostics and refresh shared Metal evidence · c2f462ac1889cd706d0a7bc057336fed618fc5eb
 
 `docs/evidence/mechanics-520-recovery/README.md` records 73/73 on 1129296a95, separate diagnostic failures for predicted HP on lossy links (4/6 frame equality, 6/6 transfers and converged results), the original two timeouts, 24 compiled objects and remaining limits. `docs/evidence/mechanics-520-twins.json` covers the 9/9 Mac repeat and exact Metal comparisons for POLARIS, RESONANCE and UMBRA at 908d759d5fe5576c2b248747a782bc46ed790115. Updated the eleven mechanics and their network, compute, configuration and translation records under `docs/features`. Next validate scoped provenance, publish the branch and squash it on 5.2.0. Production host, migration, platform, performance and publication remain pending.
+
+## Integration · 6693d65b73487f31e2851a8e62374f3304c92dd4
+
+The single-parent squash on origin/5.2.0 has parent 3c3272df409baab18add0cabddad1b748dc05a0f and tree 9233697effc7714f72e26cb340bcb5d0e5e2263b, identical to the inspected branch at 877f093bea3a2ab588736627d2c891db5d154eba. Both remote tips were verified. All 17 manifest checks, 16 combined evidence scopes, the strict compute prerequisite, partial compliance, site, numeric mode and catalog checks passed against the squash. See docs/evidence/mechanics-520-recovery/README.md for the 73 selected tests, nine compute checks, retained failures and other results. The release gate lists 55 pending checks, covering production integration, save migration, performance, platform coverage and publication for each of the 11 mechanics.
+
+Next exercise deployment between independent hosts and profile per-mechanic scale. The separate TRANSMUTE warning landed in main at 30c81a17b10caae5784f5816c41f46262e428f85. This receipt stays on the source branch.
