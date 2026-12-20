@@ -11260,7 +11260,7 @@
         },
         {
           "id": "polaris",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "POLARIS — магнитные взаимодействия",
           "titleEn": "POLARIS — Magnetic interactions",
@@ -11269,7 +11269,7 @@
         },
         {
           "id": "palimpsest",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "PALIMPSEST — история отдельного объекта",
           "titleEn": "PALIMPSEST — Object history",
@@ -11278,7 +11278,7 @@
         },
         {
           "id": "oath",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "OATH — клятвы и обязательства",
           "titleEn": "OATH — Oaths and obligations",
@@ -11296,7 +11296,7 @@
         },
         {
           "id": "parallax",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "PARALLAX — перспектива меняет размер",
           "titleEn": "PARALLAX — Perspective and scale",
@@ -11305,7 +11305,7 @@
         },
         {
           "id": "forensics",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "FORENSICS — расследования и подложные улики",
           "titleEn": "FORENSICS — Investigations and planted evidence",
@@ -11314,7 +11314,7 @@
         },
         {
           "id": "umbra",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "UMBRA — материальные тени",
           "titleEn": "UMBRA — Solid shadows",
@@ -11323,7 +11323,7 @@
         },
         {
           "id": "fold",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "FOLD — складки пространства",
           "titleEn": "FOLD — Folding space",
@@ -11332,7 +11332,7 @@
         },
         {
           "id": "glyph",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "GLYPH — изучение неизвестного языка",
           "titleEn": "GLYPH — Learning an unknown language",
