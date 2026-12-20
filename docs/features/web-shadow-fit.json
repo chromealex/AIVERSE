@@ -78,14 +78,18 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_applicable",
-      "note": "Transient native camera and filter configuration has no authored state, independent UI or standalone scene to publish.",
-      "evidence": []
+      "status": "pass",
+      "note": "Eight affine transforms per included box with no allocation. Web fixed disk uses 8 or 12 taps at Medium or High. No frame rate claim.",
+      "evidence": [
+        "engine/render/SunShadowFit.h"
+      ]
     },
     "platforms": {
-      "status": "not_applicable",
-      "note": "Transient native camera and filter configuration has no authored state, independent UI or standalone scene to publish.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native cascade tests and renderer syntax passed. Emscripten C++20 syntax passed for the same test. Device validation remains with the SDK host.",
+      "evidence": [
+        "tests/render/sun_shadow_cascade_settings.cpp"
+      ]
     },
     "dependencies": {
       "status": "pass",
