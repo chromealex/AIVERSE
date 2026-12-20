@@ -21,3 +21,7 @@ Integrated d66045920b63c5773a81f724e17e69b5b66106dc, implementation 9f30767a7c. 
 ## Exercise historical Workshop saves alongside production host checks · fe34a92110f99bae2514e6523bacd25b285ecbed
 
 Integrated 3c8aacb70855fce509ec20c006ffa0468da36d1c, code 8840ca56cd. The tests/libraries/fixtures/mechanics520 snapshots cover ticks 8, 13 and 31 from the earlier tree. See docs/agent-handoffs/mechanics-520-persistence.md for the two modes and schema checks. All eleven manifests passed structural validation. Next include the CPU scale scenarios and run both action gates.
+
+## Combine Workshop CPU measurements for three scene sizes · 51495aec677b32693a71f65ba1cb3690862433d8
+
+Integrated 49707d405da57630ac7849ba49102536ec4e233e, code e47d3d0f26. Tests in tests/libraries/mechanics520_scale.h cover 36 combinations of load and actions per numeric mode. All 5760 steps completed within the period in that run. See docs/agent-handoffs/mechanics-520-scale.md. All eleven manifests passed structural validation. Next run the integrated build and compare the linked project against the recorded baseline.
