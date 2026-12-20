@@ -72,9 +72,12 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Apple Clang arm64 Debug with editor tools off and on. Other targets were untested.",
+      "evidence": [
+        "docs/agent-handoffs/tests-tools-off-520-initial.md",
+        "docs/evidence/tests-tools-off-520.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -94,14 +97,20 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Both objects compiled. All 131 non-editor tests remained registered in both modes. The editor test and its three references occur only when linked to editor core.",
+      "evidence": [
+        "docs/agent-handoffs/tests-tools-off-520-initial.md",
+        "docs/evidence/tests-tools-off-520.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The handoff records the build matrix, tested SHA, scope, limitations and next step.",
+      "evidence": [
+        "docs/agent-handoffs/tests-tools-off-520-initial.md",
+        "docs/evidence/tests-tools-off-520.json"
+      ]
     },
     "documentation": {
       "status": "pass",
@@ -122,5 +131,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/tests-tools-off-520.json"
+  ]
 }
