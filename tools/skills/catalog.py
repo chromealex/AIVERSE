@@ -20,6 +20,7 @@ def load_meta():
 
 # Search vocabulary is routing metadata, not another copy of skill instructions.
 ALIASES = {
+ 'aiverse-tag-conditions':'oath vow commitment grant breach клятва клятвы обязательство нарушение',
  'aiverse-geometry-algorithms':'polygon hull intersection',
  'aiverse-random':'random pcg sampling',
  'aiverse-spatial':'spatial grid hash bvh quadtree octree nearest radius segment пространство сетка дерево',

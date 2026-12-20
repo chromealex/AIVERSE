@@ -7875,7 +7875,7 @@
       "package": "tag-conditions",
       "path": "skills/core/aiverse-tag-conditions/SKILL.md",
       "domain": "gameplay",
-      "summary": "All/any/none tag filters and bounded-value conditions",
+      "summary": "All/any/none tag filters, bounded conditions and OATH commitments with revocable reward tags",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_tag_conditions",
@@ -7883,7 +7883,17 @@
       "backendDependencies": [],
       "requiresOwner": null,
       "source": "engine/toolkit/Tags.h",
-      "keywords": [],
+      "keywords": [
+        "oath",
+        "vow",
+        "commitment",
+        "grant",
+        "breach",
+        "клятва",
+        "клятвы",
+        "обязательство",
+        "нарушение"
+      ],
       "contentPackages": []
     },
     {

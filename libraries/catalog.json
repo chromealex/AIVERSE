@@ -1015,16 +1015,19 @@
     },
     {
       "id": "tag-conditions",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "engine/toolkit/Tags.h",
       "skill": "skills/core/aiverse-tag-conditions/SKILL.md",
-      "summary": "All/any/none tag filters and bounded-value conditions",
+      "summary": "All/any/none tag filters, bounded conditions and OATH commitments with revocable reward tags",
       "notes": "Resolve type tags using Rules.tagMask; reject unknown names with resolveTags. Keep type tags separate from status/dispel tags. Missing condition inputs fail closed. Built-in EffectDef target filters remain authoritative.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_tag_conditions",
-      "dependencies": [],
+      "dependencies": [
+        "libraries/include/aiverselib/systems/Oath.h",
+        "tests/libraries/oath_tests.cpp"
+      ],
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": []

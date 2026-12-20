@@ -135,6 +135,46 @@ explicit feature components or supplied policies. Do not add genre branches
 to the shared algorithm or claim old FPS/RTS save/network parity until
 those adapters and tests exist.
 
+### OATH commitments and effect ownership
+
+Use the tag-conditions package and `aiverselib/systems/Oath.h`. One optional
+OathState row holds up to four commitments on the bearer. For example, a hero
+can gain an arrow ward while remaining unarmed. The host resolves the tags
+and validates who may issue the command.
+
+```cpp
+namespace o = aiverse::lib::systems;
+// The host has already attached an OathState component on the hero.
+auto& state = world.get<o::OathState>(hero);
+o::OathRule rule{11, 7, 600, {heroTag, 0, 0}, weaponTag, weaponTag, arrowWard, 41};
+const bool accepted = o::acceptOath(state, rule, tick, bearerTags, equippedTags);
+// At the inventory barrier once per tick, including ticks with no actions.
+const auto changes = o::settleOaths(state, tick, actions);
+```
+
+Accept before processing that tick's confirmed item actions. Reserve nonzero
+group IDs for mutually exclusive commitments. Each entry freezes its accepted
+terms. An expired or cancelled slot is available for reuse on the next tick.
+Only committed equip or use events qualify. Forced equipment changes and
+failed attempts leave the commitment intact. The host gathers up to 64 events
+for one bearer per tick and passes one batch in canonical order. An invalid
+batch returns an empty optional and leaves the component unchanged. Do not
+advance the producer until a valid batch has been submitted.
+
+Expiration wins on the exclusive end tick. Earlier, breach wins over
+cancellation. Apply each nonzero consequence from the returned changes once,
+in acceptance order, at the existing effects barrier. Derive only the oath
+contribution with `oathRewardTags` after settlement. Combine with external
+grants in the existing damage or stat policy. No other effect is removed.
+The example ward blocks arrow damage in the test host only.
+
+Declare OathState writes for command and settlement systems and reads for
+reward consumers. Include the v1 component in the host archive and hash.
+Save after settling actions and applying consequences. GPU-TWIN and SIMD
+exemptions cover ordered control decisions over at most four commitments
+and one bounded event batch per invocation. No new bulk simulation pass.
+See `tests/libraries/oath_tests.cpp` for the native example and edge cases.
+
 ### Shared ECS impact and damage stage
 
 `engine/mechanics/EcsDamageSystems.h` builds on the same
