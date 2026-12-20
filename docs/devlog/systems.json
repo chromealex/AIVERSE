@@ -11260,7 +11260,7 @@
         },
         {
           "id": "polaris",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "POLARIS — магнитные взаимодействия",
           "titleEn": "POLARIS — Magnetic interactions",
