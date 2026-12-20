@@ -103,6 +103,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("game.seat_dispatch", "game", "engine/game/AIControllers.h", "", Exempt) \
     X("game.cast_lifetime", "game", "engine/game/Encounters.h", "", Exempt) \
     X("game.trigger_registration", "game", "engine/game/Triggers.h", "", Exempt) \
+    X("game.map_light_import", "game", "engine/view/game/GameLightsData.cpp", "", Exempt) \
     X("game.flash_lifetime", "game", "engine/view/game/GameFlashLights.h", "", Exempt) \
     X("game.native_archive", "game", "engine/game/NativeSystem.h", "", Exempt) \
     X("render.motion_frame", "render", "engine/render/MotionFrame.h", "", Exempt) \

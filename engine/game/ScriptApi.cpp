@@ -192,7 +192,7 @@ std::vector<Entity> query(Vm& vm, const Filter& f) {
         if (f.circle && dist2D(t.pos, f.center) > f.radius) return;
         out.push_back(e);
     };
-    if (f.circle && !w.resourceConst<GameState>()->surface && f.radius >= Real{}) {   // bucket grid (flat maps)
+    if (f.circle && !w.resourceConst<GameState>()->grid.surf && f.radius >= Real{}) {   // bucket grid (flat maps)
         if (!vm.spatialOk) buildSpatial(vm);
         const Vm::Spatial& sp = vm.spatial;
         auto bucket = [&](Real v, int n) { return std::clamp(int(v.floorInt()) / sp.cell, 0, n - 1); };

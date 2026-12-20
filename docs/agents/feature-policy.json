@@ -1129,6 +1129,7 @@
       "roadmap": {"system": "ecs", "id": "native-lua-api-v2"},
       "api_paths": ["engine/game/Script.h", "engine/game/GameQueries.h", "engine/game/NativeSystem.h"]
     },
+    "ecs-planet-surface-lights": {"requires": [], "roadmap": {"system": "ecs", "id": "ecs-planet-surface-lights"}},
     "ecs-only-migration": {
       "requires": [],
       "roadmap": {
