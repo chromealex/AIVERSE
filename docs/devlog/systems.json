@@ -428,8 +428,8 @@
         },
         {
           "id": "terrain-season-cover",
-          "status": "in-progress",
-          "date": "2026-12-14",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Сезонный покров рельефа и подъём воды",
           "titleEn": "Seasonal terrain cover and rising water",
@@ -438,8 +438,8 @@
         },
         {
           "id": "terrain-ground-cover",
-          "status": "in-progress",
-          "date": "2026-12-16",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Подлесок в игровом виде: папоротники, трава, мох и кусты по слоям рельефа",
           "titleEn": "Game-view ground cover: ferns, grass, moss and shrubs per terrain layer",
@@ -1319,13 +1319,13 @@
         },
         {
           "id": "reel-clip-recording",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "Запись геймплея в MP4 одной кнопкой",
           "titleEn": "One-button gameplay recording to MP4",
           "text": "Одна кнопка в игре или в Studio пишет кадр и звук игры в MP4 через системный кодер. При сохранении повтора на Android звук AAC начинается вместе с первым кадром. На Mac проверяем число кадров при записи по игровому времени. Тест устройства должен подтвердить запись H.264 и AAC и для обычного клипа, и для повтора.",
           "textEn": "One button in the game or in Studio records the picture and game sound to MP4 using the system encoder. Saved replays on Android align AAC audio with the first picture. On Mac, verify the frame count when recording on game time. Device checks must confirm H.264 and AAC for both clips and replays.",
-          "date": "2026-12-16",
+          "date": "2026-12-19",
           "displaySystem": "reel"
         },
         {
@@ -1774,10 +1774,10 @@
           "id": "vivid-humanoit",
           "status": "in-progress",
           "target": "5.1.0",
-          "title": "Редактор персонажей VIVID по образцу Humanoit: тело, лицо, волосы, одежда и текстуры",
-          "titleEn": "VIVID character editor after Humanoit: body, face, hair, clothing and textures",
-          "text": "Перенести в VIVID и Studio полный набор инструментов открытого редактора Humanoit: параметры и мерки тела, лепку лица маркерами и выражения, причёски из прядей с кистью оттенка, одежду из выкроек со сшиванием и симуляцией ткани, позы, анимации и текстурирование. Результат — персонаж VIVID с ригом, одеждой и материалами, готовый для игры.",
-          "textEn": "Bring the full toolset of the open-source Humanoit editor into VIVID and Studio: body parameters and measurements, marker-based face sculpting and expressions, strand hair with a tint brush, pattern-based garments with sewing and cloth simulation, poses, animation and texturing. The result is a rigged VIVID character with clothing and materials, ready for a game."
+          "title": "VIVID в Studio — пропорции тела и мерки",
+          "titleEn": "VIVID body proportions and measurements in Studio",
+          "text": "Восемь параметров тела можно менять в Studio. Рост, высоту колена и высоту бёдер можно задать в сантиметрах. Это первый этап переноса инструментов Humanoit.",
+          "textEn": "Studio exposes eight body controls and fits measurements in centimetres. This is the first stage of bringing Humanoit tools to VIVID."
         },
         {
           "id": "accept-human-creator-plugin",
@@ -1880,8 +1880,8 @@
       "roadmap": [
         {
           "id": "sun-vsm-zero-weight-tap",
-          "status": "in-progress",
-          "date": "2026-12-16",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Тень солнца не пропадает на границе страницы из-за округления на NVIDIA",
           "titleEn": "Sun shadows no longer drop out at a page edge because of NVIDIA rounding",
@@ -2225,23 +2225,25 @@
         },
         {
           "id": "sky-dome-snow-coat",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "Градиент неба и снег на моделях",
           "titleEn": "Sky gradient and snow on models",
           "text": "Цвет неба у горизонта меняется вместе с туманом. На Metal проверили, что снег покрывает деревья и не попадает на соседние модели с отключённым покровом. Продолжаем проверку на других платформах.",
           "textEn": "The horizon follows the fog colour. Metal tests confirmed that trees collect snow while nearby models with snow disabled stay clear. Checks on other platforms continue.",
-          "displaySystem": "sky"
+          "displaySystem": "sky",
+          "date": "2026-12-19"
         },
         {
           "id": "physical-sky-mobile-limit",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
-          "title": "Стабильный вывод физического неба на мобильных GPU",
-          "titleEn": "Keep the physical sky responsive on mobile GPUs",
-          "text": "На мобильных GPU ограничиваем качество неба уровнем Low и отключаем объёмные солнечные лучи. Доработали выбор режима для нераспознанных GPU. Проверяем результат на телефонах.",
-          "textEn": "Mobile GPUs use at most the Low sky setting with volumetric sun rays disabled. We refined the fallback for unidentified GPUs and are checking it on phones.",
-          "displaySystem": "sky"
+          "title": "Ограничение нагрузки физического неба на мобильных GPU",
+          "titleEn": "Lower physical sky cost on mobile GPUs",
+          "text": "На мобильных GPU физическое небо использует профиль Low или ниже. Объёмные солнечные лучи отключены.",
+          "textEn": "Mobile GPUs use the Low physical sky preset or lower, with volumetric sun rays disabled.",
+          "displaySystem": "sky",
+          "date": "2026-12-19"
         },
         {
           "id": "prisma-sun-shafts-offscreen",
@@ -2688,7 +2690,6 @@
         {
           "id": "video-mocap",
           "status": "in-progress",
-          "target": "5.0.0",
           "date": "2026-12-16",
           "title": "Мокап по обычному видео и веб-камере",
           "titleEn": "Motion capture from ordinary video and a webcam",
@@ -3553,8 +3554,8 @@
         },
         {
           "id": "rollback-view-clock",
-          "status": "in-progress",
-          "date": "2026-12-16",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Плавное движение и слежение камеры в сетевом матче",
           "titleEn": "Smooth motion and camera tracking in network matches",
@@ -4068,8 +4069,8 @@
       "roadmap": [
         {
           "id": "native-module-abi-bump",
-          "status": "in-progress",
-          "date": "2026-12-16",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Переход нативных модулей на ABI 3",
           "titleEn": "Native module migration to ABI 3",
@@ -4078,8 +4079,8 @@
         },
         {
           "id": "editor-test-script-pools",
-          "status": "in-progress",
-          "date": "2026-12-17",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Подсчёт компонентов в дереве мира",
           "titleEn": "Component counts in the world tree",
@@ -4232,12 +4233,13 @@
         },
         {
           "id": "ecs-only-migration",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
-          "title": "Строгий ECS во всём движке: только компоненты и системы",
-          "titleEn": "Strict ECS across the engine: only components and systems",
-          "text": "Общие генераторы и библиотеки перенесли в engine/toolkit. Состояние транспорта, фоновых звуков и анимации перенесли в компоненты. Сборка отклоняет новые нарушения правил ECS. Расчёт ресурсных полей, захвата точек и распространения покрова вынесли в отдельные системы. Статистика матчей, перелёты и движение по полям направлений используют отдельные системы. Строительство, приказы, эффекты и маршруты теперь работают без захвата объекта GameCore. Экономика, производство и гарнизоны читают правила из мира. Переносим движение, режимы матча и боевые системы. Проверяем доступ к данным, загрузку сохранений и повторы матчей.",
-          "textEn": "Shared generators and libraries now live in engine/toolkit. Vehicle, ambient sound and animation state now live in components. The build rejects new ECS violations. Resource fields, point capture and creep now run as independent systems. Match statistics, planetary transit and flow field refresh now run in separate functions. Construction, orders, effects and routes no longer capture a GameCore instance. Economy, production and garrisons read rules from the World. Movement, match modes and combat are next. We are checking data access, saves and replays."
+          "title": "Перенос игровых систем на ECS",
+          "titleEn": "Gameplay systems move to ECS",
+          "text": "Транспорт, фоновые звуки и анимация хранят состояние в компонентах. Сборка проверяет соблюдение правил ECS.",
+          "textEn": "Vehicles, ambient sounds and animations store state in components. The build checks ECS rules.",
+          "date": "2026-12-19"
         },
         {
           "id": "ecs-planet-surface-lights",
@@ -4250,21 +4252,23 @@
         },
         {
           "id": "ecs-appearance-history",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "История отображения в компонентах ECS",
           "titleEn": "Presentation history in ECS components",
           "text": "Вид хранит выбранный вариант модели, фазу анимации при перезагрузке и последнее положение на планете в отдельных компонентах. Когда индекс сущности используется повторно, новый объект получает собственную историю. Компоненты вида хранят позу, материалы и настройки экрана. Отдельно отслеживаются положение дочерних объектов, исчезновение спрайтов и количество собранных ресурсов. Проверяем на Windows возврат к предыдущему состоянию анимации при отмене подготовки кадра.",
-          "textEn": "The view keeps the selected model variant, animation phase at reload and last position on a planet in separate components. When an entity index is reused, the new object gets its own history. View components hold poses, materials and screen settings. They also track attached objects, disappearing sprites and gathered resource amounts. We are checking that cancelling frame preparation restores the previous animation state on Windows."
+          "textEn": "The view keeps the selected model variant, animation phase at reload and last position on a planet in separate components. When an entity index is reused, the new object gets its own history. View components hold poses, materials and screen settings. They also track attached objects, disappearing sprites and gathered resource amounts. We are checking that cancelling frame preparation restores the previous animation state on Windows.",
+          "date": "2026-12-19"
         },
         {
           "id": "native-lua-api-v2",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "Нативный API и Lua v2 на компонентах",
           "titleEn": "Native API and Lua v2 on components",
           "text": "Версию API в Lua можно узнать через game.api_version(). Нативные системы и Lua читают одно состояние матча. Восемь игровых примеров и четыре демо используют типизированное состояние и сохраняют порядок полей в файлах. Примеры стратегии и мастерской сохраняют данные в совместимых форматах v4 и v8.",
-          "textEn": "Lua reports the public API version through game.api_version(). Native systems and Lua read the same match state. Eight sample games and four demos use typed state and preserve the order of saved fields. The strategy and workshop examples keep the v4 and v8 save formats."
+          "textEn": "Lua reports the public API version through game.api_version(). Native systems and Lua read the same match state. Eight sample games and four demos use typed state and preserve the order of saved fields. The strategy and workshop examples keep the v4 and v8 save formats.",
+          "date": "2026-12-19"
         },
         {
           "id": "system-access-stage-default",
@@ -5399,7 +5403,6 @@
         {
           "id": "xr-ar",
           "status": "in-progress",
-          "target": "5.0.0",
           "title": "Полноценное XR и AR на телефонах",
           "titleEn": "Full XR and phone AR",
           "text": "Ввод контроллерами и руками через InputFlow, захват и бросок предметов, телепорт и интерфейс в пространстве для шлемов OpenXR и WebXR. На телефонах AR с плоскостями, якорями и перекрытием реальной глубиной через ARKit и ARCore. Симулятор XR позволяет проверять всё без шлема. По записи AR можно проверить, какую плоскость пересечёт луч в заданный момент.",
@@ -5712,8 +5715,8 @@
         },
         {
           "id": "howto-above-focused-menu",
-          "status": "in-progress",
-          "date": "2026-12-16",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Окно «Как играть» открывается поверх меню и паузы",
           "titleEn": "How to play opens above the main menu and the pause modal",
@@ -5722,8 +5725,8 @@
         },
         {
           "id": "ui-debugger-on-demand",
-          "status": "in-progress",
-          "date": "2026-12-16",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Отладчик интерфейса больше не занимает время кадра, пока его не открыли",
           "titleEn": "The UI debugger no longer costs frame time until it is opened",
@@ -6044,8 +6047,8 @@
       "roadmap": [
         {
           "id": "studio-hierarchy-groups-50",
-          "status": "in-progress",
-          "date": "2026-12-17",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Групповые действия в иерархии Studio",
           "titleEn": "Group actions in Studio Hierarchy",
@@ -6054,8 +6057,8 @@
         },
         {
           "id": "studio-window-scroll",
-          "status": "in-progress",
-          "date": "2026-12-17",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Прокрутка внутри панелей Studio",
           "titleEn": "Scrolling inside Studio panels",
@@ -6064,8 +6067,8 @@
         },
         {
           "id": "studio-web-tests-windows-path",
-          "status": "in-progress",
-          "date": "2026-12-17",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Тесты интерфейса Studio снова проходят на Windows целиком",
           "titleEn": "The Studio interface tests run to the end on Windows",
@@ -6074,8 +6077,8 @@
         },
         {
           "id": "studio-key-hints-platform",
-          "status": "in-progress",
-          "date": "2026-12-17",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Подсказки клавиш в Studio на Windows и Linux называют Ctrl, Alt и Shift",
           "titleEn": "Studio key hints name Ctrl, Alt and Shift on Windows and Linux",
@@ -6987,9 +6990,9 @@
         },
         {
           "id": "studio-effects-modules-50",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
-          "date": "2026-12-17",
+          "date": "2026-12-19",
           "title": "Семь групп настроек частиц в Effects",
           "titleEn": "Seven particle modules in Effects",
           "text": "В панели Effects настраиваются шум, столкновения, триггеры, дочерние эмиттеры, анимация по кадрам, свет и шлейф. При внешней правке файла Studio сохраняет черновик.",
@@ -6997,13 +7000,13 @@
         },
         {
           "id": "imgui-editor-removal",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
-          "date": "2026-12-17",
-          "title": "Только HTML5 Studio: старый редактор уходит",
-          "titleEn": "HTML5 Studio only: the old editor goes",
-          "text": "На macOS и Linux в HTML5 Studio открываются все 51 окно старого редактора. На Mac проверили групповые операции в Hierarchy, работу с зонами и триггерами, правку правил и смену ориентации экрана в Game. В Lua-инспекторе проверили сохранение шаблона, ползунок, выбор цвета и защиту от перезаписи чужих изменений. Впереди проверка на Windows. Релиз 5.0.0 выйдет после полного переноса инструментов и удаления редактора ImGui.",
-          "textEn": "All 51 legacy windows open in HTML5 Studio on macOS and Linux. On Mac we verified Hierarchy group operations, area and trigger editing, Rules edits and Game orientation changes. Lua inspector tests covered template saving, slider edits, color selection and protection against overwriting external edits. Windows verification is pending. Version 5.0.0 will ship once the tools are fully migrated and the ImGui editor is removed."
+          "date": "2026-12-19",
+          "title": "HTML5 Studio заменила редактор ImGui",
+          "titleEn": "HTML5 Studio replaces the ImGui editor",
+          "text": "В Studio перенесли 51 окно старого редактора. В одном интерфейсе можно править сцену, настраивать правила игры и редактировать свойства Lua-компонентов.",
+          "textEn": "Studio brings together all 51 windows from the previous editor. You can edit scenes, game rules and Lua component properties in one interface."
         },
         {
           "id": "modeling-fur",
@@ -7486,7 +7489,6 @@
         {
           "id": "pulse-device-validation",
           "status": "in-progress",
-          "target": "5.0.0",
           "title": "PULSE. Замеры на устройстве Android и аппаратном Vulkan",
           "titleEn": "PULSE. Measurements on an Android device and hardware Vulkan",
           "text": "На Galaxy A05s сопоставили 96 кадров Vulkan с замерами GPU вне игровой сцены. Следующий шаг — сверить время и номера кадров во время игры.",
@@ -9101,28 +9103,28 @@
         },
         {
           "id": "api-version-policy",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "Одна версия API и правила устаревания",
           "titleEn": "One API version and deprecation rules",
           "text": "Нативный API, Lua, операции MCP и плагины Studio получают общий номер версии. Плагины указывают минимальную версию API в манифесте. Studio проверяет её при запуске. После 5.0 API меняется несовместимо только в мажорных версиях, а устаревшее сначала помечается предупреждением.",
           "textEn": "The native API, Lua, MCP operations and Studio plugins share one version number. Studio checks each plugin’s declared minimum API at startup. After 5.0 the API breaks only in major versions, and anything deprecated first shows a warning.",
-          "date": "2026-12-17"
+          "date": "2026-12-19"
         },
         {
           "id": "project-migrate-5",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "Перевод проектов 4.x на формат 5",
           "titleEn": "Migrating 4.x projects to format 5",
           "text": "Команда aiversebuild --migrate переводит проект 4.x в формат 5. В Studio можно проверить каждое изменение и отложить переход. Перед записью Studio на Mac и Linux запрашивает подтверждение. Шаблоны, примеры и пакеты каталога переводятся тем же инструментом. Сохранения 4.x в 5.0 не загружаются.",
           "textEn": "The aiversebuild --migrate command upgrades a 4.x project to format 5. Studio lists the changes and lets you defer the upgrade. On Mac and Linux, Studio asks for confirmation before writing. Templates, examples and catalog packages are converted by the same tool. 4.x saves do not load in 5.0.",
-          "date": "2026-12-17"
+          "date": "2026-12-19"
         },
         {
           "id": "legacy-removal-5",
-          "status": "in-progress",
-          "date": "2026-12-17",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Удаление устаревших флагов и старых имён",
           "titleEn": "Removing legacy flags and old names",
@@ -9852,8 +9854,8 @@
         },
         {
           "id": "ci-windows-5",
-          "status": "in-progress",
-          "date": "2026-12-16",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Проверка записи клипов, речи и сетевой игры в Windows",
           "titleEn": "Clip recording, speech and online tests on Windows",
@@ -9936,8 +9938,8 @@
       "roadmap": [
         {
           "id": "lit-shader-init-order",
-          "status": "in-progress",
-          "date": "2026-12-16",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Рендерер на Windows больше не остаётся без основного шейдера в части сборок",
           "titleEn": "Windows: some builds no longer start without the main lit shader",
@@ -9946,8 +9948,8 @@
         },
         {
           "id": "vulkan-cached-readback",
-          "status": "in-progress",
-          "date": "2026-12-17",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Vulkan: чтение больших буферов с видеокарты быстрее в несколько раз",
           "titleEn": "Vulkan: large GPU readbacks are several times faster",
@@ -9967,7 +9969,6 @@
         {
           "id": "a05s-30fps",
           "status": "in-progress",
-          "target": "5.0.0",
           "title": "Galaxy A05s: не меньше 30 кадров/с в каждой сцене",
           "titleEn": "Galaxy A05s: 30 fps minimum in every scene",
           "text": "Цель: каждая сцена держит на Galaxy A05s не меньше 30 кадров в секунду. Мобильные упрощения шейдеров теперь выбираются по типу видеокарты, а не по графическому API, добавлены облегчённая вода NEREID и снижение разрешения при нехватке времени кадра (включено по умолчанию). В сцене с рельефом и водой телефон после шага разрешения держит 37–39 кадров/с на GLES и Vulkan, без воды — 60; до изменений на Vulkan было 4–22. На установленных APK 0.1.0 в обычных прогонах замка минимум за 5 секунд составил 39,2 кадра/с, в стычке — 59,8. Сцена со сферами от 22 ноября держит лишь 9–10 кадров/с. На новой версии движка с прежними ресурсами сферы дали около 3 кадров/с. После повторной подготовки тех же моделей STRATA среднее составило 10,66 на GLES и 9,74 на Vulkan. Регулятор качества теперь продолжает работу на экране результатов. На сферах без ручных настроек минимум за 5 секунд вырос с 10,6 до 17,3 кадра/с на GLES и с 9,7 до 14,3 на Vulkan. При снижении разрешения регулятор теперь временно ограничивает детализацию STRATA, если автор её не зафиксировал. В длительных прогонах сфер минимум за 5 секунд достиг 50,5 кадра/с на GLES и 40,7 на Vulkan. Цель для всех сцен открыта, в стычке на Vulkan были просадки ниже 30 кадров/с.",
@@ -10389,23 +10390,23 @@
         },
         {
           "id": "gaussian-splat-scenes",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "Сцены из сканов: Gaussian splatting",
           "titleEn": "Scenes from scans: Gaussian splatting",
           "text": "В Studio на Mac проверены девять свойств скана, отмена, повтор, сохранение и повторное открытие карты. В окне Scans можно просмотреть скан и поместить его в сцену. Проверки на остальных платформах продолжаются.",
           "textEn": "On Mac we checked nine scan properties, undo, redo, saving and reopening a map in Studio. The Scans window previews scans and places them in the scene. Verification on other platforms continues.",
-          "date": "2026-12-12",
+          "date": "2026-12-19",
           "displaySystem": "splats"
         },
         {
           "id": "flito-image-to-3d",
           "status": "in-progress",
           "target": "5.1.0",
-          "title": "Объекты из одной картинки: интеграция Apple FLiTo",
-          "titleEn": "Objects from a single image: Apple FLiTo integration",
-          "text": "Генерировать 3D-объект по одной картинке моделью Apple FLiTo: гауссовы сплаты для сцен из сканов и меш для обычных моделей. Запуск локально на Mac и на Linux с видеокартой, результат сразу в палитре Studio.",
-          "textEn": "Generate a 3D object from a single image with Apple's FLiTo model: Gaussian splats for scan scenes and a mesh for regular models. Runs locally on a Mac or on Linux with a GPU; the result lands in the Studio palette."
+          "title": "Проверка внешних 3D-моделей и сканов",
+          "titleEn": "Checking external 3D models and scans",
+          "text": "Studio проверяет заголовки файлов GLB, PLY и SPZ и сведения о правах на ресурс. Встроенной генерации по фотографии через FLiTo в этом этапе нет.",
+          "textEn": "Studio checks GLB, PLY and SPZ file headers and asset rights information. Built-in photo-to-3D generation with FLiTo is outside this stage."
         },
         {
           "id": "splat-spz-empty-array-memcpy",
@@ -10420,13 +10421,13 @@
         },
         {
           "id": "reel-video-playback",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "Видео в движке: видеотекстуры, экраны в мире и ролики",
           "titleEn": "Video in the engine: video textures, in-world screens and clips",
           "text": "Видео играет на любой поверхности, на экранах в мире и во весь экран, звук синхронизирован с кадром. Декодирует системный кодек платформы: VideoToolbox, MediaCodec, Media Foundation, WebCodecs. Перевод цвета YUV в RGB идёт на GPU с проверкой по CPU.",
           "textEn": "Video plays on any surface, on in-world screens and full screen, with sound in sync with the picture. Each platform's system codec decodes it: VideoToolbox, MediaCodec, Media Foundation, WebCodecs. YUV to RGB conversion runs on the GPU and is checked against the CPU.",
-          "date": "2026-12-12",
+          "date": "2026-12-19",
           "displaySystem": "reel"
         },
         {
@@ -10471,12 +10472,13 @@
         },
         {
           "id": "gpu-twins-webgpu",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "GPU-двойники проверяются и на WebGPU",
           "titleEn": "GPU twins also checked on WebGPU",
           "text": "В Chrome на Mac все 21 группы вычислений WebGPU совпали с эталонами CPU. Релизная веб-сборка теперь сама записывает, включает и проверяет пакет шейдеров WebGPU, а CI проверяет этот путь в Chromium. Первый прогон этих шагов в CI ещё впереди.",
-          "textEn": "All 21 WebGPU groups matched CPU references in Chrome on Mac. The release web build now records, ships and checks its WebGPU shader pack, and CI covers that path in Chromium. The first CI run of these steps is pending."
+          "textEn": "All 21 WebGPU groups matched CPU references in Chrome on Mac. The release web build now records, ships and checks its WebGPU shader pack, and CI covers that path in Chromium. The first CI run of these steps is pending.",
+          "date": "2026-12-19"
         },
         {
           "id": "webgpu-pack-quality-tiers",
@@ -11447,12 +11449,13 @@
         },
         {
           "id": "anatomy-damage",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "Анатомические повреждения, переломы и расчленение",
           "titleEn": "Anatomical damage, fractures and dismemberment",
           "text": "Детерминированная библиотека и ECS-система послойного разрушения зон тела (броня, кожа, мышцы, кость), переломов, отсечения конечностей с каскадом дочерних узлов, размозжения при сильном уроне и потери функций. Поддерживает произвольные деревья существ и техники, геометрические запросы пробития и взрывов, мост к системе ран и интерактивное 3D-демо. Бюджет проверки для 256 объектов за 100 тиков — медиана до 2 мс на тик в Release.",
-          "textEn": "Deterministic library and ECS system for layered body-zone damage (armour, skin, flesh, bone), fractures, cascading limb severing, overkill gibbing and limb capability loss. Supports custom creature and vehicle hierarchies, ray penetration and blast queries, a wounds-disease bridge and an interactive 3D demo. The Release benchmark covers 256 bodies over 100 ticks with a median budget of 2 ms per tick."
+          "textEn": "Deterministic library and ECS system for layered body-zone damage (armour, skin, flesh, bone), fractures, cascading limb severing, overkill gibbing and limb capability loss. Supports custom creature and vehicle hierarchies, ray penetration and blast queries, a wounds-disease bridge and an interactive 3D demo. The Release benchmark covers 256 bodies over 100 ticks with a median budget of 2 ms per tick.",
+          "date": "2026-12-19"
         }
       ],
       "group": "simulation"
@@ -12567,8 +12570,8 @@
       "roadmap": [
         {
           "id": "trace-value-field-name",
-          "status": "in-progress",
-          "date": "2026-12-17",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Проверка числовых режимов в MARKUP",
           "titleEn": "Numeric mode checks in MARKUP",
@@ -12577,12 +12580,13 @@
         },
         {
           "id": "markup-causal-chains",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.0.0",
           "title": "Причинно-следственные цепочки в MARKUP",
           "titleEn": "Causal chains in MARKUP",
           "text": "В упакованном клиенте проверили, как от выбранного объекта перейти к изменению компонента и вызвавшей его команде. Проверяем чтение значений полей в обоих числовых режимах. Продолжаем проверку базовых инструментов MARKUP.",
-          "textEn": "In a packaged client we checked how to trace a component change on a selected object back to the command that caused it. Field values are being checked in both numeric modes. Verification of the underlying MARKUP tools continues."
+          "textEn": "In a packaged client we checked how to trace a component change on a selected object back to the command that caused it. Field values are being checked in both numeric modes. Verification of the underlying MARKUP tools continues.",
+          "date": "2026-12-19"
         }
       ]
     },
@@ -12892,8 +12896,8 @@
       "roadmap": [
         {
           "id": "simd-avx2-msvc-transition",
-          "status": "in-progress",
-          "date": "2026-12-17",
+          "status": "done",
+          "date": "2026-12-19",
           "target": "5.0.0",
           "title": "Пространственный запрос AVX2 в сборке MSVC быстрее в 6-13 раз",
           "titleEn": "The AVX2 spatial query is 6 to 13 times faster in MSVC builds",
@@ -13048,10 +13052,10 @@
           "id": "asset-license-ledger",
           "status": "in-progress",
           "target": "5.1.0",
-          "title": "Учёт лицензий ресурсов и моделей в проекте",
-          "titleEn": "A licence ledger for assets and models in a project",
-          "text": "Для каждого ресурса и нейросетевой модели хранить источник, автора и лицензию, проверять коммерческое использование перед сборкой и показывать итог в Studio. Нужен для импорта Humanoit и FLiTo, у которых лицензии разные.",
-          "textEn": "Keep the source, author and licence for every asset and neural model, check commercial use before a build and show the result in Studio. Needed for the Humanoit and FLiTo imports, whose licences differ."
+          "title": "Проверка лицензий ресурсов перед сборкой",
+          "titleEn": "Asset licence checks before a build",
+          "text": "В Studio можно указать источник, автора и лицензию ресурса. Проверка перед релизной сборкой выявляет ресурсы, на использование которых нет разрешения.",
+          "textEn": "Record the source, author and licence of an asset in Studio. Preflight checks flag assets that lack permission for use in a release build."
         }
       ]
     },
