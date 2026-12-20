@@ -226,8 +226,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Share one heat event through utility-networks and protect the heat cursor independently of damage, movement and body impulse. Production host acceptance remains open. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Metal HUD picking and Android browser input verified. Confirmed recovery kept the agreed command history and effects across a local server switch. External deployment and final production integration remain unverified. Compiled GameCore registry and native command effects under verification.",
+      "status": "pass",
+      "note": "Compiled Workshop GameCore, Mac Fixed and Float. A pulse leaves 85 and 95 HP. When FOLD separates the pair, a new pulse fails without damage. Separate native checks. Heat, movement, damage and body impulse have separate channel tests. External deployment remains unverified.",
       "evidence": [
         "engine/mechanics/EcsDamageSystems.h",
         "engine/mechanics/EcsLocomotionSystems.h",
@@ -243,7 +243,12 @@
         "docs/evidence/mechanics-520-qa.log.txt",
         "docs/evidence/mechanics-520-recovery/README.md",
         "docs/evidence/mechanics-520-recovery-verified.json",
-        "docs/agent-handoffs/workshop-host-acceptance-520.md"
+        "docs/agent-handoffs/workshop-host-acceptance-520.md",
+        "tests/libraries/mechanics520_host_checks.h",
+        "docs/evidence/rules-host-520.log.txt",
+        "docs/evidence/mechanics-520-host-matrix.log.txt",
+        "docs/evidence/workshop-host-520.json",
+        "docs/evidence/workshop-host-520.log.txt"
       ]
     },
     "architecture": {

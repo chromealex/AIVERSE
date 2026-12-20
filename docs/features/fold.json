@@ -214,8 +214,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Gate a live transfer, visibility and navigation on both endpoint regions and the current seam revision. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Metal HUD picking and Android browser input verified. Confirmed recovery kept the agreed command history and effects across a local server switch. External deployment and final production integration remain unverified. Compiled GameCore registry and native command effects under verification.",
+      "status": "pass",
+      "note": "Compiled Workshop GameCore, Mac Fixed and Float. A closed seam blocks transfer. A remote crossing breaks NEXUS reach and the return lands at (7, 7). Separate native checks. The portal fixture checks region residency, revision, visibility, navigation and crossing. External deployment remains unverified.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/Fold.h",
         "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
@@ -229,7 +229,12 @@
         "docs/evidence/mechanics-520-qa.log.txt",
         "docs/evidence/mechanics-520-recovery/README.md",
         "docs/evidence/mechanics-520-recovery-verified.json",
-        "docs/agent-handoffs/workshop-host-acceptance-520.md"
+        "docs/agent-handoffs/workshop-host-acceptance-520.md",
+        "tests/libraries/mechanics520_host_checks.h",
+        "docs/evidence/time-host-520.log.txt",
+        "docs/evidence/mechanics-520-host-matrix.log.txt",
+        "docs/evidence/workshop-host-520.json",
+        "docs/evidence/workshop-host-520.log.txt"
       ]
     },
     "architecture": {
