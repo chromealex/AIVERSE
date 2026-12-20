@@ -54,6 +54,8 @@ frame, left hand first. Each side is a flat array of 21 groups of x, y, z and co
 in wrist, thumb, index, middle, ring and little finger order. Confidence zero means
 an absent observation. `handSpace` is `world` (metres) or `image` (display pixels),
 with Y up in both. The body lift and cleanup preserve the original hand observations.
+`flipHandRows` converts display rows to Y-up coordinates for two hands.
+This fixed-size input conversion is exempt from a GPU twin.
 An image track stays planar after lifting the body. Projected fingers cannot recover
 occluded motion, depth or contact between hands.
 

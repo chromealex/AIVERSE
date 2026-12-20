@@ -54,6 +54,7 @@
     "docs/evidence/video-mocap-rtmpose-mac/rtmpose-woman-rtmpose-halpe26.json",
     "docs/features/video-mocap.json",
     "docs/video-mocap.md",
+    "engine/compute/ComputeTwinCatalog.h",
     "engine/animation/capture/CaptureSkeleton.h",
     "engine/animation/capture/CaptureVideo.h",
     "engine/animation/capture/FaceCapture.h",
