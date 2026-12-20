@@ -142,7 +142,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Five CTest suites, 28 Studio web tests, registry audit and packaged Studio checks.",
+      "note": "5.1 regression covers the idle deadline during a lost allocation reply. Five CTest suites, 28 Studio web tests, registry audit and packaged Studio checks.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-eleven.md",
         "docs/evidence/multiplayer-wave-eleven-00f3da0563.json"

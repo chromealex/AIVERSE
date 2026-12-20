@@ -3236,8 +3236,8 @@
           "target": "5.1.0",
           "title": "Восстановление сетевого матча",
           "titleEn": "Recover hosted lockstep matches",
-          "text": "Переносить матч на другой процесс и восстанавливать мир по согласованному тику.",
-          "textEn": "Move a match to another worker and restore the world at an agreed tick."
+          "text": "Восстановить мир на согласованном тике и сохранить резервный сервер, если потерялся ответ о переносе матча.",
+          "textEn": "Resume at the agreed tick and keep the spare alive if its allocation reply is lost."
         },
         {
           "id": "multiplayer-wave-ten",
