@@ -66,6 +66,8 @@
     "docs/evidence/forensics-view.log.txt",
     "docs/evidence/mechanics-520-actions.json",
     "docs/evidence/mechanics-520-actions.log.txt",
+    "docs/evidence/mechanics-520-authoring-verified.json",
+    "docs/evidence/mechanics-520-authoring-verified.log.txt",
     "docs/evidence/mechanics-520-authoring.json",
     "docs/evidence/mechanics-520-authoring.log.txt",
     "docs/evidence/mechanics-520-client.json",
@@ -205,11 +207,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "SOCIETY documents scoped claims. Catalog checks, routing tests and strict audit passed.",
+      "note": "SOCIETY documents scoped claims. Catalog checks, routing tests and strict audit passed. Workshop routing, MCP intent, search and read, integer edits, stale refusal, undo/redo and saved map checks passed. GameCore accepted the authored components and exercised all 19 cards.",
       "evidence": [
         "docs/evidence/forensics-native.json",
         "skills/world/aiverse-society/SKILL.md",
-        "skills/workflow/aiverse-project-mechanics/SKILL.md"
+        "skills/workflow/aiverse-project-mechanics/SKILL.md",
+        "docs/evidence/mechanics-520-authoring-verified.json",
+        "docs/evidence/mechanics-520-authoring-verified.log.txt",
+        "tests/skills/catalog_test.py",
+        "docs/agent-handoffs/mechanics-520-authoring.md"
       ]
     },
     "mcp": {
@@ -405,6 +411,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-qa.json"
+    "docs/evidence/mechanics-520-authoring-verified.json"
   ]
 }
