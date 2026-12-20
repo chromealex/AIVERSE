@@ -91,3 +91,7 @@ The full quick suite reported four uncatalogued GPU exemptions, four accesses to
 ## Catalog TRANSMUTE operations and guard numeric bounds through Real · 49686294c48913a083385d0e887ada6a7f75aeee
 
 In engine/compute/ComputeTwinCatalog.h and engine/mechanics/EcsTransmute.h register the four non-bulk adapters and remove the four direct representation accesses. The first combined quick run exposed both failures. The export rerun before these fixes passed, see docs/evidence/transmute-export-version-510.json. Mac combined source now passes check_twin_catalog (281), check_numeric_mode, compute profile and policy, Fixed and Float ASan + UBSan and consumer checks 6/6. With the global generator unset the unchanged library isolation test (22 selections) and native_editor_build_helpers (50 checks) passed. Next verify the exact source and repeat the main quick suite.
+
+## Verify the 5.1.0 numeric and export fixes · 0b78a62b0720a2639442ae84b2e5eb618d7056dd
+
+Version source 4add2f53fb. Mac checks in docs/evidence/transmute-verified-version-510.json and its .log.txt pass for both numeric modes with sanitizers, compute consumers, two GameCore fixtures, MCP, six external consumers, site checks and Chrome WebGPU. The shared compute-profiler record keeps prior coverage. Next squash the fixes onto 5.1.0 and complete the main gate.
