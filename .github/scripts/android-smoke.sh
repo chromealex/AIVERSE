@@ -56,6 +56,11 @@ fail() {
 adb wait-for-device || exit 1
 adb logcat -c || exit 1
 adb install -r "$apk" || fail "adb install failed"
+# sys.boot_completed can precede boot/package delivery and the switch
+# from the temporary launcher. Do not start NativeActivity inside that transition.
+if [[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]; then
+  adb shell am wait-for-broadcast-idle >/dev/null || fail "emulator broadcasts did not settle"
+fi
 start_activity -c android.intent.category.HOME || fail "launcher not ready"
 launch; sleep 20
 alive || fail "app died after launch"

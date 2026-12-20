@@ -9,6 +9,8 @@ SCRIPT = Path(__file__).with_name('android-smoke.sh').resolve()
 ADB = r"""#!/usr/bin/env bash
 echo "$*" >>events
 case "$*" in
+  'shell getprop ro.kernel.qemu') echo 1 ;;
+  'shell am wait-for-broadcast-idle') exit 0 ;;
   'shell am start -W '*)
     if [[ "$*" == *LAUNCHER* && "$MODE" == timeout ]]; then
       echo 'Status: timeout'
@@ -44,6 +46,7 @@ class AndroidSmoke(unittest.TestCase):
                 self.assertEqual(sum('screencap' in s for s in events), 3)
                 starts = [s for s in events if 'am start -W' in s]
                 self.assertIn('category.HOME', starts[0])
+                self.assertLess(events.index('shell am wait-for-broadcast-idle'), events.index(starts[0]))
                 self.assertTrue(all('-n org.fixture.game/org.engine.MainActivity' in s for s in starts[1:]))
                 self.assertEqual(sum('pidof org.fixture.game' in s for s in events), 4)
 
