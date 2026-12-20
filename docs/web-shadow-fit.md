@@ -13,6 +13,13 @@ if (!fit.includeCaster(localMin, localMax, world) || !renderer.setSunShadowFit(f
 camera.zNear = SunShadowFit::inspectionNear(orbitRadius, minimumClearance);
 ```
 
+For an aerial orbit call `fit.setSurvey(target, target-eye, sunDirection, orbitRadius)`
+before including casters. It assumes Y up. Supply the yaw heading at vertical
+pitch where the projected view direction is undefined. With constant yaw and
+radius the projected receiver does not change on tilt. The forward shift
+is 0.34 radii and half-width is 1.48 radii. Allow extra light depth for
+distant terrain. A single map has finite reach.
+
 Choose positive lengths in one coordinate system. Compute the smallest
 sunward depth covering upstream ridges (0.01 to 40000 units). Large depth
 intervals lose precision. Keep distant ridges out of the lateral fit when

@@ -26,7 +26,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached implementation evidence.",
+      "note": "Pitch-stable survey and inspection renderer configuration using existing Math3D and PRISMA. See attached implementation evidence.",
       "evidence": [
         "engine/render/Renderer3D.h"
       ]

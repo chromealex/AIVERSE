@@ -23,6 +23,24 @@ struct SunShadowFit {
                a.x<=b.x && a.y<=b.y && a.z<=b.z;
     }
 
+    // Y-up survey orbit. Project only the heading into the light plane.
+    // Pitch changes neither the texel scale nor the forward coverage.
+    bool setSurvey(float3 target, float3 direction, float3 sun, float radius) {
+        const float3 flat{direction.x,0.f,direction.z};
+        const float horizontal=length(flat), lightLength=length(sun);
+        if (!(radius>0.f && horizontal>1.e-6f && lightLength>1.e-6f) ||
+            !std::isfinite(horizontal) || !std::isfinite(lightLength)) return false;
+        const auto light=sun*(1.f/lightLength);
+        const auto shift=flat*(.34f*radius/horizontal);
+        const auto centre=target+shift-light*dot(shift,light);
+        const float reach=1.48f*radius;
+        const float3 half{reach,.18f*reach,reach};
+        if (!validBox(centre-half,centre+half)) return false;
+        lo=centre-half;
+        hi=centre+half;
+        return true;
+    }
+
     // Directional rays keep the same light-space UV. Include complete model
     // bounds on tilt, including parts outside the main camera's frustum.
     bool includeCaster(float3 a, float3 b, const mat4& world) {
