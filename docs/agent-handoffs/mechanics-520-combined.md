@@ -66,3 +66,11 @@ multiplayer, production hosts, Studio, MCP, CI or release checks. No feature
 is marked finished. Before any version integration, run the remaining
 host-specific scenarios and verify permissions, registration, saves and
 platform checks from each delivery record on the actual candidate.
+
+## Gameplay compute registration
+
+Scope the next integration check to the eleven gameplay modules and existing
+compute catalog consumers. Compare the twin and numeric guards with the
+published baseline. Require separate entries for independent kernels, preserve
+the numeric debt limits and exercise automatic switching, profile lookup and
+the single-world consumer in both numeric modes. No runtime host is added.
