@@ -282,12 +282,29 @@ and expected revision. Example node in a fleet array follows.
   that advanced in the last 15 seconds, including the fencing delay.
   Without one, eligible players requeue for a new match. Without capacity,
   recovery expires after 60 seconds. Neither failure awards Elo.
-* Checkpoints live in Online memory. Restarting Online expires orphaned
-  requests and voids those matches. Drain before scheduled maintenance.
-  This feature does not replicate the Online database or migrate an
-  authoritative world. The tests use local processes to model two regions.
+* Online schema 3 automatically adds a SQLite recovery journal for leased
+  remote matches. The existing recovery toggle enables this without new
+  client settings. Keep the same database, game configuration and keys on
+  restart. Use a single Online writer. Protect the database and its backups
+  like player saves and credentials. Do not copy a live SQLite file alone.
+* Online records the original allocation and the last confirmed input prefix.
+  Before transmitting an extension or a restore attempt it commits the latest
+  possible lease expiry plus the clock margin. A restart withdraws the old
+  tickets, waits for that deadline and restores on a different eligible host.
+  Repeated restarts preserve the original recovery timeout. A running match
+  needs a checkpoint that advanced within 15 seconds of restart. A pending
+  recovery can use its stored checkpoint until its existing 60-second timeout.
+  Missing, incompatible or unreadable records expire the request without Elo.
+  Finished and void matches discard the journal entry.
+* Studio Online and MCP `online_fleet_status` show per-node `checkpoints`
+  (running matches with fresh saved progress) and `recovering` (waiting for
+  replacement, attributed to the previous node). The status file contains
+  counts only. Tickets and checkpoint contents stay out of telemetry.
+* Local pools still keep their own checkpoints in memory. Online database
+  replication, active standby and authoritative world handoff are separate.
+  The tests use local processes to model two regions.
 
-GPU-TWIN: exempt — signed control I/O and match lifetime.
+GPU-TWIN: exempt — signed control I/O, SQLite recovery journal and remote lease coordination.
 
 ### On-demand battle workers
 
