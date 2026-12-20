@@ -8,6 +8,8 @@
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/chronos-doubles-520-stage1.json",
+    "docs/evidence/chronos-doubles-520-stage1.log.txt",
     "docs/features/chronos-doubles.json",
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
@@ -29,8 +31,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "First stage covers one approved action or idle slot per tick in a bounded ECS clip. World integration still pending.",
-      "evidence": []
+      "note": "Bounded capture and proposal policy implemented. Host integration, spawn and authored rules pending.",
+      "evidence": [
+        "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
@@ -99,13 +103,17 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending library_chronos, replay and two-host acceptance.",
-      "evidence": []
+      "note": "Stage 1 library_chronos passed 1/1. Host replay and network acceptance remain untested.",
+      "evidence": [
+        "docs/evidence/chronos-doubles-520-stage1.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Planning and first policy checkpoint recorded. Full delivery pending.",
+      "evidence": [
+        "docs/agent-handoffs/chronos-doubles-initial.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
@@ -126,5 +134,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/chronos-doubles-520-stage1.json"
+  ]
 }
