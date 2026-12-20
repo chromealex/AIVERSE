@@ -49,3 +49,7 @@ Tested 56c80bb26abf1fdf972199fc86050e950ab842c9. See docs/evidence/mechanics-520
 ## Verify both recovery modes under twelve seeded loss scenarios · 4aea13e1139e49614aac5bd8e0adb01751481813
 
 Ran six input pairs twice with tests/online/graphical_recovery.py against 56c80bb26abf1fdf972199fc86050e950ab842c9. See docs/evidence/mechanics-520-confirmed/loss.md. All 12 passed with 9424/49713 packet drops, 1440 paired ticks, zero disagreements, frame latency 233–616 ms. Twelve manifest checks passed. Strict validation before this run left exactly one pending publication check per lab scene. The repeated Mac online_backend test for the separate website candidate passed without code changes. Next complete that quick run and verify the live links.
+
+## Record verified live AIVERSE scenes for all eleven mechanics · 7be0b99e0f84240a923a8f87092a546bdfc722c3
+
+Site squash a1055bd6f3500e154adba30ae43a425160dac2f7, Pages 692677cad36c6fe4fbe4346ec764d25aa0c9cc4a, [site receipt](https://github.com/chromealex/AIVERSE/blob/03f2adbc0da8631470b38775d08cb41c6d38780c/docs/agent-handoffs/workshop-520-preview.md). See docs/evidence/mechanics-520-confirmed/README.md for the failed initial attempt, the successful deployment and all eleven live tests. The exact site candidate passed Mac quick with 1044 passes and seven skips. The public bundle uses WebGPU only. All twelve structural manifests passed. Next enforce strict checks on the eleven gameplay records and verify the squash tree on 5.2.0.
