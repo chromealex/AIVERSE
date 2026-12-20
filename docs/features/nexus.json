@@ -163,7 +163,12 @@
     "tools/mcp/test_mechanics_stdio.py",
     "tools/numeric/numeric_mode_debt.json",
     "tools/skills/catalog.py",
-    "tools/skills/policy_packages.py"
+    "tools/skills/policy_packages.py",
+    "examples/native/mechanics520/WorkshopIntent.h",
+    "examples/native/mechanics520/ai/workshop.json",
+    "tests/online/graphical_recovery.py",
+    "tests/online/workshop_recovery.py",
+    "docs/agent-handoffs/mechanics-520-recovery.md"
   ],
   "traits": {
     "editable": true,
@@ -271,8 +276,10 @@
     },
     "graphs": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Workshop behavior tree selection, canonical GameCore commands, MCP edits and replay parity pending.",
+      "evidence": [
+        "docs/agent-handoffs/mechanics-520-recovery.md"
+      ]
     },
     "performance": {
       "status": "not_run",
