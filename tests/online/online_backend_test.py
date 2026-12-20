@@ -284,7 +284,7 @@ def fleet_checks(tmp, cfg, a, connect):
         assert first() == 'host0'  # no report for a
         fleet.record_latency('a', 'duel', reports[0])
         assert first() == 'host1'  # lower worst ping despite higher average
-        fleet.latencies['b','duel'] = (time.monotonic()-61, {})
+        fleet.latencies['b','duel'] = (time.monotonic()-61, fleet.latencies['b','duel'][1])
         assert first() == 'host0'
         assert match(0)['server'] == nodes[1]['address']
         assert match(1)['server'] == nodes[0]['address']

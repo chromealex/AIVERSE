@@ -237,7 +237,7 @@ void registerOnlineOps(Workspace& ws) {
         Json::parse(R"({"type":"object","properties":{}})"),
         [&ws](const Json&) { return lobbyConfig(ws,nullptr); }});
     ws.registerOp({"online_rooms_set",
-        "Set party capacity and public room discovery in online/online.json. Read online_rooms_get first. Alternatively set queueId and managed for one queue without external servers. Use queueId and fleet [{id,address,control,drain}] for remote lockstep placement.",
+        "Set party capacity and public room discovery in online/online.json. Read online_rooms_get first. Alternatively set queueId and managed for one queue without external servers. Use queueId and fleet [{id,address,control,drain,region?}] for remote lockstep placement. A region enables player probes to the game address.",
         Json::parse(R"({"type":"object","required":["expectedRevision"],"properties":{"queueId":{"type":"string"},"managed":{"type":"boolean"},"fleet":{"type":"array","items":{"type":"object"}},
           "maxSize":{"type":"integer","minimum":2,"maximum":64},"publicRooms":{"type":"boolean"},"expectedRevision":{"type":"string"}}})"),
         [&ws](const Json& p) { return lobbyConfig(ws,&p); }});

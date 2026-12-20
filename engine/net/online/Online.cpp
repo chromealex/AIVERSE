@@ -141,6 +141,7 @@ struct OnlineClient::Queue {
     std::mutex mutex;
     std::vector<std::function<void()>> ready;
     size_t inFlight = 0;
+    bool probing = false;  // accessed only on the owning thread
 };
 
 OnlineClient::OnlineClient(std::string baseUrl, Transport transport)
@@ -370,10 +371,29 @@ static Json measureHosts(const Json& nodes) {
 void OnlineClient::probeRegions(const std::string& queue, Done done) {
 #ifdef __EMSCRIPTEN__
     (void)queue;
-    Reply r;
-    r.code = "unsupported";
-    if (done) done(r);
+    std::lock_guard lock(queue_->mutex);
+    ++queue_->inFlight;
+    queue_->ready.push_back([done] {
+        Reply r;
+        r.code = "unsupported";
+        if (done) done(r);
+    });
 #else
+    if (queue_->probing) {
+        std::lock_guard lock(queue_->mutex);
+        ++queue_->inFlight;
+        queue_->ready.push_back([done] {
+            Reply r;
+            r.code = "busy";
+            if (done) done(r);
+        });
+        return;
+    }
+    queue_->probing = true;
+    done = [this, callback = std::move(done)](const Reply& r) {
+        queue_->probing = false;
+        if (callback) callback(r);
+    };
     const auto token = session_.token;
     call("GET", "/v1/match/probes/" + segment(queue), nullptr, [this, token, queue, done](Reply r) {
         if (!r.ok()) { if (done) done(r); return; }
@@ -399,13 +419,22 @@ void OnlineClient::probeRegions(const std::string& queue, Done done) {
         std::weak_ptr<Queue> weak = queue_;
         std::lock_guard lock(queue_->mutex);
         ++queue_->inFlight;
-        std::thread([weak, nodes = std::move(nodes), finish] {
+        auto worker = [weak, nodes = std::move(nodes), finish] {
             auto samples = measureHosts(nodes);
             if (auto q = weak.lock()) {
                 std::lock_guard guard(q->mutex);
                 q->ready.push_back([finish, samples = std::move(samples)]() mutable { finish(std::move(samples)); });
             }
-        }).detach();
+        };
+        try {
+            std::thread(std::move(worker)).detach();
+        } catch (const std::system_error&) {
+            queue_->ready.push_back([done] {
+                Reply error;
+                error.code = "probe_unavailable";
+                done(error);
+            });
+        }
     });
 #endif
 }

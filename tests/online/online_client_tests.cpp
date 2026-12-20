@@ -97,6 +97,12 @@ void oddReplyNumbers() {
     };
 
     online::OnlineClient c("http://unit.invalid", fake);
+    bool busy = false, rejected = false;
+    c.probeRegions("duel", [&](const online::Reply& r) { rejected = r.code == "invalid_probes"; });
+    c.probeRegions("duel", [&](const online::Reply& r) { busy = r.code == "busy"; });
+    CHECK(!busy && !rejected);
+    c.pump();
+    CHECK(busy && rejected && !c.pending());
     bool queued = false, polled = false, party = false, loaded = false;
     c.joinQueue("duel", "", [&](const online::Reply& r) { queued = r.ok(); });
     CHECK(safely([&] { c.pump(); }) && queued && c.match().state == "waiting");
