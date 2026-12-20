@@ -39,3 +39,7 @@ examples/native/mechanics520/{WorkshopIntent.h,ai/workshop.json,README.md} provi
 ## Position the targeting hint below the measured scoreboard · 2a2ee6d78ffdd5b7ee94f6c022100731df8b5c65
 
 apps/client/ClientUi.cpp uses the actual RmlUi bar border, including wrapped translations. tests/render/mechanics520_controls_frame.cpp verifies separation on mouse movement near the top edge. The first test moved the pointer early and scrolled the map before a fixed-coordinate selection. Moved this assertion to the end and repeated the suite. CTest passed 6/6 in both languages and both input modes including client_controls_frame and i18n_text. The two 1024 x 640 images in docs/evidence/mechanics-520-recovery show the change. Next combine the other tested features and rerun their checks.
+
+## Record localized Workshop frames and restore the tools-off test configuration · fb5931cc476cfbbf56c8d99caad1b249749bc5b9
+
+Integrated codex/aiv520_locale 6f22b853c4 and codex/aiv520_tools_off cc2f430d8d. See docs/agent-handoffs/workshop-locale-520.md and tests-tools-off-520-initial.md. 43/43 strings, 6/6 CTest, both text and target labels in Russian. tests/tests_editor.cpp registers 131 cases without tools and 153 with tools. Next import the CPU benchmark and authoring workflow.
