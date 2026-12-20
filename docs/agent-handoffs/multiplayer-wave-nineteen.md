@@ -14,3 +14,9 @@ cfa67f0f14b7cc252fb04b6f3646859cc6910096 updates docs/online-backend.md and skil
 Next squash into 5.1.0. Before main run the merged-tree Mac quick gate, validate deployment across physical regions and complete publication.
 
 70a1e5b428ebcab68256697a811750df14e9f2e9 registered net control exemptions in engine/compute/ComputeTwinCatalog.h. The initial readiness check detected the changed catalog. Repeated the full [focused run](../evidence/multiplayer-wave-nineteen-70a1e5b428.json) with that catalog. Three CTest suites and web tests passed. Next integrate the version tree.
+
+## Native autoJoin follow-up
+
+691a60763b93ba951bafb9b19e65f924980f66e7 updates tests/online/online_backend_test.py and tests/online/online_client_tests.cpp, docs/online-backend.md and docs/features/multiplayer-wave-nineteen.json. The regional test now supplies only guest sessions. Both native hosts queue through HTTP. During recovery both keep the original request and match IDs, see waiting without tickets, then deliver fresh tickets via autoJoin. The peers verify the restore tick and hash, join the new relay and compare confirmed ECS checksums after 20 ticks.
+
+Mac deterministic build of aiverse_online_tests passed. CTest online_backend passed in 45.90 s and online_mcp in 3.87 s. The structural manifest check passed. The test signals transport loss through lostBattle and uses loopback HTTP. The local worker scenario retains the manual ticket path. Next exercise the graphical transport disconnect and deployed regions. Mac quick NOT RUN on this version branch.
