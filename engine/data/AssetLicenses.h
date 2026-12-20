@@ -58,7 +58,7 @@ inline Json audit(const fs::path& root, bool verifyBytes) {
                 if (entry.getStr("commercial") == "denied" || entry["model"].getStr("commercial") == "denied")
                     denied = true;
                 const auto path = entry.getStr("path");
-                const auto file = fs::u8path(path);
+                const fs::path file(std::u8string(path.begin(), path.end()));
                 if (!validText(path) || path.find_first_of("\\:") != std::string::npos ||
                     file.has_root_path() || file.lexically_normal() != file || path.find("//") != std::string::npos ||
                     *file.begin() == ".." || !paths.insert(path).second) {

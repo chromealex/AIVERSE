@@ -1,5 +1,6 @@
 """Run with the asset_license_audit executable as the only argument."""
 import gzip
+import hashlib
 import json
 from pathlib import Path
 import struct
@@ -19,6 +20,12 @@ def main():
             result = json.loads(subprocess.check_output([sys.argv[1], str(project)]))
             assert result['ok'] == ok and result['blocked'] == blocked, result
 
+        check(True, False)
+        named = project/'модель.glb'
+        named.write_bytes(b'fixture')
+        asset_row = dict(path=named.name, author='Studio', source='sample', license='original',
+                         commercial='approved', evidence='review', sha256=hashlib.sha256(b'fixture').hexdigest())
+        ledger.write_text(json.dumps(dict(schema=1, enforce=True, assets=[asset_row])), encoding='utf-8')
         check(True, False)
         ledger.write_text('{"schema":1,"assets":[{"path":"../escaped"}]}')
         check(False, False)
