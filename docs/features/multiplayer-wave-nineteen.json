@@ -9,6 +9,7 @@
     "docs/online-backend.md",
     "skills/network/aiverse-online-backend/SKILL.md",
     "tests/online/online_backend_test.py",
+    "tests/online/online_client_tests.cpp",
     "tests/online_mcp.py",
     "tools/online/db/003_recovery.sql",
     "tools/online/server.py",
@@ -116,7 +117,7 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Killed a relay and an Online HTTP process, recovered on a cold agent, dropped acknowledgement, checked two peers.",
+      "note": "Killed a relay and an Online HTTP process, recovered on a cold agent, dropped acknowledgement, checked two OnlineHost peers through waiting and fresh HTTP tickets.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
         "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
