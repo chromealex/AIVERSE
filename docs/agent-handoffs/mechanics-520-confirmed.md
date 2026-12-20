@@ -45,3 +45,7 @@ The approved test blob 0ab538337765315e0a79b2e3fdae7a626591d2bc from the platfor
 ## Verify Workshop host state persistence scale and platform coverage · 05f9949df4885742446aa45897b9f3bcc71ccc2e
 
 Tested 56c80bb26abf1fdf972199fc86050e950ab842c9. See docs/evidence/mechanics-520-confirmed.json and its SHA-256 verified log for the 74/74 integrated run, replay and CPU/Metal checks. On the standard lossy link 1271/5163 packets dropped, both clients matched all 75+46 common ticks. The 160-tick recording still matches the pre-change recording byte for byte. Hosted [CI](https://github.com/chromealex/AIVERSE/actions/runs/50677786588) passed Windows, Linux and software GLES. The platform scope is documented in docs/evidence/mechanics-520-confirmed/README.md. Twelve manifest checks passed. The 11 scene publications remain pending. Next verify further seeds and the live lab on the site.
+
+## Verify both recovery modes under twelve seeded loss scenarios · 4aea13e1139e49614aac5bd8e0adb01751481813
+
+Ran six input pairs twice with tests/online/graphical_recovery.py against 56c80bb26abf1fdf972199fc86050e950ab842c9. See docs/evidence/mechanics-520-confirmed/loss.md. All 12 passed with 9424/49713 packet drops, 1440 paired ticks, zero disagreements, frame latency 233–616 ms. Twelve manifest checks passed. Strict validation before this run left exactly one pending publication check per lab scene. The repeated Mac online_backend test for the separate website candidate passed without code changes. Next complete that quick run and verify the live links.
