@@ -29,7 +29,15 @@ enum class Result {
     Disabled, InvalidRange, InvalidValue, OutOfRange,
     TransferDenied, StaleSequence, InvalidAmount, Overflow, Inexact,
     InsufficientQuantity, InsufficientCapacity, Locked, CopyDenied,
-    MissingLease, InvalidDuration, NotActive, InvalidOperation
+    MissingLease, InvalidDuration, NotActive, InvalidOperation, InsufficientCredits
+};
+
+// Optional source-local currency shared by all its properties. A nonzero
+// duration cap restricts the endpoint in both roles, including exchanges.
+struct ActionBudget {
+    uint64_t credits = 0;
+    uint64_t cost = 0;
+    uint32_t maxDurationTicks = 0;
 };
 
 // Separate permission: exchange-only entities cannot be drained. Keep this
@@ -134,8 +142,25 @@ inline Result calculate(Real x, Real y, Real amount, Balances& next) {
     return Result::Allowed;
 }
 
+inline Result checkBudget(const World& world, Entity source, Entity target, uint32_t duration) {
+    const auto* payer = world.tryGetConst<ActionBudget>(source);
+    const auto* other = world.tryGetConst<ActionBudget>(target);
+    const auto denied = [duration](const ActionBudget* budget) {
+        return budget && budget->maxDurationTicks && (!duration || duration > budget->maxDurationTicks);
+    };
+    if (denied(payer) || denied(other)) return Result::InvalidDuration;
+    if (payer && payer->cost > payer->credits) return Result::InsufficientCredits;
+    return Result::Allowed;
+}
+
+inline ActionBudget* chargeable(World& world, Entity source) {
+    const auto* budget = world.tryGetConst<ActionBudget>(source);
+    return budget && budget->cost ? &world.get<ActionBudget>(source) : nullptr;
+}
+
 template<class Property>
-Result plan(const World& world, Operation op, Transfer command, Balances& next) {
+Result plan(const World& world, Operation op, Transfer command, Balances& next,
+            uint32_t tick = 0, uint32_t duration = 0) {
     return inspect<Property>(world, command.source, command.target,
         [&](const Property& from, const Property& to, Real x, Real y) {
             using Access = TransferAccess<Property>;
@@ -144,6 +169,11 @@ Result plan(const World& world, Operation op, Transfer command, Balances& next) 
             if (!source || !target || !source->send || !target->receive)
                 return Result::TransferDenied;
             if (command.sequence <= source->lastSent) return Result::StaleSequence;
+            if (duration && (!world.has<Lease<Property>>(command.source) ||
+                             !world.has<Lease<Property>>(command.target))) return Result::MissingLease;
+            if (duration > UINT32_MAX - tick) return Result::InvalidDuration;
+            const auto budget = checkBudget(world, command.source, command.target, duration);
+            if (budget != Result::Allowed) return budget;
             if (op == Operation::Exchange || op == Operation::Copy) {
                 if (command.amount != Real{}) return Result::InvalidAmount;
                 if (op == Operation::Copy &&
@@ -167,14 +197,14 @@ Result plan(const World& world, Operation op, Transfer command, Balances& next) 
 template<class Property>
 Result preview(const World& world, Entity first, Entity second) {
     return detail::inspect<Property>(world, first, second,
-        [](const Property& left, const Property& right, Real x, Real y) {
+        [&](const Property& left, const Property& right, Real x, Real y) {
             return detail::accepts(left, y) && detail::accepts(right, x)
-                ? Result::Allowed : Result::OutOfRange;
+                ? detail::checkBudget(world, first, second, 0) : Result::OutOfRange;
         });
 }
 
-// Call in the owner's exclusive command phase, with Property read and Owner write
-// access. Preview is advisory. Recheck both live handles and values before writes.
+// Exclusive phase: read Property and Lease<Property>, write Owner and ActionBudget.
+// Preview is advisory. Recheck both live handles and values before writes.
 template<class Property>
 Result exchange(World& world, Entity first, Entity second) {
     const Result result = preview<Property>(world, first, second);
@@ -182,14 +212,22 @@ Result exchange(World& world, Entity first, Entity second) {
     using Owner = typename Property::Component;
     auto& a = world.get<Owner>(first);
     auto& b = world.get<Owner>(second);
+    auto* payer = detail::chargeable(world, first);
     std::swap(a.*Property::member, b.*Property::member);
+    if (payer) payer->credits -= payer->cost;
     return Result::Allowed;
 }
 
 template<class Property>
-Result previewTransfer(const World& world, Transfer command) {
+Result previewAction(const World& world, Operation op, Transfer command,
+                     uint32_t tick = 0, uint32_t duration = 0) {
     detail::Balances next;
-    return detail::plan<Property>(world, Operation::Transfer, command, next);
+    return detail::plan<Property>(world, op, command, next, tick, duration);
+}
+
+template<class Property>
+Result previewTransfer(const World& world, Transfer command) {
+    return previewAction<Property>(world, Operation::Transfer, command);
 }
 
 namespace detail {
@@ -199,17 +237,15 @@ namespace detail {
 template<class Property>
 Result commit(World& world, Operation op, Transfer command, uint32_t tick = 0, uint32_t duration = 0) {
     Balances next;
-    const auto result = plan<Property>(world, op, command, next);
+    const auto result = plan<Property>(world, op, command, next, tick, duration);
     if (result != Result::Allowed) return result;
     using Owner = typename Property::Component;
     using Slot = Lease<Property>;
-    if (duration && (!world.has<Slot>(command.source) || !world.has<Slot>(command.target)))
-        return Result::MissingLease;
-    if (duration > UINT32_MAX - tick) return Result::InvalidDuration;
 
     auto& from = world.get<Owner>(command.source);
     auto& to = world.get<Owner>(command.target);
     auto& access = world.get<TransferAccess<Property>>(command.source);
+    auto* payer = chargeable(world, command.source);
     if (duration) {
         auto& a = world.get<Slot>(command.source);
         auto& b = world.get<Slot>(command.target);
@@ -220,6 +256,7 @@ Result commit(World& world, Operation op, Transfer command, uint32_t tick = 0, u
     from.*Property::member = next.source;
     to.*Property::member = next.target;
     access.lastSent = command.sequence;
+    if (payer) payer->credits -= payer->cost;
     return Result::Allowed;
 }
 

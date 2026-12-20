@@ -266,6 +266,41 @@ void exerciseLease(bool cow) {
     bad(malformed);
     AIVERSE_TEST_CHECK(!bad.ok());
 }
+
+void exerciseBudget() {
+    using enum tx::Result;
+    World world;
+    const auto a = world.create(), b = world.create();
+    for (auto e : {a, b}) {
+        world.add<Prop>(e, Prop{e == a ? 8_fx : 2_fx, 1_fx});
+        world.add<Mass>(e, Mass{1_fx, 9_fx, true});
+        world.add<tx::TransferAccess<Mass>>(e, tx::TransferAccess<Mass>{true, true});
+        world.add<tx::Lease<Mass>>(e);
+    }
+    world.add<tx::ActionBudget>(a, tx::ActionBudget{3, 2, 4});
+    world.add<tx::ActionBudget>(b, tx::ActionBudget{0, 0, 2});
+    const tx::Transfer move{a, b, 3_fx, 1};
+    const auto balance = [&] { return world.tryGetConst<tx::ActionBudget>(a)->credits; };
+    world.trackComponentChanges<tx::ActionBudget>();
+    AIVERSE_TEST_CHECK(tx::transfer<Mass>(world, move) == InvalidDuration);
+    AIVERSE_TEST_CHECK(tx::exchange<Mass>(world, b, a) == InvalidDuration);
+    AIVERSE_TEST_CHECK(tx::leaseTransfer<Mass>(world, move, 10, 3) == InvalidDuration);
+    AIVERSE_TEST_CHECK(tx::previewAction<Mass>(world, tx::Operation::Transfer, move, 10, 2) == Allowed);
+    AIVERSE_TEST_CHECK(tx::leaseTransfer<Mass>(world, {a, b, 8_fx, 1}, 10, 2) == InsufficientQuantity);
+    AIVERSE_TEST_CHECK(world.peekComponentChanges<tx::ActionBudget>().entities.empty());
+    AIVERSE_TEST_CHECK(tx::leaseTransfer<Mass>(world, move, 10, 2) == Allowed);
+    AIVERSE_TEST_CHECK(balance() == 1);
+    AIVERSE_TEST_CHECK(tx::cancel<Mass>(world, a, 1) == Allowed);
+    AIVERSE_TEST_CHECK(tx::leaseTransfer<Mass>(world, move, 11, 2) == StaleSequence);
+    AIVERSE_TEST_CHECK(tx::leaseTransfer<Mass>(world, {a, b, 1_fx, 2}, 11, 2) == InsufficientCredits);
+    tx::advance<Mass>(world, 12);
+    AIVERSE_TEST_CHECK(balance() == 1 && world.tryGetConst<Prop>(a)->mass == 8_fx);
+    world.get<tx::ActionBudget>(a) = tx::ActionBudget{UINT64_MAX, UINT64_MAX, 0};
+    world.get<tx::ActionBudget>(b).maxDurationTicks = 0;
+    AIVERSE_TEST_CHECK(tx::exchange<Mass>(world, a, b) == Allowed);
+    AIVERSE_TEST_CHECK(balance() == 0);
+    AIVERSE_TEST_CHECK(tx::exchange<Mass>(world, a, b) == InsufficientCredits);
+}
 } // namespace
 
 int main() {
@@ -275,4 +310,5 @@ int main() {
     exerciseTransfer(true);
     exerciseLease(false);
     exerciseLease(true);
+    exerciseBudget();
 }

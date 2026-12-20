@@ -22,6 +22,8 @@
     "docs/evidence/transmute-stage2.log.txt",
     "docs/evidence/transmute-stage3.json",
     "docs/evidence/transmute-stage3.log.txt",
+    "docs/evidence/transmute-stage4.json",
+    "docs/evidence/transmute-stage4.log.txt",
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
     "docs/handoff/studio-html5/transmute.md",
@@ -53,7 +55,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Authorable body and simulation integration in progress.",
+      "note": "Adding an optional action budget to the native body adapter.",
       "evidence": [
         "engine/mechanics/EcsTransmute.h"
       ]
@@ -67,9 +69,10 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Exchange and conservative transfer with per-source sequence tested in ECS. External game build still pending.",
+      "note": "Native body adapter exercised via two Simulation hosts and project-defined authorization. External project packaging pending.",
       "evidence": [
-        "docs/gameplay/transmute.md"
+        "engine/mechanics/EcsTransmuteHost.h",
+        "tests/ecs_transmute_host_test.cpp"
       ]
     },
     "skill": {
@@ -105,8 +108,11 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Seven optional schemas exercised through serialization, snapshots, rollback, replay, mismatch and orphan cases. Shipping game integration pending.",
+      "evidence": [
+        "tests/ecs_transmute_host_test.cpp",
+        "docs/evidence/transmute-stage4.json"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -140,12 +146,12 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 4 extends stage 3 native coverage with two Simulation hosts. Awaiting current evidence.",
+      "note": "Stage 4b extends the native host tests with action costs and limits. Awaiting current evidence.",
       "evidence": []
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 1 recorded. Further stages remain.",
+      "note": "See stage 4 host and replay evidence. Additional workflow checks pending.",
       "evidence": [
         "docs/agent-handoffs/transmute.md"
       ]

@@ -17,3 +17,7 @@ Base `77d02f5335f0730a351d3b90e4ab713a5f4a7517`. Retain the single gameplay/tran
 ## Stage 4 · Body configuration and native host
 
 Base `2288cdea4cd5431588a651b5bedfd70d2d5082a1`. Install one data-only body source for mass and restitution. The authoring adapter supplies a validated config. Existing physics or collision consumers read these two values when configured. Keep the optional Box3D backend outside lockstep. Register opt-in native schemas, explicit system access, a host-authorized command entry point, save/load validation and replay checks on two hosts. Keep scripts, Studio, catalog and public site work separate.
+
+## Stage 4b · Optional costs and time limit
+
+Base `f83fb3bc6be89d8792fe03d10f7c756b5f2d7b31`. Preserve the existing seven-schema opt-in. A host may register a separate eighth schema for source credits, per-action cost and duration limits. Keep implicit free operations when absent. Check authority, limits and balance before writes. Charge once on success, never on a duplicate, cancellation or return. A nonzero time limit excludes permanent effects.

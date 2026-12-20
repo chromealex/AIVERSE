@@ -51,6 +51,7 @@ struct Host {
             return c.player == 1 && link && link->peer == c.target;
         };
         sim.registerPersistentComponent<Contact>("test.contact");
+        tx::registerActionBudget(sim);
         auto rights = SystemAccess::named("contact").read<Contact>();
         AIVERSE_TEST_CHECK(!tx::installBodies(sim, kLiveEditCommand, authorize, rights));
         AIVERSE_TEST_CHECK(tx::installBodies(sim, commandType, authorize, rights));
@@ -62,6 +63,7 @@ struct Host {
         AIVERSE_TEST_CHECK(tx::installBody(w, b, Config{2, 0}));
         AIVERSE_TEST_CHECK(!tx::installBody(w, a, Config{7, 0}));
         w.add<Contact>(a, Contact{b});
+        w.add<tx::ActionBudget>(a, tx::ActionBudget{9, 3, 0});
         sim.addSystem(SystemAccess::named("test.contact").stage("contacts")
             .read<tx::BodyProperties>().write<Contact>(), [](Simulation& current) {
                 auto& world = current.world();
@@ -91,6 +93,7 @@ uint64_t exercise(bool cow) {
     using enum tx::BodyAction;
     const auto a = host->a, b = host->b;
     auto read = [&](Entity e) { return *w.tryGetConst<tx::BodyProperties>(e); };
+    auto credits = [&] { return w.tryGetConst<tx::ActionBudget>(a)->credits; };
     auto impulse = [&] { return w.tryGetConst<Contact>(a)->impulse; };
     const auto step = [&] { test::auditedLibraryStep(sim); };
     const auto transfer = tx::bodyCommand(commandType, 1, Mass, Transfer, {a, b, 3_fx, 1}, 2);
@@ -116,12 +119,14 @@ uint64_t exercise(bool cow) {
     sim.submit(invalid);
     step();
     AIVERSE_TEST_CHECK(read(a).massKg == 8_fx && read(b).massKg == 2_fx);
+    AIVERSE_TEST_CHECK(credits() == 9);
     const Real initial = impulse();
     sim.submit(transfer);
     sim.submit(copy);
     step();
     AIVERSE_TEST_CHECK(read(a).massKg == 5_fx && read(b).massKg == 5_fx);
     AIVERSE_TEST_CHECK(read(b).restitution == 1_fx && impulse() > initial);
+    AIVERSE_TEST_CHECK(credits() == 3);
     const auto saved = sim.serialize();
     const auto hash = sim.checksum();
     AIVERSE_TEST_CHECK(!saved.empty());
@@ -138,6 +143,7 @@ uint64_t exercise(bool cow) {
         sim.submit(transfer);
         step();
         AIVERSE_TEST_CHECK(read(a).massKg == 2_fx && !tx::locked<tx::Mass>(w, a));
+        AIVERSE_TEST_CHECK(credits() == 0);
         return sim.checksum();
     };
     const auto finalHash = finish();
@@ -170,6 +176,7 @@ uint64_t exercise(bool cow) {
     step();
     AIVERSE_TEST_CHECK(read(a).massKg == 8_fx && read(b).massKg == 2_fx);
     AIVERSE_TEST_CHECK(read(b).restitution == 1_fx);
+    AIVERSE_TEST_CHECK(credits() == 3);
     w.destroy(a);
     const auto orphan = sim.serialize();
     AIVERSE_TEST_CHECK(sim.deserialize(orphan, &error));
