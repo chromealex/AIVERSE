@@ -25,7 +25,7 @@ input, gameplay mutation or global timeline rewind. No changes to existing saves
 
 ## 2026-12-20 · scope
 
-Base . Planning commit 47cbc1636a788fb03a2aeaa6fb65016d8dfc5cbb added this delivery record,
+Base 0c0323c6cefabc7805e8ce271ebb2d856bb664c9 matches local 5.2.0. Planning commit 47cbc1636a788fb03a2aeaa6fb65016d8dfc5cbb added this delivery record,
 `docs/features/chronos-doubles.json` and `docs/agents/feature-policy.json`.
 Checked the unique in-progress gameplay roadmap target and ran
 `python3.12 tools/agents/check_feature.py docs/features/chronos-doubles.json` and
