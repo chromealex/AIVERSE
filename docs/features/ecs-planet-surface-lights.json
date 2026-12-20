@@ -53,93 +53,123 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "World planet resource and presentation Light component integrated.",
+      "evidence": [
+        "docs/evidence/ecs-planet-light-92df398a3c.json",
+        "docs/agent-handoffs/ecs-planet-surface-lights.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing grid and spatial hash share immutable geometry. ECS audit passed.",
+      "evidence": [
+        "docs/evidence/ecs-planet-light-92df398a3c.json",
+        "docs/agent-handoffs/ecs-planet-surface-lights.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "planetSurfaceState and parseLightWorld are covered by native compilation and component checks.",
+      "evidence": [
+        "docs/evidence/ecs-planet-light-92df398a3c.json",
+        "docs/agent-handoffs/ecs-planet-surface-lights.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Updated aiverse-lighting and aiverse-planets guidance.",
+      "evidence": [
+        "docs/evidence/ecs-planet-light-92df398a3c.json",
+        "docs/agent-handoffs/ecs-planet-surface-lights.md"
+      ]
     },
     "mcp": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Integrated mcp verification pending on the version branch.",
       "evidence": []
     },
     "studio": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Integrated studio verification pending on the version branch.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Internal data ownership migration. No new graph or widget.",
       "evidence": []
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Integrated persistence verification pending on the version branch.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Internal data ownership migration. No new graph or widget.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Integrated performance verification pending on the version branch.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Integrated platforms verification pending on the version branch.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Uses the existing World, editor core and game view.",
+      "evidence": [
+        "docs/evidence/ecs-planet-light-92df398a3c.json",
+        "docs/agent-handoffs/ecs-planet-surface-lights.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native Studio projection and bake adapter tested without a display.",
+      "evidence": [
+        "docs/evidence/ecs-planet-light-92df398a3c.json",
+        "docs/agent-handoffs/ecs-planet-surface-lights.md"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Resource access and light component examples in native fixtures.",
+      "evidence": [
+        "docs/evidence/ecs-planet-light-92df398a3c.json",
+        "docs/agent-handoffs/ecs-planet-surface-lights.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Focused native projection and bake passed. Full AVS5 and rollback integration pending.",
+      "evidence": [
+        "docs/evidence/ecs-planet-light-92df398a3c.json",
+        "docs/agent-handoffs/ecs-planet-surface-lights.md"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage log records tests, paths and outstanding acceptance.",
+      "evidence": [
+        "docs/evidence/ecs-planet-light-92df398a3c.json",
+        "docs/agent-handoffs/ecs-planet-surface-lights.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Resource ownership and migration documented in docs/planets.md.",
+      "evidence": [
+        "docs/evidence/ecs-planet-light-92df398a3c.json",
+        "docs/agent-handoffs/ecs-planet-surface-lights.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Integrated publishing verification pending on the version branch.",
       "evidence": []
     }
   },
@@ -162,5 +192,7 @@
       "studio.lightBakeDisplay"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/ecs-planet-light-92df398a3c.json"
+  ]
 }
