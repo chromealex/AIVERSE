@@ -1,0 +1,10 @@
+{
+  "victory": {"mode":"survive","seconds":300},
+  "fogOfWar": {"mode":"none"},
+  "ai": {"controller":"scripted"},
+  "nativeModules": [{"id":"project_mechanics"}],
+  "types": {
+    "runner": {"name":"Runner","health":{"max":100},"move":{"speed":4,"radius":0.25},"sight":10,"view":{"shape":"soldier","scale":0.8}},
+    "stand": {"name":"Test stand","health":{"max":100},"view":{"shape":"tower","scale":0.5}}
+  }
+}

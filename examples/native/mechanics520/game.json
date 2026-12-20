@@ -1,0 +1,8 @@
+{
+  "name": "AIVERSE Mechanics Workshop",
+  "id": "org.aiverse.mechanics.workshop",
+  "version": "1.0",
+  "module": "game",
+  "rules": "rules.json",
+  "maps": [{"file":"maps/workshop.json","title":"Mechanics workshop"}]
+}

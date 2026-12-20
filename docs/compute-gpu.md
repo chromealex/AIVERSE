@@ -52,6 +52,11 @@ file the catalog does not name. A new twin therefore adds one catalog row next t
 
 ## Gameplay 5.2.0
 
+The five `gameplay.project_*` entries cover document validation, map loading
+and the three native adapters. These are bounded property decoding, ECS
+schema registration, individual command dispatch and ordered expiry. They
+use existing owner policies and do not add bulk simulation kernels.
+
 One catalog id covers both numeric modes of each dispatch. The Metal fixture
 checks Fixed bit for bit and FloatReal against the limits below. All five
 rows use `Tolerance` because the policy has one check per id. In Auto,

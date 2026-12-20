@@ -5235,6 +5235,23 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world)
             AIVERSE::gameplay_native AIVERSE::InputFlow aiverse_engine aiverse_world aiverse_imgui aiverse_net)
         add_test(NAME mechanics520_lab COMMAND aiverse_mechanics520_lab_tests)
     endif()
+    foreach(_group IN ITEMS Time Rules Physics)
+        add_executable(aiverse_project_${_group}_tests tests/libraries/${_group}Bindings.cpp)
+        target_link_libraries(aiverse_project_${_group}_tests PRIVATE AIVERSE::gameplay_native aiverse_game)
+        add_test(NAME mechanics520_project_${_group} COMMAND aiverse_project_${_group}_tests)
+    endforeach()
+    if(EXISTS "${PROJECT_SOURCE_DIR}/examples/native/mechanics520/native/Workshop.cpp")
+        add_executable(aiverse_mechanics520_project_tests tests/libraries/mechanics520_project_tests.cpp)
+        target_link_libraries(aiverse_mechanics520_project_tests PRIVATE AIVERSE::gameplay_native aiverse_game)
+        add_test(NAME mechanics520_project COMMAND aiverse_mechanics520_project_tests
+            "${PROJECT_SOURCE_DIR}/examples/native/mechanics520")
+        if(TARGET aiversemcp AND Python3_Interpreter_FOUND AND EXISTS "${PROJECT_SOURCE_DIR}/tools/mcp/test_mechanics_stdio.py")
+            add_test(NAME mechanics520_project_stdio COMMAND "${Python3_EXECUTABLE}"
+                "${PROJECT_SOURCE_DIR}/tools/mcp/test_mechanics_stdio.py"
+                $<TARGET_FILE:aiversemcp> $<TARGET_FILE:aiverse_mechanics520_project_tests>)
+            set_tests_properties(mechanics520_project_stdio PROPERTIES TIMEOUT 240)
+        endif()
+    endif()
     add_executable(aiverse_mechanics520_replay_tests tests/libraries/mechanics520_replay_tests.cpp)
     target_link_libraries(aiverse_mechanics520_replay_tests PRIVATE
         AIVERSE::lib_portals_rewind AIVERSE::lib_ecs_impact_damage aiverse_net)

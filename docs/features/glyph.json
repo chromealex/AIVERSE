@@ -4,6 +4,11 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "apps/editor/core/LightOps.cpp",
+    "apps/editor/core/MechanicOps.h",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/tests/StudioSessionTests.cpp",
     "demos/mechanics520/.gitattributes",
     "demos/mechanics520/Canvas.cpp",
     "demos/mechanics520/Glyph.cpp",
@@ -26,6 +31,7 @@
     "docs/agent-handoffs/mechanics-520-project.md",
     "docs/agent-handoffs/rules-host-520.md",
     "docs/agent-handoffs/rules-lab-520.md",
+    "docs/agent-handoffs/rules-project-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/live/site.json",
@@ -50,22 +56,38 @@
     "docs/features/glyph.json",
     "docs/gameplay-systems.md",
     "docs/gameplay/mechanics-5.2.md",
+    "docs/handoff/studio-html5/mechanics520.md",
     "docs/handoffs/glyph-delivery.md",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/game/GateLock.h",
     "engine/game/MechLogistics.cpp",
     "engine/mechanics/MechanicDocument.h",
     "engine/mechanics/MechanicFields.h",
+    "engine/mechanics/RulesFields.h",
+    "examples/native/mechanics520/README.md",
+    "examples/native/mechanics520/game.json",
+    "examples/native/mechanics520/maps/workshop.json",
+    "examples/native/mechanics520/native/CMakeLists.txt",
+    "examples/native/mechanics520/native/Workshop.cpp",
+    "examples/native/mechanics520/rules.json",
     "libraries/catalog.json",
+    "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
+    "libraries/include/aiverselib/mechanics/project/RulesBindings.h",
     "libraries/include/aiverselib/systems/Glyph.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-object-interactions/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/RulesBindings.cpp",
     "tests/libraries/glyph_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
+    "tests/libraries/mechanics520_project_tests.cpp",
     "tests/libraries/rules_host_tests.cpp",
+    "tests/studio_plugins/mechanics_workshop.py",
+    "tests/studio_plugins/project_compatibility.py",
+    "tools/mcp/audit_registry.py",
+    "tools/mcp/test_mechanics_stdio.py",
     "tools/skills/catalog.py"
   ],
   "traits": {
@@ -118,9 +140,11 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Archive and rollback covered in a native fixture. Full host save and migration are pending.",
+      "note": "Archive and rollback covered in a native fixture. Full host save and migration are pending. Native project bindings passed Simulation byte restore, truncated save rejection and resume in Fixed and Float.",
       "evidence": [
-        "docs/evidence/glyph-native.json"
+        "docs/evidence/glyph-native.json",
+        "docs/agent-handoffs/rules-project-520.md",
+        "tests/libraries/RulesBindings.cpp"
       ]
     },
     "graphs": {
@@ -177,7 +201,10 @@
         "docs/evidence/mechanics-520-host-matrix.log.txt",
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/evidence/mechanics-520-lab.json",
-        "docs/evidence/mechanics-520-lab.log.txt"
+        "docs/evidence/mechanics-520-lab.log.txt",
+        "docs/agent-handoffs/rules-project-520.md",
+        "tests/libraries/RulesBindings.cpp",
+        "docs/agent-handoffs/mechanics-520-project.md"
       ]
     },
     "handoff": {
@@ -188,7 +215,9 @@
         "docs/agent-handoffs/rules-host-520.md",
         "docs/agent-handoffs/mechanics-520-host.md",
         "docs/agent-handoffs/rules-lab-520.md",
-        "docs/agent-handoffs/mechanics-520-lab.md"
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/agent-handoffs/rules-project-520.md",
+        "docs/agent-handoffs/mechanics-520-project.md"
       ]
     },
     "documentation": {
@@ -209,9 +238,19 @@
     "skills": [
       "aiverse-object-interactions"
     ],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "mcp_tools": [
+      "mechanic_list",
+      "mechanic_get",
+      "mechanic_set"
+    ],
+    "studio_panels": [
+      "inspector"
+    ],
+    "studio_methods": [
+      "studio.componentAdd",
+      "studio.componentRemove",
+      "studio.setProperties"
+    ]
   },
   "test_reports": [
     "docs/evidence/mechanics-520-lab.json"
