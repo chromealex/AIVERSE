@@ -36,6 +36,8 @@
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/mechanics-520-actions.json",
+    "docs/evidence/mechanics-520-actions.log.txt",
     "docs/evidence/mechanics-520-combined.json",
     "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/mechanics-520-compute.json",
@@ -105,10 +107,13 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Drive a CIRCUIT switch from a mechanical threshold and queue SHATTER damage on rising edges independently of ECHO. Verify Workshop command authorization, effects, replay and restore.",
+      "note": "Drive a CIRCUIT switch from a mechanical threshold and queue SHATTER damage on rising edges independently of ECHO. Workshop commands, effects, replay and active restore verified. Full client and network acceptance remain open.",
       "evidence": [
         "engine/mechanics/Resonance.h",
-        "engine/mechanics/GpuResonance.h"
+        "engine/mechanics/GpuResonance.h",
+        "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
+        "tests/libraries/mechanics520_actions_tests.cpp",
+        "docs/evidence/mechanics-520-actions.log.txt"
       ]
     },
     "architecture": {
@@ -119,8 +124,8 @@
       ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Map components opt in via the GameCore native installer. The host supplies authorized actions and motion. Full gameplay acceptance is open.",
+      "status": "pass",
+      "note": "GameCore runs validated rule cards through the optional native installer hook and ECS action owners. Seat and target checks precede dispatch.",
       "evidence": [
         "engine/mechanics/Resonance.h",
         "engine/mechanics/GpuResonance.h",
@@ -128,7 +133,11 @@
         "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
         "tests/libraries/mechanics520_project_tests.cpp",
         "docs/evidence/mechanics-520-project.log.txt",
-        "libraries/include/aiverselib/mechanics/project/PhysicsActions.h"
+        "libraries/include/aiverselib/mechanics/project/PhysicsActions.h",
+        "engine/game/NativeSystem.h",
+        "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
+        "tests/libraries/mechanics520_actions_tests.cpp",
+        "docs/evidence/mechanics-520-actions.log.txt"
       ]
     },
     "skill": {
@@ -167,14 +176,17 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "GameCore active effects survived save/load with matching continuation checksums in Fixed and Float. Combined Workshop checks pending.",
+      "note": "Three in-progress saves resumed through new GameCore instances. Truncated data was rejected. Full and COW rollback snapshots resumed at the next tick. The active schema requires matching rules. Passive maps allocate no action cursor. Cross-version migration remains open.",
       "evidence": [
         "engine/mechanics/PhysicsFields.h",
         "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
         "tests/libraries/PhysicsBindings.cpp",
         "tests/libraries/mechanics520_project_tests.cpp",
         "docs/evidence/mechanics-520-project.log.txt",
-        "tests/libraries/PhysicsActions.cpp"
+        "tests/libraries/PhysicsActions.cpp",
+        "tests/libraries/mechanics520_actions_tests.cpp",
+        "docs/evidence/mechanics-520-actions.log.txt",
+        "docs/agent-handoffs/mechanics-520-actions.md"
       ]
     },
     "graphs": {
@@ -203,15 +215,17 @@
     },
     "headless": {
       "status": "pass",
-      "note": "The linked native workshop replay matched 160 ticks and eight checkpoints without player commands. Command-driven coverage belongs to the individual gameplay cases.",
+      "note": "The Workshop replay ran all 19 cards plus repeated and rejected input through GameCore. A separate headless process matched 160/160 checkpoints on 27 recorded commands.",
       "evidence": [
         "examples/native/mechanics520/README.md",
-        "docs/evidence/mechanics-520-project.log.txt"
+        "docs/evidence/mechanics-520-project.log.txt",
+        "tests/libraries/mechanics520_actions_tests.cpp",
+        "docs/evidence/mechanics-520-actions.log.txt"
       ]
     },
     "examples": {
       "status": "pass",
-      "note": "Interactive RESONANCE exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host. See the native project and the interactive AIVERSE lab.",
+      "note": "Interactive RESONANCE exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host. See the native project and the interactive AIVERSE lab. The workshop includes selectable command cards and steps to record and replay the action scenario.",
       "evidence": [
         "demos/mechanics520/Resonance.cpp",
         "demos/mechanics520/README.md",
@@ -222,7 +236,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Stage 3 passed focused Fixed and Float ASan and UBSan. Mac quick on a main candidate remains pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Stage 3 passed focused Fixed and Float ASan and UBSan. Mac quick on a main candidate remains pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open.",
       "evidence": [
         "docs/evidence/resonance-stage2.json",
         "docs/evidence/resonance-stage2.log.txt",
@@ -241,12 +255,14 @@
         "docs/evidence/mechanics-520-project.log.txt",
         "docs/evidence/mechanics-520-project.json",
         "tests/libraries/PhysicsActions.cpp",
-        "docs/agent-handoffs/mechanics-520-actions.md"
+        "docs/agent-handoffs/mechanics-520-actions.md",
+        "docs/evidence/mechanics-520-actions.log.txt",
+        "docs/evidence/mechanics-520-actions.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Project integration and remaining gameplay responsibilities recorded.",
+      "note": "Native project commands and active state checks recorded. See the latest Workshop handoff for host and platform limits.",
       "evidence": [
         "docs/agent-handoffs/resonance.md",
         "docs/agent-handoffs/mechanics-520-host.md",
@@ -260,7 +276,7 @@
     },
     "documentation": {
       "status": "pass",
-      "note": "Project setup, map fields, editor operations and host responsibilities documented.",
+      "note": "Workshop documents the 19 cards, permissions, replay, saves and limitations.",
       "evidence": [
         "docs/gameplay/resonance.md",
         "examples/native/mechanics520/README.md",
@@ -293,6 +309,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-project.json"
+    "docs/evidence/mechanics-520-actions.json"
   ]
 }
