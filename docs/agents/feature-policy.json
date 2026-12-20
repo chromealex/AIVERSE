@@ -14,6 +14,7 @@
     "multiplayer-wave-nine": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-nine"}, "api_paths": []},
     "multiplayer-wave-eight": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-eight"}, "api_paths": []},
     "multiplayer-wave-seven": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-seven"}, "api_paths": []},
+    "palimpsest": {"requires": [], "roadmap": {"system": "gameplay", "id": "palimpsest"}, "api_paths": ["libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h"]},
     "multiplayer-wave-six": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-six"}, "api_paths": []},
     "multiplayer-wave-five": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-five"}, "api_paths": []},
     "multiplayer-wave-four": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-four"}, "api_paths": []},

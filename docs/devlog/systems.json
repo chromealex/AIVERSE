@@ -11269,7 +11269,7 @@
         },
         {
           "id": "palimpsest",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "PALIMPSEST — история отдельного объекта",
           "titleEn": "PALIMPSEST — Object history",
