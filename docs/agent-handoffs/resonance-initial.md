@@ -5,3 +5,7 @@ Gameplay, 5.2.0, `feature/aiv520_resonance` from `origin/5.2.0`. [Plan](../gamep
 Start with a bounded normalized mechanical response envelope. Compare tuned, detuned and disabled drives. Model a threshold crossing without directly applying damage, powering devices or creating sound. Preserve existing structures, CIRCUIT, FRACTURE and ECHO ownership for later stages.
 
 Compare the Real policy and the shared RHI twin in both numeric modes. Studio authoring, inspector, MCP, skill, platform checks and real captures remain open before release.
+
+## Stage 2
+
+Base 64e49155cc6cbccf628b85db06dabcb82c8c1def. Synced the in-progress gameplay roadmap and the live feed from origin/5.2.0. Use live FRACTURE links for bounded signal propagation with generation-safe checks and a shared energy budget. Verify cuts, disabled bonds and loops. Keep one motion authority, both numeric modes and the AIVERSE-only WebGPU demo boundary. No demo delivered by this native stage.

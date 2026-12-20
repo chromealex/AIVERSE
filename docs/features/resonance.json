@@ -7,8 +7,6 @@
     "docs/agent-handoffs/resonance-initial.md",
     "docs/agent-handoffs/resonance.md",
     "docs/agents/feature-policy.json",
-    "docs/devlog/live/site.json",
-    "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/resonance-stage1.json",
     "docs/evidence/resonance-stage1.log.txt",
@@ -16,6 +14,7 @@
     "docs/gameplay/resonance.md",
     "engine/mechanics/GpuResonance.h",
     "engine/mechanics/Resonance.h",
+    "engine/world/ResonanceLinks.h",
     "tests/physics/resonance.cpp",
     "tests/render/resonance_gpu_fixture.h",
     "tests/render/spatium_gpu_fixture.h"
@@ -29,7 +28,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Native RESONANCE policy and RHI twin tested. Host application, workflows and examples pending.",
+      "note": "Use live FRACTURE links for bounded signal propagation with generation-safe checks and a shared energy budget. Verify cuts, disabled bonds and loops.",
       "evidence": [
         "engine/mechanics/Resonance.h",
         "engine/mechanics/GpuResonance.h"
@@ -141,7 +140,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/resonance-stage1.json"
-  ]
+  "test_reports": []
 }

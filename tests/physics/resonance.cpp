@@ -1,4 +1,4 @@
-#include "engine/mechanics/Resonance.h"
+#include "engine/world/ResonanceLinks.h"
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -51,7 +51,56 @@ template<class S> void testEnvelope() {
     check(!valid(on,body,saved), "no damping");
 }
 
+static void testLinks() {
+    World world;
+    const auto node = [&] {
+        Entity e = world.create();
+        world.add<fracture::Member>(e,fracture::Member{});
+        return e;
+    };
+    const auto link = [&](Entity a, Entity b, int damage = 0) {
+        Entity e = world.create();
+        world.add<fracture::Bond>(e,fracture::Bond{a,b,100,damage,true});
+        return e;
+    };
+    const auto a = node(), b = node(), c = node(), d = node();
+    const auto ab = link(a,b), bc = link(b,c,50), cd = link(c,d);
+    const Drive input{80_fx,1_fx};
+    const auto half = Real::fromRatio(1,2);
+    auto run = [&](uint32_t depth){return propagate(world,a,input,half,depth);};
+    auto path = run(10);
+    check(path && path->size() == 4,"connected chain");
+    check(path->at(0).drive.intensity == half && path->at(1).drive.intensity == Real::fromRatio(1,8)
+        && path->at(2).drive.intensity == Real::fromRatio(1,64) && path->at(3).drive.intensity == Real::fromRatio(1,128),
+        "attenuation and damaged coupling");
+    check(run(0)->size() == 1 && run(1)->size() == 2, "hop budget");
+    world.get<fracture::Bond>(bc).damage = 100;
+    check(run(3)->size() == 2, "cut");
+    world.get<fracture::Bond>(bc).damage = 0;
+    link(d,a);
+    link(a,b,50);
+    auto ring = propagate(world,a,input,1_fx,10);
+    check(ring && ring->size() == 4 && ring->at(1).member == b && ring->at(2).member == d
+        && ring->at(3).member == c && ring->at(3).hops == 2, "loop and duplicate bond");
+    Real total{};
+    for (const auto& arrival : *ring) {
+        total += arrival.drive.intensity;
+        check(arrival.drive.frequencyHz == input.frequencyHz,"frequency preservation");
+    }
+    check(total <= 1_fx && total > Real::fromRatio(99,100),"conserved budget");
+    world.get<fracture::Bond>(cd).enabled = false;
+    world.get<fracture::Member>(b).detached = true;
+    check(run(3)->size() == 2,"disabled link and detached vertex");
+    world.destroy(b);
+    const auto reused = node();
+    check(reused.index == b.index && run(3)->size() == 2,"stale endpoint");
+    check(!propagate(world,b,input,1_fx,2) && !propagate(world,a,input,2_fx,1),"invalid source or gain");
+    check(world.get<fracture::Bond>(ab).second == b,"no structural edits");
+    std::cout << "RESONANCE FRACTURE propagation passed\n";
+}
+
 int main() {
+    testLinks();
     testEnvelope<Fixed>();
     testEnvelope<FloatReal>();
     const FloatReal nan = FloatReal::fromDouble(std::numeric_limits<double>::quiet_NaN());

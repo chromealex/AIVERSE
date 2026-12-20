@@ -51,4 +51,21 @@ template<class S> BasicResponse<S> advance(BasicDrive<S> drive, BasicResonator<S
     return {next, prior < body.threshold && next >= body.threshold};
 }
 
+// Incoming normalized energy is shared by this vertex and its children.
+// Transmission is bounded by the local share, even with no attenuation.
+template<class S> struct BasicLink {
+    S incoming{}, retention{}, integrity{};
+    uint32_t children{};
+};
+template<class S> bool valid(const BasicLink<S>& link) {
+    const auto unit = [](S v){return v >= S{} && v <= S::fromInt(1);};
+    return unit(link.incoming) && unit(link.retention) && unit(link.integrity)
+        && link.children > 0 && link.children <= 65535;
+}
+template<class S> S transmit(const BasicLink<S>& link) {
+    if (!valid(link)) return {};
+    const S share = link.incoming / S::fromInt(1 + link.children);
+    return share * link.retention * link.integrity;
+}
+
 } // namespace aiverse::lib::mechanics::resonance
