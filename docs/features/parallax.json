@@ -36,6 +36,7 @@
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
+    "docs/agent-handoffs/mechanics-520-qa.md",
     "docs/agent-handoffs/network-client-520.md",
     "docs/agent-handoffs/parallax-initial.md",
     "docs/agent-handoffs/time-actions-520.md",
@@ -326,7 +327,8 @@
         "docs/agent-handoffs/mechanics-520-actions.md",
         "docs/agent-handoffs/time-actions-520.md",
         "docs/agent-handoffs/mechanics-520-client.md",
-        "docs/agent-handoffs/time-client-520.md"
+        "docs/agent-handoffs/time-client-520.md",
+        "docs/agent-handoffs/mechanics-520-qa.md"
       ]
     },
     "documentation": {

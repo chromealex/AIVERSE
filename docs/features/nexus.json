@@ -36,6 +36,7 @@
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
+    "docs/agent-handoffs/mechanics-520-qa.md",
     "docs/agent-handoffs/network-client-520.md",
     "docs/agent-handoffs/nexus-initial.md",
     "docs/agent-handoffs/rules-actions-520.md",
@@ -352,7 +353,8 @@
         "docs/agent-handoffs/mechanics-520-actions.md",
         "docs/agent-handoffs/rules-actions-520.md",
         "docs/agent-handoffs/mechanics-520-client.md",
-        "docs/agent-handoffs/network-client-520.md"
+        "docs/agent-handoffs/network-client-520.md",
+        "docs/agent-handoffs/mechanics-520-qa.md"
       ]
     },
     "documentation": {
