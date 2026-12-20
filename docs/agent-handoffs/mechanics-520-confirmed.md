@@ -25,3 +25,7 @@ Integrated 3c8aacb70855fce509ec20c006ffa0468da36d1c, code 8840ca56cd. The tests/
 ## Combine Workshop CPU measurements for three scene sizes · 51495aec677b32693a71f65ba1cb3690862433d8
 
 Integrated 49707d405da57630ac7849ba49102536ec4e233e, code e47d3d0f26. Tests in tests/libraries/mechanics520_scale.h cover 36 combinations of load and actions per numeric mode. All 5760 steps completed within the period in that run. See docs/agent-handoffs/mechanics-520-scale.md. All eleven manifests passed structural validation. Next run the integrated build and compare the linked project against the recorded baseline.
+
+## Plan native Windows and Linux execution for all eleven lab scenes · bb01ce6fcda3232d67e96227167ce9ebc988670f
+
+The project already has a cross-platform CTest for the lab. Run that source and the same 26 production translation units in a targeted hosted CI matrix. This supplements the local cross-links, simulator and WebGPU checks. The eleven manifests passed structural validation. Next run the portable checks, keep platform status open until execution is verified.
