@@ -49,6 +49,7 @@
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-perf.md",
     "docs/agent-handoffs/mechanics-520-persistence.md",
+    "docs/agent-handoffs/mechanics-520-platforms.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
     "docs/agent-handoffs/mechanics-520-qa.md",
@@ -88,6 +89,9 @@
     "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/mechanics-520-compute.json",
     "docs/evidence/mechanics-520-compute.log.txt",
+    "docs/evidence/mechanics-520-confirmed.json",
+    "docs/evidence/mechanics-520-confirmed.log.txt",
+    "docs/evidence/mechanics-520-confirmed/README.md",
     "docs/evidence/mechanics-520-host-matrix.json",
     "docs/evidence/mechanics-520-host-matrix.log.txt",
     "docs/evidence/mechanics-520-inspector.png",
@@ -119,6 +123,8 @@
     "docs/evidence/mechanics-520-recovery/post06.txt",
     "docs/evidence/mechanics-520-recovery/updated-hashes",
     "docs/evidence/mechanics-520-recovery/vulkan-gles.txt",
+    "docs/evidence/mechanics-520-scale.json",
+    "docs/evidence/mechanics-520-scale.log.txt",
     "docs/evidence/oath-inventory.json",
     "docs/evidence/oath-inventory.log.txt",
     "docs/evidence/oath-lifecycle.json",
@@ -172,11 +178,13 @@
     "examples/native/mechanics520/rules.json",
     "libraries/catalog.json",
     "libraries/include/aiverselib/mechanics/EcsInventorySystems.h",
+    "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h",
     "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "libraries/include/aiverselib/mechanics/project/ProjectView.h",
     "libraries/include/aiverselib/mechanics/project/RulesActions.h",
     "libraries/include/aiverselib/mechanics/project/RulesBindings.h",
+    "libraries/include/aiverselib/mechanics/project/TimeActions.h",
     "libraries/include/aiverselib/mechanics/project/TimeView.h",
     "libraries/include/aiverselib/systems/Oath.h",
     "libraries/include/aiverselib/systems/OathInventory.h",
@@ -257,7 +265,8 @@
         "docs/evidence/rules-host-520.log.txt",
         "docs/evidence/mechanics-520-host-matrix.log.txt",
         "docs/evidence/workshop-host-520.json",
-        "docs/evidence/workshop-host-520.log.txt"
+        "docs/evidence/workshop-host-520.log.txt",
+        "docs/evidence/mechanics-520-confirmed.log.txt"
       ]
     },
     "architecture": {
@@ -349,7 +358,8 @@
         "docs/agent-handoffs/mechanics-520-persistence.md",
         "docs/evidence/mechanics-520-persistence.json",
         "docs/evidence/mechanics-520-persistence.log.txt",
-        "docs/evidence/mechanics-520-recovery-verified.json"
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-confirmed.log.txt"
       ]
     },
     "graphs": {
@@ -373,17 +383,21 @@
         "tests/libraries/mechanics520_scale.h",
         "docs/evidence/mechanics-520-scale.log.txt",
         "docs/agent-handoffs/mechanics-520-scale.md",
-        "docs/compute-gpu.md"
+        "docs/compute-gpu.md",
+        "docs/evidence/mechanics-520-confirmed.log.txt"
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Mac arm64 native and desktop Chrome WebGPU verified. Earlier physical Android Chrome passed. The iOS simulator lacked WebGPU. Windows and Linux object compilation passed for twelve sources each. Native execution there and physical iOS remain open.",
+      "status": "pass",
+      "note": "Workshop gameplay in Fixed and Float ran on Mac, Windows, Linux, iOS Simulator and WebAssembly under Node. Chrome WebGPU ran on Mac and physical Android. Native Android linked only. No physical iPhone test or WebGPU in simulator Safari.",
       "evidence": [
         "docs/evidence/mechanics-520-lab.json",
         "docs/evidence/mechanics-520-lab.log.txt",
         "docs/evidence/mechanics-520-qa/README.md",
-        "docs/evidence/mechanics-520-recovery/README.md"
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/agent-handoffs/mechanics-520-platforms.md",
+        "docs/evidence/mechanics-520-confirmed/README.md",
+        "docs/evidence/mechanics-520-confirmed.log.txt"
       ]
     },
     "dependencies": {
@@ -424,8 +438,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "The first selection passed 71/73. The two failures passed alone and the full 73/73 repeat passed unchanged. Includes command selection, replay, invalid input, localized Metal HUDs, server recovery and save checks. All nine translated rating messages use the supported sign. Pending strict agreement between rendered HP and the confirmed Workshop journal on lossy links.",
+      "status": "pass",
+      "note": "All 74 integrated Mac tests passed. Real Metal clients matched confirmed per-tick HP before and after transfer with loss on both legs. Verified native replay, 149 battle checks and rejection of four invalid view traces. Compiled registry, command cards, HUD mouse and touch, save continuity, scale checks and hosted platform results are recorded separately.",
       "evidence": [
         "docs/evidence/oath-lifecycle.json",
         "docs/evidence/oath-inventory.json",
@@ -461,7 +475,10 @@
         "docs/agent-handoffs/workshop-locale-520.md",
         "docs/evidence/workshop-locale-520.json",
         "docs/evidence/mechanics-520-recovery-verified.json",
-        "docs/evidence/mechanics-520-recovery/README.md"
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/evidence/mechanics-520-confirmed.json",
+        "docs/evidence/mechanics-520-confirmed.log.txt",
+        "docs/evidence/mechanics-520-confirmed/README.md"
       ]
     },
     "handoff": {
@@ -483,7 +500,9 @@
         "docs/agent-handoffs/mechanics-520-qa.md",
         "docs/agent-handoffs/mechanics-520-authoring.md",
         "docs/agent-handoffs/mechanics-520-recovery.md",
-        "docs/agent-handoffs/mechanics-520-persistence.md"
+        "docs/agent-handoffs/mechanics-520-persistence.md",
+        "docs/agent-handoffs/mechanics-520-confirmed.md",
+        "docs/evidence/mechanics-520-confirmed/README.md"
       ]
     },
     "documentation": {
@@ -525,8 +544,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-recovery-verified.json",
-    "docs/evidence/mechanics-520-persistence.json",
-    "docs/evidence/mechanics-520-scale.json"
+    "docs/evidence/mechanics-520-confirmed.json"
   ]
 }
