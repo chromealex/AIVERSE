@@ -36,7 +36,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Native commands, timed operations and host-side registration covered. Shipping game and visible workflows pending.",
+      "note": "Adding an optional action budget to the native body adapter.",
       "evidence": [
         "engine/mechanics/EcsTransmute.h"
       ]
@@ -116,10 +116,8 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 4 CTest passed policy and host cases on Mac x86_64. ASan/UBSan passed the policy suite on Mac arm64. Both numeric modes tested.",
-      "evidence": [
-        "docs/evidence/transmute-stage4.json"
-      ]
+      "note": "Stage 4b extends the native host tests with action costs and limits. Awaiting current evidence.",
+      "evidence": []
     },
     "handoff": {
       "status": "not_run",
@@ -147,7 +145,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/transmute-stage4.json"
-  ]
+  "test_reports": []
 }

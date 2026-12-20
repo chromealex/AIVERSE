@@ -60,6 +60,17 @@ inline void registerBodies(Simulation& sim) {
         [](Simulation& current) { advanceBodies(current.world(), current.tick()); });
 }
 
+inline void io(Archive& a, ActionBudget& budget) {
+    auto item = budget;
+    a(item.credits, item.cost, item.maxDurationTicks);
+    if (!a.writing() && a.ok()) budget = item;
+}
+
+// Optional eighth schema. Leave it unregistered on projects without budgets.
+inline void registerActionBudget(Simulation& sim) {
+    sim.registerPersistentComponent<ActionBudget>("transmute.budget");
+}
+
 enum class BodyField : uint8_t { Mass, Restitution };
 enum class BodyAction : uint8_t { Exchange, Transfer, Copy, Cancel };
 
@@ -136,7 +147,7 @@ template<class Authorize>
 bool installBodies(Simulation& sim, uint16_t type, Authorize authorize, SystemAccess rights = {}) {
     if (!type || type == kLiveEditCommand || type == kSetSeatController) return false;
     for (const auto& schema : sim.persistentSchemas())
-        if (schema.id.starts_with("transmute.")) return false;
+        if (schema.id.starts_with("transmute.") && schema.id != "transmute.budget") return false;
     if (!sim.registerSharedCommandHandler(type, [type, authorize = std::move(authorize)]
         (Simulation& current, const Command& command) {
             applyBodyCommand(current, command, type, authorize);
@@ -147,7 +158,7 @@ bool installBodies(Simulation& sim, uint16_t type, Authorize authorize, SystemAc
         : SystemAccess::named("commands").stage("commands");
     access.include(rights).read<Mass, Restitution>()
         .write<BodyProperties, Lease<Mass>, Lease<Restitution>,
-               TransferAccess<Mass>, TransferAccess<Restitution>>().hasOrderedEffects();
+               TransferAccess<Mass>, TransferAccess<Restitution>, ActionBudget>().hasOrderedEffects();
     sim.setCommandAccess(std::move(access));
     return true;
 }
