@@ -3115,6 +3115,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-nineteen",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Восстановление матча после перезапуска Online",
+          "titleEn": "Match recovery after Online restarts",
+          "text": "Сохранять подтверждённую точку матча и сроки управления узлом в базе Online.",
+          "textEn": "Persist agreed match checkpoints and host lease deadlines in the Online database."
+        },
+        {
           "id": "multiplayer-wave-eighteen",
           "status": "in-progress",
           "target": "5.1.0",
