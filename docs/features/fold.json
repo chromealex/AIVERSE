@@ -7,6 +7,7 @@
     "docs/agent-handoffs/fold-initial.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
+    "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/time-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
@@ -21,6 +22,8 @@
     "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/mechanics-520-compute.json",
     "docs/evidence/mechanics-520-compute.log.txt",
+    "docs/evidence/mechanics-520-host-matrix.json",
+    "docs/evidence/mechanics-520-host-matrix.log.txt",
     "docs/evidence/time-host-520.json",
     "docs/evidence/time-host-520.log.txt",
     "docs/features/fold.json",
@@ -121,20 +124,24 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending.",
       "evidence": [
         "docs/evidence/fold-520-stage2.json",
         "docs/evidence/mechanics-520-combined.json",
         "docs/evidence/mechanics-520-compute.json",
-        "docs/evidence/time-host-520.json"
+        "docs/evidence/time-host-520.json",
+        "docs/agent-handoffs/mechanics-520-host.md",
+        "docs/evidence/mechanics-520-host-matrix.json",
+        "docs/evidence/mechanics-520-host-matrix.log.txt"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Host stage recorded at 61f77e64e4. Combined version run and full acceptance pending.",
+      "note": "Host stage recorded at 61f77e64e4. The joint host run passed. Full acceptance remains open.",
       "evidence": [
         "docs/agent-handoffs/fold-initial.md",
-        "docs/agent-handoffs/time-host-520.md"
+        "docs/agent-handoffs/time-host-520.md",
+        "docs/agent-handoffs/mechanics-520-host.md"
       ]
     },
     "documentation": {
@@ -157,6 +164,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/time-host-520.json"
+    "docs/evidence/mechanics-520-host-matrix.json"
   ]
 }

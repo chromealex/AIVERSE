@@ -40,6 +40,7 @@
     "docs/agent-handoffs/liqua-mesh-surface.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
+    "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/tuning-compute-merged-mac.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
@@ -65,6 +66,8 @@
     "docs/evidence/liqua-neighbors-f30.log.txt",
     "docs/evidence/mechanics-520-compute.json",
     "docs/evidence/mechanics-520-compute.log.txt",
+    "docs/evidence/mechanics-520-host-matrix.json",
+    "docs/evidence/mechanics-520-host-matrix.log.txt",
     "docs/evidence/tuning-compute-merged-mac.json",
     "docs/evidence/tuning-compute-merged-mac.log.txt",
     "docs/features/compute-profiler.json",
@@ -226,7 +229,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "5.1 Mac repeat covers the updated capture catalog, compute profile and policy, Motion Director, and 580 Studio web tests. Earlier checks follow. Mac hardware Metal bench, game ORCA, Studio session, catalog, TypeScript and dock tests. Linux reports retained for historical context. Rechecked on the local squash candidate. CMake targets rebuilt from the combined tree. Workspace probes reused the arm64 source branch executable. F30 reran the profile and policy executables, the 211-row catalogue audit and the scoped LIQUA consumer.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. 5.1 Mac repeat covers the updated capture catalog, compute profile and policy, Motion Director, and 580 Studio web tests. Earlier checks follow. Mac hardware Metal bench, game ORCA, Studio session, catalog, TypeScript and dock tests. Linux reports retained for historical context. Rechecked on the local squash candidate. CMake targets rebuilt from the combined tree. Workspace probes reused the arm64 source branch executable. F30 reran the profile and policy executables, the 211-row catalogue audit and the scoped LIQUA consumer.",
       "evidence": [
         "docs/evidence/motion-catalog-e7b52ff9.json",
         "docs/agent-handoffs/pr654-catalog-consumers.md",
@@ -239,7 +242,10 @@
         "docs/agent-handoffs/tuning-compute-merged-mac.md",
         "docs/evidence/tuning-main-mac.json",
         "docs/evidence/liqua-neighbors-f30.json",
-        "docs/evidence/mechanics-520-compute.json"
+        "docs/evidence/mechanics-520-compute.json",
+        "docs/agent-handoffs/mechanics-520-host.md",
+        "docs/evidence/mechanics-520-host-matrix.json",
+        "docs/evidence/mechanics-520-host-matrix.log.txt"
       ]
     },
     "handoff": {
@@ -248,7 +254,8 @@
       "evidence": [
         "docs/agent-handoffs/compute-profiler-c3.md",
         "docs/agent-handoffs/compute-profiler-c4.md",
-        "docs/agent-handoffs/compute-tuning-metal.md"
+        "docs/agent-handoffs/compute-tuning-metal.md",
+        "docs/agent-handoffs/mechanics-520-host.md"
       ]
     },
     "documentation": {
@@ -283,7 +290,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/motion-catalog-e7b52ff9.json",
-    "docs/evidence/mechanics-520-compute.json"
+    "docs/evidence/mechanics-520-host-matrix.json"
   ]
 }
