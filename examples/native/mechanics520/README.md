@@ -34,7 +34,32 @@ Use a native game client built with this project's module and the normal command
 | Seam and panel | Break panel, Restore panel, Place farther, Place nearer | Restore the broken support within 60 ticks. The placement changes the board's depth and dimensions on this stand. |
 | Seam and panel, then Witness | Toggle seam, Cross seam | Close and reopen the passage on the panel. Select the witness and target the panel to cross. |
 
-Restart the match to repeat one-time actions. The echo has a transform and motor without player rights. Placement and panel geometry belong to the local stand. Magnetic guidance needs a flat grid with synchronous movement. Holding uses the ordinary stun status and temporarily suspends other actions. The workshop exercises ECS behavior. Separate visual models for echoes and local board changes remain open.
+Restart the match to repeat one-time actions. The echo has a transform and motor without player rights. Placement and panel geometry belong to the local stand. Magnetic guidance needs a flat grid with synchronous movement. Holding uses the ordinary stun status and temporarily suspends other actions.
+
+## Read the scene
+
+[Initial layout](../../../docs/evidence/mechanics-520-client/idle.png) · [Active commands](../../../docs/evidence/mechanics-520-client/active.png) · [Shadow hold](../../../docs/evidence/mechanics-520-client/shadow.png)
+
+Gold dots connect damage partners. A gold crystal above the runner marks the active vow. Green and amber bands show additional witness knowledge and a complete gate phrase. These indicators expose no testimony or decoded text.
+
+Red and blue rings mark poles. Small cyan crystals trace a magnetic pull. A yellow ring follows resonance level and a violet ring marks shadow support. The purple figure replays the runner's recorded path. A mint block shows the remaining panel. The amber board changes depth and size. Cyan frames are open. Coral frames with a crossbar are closed.
+
+All fourteen display types are optional. The active player's view derives them from ECS each frame, with a maximum of 128 time and geometry objects plus 128 other markers. Visibility follows the map's fog cells. Commands still target the original units. The six glTF meshes and the repeating tile were built for this example.
+
+### Reproduce the client checks
+
+Build with the same project module as above and enable `AIVERSE_BUILD_CLIENT`. On macOS, run these commands from the checkout.
+
+```sh
+cmake --build "$build" --target aiverse_client aiverse_mechanics520_view_tests aiverse_mechanics520_time_view_tests aiverse_mechanics520_input_tests aiverse_mechanics520_network_tests
+ctest --test-dir "$build" -R '^mechanics520_(time_view|view|input|network)$' --output-on-failure
+client="$build/AiverseGame.app/Contents/MacOS/AiverseGame"
+python3 tests/libraries/mechanics520_capture.py "$client" "$build/frames" idle --frames 52
+python3 tests/libraries/mechanics520_capture.py "$client" "$build/frames" active --frames 122
+python3 tests/libraries/mechanics520_capture.py "$client" "$build/frames" shadow --frames 58
+```
+
+The capture fixture uses a temporary copy. The active and shadow runs add temporary view scripts that send ordinary commands. Shadow and magnet holds are mutually exclusive on one target. Input tests supply the picked unit or map point at the client boundary. Network tests use local transport and a delayed input frame with full and copy-on-write snapshots. Lockstep requires deterministic numeric mode. A float build skips this network case.
 
 ## Edit a copy
 

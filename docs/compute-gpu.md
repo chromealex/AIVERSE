@@ -57,6 +57,10 @@ and the three native adapters. These are bounded property decoding, ECS
 schema registration, individual command dispatch and ordered expiry. They
 use existing owner policies and do not add bulk simulation kernels.
 
+The `gameplay.view_time` and `gameplay.view_project` adapters emit bounded
+viewer-specific scene records for existing components. These sparse presentation
+callbacks are exempt. They do not simulate movement or solve physics.
+
 The four `gameplay.actions_*` entries cover ordered command admission, one
 seat cursor, action-specific ECS state and calls to existing motion, force,
 projection, transfer, damage and knowledge owners. These sparse control
