@@ -107,8 +107,9 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Six warm regional tests, two native Metal clients, simulated UDP latency and loss. First new agreement in 3.258 to 4.309 seconds. No WAN or peak throughput bound.",
+      "note": "Two Metal clients in each of three regional recovery runs. New agreement in 3.803 to 4.588 seconds. Warm relays, gameplay loss and delay only. No WAN or peak throughput bound.",
       "evidence": [
+        "docs/evidence/recovery-fast-3234f5a6.json",
         "docs/agent-handoffs/graphical-online-510.md",
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
         "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
@@ -148,10 +149,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Three CTest suites, Node tests, packaged Studio checks and live registry audit.",
+      "note": "Mac regional recovery repeat passed eight targeted suites, including lockstep MCP, rollback, numeric modes and network clock tests, plus three graphical profiles. Earlier evidence follows. Three CTest suites, Node tests, packaged Studio checks and live registry audit.",
       "evidence": [
+        "docs/evidence/recovery-fast-3234f5a6.json",
+        "docs/agent-handoffs/graphical-online-510.md",
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
+        "docs/evidence/online-host-recovery-510.json"
       ]
     },
     "handoff": {
@@ -197,6 +201,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/online-host-recovery-510.json"
+    "docs/evidence/recovery-fast-3234f5a6.json"
   ]
 }

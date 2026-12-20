@@ -3165,8 +3165,8 @@
           "target": "5.1.0",
           "title": "Восстановление матча после перезапуска Online",
           "titleEn": "Match recovery after Online restarts",
-          "text": "При сбое сервера оба клиента возвращаются к подтверждённому состоянию из истории матча. При задержках и потерях игровых пакетов клиенты подтвердили новое состояние за 3,26–4,31 с.",
-          "textEn": "Both clients resume from a confirmed state in match history after a server failure. With gameplay delay and loss, the peers confirmed the next state in 3.26–4.31 seconds."
+          "text": "При сбое сервера оба клиента возвращаются к подтверждённому состоянию из истории матча. При задержках и потерях игровых пакетов клиенты подтвердили новое состояние за 3,80–4,59 с.",
+          "textEn": "Both clients resume from a confirmed state in match history after a server failure. With gameplay delay and loss, the peers confirmed the next state in 3.80–4.59 seconds."
         },
         {
           "id": "multiplayer-wave-eighteen",

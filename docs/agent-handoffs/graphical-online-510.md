@@ -85,3 +85,24 @@ All eight native suites passed. In the combined measurement 4g and bad passed
 in 3.992 and 4.775 seconds. The 3g setup stopped at tick 340 before the kill.
 No time was measured for that attempt. The failed aggregate is recorded in
 docs/evidence/recovery-fast-dcbafe06.json. Repeat separately with diagnostics.
+
+## Final focused acceptance
+
+Tested 3234f5a6686d87056fee301c49158f36a4fdbe83 on codex/fast-recovery-510.
+[Recorded repeat](../evidence/recovery-fast-3234f5a6.json) passed all eight
+suites and the three graphical runs using the original five-second limit.
+The 3g setup also passed independently in 4.578 seconds after the earlier
+incomplete attempt. Native clients and relay binaries used the same changed
+C++ sources as this branch. Python services used the current candidate.
+Both modes of numeric primitives were tested. The match used deterministic
+simulation. The single-machine UDP tests do not establish WAN latency.
+
+| Profile and seed | State loaded by both | First new agreement | Drops / packets |
+|---|---:|---:|---:|
+| 4g 52000 | 60 | 3.803 s | 322 / 3354 |
+| bad 51000 | 60 | 4.289 s | 915 / 3700 |
+| 3g 53000 | 600 | 4.588 s | 2452 / 15261 |
+
+Integration requires a full Mac quick. The owner explicitly allowed prior
+acceptance debt for lockstep-module, rollback-view-clock and numeric-mode
+to stay open. No old readiness dimensions are being marked passed.
