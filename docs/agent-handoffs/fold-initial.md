@@ -73,3 +73,7 @@ and its .log.txt. Python 3.12 skill catalog and manifest checks passed.
 No full CTest, CI, linked network, other platforms, WebGPU demo or merged-tree
 Mac gate in this stage. No main integration. Return Q4 to the integrator
 after this increment of the 5.2.0 queue.
+
+## Host delivery · 5.2.0
+
+Gate a live transfer, visibility and navigation on both endpoint regions and the current seam revision. See time-host-520.md.

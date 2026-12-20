@@ -6,6 +6,7 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/parallax-initial.md",
+    "docs/agent-handoffs/time-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/compute-gpu.md",
@@ -44,7 +45,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Spatial visibility, occupancy, support and stale generation checks passed. Server commit pending.",
+      "note": "Apply an approved placement with object and support generation checks, mass policy and navigation.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/Parallax.h"
       ]
@@ -125,7 +126,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 2 recorded. Q3 returned after the requested increment.",
+      "note": "Shared host stage in progress on feature/aiv520_time_host.",
       "evidence": [
         "docs/agent-handoffs/parallax-initial.md"
       ]
@@ -149,9 +150,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/parallax-520-stage2.json",
-    "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
-  ]
+  "test_reports": []
 }

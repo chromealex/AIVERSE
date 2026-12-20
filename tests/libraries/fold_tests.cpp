@@ -22,9 +22,47 @@ void movement() {
     AIVERSE_TEST_CHECK((ray->end - ray->start).length() == 2_fx);
     PortalBody actor{1, segment.end, {{}, {}, -6_fx}, {{}, {}, -1_fx}};
     Vec3 up{{}, 1_fx, {}};
+
+    nav::NavLinkSet links{{42, nav::NavLink{42}}};
+    auto& gate = links.at(42);
+    auto route = [&] {
+        return nav::planWithLinks(links, a.center, b.center, [](Vec3 u, Vec3 v) -> std::optional<Real> {
+            if (u == v) return Real{};
+            return {};
+        });
+    };
+    Real loadedThrough = 12_fx;
+    const auto resident = [&](Vec3 p) { return p.x <= loadedThrough; };
+    const auto visible = [&] { return visibleFoldPoint(set, 3, gate, {}, resident); };
+    AIVERSE_TEST_CHECK(refreshFoldLink(set, 3, gate, resident) && route() && visible());
+    FoldRequest request{1, 3, actor.id, 10, actorBudget, segment};
+    auto traveller = actor;
+    auto vertical = up;
+    FoldBudget traversals;
+    auto apply = [&](uint64_t revision) {
+        return confirmFoldBody(set, 3, gate, resident, revision, request, 10,
+                               segment.start, traveller, vertical, {}, traversals);
+    };
+    loadedThrough = 9_fx;
+    AIVERSE_TEST_CHECK(!apply(1) && !gate.enabled && !route() && !visible());
+    loadedThrough = 10_fx;
+    AIVERSE_TEST_CHECK(!apply(2) && gate.enabled && route());
+    request.revision = 2;
+    AIVERSE_TEST_CHECK(!apply(2)); // centre loaded but endpoint outside the resident area
+    set.at(8).open = false;
+    AIVERSE_TEST_CHECK(!apply(3) && !gate.enabled && !route() && !visible());
+    set.at(8).open = true;
+    loadedThrough = 12_fx;
+    AIVERSE_TEST_CHECK(!apply(4) && traveller.position == actor.position && vertical == up);
+    AIVERSE_TEST_CHECK(traveller.velocity == actor.velocity && traversals.used == 0);
+    request.revision = 4;
+    AIVERSE_TEST_CHECK(apply(4) && gate.enabled && route() && visible() && traveller.position == ray->end);
+    AIVERSE_TEST_CHECK(!apply(4) && traversals.used == 1);
+
     const auto body = foldBody(set, 3, segment.start, actor, up, Real::fromRatio(1, 4), 10, actorBudget);
     AIVERSE_TEST_CHECK(body && actor.velocity.x == 6_fx && actor.facing.x == 1_fx && up.z == 1_fx);
     AIVERSE_TEST_CHECK(policyBounded(actor.position - ray->end, Real{}));
+    std::cout << "FOLD endpoint residency, visibility, navigation, stale revision and crossing passed\n";
     ProjectileState projectile{segment.end, {{}, {}, -6_fx}, 12, 1, true};
     const auto shot = foldProjectile(set, 3, segment.start, projectile, {}, 10, shotBudget);
     AIVERSE_TEST_CHECK(shot && policyBounded(projectile.position - actor.position, Real{}));

@@ -56,12 +56,49 @@ void preflight() {
     state.pieces.erase(pier.id);
     AIVERSE_TEST_CHECK(check().reason == R::Unsupported);
     state.pieces.emplace(pier.id, pier);
+    const auto collapsed = state;
     auto extra = state.debris.at(id);
     extra.id = state.nextDebris++;
     state.debris.emplace(extra.id, extra);
     AIVERSE_TEST_CHECK(check().reason == R::AmbiguousDebris);
     state.debris.clear();
     AIVERSE_TEST_CHECK(check().reason == R::MissingDebris);
+
+    state = collapsed;
+    const auto oldHistory = save(history);
+    nav::NavLink route{23, {{}, 2_fx, 1_fx}, {4_fx, 2_fx, 1_fx}};
+    route.enabled = false;
+    PalimpsestRequest request{bridge, 0, deck.id, id, spatial.mutationVersion()};
+    deck.health = 7; // template health must lose to the saved sample
+    auto restore = [&](uint32_t collider = 2) {
+        return confirmPalimpsestRestore<WorldCollision>(world, spatial, request, deck, {},
+                                                       collider, route, authorize);
+    };
+    claim.collected = true;
+    AIVERSE_TEST_CHECK(restore().reason == R::OwnershipDenied);
+    claim.collected = false;
+    state.pieces.erase(pier.id);
+    AIVERSE_TEST_CHECK(restore().reason == R::Unsupported);
+    state.pieces.emplace(pier.id, pier);
+    ++request.debris;
+    AIVERSE_TEST_CHECK(restore().reason == R::StaleRequest);
+    request.debris = id;
+    AIVERSE_TEST_CHECK(restore(1).reason == R::PublishFailed); // collider already reserved
+    AIVERSE_TEST_CHECK(!route.enabled && save(state) == save(collapsed));
+    AIVERSE_TEST_CHECK(request.spatialVersion == spatial.mutationVersion());
+    AIVERSE_TEST_CHECK(spatial.add({3, deck.box}));
+    AIVERSE_TEST_CHECK(restore().reason == R::StaleRequest);
+    request.spatialVersion = spatial.mutationVersion();
+    AIVERSE_TEST_CHECK(restore().reason == R::Occupied);
+    spatial.remove(3);
+    request.spatialVersion = spatial.mutationVersion();
+    AIVERSE_TEST_CHECK(restore().allowed() && route.enabled);
+    AIVERSE_TEST_CHECK(state.pieces.at(deck.id).health == 100 && !state.debris.contains(id));
+    AIVERSE_TEST_CHECK(spatial.colliderGeneration(2) && !collision.overlapping(deck.box, {}).empty());
+    const auto version = spatial.mutationVersion();
+    AIVERSE_TEST_CHECK(!restore().allowed() && spatial.mutationVersion() == version);
+    AIVERSE_TEST_CHECK(state.lastTick == collapsed.lastTick && save(history) == oldHistory);
+    std::cout << "PALIMPSEST exclusive debris, structure, collider and link commit passed\n";
     std::cout << "PALIMPSEST real collapse, claim, occupancy, support and immutable preflight passed\n";
 }
 } // namespace

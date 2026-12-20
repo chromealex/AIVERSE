@@ -6,6 +6,7 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/palimpsest-initial.md",
+    "docs/agent-handoffs/time-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/compute-gpu.md",
@@ -45,7 +46,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Preflight validated through a real collapse and spatial occupancy. Atomic commit pending.",
+      "note": "Recheck a surviving debris claim and atomically restore one piece, collision and navigation.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h"
       ]
@@ -126,7 +127,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 2 recorded. Q4 returned after the requested increment.",
+      "note": "Shared host stage in progress on feature/aiv520_time_host.",
       "evidence": [
         "docs/agent-handoffs/palimpsest-initial.md"
       ]
@@ -150,9 +151,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/palimpsest-520-stage2.json",
-    "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
-  ]
+  "test_reports": []
 }

@@ -1,4 +1,5 @@
 #pragma once
+#include <engine/nav/OffMeshLinks.h>
 #include <aiverselib/mechanics/PortalsRewind.h>
 #include "engine/core/ECS.h"
 #include "engine/mechanics/StructureDestruction.h"
@@ -98,7 +99,7 @@ inline uint16_t stateKind(const PalimpsestHistory&) { return 177; }
 
 enum class PalimpsestRefusal {
     None, MissingHistory, AlreadyPresent, InvalidTemplate, MissingDebris,
-    AmbiguousDebris, OwnershipDenied, Occupied, Unsupported, Capacity
+    AmbiguousDebris, OwnershipDenied, Occupied, Unsupported, Capacity, StaleRequest, PublishFailed
 };
 struct PalimpsestCheck {
     PalimpsestRefusal reason = PalimpsestRefusal::MissingHistory;
@@ -149,6 +150,49 @@ template<class Collision, class Authorize>
             return {R::Unsupported};
     }
     return {R::None, debris->id};
+}
+
+
+// Host-only ticket. Rebuild after loading, never serialize a SpatialWorld version.
+struct PalimpsestRequest {
+    Entity owner;
+    uint32_t sampleTick;
+    int64_t piece, debris;
+    uint64_t spatialVersion;
+};
+
+// Run under exclusive access. The host resolves the original template, reserved
+// box ID and disabled bridge link from the current owner, never from a client.
+// Collision must be the project's read-only adapter for this same SpatialWorld.
+// GPU-TWIN: exempt — commit one validated restoration to existing owners.
+// SIMD: exempt — one ordered transaction with a single box update.
+template<class Collision, class Authorize>
+[[nodiscard]] PalimpsestCheck confirmPalimpsestRestore(
+        World& ecs, world::SpatialWorld& spatial, const PalimpsestRequest& request,
+        StructurePiece original, const StructureConfig& config, uint32_t collider,
+        nav::NavLink& link, Authorize authorize) {
+    using R = PalimpsestRefusal;
+    if (request.piece != original.id || request.spatialVersion != spatial.mutationVersion() ||
+        link.enabled || !nav::valid(link)) return {R::StaleRequest};
+    const auto check = checkPalimpsestRestore(ecs, request.owner, request.sampleTick,
+                                             original, config, Collision(spatial), authorize);
+    if (!check.allowed()) return check;
+    if (check.debris != request.debris) return {R::StaleRequest};
+    const auto* history = ecs.tryGetConst<PalimpsestHistory>(request.owner);
+    const auto sample = history->at(ecs, request.owner, original.id, request.sampleTick);
+    if (!sample || !sample->present) return {R::MissingHistory};
+    original.health = sample->health;
+    original.armor = sample->armor;
+    original.anchored = sample->anchored;
+    auto& state = ecs.get<StructureState>(request.owner);
+    StructureState staged = state;
+    if (!staged.debris.erase(check.debris) || !addPiece(staged, original))
+        return {R::StaleRequest};
+    if (!spatial.applyBoxBatch({{collider, 0, original.box}})) return {R::PublishFailed};
+    static_assert(std::is_nothrow_swappable_v<StructureState>);
+    std::swap(state, staged);
+    link.enabled = true;
+    return check;
 }
 
 } // namespace aiverse::lib::mechanics

@@ -7,6 +7,7 @@
     "docs/agent-handoffs/chronos-doubles-initial.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/native-ecs-persistence.md",
+    "docs/agent-handoffs/time-host-520.md",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/compute-gpu.md",
@@ -50,7 +51,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stable reservation order, actor cancellation and a second vault host tested. Live networking pending.",
+      "note": "Admit delayed spawn commands once with live authority and a persistent sequence.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h"
       ]
@@ -131,7 +132,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Stage 3 recorded. Q4 returned after the requested increment.",
+      "note": "Shared host stage in progress on feature/aiv520_time_host.",
       "evidence": [
         "docs/agent-handoffs/chronos-doubles-initial.md"
       ]
@@ -155,9 +156,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/chronos-doubles-520-stage3.json",
-    "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
-  ]
+  "test_reports": []
 }

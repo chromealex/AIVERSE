@@ -46,6 +46,54 @@ void spatialReview() {
     space.remove(prop.collider);
     AIVERSE_TEST_CHECK(space.add({prop.collider, original}));
     AIVERSE_TEST_CHECK(review().reason == R::StaleProp);
+
+    World ecs;
+    const auto entity = ecs.create();
+    auto& instance = ecs.add<CarryableDef>(entity, prop);
+    auto& pose = ecs.add<CarryObjectPose>(entity, current);
+    struct Access { bool free = true; };
+    auto& rights = ecs.add<Access>(entity);
+    nav::NavLink route{37};
+    route.enabled = false;
+    ParallaxRequest request{entity, space.colliderGeneration(prop.collider), ok.support,
+                            ok.supportGeneration, 8_fx};
+    auto apply = [&](int player, ParallaxMass policy = ParallaxMass::KeepDensity) {
+        return confirmParallaxPlacement(ecs, space, request, view, view, {}, policy, route,
+            [&](const World& w, Entity e) {
+                const auto* access = w.tryGetConst<Access>(e);
+                return (player == 1 || player == 2) && access && access->free;
+            });
+    };
+    AIVERSE_TEST_CHECK(apply(3).reason == R::OwnershipDenied);
+    rights.free = false;
+    AIVERSE_TEST_CHECK(apply(1).reason == R::OwnershipDenied);
+    rights.free = true;
+    const auto floor = space.colliders().at(2).bounds;
+    AIVERSE_TEST_CHECK(space.applyBoxBatch({{2, request.supportGeneration, floor}}));
+    AIVERSE_TEST_CHECK(apply(1).reason == R::StaleSupport);
+    request.supportGeneration = space.colliderGeneration(2);
+    instance.mass = kPhysMaxMass;
+    AIVERSE_TEST_CHECK(apply(2).reason == R::InvalidProposal);
+    AIVERSE_TEST_CHECK(!route.enabled && pose.position == current.position && instance.half == prop.half);
+    AIVERSE_TEST_CHECK(space.colliderGeneration(prop.collider) == request.generation);
+    instance.mass = prop.mass;
+    AIVERSE_TEST_CHECK(apply(2).reason == R::None);
+    AIVERSE_TEST_CHECK(instance.mass == prop.mass * 8 && instance.half == ok.placement->half);
+    AIVERSE_TEST_CHECK(pose.position == ok.placement->center && route.enabled);
+    AIVERSE_TEST_CHECK(route.from.x == -2_fx && route.to.x == 2_fx && route.to.y == 2_fx);
+    AIVERSE_TEST_CHECK(space.colliders().at(prop.collider).bounds.min == physBox(pose.position, instance.half).min);
+    const auto version = space.mutationVersion();
+    AIVERSE_TEST_CHECK(apply(1).reason == R::StaleProp && space.mutationVersion() == version);
+    request.generation = space.colliderGeneration(prop.collider);
+    // Halve the dimensions about a lower view, keeping the base on the same floor.
+    view.eye.y = Real::fromRatio(1, 2);
+    request.depth = 4_fx;
+    const world::Bounds extended{{-5_fx, -1_fx, 3_fx}, {5_fx, {}, 10_fx}};
+    AIVERSE_TEST_CHECK(space.applyBoxBatch({{2, request.supportGeneration, extended}}));
+    request.supportGeneration = space.colliderGeneration(2);
+    AIVERSE_TEST_CHECK(apply(1, ParallaxMass::KeepMass).reason == R::None);
+    AIVERSE_TEST_CHECK(instance.mass == 40_fx && instance.half == prop.half);
+    std::cout << "PARALLAX exclusive placement, stale support, mass and navigation passed\n";
     std::cout << "PARALLAX spatial support, visibility, stale generation and occupied bounds passed\n";
 }
 } // namespace
