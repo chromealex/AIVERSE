@@ -4,11 +4,27 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "demos/mechanics520/.gitattributes",
+    "demos/mechanics520/Canvas.cpp",
+    "demos/mechanics520/Lab.h",
+    "demos/mechanics520/Nexus.cpp",
+    "demos/mechanics520/README.md",
+    "demos/mechanics520/Runtime.cpp",
+    "demos/mechanics520/Runtime.h",
+    "demos/mechanics520/WebHost.cpp",
+    "demos/mechanics520/build.sh",
+    "demos/mechanics520/check.cjs",
+    "demos/mechanics520/index.html",
+    "demos/mechanics520/viewer.js",
+    "demos/transmute/.gitattributes",
+    "demos/transmute/shader_pack.py",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
+    "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/nexus-initial.md",
     "docs/agent-handoffs/rules-host-520.md",
+    "docs/agent-handoffs/rules-lab-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/ecs-mechanic-composition.md",
@@ -20,6 +36,11 @@
     "docs/evidence/mechanics-520-host-matrix.log.txt",
     "docs/evidence/mechanics-520-host-replay.json",
     "docs/evidence/mechanics-520-host-replay.log.txt",
+    "docs/evidence/mechanics-520-lab.json",
+    "docs/evidence/mechanics-520-lab.log.txt",
+    "docs/evidence/mechanics-520-lab/README.md",
+    "docs/evidence/mechanics-520-lab/narrow-en.jpg",
+    "docs/evidence/mechanics-520-lab/nexus.jpg",
     "docs/evidence/nexus-impulse.json",
     "docs/evidence/nexus-impulse.log.txt",
     "docs/evidence/nexus-movement.json",
@@ -47,6 +68,7 @@
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_replay_tests.cpp",
     "tests/libraries/nexus_channels_tests.cpp",
     "tests/libraries/nexus_damage_tests.cpp",
@@ -125,8 +147,11 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Mac native and Chrome WebGPU with desktop and narrow touch emulation verified. Physical mobile and other platforms pending.",
+      "evidence": [
+        "docs/evidence/mechanics-520-lab.json",
+        "docs/evidence/mechanics-520-lab.log.txt"
+      ]
     },
     "dependencies": {
       "status": "not_run",
@@ -139,13 +164,20 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Interactive NEXUS exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host.",
+      "evidence": [
+        "demos/mechanics520/Nexus.cpp",
+        "docs/agent-handoffs/rules-lab-520.md",
+        "demos/mechanics520/README.md",
+        "demos/mechanics520/check.cjs",
+        "docs/evidence/mechanics-520-lab/nexus.jpg",
+        "docs/evidence/mechanics-520-lab/narrow-en.jpg"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "docs/evidence/nexus-impulse.json",
@@ -156,16 +188,21 @@
         "docs/evidence/mechanics-520-host-matrix.json",
         "docs/evidence/mechanics-520-host-matrix.log.txt",
         "docs/evidence/mechanics-520-host-replay.json",
-        "docs/evidence/mechanics-520-host-replay.log.txt"
+        "docs/evidence/mechanics-520-host-replay.log.txt",
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/evidence/mechanics-520-lab.json",
+        "docs/evidence/mechanics-520-lab.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stages 1, 2 and 3a record the tested commits, remaining work and limitations.",
+      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log.",
       "evidence": [
         "docs/agent-handoffs/nexus-initial.md",
         "docs/agent-handoffs/rules-host-520.md",
-        "docs/agent-handoffs/mechanics-520-host.md"
+        "docs/agent-handoffs/mechanics-520-host.md",
+        "docs/agent-handoffs/rules-lab-520.md",
+        "docs/agent-handoffs/mechanics-520-lab.md"
       ]
     },
     "documentation": {
@@ -175,8 +212,11 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Reviewed local WebGPU capture. Site publication remains pending main integration.",
+      "evidence": [
+        "docs/evidence/mechanics-520-lab/nexus.jpg",
+        "docs/evidence/mechanics-520-lab/README.md"
+      ]
     }
   },
   "integrations": {
@@ -190,6 +230,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-host-matrix.json"
+    "docs/evidence/mechanics-520-lab.json"
   ]
 }

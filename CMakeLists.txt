@@ -5224,6 +5224,17 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world)
     add_executable(aiverse_chronos_ecs_tests tests/libraries/chronos_ecs_tests.cpp)
     target_link_libraries(aiverse_chronos_ecs_tests PRIVATE AIVERSE::lib_portals_rewind AIVERSE::lib_physical_interactions)
     add_test(NAME library_chronos_ecs COMMAND aiverse_chronos_ecs_tests)
+    if(EXISTS "${PROJECT_SOURCE_DIR}/demos/mechanics520/Runtime.cpp")
+        add_executable(aiverse_mechanics520_lab_tests tests/libraries/mechanics520_lab_tests.cpp
+            demos/mechanics520/Runtime.cpp demos/mechanics520/Canvas.cpp
+            demos/mechanics520/Chronos.cpp demos/mechanics520/Nexus.cpp demos/mechanics520/Polaris.cpp
+            demos/mechanics520/Palimpsest.cpp demos/mechanics520/Oath.cpp demos/mechanics520/Resonance.cpp
+            demos/mechanics520/Parallax.cpp demos/mechanics520/Forensics.cpp demos/mechanics520/Umbra.cpp
+            demos/mechanics520/Fold.cpp demos/mechanics520/Glyph.cpp)
+        target_link_libraries(aiverse_mechanics520_lab_tests PRIVATE
+            AIVERSE::gameplay_native AIVERSE::InputFlow aiverse_engine aiverse_world aiverse_imgui aiverse_net)
+        add_test(NAME mechanics520_lab COMMAND aiverse_mechanics520_lab_tests)
+    endif()
     add_executable(aiverse_mechanics520_replay_tests tests/libraries/mechanics520_replay_tests.cpp)
     target_link_libraries(aiverse_mechanics520_replay_tests PRIVATE
         AIVERSE::lib_portals_rewind AIVERSE::lib_ecs_impact_damage aiverse_net)

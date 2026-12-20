@@ -13,3 +13,7 @@ Base 64e49155cc6cbccf628b85db06dabcb82c8c1def. Synced the in-progress gameplay r
 ## Stage 3 · confirmed gameplay host
 
 Drive a CIRCUIT switch from a mechanical threshold and queue SHATTER damage on rising edges independently of ECHO. Test in Fixed and Float using `tests/libraries/mechanics520_physics_host_tests.cpp`, including duplicate delivery and entity destruction. Keep gameplay opt-in and use existing native owners.
+
+## Stage 4 · AIVERSE interactive exhibit
+
+Route a drive into two differently tuned resonators, switch the frequency and disconnect their shared coupling. Use the common AIVERSE Canvas, InputFlow commands and a 60 Hz simulation. Exercise both actions repeatedly in Fixed and Float. Browser integration, capture and publication belong to the combined lab.
