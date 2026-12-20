@@ -479,3 +479,5 @@ The first permanent seat anchors match scheduling independent of who issued a co
 ## TRANSMUTE · typed property exchange (5.1.0, partial)
 
 Use [the native exchange policy](gameplay/transmute.md) inside the owner's exclusive command phase. Declare read access to the field-specific rule component and write access to the existing owner component. The rule only authorizes the operation. Preview and rejected requests leave the ECS change journal untouched. Command transport, persistence and host physics integration remain pending.
+
+For a conservative partial transfer, also declare write access to `TransferAccess<Property>`. Authorize the source to send and the target to receive. Retain the component when permissions change. Its last accepted sequence is local to the source entity and property. The owning host supplies the ordered sequence. The policy rejects overflow and any inexact float debit or credit before touching either balance.

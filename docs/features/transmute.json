@@ -6,6 +6,7 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/transmute-initial.md",
     "docs/agent-handoffs/transmute.md",
+    "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
@@ -25,7 +26,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Native exchange policy only. Transfer, expiry and host integration pending.",
+      "note": "Stage 2 adds guarded quantity transfer to native exchange. Host integration, persistence and expiry still pending.",
       "evidence": [
         "engine/mechanics/EcsTransmute.h"
       ]
@@ -101,10 +102,8 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 native checks passed on Mac arm64 in both numeric modes. Full delivery checks pending.",
-      "evidence": [
-        "docs/evidence/transmute-stage1.json"
-      ]
+      "note": "Stage 1 evidence retained in handoff. Re-run both numeric modes, sanitizer checks and CTest for the new source.",
+      "evidence": []
     },
     "handoff": {
       "status": "not_run",
@@ -132,7 +131,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/transmute-stage1.json"
-  ]
+  "test_reports": []
 }
