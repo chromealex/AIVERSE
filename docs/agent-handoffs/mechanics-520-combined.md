@@ -119,3 +119,30 @@ all mechanics still in progress. Recheck the target tree for collisions and
 rerun these guards and the ECS consumer if the base changes. Production
 hosts, multiplayer, Vulkan, GLES, Studio, MCP, web demos, the full root build
 and merged-tree Mac quick remain open. No release or main approval.
+
+## Integration into the development branch
+
+The 5.2.0 branch received one squash commit,
+[5aa63c4ea151d1dcf14af63e6e1d81c7af050ac7](https://github.com/chromealex/AIVERSE/commit/5aa63c4ea151d1dcf14af63e6e1d81c7af050ac7),
+with sole parent 45103a4fff759d4743f994ade0ab6d6487d0719b. The published
+source checkpoint on feature/aiv520_combined was
+db6d927c363a2cf9acc1b5342eb527a9443a7729. Both commits have Git tree
+fb694cc04e1b9d57c394fd673378eadbaa1b561b. This follow-up only records
+the integration on the source branch.
+
+- Fetched both refs before integration and again before push. Checked the
+  staged tree, changed files and added lines for path exposure. Diff checks
+  passed across all 162 files. After a normal push, fetched 5.2.0 and
+  checked both remote refs, the single parent, tree ID and empty diff to
+  the source checkpoint. No changes to main or 5.1.0.
+- [Recorded checks](../evidence/mechanics-520-version-check.json) and
+  [log](../evidence/mechanics-520-version-check.log.txt) cover tree
+  equality, 298 compute entries, unchanged numeric counts, site checks
+  and partial compliance for 12 manifests. The prior
+  [native and Metal run](../evidence/mechanics-520-compute.log.txt)
+  applies to the gameplay code. This integration did not rebuild binaries.
+- Keep the eleven mechanics in progress. Start subsequent work from the
+  updated development branch and follow the individual host, permission
+  and platform tasks in [the checkpoint](mechanics-520-progress.md).
+  The full root build, merged-tree Mac quick and release approval remain
+  outstanding.

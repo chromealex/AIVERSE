@@ -1,0 +1,7 @@
+version 5aa63c4ea151d1dcf14af63e6e1d81c7af050ac7 tree fb694cc04e1b9d57c394fd673378eadbaa1b561b parent 45103a4fff759d4743f994ade0ab6d6487d0719b
+feature db6d927c363a2cf9acc1b5342eb527a9443a7729 tree fb694cc04e1b9d57c394fd673378eadbaa1b561b
+ 162 files changed, 9677 insertions(+), 82 deletions(-)
+compute_twin_catalog: OK, 298 algorithms (62 bit-exact, 64 tolerance/conservative, 172 exempt), 40 support headers
+numeric mode debt: ok (18 files / 67 uses of the fixed-point representation (Fixed::raw/fromRaw/kFracBits/kOne); 287 files / 1461 Q16 bridge uses (q16/fromQ16/kQ16One))
+320 entries, 0 errors
+Feature compliance: 12 manifest(s), 0 error(s)
