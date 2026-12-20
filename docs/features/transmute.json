@@ -49,6 +49,8 @@
     "docs/evidence/transmute-demo-mobile.jpg",
     "docs/evidence/transmute-integration-510.json",
     "docs/evidence/transmute-integration-510.log.txt",
+    "docs/evidence/transmute-net-version-510.json",
+    "docs/evidence/transmute-net-version-510.log.txt",
     "docs/evidence/transmute-rhi-510.json",
     "docs/evidence/transmute-rhi-510.log.txt",
     "docs/evidence/transmute-stage1.json",
@@ -171,7 +173,8 @@
       "evidence": [
         "tests/ecs_transmute_host_test.cpp",
         "docs/evidence/transmute-stage4b.json",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-net-version-510.log.txt"
       ]
     },
     "graphs": {
@@ -213,11 +216,12 @@
     },
     "headless": {
       "status": "pass",
-      "note": "Headless GameCore command tests on triggerlab and lua_lab, two-host persistence test, independent consumer and workspace MCP passed. Network transport not tested.",
+      "note": "GameCore loopback input and tick batches, rollback, concurrent duplicate resume and expiry on triggerlab and lua_lab. No external server or WAN claim.",
       "evidence": [
         "tests/ecs_transmute_gamecore_test.cpp",
         "tests/ecs_transmute_host_test.cpp",
-        "docs/evidence/transmute-rhi-510.log.txt"
+        "docs/evidence/transmute-rhi-510.log.txt",
+        "docs/evidence/transmute-net-version-510.log.txt"
       ]
     },
     "examples": {
@@ -232,13 +236,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Clean-tree feature run includes six registered TRANSMUTE tests, six external consumer tests, StudioSession, MCP, shader validation, native capture, site checks and browser regression. Mac quick on the eventual main integration tree remains separate. Version recheck built the external consumer and web package here, reused matching Mac binaries for the two project fixtures, Studio hierarchy and MCP. Compared all five demo assets.",
+      "note": "Clean-tree feature run includes six registered TRANSMUTE tests, six external consumer tests, StudioSession, MCP, shader validation, native capture, site checks and browser regression. Mac quick on the eventual main integration tree remains separate. Version recheck built the external consumer and web package here, reused matching Mac binaries for the two project fixtures, Studio hierarchy and MCP. Compared all five demo assets. Version network regression checked with the Mac executable built from matching GameCore and test sources.",
       "evidence": [
         "docs/evidence/transmute-rhi-510.json",
         "docs/evidence/transmute-stage4b.json",
         "docs/evidence/transmute-rhi-510.log.txt",
         "docs/evidence/transmute-verified-510.json",
-        "docs/evidence/transmute-verified-510.log.txt"
+        "docs/evidence/transmute-verified-510.log.txt",
+        "docs/evidence/transmute-net-version-510.log.txt"
       ]
     },
     "handoff": {
@@ -291,6 +296,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/transmute-verified-510.json"
+    "docs/evidence/transmute-net-version-510.json"
   ]
 }
