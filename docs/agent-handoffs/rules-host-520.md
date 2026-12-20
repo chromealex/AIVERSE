@@ -54,7 +54,9 @@ Numeric mode, ECS, layers, catalog, skill and four partial manifest
 checks passed.
 
 The version integrator owns CMake registration of rules_host_tests.cpp
-against aiverse_engine and the gameplay.nexus_heat Exempt entry in
+against aiverse_game with libraries/include. This target contains MapGrid
+and links aiverse_engine publicly. The integrator also owns the
+gameplay.nexus_heat Exempt entry in
 engine/compute/ComputeTwinCatalog.h. The standalone catalog guard still
 reports this one new header until that row is added. No shared guard was
 disabled. Next verify those registrations on the combined tree. This
