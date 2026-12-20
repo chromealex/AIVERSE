@@ -4,8 +4,10 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "demos/mechanics520/Lab.h",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
+    "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/nexus-initial.md",
     "docs/agent-handoffs/rules-host-520.md",
