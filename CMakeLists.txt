@@ -4700,6 +4700,9 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         aiverse_engine AIVERSE::lib_ecs_impact_queue)
     add_test(NAME ecs_cross_host_impact_queue_test
         COMMAND aiverse_ecs_cross_host_impact_queue_test)
+    add_executable(aiverse_nexus_damage_tests tests/libraries/nexus_damage_tests.cpp)
+    target_link_libraries(aiverse_nexus_damage_tests PRIVATE AIVERSE::lib_ecs_impact_damage)
+    add_test(NAME library_nexus_damage COMMAND aiverse_nexus_damage_tests)
     add_executable(aiverse_ecs_integer_health_commit_test
         tests/ecs_integer_health_commit_test.cpp)
     target_link_libraries(aiverse_ecs_integer_health_commit_test PRIVATE

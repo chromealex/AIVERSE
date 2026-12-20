@@ -50,6 +50,7 @@ struct DamageRequest {
 };
 
 struct DamageQueue {
+    static constexpr uint32_t kMaxRequests=16384;
     std::vector<DamageRequest> pending;
 };
 
@@ -63,10 +64,9 @@ inline void io(Archive& a,DamageQueue& queue) {
     uint32_t schema=1;
     a(schema);
     if(!a.ok()||schema!=1){a.fail();return;}
-    constexpr uint32_t kMaxRequests=16384;
     constexpr uint32_t kBytesPerRequest=24; // two 8-byte Entities, two int32
     const uint32_t n=a.count(queue.pending.size(),kBytesPerRequest);
-    if(!a.ok()||n>kMaxRequests){a.fail();return;}
+    if(!a.ok()||n>DamageQueue::kMaxRequests){a.fail();return;}
     if(!a.writing())queue.pending.resize(n);
     for(auto& request:queue.pending) {
         a(request);
@@ -76,7 +76,7 @@ inline void io(Archive& a,DamageQueue& queue) {
 // Format v1; bounded, transactional decode never overwrites a valid queue
 // when bytes are truncated, invalid or include unexpected trailing content.
 inline std::string saveDamageQueue(const DamageQueue& queue) {
-    if(queue.pending.size()>16384)return {};
+    if(queue.pending.size()>DamageQueue::kMaxRequests)return {};
     DamageQueue copy=queue;
     std::string bytes;
     Archive archive(&bytes);
@@ -100,6 +100,62 @@ inline void hashDamageQueue(Hasher& hash,const DamageQueue& queue) {
         hash.u32(request.shotId);
         hash.i32(request.amount);
     }
+}
+
+// NEXUS: one outgoing damage link on a target. Shares are in basis points.
+// Attach both directions explicitly for a reciprocal link. A forwarded share
+// is a terminal DamageRequest so cycles cannot amplify or recirculate damage.
+struct NexusDamageLink {
+    Entity peer=kNullEntity;
+    uint16_t shareBps=0;
+    static constexpr uint16_t kFullShare=10000;
+};
+
+inline bool validNexusDamageLink(const NexusDamageLink& link) {
+    return link.shareBps<=NexusDamageLink::kFullShare &&
+           (link.shareBps==0 || link.peer.valid());
+}
+
+inline void io(Archive& a,NexusDamageLink& link) {
+    uint8_t schema=1;
+    auto next=link;
+    a(schema,next.peer,next.shareBps);
+    if(!a.ok() || schema!=1 || !validNexusDamageLink(next)){a.fail();return;}
+    if(!a.writing())link=next;
+}
+
+// Include this in the producer's SystemAccess. Resolve through the existing
+// damage barrier so armor, immunity and HP clamping remain target-specific.
+inline SystemAccess nexusDamageAccess() {
+    return SystemAccess{}.read<NexusDamageLink,HitPointsComponent>()
+        .writeResource<DamageQueue>().hasOrderedEffects();
+}
+
+// GPU-TWIN: exempt — single ordered event dispatch with at most two outputs.
+// SIMD: exempt — one conditional handle lookup, no bulk iteration.
+[[nodiscard]] inline bool enqueueNexusDamage(World& world,DamageRequest hit) {
+    const auto canReceive=[&world](Entity entity) {
+        const auto* hp=world.tryGetConst<HitPointsComponent>(entity);
+        return hp && hp->current>0 && hp->maximum>0;
+    };
+    if(hit.amount<=0 || !canReceive(hit.target))return false;
+    const auto* link=world.tryGetConst<NexusDamageLink>(hit.target);
+    if(link && !validNexusDamageLink(*link))return false;
+
+    // A missing, self, dead or stale peer must never absorb the original hit.
+    int32_t share=0;
+    if(link && link->shareBps && link->peer!=hit.target && canReceive(link->peer))
+        share=int32_t(int64_t(hit.amount)*link->shareBps/NexusDamageLink::kFullShare);
+
+    DamageRequest parts[2];
+    size_t count=0;
+    if(hit.amount>share)parts[count++]={hit.target,hit.source,hit.shotId,hit.amount-share};
+    if(share>0)parts[count++]={link->peer,hit.source,hit.shotId,share};
+    const auto* queue=world.resourceConst<DamageQueue>();
+    if(!queue || queue->pending.size()>DamageQueue::kMaxRequests-count)return false;
+    auto& pending=world.resource<DamageQueue>()->pending;
+    pending.insert(pending.end(),parts,parts+count);
+    return true;
 }
 
 struct DamageApplied {

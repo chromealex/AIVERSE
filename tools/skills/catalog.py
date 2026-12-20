@@ -20,6 +20,7 @@ def load_meta():
 
 # Search vocabulary is routing metadata, not another copy of skill instructions.
 ALIASES = {
+ 'aiverse-ecs-impact-damage':'nexus damage sharing redirect linked entities разделение урона связь сущностей',
  'aiverse-geometry-algorithms':'polygon hull intersection',
  'aiverse-random':'random pcg sampling',
  'aiverse-spatial':'spatial grid hash bvh quadtree octree nearest radius segment пространство сетка дерево',

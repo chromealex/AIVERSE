@@ -2706,7 +2706,7 @@
       "package": "ecs-impact-damage",
       "path": "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
       "domain": "gameplay",
-      "summary": "Genre-independent ECS projectile-impact to damage resolution: health/damage components, collider-entity mapping, ordered damage queue, configurable damage policy and applied-event callback",
+      "summary": "ECS projectile impacts, ordered health resolution and optional NEXUS damage sharing between linked entities",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_ecs_impact_damage",
@@ -2716,7 +2716,18 @@
       "backendDependencies": [],
       "requiresOwner": null,
       "source": "engine/mechanics/EcsDamageSystems.h",
-      "keywords": [],
+      "keywords": [
+        "nexus",
+        "damage",
+        "sharing",
+        "redirect",
+        "linked",
+        "entities",
+        "разделение",
+        "урона",
+        "связь",
+        "сущностей"
+      ],
       "contentPackages": []
     },
     {

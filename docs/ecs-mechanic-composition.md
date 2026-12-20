@@ -135,6 +135,42 @@ explicit feature components or supplied policies. Do not add genre branches
 to the shared algorithm or claim old FPS/RTS save/network parity until
 those adapters and tests exist.
 
+### NEXUS shared incoming damage
+
+Use the optional damage link in `engine/mechanics/EcsDamageSystems.h` with
+`AIVERSE::lib_ecs_impact_damage`. Keep one `DamageQueue` resource in the World.
+The two participants need live `HitPointsComponent` rows. For example, a guard
+can take 25% of incoming damage intended for a protected character.
+
+```cpp
+namespace m = aiverse::lib::mechanics;
+// During setup, with live protectedEntity and guard handles in world.
+world.add<m::NexusDamageLink>(protectedEntity, m::NexusDamageLink{guard, 2500});
+// In an ordered hit producer whose SystemAccess includes m::nexusDamageAccess().
+const bool accepted = m::enqueueNexusDamage(world, {protectedEntity, attacker, 42, 23});
+```
+
+A successful call queues 18 for the original target and 5 for the guard in
+that order. Supply each original hit once. Terminal requests never follow a
+second link. Run the existing damage resolver afterwards. Each recipient's
+mitigation and HP clamp may independently reduce the amount applied. The
+conservation guarantee covers the requests at enqueue time. A participant
+that dies before resolution is handled by the normal resolver.
+
+A share ranges from 0 to 10,000 basis points. The peer gets the rounded-down
+amount, and zero requests are omitted. An absent link, self-link, dead peer,
+missing peer health or stale generation sends the full amount to the target.
+A positive share needs a non-null handle. An invalid link, missing queue,
+insufficient queue capacity, nonpositive hit or ineligible target returns
+`false` with the queue unchanged. The caller must handle rejection.
+
+Include the link component in host archive and hash hooks using `io` (schema 1).
+Restore the entity allocator alongside the rows. Existing queue v1 bytes and
+hosts using `enqueueProjectileDamage` stay unchanged. No host automatically
+enables NEXUS. The per-event dispatch qualifies for GPU-TWIN and SIMD
+exemptions because it follows one optional edge and emits at most two ordered
+requests. There is no bulk pass. See `tests/libraries/nexus_damage_tests.cpp`.
+
 ### Shared ECS impact and damage stage
 
 `engine/mechanics/EcsDamageSystems.h` builds on the same

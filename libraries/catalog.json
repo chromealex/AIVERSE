@@ -2711,19 +2711,20 @@
     },
     {
       "id": "ecs-impact-damage",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "engine/mechanics/EcsDamageSystems.h",
       "skill": "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
-      "summary": "Genre-independent ECS projectile-impact to damage resolution: health/damage components, collider-entity mapping, ordered damage queue, configurable damage policy and applied-event callback",
+      "summary": "ECS projectile impacts, ordered health resolution and optional NEXUS damage sharing between linked entities",
       "notes": "Composable impact/damage stage. Shared with any shooter, artillery, vehicle or spell host. Does not automatically replace legacy FPS/RTS combat logic. Native C++/COW/rollback verification pending.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_ecs_impact_damage",
       "dependencies": [
         "docs/ecs-mechanic-composition.md",
         "tests/ecs_cross_host_projectile_test.cpp",
-        "engine/mechanics/EcsProjectileSystems.h"
+        "engine/mechanics/EcsProjectileSystems.h",
+        "tests/libraries/nexus_damage_tests.cpp"
       ],
       "runtime": "header",
       "linkDependencies": [],

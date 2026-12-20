@@ -1,6 +1,6 @@
 ---
 name: aiverse-ecs-impact-damage
-description: Reuse one ECS projectile impact and deterministic damage-resolution pipeline across RTS, FPS, racing, RPG, turrets, spells and custom native projects.
+description: Use ECS impacts, ordered damage resolution and NEXUS damage sharing between linked entities.
 ---
 
 # ECS impact and damage systems
@@ -55,6 +55,26 @@ This is the standard pattern for **every** AIVERSE mechanic:
 data-only components + independently registered systems + public, pure
 policies + capability-based configuration + deterministic events.
 
+
+## NEXUS one-hop damage sharing
+
+Use the same header and library as above. With a DamageQueue resource and
+two live HitPointsComponent entities, attach NexusDamageLink to the target.
+
+```cpp
+namespace m = aiverse::lib::mechanics;
+world.add<m::NexusDamageLink>(target, m::NexusDamageLink{peer, 5000});
+// In an ordered producer, include m::nexusDamageAccess() in SystemAccess.
+bool queued = m::enqueueNexusDamage(world, {target, source, 19, 35});
+```
+
+Check the return value. The queue receives 18 for the original target and 17
+for the peer. Supply each original hit once, in place of its ordinary enqueue.
+Resolve the queue normally. Each request is terminal even with reciprocal
+links. Split raw damage before per-target mitigation. Include the link in
+archive and hash hooks using io. See the NEXUS section in
+`docs/ecs-mechanic-composition.md` for fallback and rejection rules.
+Run CTest `library_nexus_damage` and the existing damage tests.
 
 ## Actual FPS integer HP adoption (2026-11-18)
 
