@@ -22,6 +22,8 @@
     "docs/evidence/nexus-one-hop.log.txt",
     "docs/evidence/nexus-routes.json",
     "docs/evidence/nexus-routes.log.txt",
+    "docs/evidence/rules-host-520.json",
+    "docs/evidence/rules-host-520.log.txt",
     "docs/features/nexus.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoffs/nexus-delivery.md",
@@ -136,19 +138,21 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
+      "note": "Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "docs/evidence/nexus-impulse.json",
         "docs/evidence/mechanics-520-combined.json",
-        "docs/evidence/mechanics-520-compute.json"
+        "docs/evidence/mechanics-520-compute.json",
+        "docs/evidence/rules-host-520.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Stages 1, 2 and 3a record the tested commits, remaining work and limitations.",
       "evidence": [
-        "docs/agent-handoffs/nexus-initial.md"
+        "docs/agent-handoffs/nexus-initial.md",
+        "docs/agent-handoffs/rules-host-520.md"
       ]
     },
     "documentation": {
@@ -176,6 +180,7 @@
     "docs/evidence/nexus-movement.json",
     "docs/evidence/nexus-impulse.json",
     "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/rules-host-520.json"
   ]
 }

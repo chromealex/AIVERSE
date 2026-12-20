@@ -20,6 +20,8 @@
     "docs/evidence/oath-inventory.log.txt",
     "docs/evidence/oath-lifecycle.json",
     "docs/evidence/oath-lifecycle.log.txt",
+    "docs/evidence/rules-host-520.json",
+    "docs/evidence/rules-host-520.log.txt",
     "docs/features/oath.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoffs/oath-delivery.md",
@@ -126,19 +128,21 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Confirmed inventory use passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
+      "note": "Confirmed inventory use passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan.",
       "evidence": [
         "docs/evidence/oath-lifecycle.json",
         "docs/evidence/oath-inventory.json",
         "docs/evidence/mechanics-520-combined.json",
-        "docs/evidence/mechanics-520-compute.json"
+        "docs/evidence/mechanics-520-compute.json",
+        "docs/evidence/rules-host-520.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Lifecycle handoff records code, checks, scope and remaining integrations.",
       "evidence": [
-        "docs/agent-handoffs/oath-initial.md"
+        "docs/agent-handoffs/oath-initial.md",
+        "docs/agent-handoffs/rules-host-520.md"
       ]
     },
     "documentation": {
@@ -165,6 +169,7 @@
     "docs/evidence/oath-lifecycle.json",
     "docs/evidence/oath-inventory.json",
     "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/rules-host-520.json"
   ]
 }
