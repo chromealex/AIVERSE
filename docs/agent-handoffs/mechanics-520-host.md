@@ -30,3 +30,7 @@ From origin/5.2.0 at 5aa63c4ea151d1dcf14af63e6e1d81c7af050ac7. The source branch
 - engine/compute/ComputeTwinCatalog.h, docs/compute-gpu.md and docs/agents/feature-policy.json cover the three control headers. The previous missing catalog entries are resolved. tools/compute/check_twin_catalog.py passed with 301 rows. Numeric mode debt remained 67 fixed representation and 1461 Q16 bridge uses. Skills and libraries validated 342 and 166 entries respectively, strict skill audit was clean, layers and genre passed and the site reported 320 entries with no errors. See tools/skills/policy_packages.py for the generated portal instructions.
 
 Next finish the root Fixed and Float matrix, recheck native consumers and attach clean-tree reports. No main or release approval.
+
+## Record delayed correction and shared package checks after integration · 6868bd9943c117654028f02ae5ac80fc240887ab
+
+Source 84ca04af23. See docs/evidence/mechanics-520-host-replay.json for commands and the matching .log.txt for output. Mac arm64 ASan/UBSan, both numeric modes, Fixed delayed peer, ECS access checks, skill and library catalogs, architecture, compute and partial audit of all twelve records passed. Additional Mac checks outside this report: tests/skills/catalog_test.py passed, tests/skills/isolation.py verified 22 selections with the default generator and the root deterministic CTest run passed 24/24. Next complete the Float root pass and repeat the matrix with cross-host inventory and physics regressions.
