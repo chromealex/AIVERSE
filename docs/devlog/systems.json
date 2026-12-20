@@ -4232,7 +4232,7 @@
         },
         {
           "id": "ecs-planet-surface-lights",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.1.0",
           "title": "Поверхность планет и источники света карты в компонентах ECS",
           "titleEn": "Planet surface and map lights as ECS components",
