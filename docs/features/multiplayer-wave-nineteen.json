@@ -3,12 +3,18 @@
   "id": "multiplayer-wave-nineteen",
   "owner": "network",
   "changed_paths": [
+    "CMakeLists.txt",
     "apps/client/ClientScript.cpp",
     "apps/client/Lobby.cpp",
     "apps/editor/core/OnlineOps.cpp",
     "apps/studio-web/src/panels/LobbySettings.tsx",
+    "docs/agent-handoffs/mechanics-520-confirmed.md",
     "docs/agent-handoffs/mechanics-520-recovery.md",
     "docs/agents/feature-policy.json",
+    "docs/evidence/mechanics-520-confirmed.json",
+    "docs/evidence/mechanics-520-confirmed.log.txt",
+    "docs/evidence/mechanics-520-confirmed/README.md",
+    "docs/evidence/mechanics-520-confirmed/loss.md",
     "docs/evidence/mechanics-520-recovery-verified.json",
     "docs/evidence/mechanics-520-recovery-verified.log.txt",
     "docs/evidence/mechanics-520-recovery/README.md",
@@ -23,6 +29,8 @@
     "engine/net/online/OnlineLua.h",
     "engine/net/server/BattleControl.cpp",
     "engine/net/server/ServerMatch.cpp",
+    "examples/native/mechanics520/README.md",
+    "examples/native/mechanics520/online/allocate.json",
     "skills/network/aiverse-online-backend/SKILL.md",
     "tests/ecs_cow_rollback_session_test.cpp",
     "tests/libraries/mechanics520_network_tests.cpp",
@@ -155,13 +163,17 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Passed online backend, network, battle, MCP, graphical transfer and native journal checks in the 73-case repeat. The two initial failures and scope of local transport coverage are recorded separately.",
+      "note": "All 74 integrated Mac tests passed. Real Metal clients matched confirmed per-tick HP before and after transfer with loss on both legs. Verified native replay, 149 battle checks and rejection of four invalid view traces.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
         "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
         "docs/agent-handoffs/mechanics-520-recovery.md",
         "docs/evidence/mechanics-520-recovery-verified.json",
-        "docs/evidence/mechanics-520-recovery/README.md"
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/evidence/mechanics-520-confirmed.json",
+        "docs/evidence/mechanics-520-confirmed.log.txt",
+        "docs/evidence/mechanics-520-confirmed/README.md",
+        "docs/evidence/mechanics-520-confirmed/loss.md"
       ]
     },
     "handoff": {
@@ -170,7 +182,9 @@
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
         "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
-        "docs/agent-handoffs/mechanics-520-recovery.md"
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "docs/agent-handoffs/mechanics-520-confirmed.md",
+        "docs/evidence/mechanics-520-confirmed/README.md"
       ]
     },
     "documentation": {
@@ -183,7 +197,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "5.1.0 development branch only. Publication pending before main.",
+      "note": "The Workshop web preview covers the eleven gameplay scenes. It does not publish the separate online service or verify geographical failover.",
       "evidence": []
     }
   },
@@ -204,6 +218,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-recovery-verified.json"
+    "docs/evidence/mechanics-520-confirmed.json"
   ]
 }

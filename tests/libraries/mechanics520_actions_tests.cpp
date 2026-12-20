@@ -3,7 +3,11 @@
 #include "examples/native/mechanics520/WorkshopIntent.h"
 #include <aiverselib/BehaviorData.h>
 #include "tests/AlwaysCheck.h"
+#include "engine/core/SaveFormat.h"
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <set>
 
 namespace {
@@ -199,6 +203,8 @@ void play(Replay& rep,bool cow,const lib::AiPlanningDefinition* tree=nullptr) {
     rep.commands=sim.executedCommands();
 }
 
+#include "mechanics520_persistence.inc"
+
 void verify(const Replay& rep,bool cow) {
     auto live=start(rep,cow);
     for (const auto& cmd:rep.commands) live->submit(cmd);
@@ -226,8 +232,15 @@ void verify(const Replay& rep,bool cow) {
 }
 } // namespace
 
+#include "mechanics520_host_checks.h"
+
 int main(int argc,char** argv) {
-    AIVERSE_TEST_CHECK(argc==2 || argc==3 || (argc==4 && std::string(argv[2])=="--priority"));
+    const bool requireCompiled = argc > 1 && std::string_view(argv[1]) == "--require-compiled";
+    if (requireCompiled) {
+        --argc;
+        ++argv;
+    }
+    AIVERSE_TEST_CHECK(argc==2 || argc==3 || (!requireCompiled && argc==4 && std::string(argv[2])=="--priority"));
     Replay rep;
     rep.module="game";
     rep.rulesPath=std::string(argv[1])+"/rules.json";
@@ -244,12 +257,16 @@ int main(int argc,char** argv) {
     checkAdmission(rep);
     Replay authored=rep;
     play(rep,false);
+    checkCompiledHost(rep,requireCompiled);
     play(authored,true,&tree);
     AIVERSE_TEST_CHECK(authored.commands==rep.commands && authored.checksums==rep.checksums);
     std::cout<<"PASS Workshop AI graph, 19 offers and 160 matching ticks\n";
     Replay decoded;
     AIVERSE_TEST_CHECK(decoded.decode(rep.encode()) && decoded.playableHere());
-    for (bool cow:{false,true}) verify(decoded,cow);
+    for (bool cow:{false,true}) {
+        verifyHistoricalSaves(decoded,cow);
+        verify(decoded,cow);
+    }
     if (argc==3) AIVERSE_TEST_CHECK(rep.save(argv[2]));
     std::cout<<"PASS Workshop 19 cards, duplicate and denied commands, "<<rep.commands.size()
              <<" recorded, 3 active saves, full and COW, 160 checksums\n";

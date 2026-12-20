@@ -8,6 +8,16 @@
 #include <set>
 
 namespace {
+// A scene change creates a new Simulation. Audit every instance before its first input.
+void checkSceneAccess(lab::Runtime& run) {
+    auto& sim=run.simulation();
+#ifdef __EMSCRIPTEN__
+    // Only the web host omits the audit. Native tests must catch a missing runtime opt-in.
+    sim.setAccessAudit(true);
+#endif
+    AIVERSE_TEST_CHECK(sim.accessAudit() && sim.commandAccess());
+}
+
 void render(lab::Runtime& run,bool ru) {
     ImGui::NewFrame();
     run.draw(ru);
@@ -22,6 +32,7 @@ void lateFrame(int index,int widget,bool cow) {
     lab::Runtime live, predicted;
     for (auto* run : {&live,&predicted}) {
         AIVERSE_TEST_CHECK(run->start(index));
+        checkSceneAccess(*run);
         if (widget==1) {
             run->pulse(0,0);
             if (&run->current()==&lab::glyph) run->pulse(1,0);
@@ -86,8 +97,8 @@ void exercise(int index,int device) {
     lab::Runtime run;
     AIVERSE_TEST_CHECK(!run.start(-1));
     AIVERSE_TEST_CHECK(run.start(index));
+    checkSceneAccess(run);
     const auto& sim = run.simulation();
-    AIVERSE_TEST_CHECK(sim.accessAudit() && sim.commandAccess());
     const auto initial = run.status(false);
     AIVERSE_TEST_CHECK(!initial.empty() && initial != run.status(true));
     run.pulse(-1,0);
@@ -114,16 +125,19 @@ void exercise(int index,int device) {
     if (&run.current()==&lab::fold) AIVERSE_TEST_CHECK(advance(0).starts_with("Crossing denied"));
     run.pulse(device,0);
     run.pulse(device,2);
+    checkSceneAccess(run);
     AIVERSE_TEST_CHECK(run.simulation().tick()==0 && run.status(false)==initial);
     run.step();
     AIVERSE_TEST_CHECK(run.simulation().accessViolations().empty());
     run.pulse(device,0);
     const int next = (index+1)%int(lab::exhibits.size());
     run.pulse(device,next+3);
+    checkSceneAccess(run);
     AIVERSE_TEST_CHECK(run.index()==next && run.simulation().tick()==0);
     run.step();
     lab::Runtime clean;
     AIVERSE_TEST_CHECK(clean.start(next));
+    checkSceneAccess(clean);
     clean.step();
     AIVERSE_TEST_CHECK(clean.status(false)==run.status(false));
 }

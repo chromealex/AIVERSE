@@ -174,6 +174,8 @@ struct Scenario {
 };
 }
 
+#include "mechanics520_scale.h"
+
 int main(int argc, char** argv) {
     AIVERSE_TEST_CHECK(argc == 2);
     Replay rep;
@@ -195,4 +197,11 @@ int main(int argc, char** argv) {
               << " placed=6 hz=20 rounds=" << rounds << " cards=19 commands=27 verified=160\n";
     idle.report();
     cards.report();
+    workshop_scale::run(rep, [](Simulation& sim, unsigned steps) {
+        Requests result;
+        recording = &result;
+        for (unsigned i = 0; i < steps; ++i) sim.step();
+        recording = nullptr;
+        return result;
+    });
 }

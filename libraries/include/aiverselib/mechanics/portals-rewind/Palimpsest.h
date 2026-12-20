@@ -78,6 +78,12 @@ public:
         return it == data_.snapshots.end() ? std::nullopt : palimpsest::decode(it->second);
     }
 
+    // Sparse recording evicts old samples only on a write. Recheck the live
+    // window on admission even when a broken piece has had no later events.
+    [[nodiscard]] bool inWindow(uint32_t sample, uint32_t now) const {
+        return sample <= now && now - sample < window_;
+    }
+
     bool consistent() const {
         if (!owner_.valid() || piece_ <= 0 || !window_ || window_ > palimpsest::maxTicks ||
             !data_.initialized || data_.energy || data_.snapshots.empty() ||

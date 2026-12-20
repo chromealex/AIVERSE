@@ -3,6 +3,7 @@
   "id": "umbra",
   "owner": "gameplay",
   "changed_paths": [
+    ".github/workflows/mechanics520-portable.yml",
     "CMakeLists.txt",
     "README.de.md",
     "README.es.md",
@@ -43,19 +44,24 @@
     "docs/agent-handoffs/mechanics-520-authoring.md",
     "docs/agent-handoffs/mechanics-520-client.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/mechanics-520-confirmed.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
     "docs/agent-handoffs/mechanics-520-perf.md",
+    "docs/agent-handoffs/mechanics-520-persistence.md",
+    "docs/agent-handoffs/mechanics-520-platforms.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
     "docs/agent-handoffs/mechanics-520-qa.md",
     "docs/agent-handoffs/mechanics-520-recovery.md",
+    "docs/agent-handoffs/mechanics-520-scale.md",
     "docs/agent-handoffs/network-client-520.md",
     "docs/agent-handoffs/physics-actions-520.md",
     "docs/agent-handoffs/physics-project-520.md",
     "docs/agent-handoffs/time-client-520.md",
     "docs/agent-handoffs/umbra-initial.md",
     "docs/agent-handoffs/umbra.md",
+    "docs/agent-handoffs/workshop-host-acceptance-520.md",
     "docs/agent-handoffs/workshop-locale-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
@@ -80,6 +86,10 @@
     "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/mechanics-520-compute.json",
     "docs/evidence/mechanics-520-compute.log.txt",
+    "docs/evidence/mechanics-520-confirmed.json",
+    "docs/evidence/mechanics-520-confirmed.log.txt",
+    "docs/evidence/mechanics-520-confirmed/README.md",
+    "docs/evidence/mechanics-520-confirmed/loss.md",
     "docs/evidence/mechanics-520-host-matrix.json",
     "docs/evidence/mechanics-520-host-matrix.log.txt",
     "docs/evidence/mechanics-520-inspector.png",
@@ -87,6 +97,8 @@
     "docs/evidence/mechanics-520-lab.log.txt",
     "docs/evidence/mechanics-520-lab/README.md",
     "docs/evidence/mechanics-520-lab/umbra.jpg",
+    "docs/evidence/mechanics-520-persistence.json",
+    "docs/evidence/mechanics-520-persistence.log.txt",
     "docs/evidence/mechanics-520-project.json",
     "docs/evidence/mechanics-520-project.log.txt",
     "docs/evidence/mechanics-520-qa.json",
@@ -109,6 +121,8 @@
     "docs/evidence/mechanics-520-recovery/post06.txt",
     "docs/evidence/mechanics-520-recovery/updated-hashes",
     "docs/evidence/mechanics-520-recovery/vulkan-gles.txt",
+    "docs/evidence/mechanics-520-scale.json",
+    "docs/evidence/mechanics-520-scale.log.txt",
     "docs/evidence/mechanics-520-twins.json",
     "docs/evidence/mechanics-520-twins.log.txt",
     "docs/evidence/mechanics520-physics-host.json",
@@ -117,6 +131,8 @@
     "docs/evidence/umbra-stage1.log.txt",
     "docs/evidence/umbra-stage2.json",
     "docs/evidence/umbra-stage2.log.txt",
+    "docs/evidence/workshop-host-520.json",
+    "docs/evidence/workshop-host-520.log.txt",
     "docs/evidence/workshop-locale-520.json",
     "docs/evidence/workshop-locale-520.log.txt",
     "docs/features/umbra.json",
@@ -125,6 +141,7 @@
     "docs/handoff/studio-html5/mechanics520.md",
     "docs/localization.md",
     "docs/native-modules.md",
+    "docs/online-backend.md",
     "engine/assets/ui/hud.rml",
     "engine/compute/ComputeTwinCatalog.h",
     "engine/game/Native.cpp",
@@ -141,6 +158,7 @@
     "engine/mechanics/PhysicsFields.h",
     "engine/mechanics/Umbra.h",
     "engine/mechanics/UmbraSupport.h",
+    "engine/net/server/ServerMatch.cpp",
     "engine/view/game/GameView.cpp",
     "engine/view/game/GameViewDraw.cpp",
     "engine/view/game/ScenePoseLift.h",
@@ -159,12 +177,15 @@
     "examples/native/mechanics520/models/tile.png",
     "examples/native/mechanics520/native/CMakeLists.txt",
     "examples/native/mechanics520/native/Workshop.cpp",
+    "examples/native/mechanics520/online/allocate.json",
     "examples/native/mechanics520/rules.json",
+    "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h",
     "libraries/include/aiverselib/mechanics/project/PhysicsActions.h",
     "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
     "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "libraries/include/aiverselib/mechanics/project/ProjectView.h",
+    "libraries/include/aiverselib/mechanics/project/TimeActions.h",
     "libraries/include/aiverselib/mechanics/project/TimeView.h",
     "skills/catalog.json",
     "skills/workflow/aiverse-project-mechanics/SKILL.md",
@@ -174,16 +195,29 @@
     "tests/libraries/PhysicsActions.cpp",
     "tests/libraries/PhysicsBindings.cpp",
     "tests/libraries/TimeView.cpp",
+    "tests/libraries/fixtures/mechanics520/.gitattributes",
+    "tests/libraries/fixtures/mechanics520/README.md",
+    "tests/libraries/fixtures/mechanics520/capture.py",
+    "tests/libraries/fixtures/mechanics520/fixed-13.sav",
+    "tests/libraries/fixtures/mechanics520/fixed-31.sav",
+    "tests/libraries/fixtures/mechanics520/fixed-8.sav",
+    "tests/libraries/fixtures/mechanics520/float-13.sav",
+    "tests/libraries/fixtures/mechanics520/float-31.sav",
+    "tests/libraries/fixtures/mechanics520/float-8.sav",
     "tests/libraries/mechanics520_actions_tests.cpp",
     "tests/libraries/mechanics520_bench.cpp",
     "tests/libraries/mechanics520_capture.py",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/mechanics520_host_checks.h",
     "tests/libraries/mechanics520_input_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_network_tests.cpp",
+    "tests/libraries/mechanics520_persistence.inc",
     "tests/libraries/mechanics520_physics_host_tests.cpp",
     "tests/libraries/mechanics520_project_tests.cpp",
+    "tests/libraries/mechanics520_scale.h",
     "tests/libraries/mechanics520_view_tests.cpp",
+    "tests/net_mobile/battle_tests.cpp",
     "tests/online/graphical_recovery.py",
     "tests/online/workshop_recovery.py",
     "tests/physics/umbra.cpp",
@@ -207,8 +241,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Filter horizontal locomotion on one proven contact per tick and release a generation-bound pin on light or caster loss. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Metal HUD picking and Android browser input verified. Confirmed recovery kept the agreed command history and effects across a local server switch. External deployment and final production integration remain unverified.",
+      "status": "pass",
+      "note": "Compiled Workshop GameCore, Mac Fixed and Float. A held runner refuses a competing pin. After the grip ends, a pin stops commanded movement until released. Separate native checks. Projected support, generation loss, blocked motion and light handover use the physics fixture. External deployment remains unverified.",
       "evidence": [
         "engine/mechanics/Umbra.h",
         "engine/mechanics/GpuUmbra.h",
@@ -222,7 +256,14 @@
         "tests/render/mechanics520_controls_frame.cpp",
         "docs/evidence/mechanics-520-qa.log.txt",
         "docs/evidence/mechanics-520-recovery/README.md",
-        "docs/evidence/mechanics-520-recovery-verified.json"
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/agent-handoffs/workshop-host-acceptance-520.md",
+        "tests/libraries/mechanics520_host_checks.h",
+        "docs/evidence/mechanics520-physics-host.log.txt",
+        "docs/evidence/mechanics-520-host-matrix.log.txt",
+        "docs/evidence/workshop-host-520.json",
+        "docs/evidence/workshop-host-520.log.txt",
+        "docs/evidence/mechanics-520-confirmed.log.txt"
       ]
     },
     "architecture": {
@@ -295,8 +336,8 @@
       ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Three in-progress saves resumed through new GameCore instances. Truncated data was rejected. Full and COW rollback snapshots resumed at the next tick. The active schema requires matching rules. Passive maps allocate no action cursor. Cross-version migration remains open. Client scene rebuilt after a fresh load. Full and COW snapshots agreed in the deterministic loopback match. The earlier 27-command recording matched 160 checkpoints in the rebuilt host. Same-rules playback does not prove a save migration.",
+      "status": "pass",
+      "note": "Workshop saves from 3c3272df40 at ticks 8, 13 and 31 resume through tick 160 in Fixed and Float. All 32 v1 schemas are unchanged. Incompatible versions and mixed-mode CHRONOS clips fail atomically. Float imports the two Fixed saves without recorded clips. Requires matching project rules and map.",
       "evidence": [
         "engine/mechanics/PhysicsFields.h",
         "libraries/include/aiverselib/mechanics/project/PhysicsBindings.h",
@@ -310,7 +351,15 @@
         "tests/libraries/mechanics520_view_tests.cpp",
         "docs/evidence/mechanics-520-client.log.txt",
         "docs/agent-handoffs/mechanics-520-client.md",
-        "docs/evidence/mechanics-520-recovery/README.md"
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "tests/libraries/mechanics520_persistence.inc",
+        "tests/libraries/fixtures/mechanics520/README.md",
+        "docs/agent-handoffs/mechanics-520-persistence.md",
+        "docs/evidence/mechanics-520-persistence.json",
+        "docs/evidence/mechanics-520-persistence.log.txt",
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-twins.json",
+        "docs/evidence/mechanics-520-confirmed.log.txt"
       ]
     },
     "graphs": {
@@ -325,23 +374,33 @@
       ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Mac arm64 Debug deterministic Workshop measured idle and 19-card steps, ordinary C++ allocations and save sizes. Per-mechanic budgets, scale and target hardware remain open.",
+      "status": "pass",
+      "note": "Workshop CPU simulation only, Mac Debug arm64 Fixed and x86_64 Float. At 1, 8 and 32 groups all 480 timed steps fit the 20 Hz interval (50 ms, max 1.4331 ms). With 192 entities mean CPU above idle was 144.9 and 275.4 µs/step respectively. Up to 151436 bytes of ordinary new requests per four steps. Persistent chunks fit 32 MiB. No separate allocation, RSS or device budget. Separate umbra_gpu_fixture.h parity ran on Metal and Vulkan via MoltenVK. GLES offline compilation only. GPU performance unmeasured.",
       "evidence": [
         "tests/libraries/mechanics520_bench.cpp",
         "docs/evidence/mechanics-520-perf.log.txt",
-        "docs/agent-handoffs/mechanics-520-perf.md"
+        "docs/agent-handoffs/mechanics-520-perf.md",
+        "tests/libraries/mechanics520_scale.h",
+        "docs/evidence/mechanics-520-scale.log.txt",
+        "docs/agent-handoffs/mechanics-520-scale.md",
+        "docs/compute-gpu.md",
+        "tests/render/umbra_gpu_fixture.h",
+        "docs/evidence/mechanics-520-recovery-verified.log.txt",
+        "docs/evidence/mechanics-520-confirmed.log.txt"
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Mac arm64 native and desktop Chrome WebGPU verified. Earlier physical Android Chrome passed. The iOS simulator lacked WebGPU. Windows and Linux object compilation passed for twelve sources each. Native execution there and physical iOS remain open.",
+      "status": "pass",
+      "note": "Workshop gameplay in Fixed and Float ran on Mac, Windows, Linux, iOS Simulator and WebAssembly under Node. Chrome WebGPU ran on Mac and physical Android. Native Android linked only. No physical iPhone test or WebGPU in simulator Safari. CPU parity verified with Metal, Vulkan via MoltenVK and software GLES under Mesa. No physical mobile GLES timing.",
       "evidence": [
         "docs/evidence/umbra-stage1.log.txt",
         "docs/evidence/mechanics-520-lab.json",
         "docs/evidence/mechanics-520-lab.log.txt",
         "docs/evidence/mechanics-520-qa/README.md",
-        "docs/evidence/mechanics-520-recovery/README.md"
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/agent-handoffs/mechanics-520-platforms.md",
+        "docs/evidence/mechanics-520-confirmed/README.md",
+        "docs/evidence/mechanics-520-confirmed.log.txt"
       ]
     },
     "dependencies": {
@@ -382,7 +441,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The first selection passed 71/73. The two failures passed alone and the full 73/73 repeat passed unchanged. Includes command selection, replay, invalid input, localized Metal HUDs, server recovery and save checks. All nine translated rating messages use the supported sign.",
+      "note": "All 74 integrated Mac tests passed. Real Metal clients matched confirmed per-tick HP before and after transfer with loss on both legs. Verified native replay, 149 battle checks and rejection of four invalid view traces. Compiled registry, command cards, HUD mouse and touch, save continuity, scale checks and hosted platform results are recorded separately.",
       "evidence": [
         "docs/evidence/umbra-stage2.json",
         "docs/evidence/umbra-stage2.log.txt",
@@ -416,7 +475,11 @@
         "docs/agent-handoffs/workshop-locale-520.md",
         "docs/evidence/workshop-locale-520.json",
         "docs/evidence/mechanics-520-recovery-verified.json",
-        "docs/evidence/mechanics-520-recovery/README.md"
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/evidence/mechanics-520-confirmed.json",
+        "docs/evidence/mechanics-520-confirmed.log.txt",
+        "docs/evidence/mechanics-520-confirmed/README.md",
+        "docs/evidence/mechanics-520-confirmed/loss.md"
       ]
     },
     "handoff": {
@@ -435,7 +498,10 @@
         "docs/agent-handoffs/input-client-520.md",
         "docs/agent-handoffs/mechanics-520-qa.md",
         "docs/agent-handoffs/mechanics-520-authoring.md",
-        "docs/agent-handoffs/mechanics-520-recovery.md"
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "docs/agent-handoffs/mechanics-520-persistence.md",
+        "docs/agent-handoffs/mechanics-520-confirmed.md",
+        "docs/evidence/mechanics-520-confirmed/README.md"
       ]
     },
     "documentation": {
@@ -449,11 +515,13 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Reviewed local WebGPU capture. Site publication remains pending main integration.",
+      "status": "pass",
+      "note": "Published experimental AIVERSE WebGPU lab at https://chromealex.github.io/AIVERSE/demos/mechanics520/?lang=ru&scene=umbra on main a1055bd6f3. All five payload hashes and the live Chrome run passed, including cold and repeat visits, localization and input.",
       "evidence": [
         "docs/evidence/mechanics-520-lab/umbra.jpg",
-        "docs/evidence/mechanics-520-lab/README.md"
+        "docs/evidence/mechanics-520-lab/README.md",
+        "docs/evidence/mechanics-520-confirmed/README.md",
+        "docs/agent-handoffs/mechanics-520-confirmed.md"
       ]
     }
   },
@@ -476,7 +544,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-recovery-verified.json",
-    "docs/evidence/mechanics-520-twins.json"
+    "docs/evidence/mechanics-520-confirmed.json"
   ]
 }

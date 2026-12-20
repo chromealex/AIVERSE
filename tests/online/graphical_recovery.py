@@ -88,8 +88,12 @@ end)
                    '--control-port', str(tcp), *keys])
         wait_port(tcp, p, node['id'])
         relays.append(p)
-    alloc = dict(gameId=manifest['id'], mapId='duel', tickRate=20, joinTimeoutMs=30000,
-                 map=dict(file=level, dataHash='1f', slotTeams=[1, 2]))
+    if workshop:
+        alloc = json.loads((game / 'online/allocate.json').read_text())
+        assert alloc['gameId'] == manifest['id'] and alloc['mapId'] == 'duel'
+    else:
+        alloc = dict(gameId=manifest['id'], mapId='duel', tickRate=20, joinTimeoutMs=30000)
+    alloc['map'] = dict(file=level, dataHash='1f', slotTeams=[1, 2])
     queue = dict(id='duel', mode='lockstep', teams=2, teamSize=1, fleet=nodes, allocate=alloc)
     config = out/'online.json'
     config.write_text(json.dumps(dict(schema=1, game=manifest['id'], queues=[queue])))
@@ -206,6 +210,8 @@ end)
         sent = sum(r[0] for r in rows)
         dropped = sum(r[1] for r in rows)
         print(profile, 'relay', i, 'dropped', dropped, 'of', sent, flush=True)
+        if profile in ('3g', 'bad'):
+            assert 0 < dropped < sent, 'loss profile must exercise actual drops on each relay'
     if max_seconds is not None:
         assert first_new is not None and first_new <= max_seconds, (profile, first_new, max_seconds)
     print('PASS both Metal clients rendered before and after autoJoin')

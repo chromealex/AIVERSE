@@ -6886,7 +6886,11 @@ if(TARGET aiverse_client_controls_frame AND TARGET aiverse_native_project_mechan
             AND TARGET aiverse_mechanics520_network_tests AND TARGET aiverse_online_tests)
         add_test(NAME mechanics520_recovery COMMAND "${Python3_EXECUTABLE}"
             "${PROJECT_SOURCE_DIR}/tests/online/graphical_recovery.py" "$<TARGET_FILE_DIR:aiverse_server>" --workshop)
-        set_tests_properties(mechanics520_recovery PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE LABELS "NET;METAL"
+        add_test(NAME mechanics520_recovery_loss COMMAND "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/tests/online/graphical_recovery.py" "$<TARGET_FILE_DIR:aiverse_server>"
+            --workshop --standard --profile bad --seed 54000)
+        set_tests_properties(mechanics520_recovery mechanics520_recovery_loss PROPERTIES
+            TIMEOUT 240 RUN_SERIAL TRUE LABELS "NET;METAL"
             ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_AUDIO=off;AIVERSE_SHADOWS=off")
     endif()
     add_executable(aiverse_mechanics520_controls_frame tests/render/mechanics520_controls_frame.cpp)

@@ -159,7 +159,8 @@ inline bool structure(Simulation& sim, Entity e, uint8_t player, bool restore) {
     if (!past || !state) return false;
     if (restore) {
         const auto* claim = w.tryGetConst<TimeClaim>(e);
-        if (!claim || claim->player != player || !claim->debris) return false;
+        if (!claim || claim->player != player || !claim->debris ||
+            !past->inWindow(claim->sample, sim.tick())) return false;
         // The local one-piece socket is empty while its only piece is broken.
         world::SpatialWorld local;
         nav::NavLink link{1,{}, {1_fx,1_fx,{}}};
