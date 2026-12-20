@@ -1,5 +1,7 @@
 #include <aiverselib/mechanics/project/ProjectMechanics.h>
 #include "engine/sim/Replay.h"
+#include "examples/native/mechanics520/WorkshopIntent.h"
+#include <aiverselib/BehaviorData.h>
 #include "tests/AlwaysCheck.h"
 #include <iostream>
 #include <set>
@@ -75,7 +77,40 @@ void checkAdmission(const Replay& rep) {
     AIVERSE_TEST_CHECK(w.has<m::polaris::Magnet>(game::mapPlaced(w)[2]));
 }
 
-void play(Replay& rep,bool cow) {
+void checkPriority(const Replay& rep,const lib::AiPlanningDefinition& tree,const std::string& expected) {
+    auto owner=start(rep,false);
+    auto& sim=*owner;
+    const auto& world=sim.world();
+    const auto runner=game::mapPlaced(world).at(0);
+    const auto move=card(sim,"chronos_move",runner,{q16(5_fx),q16(4_fx)});
+    const auto echo=card(sim,"chronos_echo",runner);
+    const auto before=sim.checksum();
+    auto choose=[&](std::initializer_list<Command> offers) {
+        return workshop::propose(tree,world,1,sim.tick(),{offers.begin(),offers.size()});
+    };
+    AIVERSE_TEST_CHECK(expected=="chronos_move" || expected=="chronos_echo");
+    const auto& chosen=expected=="chronos_move" ? move : echo;
+    AIVERSE_TEST_CHECK(choose({echo,move})==chosen && choose({move,echo})==chosen);
+    AIVERSE_TEST_CHECK(!choose({}) && !choose({echo,echo}));
+    auto invalid=move;
+    invalid.player=2;
+    AIVERSE_TEST_CHECK(!choose({invalid}));
+    invalid=move;
+    ++invalid.tick;
+    AIVERSE_TEST_CHECK(!choose({invalid}));
+    invalid=move;
+    invalid.param=-1;
+    AIVERSE_TEST_CHECK(!choose({invalid}));
+    auto missing=tree;
+    const auto first=std::find(missing.edges.begin(),missing.edges.end(),1u);
+    AIVERSE_TEST_CHECK(first!=missing.edges.end());
+    std::iter_swap(first,missing.edges.begin());
+    missing.actions.front().requiresFacts={};
+    AIVERSE_TEST_CHECK(!workshop::propose(missing,world,1,sim.tick(),std::span(&echo,1)));
+    AIVERSE_TEST_CHECK(sim.checksum()==before && sim.executedCommands().empty());
+}
+
+void play(Replay& rep,bool cow,const lib::AiPlanningDefinition* tree=nullptr) {
     auto owner=start(rep,cow);
     auto& sim=*owner;
     auto& w=sim.world();
@@ -96,6 +131,11 @@ void play(Replay& rep,bool cow) {
         cmd.seq=++seq;
         // An unrelated top-level field must never replace a validated target argument.
         if (id=="forensics_interview") cmd.target=opponent;
+        if (tree) {
+            const auto planned=workshop::propose(*tree,w,1,sim.tick(),std::span(&cmd,1));
+            AIVERSE_TEST_CHECK(planned && *planned==cmd);
+            cmd=*planned;
+        }
         sim.submit(cmd);
         if (duplicate) sim.inject(cmd);
         step();
@@ -187,7 +227,7 @@ void verify(const Replay& rep,bool cow) {
 } // namespace
 
 int main(int argc,char** argv) {
-    AIVERSE_TEST_CHECK(argc==2 || argc==3);
+    AIVERSE_TEST_CHECK(argc==2 || argc==3 || (argc==4 && std::string(argv[2])=="--priority"));
     Replay rep;
     rep.module="game";
     rep.rulesPath=std::string(argv[1])+"/rules.json";
@@ -196,8 +236,17 @@ int main(int argc,char** argv) {
     rep.seed=41;
     rep.inputDelay=0;
     rep.checksumInterval=1;
+    const auto graph=lib::readAiPlanning(Json::parseFile(std::string(argv[1])+"/ai/workshop.json"));
+    AIVERSE_TEST_CHECK(graph.definitions.size()==1);
+    const auto& tree=graph.definitions.front();
+    checkPriority(rep,tree,argc==4 ? argv[3] : "chronos_move");
+    if (argc==4) return 0;
     checkAdmission(rep);
+    Replay authored=rep;
     play(rep,false);
+    play(authored,true,&tree);
+    AIVERSE_TEST_CHECK(authored.commands==rep.commands && authored.checksums==rep.checksums);
+    std::cout<<"PASS Workshop AI graph, 19 offers and 160 matching ticks\n";
     Replay decoded;
     AIVERSE_TEST_CHECK(decoded.decode(rep.encode()) && decoded.playableHere());
     for (bool cow:{false,true}) verify(decoded,cow);

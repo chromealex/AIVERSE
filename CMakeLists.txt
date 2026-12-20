@@ -5269,9 +5269,19 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world)
         endforeach()
         set_tests_properties(mechanics520_network PROPERTIES TIMEOUT 180 SKIP_RETURN_CODE 77)
         add_executable(aiverse_mechanics520_actions_tests tests/libraries/mechanics520_actions_tests.cpp)
-        target_link_libraries(aiverse_mechanics520_actions_tests PRIVATE AIVERSE::gameplay_native aiverse_game)
+        target_link_libraries(aiverse_mechanics520_actions_tests PRIVATE AIVERSE::gameplay_native AIVERSE::lib_behavior aiverse_game)
+        # Keep replay content paths relative and the fixture on the build volume.
+        set(_workshop_replay "${CMAKE_CURRENT_BINARY_DIR}/mechanics520-actions.rpl")
         add_test(NAME mechanics520_actions COMMAND aiverse_mechanics520_actions_tests
-            "${PROJECT_SOURCE_DIR}/examples/native/mechanics520")
+            examples/native/mechanics520 "${_workshop_replay}")
+        set_tests_properties(mechanics520_actions PROPERTIES FIXTURES_SETUP workshop_replay
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        add_executable(aiverse_mechanics520_bench tests/libraries/mechanics520_bench.cpp)
+        target_link_libraries(aiverse_mechanics520_bench PRIVATE AIVERSE::gameplay_native aiverse_game)
+        add_test(NAME mechanics520_bench COMMAND aiverse_mechanics520_bench "${_workshop_replay}")
+        set_tests_properties(mechanics520_bench PROPERTIES FIXTURES_REQUIRED workshop_replay
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        unset(_workshop_replay)
         add_executable(aiverse_mechanics520_project_tests tests/libraries/mechanics520_project_tests.cpp)
         target_link_libraries(aiverse_mechanics520_project_tests PRIVATE AIVERSE::gameplay_native aiverse_game)
         add_test(NAME mechanics520_project COMMAND aiverse_mechanics520_project_tests
@@ -6871,13 +6881,23 @@ aiverse_native_configure()
 # Exercise real HUD clicks only when this project is linked into the host.
 if(TARGET aiverse_client_controls_frame AND TARGET aiverse_native_project_mechanics
         AND EXISTS "${PROJECT_SOURCE_DIR}/tests/render/mechanics520_controls_frame.cpp")
+    if(APPLE AND NOT IOS AND AIVERSE_NUMERIC_MODE STREQUAL "deterministic" AND Python3_Interpreter_FOUND
+            AND TARGET aiverse_server AND TARGET aiverse_client AND TARGET aiverse_battle
+            AND TARGET aiverse_mechanics520_network_tests AND TARGET aiverse_online_tests)
+        add_test(NAME mechanics520_recovery COMMAND "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/tests/online/graphical_recovery.py" "$<TARGET_FILE_DIR:aiverse_server>" --workshop)
+        set_tests_properties(mechanics520_recovery PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE LABELS "NET;METAL"
+            ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_AUDIO=off;AIVERSE_SHADOWS=off")
+    endif()
     add_executable(aiverse_mechanics520_controls_frame tests/render/mechanics520_controls_frame.cpp)
     target_link_libraries(aiverse_mechanics520_controls_frame PRIVATE
         aiverse_client_runtime aiverse_hosted_client AIVERSE::gameplay_native)
     foreach(_device IN ITEMS mouse touch)
-        add_test(NAME mechanics520_hud_${_device} COMMAND aiverse_mechanics520_controls_frame
-            "${PROJECT_SOURCE_DIR}/examples/native/mechanics520" "${PROJECT_SOURCE_DIR}/engine/assets" ${_device})
-        set_tests_properties(mechanics520_hud_${_device} PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
+        set(_hud_test mechanics520_hud_${_device})
+        set(_hud_args "${PROJECT_SOURCE_DIR}/examples/native/mechanics520" "${PROJECT_SOURCE_DIR}/engine/assets" ${_device})
+        add_test(NAME ${_hud_test} COMMAND aiverse_mechanics520_controls_frame ${_hud_args})
+        add_test(NAME ${_hud_test}_ru COMMAND aiverse_mechanics520_controls_frame ${_hud_args} ru)
+        set_tests_properties(${_hud_test} ${_hud_test}_ru PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
             ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_AUDIO=off;AIVERSE_SHADOWS=off")
     endforeach()
 endif()
@@ -8695,9 +8715,14 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/lens_mcp_test.py
         $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(lens_mcp_stdio PROPERTIES TIMEOUT 60)
+    set(_workshop_consumer "")
+    if(TARGET aiverse_mechanics520_actions_tests)
+        set(_workshop_consumer $<TARGET_FILE:aiverse_mechanics520_actions_tests>)
+    endif()
     add_test(NAME ai_graph_mcp_stdio COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/ai_graph_mcp_test.py
-        $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+        $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR} ${_workshop_consumer})
+    unset(_workshop_consumer)
     set_tests_properties(ai_graph_mcp_stdio PROPERTIES TIMEOUT 60 LABELS "MCP;EDITOR")
     add_test(NAME native_simulation_checks_mcp COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_simulation_checks_mcp.py

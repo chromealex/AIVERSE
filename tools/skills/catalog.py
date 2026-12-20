@@ -117,6 +117,7 @@ ALIASES = {
 
 # MCP and repository workflows (no runtime library): id, summary, source of truth.
 WORKFLOWS=[
+ ('aiverse-project-mechanics','Configure eleven Workshop map components via Studio Inspector or MCP and verify GameCore commands','examples/native/mechanics520/README.md'),
  ('aiverse-template-kits','Studio template kits: the genre chosen at project creation maps to capability packages and acceptance scenarios','apps/studio-native/template-kits.json'),
  ('aiverse-physical-sky','Configure native map sky, daylight, volumetric clouds and sun with PRISMA','docs/physical-sky.md'),
  ('aiverse-graph-authoring','Shared Studio graph canvas and domain adapters without duplicate graph execution','docs/agents/graph-framework.md'),
@@ -233,6 +234,7 @@ WORKFLOWS=[
  ('aiverse-store-kit','Store listing and art: fact sheet from the build, short and full description, captions, posters with a real capture pasted in, icon, feature graphic','tools/store/composite.py'),
 ]
 WORKFLOW_ALIASES={
+ 'aiverse-project-mechanics':'mechanics520 project_mechanics mechanic_list mechanic_get mechanic_set polaris resonance umbra workshop резонанс полярис умбра',
  'aiverse-qa-pass':'qa test testing tester smoke release candidate build version patch notes changelog regression verdict evidence device emulator adb publisher handover тест тестирование тестировщик смоук релиз кандидат версия билд патчноуты изменения регресс проверка девайс эмулятор издатель',
  'aiverse-feature-critic':'review reviewer critic adversarial audit second opinion verify claims unreachable feature dead key lint checks cannot fail determinism save migration ревью ревьюер критик проверка аудит второе мнение недостижим ключ сценарий детерминизм сохранение',
  'aiverse-economy-model':'economy design model progression pacing curve prices rewards rewarded ads content length days sessions analytics cohort profiles sweep targets idle tycoon экономика модель прогрессия темп кривая цены награды реклама длина контента дни сессии аналитика когорт профили свип цели баланс',

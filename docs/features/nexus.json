@@ -4,8 +4,18 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "README.de.md",
+    "README.es.md",
+    "README.fr.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.md",
+    "README.pt-BR.md",
+    "README.ru.md",
+    "README.zh-CN.md",
     "apps/client/ClientInputRouting.h",
     "apps/client/ClientScriptCmd.cpp",
+    "apps/client/ClientUi.cpp",
     "apps/client/GameClient.h",
     "apps/client/GameClientInput.cpp",
     "apps/client/ScriptCommandInput.h",
@@ -30,13 +40,16 @@
     "demos/transmute/shader_pack.py",
     "docs/agent-handoffs/input-client-520.md",
     "docs/agent-handoffs/mechanics-520-actions.md",
+    "docs/agent-handoffs/mechanics-520-authoring.md",
     "docs/agent-handoffs/mechanics-520-client.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
     "docs/agent-handoffs/mechanics-520-lab.md",
+    "docs/agent-handoffs/mechanics-520-perf.md",
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/mechanics-520-project.md",
     "docs/agent-handoffs/mechanics-520-qa.md",
+    "docs/agent-handoffs/mechanics-520-recovery.md",
     "docs/agent-handoffs/network-client-520.md",
     "docs/agent-handoffs/nexus-initial.md",
     "docs/agent-handoffs/rules-actions-520.md",
@@ -44,16 +57,25 @@
     "docs/agent-handoffs/rules-lab-520.md",
     "docs/agent-handoffs/rules-project-520.md",
     "docs/agent-handoffs/time-client-520.md",
+    "docs/agent-handoffs/workshop-locale-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/ecs-mechanic-composition.md",
     "docs/enhanced-input-agent-handoff.md",
     "docs/evidence/mechanics-520-actions.json",
     "docs/evidence/mechanics-520-actions.log.txt",
+    "docs/evidence/mechanics-520-authoring-verified.json",
+    "docs/evidence/mechanics-520-authoring-verified.log.txt",
+    "docs/evidence/mechanics-520-authoring.json",
+    "docs/evidence/mechanics-520-authoring.log.txt",
     "docs/evidence/mechanics-520-client.json",
     "docs/evidence/mechanics-520-client.log.txt",
     "docs/evidence/mechanics-520-client/active.png",
     "docs/evidence/mechanics-520-client/idle.png",
+    "docs/evidence/mechanics-520-client/ru-hint.png",
+    "docs/evidence/mechanics-520-client/ru-portal.png",
+    "docs/evidence/mechanics-520-client/ru-stand.png",
+    "docs/evidence/mechanics-520-client/ru-witness.png",
     "docs/evidence/mechanics-520-client/shadow.png",
     "docs/evidence/mechanics-520-combined.json",
     "docs/evidence/mechanics-520-combined.log.txt",
@@ -74,6 +96,23 @@
     "docs/evidence/mechanics-520-qa.json",
     "docs/evidence/mechanics-520-qa.log.txt",
     "docs/evidence/mechanics-520-qa/README.md",
+    "docs/evidence/mechanics-520-recovery-verified.json",
+    "docs/evidence/mechanics-520-recovery-verified.log.txt",
+    "docs/evidence/mechanics-520-recovery.json",
+    "docs/evidence/mechanics-520-recovery.log.txt",
+    "docs/evidence/mechanics-520-recovery/README.md",
+    "docs/evidence/mechanics-520-recovery/base-hashes",
+    "docs/evidence/mechanics-520-recovery/hint-after.png",
+    "docs/evidence/mechanics-520-recovery/hint-before.png",
+    "docs/evidence/mechanics-520-recovery/network.md",
+    "docs/evidence/mechanics-520-recovery/post01.txt",
+    "docs/evidence/mechanics-520-recovery/post02.txt",
+    "docs/evidence/mechanics-520-recovery/post03.txt",
+    "docs/evidence/mechanics-520-recovery/post04.txt",
+    "docs/evidence/mechanics-520-recovery/post05.txt",
+    "docs/evidence/mechanics-520-recovery/post06.txt",
+    "docs/evidence/mechanics-520-recovery/updated-hashes",
+    "docs/evidence/mechanics-520-recovery/vulkan-gles.txt",
     "docs/evidence/nexus-impulse.json",
     "docs/evidence/nexus-impulse.log.txt",
     "docs/evidence/nexus-movement.json",
@@ -84,10 +123,13 @@
     "docs/evidence/nexus-routes.log.txt",
     "docs/evidence/rules-host-520.json",
     "docs/evidence/rules-host-520.log.txt",
+    "docs/evidence/workshop-locale-520.json",
+    "docs/evidence/workshop-locale-520.log.txt",
     "docs/features/nexus.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoff/studio-html5/mechanics520.md",
     "docs/handoffs/nexus-delivery.md",
+    "docs/localization.md",
     "docs/native-modules.md",
     "engine/assets/ui/hud.rml",
     "engine/compute/ComputeTwinCatalog.h",
@@ -97,6 +139,8 @@
     "engine/game/Script.h",
     "engine/game/ScriptCommandWire.h",
     "engine/game/ScriptCommands.cpp",
+    "engine/i18n/SourceStrings.cpp",
+    "engine/i18n/SourceStrings.h",
     "engine/mechanics/EcsDamageSystems.h",
     "engine/mechanics/EcsLocomotionSystems.h",
     "engine/mechanics/MechanicDocument.h",
@@ -107,7 +151,10 @@
     "engine/view/game/GameViewDraw.cpp",
     "engine/view/game/ScenePoseLift.h",
     "examples/native/mechanics520/README.md",
+    "examples/native/mechanics520/WorkshopIntent.h",
+    "examples/native/mechanics520/ai/workshop.json",
     "examples/native/mechanics520/game.json",
+    "examples/native/mechanics520/lang/ru.json",
     "examples/native/mechanics520/maps/workshop.json",
     "examples/native/mechanics520/models/band.gltf",
     "examples/native/mechanics520/models/board.gltf",
@@ -132,12 +179,16 @@
     "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
     "skills/gameplay/aiverse-physics/SKILL.md",
     "skills/gameplay/aiverse-utility-networks/SKILL.md",
+    "skills/workflow/aiverse-project-mechanics/SKILL.md",
+    "tests/ai_graph_mcp_test.py",
     "tests/compute/compute_policy_test.cpp",
+    "tests/i18n/i18n_text_tests.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/RulesActions.cpp",
     "tests/libraries/RulesBindings.cpp",
     "tests/libraries/TimeView.cpp",
     "tests/libraries/mechanics520_actions_tests.cpp",
+    "tests/libraries/mechanics520_bench.cpp",
     "tests/libraries/mechanics520_capture.py",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_input_tests.cpp",
@@ -149,14 +200,18 @@
     "tests/libraries/nexus_channels_tests.cpp",
     "tests/libraries/nexus_damage_tests.cpp",
     "tests/libraries/rules_host_tests.cpp",
+    "tests/online/graphical_recovery.py",
+    "tests/online/workshop_recovery.py",
     "tests/physics/nexus_impulse.cpp",
     "tests/render/mechanics520_controls_frame.cpp",
+    "tests/skills/catalog_test.py",
     "tests/studio_plugins/mechanics_workshop.py",
     "tests/studio_plugins/project_compatibility.py",
     "tools/mcp/audit_registry.py",
     "tools/mcp/test_mechanics_stdio.py",
     "tools/numeric/numeric_mode_debt.json",
     "tools/skills/catalog.py",
+    "tools/skills/intents.json",
     "tools/skills/policy_packages.py"
   ],
   "traits": {
@@ -168,7 +223,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Share one heat event through utility-networks and protect the heat cursor independently of damage, movement and body impulse. Production host acceptance remains open. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Metal HUD picking and Android browser input verified. Server failover was intermittent on loopback. Wider platform coverage and remote network acceptance remain open.",
+      "note": "Share one heat event through utility-networks and protect the heat cursor independently of damage, movement and body impulse. Production host acceptance remains open. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Metal HUD picking and Android browser input verified. Confirmed recovery kept the agreed command history and effects across a local server switch. External deployment and final production integration remain unverified.",
       "evidence": [
         "engine/mechanics/EcsDamageSystems.h",
         "engine/mechanics/EcsLocomotionSystems.h",
@@ -181,13 +236,18 @@
         "docs/evidence/mechanics-520-client.log.txt",
         "apps/client/ScriptCommandInput.h",
         "tests/render/mechanics520_controls_frame.cpp",
-        "docs/evidence/mechanics-520-qa.log.txt"
+        "docs/evidence/mechanics-520-qa.log.txt",
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/evidence/mechanics-520-recovery-verified.json"
       ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Opt-in data on the hit target with one ordered queue and existing health authority.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shared ECS and GameCore own simulation. InputFlow and authored behavior select existing actions. Checked ECS ownership, registry, layers, numeric mode and compute catalog on the combined revision.",
+      "evidence": [
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-recovery/README.md"
+      ]
     },
     "native_api": {
       "status": "pass",
@@ -207,11 +267,16 @@
     },
     "skill": {
       "status": "pass",
-      "note": "Impact and locomotion skills document links. Catalog checks, routing tests and strict audit passed.",
+      "note": "Impact and locomotion skills document links. Catalog checks, routing tests and strict audit passed. Workshop routing, MCP intent, search and read, integer edits, stale refusal, undo/redo and saved map checks passed. GameCore accepted the authored components and exercised all 19 cards.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
-        "skills/gameplay/aiverse-ecs-locomotion/SKILL.md"
+        "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
+        "skills/workflow/aiverse-project-mechanics/SKILL.md",
+        "docs/evidence/mechanics-520-authoring-verified.json",
+        "docs/evidence/mechanics-520-authoring-verified.log.txt",
+        "tests/skills/catalog_test.py",
+        "docs/agent-handoffs/mechanics-520-authoring.md"
       ]
     },
     "mcp": {
@@ -245,7 +310,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Three in-progress saves resumed through new GameCore instances. Truncated data was rejected. Full and COW rollback snapshots resumed at the next tick. The active schema requires matching rules. Passive maps allocate no action cursor. Cross-version migration remains open. Client scene rebuilt after a fresh load. Full and COW snapshots agreed in the deterministic loopback match.",
+      "note": "Three in-progress saves resumed through new GameCore instances. Truncated data was rejected. Full and COW rollback snapshots resumed at the next tick. The active schema requires matching rules. Passive maps allocate no action cursor. Cross-version migration remains open. Client scene rebuilt after a fresh load. Full and COW snapshots agreed in the deterministic loopback match. The earlier 27-command recording matched 160 checkpoints in the rebuilt host. Same-rules playback does not prove a save migration.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "tests/libraries/nexus_channels_tests.cpp",
@@ -260,32 +325,47 @@
         "docs/agent-handoffs/mechanics-520-actions.md",
         "tests/libraries/mechanics520_view_tests.cpp",
         "docs/evidence/mechanics-520-client.log.txt",
-        "docs/agent-handoffs/mechanics-520-client.md"
+        "docs/agent-handoffs/mechanics-520-client.md",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Workshop selector offers all 19 cards across eleven mechanics. Direct and AI-proposed commands and 160 checksums match. MCP cycle and stale edit rejected. Reopening the graph changed native priority without rewriting simulation state.",
+      "evidence": [
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "examples/native/mechanics520/WorkshopIntent.h",
+        "examples/native/mechanics520/ai/workshop.json",
+        "tests/libraries/mechanics520_actions_tests.cpp",
+        "tests/ai_graph_mcp_test.py"
+      ]
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Mac arm64 Debug deterministic Workshop measured idle and 19-card steps, ordinary C++ allocations and save sizes. Per-mechanic budgets, scale and target hardware remain open.",
+      "evidence": [
+        "tests/libraries/mechanics520_bench.cpp",
+        "docs/evidence/mechanics-520-perf.log.txt",
+        "docs/agent-handoffs/mechanics-520-perf.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
-      "note": "Mac native and Chrome WebGPU with desktop and narrow touch emulation verified. Physical mobile and other platforms pending. Physical Android API 35 Chrome WebGPU passed via browser touch events. The iOS 26.2 simulator reported WebGPU unavailable. Physical iOS, Windows and Linux remain open.",
+      "note": "Mac arm64 native and desktop Chrome WebGPU verified. Earlier physical Android Chrome passed. The iOS simulator lacked WebGPU. Windows and Linux object compilation passed for twelve sources each. Native execution there and physical iOS remain open.",
       "evidence": [
         "docs/evidence/mechanics-520-lab.json",
         "docs/evidence/mechanics-520-lab.log.txt",
-        "docs/evidence/mechanics-520-qa/README.md"
+        "docs/evidence/mechanics-520-qa/README.md",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No required feature in the dependency policy. The integrated ECS, registry and layer checks passed.",
+      "evidence": [
+        "docs/agents/feature-policy.json",
+        "docs/evidence/mechanics-520-recovery-verified.json"
+      ]
     },
     "headless": {
       "status": "pass",
@@ -310,12 +390,16 @@
         "examples/native/mechanics520/README.md",
         "docs/evidence/mechanics-520-client/idle.png",
         "docs/evidence/mechanics-520-client/active.png",
-        "docs/evidence/mechanics-520-client/shadow.png"
+        "docs/evidence/mechanics-520-client/shadow.png",
+        "docs/evidence/mechanics-520-client/ru-hint.png",
+        "docs/evidence/mechanics-520-client/ru-stand.png",
+        "docs/evidence/mechanics-520-client/ru-witness.png",
+        "docs/evidence/mechanics-520-client/ru-portal.png"
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open. Mac arm64 Fixed Debug client checkpoint passed 15 selected CTests, two input cases per card and a full loopback match. Physical devices, remote transport and release gates remain open. Real HUD picking on Mac Metal accepted all 19 cards via mouse and touch event injection. Two rapid toggles now yield two receipts. A change of source clears targeting before the next click. See the QA matrix for other checks and failures.",
+      "status": "pass",
+      "note": "The first selection passed 71/73. The two failures passed alone and the full 73/73 repeat passed unchanged. Includes command selection, replay, invalid input, localized Metal HUDs, server recovery and save checks. All nine translated rating messages use the supported sign.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "docs/evidence/nexus-impulse.json",
@@ -349,12 +433,16 @@
         "docs/evidence/mechanics-520-qa.json",
         "docs/agent-handoffs/mechanics-520-qa.md",
         "tests/render/mechanics520_controls_frame.cpp",
-        "docs/evidence/mechanics-520-qa/README.md"
+        "docs/evidence/mechanics-520-qa/README.md",
+        "docs/agent-handoffs/workshop-locale-520.md",
+        "docs/evidence/workshop-locale-520.json",
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "The QA handoff records device, client, server and tool results, scoped to this checkpoint.",
+      "note": "The QA handoff records device, client, server and tool results, scoped to this checkpoint. See the combined 5.2.0 Workshop results for the current revision.",
       "evidence": [
         "docs/agent-handoffs/nexus-initial.md",
         "docs/agent-handoffs/rules-host-520.md",
@@ -368,7 +456,9 @@
         "docs/agent-handoffs/rules-actions-520.md",
         "docs/agent-handoffs/mechanics-520-client.md",
         "docs/agent-handoffs/network-client-520.md",
-        "docs/agent-handoffs/mechanics-520-qa.md"
+        "docs/agent-handoffs/mechanics-520-qa.md",
+        "docs/agent-handoffs/mechanics-520-authoring.md",
+        "docs/agent-handoffs/mechanics-520-recovery.md"
       ]
     },
     "documentation": {
@@ -393,7 +483,8 @@
     "skills": [
       "aiverse-ecs-impact-damage",
       "aiverse-ecs-locomotion",
-      "aiverse-physics"
+      "aiverse-physics",
+      "aiverse-project-mechanics"
     ],
     "mcp_tools": [
       "mechanic_list",
@@ -410,6 +501,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-qa.json"
+    "docs/evidence/mechanics-520-recovery-verified.json"
   ]
 }

@@ -3,17 +3,37 @@
   "id": "multiplayer-wave-nineteen",
   "owner": "network",
   "changed_paths": [
+    "apps/client/ClientScript.cpp",
+    "apps/client/Lobby.cpp",
     "apps/editor/core/OnlineOps.cpp",
     "apps/studio-web/src/panels/LobbySettings.tsx",
+    "docs/agent-handoffs/mechanics-520-recovery.md",
     "docs/agents/feature-policy.json",
+    "docs/evidence/mechanics-520-recovery-verified.json",
+    "docs/evidence/mechanics-520-recovery-verified.log.txt",
+    "docs/evidence/mechanics-520-recovery/README.md",
+    "docs/gameplay/mechanics-5.2.md",
     "docs/online-backend.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/net/NetClient.cpp",
+    "engine/net/NetClient.h",
+    "engine/net/Rollback.cpp",
+    "engine/net/Rollback.h",
+    "engine/net/online/OnlineLua.cpp",
+    "engine/net/online/OnlineLua.h",
+    "engine/net/server/BattleControl.cpp",
+    "engine/net/server/ServerMatch.cpp",
     "skills/network/aiverse-online-backend/SKILL.md",
+    "tests/ecs_cow_rollback_session_test.cpp",
+    "tests/libraries/mechanics520_network_tests.cpp",
+    "tests/net_mobile/battle_tests.cpp",
+    "tests/online/graphical_recovery.py",
     "tests/online/online_backend_test.py",
     "tests/online/online_client_tests.cpp",
+    "tests/online/workshop_recovery.py",
     "tests/online_mcp.py",
     "tools/online/db/003_recovery.sql",
-    "tools/online/server.py",
-    "engine/compute/ComputeTwinCatalog.h"
+    "tools/online/server.py"
   ],
   "traits": {
     "editable": true,
@@ -24,10 +44,12 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "SQLite schema 3 persists the agreed checkpoint, lease bound and pending recovery window.",
+      "note": "SQLite schema 3 persists the agreed checkpoint, lease bound and pending recovery window. A delayed renewal cannot replace a later agreed tick. Revoked allocations remain closed.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "architecture": {
@@ -133,18 +155,22 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Three CTest suites, Node tests, packaged Studio checks and live registry audit.",
+      "note": "Passed online backend, network, battle, MCP, graphical transfer and native journal checks in the 73-case repeat. The two initial failures and scope of local transport coverage are recorded separately.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/evidence/mechanics-520-recovery/README.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage commits and test results recorded.",
+      "note": "Stage commits and test results recorded. See the combined 5.2.0 Workshop results for the current revision.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
-        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
+        "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
+        "docs/agent-handoffs/mechanics-520-recovery.md"
       ]
     },
     "documentation": {
@@ -178,6 +204,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/online-host-recovery-510.json"
+    "docs/evidence/mechanics-520-recovery-verified.json"
   ]
 }

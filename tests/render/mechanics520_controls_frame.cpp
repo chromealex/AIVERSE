@@ -41,7 +41,10 @@ Rml::Element* button(const char* text) {
 }
 } // namespace
 int aiverseMain(int argc, char** argv) {
-    require(argc == 4, "usage: mechanics520_controls_frame PROJECT ENGINE_ASSETS mouse|touch");
+    require(argc == 4 || argc == 5, "usage: mechanics520_controls_frame PROJECT ENGINE_ASSETS mouse|touch [en|ru]");
+    const std::string lang = argc == 5 ? argv[4] : "en";
+    require(lang == "en" || lang == "ru", "unknown language");
+    const bool ru = lang == "ru";
     require(std::string(argv[3]) == "mouse" || std::string(argv[3]) == "touch", "unknown pointer mode");
     client::GameClient client;
     render::CameraRenderTargetPool targets;
@@ -87,7 +90,7 @@ int aiverseMain(int argc, char** argv) {
         platform::setHostedView(&hosted);
         try {
             require(targets.init(d), "target pool init");
-            client.forceLanguage("en");
+            client.forceLanguage(lang);
             client.init(d);
             require(client.errorText().empty(), client.errorText().c_str());
             client.autostart(0);
@@ -178,40 +181,40 @@ int aiverseMain(int argc, char** argv) {
             switch (stage++) {
             case 0: point(runner); break;
             case 1:
-                require(button("Record move"), "Runner selected");
+                require(button(ru ? "Записать путь" : "Record move"), "Runner selected");
                 group(true);
-                press("Share damage");
+                press(ru ? "Разделить урон" : "Share damage");
                 break;
             case 2:
                 last("nexus_pulse", runner);
                 require(w.tryGetConst<game::Unit>(runner)->hp == 85_fx &&
                             w.tryGetConst<game::Unit>(witness)->hp == 95_fx,
                         "shared damage");
-                press("Equip forbidden item");
+                press(ru ? "Надеть запретную вещь" : "Equip forbidden item");
                 break;
             case 3:
                 last("oath_equip", runner);
                 require(w.tryGetConst<game::Unit>(runner)->hp == 75_fx, "vow cost");
-                press("Interview witness");
+                press(ru ? "Опросить свидетеля" : "Interview witness");
                 break;
             case 4:
-                armed("Interview witness");
+                armed(ru ? "Опросить свидетеля" : "Interview witness");
                 point(witness);
                 break;
             case 5:
                 last("forensics_interview", runner, witness);
-                press("Learn gate sign");
+                press(ru ? "Изучить знак" : "Learn gate sign");
                 break;
             case 6:
-                armed("Learn gate sign");
+                armed(ru ? "Изучить знак" : "Learn gate sign");
                 point(gate);
                 break;
             case 7:
                 last("glyph_learn", runner, gate);
-                press("Speak gate phrase");
+                press(ru ? "Сказать фразу" : "Speak gate phrase");
                 break;
             case 8:
-                armed("Speak gate phrase");
+                armed(ru ? "Сказать фразу" : "Speak gate phrase");
                 point(gate);
                 break;
             case 9:
@@ -219,47 +222,47 @@ int aiverseMain(int argc, char** argv) {
                 point(stand);
                 break;
             case 10:
-                require(!button("Share damage"), "stale card");
-                press("Pin shadow");
+                require(!button(ru ? "Разделить урон" : "Share damage"), "stale card");
+                press(ru ? "Закрепить тень" : "Pin shadow");
                 break;
             case 11:
-                armed("Pin shadow");
+                armed(ru ? "Закрепить тень" : "Pin shadow");
                 point(runner);
                 break;
             case 12:
                 last("umbra_pin", stand, runner);
                 require(w.tryGetConst<ShadowHold>(stand)->target == runner, "pin");
-                press("Release shadow");
+                press(ru ? "Отпустить тень" : "Release shadow");
                 break;
             case 13:
                 last("umbra_release", stand);
-                press("Link magnet");
+                press(ru ? "Притянуть магнитом" : "Link magnet");
                 break;
             case 14:
-                armed("Link magnet");
+                armed(ru ? "Притянуть магнитом" : "Link magnet");
                 point(runner);
                 break;
             case 15:
                 last("polaris_engage", stand, runner);
                 require(w.tryGetConst<MagnetGrip>(stand)->target == runner, "grip");
-                press("Release magnet");
+                press(ru ? "Отключить магнит" : "Release magnet");
                 break;
             case 16:
                 last("polaris_release", stand);
-                press("Drive resonator");
+                press(ru ? "Включить резонатор" : "Drive resonator");
                 break;
             case 17:
                 last("resonance_drive", stand);
                 require(sim.executedCommands().back().args.at(0) == 160, "drive frequency");
-                press("Stop resonator");
+                press(ru ? "Выключить резонатор" : "Stop resonator");
                 break;
             case 18:
                 last("resonance_stop", stand);
                 point(runner);
                 break;
-            case 19: press("Record move"); break;
+            case 19: press(ru ? "Записать путь" : "Record move"); break;
             case 20:
-                armed("Record move");
+                armed(ru ? "Записать путь" : "Record move");
                 worldPress(206, 381);
                 break;
             case 21:
@@ -267,42 +270,42 @@ int aiverseMain(int argc, char** argv) {
                 require(sim.executedCommands().back().args.size() == 2, "ground point");
                 break;
             case 22: break;
-            case 23: press("Replay move"); break;
+            case 23: press(ru ? "Повторить путь" : "Replay move"); break;
             case 24:
                 last("chronos_echo", runner);
                 point(panel);
                 break;
-            case 25: press("Break panel"); break;
+            case 25: press(ru ? "Сломать панель" : "Break panel"); break;
             case 26:
                 last("palimpsest_break", panel);
-                press("Place farther");
+                press(ru ? "Отодвинуть" : "Place farther");
                 break;
             case 27:
                 last("parallax_far", panel);
-                press("Restore panel");
+                press(ru ? "Вернуть панель" : "Restore panel");
                 break;
             case 28:
                 last("palimpsest_restore", panel);
-                press("Place nearer");
+                press(ru ? "Придвинуть" : "Place nearer");
                 break;
             // RmlUi also emits a double-click for this pair. It must not issue a third command.
             case 29:
                 last("parallax_near", panel);
-                press("Toggle seam");
+                press(ru ? "Переключить шов" : "Toggle seam");
                 break;
             case 30:
                 last("fold_toggle", panel);
                 require(sim.executedCommands().size() == 18, "first toggle count");
                 break;
-            case 31: press("Toggle seam"); break;
+            case 31: press(ru ? "Переключить шов" : "Toggle seam"); break;
             case 32:
                 last("fold_toggle", panel);
                 require(sim.executedCommands().size() == 19, "duplicate toggle");
                 point(witness);
                 break;
-            case 33: press("Cross seam"); break;
+            case 33: press(ru ? "Перейти через шов" : "Cross seam"); break;
             case 34:
-                armed("Cross seam");
+                armed(ru ? "Перейти через шов" : "Cross seam");
                 point(panel);
                 break;
             case 35:
@@ -311,17 +314,17 @@ int aiverseMain(int argc, char** argv) {
                 require(sim.executedCommands().size() == 20, "duplicate command");
                 point(stand);
                 break;
-            case 36: press("Link magnet"); break;
+            case 36: press(ru ? "Притянуть магнитом" : "Link magnet"); break;
             case 37:
-                armed("Link magnet");
+                armed(ru ? "Притянуть магнитом" : "Link magnet");
                 point(ids.at(4));
                 break;
             case 38:
                 require(!element("#modehint") && sim.executedCommands().size() == 20, "foreign target");
-                press("Link magnet");
+                press(ru ? "Притянуть магнитом" : "Link magnet");
                 break;
             case 39: {
-                armed("Link magnet");
+                armed(ru ? "Притянуть магнитом" : "Link magnet");
                 platform::Event e;
                 e.type = platform::EventType::FocusLost;
                 client.event(e);
@@ -334,27 +337,46 @@ int aiverseMain(int argc, char** argv) {
                 point(runner);
                 break;
             case 41:
-                require(sim.executedCommands().size() == 20 && button("Record move"), "cancel leaked");
+                require(sim.executedCommands().size() == 20 && button(ru ? "Записать путь" : "Record move"), "cancel leaked");
                 if (hosted.touch) {
                     done = true;
                     break;
                 }
                 point(stand);
                 break;
-            case 42: press("Pin shadow"); break;
+            case 42: press(ru ? "Закрепить тень" : "Pin shadow"); break;
             case 43:
-                armed("Pin shadow");
+                armed(ru ? "Закрепить тень" : "Pin shadow");
                 group(false);
                 break;
             case 44:
-                require(button("Share damage"), "selected Runner from group");
+                require(button(ru ? "Разделить урон" : "Share damage"), "selected Runner from group");
                 require(!element("#modehint"), "stale targeting hint");
                 point(stand);
                 break;
             case 45:
-                require(button("Pin shadow"), "first click selects the stand after cancellation");
+                require(button(ru ? "Закрепить тень" : "Pin shadow"), "first click selects the stand after cancellation");
                 require(sim.executedCommands().size() == 20, "stale targeting dispatched");
+                // Moving into the top edge can scroll the camera. Do this only
+                // after the fixed-view picking checks are complete.
+                press(ru ? "Закрепить тень" : "Pin shadow");
+                {
+                    platform::Event move;
+                    move.type = platform::EventType::MouseMove;
+                    move.x = hosted.width / 2;
+                    move.y = 1;
+                    client.event(move);
+                }
+                break;
+            case 46: {
+                armed(ru ? "Закрепить тень" : "Pin shadow");
+                auto* bar = element("#topbar");
+                require(bar, "scoreboard");
+                const auto edge = Rml::BoxArea::Border;
+                const float bottom = bar->GetAbsoluteOffset(edge).y + bar->GetBox().GetSize(edge).y;
+                require(element("#modehint")->GetAbsoluteOffset(edge).y >= bottom, "hint over score");
                 done = true;
+            }
                 break;
             }
             if (done)

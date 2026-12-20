@@ -71,7 +71,10 @@ checks Fixed bit for bit and FloatReal against the limits below. All five
 rows use `Tolerance` because the policy has one check per id. In Auto,
 apply a path change only at a safe point. A deterministic simulation stays
 on the CPU under this policy. Direct GPU fixture parity does not install a
-runtime call site. Vulkan and GLES verification remains pending.
+runtime call site. On Mac arm64 the same fixtures ran on Vulkan via MoltenVK for all three mechanics.
+All 4099 Fixed cases per mechanic matched exactly. The largest FloatReal
+projection error was 0.00038293 m. All six GLES variants compiled and linked
+offline. Dispatch on a GLES device and native Vulkan drivers remains pending.
 
 Headers below are relative to `engine/mechanics/`. Use the SPATIUM tests
 with `AIVERSE_SPATIUM_GPU_ONLY` set to `polaris`, `resonance` or `umbra`.

@@ -6,6 +6,7 @@
     "docs/agent-handoffs/compute-gpu-twins-stage10.md",
     "docs/agent-handoffs/compute-tuning-metal.md",
     "docs/agent-handoffs/compute-twins-tuning-mac.md",
+    "docs/agent-handoffs/mechanics-520-recovery.md",
     "docs/cloth.md",
     "docs/compute-gpu.md",
     "docs/evidence/compute-gpu-twins-s10-gles.json",
@@ -16,6 +17,9 @@
     "docs/evidence/compute-tuning-metal.log.txt",
     "docs/evidence/compute-twins-tuning-mac.json",
     "docs/evidence/compute-twins-tuning-mac.log.txt",
+    "docs/evidence/mechanics-520-recovery/README.md",
+    "docs/evidence/mechanics-520-twins.json",
+    "docs/evidence/mechanics-520-twins.log.txt",
     "engine/cloth/CMakeLists.txt",
     "engine/cloth/ClothComputeShaders.h",
     "engine/cloth/ClothGpu.cpp",
@@ -143,7 +147,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac headless CPU, physical Metal, cloth, general compute and light bake checks. Historical Linux reports document prior Vulkan/GLES coverage. The shared audio documentation changed. Rebuilt and retested the three cloth CPU tests, Metal cloth parity, general Metal Compute, policy, profiler and catalog. Earlier hardware and light bake reports retain their original scope.",
+      "note": "Mac headless CPU, physical Metal, cloth, general compute and light bake checks. Historical Linux reports document prior Vulkan/GLES coverage. The shared audio documentation changed. Rebuilt and retested the three cloth CPU tests, Metal cloth parity, general Metal Compute, policy, profiler and catalog. Earlier hardware and light bake reports retain their original scope. Refreshed the nine Mac checks after the Workshop documentation change and verified all three Workshop Metal fixtures against CPU references.",
       "evidence": [
         "tests/render/compute_gpu_noise_fixture.h",
         "docs/evidence/compute-tuning-metal.json",
@@ -153,16 +157,18 @@
         "docs/evidence/compute-twins-tuning-mac.log.txt",
         "docs/evidence/compute-twins-tuning-mac.json",
         "docs/evidence/tuning-main-mac.json",
-        "docs/evidence/ready-50-sound-compute-sdk-repeat.json"
+        "docs/evidence/ready-50-sound-compute-sdk-repeat.json",
+        "docs/evidence/mechanics-520-twins.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Links to verification scope, revision, rebuild of the neural profiler consumer and next steps.",
+      "note": "Links to verification scope, revision, rebuild of the neural profiler consumer and next steps. See the Workshop recovery results for the current documentation revision.",
       "evidence": [
         "docs/agent-handoffs/compute-gpu-twins-stage10.md",
         "docs/agent-handoffs/compute-tuning-metal.md",
-        "docs/agent-handoffs/compute-twins-tuning-mac.md"
+        "docs/agent-handoffs/compute-twins-tuning-mac.md",
+        "docs/agent-handoffs/mechanics-520-recovery.md"
       ]
     },
     "documentation": {
@@ -196,6 +202,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/compute-647-cloth-metal.json"
+    "docs/evidence/mechanics-520-twins.json"
   ]
 }

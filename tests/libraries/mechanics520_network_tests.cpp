@@ -1,9 +1,11 @@
 #include <aiverselib/mechanics/project/ProjectMechanics.h>
 #include "engine/net/Conn.h"
+#include "engine/net/Crypto.h"
 #include "engine/net/LockstepMode.h"
 #include "engine/net/Protocol.h"
 #include "engine/net/Rollback.h"
 #include "tests/AlwaysCheck.h"
+#include <algorithm>
 #include <iostream>
 #include <map>
 #include <set>
@@ -240,14 +242,75 @@ Checksums play(const Json& rules,const Json& map,bool cow) {
              <<", hash "<<std::hex<<session.resultHash()<<std::dec<<std::endl;
     return reported;
 }
+
+// Replay both relay journals through GameCore. A matching final hash alone
+// cannot establish which input history survived the handover.
+void verifyRecovery(const Json& rules,const Json& map,const Json& before,const Json& after) {
+    auto decode=[](const Json& cp) {
+        net::Bytes bytes;
+        AIVERSE_TEST_CHECK(net::fromHexString(cp.getStr("history"),bytes));
+        ByteReader reader(bytes.data(),bytes.size());
+        net::TickBatchMsg batch;
+        AIVERSE_TEST_CHECK(net::Msg(reader.u8())==net::Msg::TickBatch);
+        AIVERSE_TEST_CHECK(net::decode(reader,batch) && reader.atEnd());
+        AIVERSE_TEST_CHECK(!batch.first && batch.count==batch.serverTick && batch.count>0 && batch.count<=1000000);
+        AIVERSE_TEST_CHECK(batch.count==uint32_t(cp.getInt("tick")));
+        return batch;
+    };
+    const auto primary=decode(before),spare=decode(after);
+    for(const char* key:{"matchId","seed","compatKey"})
+        AIVERSE_TEST_CHECK(!before.getStr(key).empty() && before.getStr(key)==after.getStr(key));
+    // Both initial seat assignments belong to the confirmed prefix too.
+    AIVERSE_TEST_CHECK(primary.count<spare.count && primary.commands.size()==3 && spare.commands.size()==4);
+    AIVERSE_TEST_CHECK(std::equal(primary.commands.begin(),primary.commands.end(),spare.commands.begin()));
+    for(size_t i=0;i<2;++i) {
+        const auto& seat=primary.commands[i];
+        AIVERSE_TEST_CHECK(seat.tick==0 && !seat.player && seat.type==kSetSeatController);
+    }
+    AIVERSE_TEST_CHECK(primary.commands.back().tick<primary.count && spare.commands.back().tick>=primary.count);
+    AIVERSE_TEST_CHECK(spare.commands.back().tick<spare.count);
+
+    SimConfig cfg;
+    cfg.role=WorldRole::Replay;
+    cfg.seed=std::stoull(before.getStr("seed"));
+    cfg.tickRate=rate;
+    cfg.inputDelayTicks=1;
+    std::vector<game::NativeDefinition> defs{{"project_mechanics",1,ma::createProjectMechanics}};
+    Simulation sim(cfg,std::make_unique<game::GameCore>(std::move(defs)));
+    sim.setup(rules,map);
+    const auto& ids=game::mapPlaced(sim.world());
+    const auto runner=ids.at(0),witness=ids.at(1);
+    const auto& commands=game::scriptCommands(sim.world());
+    for(size_t i=2;i<spare.commands.size();++i) {
+        const auto& cmd=spare.commands[i];
+        const char* name=i==3 ? "nexus_pulse" : "oath_equip";
+        AIVERSE_TEST_CHECK(cmd.player==1 && cmd.type==game::kCmdScript && cmd.units.size()==1 && cmd.units[0]==runner);
+        AIVERSE_TEST_CHECK(cmd.param>=0 && cmd.param==game::scriptCommandIndex(commands,name));
+        std::cout<<"Journal "<<name<<" at tick "<<cmd.tick<<std::endl;
+    }
+    for(uint32_t tick=0;tick<spare.count;++tick) {
+        for(const auto& cmd:spare.commands)if(cmd.tick==tick)sim.inject(cmd);
+        sim.step();
+        const bool first=sim.tick()==primary.count;
+        if(!first && sim.tick()!=spare.count)continue;
+        AIVERSE_TEST_CHECK(sim.world().tryGetConst<game::Unit>(runner)->hp==(first ? 90_fx : 75_fx));
+        AIVERSE_TEST_CHECK(sim.world().tryGetConst<game::Unit>(witness)->hp==(first ? 100_fx : 95_fx));
+        AIVERSE_TEST_CHECK(std::to_string(sim.checksum())==(first ? before : after).getStr("hash"));
+        std::cout<<"PASS Workshop replay tick "<<sim.tick()<<" checksum "<<sim.checksum()<<std::endl;
+    }
+}
 } // namespace
 
 int main(int argc,char** argv) {
     if(!aiverse::net::lockstepSupported())return 77;
-    AIVERSE_TEST_CHECK(argc==2);
+    AIVERSE_TEST_CHECK(argc==2 || argc==4);
     const std::string root=argv[1];
     const auto rules=Json::parseFile(root+"/rules.json");
     const auto map=Json::parseFile(root+"/maps/workshop.json");
+    if(argc==4) {
+        verifyRecovery(rules,map,Json::parseFile(argv[2]),Json::parseFile(argv[3]));
+        return 0;
+    }
     const auto full=play(rules,map,false);
     AIVERSE_TEST_CHECK(play(rules,map,true)==full);
 }

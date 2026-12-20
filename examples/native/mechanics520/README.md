@@ -2,6 +2,18 @@
 
 This native AIVERSE project loads eleven opt-in mechanics from one map. Use the workshop to edit component properties, run the map and verify simulation persistence. The interactive examples live in [the lab](../../../demos/mechanics520/).
 
+## Choose an action with an AI graph
+
+[WorkshopIntent.h](WorkshopIntent.h) connects the existing behavior tree runtime to the same 19 commands used by the manual cards. This is an opt-in example for an AI controller. Opening the map still leaves the player in control.
+
+1. Load [ai/workshop.json](ai/workshop.json) with `aiverse::lib::readAiPlanning`. Its root selector tries the children in authored order. The stable action IDs follow the array in `workshop::actions`. Action 1 is Record move and 2 is Replay move.
+2. Offer at most one populated script command per action for a single seat and tick. Use the script registry for the command index. A fact bit means that an offer is present. For example, 3 makes both actions 1 and 2 available. Unavailable intents fall through to the next child.
+3. Call `workshop::propose(tree, sim.world(), seat, sim.tick(), offers)`. Submit the selected command through the usual simulation path if present. The proposal preserves arguments, selection and target. Ownership, current target validity and application stay with GameCore. Replays use the admitted input stream and do not reevaluate the graph.
+
+To change priority, open the AI graph named `workshop` and reorder the selector children. In MCP, use `ai_graph_get` for `original` and `ai_graph_list` for `projectLifetime`. Pass these unchanged as `expected` and `expectedProjectLifetime` to `ai_graph_set`, then reopen. The `ai_graph_mcp_stdio` test switches the first two children in a temporary project and checks the new choice in C++. The `mechanics520_actions` test compares graph-selected and direct commands across 160 ticks.
+
+GPU-TWIN: exempt — bounded selection among at most 19 commands delegates planning to the existing AI runtime. No new bulk simulation kernel or saved state.
+
 ## Run the project
 
 From the engine checkout with the build volume configured, select the native module when configuring the host.
@@ -20,6 +32,8 @@ python3 tools/mcp/test_mechanics_stdio.py "$build/aiversemcp" "$build/aiverse_me
 The first replay contains 27 commands and compares all 160 ticks. The second runs the map without commands to check the baseline. Keep the same working directory when recording and replaying relative asset paths.
 
 ## Try the action cards
+
+Start the client with `--lang ru` for Russian names, cards and targeting prompts or `--lang en` for English. Both languages send the same commands.
 
 Use a native game client built with this project's module and the normal command UI. Select one object owned by the Workshop player. The command card supplies defaults for scalar arguments. For a point or a target, pick it on the map. All 19 definitions are in `rules.json`.
 
@@ -63,7 +77,7 @@ The capture fixture uses a temporary copy. The active and shadow runs add tempor
 
 ### Test the HUD on macOS
 
-With the native Workshop module and client enabled, build `aiverse_mechanics520_controls_frame` and run `ctest --test-dir "$build" -R '^mechanics520_hud_' --output-on-failure`. These two tests use a 1440 × 880 hosted viewport. Mouse and touch events enter through GameClient. They activate all 19 cards, including two rapid toggles, and verify 20 accepted commands. They also check invalid targets and cancellation. Physical devices are outside this test.
+With the native Workshop module and client enabled, build `aiverse_mechanics520_controls_frame` and run `ctest --test-dir "$build" -R '^mechanics520_hud_' --output-on-failure`. The four tests use a 1440 × 880 hosted viewport in English and Russian. Mouse and touch events enter through GameClient. They activate all 19 cards, including two rapid toggles, and verify 20 accepted commands. They also check invalid targets and cancellation. Physical devices are outside this test.
 
 ## Edit a copy
 

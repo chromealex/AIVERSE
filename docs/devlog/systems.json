@@ -5799,6 +5799,16 @@
       },
       "roadmap": [
         {
+          "id": "rating-sign-520",
+          "status": "in-progress",
+          "date": "2026-12-20",
+          "target": "5.2.0",
+          "title": "Знак снижения рейтинга",
+          "titleEn": "Rating loss sign",
+          "text": "Исправляем знак минуса в сообщениях об изменении рейтинга. Проверяем, что встроенный шрифт показывает знак перед числом во всех девяти переводах.",
+          "textEn": "Use a minus sign supported by the built-in font. Verify that the sign appears before the rating loss in all nine translations."
+        },
+        {
           "id": "ui-touch-scroll",
           "status": "done",
           "date": "2026-12-13",
@@ -9212,6 +9222,16 @@
           "titleEn": "Parallel branches no longer conflict in site.json because of the roadmap",
           "text": "Каждая задача дорожной карты теперь записана в отдельной строке. Так проще объединять параллельные обновления разных задач.",
           "textEn": "Each roadmap item now occupies a separate line, making edits to different items easier to merge."
+        },
+        {
+          "id": "tests-tools-off-520",
+          "status": "in-progress",
+          "date": "2026-12-20",
+          "target": "5.2.0",
+          "title": "Сборка тестов без инструментов редактора",
+          "titleEn": "Building tests without editor tools",
+          "text": "Проверку имён событий сценария включаем при подключении ядра редактора. Проверяем сборку остальных тестов в обоих режимах.",
+          "textEn": "Run the scenario event name test when the editor core is linked. Check that the remaining tests in the same file compile in both configurations."
         },
         {
           "id": "math3d-alignment-test-msvc",

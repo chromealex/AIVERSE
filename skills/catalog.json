@@ -6133,6 +6133,34 @@
       "contentPackages": []
     },
     {
+      "id": "aiverse-project-mechanics",
+      "package": null,
+      "path": "skills/workflow/aiverse-project-mechanics/SKILL.md",
+      "domain": "workflow",
+      "summary": "Configure eleven Workshop map components via Studio Inspector or MCP and verify GameCore commands",
+      "side": "tools",
+      "runtime": "none",
+      "target": null,
+      "dependencies": [],
+      "backendDependencies": [],
+      "source": "examples/native/mechanics520/README.md",
+      "keywords": [
+        "mechanics520",
+        "project_mechanics",
+        "mechanic_list",
+        "mechanic_get",
+        "mechanic_set",
+        "polaris",
+        "resonance",
+        "umbra",
+        "workshop",
+        "резонанс",
+        "полярис",
+        "умбра"
+      ],
+      "contentPackages": []
+    },
+    {
       "id": "aiverse-project-recipes",
       "package": "project-recipes",
       "path": "skills/workflow/aiverse-project-recipes/SKILL.md",
