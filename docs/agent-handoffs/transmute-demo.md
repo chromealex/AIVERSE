@@ -24,3 +24,10 @@ docs/evidence/transmute-demo-{before,after,mobile}.jpg. The UI shows the plate
 signal as a gate, and the ball uses engine motion. No persistent demo session.
 Next, adopt the shared body component from the parallel host stage and retest.
 Full merged-tree gate, publication and non-Chrome browser checks remain open.
+
+## Stage 2 scope
+
+After merging 0a488a5518 into this branch, switch both experiments to
+TransmuteDocument BodyConfig and EcsTransmuteBody installBody. Scope is
+demos/transmute/main.cpp, docs and CMake link metadata. Recheck the original
+two interactions on a fresh WebAssembly build and capture the integrated scene.

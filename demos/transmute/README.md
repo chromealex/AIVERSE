@@ -6,6 +6,12 @@ the floor and spring's velocity retention (20% and 90%) for 360 simulation ticks
 and drops a ball from 3 m. Watch the peak of its rebound. Repeat the drop after
 the exchange expires, or reset to cancel it early.
 
+The experiments use the authoring library's BodyConfig and installBody to
+initialize the canonical BodyProperties component. Only mass is enabled for
+the coin and weight, and only restitution for the floor and spring. The
+scripted endpoints allow exchange and reject copying. The native CMake
+test links AIVERSE::lib_transmute.
+
 The browser passes completed control activations through the panel's InputFlow
 context. A 60 Hz native Simulation executes the resulting commands. The viewer
 reads ECS values and draws the instruments. The plate comparison and dispatch

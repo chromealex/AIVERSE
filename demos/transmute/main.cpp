@@ -1,4 +1,5 @@
-#include "engine/mechanics/EcsTransmuteLease.h"
+#include "engine/mechanics/EcsTransmuteBody.h"
+#include "engine/mechanics/TransmuteDocument.h"
 #include "engine/mechanics/Weapons.h"
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
@@ -18,11 +19,7 @@ namespace motion = aiverse::lib::mechanics;
 namespace tx = motion::transmute;
 namespace flow = aiverse::lib::gameplay::inputflow;
 
-struct Material { Real mass{}, rebound{}; };
-using Mass = tx::Rule<Material, &Material::mass, units::Unit::Kilogram>;
-using Bounce = tx::Rule<Material, &Material::rebound, units::Unit::Ratio>;
-using Access = tx::TransferAccess<Bounce>;
-using Slot = tx::Lease<Bounce>;
+using Slot = tx::Lease<tx::Restitution>;
 struct Plate { Real threshold = 5_fx; bool pressed = false; };
 struct Lab { Entity weight, coin, plate, floor, spring, ball; };
 struct Reading { Real peak{}; };
@@ -46,17 +43,24 @@ struct Demo {
         auto& w = sim.world();
         const Lab lab{w.create(), w.create(), w.create(), w.create(), w.create(), w.create()};
         w.setResource<Lab>(lab);
-        w.add<Material>(lab.weight, Material{9_fx, {}});
-        w.add<Material>(lab.coin, Material{1_fx, {}});
-        for (auto e : {lab.weight, lab.coin}) w.add<Mass>(e, Mass{1_fx, 9_fx, true});
+        tx::BodyConfig weight;
+        weight.massKg = 9;
+        weight.minMassKg = 1;
+        weight.maxMassKg = 9;
+        weight.restitutionEnabled = false;
+        weight.send = weight.receive = true;
+        auto coin = weight;
+        coin.massKg = 1;
+        tx::BodyConfig floor;
+        floor.restitution = 0.2;
+        floor.massEnabled = false;
+        floor.send = floor.receive = true;
+        auto spring = floor;
+        spring.restitution = 0.9;
+        if (!tx::installBody(w, lab.weight, weight) || !tx::installBody(w, lab.coin, coin) ||
+            !tx::installBody(w, lab.floor, floor) || !tx::installBody(w, lab.spring, spring))
+            throw std::runtime_error("Body registration failed");
         w.add<Plate>(lab.plate);
-        w.add<Material>(lab.spring, Material{{}, Real::fromRatio(9, 10)});
-        w.add<Material>(lab.floor, Material{{}, Real::fromRatio(1, 5)});
-        for (auto e : {lab.floor, lab.spring}) {
-            w.add<Bounce>(e, Bounce{0_fx, 1_fx, true});
-            w.add<Access>(e, Access{true, true});
-            w.add<Slot>(e);
-        }
         w.add<motion::ProjectileState>(lab.ball);
         w.add<Reading>(lab.ball);
         drop(w, lab);
@@ -64,19 +68,21 @@ struct Demo {
         if (!colliders.add({1, {{-5_fx, -1_fx, -5_fx}, {5_fx, 0_fx, 5_fx}}}))
             throw std::runtime_error("Floor registration failed");
         sim.setCommandAccess(SystemAccess::named("transmute.commands").readResource<Lab>()
-            .read<Mass, Bounce, tx::Lease<Mass>>().write<Access, Slot, Material, Reading, motion::ProjectileState>());
+            .read<tx::Mass, tx::Restitution>()
+            .write<tx::TransferAccess<tx::Mass>, tx::TransferAccess<tx::Restitution>>()
+            .write<tx::Lease<tx::Mass>, Slot, tx::BodyProperties, Reading, motion::ProjectileState>());
         sim.addSystem(SystemAccess::named("transmute.plate_and_flight").stage("motion")
-            .readResource<Lab, world::SpatialWorld>().read<Material>()
+            .readResource<Lab, world::SpatialWorld>().read<tx::BodyProperties>()
             .write<Plate, Reading, motion::ProjectileState>(), [](Simulation& current) {
                 auto& w = current.world();
                 const auto& lab = *w.resourceConst<Lab>();
                 auto& plate = w.get<Plate>(lab.plate);
-                plate.pressed = w.tryGetConst<Material>(lab.coin)->mass >= plate.threshold;
+                plate.pressed = w.tryGetConst<tx::BodyProperties>(lab.coin)->massKg >= plate.threshold;
                 auto& ball = w.get<motion::ProjectileState>(lab.ball);
                 if (!ball.alive) return;
                 motion::ProjectileConfig config;
                 config.gravity = Real::fromRatio(981, 100);
-                config.retention = w.tryGetConst<Material>(lab.floor)->rebound;
+                config.retention = w.tryGetConst<tx::BodyProperties>(lab.floor)->restitution;
                 config.radius = kRadius;
                 config.maxBounces = 24;
                 const auto step = motion::stepProjectile(config, ball,
@@ -87,8 +93,8 @@ struct Demo {
             });
         // Expire at the next command boundary so same-tick requests see unlocked slots.
         sim.addSystem(SystemAccess::named("transmute.expire").stage("cleanup")
-            .write<Slot, Material>(), [](Simulation& current) {
-                tx::advance<Bounce>(current.world(), current.tick() + 1);
+            .write<tx::Lease<tx::Mass>, Slot, tx::BodyProperties>(), [](Simulation& current) {
+                tx::advanceBodies(current.world(), current.tick() + 1);
             });
     }
     void applyCommand(Simulation& sim, const Command& cmd) {
@@ -97,17 +103,18 @@ struct Demo {
         auto& w = sim.world();
         const auto& lab = *w.resourceConst<Lab>();
         if (cmd.type == MassSwap) {
-            (void)tx::exchange<Mass>(w, lab.weight, lab.coin);
+            (void)tx::exchange<tx::Mass>(w, tx::Transfer{lab.weight, lab.coin, {}, cmd.seq});
         } else if (cmd.type == SpringSwap) {
             tx::Transfer exchange{lab.spring, lab.floor, {}, cmd.seq};
-            if (tx::leaseExchange<Bounce>(w, exchange, sim.tick(), kDuration) == tx::Result::Allowed)
+            if (tx::leaseExchange<tx::Restitution>(w, exchange, sim.tick(), kDuration) == tx::Result::Allowed)
                 drop(w, lab);
         } else if (cmd.type == Drop) {
             drop(w, lab);
         } else if (cmd.type == Reset) {
             const auto sequence = w.get<Slot>(lab.spring).sequence;
-            if (sequence) (void)tx::cancel<Bounce>(w, lab.spring, sequence);
-            if (w.get<Material>(lab.coin).mass != 1_fx) (void)tx::exchange<Mass>(w, lab.weight, lab.coin);
+            if (sequence) (void)tx::cancel<tx::Restitution>(w, lab.spring, sequence);
+            if (w.get<tx::BodyProperties>(lab.coin).massKg != 1_fx)
+                (void)tx::exchange<tx::Mass>(w, tx::Transfer{lab.weight, lab.coin, {}, cmd.seq});
             drop(w, lab);
         }
     }
@@ -160,11 +167,11 @@ DEMO_API double readLab(int field) {
     const auto& lab = *w.resourceConst<Lab>();
     const auto& ball = *w.tryGetConst<motion::ProjectileState>(lab.ball);
     switch (field) {
-        case 0: return w.tryGetConst<Material>(lab.coin)->mass.toDouble();
-        case 1: return w.tryGetConst<Material>(lab.weight)->mass.toDouble();
+        case 0: return w.tryGetConst<tx::BodyProperties>(lab.coin)->massKg.toDouble();
+        case 1: return w.tryGetConst<tx::BodyProperties>(lab.weight)->massKg.toDouble();
         case 2: return w.tryGetConst<Plate>(lab.plate)->pressed;
-        case 3: return w.tryGetConst<Material>(lab.floor)->rebound.toDouble();
-        case 4: return w.tryGetConst<Material>(lab.spring)->rebound.toDouble();
+        case 3: return w.tryGetConst<tx::BodyProperties>(lab.floor)->restitution.toDouble();
+        case 4: return w.tryGetConst<tx::BodyProperties>(lab.spring)->restitution.toDouble();
         case 5: return (ball.position.y - kRadius).toDouble();
         case 6: return w.tryGetConst<Reading>(lab.ball)->peak.toDouble();
         case 7: {

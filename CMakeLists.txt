@@ -699,7 +699,7 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(aiverse_ecs_transmute_test PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME ecs_transmute_test COMMAND aiverse_ecs_transmute_test)
     add_executable(aiverse_transmute_demo_test demos/transmute/main.cpp)
-    target_link_libraries(aiverse_transmute_demo_test PRIVATE aiverse_engine aiverse_world AIVERSE::InputFlow)
+    target_link_libraries(aiverse_transmute_demo_test PRIVATE aiverse_engine aiverse_world AIVERSE::InputFlow AIVERSE::lib_transmute)
     add_test(NAME transmute_demo COMMAND aiverse_transmute_demo_test)
     add_executable(aiverse_transmute_document_test tests/libraries/transmute_document_test.cpp
         engine/data/Json.cpp engine/core/Fixed.cpp)
