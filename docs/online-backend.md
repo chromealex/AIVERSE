@@ -350,6 +350,27 @@ loops. The optional profile affects both directions of gameplay UDP on both
 relays. Online HTTP and signed control stay on loopback. A passing run is not
 a bound for a WAN or a cold worker.
 
+### Workshop transfer check
+
+Use a deterministic Debug build with the Workshop native module linked into the
+client. Build aiverse_client, aiverse_server, aiverse_battle, aiverse_online_tests
+and aiverse_mechanics520_network_tests. On a Mac with a graphical session run
+
+```sh
+python3.12 -B tests/online/graphical_recovery.py "$BUILD_ROOT" --workshop
+python3.12 -B tests/online/graphical_recovery.py "$BUILD_ROOT" --workshop --standard
+python3.12 -B tests/online/graphical_recovery.py "$BUILD_ROOT" --workshop --profile 3g --seed 53000
+```
+
+The temporary project gives the second seat to a human. The first client sends
+OATH before relay loss and NEXUS after resuming. Both views must show 90/100 HP
+at recovery and converge to 75/95. The test checks the seats and match identity
+before counting a fresh agreement. The native Workshop test replays the
+confirmed command prefix from the primary and the longer history from the spare
+and checks both hashes. Temporary prediction differences within the rollback
+window do not imply a divergence in the confirmed history. All services are
+local, including HTTP and the control channel.
+
 ### On-demand battle workers
 
 Install one agent per preconfigured process slot on a trusted host. The agent
