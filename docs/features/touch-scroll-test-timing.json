@@ -69,9 +69,12 @@
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Run: Windows MSVC Release, local. Not run: other platforms.",
-      "evidence": []
+      "status": "pass",
+      "note": "Desktop UI test only. Source PR CI passed the Windows and Linux test jobs. The same test source passed locally on macOS.",
+      "evidence": [
+        "docs/agent-handoffs/pr653-654-51.md",
+        "docs/evidence/pr653-654-mac-a30aefdc.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -91,9 +94,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "No recorded test report in the repository. aiverse_ui_viewport_tests passes on Windows MSVC Release; see the handoff.",
-      "evidence": []
+      "status": "pass",
+      "note": "Three macOS runs passed. The handoff also records delayed flick variants.",
+      "evidence": [
+        "docs/evidence/pr653-654-mac-a30aefdc.json",
+        "docs/agent-handoffs/pr653-654-51.md"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -110,8 +116,8 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "No capture or web demo was made for this fix.",
+      "status": "not_applicable",
+      "note": "Only the test starting position changed. This has no user-facing behavior or new UI to capture.",
       "evidence": []
     }
   },
@@ -121,5 +127,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/pr653-654-mac-a30aefdc.json"
+  ]
 }
