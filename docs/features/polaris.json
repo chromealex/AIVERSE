@@ -3,12 +3,20 @@
   "id": "polaris",
   "owner": "gameplay",
   "changed_paths": [
+    "CMakeLists.txt",
     "docs/agent-handoffs/polaris-initial.md",
     "docs/agent-handoffs/polaris.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
-    "docs/features/polaris.json"
+    "docs/ecs-mechanic-composition.md",
+    "docs/features/polaris.json",
+    "docs/gameplay/polaris.md",
+    "engine/mechanics/GpuPolaris.h",
+    "engine/mechanics/Polaris.h",
+    "tests/physics/polaris.cpp",
+    "tests/render/polaris_gpu_fixture.h",
+    "tests/render/spatium_gpu_fixture.h"
   ],
   "traits": {
     "editable": true,

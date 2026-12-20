@@ -1,4 +1,5 @@
 #pragma once
+#include "polaris_gpu_fixture.h"
 #include "engine/spatial/GpuQuery.h"
 #include "spatium_gpu_grid_fixture.h"
 #include "spatium_gpu_wide_fixture.h"
@@ -47,6 +48,9 @@ inline int run(gfx::Device& d) {
             test49::runStage49(d);
             return 0;
         }
+        lib::mechanics::polaris::test::run<Fixed>(d);
+        lib::mechanics::polaris::test::run<FloatReal>(d);
+        if (const char* only = std::getenv("AIVERSE_SPATIUM_GPU_ONLY"); only && std::string(only) == "polaris") return 0;
         GpuFlatQuery query;
         require(query.initialize(d),"compile query kernels",d);
         std::array<GpuBounds,129> rows{};
