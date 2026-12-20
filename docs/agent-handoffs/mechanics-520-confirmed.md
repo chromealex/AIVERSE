@@ -41,3 +41,7 @@ The first native [Windows and Linux matrix](https://github.com/chromealex/AIVERS
 ## Check fresh ECS instances on WebAssembly and execute Mesa GLES fixtures · 7dd6c3a48834d4c10e9d11755336c8f35af5694d
 
 The approved test blob 0ab538337765315e0a79b2e3fdae7a626591d2bc from the platform investigation is included in tests/libraries/mechanics520_lab_tests.cpp. See docs/agent-handoffs/mechanics-520-platforms.md for the simulator, Mac, Node and native negative control. No production audit flags changed. Shell syntax, YAML, whitespace and manifest checks passed here. Next inspect all three hosted jobs in .github/workflows/mechanics520-portable.yml and run the integrated Mac matrix.
+
+## Verify Workshop host state persistence scale and platform coverage · 05f9949df4885742446aa45897b9f3bcc71ccc2e
+
+Tested 56c80bb26abf1fdf972199fc86050e950ab842c9. See docs/evidence/mechanics-520-confirmed.json and its SHA-256 verified log for the 74/74 integrated run, replay and CPU/Metal checks. On the standard lossy link 1271/5163 packets dropped, both clients matched all 75+46 common ticks. The 160-tick recording still matches the pre-change recording byte for byte. Hosted [CI](https://github.com/chromealex/AIVERSE/actions/runs/50677786588) passed Windows, Linux and software GLES. The platform scope is documented in docs/evidence/mechanics-520-confirmed/README.md. Twelve manifest checks passed. The 11 scene publications remain pending. Next verify further seeds and the live lab on the site.
