@@ -20,3 +20,12 @@ outstanding. Do not mark the roadmap item done on a feature branch.
 [Stage 1](../agent-handoffs/nexus-initial.md) implements a one-hop shared
 damage request and a typed archive field. The focused Mac test and
 sanitizers passed. Host save integration and the remaining stages are open.
+
+## Stage 2 scope
+
+Keep the existing single-hop entry point for unsequenced producers. Offer
+ordered producers a bounded multi-hop path with a World-owned delivery
+cursor, no extra health state and no queue format change. A repeated event
+must fail after a queue drain, load or replay. Restore both the cursor and
+queue on rollback. Check reciprocal and three-way links, truncation,
+capacity rejection, recycled handles and a full-share path.

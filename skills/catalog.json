@@ -2706,7 +2706,7 @@
       "package": "ecs-impact-damage",
       "path": "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
       "domain": "gameplay",
-      "summary": "ECS projectile impacts, ordered health resolution and optional NEXUS damage sharing between linked entities",
+      "summary": "ECS projectile impacts, ordered health resolution and optional NEXUS damage sharing with bounded multi-hop links and ordered event deduplication",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_ecs_impact_damage",

@@ -164,12 +164,43 @@ A positive share needs a non-null handle. An invalid link, missing queue,
 insufficient queue capacity, nonpositive hit or ineligible target returns
 `false` with the queue unchanged. The caller must handle rejection.
 
-Include the link component in host archive and hash hooks using `io` (schema 1).
-Restore the entity allocator alongside the rows. Existing queue v1 bytes and
-hosts using `enqueueProjectileDamage` stay unchanged. No host automatically
-enables NEXUS. The per-event dispatch qualifies for GPU-TWIN and SIMD
-exemptions because it follows one optional edge and emits at most two ordered
-requests. There is no bulk pass. See `tests/libraries/nexus_damage_tests.cpp`.
+#### Ordered delivery across several links
+
+For repeated deliveries or longer chains, enable a single sequence for all
+NEXUS damage producers in the World. Give each original event a positive
+64-bit ID in canonical issue order. One option is the tick in the upper
+32 bits and a positive per-tick ordinal in the lower 32 bits. Preserve the
+ID on retries. Reserve a distinct ID for each hit in a multi-target attack.
+The shot ID identifies credit and may be reused across several hits.
+
+```cpp
+// Once at setup, alongside the DamageQueue resource.
+world.setResource<m::NexusDamageCursor>();
+// Include m::nexusRouteAccess() in the ordered producer's SystemAccess.
+const auto result = m::routeNexusDamage(world, hit, eventId, 8);
+```
+
+On `NexusDelivery::Queued` the cursor advances. An ID at or below it yields
+`DuplicateOrStale` even after the queue is drained. Deliver in ascending
+order. A later successful event closes any earlier gaps. Reorder packets
+before the authoritative barrier. ID zero, a missing cursor, a hop limit
+over eight or a rejected route yields `Rejected` without advancing the
+cursor or emitting a partial hit. Retry before advancing this stream.
+
+A zero-hop budget keeps the full hit at the original target. On a longer
+path each peer receives the forwarded share as its next input. A cycle,
+stale destination or exhausted budget leaves the remaining amount at the
+current receiver. A ring A → B → C → A with 50% links turns 35 damage into
+18, 9 and 8. Recipients that forward 100% still count as visited.
+
+Include both the optional link and cursor in host archive and hash hooks
+using `io` (schema 1 each). Restore the cursor, queue, entity allocator and
+link rows at the same tick boundary. Existing queue v1 bytes and hosts
+using `enqueueProjectileDamage` stay unchanged. No host automatically enables
+NEXUS. GPU-TWIN and SIMD exemptions cover one serial event dispatch. Each
+hop needs the previous target and remainder, with at most eight lookups of
+an outgoing edge. There is no bulk pass. See
+`tests/libraries/nexus_damage_tests.cpp`.
 
 ### Shared ECS impact and damage stage
 

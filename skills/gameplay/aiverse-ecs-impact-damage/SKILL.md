@@ -76,6 +76,20 @@ archive and hash hooks using io. See the NEXUS section in
 `docs/ecs-mechanic-composition.md` for fallback and rejection rules.
 Run CTest `library_nexus_damage` and the existing damage tests.
 
+## NEXUS ordered multi-hop delivery
+
+Use `routeNexusDamage(world, hit, eventId, maxHops)` in place of the one-hop
+enqueue when a producer needs deduplication or routing through up to eight
+links. Initialize a single NexusDamageCursor resource beside DamageQueue,
+declare nexusRouteAccess() in the producer, and save and hash the cursor
+alongside the links and queue. Assign strictly increasing positive event
+IDs across the World in canonical order. Preserve them on replay. A shot
+can have multiple hits, each with a distinct ID. Handle Queued,
+DuplicateOrStale and Rejected separately. Retry rejected events before the
+next ID is accepted. A cycle stops at the last unique receiver. Zero hops
+delivers directly to the target. CTest library_nexus_damage covers the two
+entry points, rollback, restore and queue bounds.
+
 ## Actual FPS integer HP adoption (2026-11-18)
 
 Both the generic `addDamageResolutionSystem` and the built-in

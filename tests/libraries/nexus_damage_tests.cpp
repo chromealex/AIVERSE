@@ -117,9 +117,123 @@ static void stageTest(bool cow) {
     check(!enqueueNexusDamage(world,hit) && pending.empty(),"stale target");
 }
 
+static void routeTest(bool cow) {
+    World world;
+    Entity ring[3];
+    for(auto& entity:ring) {
+        entity=world.create();
+        world.add<HitPointsComponent>(entity);
+    }
+    for(size_t i=0;i<3;++i)
+        world.add<NexusDamageLink>(ring[i],NexusDamageLink{ring[(i+1)%3],5000});
+    world.setResource<DamageQueue>();
+    const DamageRequest hit{ring[0],world.create(),19,35};
+    constexpr uint64_t id=(uint64_t(71)<<32)+1;
+    using Result=NexusDelivery;
+    check(routeNexusDamage(world,hit,id,8)==Result::Rejected,"missing event cursor");
+    world.setResource<NexusDamageCursor>();
+    world.enableCowSnapshots(cow);
+    const World before=world;
+    auto save=[&] {
+        std::string bytes;
+        Archive write(&bytes);
+        write(*world.resource<NexusDamageCursor>(),*world.resource<DamageQueue>());
+        check(write.ok(),"cursor and queue save");
+        return bytes;
+    };
+    const auto initial=save();
+    check(routeNexusDamage(world,hit,0,8)==Result::Rejected &&
+          routeNexusDamage(world,hit,id,kNexusMaxHops+1)==Result::Rejected &&
+          save()==initial,"invalid identity or hop limit");
+    WorldAccessAudit audit;
+    world.setAccessAudit(&audit);
+    check(routeNexusDamage(world,hit,id,8)==Result::Queued,"three-way route");
+    world.setAccessAudit(nullptr);
+    const auto access=nexusRouteAccess();
+    for(auto type:audit.resources)check(access.mayWriteResource(type),"undeclared route write");
+    for(auto type:audit.resourceReads)check(access.mayWriteResource(type),"undeclared route read");
+    const auto& result=world.resourceConst<DamageQueue>()->pending;
+    check(result.size()==3 && result[0].amount==18 && result[1].amount==9 &&
+          result[2].amount==8,"cycle remainder");
+    for(size_t i=0;i<3;++i) {
+        check(result[i].target==ring[i] && result[i].source==hit.source &&
+              result[i].shotId==hit.shotId,"route order or credit");
+    }
+    const auto accepted=save();
+    check(routeNexusDamage(world,hit,id,1)==Result::DuplicateOrStale &&
+          routeNexusDamage(world,hit,id-1,8)==Result::DuplicateOrStale &&
+          save()==accepted,"duplicate changed queue");
+    world=before;
+    check(save()==initial && routeNexusDamage(world,hit,id,8)==Result::Queued &&
+          save()==accepted,"route replay after rollback");
+
+    world=before;
+    Archive read(accepted);
+    read(*world.resource<NexusDamageCursor>(),*world.resource<DamageQueue>());
+    check(read.ok() && !read.remaining() && save()==accepted,"route restore");
+    auto& pending=world.resource<DamageQueue>()->pending;
+    pending.clear();
+    check(routeNexusDamage(world,hit,id,8)==Result::DuplicateOrStale && pending.empty(),
+          "duplicate after restore and drain");
+    check(routeNexusDamage(world,hit,id+1,1)==Result::Queued &&
+          pending.size()==2 && pending[0].amount==18 && pending[1].amount==17,
+          "one-hop cutoff or reused shot id");
+    pending.clear();
+    check(routeNexusDamage(world,hit,id+2,0)==Result::Queued &&
+          pending.size()==1 && pending[0].amount==35,"zero-hop delivery");
+    pending.resize(DamageQueue::kMaxRequests-2);
+    check(routeNexusDamage(world,hit,id+3,8)==Result::Rejected &&
+          pending.size()==DamageQueue::kMaxRequests-2,"capacity partially committed");
+    pending.clear();
+    world.get<NexusDamageLink>(ring[1]).shareBps=10001;
+    check(routeNexusDamage(world,hit,id+3,8)==Result::Rejected && pending.empty(),
+          "malformed downstream link partially committed");
+    for(auto entity:ring)world.get<NexusDamageLink>(entity).shareBps=10000;
+    check(routeNexusDamage(world,hit,id+3,8)==Result::Queued &&
+          pending.size()==1 && pending[0].target==ring[2] && pending[0].amount==35,
+          "full transfer cycle or failed retry");
+    pending.clear();
+    world.destroy(ring[2]);
+    const auto recycled=world.create();
+    world.add<HitPointsComponent>(recycled);
+    check(routeNexusDamage(world,hit,id+4,8)==Result::Queued &&
+          pending.size()==1 && pending[0].target==ring[1] && pending[0].amount==35,
+          "stale downstream peer swallowed damage");
+    for(auto bad:{accepted.substr(0,8),std::string(9,'\0')}) {
+        NexusDamageCursor cursor{id};
+        Archive broken(bad);
+        broken(cursor);
+        check(!broken.ok() && cursor.lastEventId==id,"bad cursor mutated destination");
+    }
+}
+
+static void maxRouteTest() {
+    World world;
+    world.setResource<NexusDamageCursor>();
+    auto& queue=world.setResource<DamageQueue>();
+    auto original=world.create(),previous=original;
+    world.add<HitPointsComponent>(original);
+    for(size_t i=0;i<=kNexusMaxHops;++i) {
+        Entity next=world.create();
+        world.add<HitPointsComponent>(next);
+        world.add<NexusDamageLink>(previous,NexusDamageLink{next,5000});
+        previous=next;
+    }
+    constexpr auto amount=std::numeric_limits<int32_t>::max();
+    check(routeNexusDamage(world,{original,kNullEntity,1,amount},1,kNexusMaxHops)==NexusDelivery::Queued,
+          "maximal route rejected");
+    int64_t total=0;
+    for(const auto& hit:queue.pending)total+=hit.amount;
+    check(total==amount && queue.pending.size()==kNexusMaxHops+1 &&
+          queue.pending.back().target!=previous,"hop cap or damage conservation");
+}
+
 int main() {
     archiveTest();
+    routeTest(false);
+    routeTest(true);
+    maxRouteTest();
     stageTest(false);
     stageTest(true);
-    std::cout<<"PASS NEXUS one-hop damage, generation safety, queue limits, access, archive and replay\n";
+    std::cout<<"PASS NEXUS one-hop and ordered multi-hop damage, generation safety, queue limits, access, archive and replay\n";
 }

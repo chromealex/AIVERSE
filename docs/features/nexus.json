@@ -28,7 +28,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Single-hit queue split implemented. Multi-hop routing and non-damage channels are pending.",
+      "note": "Stage 2 targets bounded paths and duplicate rejection. Other channels and host adoption remain pending.",
       "evidence": [
         "engine/mechanics/EcsDamageSystems.h"
       ]
@@ -44,8 +44,8 @@
       "evidence": []
     },
     "skill": {
-      "status": "pass",
-      "note": "Existing impact skill documents one-hop sharing. Catalog checks, routing tests and strict audit passed.",
+      "status": "not_run",
+      "note": "Update the existing skill with ordered delivery requirements and repeat the catalog checks.",
       "evidence": [
         "docs/evidence/nexus-one-hop.json",
         "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md"
@@ -103,7 +103,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Focused Mac Debug, sanitizers and HP regression passed. Cross-host, network and full acceptance are pending.",
+      "note": "Stage 1 focused evidence is historical. Rerun after changing the damage policy.",
       "evidence": [
         "docs/evidence/nexus-one-hop.json"
       ]
@@ -134,7 +134,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/nexus-one-hop.json"
-  ]
+  "test_reports": []
 }

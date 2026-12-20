@@ -103,8 +103,8 @@ inline void hashDamageQueue(Hasher& hash,const DamageQueue& queue) {
 }
 
 // NEXUS: one outgoing damage link on a target. Shares are in basis points.
-// Attach both directions explicitly for a reciprocal link. A forwarded share
-// is a terminal DamageRequest so cycles cannot amplify or recirculate damage.
+// Attach both directions explicitly for a reciprocal link. The producer
+// routes a single original hit and emits terminal requests to the HP owner.
 struct NexusDamageLink {
     Entity peer=kNullEntity;
     uint16_t shareBps=0;
@@ -131,31 +131,81 @@ inline SystemAccess nexusDamageAccess() {
         .writeResource<DamageQueue>().hasOrderedEffects();
 }
 
-// GPU-TWIN: exempt — single ordered event dispatch with at most two outputs.
-// SIMD: exempt — one conditional handle lookup, no bulk iteration.
-[[nodiscard]] inline bool enqueueNexusDamage(World& world,DamageRequest hit) {
+// Ordered producers use a single monotonically increasing identity stream
+// per World. Keep this cursor with the queue across rollback and byte saves.
+struct NexusDamageCursor {
+    uint64_t lastEventId=0;
+};
+
+inline void io(Archive& a,NexusDamageCursor& cursor) {
+    uint8_t schema=1;
+    auto next=cursor.lastEventId;
+    a(schema,next);
+    if(!a.ok() || schema!=1){a.fail();return;}
+    if(!a.writing())cursor.lastEventId=next;
+}
+
+inline constexpr size_t kNexusMaxHops=8;
+enum class NexusDelivery { Queued, DuplicateOrStale, Rejected };
+
+inline SystemAccess nexusRouteAccess() {
+    return nexusDamageAccess().writeResource<NexusDamageCursor>();
+}
+
+namespace nexus_detail {
+
+// GPU-TWIN: exempt — bounded ordered event dispatch, each hop depends on the previous receiver.
+// SIMD: exempt — serial generation checks and a walk of at most eight outgoing edges.
+inline bool stageDamage(World& world,DamageRequest hit,size_t maxHops) {
     const auto canReceive=[&world](Entity entity) {
         const auto* hp=world.tryGetConst<HitPointsComponent>(entity);
         return hp && hp->current>0 && hp->maximum>0;
     };
-    if(hit.amount<=0 || !canReceive(hit.target))return false;
-    const auto* link=world.tryGetConst<NexusDamageLink>(hit.target);
-    if(link && !validNexusDamageLink(*link))return false;
+    if(maxHops>kNexusMaxHops || hit.amount<=0 || !canReceive(hit.target))return false;
 
-    // A missing, self, dead or stale peer must never absorb the original hit.
-    int32_t share=0;
-    if(link && link->shareBps && link->peer!=hit.target && canReceive(link->peer))
-        share=int32_t(int64_t(hit.amount)*link->shareBps/NexusDamageLink::kFullShare);
-
-    DamageRequest parts[2];
+    DamageRequest parts[kNexusMaxHops+1];
+    Entity visited[kNexusMaxHops+1];
     size_t count=0;
-    if(hit.amount>share)parts[count++]={hit.target,hit.source,hit.shotId,hit.amount-share};
-    if(share>0)parts[count++]={link->peer,hit.source,hit.shotId,share};
+    for(size_t hop=0;hop<maxHops;++hop) {
+        visited[hop]=hit.target;
+        const auto* link=world.tryGetConst<NexusDamageLink>(hit.target);
+        if(!link || !link->shareBps)break;
+        if(!validNexusDamageLink(*link))return false;
+        // The current receiver keeps the remainder at a stale edge or cycle.
+        // Track even zero-retention hops so a 100% transfer cannot recirculate.
+        auto* end=visited+hop+1;
+        if(!canReceive(link->peer) || std::find(visited,end,link->peer)!=end)break;
+        const int32_t share=int32_t(int64_t(hit.amount)*link->shareBps/NexusDamageLink::kFullShare);
+        if(!share)break;
+        if(hit.amount>share)parts[count++]={hit.target,hit.source,hit.shotId,hit.amount-share};
+        hit.target=link->peer;
+        hit.amount=share;
+    }
+    parts[count++]=hit;
     const auto* queue=world.resourceConst<DamageQueue>();
     if(!queue || queue->pending.size()>DamageQueue::kMaxRequests-count)return false;
     auto& pending=world.resource<DamageQueue>()->pending;
     pending.insert(pending.end(),parts,parts+count);
     return true;
+}
+
+} // namespace nexus_detail
+
+// Legacy one-hop producers own their own delivery ordering.
+[[nodiscard]] inline bool enqueueNexusDamage(World& world,DamageRequest hit) {
+    return nexus_detail::stageDamage(world,hit,1);
+}
+
+// Call in canonical event order. A rejected event can be retried before
+// advancing the stream. Never use a per-shooter shotId as the world event ID.
+[[nodiscard]] inline NexusDelivery routeNexusDamage(World& world,DamageRequest hit,
+                                                    uint64_t eventId,size_t maxHops) {
+    const auto* cursor=world.resourceConst<NexusDamageCursor>();
+    if(!cursor || !eventId)return NexusDelivery::Rejected;
+    if(eventId<=cursor->lastEventId)return NexusDelivery::DuplicateOrStale;
+    if(!nexus_detail::stageDamage(world,hit,maxHops))return NexusDelivery::Rejected;
+    world.resource<NexusDamageCursor>()->lastEventId=eventId;
+    return NexusDelivery::Queued;
 }
 
 struct DamageApplied {
