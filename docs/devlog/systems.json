@@ -532,6 +532,16 @@
           "titleEn": "Verification — Tree streaming and collisions in scenes from the Studio generator",
           "text": "Проверить реализацию, архитектуру, нативный API, операции MCP, работу в Studio, инспектор, сохранение и загрузку, графы, быстродействие, работу на целевых платформах, зависимости, работу без графического интерфейса, примеры, результаты тестов, документацию и материалы для публикации.",
           "textEn": "Verify implementation, architecture, native API, MCP tools, Studio workflows, inspector, save and load, graphs, performance, target platforms, dependencies, headless execution, examples, test results, documentation and publication materials."
+        },
+        {
+          "id": "accept-terrain-season-cover",
+          "acceptanceOf": "terrain-season-cover",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Сезонный покров рельефа и подъём воды",
+          "titleEn": "Verification — Seasonal terrain cover and rising water",
+          "text": "Сравнить смену сезонов на целевых платформах и опубликовать веб-пример.",
+          "textEn": "Compare seasonal transitions across target platforms and publish a web example."
         }
       ],
       "taglineEn": "Procedural terrain and nature",
@@ -2011,6 +2021,16 @@
           "titleEn": "Verification — Planar mirrors on walls and ceilings",
           "text": "Проверить архитектуру, нативный API, навык агента, операции MCP, работу в Studio, инспектор, сохранение и загрузку, графы, быстродействие, работу на целевых платформах, зависимости, работу без графического интерфейса, примеры, результаты тестов, отчёт об изменениях, документацию и материалы для публикации.",
           "textEn": "Verify architecture, native API, agent skill, MCP tools, Studio workflows, inspector, save and load, graphs, performance, target platforms, dependencies, headless execution, examples, test results, change report, documentation and publication materials."
+        },
+        {
+          "id": "accept-sun-vsm-zero-weight-tap",
+          "acceptanceOf": "sun-vsm-zero-weight-tap",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Тень солнца не пропадает на границе страницы из-за округления на NVIDIA",
+          "titleEn": "Verification — Sun shadows no longer drop out at a page edge because of NVIDIA rounding",
+          "text": "Показать тени на границе страниц в интерактивной сцене.",
+          "textEn": "Show shadows at page boundaries in an interactive scene."
         }
       ],
       "taglineEn": "Lighting and global illumination",
@@ -2325,6 +2345,28 @@
           "titleEn": "Verification — Sun shafts without steps when the sun is off screen",
           "text": "Проверить работу на целевых платформах и результаты тестов.",
           "textEn": "Verify target platforms and test results.",
+          "displaySystem": "sky"
+        },
+        {
+          "id": "accept-sky-dome-snow-coat",
+          "acceptanceOf": "sky-dome-snow-coat",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Градиент неба и снег на моделях",
+          "titleEn": "Verification — Sky gradient and snow on models",
+          "text": "Сопоставить небо и снег на аппаратных GPU и опубликовать интерактивную сцену.",
+          "textEn": "Compare sky and snow on hardware GPUs and publish an interactive scene.",
+          "displaySystem": "sky"
+        },
+        {
+          "id": "accept-physical-sky-mobile-limit",
+          "acceptanceOf": "physical-sky-mobile-limit",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Ограничение нагрузки физического неба на мобильных GPU",
+          "titleEn": "Verification — Lower physical sky cost on mobile GPUs",
+          "text": "Замерить нагрузку на физическом мобильном устройстве и показать результат в демо.",
+          "textEn": "Measure GPU cost on a physical mobile device and show the result in a demo.",
           "displaySystem": "sky"
         }
       ],
@@ -3570,6 +3612,16 @@
           "titleEn": "Smooth motion and camera tracking in network matches",
           "text": "Клиент использует долю тика сетевого сеанса для отрисовки. Lua-камера может следить за видимой позицией героя между тиками.",
           "textEn": "The client uses the network session’s tick fraction for rendering. Lua cameras can follow the visible hero position between ticks."
+        },
+        {
+          "id": "accept-rollback-view-clock",
+          "acceptanceOf": "rollback-view-clock",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Плавное движение и слежение камеры в сетевом матче",
+          "titleEn": "Verification — Smooth motion and camera tracking in network matches",
+          "text": "Измерить плавность движения камеры при откате на разных платформах и показать сетевой пример.",
+          "textEn": "Measure camera smoothness during rollback across platforms and publish a network example."
         }
       ],
       "name": "Сеть и сервер",
@@ -4391,6 +4443,56 @@
           "text": "Проверить на ARM64 отсечение сфер и прямоугольных объёмов на границе кадра. Проверить реализацию, архитектуру, нативный API, навык агента, операции MCP, работу в Studio, инспектор, сохранение и загрузку, графы, быстродействие, работу на целевых платформах, зависимости, работу без графического интерфейса, примеры, результаты тестов, отчёт об изменениях, документацию и материалы для публикации.",
           "textEn": "Check sphere and box visibility at the view boundary on ARM64. Verify implementation, architecture, native API, agent skill, MCP tools, Studio workflows, inspector, save and load, graphs, performance, target platforms, dependencies, headless execution, examples, test results, change report, documentation and publication materials.",
           "displaySystem": "spatium"
+        },
+        {
+          "id": "accept-ecs-appearance-history",
+          "acceptanceOf": "ecs-appearance-history",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — История отображения в компонентах ECS",
+          "titleEn": "Verification — Presentation history in ECS components",
+          "text": "Сравнить восстановление внешнего вида сущностей после отката на разных платформах.",
+          "textEn": "Compare entity appearance after rollback across platforms."
+        },
+        {
+          "id": "accept-editor-test-script-pools",
+          "acceptanceOf": "editor-test-script-pools",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Подсчёт компонентов в дереве мира",
+          "titleEn": "Verification — Component counts in the world tree",
+          "text": "Сверить число компонентов в инспекторе и дереве мира на одной версии движка.",
+          "textEn": "Compare inspector and world tree component counts on the same engine revision."
+        },
+        {
+          "id": "accept-native-lua-api-v2",
+          "acceptanceOf": "native-lua-api-v2",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Нативный API и Lua v2 на компонентах",
+          "titleEn": "Verification — Native API and Lua v2 on components",
+          "text": "Сверить результаты одних и тех же сценариев Lua и нативного API на целевых платформах.",
+          "textEn": "Compare identical Lua and native API scenarios across target platforms."
+        },
+        {
+          "id": "accept-ecs-only-migration",
+          "acceptanceOf": "ecs-only-migration",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Перенос игровых систем на ECS",
+          "titleEn": "Verification — Gameplay systems move to ECS",
+          "text": "Повторить проверку ECS на одном коммите во всех сборках.",
+          "textEn": "Repeat the ECS checks at the same revision across builds."
+        },
+        {
+          "id": "accept-native-module-abi-bump",
+          "acceptanceOf": "native-module-abi-bump",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Переход нативных модулей на ABI 3",
+          "titleEn": "Verification — Native module migration to ABI 3",
+          "text": "Проверить загрузку модулей ABI 3 и отказ для ABI 1 и 2 в поставляемых сборках.",
+          "textEn": "Verify that packaged builds load ABI 3 modules and reject ABI 1 and 2."
         }
       ],
       "group": "simulation"
@@ -5852,6 +5954,26 @@
           "text": "Проверить инспектор, быстродействие и работу на целевых платформах.",
           "textEn": "Verify inspector, performance and target platforms.",
           "displaySystem": "localization"
+        },
+        {
+          "id": "accept-howto-above-focused-menu",
+          "acceptanceOf": "howto-above-focused-menu",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Окно «Как играть» открывается поверх меню и паузы",
+          "titleEn": "Verification — How to play opens above the main menu and the pause modal",
+          "text": "Показать в браузере открытие инструкции из меню и паузы.",
+          "textEn": "Demonstrate opening the help panel from the menu and pause screen in a browser."
+        },
+        {
+          "id": "accept-ui-debugger-on-demand",
+          "acceptanceOf": "ui-debugger-on-demand",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Отладчик интерфейса больше не занимает время кадра, пока его не открыли",
+          "titleEn": "Verification — The UI debugger no longer costs frame time until it is opened",
+          "text": "Проверить открытие отладчика в поставляемых сборках и показать его работу.",
+          "textEn": "Verify debugger activation in packaged builds and demonstrate it."
         }
       ],
       "group": "interaction"
@@ -7357,6 +7479,66 @@
           "titleEn": "Verification — Wizard no longer says the idea is missing when it is given",
           "text": "Проверить работу на целевых платформах и результаты тестов.",
           "textEn": "Verify target platforms and test results."
+        },
+        {
+          "id": "accept-studio-web-tests-windows-path",
+          "acceptanceOf": "studio-web-tests-windows-path",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Тесты интерфейса Studio снова проходят на Windows целиком",
+          "titleEn": "Verification — The Studio interface tests run to the end on Windows",
+          "text": "Повторить тесты интерфейса Studio на Windows с путями, содержащими пробелы.",
+          "textEn": "Repeat Studio interface tests on Windows with spaces in paths."
+        },
+        {
+          "id": "accept-imgui-editor-removal",
+          "acceptanceOf": "imgui-editor-removal",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — HTML5 Studio заменила редактор ImGui",
+          "titleEn": "Verification — HTML5 Studio replaces the ImGui editor",
+          "text": "Проверить перенесённые окна Studio на целевых платформах, замерить быстродействие и записать результаты.",
+          "textEn": "Test the migrated Studio windows on target platforms and record performance and regression results."
+        },
+        {
+          "id": "accept-studio-hierarchy-groups-50",
+          "acceptanceOf": "studio-hierarchy-groups-50",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Групповые действия в иерархии Studio",
+          "titleEn": "Verification — Group actions in Studio Hierarchy",
+          "text": "Проверить групповые действия и отмену в иерархии на Windows.",
+          "textEn": "Test group actions and undo in the hierarchy on Windows."
+        },
+        {
+          "id": "accept-studio-window-scroll",
+          "acceptanceOf": "studio-window-scroll",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Прокрутка внутри панелей Studio",
+          "titleEn": "Verification — Scrolling inside Studio panels",
+          "text": "Проверить прокрутку длинных панелей в Windows WebView2.",
+          "textEn": "Check scrolling in long panels on Windows WebView2."
+        },
+        {
+          "id": "accept-studio-key-hints-platform",
+          "acceptanceOf": "studio-key-hints-platform",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Подсказки клавиш в Studio на Windows и Linux называют Ctrl, Alt и Shift",
+          "titleEn": "Verification — Studio key hints name Ctrl, Alt and Shift on Windows and Linux",
+          "text": "Проверить названия клавиш в установленной Studio и опубликовать снимки интерфейса.",
+          "textEn": "Verify key labels in installed Studio and publish interface captures."
+        },
+        {
+          "id": "accept-studio-effects-modules-50",
+          "acceptanceOf": "studio-effects-modules-50",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Семь групп настроек частиц в Effects",
+          "titleEn": "Verification — Seven particle modules in Effects",
+          "text": "Проверить на Windows сохранение и повторное открытие всех семи групп настроек частиц.",
+          "textEn": "Check saving and reopening all seven particle groups on Windows."
         }
       ],
       "enablesEn": [
@@ -9899,6 +10081,46 @@
           "titleEn": "Documentation and roadmap checks",
           "text": "Если меняются только тексты и данные сайта, проверяем затронутые документы и сайт без пересборки движка.",
           "textEn": "Changes limited to prose and site metadata use focused document and site checks without rebuilding the engine."
+        },
+        {
+          "id": "accept-ci-windows-5",
+          "acceptanceOf": "ci-windows-5",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Проверка записи клипов, речи и сетевой игры в Windows",
+          "titleEn": "Verification — Clip recording, speech and online tests on Windows",
+          "text": "Проверить запуск игры из установленной Studio на Windows и повторить запись клипов и сетевой матч.",
+          "textEn": "Launch a game from packaged Studio on Windows and repeat clip recording and a network match."
+        },
+        {
+          "id": "accept-api-version-policy",
+          "acceptanceOf": "api-version-policy",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Одна версия API и правила устаревания",
+          "titleEn": "Verification — One API version and deprecation rules",
+          "text": "Проверить загрузку плагинов и обработку устаревших вызовов в поставляемых сборках.",
+          "textEn": "Verify loading plugins and handling deprecated calls in packaged builds."
+        },
+        {
+          "id": "accept-legacy-removal-5",
+          "acceptanceOf": "legacy-removal-5",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Удаление устаревших флагов и старых имён",
+          "titleEn": "Verification — Removing legacy flags and old names",
+          "text": "Проверить перенос старых проектов и плагинов на Windows, включая удалённые параметры.",
+          "textEn": "Verify migration of older projects and plugins on Windows, including obsolete flags."
+        },
+        {
+          "id": "accept-project-migrate-5",
+          "acceptanceOf": "project-migrate-5",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Перевод проектов 4.x на формат 5",
+          "titleEn": "Verification — Migrating 4.x projects to format 5",
+          "text": "Открыть перенесённый проект 4.x в установленной Studio на Windows и проверить его запуск.",
+          "textEn": "Open a migrated 4.x project in packaged Studio on Windows and launch it."
         }
       ],
       "group": "delivery"
@@ -10871,6 +11093,48 @@
           "titleEn": "Verification — WebGPU on the web with a WebGL2 fallback",
           "text": "Проверить работу на целевых платформах и материалы для публикации.",
           "textEn": "Verify target platforms and publication materials."
+        },
+        {
+          "id": "accept-gaussian-splat-scenes",
+          "acceptanceOf": "gaussian-splat-scenes",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Сцены из сканов: Gaussian splatting",
+          "titleEn": "Verification — Scenes from scans: Gaussian splatting",
+          "text": "Проверить отрисовку сканов на аппаратных GPU, измерить время кадра и подготовить интерактивный пример.",
+          "textEn": "Verify scan rendering on hardware GPUs, measure frame times and prepare an interactive example.",
+          "displaySystem": "splats"
+        },
+        {
+          "id": "accept-reel-video",
+          "acceptanceOf": "reel-video-playback",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Видео в движке: видеотекстуры, экраны в мире и ролики",
+          "titleEn": "Verification — Video in the engine: video textures, in-world screens and clips",
+          "text": "Завершить проверку воспроизведения, API, инспектора и графов на целевых платформах. Опубликовать замеры и пример.",
+          "textEn": "Finish checking playback, APIs, inspector and graphs on target platforms. Publish measurements and an example.",
+          "displaySystem": "reel"
+        },
+        {
+          "id": "accept-lit-shader-init-order",
+          "acceptanceOf": "lit-shader-init-order",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Рендерер на Windows больше не остаётся без основного шейдера в части сборок",
+          "titleEn": "Verification — Windows: some builds no longer start without the main lit shader",
+          "text": "Опубликовать сравнение освещения при первом запуске на Windows.",
+          "textEn": "Publish a comparison of lighting on first launch on Windows."
+        },
+        {
+          "id": "accept-vulkan-cached-readback",
+          "acceptanceOf": "vulkan-cached-readback",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Vulkan: чтение больших буферов с видеокарты быстрее в несколько раз",
+          "titleEn": "Verification — Vulkan: large GPU readbacks are several times faster",
+          "text": "Сравнить время и корректность чтения буферов на настольных и мобильных Vulkan-устройствах.",
+          "textEn": "Compare readback timing and correctness on desktop and mobile Vulkan devices."
         }
       ],
       "core": true,
@@ -11599,6 +11863,16 @@
           "text": "Детерминированная библиотека и ECS-система послойного разрушения зон тела (броня, кожа, мышцы, кость), переломов, отсечения конечностей с каскадом дочерних узлов, размозжения при сильном уроне и потери функций. Поддерживает произвольные деревья существ и техники, геометрические запросы пробития и взрывов, мост к системе ран и интерактивное 3D-демо. Бюджет проверки для 256 объектов за 100 тиков — медиана до 2 мс на тик в Release.",
           "textEn": "Deterministic library and ECS system for layered body-zone damage (armour, skin, flesh, bone), fractures, cascading limb severing, overkill gibbing and limb capability loss. Supports custom creature and vehicle hierarchies, ray penetration and blast queries, a wounds-disease bridge and an interactive 3D demo. The Release benchmark covers 256 bodies over 100 ticks with a median budget of 2 ms per tick.",
           "date": "2026-12-19"
+        },
+        {
+          "id": "accept-anatomy-damage",
+          "acceptanceOf": "anatomy-damage",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Анатомические повреждения, переломы и расчленение",
+          "titleEn": "Verification — Anatomical damage, fractures and dismemberment",
+          "text": "Воспроизвести повреждения на целевых платформах и показать их в веб-демо.",
+          "textEn": "Check damage on target platforms and demonstrate it on the web."
         }
       ],
       "group": "simulation"
@@ -12730,6 +13004,16 @@
           "text": "В упакованном клиенте проверили, как от выбранного объекта перейти к изменению компонента и вызвавшей его команде. Проверяем чтение значений полей в обоих числовых режимах. Продолжаем проверку базовых инструментов MARKUP.",
           "textEn": "In a packaged client we checked how to trace a component change on a selected object back to the command that caused it. Field values are being checked in both numeric modes. Verification of the underlying MARKUP tools continues.",
           "date": "2026-12-19"
+        },
+        {
+          "id": "accept-trace-value-field-name",
+          "acceptanceOf": "trace-value-field-name",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Проверка числовых режимов в MARKUP",
+          "titleEn": "Verification — Numeric mode checks in MARKUP",
+          "text": "Сверить трассировки числовых режимов на одной ревизии для всех платформ.",
+          "textEn": "Compare numeric mode traces on the same revision across platforms."
         }
       ]
     },
@@ -13055,6 +13339,16 @@
           "titleEn": "SIMD in hot CPU loops",
           "text": "Векторные пути SSE2/AVX2/NEON/WebAssembly SIMD для пространственных запросов, сеток и полей с тем же результатом бит-в-бит, что и скалярный код. Для сравнения можно выбрать скалярный режим через AIVERSE_SIMD=scalar. Сборки WebAssembly без SIMD используют ту же скалярную проверку шагов по сетке.",
           "textEn": "SSE2, AVX2, NEON and WebAssembly SIMD paths for spatial queries, grids and fields that return the same bits as the scalar code. Set AIVERSE_SIMD=scalar to compare against the reference. WebAssembly builds without SIMD use the same scalar grid step checks."
+        },
+        {
+          "id": "accept-simd-avx2-msvc-transition",
+          "acceptanceOf": "simd-avx2-msvc-transition",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Пространственный запрос AVX2 в сборке MSVC быстрее в 6-13 раз",
+          "titleEn": "Verification — The AVX2 spatial query is 6 to 13 times faster in MSVC builds",
+          "text": "Повторить сравнение AVX2 со скалярным кодом в сборке MSVC на Windows.",
+          "textEn": "Repeat the AVX2 comparison against scalar code in a Windows MSVC build."
         }
       ]
     },
