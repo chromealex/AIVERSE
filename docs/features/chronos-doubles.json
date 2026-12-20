@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "id": "chronos-doubles",
+  "owner": "gameplay",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/chronos-doubles-initial.md",
+    "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/native-ecs-persistence.md",
+    "docs/agents/feature-policy.json",
+    "docs/capability-status.json",
+    "docs/ecs-mechanic-composition.md",
+    "docs/editor-unification-handoff.md",
+    "docs/evidence/chronos-doubles-520-stage1.json",
+    "docs/evidence/chronos-doubles-520-stage1.log.txt",
+    "docs/evidence/chronos-doubles-520-stage2.json",
+    "docs/evidence/chronos-doubles-520-stage2.log.txt",
+    "docs/evidence/chronos-doubles-520-stage3.json",
+    "docs/evidence/chronos-doubles-520-stage3.log.txt",
+    "docs/features/chronos-doubles.json",
+    "docs/mechanics-packages.md",
+    "docs/ru/mechanics-packages.md",
+    "libraries/catalog.json",
+    "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h",
+    "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h",
+    "skills/catalog.json",
+    "skills/gameplay/aiverse-portals-rewind/SKILL.md",
+    "tests/libraries/CMakeLists.txt",
+    "tests/libraries/chronos_ecs_tests.cpp",
+    "tests/libraries/chronos_tests.cpp",
+    "tests/libraries/chronos_vault.inc",
+    "tests/libraries/mechanics520_combined_tests.cpp",
+    "tools/skills/policy_aliases.json",
+    "tools/skills/policy_packages.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Stable reservation order, actor cancellation and a second vault host tested. Live networking pending.",
+      "evidence": [
+        "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending.",
+      "evidence": [
+        "docs/evidence/chronos-doubles-520-stage3.json"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Stage 3 recorded. Q4 returned after the requested increment.",
+      "evidence": [
+        "docs/agent-handoffs/chronos-doubles-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-portals-rewind"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/chronos-doubles-520-stage3.json"
+  ]
+}

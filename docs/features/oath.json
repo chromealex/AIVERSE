@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "id": "oath",
+  "owner": "gameplay",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/oath-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/ecs-mechanic-composition.md",
+    "docs/evidence/oath-inventory.json",
+    "docs/evidence/oath-inventory.log.txt",
+    "docs/evidence/oath-lifecycle.json",
+    "docs/evidence/oath-lifecycle.log.txt",
+    "docs/features/oath.json",
+    "docs/handoffs/oath-delivery.md",
+    "libraries/catalog.json",
+    "libraries/include/aiverselib/systems/Oath.h",
+    "libraries/include/aiverselib/systems/OathInventory.h",
+    "skills/catalog.json",
+    "skills/core/aiverse-tag-conditions/SKILL.md",
+    "tests/libraries/CMakeLists.txt",
+    "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/oath_inventory_tests.cpp",
+    "tests/libraries/oath_tests.cpp",
+    "tools/skills/catalog.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Oath uses are joined with ordered ECS consumption receipts. Full equipment and host save adoption remain open.",
+      "evidence": [
+        "libraries/include/aiverselib/systems/Oath.h",
+        "libraries/include/aiverselib/systems/OathInventory.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Tag conditions document oath grants. Catalog checks, routing tests and strict audit passed.",
+      "evidence": [
+        "docs/evidence/oath-lifecycle.json",
+        "skills/core/aiverse-tag-conditions/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Bounded schema 1 archive and COW restore covered in a native fixture. Full host save and migration are pending.",
+      "evidence": [
+        "docs/evidence/oath-lifecycle.json"
+      ]
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Confirmed inventory use passed focused Mac checks. Full host and platform acceptance remain pending.",
+      "evidence": [
+        "docs/evidence/oath-lifecycle.json",
+        "docs/evidence/oath-inventory.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Lifecycle handoff records code, checks, scope and remaining integrations.",
+      "evidence": [
+        "docs/agent-handoffs/oath-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-tag-conditions",
+      "aiverse-ecs-inventory"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/oath-lifecycle.json",
+    "docs/evidence/oath-inventory.json"
+  ]
+}

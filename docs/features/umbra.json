@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "id": "umbra",
+  "owner": "gameplay",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/umbra-initial.md",
+    "docs/agent-handoffs/umbra.md",
+    "docs/agents/feature-policy.json",
+    "docs/ecs-mechanic-composition.md",
+    "docs/evidence/umbra-stage1.json",
+    "docs/evidence/umbra-stage1.log.txt",
+    "docs/evidence/umbra-stage2.json",
+    "docs/evidence/umbra-stage2.log.txt",
+    "docs/features/umbra.json",
+    "docs/gameplay/umbra.md",
+    "engine/mechanics/GpuUmbra.h",
+    "engine/mechanics/Umbra.h",
+    "engine/mechanics/UmbraSupport.h",
+    "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/physics/umbra.cpp",
+    "tests/render/spatium_gpu_fixture.h",
+    "tests/render/umbra_gpu_fixture.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Test one-way support, footprint clearance, overlapping contacts and swept rider carry for a moving contour.",
+      "evidence": [
+        "engine/mechanics/Umbra.h",
+        "engine/mechanics/GpuUmbra.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Shared SPATIUM kernel infrastructure and GpuReal for both simulation modes. No hidden persistent state. Host integration pending.",
+      "evidence": [
+        "docs/ecs-mechanic-composition.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "C++20 CPU policy and RHI upload and dispatch verified in native fixtures. Project consumers pending.",
+      "evidence": [
+        "engine/mechanics/Umbra.h",
+        "engine/mechanics/GpuUmbra.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Apple Silicon CPU and Metal passed in both numeric modes. Vulkan, GLES and non-Mac hosts untested.",
+      "evidence": [
+        "docs/evidence/umbra-stage1.log.txt"
+      ]
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Stage 2 native checks recorded. Live project acceptance pending.",
+      "evidence": [
+        "docs/evidence/umbra-stage2.json",
+        "docs/evidence/umbra-stage2.log.txt"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "First two native stages recorded, full delivery pending.",
+      "evidence": [
+        "docs/agent-handoffs/umbra.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Native use and limitations documented. Host and authoring instructions pending.",
+      "evidence": [
+        "docs/gameplay/umbra.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/umbra-stage2.json"
+  ]
+}

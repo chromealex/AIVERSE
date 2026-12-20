@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "id": "resonance",
+  "owner": "gameplay",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agent-handoffs/mechanics-520-combined.md",
+    "docs/agent-handoffs/resonance-initial.md",
+    "docs/agent-handoffs/resonance.md",
+    "docs/agents/feature-policy.json",
+    "docs/ecs-mechanic-composition.md",
+    "docs/evidence/resonance-stage1.json",
+    "docs/evidence/resonance-stage1.log.txt",
+    "docs/evidence/resonance-stage2.json",
+    "docs/evidence/resonance-stage2.log.txt",
+    "docs/features/resonance.json",
+    "docs/gameplay/resonance.md",
+    "engine/mechanics/GpuResonance.h",
+    "engine/mechanics/Resonance.h",
+    "engine/world/ResonanceLinks.h",
+    "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/physics/resonance.cpp",
+    "tests/render/resonance_gpu_fixture.h",
+    "tests/render/spatium_gpu_fixture.h"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": true,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Use live FRACTURE links for bounded signal propagation with generation-safe checks and a shared energy budget. Verify cuts, disabled bonds and loops.",
+      "evidence": [
+        "engine/mechanics/Resonance.h",
+        "engine/mechanics/GpuResonance.h"
+      ]
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Shared SPATIUM kernel infrastructure and GpuReal for both simulation modes. No hidden persistent state. Host integration pending.",
+      "evidence": [
+        "docs/ecs-mechanic-composition.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "C++20 CPU policy and RHI upload and dispatch verified in native fixtures. Project consumers pending.",
+      "evidence": [
+        "engine/mechanics/Resonance.h",
+        "engine/mechanics/GpuResonance.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Apple Silicon CPU and Metal passed in both numeric modes. Vulkan, GLES and non-Mac hosts untested.",
+      "evidence": [
+        "docs/evidence/resonance-stage1.log.txt"
+      ]
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Stage 2 native checks recorded. Live project acceptance pending.",
+      "evidence": [
+        "docs/evidence/resonance-stage2.json",
+        "docs/evidence/resonance-stage2.log.txt"
+      ]
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "First two native stages recorded, full delivery pending.",
+      "evidence": [
+        "docs/agent-handoffs/resonance.md"
+      ]
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Native use and limitations documented. Host and authoring instructions pending.",
+      "evidence": [
+        "docs/gameplay/resonance.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/resonance-stage2.json"
+  ]
+}
