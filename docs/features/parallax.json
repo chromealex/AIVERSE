@@ -120,14 +120,14 @@
     },
     "examples": {
       "status": "not_run",
-      "note": "Interactive AIVERSE Lab exhibit with two host actions. Verification pending.",
+      "note": "Two live actions verified on Mac in Fixed and Float. Browser acceptance pending.",
       "evidence": [
         "demos/mechanics520/Parallax.cpp"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending.",
+      "note": "Temporary lab fixture passed both languages and both modes. Integrated test report pending.",
       "evidence": [
         "docs/evidence/parallax-520-stage2.json",
         "docs/evidence/mechanics-520-combined.json",
@@ -135,12 +135,13 @@
         "docs/evidence/time-host-520.json",
         "docs/agent-handoffs/mechanics-520-host.md",
         "docs/evidence/mechanics-520-host-matrix.json",
-        "docs/evidence/mechanics-520-host-matrix.log.txt"
+        "docs/evidence/mechanics-520-host-matrix.log.txt",
+        "docs/agent-handoffs/time-lab-520.md"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Demo stage on feature/aiv520_time_lab. Combined integration pending.",
+      "note": "Lab scenarios recorded at 65cca9efb5. Combined runtime and captures pending.",
       "evidence": [
         "docs/agent-handoffs/parallax-initial.md",
         "docs/agent-handoffs/time-host-520.md",
