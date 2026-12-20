@@ -115,3 +115,7 @@ Tested 7b8060a1b6 on the combined main base. See docs/evidence/transmute-main-51
 Mac quick prebuild at a15c02873b was interrupted by the integrator under memory pressure. Resumed in the same Debug tree at b7a87af518 with seven build jobs. That run built the desktop test suite and exposed export_configure referencing demos/transmute/NativeHost.cpp in game exports which omit demos. CMakeLists.txt now declares the optional native target only in trees with its host. No export contents changed. The 60 second editor_shell_command test timed out under simultaneous I/O. It passed directly using the same Debug executable and under CTest in 2.08 seconds without code or timeout changes.
 
 Rebuilt aiverse_transmute_native and aiverse_editor_shell_command_tests on Mac arm64. Sequential CTest for transmute, editor_shell_command and export_configure passed 8/8, including source-only configuration of all 11 export paths in 16.64 seconds. Next re-run the combined tests on the corrected candidate.
+
+## Numeric mode and catalog acceptance
+
+The full quick suite reported four uncatalogued GPU exemptions, four accesses to the fixed representation and a nested skill fixture expecting Makefiles when CMAKE_GENERATOR was exported for the outer Ninja build. Register the command, lease, document and map adapters. Compare Real thresholds using the public numeric API. Repeat the fixture with its default generator and leave the outer generator in its CMake cache.
