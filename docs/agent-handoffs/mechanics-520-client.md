@@ -23,3 +23,9 @@ Next run the clean combined test matrix and record provenance. Physical touch, e
 Tested clean tree cae284ec7f72d5c0ec9e9e446be1074872b6159e with the code from 2e359783e38f0fb6b624f1c601903c24dc119b6f. docs/evidence/mechanics-520-client.json and mechanics-520-client.log.txt cover the native client build and 15/15 selected CTests on arm64 Mac Fixed Debug. The input fixture accepted 19 cards in two runs. Each loopback mode agreed with the reference through 6001 confirmed ticks, 755 duplicate batches and nine rollbacks. The headless replay matched all 160 checkpoints. ECS, layers, genre registry, skills, GPU twin catalog, numeric mode, site and catalogs passed. Updated the eleven docs/features manifests. See examples/native/mechanics520/README.md for the three scene captures and steps.
 
 Next squash this checkpoint to 5.2.0 and verify its tree. Still pending are physical device and HUD interaction checks, network server/reconnect, other platforms and full release gates. This is a development branch checkpoint.
+
+## Integration · 2cefd85e4e1a103b70cf98de0a98b2e75de95e66
+
+The single-parent squash on origin/5.2.0 has parent 3ee970e7961915f8d09af0f502026dc990da0c17 and tree c8256f7323b5ca7fd7ff30c938eb00f20b30f40a, identical to the inspected feature branch f7adbdc17e33712cff06fa3e7af86abe689dcb66. Fetched and checked both refs after push. All eleven manifests and evidence scopes passed against the squash. The three capture files, client guide and test records are in docs/evidence/mechanics-520-client/, examples/native/mechanics520/README.md and docs/evidence/mechanics-520-client.json. This integration receipt stays on the source branch.
+
+Next verify end-to-end HUD picking and real devices, then remote match recovery. The version branch remains in development. No main integration or site deployment in this stage.
