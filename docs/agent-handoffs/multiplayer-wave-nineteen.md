@@ -2,3 +2,5 @@
 # Multiplayer wave nineteen · 2026-12-20
 
 Branch codex/aiv510-multiplayer-wave19 from 1ef5e0c06f. e5ec9f623230cb46c18ffd797789ca55e685e249 updated docs/features/multiplayer-wave-nineteen.json, docs/agents/feature-policy.json and docs/devlog/systems.json. Site feed regenerated and staged checks passed. Next persist confirmed relay checkpoints and lease deadlines and test restart between worker failure and restoration.
+
+c59c548000afa606d65d6cc87066fb7a2948de03 added tools/online/db/003_recovery.sql, tools/online/server.py and tests/online/online_backend_test.py. online_backend failed at 18.86 s on the first cold reopen because captured_ms was absent when saving the agreed checkpoint. Next fix capture time, assert its persistence before shutdown and rerun.
