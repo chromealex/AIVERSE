@@ -51,3 +51,9 @@ The first browser check classified the engine's success diagnostics on stderr as
 Updated site/manifest.json and site/docs.json, docs/gameplay/transmute.md, both translated guides, docs/devlog/entries/2026-12-20-gameplay-transmute.json, its three real screenshots under docs/devlog/media/ and the generated feed. The site check passed with 321 entries and no errors. All three captures reviewed. The new bundle includes the engine, WebGPU backend, shader pack, UI font and notices. No generated binary in Git.
 
 On Mac arm64 all six registered tests passed via ctest -R transmute, including GameCore and MCP. Ran the GameCore test again on lua_lab and it passed. Captured both panels using the CMake desktop executable on Metal. Next verify the packaged site and record the clean-tree report. Publication of a new pinned bundle needs tools/site/build.py publish --demo-root with the verified external directory from a clean main checkout after integration.
+
+## Stage the isolated TRANSMUTE changes for 5.1.0 · 4d4cdc73154a2138feef09458f5eed06810bd1c6
+
+Base origin/5.1.0 at 134427c88e828dda024fae7a4b4c2d47e3c38a28. Source feature/aiv510_transmute_tools at fe0c660ae2. Compared both sets of 82 paths against their respective bases. The only differences in those files concern the base versions of CMakeLists.txt, docs/agents/feature-policy.json, docs/devlog/systems.json and two generated feed files. Checked identical CMake and policy additions, regenerated the version feed, site check 321 entries zero errors, manifest structure and privacy checks passed. No unrelated main changes included.
+
+Both scenes use the engine on Metal and in Chrome via WebGPU. The site build with the five pinned files passed the browser checks including repeat load (68 ms with no WASM transfer) and no WebGPU. Next run the isolated version consumer, headless process tests and a fresh web rebuild against the pins before squash.
