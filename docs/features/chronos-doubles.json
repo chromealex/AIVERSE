@@ -17,6 +17,8 @@
     "docs/evidence/chronos-doubles-520-stage2.log.txt",
     "docs/evidence/chronos-doubles-520-stage3.json",
     "docs/evidence/chronos-doubles-520-stage3.log.txt",
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-combined.log.txt",
     "docs/features/chronos-doubles.json",
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
@@ -114,9 +116,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending.",
+      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
       "evidence": [
-        "docs/evidence/chronos-doubles-520-stage3.json"
+        "docs/evidence/chronos-doubles-520-stage3.json",
+        "docs/evidence/mechanics-520-combined.json"
       ]
     },
     "handoff": {
@@ -146,6 +149,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/chronos-doubles-520-stage3.json"
+    "docs/evidence/chronos-doubles-520-stage3.json",
+    "docs/evidence/mechanics-520-combined.json"
   ]
 }

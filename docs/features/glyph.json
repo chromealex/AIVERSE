@@ -13,6 +13,8 @@
     "docs/evidence/glyph-gate.log.txt",
     "docs/evidence/glyph-native.json",
     "docs/evidence/glyph-native.log.txt",
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-combined.log.txt",
     "docs/features/glyph.json",
     "docs/gameplay-systems.md",
     "docs/handoffs/glyph-delivery.md",
@@ -114,10 +116,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Gate execution passed focused Mac checks. Full host and platform acceptance remain pending.",
+      "note": "Gate execution passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
       "evidence": [
         "docs/evidence/glyph-native.json",
-        "docs/evidence/glyph-gate.json"
+        "docs/evidence/glyph-gate.json",
+        "docs/evidence/mechanics-520-combined.json"
       ]
     },
     "handoff": {
@@ -148,6 +151,7 @@
   },
   "test_reports": [
     "docs/evidence/glyph-native.json",
-    "docs/evidence/glyph-gate.json"
+    "docs/evidence/glyph-gate.json",
+    "docs/evidence/mechanics-520-combined.json"
   ]
 }

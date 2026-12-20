@@ -14,6 +14,8 @@
     "docs/evidence/forensics-native.log.txt",
     "docs/evidence/forensics-view.json",
     "docs/evidence/forensics-view.log.txt",
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-combined.log.txt",
     "docs/features/forensics.json",
     "docs/handoffs/world-processes-stage-forensics.md",
     "libraries/include/aiverselib/world/SocietyForensics.h",
@@ -110,10 +112,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Viewer projection passed focused Mac checks. Full host and platform acceptance remain pending.",
+      "note": "Viewer projection passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
       "evidence": [
         "docs/evidence/forensics-native.json",
-        "docs/evidence/forensics-view.json"
+        "docs/evidence/forensics-view.json",
+        "docs/evidence/mechanics-520-combined.json"
       ]
     },
     "handoff": {
@@ -145,6 +148,7 @@
   },
   "test_reports": [
     "docs/evidence/forensics-native.json",
-    "docs/evidence/forensics-view.json"
+    "docs/evidence/forensics-view.json",
+    "docs/evidence/mechanics-520-combined.json"
   ]
 }

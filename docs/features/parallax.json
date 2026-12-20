@@ -10,6 +10,8 @@
     "docs/capability-status.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/parallax-520-stage1.json",
     "docs/evidence/parallax-520-stage1.log.txt",
     "docs/evidence/parallax-520-stage2.json",
@@ -108,9 +110,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending.",
+      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
       "evidence": [
-        "docs/evidence/parallax-520-stage2.json"
+        "docs/evidence/parallax-520-stage2.json",
+        "docs/evidence/mechanics-520-combined.json"
       ]
     },
     "handoff": {
@@ -140,6 +143,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/parallax-520-stage2.json"
+    "docs/evidence/parallax-520-stage2.json",
+    "docs/evidence/mechanics-520-combined.json"
   ]
 }

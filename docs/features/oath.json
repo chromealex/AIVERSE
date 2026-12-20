@@ -10,6 +10,8 @@
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/oath-inventory.json",
     "docs/evidence/oath-inventory.log.txt",
     "docs/evidence/oath-lifecycle.json",
@@ -114,10 +116,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Confirmed inventory use passed focused Mac checks. Full host and platform acceptance remain pending.",
+      "note": "Confirmed inventory use passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
       "evidence": [
         "docs/evidence/oath-lifecycle.json",
-        "docs/evidence/oath-inventory.json"
+        "docs/evidence/oath-inventory.json",
+        "docs/evidence/mechanics-520-combined.json"
       ]
     },
     "handoff": {
@@ -149,6 +152,7 @@
   },
   "test_reports": [
     "docs/evidence/oath-lifecycle.json",
-    "docs/evidence/oath-inventory.json"
+    "docs/evidence/oath-inventory.json",
+    "docs/evidence/mechanics-520-combined.json"
   ]
 }

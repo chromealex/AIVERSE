@@ -14,6 +14,8 @@
     "docs/evidence/fold-520-stage1.log.txt",
     "docs/evidence/fold-520-stage2.json",
     "docs/evidence/fold-520-stage2.log.txt",
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-combined.log.txt",
     "docs/features/fold.json",
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
@@ -109,9 +111,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending.",
+      "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
       "evidence": [
-        "docs/evidence/fold-520-stage2.json"
+        "docs/evidence/fold-520-stage2.json",
+        "docs/evidence/mechanics-520-combined.json"
       ]
     },
     "handoff": {
@@ -141,6 +144,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/fold-520-stage2.json"
+    "docs/evidence/fold-520-stage2.json",
+    "docs/evidence/mechanics-520-combined.json"
   ]
 }

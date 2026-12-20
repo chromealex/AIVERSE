@@ -9,6 +9,8 @@
     "docs/agent-handoffs/resonance.md",
     "docs/agents/feature-policy.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/resonance-stage1.json",
     "docs/evidence/resonance-stage1.log.txt",
     "docs/evidence/resonance-stage2.json",
@@ -112,10 +114,11 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 2 native checks recorded. Live project acceptance pending.",
+      "note": "Stage 2 native checks recorded. Live project acceptance pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
       "evidence": [
         "docs/evidence/resonance-stage2.json",
-        "docs/evidence/resonance-stage2.log.txt"
+        "docs/evidence/resonance-stage2.log.txt",
+        "docs/evidence/mechanics-520-combined.json"
       ]
     },
     "handoff": {
@@ -145,6 +148,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/resonance-stage2.json"
+    "docs/evidence/resonance-stage2.json",
+    "docs/evidence/mechanics-520-combined.json"
   ]
 }
