@@ -11,3 +11,9 @@ Branch `feature/aiv510_transmute_tools`, base `1a4e6ef295`, gameplay A2. Existin
 ## Host integration · 0a488a5518810d440da1e5da30919eff402f8463
 
 Incorporated the native host and reconciled `docs/agents/feature-policy.json` and `docs/devlog/live/site.json` with main at cee45320b5. Preserved main's online backend, tests and unrelated release records. The diff against that baseline contains 38 TRANSMUTE paths and passed whitespace and path checks. Next exercise real map placement, rejection of foreign owners and out-of-order operation IDs, and a mid-effect save through GameCore.
+
+## GameCore map placement · 9abb5b7c5d039997404cfe3a1a5628c02fd6c747
+
+Changes in `engine/game/TransmuteMap.{h,cpp}`, `engine/game/GameCore.cpp`, `CMakeLists.txt` and `tests/ecs_transmute_gamecore_test.cpp`. GPU-TWIN and SIMD exempt for one-time map decoding and single-command authorization. No new bulk computation.
+
+The first run using the library-only stage validator failed on the existing GameCore gameplayClock system, which has no stage name. The integration test now audits writes in every system and also checks discovered reads and writes in the command phase and TRANSMUTE return system. On Mac arm64 the actual GameCore and test were compiled with the game's CMake flags and linked against the built game and simulation libraries. PASS on triggerlab for missing schemas on old maps, unauthorized and skipped operation rejection, mass transfer, copy, mid-effect disk restore on a fresh instance, expiry, duplicate and invalid map rejection. Next add editing for action budgets and run the CMake target.
