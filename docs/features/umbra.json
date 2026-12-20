@@ -4,6 +4,15 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "README.de.md",
+    "README.es.md",
+    "README.fr.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.md",
+    "README.pt-BR.md",
+    "README.ru.md",
+    "README.zh-CN.md",
     "apps/client/ClientInputRouting.h",
     "apps/client/ClientScriptCmd.cpp",
     "apps/client/ClientUi.cpp",
@@ -31,6 +40,7 @@
     "demos/transmute/shader_pack.py",
     "docs/agent-handoffs/input-client-520.md",
     "docs/agent-handoffs/mechanics-520-actions.md",
+    "docs/agent-handoffs/mechanics-520-authoring.md",
     "docs/agent-handoffs/mechanics-520-client.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
@@ -53,6 +63,10 @@
     "docs/enhanced-input-agent-handoff.md",
     "docs/evidence/mechanics-520-actions.json",
     "docs/evidence/mechanics-520-actions.log.txt",
+    "docs/evidence/mechanics-520-authoring-verified.json",
+    "docs/evidence/mechanics-520-authoring-verified.log.txt",
+    "docs/evidence/mechanics-520-authoring.json",
+    "docs/evidence/mechanics-520-authoring.log.txt",
     "docs/evidence/mechanics-520-client.json",
     "docs/evidence/mechanics-520-client.log.txt",
     "docs/evidence/mechanics-520-client/active.png",
@@ -133,6 +147,8 @@
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "libraries/include/aiverselib/mechanics/project/ProjectView.h",
     "libraries/include/aiverselib/mechanics/project/TimeView.h",
+    "skills/catalog.json",
+    "skills/workflow/aiverse-project-mechanics/SKILL.md",
     "tests/ai_graph_mcp_test.py",
     "tests/compute/compute_policy_test.cpp",
     "tests/i18n/i18n_text_tests.cpp",
@@ -155,11 +171,14 @@
     "tests/render/mechanics520_controls_frame.cpp",
     "tests/render/spatium_gpu_fixture.h",
     "tests/render/umbra_gpu_fixture.h",
+    "tests/skills/catalog_test.py",
     "tests/studio_plugins/mechanics_workshop.py",
     "tests/studio_plugins/project_compatibility.py",
     "tools/mcp/audit_registry.py",
     "tools/mcp/test_mechanics_stdio.py",
-    "tools/numeric/numeric_mode_debt.json"
+    "tools/numeric/numeric_mode_debt.json",
+    "tools/skills/catalog.py",
+    "tools/skills/intents.json"
   ],
   "traits": {
     "editable": true,
@@ -213,9 +232,15 @@
       ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Workshop routing, MCP intent, search and read, integer edits, stale refusal, undo/redo and saved map checks passed. GameCore accepted the authored components and exercised all 19 cards.",
+      "evidence": [
+        "skills/workflow/aiverse-project-mechanics/SKILL.md",
+        "docs/evidence/mechanics-520-authoring-verified.json",
+        "docs/evidence/mechanics-520-authoring-verified.log.txt",
+        "tests/skills/catalog_test.py",
+        "docs/agent-handoffs/mechanics-520-authoring.md"
+      ]
     },
     "mcp": {
       "status": "pass",
@@ -378,7 +403,8 @@
         "docs/agent-handoffs/physics-actions-520.md",
         "docs/agent-handoffs/mechanics-520-client.md",
         "docs/agent-handoffs/input-client-520.md",
-        "docs/agent-handoffs/mechanics-520-qa.md"
+        "docs/agent-handoffs/mechanics-520-qa.md",
+        "docs/agent-handoffs/mechanics-520-authoring.md"
       ]
     },
     "documentation": {
@@ -401,7 +427,9 @@
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-project-mechanics"
+    ],
     "mcp_tools": [
       "mechanic_list",
       "mechanic_get",
@@ -419,6 +447,7 @@
   "test_reports": [
     "docs/evidence/mechanics-520-qa.json",
     "docs/evidence/workshop-locale-520.json",
-    "docs/evidence/mechanics-520-perf.json"
+    "docs/evidence/mechanics-520-perf.json",
+    "docs/evidence/mechanics-520-authoring-verified.json"
   ]
 }

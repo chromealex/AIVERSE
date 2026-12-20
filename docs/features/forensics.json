@@ -4,6 +4,15 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "README.de.md",
+    "README.es.md",
+    "README.fr.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.md",
+    "README.pt-BR.md",
+    "README.ru.md",
+    "README.zh-CN.md",
     "apps/client/ClientInputRouting.h",
     "apps/client/ClientScriptCmd.cpp",
     "apps/client/ClientUi.cpp",
@@ -32,6 +41,7 @@
     "docs/agent-handoffs/forensics-initial.md",
     "docs/agent-handoffs/input-client-520.md",
     "docs/agent-handoffs/mechanics-520-actions.md",
+    "docs/agent-handoffs/mechanics-520-authoring.md",
     "docs/agent-handoffs/mechanics-520-client.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
@@ -60,6 +70,10 @@
     "docs/evidence/forensics-view.log.txt",
     "docs/evidence/mechanics-520-actions.json",
     "docs/evidence/mechanics-520-actions.log.txt",
+    "docs/evidence/mechanics-520-authoring-verified.json",
+    "docs/evidence/mechanics-520-authoring-verified.log.txt",
+    "docs/evidence/mechanics-520-authoring.json",
+    "docs/evidence/mechanics-520-authoring.log.txt",
     "docs/evidence/mechanics-520-client.json",
     "docs/evidence/mechanics-520-client.log.txt",
     "docs/evidence/mechanics-520-client/active.png",
@@ -136,6 +150,7 @@
     "libraries/include/aiverselib/mechanics/project/TimeView.h",
     "libraries/include/aiverselib/world/SocietyForensics.h",
     "skills/catalog.json",
+    "skills/workflow/aiverse-project-mechanics/SKILL.md",
     "skills/world/aiverse-society/SKILL.md",
     "tests/ai_graph_mcp_test.py",
     "tests/compute/compute_policy_test.cpp",
@@ -158,12 +173,14 @@
     "tests/online/graphical_recovery.py",
     "tests/online/workshop_recovery.py",
     "tests/render/mechanics520_controls_frame.cpp",
+    "tests/skills/catalog_test.py",
     "tests/studio_plugins/mechanics_workshop.py",
     "tests/studio_plugins/project_compatibility.py",
     "tools/mcp/audit_registry.py",
     "tools/mcp/test_mechanics_stdio.py",
     "tools/numeric/numeric_mode_debt.json",
-    "tools/skills/catalog.py"
+    "tools/skills/catalog.py",
+    "tools/skills/intents.json"
   ],
   "traits": {
     "editable": true,
@@ -211,10 +228,15 @@
     },
     "skill": {
       "status": "pass",
-      "note": "SOCIETY documents scoped claims. Catalog checks, routing tests and strict audit passed.",
+      "note": "SOCIETY documents scoped claims. Catalog checks, routing tests and strict audit passed. Workshop routing, MCP intent, search and read, integer edits, stale refusal, undo/redo and saved map checks passed. GameCore accepted the authored components and exercised all 19 cards.",
       "evidence": [
         "docs/evidence/forensics-native.json",
-        "skills/world/aiverse-society/SKILL.md"
+        "skills/world/aiverse-society/SKILL.md",
+        "skills/workflow/aiverse-project-mechanics/SKILL.md",
+        "docs/evidence/mechanics-520-authoring-verified.json",
+        "docs/evidence/mechanics-520-authoring-verified.log.txt",
+        "tests/skills/catalog_test.py",
+        "docs/agent-handoffs/mechanics-520-authoring.md"
       ]
     },
     "mcp": {
@@ -383,7 +405,8 @@
         "docs/agent-handoffs/rules-actions-520.md",
         "docs/agent-handoffs/mechanics-520-client.md",
         "docs/agent-handoffs/network-client-520.md",
-        "docs/agent-handoffs/mechanics-520-qa.md"
+        "docs/agent-handoffs/mechanics-520-qa.md",
+        "docs/agent-handoffs/mechanics-520-authoring.md"
       ]
     },
     "documentation": {
@@ -407,7 +430,8 @@
   "integrations": {
     "skills": [
       "aiverse-society",
-      "aiverse-imprint"
+      "aiverse-imprint",
+      "aiverse-project-mechanics"
     ],
     "mcp_tools": [
       "mechanic_list",
@@ -426,6 +450,7 @@
   "test_reports": [
     "docs/evidence/mechanics-520-qa.json",
     "docs/evidence/workshop-locale-520.json",
-    "docs/evidence/mechanics-520-perf.json"
+    "docs/evidence/mechanics-520-perf.json",
+    "docs/evidence/mechanics-520-authoring-verified.json"
   ]
 }
