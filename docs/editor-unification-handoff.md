@@ -2200,3 +2200,9 @@ Hierarchy deletion, Inspector and focus. See docs/agent-handoffs/ecs-mapdoc-50.m
 for exact files, syntax coverage and the existing Studio terrain warning.
 Mac arm64 ASan + UBSan document/selection regression passed 32 checks.
 No integrated host or interaction run. Integrator to rebuild Editor and Studio.
+
+### 2026-12-20 · CHRONOS doubles
+
+Native chronos.clip v1 registration on feature/aiv520_chronos at
+079bbbb2933eea50ca5bee20b825fc7f1d03ee73. Editor, Inspector and MCP still pending.
+See [stage 2](agent-handoffs/chronos-doubles-initial.md).

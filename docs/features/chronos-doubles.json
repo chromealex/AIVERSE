@@ -12,6 +12,8 @@
     "docs/editor-unification-handoff.md",
     "docs/evidence/chronos-doubles-520-stage1.json",
     "docs/evidence/chronos-doubles-520-stage1.log.txt",
+    "docs/evidence/chronos-doubles-520-stage2.json",
+    "docs/evidence/chronos-doubles-520-stage2.log.txt",
     "docs/features/chronos-doubles.json",
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
@@ -35,9 +37,9 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2 in progress. Bind capture, creation, checked dispatch, persistence and cleanup to the ECS schedule.",
+      "note": "ECS recording, limited spawn, checked dispatch, native persistence and cleanup implemented. Full host integration pending.",
       "evidence": [
-        "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h"
+        "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h"
       ]
     },
     "architecture": {
@@ -107,14 +109,14 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 evidence retained historically. Refresh both tests after the ECS adapter and Simulation fixtures land.",
+      "note": "Stage 2 library_chronos and library_chronos_ecs 2/2 on Mac. Independent hosts, network and staged acceptance pending.",
       "evidence": [
-        "docs/evidence/chronos-doubles-520-stage1.json"
+        "docs/evidence/chronos-doubles-520-stage2.json"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Planning and first policy checkpoint recorded. Full delivery pending.",
+      "note": "Two native stages recorded. Q4 returned for 5.1.0 acceptance priority.",
       "evidence": [
         "docs/agent-handoffs/chronos-doubles-initial.md"
       ]
@@ -138,5 +140,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/chronos-doubles-520-stage2.json"
+  ]
 }

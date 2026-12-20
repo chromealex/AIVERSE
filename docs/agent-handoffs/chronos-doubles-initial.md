@@ -75,3 +75,37 @@ with an opt-in ECS adapter, declared command access, persistence and two
 ordered systems. Exercise the actual Simulation loop with changed door access,
 competing actors, replay after restore, generation checks and release on despawn.
 The owner supplies its normal action handler and installs safe spawn components.
+
+## 2026-12-20 · stage 2 · Q4 returned
+
+Code `079bbbb2933eea50ca5bee20b825fc7f1d03ee73` on feature/aiv520_chronos.
+Hand Q4 back to the integrator now for 5.1.0 acceptance priority. Keep
+gameplay/chronos-doubles partial on 5.2.0. No subsequent Q4 area started.
+
+`libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h` adds
+explicit access, recording and spawn helpers and playback/cleanup installers.
+`Chronos.h` now validates archive input. Same record 176 layout. Native schema
+chronos.clip v1 requires opt-in registration at both ends. Existing hosts
+retain their original save contract. See the skill, mechanics guides, both
+CMake registrations and the complete path list in the feature manifest.
+
+Mac Release CTest passed 2/2 on this clean code SHA. Exact commands and log in
+`docs/evidence/chronos-doubles-520-stage2.json`. `tests/libraries/chronos_ecs_tests.cpp`
+runs Simulation with a shared admission function for player and doubles,
+checks a sliding door's current panel against the arrival bounds, changed owner,
+two doubles competing over a lever, release on expiry and source loss, no extra
+external inputs, no access violations, COW rollback and binary restore parity.
+This tests destination admission, not continuous locomotion.
+
+Passed python3.12 checks for tools/ecs/check_ecs.py, tools/skills/catalog.py check,
+tools/libraries/catalog.py check, tools/skills/audit.py --strict,
+tools/genre/check_registry.py, tools/layers/check_layers.py,
+tests/skills/catalog_test.py, tools/site/build.py check,
+tools/agents/check_feature.py docs/features/chronos-doubles.json.
+Stage 1 evidence retained for history only.
+
+Next test a second native host and actual movement, cancellation on external
+destruction, replication/reconnection and the two-lever safe. The host owns
+permissions and actor initialization. Do not remove a held actor outside its
+release path. Studio, MCP, web, mobile, CI, full consumers, stage 2 sanitizer
+and float runs and merged-tree Mac quick NOT RUN. No release or main merge.
