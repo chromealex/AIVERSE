@@ -2257,6 +2257,15 @@
           "displaySystem": "sky"
         },
         {
+          "id": "web-shadow-fit",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Устойчивые тени и сглаживание при наклоне камеры",
+          "titleEn": "Stable shadow coverage and temporal sampling on tilt",
+          "text": "Общий расчёт охвата теней для близких объектов и дальних склонов с фиксированным охватом при наклоне в веб-просмотрщиках.",
+          "textEn": "Shared shadow fitting for nearby models and pitch-stable aerial views in web viewers."
+        },
+        {
           "id": "prisma-bright-sun-defaults",
           "status": "done",
           "date": "2026-12-12",
