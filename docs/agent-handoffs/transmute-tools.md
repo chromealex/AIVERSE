@@ -95,3 +95,7 @@ In engine/compute/ComputeTwinCatalog.h and engine/mechanics/EcsTransmute.h regis
 ## Verify the 5.1.0 numeric and export fixes · 0b78a62b0720a2639442ae84b2e5eb618d7056dd
 
 Version source 4add2f53fb. Mac checks in docs/evidence/transmute-verified-version-510.json and its .log.txt pass for both numeric modes with sanitizers, compute consumers, two GameCore fixtures, MCP, six external consumers, site checks and Chrome WebGPU. The shared compute-profiler record keeps prior coverage. Next squash the fixes onto 5.1.0 and complete the main gate.
+
+## 5.1.0 readiness comparison · ec2ed50e85fd9e975591b85a82cc2650eef2dbe3
+
+Both strict checks reached only the baseline 29 pending roadmap records each. The 5.1.0 roadmap comparator found no delta, and the scoped partial audit passed for the two manifests. These are version-branch checks only. Run strict checks on the combined main candidate before delivery.
