@@ -25,3 +25,9 @@ Strict verification of e221206065bb197be1df599ba0cef36aa57b0769 reported the sam
 ## Verify the combined tree with the restored acceptance records · d7c196188040db2780eb8e53414931f9d56133e2
 
 Repeated all 82 tests on d37a1d85f01ba3de456652ab894658a2db74daca. See docs/evidence/workshop-510-verified.json and docs/evidence/workshop-510-verified.log.txt. No executable sources changed since the first suite. Site check passed 321 entries. Registry analysis returned zero policy errors and no ownership conflicts after restoring the 29 planned records. The prior 82-case run and first strict failure remain in the branch record. Next check strict readiness for the selected 16 records and publish the verified tree as one 5.1.0 commit.
+
+## Integration receipt
+
+Source d3130ecfa78204e77f00052217e2dfccbc391fbd landed on cf91e9fd11df87a76c8bb95a3aa0161ce8545f7b as [0299a50d482af3b0d9f11998d30b4cb68c5fb607](https://github.com/chromealex/AIVERSE/commit/0299a50d482af3b0d9f11998d30b4cb68c5fb607). Source and version trees matched b38b60d3cda918bacc3b1d5f23119f67a1472046. Both clean checkouts passed 19 structural and compliance checks, 16 strict manifests, all 19 report scope checks and the site and catalog checks. Confirmed all twelve roadmap targets are 5.1.0. In the repeated Mac loss test both clients matched all 89 + 46 paired ticks with 1376/5637 packets lost. No further source changes were necessary.
+
+The final [Workshop workflow](https://github.com/chromealex/AIVERSE/actions/runs/50689357549) passed Windows, Linux and software GLES. The release integrator should run full Mac quick on the eventual merged main tree, reconcile published site metadata and record all twelve mechanics for release. No changes were pushed to main or 5.2.0. This receipt stays on the source branch.
