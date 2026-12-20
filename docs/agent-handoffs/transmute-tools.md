@@ -75,3 +75,7 @@ Version feature gate check on 1790894e3f reported 29 roadmap items marked done d
 ## Bring the rollback and history checks to the 5.1.0 version branch · c8245784f53bb05c3f8dc405b3e26c463af7e2a4
 
 Identical GameCore regression and documentation to c2cb179218. Explicit link to aiverse_net. Mac arm64 deterministic checks passed for both projects on the combined source, using the existing loopback, InputFrame, TickBatch and RollbackSession. A spectator has a zero prediction window, so the role which predicts is a player. The spectator joins using the confirmed history. Next check both projects again on version fixtures, refresh evidence and retain the branch audit baseline.
+
+## Record the 5.1.0 loopback regression · 08df0f7bb9abfc1fe29c71847d3d31a831f7e062
+
+Version source 9be31588ec. Commands and results in docs/evidence/transmute-net-version-510.json and its .log.txt. Both maps passed on Mac arm64 with the same GameCore binary. Independent consumer 6/6, MCP, catalog, layers, site and Chrome passed. No change to the web bundle. Next verify main and publish the pinned demo.
