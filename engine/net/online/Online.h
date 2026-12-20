@@ -154,6 +154,8 @@ public:
     // --- matchmaking
     // compatibilityKey: net::compatibilityKey(appVersion, protocol, mapId) of this build ("|numeric:float" in a float
     // build, which lockstep queues refuse with code "numeric_mode").
+    // Trusted Online service only. Probe before ready/join. Queueing remains possible on failure.
+    void probeRegions(const std::string& queue, Done done = {});
     void joinQueue(const std::string& queue, const std::string& compatibilityKey, Done done = {});
     void pollMatch(Done done = {});              // call every 1-3 s while match().state == "waiting"
     void cancelMatch(Done done = {});

@@ -445,6 +445,10 @@ struct OnlineLuaApi {
         ctx(L).host->client().submitScore(board, score, op, done(L, 3));
         return 0;
     }
+    static int probeRegions(lua_State* L) {
+        ctx(L).host->client().probeRegions(luaL_checkstring(L, 1), done(L, lastFn(L)));
+        return 0;
+    }
     static int queue(lua_State* L) {
         auto* h = ctx(L).host;
         const std::string q = luaL_checkstring(L, 1);
@@ -571,7 +575,7 @@ void openOnlineLua(lua_State* L, OnlineHost& host, std::shared_ptr<bool> alive) 
         {"available", A::available}, {"account", A::account}, {"signIn", A::signIn}, {"register", A::registerAccount},
         {"login", A::login}, {"logout", A::logout}, {"saves", A::saves}, {"save", A::save}, {"load", A::load},
         {"uploadMatch", A::uploadMatch}, {"downloadMatch", A::downloadMatch}, {"leaderboard", A::leaderboard},
-        {"submitScore", A::submitScore}, {"queue", A::queue}, {"match", A::match}, {"cancel", A::cancel},
+        {"submitScore", A::submitScore}, {"probeRegions", A::probeRegions}, {"queue", A::queue}, {"match", A::match}, {"cancel", A::cancel},
         {"rating", A::rating}, {"compatKey", A::compatKey}, {"party", A::party}, {"createParty", A::createParty},
         {"setPartyListing", A::setPartyListing}, {"browseRooms", A::browseRooms}, {"enterRoom", A::enterRoom},
         {"joinParty", A::joinParty}, {"leaveParty", A::leaveParty}, {"kick", A::kick}, {"promote", A::promote},

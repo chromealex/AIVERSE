@@ -92,12 +92,15 @@ Json fleetNodes(const Json& nodes) {
     auto result=Json::array();
     for(const auto& item:nodes.items()){
         auto id=item.getStr("id"),address=item.getStr("address"),control=item.getStr("control");
+        if(item.has("region")&&!std::regex_match(item.getStr("region"),idPattern()))
+            throw std::runtime_error("Invalid region ID");
         if(!std::regex_match(id,idPattern())||!endpoint(address)||!endpoint(control)||
            !ids.insert(id).second||!addresses.insert(address).second||!controls.insert(control).second||
            (item.has("drain")&&item["drain"].type()!=Json::Type::Bool))
             throw std::runtime_error("Use unique node IDs and distinct game and control endpoints in host:port format");
         Json node=Json::object();
         node.set("id",Json::string(id));node.set("address",Json::string(address));
+        if(item.has("region"))node.set("region",Json::string(item.getStr("region")));
         node.set("control",Json::string(control));node.set("drain",Json::fromBool(item.getBool("drain")));
         result.push(std::move(node));
     }
@@ -234,7 +237,7 @@ void registerOnlineOps(Workspace& ws) {
         Json::parse(R"({"type":"object","properties":{}})"),
         [&ws](const Json&) { return lobbyConfig(ws,nullptr); }});
     ws.registerOp({"online_rooms_set",
-        "Set party capacity and public room discovery in online/online.json. Read online_rooms_get first. Alternatively set queueId and managed for one queue without external servers. Use queueId and fleet [{id,address,control,drain}] for remote lockstep placement.",
+        "Set party capacity and public room discovery in online/online.json. Read online_rooms_get first. Alternatively set queueId and managed for one queue without external servers. Use queueId and fleet [{id,address,control,drain,region?}] for remote lockstep placement. A region enables player probes to the game address.",
         Json::parse(R"({"type":"object","required":["expectedRevision"],"properties":{"queueId":{"type":"string"},"managed":{"type":"boolean"},"fleet":{"type":"array","items":{"type":"object"}},
           "maxSize":{"type":"integer","minimum":2,"maximum":64},"publicRooms":{"type":"boolean"},"expectedRevision":{"type":"string"}}})"),
         [&ws](const Json& p) { return lobbyConfig(ws,&p); }});

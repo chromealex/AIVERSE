@@ -118,7 +118,8 @@ def fleet_nodes(nodes):
         raise ConfigError('expected up to 16 fleet nodes per queue')
     result = []
     for node in nodes:
-        if (not isinstance(node, dict) or set(node) - {'id', 'address', 'control', 'drain'}
+        if (not isinstance(node, dict) or set(node) - {'id', 'address', 'control', 'drain', 'region'}
+                or ('region' in node and (not isinstance(node['region'], str) or not ID.fullmatch(node['region'])))
                 or not isinstance(node.get('id'), str) or not ID.fullmatch(node['id'])
                 or not isinstance(node.get('drain', False), bool)):
             raise ConfigError('invalid fleet node')
@@ -140,6 +141,7 @@ class BattleFleet:
         self.queues = {k: q['fleet'] for k, q in cfg['queues'].items() if 'fleet' in q}
         self.workers = ThreadPoolExecutor(max_workers=8)
         self.pending, self.samples, self.next_probe = {}, {}, {}
+        self.latencies = {}
         self.reports = {}
         self.report_workers = ThreadPoolExecutor(max_workers=4)
         self.refresh_at = 0
@@ -244,7 +246,33 @@ class BattleFleet:
             except OSError:
                 pass  # read-only deployments can still serve matches
 
-    def candidates(self, queue):
+    def probes(self, queue):
+        if not isinstance(queue, str) or queue not in self.queues:
+            raise ApiError(404, 'missing', 'unknown fleet queue')
+        return [dict(id=n['id'], address=n['address'], region=n['region'])
+                for n in self.queues[queue] if self.valid and n.get('region') and not n['drain']]
+
+    def record_latency(self, account, queue, samples):
+        known = {n['id']: n for n in self.probes(queue)}
+        if not isinstance(samples, list) or len(samples) > len(known):
+            raise ApiError(400, 'invalid', 'expected fleet measurements')
+        measured = {}
+        for sample in samples:
+            if not isinstance(sample, dict) or type(sample.get('ms')) is not int or not 0 <= sample['ms'] <= 999:
+                raise ApiError(400, 'invalid', 'invalid ping')
+            node = known.get(str(sample.get('id')))
+            if not node or sample != dict(node, ms=sample['ms']) or node['id'] in measured:
+                raise ApiError(400, 'invalid', 'unexpected game endpoint')
+            measured[node['id']] = (node['address'], node['region'], sample['ms'])
+        key = (account, queue)
+        self.latencies.pop(key, None)
+        if measured:
+            if len(self.latencies) >= 8192:
+                del self.latencies[next(iter(self.latencies))]
+            self.latencies[key] = (time.monotonic(), measured)
+        return {'accepted': len(measured)}
+
+    def candidates(self, queue, accounts=()):
         eligible = []
         for n in self.queues[queue]:
             row = self.view(n, time.monotonic())
@@ -252,7 +280,25 @@ class BattleFleet:
                 # Fill warm capacity before asking an idle agent to start another process.
                 eligible.append((row.get('worker') == 'idle', row['running']/row['capacity'],
                                  row['running'], n['id'], n))
-        return [entry[-1] for entry in sorted(eligible)]
+        # Only compare hosts measured by every human. Never treat a missing ping as zero.
+        now = time.monotonic()
+        reports = [self.latencies.get((a, queue)) for a in accounts]
+        if not all(report and now - report[0] < 60 for report in reports):
+            reports = []
+
+        def rank(entry):
+            idle, load, running, name, node = entry
+            values = []
+            for _, report in reports:
+                sample = report.get(name)
+                if not sample or sample[:2] != (node['address'], node.get('region')):
+                    values = []
+                    break
+                values.append(sample[2])
+            score = max(values) + 40 * load if values else float('inf')
+            return idle, score, sum(values), load, running, name
+
+        return [entry[-1] for entry in sorted(eligible, key=rank)]
 
     def allocated(self, control):
         # A probe sent before allocation may still report the old count.
@@ -1458,7 +1504,7 @@ class Online:
                               players=[{'playerId': p['account'], 'slot': p['slot'], 'team': p['team'], 'name': p['display']} for p in players] + bots)
             targets = self.pool.candidates(self) if queue['managed'] else queue['servers']
             if remote:
-                targets = self.fleet.candidates(queue['id'])
+                targets = self.fleet.candidates(queue['id'], [p['account'] for p in players])
             for s in targets:
                 if not s['control'] or not self.control_key:
                     server = s['address']   # pre-allocated / self-seating server: tickets only
@@ -1637,6 +1683,16 @@ def route(online, method, path, body, token):
         return online.leaderboard(token, p[1], query)
     if len(p) == 3 and p[0] == 'leaderboards' and p[2] == 'scores' and method == 'POST':
         return online.score(body, token, p[1])
+    if method == 'GET' and len(p) == 3 and p[:2] == ['match', 'probes']:
+        online.player(token)
+        if not online.fleet:
+            raise ApiError(404, 'missing', 'no fleet')
+        return 200, {'nodes': online.fleet.probes(p[2])}
+    if method == 'POST' and p == ['match', 'latency']:
+        account = online.player(token)
+        if not online.fleet:
+            raise ApiError(404, 'missing', 'no fleet')
+        return 200, online.fleet.record_latency(account, body.get('queue'), body.get('samples'))
     if method == 'POST' and p == ['match', 'queue']:
         return online.queue_join(body, token)
     if len(p) == 3 and p[:2] == ['match', 'requests'] and method == 'GET':

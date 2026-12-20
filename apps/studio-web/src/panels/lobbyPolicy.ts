@@ -1,7 +1,8 @@
-export type FleetNode={id:string;address:string;control:string;drain:boolean};
+export type FleetNode={id:string;region?:string;address:string;control:string;drain:boolean};
 export function validFleet(nodes:FleetNode[]){
   const endpoint=(s:string)=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9.-]{0,252}:[1-9][0-9]{0,4}$/.test(s)&&Number(s.split(':')[1])<=65535;
   return Array.isArray(nodes)&&nodes.length<=16&&nodes.every(n=>n&&typeof n.id==='string'&&/^[A-Za-z0-9_.:-]{1,64}$/.test(n.id)&&
+    (n.region===undefined||(typeof n.region==='string'&&/^[A-Za-z0-9_.:-]{1,64}$/.test(n.region)))&&
     endpoint(n.address)&&endpoint(n.control)&&typeof n.drain==='boolean')&&
     (['id','address','control'] as const).every(k=>new Set(nodes.map(n=>n[k])).size===nodes.length);
 }

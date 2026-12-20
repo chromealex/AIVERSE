@@ -178,8 +178,8 @@ static `servers` on an existing lockstep queue with its allocation settings.
 ```json
 {
   "fleet": [
-    {"id":"east","address":"east.example.com:27017","control":"east.internal:27018","drain":false},
-    {"id":"west","address":"west.example.com:27017","control":"west.internal:27018","drain":false}
+    {"id":"east","region":"eu-east","address":"east.example.com:27017","control":"east.internal:27018","drain":false},
+    {"id":"west","region":"eu-west","address":"west.example.com:27017","control":"west.internal:27018","drain":false}
   ]
 }
 ```
@@ -191,7 +191,7 @@ static `servers` on an existing lockstep queue with its allocation settings.
   the matchmaker's configuration file. A missing or malformed fleet disables
   placement until repaired. An empty array keeps players waiting.
 * Signed probes sample running matches, capacity, connected clients and round-trip
-  time. Choose the smallest running/capacity ratio, then fewer running matches,
+  time. Without usable player measurements choose the smallest running/capacity ratio, then fewer running matches,
   then node ID. Account for each successful allocation before the next probe.
   Full, draining, unreachable and stale nodes receive no new matches. Samples
   expire after five seconds. The battle server enforces the final capacity limit.
@@ -209,6 +209,43 @@ static `servers` on an existing lockstep queue with its allocation settings.
   and managed lockstep checkpoint recovery remain independent.
 
 GPU-TWIN: exempt — configuration, signed network I/O and match scheduling.
+
+### Regional placement
+
+In Studio Online, register the public game address and an optional region ID
+(1–64 letters, digits or `_.:-`). Leave the region blank to keep that endpoint
+out of discovery. Never register the private control listener as a game address.
+Only enable probes with a trusted Online service and use HTTPS in production.
+
+Call `OnlineClient::probeRegions(queue, done)` before `joinQueue`. For parties
+each player probes before ready and the leader queues after the group is ready.
+A solo Lua example follows.
+
+```lua
+online.probeRegions("duel", function(result)
+    -- A failed probe still permits ordinary placement.
+    online.queue("duel", {map = "duel"})
+end)
+```
+
+Authenticated GET `/v1/match/probes/duel` supplies `nodes` with id, region and
+game address only. The native worker resolves up to 16 hosts and sends two
+UDP pings per host over 480 ms, excluding DNS and HTTP. One batch per client
+can run at a time. Overlap returns `busy` and browser clients return `unsupported`
+through the normal pump. POST `/v1/match/latency` accepts a queue and a
+`samples` array of those same objects with integer `ms` (0–999). The response
+counts accepted samples in `accepted`. An empty list clears the report.
+
+Online keeps at most 8192 account/queue reports in memory. Reports expire
+for selection after 60 seconds. Within each warm or idle tier, prefer nodes
+measured by all human participants at their current address and region.
+Minimize the worst player RTT plus 40 ms times the occupied fraction, then
+the sum of RTTs, then normal load ordering. If there is no shared measurement,
+use load. The region is a label, not a geographic restriction. Client hints
+cannot authorize a match, override drain or raise capacity. The Studio control
+round trip measures a separate path. Old clients can continue queueing directly.
+
+GPU-TWIN: exempt — bounded network I/O on public game ports and scheduling.
 
 ### On-demand battle workers
 

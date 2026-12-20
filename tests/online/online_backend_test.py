@@ -231,7 +231,7 @@ def fleet_checks(tmp, cfg, a, connect):
     try:
         for i in range(2):
             udp, tcp = free_port(socket.SOCK_DGRAM), free_port()
-            node = dict(id='host%d' % i, address='127.0.0.1:%d' % udp, control='127.0.0.1:%d' % tcp)
+            node = dict(id='host%d' % i, region='zone%d' % i, address='127.0.0.1:%d' % udp, control='127.0.0.1:%d' % tcp)
             nodes.append(node)
             proc = subprocess.Popen([a.server, '--udp-port', '0', '--ws-port', '0', '--hosted-only', '--loopback',
                                      '--quiet', '--battle-port', str(udp), '--server-key-file', str(tmp / 'server.key'),
@@ -262,12 +262,36 @@ def fleet_checks(tmp, cfg, a, connect):
         def match(i):
             for j in (2*i, 2*i+1):
                 guest = svc.guest({'device': 'f%031d' % j}, None)[1]
+                if i == 0:
+                    fleet.record_latency(guest['account'], 'duel', reports[j])
                 result = svc.queue_join({'queue':'duel','compatibilityKey':'1.0|protocol:3|map:duel'},guest['token'])[1]
             return result
 
         wait_ready(2)
-        assert match(0)['server'] == nodes[0]['address']
-        assert match(1)['server'] == nodes[1]['address']
+        public = fleet.probes('duel')
+        assert len(public) == 2 and 'control' not in json.dumps(public)
+        reports = [[dict(n, ms=ms) for n, ms in zip(public, times)] for times in ((5, 65), (110, 65))]
+        for bad in ([dict(public[0], ms=True)], [dict(public[0], ms=-1)],
+                    [dict(public[0], address='fake:1', ms=1)], [reports[0][0]]*2):
+            try:
+                fleet.record_latency('test', 'duel', bad)
+                raise AssertionError('accepted invalid measurement')
+            except online.ApiError:
+                pass
+        def first():
+            return fleet.candidates('duel', ['a', 'b'])[0]['id']
+        fleet.record_latency('b', 'duel', reports[1])
+        assert first() == 'host0'  # no report for a
+        fleet.record_latency('a', 'duel', reports[0])
+        assert first() == 'host1'  # lower worst ping despite higher average
+        fleet.latencies['b','duel'] = (time.monotonic()-61, fleet.latencies['b','duel'][1])
+        assert first() == 'host0'
+        assert match(0)['server'] == nodes[1]['address']
+        assert match(1)['server'] == nodes[0]['address']
+        for player in ('a', 'b'):
+            fleet.record_latency(player, 'duel', [dict(n, ms=ms) for n, ms in zip(public, (15, 20))])
+        assert first() == 'host1'  # a 5 ms gain cannot justify 25% more load
+        print('PASS regional group latency, stale fallback, endpoint validation and load')
         assert match(2)['server'] == nodes[1]['address']  # 1/4 beats 1/2
         svc.collect_reports()
         assert len(fleet.reports) == 2
@@ -599,7 +623,9 @@ def main():
             'parties': {'maxSize': 3, 'publicRooms': True},
             'voice': {'relays': ['127.0.0.1:%d' % relay_port], 'ticketMinutes': 60},
         }
-        (tmp / 'online.json').write_text(json.dumps(cfg))
+        regional = dict(cfg['queues'][0], id='regional', servers=[],
+                        fleet=[dict(cfg['queues'][0]['servers'][0], id='local', region='test')])
+        (tmp / 'online.json').write_text(json.dumps(dict(cfg, queues=cfg['queues']+[regional])))
         (tmp / 'player').mkdir()
         db = tmp / 'online.sqlite'
         tool = [sys.executable, str(ROOT / 'tools/online/server.py'), '--db', str(db)]
@@ -623,6 +649,7 @@ def main():
             wait_port(http_port, srv, 'online server')
             url = 'http://127.0.0.1:%d' % http_port
 
+            check(http(url + '/v1/match/probes/regional')[0] == 401, 'probe discovery needs a session')
             # HTTP surface
             st, health = http(url + '/v1/health')
             check(st == 200 and health['leaderboards'] and health['battles'] and health['parties'] and health['voice'], 'health %r' % health)

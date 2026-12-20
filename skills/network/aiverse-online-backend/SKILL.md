@@ -5,6 +5,13 @@ description: Give an AIVERSE game a ready online backend - player accounts, clou
 
 # Online backend
 
+For regional lockstep fleets set optional `region` per node in Studio Online
+or `online_rooms_set`. Only label public game addresses. On trusted native
+clients run `online.probeRegions(queue, callback)` before ready or queue.
+Keep queueing on failure. All players need fresh measurements for group
+ranking. Verify the gameplay UDP path separately from control RTT. See
+[regional placement](../../../docs/online-backend.md#regional-placement).
+
 References: `docs/online-backend.md` (guide and HTTP protocol), `engine/net/online/Online.h` (C++ client), `engine/net/online/OnlineLua.h` (Lua `online.*`), `tools/online/server.py` (reference server), `docs/meta-service.md` (leaderboards and the meta game), `docs/battle-net.md` (battle servers and tickets), `docs/lockstep.md`.
 
 1. Reuse, do not rebuild. Leaderboards, profiles, chat and economy are the meta service; tickets are `engine/net/MatchTicket.h` (`aiverse_battle ticket`); battles run on `aiverse_server --battle-port ... --control-port ...`. The online server only adds accounts, cloud saves and the HTTP matchmaker on top. Never write a second leaderboard, ticket format or battle allocator.
