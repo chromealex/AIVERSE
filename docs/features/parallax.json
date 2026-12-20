@@ -51,6 +51,7 @@
     "docs/agent-handoffs/mechanics-520-project.md",
     "docs/agent-handoffs/mechanics-520-qa.md",
     "docs/agent-handoffs/mechanics-520-recovery.md",
+    "docs/agent-handoffs/mechanics-520-scale.md",
     "docs/agent-handoffs/network-client-520.md",
     "docs/agent-handoffs/parallax-initial.md",
     "docs/agent-handoffs/time-actions-520.md",
@@ -203,6 +204,7 @@
     "tests/libraries/mechanics520_network_tests.cpp",
     "tests/libraries/mechanics520_persistence.inc",
     "tests/libraries/mechanics520_project_tests.cpp",
+    "tests/libraries/mechanics520_scale.h",
     "tests/libraries/mechanics520_view_tests.cpp",
     "tests/libraries/parallax_tests.cpp",
     "tests/online/graphical_recovery.py",
@@ -349,12 +351,16 @@
       ]
     },
     "performance": {
-      "status": "not_run",
-      "note": "Mac arm64 Debug deterministic Workshop measured idle and 19-card steps, ordinary C++ allocations and save sizes. Per-mechanic budgets, scale and target hardware remain open.",
+      "status": "pass",
+      "note": "Workshop CPU simulation only, Mac Debug arm64 Fixed and x86_64 Float. At 1, 8 and 32 groups all 480 timed steps fit the 20 Hz interval (50 ms, max 2.5585 ms). With 192 entities mean CPU above idle was 327.2 and 594.0 µs/step respectively. Up to 246452 bytes of ordinary new requests per four steps. Persistent chunks fit 32 MiB. No separate allocation, RSS or device budget. Sparse action dispatch is GPU-exempt under gameplay.actions_*.",
       "evidence": [
         "tests/libraries/mechanics520_bench.cpp",
         "docs/evidence/mechanics-520-perf.log.txt",
-        "docs/agent-handoffs/mechanics-520-perf.md"
+        "docs/agent-handoffs/mechanics-520-perf.md",
+        "tests/libraries/mechanics520_scale.h",
+        "docs/evidence/mechanics-520-scale.log.txt",
+        "docs/agent-handoffs/mechanics-520-scale.md",
+        "docs/compute-gpu.md"
       ]
     },
     "platforms": {
@@ -505,6 +511,7 @@
   },
   "test_reports": [
     "docs/evidence/mechanics-520-recovery-verified.json",
-    "docs/evidence/mechanics-520-persistence.json"
+    "docs/evidence/mechanics-520-persistence.json",
+    "docs/evidence/mechanics-520-scale.json"
   ]
 }
