@@ -25,8 +25,11 @@
     "engine/mechanics/GpuPolaris.h",
     "engine/mechanics/Polaris.h",
     "engine/physics/PolarisBox3D.h",
+    "engine/physics/Scene.h",
+    "libraries/include/aiverselib/world/PolarisHost.h",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/mechanics520_physics_host_tests.cpp",
     "tests/physics/polaris.cpp",
     "tests/physics/polaris_scene.cpp",
     "tests/render/polaris_gpu_fixture.h",
@@ -41,7 +44,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Apply pair impulses once through the existing optional Box3D Scene, test generation checks, moving pairs and an anchored magnet.",
+      "note": "Confirm CIRCUIT power and polarity once before Scene stepping, limit acceleration and weld or release a live part.",
       "evidence": [
         "engine/mechanics/Polaris.h",
         "engine/mechanics/GpuPolaris.h"
@@ -56,10 +59,11 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "C++20 CPU policy and RHI upload and dispatch verified in native fixtures. Project consumers pending.",
+      "note": "Stage 3 native consumer in progress. Studio and full project checks pending.",
       "evidence": [
         "engine/mechanics/Polaris.h",
-        "engine/mechanics/GpuPolaris.h"
+        "engine/mechanics/GpuPolaris.h",
+        "libraries/include/aiverselib/world/PolarisHost.h"
       ]
     },
     "skill": {
@@ -155,9 +159,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/polaris-stage2.json",
-    "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
-  ]
+  "test_reports": []
 }

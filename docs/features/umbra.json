@@ -27,6 +27,7 @@
     "engine/mechanics/UmbraSupport.h",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/mechanics520_physics_host_tests.cpp",
     "tests/physics/umbra.cpp",
     "tests/render/spatium_gpu_fixture.h",
     "tests/render/umbra_gpu_fixture.h"
@@ -40,7 +41,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Test one-way support, footprint clearance, overlapping contacts and swept rider carry for a moving contour.",
+      "note": "Filter horizontal locomotion on one proven contact per tick and release a generation-bound pin on light or caster loss.",
       "evidence": [
         "engine/mechanics/Umbra.h",
         "engine/mechanics/GpuUmbra.h"
@@ -55,10 +56,11 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "C++20 CPU policy and RHI upload and dispatch verified in native fixtures. Project consumers pending.",
+      "note": "Stage 3 native consumer in progress. Studio and full project checks pending.",
       "evidence": [
         "engine/mechanics/Umbra.h",
-        "engine/mechanics/GpuUmbra.h"
+        "engine/mechanics/GpuUmbra.h",
+        "engine/mechanics/UmbraSupport.h"
       ]
     },
     "skill": {
@@ -154,9 +156,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/umbra-stage2.json",
-    "docs/evidence/mechanics-520-combined.json",
-    "docs/evidence/mechanics-520-compute.json"
-  ]
+  "test_reports": []
 }
