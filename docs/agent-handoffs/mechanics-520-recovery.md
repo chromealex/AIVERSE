@@ -47,3 +47,7 @@ Integrated codex/aiv520_locale 6f22b853c4 and codex/aiv520_tools_off cc2f430d8d.
 ## Combine the idle and active Workshop benchmark with replay coverage · 1313f465c6f7c23207b6cb2f77eb50563248939b
 
 Integrated codex/aiv520_perf dfc5a51f0f. CMakeLists.txt registers tests/libraries/mechanics520_bench.cpp and the actions fixture. The agent recorded a passing 2/2 CTest run, a matching 160-tick replay and 20 pairs of trials. docs/agent-handoffs/mechanics-520-perf.md describes limitations. Repeat on the combined executable after importing authoring coverage.
+
+## Integrate Workshop authoring guidance and the bilingual discovery test · 12b046c13652a03c1d6a289d4f3507a945dacf13
+
+Integrated codex/aiv520_authoring_skill b14d1ba019. The shared skill, tests/skills/catalog_test.py, generated catalog and nine README translations now cover all eleven mechanics. The original action test mismatch and the successful isolated repeat remain recorded in docs/agent-handoffs/mechanics-520-authoring.md. Catalog check and partial audit on the combined tree passed. Next rebuild consumers, run the focused quick suite and replace stale report pointers with combined evidence.
