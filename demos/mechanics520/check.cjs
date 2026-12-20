@@ -94,6 +94,12 @@ async function run() {
             if (id==="umbra") await wait("#result","Тень слева");
             if (id==="resonance") await wait("#result","справа");
             if (id==="chronos") await wait("#result","Путь записан");
+            // The route changes immediately. Capture the debris and courier after their motion.
+            if (id==="palimpsest" || id==="fold")
+                await page.evaluate(async () => {
+                    const start=performance.now();
+                    while (performance.now()-start<850) await new Promise(requestAnimationFrame);
+                });
             assert.ok(!original.equals(await page.locator("canvas").screenshot()),id+" first frame");
             if (!["chronos","glyph","umbra","forensics"].includes(id)) await frame(id);
             await page.locator("#secondary").press("Enter");

@@ -48,6 +48,8 @@ var Module = {
         return (query.get("scene") || "").toLowerCase() === id;
     },
     describe(index,id,title,hint,primary,secondary) {
+        // A new world has no result until its first frame, even on a same-scene reset.
+        show("result","");
         const buttons = byId("menu").children;
         for (const button of buttons) button.setAttribute("aria-current",String(button === buttons[index]));
         buttons[index].scrollIntoView({block:"nearest",inline:"nearest"});

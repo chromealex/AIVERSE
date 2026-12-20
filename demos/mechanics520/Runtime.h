@@ -17,6 +17,8 @@ public:
     void step() { sim->step(); }
     int index() const { return selected; }
     const Exhibit& current() const { return *exhibits[selected]; }
+    // A session borrows this world only until the next reset or scene change.
+    Simulation& simulation() { return *sim; }
     const Simulation& simulation() const { return *sim; }
     std::string status(bool ru) const { return current().status(sim->world(),ru); }
     void draw(bool ru) const;

@@ -5232,7 +5232,7 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world)
             demos/mechanics520/Parallax.cpp demos/mechanics520/Forensics.cpp demos/mechanics520/Umbra.cpp
             demos/mechanics520/Fold.cpp demos/mechanics520/Glyph.cpp)
         target_link_libraries(aiverse_mechanics520_lab_tests PRIVATE
-            AIVERSE::gameplay_native AIVERSE::InputFlow aiverse_engine aiverse_world aiverse_imgui)
+            AIVERSE::gameplay_native AIVERSE::InputFlow aiverse_engine aiverse_world aiverse_imgui aiverse_net)
         add_test(NAME mechanics520_lab COMMAND aiverse_mechanics520_lab_tests)
     endif()
     add_executable(aiverse_mechanics520_replay_tests tests/libraries/mechanics520_replay_tests.cpp)

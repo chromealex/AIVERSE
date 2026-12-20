@@ -1,5 +1,8 @@
 #include "demos/mechanics520/Runtime.h"
 #include "tests/AlwaysCheck.h"
+#include "engine/net/LockstepMode.h"
+#include "engine/net/Protocol.h"
+#include "engine/net/Rollback.h"
 #include "imgui.h"
 #include <iostream>
 #include <set>
@@ -10,6 +13,73 @@ void render(lab::Runtime& run,bool ru) {
     run.draw(ru);
     ImGui::Render();
     AIVERSE_TEST_CHECK(ImGui::GetDrawData()->TotalVtxCount > 100);
+}
+
+// Compare the visible result of a late authoritative frame with on-time input.
+// No packets or network state enter the browser demo.
+void lateFrame(int index,int widget,bool cow) {
+    using namespace aiverse;
+    lab::Runtime live, predicted;
+    for (auto* run : {&live,&predicted}) {
+        AIVERSE_TEST_CHECK(run->start(index));
+        if (widget==1) {
+            run->pulse(0,0);
+            if (&run->current()==&lab::glyph) run->pulse(1,0);
+            for (int i=0;i<150;++i) run->step();
+        }
+    }
+    auto& host=live.simulation();
+    auto& remote=predicted.simulation();
+    const auto start=host.tick();
+    // Capture the semantic command emitted by InputFlow, never reconstruct a device binding.
+    std::vector<Command> actions;
+    host.setCommandSink([&](Command&& c) {
+        c.tick=start;
+        c.seq=100;
+        actions.push_back(std::move(c));
+        return start;
+    });
+    live.pulse(2,widget);
+    host.setCommandSink(nullptr);
+    AIVERSE_TEST_CHECK(actions.size()==1);
+    host.submit(actions.front());
+    live.step();
+    live.step();
+    net::SessionConfig config;
+    config.incrementalWorldSnapshots=cow;
+    const auto ignore=[](auto,const auto&) {};
+    net::RollbackSession session(remote,config,{2},ignore,ignore);
+    auto [server,client]=net::makeLoopbackPair({45,3,2026});
+    const auto data=net::encode(net::TickBatchMsg{host.tick(),start,2,actions});
+    server->send(data);
+    server->send(data);
+    net::Bytes packet;
+    client->update(34);
+    AIVERSE_TEST_CHECK(!client->recv(packet));
+    AIVERSE_TEST_CHECK(session.update(.034,34)==2);
+    AIVERSE_TEST_CHECK(live.status(false)!=predicted.status(false));
+    client->update(55);
+    for (int i=0;i<2;++i) {
+        AIVERSE_TEST_CHECK(client->recv(packet));
+        ByteReader reader(packet.data(),packet.size());
+        net::TickBatchMsg frame;
+        AIVERSE_TEST_CHECK(net::Msg(reader.u8())==net::Msg::TickBatch &&
+                           net::decode(reader,frame) && reader.atEnd());
+        session.confirm(frame.first,frame.count,frame.commands);
+        AIVERSE_TEST_CHECK(session.update(0.,55)==0);
+        AIVERSE_TEST_CHECK(!session.broken() && session.confirmedNext()==host.tick());
+        AIVERSE_TEST_CHECK(session.stats().rollbacks==1 && session.stats().resimulatedTicks==2);
+        AIVERSE_TEST_CHECK(live.status(false)==predicted.status(false));
+        AIVERSE_TEST_CHECK(live.status(true)==predicted.status(true));
+    }
+    // Continue through movement, decay and double playback after correction.
+    for (int i=0;i<150;++i) {
+        session.confirm(remote.tick(),1,{});
+        live.step();
+        AIVERSE_TEST_CHECK(session.update(1./60,72+17*i)==1);
+        AIVERSE_TEST_CHECK(remote.tick()==host.tick() && predicted.status(false)==live.status(false));
+    }
+    AIVERSE_TEST_CHECK(host.accessViolations().empty() && remote.accessViolations().empty());
 }
 
 void exercise(int index,int device) {
@@ -71,6 +141,12 @@ int main() {
         std::cout << lab::exhibits[i]->id << std::endl;
         AIVERSE_TEST_CHECK(ids.emplace(lab::exhibits[i]->id).second);
         for (int device=0;device<4;++device) exercise(i,device);
+        if (aiverse::net::lockstepSupported()) {
+            for (int widget : {0,1})
+                for (bool cow : {false,true}) lateFrame(i,widget,cow);
+        }
     }
+    if (aiverse::net::lockstepSupported())
+        std::cout << "44 delayed and duplicate TickBatch scenarios passed" << std::endl;
     ImGui::DestroyContext();
 }
