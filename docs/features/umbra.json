@@ -56,6 +56,7 @@
     "docs/agent-handoffs/time-client-520.md",
     "docs/agent-handoffs/umbra-initial.md",
     "docs/agent-handoffs/umbra.md",
+    "docs/agent-handoffs/workshop-host-acceptance-520.md",
     "docs/agent-handoffs/workshop-locale-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
@@ -117,6 +118,8 @@
     "docs/evidence/umbra-stage1.log.txt",
     "docs/evidence/umbra-stage2.json",
     "docs/evidence/umbra-stage2.log.txt",
+    "docs/evidence/workshop-host-520.json",
+    "docs/evidence/workshop-host-520.log.txt",
     "docs/evidence/workshop-locale-520.json",
     "docs/evidence/workshop-locale-520.log.txt",
     "docs/features/umbra.json",
@@ -178,6 +181,7 @@
     "tests/libraries/mechanics520_bench.cpp",
     "tests/libraries/mechanics520_capture.py",
     "tests/libraries/mechanics520_combined_tests.cpp",
+    "tests/libraries/mechanics520_host_checks.h",
     "tests/libraries/mechanics520_input_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_network_tests.cpp",
@@ -207,8 +211,8 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Filter horizontal locomotion on one proven contact per tick and release a generation-bound pin on light or caster loss. Workshop commands, effects, replay and active restore verified. Workshop markers, InputFlow and loopback verified. Metal HUD picking and Android browser input verified. Confirmed recovery kept the agreed command history and effects across a local server switch. External deployment and final production integration remain unverified.",
+      "status": "pass",
+      "note": "Compiled Workshop GameCore, Mac Fixed and Float. A held runner refuses a competing pin. After the grip ends, a pin stops commanded movement until released. Separate native checks. Projected support, generation loss, blocked motion and light handover use the physics fixture. External deployment remains unverified.",
       "evidence": [
         "engine/mechanics/Umbra.h",
         "engine/mechanics/GpuUmbra.h",
@@ -222,7 +226,13 @@
         "tests/render/mechanics520_controls_frame.cpp",
         "docs/evidence/mechanics-520-qa.log.txt",
         "docs/evidence/mechanics-520-recovery/README.md",
-        "docs/evidence/mechanics-520-recovery-verified.json"
+        "docs/evidence/mechanics-520-recovery-verified.json",
+        "docs/agent-handoffs/workshop-host-acceptance-520.md",
+        "tests/libraries/mechanics520_host_checks.h",
+        "docs/evidence/mechanics520-physics-host.log.txt",
+        "docs/evidence/mechanics-520-host-matrix.log.txt",
+        "docs/evidence/workshop-host-520.json",
+        "docs/evidence/workshop-host-520.log.txt"
       ]
     },
     "architecture": {

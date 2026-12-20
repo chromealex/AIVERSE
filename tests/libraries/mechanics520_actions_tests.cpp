@@ -226,8 +226,15 @@ void verify(const Replay& rep,bool cow) {
 }
 } // namespace
 
+#include "mechanics520_host_checks.h"
+
 int main(int argc,char** argv) {
-    AIVERSE_TEST_CHECK(argc==2 || argc==3 || (argc==4 && std::string(argv[2])=="--priority"));
+    const bool requireCompiled = argc > 1 && std::string_view(argv[1]) == "--require-compiled";
+    if (requireCompiled) {
+        --argc;
+        ++argv;
+    }
+    AIVERSE_TEST_CHECK(argc==2 || argc==3 || (!requireCompiled && argc==4 && std::string(argv[2])=="--priority"));
     Replay rep;
     rep.module="game";
     rep.rulesPath=std::string(argv[1])+"/rules.json";
@@ -244,6 +251,7 @@ int main(int argc,char** argv) {
     checkAdmission(rep);
     Replay authored=rep;
     play(rep,false);
+    checkCompiledHost(rep,requireCompiled);
     play(authored,true,&tree);
     AIVERSE_TEST_CHECK(authored.commands==rep.commands && authored.checksums==rep.checksums);
     std::cout<<"PASS Workshop AI graph, 19 offers and 160 matching ticks\n";
