@@ -25,6 +25,7 @@
     "docs/agent-handoffs/nexus-initial.md",
     "docs/agent-handoffs/rules-host-520.md",
     "docs/agent-handoffs/rules-lab-520.md",
+    "docs/agent-handoffs/rules-project-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/ecs-mechanic-composition.md",
@@ -57,9 +58,11 @@
     "engine/compute/ComputeTwinCatalog.h",
     "engine/mechanics/EcsDamageSystems.h",
     "engine/mechanics/EcsLocomotionSystems.h",
+    "engine/mechanics/RulesFields.h",
     "engine/physics/NexusImpulse.h",
     "libraries/catalog.json",
     "libraries/include/aiverselib/mechanics/NexusHeat.h",
+    "libraries/include/aiverselib/mechanics/project/RulesBindings.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
     "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
@@ -67,6 +70,7 @@
     "skills/gameplay/aiverse-utility-networks/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/RulesBindings.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/mechanics520_replay_tests.cpp",
@@ -129,7 +133,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Two test modules restore native ECS state, including cursor and link rows. Release migration and network replay are pending.",
+      "note": "Check project binding serialization and restoration with the native Simulation owner. Product integration remains open.",
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "tests/libraries/nexus_channels_tests.cpp"

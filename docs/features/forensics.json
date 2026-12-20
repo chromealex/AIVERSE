@@ -25,6 +25,7 @@
     "docs/agent-handoffs/mechanics-520-progress.md",
     "docs/agent-handoffs/rules-host-520.md",
     "docs/agent-handoffs/rules-lab-520.md",
+    "docs/agent-handoffs/rules-project-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/live/site.json",
@@ -50,12 +51,15 @@
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoffs/world-processes-stage-forensics.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "engine/mechanics/RulesFields.h",
     "libraries/include/aiverselib/mechanics/EcsInventorySystems.h",
+    "libraries/include/aiverselib/mechanics/project/RulesBindings.h",
     "libraries/include/aiverselib/world/SocietyForensics.h",
     "skills/catalog.json",
     "skills/world/aiverse-society/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/RulesBindings.cpp",
     "tests/libraries/forensics_tests.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
@@ -111,7 +115,7 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Archive and rollback covered in a native fixture. Full host save and migration are pending.",
+      "note": "Check project binding serialization and restoration with the native Simulation owner. Product integration remains open.",
       "evidence": [
         "docs/evidence/forensics-native.json"
       ]
