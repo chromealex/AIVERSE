@@ -139,3 +139,30 @@ heat require coordination with their state owners, and CHRONOS has an
 independent release branch under development. The next assignee should
 reuse the adapters above and add channel-specific fixtures. This frees the
 active slot for A4 OATH without claiming completion or release readiness.
+
+## Box3D impulse · 2026-12-20
+
+Code e77d5e09e2aa84f2c1ed560b6a2231a02a8179ca on feature/aiv520_nexus.
+engine/physics/NexusImpulse.h adds a one-hop opt-in pre-step share
+through Scene::applyImpulse. The resolver binds a live entity to its Scene
+handle. Only the dynamic partner receives a share. The primary keeps the
+remainder and stale or aliased peers keep the event local. Register the
+schema 1 link and cursor with the host and rebuild handles on load. The
+contact fixture does not restore a full physics world.
+
+tests/physics/nexus_impulse.cpp and CMakeLists.txt add physics_nexus_impulse.
+Compiled vendored Box3D Release for arm64. The first debug consumer failed
+to link b3InternalAssert. Matching NDEBUG and the deployment target fixed
+the link. The direct Clang ASan/UBSan consumer passed with Scene and
+Character, including unequal masses, reciprocal links, a real wall contact,
+stale generations, cursor round trip and invalid input. CTest NOT RUN.
+Skill and library catalogs, strict skill audit, ECS and layers passed.
+See skills/gameplay/aiverse-physics/SKILL.md, docs/ecs-mechanic-composition.md,
+docs/features/nexus.json, docs/agents/feature-policy.json and
+docs/handoffs/nexus-delivery.md. Next connect the heat owner and test the
+combined hit and linked action case with CHRONOS.
+
+[Commands and revision](../evidence/nexus-impulse.json) and [Mac results](../evidence/nexus-impulse.log.txt).
+Full merged-tree Mac quick, client deployment, networking, MCP and Studio,
+web demos and other platforms NOT RUN. CI unknown. No release integration.
+Hand back for the next milestone on the in-progress roadmap.

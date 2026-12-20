@@ -7,6 +7,8 @@
     "docs/agent-handoffs/nexus-initial.md",
     "docs/agents/feature-policy.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/nexus-impulse.json",
+    "docs/evidence/nexus-impulse.log.txt",
     "docs/evidence/nexus-movement.json",
     "docs/evidence/nexus-movement.log.txt",
     "docs/evidence/nexus-one-hop.json",
@@ -38,10 +40,11 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Damage and movement implemented. Add an independent opt-in pre-step impulse share through the native Scene authority. Heat pending.",
+      "note": "Damage, movement and one-hop dynamic body impulses implemented. Heat and application host adoption remain pending.",
       "evidence": [
         "engine/mechanics/EcsDamageSystems.h",
-        "engine/mechanics/EcsLocomotionSystems.h"
+        "engine/mechanics/EcsLocomotionSystems.h",
+        "engine/physics/NexusImpulse.h"
       ]
     },
     "architecture": {
@@ -118,9 +121,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac CTest 2/2, two-host save/load and rollback, scope audit, legacy locomotion and HP checks passed. Network and full acceptance remain open.",
+      "note": "Box3D impulse passed focused Mac checks. Full host and platform acceptance remain pending.",
       "evidence": [
-        "docs/evidence/nexus-movement.json"
+        "docs/evidence/nexus-movement.json",
+        "docs/evidence/nexus-impulse.json"
       ]
     },
     "handoff": {
@@ -152,6 +156,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/nexus-movement.json"
+    "docs/evidence/nexus-movement.json",
+    "docs/evidence/nexus-impulse.json"
   ]
 }
