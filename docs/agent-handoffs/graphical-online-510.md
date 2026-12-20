@@ -133,3 +133,24 @@ and 4.206 s at tick 600 (3g) to first new agreement, all within 5 s.
 The earlier incomplete run remains in the history. These are local
 measurements with impaired game traffic and loopback control.
 Next run full Mac quick on the integration tree with the revised test.
+
+## Main integration result
+
+Base b7e28d2e5238e9d9591a615683b34cf3ef0e360c. Main fe5586d3020e6fa1a766fb011a8e0fa689039de0.
+Five squash commits cover recovery, #655, authority restart, WebGPU and
+the regional supervisor restart test. The primary checkout is synchronized.
+Mac ./run-tests.sh --quick with 7 build jobs, 3 CTest jobs and debug info
+none passed all stages on that exact head. 1043 passed, 7 skipped, 0 failed.
+Earlier candidates saw transient failures in nav_sparse_hierarchy (navigation),
+liqua_cpu (fluid simulation), world_persistence_mcp_stdio (world),
+animation_video_mocap_ops (motion), and sun_vsm_renderer_casters_metal (lighting).
+All passed standalone and on the final tree. Online restart failed on 668e820d58
+and passed after the test fix. Wave nineteen passed strict verification. Approved
+existing debts remain for lockstep, numeric mode, rollback view clock, SpectraFX,
+WebGPU and previous authority acceptance. No release.
+Issue 655 closed as completed. Linux run 50617299653 job 156186868786 passed
+no-FX object compilation and regular Chromium checks. Run 50635454397 passed
+recording, shipped playback, fallback and WebGL2 smoke but failed twins.
+Run 50643640412 passed the corrected empty-pack twins, 9 of 9, none skipped.
+Site 50654901377 and Pages 50655057747 succeeded. Both translations and both
+images checked live. Follow full CI 50654901259 on the integrated head.
