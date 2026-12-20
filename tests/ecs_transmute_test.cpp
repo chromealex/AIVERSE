@@ -1,4 +1,4 @@
-#include "engine/mechanics/EcsTransmute.h"
+#include "engine/mechanics/EcsTransmuteLease.h"
 #include "tests/AlwaysCheck.h"
 #include <limits>
 
@@ -12,7 +12,7 @@ struct Prop {
     bool operator==(const Prop&) const = default;
 };
 using Mass = tx::Rule<Prop, &Prop::mass, units::Unit::Kilogram>;
-using Bounce = tx::Rule<Prop, &Prop::bounce, units::Unit::Ratio>;
+using Bounce = tx::Rule<Prop, &Prop::bounce, units::Unit::Ratio, true>;
 
 void exercise(bool cow) {
     World world;
@@ -164,6 +164,108 @@ void exerciseTransfer(bool cow) {
     reject({source, target, 1_fx, 9}, Inexact);
 #endif
 }
+
+template<class T>
+T throughArchive(T input) {
+    std::string bytes;
+    Archive out(&bytes);
+    out(input);
+    AIVERSE_TEST_CHECK(out.ok());
+    T copy{};
+    Archive in(bytes);
+    in(copy);
+    AIVERSE_TEST_CHECK(in.ok() && in.remaining() == 0);
+    bytes.pop_back();
+    Archive truncated(bytes);
+    truncated(copy);
+    AIVERSE_TEST_CHECK(!truncated.ok());
+    return copy;
+}
+
+void exerciseLease(bool cow) {
+    using enum tx::Result;
+    using Slot = tx::Lease<Mass>;
+    using Access = tx::TransferAccess<Mass>;
+    World world;
+    world.enableCowSnapshots(cow);
+    const Entity a = world.create();
+    const Entity b = world.create();
+    const Entity c = world.create();
+    for (Entity e : {a, b, c}) {
+        world.add<Prop>(e, e == a ? Prop{8_fx, 1_fx} : Prop{2_fx, 0_fx});
+        world.add<Mass>(e, Mass{1_fx, 9_fx, true});
+        world.add<Access>(e, Access{true, true});
+        world.add<Bounce>(e, Bounce{0_fx, 1_fx, true});
+        world.add<tx::TransferAccess<Bounce>>(e, tx::TransferAccess<Bounce>{true, true, 0, true});
+        world.add<tx::Lease<Bounce>>(e);
+    }
+    const auto mass = [&](Entity e) { return world.tryGetConst<Prop>(e)->mass; };
+    const auto bounce = [&](Entity e) { return world.tryGetConst<Prop>(e)->bounce; };
+    const tx::Transfer move{a, b, 3_fx, 1};
+    const tx::Transfer swap{a, b, {}, 2};
+    world.add<Slot>(a);
+    AIVERSE_TEST_CHECK(tx::leaseTransfer<Mass>(world, move, 10, 4) == MissingLease);
+    world.add<Slot>(b);
+    AIVERSE_TEST_CHECK(tx::leaseTransfer<Mass>(world, move, 10, 0) == InvalidDuration);
+    AIVERSE_TEST_CHECK(tx::leaseTransfer<Mass>(world, move, UINT32_MAX - 2, 4) == InvalidDuration);
+    AIVERSE_TEST_CHECK(tx::copy<Mass>(world, swap) == CopyDenied);
+    AIVERSE_TEST_CHECK(tx::leaseTransfer<Mass>(world, move, 10, 4) == Allowed);
+    AIVERSE_TEST_CHECK(mass(a) == 5_fx && mass(b) == 5_fx);
+    AIVERSE_TEST_CHECK(tx::exchange<Mass>(world, c, a) == Locked);
+    AIVERSE_TEST_CHECK(tx::transfer<Mass>(world, {b, c, 1_fx, 3}) == Locked);
+    AIVERSE_TEST_CHECK(tx::leaseExchange<Mass>(world, swap, 11, 3) == Locked);
+    AIVERSE_TEST_CHECK(tx::leaseCopy<Bounce>(world, swap, 10, 2) == Allowed);
+    AIVERSE_TEST_CHECK(bounce(a) == 1_fx && bounce(b) == 1_fx);
+    AIVERSE_TEST_CHECK(tx::cancel<Mass>(world, b, 1) == NotActive);
+    AIVERSE_TEST_CHECK(tx::cancel<Mass>(world, a, 2) == NotActive);
+    const World checkpoint = world;
+    tx::advance<Bounce>(world, 12);
+    tx::advance<Mass>(world, 13);
+    AIVERSE_TEST_CHECK(bounce(b) == 0_fx && mass(b) == 5_fx);
+    for (Entity e : {a, b}) {
+        world.get<Slot>(e) = throughArchive(*world.tryGetConst<Slot>(e));
+        world.get<Access>(e) = throughArchive(*world.tryGetConst<Access>(e));
+        world.get<Mass>(e) = throughArchive(*world.tryGetConst<Mass>(e));
+    }
+    tx::advance<Mass>(world, 14);
+    AIVERSE_TEST_CHECK(tx::cancel<Mass>(world, a, 1) == NotActive);
+    AIVERSE_TEST_CHECK(mass(a) == 8_fx && mass(b) == 2_fx);
+    AIVERSE_TEST_CHECK(tx::leaseTransfer<Mass>(world, move, 15, 2) == StaleSequence);
+    AIVERSE_TEST_CHECK(tx::leaseExchange<Mass>(world, swap, 15, 3) == Allowed);
+    AIVERSE_TEST_CHECK(mass(a) == 2_fx && mass(b) == 8_fx);
+    AIVERSE_TEST_CHECK(tx::cancel<Mass>(world, a, 1) == NotActive);
+    AIVERSE_TEST_CHECK(tx::cancel<Mass>(world, a, 2) == Allowed);
+    AIVERSE_TEST_CHECK(tx::exchange<Mass>(world, {a, b, {}, 3}) == Allowed);
+    tx::advance<Mass>(world, 18);
+    AIVERSE_TEST_CHECK(mass(a) == 2_fx && mass(b) == 8_fx);
+    AIVERSE_TEST_CHECK(tx::copy<Bounce>(world, swap) == StaleSequence);
+    world.get<tx::TransferAccess<Bounce>>(b).allowCopy = false;
+    AIVERSE_TEST_CHECK(tx::copy<Bounce>(world, {a, b, {}, 3}) == CopyDenied);
+    world.get<tx::TransferAccess<Bounce>>(b).allowCopy = true;
+    AIVERSE_TEST_CHECK(tx::copy<Bounce>(world, {a, b, {}, 3}) == Allowed);
+    AIVERSE_TEST_CHECK(bounce(a) == 1_fx && bounce(b) == 1_fx);
+    for (Entity lost : {a, b}) {
+        world = checkpoint;
+        world.destroy(lost);
+        const Entity replacement = world.create();
+        AIVERSE_TEST_CHECK(replacement.index == lost.index && replacement != lost);
+        world.add<Prop>(replacement, Prop{7_fx, 1_fx});
+        world.add<Slot>(replacement);
+        tx::advance<Mass>(world, 11);
+        const Entity survivor = lost == a ? b : a;
+        AIVERSE_TEST_CHECK(mass(survivor) == (lost == a ? 2_fx : 8_fx));
+        AIVERSE_TEST_CHECK(!tx::locked<Mass>(world, survivor) && mass(replacement) == 7_fx);
+    }
+    world = checkpoint;
+    tx::advance<Mass>(world, 14);
+    AIVERSE_TEST_CHECK(mass(a) == 8_fx && mass(b) == 2_fx);
+    auto malformed = *checkpoint.tryGetConst<Slot>(a);
+    malformed.expires = malformed.started;
+    std::string bytes;
+    Archive bad(&bytes);
+    bad(malformed);
+    AIVERSE_TEST_CHECK(!bad.ok());
+}
 } // namespace
 
 int main() {
@@ -171,4 +273,6 @@ int main() {
     exercise(true);
     exerciseTransfer(false);
     exerciseTransfer(true);
+    exerciseLease(false);
+    exerciseLease(true);
 }

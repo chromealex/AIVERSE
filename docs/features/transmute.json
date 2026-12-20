@@ -4,12 +4,12 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agent-handoffs/transmute-initial.md",
     "docs/agent-handoffs/transmute.md",
     "docs/agents/feature-policy.json",
-    "docs/devlog/live/site.json",
-    "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/editor-unification-handoff.md",
     "docs/evidence/transmute-stage1.json",
     "docs/evidence/transmute-stage1.log.txt",
     "docs/evidence/transmute-stage2.json",
@@ -17,6 +17,7 @@
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
     "engine/mechanics/EcsTransmute.h",
+    "engine/mechanics/EcsTransmuteLease.h",
     "tests/ecs_transmute_test.cpp"
   ],
   "traits": {
@@ -28,7 +29,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2 adds guarded quantity transfer to native exchange. Host integration, persistence and expiry still pending.",
+      "note": "Timed operations, locked endpoints and copy in progress.",
       "evidence": [
         "engine/mechanics/EcsTransmute.h"
       ]
@@ -104,10 +105,8 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 2 native tests passed on Mac arm64 in both numeric modes, including ASan and UBSan. Full host and platform checks pending.",
-      "evidence": [
-        "docs/evidence/transmute-stage2.json"
-      ]
+      "note": "Stage 3 extends the stage 2 native suite. Awaiting current evidence.",
+      "evidence": []
     },
     "handoff": {
       "status": "not_run",
@@ -135,7 +134,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/transmute-stage2.json"
-  ]
+  "test_reports": []
 }
