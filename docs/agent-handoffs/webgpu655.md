@@ -29,3 +29,12 @@ Local checks passed
 
 CI 50615286311 was pending when checked. Next run the complete web and web-webgpu jobs
 on the new revision. Actual Linux browser, Emscripten, release and Mac quick are pending.
+
+## Linux WebGL confirmation
+
+[Run 50617299653](https://github.com/chromealex/AIVERSE/actions/runs/50617299653/job/156186868786)
+on 95a805799375beb5db9d16f6305947e60a71e412 passed the Emscripten GameClient.cpp
+object build with AIVERSE_CLIENT_WITH_FX=OFF. Both Chromium smoke tests ran on
+the standard build. No claim of running the no-FX configuration in Chromium.
+The WebGPU job is tracked separately. The owner permits integration after
+focused checks and full Mac quick. Earlier feature readiness stays open.
