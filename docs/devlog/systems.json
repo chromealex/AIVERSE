@@ -3232,7 +3232,8 @@
         },
         {
           "id": "multiplayer-wave-eleven",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-20",
           "target": "5.1.0",
           "title": "Восстановление сетевого матча",
           "titleEn": "Recover hosted lockstep matches",
@@ -5809,8 +5810,8 @@
         },
         {
           "id": "touch-scroll-test-timing",
-          "status": "in-progress",
-          "date": "2026-12-18",
+          "status": "done",
+          "date": "2026-12-20",
           "target": "5.1.0",
           "title": "Проверка прокрутки касанием под нагрузкой",
           "titleEn": "Touch scrolling test under load",

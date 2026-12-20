@@ -168,9 +168,12 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Shared native-module host build wiring changes; cross-platform and runtime acceptance pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified native project selection, native runtime and LivePatch modules on Windows MSVC and Linux clang in CI and macOS arm64 in the combined quick run. No mobile claim.",
+      "evidence": [
+        "docs/agent-handoffs/pr653-654-platforms.md",
+        "docs/agent-handoffs/pr653-654-mac-quick.md"
+      ]
     },
     "dependencies": {
       "status": "pass",
