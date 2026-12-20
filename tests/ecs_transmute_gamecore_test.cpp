@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
     const auto place = [&](size_t index, const char* json) {
         map.member("entities").at(index).member("components").set("TransmuteBody", Json::parse(json));
     };
-    place(2, R"({"massKg":9,"send":true,"restitution":1,"allowCopy":true})");
+    place(2, R"({"massKg":9,"send":true,"credits":4,"cost":2,"maxDurationTicks":2,"restitution":1,"allowCopy":true})");
     place(3, R"({"massKg":1,"receive":true,"allowCopy":true})");
     place(1, R"({"massKg":2,"receive":true})");
     auto sim = make();
@@ -59,7 +59,13 @@ int main(int argc, char** argv) {
     using enum tx::BodyField;
     using enum tx::BodyAction;
     const auto move = tx::bodyCommand(g::kCmdTransmute, 1, Mass, Transfer, {a, b, 3_fx, 1}, 2);
+    const auto credits = [&] { return w.tryGetConst<tx::ActionBudget>(a)->credits; };
     auto invalid = move;
+    invalid.args[3] = 0;
+    sim->submit(invalid);
+    invalid.args[3] = 3;
+    sim->submit(invalid);
+    invalid = move;
     invalid.player = 2;
     sim->submit(invalid);
     invalid = move;
@@ -70,11 +76,13 @@ int main(int argc, char** argv) {
     sim->submit(invalid);
     step();
     AIVERSE_TEST_CHECK(mass(a) == 9_fx && mass(b) == 1_fx && mass(ids.at(1)) == 2_fx);
+    AIVERSE_TEST_CHECK(credits() == 4);
     sim->submit(move);
     sim->submit(tx::bodyCommand(g::kCmdTransmute, 1, Restitution, Copy, {a, b, {}, 1}, 2));
     step();
     AIVERSE_TEST_CHECK(mass(a) == 6_fx && mass(b) == 4_fx);
     AIVERSE_TEST_CHECK(w.tryGetConst<tx::BodyProperties>(b)->restitution == 1_fx);
+    AIVERSE_TEST_CHECK(credits() == 0);
     const auto bytes = sim->serialize();
     auto peer = make();
     std::string error;
@@ -88,6 +96,11 @@ int main(int argc, char** argv) {
         AIVERSE_TEST_CHECK(mass(a) == (i == 0 ? 6_fx : 9_fx));
     }
     AIVERSE_TEST_CHECK(mass(b) == 1_fx && w.tryGetConst<tx::BodyProperties>(b)->restitution == Real{});
+    auto unpaid = move;
+    unpaid.args[2] = 2;
+    sim->submit(unpaid);
+    step();
+    AIVERSE_TEST_CHECK(credits() == 0 && mass(a) == 9_fx && mass(b) == 1_fx);
     place(3, R"({"massKg":1,"minMassKg":2})");
     bool rejected = false;
     try { make(); } catch (const std::runtime_error& ex) {

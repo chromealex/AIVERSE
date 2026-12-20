@@ -1989,7 +1989,7 @@ void authoredEntityWorkflow() {
            Json edit=Json::parse(target);
            for(const auto& card:inspector["result"]["components"].items())
                if(card.getStr("id")=="TransmuteBody"){
-                   AIVERSE_TEST_CHECK(card["properties"].size()==11);
+                   AIVERSE_TEST_CHECK(card["properties"].size()==14);
                    edit.set("scope",card["scope"]);
                }
            AIVERSE_TEST_CHECK(edit.has("scope"));
@@ -1997,7 +1997,7 @@ void authoredEntityWorkflow() {
            edit.set("values",Json::parse(R"({"massKg":1,"minMassKg":2})"));
            AIVERSE_TEST_CHECK(call("studio.setProperties",edit.dump(-1).c_str()).has("error"));
            AIVERSE_TEST_CHECK(history==doc.undoDepth());
-           edit.set("values",Json::parse(R"({"massKg":8,"minMassKg":2,"send":true})"));
+           edit.set("values",Json::parse(R"({"massKg":8,"minMassKg":2,"send":true,"credits":3,"cost":2,"maxDurationTicks":60})"));
            AIVERSE_TEST_CHECK(!call("studio.setProperties",edit.dump(-1).c_str()).has("error"));
            AIVERSE_TEST_CHECK(history+1==doc.undoDepth());
            AIVERSE_TEST_CHECK(entity().extra["components"]["TransmuteBody"].getBool("send"));

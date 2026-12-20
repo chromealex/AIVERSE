@@ -16,7 +16,7 @@ def main(binary):
         initial, = run(binary, project, [(get, ref)])
         assert initial['present'] is False
         key = dict(ref, map=initial['map'], revision=initial['revision'])
-        patch = dict(massKg=8, restitution=0.25, minMassKg=2, send=True)
+        patch = dict(massKg=8, restitution=0.25, minMassKg=2, send=True, cost=1, credits=2, maxDurationTicks=60)
         invalid, wrong, valid, stale, after, _, undo, _, redo, saved = run(binary, project, [
             (edit, dict(key, patch={'massKg': 2, 'minMassKg': 3})),
             (edit, dict(key, map='another.json', patch=patch)),

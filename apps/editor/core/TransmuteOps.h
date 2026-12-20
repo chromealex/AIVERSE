@@ -38,6 +38,8 @@ inline void registerTransmuteOps(Workspace& ws) {
         def.set("maximum",Json::number(f.high));
         fields.set(f.key,def);
     }
+    for (const auto& f : tx::bodyIntegers)
+        fields.set(f.key, Json::parse(R"({"type":"integer","minimum":0,"maximum":4294967295})"));
     for (const auto& f : tx::bodyFlags) fields.set(f.key,Json::parse(R"({"type":"boolean"})"));
     auto patch = Json::parse(R"({"type":"object","minProperties":1,"additionalProperties":false})");
     patch.set("properties",fields);
@@ -63,6 +65,9 @@ inline void registerTransmuteOps(Workspace& ws) {
                 if (p.has("patch") || !components.erase(tx::kBodyKey))
                     throw std::runtime_error("Remove requires an existing component and no patch");
             } else {
+                const int type = ws.project.rules.findType(target.type);
+                if (type >= 0 && ws.project.rules.types[size_t(type)].collider)
+                    throw std::runtime_error("TRANSMUTE requires a spawned ECS entity");
                 tx::BodyConfig config;
                 if (!p["patch"].size() || !tx::readBodyConfig(prior["config"],config) ||
                     !tx::patchBodyConfig(p["patch"],config))

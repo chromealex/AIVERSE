@@ -39,6 +39,7 @@ void setupTransmuteMap(Simulation& sim, const Json& map) {
     auto& world = sim.world();
     const auto& placed = mapPlaced(world);
     std::vector<std::pair<Entity, tx::BodyConfig>> bodies;
+    bool budgeted = false;
     const auto& entities = map["entities"].items();
     for (size_t i = 0; i < entities.size(); ++i) {
         const auto& components = entities[i]["components"];
@@ -47,6 +48,7 @@ void setupTransmuteMap(Simulation& sim, const Json& map) {
         if (i >= placed.size() || !world.alive(placed[i]) ||
             !tx::readBodyConfig(components[tx::kBodyKey], config))
             throw std::runtime_error("Invalid TransmuteBody or missing ECS entity at map index " + std::to_string(i));
+        budgeted |= config.credits || config.cost || config.maxDurationTicks;
         bodies.emplace_back(placed[i], config);
     }
     if (bodies.empty()) return;
@@ -54,8 +56,12 @@ void setupTransmuteMap(Simulation& sim, const Json& map) {
     rights.read<Owner, Unit, PlayerInfo>().readResource<PlayerRoster>();
     if (!tx::installBodies(sim, kCmdTransmute, canTransmute, rights))
         throw std::runtime_error("TRANSMUTE command or schema already registered");
-    for (const auto& [entity, config] : bodies)
+    if (budgeted) tx::registerActionBudget(sim);
+    for (const auto& [entity, config] : bodies) {
         if (!tx::installBody(world, entity, config))
             throw std::runtime_error("Cannot install TransmuteBody on occupied ECS endpoint");
+        if (config.credits || config.cost || config.maxDurationTicks)
+            world.add<tx::ActionBudget>(entity, tx::ActionBudget{config.credits, config.cost, config.maxDurationTicks});
+    }
 }
 } // namespace aiverse::game

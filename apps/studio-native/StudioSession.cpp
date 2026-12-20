@@ -494,8 +494,10 @@ Json StudioSession::componentCatalog(const std::string& entityId) const {
         !comps.has("SpectraSource"),comps.has("SpectraSource")?"Already on this entity":"");
     item("Light","Point Light","Rendering","Adds a light entity at this position","light",true,"");
     item("NereidWater","NEREID Water","World","Rivers, lakes and sea are authored in World › NEREID Water","water",false,"Create water from the NEREID Water panel");
+    const int txType = ws_.project.rules.findType(e.type);
+    const bool staticCollider = txType >= 0 && ws_.project.rules.types[size_t(txType)].collider;
     item(tx::kBodyKey,"TRANSMUTE","Gameplay","Exchange mass and restitution with another body","native",
-        !comps.has(tx::kBodyKey),comps.has(tx::kBodyKey)?"Already on this entity":"");
+        !staticCollider && !comps.has(tx::kBodyKey),staticCollider?"Requires a spawned ECS entity":comps.has(tx::kBodyKey)?"Already on this entity":"");
     item("Unit","Unit","Gameplay","Type, owner and stats come from rules.json","native",false,"Defined by the entity type");
     for(const auto& name:{"EchoZone","FractureMember","AetherGasCell",
                           "EchoPortal","EchoEmitter","EchoReceiver",
@@ -698,6 +700,12 @@ Json StudioSession::inspectorFor(const std::string& entityId) const {
                             auto field = numericProp(f.key,f.label,config[f.key]);
                             field.set("min",Json::number(f.low));
                             field.set("max",Json::number(f.high));
+                            fields.push(field);
+                        }
+                        for (const auto& f : tx::bodyIntegers) {
+                            auto field = numericProp(f.key,f.label,config[f.key],true);
+                            field.set("min",Json::number(int64_t(0)));
+                            field.set("max",Json::number(int64_t(UINT32_MAX)));
                             fields.push(field);
                         }
                         for (const auto& f : tx::bodyFlags)
@@ -6542,6 +6550,9 @@ Json StudioSession::dispatchImplCore(const Json& request) {
                 throw std::runtime_error("TRANSMUTE requires an editable entity");
             if(method=="studio.componentAdd") {
                 if (componentId == tx::kBodyKey) {
+                    const int type = ws_.project.rules.findType(source.type);
+                    if (type >= 0 && ws_.project.rules.types[size_t(type)].collider)
+                        throw std::runtime_error("TRANSMUTE requires a spawned ECS entity");
                     auto components = candidate.extra["components"];
                     if (components.isNull()) components = Json::object();
                     if (!components.isObject() || components.has(tx::kBodyKey))
