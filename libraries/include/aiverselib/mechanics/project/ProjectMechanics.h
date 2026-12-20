@@ -9,6 +9,7 @@
 #include "TimeActions.h"
 #include "PhysicsActions.h"
 #include "RulesActions.h"
+#include "ProjectView.h"
 
 namespace aiverse::lib::mechanics::authoring {
 
@@ -60,6 +61,10 @@ struct ProjectMechanics {
         if (time) installTimeActions(sim,bindings);
         if (physics) installPhysicsActions(sim,bindings);
         if (rules) installRulesActions(sim,bindings);
+    }
+    static void viewerBodies(const game::GameCore& host, const World& world, uint8_t viewer,
+                             std::vector<game::NativeModule::Body>& out) {
+        projectViewerBodies(host, world, viewer, out);
     }
     static SystemAccess commandAccess() {
         return actionAccess().include(timeActionAccess())

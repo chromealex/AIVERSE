@@ -34,6 +34,10 @@ public:
         } else {
             system->init_ = &Logic::setup;
         }
+        if constexpr (requires { &Logic::viewerBodies; }) {
+            module->viewerBodies = &Logic::viewerBodies;
+            module->hookMask |= kHookScene;
+        }
         system->hash_ = [](const World&, Hasher& hash) { hash.u32(0); hash.u32(0); };
         system->project_ = [](const World&) { return NativeState{}; };
         if constexpr (requires { &Logic::viewSnapshot; }) module->viewSnapshot = &Logic::viewSnapshot;

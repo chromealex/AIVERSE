@@ -314,6 +314,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("gameplay.actions_rules", "gameplay", "libraries/include/aiverselib/mechanics/project/RulesActions.h", "", Exempt) \
     X("gameplay.actions_time", "gameplay", "libraries/include/aiverselib/mechanics/project/TimeActions.h", "", Exempt) \
     X("gameplay.actions_physics", "gameplay", "libraries/include/aiverselib/mechanics/project/PhysicsActions.h", "", Exempt) \
+    X("gameplay.view_time", "gameplay", "libraries/include/aiverselib/mechanics/project/TimeView.h", "", Exempt) \
+    X("gameplay.view_project", "gameplay", "libraries/include/aiverselib/mechanics/project/ProjectView.h", "", Exempt) \
     X("gameplay.project_map", "gameplay", "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h", "", Exempt) \
     X("gameplay.project_time", "gameplay", "libraries/include/aiverselib/mechanics/project/TimeBindings.h", "", Exempt) \
     X("gameplay.project_rules", "gameplay", "libraries/include/aiverselib/mechanics/project/RulesBindings.h", "", Exempt) \
