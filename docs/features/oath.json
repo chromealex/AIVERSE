@@ -44,6 +44,7 @@
     "docs/agent-handoffs/rules-lab-520.md",
     "docs/agent-handoffs/rules-project-520.md",
     "docs/agent-handoffs/time-client-520.md",
+    "docs/agent-handoffs/workshop-locale-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
     "docs/devlog/live/site.json",
@@ -83,6 +84,7 @@
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoff/studio-html5/mechanics520.md",
     "docs/handoffs/oath-delivery.md",
+    "docs/localization.md",
     "docs/native-modules.md",
     "engine/assets/ui/hud.rml",
     "engine/compute/ComputeTwinCatalog.h",
@@ -92,6 +94,8 @@
     "engine/game/Script.h",
     "engine/game/ScriptCommandWire.h",
     "engine/game/ScriptCommands.cpp",
+    "engine/i18n/SourceStrings.cpp",
+    "engine/i18n/SourceStrings.h",
     "engine/mechanics/MechanicDocument.h",
     "engine/mechanics/MechanicFields.h",
     "engine/mechanics/RulesFields.h",
@@ -100,6 +104,7 @@
     "engine/view/game/ScenePoseLift.h",
     "examples/native/mechanics520/README.md",
     "examples/native/mechanics520/game.json",
+    "examples/native/mechanics520/lang/ru.json",
     "examples/native/mechanics520/maps/workshop.json",
     "examples/native/mechanics520/models/band.gltf",
     "examples/native/mechanics520/models/board.gltf",
@@ -125,6 +130,7 @@
     "skills/core/aiverse-tag-conditions/SKILL.md",
     "skills/gameplay/aiverse-ecs-inventory/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
+    "tests/i18n/i18n_text_tests.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/RulesActions.cpp",
     "tests/libraries/RulesBindings.cpp",
@@ -300,7 +306,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Confirmed inventory use passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open. Mac arm64 Fixed Debug client checkpoint passed 15 selected CTests, two input cases per card and a full loopback match. Physical devices, remote transport and release gates remain open. Real HUD picking on Mac Metal accepted all 19 cards via mouse and touch event injection. Two rapid toggles now yield two receipts. A change of source clears targeting before the next click. See the QA matrix for other checks and failures.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Confirmed inventory use passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open. Mac arm64 deterministic Debug passed all ten targeted tests. Float also passed the combined action fixture with compatible GameCore archives. The full release gate remains open. Mac arm64 Fixed Debug client checkpoint passed 15 selected CTests, two input cases per card and a full loopback match. Physical devices, remote transport and release gates remain open. Real HUD picking on Mac Metal accepted all 19 cards via mouse and touch event injection. Two rapid toggles now yield two receipts. A change of source clears targeting before the next click. See the QA matrix for other checks and failures. Workshop localization checks are in progress for English and Russian cards and targeting hints.",
       "evidence": [
         "docs/evidence/oath-lifecycle.json",
         "docs/evidence/oath-inventory.json",
@@ -332,7 +338,8 @@
         "docs/evidence/mechanics-520-qa.json",
         "docs/agent-handoffs/mechanics-520-qa.md",
         "tests/render/mechanics520_controls_frame.cpp",
-        "docs/evidence/mechanics-520-qa/README.md"
+        "docs/evidence/mechanics-520-qa/README.md",
+        "docs/agent-handoffs/workshop-locale-520.md"
       ]
     },
     "handoff": {

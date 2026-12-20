@@ -21,6 +21,8 @@ The first replay contains 27 commands and compares all 160 ticks. The second run
 
 ## Try the action cards
 
+Start the client with `--lang ru` for Russian names, cards and targeting prompts or `--lang en` for English. Both languages send the same commands.
+
 Use a native game client built with this project's module and the normal command UI. Select one object owned by the Workshop player. The command card supplies defaults for scalar arguments. For a point or a target, pick it on the map. All 19 definitions are in `rules.json`.
 
 | Select | Cards | What to try |
@@ -63,7 +65,7 @@ The capture fixture uses a temporary copy. The active and shadow runs add tempor
 
 ### Test the HUD on macOS
 
-With the native Workshop module and client enabled, build `aiverse_mechanics520_controls_frame` and run `ctest --test-dir "$build" -R '^mechanics520_hud_' --output-on-failure`. These two tests use a 1440 × 880 hosted viewport. Mouse and touch events enter through GameClient. They activate all 19 cards, including two rapid toggles, and verify 20 accepted commands. They also check invalid targets and cancellation. Physical devices are outside this test.
+With the native Workshop module and client enabled, build `aiverse_mechanics520_controls_frame` and run `ctest --test-dir "$build" -R '^mechanics520_hud_' --output-on-failure`. The four tests use a 1440 × 880 hosted viewport in English and Russian. Mouse and touch events enter through GameClient. They activate all 19 cards, including two rapid toggles, and verify 20 accepted commands. They also check invalid targets and cancellation. Physical devices are outside this test.
 
 ## Edit a copy
 

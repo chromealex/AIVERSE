@@ -6875,9 +6875,11 @@ if(TARGET aiverse_client_controls_frame AND TARGET aiverse_native_project_mechan
     target_link_libraries(aiverse_mechanics520_controls_frame PRIVATE
         aiverse_client_runtime aiverse_hosted_client AIVERSE::gameplay_native)
     foreach(_device IN ITEMS mouse touch)
-        add_test(NAME mechanics520_hud_${_device} COMMAND aiverse_mechanics520_controls_frame
-            "${PROJECT_SOURCE_DIR}/examples/native/mechanics520" "${PROJECT_SOURCE_DIR}/engine/assets" ${_device})
-        set_tests_properties(mechanics520_hud_${_device} PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
+        set(_hud_test mechanics520_hud_${_device})
+        set(_hud_args "${PROJECT_SOURCE_DIR}/examples/native/mechanics520" "${PROJECT_SOURCE_DIR}/engine/assets" ${_device})
+        add_test(NAME ${_hud_test} COMMAND aiverse_mechanics520_controls_frame ${_hud_args})
+        add_test(NAME ${_hud_test}_ru COMMAND aiverse_mechanics520_controls_frame ${_hud_args} ru)
+        set_tests_properties(${_hud_test} ${_hud_test}_ru PROPERTIES TIMEOUT 120 RUN_SERIAL TRUE
             ENVIRONMENT "AIVERSE_BACKGROUND=1;AIVERSE_AUDIO=off;AIVERSE_SHADOWS=off")
     endforeach()
 endif()
