@@ -40,3 +40,7 @@ Next reserve both property slots for time-limited operations. Test simultaneous 
 ### Stage 2 policy follow-up · 2026-12-20
 
 On `20158a10d3013b64a4df1c0127e1a990d731dc30`, `feature_policy.build_report` with `feature_registry.load_registry` and the Git delta from `origin/5.1.0` identified the public header and matching manifest correctly. The whole-branch policy check is **blocked** by 29 roadmap rows marked done with pending manifest checks. A comparison with `feature_policy.roadmap_report` using the version base's systems, policy and unchanged pre-existing manifests reproduced exactly the same 29 errors. No new errors for TRANSMUTE. Keep the release blocked until the respective owners reconcile those records. The version branch's partial feature audit passed independently.
+
+## 2026-12-20 · Version sync
+
+`feature/aiv510_transmute` merged `origin/5.1.0` at `134427c88e` in `1a4e6ef29531dc754e7687ec34e328e14098c0a5`. The roadmap had been integrated independently. Git reported add/add for this handoff and `docs/gameplay/transmute.md`. A byte comparison confirmed both upstream files were exact prefixes of the feature files. Preserved all extensions. `git diff --stat ce39657adf HEAD` was empty and `git diff --check origin/5.1.0 HEAD` passed. No source, API, save format or asset change. Mac quick and CI NOT RUN for this sync. Next add timed and explicitly permitted copy operations.
