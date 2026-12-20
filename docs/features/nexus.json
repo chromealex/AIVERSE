@@ -11,6 +11,8 @@
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/mechanics-520-combined.json",
     "docs/evidence/mechanics-520-combined.log.txt",
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/mechanics-520-compute.log.txt",
     "docs/evidence/nexus-impulse.json",
     "docs/evidence/nexus-impulse.log.txt",
     "docs/evidence/nexus-movement.json",
@@ -133,7 +135,8 @@
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "docs/evidence/nexus-impulse.json",
-        "docs/evidence/mechanics-520-combined.json"
+        "docs/evidence/mechanics-520-combined.json",
+        "docs/evidence/mechanics-520-compute.json"
       ]
     },
     "handoff": {
@@ -167,6 +170,7 @@
   "test_reports": [
     "docs/evidence/nexus-movement.json",
     "docs/evidence/nexus-impulse.json",
-    "docs/evidence/mechanics-520-combined.json"
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-compute.json"
   ]
 }

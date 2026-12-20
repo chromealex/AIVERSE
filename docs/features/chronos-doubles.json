@@ -20,6 +20,8 @@
     "docs/evidence/chronos-doubles-520-stage3.log.txt",
     "docs/evidence/mechanics-520-combined.json",
     "docs/evidence/mechanics-520-combined.log.txt",
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/mechanics-520-compute.log.txt",
     "docs/features/chronos-doubles.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/mechanics-packages.md",
@@ -123,7 +125,8 @@
       "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
       "evidence": [
         "docs/evidence/chronos-doubles-520-stage3.json",
-        "docs/evidence/mechanics-520-combined.json"
+        "docs/evidence/mechanics-520-combined.json",
+        "docs/evidence/mechanics-520-compute.json"
       ]
     },
     "handoff": {
@@ -154,6 +157,7 @@
   },
   "test_reports": [
     "docs/evidence/chronos-doubles-520-stage3.json",
-    "docs/evidence/mechanics-520-combined.json"
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-compute.json"
   ]
 }

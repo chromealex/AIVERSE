@@ -74,3 +74,48 @@ compute catalog consumers. Compare the twin and numeric guards with the
 published baseline. Require separate entries for independent kernels, preserve
 the numeric debt limits and exercise automatic switching, profile lookup and
 the single-world consumer in both numeric modes. No runtime host is added.
+
+Stage 680d51edcf1c4aa7d09d27ee3deacd5f0352353d on feature/aiv520_combined.
+[Commands and revision](../evidence/mechanics-520-compute.json) and
+[results](../evidence/mechanics-520-compute.log.txt). The 11 gameplay
+manifests and compute-profiler record this scoped verification. See
+[the plan](../gameplay/mechanics-5.2.md) and
+[the CPU and GPU table](../compute-gpu.md#gameplay-520).
+
+- Ran both guards on the tracked source inputs from base
+  45103a4fff759d4743f994ade0ab6d6487d0719b and on this stage.
+  A first attempt to extract the baseline using tar required a nonexistent
+  .hpp match and stopped before the checks. The recorded archive filter
+  includes every scanned source extension, both guards and their data.
+- The base had 277 rows and passed both guards. Before this correction
+  12bd92b9e3cbdea1d777911bfd2417fc7f491589 failed the catalog guard for
+  three GPU headers and sixteen control headers. Numeric mode already passed.
+  Both revisions and this stage have the same debt of 67 representation
+  uses in 18 files and 1461 Q16 bridge uses in 287 files. No changes to
+  Real, the numeric limits, the guard scripts or GPU support allowlist.
+- engine/compute/ComputeTwinCatalog.h now contains 298 rows. All 277
+  original entries are preserved. Five new kernels use Tolerance across
+  numeric modes. Sixteen Exempt entries cover ordered work, control and
+  I/O. tests/compute/compute_policy_test.cpp exercises all five Auto
+  transitions at safe points, deterministic CPU fallback and rejection of
+  GPU availability for control paths.
+- On Apple Silicon the profile, policy, catalog and numeric root CTests
+  passed 4/4. The standalone library cases passed 11/11. All five physics
+  binaries passed. tests/libraries/mechanics520_combined_tests.cpp passed
+  with Box3D in Fixed and in Float under ASan and UBSan. The three
+  SPATIUM Metal filters passed both modes, including both RESONANCE and
+  UMBRA dispatches. Partial audit passed for 12 manifests and the site
+  check reported zero errors.
+- Additional direct Clang checks outside the recorded run compiled
+  tests/compute/compute_profile_test.cpp and tests/compute/compute_policy_test.cpp
+  individually with C++20, -arch arm64 -pthread -O0 -DAIVERSE_NUMERIC_FLOAT=1
+  -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all
+  and the repository include root. Both passed, with 298 profiler entries.
+
+Only the catalog and its policy consumers changed in this stage. No automatic
+runtime dispatch, production host wiring or performance claim. The combined
+checkpoint can be considered for development integration at this base, with
+all mechanics still in progress. Recheck the target tree for collisions and
+rerun these guards and the ECS consumer if the base changes. Production
+hosts, multiplayer, Vulkan, GLES, Studio, MCP, web demos, the full root build
+and merged-tree Mac quick remain open. No release or main approval.

@@ -12,6 +12,8 @@
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/mechanics-520-combined.json",
     "docs/evidence/mechanics-520-combined.log.txt",
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/mechanics-520-compute.log.txt",
     "docs/evidence/umbra-stage1.json",
     "docs/evidence/umbra-stage1.log.txt",
     "docs/evidence/umbra-stage2.json",
@@ -122,7 +124,8 @@
       "evidence": [
         "docs/evidence/umbra-stage2.json",
         "docs/evidence/umbra-stage2.log.txt",
-        "docs/evidence/mechanics-520-combined.json"
+        "docs/evidence/mechanics-520-combined.json",
+        "docs/evidence/mechanics-520-compute.json"
       ]
     },
     "handoff": {
@@ -153,6 +156,7 @@
   },
   "test_reports": [
     "docs/evidence/umbra-stage2.json",
-    "docs/evidence/mechanics-520-combined.json"
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-compute.json"
   ]
 }

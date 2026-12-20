@@ -17,6 +17,8 @@
     "docs/evidence/forensics-view.log.txt",
     "docs/evidence/mechanics-520-combined.json",
     "docs/evidence/mechanics-520-combined.log.txt",
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/mechanics-520-compute.log.txt",
     "docs/features/forensics.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoffs/world-processes-stage-forensics.md",
@@ -120,7 +122,8 @@
       "evidence": [
         "docs/evidence/forensics-native.json",
         "docs/evidence/forensics-view.json",
-        "docs/evidence/mechanics-520-combined.json"
+        "docs/evidence/mechanics-520-combined.json",
+        "docs/evidence/mechanics-520-compute.json"
       ]
     },
     "handoff": {
@@ -153,6 +156,7 @@
   "test_reports": [
     "docs/evidence/forensics-native.json",
     "docs/evidence/forensics-view.json",
-    "docs/evidence/mechanics-520-combined.json"
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-compute.json"
   ]
 }

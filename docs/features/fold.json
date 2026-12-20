@@ -17,6 +17,8 @@
     "docs/evidence/fold-520-stage2.log.txt",
     "docs/evidence/mechanics-520-combined.json",
     "docs/evidence/mechanics-520-combined.log.txt",
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/mechanics-520-compute.log.txt",
     "docs/features/fold.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/mechanics-packages.md",
@@ -118,7 +120,8 @@
       "note": "Mac ASan and UBSan passed in both numeric modes. Broader testing pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
       "evidence": [
         "docs/evidence/fold-520-stage2.json",
-        "docs/evidence/mechanics-520-combined.json"
+        "docs/evidence/mechanics-520-combined.json",
+        "docs/evidence/mechanics-520-compute.json"
       ]
     },
     "handoff": {
@@ -149,6 +152,7 @@
   },
   "test_reports": [
     "docs/evidence/fold-520-stage2.json",
-    "docs/evidence/mechanics-520-combined.json"
+    "docs/evidence/mechanics-520-combined.json",
+    "docs/evidence/mechanics-520-compute.json"
   ]
 }

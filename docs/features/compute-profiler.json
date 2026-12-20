@@ -62,6 +62,8 @@
     "docs/evidence/compute-tuning-metal.log.txt",
     "docs/evidence/liqua-neighbors-f30.json",
     "docs/evidence/liqua-neighbors-f30.log.txt",
+    "docs/evidence/mechanics-520-compute.json",
+    "docs/evidence/mechanics-520-compute.log.txt",
     "docs/evidence/tuning-compute-merged-mac.json",
     "docs/evidence/tuning-compute-merged-mac.log.txt",
     "docs/features/compute-profiler.json",
@@ -235,7 +237,8 @@
         "docs/evidence/tuning-compute-merged-mac.log.txt",
         "docs/agent-handoffs/tuning-compute-merged-mac.md",
         "docs/evidence/tuning-main-mac.json",
-        "docs/evidence/liqua-neighbors-f30.json"
+        "docs/evidence/liqua-neighbors-f30.json",
+        "docs/evidence/mechanics-520-compute.json"
       ]
     },
     "handoff": {
@@ -279,6 +282,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/motion-catalog-e7b52ff9.json"
+    "docs/evidence/motion-catalog-e7b52ff9.json",
+    "docs/evidence/mechanics-520-compute.json"
   ]
 }
