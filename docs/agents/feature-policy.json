@@ -119,6 +119,7 @@
     "numeric-mode": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-numeric-mode"}, "api_paths": ["engine/core/Fixed.h", "engine/core/NumericMode.h", "engine/core/FixedMath.h"]},
     "compute-gpu-twins": {"requires": [], "roadmap": {"system": "ecs", "id": "compute-gpu-twins"}, "api_paths": []},
     "device-telemetry": {"requires": [], "roadmap": {"system": "build", "id": "accept-device-telemetry"}, "api_paths": ["engine/services/Telemetry.h", "engine/platform/DeviceVitals.h", "engine/platform/CrashCapture.h"]},
+    "rating-sign-520": {"requires": [], "roadmap": {"system": "ui", "id": "rating-sign-520"}, "api_paths": []},
     "game-localization": {"requires": [], "roadmap": {"system": "ui", "id": "accept-game-localization"}, "api_paths": ["engine/i18n/Translation.h", "engine/i18n/ProjectLocalization.h", "engine/i18n/TextDirection.h", "engine/i18n/FontSet.h", "engine/ui/UiLanguage.h"]},
     "compute-profiler": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "ecs", "id": "compute-profiler"}, "api_paths": ["engine/compute/ComputeTwinCatalog.h"]},
     "pack-bcrypt-link": {"requires": [], "roadmap": {"system": "build", "id": "accept-pack-bcrypt-link"}, "api_paths": []},
