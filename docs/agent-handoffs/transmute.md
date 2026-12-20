@@ -10,3 +10,16 @@ Area gameplay/transmute, branch `feature/aiv510_transmute`, base `d6f8d663886469
 - Mac quick NOT RUN for this documentation and site metadata stage. CI and platform checks NOT RUN. No public release or site publication.
 
 Next create the feature manifest, then exercise a typed exchange on real ECS components. No visual or physics integration yet.
+
+## 2026-12-20 · Stage 1 · Native field exchange
+
+Branch `feature/aiv510_transmute`, implementation `94650b38ac0e0682d9c9a781e8a7304842885a2f`. Scope and limits in [the delivery record](transmute-initial.md) and [the manifest](../features/transmute.json). The opt-in `Rule`, `preview` and `exchange` operations in `engine/mechanics/EcsTransmute.h` work on one Real member of an existing component. The host chooses its own field and fixed unit per rule. Both entities must opt in. Rejection, including a stale generation after index reuse, leaves values and change journals untouched. One command runs in the owner's exclusive phase. No scheduled runtime integration, new serialization format or changes to existing saves. API example in [the plan](../gameplay/transmute.md) and composition boundary in [the ECS guide](../ecs-mechanic-composition.md).
+
+Mac arm64 verification on that code:
+
+- `CMakeLists.txt` registers `tests/ecs_transmute_test.cpp`. Configured `cmake -S . -B "$BUILD_ROOT/rel" -DCMAKE_BUILD_TYPE=Release -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_CLIENT=OFF -DAIVERSE_BUILD_TOOLS=OFF -DAIVERSE_BUILD_STUDIO_HTML5=OFF -DAIVERSE_BUILD_SERVER=OFF -DAIVERSE_BUILD_HEADLESS=OFF -DAIVERSE_BUILD_STRATA=OFF`. `cmake --build "$BUILD_ROOT/rel" --target aiverse_ecs_transmute_test --parallel 4` succeeded. `ctest --test-dir "$BUILD_ROOT/rel" -R '^ecs_transmute_test$' --output-on-failure` passed 1/1.
+- [Recorded commands and SHA](../evidence/transmute-stage1.json), [log](../evidence/transmute-stage1.log.txt). Clang C++20 with warnings as errors and NDEBUG passed in both numeric modes. AddressSanitizer and UndefinedBehaviorSanitizer passed in deterministic mode. Both ordinary and copy-on-write snapshots exercised.
+- `python3.12 -B tools/layers/check_layers.py` found zero inversions. `python3.12 -B tools/genre/check_registry.py` reported 49 existing areas. `python3.12 -B tools/agents/check_feature.py docs/features/transmute.json` and `python3.12 -B tools/agents/audit_compliance.py --base origin/5.1.0 --allow-partial` reported zero errors. These checks cover structure only.
+- Mac quick, full host matches, gameplay networking, persistence, Studio, GPU backends, other platforms and CI NOT RUN. No release readiness claimed. No remote push.
+
+Next implement conservative quantity transfer with capacity and overflow checks. Deduplicate commands before introducing network transport. Keep the existing mechanic state on the owning components and exercise the action through two actual hosts before release.

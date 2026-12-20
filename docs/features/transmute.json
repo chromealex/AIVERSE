@@ -9,6 +9,8 @@
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/transmute-stage1.json",
+    "docs/evidence/transmute-stage1.log.txt",
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
     "engine/mechanics/EcsTransmute.h",
@@ -23,18 +25,24 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native exchange policy only. Transfer, expiry and host integration pending.",
+      "evidence": [
+        "engine/mechanics/EcsTransmute.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Only the property owner stores the value. Scheduler integration and cross-host checks pending.",
+      "evidence": [
+        "docs/ecs-mechanic-composition.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Rule, preview and exchange exercised in the native test. External game build still pending.",
+      "evidence": [
+        "docs/gameplay/transmute.md"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -93,18 +101,24 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Stage 1 native checks passed on Mac arm64 in both numeric modes. Full delivery checks pending.",
+      "evidence": [
+        "docs/evidence/transmute-stage1.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Stage 1 recorded. Further stages remain.",
+      "evidence": [
+        "docs/agent-handoffs/transmute.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Roadmap and native API recorded. End-to-end documentation pending.",
+      "evidence": [
+        "docs/gameplay/transmute.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
@@ -118,5 +132,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/transmute-stage1.json"
+  ]
 }
