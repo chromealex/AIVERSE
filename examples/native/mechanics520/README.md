@@ -61,6 +61,10 @@ python3 tests/libraries/mechanics520_capture.py "$client" "$build/frames" shadow
 
 The capture fixture uses a temporary copy. The active and shadow runs add temporary view scripts that send ordinary commands. Shadow and magnet holds are mutually exclusive on one target. Input tests supply the picked unit or map point at the client boundary. Network tests use local transport and a delayed input frame with full and copy-on-write snapshots. Lockstep requires deterministic numeric mode. A float build skips this network case.
 
+### Test the HUD on macOS
+
+With the native Workshop module and client enabled, build `aiverse_mechanics520_controls_frame` and run `ctest --test-dir "$build" -R '^mechanics520_hud_' --output-on-failure`. These two tests use a 1440 × 880 hosted viewport. Mouse and touch events enter through GameClient. They activate all 19 cards, including two rapid toggles, and verify 20 accepted commands. They also check invalid targets and cancellation. Physical devices are outside this test.
+
 ## Edit a copy
 
 Open the project in Studio. In the Inspector, select the first stand (entity index 2) and change the POLARIS maximum force from 75 to 123 N. Save the map and start a fresh match. The Inspector and the MCP workspace share the typed component definitions.
