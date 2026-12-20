@@ -5271,7 +5271,7 @@
       "package": "object-interactions",
       "path": "skills/gameplay/aiverse-object-interactions/SKILL.md",
       "domain": "gameplay",
-      "summary": "Stable action previews plus native built-in interaction commands",
+      "summary": "Interaction previews, built-in commands and GLYPH contextual language puzzles",
       "side": "simulation",
       "runtime": "header",
       "target": "AIVERSE::lib_object_interactions",
@@ -5282,7 +5282,22 @@
       "backendDependencies": [],
       "requiresOwner": null,
       "source": "libraries/include/aiverselib/systems/Interactions.h",
-      "keywords": [],
+      "keywords": [
+        "glyph",
+        "vocabulary",
+        "gestures",
+        "phrase",
+        "context",
+        "hypotheses",
+        "learned",
+        "sign",
+        "глиф",
+        "изучение",
+        "незнакомый",
+        "грамматика",
+        "фраза",
+        "жесты"
+      ],
       "contentPackages": []
     },
     {

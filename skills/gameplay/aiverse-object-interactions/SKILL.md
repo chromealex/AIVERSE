@@ -1,6 +1,6 @@
 ---
 name: aiverse-object-interactions
-description: Reuse AIVERSE C++ stable action previews plus native built-in interaction commands for native game projects instead of generating duplicate gameplay algorithms.
+description: Reuse AIVERSE C++ stable action previews plus native built-in interaction commands and GLYPH language puzzles for native game projects instead of generating duplicate gameplay algorithms.
 ---
 
 # object-interactions
@@ -25,3 +25,19 @@ examples and tests synchronized; describe exact coverage instead of claiming a f
 Build selection: `AIVERSE::lib_object_interactions`; native OBJECT modules call
 `aiverse_native_use_libraries(target object-interactions)`. Only this header library and its
 declared dependencies are selected. See `skills/catalog.json` for dependency and responsibility routing.
+
+## GLYPH contextual language puzzles
+
+Use `libraries/include/aiverselib/systems/Glyph.h` for spoken two-sign
+interactions. Bind immutable GlyphVocabulary and GlyphRule data to one
+revision. Keep the vocabulary on the authority. Place a GlyphBook on each
+learner. Feed observeGlyph only trusted visible events, ordered by learner.
+Show the owner only possible and refuted interpretations in that book.
+Use shareGlyph only with an authorized source, recipient and sign. It
+copies a resolved word, without exposing other hypotheses. Never allow
+clients to submit meanings, masks, notebooks, target rules or event IDs.
+Resolve the phrase in the authorized simulation handler with glyphCommand.
+Check player ownership, distance and the selected interaction at execution.
+The command constructor does not change the world. Follow the example in
+`docs/gameplay-systems.md` and run the library_glyph test. Register the
+archive in host saves, verify the revision, and test replay in the host.

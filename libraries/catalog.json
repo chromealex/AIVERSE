@@ -1031,17 +1031,18 @@
     },
     {
       "id": "object-interactions",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "libraries/include/aiverselib/systems/Interactions.h",
       "skill": "skills/gameplay/aiverse-object-interactions/SKILL.md",
-      "summary": "Stable action previews plus native built-in interaction commands",
+      "summary": "Interaction previews, built-in commands and GLYPH contextual language puzzles",
       "notes": "Use interactions for sorted preview options and disabled reasons. Build actual Smart/PickItem/UseItem/Load/ToggleLock Commands with EngineMechanics.interactionCommand, then submit through Simulation. For ToggleLock actor is the selected gate; PickItem uses point. Custom actions use generated native commands and revalidate at execution. Physical carry/throw/push/ropes/doors/platforms/breakables are the separate physical-interactions package; previews here must not authorize those mutations.",
       "verifiedPlatforms": [],
       "cmakeTarget": "AIVERSE::lib_object_interactions",
       "dependencies": [
-        "libraries/include/aiverselib/systems/EngineMechanics.h"
+        "libraries/include/aiverselib/systems/EngineMechanics.h",
+        "libraries/include/aiverselib/systems/Glyph.h"
       ],
       "runtime": "header",
       "linkDependencies": [],
