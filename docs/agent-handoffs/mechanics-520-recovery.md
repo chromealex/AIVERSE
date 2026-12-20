@@ -7,3 +7,9 @@ Reproduce reordered snapshots with the journal. Keep the highest confirmed histo
 ## Plan recovery and snapshot ordering checks for Workshop · 6bc2195c8553e14b818c35ac4e800b361e21f77d
 
 Updated docs/gameplay/mechanics-5.2.md and docs/features/{multiplayer-wave-nineteen,lockstep-module,rollback-view-clock}.json. All three passed structural validation. Earlier synthetic ordering probe on the 5.2.0 base persisted 20 after 60. Next apply the existing regional recovery changes from main to the 5.2.0 clients and servers.
+
+## Sync regional recovery clients and services from main for 5.2.0 · 0d015dee2ffaba5752d81431899c9cb8f53d7350
+
+Verified the 18 incoming paths against fe5586d3020e6fa1a766fb011a8e0fa689039de0 with git diff. The two apps/client hosts, engine/net clients, Lua, Rollback and relay, tools/online/server.py, tests/online, COW and battle tests, docs/online-backend.md and skills/network/aiverse-online-backend/SKILL.md match the existing main implementations. Existing main handoff docs/agent-handoffs/graphical-online-510.md on that revision records earlier measurements.
+
+Python fixture import and config_checks, catalog check (342 skills) and partial compliance passed. Reproduced older tick 20 replacing 60 in memory and SQLite on the synchronized service. Build in progress. Next fix snapshot ordering and extend tests/online before the native repeat.
