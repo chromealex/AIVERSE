@@ -7,8 +7,6 @@
     "docs/agent-handoffs/polaris-initial.md",
     "docs/agent-handoffs/polaris.md",
     "docs/agents/feature-policy.json",
-    "docs/devlog/live/site.json",
-    "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/polaris-stage1.json",
     "docs/evidence/polaris-stage1.log.txt",
@@ -16,7 +14,9 @@
     "docs/gameplay/polaris.md",
     "engine/mechanics/GpuPolaris.h",
     "engine/mechanics/Polaris.h",
+    "engine/physics/PolarisBox3D.h",
     "tests/physics/polaris.cpp",
+    "tests/physics/polaris_scene.cpp",
     "tests/render/polaris_gpu_fixture.h",
     "tests/render/spatium_gpu_fixture.h"
   ],
@@ -29,7 +29,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stateless paired magnetic force and RHI twin tested. ECS/Box3D host application, devices and examples pending.",
+      "note": "Apply pair impulses once through the existing optional Box3D Scene, test generation checks, moving pairs and an anchored magnet.",
       "evidence": [
         "engine/mechanics/Polaris.h",
         "engine/mechanics/GpuPolaris.h"
@@ -141,7 +141,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/polaris-stage1.json"
-  ]
+  "test_reports": []
 }

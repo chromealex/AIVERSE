@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "features": {
-    "polaris": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "gameplay", "id": "polaris"}, "api_paths": ["engine/mechanics/Polaris.h", "engine/mechanics/GpuPolaris.h"]},
+    "polaris": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "gameplay", "id": "polaris"}, "api_paths": ["engine/mechanics/Polaris.h", "engine/mechanics/GpuPolaris.h", "engine/physics/PolarisBox3D.h"]},
     "multiplayer-wave-nineteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-nineteen"}, "api_paths": []},
     "multiplayer-wave-eighteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-eighteen"}, "api_paths": []},
     "multiplayer-wave-seventeen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-seventeen"}, "api_paths": []},

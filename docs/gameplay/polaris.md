@@ -1,6 +1,6 @@
 # POLARIS · Magnetic interactions
 
-5.2.0 preview, [gameplay plan](mechanics-5.2.md#polaris--магнитные-взаимодействия--q3). The current native policy evaluates a single pair. Hosts still own candidate selection, body binding and application of impulses.
+5.2.0 preview, [gameplay plan](mechanics-5.2.md#polaris--магнитные-взаимодействия--q3). The pair policy also has an optional Box3D host bridge.
 
 | Policy | Scalar reference | GPU twin |
 |---|---|---|
@@ -32,4 +32,21 @@ CTest `polaris_pairs` covers both modes. The SPATIUM GPU runners also execute bo
 
 ## Integration boundary
 
-No component schema or new system is installed at this stage. Bind one Magnet per participating Entity. Read only current-generation endpoints. The optional Box3D host will apply equal and opposite impulses before its existing Scene step. Float trajectories cannot become lockstep input. CIRCUIT power routing, host scheduling, map editing, MCP and live demos remain subsequent work.
+No component schema or new system is installed at this stage. Bind one Magnet per participating Entity. Read only current-generation endpoints. The optional Box3D host can apply equal and opposite impulses before its existing Scene step. Float trajectories cannot become lockstep input. CIRCUIT power routing, host scheduling, map editing, MCP and live demos remain subsequent work.
+
+## Stage 2 · Box3D host
+
+Enable `AIVERSE_ENABLE_PHYSICS` and link `AIVERSE::physics`. The bridge in `engine/physics/PolarisBox3D.h` reads one Magnet per participating gameplay Entity. Create one `physics::PolarisPass` resource in the gameplay World during setup. Pair this World with one authoritative Scene. Resolve a fresh list of `PolarisBinding` values between steps and pass the expected Scene tick. Never copy native handles into a portable save. Rebuild bindings after replacing or restoring a scene.
+
+```cpp
+// Setup once in the gameplay World.
+world.setResource<aiverse::physics::PolarisPass>();
+// At the host's pre-step barrier, after structural edits.
+const auto pass = aiverse::physics::applyPolaris(world, scene, expectedTick, bindings);
+if (!pass) return false;
+scene.step(); // the existing scene owner does this once
+```
+
+Declare gameplay accesses through `polarisAccess()` before the existing ordered Scene step. One owner thread must retain exclusive access to the Scene during the call. Missing components, duplicate owners or bodies, invalid settings, stale generations and wrong or repeated ticks fail before dispatch. The host resolves identity, authorization and shared local axes. Both bodies must be discoverable through the non-sensor Scene overlap query. Shape proxies should contain their body origins. A maximum of 65536 candidate pairs bounds temporary storage. The pass prepares all commands before mutation. The native Scene accepts one central impulse per dynamic endpoint per active pair, with the opposite impulse on a free partner. A fixed endpoint remains stationary. No new position writer. Native scene motion is float in both builds. A deterministic force policy does not provide deterministic Box3D trajectories.
+
+The ordered ECS and native Scene bridge is exempt from a separate GPU kernel and SIMD loop because it dispatches existing scattered queries and serial commands. Force evaluation retains its existing shared GPU twin. The test target `aiverse_polaris_scene_test` registers `polaris_scene` when physics is enabled. Automatic game-host installation, save schema, powered polarity, acceleration settings and gripping remain pending.
