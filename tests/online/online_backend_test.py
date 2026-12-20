@@ -330,6 +330,99 @@ def fleet_checks(tmp, cfg, a, connect):
             proc.wait(timeout=5)
 
 
+def regional_recovery(tmp, cfg, a, connect):
+    key = online.read_key(tmp/'control.key')
+    nodes, procs, fleet = [], [], None
+
+    def wait_for(test, timeout=20):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            svc.matchmake()
+            if test():
+                return
+            time.sleep(.08)
+        raise AssertionError('regional recovery timed out')
+
+    try:
+        # Primary is a dedicated relay. The other region has a cold agent.
+        for i in range(2):
+            udp, tcp = free_port(socket.SOCK_DGRAM), free_port()
+            node = dict(id='relay%d' % i, address='127.0.0.1:%d' % udp, control='127.0.0.1:%d' % tcp,
+                        region=('east', 'west')[i], recovery=True)
+            nodes.append(node)
+            common = ['--loopback', '--battle-port', str(udp), '--public-address', node['address'],
+                      '--server-key-file', str(tmp/'server.key'), '--control-key-file', str(tmp/'control.key')]
+            if not i:
+                cmd = [a.server, '--udp-port', '0', '--ws-port', '0', '--hosted-only', '--control-port', str(tcp)]
+            else:
+                internal = free_port()
+                while internal == tcp:
+                    internal = free_port()
+                cmd = [sys.executable, '-B', str(ROOT/'tools/online/worker_agent.py'), '--worker-binary', a.server,
+                       '--port', str(tcp), '--worker-port', str(internal), '--worker-key-file', str(tmp/'agent-worker.key')]
+            procs.append(subprocess.Popen(cmd+common, stdout=subprocess.PIPE, stderr=subprocess.STDOUT))
+            wait_port(tcp, procs[-1], 'regional host')
+        queue = dict(cfg['queues'][0], managed=False, servers=[], fleet=nodes)
+        db = connect(tmp/'regional.sqlite')
+        svc = online.Online(db, online.parse_config(dict(cfg, queues=[queue])), None, a.battle, tmp/'server.key', key)
+        fleet = svc.fleet
+        wait_for(lambda: len(fleet.candidates('duel')) == 2)
+        users = [svc.guest({'device':'r%031d' % i}, None)[1] for i in range(2)]
+        requests = [svc.queue_join({'queue':'duel','compatibilityKey':'1.0|protocol:3|map:duel'},
+                                   u['token'])[1]['request'] for u in users]
+
+        def state(i):
+            return svc.request_state(users[i]['account'], requests[i])[1]
+
+        old = state(0)
+        mid = old['match']
+        assert old['managedLockstep'] and old['server'] == nodes[0]['address']
+        entry = svc.hosted[mid]
+        assert not online.control_call(key, nodes[0]['control'], dict(op='renew', owner='wrong', matchId=mid,
+                                       until=str(online.now_ms()+6500)))['ok']
+        ready = tmp/'regional-ready'
+        with subprocess.Popen([a.client, '--recovery-peers', str(ready)], stdin=subprocess.PIPE, text=True) as peers:
+            try:
+                print(old['ticket'], state(1)['ticket'], file=peers.stdin, flush=True)
+                wait_for(lambda: ready.exists() and 'checkpoint' in entry)
+                procs[0].kill()
+                procs[0].wait(timeout=5)
+                fence = entry['lease']['sent'] + 1000
+                fleet.queues['duel'][1]['drain'] = True
+                wait_for(lambda: mid in svc.recovering)
+                assert online.now_ms() >= fence and 'ticket' not in state(0) and state(1)['state'] == 'waiting'
+                fleet.queues['duel'][1]['drain'] = False
+                wait_for(lambda: state(0)['state'] == 'matched')
+                resumed = state(0)
+                assert resumed['match'] == mid and resumed['server'] == nodes[1]['address']
+                assert resumed['ticket'] != old['ticket'] and resumed['restoreTick'] >= 20
+                assert resumed['team'] == old['team'] and resumed['slot'] == old['slot']
+                print(resumed['restoreTick'], resumed['restoreHash'], resumed['ticket'], state(1)['ticket'],
+                      file=peers.stdin, flush=True)
+                assert peers.wait(timeout=18) == 0
+                print('PASS regional crash, drain, cold agent restore, fresh tickets and two ECS peers')
+            finally:
+                if peers.poll() is None:
+                    peers.kill()
+        # Isolate a still-running worker from the supervisor. A late renewal cannot restart it.
+        lease = entry['lease']
+        target = nodes[1]['control']
+        time.sleep(max(0, (lease['sent']-online.now_ms())/1000)+.3)
+        assert online.control_call(key, target, dict(op='status'))['running'] == 0
+        assert not online.control_call(key, target, dict(op='renew', matchId=mid, owner=lease['owner'],
+                                                        until=str(online.now_ms()+6000)))['ok']
+        assert not online.control_call(key, target, dict(op='reports'))['reports']
+        assert not db.execute('SELECT COUNT(*) FROM ratings').fetchone()[0]
+        print('PASS expired lease fences old relay without rating or late renewal')
+    finally:
+        if fleet:
+            fleet.close()
+        for proc in procs:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=6)
+
+
 def worker_checks(tmp, cfg, a, connect):
     ports = [(free_port(socket.SOCK_DGRAM), free_port()) for _ in range(2)]
     while len({p for pair in ports for p in pair}) != 4:
@@ -726,6 +819,7 @@ def main():
         check(db2.execute('SELECT state FROM matches WHERE id=?', (reqs[1]['match'],)).fetchone()[0] == 'void', 'desync voids')
         agent_checks(tmp, cfg, a, connect)
         fleet_checks(tmp, cfg, a, connect)
+        regional_recovery(tmp, cfg, a, connect)
         worker_checks(tmp, cfg, a, connect)
         room_checks(tmp, cfg, connect)
         party_checks(tmp, cfg, a.voice, connect)
