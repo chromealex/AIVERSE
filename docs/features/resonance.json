@@ -10,6 +10,8 @@
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/resonance-stage1.json",
+    "docs/evidence/resonance-stage1.log.txt",
     "docs/features/resonance.json",
     "docs/gameplay/resonance.md",
     "engine/mechanics/GpuResonance.h",
@@ -27,18 +29,26 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native RESONANCE policy and RHI twin tested. Host application, workflows and examples pending.",
+      "evidence": [
+        "engine/mechanics/Resonance.h",
+        "engine/mechanics/GpuResonance.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Shared SPATIUM kernel infrastructure and GpuReal for both simulation modes. No hidden persistent state. Host integration pending.",
+      "evidence": [
+        "docs/ecs-mechanic-composition.md"
+      ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "C++20 CPU policy and RHI upload and dispatch verified in native fixtures. Project consumers pending.",
+      "evidence": [
+        "engine/mechanics/Resonance.h",
+        "engine/mechanics/GpuResonance.h"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -77,8 +87,10 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Apple Silicon CPU and Metal passed in both numeric modes. Vulkan, GLES and non-Mac hosts untested.",
+      "evidence": [
+        "docs/evidence/resonance-stage1.log.txt"
+      ]
     },
     "dependencies": {
       "status": "not_run",
@@ -97,18 +109,25 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Policy with ASan and UBSan, Metal parity, layer and registry checks passed. Host tests pending.",
+      "evidence": [
+        "docs/evidence/resonance-stage1.json",
+        "docs/evidence/resonance-stage1.log.txt"
+      ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Stage log records roadmap and first policy. Remaining stages pending.",
+      "evidence": [
+        "docs/agent-handoffs/resonance.md"
+      ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Native use and limitations documented. Host and authoring instructions pending.",
+      "evidence": [
+        "docs/gameplay/resonance.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
@@ -122,5 +141,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/resonance-stage1.json"
+  ]
 }
