@@ -20,8 +20,12 @@ fi
 [[ -n "$aapt" ]] || { echo "::error::Android build-tools aapt unavailable"; exit 1; }
 badging=$("$aapt" dump badging "$apk") || exit 1
 pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$badging")
+activity=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" <<< "$badging")
 [[ "$pkg" =~ ^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$ ]] || {
   echo "::error::invalid APK package"; exit 1;
+}
+[[ "$activity" =~ ^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$ ]] || {
+  echo "::error::invalid launcher activity"; exit 1;
 }
 echo "package: $pkg"
 
@@ -34,7 +38,7 @@ start_activity() {
   grep -qx 'Status: ok' <<< "$report"
 }
 launch() {
-  start_activity -c android.intent.category.LAUNCHER -f 0x10200000 -p "$pkg" ||
+  start_activity -c android.intent.category.LAUNCHER -f 0x10200000 -n "$pkg/$activity" ||
     fail "launcher did not confirm activity startup"
 }
 shot() { adb exec-out screencap -p > "$out/$1.png"; }

@@ -30,7 +30,7 @@ class AndroidSmoke(unittest.TestCase):
             root = Path(folder)
             (root / 'fixture.apk').touch()
             for name, body in [('adb', ADB), ('sleep', '#!/bin/sh\nexit 0\n'),
-                               ('aapt', '#!/bin/sh\necho "package: name=\'org.fixture.game\' versionCode=\'1\'"\n')]:
+                               ('aapt', '#!/bin/sh\necho "package: name=\'org.fixture.game\' versionCode=\'1\'\nlaunchable-activity: name=\'org.engine.MainActivity\'"\n')]:
                 tool = root / name
                 tool.write_text(body)
                 tool.chmod(0o755)
@@ -44,7 +44,7 @@ class AndroidSmoke(unittest.TestCase):
                 self.assertEqual(sum('screencap' in s for s in events), 3)
                 starts = [s for s in events if 'am start -W' in s]
                 self.assertIn('category.HOME', starts[0])
-                self.assertTrue(all('-p org.fixture.game' in s for s in starts[1:]))
+                self.assertTrue(all('-n org.fixture.game/org.engine.MainActivity' in s for s in starts[1:]))
                 self.assertEqual(sum('pidof org.fixture.game' in s for s in events), 4)
 
     def test_driver(self):
