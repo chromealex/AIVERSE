@@ -71,6 +71,8 @@
     "docs/evidence/mechanics-520-host-matrix.log.txt",
     "docs/evidence/tuning-compute-merged-mac.json",
     "docs/evidence/tuning-compute-merged-mac.log.txt",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
     "docs/features/compute-profiler.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/handoff/studio-html5/compute-tuning-metal.md",
@@ -230,7 +232,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Combined coverage includes the TRANSMUTE exemption entries, Workshop kernels and shared compute policy, profile and catalog tests.",
+      "note": "Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Combined coverage includes the TRANSMUTE exemption entries, Workshop kernels and shared compute policy, profile and catalog tests.",
       "evidence": [
         "docs/evidence/compute-profiler-linux-gpu.json",
         "docs/evidence/compute-profiler-studio-web.json",
@@ -246,7 +248,9 @@
         "docs/evidence/mechanics-520-compute.json",
         "docs/agent-handoffs/mechanics-520-host.md",
         "docs/evidence/mechanics-520-host-matrix.json",
-        "docs/evidence/mechanics-520-host-matrix.log.txt"
+        "docs/evidence/mechanics-520-host-matrix.log.txt",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt"
       ]
     },
     "handoff": {
@@ -292,7 +296,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/transmute-verified-version-510.json",
-    "docs/evidence/mechanics-520-host-matrix.json"
+    "docs/evidence/workshop-510-combined.json"
   ]
 }

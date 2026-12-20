@@ -21,6 +21,8 @@
     "docs/evidence/mechanics-520-recovery/README.md",
     "docs/evidence/mechanics-520-twins.json",
     "docs/evidence/mechanics-520-twins.log.txt",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
     "engine/cloth/CMakeLists.txt",
     "engine/cloth/ClothComputeShaders.h",
     "engine/cloth/ClothGpu.cpp",
@@ -148,7 +150,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Verify the combined catalog with Workshop kernels, TRANSMUTE exemptions and the existing per-view SunShadowFit exemption from 5.1.0.",
+      "note": "Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Verified the combined catalog with Workshop kernels, TRANSMUTE exemptions and the existing per-view SunShadowFit exemption from 5.1.0.",
       "evidence": [
         "tests/render/compute_gpu_noise_fixture.h",
         "docs/evidence/compute-tuning-metal.json",
@@ -159,7 +161,9 @@
         "docs/evidence/compute-twins-tuning-mac.json",
         "docs/evidence/tuning-main-mac.json",
         "docs/evidence/ready-50-sound-compute-sdk-repeat.json",
-        "docs/evidence/mechanics-520-twins.json"
+        "docs/evidence/mechanics-520-twins.json",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt"
       ]
     },
     "handoff": {
@@ -204,6 +208,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-twins.json"
+    "docs/evidence/workshop-510-combined.json"
   ]
 }

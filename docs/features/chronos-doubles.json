@@ -138,6 +138,8 @@
     "docs/evidence/mechanics-520-scale.log.txt",
     "docs/evidence/time-host-520.json",
     "docs/evidence/time-host-520.log.txt",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
     "docs/evidence/workshop-host-520.json",
     "docs/evidence/workshop-host-520.log.txt",
     "docs/evidence/workshop-locale-520.json",
@@ -442,7 +444,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "All 74 integrated Mac tests passed. Real Metal clients matched confirmed per-tick HP before and after transfer with loss on both legs. Verified native replay, 149 battle checks and rejection of four invalid view traces. Compiled registry, command cards, HUD mouse and touch, save continuity, scale checks and hosted platform results are recorded separately.",
+      "note": "All 82 tests of the combined Mac selection passed, including Studio session, Workshop and TRANSMUTE MCP, gameplay, saved state and real two-client recovery with packet loss. Additional host and platform evidence is retained.",
       "evidence": [
         "docs/evidence/chronos-doubles-520-stage3.json",
         "docs/evidence/mechanics-520-combined.json",
@@ -484,7 +486,9 @@
         "docs/evidence/mechanics-520-confirmed.json",
         "docs/evidence/mechanics-520-confirmed.log.txt",
         "docs/evidence/mechanics-520-confirmed/README.md",
-        "docs/evidence/mechanics-520-confirmed/loss.md"
+        "docs/evidence/mechanics-520-confirmed/loss.md",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt"
       ]
     },
     "handoff": {
@@ -523,7 +527,7 @@
     },
     "publishing": {
       "status": "pass",
-      "note": "Published experimental AIVERSE WebGPU lab at https://chromealex.github.io/AIVERSE/demos/mechanics520/?lang=ru&scene=chronos on main a1055bd6f3. All five payload hashes and the live Chrome run passed, including cold and repeat visits, localization and input.",
+      "note": "Published experimental AIVERSE WebGPU lab at https://chromealex.github.io/AIVERSE/demos/mechanics520/?lang=ru&scene=chronos on main a1055bd6f3. All five payload hashes and the live Chrome run passed, including cold and repeat visits, localization and input. The public preview carries the earlier 5.2.0 label. The combined 5.1.0 browser test is local and uses the same WASM payload.",
       "evidence": [
         "docs/evidence/mechanics-520-lab/chronos.jpg",
         "docs/evidence/mechanics-520-lab/README.md",
@@ -552,6 +556,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-confirmed.json"
+    "docs/evidence/workshop-510-combined.json"
   ]
 }

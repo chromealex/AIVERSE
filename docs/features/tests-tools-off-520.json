@@ -13,6 +13,8 @@
     "docs/evidence/mechanics-520-recovery/README.md",
     "docs/evidence/tests-tools-off-520.json",
     "docs/evidence/tests-tools-off-520.log.txt",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
     "tests/tests_editor.cpp"
   ],
   "traits": {
@@ -103,12 +105,14 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Both objects compiled. All 131 non-editor tests remained registered in both modes. The editor test and its three references occur only when linked to editor core. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
+      "note": "Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Both objects compiled. All 131 non-editor tests remained registered in both modes. The editor test and its three references occur only when linked to editor core. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
       "evidence": [
         "docs/agent-handoffs/tests-tools-off-520-initial.md",
         "docs/evidence/tests-tools-off-520.json",
         "docs/evidence/mechanics-520-recovery-verified.json",
-        "docs/evidence/mechanics-520-recovery/README.md"
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt"
       ]
     },
     "handoff": {
@@ -141,6 +145,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-recovery-verified.json"
+    "docs/evidence/workshop-510-combined.json"
   ]
 }

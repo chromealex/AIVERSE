@@ -19,6 +19,8 @@
     "docs/evidence/mechanics-520-recovery-verified.json",
     "docs/evidence/mechanics-520-recovery-verified.log.txt",
     "docs/evidence/mechanics-520-recovery/README.md",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
     "docs/gameplay/mechanics-5.2.md",
     "docs/online-backend.md",
     "engine/compute/ComputeTwinCatalog.h",
@@ -164,7 +166,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "All 74 integrated Mac tests passed. Real Metal clients matched confirmed per-tick HP before and after transfer with loss on both legs. Verified native replay, 149 battle checks and rejection of four invalid view traces.",
+      "note": "Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. All 74 integrated Mac tests passed. Real Metal clients matched confirmed per-tick HP before and after transfer with loss on both legs. Verified native replay, 149 battle checks and rejection of four invalid view traces.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
         "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json",
@@ -174,7 +176,9 @@
         "docs/evidence/mechanics-520-confirmed.json",
         "docs/evidence/mechanics-520-confirmed.log.txt",
         "docs/evidence/mechanics-520-confirmed/README.md",
-        "docs/evidence/mechanics-520-confirmed/loss.md"
+        "docs/evidence/mechanics-520-confirmed/loss.md",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt"
       ]
     },
     "handoff": {
@@ -220,6 +224,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-confirmed.json"
+    "docs/evidence/workshop-510-combined.json"
   ]
 }

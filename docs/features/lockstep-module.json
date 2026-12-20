@@ -50,6 +50,8 @@
     "docs/evidence/network-pong-50.log.txt",
     "docs/evidence/network-repeat-50.json",
     "docs/evidence/network-repeat-50.log.txt",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
     "docs/features/lockstep-module.json",
     "docs/gameplay/mechanics-5.2.md",
     "docs/lockstep.md",
@@ -229,7 +231,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. For #630 the view script lifecycle, local order, selection and lighting cases passed 54 checks. Both GameClient translation units passed syntax checks. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. On 0de9830107 the six focused cases including both interpolation cases passed 184 checks on Mac. A real two-browser latency test remains outstanding. The initial full 5.0 run failed one replay assertion after two matches received identical file timestamps. Repeat after isolating test artifacts. At 908b913722 the replay case passed. The first run failed the separate LAN discovery case. It passed three isolated runs and the same complete suite then passed 1175 checks on Mac. Browser and wider Lockstep readiness are still pending. 5.2.0 recovery validation is pending for the synchronized networking code. See the Workshop handoff. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
+      "note": "Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. aiverse_net_tests new/affected cases, ecs_cow_rollback_session_test, aiverse_tests 279648 checks 0 failed, lockstep_mcp, Studio web tests. Full aiverse_net_tests has one container-only failure (transport_udp_survives_packet_loss IPv6 echo; no IPv6 in the cloud container), unrelated and unchanged. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. For #630 the view script lifecycle, local order, selection and lighting cases passed 54 checks. Both GameClient translation units passed syntax checks. For #631 the simulated RTT, clock and reconnect cases passed 55 checks. See network-pong-rtt for browser limits. On 0de9830107 the six focused cases including both interpolation cases passed 184 checks on Mac. A real two-browser latency test remains outstanding. The initial full 5.0 run failed one replay assertion after two matches received identical file timestamps. Repeat after isolating test artifacts. At 908b913722 the replay case passed. The first run failed the separate LAN discovery case. It passed three isolated runs and the same complete suite then passed 1175 checks on Mac. Browser and wider Lockstep readiness are still pending. 5.2.0 recovery validation is pending for the synchronized networking code. See the Workshop handoff. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
       "evidence": [
         "docs/evidence/lockstep-module-net-2026-12-12.json",
         "docs/evidence/lockstep-module-mcp-2026-12-12.json",
@@ -243,7 +245,9 @@
         "docs/evidence/lockstep-wk-1217.json",
         "docs/agent-handoffs/mechanics-520-recovery.md",
         "docs/evidence/mechanics-520-recovery-verified.json",
-        "docs/evidence/mechanics-520-recovery/README.md"
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt"
       ]
     },
     "handoff": {
@@ -298,6 +302,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-recovery-verified.json"
+    "docs/evidence/workshop-510-combined.json"
   ]
 }
