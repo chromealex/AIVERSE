@@ -83,3 +83,59 @@ CI status unknown. Mac quick, full host saves, network transport, graphics,
 Studio/MCP and non-Mac targets NOT RUN. No release or main integration.
 Next stage independent movement intent through the locomotion owner,
 then impulse and heat through their respective owners.
+
+## Stage 3a · 2026-12-20 · Q3
+
+Code 309a166179a969ebef68191f08feef435e4f9bfd on feature/aiv520_nexus.
+engine/mechanics/EcsLocomotionSystems.h adds an opt-in NexusMotionLink
+within the existing ECS motor. A guard can follow another entity's issued
+movement wish while retaining its own speed, jump, contacts and local
+intent. Reciprocal links read the original wishes. An invalid or stale
+source falls back to local intent. No body, pose or HP state is mirrored.
+Use the same input frame on both ends. No platform input path changed.
+
+The new link exposes schema 1. Hosts own persistence registration and legacy
+migration. No global IDs or save formats changed. The two test modules in
+tests/libraries/nexus_channels_tests.cpp use local test layouts in the
+standard native registry. CommandHost submits a semantic command. PatrolHost
+starts from its own AI wish. Both use the same movement, route and HP
+systems. The 20 damage hit applies 15 to the leader and 5 to the guard.
+After queue drain the duplicate does nothing, and unlinking motion leaves
+the next shared hit intact. Both hosts match after COW and deep rollback,
+Simulation byte saves, load and continuation. The fixture checks access
+discovery, invalid input, reciprocal links and index recycling.
+
+Updated root and tests/libraries CMakeLists.txt, libraries/catalog.json
+(ecs-locomotion 0.2.0), skills/catalog.json, skills/gameplay/aiverse-ecs-locomotion/SKILL.md,
+docs/ecs-mechanic-composition.md, docs/agents/feature-policy.json,
+docs/features/nexus.json and docs/handoffs/nexus-delivery.md.
+
+[Mac commands and tested SHA](../evidence/nexus-movement.json) and
+[results](../evidence/nexus-movement.log.txt). Configured tests/libraries
+Debug and built aiverse_nexus_channels_tests and aiverse_nexus_damage_tests.
+./run-tests.sh --no-build --build-dir "$B/standalone" --filter
+'^library_nexus_(channels|damage)$' passed 2/2 on x86_64. The first legacy
+locomotion link tried arm64 against x86_64 objects and failed. Matching
+the standalone architecture fixed it. The original locomotion cross-host
+test and integer HP test passed, as did catalog checks, routing, strict
+skill audit, python3.12 -B tools/ecs/check_ecs.py . and
+python3.12 -B tools/layers/check_layers.py.
+The legacy linker then warned about the older deployment target. Matching
+15.6 and requiring an empty linker log resolved it before recording evidence.
+An independent arm64 clang++ -std=c++20 -fsanitize=address,undefined
+-fno-sanitize-recover=all -I. -Ilibraries/include build of
+tests/libraries/nexus_channels_tests.cpp with engine/sim/Simulation.cpp,
+engine/core/Fixed.cpp, engine/core/FixedMath.cpp, engine/data/Json.cpp
+and engine/data/JsonCompose.cpp passed without sanitizer diagnostics.
+
+Mac quick, network transport, application hosts, editor tooling, root CMake
+build and other platforms NOT RUN. CI unknown. No release integration.
+Next wire impulse through the owning body system, then thermal exchange
+through the heat owner. Add independent channel tests before combining
+with CHRONOS. No changes to those packages in this stage.
+
+Hand back Q3 NEXUS for integration after stage 3a. Physical impulse and
+heat require coordination with their state owners, and CHRONOS has an
+independent release branch under development. The next assignee should
+reuse the adapters above and add channel-specific fixtures. This frees the
+active slot for A4 OATH without claiming completion or release readiness.

@@ -43,3 +43,7 @@ locomotion policy still owns speed and the damage resolver still owns HP.
 Exercise the two channels together in command and autonomous hosts with
 access discovery, COW rollback and matching checksums. No hard dependency
 between the locomotion and damage packages.
+
+[Stage 3a](../agent-handoffs/nexus-initial.md) adds the optional motion
+channel. The two-host Mac scenario verifies motion and damage together
+through save, load and rollback. Other channel integrations remain open.

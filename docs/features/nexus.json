@@ -7,6 +7,8 @@
     "docs/agent-handoffs/nexus-initial.md",
     "docs/agents/feature-policy.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/nexus-movement.json",
+    "docs/evidence/nexus-movement.log.txt",
     "docs/evidence/nexus-one-hop.json",
     "docs/evidence/nexus-one-hop.log.txt",
     "docs/evidence/nexus-routes.json",
@@ -33,9 +35,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 3a adds opt-in motion intent through the existing character motor. Impulse and heat remain separate.",
+      "note": "Bounded ordered damage and one-edge movement wish implemented. Impulse and heat are pending.",
       "evidence": [
-        "engine/mechanics/EcsDamageSystems.h"
+        "engine/mechanics/EcsDamageSystems.h",
+        "engine/mechanics/EcsLocomotionSystems.h"
       ]
     },
     "architecture": {
@@ -49,11 +52,12 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Add locomotion routing to the existing ECS recipe and verify package selection.",
+      "status": "pass",
+      "note": "Impact and locomotion skills document links. Catalog checks, routing tests and strict audit passed.",
       "evidence": [
-        "docs/evidence/nexus-routes.json",
-        "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md"
+        "docs/evidence/nexus-movement.json",
+        "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
+        "skills/gameplay/aiverse-ecs-locomotion/SKILL.md"
       ]
     },
     "mcp": {
@@ -73,8 +77,11 @@
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Two test modules restore native ECS state, including cursor and link rows. Release migration and network replay are pending.",
+      "evidence": [
+        "docs/evidence/nexus-movement.json",
+        "tests/libraries/nexus_channels_tests.cpp"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -108,14 +115,14 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 2 evidence is historical. Check motion and damage together in command and autonomous hosts.",
+      "note": "Mac CTest 2/2, two-host save/load and rollback, scope audit, legacy locomotion and HP checks passed. Network and full acceptance remain open.",
       "evidence": [
-        "docs/evidence/nexus-routes.json"
+        "docs/evidence/nexus-movement.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stages 1 and 2 record tested commits, remaining work and limitations.",
+      "note": "Stages 1, 2 and 3a record the tested commits, remaining work and limitations.",
       "evidence": [
         "docs/agent-handoffs/nexus-initial.md"
       ]
@@ -140,5 +147,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/nexus-movement.json"
+  ]
 }
