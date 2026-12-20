@@ -210,6 +210,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("net.desync_report", "net", "engine/net/lockstep/Desync.h", "", Exempt) \
     X("net.time_travel", "net", "engine/net/lockstep/TimeTravel.h", "", Exempt) \
     X("net.authority_session", "net", "engine/net/authority/Session.cpp", "", Exempt) \
+    X("net.region_ping", "net", "engine/net/online/Online.cpp", "", Exempt) \
+    X("net.match_lease", "net", "engine/net/server/BattleControl.cpp", "", Exempt) \
     X("net.server_hosted_log", "net", "engine/net/server/ServerHosted.cpp", "", Exempt) \
     X("net.replica_wire", "net", "engine/net/replica/ReplicaWire.h", "", Exempt) \
     X("net.ecs_replica", "net", "engine/net/replica/EcsReplica.h", "", Exempt) \

@@ -3,7 +3,16 @@
   "id": "multiplayer-wave-nineteen",
   "owner": "network",
   "changed_paths": [
-    "tools/online/server.py"
+    "apps/editor/core/OnlineOps.cpp",
+    "apps/studio-web/src/panels/LobbySettings.tsx",
+    "docs/agents/feature-policy.json",
+    "docs/online-backend.md",
+    "skills/network/aiverse-online-backend/SKILL.md",
+    "tests/online/online_backend_test.py",
+    "tests/online_mcp.py",
+    "tools/online/db/003_recovery.sql",
+    "tools/online/server.py",
+    "engine/compute/ComputeTwinCatalog.h"
   ],
   "traits": {
     "editable": true,
@@ -13,93 +22,141 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "SQLite schema 3 persists the agreed checkpoint, lease bound and pending recovery window.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing Online controller, signed relay control and native ECS replay are reused. Single writer.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing native autoJoin and checkpoint recovery with fresh tickets. OnlineOps exposes aggregate counts.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Updated aiverse-online-backend restart instructions.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "online_fleet_status returns fresh checkpoint and recovering counts.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Packaged Studio includes counters and native registry.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Chromium registration and recovery counts exercised with a mock bridge.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Cold SQLite reopen, supervisor termination, lease fencing and corrupt record cleanup tested.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
+      "status": "not_applicable",
+      "note": "No graph changes.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "One checkpoint write per changed agreement and a deadline update before renewal. No WAN or write throughput benchmark.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac native Online and Chromium Studio component tested. Other platforms pending.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing SQLite service, signed control and synchronized clocks.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Killed a relay and an Online HTTP process, recovered on a cold agent, dropped acknowledgement, checked two peers.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Deployment and telemetry in docs/online-backend.md.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Three CTest suites, Node tests, packaged Studio checks and live registry audit.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Stage commits and test results recorded.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Durable recovery pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Guide covers deployment, timing, checkpoint loss, requeue and restart.",
+      "evidence": [
+        "docs/agent-handoffs/multiplayer-wave-nineteen.md",
+        "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Durable recovery pending.",
+      "note": "5.1.0 development branch only. Publication pending before main.",
       "evidence": []
     }
   },
@@ -119,5 +176,7 @@
       "studio.op"
     ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/multiplayer-wave-nineteen-cfa67f0f14.json"
+  ]
 }
