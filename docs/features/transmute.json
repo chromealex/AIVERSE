@@ -9,26 +9,31 @@
     "apps/studio-native/StudioAgentHistoryPolicy.h",
     "apps/studio-native/StudioSession.cpp",
     "apps/studio-native/tests/StudioSessionTests.cpp",
+    "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agent-handoffs/transmute-initial.md",
     "docs/agent-handoffs/transmute-tools.md",
     "docs/agent-handoffs/transmute.md",
     "docs/agents/feature-policy.json",
-    "docs/devlog/live/site.json",
-    "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
     "docs/editor-unification-handoff.md",
     "docs/evidence/transmute-stage1.json",
     "docs/evidence/transmute-stage1.log.txt",
     "docs/evidence/transmute-stage2.json",
     "docs/evidence/transmute-stage2.log.txt",
+    "docs/evidence/transmute-stage3.json",
+    "docs/evidence/transmute-stage3.log.txt",
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
     "docs/handoff/studio-html5/transmute.md",
     "engine/mechanics/EcsTransmute.h",
+    "engine/mechanics/EcsTransmuteBody.h",
+    "engine/mechanics/EcsTransmuteHost.h",
+    "engine/mechanics/EcsTransmuteLease.h",
     "engine/mechanics/TransmuteDocument.h",
     "libraries/catalog.json",
     "skills/catalog.json",
     "skills/gameplay/aiverse-transmute/SKILL.md",
+    "tests/ecs_transmute_host_test.cpp",
     "tests/ecs_transmute_test.cpp",
     "tests/libraries/transmute_document_test.cpp",
     "tools/mcp/audit_registry.py",
@@ -44,7 +49,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2 adds guarded quantity transfer to native exchange. Host integration, persistence and expiry still pending.",
+      "note": "Authorable body and simulation integration in progress.",
       "evidence": [
         "engine/mechanics/EcsTransmute.h"
       ]
@@ -131,10 +136,8 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 2 native tests passed on Mac arm64 in both numeric modes, including ASan and UBSan. Full host and platform checks pending.",
-      "evidence": [
-        "docs/evidence/transmute-stage2.json"
-      ]
+      "note": "Stage 4 extends stage 3 native coverage with two Simulation hosts. Awaiting current evidence.",
+      "evidence": []
     },
     "handoff": {
       "status": "not_run",
@@ -173,7 +176,5 @@
       "studio.componentRemove"
     ]
   },
-  "test_reports": [
-    "docs/evidence/transmute-stage2.json"
-  ]
+  "test_reports": []
 }

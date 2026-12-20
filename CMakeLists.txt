@@ -702,6 +702,10 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         engine/data/Json.cpp engine/core/Fixed.cpp)
     target_include_directories(aiverse_transmute_document_test PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME transmute_document COMMAND aiverse_transmute_document_test)
+
+    add_executable(aiverse_ecs_transmute_host_test tests/ecs_transmute_host_test.cpp)
+    target_link_libraries(aiverse_ecs_transmute_host_test PRIVATE aiverse_engine)
+    add_test(NAME ecs_transmute_host_test COMMAND aiverse_ecs_transmute_host_test)
 endif()
 # Agent playtest observer, report and frames (engine/playtest, docs/playtest.md).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
