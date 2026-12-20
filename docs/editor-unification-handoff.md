@@ -2200,3 +2200,7 @@ Hierarchy deletion, Inspector and focus. See docs/agent-handoffs/ecs-mapdoc-50.m
 for exact files, syntax coverage and the existing Studio terrain warning.
 Mac arm64 ASan + UBSan document/selection regression passed 32 checks.
 No integrated host or interaction run. Integrator to rebuild Editor and Studio.
+
+### TRANSMUTE · 2026-12-20
+
+Stage 3 `3f1272389f284650a41af4edb0884679d295db0b` adds [native lease and permission fields](gameplay/transmute.md). Editor changes must respect both endpoint locks. No Studio workflow verification at this stage.

@@ -14,6 +14,8 @@
     "docs/evidence/transmute-stage1.log.txt",
     "docs/evidence/transmute-stage2.json",
     "docs/evidence/transmute-stage2.log.txt",
+    "docs/evidence/transmute-stage3.json",
+    "docs/evidence/transmute-stage3.log.txt",
     "docs/features/transmute.json",
     "docs/gameplay/transmute.md",
     "engine/mechanics/EcsTransmute.h",
@@ -29,7 +31,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Timed operations, locked endpoints and copy in progress.",
+      "note": "Timed operations, locked endpoints, conservative transfer and copy covered in native tests. Host integration pending.",
       "evidence": [
         "engine/mechanics/EcsTransmute.h"
       ]
@@ -105,8 +107,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 3 extends the stage 2 native suite. Awaiting current evidence.",
-      "evidence": []
+      "note": "Stage 3 Mac arm64 Clang Release, ASan and UBSan in both numeric modes. Host verification pending.",
+      "evidence": [
+        "docs/evidence/transmute-stage3.json"
+      ]
     },
     "handoff": {
       "status": "not_run",
@@ -134,5 +138,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/transmute-stage3.json"
+  ]
 }
