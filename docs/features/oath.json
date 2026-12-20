@@ -9,6 +9,8 @@
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/evidence/oath-inventory.json",
+    "docs/evidence/oath-inventory.log.txt",
     "docs/evidence/oath-lifecycle.json",
     "docs/evidence/oath-lifecycle.log.txt",
     "docs/features/oath.json",
@@ -32,9 +34,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Bind forbidden use to an authorized inventory removal, settle only matching committed results and dispatch the breach once. Verify rejected and forced requests, interleaved commands, two adapters and rollback.",
+      "note": "Oath uses are joined with ordered ECS consumption receipts. Full equipment and host save adoption remain open.",
       "evidence": [
-        "libraries/include/aiverselib/systems/Oath.h"
+        "libraries/include/aiverselib/systems/Oath.h",
+        "libraries/include/aiverselib/systems/OathInventory.h"
       ]
     },
     "architecture": {
@@ -109,9 +112,10 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Focused Mac Debug and sanitizer tests passed, including COW replay. Multi-host and network checks remain open.",
+      "note": "Confirmed inventory use passed focused Mac checks. Full host and platform acceptance remain pending.",
       "evidence": [
-        "docs/evidence/oath-lifecycle.json"
+        "docs/evidence/oath-lifecycle.json",
+        "docs/evidence/oath-inventory.json"
       ]
     },
     "handoff": {
@@ -142,6 +146,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/oath-lifecycle.json"
+    "docs/evidence/oath-lifecycle.json",
+    "docs/evidence/oath-inventory.json"
   ]
 }

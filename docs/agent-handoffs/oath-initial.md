@@ -52,3 +52,30 @@ the action barrier on a real inventory. Preserve the active roadmap status.
 Hand back A4 OATH for host integration. The remaining event and effect
 adapters require a concrete host inventory and cross-module acceptance.
 This frees a work slot for FORENSICS without marking OATH complete.
+
+## Confirmed inventory use · 2026-12-20
+
+Code 6b81a5a433fc43300f3026d2f422acc14cea7915 on feature/aiv520_oath.
+libraries/include/aiverselib/systems/OathInventory.h ties OathUses on
+the bearer to ordered inventory receipts. queueOathUse is for consumables
+only. settleOathUses issues each breach once after confirmed removal.
+Save at a completed barrier. The host still owns permissions, the catalog
+mapping, equipment results and persistent consequences. Next add the
+equipment owner and full host load/continuation checks.
+
+CMakeLists.txt and tests/libraries/CMakeLists.txt register
+tests/libraries/oath_inventory_tests.cpp. A first build without regeneration
+could not see the new target. Reconfigured tests/libraries Debug. CTest
+library_oath and library_oath_inventory passed 2/2. Audited adapters use
+a submitted command and a bot. Checked rejected removal, forced use, two
+commits separated by an unrelated request, revocation, effect multiplicity
+and both ordinary and COW rollback. Both catalog checks and strict skill
+audit passed. No sanitizer rerun for this stage. Updated libraries/catalog.json
+(tag-conditions 0.3.0), skills/core/aiverse-tag-conditions/SKILL.md,
+docs/ecs-mechanic-composition.md, docs/agents/feature-policy.json,
+docs/features/oath.json and docs/handoffs/oath-delivery.md.
+
+[Commands and revision](../evidence/oath-inventory.json) and [Mac results](../evidence/oath-inventory.log.txt).
+Full merged-tree Mac quick, client deployment, networking, MCP and Studio,
+web demos and other platforms NOT RUN. CI unknown. No release integration.
+Hand back for the next milestone on the in-progress roadmap.
