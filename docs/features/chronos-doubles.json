@@ -99,6 +99,7 @@
     "docs/evidence/mechanics-520-confirmed.json",
     "docs/evidence/mechanics-520-confirmed.log.txt",
     "docs/evidence/mechanics-520-confirmed/README.md",
+    "docs/evidence/mechanics-520-confirmed/loss.md",
     "docs/evidence/mechanics-520-host-matrix.json",
     "docs/evidence/mechanics-520-host-matrix.log.txt",
     "docs/evidence/mechanics-520-host-replay.json",
@@ -481,7 +482,8 @@
         "docs/evidence/mechanics-520-recovery/README.md",
         "docs/evidence/mechanics-520-confirmed.json",
         "docs/evidence/mechanics-520-confirmed.log.txt",
-        "docs/evidence/mechanics-520-confirmed/README.md"
+        "docs/evidence/mechanics-520-confirmed/README.md",
+        "docs/evidence/mechanics-520-confirmed/loss.md"
       ]
     },
     "handoff": {

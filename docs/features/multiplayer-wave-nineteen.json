@@ -14,6 +14,7 @@
     "docs/evidence/mechanics-520-confirmed.json",
     "docs/evidence/mechanics-520-confirmed.log.txt",
     "docs/evidence/mechanics-520-confirmed/README.md",
+    "docs/evidence/mechanics-520-confirmed/loss.md",
     "docs/evidence/mechanics-520-recovery-verified.json",
     "docs/evidence/mechanics-520-recovery-verified.log.txt",
     "docs/evidence/mechanics-520-recovery/README.md",
@@ -171,7 +172,8 @@
         "docs/evidence/mechanics-520-recovery/README.md",
         "docs/evidence/mechanics-520-confirmed.json",
         "docs/evidence/mechanics-520-confirmed.log.txt",
-        "docs/evidence/mechanics-520-confirmed/README.md"
+        "docs/evidence/mechanics-520-confirmed/README.md",
+        "docs/evidence/mechanics-520-confirmed/loss.md"
       ]
     },
     "handoff": {
