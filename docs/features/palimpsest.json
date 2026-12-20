@@ -25,6 +25,7 @@
     "docs/agent-handoffs/palimpsest-initial.md",
     "docs/agent-handoffs/time-host-520.md",
     "docs/agent-handoffs/time-lab-520.md",
+    "docs/agent-handoffs/time-project-520.md",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/compute-gpu.md",
@@ -51,13 +52,16 @@
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
     "engine/compute/ComputeTwinCatalog.h",
+    "engine/mechanics/TimeFields.h",
     "libraries/catalog.json",
     "libraries/include/aiverselib/mechanics/PortalsRewind.h",
     "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h",
+    "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-portals-rewind/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/TimeBindings.cpp",
     "tests/libraries/mechanics520_combined_tests.cpp",
     "tests/libraries/mechanics520_lab_tests.cpp",
     "tests/libraries/palimpsest_tests.cpp",
@@ -85,8 +89,11 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Map parameters and opt-in owner bindings. Verification pending.",
+      "evidence": [
+        "engine/mechanics/TimeFields.h",
+        "libraries/include/aiverselib/mechanics/project/TimeBindings.h"
+      ]
     },
     "skill": {
       "status": "not_run",
@@ -170,13 +177,14 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log.",
+      "note": "Project bindings stage on feature/aiv520_time_project.",
       "evidence": [
         "docs/agent-handoffs/palimpsest-initial.md",
         "docs/agent-handoffs/time-host-520.md",
         "docs/agent-handoffs/mechanics-520-host.md",
         "docs/agent-handoffs/time-lab-520.md",
-        "docs/agent-handoffs/mechanics-520-lab.md"
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/agent-handoffs/time-project-520.md"
       ]
     },
     "documentation": {
@@ -201,7 +209,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/mechanics-520-lab.json"
-  ]
+  "test_reports": []
 }
