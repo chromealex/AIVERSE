@@ -38,3 +38,7 @@ Source 84ca04af23. See docs/evidence/mechanics-520-host-replay.json for commands
 ## Physics access regression
 
 The expanded deterministic run at 6d2b330a5d passed 26 of 27. The existing physics_scene case failed at the scene writes assertion in ECS lifecycle and atomic joint import. Scene::step was borrowing SceneBody for mutation when only its native handle and motion were read. Step access omitted the separate mesh CCD bookkeeping pool. Fix the access contract at the owner without changing collision math or relaxing the original audit. Cover mesh scenes and ordinary joints.
+
+## Use read-only body metadata and declare mesh history at the physics step · c39533052018799daa9d57c82bb1b36242caa1e4
+
+At 6d2b330a5d the expanded deterministic matrix exposed physics_scene failing its original scene writes check. engine/physics/Scene.cpp now reads SceneBody through const access during guard selection, sweep setup and mesh replacement. engine/physics/Scene.h declares the actual MeshSweepState write beside the Box3D backend. tests/physics/scene_tests.cpp keeps the joint assertion intact and checks mesh access on the three-rebound fixture. No numerical or collision response changes. Mac x86_64 Debug with Box3D enabled passed 27/27 in deterministic mode, including physics_scene, physics_runtime and ecs_cross_host_inventory_test. Rebuild Float and rerun both modes from the clean commit.
