@@ -5,3 +5,7 @@ Baseline 6693d65b73487f31e2851a8e62374f3304c92dd4. The post02 and post04 diagnos
 ## Plan per-tick Workshop health verification under packet loss · 4ca1e6baf83d78e49105b875eb478460cadb0ee9
 
 Updated the network, NEXUS and OATH manifests, Workshop roadmap and delivery record. All three manifests passed structural checks. Next reproduce the previous discrepancy with the stricter oracle.
+
+## Reject changing HP at the same Workshop tick across real views · 69e33de4670a34e090775bf66484b2b7eaec2668
+
+`tests/online/workshop_recovery.py` preserves every distinct rendered tick in memory through the last observation, without interpolating across missing frames. Baseline `graphical_recovery.py --workshop --profile 3g --seed 53000` failed after successful hashes at 60 and 120. One client changed HP at the same tick (16). `--profile bad --seed 54000` failed earlier at replacement connection after primary tick 60. Next apply the existing confirmed-input policy in the Workshop allocation, measure the effect latency and compare every sample with GameCore replay.
