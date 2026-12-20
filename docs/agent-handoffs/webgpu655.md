@@ -38,3 +38,25 @@ object build with AIVERSE_CLIENT_WITH_FX=OFF. Both Chromium smoke tests ran on
 the standard build. No claim of running the no-FX configuration in Chromium.
 The WebGPU job is tracked separately. The owner permits integration after
 focused checks and full Mac quick. Earlier feature readiness stays open.
+
+## First canvas and missing shaders across reloads
+
+3fb0405edc574425beda74c0dce6bef57fcc2b09 from 0786d65015.
+Job 156186868709 selected SwiftShader, created a device and reported the first missing
+graphics program. Device destruction and two external Instance errors preceded WebGL2
+fallback. [Chromium 575926500](https://issues.chromium.org/issues/575926500) documents
+matching canvas loss without Emscripten. The CI job selects software ANGLE and Vulkan
+together in tools/webgpu/chrome_flags.mjs instead of forcing only the WebGPU adapter.
+The real canvas remains in all passes. No C++ instance lifetime or player fallback changes.
+
+engine/gfx/webgpu/GfxWebGPU.cpp emits misses to the optional recorder binding.
+tools/webgpu/record_misses.mjs keeps the original polls and validates keys before
+writing. .github/workflows/ci.yml runs the browser regression before game recording.
+Updated docs/features/webgpu-web.json and docs/webgpu.md.
+Mac Node checks passed for tests/web/webgpu_chrome_flags_test.mjs,
+tests/web/webgpu_twin_results_test.mjs and tests/web/webgpu_miss_reload_test.mjs.
+The last test executed both EM_ASM snippets in local Chromium with Playwright, navigated
+before the first poll, recovered both shader records and still reported WebGL2.
+Python 3.12 tests/web/webgpu_record_pack_python_test.py and tests/web/webgpu_ship_pack_test.py
+passed with their existing stubs. Manifest structure and git diff --cached --check passed.
+Next run the full WebGPU browser job including real shipped playback and twins on Linux.
