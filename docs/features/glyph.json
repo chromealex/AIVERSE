@@ -39,6 +39,11 @@
     "docs/evidence/mechanics-520-compute.log.txt",
     "docs/evidence/mechanics-520-host-matrix.json",
     "docs/evidence/mechanics-520-host-matrix.log.txt",
+    "docs/evidence/mechanics-520-lab.json",
+    "docs/evidence/mechanics-520-lab.log.txt",
+    "docs/evidence/mechanics-520-lab/README.md",
+    "docs/evidence/mechanics-520-lab/glyph.jpg",
+    "docs/evidence/mechanics-520-lab/mobile.jpg",
     "docs/evidence/rules-host-520.json",
     "docs/evidence/rules-host-520.log.txt",
     "docs/features/glyph.json",
@@ -127,8 +132,11 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Mac native and Chrome WebGPU with desktop and narrow touch emulation verified. Physical mobile and other platforms pending.",
+      "evidence": [
+        "docs/evidence/mechanics-520-lab.json",
+        "docs/evidence/mechanics-520-lab.log.txt"
+      ]
     },
     "dependencies": {
       "status": "not_run",
@@ -141,16 +149,20 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "C++ two-action exhibit exercised with native Simulation and a Canvas stub. Browser and visual acceptance pending.",
+      "status": "pass",
+      "note": "Interactive GLYPH exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host.",
       "evidence": [
         "demos/mechanics520/Glyph.cpp",
-        "docs/agent-handoffs/rules-lab-520.md"
+        "docs/agent-handoffs/rules-lab-520.md",
+        "demos/mechanics520/README.md",
+        "demos/mechanics520/check.cjs",
+        "docs/evidence/mechanics-520-lab/glyph.jpg",
+        "docs/evidence/mechanics-520-lab/mobile.jpg"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Gate execution passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Gate execution passed focused Mac checks. Full host and platform acceptance remain pending. Combined headless consumer passed on Mac. Full release checks remain open. Simulation barrier passed Fixed and Float under ASan and UBSan. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks.",
       "evidence": [
         "docs/evidence/glyph-native.json",
         "docs/evidence/glyph-gate.json",
@@ -160,12 +172,14 @@
         "docs/agent-handoffs/mechanics-520-host.md",
         "docs/evidence/mechanics-520-host-matrix.json",
         "docs/evidence/mechanics-520-host-matrix.log.txt",
-        "docs/agent-handoffs/mechanics-520-lab.md"
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/evidence/mechanics-520-lab.json",
+        "docs/evidence/mechanics-520-lab.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage handoff records code, checks, scope and remaining integrations.",
+      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log.",
       "evidence": [
         "docs/agent-handoffs/glyph-initial.md",
         "docs/agent-handoffs/rules-host-520.md",
@@ -181,8 +195,11 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Reviewed local WebGPU capture. Site publication remains pending main integration.",
+      "evidence": [
+        "docs/evidence/mechanics-520-lab/glyph.jpg",
+        "docs/evidence/mechanics-520-lab/README.md"
+      ]
     }
   },
   "integrations": {
@@ -194,6 +211,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-host-matrix.json"
+    "docs/evidence/mechanics-520-lab.json"
   ]
 }

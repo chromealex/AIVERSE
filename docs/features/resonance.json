@@ -33,6 +33,10 @@
     "docs/evidence/mechanics-520-compute.log.txt",
     "docs/evidence/mechanics-520-host-matrix.json",
     "docs/evidence/mechanics-520-host-matrix.log.txt",
+    "docs/evidence/mechanics-520-lab.json",
+    "docs/evidence/mechanics-520-lab.log.txt",
+    "docs/evidence/mechanics-520-lab/README.md",
+    "docs/evidence/mechanics-520-lab/resonance.jpg",
     "docs/evidence/mechanics520-physics-host.json",
     "docs/evidence/mechanics520-physics-host.log.txt",
     "docs/evidence/resonance-stage1.json",
@@ -123,9 +127,11 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Apple Silicon CPU and Metal passed in both numeric modes. Vulkan, GLES and non-Mac hosts untested.",
+      "note": "Mac native and Chrome WebGPU with desktop and narrow touch emulation verified. Physical mobile and other platforms pending.",
       "evidence": [
-        "docs/evidence/resonance-stage1.log.txt"
+        "docs/evidence/resonance-stage1.log.txt",
+        "docs/evidence/mechanics-520-lab.json",
+        "docs/evidence/mechanics-520-lab.log.txt"
       ]
     },
     "dependencies": {
@@ -139,15 +145,18 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Route a drive into two differently tuned resonators, switch the frequency and disconnect their shared coupling. Native lab checks first. Browser acceptance pending.",
+      "status": "pass",
+      "note": "Interactive RESONANCE exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host.",
       "evidence": [
-        "demos/mechanics520/Resonance.cpp"
+        "demos/mechanics520/Resonance.cpp",
+        "demos/mechanics520/README.md",
+        "demos/mechanics520/check.cjs",
+        "docs/evidence/mechanics-520-lab/resonance.jpg"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Stage 3 passed focused Fixed and Float ASan and UBSan. Mac quick on a main candidate remains pending.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Stage 3 passed focused Fixed and Float ASan and UBSan. Mac quick on a main candidate remains pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks.",
       "evidence": [
         "docs/evidence/resonance-stage2.json",
         "docs/evidence/resonance-stage2.log.txt",
@@ -158,12 +167,14 @@
         "docs/agent-handoffs/mechanics-520-host.md",
         "docs/evidence/mechanics-520-host-matrix.json",
         "docs/evidence/mechanics-520-host-matrix.log.txt",
-        "docs/agent-handoffs/mechanics-520-lab.md"
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/evidence/mechanics-520-lab.json",
+        "docs/evidence/mechanics-520-lab.log.txt"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Three native stages recorded. Full delivery pending.",
+      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log.",
       "evidence": [
         "docs/agent-handoffs/resonance.md",
         "docs/agent-handoffs/mechanics-520-host.md",
@@ -179,8 +190,11 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Reviewed local WebGPU capture. Site publication remains pending main integration.",
+      "evidence": [
+        "docs/evidence/mechanics-520-lab/resonance.jpg",
+        "docs/evidence/mechanics-520-lab/README.md"
+      ]
     }
   },
   "integrations": {
@@ -190,6 +204,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-host-matrix.json"
+    "docs/evidence/mechanics-520-lab.json"
   ]
 }

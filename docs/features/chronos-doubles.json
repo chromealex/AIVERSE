@@ -45,6 +45,10 @@
     "docs/evidence/mechanics-520-host-matrix.log.txt",
     "docs/evidence/mechanics-520-host-replay.json",
     "docs/evidence/mechanics-520-host-replay.log.txt",
+    "docs/evidence/mechanics-520-lab.json",
+    "docs/evidence/mechanics-520-lab.log.txt",
+    "docs/evidence/mechanics-520-lab/README.md",
+    "docs/evidence/mechanics-520-lab/chronos.jpg",
     "docs/evidence/time-host-520.json",
     "docs/evidence/time-host-520.log.txt",
     "docs/features/chronos-doubles.json",
@@ -129,8 +133,11 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Mac native and Chrome WebGPU with desktop and narrow touch emulation verified. Physical mobile and other platforms pending.",
+      "evidence": [
+        "docs/evidence/mechanics-520-lab.json",
+        "docs/evidence/mechanics-520-lab.log.txt"
+      ]
     },
     "dependencies": {
       "status": "not_run",
@@ -143,15 +150,18 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Two live actions verified on Mac in Fixed and Float. Browser acceptance pending.",
+      "status": "pass",
+      "note": "Interactive CHRONOS exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host.",
       "evidence": [
-        "demos/mechanics520/Chronos.cpp"
+        "demos/mechanics520/Chronos.cpp",
+        "demos/mechanics520/README.md",
+        "demos/mechanics520/check.cjs",
+        "docs/evidence/mechanics-520-lab/chronos.jpg"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending. Shared CHRONOS and NEXUS host passed byte restore and rollback in Fixed and Float. Fixed loopback passed delayed TickBatch and duplicate delivery with and without COW. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks.",
       "evidence": [
         "docs/evidence/chronos-doubles-520-stage3.json",
         "docs/evidence/mechanics-520-combined.json",
@@ -163,12 +173,14 @@
         "docs/evidence/mechanics-520-host-replay.json",
         "docs/evidence/mechanics-520-host-replay.log.txt",
         "docs/agent-handoffs/time-lab-520.md",
-        "docs/agent-handoffs/mechanics-520-lab.md"
+        "docs/agent-handoffs/mechanics-520-lab.md",
+        "docs/evidence/mechanics-520-lab.json",
+        "docs/evidence/mechanics-520-lab.log.txt"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "Host stage recorded at 61f77e64e4. The joint host run passed. Full acceptance remains open.",
+      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log.",
       "evidence": [
         "docs/agent-handoffs/chronos-doubles-initial.md",
         "docs/agent-handoffs/time-host-520.md",
@@ -184,8 +196,11 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Reviewed local WebGPU capture. Site publication remains pending main integration.",
+      "evidence": [
+        "docs/evidence/mechanics-520-lab/chronos.jpg",
+        "docs/evidence/mechanics-520-lab/README.md"
+      ]
     }
   },
   "integrations": {
@@ -197,6 +212,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-host-matrix.json"
+    "docs/evidence/mechanics-520-lab.json"
   ]
 }
