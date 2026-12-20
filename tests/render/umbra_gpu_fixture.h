@@ -35,6 +35,39 @@ template<class S> void run(gfx::Device& d) {
             && !gpu.dispatch(d, count, output, input) && gpu.dispatch(d, count, input, output);
     });
     const auto data = buffers.read<uint32_t>(output,size);
+    std::vector<uint32_t> supportWords;
+    std::vector<std::optional<BasicVec2<S>>> contacts;
+    for (uint32_t i = 0; i < 521; ++i) {
+        BasicSupport<S> s;
+        const auto n = [](int v){return S::fromInt(v);};
+        s.before = {{{n(0),n(0)},{n(8),n(0)},{n(0),n(8)}}};
+        s.after = {{{n(1),n(-1)},{n(9+i%3),n(-1)},{n(1),n(7)}}};
+        s.foot = {S::fromRatio(rng.range(0,32),4),S::fromRatio(rng.range(0,32),4)};
+        s.halfWidth = S::fromRatio(1,4);
+        if (i%2) {
+            std::swap(s.before[1],s.before[2]);
+            std::swap(s.after[1],s.after[2]);
+        }
+        require(gpu.appendSupport(supportWords,s),"support packet",d);
+        contacts.push_back(carry(s));
+    }
+    const auto src = buffers.upload(supportWords);
+    const size_t resultSize = contacts.size()*3*compute::kGpuRealWords<S>;
+    const auto dst = buffers.make(resultSize*sizeof(uint32_t));
+    submit(d,[&]{return gpu.dispatchSupport(d,uint32_t(contacts.size()),src,dst);});
+    const auto results = buffers.read<uint32_t>(dst,resultSize);
+    size_t accepted = 0;
+    for (size_t j=0; j<contacts.size(); ++j) {
+        const auto read = [&](size_t axis){return compute::gpuRealRead(results.data(),j*3+axis,S{});};
+        require(read(2) == S::fromInt(contacts[j] ? 1 : 0),"support admission",d);
+        if (!contacts[j]) continue;
+        ++accepted;
+        const BasicVec2<S> got{read(0),read(1)};
+        const auto delta = got-*contacts[j];
+        require(exact ? got == *contacts[j] : delta.lengthSq().toDouble() <= 0.000001,"support delta",d);
+    }
+    require(accepted > 0 && accepted < contacts.size(),"support coverage",d);
+    std::cout << "UMBRA supports " << accepted << " of " << contacts.size() << '\n';
     gpu.shutdown(d);
     double maxError = 0;
     for (size_t i = 0; i < count; ++i) {

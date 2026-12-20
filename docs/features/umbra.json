@@ -7,8 +7,6 @@
     "docs/agent-handoffs/umbra-initial.md",
     "docs/agent-handoffs/umbra.md",
     "docs/agents/feature-policy.json",
-    "docs/devlog/live/site.json",
-    "docs/devlog/systems.json",
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/umbra-stage1.json",
     "docs/evidence/umbra-stage1.log.txt",
@@ -16,6 +14,7 @@
     "docs/gameplay/umbra.md",
     "engine/mechanics/GpuUmbra.h",
     "engine/mechanics/Umbra.h",
+    "engine/mechanics/UmbraSupport.h",
     "tests/physics/umbra.cpp",
     "tests/render/spatium_gpu_fixture.h",
     "tests/render/umbra_gpu_fixture.h"
@@ -29,7 +28,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Native UMBRA policy and RHI twin tested. Host application, workflows and examples pending.",
+      "note": "Test one-way support, footprint clearance, overlapping contacts and swept rider carry for a moving contour.",
       "evidence": [
         "engine/mechanics/Umbra.h",
         "engine/mechanics/GpuUmbra.h"
@@ -141,7 +140,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/umbra-stage1.json"
-  ]
+  "test_reports": []
 }
