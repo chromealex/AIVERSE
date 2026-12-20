@@ -116,7 +116,7 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Project commands with persistent effects. Validation pending.",
+      "note": "GameCore action callbacks passed on Mac in Fixed and Float. Project dispatch remains open.",
       "evidence": [
         "engine/mechanics/TimeFields.h",
         "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
@@ -212,7 +212,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open.",
+      "note": "TimeActions.cpp passed in both numeric modes with active byte restore and ECS auditing. Combined report pending.",
       "evidence": [
         "docs/evidence/palimpsest-520-stage2.json",
         "docs/evidence/mechanics-520-combined.json",
@@ -229,12 +229,14 @@
         "docs/agent-handoffs/time-project-520.md",
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/evidence/mechanics-520-project.log.txt",
-        "docs/evidence/mechanics-520-project.json"
+        "docs/evidence/mechanics-520-project.json",
+        "tests/libraries/TimeActions.cpp",
+        "docs/agent-handoffs/time-actions-520.md"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Action stage on feature/aiv520_time_actions.",
+      "note": "Workshop actions recorded at b3dab586c1. Integration pending.",
       "evidence": [
         "docs/agent-handoffs/palimpsest-initial.md",
         "docs/agent-handoffs/time-host-520.md",
