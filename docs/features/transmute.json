@@ -81,6 +81,8 @@
     "docs/evidence/transmute-version-510.json",
     "docs/evidence/transmute-version-510.log.txt",
     "docs/evidence/transmute-warning-chrome.jpg",
+    "docs/evidence/transmute-warning-combined.json",
+    "docs/evidence/transmute-warning-combined.log.txt",
     "docs/evidence/transmute-warning-simulator.png",
     "docs/evidence/transmute-warning-web.json",
     "docs/evidence/transmute-warning-web.log.txt",
@@ -281,7 +283,9 @@
         "docs/evidence/transmute-verified-main-510.json",
         "docs/evidence/transmute-verified-main-510.log.txt",
         "docs/evidence/transmute-warning-web.json",
-        "docs/evidence/transmute-warning-web.log.txt"
+        "docs/evidence/transmute-warning-web.log.txt",
+        "docs/evidence/transmute-warning-combined.json",
+        "docs/evidence/transmute-warning-combined.log.txt"
       ]
     },
     "handoff": {
@@ -342,6 +346,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/transmute-warning-web.json"
+    "docs/evidence/transmute-warning-combined.json"
   ]
 }

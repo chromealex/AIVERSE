@@ -53,3 +53,7 @@ manifest. This follow-up only retests the affected demo and publishing paths.
 Mac quick NOT RUN by this agent. The main integrator owns the merged-tree
 Mac gate and publication. After squash, verify the Site run and the live
 TRANSMUTE warning on the published URL.
+
+## Main refresh 2026-12-20
+
+The first squash f04d5bf9e30a1af740638e269bdc425d417b7633 passed the build and manifest checks. Stopped the Mac test run after main advanced by nine commits. The updated candidate 8df4d5489fa0fba02cd292e9271ef6fa7ede44aa regenerates docs/devlog/live from the combined main including the three Studio entries. Its original evidence was stale in four paths. Repeated the actual tests/site_web_demos.py, site build check, five pins, Chrome and WebKit checks. See docs/evidence/transmute-warning-combined.json and its log. Both languages passed on both view widths, with WebGPU gameplay in Chrome and visible unsupported status on WebKit. Next run the complete Mac quick on the refreshed squash and verify live publication.
