@@ -5270,8 +5270,18 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world)
         set_tests_properties(mechanics520_network PROPERTIES TIMEOUT 180 SKIP_RETURN_CODE 77)
         add_executable(aiverse_mechanics520_actions_tests tests/libraries/mechanics520_actions_tests.cpp)
         target_link_libraries(aiverse_mechanics520_actions_tests PRIVATE AIVERSE::gameplay_native aiverse_game)
+        # Keep replay content paths relative and the fixture on the build volume.
+        set(_workshop_replay "${CMAKE_CURRENT_BINARY_DIR}/mechanics520-actions.rpl")
         add_test(NAME mechanics520_actions COMMAND aiverse_mechanics520_actions_tests
-            "${PROJECT_SOURCE_DIR}/examples/native/mechanics520")
+            examples/native/mechanics520 "${_workshop_replay}")
+        set_tests_properties(mechanics520_actions PROPERTIES FIXTURES_SETUP workshop_replay
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        add_executable(aiverse_mechanics520_bench tests/libraries/mechanics520_bench.cpp)
+        target_link_libraries(aiverse_mechanics520_bench PRIVATE AIVERSE::gameplay_native aiverse_game)
+        add_test(NAME mechanics520_bench COMMAND aiverse_mechanics520_bench "${_workshop_replay}")
+        set_tests_properties(mechanics520_bench PROPERTIES FIXTURES_REQUIRED workshop_replay
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        unset(_workshop_replay)
         add_executable(aiverse_mechanics520_project_tests tests/libraries/mechanics520_project_tests.cpp)
         target_link_libraries(aiverse_mechanics520_project_tests PRIVATE AIVERSE::gameplay_native aiverse_game)
         add_test(NAME mechanics520_project COMMAND aiverse_mechanics520_project_tests

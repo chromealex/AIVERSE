@@ -144,7 +144,9 @@
     "tools/mcp/test_mechanics_stdio.py",
     "tools/numeric/numeric_mode_debt.json",
     "tools/skills/policy_aliases.json",
-    "tools/skills/policy_packages.py"
+    "tools/skills/policy_packages.py",
+    "tests/libraries/mechanics520_bench.cpp",
+    "docs/agent-handoffs/mechanics-520-perf.md"
   ],
   "traits": {
     "editable": true,
@@ -249,7 +251,7 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Measure idle and 19-card Workshop steps, C++ allocations and save size. Per-mechanic costs and budgets remain open.",
       "evidence": []
     },
     "platforms": {
