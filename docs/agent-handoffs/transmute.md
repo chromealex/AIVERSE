@@ -36,3 +36,7 @@ Scope in [the delivery record](transmute-initial.md), [plan and API example](../
 - Mac quick, host integrations, save/load, networking, visual workflows, other platforms and CI NOT RUN. No public release or push.
 
 Next reserve both property slots for time-limited operations. Test simultaneous expiry and cancellation, owner destruction and entity index reuse. Copy without debit must use a separate opt-in policy for non-conserved properties. Server command identity and duplicate filtering for full exchanges remain open.
+
+### Stage 2 policy follow-up · 2026-12-20
+
+On `20158a10d3013b64a4df1c0127e1a990d731dc30`, `feature_policy.build_report` with `feature_registry.load_registry` and the Git delta from `origin/5.1.0` identified the public header and matching manifest correctly. The whole-branch policy check is **blocked** by 29 roadmap rows marked done with pending manifest checks. A comparison with `feature_policy.roadmap_report` using the version base's systems, policy and unchanged pre-existing manifests reproduced exactly the same 29 errors. No new errors for TRANSMUTE. Keep the release blocked until the respective owners reconcile those records. The version branch's partial feature audit passed independently.
