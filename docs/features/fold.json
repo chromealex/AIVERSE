@@ -15,6 +15,7 @@
     "docs/mechanics-packages.md",
     "docs/ru/mechanics-packages.md",
     "libraries/catalog.json",
+    "libraries/include/aiverselib/mechanics/PortalsRewind.h",
     "libraries/include/aiverselib/mechanics/portals-rewind/Fold.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-portals-rewind/SKILL.md",
@@ -32,7 +33,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Reciprocal coordinate mapping and validation. Movement and visibility pending.",
+      "note": "Cross one admitted seam with rays, bodies and projectiles using shared portal math and a per-tick budget.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/Fold.h"
       ]
@@ -111,7 +112,7 @@
     },
     "handoff": {
       "status": "not_run",
-      "note": "Reciprocal coordinate mapping recorded. Q4 returned for the 5.2.0 queue.",
+      "note": "Stage 2 in progress. Existing reports retained as historical evidence.",
       "evidence": [
         "docs/agent-handoffs/fold-initial.md"
       ]
@@ -135,7 +136,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/fold-520-stage1.json"
-  ]
+  "test_reports": []
 }

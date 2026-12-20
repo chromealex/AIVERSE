@@ -6,7 +6,81 @@
 using namespace aiverse;
 using namespace aiverse::lib::mechanics;
 
+namespace {
+void movement() {
+    Portal a, b;
+    a.id = b.link = 3;
+    a.link = b.id = 8;
+    b.center = {10_fx, {}, {}};
+    b.normal = {1_fx, {}, {}};
+    b.up = {{}, {}, 1_fx};
+    PortalSet set{{a.id, a}, {b.id, b}};
+    const FoldSegment segment{{{}, {}, 1_fx}, {{}, {}, -2_fx}};
+    FoldBudget rayBudget, actorBudget, shotBudget;
+    const auto ray = foldRay(set, 3, segment, 10, rayBudget);
+    AIVERSE_TEST_CHECK(ray && ray->start.x == 10_fx && ray->end.x == 12_fx);
+    AIVERSE_TEST_CHECK((ray->end - ray->start).length() == 2_fx);
+    PortalBody actor{1, segment.end, {{}, {}, -6_fx}, {{}, {}, -1_fx}};
+    Vec3 up{{}, 1_fx, {}};
+    const auto body = foldBody(set, 3, segment.start, actor, up, Real::fromRatio(1, 4), 10, actorBudget);
+    AIVERSE_TEST_CHECK(body && actor.velocity.x == 6_fx && actor.facing.x == 1_fx && up.z == 1_fx);
+    AIVERSE_TEST_CHECK(policyBounded(actor.position - ray->end, Real{}));
+    ProjectileState projectile{segment.end, {{}, {}, -6_fx}, 12, 1, true};
+    const auto shot = foldProjectile(set, 3, segment.start, projectile, {}, 10, shotBudget);
+    AIVERSE_TEST_CHECK(shot && policyBounded(projectile.position - actor.position, Real{}));
+    AIVERSE_TEST_CHECK(projectile.velocity.x == 6_fx && projectile.age == 12 && projectile.bounces == 1);
+    // Compare the body endpoint against the ordinary portal owner away from its anti-sticking skin.
+    PortalCooldowns cooldown;
+    PortalBody previous{1, segment.start}, incoming{1, segment.end, {{}, {}, -6_fx}, {{}, {}, -1_fx}};
+    const auto crossed = crossPortals(set, cooldown, 10, std::span(&previous, 1), std::span(&incoming, 1));
+    AIVERSE_TEST_CHECK(crossed && crossed->size() == 1);
+    AIVERSE_TEST_CHECK(policyBounded(crossed->front().position - actor.position, Real{}));
+    AIVERSE_TEST_CHECK(policyBounded(crossed->front().velocity - actor.velocity, Real{}));
+
+    projectile.position = segment.end;
+    const auto saved = save(projectile);
+    ProjectileConfig wide;
+    wide.radius = 2_fx;
+    AIVERSE_TEST_CHECK(!foldProjectile(set, 3, segment.start, projectile, wide, 10, shotBudget));
+    AIVERSE_TEST_CHECK(save(projectile) == saved && shotBudget.used == 1);
+    set.at(8).open = false;
+    AIVERSE_TEST_CHECK(!foldRay(set, 3, segment, 10, rayBudget) && rayBudget.used == 1);
+    set.at(8).open = true;
+    AIVERSE_TEST_CHECK(!foldRay(set, 3, {segment.end, segment.start}, 10, rayBudget));
+    AIVERSE_TEST_CHECK(!foldRay(set, 3, segment, 9, rayBudget));
+
+    const auto angle = Real::fromRatio(1, 8);
+    set.at(8).normal = {fxSinTurns(angle), {}, fxCosTurns(angle)};
+    set.at(8).up = {{}, 1_fx, {}};
+    auto diagonal = incoming;
+    Vec3 diagonalUp{{}, 1_fx, {}};
+    AIVERSE_TEST_CHECK(foldBody(set, 3, segment.start, diagonal, diagonalUp, {}, 11, actorBudget));
+    AIVERSE_TEST_CHECK(fxAbs(diagonal.velocity.length() - 6_fx) <= fold::tolerance);
+    AIVERSE_TEST_CHECK(fxAbs(diagonal.facing.lengthSq() - 1_fx) <= fold::tolerance);
+    AIVERSE_TEST_CHECK(fxAbs(diagonal.facing.dot(diagonalUp)) <= fold::tolerance);
+
+    // A +Z entry at z=0 and -Z exit at z=2 send the remaining ray
+    // through the entry again. No additional device input or elapsed ticks.
+    set.at(8).center = {{}, {}, 2_fx};
+    set.at(8).normal = {{}, {}, -1_fx};
+    set.at(8).up = {{}, 1_fx, {}};
+    FoldSegment loop{segment.start, {{}, {}, -32_fx}};
+    FoldBudget limit;
+    for (unsigned i = 0; i != FoldBudget::limit; ++i) {
+        const auto next = foldRay(set, 3, loop, 20, limit);
+        AIVERSE_TEST_CHECK(next && next->end.z > loop.end.z && limit.used == i + 1);
+        loop = *next;
+    }
+    AIVERSE_TEST_CHECK(!foldRay(set, 3, loop, 20, limit));
+    AIVERSE_TEST_CHECK(limit.used == FoldBudget::limit && limit.tick == 20);
+    AIVERSE_TEST_CHECK(foldRay(set, 3, loop, 21, limit) && limit.used == 1);
+    std::cout << "FOLD ray, body orientation, projectile, cycle budget and shared portal parity passed\n";
+}
+} // namespace
+
 int main() {
+    movement();
+
     Portal a, b;
     a.id = b.link = 3;
     a.link = b.id = 8;

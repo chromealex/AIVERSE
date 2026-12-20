@@ -43,3 +43,11 @@ after finishing this round of the 5.2.0 queue. Reconcile all portals-rewind
 skill and catalog additions with CHRONOS and PALIMPSEST, then regenerate
 the site feed on the combined branch. Next handle bodies, rays and projectile
 crossings with a per-tick budget.
+
+## Stage 2 scope
+
+Cross one admitted seam with rays, bodies and projectiles using shared portal math and a per-tick budget.
+Resume Q4 from b29e1230b1. Reuse the portal intersection predicate, preserve
+the remaining segment, orientation and velocity, reject oversized objects
+and verify cyclic traversal stops at the budget. Spatial ordering stays
+with the authoritative owner. No navigation or rendering changes.
