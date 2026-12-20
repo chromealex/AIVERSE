@@ -44,6 +44,7 @@
     "docs/evidence/webgpu-web/w2-match-webgpu.jpg",
     "engine/view/game/GameTerrainRender.cpp",
     "engine/render/Renderer3D.cpp",
+    "tools/webgpu/record_twins.sh",
     "tools/webgpu/record_pack.sh",
     "docs/agent-handoffs/webgpu-web-w3.md",
     "engine/splash/SplashScreen.cpp",

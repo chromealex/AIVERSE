@@ -41,6 +41,23 @@ try {
                                 [c + '.comp.glsl', 'compute'], [v + '-' + f + '.pair', '']])
         assert.equal(fs.readFileSync(path.join(work, file), 'utf8'), text);
     console.log('WebGPU reload retained both callbacks and reported fallback');
+    // A device banner can precede compilation by several poll intervals.
+    const script = fs.readFileSync(new URL('tools/webgpu/record_twins.sh', root), 'utf8');
+    const until = script.match(/--until '([^']+)'/)[1];
+    fs.writeFileSync(path.join(work, 'compute-gpu-web.html'), `<script>
+        var Module = {};
+        console.log('TWINS device: delayed');
+        setTimeout(() => {
+            Module.aiverseWgslMisses = [{ c: '${v}', cs: 'late' }];
+            console.log('TWINS 0/1 passed, 0 skipped');
+        }, 1600);
+    </script>`);
+    const late = spawnSync(process.execPath, [...args, '--page', 'compute-gpu-web.html',
+        '--until', until], { encoding: 'utf8', timeout: 30000 });
+    assert.equal(late.status, 0, late.stderr);
+    assert.match(late.stdout, /misses this run: 1, new pairs written: 1/);
+    assert.equal(fs.readFileSync(path.join(work, v + '.comp.glsl'), 'utf8'), 'late');
+    console.log('TWINS device banner did not end shader recording');
 } finally {
     fs.rmSync(work, { recursive: true, force: true });
 }
