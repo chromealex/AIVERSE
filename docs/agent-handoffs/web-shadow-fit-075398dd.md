@@ -31,3 +31,4 @@ Renderer3D.h syntax passed with a standalone pragma warning. Site check passed
 and 4.102 m texels during three Safari pitches each at 2.1 km and 3.9 km.
 The finite map still aliases at some shallow angles. Next check full CI and
 the merged Mac tree before integration to main.
+Evidence stage f84cb9af844f0a8044f74265c9a81f5bb85fc5ef reran the C++20 settings and syntax commands in docs/evidence/web-shadow-fit.json successfully. Next verify CI.
