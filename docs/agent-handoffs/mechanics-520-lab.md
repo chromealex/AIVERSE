@@ -17,3 +17,9 @@ CMakeLists.txt, demos/mechanics520, tests/libraries/mechanics520_lab_tests.cpp, 
 In the clean build both native modes and both shader checks passed. The RU browser check timed out at OATH reset. In demos/mechanics520/viewer.js the old PALIMPSEST result remained present until the new simulation's first frame. The test read that result as the initial value for OATH. Clear stale results synchronously on navigation and wait for the first new value. The unaccepted report is kept in the external build logs. Recheck all scene transitions and deep links after correction.
 
 Next also run delayed TickBatch and duplicate delivery on each action in the native Fixed lab with both snapshot strategies. Compare the result after correction and over the following 150 ticks against an on-time host.
+
+## Clear stale scene results and exercise delayed commands in every exhibit · 9e6834e0dfd9d09cf3586d639cc1bb4a9230100b
+
+demos/mechanics520/viewer.js clears the old output in describe before accepting the next frame. The failed PALIMPSEST to OATH transition and eleven direct links passed on Chrome with the updated bridge. demos/mechanics520/check.cjs now allows bridge debris and the courier to settle for capture.
+
+CMakeLists.txt, demos/mechanics520/Runtime.h, docs/gameplay/mechanics-5.2.md and tests/libraries/mechanics520_lab_tests.cpp add a loopback check. Fixed completed 44 combinations of eleven scenes, two actual InputFlow actions and two rollback storage strategies. Prediction initially disagreed, then one correction replayed two ticks. The duplicate caused no further rollback. Localized status matched the on-time host and English status stayed aligned over 150 more ticks. Float runs the offline tests only. No claim of full-world equality, real WAN or production multiplayer support. Next record the clean checkout, inspect the frames and update the manifests.
