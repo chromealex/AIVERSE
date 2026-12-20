@@ -3115,6 +3115,15 @@
       "id": "network",
       "roadmap": [
         {
+          "id": "multiplayer-wave-eighteen",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Восстановление матча в резервном регионе",
+          "titleEn": "Regional lockstep failover",
+          "text": "Переносить матч на резервный узел с последней подтверждённой точки и выдавать новые билеты.",
+          "textEn": "Resume a match on a spare host from a confirmed checkpoint and issue new tickets."
+        },
+        {
           "id": "multiplayer-wave-seventeen",
           "status": "in-progress",
           "target": "5.1.0",

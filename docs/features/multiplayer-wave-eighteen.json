@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "id": "multiplayer-wave-eighteen",
+  "owner": "network",
+  "changed_paths": [
+    "tools/online/server.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Fleet recovery pending.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-online-backend"
+    ],
+    "mcp_tools": [
+      "online_rooms_get",
+      "online_rooms_set",
+      "online_fleet_status"
+    ],
+    "studio_panels": [
+      "online"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}
