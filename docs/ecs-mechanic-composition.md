@@ -484,9 +484,17 @@ Acquire component references again after structural changes. Capture reads
 accepted single-actor commands and writes the source clip. Playback reads
 entity liveness and writes only the double's cursor. Route proposals through
 normal validation in stable entity order. Never feed their output back into
-capture. The current policy has no automatic scheduler, movement or spawn hook.
+capture. For automatic playback include
+`<aiverselib/mechanics/portals-rewind/ChronosEcs.h>`. Setup registers
+`addChronosPlayback` before action consumers and `addChronosCleanup` after.
+Queue structural changes outside these callbacks. Capture accepted live actions
+with `captureChronosAction`. Call `spawnChronosDouble` only from a trusted barrier
+and initialize the actor after checking the returned handle. The limit (1..8)
+comes from the host. Stable dense order resolves competing attempts against
+the live device. The owner releases held devices before deferred destruction.
 
 `GPU-TWIN: exempt — single command dispatch and bounded archive validation`.
 `SIMD: exempt — scalar control and save I/O, no bulk simulation kernel`.
 Persistence uses the mechanics codec and policyHash on record 176 in the
-current numeric mode. World registration and cross-host rollback remain pending.
+current numeric mode. The playback installer registers chronos.clip v1. Host actor
+and device components must also persist. Cross-host rollback remains pending.

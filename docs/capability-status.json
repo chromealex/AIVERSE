@@ -865,12 +865,14 @@
       ],
       "tests": [
         "library_policy_mechanics",
-        "library_chronos"
+        "library_chronos",
+        "library_chronos_ecs"
       ],
-      "gameReady": "CHRONOS записывает команды и предлагает действия двойника. Подключение к игровой симуляции ещё предстоит. Есть связанные порталы с переносом позиции, скорости и направления, преобразования для рекурсивного вида и игровая перемотка времени по истории снимков с запасом энергии (portals-rewind). Осталось: локальные пузыри времени для отдельных объектов, перспективные и неевклидовы миры, рендер рекурсии в View.",
+      "gameReady": "CHRONOS записывает команды и предлагает действия двойника. Есть подключение к ECS, проверка действий в текущем мире и очистка двойников. Сетевой сценарий ещё не проверен. Есть связанные порталы с переносом позиции, скорости и направления, преобразования для рекурсивного вида и игровая перемотка времени по истории снимков с запасом энергии (portals-rewind). Осталось: локальные пузыри времени для отдельных объектов, перспективные и неевклидовы миры, рендер рекурсии в View.",
       "code": [
         "libraries/include/aiverselib/mechanics/PortalsRewind.h",
-        "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h"
+        "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h",
+        "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h"
       ]
     },
     {

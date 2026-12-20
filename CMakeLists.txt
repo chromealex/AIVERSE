@@ -5187,6 +5187,9 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world)
     add_executable(aiverse_chronos_tests tests/libraries/chronos_tests.cpp)
     target_link_libraries(aiverse_chronos_tests PRIVATE AIVERSE::lib_portals_rewind)
     add_test(NAME library_chronos COMMAND aiverse_chronos_tests)
+    add_executable(aiverse_chronos_ecs_tests tests/libraries/chronos_ecs_tests.cpp)
+    target_link_libraries(aiverse_chronos_ecs_tests PRIVATE AIVERSE::lib_portals_rewind AIVERSE::lib_physical_interactions)
+    add_test(NAME library_chronos_ecs COMMAND aiverse_chronos_ecs_tests)
 endif()
 
 # boss-encounters (telegraphs, statuses, boss brain, schedule, mob behaviour): tests + headless reference fight.

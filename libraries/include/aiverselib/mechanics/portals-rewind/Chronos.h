@@ -138,6 +138,7 @@ inline void io(Archive& a, ChronosClip& c) {
         a(f.type, f.flags, f.target, f.point, f.param);
         if (!a.ok()) return;
     }
+    if (!a.writing() && !valid(c)) a.fail();
 }
 
 } // namespace aiverse::lib::mechanics

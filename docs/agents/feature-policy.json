@@ -2609,7 +2609,7 @@
         "libraries/include/aiverselib/process/ProcessSimulation.h"
       ]
     },
-    "chronos-doubles": {"requires": [], "roadmap": {"system": "gameplay", "id": "chronos-doubles"}, "api_paths": ["libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h"]},
+    "chronos-doubles": {"requires": [], "roadmap": {"system": "gameplay", "id": "chronos-doubles"}, "api_paths": ["libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h", "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h"]},
     "anatomy-damage": {
       "requires": [],
       "roadmap": {

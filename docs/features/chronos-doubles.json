@@ -5,9 +5,11 @@
   "changed_paths": [
     "CMakeLists.txt",
     "docs/agent-handoffs/chronos-doubles-initial.md",
+    "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agents/feature-policy.json",
     "docs/capability-status.json",
     "docs/ecs-mechanic-composition.md",
+    "docs/editor-unification-handoff.md",
     "docs/evidence/chronos-doubles-520-stage1.json",
     "docs/evidence/chronos-doubles-520-stage1.log.txt",
     "docs/features/chronos-doubles.json",
@@ -15,9 +17,11 @@
     "docs/ru/mechanics-packages.md",
     "libraries/catalog.json",
     "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h",
+    "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-portals-rewind/SKILL.md",
     "tests/libraries/CMakeLists.txt",
+    "tests/libraries/chronos_ecs_tests.cpp",
     "tests/libraries/chronos_tests.cpp",
     "tools/skills/policy_aliases.json",
     "tools/skills/policy_packages.py"
@@ -31,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Bounded capture and proposal policy implemented. Host integration, spawn and authored rules pending.",
+      "note": "Stage 2 in progress. Bind capture, creation, checked dispatch, persistence and cleanup to the ECS schedule.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h"
       ]
@@ -103,7 +107,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 library_chronos passed 1/1. Host replay and network acceptance remain untested.",
+      "note": "Stage 1 evidence retained historically. Refresh both tests after the ECS adapter and Simulation fixtures land.",
       "evidence": [
         "docs/evidence/chronos-doubles-520-stage1.json"
       ]
@@ -134,7 +138,5 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": [
-    "docs/evidence/chronos-doubles-520-stage1.json"
-  ]
+  "test_reports": []
 }

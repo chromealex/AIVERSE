@@ -3023,7 +3023,7 @@
     },
     {
       "id": "portals-rewind",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "libraries/include/aiverselib/mechanics/PortalsRewind.h",
@@ -3038,7 +3038,8 @@
       ],
       "packageDependencies": [],
       "dependencies": [
-        "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h"
+        "libraries/include/aiverselib/mechanics/portals-rewind/Chronos.h",
+        "libraries/include/aiverselib/mechanics/portals-rewind/ChronosEcs.h"
       ]
     },
     {

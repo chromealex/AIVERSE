@@ -67,3 +67,11 @@ Next wire the ordinary command owner and declared ECS systems for actual
 spawn, rejection and cleanup. Test a newly closed door. Host must exclude
 recursive grants and check command types, action payloads and permissions.
 Q4 is partial. No release, demo or publication.
+
+## Stage 2 delivery · Q4
+
+Roadmap gameplay/chronos-doubles is in progress on 5.2.0. Extend the package
+with an opt-in ECS adapter, declared command access, persistence and two
+ordered systems. Exercise the actual Simulation loop with changed door access,
+competing actors, replay after restore, generation checks and release on despawn.
+The owner supplies its normal action handler and installs safe spawn components.

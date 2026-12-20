@@ -1737,7 +1737,7 @@ Destructible structures of box pieces: area damage, fracture into fragments, sup
 
 Limits: Box pieces only (no arbitrary mesh slicing); support is connectivity, not stress analysis; no soft bodies.
 
-### Portals and time rewind (portals-rewind 0.2.0, Q4)
+### Portals and time rewind (portals-rewind 0.3.0, Q4)
 
 `libraries/include/aiverselib/mechanics/PortalsRewind.h`, target `AIVERSE::lib_portals_rewind`, skill `skills/gameplay/aiverse-portals-rewind/SKILL.md`.
 
@@ -1781,7 +1781,24 @@ assigns sequence and dispatches once. Self targets follow the double.
 The policy never submits external input. Persist and hash the ECS row through
 save/load and policyHash (kind 176, same numeric mode). See
 `tests/libraries/chronos_tests.cpp` and CTest library_chronos.
-Hosting, automatic spawning, replication and authoring are pending.
+For scheduled ECS playback include `<aiverselib/mechanics/portals-rewind/ChronosEcs.h>`.
+During setup register `addChronosPlayback(sim, dispatch, actionAccess)` before
+movement and `addChronosCleanup(sim, release, releaseAccess)` after all consumers.
+Both callbacks take Simulation& followed by const Command& or Entity respectively.
+Declare their World dependencies. Dispatch runs the ordinary checked gameplay
+action directly, with no external input submission. Keep clip changes and
+structural changes out of both callbacks. Release held items before removal.
+
+Include `chronosCommandAccess()` alongside command owner access. At a trusted
+barrier use `beginChronosRecording(sim, source, player)`. Call
+`captureChronosAction(sim, accepted)` after successful live actions only.
+The first eligible receipt per tick wins. Playback fills idle slots.
+Call `spawnChronosDouble(sim, source, player, limit)` at a structural barrier,
+check the returned handle and install only permitted host components. Use one
+trusted limit of 1..8 per source. A copy starts after the last recorded tick.
+The ECS clip uses the native schema chronos.clip v1. The host must persist
+actor and device state too. See `tests/libraries/chronos_ecs_tests.cpp`.
+Network replication and authoring are pending.
 
 ### Item affixes, sockets and reactions (item-affixes 0.1.0, A2)
 
