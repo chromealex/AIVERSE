@@ -241,7 +241,9 @@
     "tools/mcp/test_mechanics_stdio.py",
     "tools/numeric/numeric_mode_debt.json",
     "tools/skills/catalog.py",
-    "tools/skills/intents.json"
+    "tools/skills/intents.json",
+    "docs/evidence/main-510-workshop.json",
+    "docs/evidence/main-510-workshop.log.txt"
   ],
   "traits": {
     "editable": true,
@@ -441,7 +443,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "All 82 tests of the combined Mac selection passed, including Studio session, Workshop and TRANSMUTE MCP, gameplay, saved state and real two-client recovery with packet loss. Additional host and platform evidence is retained.",
+      "note": "Mac 5.1.0 integration on 7e465ccd2e passed the Workshop and TRANSMUTE selection. Original coverage follows. All 82 tests of the combined Mac selection passed, including Studio session, Workshop and TRANSMUTE MCP, gameplay, saved state and real two-client recovery with packet loss. Additional host and platform evidence is retained.",
       "evidence": [
         "docs/evidence/parallax-520-stage2.json",
         "docs/evidence/mechanics-520-combined.json",
@@ -485,7 +487,9 @@
         "docs/evidence/workshop-510-combined.json",
         "docs/evidence/workshop-510-combined.log.txt",
         "docs/evidence/workshop-510-verified.json",
-        "docs/evidence/workshop-510-verified.log.txt"
+        "docs/evidence/workshop-510-verified.log.txt",
+        "docs/evidence/main-510-workshop.json",
+        "docs/evidence/main-510-workshop.log.txt"
       ]
     },
     "handoff": {
@@ -554,6 +558,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/workshop-510-verified.json"
+    "docs/evidence/main-510-workshop.json"
   ]
 }

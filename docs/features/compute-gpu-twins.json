@@ -37,7 +37,12 @@
     "tests/cloth/gpu_parity_fixture.h",
     "tests/cloth/gpu_parity_gles.cpp",
     "tests/cloth/gpu_parity_metal.mm",
-    "tests/cloth/gpu_parity_vulkan.cpp"
+    "tests/cloth/gpu_parity_vulkan.cpp",
+    "docs/features/compute-gpu-twins.json",
+    "docs/evidence/main-510-workshop.json",
+    "docs/evidence/main-510-shared.json",
+    "docs/evidence/main-510-workshop.log.txt",
+    "docs/evidence/main-510-shared.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -153,7 +158,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Verified the combined catalog with Workshop kernels, TRANSMUTE exemptions and the existing per-view SunShadowFit exemption from 5.1.0.",
+      "note": "Mac 5.1.0 integration on 7e465ccd2e passed the Workshop and TRANSMUTE selection. Original coverage follows. Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Verified the combined catalog with Workshop kernels, TRANSMUTE exemptions and the existing per-view SunShadowFit exemption from 5.1.0.",
       "evidence": [
         "tests/render/compute_gpu_noise_fixture.h",
         "docs/evidence/compute-tuning-metal.json",
@@ -168,7 +173,11 @@
         "docs/evidence/workshop-510-combined.json",
         "docs/evidence/workshop-510-combined.log.txt",
         "docs/evidence/workshop-510-verified.json",
-        "docs/evidence/workshop-510-verified.log.txt"
+        "docs/evidence/workshop-510-verified.log.txt",
+        "docs/evidence/main-510-workshop.json",
+        "docs/evidence/main-510-shared.json",
+        "docs/evidence/main-510-workshop.log.txt",
+        "docs/evidence/main-510-shared.log.txt"
       ]
     },
     "handoff": {
@@ -214,6 +223,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/workshop-510-verified.json"
+    "docs/evidence/main-510-workshop.json",
+    "docs/evidence/main-510-shared.json"
   ]
 }

@@ -16,7 +16,11 @@
     "engine/render/SunShadowFit.h",
     "skills/visuals/aiverse-lighting/SKILL.md",
     "skills/visuals/aiverse-prisma/SKILL.md",
-    "tests/render/sun_shadow_cascade_settings.cpp"
+    "tests/render/sun_shadow_cascade_settings.cpp",
+    "docs/evidence/main-510-workshop.json",
+    "docs/evidence/main-510-shared.json",
+    "docs/evidence/main-510-workshop.log.txt",
+    "docs/evidence/main-510-shared.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -115,9 +119,13 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached tests evidence.",
+      "note": "Mac 5.1.0 integration on 7e465ccd2e passed the Workshop and TRANSMUTE selection. Original coverage follows. Per-view renderer configuration using existing Math3D and PRISMA. See attached tests evidence.",
       "evidence": [
-        "docs/evidence/web-shadow-fit.json"
+        "docs/evidence/web-shadow-fit.json",
+        "docs/evidence/main-510-workshop.json",
+        "docs/evidence/main-510-shared.json",
+        "docs/evidence/main-510-workshop.log.txt",
+        "docs/evidence/main-510-shared.log.txt"
       ]
     },
     "handoff": {
@@ -151,6 +159,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/web-shadow-fit.json"
+    "docs/evidence/main-510-workshop.json",
+    "docs/evidence/main-510-shared.json"
   ]
 }
