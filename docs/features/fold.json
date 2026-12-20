@@ -4,6 +4,15 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "README.de.md",
+    "README.es.md",
+    "README.fr.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.md",
+    "README.pt-BR.md",
+    "README.ru.md",
+    "README.zh-CN.md",
     "apps/client/ClientInputRouting.h",
     "apps/client/ClientScriptCmd.cpp",
     "apps/client/GameClient.h",
@@ -31,6 +40,7 @@
     "docs/agent-handoffs/fold-initial.md",
     "docs/agent-handoffs/input-client-520.md",
     "docs/agent-handoffs/mechanics-520-actions.md",
+    "docs/agent-handoffs/mechanics-520-authoring.md",
     "docs/agent-handoffs/mechanics-520-client.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
@@ -123,6 +133,7 @@
     "libraries/include/aiverselib/mechanics/project/TimeView.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-portals-rewind/SKILL.md",
+    "skills/workflow/aiverse-project-mechanics/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/TimeActions.cpp",
@@ -138,11 +149,14 @@
     "tests/libraries/mechanics520_project_tests.cpp",
     "tests/libraries/mechanics520_view_tests.cpp",
     "tests/render/mechanics520_controls_frame.cpp",
+    "tests/skills/catalog_test.py",
     "tests/studio_plugins/mechanics_workshop.py",
     "tests/studio_plugins/project_compatibility.py",
     "tools/mcp/audit_registry.py",
     "tools/mcp/test_mechanics_stdio.py",
     "tools/numeric/numeric_mode_debt.json",
+    "tools/skills/catalog.py",
+    "tools/skills/intents.json",
     "tools/skills/policy_aliases.json",
     "tools/skills/policy_packages.py"
   ],
@@ -197,7 +211,9 @@
     "skill": {
       "status": "not_run",
       "note": "Pending implementation and verification.",
-      "evidence": []
+      "evidence": [
+        "skills/workflow/aiverse-project-mechanics/SKILL.md"
+      ]
     },
     "mcp": {
       "status": "pass",
@@ -343,7 +359,8 @@
         "docs/agent-handoffs/time-actions-520.md",
         "docs/agent-handoffs/mechanics-520-client.md",
         "docs/agent-handoffs/time-client-520.md",
-        "docs/agent-handoffs/mechanics-520-qa.md"
+        "docs/agent-handoffs/mechanics-520-qa.md",
+        "docs/agent-handoffs/mechanics-520-authoring.md"
       ]
     },
     "documentation": {
@@ -366,7 +383,8 @@
   },
   "integrations": {
     "skills": [
-      "aiverse-portals-rewind"
+      "aiverse-portals-rewind",
+      "aiverse-project-mechanics"
     ],
     "mcp_tools": [
       "mechanic_list",

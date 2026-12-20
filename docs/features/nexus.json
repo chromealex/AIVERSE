@@ -4,6 +4,15 @@
   "owner": "gameplay",
   "changed_paths": [
     "CMakeLists.txt",
+    "README.de.md",
+    "README.es.md",
+    "README.fr.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.md",
+    "README.pt-BR.md",
+    "README.ru.md",
+    "README.zh-CN.md",
     "apps/client/ClientInputRouting.h",
     "apps/client/ClientScriptCmd.cpp",
     "apps/client/GameClient.h",
@@ -30,6 +39,7 @@
     "demos/transmute/shader_pack.py",
     "docs/agent-handoffs/input-client-520.md",
     "docs/agent-handoffs/mechanics-520-actions.md",
+    "docs/agent-handoffs/mechanics-520-authoring.md",
     "docs/agent-handoffs/mechanics-520-client.md",
     "docs/agent-handoffs/mechanics-520-combined.md",
     "docs/agent-handoffs/mechanics-520-host.md",
@@ -132,6 +142,7 @@
     "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
     "skills/gameplay/aiverse-physics/SKILL.md",
     "skills/gameplay/aiverse-utility-networks/SKILL.md",
+    "skills/workflow/aiverse-project-mechanics/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/RulesActions.cpp",
@@ -151,12 +162,14 @@
     "tests/libraries/rules_host_tests.cpp",
     "tests/physics/nexus_impulse.cpp",
     "tests/render/mechanics520_controls_frame.cpp",
+    "tests/skills/catalog_test.py",
     "tests/studio_plugins/mechanics_workshop.py",
     "tests/studio_plugins/project_compatibility.py",
     "tools/mcp/audit_registry.py",
     "tools/mcp/test_mechanics_stdio.py",
     "tools/numeric/numeric_mode_debt.json",
     "tools/skills/catalog.py",
+    "tools/skills/intents.json",
     "tools/skills/policy_packages.py"
   ],
   "traits": {
@@ -211,7 +224,8 @@
       "evidence": [
         "docs/evidence/nexus-movement.json",
         "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md",
-        "skills/gameplay/aiverse-ecs-locomotion/SKILL.md"
+        "skills/gameplay/aiverse-ecs-locomotion/SKILL.md",
+        "skills/workflow/aiverse-project-mechanics/SKILL.md"
       ]
     },
     "mcp": {
@@ -368,7 +382,8 @@
         "docs/agent-handoffs/rules-actions-520.md",
         "docs/agent-handoffs/mechanics-520-client.md",
         "docs/agent-handoffs/network-client-520.md",
-        "docs/agent-handoffs/mechanics-520-qa.md"
+        "docs/agent-handoffs/mechanics-520-qa.md",
+        "docs/agent-handoffs/mechanics-520-authoring.md"
       ]
     },
     "documentation": {
@@ -393,7 +408,8 @@
     "skills": [
       "aiverse-ecs-impact-damage",
       "aiverse-ecs-locomotion",
-      "aiverse-physics"
+      "aiverse-physics",
+      "aiverse-project-mechanics"
     ],
     "mcp_tools": [
       "mechanic_list",
