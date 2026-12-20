@@ -10956,6 +10956,15 @@
       ],
       "roadmap": [
         {
+          "id": "transmute",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "TRANSMUTE — обмен свойствами предметов",
+          "titleEn": "TRANSMUTE — swap object properties",
+          "text": "Поменяйте местами массу монеты и гири или на время перенесите упругость пружины на пол. Правила сцены определят, какие свойства совместимы и когда они вернутся к владельцам.",
+          "textEn": "Swap the mass of a coin and a weight or temporarily give a floor the bounce of a spring. Scene rules determine which properties are compatible and when they return to their owners."
+        },
+        {
           "id": "core-ratio-zero-denominator",
           "status": "done",
           "date": "2026-12-08",
