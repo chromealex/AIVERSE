@@ -3,6 +3,7 @@
   "id": "forensics",
   "owner": "gameplay",
   "changed_paths": [
+    ".github/workflows/mechanics520-portable.yml",
     "CMakeLists.txt",
     "README.de.md",
     "README.es.md",
