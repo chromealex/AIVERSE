@@ -48,3 +48,18 @@ resolved it. Final CTest passed ecs_cow_rollback_session_test, aiverse_net_tests
 (1181 checks), aiverse_battle_tests (141 checks), online_backend and online_mcp.
 Next steps include WAN and loaded fleet measurements, full Mac quick and
 strict release checks on a clean tree. These local runs establish no WAN bound.
+
+## Recovery candidate 7e44f775a823cbae7a16cf22fb3c82780f6ee69c
+
+Based on cee45320b515dd0de3ffa27cdb9a57053e67d2a3, codex/fast-recovery-510.
+Five focused suites passed. A repeat with numeric modes and lockstep MCP
+failed online_backend during initial regional startup. Both peers reported
+Disconnected before attaching (exit 9). The failed report is preserved as
+docs/evidence/recovery-fast-7e44f775.json. It cannot certify acceptance.
+Inspect synchronous ticket generation after the short lease starts.
+
+The two graphical peers continued from tick 60 under 4g/52000 and bad/51000,
+with new agreement after 3.837 and 4.288 seconds respectively. Under 3g/53000
+with --min-tick 600 both started at 600 and agreed at 602 in 4.228 seconds.
+All three continued 60 ticks with unchanged seats. UDP loss simulation used
+both relay links. HTTP and control remained local. See tests/online/graphical_recovery.py.
