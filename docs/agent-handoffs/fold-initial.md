@@ -16,3 +16,30 @@ handoff. See docs/gameplay/mechanics-5.2.md for the release roadmap.
 
 No new persistent state in this stage. GPU and SIMD exemptions cover a
 single portal-pair query with no body updates or bulk geometry.
+
+## Stage 1 · Q4 returned
+
+Planning ad7449ba65067ee54a8a90a9167c36d82de17e86, code
+c3ce8ed465226d37dc8a48d3ae64aaef62466ac2. Implementation in
+libraries/include/aiverselib/mechanics/portals-rewind/Fold.h and tests in
+tests/libraries/fold_tests.cpp. docs/features/fold.json lists all changes.
+The portal owner supplies current links and frames. Both open apertures
+must agree in size. The seam uses existing portal transforms and checks
+the requested point and all four corners in each direction to 1 mm per axis.
+No duplicate portal state or movement authority.
+
+Mac Clang with ASan and UBSan passed in both numeric modes. Verified exact
+local and world round trips, yaw, edge points, closure, missing peer, shape,
+degenerate frames, finite bounds and reciprocal links. Exact commands and
+output in docs/evidence/fold-520-stage1.json and its .log.txt. With Python
+3.12 tools/skills/catalog.py check, tools/libraries/catalog.py check,
+tools/skills/audit.py --strict, tools/genre/check_registry.py,
+tools/layers/check_layers.py, tools/agents/check_feature.py,
+tests/skills/catalog_test.py and tools/site/build.py check passed.
+
+No CTest, broader native host suite, CI, other platforms or merged-tree Mac
+quick run. No main integration or publication. Hand Q4 back to the integrator
+after finishing this round of the 5.2.0 queue. Reconcile all portals-rewind
+skill and catalog additions with CHRONOS and PALIMPSEST, then regenerate
+the site feed on the combined branch. Next handle bodies, rays and projectile
+crossings with a per-tick budget.
