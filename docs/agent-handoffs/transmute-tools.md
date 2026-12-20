@@ -145,3 +145,7 @@ Version source 4add2f53fb. Mac checks in docs/evidence/transmute-verified-versio
 ## 5.1.0 readiness comparison · ec2ed50e85fd9e975591b85a82cc2650eef2dbe3
 
 Both strict checks reached only the baseline 29 pending roadmap records each. The 5.1.0 roadmap comparator found no delta, and the scoped partial audit passed for the two manifests. These are version-branch checks only. Run strict checks on the combined main candidate before delivery.
+
+## Bring 5.1.0 export and numeric verification records into the main candidate · be1116d5556cc74090964b91c8422707b85ecd8b
+
+Version f03224632c and combined source f744733a7c have identical TRANSMUTE engine, demo and test files. See docs/evidence/transmute-verified-version-510.json and docs/evidence/transmute-export-version-510.json for version checks. Next capture the combined source on Mac and Web.
