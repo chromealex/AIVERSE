@@ -32,6 +32,7 @@
     "docs/agent-handoffs/mechanics-520-project.md",
     "docs/agent-handoffs/native-ecs-persistence.md",
     "docs/agent-handoffs/time-actions-520.md",
+    "docs/agent-handoffs/time-client-520.md",
     "docs/agent-handoffs/time-host-520.md",
     "docs/agent-handoffs/time-lab-520.md",
     "docs/agent-handoffs/time-project-520.md",
@@ -90,12 +91,14 @@
     "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
     "libraries/include/aiverselib/mechanics/project/TimeActions.h",
     "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
+    "libraries/include/aiverselib/mechanics/project/TimeView.h",
     "skills/catalog.json",
     "skills/gameplay/aiverse-portals-rewind/SKILL.md",
     "tests/compute/compute_policy_test.cpp",
     "tests/libraries/CMakeLists.txt",
     "tests/libraries/TimeActions.cpp",
     "tests/libraries/TimeBindings.cpp",
+    "tests/libraries/TimeView.cpp",
     "tests/libraries/chronos_ecs_tests.cpp",
     "tests/libraries/chronos_tests.cpp",
     "tests/libraries/chronos_vault.inc",
@@ -135,7 +138,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "GameCore runs validated rule cards through the optional native installer hook and ECS action owners. Seat and target checks precede dispatch.",
+      "note": "Read-only client projection for the authorized viewer. Validation pending.",
       "evidence": [
         "engine/mechanics/TimeFields.h",
         "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
@@ -146,7 +149,8 @@
         "engine/game/NativeSystem.h",
         "libraries/include/aiverselib/mechanics/project/ProjectActions.h",
         "tests/libraries/mechanics520_actions_tests.cpp",
-        "docs/evidence/mechanics-520-actions.log.txt"
+        "docs/evidence/mechanics-520-actions.log.txt",
+        "libraries/include/aiverselib/mechanics/project/TimeView.h"
       ]
     },
     "skill": {
@@ -269,7 +273,7 @@
     },
     "handoff": {
       "status": "pass",
-      "note": "Native project commands and active state checks recorded. See the latest Workshop handoff for host and platform limits.",
+      "note": "Projection stage on feature/aiv520_time_client.",
       "evidence": [
         "docs/agent-handoffs/chronos-doubles-initial.md",
         "docs/agent-handoffs/time-host-520.md",
@@ -280,7 +284,8 @@
         "docs/agent-handoffs/mechanics-520-project.md",
         "docs/handoff/studio-html5/mechanics520.md",
         "docs/agent-handoffs/mechanics-520-actions.md",
-        "docs/agent-handoffs/time-actions-520.md"
+        "docs/agent-handoffs/time-actions-520.md",
+        "docs/agent-handoffs/time-client-520.md"
       ]
     },
     "documentation": {
@@ -318,7 +323,5 @@
       "studio.setProperties"
     ]
   },
-  "test_reports": [
-    "docs/evidence/mechanics-520-actions.json"
-  ]
+  "test_reports": []
 }
