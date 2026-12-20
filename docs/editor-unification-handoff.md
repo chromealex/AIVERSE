@@ -2208,3 +2208,7 @@ Stage 3 `3f1272389f284650a41af4edb0884679d295db0b` adds [native lease and permis
 ### TRANSMUTE body · 2026-12-20
 
 `932ffe4111ce272e643754103b83424c2373e155` supplies [installBody and host registration](gameplay/transmute.md). Setup rejects duplicate bodies, nonfinite authoring values and invalid bounds. Authoring remains a separate integration.
+
+### TRANSMUTE costs · 2026-12-20
+
+`ec365257cc9114ee80a8cd8dfb3bbada269c471c` adds [optional integer credits, price and duration cap](gameplay/transmute.md). Positive caps on either endpoint exclude permanent actions. No editor verification in this branch.
