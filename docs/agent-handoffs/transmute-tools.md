@@ -119,3 +119,7 @@ Rebuilt aiverse_transmute_native and aiverse_editor_shell_command_tests on Mac a
 ## Numeric mode and catalog acceptance
 
 The full quick suite reported four uncatalogued GPU exemptions, four accesses to the fixed representation and a nested skill fixture expecting Makefiles when CMAKE_GENERATOR was exported for the outer Ninja build. Register the command, lease, document and map adapters. Compare Real thresholds using the public numeric API. Repeat the fixture with its default generator and leave the outer generator in its CMake cache.
+
+## Catalog TRANSMUTE operations and guard numeric bounds through Real · dd7b8f73fa3e90bfb4b41f154959e893449a5d6d
+
+In engine/compute/ComputeTwinCatalog.h and engine/mechanics/EcsTransmute.h register the four non-bulk adapters and remove the four direct representation accesses. The first combined quick run exposed both failures. The export rerun before these fixes passed, see docs/evidence/transmute-export-main-510.json. Mac combined source now passes check_twin_catalog (281), check_numeric_mode, compute profile and policy, Fixed and Float ASan + UBSan and consumer checks 6/6. With the global generator unset the unchanged library isolation test (22 selections) and native_editor_build_helpers (50 checks) passed. Next verify the exact source and repeat the main quick suite.
