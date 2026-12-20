@@ -29,3 +29,7 @@ cursor, no extra health state and no queue format change. A repeated event
 must fail after a queue drain, load or replay. Restore both the cursor and
 queue on rollback. Check reciprocal and three-way links, truncation,
 capacity rejection, recycled handles and a full-share path.
+
+[Stage 2](../agent-handoffs/nexus-initial.md) implements bounded ordered
+delivery. The Mac fixture restores the link and the delivery cursor in
+separate checks. Full host saves and cross-channel wiring remain open.

@@ -9,6 +9,8 @@
     "docs/ecs-mechanic-composition.md",
     "docs/evidence/nexus-one-hop.json",
     "docs/evidence/nexus-one-hop.log.txt",
+    "docs/evidence/nexus-routes.json",
+    "docs/evidence/nexus-routes.log.txt",
     "docs/features/nexus.json",
     "docs/handoffs/nexus-delivery.md",
     "engine/mechanics/EcsDamageSystems.h",
@@ -28,7 +30,7 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Stage 2 targets bounded paths and duplicate rejection. Other channels and host adoption remain pending.",
+      "note": "One-hop and bounded ordered routes implemented. Non-damage channels and host adoption remain pending.",
       "evidence": [
         "engine/mechanics/EcsDamageSystems.h"
       ]
@@ -44,10 +46,10 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Update the existing skill with ordered delivery requirements and repeat the catalog checks.",
+      "status": "pass",
+      "note": "Existing impact skill documents one-hop and ordered routing. Catalog checks, routing tests and strict audit passed.",
       "evidence": [
-        "docs/evidence/nexus-one-hop.json",
+        "docs/evidence/nexus-routes.json",
         "skills/gameplay/aiverse-ecs-impact-damage/SKILL.md"
       ]
     },
@@ -103,14 +105,14 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 1 focused evidence is historical. Rerun after changing the damage policy.",
+      "note": "Stage 2 Mac Debug, rollback, restore, sanitizers and HP regression passed. Cross-host, network and full acceptance are pending.",
       "evidence": [
-        "docs/evidence/nexus-one-hop.json"
+        "docs/evidence/nexus-routes.json"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Stage 1 records the tested commit, remaining work and limitations.",
+      "note": "Stages 1 and 2 record tested commits, remaining work and limitations.",
       "evidence": [
         "docs/agent-handoffs/nexus-initial.md"
       ]
@@ -134,5 +136,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/nexus-routes.json"
+  ]
 }

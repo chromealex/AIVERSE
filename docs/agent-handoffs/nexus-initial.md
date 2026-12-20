@@ -49,3 +49,37 @@ No changes to main, release branches or tags.
 Next add stable event identity and bounded multi-hop routing. Test
 three-way cycles, repeated deliveries and conservation after rollback
 before expanding to other channels. Keep a single health writer.
+
+## Stage 2 · 2026-12-20 · Q3
+
+Code 8802ad6a50834c362d55e6801a7bf2a195394b46 on feature/aiv520_nexus.
+Fetched origin/5.2.0 at eef0da6d26a079655aa55a40acb3ca79723c0ee7.
+engine/mechanics/EcsDamageSystems.h adds routeNexusDamage, nexusRouteAccess
+and the versioned NexusDamageCursor resource. Preserve a single positive
+monotonic event stream per World across producers. Out-of-order packets
+must be sorted by the authoritative host before delivery. A rejected
+event leaves the cursor and queue intact. Up to eight edges are followed
+in sequence. Stale and cyclic edges keep the residue at the last unique
+receiver. The queue v1 bytes and unsequenced one-hop API remain compatible.
+No automatic activation. Save the optional cursor with the ECS rows and queue.
+
+Updated docs/ecs-mechanic-composition.md, libraries/catalog.json
+(ecs-impact-damage 0.3.0), skills/catalog.json and
+skills/gameplay/aiverse-ecs-impact-damage/SKILL.md. Scope, evidence and
+remaining work are tracked in docs/handoffs/nexus-delivery.md and
+docs/features/nexus.json. See tests/libraries/nexus_damage_tests.cpp.
+
+[Mac reproduction commands and SHA](../evidence/nexus-routes.json) and
+[results](../evidence/nexus-routes.log.txt). Built aiverse_nexus_damage_tests
+in the standalone Debug tree. ./run-tests.sh --no-build --build-dir
+"$B/standalone" --filter '^library_nexus_damage$' passed 1/1. ASan and
+UBSan passed. Verified 18+9+8 on a ring, capacity rejection, 100% links,
+generation recycling, capped paths at maximum signed damage, archive
+restore, delivery after queue drain, COW and deep rollback. Clang HP/queue
+regression, both catalog checks, routing tests and strict skill audit passed.
+The prior one-hop report remains historical. This stage supersedes it.
+
+CI status unknown. Mac quick, full host saves, network transport, graphics,
+Studio/MCP and non-Mac targets NOT RUN. No release or main integration.
+Next stage independent movement intent through the locomotion owner,
+then impulse and heat through their respective owners.
