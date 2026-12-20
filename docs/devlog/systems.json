@@ -11232,6 +11232,114 @@
       ],
       "roadmap": [
         {
+          "id": "transmute",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "TRANSMUTE — обмен свойствами предметов",
+          "titleEn": "TRANSMUTE — swap object properties",
+          "text": "Поменяйте местами массу монеты и гири или на время перенесите упругость пружины на пол. Правила сцены определят, какие свойства совместимы и когда они вернутся к владельцам.",
+          "textEn": "Swap the mass of a coin and a weight or temporarily give a floor the bounce of a spring. Scene rules determine which properties are compatible and when they return to their owners."
+        },
+        {
+          "id": "chronos-doubles",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "CHRONOS — временные двойники",
+          "titleEn": "CHRONOS — Time doubles",
+          "text": "Записать до 30 секунд действий и вызвать двойника. Он повторит команды в изменившемся мире, где ему может помешать закрытая дверь.",
+          "textEn": "Record up to 30 seconds of actions and summon a double. It repeats the commands in the current world, where a newly closed door can block its path."
+        },
+        {
+          "id": "nexus",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "NEXUS — связи между объектами",
+          "titleEn": "NEXUS — Links between objects",
+          "text": "Связать две цели и разделить между ними урон. Для других связей можно будет выбрать движение, импульс или тепло.",
+          "textEn": "Link two targets to share damage. Other links can carry movement, impulse or heat."
+        },
+        {
+          "id": "polaris",
+          "status": "planned",
+          "target": "5.2.0",
+          "title": "POLARIS — магнитные взаимодействия",
+          "titleEn": "POLARIS — Magnetic interactions",
+          "text": "Менять полярность предметов, притягивать металлические детали, отклонять снаряды и удерживать платформу на весу.",
+          "textEn": "Switch polarity to attract metal parts, deflect projectiles or suspend a platform."
+        },
+        {
+          "id": "palimpsest",
+          "status": "planned",
+          "target": "5.2.0",
+          "title": "PALIMPSEST — история отдельного объекта",
+          "titleEn": "PALIMPSEST — Object history",
+          "text": "Вернуть мост в состояние до обрушения, сохранив текущие позиции персонажей и ход времени в остальном мире.",
+          "textEn": "Restore a bridge to its state before collapse while characters keep their positions and the rest of the world moves on."
+        },
+        {
+          "id": "oath",
+          "status": "planned",
+          "target": "5.2.0",
+          "title": "OATH — клятвы и обязательства",
+          "titleEn": "OATH — Oaths and obligations",
+          "text": "Выбрать ограничение ради способности. Клятва обходиться без оружия защитит от стрел, пока игрок соблюдает условие.",
+          "textEn": "Accept a restriction to gain an ability. A vow to go unarmed protects against arrows until the player breaks it."
+        },
+        {
+          "id": "resonance",
+          "status": "planned",
+          "target": "5.2.0",
+          "title": "RESONANCE — механический резонанс",
+          "titleEn": "RESONANCE — Mechanical resonance",
+          "text": "Подобрать частоту и длительность воздействия, чтобы запустить механизм, найти полость или разрушить опору.",
+          "textEn": "Tune the frequency and duration of a vibration to trigger a mechanism, reveal a cavity or break a support."
+        },
+        {
+          "id": "parallax",
+          "status": "planned",
+          "target": "5.2.0",
+          "title": "PARALLAX — перспектива меняет размер",
+          "titleEn": "PARALLAX — Perspective and scale",
+          "text": "Удержать видимый размер предмета, переместить его в глубину сцены и превратить маленькую доску в настоящий мост.",
+          "textEn": "Keep a plank the same size on screen while moving it into the distance to turn it into a full-sized bridge."
+        },
+        {
+          "id": "forensics",
+          "status": "planned",
+          "target": "5.2.0",
+          "title": "FORENSICS — расследования и подложные улики",
+          "titleEn": "FORENSICS — Investigations and planted evidence",
+          "text": "Сопоставить время, следы и показания. Подброшенная вещь может обмануть стражника, пока свидетель не опровергнет его версию.",
+          "textEn": "Compare times, traces and witness accounts. A planted item may fool a guard until a witness challenges the story."
+        },
+        {
+          "id": "umbra",
+          "status": "planned",
+          "target": "5.2.0",
+          "title": "UMBRA — материальные тени",
+          "titleEn": "UMBRA — Solid shadows",
+          "text": "Повернуть прожектор, проложить мост из тени башни или остановить противника, приколов его тень к земле.",
+          "textEn": "Turn a spotlight to build a bridge from a tower’s shadow, or pin an opponent’s shadow to the ground to stop them."
+        },
+        {
+          "id": "fold",
+          "status": "planned",
+          "target": "5.2.0",
+          "title": "FOLD — складки пространства",
+          "titleEn": "FOLD — Folding space",
+          "text": "Соединить удалённые поверхности, изменить маршрут внутри здания или поместить большой зал за дверцей маленького шкафа.",
+          "textEn": "Join distant surfaces, reroute a path through a building or fit a great hall behind a small cupboard door."
+        },
+        {
+          "id": "glyph",
+          "status": "planned",
+          "target": "5.2.0",
+          "title": "GLYPH — изучение неизвестного языка",
+          "titleEn": "GLYPH — Learning an unknown language",
+          "text": "Наблюдать за действиями жителей, проверять значения знаков и составить команду для древнего механизма.",
+          "textEn": "Observe what villagers do, test the meanings of symbols and put together a command for an ancient machine."
+        },
+        {
           "id": "core-ratio-zero-denominator",
           "status": "done",
           "date": "2026-12-08",

@@ -11,7 +11,13 @@
     "summaryEn": "Work on 5.1.0 covers multiplayer recovery after a crash, vegetation growth and deformation of sprites and 3D objects. Planet surfaces and map lights are moving to ECS. Studio gains VIVID body measurements and asset licence checks.",
     "note": "Planned number of the next tag: system cards say a feature in main 'will appear' in it. The integrator updates this when the release is tagged (then the entry moves into releases). Optional summary/summaryEn show on the release page; versions after it go into \"later\"."
   },
-  "later": [],
+  "later": [
+    {
+      "version": "5.2.0",
+      "summary": "Планируем 11 игровых механик. Временные двойники помогут действовать в нескольких местах одновременно, связи между объектами позволят разделить урон, а из тени башни можно будет сделать мост.",
+      "summaryEn": "Eleven gameplay mechanics are planned. Time doubles will let players act in several places at once, linked objects will share damage, and a tower’s shadow can become a bridge."
+    }
+  ],
   "releases": [
     {
       "version": "5.0.0",
