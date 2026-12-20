@@ -3,7 +3,19 @@
   "id": "web-shadow-fit",
   "owner": "prisma",
   "changed_paths": [
-    "engine/render/SunShadowFit.h"
+    "docs/agent-handoffs/web-shadow-fit-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/features/web-shadow-fit.json",
+    "docs/web-shadow-fit.md",
+    "engine/render/Renderer3D.h",
+    "engine/render/SunShadowFit.h",
+    "skills/visuals/aiverse-lighting/SKILL.md",
+    "skills/visuals/aiverse-prisma/SKILL.md",
+    "tests/render/sun_shadow_cascade_settings.cpp",
+    "docs/agent-handoffs/web-shadow-fit-075398dd.md",
+    "docs/evidence/web-shadow-fit.json",
+    "docs/evidence/web-shadow-fit.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -13,101 +25,126 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached implementation evidence.",
+      "evidence": [
+        "engine/render/Renderer3D.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached architecture evidence.",
+      "evidence": [
+        "engine/render/SunShadowFit.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached native_api evidence.",
+      "evidence": [
+        "engine/render/SunShadowFit.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached skill evidence.",
+      "evidence": [
+        "skills/visuals/aiverse-lighting/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Transient native camera and filter configuration has no authored state, independent UI or standalone scene to publish.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Transient native camera and filter configuration has no authored state, independent UI or standalone scene to publish.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Transient native camera and filter configuration has no authored state, independent UI or standalone scene to publish.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Transient native camera and filter configuration has no authored state, independent UI or standalone scene to publish.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Transient native camera and filter configuration has no authored state, independent UI or standalone scene to publish.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Transient native camera and filter configuration has no authored state, independent UI or standalone scene to publish.",
       "evidence": []
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Transient native camera and filter configuration has no authored state, independent UI or standalone scene to publish.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached dependencies evidence.",
+      "evidence": [
+        "engine/render/SunShadowFit.h"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached headless evidence.",
+      "evidence": [
+        "tests/render/sun_shadow_cascade_settings.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached examples evidence.",
+      "evidence": [
+        "docs/web-shadow-fit.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached tests evidence.",
+      "evidence": [
+        "docs/evidence/web-shadow-fit.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached handoff evidence.",
+      "evidence": [
+        "docs/agent-handoffs/web-shadow-fit-075398dd.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Per-view renderer configuration using existing Math3D and PRISMA. See attached documentation evidence.",
+      "evidence": [
+        "docs/web-shadow-fit.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Transient native camera and filter configuration has no authored state, independent UI or standalone scene to publish.",
       "evidence": []
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-lighting",
+      "aiverse-prisma"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/web-shadow-fit.json"
+  ]
 }
