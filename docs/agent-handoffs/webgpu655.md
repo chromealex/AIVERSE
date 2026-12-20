@@ -68,3 +68,7 @@ Run 50621306137 failed compiling the EM_ASM calls in engine/gfx/webgpu/GfxWebGPU
 ## WebGL2 route in Linux smoke — 33062a2aab66f73825f90f1b6ba82dfd86a843f3
 
 Run 50623836517 produced a 1042481 byte pack and verified the WebGPU default and fallback without the pack. The independent WebGL2 test attempted WebGPU first and failed on the missing adapter. .github/workflows/ci.yml selects gfx=webgl2 through platform/web/smoke.mjs argument 5, retaining spectate and map settings. No console error exclusions added. Node syntax check passed. Repeat Linux smoke and twins.
+
+## Wait for the browser verdict — f7c4fbf74585beaca8d30b6740175e7c8fcb5ff9
+
+Run 50635454397 passed shipped WebGPU, fallback and WebGL2 smoke. A recording round returned zero before the strict check found five missing kernels. tools/webgpu/record_twins.sh now waits for the summary or skip marker used by the verifier. Local Chromium passed tests/web/webgpu_miss_reload_test.mjs with a delayed compute miss after the device banner, and webgpu_twin_results_test.mjs passed. Repeat the empty-pack Linux check for all nine software families.
