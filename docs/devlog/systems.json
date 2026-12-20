@@ -11323,7 +11323,7 @@
         },
         {
           "id": "fold",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "FOLD — складки пространства",
           "titleEn": "FOLD — Folding space",

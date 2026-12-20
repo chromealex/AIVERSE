@@ -10,6 +10,7 @@
     "multiplayer-wave-thirteen": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-thirteen"}, "api_paths": []},
     "multiplayer-wave-twelve": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-twelve"}, "api_paths": []},
     "multiplayer-wave-eleven": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-eleven"}, "api_paths": []},
+    "fold": {"requires": [], "roadmap": {"system": "gameplay", "id": "fold"}, "api_paths": ["libraries/include/aiverselib/mechanics/portals-rewind/Fold.h"]},
     "multiplayer-wave-ten": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-ten"}, "api_paths": []},
     "multiplayer-wave-nine": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-nine"}, "api_paths": []},
     "multiplayer-wave-eight": {"requires": [], "roadmap": {"system": "network", "id": "multiplayer-wave-eight"}, "api_paths": []},
