@@ -14,6 +14,8 @@
     "docs/evidence/mechanics-520-combined.log.txt",
     "docs/evidence/mechanics-520-compute.json",
     "docs/evidence/mechanics-520-compute.log.txt",
+    "docs/evidence/mechanics520-physics-host.json",
+    "docs/evidence/mechanics520-physics-host.log.txt",
     "docs/evidence/resonance-stage1.json",
     "docs/evidence/resonance-stage1.log.txt",
     "docs/evidence/resonance-stage2.json",
@@ -50,14 +52,14 @@
     },
     "architecture": {
       "status": "not_run",
-      "note": "Shared SPATIUM kernel infrastructure and GpuReal for both simulation modes. No hidden persistent state. Host integration pending.",
+      "note": "Opt-in native adapter with declared ECS access. Layers and ECS passed. Shared compute registration pending.",
       "evidence": [
         "docs/ecs-mechanic-composition.md"
       ]
     },
     "native_api": {
       "status": "not_run",
-      "note": "Stage 3 native consumer in progress. Studio and full project checks pending.",
+      "note": "Stage 3 confirmed host exercised. Automatic installation pending.",
       "evidence": [
         "engine/mechanics/Resonance.h",
         "engine/mechanics/GpuResonance.h",
@@ -123,24 +125,26 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "Stage 2 native checks recorded. Live project acceptance pending. Combined headless consumer passed on Mac. Release and host checks remain open.",
+      "note": "Stage 3 passed focused Fixed and Float ASan and UBSan. Merged-tree checks pending.",
       "evidence": [
         "docs/evidence/resonance-stage2.json",
         "docs/evidence/resonance-stage2.log.txt",
         "docs/evidence/mechanics-520-combined.json",
-        "docs/evidence/mechanics-520-compute.json"
+        "docs/evidence/mechanics-520-compute.json",
+        "docs/evidence/mechanics520-physics-host.json",
+        "docs/evidence/mechanics520-physics-host.log.txt"
       ]
     },
     "handoff": {
       "status": "not_run",
-      "note": "First two native stages recorded, full delivery pending.",
+      "note": "Three native stages recorded. Full delivery pending.",
       "evidence": [
         "docs/agent-handoffs/resonance.md"
       ]
     },
     "documentation": {
       "status": "not_run",
-      "note": "Native use and limitations documented. Host and authoring instructions pending.",
+      "note": "Native usage and limitations documented. Authoring instructions pending.",
       "evidence": [
         "docs/gameplay/resonance.md"
       ]
@@ -157,5 +161,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/mechanics520-physics-host.json"
+  ]
 }

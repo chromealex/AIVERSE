@@ -22,3 +22,11 @@ One normalized pulse over live FRACTURE Member and Bond components using existin
 
 - [Recorded commands](../evidence/resonance-stage2.json) and [log](../evidence/resonance-stage2.log.txt). Apple Clang arm64. Layers and registry checked. Direct focused builds only. CTest, merged-tree Mac quick, Studio, network sessions, non-Mac targets, Vulkan, GLES, WebGPU demo and CI NOT RUN. No release or site publication.
 - One pulse at a time, no phase interference or automatic system. Next send threshold edges through existing device and fracture owners without adding a separate hearing model.
+
+## Stage 3 · Confirmed host · 2026-12-20
+
+Implementation `7beaad9fd473e43a94010136803286bf5e87f331` on `feature/aiv520_physics_host` from `5aa63c4ea151d1dcf14af63e6e1d81c7af050ac7`. Changed `libraries/include/aiverselib/world/ResonanceHost.h`, `tests/libraries/mechanics520_physics_host_tests.cpp`, [delivery](resonance-initial.md), [manifest](../features/resonance.json), [plan](../gameplay/mechanics-5.2.md) and [usage](../gameplay/resonance.md).
+
+Confirmed a bonded target with 100 health took 35 damage once, held at 65 under continuous drive, and reached 30 after release and retrigger. Verified switch power, exhausted SHATTER keys with retry, stale and duplicate ticks, deleted target replacement and independent ECHO audibility. One pulse per channel per tick. Next batch shared routes where needed and test selective destruction against a neighbouring support.
+
+[Recorded commands](../evidence/mechanics520-physics-host.json) and [output](../evidence/mechanics520-physics-host.log.txt). Apple Clang C++20 with warnings as errors, ASan and UBSan on the C++ host passed Fixed and Float using the unchanged Release Box3D archive from POLARIS stage 2. ECS and layer audits passed. Genre registry checked. Feature checks remain partial. The standalone compute catalog check flagged the two new host exemption records. The integrator owns these entries, feature policy and CMake test registration. No new compute kernel. CTest, full Mac quick, Studio, network, non-Mac targets, device backends, CI and AIVERSE demos NOT RUN for stage 3. No release claim.
