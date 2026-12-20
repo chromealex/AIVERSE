@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TRANSMUTE property exchange — AIVERSE</title>
+<meta name="description" content="Mass, restitution, action costs and time limits. Studio setup and C++ commands.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
+<link rel="alternate icon" href="favicon.ico">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#F3EFE8">
+<script>// Inlined before the stylesheets, including on the static home and devlog pages.
+(() => {
+  const key = 'aiverse.site.theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const root = document.documentElement;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  let choice = 'system';
+  let picker;
+
+  function apply(value) {
+    choice = value === 'light' || value === 'dark' ? value : 'system';
+    const dark = choice === 'system' ? system.matches : choice === 'dark';
+    root.dataset.theme = dark ? 'dark' : 'light';
+    meta.content = dark ? '#191715' : '#F3EFE8';
+    if (picker) picker.value = choice;
+  }
+
+  function restore() {
+    // When storage is disabled the control still works for the current page.
+    try { apply(localStorage.getItem(key)); }
+    catch { apply(choice); }
+  }
+  restore();
+  system.addEventListener('change', () => apply(choice));
+  window.addEventListener('storage', event => {
+    if (event.key === key || event.key === null) restore();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) restore();
+  });
+  document.addEventListener('DOMContentLoaded', () => {
+    picker = document.getElementById('site-theme');
+    picker.value = choice;
+    picker.addEventListener('change', () => {
+      apply(picker.value);
+      try {
+        if (choice === 'system') localStorage.removeItem(key);
+        else localStorage.setItem(key, choice);
+      } catch { /* Storage is optional. */ }
+    });
+  });
+})();
+</script>
+<link rel="alternate" hreflang="en" href="docs-transmute.html">
+<link rel="alternate" hreflang="ru" href="ru/docs-transmute.html">
+<link rel="alternate" hreflang="zh-CN" href="zh-CN/docs-transmute.html">
+<link rel="alternate" hreflang="ja" href="ja/docs-transmute.html">
+<link rel="alternate" hreflang="ko" href="ko/docs-transmute.html">
+<link rel="alternate" hreflang="es" href="es/docs-transmute.html">
+<link rel="alternate" hreflang="pt-BR" href="pt-BR/docs-transmute.html">
+<link rel="alternate" hreflang="de" href="de/docs-transmute.html">
+<link rel="alternate" hreflang="fr" href="fr/docs-transmute.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&family=Onest:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=e376ca76a2">
+</head>
+<body>
+<header class="top">
+<nav class="wrap" aria-label="Main menu">
+<a class="brand" href="./"><svg aria-hidden="true" width="34" height="32" viewBox="-280 -280 560 530"><g fill="currentColor"><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(120)"/><polygon points="-72,-220 0,-262 71,-220 71,-58 0,-100 -72,-58" transform="rotate(240)"/></g><polygon points="0,-78 78,0 0,78 -78,0" fill="#E9C3A4"/></svg><img class="wordmark" src="brand/wordmark.svg" width="126" height="19" alt="AIVERSE"></a>
+<div class="menu">
+<a href="./#systems" data-nav="systems">Systems</a>
+<a href="./#genres" data-nav="genres">Genres</a>
+<a href="roadmap.html" data-nav="roadmap">Roadmap</a>
+<a href="releases.html" data-nav="releases">Releases</a>
+<a href="catalog.html" data-nav="catalog">Catalog</a>
+<a href="gallery.html" data-nav="gallery">Gallery</a>
+<a href="devlog.html" data-nav="devlog">Devlog</a>
+<a href="docs.html" data-nav="docs" aria-current="page">Docs</a>
+</div>
+<div class="top-tools">
+<label class="theme-picker" title="Theme">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+<g class="theme-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+<path class="theme-moon" d="M21 13A9 9 0 1 1 11 3a7.5 7.5 0 0 0 10 10Z"/>
+</svg>
+<select id="site-theme" aria-label="Theme">
+<option value="system">Use system setting</option>
+<option value="light">Light</option>
+<option value="dark">Dark</option>
+</select>
+</label>
+<details class="lang-menu"><summary aria-label="Language"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9s1.3-6.3 3.8-9z"/></svg><span>EN</span></summary><ul><li><a href="docs-transmute.html" hreflang="en" lang="en" aria-current="true">English</a></li><li><a href="ru/docs-transmute.html" hreflang="ru" lang="ru">Русский</a></li><li><a href="zh-CN/docs-transmute.html" hreflang="zh-CN" lang="zh-CN">简体中文</a></li><li><a href="ja/docs-transmute.html" hreflang="ja" lang="ja">日本語</a></li><li><a href="ko/docs-transmute.html" hreflang="ko" lang="ko">한국어</a></li><li><a href="es/docs-transmute.html" hreflang="es" lang="es">Español</a></li><li><a href="pt-BR/docs-transmute.html" hreflang="pt-BR" lang="pt-BR">Português</a></li><li><a href="de/docs-transmute.html" hreflang="de" lang="de">Deutsch</a></li><li><a href="fr/docs-transmute.html" hreflang="fr" lang="fr">Français</a></li></ul></details><script>document.addEventListener("click",function(e){document.querySelectorAll("details.lang-menu[open]").forEach(function(d){if(!d.contains(e.target))d.removeAttribute("open");});});document.addEventListener("keydown",function(e){if(e.key==="Escape")document.querySelectorAll("details.lang-menu[open]").forEach(function(d){d.removeAttribute("open");});});</script>
+<a class="btn btn-ink btn-sm" href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div>
+</nav>
+</header>
+
+<main class="wrap docs-main">
+<div class="docs-layout"><nav class="docs-nav" aria-label="Docs"><div class="ds-box"><input class="ds-input" type="search" placeholder="Search the docs  /" aria-label="Search the docs  /" autocomplete="off" spellcheck="false"><div class="ds-results" hidden></div></div><div class="dn-sec"><span>Getting started</span><a href="docs-overview.html">Engine overview</a><a href="docs-engine-import.html">Porting a project from another engine</a><a href="docs-warcraft3-import.html">Importing Warcraft III maps</a></div><div class="dn-sec"><span>Making a game</span><a href="docs-game-format.html">Game data format</a><a href="docs-packages.html">Packages and the catalog</a><a href="docs-scripting.html">Lua scripting</a><a href="docs-transmute.html" aria-current="page">TRANSMUTE property exchange</a><a href="docs-mechanics-packages.html">Mechanics packages</a><a href="docs-fps.html">FPS</a><a href="docs-meta-service.html">Meta service</a><a href="docs-battle-net.html">Hosted battles</a><a href="docs-pulse.html">Investigating slow frames with PULSE</a><a href="docs-editor-windows.html">Editor windows</a></div><div class="dn-sec"><span>Engine systems</span><a href="docs-terraweave.html">TerraWeave</a><a href="docs-physis.html">PHYSIS</a><a href="docs-nereid.html">NEREID</a><a href="docs-strata.html">STRATA</a><a href="docs-lens.html">LENS</a><a href="docs-camera-behaviors.html">LENS: camera behaviours</a><a href="docs-prisma.html">PRISMA</a><a href="docs-spectrafx.html">SpectraFX</a><a href="docs-motionweave.html">MotionWeave</a><a href="docs-ui-scripting.html">Game screens and UI sprites</a><a href="docs-ui-model-view.html">3D models in UI</a><a href="docs-vivid-creator.html">VIVID: Character Creator and MetaHuman</a><a href="docs-dynamic-gi.html">LUMA: dynamic indirect light</a><a href="docs-lightbake.html">Light baking</a></div></nav><article class="doc" lang="en"><p class="doc-note">Translated. The original may be newer: <a href="https://github.com/chromealex/AIVERSE/blob/main/docs/gameplay/transmute.md">source document</a>.</p><h1 id="transmute-property-exchange">TRANSMUTE property exchange<a class="anchor" href="#transmute-property-exchange" aria-label="#">#</a></h1>
+<p>To open a gate, put enough weight on its pressure plate. If a 1 kg coin is already there, swap its mass with a 9 kg weight. In the <a href="https://chromealex.github.io/AIVERSE/demos/transmute/">demo</a> you can also lend the floor a spring’s bounce for six seconds and compare the rebound heights.</p>
+<p>Both scenes run the same AIVERSE C++ code on desktop and in the browser. The browser requires WebGPU. You can also run the desktop sample on machines without browser WebGPU support.</p>
+<h2 id="setup-in-studio">Setup in Studio<a class="anchor" href="#setup-in-studio" aria-label="#">#</a></h2>
+<p>On a saved map, choose two objects owned by the same player. For each one open Inspector → Add Component → Gameplay → TRANSMUTE. GameCore requires two living entities for this command. Static colliders do not qualify.</p>
+<ol><li>Set mass between 0.001 and 10,000 kg and restitution between 0 and 1. Keep initial values inside the bounds you choose.</li><li>Allow the source to send and the target to receive. Enable both permissions on each endpoint for exchanges in either direction. Copying restitution also requires allowCopy at both ends. Mass can only be exchanged or transferred.</li><li>Set starting credits and cost. With 5 credits and a cost of 2 the sender has 1 credit left after two actions. A rejected request costs nothing.</li><li>Set maxDurationTicks. With caps of 10 and 4, valid durations are 1 to 4 ticks. When both caps are zero, duration 0 means a permanent change. Save the map and start a fresh simulation.</li></ol>
+<h2 id="transfer-3-kg-for-two-ticks">Transfer 3 kg for two ticks<a class="anchor" href="#transfer-3-kg-for-two-ticks" aria-label="#">#</a></h2>
+<p>Include engine/game/TransmuteMap.h and engine/mechanics/EcsTransmuteHost.h. This example uses the entities at map indices 2 and 3. Their masses become 6 and 4 kg. Both mass fields lock until the transfer expires. Restitution remains available. Start the sequence at 1 and increment it on each success for that source and field. To cancel early, submit BodyAction::Cancel with the original pair and sequence, zero amount and zero duration. A replacement entity never inherits a deleted participant’s lease.</p>
+<pre><code class="lang-cpp"><span class="hl-kw">using</span> <span class="hl-kw">namespace</span> aiverse;
+<span class="hl-kw">namespace</span> tx = aiverse::lib::mechanics::transmute;
+<span class="hl-kw">const</span> <span class="hl-kw">auto</span>&amp; live = aiverse::game::<span class="hl-fn">mapPlaced</span>(sim.<span class="hl-fn">world</span>());
+sim.<span class="hl-fn">submit</span>(tx::<span class="hl-fn">bodyCommand</span>(aiverse::game::kCmdTransmute, <span class="hl-num">1</span>, tx::<span class="hl-ty">BodyField</span>::<span class="hl-ty">Mass</span>,
+    tx::<span class="hl-ty">BodyAction</span>::<span class="hl-ty">Transfer</span>, {live.<span class="hl-fn">at</span>(<span class="hl-num">2</span>), live.<span class="hl-fn">at</span>(<span class="hl-num">3</span>), 3_fx, <span class="hl-num">1</span>}, <span class="hl-num">2</span>));</code></pre>
+<h2 id="delayed-commands">Delayed commands<a class="anchor" href="#delayed-commands" aria-label="#">#</a></h2>
+<p>For deterministic multiplayer, submit actions through sim.submit. Each source tracks mass and restitution separately. Start at one and reuse the next number if the action is rejected. To cancel, send the original pair and sequence number with zero amount and duration.</p>
+<p>RollbackSession replays the affected tick when input arrives late. Repeated confirmed history costs no additional credits. The browser demo runs locally. The ecs_transmute_gamecore_test case exercises the network path.</p>
+<h2 id="mcp-ai-graph">MCP / AI Graph<a class="anchor" href="#mcp-ai-graph" aria-label="#">#</a></h2>
+<p>For automation, call transmute_get for the map, revision and current settings. Pass entityId, map, revision and patch to transmute_set. Refresh the revision after every change. The example AI Graph at examples/native/transmute/ai/transmute.json tests whether the plate needs more mass and proposes action 1. The binding in TransmuteIntent.h builds an ordinary command. The simulation enforces permissions and charges the sender.</p><p class="doc-src"><a href="https://github.com/chromealex/AIVERSE/blob/main/docs/gameplay/transmute.md">Source on GitHub: docs/gameplay/transmute.md</a></p></article><aside class="doc-toc" aria-label="On this page"><span>On this page</span><a class="toc-2" href="#setup-in-studio">Setup in Studio</a><a class="toc-2" href="#transfer-3-kg-for-two-ticks">Transfer 3 kg for two ticks</a><a class="toc-2" href="#delayed-commands">Delayed commands</a><a class="toc-2" href="#mcp-ai-graph">MCP / AI Graph</a></aside></div>
+</main>
+
+<footer class="dark">
+<div class="wrap">
+<div class="foot">
+<a class="brand" href="./" style="color:var(--on-ink)"><img class="wordmark" src="brand/wordmark-light.svg" width="126" height="19" alt="AIVERSE"></a>
+<div class="foot-cols">
+<div><span>Engine</span><a href="./#pillars">Features</a><a href="./#genres">Genres</a><a href="./#templates">Templates</a><a href="catalog.html">Catalog</a><a href="brand.html">Brand guidelines</a></div>
+<div><span>Developers</span><a href="docs.html">Docs</a><a href="devlog.html">Devlog</a><a href="roadmap.html">Roadmap</a><a href="releases.html">Releases</a></div>
+<div><span>Community</span><a href="https://github.com/chromealex/AIVERSE">GitHub</a>
+</div><a href="https://t.me/aiverseengine">Telegram</a></div>
+</div>
+<small id="generated">AIVERSE, MIT License</small>
+</div>
+</div>
+</footer>
+<script>window.DS_L={"none": "Nothing found"};</script><script>
+(function(){var boxes=document.querySelectorAll('.ds-box');if(!boxes.length)return;var idx=null,loading=null,L=window.DS_L||{};
+function load(){if(idx)return Promise.resolve(idx);if(!loading)loading=fetch('docs-search.json').then(function(r){return r.json();}).then(function(d){idx=d.map(function(s){s.lt=(s.t+' '+s.h).toLowerCase();s.lx=s.x.toLowerCase();return s;});return idx;});return loading;}
+function esc(t){return t.replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function mark(t,ws){var h=esc(t);ws.forEach(function(w){if(w.length<2)return;h=h.replace(new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi'),'<mark>$1</mark>');});return h;}
+function snip(s,ws){var x=s.x,i=-1;ws.some(function(w){i=s.lx.indexOf(w);return i>=0;});if(i<0)return x.slice(0,140);var a=Math.max(0,i-60);return (a?'…':'')+x.slice(a,a+170)+(a+170<x.length?'…':'');}
+function search(q){var ws=q.toLowerCase().split(/\s+/).filter(Boolean);if(!ws.length)return [];var r=[];
+idx.forEach(function(s){var sc=0;for(var k=0;k<ws.length;k++){var w=ws[k],inT=s.lt.indexOf(w)>=0,inX=s.lx.indexOf(w)>=0;if(!inT&&!inX)return;sc+=inT?10:1;if(inX)sc+=Math.min(3,s.lx.split(w).length-1)*.2;}
+if(!s.h)sc-=.5;r.push([sc,s]);});r.sort(function(a,b){return b[0]-a[0];});return r.slice(0,14).map(function(x){return x[1];});}
+boxes.forEach(function(box){var inp=box.querySelector('.ds-input'),res=box.querySelector('.ds-results'),sel=-1;
+function render(){var q=inp.value.trim();if(!q){res.hidden=true;return;}load().then(function(){var ws=q.toLowerCase().split(/\s+/).filter(Boolean),hits=search(q);sel=-1;
+res.innerHTML=hits.length?hits.map(function(s){return '<a class="ds-hit" href="docs-'+s.p+'.html'+(s.a?'#'+s.a:'')+'"><strong>'+mark(s.t,ws)+(s.h?' <span>› '+mark(s.h,ws)+'</span>':'')+'</strong><em>'+mark(snip(s,ws),ws)+'</em></a>';}).join(''):'<p class="ds-none">'+esc(L.none||'')+'</p>';res.hidden=false;});}
+inp.addEventListener('input',render);inp.addEventListener('focus',function(){load();if(inp.value.trim())render();});
+inp.addEventListener('keydown',function(e){var hs=res.querySelectorAll('.ds-hit');if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();if(!hs.length)return;sel=(sel+(e.key==='ArrowDown'?1:-1)+hs.length)%hs.length;hs.forEach(function(h,i){h.classList.toggle('on',i===sel);});hs[sel].scrollIntoView({block:'nearest'});}
+else if(e.key==='Enter'){var h=hs[sel>=0?sel:0];if(h){e.preventDefault();location.href=h.href;}}else if(e.key==='Escape'){res.hidden=true;inp.blur();}});
+document.addEventListener('click',function(e){if(!box.contains(e.target))res.hidden=true;});});
+document.addEventListener('keydown',function(e){if(e.key==='/'&&!/input|textarea/i.test((document.activeElement||{}).tagName||'')){e.preventDefault();boxes[0].querySelector('.ds-input').focus();}});})();
+</script>
+<script src="demo-player.js?v=043cab064d" defer></script></body>
+</html>
