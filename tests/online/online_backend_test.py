@@ -633,6 +633,10 @@ def worker_checks(tmp, cfg, a, connect):
                 proc = next(iter(pool.children.values()))
                 proc.kill()
                 proc.wait(timeout=5)
+                pool.maintain(svc)
+                # A scheduling delay can outlast the dead process backoff.
+                # Prefer the spare even if both port pairs are eligible again.
+                pool.retry.clear()
                 # A mismatched seed or damaged log must not reserve a seat. Drop the
                 # first successful restore reply and reconcile via signed status.
                 deliver = online.control_call

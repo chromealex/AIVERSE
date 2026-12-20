@@ -63,3 +63,14 @@ with new agreement after 3.837 and 4.288 seconds respectively. Under 3g/53000
 with --min-tick 600 both started at 600 and agreed at 602 in 4.228 seconds.
 All three continued 60 ticks with unchanged seats. UDP loss simulation used
 both relay links. HTTP and control remained local. See tests/online/graphical_recovery.py.
+
+## Short initial lease
+
+Commit 2a006a01feaf1f4364d8c54fe1de10f77fff91c7 moves regional ticket
+creation before the initial lease. The order regression failed with
+leased then issued on 021f9b0680. The changed online_backend test passed,
+including signed renewal and regional failover. In the eight-suite repeat
+all regional tests passed but local managed recovery reused the same address.
+See docs/evidence/recovery-fast-2a006a01.json for the failed repeat.
+Clearing the retry backoff after the primary exited reproduced that failure
+in worker_checks. Check the spare selection independently of elapsed time.

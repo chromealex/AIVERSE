@@ -607,7 +607,7 @@ class BattlePool:
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.starting[port] = self.unused[port] = time.monotonic()
 
-    def candidates(self, online):
+    def candidates(self, online, *, previous=None):
         # Prefer the least loaded live worker. Launch at most one more per allocation.
         live = []
         for udp, port in self.ports:
@@ -624,12 +624,14 @@ class BattlePool:
                     self.starting.pop(port)
                 load = max(online.running_on(control), int(status.get('running', self.capacity)))
                 if load < self.capacity:
-                    live.append((load, port, udp))
-        for _, port, udp in sorted(live):
+                    live.append((control == previous, load, port, udp))
+        for _, _, port, udp in sorted(live):
             yield dict(address=self.address(udp), control=self.address(port))
         if any(time.monotonic() - started < 1 for started in self.starting.values()):
             return
-        for udp, port in self.ports:
+        # Backoff may already have expired when a busy supervisor resumes.
+        # Try other ports first, but still allow a single-worker pool to restart.
+        for udp, port in sorted(self.ports, key=lambda pair: self.address(pair[1]) == previous):
             if port in self.children or time.monotonic() < self.retry.get(port, 0):
                 continue
             try:
@@ -1538,7 +1540,7 @@ class Online:
                 if entry.get('region'):
                     targets.sort(key=lambda n: not n.get('region') or n['region'] == entry['region'])
             else:
-                targets = [pending] if pending else self.pool.candidates(self)
+                targets = [pending] if pending else self.pool.candidates(self, previous=entry.get('lost'))
             for worker in targets:
                 endpoint = worker['control']
                 try:
@@ -1598,8 +1600,8 @@ class Online:
                     if leased_mid:
                         self.db.execute("UPDATE online_recovery SET deadline_ms=? WHERE match_id=?",
                                         (now_ms()+60000, mid))
-                        entry['lost'] = control
                         entry['old_address'] = self.db.execute('SELECT server FROM matches WHERE id=?', (mid,)).fetchone()[0]
+                    entry['lost'] = control
                     self.db.execute("UPDATE matches SET state='recovering',server='',control='' WHERE id=?", (mid,))
                     self.db.execute("UPDATE match_requests SET ticket=NULL WHERE match=?", (mid,))
                     self.recovering[mid] = time.monotonic() + 60
