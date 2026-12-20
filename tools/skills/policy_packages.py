@@ -53,15 +53,17 @@ P = {
   'Box pieces only (no arbitrary mesh slicing); support is connectivity, not stress analysis; no soft bodies.',
   'destruction destructible wall building collapse fracture debris structural support demolition разрушение разрушаемые стены обрушение обломки', ['configuration']),
  'portals-rewind': (L+'mechanics/PortalsRewind.h', 'gameplay', 'Q4',
-  'Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget',
+  'Linked portals with FOLD surface coordinate mapping, position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget',
   'Portals and time rewind',
   ['Portals: define pairs (`Portal`: center, normal, up, half size, link). Each tick call `crossPortals(portals, cooldowns, tick, previous, bodies)` after movement and apply the crossings.',
+   'FOLD: include `<aiverselib/mechanics/portals-rewind/Fold.h>`. Call `mapFoldPoint(portals, id, local)` with metre coordinates (right, up, zero). Use the returned surface ID, local and world points. Reject an empty result.',
+   'Use reciprocal open surfaces with equal apertures, half extents 0.01 to 1000 m, orthonormal frames and speed scale 1. Both directions must match the portal transforms to within 1 mm per axis. The result grants no movement.',
    'Rendering recursion: apply `portalTransformPoint/Direction` to the camera once per depth level.',
    'Rewind: `recordRewind(config, history, tick, snapshotBytes)` every tick (use mechanics::save output or a world snapshot); `rewindTo(history, tick)` returns the snapshot to restore and spends energy.',
    'This is gameplay rewind; engine/actor rewind history stays lag compensation.',
    'Persist PortalCooldowns (kind 203); RewindHistory (kind 204) only for small histories (save limit 1 MB).'],
   'No portal-in-portal physics for bodies larger than the opening; rewind of single objects (local time bubbles) is left to the owner.',
-  'portal portals teleport velocity transfer recursive portal rewind time rewind braid prince of persia time travel портал порталы перемотка времени отмотка', []),
+  'portal portals teleport velocity transfer recursive portal rewind time rewind braid prince of persia time travel портал порталы fold складки пространства шов перемотка времени отмотка', []),
  'item-affixes': (L+'mechanics/ItemAffixes.h', 'gameplay', 'A2',
   'Seeded item generation with prefix/suffix affix pools, tiers, groups and item level, crafting rerolls, coloured sockets and gems, elemental auras and reactions, item migration',
   'Item affixes, sockets and reactions',
@@ -237,7 +239,7 @@ def skill_md(pid, spec):
     return '\n'.join(lines)
 
 # Packages that grew after 2026-11-22 keep their version and link dependencies on re-registration.
-VERSION = {'secret-state': '0.2.0'}
+VERSION = {'portals-rewind': '0.2.0', 'secret-state': '0.2.0'}
 LINK = {'secret-state': ['aiverse_engine', 'aiverse_pack']}
 
 def main():

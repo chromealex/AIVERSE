@@ -1735,13 +1735,15 @@ Destructible structures of box pieces: area damage, fracture into fragments, sup
 
 Limits: Box pieces only (no arbitrary mesh slicing); support is connectivity, not stress analysis; no soft bodies.
 
-### Portals and time rewind (portals-rewind 0.1.0, Q4)
+### Portals and time rewind (portals-rewind 0.2.0, Q4)
 
 `libraries/include/aiverselib/mechanics/PortalsRewind.h`, target `AIVERSE::lib_portals_rewind`, skill `skills/gameplay/aiverse-portals-rewind/SKILL.md`.
 
-Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget.
+Linked portals with FOLD surface coordinate mapping, position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget.
 
 - Portals: define pairs (`Portal`: center, normal, up, half size, link). Each tick call `crossPortals(portals, cooldowns, tick, previous, bodies)` after movement and apply the crossings.
+- FOLD: include `<aiverselib/mechanics/portals-rewind/Fold.h>`. Call `mapFoldPoint(portals, id, local)` with metre coordinates (right, up, zero). Use the returned surface ID, local and world points. Reject an empty result.
+- Use reciprocal open surfaces with equal apertures, half extents 0.01 to 1000 m, orthonormal frames and speed scale 1. Both directions must match the portal transforms to within 1 mm per axis. The result grants no movement.
 - Rendering recursion: apply `portalTransformPoint/Direction` to the camera once per depth level.
 - Rewind: `recordRewind(config, history, tick, snapshotBytes)` every tick (use mechanics::save output or a world snapshot); `rewindTo(history, tick)` returns the snapshot to restore and spends energy.
 - This is gameplay rewind; engine/actor rewind history stays lag compensation.

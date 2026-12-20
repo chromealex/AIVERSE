@@ -1,6 +1,6 @@
 ---
 name: aiverse-portals-rewind
-description: Linked portals with position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget.
+description: Linked portals with FOLD surface coordinate mapping, position/velocity/facing transfer and recursive view transforms, plus gameplay time rewind over a bounded snapshot history with an energy budget.
 ---
 
 # Portals and time rewind
@@ -13,10 +13,12 @@ Deterministic policy: Fixed/integer math, ascending ids, strictly increasing tic
 ## Use
 
 1. Portals: define pairs (`Portal`: center, normal, up, half size, link). Each tick call `crossPortals(portals, cooldowns, tick, previous, bodies)` after movement and apply the crossings.
-2. Rendering recursion: apply `portalTransformPoint/Direction` to the camera once per depth level.
-3. Rewind: `recordRewind(config, history, tick, snapshotBytes)` every tick (use mechanics::save output or a world snapshot); `rewindTo(history, tick)` returns the snapshot to restore and spends energy.
-4. This is gameplay rewind; engine/actor rewind history stays lag compensation.
-5. Persist PortalCooldowns (kind 203); RewindHistory (kind 204) only for small histories (save limit 1 MB).
+2. FOLD: include `<aiverselib/mechanics/portals-rewind/Fold.h>`. Call `mapFoldPoint(portals, id, local)` with metre coordinates (right, up, zero). Use the returned surface ID, local and world points. Reject an empty result.
+3. Use reciprocal open surfaces with equal apertures, half extents 0.01 to 1000 m, orthonormal frames and speed scale 1. Both directions must match the portal transforms to within 1 mm per axis. The result grants no movement.
+4. Rendering recursion: apply `portalTransformPoint/Direction` to the camera once per depth level.
+5. Rewind: `recordRewind(config, history, tick, snapshotBytes)` every tick (use mechanics::save output or a world snapshot); `rewindTo(history, tick)` returns the snapshot to restore and spends energy.
+6. This is gameplay rewind; engine/actor rewind history stays lag compensation.
+7. Persist PortalCooldowns (kind 203); RewindHistory (kind 204) only for small histories (save limit 1 MB).
 
 ## Limits
 

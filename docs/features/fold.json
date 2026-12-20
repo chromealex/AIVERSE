@@ -30,8 +30,10 @@
   "checks": {
     "implementation": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Reciprocal coordinate mapping and validation. Movement and visibility pending.",
+      "evidence": [
+        "libraries/include/aiverselib/mechanics/portals-rewind/Fold.h"
+      ]
     },
     "architecture": {
       "status": "not_run",
