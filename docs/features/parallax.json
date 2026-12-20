@@ -43,10 +43,13 @@
     "docs/evidence/mechanics-520-compute.log.txt",
     "docs/evidence/mechanics-520-host-matrix.json",
     "docs/evidence/mechanics-520-host-matrix.log.txt",
+    "docs/evidence/mechanics-520-inspector.png",
     "docs/evidence/mechanics-520-lab.json",
     "docs/evidence/mechanics-520-lab.log.txt",
     "docs/evidence/mechanics-520-lab/README.md",
     "docs/evidence/mechanics-520-lab/parallax.jpg",
+    "docs/evidence/mechanics-520-project.json",
+    "docs/evidence/mechanics-520-project.log.txt",
     "docs/evidence/parallax-520-stage1.json",
     "docs/evidence/parallax-520-stage1.log.txt",
     "docs/evidence/parallax-520-stage2.json",
@@ -109,10 +112,13 @@
     },
     "native_api": {
       "status": "not_run",
-      "note": "Opt-in owner bindings passed on Mac in Fixed and Float. Shared host checks pending.",
+      "note": "Map components opt in via the GameCore native installer. The host supplies authorized actions and motion. Full gameplay acceptance is open.",
       "evidence": [
         "engine/mechanics/TimeFields.h",
-        "libraries/include/aiverselib/mechanics/project/TimeBindings.h"
+        "libraries/include/aiverselib/mechanics/project/TimeBindings.h",
+        "libraries/include/aiverselib/mechanics/project/ProjectMechanics.h",
+        "tests/libraries/mechanics520_project_tests.cpp",
+        "docs/evidence/mechanics-520-project.log.txt"
       ]
     },
     "skill": {
@@ -121,24 +127,41 @@
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified registry and real workspace stdio edits, invalid requests, history, save, reopen and removal on Mac.",
+      "evidence": [
+        "apps/editor/core/MechanicOps.h",
+        "tools/mcp/test_mechanics_stdio.py",
+        "docs/evidence/mechanics-520-project.log.txt"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Verified the native Mac session, component catalog and live WebView Inspector on the workshop. Other desktop platforms remain open.",
+      "evidence": [
+        "docs/handoff/studio-html5/mechanics520.md",
+        "docs/evidence/mechanics-520-inspector.png",
+        "docs/evidence/mechanics-520-project.log.txt",
+        "tests/studio_plugins/mechanics_workshop.py"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Scoped integer properties, bounds, stale edits, history and removal verified for each component. The live edit used POLARIS.",
+      "evidence": [
+        "docs/handoff/studio-html5/mechanics520.md",
+        "apps/studio-native/tests/StudioSessionTests.cpp",
+        "docs/evidence/mechanics-520-project.log.txt",
+        "docs/evidence/mechanics-520-inspector.png"
+      ]
     },
     "persistence": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "GameCore restored the workshop in a fresh simulation, rejected a truncated snapshot and matched 100 ticks. NEXUS duplicate suppression and OATH expiry passed. Active gameplay and migration coverage remain open.",
+      "evidence": [
+        "tests/libraries/mechanics520_project_tests.cpp",
+        "docs/evidence/mechanics-520-project.log.txt"
+      ]
     },
     "graphs": {
       "status": "not_run",
@@ -164,23 +187,27 @@
       "evidence": []
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The linked native workshop replay matched 160 ticks and eight checkpoints without player commands. Command-driven coverage belongs to the individual gameplay cases.",
+      "evidence": [
+        "examples/native/mechanics520/README.md",
+        "docs/evidence/mechanics-520-project.log.txt"
+      ]
     },
     "examples": {
       "status": "pass",
-      "note": "Interactive PARALLAX exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host.",
+      "note": "Interactive PARALLAX exhibit. Both actions, reset, navigation and direct entry verified in the AIVERSE WebGPU host. See the native project and the interactive AIVERSE lab.",
       "evidence": [
         "demos/mechanics520/Parallax.cpp",
         "demos/mechanics520/README.md",
         "demos/mechanics520/check.cjs",
-        "docs/evidence/mechanics-520-lab/parallax.jpg"
+        "docs/evidence/mechanics-520-lab/parallax.jpg",
+        "examples/native/mechanics520/README.md"
       ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks.",
+      "note": "Mac x86_64 Debug with Box3D passed the shared 27-test CTest selection in both Fixed and Float. Mac Clang host checks passed in Fixed and Float. Broader release checks remain pending. Mac lab passed in Fixed and Float. Fixed also recovered delayed and duplicate packets for each action with full and COW snapshots. Chrome passed RU/EN and WebGPU checks. Mac arm64 project CTest passed 6/6, native Studio session, linked WebView and MCP to GameCore passed. Earlier lab evidence remains in the history. Release gates remain open.",
       "evidence": [
         "docs/evidence/parallax-520-stage2.json",
         "docs/evidence/mechanics-520-combined.json",
@@ -195,12 +222,14 @@
         "docs/evidence/mechanics-520-lab.log.txt",
         "tests/libraries/TimeBindings.cpp",
         "docs/agent-handoffs/time-project-520.md",
-        "docs/agent-handoffs/mechanics-520-project.md"
+        "docs/agent-handoffs/mechanics-520-project.md",
+        "docs/evidence/mechanics-520-project.log.txt",
+        "docs/evidence/mechanics-520-project.json"
       ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Lab integration, navigation fix and network verification recorded in the shared delivery log.",
+      "status": "pass",
+      "note": "Project integration and remaining gameplay responsibilities recorded.",
       "evidence": [
         "docs/agent-handoffs/parallax-initial.md",
         "docs/agent-handoffs/time-host-520.md",
@@ -208,13 +237,17 @@
         "docs/agent-handoffs/time-lab-520.md",
         "docs/agent-handoffs/mechanics-520-lab.md",
         "docs/agent-handoffs/time-project-520.md",
-        "docs/agent-handoffs/mechanics-520-project.md"
+        "docs/agent-handoffs/mechanics-520-project.md",
+        "docs/handoff/studio-html5/mechanics520.md"
       ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Project setup, map fields, editor operations and host responsibilities documented.",
+      "evidence": [
+        "examples/native/mechanics520/README.md",
+        "docs/gameplay/mechanics-5.2.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
@@ -244,6 +277,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-lab.json"
+    "docs/evidence/mechanics-520-project.json"
   ]
 }
