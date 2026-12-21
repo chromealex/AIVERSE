@@ -756,7 +756,7 @@ Archive naming is I/O and reuses the shared file hash. Keep the legacy buffers f
 Stage 4 adds editor cook, Studio budget and Metal readback. Run
 `MTL_DEBUG_LAYER=1 ctest -R '^strata_metal_mesh_pages$'` with
 `AIVERSE_STRATA_METAL_GPU_TESTS=ON`. The test compares decoded compact
-records with actual Metal buffer bytes. Stage 5 exercises repeated compact mesh refinement and eviction under a tight Metal arena cap. See [Metal gallery orbit](../agent-handoffs/strata51-gallery-pressure.md) for measured compact page pressure.
+records with actual Metal buffer bytes. Stage 5 exercises repeated compact mesh refinement and eviction under a tight Metal arena cap. A full scene pressure orbit remains open.
 
 ## Diagnostic SPATIUM selection on physical GPUs (2026-12-16, #545)
 

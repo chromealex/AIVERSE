@@ -53,3 +53,8 @@ Three CTests passed with MTL_DEBUG_LAYER=1, including the original
 64-frame compact raster comparison. Native Vulkan hardware, Studio
 visual acceptance and publication remain separate. The previous Studio
 and MCP reports remain historical evidence. Run Mac quick on integration.
+
+The readiness audit on 1e91fc3a3e454716c06bad03f8c6bea068107c6d
+flagged a post-test edit to docs/agents/strata.md. Retained the original
+stage 5 note exactly as tested. This handoff supersedes that stage's
+pending orbit note for the physical Metal geometry pass.
