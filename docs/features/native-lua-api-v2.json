@@ -92,7 +92,9 @@
     "docs/features/native-lua-api-v2.json",
     "docs/agent-handoffs/main-510-workshop.md",
     "docs/evidence/main-510-shared.json",
-    "docs/evidence/main-510-shared.log.txt"
+    "docs/evidence/main-510-shared.log.txt",
+    "docs/evidence/pr657-shared.json",
+    "docs/evidence/pr657-shared.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -205,7 +207,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac shared API regression on 7e465ccd2e passed 25 CTests, the ECS checks, layer checks and compute catalog. Original coverage follows. Focused deterministic Mac arm64. Typed and mixed state, Lua version, ABI overlay, all 33 port outcomes, three lua_lab seeds, replay, rollback and cross-load. Full matrix pending. E4.4 and E4.5 focused Mac arm64 rerun at 59baff53cd covers typed controllers, v19/v20, 33 outcomes and eight cross-load pairs. Structured v4 and v8 module checks and the combined E4 focused rerun at fbe5d12ecd. Mac rerun covered the full quick suite, 33 Lua outcomes, 2629 checksum rows, AVS5 cross-load and a replay of 9221 ticks. Platform coverage is pending.",
+      "note": "Mac shared API regression on c084059162 passed 25 CTests, the ECS checks, layer checks and compute catalog. Original coverage follows. Focused deterministic Mac arm64. Typed and mixed state, Lua version, ABI overlay, all 33 port outcomes, three lua_lab seeds, replay, rollback and cross-load. Full matrix pending. E4.4 and E4.5 focused Mac arm64 rerun at 59baff53cd covers typed controllers, v19/v20, 33 outcomes and eight cross-load pairs. Structured v4 and v8 module checks and the combined E4 focused rerun at fbe5d12ecd. Mac rerun covered the full quick suite, 33 Lua outcomes, 2629 checksum rows, AVS5 cross-load and a replay of 9221 ticks. Platform coverage is pending.",
       "evidence": [
         "docs/evidence/ecs-native-lua-version-mac.json",
         "docs/agent-handoffs/native-lua-api-v2-lifecycle.md",
@@ -222,7 +224,9 @@
         "docs/evidence/release50-quick-mac-928f408a.json",
         "docs/evidence/release50-render-six-7ba7833c.json",
         "docs/evidence/main-510-shared.json",
-        "docs/evidence/main-510-shared.log.txt"
+        "docs/evidence/main-510-shared.log.txt",
+        "docs/evidence/pr657-shared.json",
+        "docs/evidence/pr657-shared.log.txt"
       ]
     },
     "handoff": {
@@ -260,6 +264,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/main-510-shared.json"
+    "docs/evidence/pr657-shared.json"
   ]
 }

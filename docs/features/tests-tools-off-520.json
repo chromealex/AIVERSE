@@ -24,7 +24,9 @@
     "docs/evidence/main-510-workshop.log.txt",
     ".github/workflows/mechanics520-portable.yml",
     "tests/libraries/mechanics520_bench.cpp",
-    "tests/net_mobile/battle_tests.cpp"
+    "tests/net_mobile/battle_tests.cpp",
+    "docs/evidence/pr657-workshop.json",
+    "docs/evidence/pr657-workshop.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -114,7 +116,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac 5.1.0 integration on 7e465ccd2e passed the Workshop and TRANSMUTE selection. Original coverage follows. Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Both objects compiled. All 131 non-editor tests remained registered in both modes. The editor test and its three references occur only when linked to editor core. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
+      "note": "Mac 5.1.0 integration on c084059162 passed the Workshop and TRANSMUTE selection. Original coverage follows. Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Both objects compiled. All 131 non-editor tests remained registered in both modes. The editor test and its three references occur only when linked to editor core. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
       "evidence": [
         "docs/agent-handoffs/tests-tools-off-520-initial.md",
         "docs/evidence/tests-tools-off-520.json",
@@ -125,7 +127,9 @@
         "docs/evidence/workshop-510-verified.json",
         "docs/evidence/workshop-510-verified.log.txt",
         "docs/evidence/main-510-workshop.json",
-        "docs/evidence/main-510-workshop.log.txt"
+        "docs/evidence/main-510-workshop.log.txt",
+        "docs/evidence/pr657-workshop.json",
+        "docs/evidence/pr657-workshop.log.txt"
       ]
     },
     "handoff": {
@@ -159,6 +163,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/main-510-workshop.json"
+    "docs/evidence/pr657-workshop.json"
   ]
 }

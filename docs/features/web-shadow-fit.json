@@ -20,7 +20,11 @@
     "docs/evidence/main-510-workshop.json",
     "docs/evidence/main-510-shared.json",
     "docs/evidence/main-510-workshop.log.txt",
-    "docs/evidence/main-510-shared.log.txt"
+    "docs/evidence/main-510-shared.log.txt",
+    "docs/evidence/pr657-workshop.json",
+    "docs/evidence/pr657-shared.json",
+    "docs/evidence/pr657-workshop.log.txt",
+    "docs/evidence/pr657-shared.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -119,13 +123,17 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac 5.1.0 integration on 7e465ccd2e passed the Workshop and TRANSMUTE selection. Original coverage follows. Per-view renderer configuration using existing Math3D and PRISMA. See attached tests evidence.",
+      "note": "Mac 5.1.0 integration on c084059162 passed the Workshop and TRANSMUTE selection. Original coverage follows. Per-view renderer configuration using existing Math3D and PRISMA. See attached tests evidence.",
       "evidence": [
         "docs/evidence/web-shadow-fit.json",
         "docs/evidence/main-510-workshop.json",
         "docs/evidence/main-510-shared.json",
         "docs/evidence/main-510-workshop.log.txt",
-        "docs/evidence/main-510-shared.log.txt"
+        "docs/evidence/main-510-shared.log.txt",
+        "docs/evidence/pr657-workshop.json",
+        "docs/evidence/pr657-shared.json",
+        "docs/evidence/pr657-workshop.log.txt",
+        "docs/evidence/pr657-shared.log.txt"
       ]
     },
     "handoff": {
@@ -159,7 +167,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/main-510-workshop.json",
-    "docs/evidence/main-510-shared.json"
+    "docs/evidence/pr657-workshop.json",
+    "docs/evidence/pr657-shared.json"
   ]
 }

@@ -31,7 +31,9 @@
     "tests/net_tests.cpp",
     "docs/features/rating-sign-520.json",
     "docs/evidence/main-510-workshop.json",
-    "docs/evidence/main-510-workshop.log.txt"
+    "docs/evidence/main-510-workshop.log.txt",
+    "docs/evidence/pr657-workshop.json",
+    "docs/evidence/pr657-workshop.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -128,7 +130,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac 5.1.0 integration on 7e465ccd2e passed the Workshop and TRANSMUTE selection. Original coverage follows. Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. 18/18 signed messages and 1199 network checks passed with matching libraries. All nine catalogs dropped the unsupported sign. Three non-Latin script font checks still report unrelated missing glyphs. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
+      "note": "Mac 5.1.0 integration on c084059162 passed the Workshop and TRANSMUTE selection. Original coverage follows. Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. 18/18 signed messages and 1199 network checks passed with matching libraries. All nine catalogs dropped the unsupported sign. Three non-Latin script font checks still report unrelated missing glyphs. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
       "evidence": [
         "docs/agent-handoffs/rating-sign-520-initial.md",
         "docs/evidence/rating-sign-520.json",
@@ -139,7 +141,9 @@
         "docs/evidence/workshop-510-verified.json",
         "docs/evidence/workshop-510-verified.log.txt",
         "docs/evidence/main-510-workshop.json",
-        "docs/evidence/main-510-workshop.log.txt"
+        "docs/evidence/main-510-workshop.log.txt",
+        "docs/evidence/pr657-workshop.json",
+        "docs/evidence/pr657-workshop.log.txt"
       ]
     },
     "handoff": {
@@ -176,6 +180,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/main-510-workshop.json"
+    "docs/evidence/pr657-workshop.json"
   ]
 }

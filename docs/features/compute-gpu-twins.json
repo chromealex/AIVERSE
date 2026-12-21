@@ -42,7 +42,11 @@
     "docs/evidence/main-510-workshop.json",
     "docs/evidence/main-510-shared.json",
     "docs/evidence/main-510-workshop.log.txt",
-    "docs/evidence/main-510-shared.log.txt"
+    "docs/evidence/main-510-shared.log.txt",
+    "docs/evidence/pr657-workshop.json",
+    "docs/evidence/pr657-shared.json",
+    "docs/evidence/pr657-workshop.log.txt",
+    "docs/evidence/pr657-shared.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -158,7 +162,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac 5.1.0 integration on 7e465ccd2e passed the Workshop and TRANSMUTE selection. Original coverage follows. Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Verified the combined catalog with Workshop kernels, TRANSMUTE exemptions and the existing per-view SunShadowFit exemption from 5.1.0.",
+      "note": "Mac 5.1.0 integration on c084059162 passed the Workshop and TRANSMUTE selection. Original coverage follows. Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Verified the combined catalog with Workshop kernels, TRANSMUTE exemptions and the existing per-view SunShadowFit exemption from 5.1.0.",
       "evidence": [
         "tests/render/compute_gpu_noise_fixture.h",
         "docs/evidence/compute-tuning-metal.json",
@@ -177,7 +181,11 @@
         "docs/evidence/main-510-workshop.json",
         "docs/evidence/main-510-shared.json",
         "docs/evidence/main-510-workshop.log.txt",
-        "docs/evidence/main-510-shared.log.txt"
+        "docs/evidence/main-510-shared.log.txt",
+        "docs/evidence/pr657-workshop.json",
+        "docs/evidence/pr657-shared.json",
+        "docs/evidence/pr657-workshop.log.txt",
+        "docs/evidence/pr657-shared.log.txt"
       ]
     },
     "handoff": {
@@ -223,7 +231,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/main-510-workshop.json",
-    "docs/evidence/main-510-shared.json"
+    "docs/evidence/pr657-workshop.json",
+    "docs/evidence/pr657-shared.json"
   ]
 }

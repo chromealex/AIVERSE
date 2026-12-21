@@ -50,7 +50,9 @@
     "tools/online/server.py",
     "docs/features/multiplayer-wave-nineteen.json",
     "docs/evidence/main-510-workshop.json",
-    "docs/evidence/main-510-workshop.log.txt"
+    "docs/evidence/main-510-workshop.log.txt",
+    "docs/evidence/pr657-workshop.json",
+    "docs/evidence/pr657-workshop.log.txt"
   ],
   "traits": {
     "editable": true,
@@ -174,7 +176,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Mac 5.1.0 integration on 7e465ccd2e passed the Workshop and TRANSMUTE selection. Original coverage follows. Mac regional recovery repeat after TRANSMUTE passed nine targeted checks, including the compute twin catalog. The earlier run passed eight targeted suites, including lockstep MCP, rollback, numeric modes and network clock tests, plus three graphical profiles. Earlier evidence follows. Three CTest suites, Node tests, packaged Studio checks and live registry audit.",
+      "note": "Mac 5.1.0 integration on c084059162 passed the Workshop and TRANSMUTE selection. Original coverage follows. Mac regional recovery repeat after TRANSMUTE passed nine targeted checks, including the compute twin catalog. The earlier run passed eight targeted suites, including lockstep MCP, rollback, numeric modes and network clock tests, plus three graphical profiles. Earlier evidence follows. Three CTest suites, Node tests, packaged Studio checks and live registry audit.",
       "evidence": [
         "docs/evidence/recovery-sync-repeat.json",
         "docs/evidence/recovery-fast-3234f5a6.json",
@@ -194,7 +196,9 @@
         "docs/evidence/workshop-510-verified.json",
         "docs/evidence/workshop-510-verified.log.txt",
         "docs/evidence/main-510-workshop.json",
-        "docs/evidence/main-510-workshop.log.txt"
+        "docs/evidence/main-510-workshop.log.txt",
+        "docs/evidence/pr657-workshop.json",
+        "docs/evidence/pr657-workshop.log.txt"
       ]
     },
     "handoff": {
@@ -245,6 +249,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/main-510-workshop.json"
+    "docs/evidence/pr657-workshop.json"
   ]
 }
