@@ -102,9 +102,12 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Desktop tooling on macOS, Windows MSVC, Linux arm64 GCC and x64 GCC/Clang passed asset_license_import and asset_license_workspace on 773b14710f. Native audit, fixture GLB/PLY/SPZ import, rollback and MCP readback only. No real FLiTo grant, Studio UI, mobile runtime or web runtime tested.",
+      "evidence": [
+        "docs/evidence/desktop-qa-773b14710f.json",
+        "tests/asset_license_import.py"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -181,6 +184,7 @@
   },
   "test_reports": [
     "docs/evidence/combined-510-68ef07ad93.json",
-    "docs/evidence/ledger-example-773b14710f.json"
+    "docs/evidence/ledger-example-773b14710f.json",
+    "docs/evidence/desktop-qa-773b14710f.json"
   ]
 }
