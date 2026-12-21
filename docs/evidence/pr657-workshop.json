@@ -1,5 +1,5 @@
 {
-  "sha": "773b14710f9c5ed8d7ec6a7343a35e13c756c2af",
+  "sha": "66fd502f2c901fc89d3b1dd09fc1e918c06a5553",
   "argv": [
     "bash",
     "-ec",
@@ -7,5 +7,5 @@
   ],
   "exit_code": 0,
   "log": "docs/evidence/pr657-workshop.log.txt",
-  "sha256": "0573e4a37d6f4ebfecb345fee43013d5141ec86d9ddb76003a2a99ca15891645"
+  "sha256": "f8636faff38e95c10c1686d73407bcdec4b6130ddc9a09a40e7f36236028db50"
 }

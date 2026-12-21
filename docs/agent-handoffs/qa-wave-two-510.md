@@ -40,3 +40,18 @@ jobs. The Windows job has no stdio planet forest test. No physical
 Vulkan or mobile GPU evidence was inferred. The fast lease target
 applies to operators using --fast-recovery. Recheck all combined
 manifests, especially those tracking tools/online/server.py.
+
+## Regression on combined recovery and Studio code
+
+e2cb62dfcb65a730a1d382808a97c5ca3a743f6a updates docs/evidence/pr657-workshop.json
+and its log on 66fd502f2c901fc89d3b1dd09fc1e918c06a5553. All 82
+Workshop cases passed, including 61 + 46 paired ticks direct and 86 + 46
+on bad relay with 701/2787 and 596/2489 packets dropped. Elapsed
+3.140 s direct, 15.107 s impaired with the standard lease. Use the
+separate fast-recovery deadline test for the short-lease result.
+The updated online_backend passed for wave eleven. See
+network-510-recheck.md. Also integrated the physical Metal pressure
+test (ac622c2e95f027db74b0209328d2c965c11bc56b), photo GPU profile
+(4e3690526b85e50a0ea0015493c79728d4daf4ab) and Studio bake fix
+(0b3218e594cb2689c9b4c5e3bdde7d9e75071c78). Repeat strict checks
+after collecting Android and desktop results.
