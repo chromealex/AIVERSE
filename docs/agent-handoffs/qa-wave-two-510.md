@@ -73,3 +73,17 @@ b8a0b00080bc447c87f0bdf38d30cd3f799f6507 integrates the
 [dual GPU rerun](strata51-gallery-pressure.md) including Vulkan
 readback on Android API 35. Next repeat Mac quick and review desktop
 coverage separately.
+
+## Additional desktop jobs
+
+7746488b3edcd81d4f76dae5a8bc15e682e04754 records desktop checks in
+the sprite-deformation, ecs-planet-surface-lights and vivid-humanoit
+manifests. [Verification](../evidence/desktop-components-8be861b634.json)
+checks the [job logs](https://github.com/chromealex/AIVERSE/actions/runs/50862881234)
+from 3a6805c9932571efa83d52a17e52309af6b1ab5b. This CI-only branch
+enables existing tests and adds registration on Linux. It does not
+include the new recovery or Studio bake fixes. The nine CTest cases
+and three MCP scripts passed on all four jobs. Windows failed in a
+separate headless arena case while the graphical scenario passed.
+Review network results independently. Physical MIMIC camera acceptance
+was explicitly deferred to the manual pass by the owner.
