@@ -10,9 +10,9 @@ foreach ($file in 'AiverseStudio.exe','AiverseGame.exe','content','aiversemcp.ex
     Copy-Item (Join-Path $OutputDirectory $file) $stage.FullName -Recurse
 }
 python -B tests/studio_plugins/bundle_tools.py --resources $stage.FullName
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) { $script:failed = 1 }
 python -B apps/studio-native/tests/standalone_bundle.py --require-build-tool --require-windows-player $stage.FullName
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($LASTEXITCODE -ne 0) { $script:failed = 1 }
 $project = Join-Path $env:RUNNER_TEMP 'Studio launch project'
 # A format 4 project (no "format" field) opens migration review. It must need no native module:
 # the package carries only its build content's modules, and Studio refuses to launch a project without them.
@@ -40,7 +40,7 @@ if ($SoftwareGL) {
     if (!$SoftwareVulkan) { throw 'Software Vulkan files are required for Play and FX.' }
     $vk = Join-Path $env:RUNNER_TEMP 'Studio isolated Vulkan'
     python -B tools/studio/validate_staged_vulkan.py $stage.FullName $SoftwareVulkan $vk
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if ($LASTEXITCODE -ne 0) { $script:failed = 1 }
     $vkStudio = Join-Path $vk 'AiverseStudio.exe'
     $vkMcp = Join-Path $vk 'aiversemcp.exe'
     foreach ($case in @(
@@ -62,19 +62,19 @@ if ($SoftwareGL) {
         } else {
             python -B -u tests/studio_plugins/project_compatibility.py --packaged --studio $studio --mcp $mcp --template $template $scenario @physical
         }
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        if ($LASTEXITCODE -ne 0) { $script:failed = 1 }
     }
 
     $road = Join-Path $env:AIVERSE_TEMPLATES_DIR 'road_race'
     foreach ($batch in 'one','two','three') {
         Write-Output "WebView2 panel actions $batch"
         python -B -u tests/studio_plugins/project_compatibility.py --packaged --studio $studio --mcp $mcp --template $road --panel-batch $batch
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        if ($LASTEXITCODE -ne 0) { $script:failed = 1 }
     }
 
     if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
         python -B -u tests/studio_plugins/project_compatibility.py --packaged --studio $studio --mcp $mcp --template $road --panel-batch camera --windows-physical
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        if ($LASTEXITCODE -ne 0) { $script:failed = 1 }
     }
 
     # Store only synthetic GPU viewport pixels in runner temp. No desktop or project-path capture.
@@ -83,5 +83,7 @@ if ($SoftwareGL) {
     $fxDesktop = @()
     if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted') { $fxDesktop = @('--windows-physical') }
     python -B -u tests/studio_plugins/project_compatibility.py --packaged --studio $vkStudio --mcp $vkMcp --template $arena --fx --fx-frames $frames --require-lavapipe @fxDesktop
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if ($LASTEXITCODE -ne 0) { $script:failed = 1 }
 }
+
+if ($script:failed) { exit 1 }
