@@ -351,6 +351,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/lightbake-footer-20261203.json"
+    "docs/evidence/lightbake-footer-20261203.json",
+    "docs/evidence/studio-first-bake-96cdb65d2d.json"
   ]
 }
