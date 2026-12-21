@@ -123,11 +123,12 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Mac arm64 Debug native sessions and Metal captures passed with 35 instances and 53 wind parts. Other platform checks outstanding.",
+      "status": "pass",
+      "note": "Native desktop CPU scope on macOS, MSVC Windows and Linux x64 GCC/Clang and arm64 GCC. terraweave_photo_foliage and terraweave_photo_mcp passed including persistence. Existing Mac Metal captures remain the visual reference. No mobile, browser or non-Metal rendering claimed.",
       "evidence": [
         "docs/terrain/vegetation-authoring.md",
-        "docs/agent-handoffs/terraweave-photo-studio-510.md"
+        "docs/agent-handoffs/terraweave-photo-studio-510.md",
+        "docs/evidence/desktop-qa-773b14710f.json"
       ]
     },
     "dependencies": {
@@ -206,6 +207,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/terraweave-photo-studio-2e3540c8a9.json"
+    "docs/evidence/terraweave-photo-studio-2e3540c8a9.json",
+    "docs/evidence/desktop-qa-773b14710f.json"
   ]
 }

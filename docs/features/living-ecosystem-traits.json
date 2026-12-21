@@ -109,9 +109,11 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Mac development build only. Other platforms unverified.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native desktop CPU scope on macOS, MSVC Windows and Linux x64 GCC/Clang and arm64 GCC. terraweave_review_fixes and world_processes_gamecore_native_test passed including inherited traits and planet grass history. planet_forest_mcp_stdio passed on Mac and Linux only. No mobile, browser or non-Metal rendering claimed.",
+      "evidence": [
+        "docs/evidence/desktop-qa-773b14710f.json"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -185,6 +187,7 @@
   },
   "test_reports": [
     "docs/evidence/ecosystem-traits-055f3892ad.json",
-    "docs/evidence/eco-510-ed1ad46763.json"
+    "docs/evidence/eco-510-ed1ad46763.json",
+    "docs/evidence/desktop-qa-773b14710f.json"
   ]
 }
