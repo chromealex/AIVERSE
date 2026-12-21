@@ -95,10 +95,11 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Observed 143.48 ms median over five macOS arm64 processes checking 1000 small files. Peak RSS 6823936 bytes. Realistic model sizes and performance budgets still pending.",
+      "status": "pass",
+      "note": "macOS arm64 -O2 native audit. Median 8.747 ms for 1579572 bytes and 353.412 ms for 101092608 bytes, five launches per size. Each under the 60 s import test timeout. Peak child RSS bounded by 14893056 bytes, below the large input size. Streaming file I/O, no simulation hot path or GPU. Both tail changes blocked.",
       "evidence": [
-        "docs/evidence/ledger-example-773b14710f.json"
+        "docs/evidence/ledger-example-773b14710f.json",
+        "docs/evidence/cpu-budget-510-4756de8.json"
       ]
     },
     "platforms": {
@@ -185,6 +186,7 @@
   "test_reports": [
     "docs/evidence/combined-510-68ef07ad93.json",
     "docs/evidence/ledger-example-773b14710f.json",
-    "docs/evidence/desktop-qa-773b14710f.json"
+    "docs/evidence/desktop-qa-773b14710f.json",
+    "docs/evidence/cpu-budget-510-4756de8.json"
   ]
 }

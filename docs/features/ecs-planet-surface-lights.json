@@ -116,9 +116,11 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Integrated performance verification pending on the version branch.",
-      "evidence": []
+      "status": "pass",
+      "note": "macOS arm64 -O2 CPU migration paths only. Five processes, median 1.184 ms for 100000 bind/read pairs and 3.76 us per 4096-light traversal, zero ordinary operator new calls in both steady loops. Import median 1.075 ms, 67 new calls. Peak RSS 14893056 bytes. No GPU work in these APIs. Excludes rendering and geometry construction.",
+      "evidence": [
+        "docs/evidence/cpu-budget-510-4756de8.json"
+      ]
     },
     "platforms": {
       "status": "not_run",
@@ -199,6 +201,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-510-68ef07ad93.json"
+    "docs/evidence/combined-510-68ef07ad93.json",
+    "docs/evidence/cpu-budget-510-4756de8.json"
   ]
 }
