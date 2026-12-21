@@ -45,3 +45,20 @@ passed all 29 lobbyPolicy and replicaFields tests without skips.
 These cover session and web policy, not packaged application resources,
 graphical Place, other operating systems or site publication.
 No additional readiness claims. No engine or test edits.
+
+# Follow-up after the recovery server change
+
+Base 8feb665b3bac9734b27a89e25c539e46366513d8. Stage
+1c169acfd92730df1c29d72717abc666b792975e updates
+docs/features/multiplayer-wave-eleven.json with the
+[direct backend run](../evidence/network-wave-eleven-8feb665b3b.json).
+Used the full tests/online/online_backend_test.py from this checkout so
+both imports and subprocesses use the revised tools/online/server.py.
+Q is the Mac quick build from 773b14710f, with unchanged native sources
+and CMake configuration. B is isolated scratch storage. The suite passed
+regional crash recovery, reply reconciliation with a single lease, idle
+shutdown and matching two-peer replay. check_feature.py --ready passed.
+No graphical timing claim. An exploratory invocation of recovery_deadline.py
+without a build argument exited before any trial. Use the Workshop owner's
+separate graphical run for the deadline. Mac quick NOT RUN on this branch.
+Next recheck the combined candidate before release.
