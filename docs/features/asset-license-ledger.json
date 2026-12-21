@@ -96,8 +96,10 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Observed 143.48 ms median over five macOS arm64 processes checking 1000 small files. Peak RSS 6823936 bytes. Realistic model sizes and performance budgets still pending.",
+      "evidence": [
+        "docs/evidence/ledger-example-773b14710f.json"
+      ]
     },
     "platforms": {
       "status": "not_run",
@@ -123,9 +125,12 @@
       ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Ran the documented ledger with a computed fixture digest through the native auditor. Approved passed. Changed bytes and denied rights each blocked.",
+      "evidence": [
+        "docs/asset-licenses.md",
+        "docs/evidence/ledger-example-773b14710f.json"
+      ]
     },
     "tests": {
       "status": "pass",
@@ -175,6 +180,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/combined-510-68ef07ad93.json"
+    "docs/evidence/combined-510-68ef07ad93.json",
+    "docs/evidence/ledger-example-773b14710f.json"
   ]
 }
