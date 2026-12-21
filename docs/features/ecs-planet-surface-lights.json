@@ -85,9 +85,12 @@
       ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Integrated mcp verification pending on the version branch.",
-      "evidence": []
+      "status": "pass",
+      "note": "Live Mac Studio link exercised lightbake_get, lightbake_set, lightbake_bake and lightbake_status, restored missing UVs and verified saved results after reopen. Separate scene entity and planet forest MCP fixtures verified edits and persistence.",
+      "evidence": [
+        "docs/evidence/studio-first-bake-96cdb65d2d.json",
+        "docs/agent-handoffs/studio-first-bake-510.md"
+      ]
     },
     "studio": {
       "status": "pass",
@@ -202,6 +205,7 @@
   },
   "test_reports": [
     "docs/evidence/combined-510-68ef07ad93.json",
-    "docs/evidence/cpu-budget-510-4756de8.json"
+    "docs/evidence/cpu-budget-510-4756de8.json",
+    "docs/evidence/studio-first-bake-96cdb65d2d.json"
   ]
 }

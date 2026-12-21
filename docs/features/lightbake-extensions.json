@@ -174,7 +174,9 @@
     "tools/site/build.py",
     "tools/site/render.py",
     "tools/substance/README.md",
-    "tools/vivid-dna-import/README.md"
+    "tools/vivid-dna-import/README.md",
+    "apps/studio-native/StudioLightBakeFiles.h",
+    "tests/studio_plugins/lightbake_mcp.py"
   ],
   "traits": {
     "editable": true,
@@ -349,6 +351,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/lightbake-footer-20261203.json"
+    "docs/evidence/lightbake-footer-20261203.json",
+    "docs/evidence/studio-first-bake-96cdb65d2d.json"
   ]
 }
