@@ -102,12 +102,14 @@ WIDGETS = """
   const review = [...(dialog?.querySelectorAll('button') ?? [])].find(b =>
     ['Review again','Проверить заново'].includes(b.textContent.trim()));
   if (args.action === 'later') dialog?.querySelector('[data-dialog-autofocus]')?.click();
-  if (args.action === 'reopen') q('[data-project-migration]')?.click();
+  const migration = q('[data-project-migration]');
+  const reopenAccepted = args.action === 'reopen' && !!migration && !migration.disabled;
+  if (reopenAccepted) migration.click();
   if (args.action === 'confirm') check?.click();
   // Let the test operation return its ticket before the native reopen suspends page RPC.
   if (args.action === 'apply') setTimeout(() => apply?.click(), 800);
   if (args.action === 'review') review?.click();
-  return {visible: !!dialog, canReopen: !!q('[data-project-migration]'),
+  return {visible: !!dialog, canReopen: !!migration, reopenAccepted,
     checkbox: !!check, confirmed: !!check?.checked, disabled: !!apply?.disabled,
     conflict: !!dialog?.querySelector('[role=alert]')};
 """
@@ -371,7 +373,8 @@ def run(args, work, stack):
             mechanics_workshop.check(call, until, frame, project, args.mechanics_workshop)
             return
         if args.windows_physical:
-            desktop = windows_physical.Desktop(host, until)
+            desktop = windows_physical.Desktop(
+                host, until, require_focus=not (args.fx or args.window_inventory))
         if args.panel_batch:
             if args.panel_batch == 'camera':
                 batch.check(call, until, desktop, project)
@@ -408,7 +411,7 @@ def run(args, work, stack):
             assert abs(scroll['bottom'] - scroll['height']) < 1, scroll
             assert scroll['max'] <= 0 or scroll['offset'] > 0, scroll
             print('PASS Studio document bounds, status bar and Project scroll', scroll, flush=True)
-        controls('reopen')
+        until(lambda: controls('reopen')['reopenAccepted'], 'enabled Project migration control')
         until(lambda: controls()['checkbox'], 'reopen from Project panel')
 
     preview = call('project_migrate')
