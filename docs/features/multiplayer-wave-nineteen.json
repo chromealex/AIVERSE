@@ -259,6 +259,7 @@
   },
   "test_reports": [
     "docs/evidence/workshop-loss-510.json",
-    "docs/evidence/workshop-loss-interruption-510.json"
+    "docs/evidence/workshop-loss-interruption-510.json",
+    "docs/evidence/workshop-bad-seeds-ba95c22557.json"
   ]
 }
