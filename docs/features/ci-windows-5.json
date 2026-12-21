@@ -9,6 +9,7 @@
     "tests/studio_plugins/windows_batch_one.py",
     "tests/studio_plugins/windows_batch_two.py",
     "tests/studio_plugins/windows_batch_three.py",
+    "tests/studio_plugins/windows_batch_camera.py",
     "tests/studio_plugins/lua_inspector_workflow.py",
     "tests/studio_plugins/windows_physical.py",
     ".github/workflows/ci.yml",
