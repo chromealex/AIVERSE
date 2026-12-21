@@ -36,3 +36,12 @@ Measured launch to assertion took 3.85, 7.31, 8.51, 5.98 and 4.55 s.
 This interval includes resumed simulation. None reached 10 s.
 No claim of a cause for the original failure. Repeat packaged
 Studio, web policy and per-wave checks before refreshing other reports.
+
+Additional evidence 355ed99a1395249f7d34e6d3093a8a4ab1feec8c
+on records-only revision 1cc4f362b63c6251fe8e020e02d997f66f03b395.
+The [Studio Session test](../evidence/network-session-773b14710f.json)
+passed in 105.59 s. [Node 22.23.5](../evidence/network-studio-web-773b14710f.json)
+passed all 29 lobbyPolicy and replicaFields tests without skips.
+These cover session and web policy, not packaged application resources,
+graphical Place, other operating systems or site publication.
+No additional readiness claims. No engine or test edits.
