@@ -39,3 +39,45 @@ Both structural checks and the partial compliance audit passed.
 Both --ready runs still report platforms, publishing and a stale prior
 suite report. Repeat the original integration suites and keep the new
 benchmark evidence. Mac quick NOT RUN on this branch.
+
+## Photo foliage Metal profile
+
+617a39e1e512eea2ab4055ed69f0dbff457f7bca added
+tests/terraweave_photo_metal.mm, a manual test without runtime changes.
+[Recorded command](../evidence/photo-metal-617a39e1e5.json) and
+[results](../evidence/photo-metal-617a39e1e5.log.txt). Set B to a writable
+scratch directory on the build volume, TMPDIR to B and Q to a compatible
+macOS Debug Unix Makefiles build with aiverse_terraweave_metal_forest_test
+and aiverse_terraweave_photo_foliage_test built. The probe recompiles its
+own translation unit with the forest flags and links the production forest
+objects and photo bake libraries. Reused the x86_64 quick build at
+773b14710f9c5ed8d7ec6a7343a35e13c756c2af after verifying identical engine,
+libraries, tools/terrain and root CMake sources.
+
+The production photo baker ingests a reproducible synthetic 256 × 512
+alpha tree, height 300 cm. Its GLB and wind sidecar are loaded in memory.
+One 1280 × 800 RGBA8 + depth offscreen target, 35 instances, shadows off,
+1,260 camera triangles. Each phase warms up for 20 frames and takes 60
+samples. Calm precedes 12 m/s wind. The final RGB readbacks differ in
+250,054 pixels. No private photograph or captured frame is distributed.
+
+| Mode | GPU median / p95 ms | Serialized wall median ms | Sampled Metal max bytes | Process peak RSS bytes |
+|---|---|---|---|---|
+| Calm | 0.2157 / 0.2733 | 1.3117 | 32587776 | 56647680 |
+| Wind | 0.2153 / 0.2767 | 1.4321 | 36683776 | 64946176 |
+
+Device GPU timing router samples use completed Metal command buffer
+GPUEndTime minus GPUStartTime. Wall duration includes waiting for the
+submitted work. It excludes readback and presentation and is not an FPS
+estimate. Current Metal allocations before and after model upload were
+18,268,160 and 20,398,080 bytes. Per-phase maxima sample currentAllocatedSize
+after completion. RSS is cumulative and includes the bake and calm image.
+Allocation differences cannot be attributed solely to wind. The small
+timing difference does not establish a speedup. No frame threshold was
+specified. No claims for an entire Studio scene, original photo or other GPUs.
+
+a91c0e62cd0d0aec0e72f9df8815e0fd9a57f64b updated
+docs/features/terraweave-photo-foliage.json with the GPU report.
+The structural check and partial audit across three manifests passed.
+Strict readiness still reports platforms, publication and the stale
+photo Studio test. Repeat integrated Studio validation before release.
