@@ -1,6 +1,7 @@
 #include "engine/render/StrataPortableRender.h"
 #include <algorithm>
 #include <cmath>
+#include <cinttypes>
 #include <fstream>
 #include <map>
 #include <array>
@@ -54,8 +55,11 @@ static void renderOrbit(gfx::Device& dev, const std::filesystem::path& folder, c
     const auto& asset=*staging.find("sculpt");
     const auto& g=asset.primitives.at(0).geometry;
     const auto path=folder/DiskIndexPages::meshArchiveFilename("sculpt",source.vertices);
-    std::printf("sculpt triangles=69624 vertices=%u nodes=%zu roots=%zu archive=%llu\n",
-                count,g.nodes.size(),g.roots.size(),(unsigned long long)std::filesystem::file_size(path));
+    std::printf("sculpt triangles=69624 vertices=%u nodes=%zu roots=%zu archive=%" PRIu64 "\n",
+                count,g.nodes.size(),g.roots.size(),uint64_t(std::filesystem::file_size(path)));
+#ifdef __ANDROID__
+    checkRootBuffers(dev,asset,path);
+#endif
     constexpr int width=960,height=540,frames=240;
     gfx::TextureDesc td{};
     td.width=width;td.height=height;td.renderTarget=true;td.format=gfx::PixelFormat::RGBA8;
@@ -70,6 +74,16 @@ struct In { float3 pos [[attribute(0)]]; };
 vertex float4 vs_main(In v [[stage_in]],constant float4x4& m [[buffer(1)]]){return m*float4(v.pos,1);}
 fragment float4 fs_main(){return float4(0,1,0,1);}
 )MSL";
+    sd.glslVertex=R"GLSL(
+layout(location=0) in vec3 pos;
+layout(std140) uniform U0 {mat4 vp;};
+void main(){gl_Position=vp*vec4(pos,1.0);}
+)GLSL";
+    sd.glslFragment=R"GLSL(
+precision highp float;
+layout(location=0) out vec4 outputColor;
+void main(){outputColor=vec4(0.0,1.0,0.0,1.0);}
+)GLSL";
     auto shader=dev.createShader(sd);
     gfx::PipelineDesc pd{};
     pd.shader=shader;pd.cull=gfx::CullMode::None;pd.indexType=gfx::IndexType::UInt32;
@@ -88,17 +102,21 @@ fragment float4 fs_main(){return float4(0,1,0,1);}
         assert(src.stage(dev,source,asset,&error,8<<20,true,0,disk));
         assert(src.vertexStreaming());
         const auto initial=*src.residencyStats();
-        std::printf("budget=%zu rootVB=%llu arenaVB=%llu arenaIB=%llu\n",budget,
+        std::printf("budget=%zu rootVB=%" PRIu64 " arenaVB=%" PRIu64 " arenaIB=%" PRIu64 "\n",budget,
             initial.activeVertexBytes,initial.vertexArenaBytes,initial.arenaBytes);
         std::vector<double> times;
         uint64_t peak=0,peakIndex=0,drawn=0;
         size_t samples=0;
-        for(int i=0;i<frames;++i) @autoreleasepool {
+        for(int i=0;i<frames;++i)
+#ifdef __OBJC__
+        @autoreleasepool
+#endif
+        {
             const float a=6.2831853f*i/frames;
             const float r=8.f+16.f*(1.f-std::cos(4*a));
-            const auto matrix=mat4::perspective(.92f,float(width)/height,.1f,80.f,true)*
+            const auto matrix=mat4::perspective(.92f,float(width)/height,.1f,80.f,dev.info().clipDepthZeroToOne)*
                 mat4::lookAt({r*std::cos(a),.45f*r,r*std::sin(a)},{0,0,0},{0,1,0});
-            const std::vector<PortablePassView> views{{matrix,width,height,true,.65f}};
+            const std::vector<PortablePassView> views{{matrix,width,height,dev.info().clipDepthZeroToOne,.65f}};
             Model alias;
             std::vector<IndexDemand> demands;
             auto start=std::chrono::steady_clock::now();
@@ -135,7 +153,7 @@ fragment float4 fs_main(){return float4(0,1,0,1);}
         assert(samples==frames/20);
         std::sort(times.begin(),times.end());
         auto st=*src.residencyStats();
-        std::printf("frames=%d samples=%zu triangles=%llu peakVB=%llu peakIB=%llu transfer=%llu evictions=%llu deferred=%llu reads=%llu p50=%.3f p95=%.3f max=%.3f ms\n",
+        std::printf("frames=%d samples=%zu triangles=%" PRIu64 " peakVB=%" PRIu64 " peakIB=%" PRIu64 " transfer=%" PRIu64 " evictions=%" PRIu64 " deferred=%" PRIu64 " reads=%" PRIu64 " p50=%.3f p95=%.3f max=%.3f ms\n",
             frames,samples,drawn,peak,peakIndex,st.gpuTransferBytes,st.evictions,st.deferredDemands,st.diskCompletedReads,
             times[frames/2-1],times[frames*95/100-1],times.back());
         assert(st.evictions && st.diskCompletedReads>g.roots.size() && peak>initial.activeVertexBytes);
