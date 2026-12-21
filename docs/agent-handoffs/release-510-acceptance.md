@@ -168,3 +168,11 @@ on drag release, and targets the actual drawable when centering SpectraFX.
 Check run 50738801280. No permission to release. After PR 657, 14 additional
 roadmap rows target 5.1.0, including 11 Workshop manifests needing refreshed
 evidence. The strict check reported 102 findings for the 54 manifest set.
+
+Windows 50738801280 passed Game and both Vulkan SpectraFX captures, with
+two verified manifest removals. The initial inventory activation and the
+Effects right arrow still timed out. Mac quick at 3342020d5947a8333d641e29cd12c5c04c10683e
+passed 1075 tests, 7 skipped. 809ffd3096b4ebf031da8f645c233ff91cd24c7f
+drops the ineffective native focus change, opens the inventory in foreground
+only on the hosted VM and forwards the logical arrow name from EffectPlayback.tsx
+to InputFlow. Check Windows 50750762181 and rerun Mac quick.
