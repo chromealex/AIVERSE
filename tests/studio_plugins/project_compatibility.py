@@ -287,6 +287,16 @@ def run(args, work, stack):
 
     def call(name, **arguments):
         reply = request('tools/call', name=name, arguments=arguments)
+        # Software Vulkan can occupy the UI thread during a device resize.
+        # Only repeat an idempotent snapshot whose plugin ticket expired.
+        # Never resend button presses, simulation steps or arbitrary RPCs.
+        if (reply.get('isError') and args.require_lavapipe and name == 'reviewer_controls'
+                and arguments.get('action') in ('device', 'game') and arguments.get('command') is None):
+            text = reply['content'][0]['text']
+            if ('reviewer_controls: the reviewer plugin did not answer in time' in text or
+                    'reviewer_controls did not finish in time' in text):
+                print('Expired read-only Game snapshot, requesting current state once', flush=True)
+                reply = request('tools/call', name=name, arguments=arguments)
         if reply.get('isError'):
             raise RuntimeError('MCP rejected ' + name)
         return json.loads(reply['content'][0]['text'])
