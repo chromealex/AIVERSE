@@ -8,6 +8,12 @@ if (args.action === 'camera') {
     .find(el => el.textContent.trim() === name);
   if (!window.__cameraProbe) {
     const probe = window.__cameraProbe = {sequence: 0};
+    // Count only the fixture's navigation events, never capture user text.
+    probe.arrows = 0;
+    window.addEventListener('keydown', e => {
+      if (e.isTrusted && e.code === 'ArrowRight' && e.target === button('Reset camera'))
+        ++probe.arrows;
+    }, true);
     const receive = window.__aiverseReceive;
     window.__aiverseReceive = message => {
       const r = message?.result;
@@ -67,7 +73,12 @@ def check(call, until, desktop, project):
         def probe():
             state = read()
             return state if predicate(state) else None
-        return until(probe, label)
+        try:
+            return until(probe, label)
+        except RuntimeError:
+            state = read()
+            print('Effects input', {k:state.get(k) for k in ('sequence','focused','arrows','yaw','pitch','distance')}, flush=True)
+            raise
 
     until(lambda: read('load')['loaded'], 'Effects fixture')
     read('open')

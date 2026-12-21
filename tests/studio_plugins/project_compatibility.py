@@ -25,13 +25,16 @@ WIDGETS = """
   if (args.action === 'fx') {
     const button = [...document.querySelectorAll('.spectra-di__actions button')]
       .find(b => b.textContent.trim() === 'Starter FX');
-    const stage = q('.spectra-native__stage');
+    const stage = q('.spectra-native__stage .spectra-native__surface');
     if (args.command === 'create' && button && !button.disabled) button.click();
-    if (args.command === 'show' && stage) stage.scrollIntoView({block:'center'});
+    if (args.command === 'show' && stage) stage.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
     const load = [...document.querySelectorAll('.spectra-native__toolbar button')]
       .find(b => b.textContent.trim() === 'Load graph');
     if (args.command === 'load' && load && !load.disabled) load.click();
-    return {load: !!load && !load.disabled, starter: !!button && !button.disabled, preview: !!stage};
+    const rect = stage?.getBoundingClientRect();
+    return {visible: document.visibilityState === 'visible', found:!!load,
+      width: Math.round(rect?.width || 0), height: Math.round(rect?.height || 0),
+      load: !!load && !load.disabled, starter: !!button && !button.disabled, preview: !!stage};
   }
   if (args.action === 'device') {
     const choices = [...document.querySelectorAll('.game-device-row')];
@@ -482,8 +485,18 @@ def run(args, work, stack):
         until(lambda: fx_widget()['starter'], 'SpectraFX library')
         fx_widget('create')
         until(lambda: fx_widget()['preview'], 'Starter FX')
-        fx_widget('show')
-        until(lambda: fx_widget()['load'], 'graph ready for preview')
+        # The toolbar may be taller than the viewport. Center the actual
+        # drawable again if graph layout changed after the first commit.
+        def drawable_ready():
+            state = fx_widget('show')
+            if state['load'] and state['visible']:
+                return True
+            return False
+        try:
+            until(drawable_ready, 'graph ready for preview')
+        except RuntimeError:
+            print('SpectraFX viewport', fx_widget(), flush=True)
+            raise
         fx_widget('load')
         until(lambda: fx('status')['ready'], 'native SpectraFX preview')
         fx('pause')
@@ -685,8 +698,8 @@ if __name__ == '__main__':
         parser.error('--panel-batch requires --studio and road_race as a separate scenario')
     if options.windows_physical:
         import windows_physical
-        if not windows_physical.allowed() or not options.packaged or not (options.play or options.hierarchy or options.lua_inspector or options.panel_batch == 'camera'):
-            parser.error('--windows-physical requires packaged --play, --hierarchy, --lua-inspector or --panel-batch camera on hosted Windows')
+        if not windows_physical.allowed() or not options.packaged or not (options.play or options.hierarchy or options.lua_inspector or options.fx or options.panel_batch == 'camera'):
+            parser.error('--windows-physical requires packaged --play, --hierarchy, --lua-inspector, --fx or --panel-batch camera on hosted Windows')
     if options.lua_inspector and (not options.studio or not options.template or options.template.name != 'road_race'
                                   or options.hierarchy or options.window_inventory or options.play or options.fx or options.rules):
         parser.error('--lua-inspector requires --studio and road_race as a separate scenario')
