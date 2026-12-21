@@ -13,3 +13,21 @@ differs from baseline only in the wave eleven manifest, evidence and
 handoff. Preserve the source branch when publishing these records.
 Repeat strict validation after collecting the remaining reports.
 This batch does not authorize publication or certify hardware checks.
+
+## Combined verification
+
+Local candidate 97c8bb97dd43d798916f1bb1f1ce7daa240f7bd8 includes
+the network, [platform](replica-platform-510.md), web, SIMD and
+[Workshop](main-510-workshop.md) reports. The combined strict run
+passed 23 of 54 manifests. See [the inventory](release-510-acceptance.md).
+The 84 findings are 31 stale report references across 30 manifests
+plus 53 unrun dimensions across 31 manifests. All 17 previously blocked
+only by stale references passed. This covers evidence, not release approval.
+
+Keep two intermittent failures visible. Authority handoff failed once
+before eight successful retries. Workshop first passed 81 of 82, then
+two isolated retries and the complete 82. Direct recovery took 3.477 s,
+impaired recovery 15.922 s. Matching checksums do not prove the
+3–5 s latency goal. Repeat under a time bound before claiming it.
+The Mac check on main predates this QA branch. Recheck the integrated
+tree before any main merge.

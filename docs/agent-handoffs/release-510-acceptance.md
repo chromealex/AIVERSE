@@ -1,6 +1,6 @@
 # 5.1.0 acceptance inventory
 
-Candidate based on main `944ddf644ecdd666e8f108446dc3087ebc6eca92` on 2026-12-21. No release authorization.
+Local QA candidate `97c8bb97dd43d798916f1bb1f1ce7daa240f7bd8` based on main `773b14710f9c5ed8d7ec6a7343a35e13c756c2af`. No release authorization.
 The site lists 65 roadmap rows targeting 5.1.0, including 21 done,
 36 in progress and 8 planned. STRATA, VIVID and external import have
 separate delivery and acceptance rows. Count each feature once.
@@ -8,26 +8,26 @@ separate delivery and acceptance rows. Count each feature once.
 Scope comes from docs/devlog/systems.json (target 5.1.0), mapped through
 docs/agents/feature-policy.json or a matching manifest ID. For each file in the table run
 `python3 tools/agents/check_feature.py --ready docs/features/<id>.json`
-from a clean full-history checkout. The strict check passed six of 54.
-31 have unrun checks. 47 need new evidence because tracked paths changed.
+from a clean full-history checkout. The strict check passed 23 of 54 (six before the repeat).
+31 have unrun checks. 30 need new evidence because tracked paths changed.
 These groups overlap. A stale report does not establish a runtime failure.
 Repeat the affected suites on one stable candidate before updating reports.
 Do not close missing platform, publishing or permission checks by inference.
 
 | Manifest | Unrun checks | Evidence | Strict gate |
 |---|---|---|---|
-| asset-license-ledger | performance, platforms, examples, publishing | repeat | open |
-| chronos-doubles | — | repeat | open |
+| asset-license-ledger | performance, platforms, publishing | repeat | open |
+| chronos-doubles | — | current | pass |
 | ecs-planet-surface-lights | mcp, performance, platforms, publishing | repeat | open |
 | flito-image-to-3d | studio, platforms, publishing | repeat | open |
-| fold | — | repeat | open |
-| forensics | — | repeat | open |
-| glyph | — | repeat | open |
+| fold | — | current | pass |
+| forensics | — | current | pass |
+| glyph | — | current | pass |
 | grass-ecosystem-traits | performance, platforms, publishing | repeat | open |
 | living-ecosystem-traits | performance, platforms, publishing | repeat | open |
 | multiplayer-wave-eight | publishing | current | open |
 | multiplayer-wave-eighteen | publishing | repeat | open |
-| multiplayer-wave-eleven | — | repeat | open |
+| multiplayer-wave-eleven | — | current | pass |
 | multiplayer-wave-fifteen | publishing | repeat | open |
 | multiplayer-wave-five | publishing | repeat | open |
 | multiplayer-wave-four | publishing | repeat | open |
@@ -44,18 +44,18 @@ Do not close missing platform, publishing or permission checks by inference.
 | multiplayer-wave-three | publishing | repeat | open |
 | multiplayer-wave-twelve | publishing | repeat | open |
 | multiplayer-wave-two | publishing | repeat | open |
-| nexus | — | repeat | open |
-| oath | — | repeat | open |
-| palimpsest | — | repeat | open |
-| parallax | — | repeat | open |
-| polaris | — | repeat | open |
+| nexus | — | current | pass |
+| oath | — | current | pass |
+| palimpsest | — | current | pass |
+| parallax | — | current | pass |
+| polaris | — | current | pass |
 | project-place | platforms, publishing | repeat | open |
 | rating-sign-520 | — | current | pass |
 | replica-fields | platforms, publishing | repeat | open |
-| replica-mirrors | — | repeat | open |
+| replica-mirrors | — | current | pass |
 | replica-visuals | publishing | repeat | open |
-| resonance | — | repeat | open |
-| simd-hot-loops | — | repeat | open |
+| resonance | — | current | pass |
+| simd-hot-loops | — | current | pass |
 | sprite-deformation | platforms, publishing | repeat | open |
 | strata-vertex-pages | studio, performance, platforms, publishing | repeat | open |
 | terraweave-photo-foliage | performance, platforms, publishing | repeat | open |
@@ -63,13 +63,13 @@ Do not close missing platform, publishing or permission checks by inference.
 | touch-scroll-test-timing | — | current | pass |
 | transmute | — | current | pass |
 | typed-ecs-replication | platforms, publishing | repeat | open |
-| umbra | — | repeat | open |
+| umbra | — | current | pass |
 | video-mocap | platforms | repeat | open |
 | vivid-humanoit | platforms, publishing | repeat | open |
-| web-map-ready | — | repeat | open |
-| web-parallel-bootstrap | — | repeat | open |
+| web-map-ready | — | current | pass |
+| web-parallel-bootstrap | — | current | pass |
 | web-shadow-fit | — | current | pass |
-| web-transfer | — | repeat | open |
+| web-transfer | — | current | pass |
 
 ## Planned scope requiring a delivery decision
 
