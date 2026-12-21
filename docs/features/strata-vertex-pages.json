@@ -9,6 +9,8 @@
     "tests/strata_editor_test.cpp",
     "tests/strata_cook_mcp.py",
     "tests/render/strata_metal_mesh_pages.mm",
+    "tests/render/strata_metal_orbit.inc",
+    "tests/render/strata_metal_orbit.py",
     "skills/visuals/aiverse-strata/SKILL.md",
     "docs/agent-handoffs/strata-mesh-page-codec.md",
     "docs/agent-handoffs/strata-vertex-pages-initial.md",
