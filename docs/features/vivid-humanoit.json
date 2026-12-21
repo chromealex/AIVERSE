@@ -107,7 +107,8 @@
       "note": "Mac native checks and five CI jobs covered human appearance. Linux x64 and arm64 plus Windows MSVC passed portrait_mcp.py using the packaged tool. Desktop CPU and MCP scope only. Windows arena.json headless failed separately.",
       "evidence": [
         "docs/evidence/desktop-components-8be861b634.json",
-        "docs/agent-handoffs/qa-wave-two-510.md"
+        "docs/agent-handoffs/qa-wave-two-510.md",
+        "docs/evidence/desktop-mac-7205462b16.json"
       ]
     },
     "dependencies": {
@@ -188,6 +189,7 @@
   },
   "test_reports": [
     "docs/evidence/studio51-compute-repeat.json",
-    "docs/evidence/desktop-components-8be861b634.json"
+    "docs/evidence/desktop-components-8be861b634.json",
+    "docs/evidence/desktop-mac-7205462b16.json"
   ]
 }
