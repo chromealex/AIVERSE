@@ -1,16 +1,15 @@
 # 5.1.0 acceptance inventory
 
-Snapshot of main `60b4269bb8dff3dc825d8a3f1a09b68ad00a0b5e` on 2026-12-20. No release authorization.
-The site lists 51 roadmap rows targeting 5.1.0, including 7 done,
+Candidate based on main `944ddf644ecdd666e8f108446dc3087ebc6eca92` on 2026-12-21. No release authorization.
+The site lists 65 roadmap rows targeting 5.1.0, including 21 done,
 36 in progress and 8 planned. STRATA, VIVID and external import have
 separate delivery and acceptance rows. Count each feature once.
 
 Scope comes from docs/devlog/systems.json (target 5.1.0), mapped through
-docs/agents/feature-policy.json or the same manifest ID for the four
-direct network entries. For each file in the table run
+docs/agents/feature-policy.json or a matching manifest ID. For each file in the table run
 `python3 tools/agents/check_feature.py --ready docs/features/<id>.json`
-from a clean full-history checkout. The strict check passed one of 40.
-31 have unrun checks. 35 need new evidence because tracked paths changed.
+from a clean full-history checkout. The strict check passed six of 54.
+31 have unrun checks. 47 need new evidence because tracked paths changed.
 These groups overlap. A stale report does not establish a runtime failure.
 Repeat the affected suites on one stable candidate before updating reports.
 Do not close missing platform, publishing or permission checks by inference.
@@ -18,8 +17,12 @@ Do not close missing platform, publishing or permission checks by inference.
 | Manifest | Unrun checks | Evidence | Strict gate |
 |---|---|---|---|
 | asset-license-ledger | performance, platforms, examples, publishing | repeat | open |
+| chronos-doubles | — | repeat | open |
 | ecs-planet-surface-lights | mcp, performance, platforms, publishing | repeat | open |
-| flito-image-to-3d | studio, platforms, publishing | current | open |
+| flito-image-to-3d | studio, platforms, publishing | repeat | open |
+| fold | — | repeat | open |
+| forensics | — | repeat | open |
+| glyph | — | repeat | open |
 | grass-ecosystem-traits | performance, platforms, publishing | repeat | open |
 | living-ecosystem-traits | performance, platforms, publishing | repeat | open |
 | multiplayer-wave-eight | publishing | current | open |
@@ -30,7 +33,7 @@ Do not close missing platform, publishing or permission checks by inference.
 | multiplayer-wave-four | publishing | repeat | open |
 | multiplayer-wave-fourteen | publishing | repeat | open |
 | multiplayer-wave-nine | publishing | repeat | open |
-| multiplayer-wave-nineteen | — | repeat | open |
+| multiplayer-wave-nineteen | — | current | pass |
 | multiplayer-wave-one | platforms, publishing | repeat | open |
 | multiplayer-wave-seven | publishing | repeat | open |
 | multiplayer-wave-seventeen | publishing | repeat | open |
@@ -41,21 +44,31 @@ Do not close missing platform, publishing or permission checks by inference.
 | multiplayer-wave-three | publishing | repeat | open |
 | multiplayer-wave-twelve | publishing | repeat | open |
 | multiplayer-wave-two | publishing | repeat | open |
+| nexus | — | repeat | open |
+| oath | — | repeat | open |
+| palimpsest | — | repeat | open |
+| parallax | — | repeat | open |
+| polaris | — | repeat | open |
 | project-place | platforms, publishing | repeat | open |
+| rating-sign-520 | — | current | pass |
 | replica-fields | platforms, publishing | repeat | open |
 | replica-mirrors | — | repeat | open |
 | replica-visuals | publishing | repeat | open |
+| resonance | — | repeat | open |
 | simd-hot-loops | — | repeat | open |
 | sprite-deformation | platforms, publishing | repeat | open |
-| strata-vertex-pages | studio, performance, platforms, publishing | current | open |
+| strata-vertex-pages | studio, performance, platforms, publishing | repeat | open |
 | terraweave-photo-foliage | performance, platforms, publishing | repeat | open |
+| tests-tools-off-520 | — | current | pass |
 | touch-scroll-test-timing | — | current | pass |
-| transmute | — | repeat | open |
+| transmute | — | current | pass |
 | typed-ecs-replication | platforms, publishing | repeat | open |
+| umbra | — | repeat | open |
 | video-mocap | platforms | repeat | open |
-| vivid-humanoit | platforms, publishing | current | open |
+| vivid-humanoit | platforms, publishing | repeat | open |
 | web-map-ready | — | repeat | open |
 | web-parallel-bootstrap | — | repeat | open |
+| web-shadow-fit | — | current | pass |
 | web-transfer | — | repeat | open |
 
 ## Planned scope requiring a delivery decision
@@ -142,3 +155,16 @@ processes. tools/studio/validate_staged_vulkan.py checks path and hashes
 and removes only the new value. Run 50726927518 detected Win32 surface
 support and confirmed cleanup on success and a deliberately raised error.
 Check full Studio run 50726874646 before accepting Play and FX.
+
+## Workshop integration and remaining Windows views
+
+On Windows run 50726874646 the isolated Vulkan Game surface passed
+migration, Play, Pause, step 7 to 8, device rotation, Inspector, Resume
+and Stop. Cleanup passed. FX still timed out before Load graph.
+In 50725742225 the synthetic camera saw zero trusted right-arrow events,
+even using physical scan codes. 39e9fe73da051e8ec3a72292de0e03cc8a9173bc
+returns keyboard focus from the native effect viewport to its own WebView
+on drag release, and targets the actual drawable when centering SpectraFX.
+Check run 50738801280. No permission to release. After PR 657, 14 additional
+roadmap rows target 5.1.0, including 11 Workshop manifests needing refreshed
+evidence. The strict check reported 102 findings for the 54 manifest set.
