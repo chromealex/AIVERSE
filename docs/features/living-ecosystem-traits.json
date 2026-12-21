@@ -19,6 +19,7 @@
     "libraries/include/aiverselib/world/WorldProcessesPlanetForestPipeline.h",
     "skills/world/aiverse-evolve/SKILL.md",
     "tests/editor/planet_forest_mcp.py",
+    "tests/planet_ecology_bench.cpp",
     "tests/terraweave_review_fixes_test.cpp",
     "tests/world_processes_gamecore_native_test.cpp"
   ],
@@ -100,9 +101,12 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Large forest timing and memory benchmarks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Planet trees reached 4096 bindings, flat trees 65536 records. Mean CPU 48.264 and 30.317 ms per active step, peak RSS 94633984 and 1189625856 bytes. Mac arm64 simulation benchmark complete. No frame or GPU budget assessed.",
+      "evidence": [
+        "docs/evidence/eco-510-ed1ad46763.json",
+        "docs/agent-handoffs/ecoqa-510.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
@@ -180,6 +184,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/ecosystem-traits-055f3892ad.json"
+    "docs/evidence/ecosystem-traits-055f3892ad.json",
+    "docs/evidence/eco-510-ed1ad46763.json"
   ]
 }

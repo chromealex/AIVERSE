@@ -33,6 +33,7 @@
     "libraries/include/aiverselib/world/WorldProcessesPlanetForestPipeline.h",
     "skills/world/aiverse-evolve/SKILL.md",
     "tests/editor/planet_forest_mcp.py",
+    "tests/planet_ecology_bench.cpp",
     "tests/planet_forest_visual_test.cpp",
     "tests/world_processes_gamecore_native_test.cpp"
   ],
@@ -110,9 +111,12 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Large scene benchmarks pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Planet grass grew from 3968 to 4096 bindings. Mean CPU 11.569 ms per active step, peak RSS 91176960 bytes. Mac arm64 simulation benchmark complete. No frame or GPU budget assessed.",
+      "evidence": [
+        "docs/evidence/eco-510-ed1ad46763.json",
+        "docs/agent-handoffs/ecoqa-510.md"
+      ]
     },
     "platforms": {
       "status": "not_run",
@@ -191,6 +195,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/grass-sites-c3d6d679ef.json"
+    "docs/evidence/grass-sites-c3d6d679ef.json",
+    "docs/evidence/eco-510-ed1ad46763.json"
   ]
 }
