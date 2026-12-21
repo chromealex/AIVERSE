@@ -3,6 +3,7 @@
   "id": "web-shadow-fit",
   "owner": "prisma",
   "changed_paths": [
+    "docs/agent-handoffs/inspection-depth-510.md",
     "docs/agent-handoffs/web-shadow-fit-initial.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/systems.json",
@@ -26,7 +27,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Pitch-stable survey and inspection renderer configuration using existing Math3D and PRISMA. See attached implementation evidence.",
+      "note": "Pitch-stable survey and inspection renderer configuration using existing Math3D and PRISMA. Bound the near plane by foreground clearance and test D24 precision at small orbit radii.",
       "evidence": [
         "engine/render/Renderer3D.h"
       ]
