@@ -16,7 +16,9 @@
     "tests/render/sun_shadow_cascade_settings.cpp",
     "docs/agent-handoffs/web-shadow-fit-075398dd.md",
     "docs/evidence/web-shadow-fit.json",
-    "docs/evidence/web-shadow-fit.log.txt"
+    "docs/evidence/web-shadow-fit.log.txt",
+    "docs/evidence/inspection-depth-510.json",
+    "docs/evidence/inspection-depth-510.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -150,6 +152,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/web-shadow-fit.json"
+    "docs/evidence/inspection-depth-510.json"
   ]
 }
