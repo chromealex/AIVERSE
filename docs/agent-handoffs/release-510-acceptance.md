@@ -129,3 +129,16 @@ file protection. The next Play scenario timed out waiting for Pause after
 migration. bcbdf93ff27fb5d6f933cfd4b9106997af87eb17 adds a visible Game
 viewport precondition and state diagnostics in project_compatibility.py.
 Check 50711870972, especially the staged Vulkan receipt, before claiming Play.
+
+## Hosted Vulkan discovery
+
+Play job 156483978531 saw a visible Game panel but the app reported a
+Vulkan error and stayed stopped. FX graph preview and Effects right arrow
+also timed out. The driver exported Win32 surface support but the elevated
+runner's loader ignored VK_DRIVER_FILES. With owner permission only on
+disposable GitHub-hosted Windows, 4de978c6ab807a8a58de26d116bbbda23c685fc7
+temporarily registers the pinned manifest for the lifetime of the test
+processes. tools/studio/validate_staged_vulkan.py checks path and hashes
+and removes only the new value. Run 50726927518 detected Win32 surface
+support and confirmed cleanup on success and a deliberately raised error.
+Check full Studio run 50726874646 before accepting Play and FX.
