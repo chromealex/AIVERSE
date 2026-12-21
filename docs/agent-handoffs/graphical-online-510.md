@@ -178,3 +178,21 @@ the confirmed snapshot at tick 60, agreed at 62 and matched the independent
 journal replay through 120 in all four trials. Standard recovery remains
 separately tested without the five-second target. Follow up with a full
 integration quick and loaded fleet measurements. No WAN guarantee.
+
+### Failure before allocation
+
+On fb53548aba84e898271f1f2fe6325db8509adb43 the
+[interruption checks](../evidence/workshop-loss-interruption-510.json)
+recorded in 5cb126a140c6b856c9a776d7ef9f44aff74478e4 covered fast and
+standard recovery using the production supervisor with mocked ticket
+subprocesses and allocation endpoints. Before the fence elapsed neither
+seat was prepared. With one seat prepared, an OS error, timeout or rejection
+on the other left the entire entry and confirmed checkpoint unchanged.
+No new lease, allocation, ticket publication or database writes occurred.
+The fast branch required both workers to reach a barrier. The default
+branch used serial preparation. The SQLite checkpoint ordering fixture
+also passed, including revocation, stale history, age and the spare's
+prefix. This fault injection complements the live runs above. It does
+not measure real process termination during signing. Strict readiness for
+multiplayer-wave-nineteen and branch compliance passed. Preserve the source
+SHA references in any squash and run the merged-tree Mac quick.
