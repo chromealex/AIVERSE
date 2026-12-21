@@ -119,3 +119,13 @@ physical hierarchy and Rules before timing out on the Lua inspector.
 2d5be41682d5c8c5efc28102ca1288ee3449f3a9 uses the disposable Windows
 desktop and the existing hierarchy click for tests/studio_plugins/lua_inspector_workflow.py.
 Retain existing platform debts. Check 50698863011 and repeat Mac quick.
+
+## Windows Play investigation
+
+Mac quick at da6e0ff3e10c588e2f2d99bf83b3a6e7c18594ed passed 1044 tests,
+7 skipped. Windows job 156442858587 passed inventory, hierarchy, Rules
+and Lua Inspector including edit, save, reload, slider, RGBA and concurrent
+file protection. The next Play scenario timed out waiting for Pause after
+migration. bcbdf93ff27fb5d6f933cfd4b9106997af87eb17 adds a visible Game
+viewport precondition and state diagnostics in project_compatibility.py.
+Check 50711870972, especially the staged Vulkan receipt, before claiming Play.
