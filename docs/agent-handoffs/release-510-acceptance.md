@@ -176,3 +176,13 @@ passed 1075 tests, 7 skipped. 809ffd3096b4ebf031da8f645c233ff91cd24c7f
 drops the ineffective native focus change, opens the inventory in foreground
 only on the hosted VM and forwards the logical arrow name from EffectPlayback.tsx
 to InputFlow. Check Windows 50750762181 and rerun Mac quick.
+
+Windows 50750762181 passed foreground inventory, hosted camera keys,
+both FX captures and Vulkan cleanup. Play stepped 8 to 9, then lost the
+read-only device snapshot during the switch to a phone. Mac quick at
+2adedafe83668693b390c477998d9e0fb142988c passed 1075 tests, 7 skipped.
+254d81160e6e138fcee1d2148c462160e98624e8 permits one new read on explicit
+plugin ticket expiry during Lavapipe Game and device observations. All 144
+mocked combinations of action, command, backend, error and second result
+passed, including single delivery of commands and propagation of repeat
+failure. Check Windows 50770723414 and Mac quick on the integration tree.
