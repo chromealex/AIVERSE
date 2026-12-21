@@ -692,7 +692,7 @@ if __name__ == '__main__':
     parser.add_argument('--lua-inspector', action='store_true', help='Author a custom Lua inspector in Road Circuit')
     parser.add_argument('--windows-physical', action='store_true',
                         help='Use real Windows input on a disposable GitHub-hosted desktop only')
-    parser.add_argument('--panel-batch', choices=('one', 'two', 'three', 'camera'),
+    parser.add_argument('--panel-batch', choices=('one', 'two', 'three', 'camera', 'mimic'),
                         help='Exercise Windows panel workflows on a disposable Road Circuit copy')
     parser.add_argument('--mechanics-workshop', type=Path, metavar='CONSUMER',
                         help='Exercise the Workshop inspector and load its saved map with the GameCore test binary')
