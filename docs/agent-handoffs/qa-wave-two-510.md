@@ -55,3 +55,21 @@ test (ac622c2e95f027db74b0209328d2c965c11bc56b), photo GPU profile
 (4e3690526b85e50a0ea0015493c79728d4daf4ab) and Studio bake fix
 (0b3218e594cb2689c9b4c5e3bdde7d9e75071c78). Repeat strict checks
 after collecting Android and desktop results.
+
+## Five-seed deadline and physical Android
+
+5f0ba32b0ac93c22d20852836f21f1a76cba4042 adds a separate
+[deadline run](../evidence/workshop-bad-seeds-ba95c22557.json).
+B is the Workshop build, with AIVERSE_BACKGROUND and AIVERSE_NO_FOCUS
+set to 1, AIVERSE_AUDIO and AIVERSE_SHADOWS off. Two physical Metal
+client processes resumed at tick 60 in all five cases, with journal
+agreement and 4086 drops in 16684 gameplay packets. First fresh checkpoint
+elapsed 4.211, 4.004, 4.647, 4.382 and 4.433 s. This local control
+network test does not measure internet control-plane outages.
+The earlier baseline already met five seconds with fast leases in one
+trial. Do not attribute the entire difference to concurrent ticket creation.
+
+b8a0b00080bc447c87f0bdf38d30cd3f799f6507 integrates the
+[dual GPU rerun](strata51-gallery-pressure.md) including Vulkan
+readback on Android API 35. Next repeat Mac quick and review desktop
+coverage separately.
