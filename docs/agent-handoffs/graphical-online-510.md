@@ -133,3 +133,11 @@ and 4.206 s at tick 600 (3g) to first new agreement, all within 5 s.
 The earlier incomplete run remains in the history. These are local
 measurements with impaired game traffic and loopback control.
 Next run full Mac quick on the integration tree with the revised test.
+
+## Workshop recovery deadline, 2026-12-21
+
+On 16a91f03b481ae200ec13ceb3d7c1fbc4f826fca keep the standard-lease
+Workshop case and separately measure direct and bad seed 54000 with
+fast leases. Reuse the confirmed snapshot and verify identical journals.
+Parallelize independent work before allocating the spare. Keep the
+clock margin and the persisted fence unchanged.
