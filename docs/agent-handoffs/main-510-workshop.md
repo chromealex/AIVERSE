@@ -25,3 +25,9 @@ The review branch codex/landing_510_main now includes main da6e0ff3e10c588e2f2d9
 ## PR 657 portability checks
 
 Keep the atomic structure commit, the SOCIETY component type and the allocation counter intact. Exercise MSVC, Clang and optimized GCC with the affected translation units. Repeat native project, restore, allocation and replay checks. No change to serialization or command behavior.
+
+## Fix Workshop compilation on GCC, Clang and MSVC · 93b8d65d0c27879539b348bc89f4cda480dcfe41
+
+On codex/landing_510_main, Palimpsest.h uses checked nonthrowing assignment after spatial publication. RulesActions.h names society::Contact even with WoundsDisease.h included first by mechanics520_project_tests.cpp. The isolated benchmark keeps free behind a non-inlined GCC backend. The hosted restore test passes an explicit MatchAllocation::Checkpoint to optional. No gameplay, save, wire format or allocator accounting changes. The Workshop workflow now exercises these four translation units, including a separate MSVC compile.
+
+Mac clang++ -std=c++20 -fsyntax-only passed on tests/libraries/palimpsest_tests.cpp, tests/libraries/mechanics520_bench.cpp, tests/libraries/mechanics520_project_tests.cpp and tests/net_mobile/battle_tests.cpp. Site validation passed for 325 entries, three focused feature records passed structure checks. Next verify native CTests, the hosted compiler checks and the rebuilt AIVERSE demo before refreshing reports.
