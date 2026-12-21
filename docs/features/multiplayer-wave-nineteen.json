@@ -55,7 +55,9 @@
     "docs/evidence/pr657-workshop.json",
     "docs/evidence/pr657-workshop.log.txt",
     "docs/evidence/workshop-loss-510.json",
-    "docs/evidence/workshop-loss-510.log.txt"
+    "docs/evidence/workshop-loss-510.log.txt",
+    "docs/evidence/workshop-loss-interruption-510.json",
+    "docs/evidence/workshop-loss-interruption-510.log.txt"
   ],
   "traits": {
     "editable": true,
@@ -167,6 +169,7 @@
       "status": "pass",
       "note": "Killed a relay and an Online HTTP process, recovered on a cold agent, dropped acknowledgement, checked two OnlineHost peers through waiting and fresh HTTP tickets.",
       "evidence": [
+        "docs/evidence/workshop-loss-interruption-510.json",
         "docs/evidence/workshop-loss-510.json",
         "docs/agent-handoffs/multiplayer-wave-nineteen.md",
         "docs/evidence/multiplayer-wave-nineteen-70a1e5b428.json"
@@ -255,6 +258,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/workshop-loss-510.json"
+    "docs/evidence/workshop-loss-510.json",
+    "docs/evidence/workshop-loss-interruption-510.json"
   ]
 }
