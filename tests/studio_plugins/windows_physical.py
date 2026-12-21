@@ -164,6 +164,10 @@ class Desktop:
         scan = self.api.MapVirtualKeyW(code, 4)
         assert scan & 0xFF, f'no scan code for virtual key {code:#x}'
         flags = (1 if scan >> 8 in (0xE0, 0xE1) else 0) | (2 if up else 0)
+        # Send the physical scan for extended navigation keys. A virtual key
+        # can otherwise be translated as a keypad key by the active layout.
+        if flags & 1:
+            return Input(1, Payload(key=Key(scan=scan & 0xFF, flags=flags | 8)))
         return Input(1, Payload(key=Key(vk=code, scan=scan & 0xFF, flags=flags)))
 
     def key(self, code):
