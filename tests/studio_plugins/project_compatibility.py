@@ -78,7 +78,16 @@ WIDGETS = """
     if (args.command && target && !target.disabled) setTimeout(() => target.click(), 200);
     const text = q('.studio-game .au-panel__footer')?.textContent || '';
     const clock = /(Paused|Running) · tick ([0-9]+)/.exec(text);
+    const surface = q('.studio-game__surface')?.getBoundingClientRect();
+    const alert = q('.error-banner, .studio-game [role=alert]')?.textContent || '';
+    // Only fixed classifications may leave the disposable desktop.
+    const reason = ['vulkan','adapter','device','shader','project','module','map','player','rules','asset',
+      'network','manifest','pack','load','content','renderer','backend','missing','failed','invalid']
+      .filter(word => alert.toLowerCase().includes(word));
     return {accepted: !!target && !target.disabled,
+      visible: !!surface && surface.width > 0 && surface.height > 0,
+      phase: clock?.[1] || /Loading|Stopped|Project menu/.exec(text)?.[0] || 'unknown',
+      issue: alert ? reason.join('-') || 'other' : '',
       toolbar: buttons.filter(b => !b.disabled).map(b => b.getAttribute('aria-label')),
       paused: clock?.[1] === 'Paused', tick: Number(clock?.[2] ?? -1),
       rows: rows.length, inspected: !!q('.live-hier__row.is-selected') && !!q('.live-insp'),
@@ -533,10 +542,25 @@ def run(args, work, stack):
             assert game(command)['accepted'], command
 
         def available(command):
-            until(lambda: command in game()['toolbar'], command, 120)
+            previous = None
+            def ready():
+                nonlocal previous
+                state = game()
+                if command in state['toolbar']:
+                    return True
+                current = (state['visible'], state['phase'], state['issue'], 'Stop' in state['toolbar'])
+                if current != previous:
+                    print('Game waiting for', command, 'surface, phase, issue, stop', current, flush=True)
+                    previous = current
+                return False
+            until(ready, command, 120)
 
         call('editor_ui', panel='hierarchy')
         until(lambda: game()['edit'], 'map hierarchy')
+        # Wait for the migrated dock layout and native surface before starting
+        # the map. A queued click on a detached toolbar never reaches the host.
+        call('editor_ui', panel='game')
+        until(lambda: game()['visible'], 'Game surface')
         available('Play')
         click('Play')
         available('Pause')
