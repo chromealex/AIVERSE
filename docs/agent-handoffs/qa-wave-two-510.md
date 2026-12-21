@@ -87,3 +87,14 @@ and three MCP scripts passed on all four jobs. Windows failed in a
 separate headless arena case while the graphical scenario passed.
 Review network results independently. Physical MIMIC camera acceptance
 was explicitly deferred to the manual pass by the owner.
+
+## Mac physics-enabled follow-up
+
+7f1363c9d0c2aa6d041910c3a48aab1cec85d88b adds
+[ten additional Mac tests](../evidence/desktop-mac-7205462b16.json)
+and two MCP checks to the same three manifests. B points to the physics
+build on 967ea1b8ca5cec5bfc0a7b5ae6d872ce947a7590 with unchanged source
+for these targets. Q holds private logs. No tests were skipped.
+The separate quick gate on 8be861b634fdc46fad8c70fcf0cc1c3e82c654bd
+passed 1075 of 1082 with seven skipped. Keep a distinct gate for any
+subsequent change to test code or runtime.
