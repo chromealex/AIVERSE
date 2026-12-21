@@ -198,3 +198,12 @@ Windows 50734359795 failed under /WX on transitive GameCore headers.
 tests/libraries/glyph_tests.cpp confines known MSVC diagnostics to that
 include. Verify library_glyph and packaged Studio in Windows 50792530791
 and repeat Mac quick on the squash before integration.
+
+Integrated f152bfe03d and the docs/features/glyph.json follow-up
+2be5304f918ebcbdeba412df9fac43cb24154b4a in main squash
+773b14710f9c5ed8d7ec6a7343a35e13c756c2af. Hosted Windows 50792530791
+passed MSVC, library_glyph and packaged Studio. Mac quick passed 1075
+with seven skips and no failures. Three manifests covered the diff.
+Check main CI 50811636520 before release. Refresh Workshop evidence
+and prior Studio acceptance separately under the approved integration
+exception. No release tag.
