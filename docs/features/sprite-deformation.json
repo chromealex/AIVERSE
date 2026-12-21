@@ -190,9 +190,12 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Mac development build only. Other platforms pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac development and Metal tests plus desktop CTest on Windows and Linux for mesh deformation, runtime, physics scenes, object deformation, collider shapes and sprite MCP. No mobile GPU result inferred. Windows arena.json headless failed separately.",
+      "evidence": [
+        "docs/evidence/desktop-components-8be861b634.json",
+        "docs/agent-handoffs/qa-wave-two-510.md"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -275,6 +278,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/sprite-deformation-d6ca00b370.json"
+    "docs/evidence/sprite-deformation-d6ca00b370.json",
+    "docs/evidence/desktop-components-8be861b634.json"
   ]
 }

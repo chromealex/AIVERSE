@@ -126,9 +126,12 @@
       ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Integrated platforms verification pending on the version branch.",
-      "evidence": []
+      "status": "pass",
+      "note": "Mac native and Studio MCP plus Windows and Linux passed surface registration, ECS persistence, planetary authority and Studio authored lights. Does not measure visual fidelity. Windows arena.json headless failed separately.",
+      "evidence": [
+        "docs/evidence/desktop-components-8be861b634.json",
+        "docs/agent-handoffs/qa-wave-two-510.md"
+      ]
     },
     "dependencies": {
       "status": "pass",
@@ -206,6 +209,7 @@
   "test_reports": [
     "docs/evidence/combined-510-68ef07ad93.json",
     "docs/evidence/cpu-budget-510-4756de8.json",
-    "docs/evidence/studio-first-bake-96cdb65d2d.json"
+    "docs/evidence/studio-first-bake-96cdb65d2d.json",
+    "docs/evidence/desktop-components-8be861b634.json"
   ]
 }
