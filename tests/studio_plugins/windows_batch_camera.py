@@ -9,10 +9,12 @@ if (args.action === 'camera') {
   if (!window.__cameraProbe) {
     const probe = window.__cameraProbe = {sequence: 0};
     // Count only the fixture's navigation events, never capture user text.
-    probe.arrows = 0;
+    probe.arrows = probe.routed = probe.extended = 0;
     window.addEventListener('keydown', e => {
-      if (e.isTrusted && e.code === 'ArrowRight' && e.target === button('Reset camera'))
-        ++probe.arrows;
+      if (!e.isTrusted || e.key !== 'ArrowRight') return;
+      ++probe.arrows;
+      if (e.code === 'ArrowRight') ++probe.extended;
+      if (e.target === button('Reset camera')) ++probe.routed;
     }, true);
     const receive = window.__aiverseReceive;
     window.__aiverseReceive = message => {
@@ -41,7 +43,7 @@ if (args.action === 'camera') {
   }
   return {...window.__cameraProbe, width:innerWidth, height:innerHeight,
     loaded:select?.value === 'qa_modules' && !!q('.effects-emitters'),
-    focused:!!reset && document.activeElement === reset,
+    pageFocus:document.hasFocus(), focused:!!reset && document.activeElement === reset,
     surface:center(surface), button:center(reset)};
 }
 """
@@ -77,7 +79,7 @@ def check(call, until, desktop, project):
             return until(probe, label)
         except RuntimeError:
             state = read()
-            print('Effects input', {k:state.get(k) for k in ('sequence','focused','arrows','yaw','pitch','distance')}, flush=True)
+            print('Effects input', {k:state.get(k) for k in ('sequence','focused','pageFocus','arrows','routed','extended','yaw','pitch','distance')}, flush=True)
             raise
 
     until(lambda: read('load')['loaded'], 'Effects fixture')
@@ -93,7 +95,7 @@ def check(call, until, desktop, project):
     desktop.wheel_up((x, y))
     zoom = wait(lambda s: s['distance'] < moved['distance'], 'Effects wheel zoom')
     desktop.mouse(root, point(zoom, 'button', *desktop.size(root)))
-    wait(lambda s: s['focused'] and abs(s['distance'] - 10) < .001, 'Effects reset')
+    wait(lambda s: s['pageFocus'] and s['focused'] and abs(s['distance'] - 10) < .001, 'Effects reset')
     desktop.key(0x27)
     wait(lambda s: abs(s['yaw'] - .48) < .001, 'Effects right arrow')
     desktop.key(0x26)

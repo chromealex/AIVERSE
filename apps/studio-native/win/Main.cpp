@@ -851,19 +851,6 @@ public:
             }
             natureClickPending_=false;
             if(GetCapture()==h)ReleaseCapture();
-            // The EffectFile child handles drags, but its keyboard controls
-            // are WebView widgets. Never leave focus on a key-swallowing child
-            // or reactivate a window after the user switched applications.
-            if(surface==studio::StudioSurface::EffectFile && GetFocus()==h) {
-                HWND host=GetParent(h);
-                if(host && GetForegroundWindow()==host) {
-                    if(host==main_)restoreFocus(host,nullptr,controller_.p);
-                    else for(const auto& pane:floats_)if(pane->hwnd==host) {
-                        restoreFocus(host,nullptr,pane->controller.p);
-                        break;
-                    }
-                }
-            }
             return 0;
         case WM_MOUSEWHEEL:
             core_->fxPointerSample(surface,0,0,0,double(GET_WHEEL_DELTA_WPARAM(wp))/120.0*2.0);

@@ -53,7 +53,7 @@ if ($SoftwareGL) {
         $template = Join-Path $env:AIVERSE_TEMPLATES_DIR $case.Template
         $scenario = $case.Scenario
         $physical = @()
-        if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $scenario -in '--hierarchy','--lua-inspector','--play') {
+        if ($env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and $scenario -in '--window-inventory','--hierarchy','--lua-inspector','--play') {
             $physical = @('--windows-physical')
         }
         Write-Output "WebView2 acceptance $scenario $physical"
