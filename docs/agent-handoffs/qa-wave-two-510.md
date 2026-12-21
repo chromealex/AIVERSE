@@ -98,3 +98,35 @@ for these targets. Q holds private logs. No tests were skipped.
 The separate quick gate on 8be861b634fdc46fad8c70fcf0cc1c3e82c654bd
 passed 1075 of 1082 with seven skipped. Keep a distinct gate for any
 subsequent change to test code or runtime.
+
+## Final integration
+
+1ce315261e7aaf3f859949551f3816c0e86821e4 records the
+[Windows WebView2 result](mimic-webview2-510.md). No camera was used.
+The [four-runner Place profile](https://github.com/chromealex/AIVERSE/actions/runs/50877761406)
+passed with 20 additional Windows runs. See [the prior failures and
+observer change](replica-platform-510.md). Changes to the CI matrix
+and extra Linux registrations remain on the temporary test branches.
+
+The local integration e0776f72f0c9733a4724962c5f1ee8e8835b9aaa passed
+the Mac quick gate with seven build-dependent skips, 1075 pass, no
+failure, CTest 4808.76 s. Command at this revision
+
+```sh
+./run-tests.sh --quick --build-dir "$Q" --jobs 7 --ctest-jobs 1 --debug-info none
+```
+
+Skips were museum_range_assets, video_clip_ops, material_technique_frame,
+model_triplanar_frame, prisma_compositor_metal, quake3_bsp_frame and
+lens_metal_frame. Two prior runs with two concurrent CTest workers
+each failed once. First, authority_server_handoff timed out before
+the UDP primary confirmation. Five isolated attempts and five with
+concurrent PHYSIS load passed. Second, the fake tool_playtest process
+timed out before the first tick. Five isolated attempts passed. Both
+passed unchanged in the sequential run (14.91 s and 3.53 s).
+The causes of the parallel timeouts are unconfirmed.
+
+The strict run passed 23/54 manifests, with 58 findings for 31 others.
+See [remaining dimensions](release-510-acceptance.md). Next complete
+manual capture with consent, Studio review, fresh reports and authorized
+publication. Main branch and release tags were not changed.
