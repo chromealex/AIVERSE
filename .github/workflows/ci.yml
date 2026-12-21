@@ -22,3 +22,13 @@ jobs:
           touch dist-test/AiverseStudio.exe
           python tools/studio/validate_staged_vulkan.py dist-test "$mesa" "Studio isolated Vulkan"
           python -B .github/scripts/probe-vk.py
+      - shell: pwsh
+        run: |
+          $code = 'python -B .github/scripts/probe-vk.py'
+          $job = Join-Path (Get-Location) 'probe.cmd'
+          Set-Content $job ("@cd /d `"%~dp0`"" + [Environment]::NewLine + $code + ' > short.log 2>&1' + [Environment]::NewLine + 'echo done > finished') -Encoding ascii
+          runas.exe /trustlevel:0x20000 "cmd.exe /c $job"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          for ($i=0; $i -lt 30 -and !(Test-Path finished); $i++) { Start-Sleep 1 }
+          Get-Content short.log | Select-String '^(surface|driver load|enumerate|elevated)'
+          if (!(Select-String -Quiet -Pattern 'VK_KHR_win32_surface' short.log)) { exit 1 }
