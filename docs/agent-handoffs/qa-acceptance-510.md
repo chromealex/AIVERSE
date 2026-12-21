@@ -31,3 +31,13 @@ impaired recovery 15.922 s. Matching checksums do not prove the
 3–5 s latency goal. Repeat under a time bound before claiming it.
 The Mac check on main predates this QA branch. Recheck the integrated
 tree before any main merge.
+
+## CI on main
+
+[All 15 jobs](https://github.com/chromealex/AIVERSE/actions/runs/50811636520)
+passed on 773b14710f, including cross-platform determinism.
+[Site](https://github.com/chromealex/AIVERSE/actions/runs/50811636662)
+and [pose performance](https://github.com/chromealex/AIVERSE/actions/runs/50811636636)
+passed separately. Windows ran studio_session but lacked the four Place
+cases, as detailed in replica-platform-510.md. These runs precede the
+QA-only commits and do not close missing release checks.
