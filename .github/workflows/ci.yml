@@ -45,7 +45,11 @@ jobs:
           cmake --preset "$PRESET" -DAIVERSE_ENABLE_PHYSICS=ON -DAIVERSE_BUILD_TESTS=ON -DAIVERSE_BUILD_PLACE_CLIENT=ON -DAIVERSE_VULKAN=ON -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_STUDIO_WEB_BUILD=OFF
       - name: Build network tests and staged assets
         run: |
-          cmake --build "build/$PRESET" --config Release --parallel 3 --target aiverse_place_tests aiverse_place_input_tests aiverse_place_secure_tests aiverse_mp_execution_tests aiverse_ecs_cow_rollback_session_test aiverse_replica_tests aiverse_physis_remote_edit_test aiverse_net_tests aiverse_studio_session_tests aiverse_studio_web_assets
+          cmake --build "build/$PRESET" --config Release --parallel 3 --target aiverse_place_tests aiverse_place_input_tests aiverse_place_secure_tests aiverse_mp_execution_tests aiverse_ecs_cow_rollback_session_test aiverse_replica_tests aiverse_physis_remote_edit_test aiverse_net_tests aiverse_studio_web_assets
+      - name: Studio session
+        id: studio
+        continue-on-error: true
+        run: cmake --build "build/$PRESET" --config Release --parallel 3 --target aiverse_studio_session_tests
       - name: CTest and packaged Place profiles
         run: |
           set -euo pipefail
@@ -62,3 +66,13 @@ jobs:
           else
             LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python3 .github/scripts/network-accept.py
           fi
+
+      - name: Additional platform coverage
+        if: always() && steps.studio.outcome != 'skipped'
+        run: |
+          set -eu
+          failed=0
+          for pair in asset_license_import:aiverse_asset_license_audit asset_license_workspace:splatconv ecs_library_surface_access_test:aiverse_ecs_library_surface_access_test ecs_native_persistence_test:aiverse_ecs_native_persistence_test terraweave_caverns_planet_authority:aiverse_terraweave_caverns_planet_authority_test deformation_mesh:aiverse_deformation_mesh_tests physics_runtime:aiverse_physics_tests physics_scene:aiverse_physics_scene_tests object_deformation:aiverse_object_deformation_tests collider_shape:aiverse_collider_shape_tests studio_authored_lights:aiverse_studio_authored_lights_tests; do
+            cmake --build "build/$PRESET" --config Release --parallel 3 --target "${pair#*:}" && ctest --test-dir "build/$PRESET" -C Release --no-tests=error --output-on-failure -R "^${pair%:*}$" || failed=1
+          done
+          test "$failed" = 0

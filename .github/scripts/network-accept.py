@@ -56,6 +56,10 @@ for scene in [dist/'scene.json', Path('examples/place/arena.json')]:
         run(scene.name + (' graphical' if flags else ' headless'),
             [sys.executable, 'tests/place/studio_group.py', player, scene, *flags],
             ['PASS two clients, same character after reconnect, server port released'])
+for script in ['editor/ui_sprites_mcp.py', 'vivid/portrait_mcp.py', 'terraweave_photo_mcp.py']:
+    run(script, [sys.executable, 'tests/' + script, host, root])
+if not windows:
+    run('planet forest', [sys.executable, 'tests/editor/planet_forest_mcp.py', '--binary', host, '--engine', root])
 if errors:
     sys.exit('Failed checks: ' + ', '.join(errors))
 print('PASS staged assets and all required checks')
