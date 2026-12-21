@@ -240,11 +240,12 @@ def run(args, work, stack):
     if args.studio:
         if args.require_lavapipe:
             sys.path.insert(0, str(ROOT / 'tools/studio'))
-            from validate_staged_vulkan import HASHES, ICD, verify
+            from validate_staged_vulkan import HASHES, ICD, hosted_driver, verify
             for name in HASHES:
                 verify(name, (args.studio.parent / name).read_bytes())
             env = {k:v for k,v in env.items() if not k.startswith('VK_') and k != 'AIVERSE_STUDIO_OPENGL'}
             env.update(VK_DRIVER_FILES=str(args.studio.parent / ICD), VK_LOADER_LAYERS_DISABLE='~implicit~')
+            stack.enter_context(hosted_driver(args.studio.parent))
             env['AIVERSE_STUDIO_VERIFY_VULKAN'] = '1'
         presence = [] if args.windows_physical else ['--no-focus']
         host = subprocess.Popen([args.studio, *presence, '--listen', port, '--project', str(project)],
