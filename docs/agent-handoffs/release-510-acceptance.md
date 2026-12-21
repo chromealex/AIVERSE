@@ -186,3 +186,15 @@ plugin ticket expiry during Lavapipe Game and device observations. All 144
 mocked combinations of action, command, backend, error and second result
 passed, including single delivery of commands and propagation of repeat
 failure. Check Windows 50770723414 and Mac quick on the integration tree.
+
+Windows 50770723414 passed Play and camera together, but Rules stalled
+after an attempted reopen and FX could not acquire desktop foreground.
+Mac quick on c234b22a57 passed with seven skips.
+Stage f152bfe03d20299b1d63414d77f3132cf58f8b51 waits for the enabled
+migration button in tests/studio_plugins/project_compatibility.py and
+uses tests/studio_plugins/windows_physical.py without foreground acquisition
+only for widget-only FX and inventory. Python compilation passed.
+Windows 50734359795 failed under /WX on transitive GameCore headers.
+tests/libraries/glyph_tests.cpp confines known MSVC diagnostics to that
+include. Verify library_glyph and packaged Studio in Windows 50792530791
+and repeat Mac quick on the squash before integration.
