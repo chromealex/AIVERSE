@@ -28,3 +28,15 @@ to exercise file hashing, without decoding it. Its RSS bound checks
 that the process stays below one input-sized buffer. A first small-file
 launch took 237.322 ms, included in the published five samples.
 Next check the MCP methods declared by the ECS manifest.
+
+## Combined network and ecology branch
+
+0635e1e13b709e60f23e80834ca748abd0ca3e5e combines the [recovery](graphical-online-510.md)
+and [ecology](ecoqa-510.md) stages. c7021da69192def1bff636b91409590becc7bbea
+updates grass-ecosystem-traits, living-ecosystem-traits and
+terraweave-photo-foliage under docs/features using the desktop CI matrix.
+The core desktop simulation and photo import checks ran on all five
+jobs. The Windows job has no stdio planet forest test. No physical
+Vulkan or mobile GPU evidence was inferred. The fast lease target
+applies to operators using --fast-recovery. Recheck all combined
+manifests, especially those tracking tools/online/server.py.
