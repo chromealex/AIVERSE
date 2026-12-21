@@ -21,3 +21,7 @@ Updated docs/features for 18 delivery records, nine additional shared API owners
 ## Sync PR 657 with main · 76408780595c6bfce29e4709714281ad6ea1d0da
 
 The review branch codex/landing_510_main now includes main da6e0ff3e10c588e2f2d99bf83b3a6e7c18594ed after d011ecd3aa875a9f0612274baf4a682764b8b996. The test driver tests/studio_plugins/project_compatibility.py retains both the independent Workshop scenario and the Windows Lua inspector desktop argument. Driver help and both source checks passed. No changes to the Workshop runtime in this sync. Mac quick on d011ecd3aa875a9f0612274baf4a682764b8b996 passed 1075 with seven skips, all seven passed separately. The [full CI](https://github.com/chromealex/AIVERSE/actions/runs/50702694249) reported a SOCIETY contact collision, GCC allocation diagnostics, Clang checkpoint construction and MSVC structure commit constraints. Next correct the four diagnostics, verify the release checks and repeat Mac quick before squashing into main. The owner authorized carrying the six historical platform and publishing checks open for this integration.
+
+## PR 657 portability checks
+
+Keep the atomic structure commit, the SOCIETY component type and the allocation counter intact. Exercise MSVC, Clang and optimized GCC with the affected translation units. Repeat native project, restore, allocation and replay checks. No change to serialization or command behavior.

@@ -87,7 +87,7 @@ inline void io(Archive&,InterviewSlot&) {}
 
 inline bool interview(World& w,Entity actor,Entity witness) {
     using namespace aiverse::society;
-    const auto* slot=w.tryGetConst<Contact>(actor);
+    const auto* slot=w.tryGetConst<society::Contact>(actor);
     const auto* source=w.tryGetConst<Person>(witness);
     const auto* listener=w.tryGetConst<Person>(actor);
     const auto* offer=w.tryGetConst<DisclosureScope>(witness);
@@ -98,11 +98,11 @@ inline bool interview(World& w,Entity actor,Entity witness) {
        !valid(*source) || !valid(*listener) || !offer || !scope ||
        !(source->knowledge & offer->shareTopics & scope->receiveTopics & ~listener->knowledge))
         return false;
-    const Contact contact{witness,actor,1000};
+    const society::Contact contact{witness,actor,1000};
     if(uint32_t(contact.trust)*source->credibility<listener->acceptance)return false;
     // SOCIETY performs the actual disclosure from its own snapshot. No
     // actor, scene, timeline or private custody is copied from ForensicFile.
-    w.get<Contact>(actor)=contact;
+    w.get<society::Contact>(actor)=contact;
     return true;
 }
 

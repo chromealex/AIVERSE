@@ -370,7 +370,7 @@ TEST(hosted_restore_confirms_only_the_input_delay_prefix) {
         match.settings.inputDelay = delay;
         match.settings.rollbackWindow = 0;
         match.settings.lagToleranceMs = 500;
-        auto& restore = match.restore.emplace();
+        auto& restore = match.restore.emplace(net::MatchAllocation::Checkpoint{});
         restore.seed = match.seed;
         restore.compat = match.compatKey;
         restore.tick = 60;

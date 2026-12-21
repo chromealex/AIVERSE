@@ -21,7 +21,10 @@
     "tests/tests_editor.cpp",
     "docs/features/tests-tools-off-520.json",
     "docs/evidence/main-510-workshop.json",
-    "docs/evidence/main-510-workshop.log.txt"
+    "docs/evidence/main-510-workshop.log.txt",
+    ".github/workflows/mechanics520-portable.yml",
+    "tests/libraries/mechanics520_bench.cpp",
+    "tests/net_mobile/battle_tests.cpp"
   ],
   "traits": {
     "editable": false,
@@ -32,7 +35,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Guard the one event-name test that calls SimTools.",
+      "note": "Guard the one event-name test that calls SimTools. Also check the optimized allocation probe and explicit restore checkpoint in GCC and Clang.",
       "evidence": [
         "docs/agent-handoffs/tests-tools-off-520-initial.md"
       ]

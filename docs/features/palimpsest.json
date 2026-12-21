@@ -255,7 +255,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Compiled Workshop GameCore, Mac Fixed and Float. One debris claim restores a panel with 80 health. A second spend fails. After load, age 59 succeeds and age 60 fails. Separate native checks. A separate collapse fixture checks occupancy, support, collider and navigation commit. External deployment remains unverified.",
+      "note": "Compiled Workshop GameCore, Mac Fixed and Float. One debris claim restores a panel with 80 health. A second spend fails. After load, age 59 succeeds and age 60 fails. Separate native checks. A separate collapse fixture checks occupancy, support, collider and navigation commit. External deployment remains unverified. Publish the staged structure through nonthrowing move assignment on MSVC as well as other platforms.",
       "evidence": [
         "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h",
         "libraries/include/aiverselib/mechanics/project/ProjectActions.h",

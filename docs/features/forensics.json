@@ -254,7 +254,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Compiled Workshop GameCore, Mac Fixed and Float. Interview raises knowledge to 6, ends contact and refuses a second grant. Separate native checks. Private custody, rejected transfer, disclosure and rollback use separate inventory fixtures. External deployment remains unverified.",
+      "note": "Compiled Workshop GameCore, Mac Fixed and Float. Interview raises knowledge to 6, ends contact and refuses a second grant. Separate native checks. Private custody, rejected transfer, disclosure and rollback use separate inventory fixtures. External deployment remains unverified. Select the SOCIETY contact explicitly when the disease mechanics header is included first.",
       "evidence": [
         "libraries/include/aiverselib/world/SocietyForensics.h",
         "libraries/include/aiverselib/mechanics/project/ProjectActions.h",

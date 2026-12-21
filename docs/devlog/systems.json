@@ -10153,10 +10153,10 @@
           "status": "done",
           "date": "2026-12-21",
           "target": "5.1.0",
-          "title": "Сборка тестов без инструментов редактора",
-          "titleEn": "Building tests without editor tools",
-          "text": "Проверку имён событий сценария включаем при подключении ядра редактора. Проверяем сборку остальных тестов в обоих режимах.",
-          "textEn": "Run the scenario event name test when the editor core is linked. Check that the remaining tests in the same file compile in both configurations."
+          "title": "Переносимость тестов и сборка без инструментов редактора",
+          "titleEn": "Portable tests and builds without editor tools",
+          "text": "Проверку имён событий сценария включаем при подключении ядра редактора. Тесты Workshop проверяем на GCC, Clang и MSVC.",
+          "textEn": "Run the scenario event name test when the editor core is linked. Check the Workshop tests with GCC, Clang and MSVC."
         }
       ],
       "group": "delivery"
