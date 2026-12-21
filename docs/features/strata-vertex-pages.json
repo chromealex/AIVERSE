@@ -31,7 +31,10 @@
     "engine/render/StrataPortableRender.h",
     "tests/render/strata_disk_pages.cpp",
     "tests/render/strata_portable.cpp",
-    "engine/compute/ComputeTwinCatalog.h"
+    "engine/compute/ComputeTwinCatalog.h",
+    "docs/evidence/strata-budget-510.json",
+    "docs/evidence/strata-budget-510.log.txt",
+    "docs/agent-handoffs/strata51-gallery-pressure.md"
   ],
   "traits": {
     "editable": true,
@@ -108,9 +111,11 @@
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Verified 64 alternating frames in fixed 648-byte arenas. Representative hardware scene timing remains open.",
+      "status": "pass",
+      "note": "Physical Apple M3 Ultra, three 960x540 offscreen orbits per cap. At 1 MiB peak live vertex bytes were 1044540 with 246 evictions per run and serialized p95 9.623 to 9.865 ms. The same 69624-triangle gallery used 6988500 peak live vertex bytes at 8 MiB. No gameplay FPS or Vulkan timing claim.",
       "evidence": [
+        "docs/evidence/strata-budget-510.json",
+        "docs/agent-handoffs/strata51-gallery-pressure.md",
         "docs/evidence/strata51-metal-studio-8fd15cdd.json"
       ]
     },
@@ -150,14 +155,16 @@
       "evidence": [
         "docs/evidence/strata51-metal-studio-8fd15cdd.json",
         "docs/evidence/studio51-integration-1dac6b72.json",
-        "docs/evidence/studio51-compute-repeat.json"
+        "docs/evidence/studio51-compute-repeat.json",
+        "docs/evidence/strata-budget-510.json"
       ]
     },
     "handoff": {
       "status": "pass",
       "note": "Implementation commit and exact test scope recorded.",
       "evidence": [
-        "docs/agent-handoffs/strata51-metal-pressure.md"
+        "docs/agent-handoffs/strata51-metal-pressure.md",
+        "docs/agent-handoffs/strata51-gallery-pressure.md"
       ]
     },
     "documentation": {
@@ -192,6 +199,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/studio51-compute-repeat.json"
+    "docs/evidence/strata-budget-510.json"
   ]
 }
