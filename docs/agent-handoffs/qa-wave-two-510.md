@@ -11,3 +11,20 @@ The latter requires splatconv and aiversemcp. Only synthetic exports
 were used. The tool does not verify actual legal rights. No model
 inference or real FLiTo export was tested. Keep Studio and release
 acceptance separate. Next measure native audit performance.
+
+## CPU performance
+
+df9195ce2a71bc5469f7af8f4789420700ea179a updates the asset ledger
+and ECS planet/light manifests. [Command and source](../evidence/cpu-budget-510-4756de8.json)
+and [raw samples](../evidence/cpu-budget-510-4756de8.log.txt) use Apple
+Clang -O2 on macOS arm64. The CPU check covers resource rebinding,
+immutable reads and component scans. Zero ordinary operator new calls
+are allowed after setup. It does not instrument malloc or aligned new.
+Largest observed process RSS was 14893056 bytes, including the ECS probe.
+At a 60 Hz reference tick, the 4096-light scan took under 0.03% of
+16.67 ms. The 60 s asset timeout is a safety ceiling from CTest, not a
+latency target. The large stream repeats the same GLB bytes 64 times
+to exercise file hashing, without decoding it. Its RSS bound checks
+that the process stays below one input-sized buffer. A first small-file
+launch took 237.322 ms, included in the published five samples.
+Next check the MCP methods declared by the ECS manifest.
