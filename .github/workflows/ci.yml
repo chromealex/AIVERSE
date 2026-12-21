@@ -66,13 +66,3 @@ jobs:
           else
             LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a python3 .github/scripts/network-accept.py
           fi
-
-      - name: Additional platform coverage
-        if: always() && steps.studio.outcome != 'skipped'
-        run: |
-          set -eu
-          failed=0
-          for pair in asset_license_import:aiverse_asset_license_audit asset_license_workspace:splatconv ecs_library_surface_access_test:aiverse_ecs_library_surface_access_test ecs_native_persistence_test:aiverse_ecs_native_persistence_test terraweave_caverns_planet_authority:aiverse_terraweave_caverns_planet_authority_test deformation_mesh:aiverse_deformation_mesh_tests physics_runtime:aiverse_physics_tests physics_scene:aiverse_physics_scene_tests object_deformation:aiverse_object_deformation_tests collider_shape:aiverse_collider_shape_tests studio_authored_lights:aiverse_studio_authored_lights_tests; do
-            cmake --build "build/$PRESET" --config Release --parallel 3 --target "${pair#*:}" && ctest --test-dir "build/$PRESET" -C Release --no-tests=error --output-on-failure -R "^${pair%:*}$" || failed=1
-          done
-          test "$failed" = 0

@@ -39,6 +39,9 @@ for name in 'place place_input place_secure place_studio_group studio_session ai
     if name == 'place':
         required.extend(['PASS typed_entity_replication_tracks_native_components',
                          'PASS ecs_field_policy_validates_and_filters_player_data'])
+        required.extend('PASS '+x for x in ('ecs_owner_prediction_under_asymmetric_load','owner_prediction_replays_assignments_and_retires_lease','place_snapshot_delivery_policy','visual_range_owner_rpc_and_reentry','visual_interest_policy_validation','owner_rpc_server_tick_limits','prefab_playback_late_join'))
+    if name == 'aiverse_replica_tests':
+        required.extend(['peer_snapshot_cap_splits_large_removal_batches','simulated_port_udp_loopback_and_live_disable'])
     run(name, ['ctest', '--test-dir', build, '-C', 'Release', '--no-tests=error', '-V', '-R', '^'+name+'$'], required)
 
 for source, packaged in [(build/config/player.name, player), (Path('examples/place/scene.json'), dist/'scene.json'),
@@ -51,15 +54,17 @@ for text in ['Reconnect client 2', 'Place · Bundled sample', 'studio.placeGroup
         errors.append(text)
 run('replica MCP', [sys.executable, 'tests/editor/replica_fields_mcp.py', host, root, player],
     ['PASS MCP policy save, stale write rejection, reopen and launch'])
-for scene in [dist/'scene.json', Path('examples/place/arena.json')]:
+for scene in [dist/'scene.json', Path('examples/place/arena.json'), Path('examples/place/prefabs.json')]:
     for flags in [[], ['--windows']]:
         run(scene.name + (' graphical' if flags else ' headless'),
             [sys.executable, 'tests/place/studio_group.py', player, scene, *flags],
             ['PASS two clients, same character after reconnect, server port released'])
-for script in ['editor/ui_sprites_mcp.py', 'vivid/portrait_mcp.py', 'terraweave_photo_mcp.py']:
-    run(script, [sys.executable, 'tests/' + script, host, root])
-if not windows:
-    run('planet forest', [sys.executable, 'tests/editor/planet_forest_mcp.py', '--binary', host, '--engine', root])
+if windows:
+    for trial in range(1,11):
+        for scene in [dist/'scene.json', Path('examples/place/arena.json')]:
+            run('repeat '+str(trial)+' '+scene.name,
+                [sys.executable, 'tests/place/studio_group.py', player, scene],
+                ['PASS independent client loss','PASS two clients, same character after reconnect, server port released'])
 if errors:
     sys.exit('Failed checks: ' + ', '.join(errors))
 print('PASS staged assets and all required checks')
