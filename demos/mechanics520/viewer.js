@@ -9,7 +9,7 @@ show("reset",choose("↺ Сбросить","↺ Reset"));
 show("language",choose("EN","RU"));
 show("state",choose("Загрузка…","Loading…"));
 show("credits",choose("Лицензии","Licences"));
-show("version","AIVERSE 5.2.0  /  " + choose("Игровые механики","Game mechanics"));
+show("version","AIVERSE 5.1.0  /  " + choose("Игровые механики","Game mechanics"));
 byId("menu").ariaLabel = choose("Механики","Mechanics");
 const languageLink = () => {
     const url = new URL(location.href);
