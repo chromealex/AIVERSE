@@ -5,7 +5,7 @@
 // form and seed give the same tree on every platform, so colliders and wind may use it.
 // Meshes: TerraWeaveArborGrowthMesh.h.
 #pragma once
-#include "engine/world/TerraWeaveArbor.h"
+#include "engine/world/TerraWeave.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -281,9 +281,18 @@ inline ArborGrowth growArbor(const ArborGrowthForm& form, uint64_t seed) {
             int32_t from = top;
             if (form.crown != ArborCrown::Bush)
                 for (uint32_t k = 0; k < (i * 5) % 7 && out.nodes[size_t(from)].parent > root; ++k) from = out.nodes[size_t(from)].parent;
-            const int64_t rise = int64_t(form.limbRisePermille) * g.rng.range(75, 130) / 100;
-            g.line(g.at(from), from, {icos(turn), rise * kOne / 1000, isin(turn)}, H * form.limbLengthPermille / 1000 * g.rng.range(80, 120) / 100,
-                   step, form.wanderPermille * 6 / 10, {0, kOne * 6 / 100, 0});
+            int64_t rise = int64_t(form.limbRisePermille) * g.rng.range(75, 130) / 100;
+            const int64_t length = H * form.limbLengthPermille / 1000 * g.rng.range(80, 120) / 100;
+            // The higher the crown for its width, the steeper its limbs: a tip outside the foliage would stay bare.
+            if (form.crown == ArborCrown::Round) {
+                const int64_t low = H * form.crownBasePermille / 1000, half = std::max<int64_t>(1, (H - low) / 2);
+                for (; rise < 4000; rise += 100) {
+                    const P tip = g.at(from) + scaled(unit({icos(turn), rise * kOne / 1000, isin(turn)}), length, kOne);
+                    const int64_t away = isqrt(tip.x * tip.x + tip.z * tip.z) * 1000 / R, lift = (tip.y - low - half) * 1000 / half;
+                    if (away * away + lift * lift < 760000) break;
+                }
+            }
+            g.line(g.at(from), from, {icos(turn), rise * kOne / 1000, isin(turn)}, length, step, form.wanderPermille * 6 / 10, {0, kOne * 6 / 100, 0});
         }
         auto lights = crownLights(g.rng, form, H, R);
         const int64_t kill = step * 14 / 10;
