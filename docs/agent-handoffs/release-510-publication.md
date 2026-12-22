@@ -1,6 +1,71 @@
 # Подготовка публикации 5.1.0
 
-Срез `66098cc11b5ed69143f7f23f7314ecb31dd6314d`. На [странице релизов](https://chromealex.github.io/AIVERSE/releases.html) последняя выпущенная версия 5.0.0. Версия 5.1.0 остаётся в плане. В [черновике заметок](release-510-preview.json) пять двуязычных разделов и восемь кадров из дневника. Черновик лежит вне данных сайта. У него нет даты, тега и коммита выпуска.
+## Четвёртая волна
+
+На локальном кандидате `e06d3d33d65524bd7a45fab541896f1e11427010` все 30 манифестов публикации прошли `check_feature.py --ready`. Это готовность материалов перед размещением. Сайт и выпуск 5.1.0 не опубликованы. [Черновик](release-510-preview.json) содержит семь двуязычных разделов и 12 кадров. В нём нет даты, тега и коммита выпуска.
+
+Для 30 пунктов подготовлено 15 записей с 42 уникальными кадрами. Несколько функций показаны в одном материале. Число кадров относится к статье. Перенос состояния планеты и освещения в ECS описан без кадра, поскольку это внутренняя работа.
+
+| Манифест | Материал на русском и английском | Кадры |
+|---|---|---:|
+| `strata-vertex-pages` | [Бюджет вершин STRATA в Studio](../devlog/entries/2026-12-20-strata-vertex-pages.json) | 2 |
+| `vivid-humanoit` | [Мерки персонажа VIVID в сантиметрах](../devlog/entries/2026-12-20-vivid-humanoit.json) | 2 |
+| `flito-image-to-3d` | [Проверка моделей и сканов перед импортом](../devlog/entries/2026-12-20-flito-image-to-3d.json) | 3 |
+| `asset-license-ledger` | [Проверка моделей и сканов перед импортом](../devlog/entries/2026-12-20-flito-image-to-3d.json) | 3 |
+| `ecs-planet-surface-lights` | [Как ECS хранит поверхность планеты и свет карты](../devlog/entries/2026-12-20-ecs-planet-surface-lights.json) | 0 |
+| `terraweave-photo-foliage` | [Как из одного рисунка вырастить поляну маков](../devlog/entries/2026-12-22-terraweave-photo-foliage.json) | 4 |
+| `living-ecosystem-traits` | [Что наследует росток?](../devlog/entries/2026-12-22-terraweave-ecology.json) | 5 |
+| `grass-ecosystem-traits` | [Что наследует росток?](../devlog/entries/2026-12-22-terraweave-ecology.json) | 5 |
+| `sprite-deformation` | [Как согнуть спрайт в нескольких местах](../devlog/entries/2026-12-22-ui-sprite-grid.json) | 4 |
+| `multiplayer-wave-one` | [Ворота на арене глазами двух игроков](../devlog/entries/2026-12-22-network-place-scene.json) | 3 |
+| `project-place` | [Ворота на арене глазами двух игроков](../devlog/entries/2026-12-22-network-place-scene.json) | 3 |
+| `replica-fields` | [Ворота на арене глазами двух игроков](../devlog/entries/2026-12-22-network-place-scene.json) | 3 |
+| `typed-ecs-replication` | [Ворота на арене глазами двух игроков](../devlog/entries/2026-12-22-network-place-scene.json) | 3 |
+| `replica-visuals` | [Ворота на арене глазами двух игроков](../devlog/entries/2026-12-22-network-place-scene.json) | 3 |
+| `multiplayer-wave-two` | [Когда вторая мельница выходит из поля репликации](../devlog/entries/2026-12-22-network-mill.json) | 4 |
+| `multiplayer-wave-three` | [Когда вторая мельница выходит из поля репликации](../devlog/entries/2026-12-22-network-mill.json) | 4 |
+| `multiplayer-wave-four` | [Что увидит игрок на плохой связи](../devlog/entries/2026-12-22-network-traffic.json) | 3 |
+| `multiplayer-wave-five` | [Что увидит игрок на плохой связи](../devlog/entries/2026-12-22-network-traffic.json) | 3 |
+| `multiplayer-wave-six` | [Как открыть ворота до ответа сервера](../devlog/entries/2026-12-22-network-prediction.json) | 3 |
+| `multiplayer-wave-seven` | [Как открыть ворота до ответа сервера](../devlog/entries/2026-12-22-network-prediction.json) | 3 |
+| `multiplayer-wave-eight` | [Как открыть ворота до ответа сервера](../devlog/entries/2026-12-22-network-prediction.json) | 3 |
+| `multiplayer-wave-nine` | [Как разделить дуэли и командные матчи](../devlog/entries/2026-12-22-network-lobby.json) | 2 |
+| `multiplayer-wave-ten` | [Как разделить дуэли и командные матчи](../devlog/entries/2026-12-22-network-lobby.json) | 2 |
+| `multiplayer-wave-twelve` | [Как передать работающий мир другому серверу](../devlog/entries/2026-12-22-network-world.json) | 3 |
+| `multiplayer-wave-thirteen` | [Как передать работающий мир другому серверу](../devlog/entries/2026-12-22-network-world.json) | 3 |
+| `multiplayer-wave-fourteen` | [Как передать работающий мир другому серверу](../devlog/entries/2026-12-22-network-world.json) | 3 |
+| `multiplayer-wave-fifteen` | [Как выбрать сервер для всей команды](../devlog/entries/2026-12-22-network-region.json) | 3 |
+| `multiplayer-wave-sixteen` | [Как выбрать сервер для всей команды](../devlog/entries/2026-12-22-network-region.json) | 3 |
+| `multiplayer-wave-seventeen` | [Как выбрать сервер для всей команды](../devlog/entries/2026-12-22-network-region.json) | 3 |
+| `multiplayer-wave-eighteen` | [Как подготовить резерв для сетевой дуэли](../devlog/entries/2026-12-22-network-recovery.json) | 1 |
+
+Проверка локального сайта охватила 337 записей, 1 404 страницы на девяти языках, 699 медиафайлов и девять README. Открыли оба примера со страниц систем на русском и английском. В Chrome подтвердили ввод с мыши и клавиатуры, эмуляцию касания, холодный запуск и повторную загрузку. [Команды сборки и проверок](../evidence/pub4-web-99e6ca9dee.json), [результаты](../evidence/pub4-web-99e6ca9dee.log.txt), [проверка окон и 12 тестов сайта](../evidence/pub4-portal-99e6ca9dee.log.txt).
+
+- [Сеть](network-publication-510.md) и [повторная проверка четырёх журналов](network-feed-510.md). Сценарии с нативными серверами и UDP требуют отдельных процессов.
+- [Studio, STRATA, VIVID и импорт](studio-publication-510.md). Проверены синтетические файлы. Инференс FLiTo и импорт реального экспорта с разрешением не проверялись. Форма мерок Human Creator 0.3.0 экспериментальная.
+- [Растительность](ecology-demo-510.md) и [интерактивное поле](../../demos/ecology/README.md). Для импорта использован собственный рисунок. Схема роста в браузере отделена от кадров Studio.
+- [Деформация](sprite-grid-web.md) и [демо AX–07](../../demos/sprite-grid/README.md). В браузере работает сетка спрайта. Столкновения Box3D проверены отдельно нативными тестами.
+
+## Первая сборка с двумя новыми демо
+
+До первого размещения файлов у обычной сборки нет этих объектов в `origin/gh-pages`. На сборочном томе задайте пустой `BUILD_ROOT` и активируйте Emscripten 6.0.13. Проверен повтор из отдельного каталога. Все пять файлов совпали с `site/manifest.json` побайтно.
+
+```sh
+export DEMO_ROOT="$BUILD_ROOT/demos"
+bash demos/sprite-grid/build.sh
+bash demos/ecology/build.sh
+mkdir -p "$DEMO_ROOT/sprite-grid"
+cp "$BUILD_ROOT/web/index.html" "$DEMO_ROOT/sprite-grid/"
+python3.12 -B tools/site/build.py check
+python3.12 -B tools/site/build.py build --demo-root "$DEMO_ROOT" --out "$BUILD_ROOT/site"
+python3.12 -B tools/site/build.py check --site "$BUILD_ROOT/site"
+```
+
+При первом разрешённом размещении передать тот же `--demo-root` команде публикации с чистой интегрированной версии. Дальше сборщик сможет получать уже опубликованные файлы по контрольным суммам. Проверить обе локали, страницы систем, запуск демо и соответствие опубликованных байтов. К подготовке не относятся выпуск плагина, установка тега или загрузка пакетов движка.
+
+## Историческая сверка до четвёртой волны
+
+Срез `66098cc11b5ed69143f7f23f7314ecb31dd6314d`. На [странице релизов](https://chromealex.github.io/AIVERSE/releases.html) последняя выпущенная версия 5.0.0. Версия 5.1.0 остаётся в плане. Первый черновик содержал пять разделов и восемь кадров. Черновик лежит вне данных сайта. У него нет даты, тега и коммита выпуска.
 
 ## Что удалось проверить
 
@@ -22,44 +87,7 @@ python3.12 -B tools/readme/check.py
 
 Обе проверки сайта прошли по 325 записям. Сборка создала 1 404 страницы на девяти языках с 660 медиафайлами. В девяти README ошибок нет. Изменений публичных данных нет, перегенерация ленты не потребовалась.
 
-## Что осталось по 30 манифестам
-
-Ниже приведены 30 уникальных идентификаторов с `publishing.status = not_run` из 54 манифестов [инвентаризации](release-510-acceptance.md). Из них 29 отмечены как видимые. Имена PNG без каталога относятся к `docs/evidence/`. Файлы в репозитории служат кандидатами на проверку. Перед использованием просмотреть каждый на предмет путей, персональных данных, реальности интерфейса и прав. Не переносить автоматически в галерею.
-
-| Манифест | Что уже есть и что требуется |
-|---|---|
-| `strata-vertex-pages` | [Статья и кадр бюджета 16 МиБ](https://chromealex.github.io/AIVERSE/devlog.html#2026-12-20-strata-vertex-pages). Это панель с данными MCP. В нативной Studio после перезапуска сохранились [16 МиБ и Gallery LOD](../evidence/studio-vertex-import-510-static_geometry.png). При обновлении статьи отделить эту проверку от результатов Vulkan. Для редакторской панели достаточно кадра. |
-| `vivid-humanoit` | [Два кадра Iris](https://chromealex.github.io/AIVERSE/devlog.html#2026-12-20-vivid-humanoit), 160 и 180 см. Отдельно проверить доступность версии плагина Human Creator, прежде чем обещать её как часть поставки. |
-| `flito-image-to-3d` | [Описание контролируемого импорта](https://chromealex.github.io/AIVERSE/devlog.html#2026-12-20-flito-image-to-3d) без кадров. В [нативной Studio](studio-vertex-import-510.md) проверены синтетические GLB, PLY и SPZ. [Кадр Build](../evidence/studio-vertex-import-510-build.png) показывает результат проверки метаданных трёх файлов. Для публикации добавить кадр самого импорта. Не обещать генерацию по фото или поставку весов. Для прогона на реальном экспорте разрешения нет. |
-| `asset-license-ledger` | Та же запись упоминает реестр. Нужен кадр отчёта Build с разрешённым и отклонённым тестовыми ресурсами. Сослаться на [правила импорта](../asset-licenses.md). |
-| `ecs-planet-surface-lights` | Внутренний перенос. Подготовить короткую запись о сохранении света карты и поверхности планеты, явно отделить миграцию данных от новых визуальных эффектов. |
-| `terraweave-photo-foliage` | В [отчёте](terraweave-photo-studio-510.md) есть контрольные суммы закрытых кадров. Переснять на разрешённом материале создание, предпросмотр, размещение и ветер. Для инструмента Studio нужны кадры. |
-| `living-ecosystem-traits` | Снять родителя и потомка в Live forest inspector. Нужен опыт с наследованием, поливом и сбросом состояния. Проверить поддержку веб-цели или описать конкретное ограничение в обеих локалях. |
-| `grass-ecosystem-traits` | Показать рост и освобождение места после гибели куртины. Добавить режим травы в тот же опыт. Сравнить поколения по [руководству](../terrain/forest-inheritance.md). |
-| `sprite-deformation` | Кандидаты в [отчёте](../handoff/studio-html5/510-sprite-deformation.md). Проверить кадры до и после в Play, подготовить веб-сцену с точкой, силой, сеткой и сбросом. Для недоступной в браузере физики указать границы поддержки. |
-| `multiplayer-wave-one` | [Сетевой матч](https://chromealex.github.io/AIVERSE/devlog.html#2026-12-17-network-match) показывает матч и повтор. Нужны кадры запуска двух клиентов из Studio и роли сущностей. |
-| `project-place` | [Статья Place](https://chromealex.github.io/AIVERSE/devlog.html#2026-12-17-network-place) ссылается на документацию, без кадров в галерее. Показать выбор сцены проекта и подключение. |
-| `replica-fields` | В той же статье описана отправка изменений. Снять редактор полей с явными правами записи. |
-| `typed-ecs-replication` | Добавить в пример Place привязку полей к компонентам и изменение значения на втором клиенте. |
-| `replica-visuals` | Проверить `replica-visuals-arena.png` и `replica-visuals-inspector.png`, добавить пару кадров настроек и результата. |
-| `multiplayer-wave-two` | Пара `multiplayer-wave-two-inspector.png` и `multiplayer-wave-two-prefab.png`. Уточнить, как новичок получает состояние анимации. |
-| `multiplayer-wave-three` | Кадры `multiplayer-wave-three-{near,wide,range,rpc}.png`. Показать радиус репликации и ограничение вызовов. |
-| `multiplayer-wave-four` | Кадры `multiplayer-wave-four-{budget,monitor}.png`. Связать лимит байтов с показаниями монитора. |
-| `multiplayer-wave-five` | Кадр `multiplayer-wave-five-simulation.png`. Указать, к какому трафику применяется имитация задержек и потерь. |
-| `multiplayer-wave-six` | Кадры `multiplayer-wave-six-{policy,links}.png`. Добавить пример сверки предсказания с сервером. |
-| `multiplayer-wave-seven` | Кадр `multiplayer-wave-seven-physics.png`. Проверить поведение при толчке на двух клиентах. |
-| `multiplayer-wave-eight` | Кадр `multiplayer-wave-eight-state.png`. Показать состояние мира при позднем входе. |
-| `multiplayer-wave-nine` | Кадр `multiplayer-wave-nine-lobby.png`. Использовать только тестовые имена, скрыть коды доступа. |
-| `multiplayer-wave-ten` | Кадр `multiplayer-wave-ten-pool.png`. Описать условия запуска выделенного сервера. |
-| `multiplayer-wave-twelve` | Кадр `multiplayer-wave-twelve-handoff.png`. Разделить штатную передачу и сбой основного процесса. |
-| `multiplayer-wave-thirteen` | Кадр `multiplayer-wave-thirteen-failover.png`. Дать проверенный сценарий автоматического переключения. |
-| `multiplayer-wave-fourteen` | Кадр `multiplayer-wave-fourteen-pool.png`. Объяснить восстановление резерва. |
-| `multiplayer-wave-fifteen` | Кадр `multiplayer-wave-fifteen-fleet.png`. Показать выбор по загрузке без адресов и идентификаторов машин. |
-| `multiplayer-wave-sixteen` | Кадр `multiplayer-wave-sixteen-agent.png`. Показать запуск по запросу и остановку при простое. |
-| `multiplayer-wave-seventeen` | Кадр `multiplayer-wave-seventeen-studio.png`. Указать условия выбора региона, не обещать минимальную задержку. |
-| `multiplayer-wave-eighteen` | [Опубликовано восстановление двух клиентов](https://chromealex.github.io/AIVERSE/devlog.html#2026-12-20-online-recovery). Одна машина, без проверки географически разнесённых серверов. Сопоставить с `multiplayer-wave-eighteen-studio.png` и результатами нового кандидата. |
-
-## Очерёдность публикации
+## Исходный план публикации
 
 1. Согласовать восемь пунктов со статусом planned на [дорожной карте](https://chromealex.github.io/AIVERSE/roadmap.html). Это тепло и фазовые изменения, распределённый мир, остаточная деформация материалов, контактный звук, распространение звука, создание механик по описанию, нейронные материалы и проверка проходимости. До решения не обещать их в заметках.
 2. Собрать сетевые материалы по задачам игрока и автора проекта. На карточку отобрать до четырёх кадров, остальные оставить в документации. Описать требования локального сервера Place и отдельных процессов Online в `limits` и `limitsEn`. Браузерная мастерская показывает игровые механики и не воспроизводит смену сервера.
@@ -67,6 +95,6 @@ python3.12 -B tools/readme/check.py
 4. На итоговом кандидате повторить проверки манифестов и Mac quick. После согласования релиза проверить версии и провести сухой прогон Release без публикации. Проверить пакеты, переносимость путей, шаблоны, контрольные суммы и исключения.
 5. Интегратору сверить окончательный состав, убрать формулировку предварительного просмотра, заполнить подтверждённые поля `date`, `tag` и `commit`. Синхронизировать запись в `docs/devlog/releases.json` с выпуском, обновить `next` и даты дорожной карты. После изменения данных запустить `python3 tools/site/build.py feed`, затем проверку и сборку сайта. Проверить публикацию Site, GitHub Release, ссылки на пакеты и языковые версии. Этот план не запускает ни один внешний этап.
 
-## Передача интегратору
+## Передача первого черновика
 
 Коммит `eab0f54da24e35903bd00a019c65d173b2a28e3a` добавляет только этот план, черновик `docs/agent-handoffs/release-510-preview.json` и пару файлов `docs/evidence/site-510-66098cc11b.*`. Проверены все 30 строк против манифестов, локальные ссылки и названные файлы кандидатов, обе языковые версии пяти разделов, восемь кадров и контрольная сумма журнала. Полная проверка каждого изображения перед новой публикацией остаётся у редактора. Mac quick NOT RUN для этой документальной ветки. Публичный сайт, манифесты и метаданные выпуска не менялись.
