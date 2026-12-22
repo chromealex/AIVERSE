@@ -1,6 +1,7 @@
 // Minimal GLB writer for Terra plants: named static meshes, embedded images, extra scalar attributes.
 #pragma once
 #include "engine/world/TerraWeaveArborMesh.h"
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -66,7 +67,7 @@ struct PlantGlb {
             for (const auto& p : meshes[m].parts) {
                 float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
                 for (size_t i = 0; i < p.position.size(); ++i) { lo[i % 3] = std::min(lo[i % 3], p.position[i]); hi[i % 3] = std::max(hi[i % 3], p.position[i]); }
-                const auto box = [](const float* f) { return "[" + std::to_string(f[0]) + "," + std::to_string(f[1]) + "," + std::to_string(f[2]) + "]"; };
+                const auto box = [](const float* f) { char b[80]; std::snprintf(b, sizeof b, "[%.9g,%.9g,%.9g]", double(f[0]), double(f[1]), double(f[2])); return std::string(b); }; // exact, viewers check it
                 const size_t n = p.open.size();
                 std::string a = "\"POSITION\":" + std::to_string(accessor(p.position.data(), n, 3, 5126, 34962, ",\"min\":" + box(lo) + ",\"max\":" + box(hi)));
                 a += ",\"NORMAL\":" + std::to_string(accessor(p.normal.data(), n, 3, 5126, 34962));
