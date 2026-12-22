@@ -111,10 +111,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The native helper regression passed on d93796f590.",
+      "note": "The native helper regression passed on 4bb2825258.",
       "evidence": [
         "tests/gl_program_build_pool.cpp",
-        "docs/evidence/gles-background-program-builds-d93796f590.json"
+        "docs/evidence/gles-background-program-builds-4bb2825258.json"
       ]
     },
     "handoff": {
@@ -146,6 +146,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/gles-background-program-builds-d93796f590.json"
+    "docs/evidence/gles-background-program-builds-4bb2825258.json"
   ]
 }

@@ -126,7 +126,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Cascade and VSM settings, foreground clearance, D24 separation and Renderer3D syntax passed on d93796f590. Previous Workshop and shared integration reports are historical.",
+      "note": "Cascade and VSM settings, foreground clearance, D24 separation and Renderer3D syntax passed on 4bb2825258. Previous Workshop and shared integration reports are historical.",
       "evidence": [
         "docs/evidence/web-shadow-fit.json",
         "docs/evidence/main-510-workshop.json",
@@ -137,7 +137,7 @@
         "docs/evidence/pr657-shared.json",
         "docs/evidence/pr657-workshop.log.txt",
         "docs/evidence/pr657-shared.log.txt",
-        "docs/evidence/inspection-depth-d93796f590.json"
+        "docs/evidence/inspection-depth-4bb2825258.json"
       ]
     },
     "handoff": {
@@ -171,6 +171,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/inspection-depth-d93796f590.json"
+    "docs/evidence/inspection-depth-4bb2825258.json"
   ]
 }

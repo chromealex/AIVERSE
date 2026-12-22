@@ -109,10 +109,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "The native helper regression passed on d93796f590.",
+      "note": "The native helper regression passed on 4bb2825258.",
       "evidence": [
         "tests/android_input_watchdog.cpp",
-        "docs/evidence/android-long-frame-input-d93796f590.json"
+        "docs/evidence/android-long-frame-input-4bb2825258.json"
       ]
     },
     "handoff": {
@@ -144,6 +144,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/android-long-frame-input-d93796f590.json"
+    "docs/evidence/android-long-frame-input-4bb2825258.json"
   ]
 }
