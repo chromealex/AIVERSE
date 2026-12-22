@@ -1,0 +1,91 @@
+{
+  "version": "5.1.0",
+  "title": "Возвращение в матч и 12 игровых механик",
+  "titleEn": "Match recovery and 12 game mechanics",
+  "summary": "В предварительной версии 5.1.0 два игрока могут продолжить матч после остановки сервера. В браузере уже можно попробовать 12 игровых механик. В Studio можно задать мерки персонажа и ограничить память под вершины модели.",
+  "summaryEn": "In the 5.1.0 preview, two players can resume a match after a server stops. Twelve game mechanics are available to try in a browser. Studio lets you set character measurements and limit the memory used for model vertices.",
+  "verified": "На одном Mac два клиента AiverseGame вернулись в матч через резервный сервер. В Chrome с WebGPU проверили 11 сцен мастерской и оба опыта TRANSMUTE. Для STRATA и VIVID есть проверки на Metal.",
+  "verifiedEn": "Two AiverseGame clients on one Mac rejoined a match through a standby server. Tests in Chrome with WebGPU covered 11 Workshop scenes and both TRANSMUTE experiments. STRATA and VIVID were tested on Metal.",
+  "highlights": [
+    {
+      "title": "Продолжение матча после сбоя",
+      "titleEn": "Resuming a match after a crash",
+      "text": "На карте Training Range оба игрока вернулись в матч после остановки основного сервера. Для этого нужны служба Online и два серверных процесса.",
+      "textEn": "On Training Range, both players rejoined after the primary server stopped. This setup requires the Online service and two server processes.",
+      "media": [
+        {
+          "src": "docs/devlog/media/2026-12-20-online-recovery/a.png",
+          "caption": "Клиент 1 после переподключения к резервному серверу.",
+          "captionEn": "Client 1 after reconnecting to the standby server."
+        },
+        {
+          "src": "docs/devlog/media/2026-12-20-online-recovery/b.png",
+          "caption": "Клиент 2 после переподключения к резервному серверу.",
+          "captionEn": "Client 2 after reconnecting to the standby server."
+        }
+      ]
+    },
+    {
+      "title": "Два рычага и один игрок",
+      "titleEn": "Two levers, one player",
+      "text": "Запишите путь к левому рычагу, вызовите временного двойника и возьмитесь за правый. Это один из 11 опытов мастерской для браузера с WebGPU.",
+      "textEn": "Record a route to the left lever, summon a time double and pull the right lever. This is one of 11 Workshop experiments for browsers with WebGPU.",
+      "media": [
+        {
+          "src": "docs/devlog/media/2026-12-20-gameplay-workshop-preview/chronos.jpg",
+          "caption": "Двойник удерживает левый рычаг, игрок стоит у правого. Сейф открыт.",
+          "captionEn": "The double holds the left lever while the player stands at the right one. The safe is open."
+        }
+      ]
+    },
+    {
+      "title": "Как открыть ворота монетой",
+      "titleEn": "Opening a gate with a coin",
+      "text": "В TRANSMUTE можно поменять местами массу монеты и гири. Монета станет достаточно тяжёлой, чтобы удержать нажимную плиту.",
+      "textEn": "In TRANSMUTE you can swap the masses of a coin and a weight. The coin becomes heavy enough to hold down the pressure plate.",
+      "media": [
+        {
+          "src": "docs/devlog/media/2026-12-20-gameplay-transmute/before.jpg",
+          "caption": "Монета весит 1 кг, ворота закрыты. Мяч едва отскакивает от пола.",
+          "captionEn": "The 1 kg coin leaves the gate closed. The ball barely bounces off the floor."
+        },
+        {
+          "src": "docs/devlog/media/2026-12-20-gameplay-transmute/after.jpg",
+          "caption": "Монета весит 9 кг и удерживает плиту. Упругий пол подбрасывает мяч выше двух метров.",
+          "captionEn": "The 9 kg coin holds the plate down. The springy floor sends the ball more than two metres into the air."
+        }
+      ]
+    },
+    {
+      "title": "Память под вершины STRATA",
+      "titleEn": "STRATA vertex memory",
+      "text": "Для моделей с подгрузкой с диска в Studio можно ограничить объём памяти под вершины. Панель показывает, как сцена использует этот запас.",
+      "textEn": "For models streamed from disk, Studio lets you limit vertex memory. The panel shows how the scene uses that budget.",
+      "media": [
+        {
+          "src": "docs/evidence/strata51-studio-vertex-pages.png",
+          "caption": "Панель статической геометрии Studio с данными сцены из MCP. Бюджет вершин составляет 16 МиБ.",
+          "captionEn": "Studio static geometry panel using MCP scene data with a 16 MiB vertex budget."
+        }
+      ]
+    },
+    {
+      "title": "Мерки VIVID в сантиметрах",
+      "titleEn": "VIVID measurements in centimetres",
+      "text": "Если известен исходный рост модели, можно задать новый рост и высоту колен и бёдер от пола. На кадрах рост Iris меняется со 160 до 180 см.",
+      "textEn": "Given the original model height, set a new height and the distances from the floor to the knees and hips. The frames show Iris at 160 and 180 cm.",
+      "media": [
+        {
+          "src": "docs/evidence/vivid-body-510-before.png",
+          "caption": "Iris в окне Studio Metal до изменения роста, 160 см.",
+          "captionEn": "Iris in the Studio Metal viewport at 160 cm."
+        },
+        {
+          "src": "docs/evidence/vivid-body-510-after.png",
+          "caption": "Та же модель после задания роста 180 см.",
+          "captionEn": "The same model after setting height to 180 cm."
+        }
+      ]
+    }
+  ]
+}
