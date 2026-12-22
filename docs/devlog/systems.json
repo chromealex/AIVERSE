@@ -2023,6 +2023,15 @@
           "textEn": "Verify architecture, native API, agent skill, MCP tools, Studio workflows, inspector, save and load, graphs, performance, target platforms, dependencies, headless execution, examples, test results, change report, documentation and publication materials."
         },
         {
+          "id": "virtual-sun-shadows-own-scenes",
+          "status": "in-progress",
+          "target": "5.1.0",
+          "title": "Виртуальные тени солнца для своих шейдеров, включая WebGL2",
+          "titleEn": "Virtual sun shadows for a host's own shaders, WebGL2 included",
+          "text": "Сцены со своими шейдерами рисуют свои объекты в страницы виртуальной карты теней и читают её одной функцией: в браузере, на планете и с движущимися объектами.",
+          "textEn": "Scenes with shaders of their own draw their objects into the pages of the virtual shadow map and read it with one function: in a browser, on a planet and with moving things."
+        },
+        {
           "id": "accept-sun-vsm-zero-weight-tap",
           "acceptanceOf": "sun-vsm-zero-weight-tap",
           "status": "planned",

@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "id": "virtual-sun-shadows-own-scenes",
+  "owner": "lighting",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "docs/agents/feature-policy.json",
+    "docs/agents/lighting.md",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/virtual-sun-shadows.md",
+    "engine/gfx/Gfx.h",
+    "engine/gfx/VirtualTextureFeedback.h",
+    "engine/gfx/VirtualTexturePageTable.h",
+    "engine/gfx/gl/GfxGL.cpp",
+    "engine/render/Renderer3D.cpp",
+    "engine/render/Renderer3DShadows.cpp",
+    "engine/render/SunShadowFeedbackShaders.h",
+    "engine/render/SunShadowReceiverFeedback.h",
+    "engine/render/SunVirtualShadows.h",
+    "skills/visuals/aiverse-lighting/SKILL.md",
+    "tests/render/sun_virtual_shadows_fixture.h",
+    "tests/render/sun_virtual_shadows_gpu.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "SunVirtualShadows draws the host's still and moving casters into pages of the virtual shadow map on GL, WebGL2, Vulkan and Metal source.",
+      "evidence": [
+        "engine/render/SunVirtualShadows.h",
+        "docs/agent-handoffs/virtual-sun-shadows-own-scenes-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Reuses the clipmap, page cache, page table, receiver feedback and filter of the existing sun VSM; no second solver. Renderer3D routes on GL are unchanged.",
+      "evidence": [
+        "docs/agents/lighting.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "begin, changed, changedAll, render, bind, request, glsl, msl and stats of render::SunVirtualShadows.",
+      "evidence": [
+        "engine/render/SunVirtualShadows.h",
+        "docs/virtual-sun-shadows.md"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Section in aiverse-lighting.",
+      "evidence": [
+        "skills/visuals/aiverse-lighting/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "A class for native hosts with shaders and callbacks of their own; there is no authored data to operate on.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "A class for native hosts with shaders and callbacks of their own; there is no authored data to edit in Studio.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "A class for native hosts with shaders and callbacks of their own; there is no authored data to inspect.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Pages live only while they are seen; nothing is stored.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph is involved.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "CPU time and GPU memory are measured in the check (docs/virtual-sun-shadows.md). GPU time on a real card is NOT RUN.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "GLES on llvmpipe, Vulkan on lavapipe and WebGL2 in Chromium on SwiftShader passed. Metal, Windows, phones and real cards are NOT RUN.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/virtual-sun-shadows-own-scenes-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Presentation only.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "The check is a complete host: own shaders, own casters, movers, a planet.",
+      "evidence": [
+        "tests/render/sun_virtual_shadows_fixture.h"
+      ]
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "sun_virtual_shadows_gles, sun_virtual_shadows_vulkan and the CPU checks of the sun VSM. Metal and Mac quick are NOT RUN.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Paths, results, limits and next step.",
+      "evidence": [
+        "docs/agent-handoffs/virtual-sun-shadows-own-scenes-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Contract for hosts, rules and cost.",
+      "evidence": [
+        "docs/virtual-sun-shadows.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No devlog entry or web demo yet: after the merge, with a real card.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-lighting"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
