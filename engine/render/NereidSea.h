@@ -33,7 +33,7 @@ struct SeaHost {
     std::function<void(gfx::Device&,int first)> bindAir;
     int airTextures=0;
     /// Height of the ground over the radius at a unit direction, seen in steps of so many metres. May change while tiles
-    /// arrive. Without it the sea is deep wherever the pictures show no ground.
+    /// arrive. Without it the depth is taken from the pictures: no shoal in the waves themselves.
     std::function<double(Vec direction,double step)> heights;
     /// true: SeaFrame::sheet is the picture of the scene without the sea, in its own light. false: a sheet of the ground, colour and
     /// height over the sea (6e4: nothing there), which works at any distance.
@@ -50,8 +50,9 @@ struct SeaFrame {
     double lightKey=0;                      // another number: the light of the air has changed
     double seconds=0;
     int width=1,height=1;
+    double reach=0;                         // metres the surface goes on; 0: to behind the horizon
     bool rowsDown=false;                    // pictures of the scene stand on their head (DeviceInfo::renderTargetFlipY)
-    gfx::TextureHandle depth,sheet,marks;   // marks, r: small ice; may be missing, as the sheet
+    gfx::TextureHandle depth,sheet,marks;   // marks, r: small ice, a: 0 where a body floats (it has walls, no bed); may be missing, as the sheet
     static SeaFrame of(const mat4& view,const mat4& proj);
 };
 /// Lens of a scene whose axes are the body's.
@@ -123,7 +124,7 @@ public:
     /// Once a frame, outside any pass. The pictures of `f` need not be there yet: setPictures().
     void prepare(gfx::Device& dev,const SeaFrame& f) {
         shown_=false; if (!pipeline_.valid()) return;
-        const double level=model_.radius+model_.level, high=length(f.eye)-level;
+        const double level=model_.radius+model_.level, high=model_.high(f.eye);
         if (high>level*400) return;
         if (!foamy_) foamy_=foam(dev);
         waves_.prepare(dev,f.eye,std::fabs(high),f.seconds,instant_);
@@ -152,7 +153,7 @@ public:
     }
 
 private:
-    static constexpr int kCells=128, kLevels=6, kBlock=32, kRings=1000;       // the bed around the eye: levels of cells 2 m to 2 km; the grid by blocks of sectors
+    static constexpr int kCells=128, kLevels=6, kBlock=32, kRings=1200;       // the bed around the eye: levels of cells 2 m to 2 km; the grid by blocks of sectors
     static constexpr double kFine=2, kHalf=52;                                // metres of the finest cell; cells to the side that are always there
     static double cell(int l) { return kFine*double(1<<2*l); }
 
@@ -189,8 +190,8 @@ private:
     static int wrap(std::int64_t i) { return int(((i%kCells)+kCells)%kCells); }
     float sound(double e, double n, double step) const {
         const double R=model_.radius+model_.level, r2=e*e+n*n;
-        const Vec p=waves_.east()*e+waves_.north()*n+origin_*std::sqrt(std::max(R*R-r2,0.0));
-        return float(std::clamp(host_.heights ? host_.heights(normalize(p),step)-model_.level : -4000.0,-12000.0,12000.0));
+        const Vec p=waves_.east()*e+waves_.north()*n+origin_*(model_.flat ? R : std::sqrt(std::max(R*R-r2,0.0)));
+        return float(std::clamp(host_.heights ? host_.heights(model_.flat ? p*(1/model_.radius) : normalize(p),step)-model_.level : -4000.0,-12000.0,12000.0));
     }
     float coarse(int k, double e, double n) const {
         const auto& l=level_[std::size_t(k)]; if (l.height.empty()) return -4000;
@@ -201,16 +202,16 @@ private:
     double bedAt(Vec place) const { return coarse(0,dot(place,waves_.east()),dot(place,waves_.north())); }
 
     void look(const SeaFrame& f, double high, double wave) {
-        const double R=model_.radius+model_.level; const Vec up=normalize(f.eye);
+        const double R=model_.radius+model_.level; const Vec up=model_.up(f.eye);
         const Vec a=normalize(waves_.east()-up*dot(waves_.east(),up)), b=cross(up,a);
         std::copy(f.clip.m,f.clip.m+16,u_.clip); std::copy(f.wide,f.wide+4,u_.lens);
         u_.depth={float(f.zNear*f.zFar/(f.zFar-f.zNear)),float(f.zNear/(f.zFar-f.zNear)),0,float(f.unit)};
-        u_.x=pack(f.x); u_.y=pack(f.y); u_.z=pack(f.z); u_.rows={f.rowsDown ? 1.f : 0.f,0,0,0};
+        u_.x=pack(f.x); u_.y=pack(f.y); u_.z=pack(f.z); u_.rows={f.rowsDown ? 1.f : 0.f,host_.heights ? 0.f : 1.f,0,0};
         const double pixel=2*f.wide[1]/f.height, gap=std::max(std::fabs(high-wave),.02);
         u_.up=pack(up,high); u_.a=pack(a,R); u_.b=pack(b,pixel); u_.sun=pack(f.sun,dot(up,f.sun));
         // Rings: each wider than the last by as much as a sector is wide. They end behind the horizon.
         const double ratio=2*kPi/sectors_, first=std::floor(std::log(std::max(gap*.12,.03))/ratio), top=std::max(std::fabs(high),0.0)+12;
-        const double last=R*std::acos(R/(R+top))+R*std::acos(R/(R+12))*.5; rings_=std::clamp(int(std::ceil(std::log(last)/ratio-first))+1,8,kRings);
+        const double last=f.reach>0 ? f.reach : R*std::acos(R/(R+top))+R*std::acos(R/(R+12))*.5; rings_=std::clamp(int(std::ceil(std::log(last)/ratio-first))+1,8,kRings);
         // Sectors the view can see.
         const Vec look=f.z*-1.0; const double wide=std::atan(std::hypot(f.wide[0]+std::fabs(f.wide[2]),f.wide[1]+std::fabs(f.wide[3])))+.04, tilt=std::asin(std::clamp(dot(look,up),-1.0,1.0));
         int from=0; drawn_=blocks_;
@@ -222,10 +223,16 @@ private:
         const double e=dot(f.eye,waves_.east()), n=dot(f.eye,waves_.north());
         for (int k=0;k<kLevels;++k) { const double c=cell(k), x=std::floor(e/c), y=std::floor(n/c); u_.bed[k]={float(e/c-x),float(n/c-y),float(wrap(std::int64_t(x))),float(wrap(std::int64_t(y)))}; }
         // Clear ocean and rich coastal water at 620, 545 and 465 nm (Jerlov 1976, Morel 1988, rounded): loss of daylight per metre of depth, loss along a ray.
-        const double deep=-bedAt(f.eye), rich=.35*(1-std::clamp((deep-20)/180,0.0,1.0));
+        // Rich in cold seas and near their shores, clear in the tropics, clear again far below where nothing grows.
+        const auto rise=[](double from, double to, double x) { const double t=std::clamp((x-from)/(to-from),0.0,1.0); return t*t*(3-2*t); };
+        const double deep=-bedAt(f.eye), lat=model_.flat ? 34 : std::asin(std::clamp(std::fabs(up.y),0.0,1.0))*180/kPi;
+        const double grown=model_.clarity>=0 ? 1-std::min(model_.clarity,1.0) : std::min(1.0,.70*rise(28,58,lat)+.30*rise(120,15,deep)*rise(20,40,lat)+.04);
+        const double rich=grown*(1-.88*rise(40,220,-high));
         constexpr double clear[2][3]={{.30,.050,.0215},{.36,.082,.043}}, green[2][3]={{.42,.105,.140},{.66,.27,.33}};
         const auto mix=[&](int w, int i) { return float(clear[w][i]+(green[w][i]-clear[w][i])*rich); };
-        u_.kd={mix(0,0),mix(0,1),mix(0,2),float(std::max(wave-high,0.0))}; u_.lost={mix(1,0),mix(1,1),mix(1,2),under_ ? 1.f : 0.f};
+        // Deep down only light of 475 nm is left. An eye sees azure there and not the blue lamp of a screen, so some of the green stays.
+        const double over=std::max(wave-high,0.0); const float blue=mix(0,2), way=float(std::max(over,1.0));
+        u_.kd={std::min(mix(0,0),blue+3.f/way),std::min(mix(0,1),blue+.55f/way),blue,float(over)}; u_.lost={mix(1,0),mix(1,1),mix(1,2),under_ ? 1.f : 0.f};
         u_.more={0,0,float(high<2e5 ? 1 : 0),waves_.windy() ? 1.f : 0.f};
         sunHigh_=dot(up,f.sun);
     }
@@ -258,7 +265,7 @@ private:
     // All places are metres from the eye in the body's axes.
     static constexpr const char* kLook=R"(
 layout(std140) uniform U0 { mat4 uClipOf; vec4 uLens,uX,uY,uZ,uClip,uUp,uA,uB,uSun,uGrid,uSize,uBed[6],uKd,uLost,uMore,uRows; };
-// up.w: height of the eye over the still sea, a.w: radius of the sea, b.w: a pixel at one metre, sun.w: height of the star, kd.w: water over the eye, lost.w: the eye is under water, rows.x: pictures stand on their head
+// up.w: height of the eye over the still sea, a.w: radius of the sea, b.w: a pixel at one metre, sun.w: height of the star, kd.w: water over the eye, lost.w: the eye is under water, rows.x: pictures stand on their head, rows.y: no heights but those of the pictures
 vec2 seaRows(vec2 uv){ return uRows.x>0.5?vec2(uv.x,1.-uv.y):uv; }    // between a place in a picture and the same place in the view, y up
 vec3 lensRay(vec2 uv){ vec2 s=(uv*2.-1.-uLens.zw)*uLens.xy; return normalize(uX.xyz*s.x+uY.xyz*s.y-uZ.xyz); }
 float lensAlong(vec3 d){ return max(-dot(d,uZ.xyz),1e-4); }
@@ -330,7 +337,7 @@ vec3 fromBelow(vec3 up,vec3 V,vec3 M,float dist,float rough){
 void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)+vStill); float dist=length(vPos), pix=dist*uB.w; vec2 uv=gl_FragCoord.xy/uSize.xy, q=seaQ(vStill);
   bool below=uLost.w>.5; float mu=dot(up,uSun.xyz), r=uA.w;
   // Near and flat to the water the depth comes from the bed around the eye, from above from the ground's sheet: it is finer there.
-  float far=uMore.x>0.?max(max(smoothstep(4e3,8e3,dist),1.-uMore.z),smoothstep(.12,.35,dot(up,V))*smoothstep(80.,300.,dist)):0., dep=4e3, dc=4e3; vec2 rise=vec2(0.);
+  float far=uMore.x>0.?max(max(smoothstep(4e3,8e3,dist),1.-uMore.z),smoothstep(.12,.35,dot(up,V))*smoothstep(80.,300.,dist)):0., dep=4e3, dc=4e3; if(uRows.y>0.5) far=1.; vec2 rise=vec2(0.);
   if(far<1.){ float lv=bedOf(q,pix); dep=-bedAt(q,lv); if(dep<20.&&dist<4e3){ vec3 b=bedSoft(q,min(max(lv,.5)+1.,5.)); dc=-b.x; rise=b.yz; } }
   float nu=max(dot(up,V),.002), shore=uMore.x>0.?shoreAt(uv):-60.; vec4 sheet=uMore.x>0.?sheetAt(uv):vec4(.32,.27,.19,-dep); if(sheet.a>5e4) sheet=vec4(0.,0.,0.,-4e3); if(far>0.){ dep=mix(dep,-sheet.a,far); vec2 z=3.5/vec2(textureSize(tex6,0)); dc=mix(dc,-.25*(shoreAt(uv+z)+shoreAt(uv-z)+shoreAt(uv+vec2(z.x,-z.y))+shoreAt(uv+vec2(-z.x,z.y))),far); }
   float ice=uMore.y>0.?textureLod(tex7,uv,0.).r:0., still=1.-smoothstep(0.,.35,ice), foam; vec4 sl=seaSlope(q,max(dep,.02),pix,foam), sf=seaSurf(q,dc,dep); { float near=smoothstep(3.,.6,pix)*(1.-far); sl.xy-=clamp(rise*sf.w,-.7,.7)*near; 
@@ -348,7 +355,13 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   vec3 Ed=E*max(mu,0.)*.95+skyE, k=vec3(.34,.055,.022), deepC=vec3(.0028,.0125,.0245)*mix(vec3(1.),vec3(1.5,1.6,.95),smoothstep(120.,8.,dep));
   float swell=dot(vP-vStill,up), crest=clamp((swell+.25)*1.1,0.,1.6)*wState.x; vec3 thin=vec3(.004,.034,.026)*crest*(pow(max(dot(-V,normalize(uSun.xyz-up*mu+1e-4)),0.),3.)*1.1+.12)*(1.-.6*nv);
   vec3 body=(deepC+vec3(.02,.075,.07)*clamp(foam,0.,1.)*.45)/3.14159*Ed+thin*(E+skyE)/3.14159, Lw=body; float film=1.;
-  if(dep<90.||sheet.a>-90.){ float d1=max(dep,0.); vec3 lit=seaBed(sheet.rgb,Ed)*exp(-k*2.1*d1), farL=lit+body*(1.-exp(-(k*2.+.03)*d1)); Lw=farL;
+  // Bodies afloat (a of the marks is 0: icebergs, undersides of floes) have walls, no bed: the bent ray walks through the picture until it meets one.
+  bool solid=uMore.y>0.&&dist<6e3&&sheet.a>-3e3&&sheet.a<4.&&textureLod(tex7,uv,0.).a<.5;
+  if(solid){ vec3 Rr=refract(-V,normalize(mix(M,up,smoothstep(60.,600.,dist))),.75); float t=.12, was=0., hitAt=-1.; vec4 s=vec4(0.);
+    for(int i=0;i<20;i++){ vec3 B=vP+Rr*t; vec3 b=vec3(dot(B,uX.xyz),dot(B,uY.xyz),dot(B,uZ.xyz)); vec2 u1=(b.xy/max(-b.z,1e-3)/uLens.xy+uLens.zw)*.5+.5; if(any(lessThan(u1,vec2(0.)))||any(greaterThan(u1,vec2(1.)))) break;
+      vec2 u2=seaRows(u1); bool within=textureLod(tex7,u2,0.).a<.5&&length(B)>groundFar(u2,normalize(B)); if(within){ s=sheetAt(u2); hitAt=t; } if(i>13||(within&&i<13)) { if(i<14) i=13; if(within) t=(was+t)*.5; else { was=t; t=hitAt>0.?(t+hitAt)*.5:t; } if(hitAt<0.) break; } else { was=t; t*=1.65; if(t>70.) break; } }
+    if(hitAt>0.){ float dv=max(swell-max(s.a,-80.),0.); Lw=seaBed(s.rgb,Ed)*exp(-(k+vec3(0.,.004,.012))*(dv*1.1+hitAt)-.02*hitAt)*smoothstep(66.,18.,hitAt)+body*(1.-exp(-(k*2.+.03)*max(dv,hitAt*.5))); } }
+  else if(dep<90.||sheet.a>-90.){ float d1=max(dep,0.); vec3 lit=seaBed(sheet.rgb,Ed)*exp(-k*2.1*d1), farL=lit+body*(1.-exp(-(k*2.+.03)*d1)); Lw=farL;
     float nearB=smoothstep(2600.,1200.,dist)*uMore.x; if(nearB>0.){ vec3 Rr=refract(-V,M,.75); float ct=max(-dot(Rr,up),.25); vec3 B=vP+Rr*min(max(d1+swell,0.)/ct,60.); vec3 b=vec3(dot(B,uX.xyz),dot(B,uY.xyz),dot(B,uZ.xyz)); vec2 u1=(b.xy/max(-b.z,1e-3)/uLens.xy+uLens.zw)*.5+.5;
       vec2 in1=min(u1,1.-u1); u1=mix(uv,clamp(seaRows(u1),.002,.998),smoothstep(.002,.05,min(in1.x,in1.y)));                     // what lies outside the picture gives way to the bed straight behind
       vec4 s=sheetAt(u1); if(s.a>swell) s=sheet;                      // land before the water, or the sky

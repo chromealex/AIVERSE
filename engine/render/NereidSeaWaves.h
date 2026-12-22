@@ -29,8 +29,13 @@ struct SeaModel {
     double heading=0;                   // where ownWind blows to, radians from east() to north()
     double dayHours=24;                 // slow or locked planets have one wind cell to the pole
     bool locked=false;
+    double clarity=-1;                  // of the water: 0 green coast, 1 blue ocean; below 0 by latitude and depth
     uint32_t seed=1;
-    static SeaModel plane(){SeaModel m;m.radius=1e9;m.ownWind=true;return m;}
+    bool flat=false;                    // a plane: x and z of a place are metres of the world, y=radius at the still sea
+    static SeaModel plane(){SeaModel m;m.radius=1e9;m.flat=m.ownWind=true;return m;}
+    /// Up at a place and its height over the radius.
+    Vec up(Vec eye)const{return flat?Vec{0,1,0}:normalize(eye);}
+    double high(Vec eye)const{return (flat?eye.y:length(eye))-radius-level;}
     bool operator==(const SeaModel&)const=default;
 };
 
@@ -135,7 +140,7 @@ private:
     }
     // Where the waves are counted from. It moves only when the eye has gone a long way: they are too small to see then.
     void settle(gfx::Device& dev,Vec eye) {
-        const Vec up=normalize(eye);
+        const Vec up=model_.up(eye);
         if(length(at_)>.5&&dot(up,at_)>.985)return;
         at_=up;east_=normalize(std::fabs(up.y)>.9999?Vec{0,0,1}:cross({0,1,0},up));north_=cross(up,east_);
         double blow=model_.heading;

@@ -193,8 +193,20 @@ inline std::string bindings(const Stage& s,const char* name,std::string& set) {
 }
 } // namespace portable_detail
 
+/// GLSL for every backend that takes it. A list of textures becomes a line for each: Vulkan binds a declaration, not a name.
 inline std::string portableGlsl(std::string s) {
+    using namespace portable_detail;
     for(size_t i=0;(i=s.find("samplerDepth",i))!=std::string::npos;)s.replace(i,12,"sampler2D");
+    for(size_t i=0;(i=s.find("uniform",i))!=std::string::npos;) {
+        const size_t end=s.find_first_of(";{",i);
+        if((i&&word(s[i-1]))||end==std::string::npos||s[end]=='{'||s.find("sampler",i)>end||s.find(',',i)>end){i+=7;continue;}
+        const std::string line=s.substr(i,end-i);const size_t comma=line.find(',');
+        const std::string first=trim(std::string_view(line).substr(0,comma));
+        size_t name=first.size();while(name&&word(first[name-1]))--name;
+        std::string out=first;
+        for(const auto& w:words(std::string_view(line).substr(comma)))out+=";"+first.substr(0,name)+w;
+        s.replace(i,end-i,out);i+=out.size();
+    }
     return s;
 }
 inline std::string portableMsl(const std::string& vertex,const std::string& fragment,bool intoTexture=false) {
