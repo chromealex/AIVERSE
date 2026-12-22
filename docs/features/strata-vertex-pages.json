@@ -192,10 +192,13 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Studio panel frame supplied for integration. Publication pending.",
+      "status": "pass",
+      "note": "RU/EN publication materials verified locally. Deployment pending. Editor tool covered by Studio captures. Real Studio panel after reopening Gallery. The 16 MiB authoring setting is separate from the measured Metal and Vulkan 1/8 MiB workloads.",
       "evidence": [
-        "docs/evidence/strata51-studio-vertex-pages.png"
+        "docs/devlog/entries/2026-12-20-strata-vertex-pages.json",
+        "docs/evidence/strata51-studio-vertex-pages.png",
+        "docs/evidence/studio-vertex-import-510-static_geometry.png",
+        "docs/evidence/strata-dual-510.json"
       ]
     }
   },
@@ -217,6 +220,7 @@
   },
   "test_reports": [
     "docs/evidence/strata-dual-510.json",
-    "docs/evidence/studio-vertex-import-510.json"
+    "docs/evidence/studio-vertex-import-510.json",
+    "docs/evidence/studio-publication-510.json"
   ]
 }

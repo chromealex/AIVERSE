@@ -69,10 +69,13 @@
     },
     "studio": {
       "status": "pass",
-      "note": "Build panel in Chromium with mock bridge plus packaged controls and native registry.",
+      "note": "Build panel in Chromium with mock bridge plus packaged controls and native registry. Native Mac Studio after reopening accepted three synthetic declarations and blocked one denied PLY, confirmed via MCP.",
       "evidence": [
         "docs/agent-handoffs/510-combined-wave19.md",
-        "docs/evidence/combined-510-68ef07ad93.json"
+        "docs/evidence/combined-510-68ef07ad93.json",
+        "docs/evidence/studio-publication-510.json",
+        "docs/evidence/studio-publication-510-approved.png",
+        "docs/evidence/studio-publication-510-denied.png"
       ]
     },
     "inspector": {
@@ -164,9 +167,16 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "RU/EN publication materials verified locally. Deployment pending. Editor tool covered by Studio captures. Studio Build renders both allowed and denied declarations for the same synthetic project. Shared import entry links to the asset policy.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-20-flito-image-to-3d.json",
+        "docs/evidence/studio-publication-510-static_geometry.png",
+        "docs/evidence/studio-publication-510-approved.png",
+        "docs/evidence/studio-publication-510-denied.png",
+        "docs/evidence/studio-publication-510.json",
+        "docs/asset-licenses.md"
+      ]
     }
   },
   "integrations": {
@@ -187,6 +197,7 @@
     "docs/evidence/qa3-combined-66098cc11b.json",
     "docs/evidence/ledger-example-773b14710f.json",
     "docs/evidence/desktop-qa-773b14710f.json",
-    "docs/evidence/cpu-budget-510-4756de8.json"
+    "docs/evidence/cpu-budget-510-4756de8.json",
+    "docs/evidence/studio-publication-510.json"
   ]
 }

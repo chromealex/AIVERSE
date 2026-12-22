@@ -183,9 +183,12 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Integrated publishing verification pending on the version branch.",
-      "evidence": []
+      "status": "pass",
+      "note": "RU/EN publication materials verified locally. Deployment pending. Internal data migration with no visual change. The ECS entry explains saves, rollback and shared authored lights. No visual demo required.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-20-ecs-planet-surface-lights.json",
+        "docs/evidence/studio-first-bake-96cdb65d2d.json"
+      ]
     }
   },
   "integrations": {

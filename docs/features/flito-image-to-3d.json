@@ -169,9 +169,15 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "RU/EN publication materials verified locally. Deployment pending. Editor tool covered by Studio captures. Imported synthetic GLB in the reopened Studio scene and Build checks. No inference, weights, authorized real export or real asset results claimed.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-20-flito-image-to-3d.json",
+        "docs/evidence/studio-publication-510-static_geometry.png",
+        "docs/evidence/studio-publication-510-approved.png",
+        "docs/evidence/studio-publication-510-denied.png",
+        "docs/evidence/studio-publication-510.json"
+      ]
     }
   },
   "integrations": {
@@ -193,6 +199,7 @@
   "test_reports": [
     "docs/evidence/qa3-vivid-66098cc11b.json",
     "docs/evidence/desktop-qa-773b14710f.json",
-    "docs/evidence/studio-vertex-import-510.json"
+    "docs/evidence/studio-vertex-import-510.json",
+    "docs/evidence/studio-publication-510.json"
   ]
 }
