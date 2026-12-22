@@ -5767,6 +5767,13 @@
       "doc": "docs/ui-scripting.md",
       "core": true,
       "article": "docs/ui-scripting.md",
+      "additionalDemos": [
+        {
+          "webDemo": "sprite-grid",
+          "demoTitle": "Согнуть пластину",
+          "demoTitleEn": "Bend the plate"
+        }
+      ],
       "webDemo": "ui-sprites",
       "demoTitle": "Открыть конструктор",
       "demoTitleEn": "Open the sprite builder",
