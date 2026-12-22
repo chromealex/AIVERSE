@@ -4,6 +4,7 @@
   "owner": "Core deterministic math and shared algorithm libraries",
   "changed_paths": [
     "docs/handoffs/algorithms-stage50-noise-benchmark.md",
+    "docs/handoffs/fxbisect-optional-2026-12-22.md",
     "engine/core/FixedCurves.h",
     "engine/core/FixedInterpolation.h",
     "engine/core/FixedLinear.h",
@@ -53,6 +54,7 @@
     "tests/libraries/noise_benchmark.cpp",
     "tests/libraries/noise_simd_tests.inc",
     "tests/libraries/noise_tests.cpp",
+    "tests/numeric_mode_test.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {
