@@ -465,7 +465,8 @@
         },
         {
           "id": "terraweave-photo-foliage",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Растительность по одной фотографии",
           "titleEn": "Foliage from a single photo",
@@ -474,7 +475,8 @@
         },
         {
           "id": "grass-ecosystem-traits",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Рост и наследование травы",
           "titleEn": "Grass growth and inheritance",
@@ -483,7 +485,8 @@
         },
         {
           "id": "living-ecosystem-traits",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Рост и наследование в экосистемах",
           "titleEn": "Growth and inheritance in ecosystems",
@@ -1132,12 +1135,13 @@
         {
           "id": "accept-strata-vertex-pages",
           "acceptanceOf": "strata-vertex-pages",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Приёмка — Бюджет вершин STRATA в Studio",
           "titleEn": "Verification — STRATA vertex budget in Studio",
-          "text": "Осталось проверить большие сцены под нагрузкой, Vulkan и работу на целевых устройствах.",
-          "textEn": "Large scenes under load, Vulkan and target devices still need verification."
+          "text": "В Studio проверили сохранение бюджета вершин и режима LOD. На Android с Vulkan и на Mac с Metal проверили загрузку геометрии и отрисовку при разных лимитах.",
+          "textEn": "Studio retained the vertex budget and LOD mode. Geometry loading and drawing were checked at different budgets on Android with Vulkan and Mac with Metal."
         }
       ],
       "taglineEn": "Virtualized geometry",
@@ -1811,12 +1815,13 @@
         {
           "id": "accept-vivid-humanoit",
           "acceptanceOf": "vivid-humanoit",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Приёмка — Мерки персонажа VIVID в сантиметрах",
           "titleEn": "Verification — VIVID character measurements in centimetres",
-          "text": "Форма мерок Human Creator 0.3.0 готовится отдельно. Остались проверки одежды на целевых платформах и выпуск плагина.",
-          "textEn": "The Human Creator 0.3.0 measurement form is a separate update. Clothing checks on target platforms and plugin publication are pending."
+          "text": "Мерки и сохранение персонажа проверили в Studio с экспериментальным адаптером Human Creator 0.3.0. Выпуск плагина и проверка одежды на других платформах остаются отдельными задачами.",
+          "textEn": "Character measurements and persistence were tested in Studio with the experimental Human Creator 0.3.0 adapter. Plugin release and clothing checks on other platforms remain separate tasks."
         },
         {
           "id": "accept-human-creator-plugin",
@@ -3539,7 +3544,8 @@
         },
         {
           "id": "replica-mirrors",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевые компоненты на клиенте",
           "titleEn": "Client ECS mirrors",
@@ -4396,7 +4402,8 @@
         },
         {
           "id": "ecs-planet-surface-lights",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Поверхность планет и источники света карты в компонентах ECS",
           "titleEn": "Planet surface and map lights as ECS components",
@@ -5896,7 +5903,8 @@
         },
         {
           "id": "sprite-deformation",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Деформация спрайтов и 3D-моделей в ECS",
           "titleEn": "ECS sprite and 3D model deformation",
@@ -9164,7 +9172,8 @@
         },
         {
           "id": "web-transfer",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сокращение загрузки веб-плеера",
           "titleEn": "Web player transfer",
@@ -9173,7 +9182,8 @@
         },
         {
           "id": "web-map-ready",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Переход к готовой карте в браузере",
           "titleEn": "Web map readiness",
@@ -9262,7 +9272,8 @@
         },
         {
           "id": "web-parallel-bootstrap",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Параллельная загрузка веб-сборки",
           "titleEn": "Parallel web startup",
@@ -10773,12 +10784,13 @@
         {
           "id": "accept-flito-image-to-3d",
           "acceptanceOf": "flito-image-to-3d",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Приёмка — Проверка моделей и сканов перед импортом",
           "titleEn": "Verification — Checking models and scans before import",
-          "text": "Движок не запускает FLiTo и не включает веса модели. Для проверки реального экспорта нужен файл с подтверждённым разрешением. Остались проверки на целевых платформах.",
-          "textEn": "The engine does not run FLiTo or include its weights. A real export with confirmed usage rights and target platform checks are still needed."
+          "text": "В Studio проверили импорт тестовых файлов GLB, PLY и SPZ и блокировку ресурсов без разрешения. Движок не запускает FLiTo и не включает веса модели. Реальный экспорт FLiTo не проверяли.",
+          "textEn": "Studio imported synthetic GLB, PLY and SPZ files and blocked a denied asset. The engine does not run FLiTo or include its weights. No real FLiTo export was tested."
         },
         {
           "id": "splat-spz-empty-array-memcpy",
@@ -13445,7 +13457,8 @@
         },
         {
           "id": "simd-hot-loops",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "SIMD в горячих циклах CPU",
           "titleEn": "SIMD in hot CPU loops",
@@ -13589,7 +13602,8 @@
       "roadmap": [
         {
           "id": "asset-license-ledger",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Проверка лицензий ресурсов перед сборкой",
           "titleEn": "Asset licence checks before a build",
