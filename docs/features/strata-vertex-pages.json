@@ -39,7 +39,11 @@
     "docs/evidence/strata-budget-510.log.txt",
     "docs/agent-handoffs/strata51-gallery-pressure.md",
     "docs/evidence/strata-dual-510.json",
-    "docs/evidence/strata-dual-510.log.txt"
+    "docs/evidence/strata-dual-510.log.txt",
+    "docs/evidence/studio-vertex-import-510-static_geometry.png",
+    "docs/evidence/studio-vertex-import-510.json",
+    "docs/evidence/studio-vertex-import-510.log.txt",
+    "docs/agent-handoffs/studio-vertex-import-510.md"
   ],
   "traits": {
     "editable": true,
@@ -88,9 +92,12 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Production build and real web panel verified in Chromium with MCP readback. Integrated native host interaction still pending.",
+      "status": "pass",
+      "note": "Native Mac Studio Static Geometry changed the custom budget from 24 to 16 MiB and Gallery to LOD. Confirmed both controls, cooked archive and project state in a new host and user profile.",
       "evidence": [
+        "docs/evidence/studio-vertex-import-510-static_geometry.png",
+        "docs/evidence/studio-vertex-import-510.json",
+        "docs/agent-handoffs/studio-vertex-import-510.md",
         "docs/evidence/strata51-studio-vertex-pages.png",
         "docs/agent-handoffs/strata51-metal-pressure.md"
       ]
@@ -165,7 +172,8 @@
         "docs/evidence/studio51-integration-1dac6b72.json",
         "docs/evidence/studio51-compute-repeat.json",
         "docs/evidence/strata-budget-510.json",
-        "docs/evidence/strata-dual-510.json"
+        "docs/evidence/strata-dual-510.json",
+        "docs/evidence/studio-vertex-import-510.json"
       ]
     },
     "handoff": {
@@ -208,6 +216,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/strata-dual-510.json"
+    "docs/evidence/strata-dual-510.json",
+    "docs/evidence/studio-vertex-import-510.json"
   ]
 }

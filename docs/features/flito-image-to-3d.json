@@ -9,7 +9,11 @@
     "tests/asset_license_audit.cpp",
     "tests/asset_license_import.py",
     "skills/visuals/aiverse-modeling/SKILL.md",
-    "CMakeLists.txt"
+    "CMakeLists.txt",
+    "docs/evidence/studio-vertex-import-510-build.png",
+    "docs/evidence/studio-vertex-import-510.json",
+    "docs/evidence/studio-vertex-import-510.log.txt",
+    "docs/agent-handoffs/studio-vertex-import-510.md"
   ],
   "traits": {
     "editable": false,
@@ -61,9 +65,13 @@
       ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Native Mac Studio Build panel checked three synthetic declarations after fresh reopen. Verified GLB node Vase and one point each for PLY and SPZ over the linked MCP host. No real authorized FLiTo export, inference or model access.",
+      "evidence": [
+        "docs/evidence/studio-vertex-import-510-build.png",
+        "docs/evidence/studio-vertex-import-510.json",
+        "docs/agent-handoffs/studio-vertex-import-510.md"
+      ]
     },
     "inspector": {
       "status": "not_applicable",
@@ -136,7 +144,8 @@
         "docs/evidence/combined-510-68ef07ad93.json",
         "docs/evidence/flito-glb-perf-c142601f1a.json",
         "docs/evidence/studio51-integration-1dac6b72.json",
-        "docs/evidence/studio51-compute-repeat.json"
+        "docs/evidence/studio51-compute-repeat.json",
+        "docs/evidence/studio-vertex-import-510.json"
       ]
     },
     "handoff": {
@@ -183,6 +192,7 @@
   },
   "test_reports": [
     "docs/evidence/studio51-compute-repeat.json",
-    "docs/evidence/desktop-qa-773b14710f.json"
+    "docs/evidence/desktop-qa-773b14710f.json",
+    "docs/evidence/studio-vertex-import-510.json"
   ]
 }
