@@ -9363,6 +9363,16 @@
           "textEn": "android-bench.sh used python3, which on Windows is often missing or the Microsoft Store stub, so the skirmish template was never fetched. It now uses the first interpreter that runs among $PYTHON, python3, python and py -3, and stops with a clear message if none runs."
         },
         {
+          "id": "android-long-frame-input",
+          "status": "done",
+          "date": "2026-12-22",
+          "target": "5.1.0",
+          "title": "Android: долгий первый запуск без «приложение не отвечает»",
+          "titleEn": "Android: a long first launch without \"app not responding\"",
+          "text": "Пока кадр идёт дольше 2 с (сборка мира, компиляция шейдеров), касания и клавиши закрывает отдельный поток, и система не показывает «не отвечает». Собранные программы GLES сохраняются в файлах приложения: на Galaxy A05s первый кадр повторного запуска сцены genesis_wild medium — 0,55 с вместо 32–46 с.",
+          "textEn": "While a frame runs longer than 2 s (a world build, shader compiles), a separate thread finishes touches and keys, so the system shows no \"not responding\" dialog. Linked GLES programs are kept in the app's files: on a Galaxy A05s the first frame of a later genesis_wild medium launch takes 0.55 s instead of 32–46 s."
+        },
+        {
           "id": "collab-studio-file-tick-test",
           "status": "done",
           "date": "2026-12-16",

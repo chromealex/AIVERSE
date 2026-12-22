@@ -7885,6 +7885,9 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_android_gpu_exit tests/android_gpu_exit.cpp)
     target_include_directories(aiverse_android_gpu_exit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME android_gpu_exit COMMAND aiverse_android_gpu_exit)
+    add_executable(aiverse_android_input_watchdog tests/android_input_watchdog.cpp)
+    target_include_directories(aiverse_android_input_watchdog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME android_input_watchdog COMMAND aiverse_android_input_watchdog)
 endif()
 
 # Versioned VFX graph assets, CPU fallback, exposed parameters and live reload.
