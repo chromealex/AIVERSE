@@ -28,7 +28,7 @@ this sea. No lakes or rivers.
 **Checks.** See `docs/features/nereid-spectral-sea.json` and the numbers below.
 - Metal, M3 Ultra, arm64 Release at 3fe7edcb9d: `nereid_sea_renderer` and `ecs_nereid_spectral_sea_test` passed; stills from the
   beach, from above and from under water looked at; best frame 4.0 to 4.8 ms (the machine was shared) against 1.3 to 1.6 ms with the wave mesh.
-- Linux: GLES 3.2 and Vulkan on software rasterisers, with the earlier NEREID tests: `docs/evidence/nereid-spectral-sea-linux-20261222-5.json`.
+- Linux: GLES 3.2 and Vulkan on software rasterisers, with the earlier NEREID tests: `docs/evidence/nereid-spectral-sea-linux-20261222-6.json`.
 - Linux, whole CTest at 3fe7edcb9d (gcc 13, Release): see the pull request; `aiverse_net_tests` needs IPv6, which that machine lacks.
 
 **After PR 663.** ceac801f8d: where the heights the host gives show no water up to the horizon of a kilometre, the sea neither moves its
@@ -39,3 +39,6 @@ cloth over a far sea. The haze is counted to the round sea, not to the chord of 
 
 **Under water, 92c2aa3b35.** The glow of the water is set by fourteen NOAA photographs (GENESIS viewer): bluer, brighter up than down.
 Below 1200 m the surface is not drawn unless the water is thin.
+
+**Icebergs, eab5a7db56.** Where the bent ray leaves the picture, the wall straight behind the water stands for the one it would meet.
+The net of light lies only on what is turned to the light.
