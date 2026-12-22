@@ -20,7 +20,7 @@ Presentation only: nothing here is authoritative. Growth is deterministic, meshe
 TreeProfile p;                  // heights, trunk radius and habit as for any Arbor tree
 p.speciesId = 7; p.minHeightCm = 1600; p.maxHeightCm = 2200; p.trunkRadiusCm = 44;
 p.crownRadiusCm = 860;          // 0: the species' own proportion
-setGrownForm(p, "oak");         // oak, umbrella-acacia, fever-tree, spruce, pine, birch, thorn-bush, shrub, pine, birch
+setGrownForm(p, "oak");         // oak, umbrella-acacia, fever-tree, spruce, pine, birch, thorn-bush, shrub
 adapter.addPrototype(p, seed);  // ArborForestAdapter, ForestScene and streaming as before
 ```
 
