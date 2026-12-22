@@ -41,6 +41,7 @@ struct SunVirtualShadowsFixture {
     Vec east, up, north, place;                              // the planet
     Vec eye{0, 1.7, 0}; double heading = .3, pitch = -.12, spin = .4, sunHeight = 35, sunSide = 40;
     int frame = 0, phase = 0, inPhase = 0, calls = 0, pending = 0, checked = 0, quiet = 0;
+    uint64_t calmSince = 0;
     size_t steps = 0;
     bool finished = false, small = false;
     double cpuMs = 0; int cpuFrames = 0;
@@ -222,7 +223,7 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         ++checked;
     }
 
-    void next() { ++phase; inPhase = 0; quiet = 0; }
+    void next() { ++phase; inPhase = 0; quiet = 0; calmSince = gpu.gpuSubmissionFence(); }
 
     // One frame. False: everything is done.
     bool step() {
@@ -230,7 +231,9 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         const char* shot = nullptr; double wrong = 0, holes = 0;
         const auto& st = shadows.stats();
         const bool calm = shadows.ready() && !st.missing && !st.deferred && !st.stepping && !st.drawn && st.requests;
-        quiet = calm ? quiet + 1 : 0;
+        // Calm for a while and in answer to a picture of that while: a slow device answers late.
+        if (!calm) { quiet = 0; calmSince = gpu.gpuSubmissionFence(); }
+        else if (quiet < 12 || st.answered > calmSince) ++quiet;
         ++frame; ++inPhase;
         if (phase >= 1 && phase != 6) spin += .002;
         // changed() belongs between begin() and render(): prepared here

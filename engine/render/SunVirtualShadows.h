@@ -95,6 +95,7 @@ struct SunVirtualShadowsStats {
     size_t bytes = 0;
     uint64_t steps = 0, cuts = 0;                     // changes of the shown sun or anchor: smooth, and at once
     bool stepping = false;                            // the next one is being filled
+    uint64_t answered = 0;                            // submission whose picture the pages were chosen for; 0: none yet
     float coarser = 0;                                // levels by which the picture reads coarser pages to fit the pool
 };
 
@@ -396,6 +397,7 @@ public:
 
         table_.rebuild(cache_.residency());
         if (table_.pendingRows()) table_.flush(dev, tableGpu_, kTableBytes);
+        stats_.answered = views_[size_t(shown_)].feedback.stats().consumedFence;
         stats_.requests = requests_.size(); stats_.resident = cache_.stats().resident;
         View& next = views_[size_t(1 - shown_)];
         stats_.stepping = next.active;
