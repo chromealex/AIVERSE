@@ -1667,7 +1667,7 @@ public:
         c.loggedSource = c.fromSource; c.loggedCache = c.fromCache; c.loggedWorker = workerStats_.programs;
     }
 #endif
-    void startBuild(GLShader& s, bool background = true) {
+    void startBuild(GLShader& s, [[maybe_unused]] bool background = true) {
         auto fail = [&]() {
             releaseShaderObjects(s);
             if (s.program) deleteProgram(s.program);
