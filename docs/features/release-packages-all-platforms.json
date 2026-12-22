@@ -25,7 +25,8 @@
     "docs/features/release-packages-all-platforms.json",
     "docs/agent-handoffs/release-packages-all-platforms-stage1.md",
     "platform/web/smoke.mjs",
-    "docs/agent-handoffs/release-packages-all-platforms-stage2.md"
+    "docs/agent-handoffs/release-packages-all-platforms-stage2.md",
+    "docs/agents/contracts/index.json"
   ],
   "traits": {
     "editable": false,

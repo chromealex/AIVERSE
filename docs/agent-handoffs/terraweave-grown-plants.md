@@ -39,3 +39,15 @@ vegetation for GENESIS. Reader's guide: `docs/terrain/terra-plants.md`.
 ## Next step
 
 Integrator: Mac quick on the merged tree, frame timing on a real GPU, then the owner's approval.
+
+## Release branch, 2026-12-22
+
+The owner chose to ship these trees in 5.1.0. PR 661 is squashed on `claude/project-thread-l28plj` over main 0dd4c0dcb5; the engine
+sources are those of d1f93e9277. Added there:
+
+- `demos/grown-trees`: the engine's growth in WebAssembly with a viewer of its own. `check.cjs` passed in Chromium 159 on a software
+  rasteriser (seasons, levels, bare wood, evergreen, seed, height by keyboard, reset, touch). First tree after 1.4 s of loading there;
+  leaf pictures of 1024 pixels follow in the background. Not opened in Safari or Firefox, nor on a phone.
+- Devlog entry `2026-12-22-terraweave-grown-trees`. Its `verified` text waits for the Mac run.
+
+Next: Metal tests and frame timing on the Mac, then fresh evidence for the manifest.
