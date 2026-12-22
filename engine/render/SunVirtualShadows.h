@@ -7,11 +7,11 @@
 //     shadows.changed(place, radius);                   // what stands still but is new, gone or different
 //     shadows.render(dev, drawStill, movers, drawMoving);
 //   in the main pass:  shadows.bind(dev, atlasSlot, tableSlot, uniformSlot);   float s=sunVirtualShadow(p,n,-1.0);
-//   after it:          shadows.request(dev, sceneDepth, viewProj, unit);
+//   after it:          shadows.request(dev, sceneDepth, viewProj);
 //
 // The clipmap, its page choice, the filter, the residency cache, the page table and the feedback pass are those of
 // Renderer3D's virtual sun shadows. New here is only what an own scene needs:
-//  - points are metres from the eye in the scene's axes. The lattice stands in the world on an anchor this class
+//  - shaders count from the eye in the scene's axes and units, the CPU side in metres. The lattice stands in the world on an anchor this class
 //    keeps near the eye in doubles, so a page stays valid however the eye moves and turns on a planet;
 //  - a page is as fine as the pixel that reads it, without the renderer's bound in centimetres (hence the far
 //    distance in the calls below): the pool then holds the picture, and coarser_ bends to what it holds;
@@ -60,13 +60,14 @@ struct SunVirtualShadowsFrame {
     float3 sun{0,1,0};                      // towards it, in the world
     uint64_t world = 1;                     // another number: another world, nothing is kept
     float pixel = .001f;                    // metres one pixel covers one metre away: 2 tan(fov/2) / height
+    float unit = 1;                         // metres in one unit of the scene
 };
 
 struct SunVirtualShadowMover { SunVirtualShadowPoint centre; double radius = 0; };
 
 /// A rectangle of the light's plane to draw. The viewport and the scissor are set.
 struct SunVirtualShadowRegion {
-    mat4 clip;                  // metres from the eye, scene axes -> clip space of the backend
+    mat4 clip;                  // units of the scene from the eye, its axes -> clip space of the backend
     gfx::Rect rect;             // of the target
     int level = 0;
     float texel = 0;            // metres: what is smaller casts nothing here
@@ -82,6 +83,7 @@ struct SunVirtualShadowRegion {
 struct alignas(16) SunVirtualShadowsUniforms {
     SunVsmSamplingUniforms pages;   // axes are the scene's; towardsSun.w: first layer of the table
     float4 eye;                     // the eye from the anchor in the scene's axes, metres; w: metres per pixel at 1 m
+                                    // pages.right.w: metres in a unit of the scene
 };
 static_assert(sizeof(SunVirtualShadowsUniforms) == (7 + kSunVsmLevels) * 16);
 
@@ -419,12 +421,12 @@ public:
     }
 
     /// After a pass that wrote the depth of the picture, or of its ground: which pages it needs. The answer comes some
-    /// frames later. viewProj: units of the scene from the eye -> clip, as it was drawn; unit: metres in one of them.
-    bool request(gfx::Device& dev, gfx::TextureHandle depth, const mat4& viewProj, float unit) {
+    /// frames later. viewProj: units of the scene from the eye -> clip, as it was drawn.
+    bool request(gfx::Device& dev, gfx::TextureHandle depth, const mat4& viewProj) {
         if (!ready_ || &dev != dev_) return false;
         bool any = false;
         for (auto& v : views_)
-            if (v.active) any |= v.feedback.capture(depth, viewProj, {frame_.x, frame_.y, frame_.z, local(v, frame_.eye), pixel()}, unit);
+            if (v.active) any |= v.feedback.capture(depth, viewProj, {frame_.x, frame_.y, frame_.z, local(v, frame_.eye), pixel()}, frame_.unit);
         return any;
     }
 
@@ -433,18 +435,19 @@ public:
     float3 shownSun() const { return views_[size_t(shown_)].sun; }
 
     /// float sunVirtualShadow(vec3 p, vec3 n, float fallback): 1 lit, 0 in shadow, `fallback` where no page is ready.
-    /// p: metres from the eye, n: the normal, both in the scene's axes; turn n towards the sun on leaves and grass.
+    /// p: the place from the eye in units of the scene, n: the normal, both in its axes; turn n towards the sun on leaves and grass.
     /// Give -1 to look into another shadow map only where it is needed. Put it after the block of the host.
     static std::string glsl(int atlasSlot, int tableSlot, int uniformSlot) {
         namespace s = sun_vsm_sampling_shader;
         std::string body = s::glslHelpers();
         s::once(body, "texelFetch(table,ivec3(p,l),0)", "texelFetch(table,ivec3(p,l+int(u.towardsSun.w)),0)");
+        s::once(body, "retry<3", "retry<8");
         return std::string(s::glslStruct) + body + "uniform highp sampler2D tex" + std::to_string(atlasSlot) +
             ";\nuniform highp sampler2DArray tex" + std::to_string(tableSlot) + ";\nlayout(std140) uniform U" + std::to_string(uniformSlot) +
             " { SunVsmSampleU sunShadowPages; vec4 sunShadowEye; };\n"
             "float sunVirtualShadow(vec3 p,vec3 n,float fallback){\n"
             "    if(sunShadowPages.depthRange.w<.5)return fallback;\n"
-            "    float v=sunVsmVisibility(sunShadowPages,p+sunShadowEye.xyz,n,1.e9,length(p)*sunShadowEye.w,tex" + std::to_string(atlasSlot) +
+            "    p*=sunShadowPages.right.w;\n    float v=sunVsmVisibility(sunShadowPages,p+sunShadowEye.xyz,n,1.e9,length(p)*sunShadowEye.w,tex" + std::to_string(atlasSlot) +
             ",tex" + std::to_string(tableSlot) + ");\n    return v>=0.0?v:fallback;\n}\n";
     }
     /// The same for Metal: float sunVirtualShadow(constant SunVirtualShadowsU& u, float3 p, float3 n, float fallback,
@@ -453,11 +456,13 @@ public:
         namespace s = sun_vsm_sampling_shader;
         std::string body = s::metalHelpers();
         s::once(body, "table.read(uint2(p),uint(l),0)", "table.read(uint2(p),uint(l+int(u.towardsSun.w)),0)");
+        s::once(body, "retry<3", "retry<8");
         return std::string(s::metalStruct) + body + R"(
 struct SunVirtualShadowsU { SunVsmSampleU pages; float4 eye; };
 inline float sunVirtualShadow(constant SunVirtualShadowsU& u,float3 p,float3 n,float fallback,
                               depth2d<float> atlas,texture2d_array<float,access::read> table){
     if(u.pages.depthRange.w<.5)return fallback;
+    p*=u.pages.right.w;
     const float v=sunVsmVisibility(u.pages,p+u.eye.xyz,n,1.e9,length(p)*u.eye.w,atlas,table);
     return v>=0.0?v:fallback;
 }
@@ -503,7 +508,8 @@ private:
     static bool sane(const SunVirtualShadowsFrame& f) {
         const auto unit = [](float3 v) { return sunVsmFinitePoint(v) && std::abs(length(v) - 1) < .01f; };
         return std::isfinite(f.eye.x) && std::isfinite(f.eye.y) && std::isfinite(f.eye.z) && unit(f.x) && unit(f.y) && unit(f.z) &&
-               sunVsmFinitePoint(f.sun) && length(f.sun) > 1e-6f && f.world && std::isfinite(f.pixel) && f.pixel > 0;
+               sunVsmFinitePoint(f.sun) && length(f.sun) > 1e-6f && f.world && std::isfinite(f.pixel) && f.pixel > 0 &&
+               std::isfinite(f.unit) && f.unit > 0;
     }
     static float3 local(const View& v, const SunVirtualShadowPoint& p) {
         return {float(p.x - v.anchor.x), float(p.y - v.anchor.y), float(p.z - v.anchor.z)};
@@ -553,6 +559,13 @@ private:
                 const SunVsmPage up{r.page.level + 2, sunVsmFloorDiv(r.page.x, 4), sunVsmFloorDiv(r.page.y, 4)};
                 if (up.level < kSunVsmLevels) list.push_back({{i, up}, rank + (1 << 24)});
             }
+            // Around the eye the coarse levels always stand, so a quick turn of the head finds shadows there.
+            const float3 eye = local(v, frame_.eye); const auto q = v.feedback.projection().project(eye);
+            for (int l = kSunVsmLevels - (config_.pages < 512 ? 2 : 4); l < kSunVsmLevels; ++l) {
+                const SunVsmPage at = space.views[size_t(i)].pageAt(q.x, q.y, l);
+                if (at.valid()) for (int64_t y = -1; y <= 1; ++y) for (int64_t x = -1; x <= 1; ++x)
+                    list.push_back({{i, {l, at.x + x, at.y + y}}, (2 << 24) - 1});
+            }
             std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.page == b.page ? a.priority > b.priority : a.page < b.page; });
             list.erase(std::unique(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.page == b.page; }), list.end());
             std::erase_if(list, [&](const auto& r) { return !space.contains(r.page); });
@@ -594,6 +607,7 @@ private:
         out.centreX = float((l + r) / 2); out.centreY = float((d + u) / 2); out.halfX = float((r - l) / 2); out.halfY = float((u - d) / 2);
         const double range = double(p.maxLightZ) - p.minLightZ, zs = dev_->info().clipDepthZeroToOne ? 1 : 2, z0 = zs - 1;
         const auto row = [&](int i, float3 a, double scale, double shift) {
+            scale *= frame_.unit;
             out.clip.at(i, 0) = float(a.x * scale); out.clip.at(i, 1) = float(a.y * scale); out.clip.at(i, 2) = float(a.z * scale); out.clip.at(i, 3) = float(shift);
         };
         row(0, out.right, 2 / (r - l), -(r + l) / (r - l));
@@ -664,7 +678,7 @@ private:
         SunVirtualShadowsUniforms u;
         if (!sunVsmPackSampling(binding, p, fence, 1, 1, dev_->info().clipDepthZeroToOne, config_.normalBias, u.pages)) return false;
         const auto turn = [&](float4& a, float w) { const float3 s = toScene({a.x, a.y, a.z}); a = {s.x, s.y, s.z, w}; };
-        turn(u.pages.right, 0); turn(u.pages.up, 0); turn(u.pages.towardsSun, float(shown_ * kSunVsmLevels));
+        turn(u.pages.right, frame_.unit); turn(u.pages.up, 0); turn(u.pages.towardsSun, float(shown_ * kSunVsmLevels));
         const float3 eye = toScene(local(v, frame_.eye));
         u.eye = {eye.x, eye.y, eye.z, pixel()};
         uniforms_ = u;

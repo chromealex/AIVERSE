@@ -71,7 +71,7 @@ layout(location=0) in vec3 a_pos;
 layout(location=1) in vec3 a_nor;
 out vec3 v_p; out vec3 v_n;
 void main() {
-    vec3 p = u_c.xyz + u_x.xyz*a_pos.x + u_y.xyz*a_pos.y + u_z.xyz*a_pos.z;
+    vec3 p = u_c.xyz + u_x.xyz*a_pos.x + u_y.xyz*a_pos.y + u_z.xyz*a_pos.z;   // units of the scene
     v_p = p; v_n = normalize(u_x.xyz)*a_nor.x + normalize(u_y.xyz)*a_nor.y + normalize(u_z.xyz)*a_nor.z;
     gl_Position = u_clip * vec4(p, 1.0);
 }
@@ -151,7 +151,8 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
             U0 u; u.clip = clip;
             const float3 c = turn(a, world(add(b.c, mul(eye, -1)))), x = turn(a, world({b.h.x, 0, 0})), y = turn(a, world({0, b.h.y, 0})), z = turn(a, world({0, 0, b.h.z}));
             if (region && !region->touches(c, float(std::sqrt(dotd(b.h, b.h))))) continue;
-            u.c = {c.x, c.y, c.z, 1}; u.x = {x.x, x.y, x.z, 0}; u.y = {y.x, y.y, y.z, 0}; u.z = {z.x, z.y, z.z, 0};
+            const auto put = [](float3 v) { return float4{v.x / kUnit, v.y / kUnit, v.z / kUnit, 0}; };
+            u.c = put(c); u.x = put(x); u.y = put(y); u.z = put(z);
             d.setUniforms(0, &u, sizeof u);
             if (!d.drawIndexedChecked(36, 0, 0, 1, true)) return false;
         }
@@ -275,7 +276,7 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         SunVirtualShadowsFrame fr;
         const Vec e = add(place, world(eye));
         fr.eye = {e.x, e.y, e.z}; fr.x = f(a[0]); fr.y = f(a[1]); fr.z = f(a[2]); fr.sun = f(world(sun));
-        fr.pixel = 2 * std::tan(kFov / 2) / H;
+        fr.pixel = 2 * std::tan(kFov / 2) / H; fr.unit = kUnit;
         const auto point = [&](Vec p) { const Vec w = add(place, world(p)); return SunVirtualShadowPoint{w.x, w.y, w.z}; };
         const auto t0 = std::chrono::steady_clock::now();
         AIVERSE_TEST_CHECK(shadows.begin(gpu, fr));
@@ -299,10 +300,10 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         gpu.setViewport({0, 0, W, H}); gpu.setScissor({});
         AIVERSE_TEST_CHECK(gpu.setPipelineChecked(mainPipe));
         shadows.bind(gpu, 3, 5, 1); gpu.setVertexBuffer(vb); gpu.setIndexBuffer(ib);
-        const bool drew = drawBoxes(gpu, a, vp * mat4::scale({kSqueeze / kUnit, kSqueeze / kUnit, kSqueeze / kUnit}), true, true, nullptr);
+        const bool drew = drawBoxes(gpu, a, vp * mat4::scale({kSqueeze, kSqueeze, kSqueeze}), true, true, nullptr);
         gpu.endPass();
         AIVERSE_TEST_CHECK(drew);
-        shadows.request(gpu, depth, vp, kUnit);
+        shadows.request(gpu, depth, vp);
         if (shot) {
             const float3 w = shadows.shownSun(); const Vec wd{w.x, w.y, w.z};
             const Vec right = unit(crossd(forward, {0, 1, 0}));
