@@ -31,6 +31,7 @@ inline constexpr double kMinContourArea2 = 1e-14;
 inline constexpr double kPi = 3.14159265358979323846;
 inline constexpr double kTwoPi = 6.28318530717958647692;
 inline constexpr double kStarWindingTol = 1e-2;
+inline constexpr double kStraightBackTol = 1e-9;
 inline constexpr double kMinUvSpan = 1e-6;
 
 struct WeldedPlaneVertices {
@@ -212,7 +213,7 @@ inline std::size_t selectNextLoopEdge(const std::vector<Pt2>& planePts,
     const Pt2& curPt = planePts[nextId];
     const double inAng = std::atan2(curPt.y - prevPt.y, curPt.x - prevPt.x);
     std::size_t chosen = capEdges.size();
-    double bestTurn = 1e30;
+    double bestTurn = -1e30; // The leftmost turn keeps two areas that touch at a vertex apart.
     for (uint32_t k = ob; k < oe; ++k) {
         const std::size_t cand = outEdges[k];
         if (capEdges[cand].used) continue;
@@ -220,7 +221,8 @@ inline std::size_t selectNextLoopEdge(const std::vector<Pt2>& planePts,
         double turn = std::atan2(toPt.y - curPt.y, toPt.x - curPt.x) - inAng;
         while (turn <= -kPi) turn += kTwoPi;
         while (turn > kPi) turn -= kTwoPi;
-        if (turn < bestTurn) {
+        if (turn > kPi - kStraightBackTol) turn = -kPi; // Straight back comes last.
+        if (turn > bestTurn) {
             bestTurn = turn;
             chosen = cand;
         }
@@ -274,6 +276,21 @@ inline std::vector<std::vector<Pt2>> stitchClosedContours(const std::vector<Pt2>
     return loops;
 }
 
+// Counts how many of five edge midpoints of the hole lie inside: a single vertex may lie on the outline itself.
+inline int countHoleMidpointsInside(const std::vector<Pt2>& hole, const std::vector<Pt2>& outer) noexcept {
+    int inside = 0;
+    for (std::size_t k = 0u; k < 5u; ++k) {
+        const std::size_t i = k * hole.size() / 5u;
+        const Pt2& a = hole[i];
+        const Pt2& b = hole[(i + 1u) % hole.size()];
+        Pt2 middle{};
+        middle.x = (a.x + b.x) * 0.5;
+        middle.y = (a.y + b.y) * 0.5;
+        if (pointInPolygonStrict(middle, outer)) ++inside;
+    }
+    return inside;
+}
+
 inline void partitionContoursAndHoles(std::vector<std::vector<Pt2>>& loops,
                                       std::vector<CapContour>& outers,
                                       std::vector<std::vector<Pt2>>& holes) {
@@ -288,10 +305,13 @@ inline void partitionContoursAndHoles(std::vector<std::vector<Pt2>>& loops,
     for (std::size_t h = 0u; h < holes.size(); ++h) {
         std::size_t bestOuter = outers.size();
         double bestArea = std::numeric_limits<double>::infinity();
-        for (std::size_t o = 0u; o < outers.size(); ++o) {
-            if (outers[o].area2 < bestArea && pointInPolygonStrict(holes[h][0], outers[o].pts)) {
-                bestArea = outers[o].area2;
-                bestOuter = o;
+        for (const int least : {3, 1}) {
+            if (bestOuter < outers.size()) break;
+            for (std::size_t o = 0u; o < outers.size(); ++o) {
+                if (outers[o].area2 < bestArea && countHoleMidpointsInside(holes[h], outers[o].pts) >= least) {
+                    bestArea = outers[o].area2;
+                    bestOuter = o;
+                }
             }
         }
         if (bestOuter < outers.size()) {
@@ -440,6 +460,29 @@ inline void emitEarClippedCap(SplitMesh& mesh,
     }
 }
 
+// Closes contours that run there and back without area, such as three vertices on one line: triangles without area
+// keep their edges matched, or the next cut would tear the mesh there.
+inline void emitFlatContours(SplitMesh& mesh,
+                             const std::vector<std::vector<Pt2>>& loops,
+                             const Vec3f& capOutwardNormal,
+                             const CapUvFrame& uvFrame,
+                             const CapPolicy& policy,
+                             CapTriangulationReport& report) {
+    for (const auto& loop : loops) {
+        if (loop.size() < 3u || std::fabs(signedArea2(loop)) > kMinContourArea2) continue;
+        const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+        for (const auto& p : loop) {
+            mesh.vertices.push_back(makeCapVertex(p.sample, capOutwardNormal, uvFrame, policy));
+        }
+        for (uint32_t i = 1u; i + 1u < static_cast<uint32_t>(loop.size()); ++i) {
+            mesh.indices.insert(mesh.indices.end(), {base, base + i, base + i + 1u});
+            mesh.triMaterialSlots.push_back(policy.capMaterialSlot);
+            mesh.triIsCap.push_back(1u);
+            ++report.trianglesAdded;
+        }
+    }
+}
+
 inline void emitTriangulatedCap(SplitMesh& mesh,
                                 std::vector<CapContour>& outers,
                                 const std::vector<std::vector<Pt2>>& holes,
@@ -477,6 +520,11 @@ inline CapTriangulationReport capOpenPlaneBoundary(SplitMesh& mesh,
         return report;
     }
 
+    // Vertices of one weld cell get one position, or the next cut parts them.
+    for (std::size_t i = 0u; i < mesh.vertices.size(); ++i) {
+        const uint32_t id = welded.vertToPlaneId[i];
+        if (id != UINT32_MAX) mesh.vertices[i].pos = mesh.vertices[welded.planeIdToSampleVert[id]].pos;
+    }
     auto capEdges = cap_detail::extractBoundaryEdges(mesh, welded);
     if (capEdges.size() < 3u) {
         return report;
@@ -495,11 +543,10 @@ inline CapTriangulationReport capOpenPlaneBoundary(SplitMesh& mesh,
     cap_detail::partitionContoursAndHoles(loops, outers, holes);
     report.loopCount = static_cast<uint32_t>(outers.size() + holes.size());
     report.holeCount = static_cast<uint32_t>(holes.size());
+    auto uvFrame = cap_detail::computeCapUvFrame(outers, plane, uAxis, vAxis, policy);
     if (outers.empty()) {
-        return report;
+        uvFrame.uvOrigin = plane.point; // No bounds to normalize by.
     }
-
-    const auto uvFrame = cap_detail::computeCapUvFrame(outers, plane, uAxis, vAxis, policy);
     if (mesh.triMaterialSlots.size() < triCount) {
         mesh.triMaterialSlots.resize(triCount, 0u);
     }
@@ -507,6 +554,7 @@ inline CapTriangulationReport capOpenPlaneBoundary(SplitMesh& mesh,
         mesh.triIsCap.resize(triCount, 0u);
     }
 
+    cap_detail::emitFlatContours(mesh, loops, capOutwardNormal, uvFrame, policy, report);
     cap_detail::emitTriangulatedCap(mesh, outers, holes, capOutwardNormal, uvFrame, policy, report);
     return report;
 }
