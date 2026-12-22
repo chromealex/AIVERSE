@@ -75,7 +75,7 @@ struct Image {int w=0,h=0;std::vector<uint8_t> p;
         for(double& v:s)v/=double(std::max<size_t>(n,1));
         return s;
     }};
-struct Shot {float3 eye;float pitch=0,yaw=0;int w=320,h=180;double seconds=20;float wind=7;bool hdr=false,sea=true,spectral=true,still=false;int bench=0;};
+struct Shot {float3 eye;float pitch=0,yaw=0;int w=320,h=180;double seconds=20;float wind=7;bool hdr=false,sea=true,spectral=true,still=false,inland=false;int bench=0;};
 
 world::NereidManifest water(float wind,bool spectral) {
     std::string s=R"({"nereidWater":{"surfaces":[{"id":1,"kind":"ocean","shape":"infinite","surfaceY":0,"bottomY":-60)";
@@ -94,11 +94,11 @@ Image take(gfx::Device& d,const Shot& s) {
     }
     const Mesh floor=land(d);
     if(s.sea)mesh.setSurfaces(water(s.wind,s.spectral).surfaces);
-    sea.setBed([](double x,double z,double){return double(ground(float(x),float(z)));});sea.setInstant(true);sea.setTime(s.seconds);
+    sea.setBed([&s](double x,double z,double){return s.inland?50.0:double(ground(float(x),float(z)));});sea.setInstant(!s.inland);sea.setTime(s.seconds);
     const auto colour=[&](gfx::PixelFormat f){gfx::TextureDesc t;t.width=s.w;t.height=s.h;t.format=f;t.renderTarget=true;return d.createTexture(t);};
     const auto target=colour(gfx::PixelFormat::RGBA8),depth=colour(gfx::PixelFormat::Depth);
     Image out;
-    double best=1e9,total=0,work=1e9;const int frames=3+s.bench;
+    double best=1e9,total=0,work=1e9;const int frames=3+s.bench+(s.inland?30:0);
     for(int frame=0;frame<frames;++frame) {
         if(s.bench&&!s.still)sea.setTime(s.seconds+frame/60.0);
         const auto began=std::chrono::steady_clock::now();
@@ -125,7 +125,8 @@ Image take(gfx::Device& d,const Shot& s) {
         }
         if(s.sea&&s.spectral)require(mesh.drawStats().surfaces==0,"the mesh of a spectral sea must not be drawn too");
     }
-    #ifdef NEREID_SEA_GLES
+    if(s.inland&&s.sea)require(!sea.sea()->shown(),"no waves are counted where land reaches past the horizon");
+#ifdef NEREID_SEA_GLES
     require(glGetError()==GL_NO_ERROR,"GL error");
 #endif
     require(d.lastError().empty(),"device: "+d.lastError());
@@ -178,6 +179,8 @@ void checks(gfx::Device& d) {
         s.eye={0,-3,40};s.yaw=3.14159f;s.pitch=.05f;const auto below=take(d,s);
         const auto u=below.mean(.2,.5,.8,.7);require(u[2]>u[0]*1.3,"under water it is blue"+mode);
     }
+    {Shot s;s.eye={0,60,-30};s.pitch=-1.35f;s.inland=true;const auto with=take(d,s);s.sea=false;const auto without=take(d,s);
+     const auto a=with.mean(0,0,1,1),b=without.mean(0,0,1,1);for(size_t c=0;c<3;++c)require(std::fabs(a[c]-b[c])<.5,"far inland the sea changes nothing");}
     // The wave mesh of a scene that did not ask for the spectral sea still draws.
     Shot s;s.eye={0,4,-20};s.yaw=3.14159f;s.pitch=-.12f;s.spectral=false;const auto old=take(d,s);s.sea=false;const auto dry=take(d,s);
     const auto a=old.mean(.1,.6,.5,.9),b=dry.mean(.1,.6,.5,.9);

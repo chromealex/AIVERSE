@@ -86,6 +86,19 @@ public:
     /// Share of the frames that move the water: 2 on a phone. Between them the surface stands for one frame.
     void setInterval(int frames){interval_=std::max(frames,1);}
 
+    /// Where the waves are counted from. It moves only when the eye has gone a long way: they are too small to see then.
+    void settle(gfx::Device& dev,Vec eye) {
+        const Vec up=model_.up(eye);
+        if(length(at_)>.5&&dot(up,at_)>.985)return;
+        at_=up;east_=normalize(std::fabs(up.y)>.9999?Vec{0,0,1}:cross({0,1,0},up));north_=cross(up,east_);
+        double blow=model_.heading;
+        if(!model_.ownWind) {                           // trade winds, westerlies, polar winds
+            const double lat=std::asin(std::clamp(up.y,-1.0,1.0)),a=std::fabs(lat)*180/kPi,side=lat<0?-1:1;
+            const bool west=model_.locked||model_.dayHours>200||a<30||a>62;
+            blow=(west?kPi:0)+side*(west?.45:.4);
+        }
+        if(key_<0||std::fabs(std::atan2(std::sin(blow-blow_),std::cos(blow-blow_)))>.3){blow_=blow;key_=1;spectrum(dev);}
+    }
     /// Once a frame, outside any pass; eye in metres from the centre, body axes. instant: foam as after a while, for stills.
     void prepare(gfx::Device& dev,Vec eye,double altitude,double seconds,bool instant) {
         settle(dev,eye);
@@ -141,19 +154,6 @@ public:
 private:
     static double dir(double x,double m) {
         const double c=std::cos(std::clamp(std::atan2(std::sin(x),std::cos(x))*m,-kPi/2,kPi/2));return c*c;
-    }
-    // Where the waves are counted from. It moves only when the eye has gone a long way: they are too small to see then.
-    void settle(gfx::Device& dev,Vec eye) {
-        const Vec up=model_.up(eye);
-        if(length(at_)>.5&&dot(up,at_)>.985)return;
-        at_=up;east_=normalize(std::fabs(up.y)>.9999?Vec{0,0,1}:cross({0,1,0},up));north_=cross(up,east_);
-        double blow=model_.heading;
-        if(!model_.ownWind) {                           // trade winds, westerlies, polar winds
-            const double lat=std::asin(std::clamp(up.y,-1.0,1.0)),a=std::fabs(lat)*180/kPi,side=lat<0?-1:1;
-            const bool west=model_.locked||model_.dayHours>200||a<30||a>62;
-            blow=(west?kPi:0)+side*(west?.45:.4);
-        }
-        if(key_<0||std::fabs(std::atan2(std::sin(blow-blow_),std::cos(blow-blow_)))>.3){blow_=blow;key_=1;spectrum(dev);}
     }
 
     void spectrum(gfx::Device& dev) {

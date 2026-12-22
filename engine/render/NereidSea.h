@@ -133,8 +133,12 @@ public:
         const double level=model_.radius+model_.level, high=model_.high(f.eye);
         if (high>level*400) return;
         if (!foamy_) foamy_=foam(dev);
+        waves_.settle(dev,f.eye); survey(dev,f.eye,high);
+        // Far from any shore there is no water to move or to draw: the widest level reaches past the horizon of a kilometre.
+        if (high>1000 || high<0 || instant_) dry_=false;
+        else if (++count_%16==0) { dry_=true; for (const auto& l:level_) for (const float h:l.height) if (h<=2) { dry_=false; break; } }
+        if (dry_) { under_=false; over_=0; return; }
         waves_.prepare(dev,f.eye,std::fabs(high),f.seconds,instant_);
-        survey(dev,f.eye,high);
         const double wave=std::fabs(high)<30 ? heightAt(f.eye) : 0;
         under_=high<wave;
         look(f,high,wave);
@@ -272,7 +276,7 @@ private:
     struct { float clip[16]; float lens[4]; float4 x, y, z, depth, up, a, b, sun, grid, size, bed[kLevels], kd, lost, more, rows; } u_{};
     static constexpr int kOwn=8;
     SeaHost host_; bool phone_=false, instant_=false, shown_=false, foamy_=false, under_=false, set_=false;
-    int sectors_=512, blocks_=16, rings_=8, drawn_=0; double skyFor_=-9, sunHigh_=0, thin_=0, over_=0;
+    int sectors_=512, blocks_=16, rings_=8, drawn_=0; double skyFor_=-9, sunHigh_=0, thin_=0, over_=0; bool dry_=false; int count_=0;      // no water up to the horizon
     SeaModel model_; SeaWaves waves_; Vec origin_{}; std::array<Level,kLevels> level_;
     gfx::TextureHandle bed_, sky_, foam_, none_; gfx::BufferHandle grid_; gfx::ShaderHandle shader_; gfx::PipelineHandle pipeline_;
     Program drawSky_, drawFoam_, dim_, haze_; std::string error_;
