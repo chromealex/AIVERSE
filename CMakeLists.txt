@@ -4656,6 +4656,10 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_online_tests AND TARGET aiverse_battle
         --client $<TARGET_FILE:aiverse_online_tests> --battle $<TARGET_FILE:aiverse_battle> --server $<TARGET_FILE:aiverse_server>
         --meta $<TARGET_FILE:aiverse_meta_service> --voice $<TARGET_FILE:aiverse_voice_relay_app>)
     set_tests_properties(online_backend PROPERTIES LABELS "NET" TIMEOUT 300)
+    if(WIN32)
+        # Avoid CPU contention during the initial worker startup window on Windows CI.
+        set_tests_properties(online_backend PROPERTIES RUN_SERIAL TRUE)
+    endif()
 endif()
 if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_meta_service_tests tests/meta/service_tests.cpp)
@@ -5521,6 +5525,10 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_mesh_fracture_tests tests/libraries/mesh_fracture_tests.cpp)
     target_link_libraries(aiverse_mesh_fracture_tests PRIVATE AIVERSE::lib_mesh_fracture)
     add_test(NAME library_mesh_fracture COMMAND aiverse_mesh_fracture_tests)
+    if(WIN32)
+        # Measure the Voronoi median without competing CTest processes on Windows.
+        set_tests_properties(library_mesh_fracture PROPERTIES RUN_SERIAL TRUE)
+    endif()
     add_executable(aiverse_library_puzzles_tests tests/libraries/puzzles_tests.cpp)
     add_executable(aiverse_puzzles_example examples/libraries/mechanics/puzzles/PuzzlesExample.cpp)
     add_executable(aiverse_library_cards_turns_tests tests/libraries/cards_turns_tests.cpp)
