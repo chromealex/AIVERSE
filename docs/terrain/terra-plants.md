@@ -14,6 +14,28 @@ One generator makes a plant for every distance. The outline of a leaf and its su
 
 Presentation only: nothing here is authoritative. Growth is deterministic, meshes use floats.
 
+## In the engine
+
+```cpp
+TreeProfile p;                  // heights, trunk radius and habit as for any Arbor tree
+p.speciesId = 7; p.minHeightCm = 1600; p.maxHeightCm = 2200; p.trunkRadiusCm = 44;
+p.crownRadiusCm = 860;          // 0: the species' own proportion
+setGrownForm(p, "oak");         // oak, umbrella-acacia, fever-tree, spruce, pine, birch, thorn-bush, shrub, pine, birch
+adapter.addPrototype(p, seed);  // ArborForestAdapter, ForestScene and streaming as before
+```
+
+- `grownForm` 0 (default) keeps the recipe tree bit for bit.
+- `generateTree()` returns the thick branches of the same tree, so colliders, wind rigs, felling and harvest follow
+  what is drawn. The numbers are integers.
+- `makeGrownTreeModel` (`engine/render/TerraWeaveGrownTreeModel.h`) makes three merged levels. The leaves bring their
+  own pictures, near grey: the season tint (`CanopyPhenology`) gives the colour. The bark is a painted tile of 60 cm;
+  `applyBotanicalTexture` puts a project's own bark in its place.
+- `makeBareGrownTreeModel` is the tree in winter: wood only, with the fine branches that leaves hide. The adapter
+  draws it for bare trees up to the impostor distance.
+- Far cards carry colour and relief of the near tree and are lit in the frame.
+- Use several seeds a species: one prototype is one tree. A prototype takes about 5 s of one core to make (growth,
+  three levels, winter wood, far pictures); leaf and bark pictures are painted once a species.
+
 ## Export
 
 `tools/terrain/plants.cpp` writes GLB. It needs no engine library:
