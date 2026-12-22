@@ -129,6 +129,14 @@
           "date": "2026-12-06"
         },
         {
+          "id": "terraweave-grown-plants",
+          "status": "in-progress",
+          "title": "Деревья, выросшие к свету, и трава из геометрии",
+          "titleEn": "Trees grown towards light and grass from geometry",
+          "text": "Кроны растут к свету, листья имеют жилки и строятся из геометрии, дальние уровни сохраняют очертания и яркость, зимой видны мелкие ветви. Есть выгрузка в GLB и крупный план до двух сантиметров.",
+          "textEn": "Crowns grow towards light, leaves have veins and are built from geometry, far levels keep outline and brightness, winter shows the fine branches. GLB export and a close-up down to two centimetres are included."
+        },
+        {
           "id": "terraweave-impostor-contour",
           "status": "done",
           "title": "Контуры дальних деревьев: полосы и границы слоёв",
