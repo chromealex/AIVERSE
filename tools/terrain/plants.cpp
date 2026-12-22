@@ -97,9 +97,10 @@ static void writeMacro(const ArborSpecies& s, const fs::path& out, uint64_t seed
     std::vector<std::thread> work;
     for (int k = 0; k < 8; ++k) work.emplace_back([&, k] { paintLeafSheet(sheet, first, sheetSize * k / 8, sheetSize * (k + 1) / 8); });
     for (auto& t : work) t.join();
-    for (size_t i = 3; i < sheet.colour.size(); i += 4) sheet.colour[i] = 255; // the outline is geometry
-    glb.images = {{"image/jpeg", encode(sheet.colour, sheetSize, false), "skin_colour"}, {"image/jpeg", encode(sheet.normal, sheetSize, false), "skin_normal"}, {"image/jpeg", encode(sheet.surface, sheetSize, false), "skin_surface"}};
-    glb.materials = "{\"name\":\"twig\",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":0.85,\"baseColorFactor\":[0.2,0.15,0.1,1]}},{\"name\":\"leaf\",\"doubleSided\":true,\"normalTexture\":{\"index\":1},\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":1,"
+    const bool compound = first.form.kind == LeafKind::Bipinnate;
+    if (!compound) for (size_t i = 3; i < sheet.colour.size(); i += 4) sheet.colour[i] = 255; // the outline is geometry
+    glb.images = {{compound ? "image/png" : "image/jpeg", encode(sheet.colour, sheetSize, compound), "skin_colour"}, {"image/jpeg", encode(sheet.normal, sheetSize, false), "skin_normal"}, {"image/jpeg", encode(sheet.surface, sheetSize, false), "skin_surface"}};
+    glb.materials = "{\"name\":\"twig\",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":0.85,\"baseColorFactor\":[0.2,0.15,0.1,1]}},{\"name\":\"leaf\",\"doubleSided\":true," + std::string(compound ? "\"alphaMode\":\"MASK\",\"alphaCutoff\":0.4," : "") + "\"normalTexture\":{\"index\":1},\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":1,"
         "\"baseColorTexture\":{\"index\":0},\"metallicRoughnessTexture\":{\"index\":2}},\"extras\":{\"surface\":\"r transmission, g roughness\",\"albedo\":\"brightness only, multiply by the leaf colour\",\"skinCm\":[" + std::to_string(first.form.widthCm / .96f) + "," + std::to_string(first.form.lengthCm / .96f) + "]}}";
     glb.extras = "{\"units\":\"metres\",\"card\":" + std::to_string(first.sizeCm * .01f) + ",\"attributes\":{\"_SWAY\":\"freedom in the wind, 0..1\"}}";
     for (int k = 0; k < 4; ++k) {

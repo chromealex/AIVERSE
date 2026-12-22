@@ -60,7 +60,7 @@ inline ArborMesh sprigMacroMesh(const LeafSprig& s) {
         const V3 tip = stem.path.back(), d = normalize(tip - stem.path[stem.path.size() - 2]); const float r = stem.r1;
         tube(m, {tip - d * r, tip + d * (r * 1.2f), tip + d * (r * 3), tip + d * (r * 5)}, r * 1.05f, r * 1.7f, needle ? 6 : 8, 0, 1.f);
     }
-    const int rows = needle ? 2 : s.form.lobes ? 64 : s.form.toothCount ? 40 : 20;
+    const int rows = needle ? 2 : s.form.kind == LeafKind::Bipinnate ? kPinnaCards : s.form.lobes ? 64 : s.form.toothCount ? 40 : 20;
     for (size_t i = 0; i < s.blades.size(); ++i) appendBlade(m, s.form, s.blades[i], uint32_t(i), rows, 1);
     ArborMesh out; out.vertices.reserve(m.vertices.size()); out.indices = m.indices;
     for (const auto& v : m.vertices) {
@@ -91,8 +91,40 @@ inline ArborMesh sprigMacroMesh(const LeafSprig& s) {
 
 // Four skins, 2 x 2. Same channels as a sprig atlas: colour rgb brightness, a the outline; surface r transmission,
 // g roughness, b 0, a dry tissue.
+// A feathered leaf: four pinnae with their leaflets, the outline is in the opacity.
+inline void paintPinnaSheet(SprigAtlas& out, const LeafSprig& s, int firstRow = 0, int lastRow = 1 << 30) {
+    using namespace macro_detail;
+    const LeafForm f = sprigSkinForm(s.form); const int n = out.size, pairs = std::max(1, s.form.leaflets);
+    const float gap = 1.f / float(pairs), px = 2 * pinna_card::kLength / (.96f * float(n));
+    for (int y = firstRow; y < std::min(n, lastRow); ++y) for (int x = 0; x < n; ++x) {
+        const float u = (float(x) + .5f) / float(n) * 2, v = (float(y) + .5f) / float(n) * 2; const uint32_t skin = uint32_t(u) + 2 * uint32_t(v);
+        const float side = (u - std::floor(u) - .5f) / .96f * 2 * pinna_card::kHalf, at = (1 - (v - std::floor(v)) - .02f) / .96f * pinna_card::kLength;
+        const size_t to = (size_t(y) * n + x) * 4; float cover = 0; LeafSample best; V3 q{0, 0, 1}; best.shade = .60f; best.transmit = .55f;
+        const float hand = side < 0 ? -1.f : 1.f; const uint64_t seed = sprigSkinSeed(s, skin);
+        for (int j = 0; j < pairs; ++j) { // the later leaflet lies over the earlier one
+            const uint64_t own = detail::mix64(seed * 31 + uint64_t(j) * 2 + (hand > 0)); const float t0 = (float(j) + .8f) * gap;
+            const float length = gap * 2.1f * (.7f + .5f * std::sin(3.14f * t0)) * (.92f + .16f * leaf_detail::hash(1, 2, own)), wide = gap * .84f;
+            const float turn = .35f + .25f * (leaf_detail::hash(3, 4, own) - .5f), k = 1 / std::sqrt(1 + turn * turn);
+            const float a = (std::abs(side) * k + (at - t0) * turn * k) / length, b = ((at - t0) * k - std::abs(side) * turn * k) / wide; // along, across
+            if (a <= 0 || a >= 1) continue;
+            const float edge = leafHalfWidth(f, a) - std::abs(b), c = std::clamp(edge * wide / px + .5f, 0.f, 1.f);
+            if (c <= 0) continue;
+            const float da = .02f; const auto l = leafSurface(f, a, b, own); const float mm = da * f.lengthCm * 10, ha = (leafSurface(f, std::min(1.f, a + da), b, own).heightMm - l.heightMm) / mm, hb = (leafSurface(f, a, b + da * 3, own).heightMm - l.heightMm) / (da * 3 * f.widthCm * 10);
+            if (c < .5f && cover > c) continue;
+            best = l; best.shade = (l.shade + leafSurface(f, a, b - px / wide * .4f, own).shade + leafSurface(f, a, b + px / wide * .4f, own).shade) / 3; cover = std::max(cover, c); const V3 slope{-ha * hand * k + hb * hand * turn * k, -ha * turn * k - hb * k, 1};
+            q = normalize(slope + V3{0, .35f * std::clamp(b * 2, -1.f, 1.f), 0}); best.shade *= .97f + .06f * leaf_detail::hash(5, 6, own);
+        }
+        const float stalk = std::clamp((.008f * (1.3f - at) - std::abs(side)) / px + .5f, 0.f, 1.f);
+        if (at < 1.0f && stalk > .5f) { best = {}; best.shade = .70f; best.transmit = .1f; q = normalize({side * 60, 0, 1}); cover = 1; }
+        put(out.colour, to, best.shade, best.shade, best.shade, cover);
+        put(out.normal, to, q.x * .5f + .5f, q.y * .5f + .5f, q.z * .5f + .5f);
+        put(out.surface, to, best.transmit, best.roughness, 0, 1 - best.dry);
+    }
+}
+
 inline void paintLeafSheet(SprigAtlas& out, const LeafSprig& s, int firstRow = 0, int lastRow = 1 << 30) {
     using namespace macro_detail;
+    if (s.form.kind == LeafKind::Bipinnate) return paintPinnaSheet(out, s, firstRow, lastRow);
     const LeafForm f = sprigSkinForm(s.form); const int n = out.size;
     for (int y = firstRow; y < std::min(n, lastRow); ++y) for (int x = 0; x < n; ++x) {
         const float u = (float(x) + .5f) / float(n) * 2, v = (float(y) + .5f) / float(n) * 2; const uint32_t skin = uint32_t(u) + 2 * uint32_t(v);

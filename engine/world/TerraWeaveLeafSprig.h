@@ -114,18 +114,22 @@ inline SprigVec leafPoint(const LeafForm& f, float t, float side, uint64_t seed)
     return {x * W * (1 - .12f * f.fold), y + forward + lift * std::sin(a), z + lift * std::cos(a)};
 }
 
+// A feathered leaf close up: one strip a pinna, its leaflets are a picture. Sizes against the length of the pinna.
+inline constexpr int kPinnaCards = -1;
+namespace pinna_card { inline constexpr float kLength = 1.10f, kHalf = .21f; }
+
 // rows x (2*half columns) quads; (1,1) is a folded card, (28,6) follows every lobe.
 inline void appendBlade(SprigMesh& m, const LeafForm& f, const SprigBlade& b, uint32_t id, int rows, int columns) {
     using namespace sprig_detail;
     const V3 y = normalize(b.along), z = flat(b.up, y), x = cross(y, z);
     const auto place = [&](V3 p) { return b.base + (x * p.x + y * (p.y + f.petioleCm) + z * p.z) * b.scale; };
     if (f.petioleCm > .1f && rows > 2) tube(m, {b.base, place({0, -f.petioleCm * .4f, -.02f}), place({0, .02f, 0})}, f.lengthCm * .009f * b.scale, f.lengthCm * .007f * b.scale, 4, 0);
-    const auto grid = [&](auto point, int r, int c, float t0, float t1) {
+    const auto grid = [&](auto point, int r, int c, float t0, float t1, bool square = false) {
         const uint32_t base = uint32_t(m.vertices.size());
         for (int i = 0; i <= r; ++i) for (int k = 0; k <= 2 * c; ++k) {
             const float t = t0 + (t1 - t0) * float(i) / float(r), s = float(k - c) / float(c), e = .004f;
             const V3 p = point(t, s), dt = point(std::min(1.f, t + e), s * .98f) - point(std::max(0.f, t - e), s * .98f), ds = point(t * .98f + .01f, std::min(1.f, s + e)) - point(t * .98f + .01f, std::max(-1.f, s - e));
-            m.vertices.push_back({p, normalize(cross(ds, dt)), t, s * leafHalfWidth(f, t), id, 1});
+            m.vertices.push_back({p, normalize(cross(ds, dt)), t, square ? s * .5f : s * leafHalfWidth(f, t), id, 1});
         }
         const uint32_t w = uint32_t(2 * c + 1);
         for (uint32_t i = 0; i < uint32_t(r); ++i) for (uint32_t k = 0; k + 1 < w; ++k) {
@@ -150,6 +154,11 @@ inline void appendBlade(SprigMesh& m, const LeafForm& f, const SprigBlade& b, ui
         const float reach = f.widthCm * .5f * (.62f + .38f * std::sin(3.14f * std::min(1.f, .25f + .7f * t))) * g.range(.9f, 1.1f);
         const V3 at = rachis(t), dir = normalize(V3{float(hand), .42f + .35f * t, .28f});
         const V3 tip = at + dir * reach + V3{0, 0, -reach * .25f};
+        if (rows == kPinnaCards) { // t, x: the picture of paintLeafSheet
+            const V3 out = normalize(cross(dir, V3{0, 0, 1}));
+            grid([&](float t, float w) { const float u = t * pinna_card::kLength; return place(at + (tip - at) * u + V3{0, 0, reach * (.4f * u * (1 - u) + std::abs(w) * pinna_card::kHalf * .25f)} + out * (w * reach * pinna_card::kHalf)); }, 2, 1, 0, 1, true);
+            continue;
+        }
         tube(m, {place(at), place((at + tip) * .5f + V3{0, 0, reach * .05f}), place(tip)}, .014f * b.scale, .008f * b.scale, 3, 0);
         const float gap = reach / float(f.leaflets);
         for (int j = 0; j < f.leaflets; ++j) for (int s : {-1, 1}) {
