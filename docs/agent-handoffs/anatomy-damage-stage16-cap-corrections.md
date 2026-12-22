@@ -32,6 +32,9 @@ degenerate and leaves their edges out, so `isWatertightManifold()` can be false 
 The two that are left come from welding float positions by cells: two copies of a vertex can fall into different cells.
 That is outside this change.
 
+Processor time, best of 60, old and new alternating: Voronoi fracture of a 2,048-triangle wall into 16 cells 8.4 and 8.6 ms;
+one cut with many touching holes 4.9 and 2.6 ms.
+
 **Tests.** `testCapsStayClosedUnderRepeatedCuts` in `tests/libraries/mesh_fracture_tests.cpp` cuts 300 cube clusters into
 1,538 pieces. With the old headers 410 pieces are open and 127 bodies lose volume, and the test fails; now 0 or 1 piece is
 open, depending on how the compiler contracts multiplications, and no body loses volume. The whole test also passed under
