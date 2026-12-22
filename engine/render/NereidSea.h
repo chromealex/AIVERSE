@@ -381,8 +381,8 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
     // The eye under water: what it sees loses its light on the way down to it and on the way to the eye, then the water's own glow.
     static constexpr const char* kDim=R"(
 in vec2 vUv;
-void main(){ vec3 d=lensRay(vUv); float t=min(groundFar(seaRows(vUv),d),1e4); vec3 p=d*t; float z=max(uKd.w-dot(p,uUp.xyz),0.), foot=t*uB.w, cau=1.; vec3 s=sunUnder(uUp.xyz);
-  if(z>.05&&z<60.&&t<200.) cau=mix(1.,seaCaustic(seaQ(p+s*(z/max(dot(s,uUp.xyz),.35))),z,foot),smoothstep(0.,.4,z)*exp(-z*.05)*smoothstep(.6,.15,foot)*smoothstep(.02,.2,uSun.w));
+void main(){ vec3 d=lensRay(vUv); float t=min(groundFar(seaRows(vUv),d),1e4); vec3 p=d*t; float z=max(uKd.w-dot(p,uUp.xyz),0.), foot=t*uB.w, cau=1.; vec3 s=sunUnder(uUp.xyz), n=cross(dFdx(p),dFdy(p)); float face=dot(n,uUp.xyz)/max(length(n),1e-9)*(dot(n,d)>0.?-1.:1.);     // the light net lies on what looks up, not on the underside of a boat or a berg
+  if(z>.05&&z<60.&&t<200.) cau=mix(1.,seaCaustic(seaQ(p+s*(z/max(dot(s,uUp.xyz),.35))),z,foot),smoothstep(0.,.4,z)*exp(-z*.05)*smoothstep(.6,.15,foot)*smoothstep(.02,.2,uSun.w)*smoothstep(-.2,.3,face));
   o=vec4(rtsEncodeScene(exp(-uLost.rgb*t-uKd.rgb*z)*cau),1.); }
 )";
     static constexpr const char* kHaze=R"(
