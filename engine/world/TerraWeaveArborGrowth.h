@@ -274,7 +274,13 @@ inline ArborGrowth growArbor(const ArborGrowthForm& form, uint64_t seed) {
         const int32_t root = g.add({}, foot);
         const int64_t bole = H * (form.bolePermille ? form.bolePermille : form.crownBasePermille) / 1000;
         int32_t top = root;
-        if (form.crown != ArborCrown::Bush) top = g.line({}, root, up, bole, step, 40);
+        if (form.crown != ArborCrown::Bush && bole <= H / 2) top = g.line({}, root, up, bole, step, 40);
+        else if (form.crown != ArborCrown::Bush) // a stem through the crown keeps to its middle
+            for (P d = up; g.at(top).y < bole;) {
+                const P p = g.at(top);
+                d = unit(d + g.rng.jitter(40) + P{-p.x * kOne / (H / 4), kOne / 10, -p.z * kOne / (H / 4)});
+                top = g.add(p + scaled(d, step, kOne), top);
+            }
         const int64_t turn0 = g.rng.range(0, 65535);
         for (uint32_t i = 0; i < form.limbs; ++i) {
             const int64_t turn = turn0 + int64_t(i) * (form.crown == ArborCrown::Bush ? kGolden : 65536 / form.limbs) + g.rng.range(-5000, 5000);

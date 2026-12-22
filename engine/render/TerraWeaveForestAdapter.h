@@ -236,7 +236,7 @@ public:
         const int bands = impostorContourBands_.value_or(impostor.trimBakedLayers ? 1 : 0);
         if (bands) trimArborImpostorCards(impostor, bands);
         if(lumaImpostorCasters_)enableArborImpostorCasters(impostor);
-        if(profile.grownForm && grownSpecies(profile).form.crown!=ArborCrown::Whorled) {
+        if(profile.grownForm && leafForm(grownSpecies(profile).leaf).kind!=LeafKind::Needle) { // needles stay in winter
             auto bare=makeBareGrownTreeModel(profile,meshSeed,{},hierarchicalWind_ ? &owners : nullptr);
             if(decorator_)decorator_(profile.speciesId,*bare);
             if(hierarchicalWind_) {

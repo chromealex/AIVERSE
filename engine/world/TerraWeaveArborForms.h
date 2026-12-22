@@ -15,9 +15,9 @@ struct ArborSpecies {
     std::array<float, 3> barkTint{1, 1, 1};
 };
 
-inline const std::array<ArborSpecies, 6>& arborSpecies() {
+inline const std::array<ArborSpecies, 8>& arborSpecies() {
     static const auto all = [] {
-        std::array<ArborSpecies, 6> out;
+        std::array<ArborSpecies, 8> out;
         ArborGrowthForm f; // oak, Quercus robur
         f.heightCm = 1900; f.crownRadiusCm = 860; f.trunkRadiusCm = 44; f.crownBasePermille = 170; f.bolePermille = 200; f.lights = 6500; f.masses = 26; f.massPermille = 300; f.stepCm = 30; f.limbs = 6; f.limbRisePermille = 420; f.limbLengthPermille = 260; f.wanderPermille = 200;
         out[0] = {"oak", "oak", "oak_bark", f};
@@ -40,6 +40,16 @@ inline const std::array<ArborSpecies, 6>& arborSpecies() {
         out[4] = {"thorn-bush", "acacia", "oak_bark", f, 520, {.75f, .72f, .68f}};
         f.lights = 1100; f.heightCm = 210; f.crownRadiusCm = 135; f.wanderPermille = 150; f.limbs = 8; f.stepCm = 10; f.trunkRadiusCm = 4;
         out[5] = {"shrub", "shrub", "oak_bark", f, 800};
+        f = {}; // Scots pine: a bare bole through a high crown of loose pads
+        f.heightCm = 2100; f.crownRadiusCm = 360; f.trunkRadiusCm = 25; f.crownBasePermille = 520; f.bolePermille = 860; f.masses = 15; f.massPermille = 360;
+        f.lights = 2300; f.hollowPermille = 350; f.limbs = 5; f.limbLengthPermille = 60; f.limbRisePermille = 900; f.stepCm = 30; f.wanderPermille = 190;
+        f.droopPermille = 20; f.leanPermille = 30; f.twigCm = 40; f.twigRisePermille = 500;
+        out[6] = {"pine", "pine", "pine_bark", f};
+        f = {}; // birch: one stem to the top, thin hanging shoots
+        f.heightCm = 1700; f.crownRadiusCm = 330; f.trunkRadiusCm = 15; f.crownBasePermille = 250; f.bolePermille = 800; f.masses = 20; f.massPermille = 300;
+        f.lights = 3800; f.hollowPermille = 300; f.limbs = 4; f.limbLengthPermille = 90; f.limbRisePermille = 1800; f.stepCm = 26; f.wanderPermille = 120;
+        f.droopPermille = 60; f.leanPermille = 40; f.twigs = 2; f.twigCm = 60; f.twigRisePermille = 0;
+        out[7] = {"birch", "birch", "birch_bark", f, 900};
         return out;
     }();
     return all;
