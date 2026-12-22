@@ -384,10 +384,12 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   vec3 body=(deepC+vec3(.02,.075,.07)*clamp(foam,0.,1.)*.45)/3.14159*Ed+thin*(E+skyE)/3.14159, Lw=body; float film=1.;
   // Bodies afloat (a of the marks is 0: icebergs, undersides of floes) have walls, no bed: the bent ray walks through the picture until it meets one.
   bool solid=uMore.y>0.&&dist<6e3&&sheet.a>-3e3&&sheet.a<4.&&textureLod(tex7,uv,0.).a<.5;
-  if(solid){ vec3 Rr=refract(-V,normalize(mix(M,up,mix(.6,1.,smoothstep(20.,400.,dist)))),.75); float t=.12, was=0., hitAt=-1.; vec4 s=vec4(0.);
+  if(solid){ vec3 Rr=refract(-V,normalize(mix(M,up,mix(.6,1.,smoothstep(20.,400.,dist)))),.75); float t=.12, was=0., hitAt=-1., edge=1.; vec4 s=vec4(0.);
     for(int i=0;i<20;i++){ vec3 B=vP+Rr*t; vec3 b=vec3(dot(B,uX.xyz),dot(B,uY.xyz),dot(B,uZ.xyz)); vec2 u1=(b.xy/max(-b.z,1e-3)/uLens.xy+uLens.zw)*.5+.5; if(any(lessThan(u1,vec2(0.)))||any(greaterThan(u1,vec2(1.)))) break;
-      vec2 u2=seaRows(u1); bool within=textureLod(tex7,u2,0.).a<.5&&length(B)>groundFar(u2,normalize(B)); if(within){ s=sheetAt(u2); hitAt=t; } if(i>13||(within&&i<13)) { if(i<14) i=13; if(within) t=(was+t)*.5; else { was=t; t=hitAt>0.?(t+hitAt)*.5:t; } if(hitAt<0.) break; } else { was=t; t*=1.65; if(t>70.) break; } }
-    if(hitAt>0.){ float dv=max(swell-max(s.a,-80.),0.); Lw=seaBed(s.rgb,Ed)*.8*exp(-(k+vec3(0.,.006,.016))*(dv*1.1+hitAt)-.02*hitAt)*smoothstep(60.,8.,hitAt)+body*(1.-exp(-(k*2.+.03)*max(dv,hitAt*.5))); } }
+      vec2 u2=seaRows(u1); bool within=textureLod(tex7,u2,0.).a<.5&&length(B)>groundFar(u2,normalize(B)); if(within){ s=sheetAt(u2); hitAt=t; edge=min(min(u1.x,1.-u1.x),min(u1.y,1.-u1.y)); } if(i>13||(within&&i<13)) { if(i<14) i=13; if(within) t=(was+t)*.5; else { was=t; t=hitAt>0.?(t+hitAt)*.5:t; } if(hitAt<0.) break; } else { was=t; t*=1.65; if(t>70.) break; } }
+    // Near the edge of the picture, and past it, the wall straight behind the water stands for the one the bent ray would meet.
+    float back=clamp(groundFar(uv,normalize(vP))-dist,.05,70.), bent=hitAt>0.?smoothstep(.0,.08,edge):0.; s=mix(sheet,s,bent); hitAt=mix(back,hitAt,bent);
+    { float dv=max(swell-max(s.a,-80.),0.); Lw=seaBed(s.rgb,Ed)*.8*exp(-(k+vec3(0.,.006,.016))*(dv*1.1+hitAt)-.02*hitAt)*smoothstep(60.,8.,hitAt)+body*(1.-exp(-(k*2.+.03)*max(dv,hitAt*.5))); } }
   // A crest in the shallows may stand against the sky: then the picture shows no bed, and sand is taken for it.
   else if(dep<90.||sheet.a>-90.){ float d1=max(dep,0.); vec3 lit=(sheet.a<-3e3?vec3(.32,.27,.19)/3.14159*Ed:seaBed(sheet.rgb,Ed))*exp(-k*2.1*d1), farL=lit+body*(1.-exp(-(k*2.+.03)*d1)); Lw=farL;
     float nearB=smoothstep(2600.,1200.,dist)*uMore.x; if(nearB>0.){ vec3 Rr=refract(-V,M,.75); float ct=max(-dot(Rr,up),.25); vec3 B=vP+Rr*min(max(d1+swell,0.)/ct,60.); vec3 b=vec3(dot(B,uX.xyz),dot(B,uY.xyz),dot(B,uZ.xyz)); vec2 u1=(b.xy/max(-b.z,1e-3)/uLens.xy+uLens.zw)*.5+.5;
@@ -409,8 +411,8 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
     // The eye under water: what it sees loses its light on the way down to it and on the way to the eye, then the water's own glow.
     static constexpr const char* kDim=R"(
 in vec2 vUv;
-void main(){ vec3 d=lensRay(vUv); float t=min(groundFar(seaRows(vUv),d),1e4); vec3 p=d*t; float z=max(uKd.w-dot(p,uUp.xyz),0.), foot=t*uB.w, cau=1.; vec3 s=sunUnder(uUp.xyz), n=cross(dFdx(p),dFdy(p)); float face=dot(n,uUp.xyz)/max(length(n),1e-9)*(dot(n,d)>0.?-1.:1.);     // the light net lies on what looks up, not on the underside of a boat or a berg
-  if(z>.05&&z<60.&&t<200.) cau=mix(1.,seaCaustic(seaQ(p+s*(z/max(dot(s,uUp.xyz),.35))),z,foot),smoothstep(0.,.4,z)*exp(-z*.05)*smoothstep(.6,.15,foot)*smoothstep(.02,.2,uSun.w)*smoothstep(-.2,.3,face));
+void main(){ vec3 d=lensRay(vUv); float t=min(groundFar(seaRows(vUv),d),1e4); vec3 p=d*t; float z=max(uKd.w-dot(p,uUp.xyz),0.), foot=t*uB.w, cau=1.; vec3 s=sunUnder(uUp.xyz), n=cross(dFdx(p),dFdy(p)); n*=(dot(n,d)>0.?-1.:1.)/max(length(n),1e-9); float face=dot(n,uUp.xyz), lit=dot(n,s);     // the light net lies on what looks up and to the light, not on the underside of a boat or the far wall of a berg
+  if(z>.05&&z<60.&&t<200.) cau=mix(1.,seaCaustic(seaQ(p+s*(z/max(dot(s,uUp.xyz),.35))),z,foot),smoothstep(0.,.4,z)*exp(-z*.05)*smoothstep(.6,.15,foot)*smoothstep(.02,.2,uSun.w)*smoothstep(-.2,.3,face)*smoothstep(0.,.25,lit));
   o=vec4(rtsEncodeScene(exp(-uLost.rgb*t-uKd.rgb*z)*cau),1.); }
 )";
     static constexpr const char* kHaze=R"(
