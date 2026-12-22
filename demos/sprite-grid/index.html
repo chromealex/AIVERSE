@@ -1,0 +1,784 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AIVERSE · Sprite grid</title>
+<style>
+*{box-sizing:border-box}body{background:#12181e;color:#eef3f6;font:16px system-ui;margin:0}
+main{max-width:980px;margin:auto;padding:clamp(12px,3vw,34px)}
+header,section,label,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{color:#ffb26d;font:600 13px monospace;letter-spacing:2px}
+h1{font-size:clamp(23px,4vw,36px);margin:14px 0 4px;letter-spacing:-.03em}
+p{margin:0 0 18px;color:#b5c3cd}
+canvas{width:100%;display:block;background:radial-gradient(ellipse,#344450,#1c2731);border:1px solid #41505b;border-radius:16px;cursor:crosshair}
+section{display:grid;grid-template-columns:repeat(3,1fr);margin:20px 0}
+input{display:block;width:100%;margin:12px 0;accent-color:#ffc17e}
+output{color:#ffc17e;font:16px monospace}
+nav{flex-wrap:wrap;justify-content:flex-start;gap:8px}
+button{color:inherit;background:#25323d;border:1px solid #485b68;border-radius:9px;padding:12px 16px;font:600 15px system-ui;cursor:pointer}
+button[aria-pressed=true],button:first-child{color:#171717;background:#ffc17e}
+button:disabled{opacity:.5}summary{cursor:pointer;color:#a6bbc9;font-size:12px;margin-top:24px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}#state{letter-spacing:0}
+@media(max-width:550px){section{grid-template-columns:1fr;gap:4px}button{padding:10px;font-size:14px}header{font-size:11px}}
+</style>
+<main><header>AIVERSE / 2D <span id="state">…</span></header>
+<h1>Sprite deformation</h1><p id="help">Click the plate to add a dent. Tune the strength and radius for all dents.</p>
+<canvas width="1600" height="700"></canvas>
+<section></section><nav>
+<button disabled>Two dents</button><button disabled aria-pressed="false">Mesh</button><button disabled>Undo</button><button disabled>Reset</button>
+</nav>
+<details><summary>Licenses</summary><pre>MIT License
+
+Copyright (c) 2026 Alex Silaev
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+Emscripten is available under 2 licenses, the MIT license and the
+University of Illinois/NCSA Open Source License.
+
+Both are permissive open source licenses, with little if any
+practical difference between them.
+
+The reason for offering both is that (1) the MIT license is
+well-known, while (2) the University of Illinois/NCSA Open Source
+License allows Emscripten&#x27;s code to be integrated upstream into
+LLVM, which uses that license, should the opportunity arise.
+
+The full text of both licenses follows.
+
+==============================================================================
+
+Copyright (c) 2010-2014 Emscripten authors, see AUTHORS file.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+==============================================================================
+
+Copyright (c) 2010-2014 Emscripten authors, see AUTHORS file.
+All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+&quot;Software&quot;), to deal with the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+    Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimers.
+
+    Redistributions in binary form must reproduce the above
+    copyright notice, this list of conditions and the following disclaimers
+    in the documentation and/or other materials provided with the
+    distribution.
+
+    Neither the names of Mozilla,
+    nor the names of its contributors may be used to endorse
+    or promote products derived from this Software without specific prior
+    written permission. 
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE CONTRIBUTORS OR COPYRIGHT HOLDERS BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS WITH THE SOFTWARE.
+
+==============================================================================
+
+This program uses portions of Node.js source code located in src/library_path.js,
+in accordance with the terms of the MIT license. Node&#x27;s license follows:
+
+    &quot;&quot;&quot;
+        Copyright Joyent, Inc. and other Node contributors. All rights reserved.
+        Permission is hereby granted, free of charge, to any person obtaining a copy
+        of this software and associated documentation files (the &quot;Software&quot;), to
+        deal in the Software without restriction, including without limitation the
+        rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+        sell copies of the Software, and to permit persons to whom the Software is
+        furnished to do so, subject to the following conditions:
+
+        The above copyright notice and this permission notice shall be included in
+        all copies or substantial portions of the Software.
+
+        THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+        IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+        FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+        AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+        LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+        FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+        IN THE SOFTWARE.
+    &quot;&quot;&quot;
+
+The musl libc project is bundled in this repo, and it has the MIT license, see
+system/lib/libc/musl/COPYRIGHT
+
+The third_party/ subdirectory contains code with other licenses. None of it is
+used by default, but certain options use it (e.g., the optional closure compiler
+flag will run closure compiler from third_party/).
+
+==============================================================================
+The LLVM Project is under the Apache License v2.0 with LLVM Exceptions:
+==============================================================================
+
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+    TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+    1. Definitions.
+
+      &quot;License&quot; shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      &quot;Licensor&quot; shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      &quot;Legal Entity&quot; shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      &quot;control&quot; means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      &quot;You&quot; (or &quot;Your&quot;) shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      &quot;Source&quot; form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      &quot;Object&quot; form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      &quot;Work&quot; shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      &quot;Derivative Works&quot; shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      &quot;Contribution&quot; shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, &quot;submitted&quot;
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as &quot;Not a Contribution.&quot;
+
+      &quot;Contributor&quot; shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+    2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+    3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+    4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a &quot;NOTICE&quot; text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+    5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+    6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+    7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an &quot;AS IS&quot; BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+    8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+    9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+    END OF TERMS AND CONDITIONS
+
+    APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets &quot;[]&quot;
+      replaced with your own identifying information. (Don&#x27;t include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same &quot;printed page&quot; as the copyright notice for easier
+      identification within third-party archives.
+
+    Copyright [yyyy] [name of copyright owner]
+
+    Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+
+---- LLVM Exceptions to the Apache 2.0 License ----
+
+As an exception, if, as a result of your compiling your source code, portions
+of this Software are embedded into an Object form of such source code, you
+may redistribute such embedded portions in such Object form without complying
+with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
+
+In addition, if you combine or link compiled forms of this Software with
+software that is licensed under the GPLv2 (&quot;Combined Software&quot;) and if a
+court of competent jurisdiction determines that the patent provision (Section
+3), the indemnity provision (Section 9) or other Section of the License
+conflicts with the conditions of the GPLv2, you may retroactively and
+prospectively choose to deem waived or otherwise exclude such Section(s) of
+the License, but only in their entirety and only with respect to the Combined
+Software.
+
+==============================================================================
+Software from third parties included in the LLVM Project:
+==============================================================================
+The LLVM Project contains third party software which is under different license
+terms. All such code will be identified clearly using at least one of two
+mechanisms:
+1) It will be in a separate directory tree with its own `LICENSE.txt` or
+   `LICENSE` file at the top containing the specific license and restrictions
+   which apply to that software, or
+2) It will contain specific license and restriction terms at the top of every
+   file.
+
+==============================================================================
+Legacy LLVM License (https://llvm.org/docs/DeveloperPolicy.html#legacy):
+==============================================================================
+
+The libc++ library is dual licensed under both the University of Illinois
+&quot;BSD-Like&quot; license and the MIT license.  As a user of this code you may choose
+to use it under either license.  As a contributor, you agree to allow your code
+to be used under both.
+
+Full text of the relevant licenses is included below.
+
+==============================================================================
+
+University of Illinois/NCSA
+Open Source License
+
+Copyright (c) 2009-2019 by the contributors listed in CREDITS.TXT
+
+All rights reserved.
+
+Developed by:
+
+    LLVM Team
+
+    University of Illinois at Urbana-Champaign
+
+    http://llvm.org
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the &quot;Software&quot;), to deal with
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+    * Redistributions of source code must retain the above copyright notice,
+      this list of conditions and the following disclaimers.
+
+    * Redistributions in binary form must reproduce the above copyright notice,
+      this list of conditions and the following disclaimers in the
+      documentation and/or other materials provided with the distribution.
+
+    * Neither the names of the LLVM Team, University of Illinois at
+      Urbana-Champaign, nor the names of its contributors may be used to
+      endorse or promote products derived from this Software without specific
+      prior written permission.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+CONTRIBUTORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS WITH THE
+SOFTWARE.
+
+==============================================================================
+
+Copyright (c) 2009-2014 by the contributors listed in CREDITS.TXT
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+musl as a whole is licensed under the following standard MIT license:
+
+----------------------------------------------------------------------
+Copyright © 2005-2020 Rich Felker, et al.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of this software and associated documentation files (the
+&quot;Software&quot;), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+----------------------------------------------------------------------
+
+Authors/contributors include:
+
+A. Wilcox
+Ada Worcester
+Alex Dowad
+Alex Suykov
+Alexander Monakov
+Andre McCurdy
+Andrew Kelley
+Anthony G. Basile
+Aric Belsito
+Arvid Picciani
+Bartosz Brachaczek
+Benjamin Peterson
+Bobby Bingham
+Boris Brezillon
+Brent Cook
+Chris Spiegel
+Clément Vasseur
+Daniel Micay
+Daniel Sabogal
+Daurnimator
+David Carlier
+David Edelsohn
+Denys Vlasenko
+Dmitry Ivanov
+Dmitry V. Levin
+Drew DeVault
+Emil Renner Berthing
+Fangrui Song
+Felix Fietkau
+Felix Janda
+Gianluca Anzolin
+Hauke Mehrtens
+He X
+Hiltjo Posthuma
+Isaac Dunham
+Jaydeep Patil
+Jens Gustedt
+Jeremy Huntwork
+Jo-Philipp Wich
+Joakim Sindholt
+John Spencer
+Julien Ramseier
+Justin Cormack
+Kaarle Ritvanen
+Khem Raj
+Kylie McClain
+Leah Neukirchen
+Luca Barbato
+Luka Perkov
+Lynn Ochs
+M Farkas-Dyck (Strake)
+Mahesh Bodapati
+Markus Wichmann
+Masanori Ogino
+Michael Clark
+Michael Forney
+Mikhail Kremnyov
+Natanael Copa
+Nicholas J. Kain
+orc
+Pascal Cuoq
+Patrick Oppenlander
+Petr Hosek
+Petr Skocik
+Pierre Carrier
+Reini Urban
+Rich Felker
+Richard Pennington
+Ryan Fairfax
+Samuel Holland
+Segev Finer
+Shiz
+sin
+Solar Designer
+Stefan Kristiansson
+Stefan O&#x27;Rear
+Szabolcs Nagy
+Timo Teräs
+Trutz Behn
+Will Dietz
+William Haddon
+William Pitcock
+
+Portions of this software are derived from third-party works licensed
+under terms compatible with the above MIT license:
+
+The TRE regular expression implementation (src/regex/reg* and
+src/regex/tre*) is Copyright © 2001-2008 Ville Laurikari and licensed
+under a 2-clause BSD license (license text in the source files). The
+included version has been heavily modified by Rich Felker in 2012, in
+the interests of size, simplicity, and namespace cleanliness.
+
+Much of the math library code (src/math/* and src/complex/*) is
+Copyright © 1993,2004 Sun Microsystems or
+Copyright © 2003-2011 David Schultz or
+Copyright © 2003-2009 Steven G. Kargl or
+Copyright © 2003-2009 Bruce D. Evans or
+Copyright © 2008 Stephen L. Moshier or
+Copyright © 2017-2018 Arm Limited
+and labelled as such in comments in the individual source files. All
+have been licensed under extremely permissive terms.
+
+The ARM memcpy code (src/string/arm/memcpy.S) is Copyright © 2008
+The Android Open Source Project and is licensed under a two-clause BSD
+license. It was taken from Bionic libc, used on Android.
+
+The AArch64 memcpy and memset code (src/string/aarch64/*) are
+Copyright © 1999-2019, Arm Limited.
+
+The implementation of DES for crypt (src/crypt/crypt_des.c) is
+Copyright © 1994 David Burren. It is licensed under a BSD license.
+
+The implementation of blowfish crypt (src/crypt/crypt_blowfish.c) was
+originally written by Solar Designer and placed into the public
+domain. The code also comes with a fallback permissive license for use
+in jurisdictions that may not recognize the public domain.
+
+The smoothsort implementation (src/stdlib/qsort.c) is Copyright © 2011
+Lynn Ochs and is licensed under an MIT-style license.
+
+The x86_64 port was written by Nicholas J. Kain and is licensed under
+the standard MIT terms.
+
+The mips and microblaze ports were originally written by Richard
+Pennington for use in the ellcc project. The original code was adapted
+by Rich Felker for build system and code conventions during upstream
+integration. It is licensed under the standard MIT terms.
+
+The mips64 port was contributed by Imagination Technologies and is
+licensed under the standard MIT terms.
+
+The powerpc port was also originally written by Richard Pennington,
+and later supplemented and integrated by John Spencer. It is licensed
+under the standard MIT terms.
+
+All other files which have no copyright comments are original works
+produced specifically for use as part of this library, written either
+by Rich Felker, the main author of the library, or by one or more
+contibutors listed above. Details on authorship of individual files
+can be found in the git version control history of the project. The
+omission of copyright and license comments in each file is in the
+interest of source tree size.
+
+In addition, permission is hereby granted for all public header files
+(include/* and arch/*/bits/*) and crt files intended to be linked into
+applications (crt/*, ldso/dlstart.c, and arch/*/crt_arch.h) to omit
+the copyright notice and permission notice otherwise required by the
+license, and to use these files without any requirement of
+attribution. These files include substantial contributions from:
+
+Bobby Bingham
+John Spencer
+Nicholas J. Kain
+Rich Felker
+Richard Pennington
+Stefan Kristiansson
+Szabolcs Nagy
+
+all of whom have explicitly granted such permission.
+
+This file previously contained text expressing a belief that most of
+the files covered by the above exception were sufficiently trivial not
+to be subject to copyright, resulting in confusion over whether it
+negated the permissions granted in the license. In the spirit of
+permissive licensing, and of not having licensing issues being an
+obstacle to adoption, that text has been removed.
+</pre></details></main>
+<script>
+const ru=new URLSearchParams(location.search).get('lang')==='ru'
+const $=s=>document.querySelector(s), canvas=$('canvas'), buttons=[...document.querySelectorAll('button')]
+if(ru){
+ document.documentElement.lang='ru'
+ $('h1').textContent='Деформация спрайта'
+ $('#help').textContent='Нажмите на пластину, чтобы добавить вмятину. Сила и радиус меняются для всех точек.'
+ buttons.forEach((b,i)=>b.textContent=['Две вмятины','Сетка','Отменить','Сброс'][i])
+ $('summary').textContent='Лицензии'
+}
+const inputs=[[2,48,18],[0,100,95],[15,100,42]].map(([min,max,value],i)=>{
+ const box=document.createElement('div')
+ const title=(ru?['Детализация','Сила','Радиус']:['Resolution','Strength','Radius'])[i]
+ box.innerHTML='<label for="s'+i+'">'+title+'<output></output></label><input disabled id="s'+i+'" type="range">'
+ $('section').append(box)
+ return Object.assign(box.querySelector('input'),{min,max,value})
+})
+function plate(){
+ const tex=document.createElement('canvas')
+ tex.width=1200;tex.height=480
+ const ctx=tex.getContext('2d')
+ function rect(x,y,w,h,r,c){
+  ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()
+ }
+ rect(0,0,1200,480,46,'#10151a')
+ rect(6,5,1188,464,40,'#98a5ac')
+ rect(9,12,1182,456,38,'#4e5e68')
+ rect(36,36,1128,408,26,'#1c252c')
+ const g=ctx.createLinearGradient(0,45,0,435)
+ g.addColorStop(0,'#ffb242');g.addColorStop(.6,'#ed6926');g.addColorStop(1,'#a53812')
+ rect(44,44,1112,388,20,g)
+ rect(74,76,1052,6,3,'#ffcf74')
+ rect(74,395,1052,6,3,'#762d19')
+ for(let i=0;i<8;i++){
+  const x=85+36*i
+  ctx.fillStyle='#24282b';ctx.beginPath()
+  ctx.moveTo(x,340);ctx.lineTo(x+20,340);ctx.lineTo(x+48,288);ctx.lineTo(x+28,288);ctx.fill()
+ }
+ ctx.fillStyle='#20262b';ctx.font='900 130px sans-serif';ctx.fillText('AX–07',80,240)
+ ctx.font='bold 34px monospace';ctx.fillText('IMPACT TEST',427,330)
+ for(let i=0;i<4;i++)rect(760,134+i*60,330,28,12,'#632e1f'),rect(760,138+i*60,330,21,10,'#20262b')
+ for(let i=0;i<6;i++)for(const y of [23,454]){
+  const x=40+224*i
+  rect(x-12,y-11,24,24,12,'#18232b');rect(x-9,y-9,18,18,9,'#b1bcc1');rect(x-6,y-2,12,4,2,'#27353e')
+ }
+ return tex
+}
+function start(){
+ const gl=canvas.getContext('webgl2',{alpha:true,antialias:true,preserveDrawingBuffer:true})
+ if(!gl || !Module._initialize()){
+  $('#help').textContent=ru?'Для просмотра нужен WebGL 2.':'WebGL 2 is required.'
+  return
+ }
+ const program=gl.createProgram()
+ function shader(type,text){
+  const s=gl.createShader(type);gl.shaderSource(s,'#version 300 es\n'+text);gl.compileShader(s)
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s))
+  gl.attachShader(program,s)
+ }
+ shader(gl.VERTEX_SHADER,`layout(location=0) in vec4 data;
+ out vec2 uv; out vec3 bary;
+ void main(){
+   uv=data.zw; bary=vec3(0);bary[gl_VertexID%3]=1.;
+   gl_Position=vec4((data.xy-.5)*vec2(1.5,-1.37142857),0,1);
+ }`)
+ shader(gl.FRAGMENT_SHADER,`precision highp float;
+ in vec2 uv; in vec3 bary; out vec4 color;
+ uniform sampler2D plate; uniform bool grid;
+ void main(){
+   vec3 d=bary/max(fwidth(bary),vec3(.000001));
+   float edge=1.-smoothstep(.3,1.45,min(min(d.x,d.y),d.z));
+   color=texture(plate,uv);
+   if(grid)color=mix(color,vec4(.76,1.,.96,1.),edge*.88);
+ }`)
+ gl.linkProgram(program)
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
+ gl.useProgram(program)
+ gl.bindTexture(gl.TEXTURE_2D,gl.createTexture())
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,plate())
+ gl.generateMipmap(gl.TEXTURE_2D)
+ gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.enableVertexAttribArray(0)
+ gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0)
+ let points=[],grid=false
+ function draw(){
+  const [columns,power,size]=inputs.map(i=>Number(i.value)),rows=Math.max(2,Math.round(columns*.4))
+  inputs.forEach((el,i)=>el.previousSibling.lastChild.textContent=i?el.value+'%':columns+' × '+rows)
+  const recipe={columns,rows,strength:0}
+  if(points.length)recipe.points=points.map(([x,y])=>({x,y,dy:y<.5?1:-1,strength:power/100,radius:size/100}))
+  const data=Module.stringToNewUTF8(JSON.stringify(recipe))
+  let ptr
+  try { ptr=Module._bake(data)/4 } finally { Module._free(data) }
+  const count=columns*rows*6
+  gl.bufferData(gl.ARRAY_BUFFER,Module.HEAPF32.subarray(ptr,ptr+4*count),gl.DYNAMIC_DRAW)
+  gl.uniform1i(gl.getUniformLocation(program,'grid'),+grid)
+  gl.clear(gl.COLOR_BUFFER_BIT);gl.drawArrays(gl.TRIANGLES,0,count)
+  buttons[1].setAttribute('aria-pressed',String(grid));buttons[2].disabled=!points.length
+  $('#state').textContent=(ru?'Точек ':'Points ')+points.length+'  /  '+count/3+' △'
+ }
+ let keyboard=2
+ document.addEventListener('keydown',e=>keyboard=e.code==='Space'?3:2)
+ function activated(e){
+  return Module._activate(e.pointerType==='touch'?1:e.detail===0?keyboard:0)
+ }
+ for(const name of ['blur','pointercancel','lostpointercapture'])window.addEventListener(name,()=>Module._cancelInput())
+ document.addEventListener('visibilitychange',()=>Module._cancelInput())
+ canvas.onclick=e=>{
+  if(!activated(e))return
+  const r=canvas.getBoundingClientRect()
+  const x=((e.clientX-r.left)/r.width*1600-200)/1200,y=((e.clientY-r.top)/r.height*700-110)/480
+  if(x>=0&&x<=1&&y>=0&&y<=1){points.push([x,y]);draw()}
+ }
+ buttons.forEach((b,i)=>{
+  b.disabled=false
+  b.onclick=e=>{
+   if(!activated(e))return
+   if(i===0)points=[[.18,.03],[.77,.97]]
+   if(i===1)grid=!grid
+   if(i===2)points.pop()
+   if(i===3){points=[];grid=false;inputs.forEach((el,j)=>el.value=[18,95,42][j])}
+   draw()
+  }
+ })
+ inputs.forEach(el=>{el.disabled=false;el.oninput=draw})
+ draw();document.body.dataset.ready='true'
+}
+var Module={locateFile:function(p){return p+"?v=d2d98913b12d"},onRuntimeInitialized:start}
+</script>
+<script>var Module=typeof Module!=="undefined"?Module:{};var _scriptName=globalThis.document?.currentScript?.src;if(true){try{new URL(".",_scriptName).href}catch{}0}console.log.bind(console);var err=console.error.bind(console);var ABORT=false;function binaryDecode(bin){for(var c,i=0,l=bin.length,o=new Uint8Array(l);i<l;++i){c=bin.charCodeAt(i);o[i]=~c>>8&c}return o}function getMemoryBuffer(){return wasmMemory.buffer}function updateMemoryViews(){if(HEAP8?.buffer?.resizable)return;var b=getMemoryBuffer();HEAP8=new Int8Array(b);HEAPU8=new Uint8Array(b);HEAPU32=new Uint32Array(b);Module["HEAPF32"]=new Float32Array(b)}function preRun(){var preRun=Module["preRun"];if(preRun){if(typeof preRun==="function")preRun=[preRun];onPreRuns.push(...preRun)}callRuntimeCallbacks(onPreRuns)}function initRuntime(){0;wasmExports["e"]()}function postRun(){var postRun=Module["postRun"];if(postRun){if(typeof postRun==="function")postRun=[postRun];onPostRuns.push(...postRun)}callRuntimeCallbacks(onPostRuns)}function abort(what){Module["onAbort"]?.(what);what=`Aborted(${what})`;err(what);ABORT=true;what+=". Build with -sASSERTIONS for more info.";throw new WebAssembly.RuntimeError(what)}var wasmBinaryFile;function findWasmBinary(){return binaryDecode(' asm   ¨` ` ``` `` `  `~~~~ ` ` `~~ `|`| `~~~~`}}}` ``} ``~~~`~`~~~ `}` aa ab ac ýû    \r                                           		     \n\n		pA°&d e ýf ûg îh íi ëj Wk 	5 AñüæðúOùóõøOôö÷Oò=ï===	\nÈû3# A k"$   (6  )7   AjE A j$   ß@  E\r   Ak"  Ak( "Axq" j!@ Aq\r  AqE\r  ( "k"A¼( I\r   j! @@@AÀ(  G@ (! AÿM@  ("G\rA¬A¬( A~ Avwq6  (!  G@ (" 6  6 (" Aj ("E\r Aj!@ ! "Aj! ("\r  Aj! ("\r  A 6  ("AqAG\rA´  6   A~q6   Ar6   6   6  6A ! E\r @ ("At"(Ü F@ AÜj 6  \rA°A°( A~ wq6 @  (F@  6  6 E\r  6 ("@  6  6 ("E\r   6  6  O\r  ("AqE\r @@@@ AqE@AÄ(  F@AÄ 6 A¸A¸(   j" 6    Ar6 AÀ( G\rA´A 6 AÀA 6 AÀ( " F@AÀ 6 A´A´(   j" 6    Ar6   j  6  Axq  j!  (! AÿM@ (" F@A¬A¬( A~ Avwq6   6  6 (!  G@ (" 6  6 (" Aj ("E\r Aj!@ ! "Aj! ("\r  Aj! ("\r  A 6   A~q6   Ar6   j  6 A ! E\r @ ("At"(Ü F@ AÜj 6  \rA°A°( A~ wq6 @  (F@  6  6 E\r  6 ("@  6  6 ("E\r   6  6   Ar6   j  6   G\r A´  6   AÿM@  AøqAÔj!A¬( "A  Avt" qE@A¬   r6   (!   6   6  6   6A!  AÿÿÿM@  A&  Avg"kvAq AtrA>s!  6 B 7 AtAÜj!@A°( "A t"qE@A°  r6   6 A!A  A AvkA  AGt! ( !@ "(Axq  F\r Av! At!  Aqj"("\r   6A! !A!  " (" 6  6A! A!A !  j 6   6   j 6 AÌAÌ( Ak" A  6 &  (" ("G@  J   FÀA HË\n	~# Aà k"$  Bÿÿÿÿÿÿ?!\n  B! Bÿÿÿÿÿÿ?"B ! B0§Aÿÿq!@@ B0§Aÿÿq"	AÿÿkA~O@ AÿÿkA~K\r P Bÿÿÿÿÿÿÿÿÿ "\rBÀÿÿ T \rBÀÿÿ QE@ B ! P Bÿÿÿÿÿÿÿÿÿ "BÀÿÿ T BÀÿÿ QE@ B ! !  \rBÀÿÿ P@  P@Bàÿÿ !B ! BÀÿÿ !B !  BÀÿÿ P@  \rB !P@Bàÿÿ ! BÀÿÿ !  \rP@B !  P@B ! \rBÿÿÿÿÿÿ?X@ AÐ j     P"yBÀ B  |§"Ak\rA k! )X"B ! )P! Bÿÿÿÿÿÿ?V\r  A@k  \n  \n \nP"yBÀ B  |§"Ak\r  kAj! )H!\n )@!  	j jAÿÿ k!@ \nB"B B" B "~" B"B "\n B"\r~|" T­  B1 Bÿÿÿÿ" Bÿÿÿÿ"~|" T­|  \r~|   Bþÿ" ~"  \n~|" T­    Bÿÿÿÿ"~|"V­||"V­|  \r~"  ~|" T­B  B |   B |"V­|  \r ~"\r \n ~|"  ~|"  ~|"B   V­  \rT­  T­||B |" T­|    ~"  \n~|"B   T­B |"\n T­ \n B |" \nT­||"\n T­| \n  B "  ~|" T­|" T­|" \nT­|"BÀ PE@ Aj! B? B B?! B B?! B! B! AÿÿN@ BÀÿÿ !B !~ A L@A k"Aÿ M@ A0j   Aÿ j"\r A j   \r Aj   *    * )0 )8B R­ )  )! )( )! ) ! )B ! Bÿÿÿÿÿÿ? ­B0 ! P B Y BQE@  B|"P­|!  BPE@ !   B|" T­|!   7    7 Aà j$ ;A    AM!@@ W" \r A( "E\r     E@5   P , A N@   (6   ) 7    ( !   ("V! Aj"@   ü\n         $  ~@  )p"PE   )x  ("  (,"k¬|"WqE@# Ak"$ A!@    (H"Ak r6H  (  (G@  A A   ($   A 6  B 7  ( "Aq@   A r6 A    (,  (0j"6   6 AtAu\r    AjA  (  AG\r  - ! Aj$  "A N\r  (!  (,!  B7p   6h     k¬|7xA B|!  (!  (!@  )p"P\r   }"  k¬Y\r   §j!   6h     (,"  k¬|7x   O@ Ak :       .   (6u~    ~  ~| B " B "~| Bÿÿÿÿ" Bÿÿÿÿ"~"B   ~|"B |  ~ Bÿÿÿÿ|"B |7   Bÿÿÿÿ B 7 P~@ AÀ q@  A@j­!B ! E\r   ­" AÀ  k­!  !   7    7\'  ("@ :@    (" ( G\r   ¯  6 B 7   6   ( ( "@   6     ("F: @@  F\r ("- \r ("( " F@@ ("E\r  - \r  A:    F:  A:  ! (  G@ - ("(! A:  A :  9@ E\r  - \r  A:    F:  A:  ! (  F@ 9 ("(! A:  A :  -    (Aj6AAÇ	P" A6   AA  Í	~# Að k"$  Bÿÿÿÿÿÿÿÿÿ !	@@ P" Bÿÿÿÿÿÿÿÿÿ "\nBÀÿÿ }BÀT \nPE@ B R 	BÀÿÿ }"BÀV BÀQ\r  \nBÀÿÿ T \nBÀÿÿ QE@ B ! ! P 	BÀÿÿ T 	BÀÿÿ QE@ B !  \nBÀÿÿ P@Bàÿÿ      BP"!B   !  	BÀÿÿ P\r  \nP@  	B R\r  !  !  	PE\r  ! !    T 	 \nV 	 \nQ"!\n   "Bÿÿÿÿÿÿ?!	   "B0§Aÿÿq! B0§Aÿÿq"E@ Aà j \n 	 \n 	 	P"yBÀ B  |§"Ak\r )h!	 )`!\nA k!   ! Bÿÿÿÿÿÿ?! ~  AÐ j     P"yBÀ B  |§"Ak\rA k! )P! )XB B=B! 	B \nB=  !~ B"  F\r   k"Aÿ K@B !B A@k  A k\r A0j   * )8! )0 )@ )HB R­!	B! \nB!\n@ B S@B !B ! 	 \n  P\r \n 	}!  } 	 \nV­}"BÿÿÿÿÿÿÿV\r A j     P"yBÀ B  §Ak"\r  k! )(! ) ! 	 \n|" 	T­  ||"BP\r  	B B? B! Aj! B! B! AÿÿN@ BÀÿÿ !B !A !@ A J@ ! Aj   Aÿ j\r   A k* )  ) )B R­! )! B= B! BBÿÿÿÿÿÿ? ­B0 !@@ §Aq"AG@    AK­|"V­|!    B|"V­|! E\r   7    7 Að j$ ~# Ak"$   ~ E@B    Au"s k"­B  g"AÑ j\r )BÀ A k­B0|BB  A H! ) 7    7 Aj$ s Aj!@ ("E@ !@  "AjFÀ"A J A Hk"A H@ ! ( "\r E\r Aj! ("\r    6   6 è@@@  , "A N@A\n! A\nF\r   AjAÿ q:   ("  (AÿÿÿÿqAk"G\r !# A k"$  Aj   Aj U  (     , A H! @ (  ü\n   A6  (6  )7   AjE A j$    6   Aj6  ( !    j" A :    :         AjG# Aà k"$   ( !  (!A!A!A ! @@   G@   ( , " A H"I\rA! Aj"  A$j" AÎ ¯ A0j"  Aì& Aj"  A<j"   ® AÈ j"  A³\r& AÔ j"   ® A6  Aj  (     , A HQ A´6  Aô\rA  A Aj (     j-  A\nF"!  Aj!   j!  Ö# Ak"$    A j6 ("( @ ( ! (!@  G@ A8kA!  6 ("(  ( Aj$ # Ak"$    Aj6 ("( @ ( ! (!@  G@ A,k!  6 ("(  ( Aj$   Aj     AÐ jWAÐ jÎ~# Ak"$  ½"Bÿÿÿÿÿÿÿ!  ~ B4Bÿ"PE@ BÿR@ B! Bø |! B< B!Bÿÿ! B< P@B !B   B  y§"A1j\r )BÀ !Aø  k­! ) 7    B B0 7 Aj$ R    - :    ( 6    (6   )7 B 7 A 6  Aj AjD  A j A jD  ù  (!  ( !@@  (" , " A H""O\r @ (    j"-  A F\r  -  A	F\r  -  A\nF\r  -  A\rG\r   Aj"6@ Aj" O\r  (   " j-  A/G\r   j-  A/G\r @   Aÿq ÀA H"O\r (    j-  A\nF\r   Aj"6 (! - !  ñ# Ak"$    !  !@ E@ E\r  (6  ) 7   (6  ) 7   (6  ) 7  (!  (6  6   E\r   (6   ) 7    (6   ) 7   (6  ) 7   (!   (6  6 @   (6   ) 7    (6   ) 7   (6  ) 7   (!   (6  6   (6   ) 7    (6   ) 7   (6  ) 7   (!   (6  6  E\r   (6  ) 7   (6  ) 7   (6  ) 7  (!   (6   6 Aj$ à# Ak"$   6# Ak"$    6 Aj"( !# A k" $   Aj ("    ("( "A A !  Aj" 6  6  A 6  Aj ( A 6 A:    (   (  (!  A 6 8A:   6  A j$  Aj$  ( Aj$ Aj:~  (! )!   (6  ) !   7   6  7A" A6   AÔA  3# Ak"$  Aj    (( ! Aj$    Aj M# Ak"$  Aj    (( " E@AA¡P" A´6   AÀA   Aj$   Aj     (½  Û~A!@  B R Bÿÿÿÿÿÿÿÿÿ "BÀÿÿ V BÀÿÿ Q\r  B R Bÿÿÿÿÿÿÿÿÿ "BÀÿÿ V BÀÿÿ Q\r      P@A   B Y@   T  S  Q@A     B R   V  U  Q@A     B R! l@  "Aq@@ -  E\r Aj"Aq\r @ "Aj!A ( "k rAxqAxF\r @ "Aj! -  \r    kIA¤( @   ²  ($!  ( ! @   F@AÀ   CE@  A8j!   Aj/      $"(6   ) 7  B 7  A 6ð# Ak"$   6# Ak"$    6 Aj"( !# A k" $   Aj ("    ("( "A A0!  Aj" 6  6  A 6  Aj ( "A 6 B 7 B 7 A:    (   (  (!  A 6 8A:   6  A j$  Aj$  ( Aj$ Ajq E@  ( (F   F@A@  ("-  " E   ("-  "Gr\r @ - ! - " E\r Aj! Aj!   F\r    FT~@A( "­  ­B|Bøÿÿÿ|"BÿÿÿÿX@ §" ? AtM\r  \rA¨A06 AA  6  P~@ AÀ q@  A@j­!B ! E\r  AÀ  k­  ­"!  !   7    7f~# Ak"$   ~ E@B   ­B Að  g"Ask\r )BÀ A k­B0|! ) 7    7 Aj$ ³|# A k"$   (  Aj" 	"?! @ @  (   	"%!    ±!  ( AG D      ð?dr ½BBÿÿÿÿÿÿÿoV  »crr\r ¶! A j$  A Aj" AjA\r	 & ·AÔA  Y    ("( "6 @   6   ("6@ (   F@  6   6   6    6c# A k"$   , A H@ A 6 B 7 B 7  A 6   E   (6   ) 7  A :  A :   A j$ "# Ak"$    6 Ajo Aj$    G@ , !  , A H@ (   A H"!@ (  "  (Aÿÿÿÿq"O@   Ak  kAj  (" A     >   6  ( !  @    ü\n     jA :   A H@ ( !@ ("AO@  A\n A\nk  - Aÿ q" A     >   :  @    ü\n     jA :     (6   ) 7   ( "  (Alj!@@  F"\r @ -  " AF  Aj" E\r   !-  AG\r -    AÿqA	G\r   Aj" E\r    !-  \r Aj! Á	}# Ak! ( " (Atj! *! *! * !@ ! ! !  FE@@@@@@@@@ -    * ! * ! * ! ! ! !C    !C    !C    !      ""\nC    Crù? *"	 	Crù?^ 	C    ]"	_\r C    ^E\r C    C  ? \n 	C  ? 	" C  ?^ C    ] \n"!  !  !  8  8  8 ("\rA N@ AjA \r \rAOAtj* ! ! ("\rA N@ AjA \r \rAOAtj* ! ("\rA N} AjA \r \rAOAtj*  !      "C  ?^\r ! ! !  !  !  ! A j!  8  8  8    8   ) 7 M  B 7    Aj"6  (@     (  ^"6  6   :6    (6  í	# A k"$    ("6  (!   6  6  Aj6@  I@  (6  ) 7  B 7  A 6  )7  )7  Aj6 (! (!# Ak"$    ( ( kAmAjf ( ( kAmÒ"(" (6  ) 7  B 7  A 6  )7  )7  Aj6 ( "! ("!	 (  kAdmAlj"\n!# A k"$   6  6  6  Aj6  Aj6@  	G@  (6  ) 7  B 7  A 6  )7  )7  Aj"6 Aj! A: @  	G@ Aj! AjÏ A j$   \n6  ( 6    (6  (! (! (!@  G@ Ak!  6 ( "@ (  Aj$  ( 6    (6 A j$  ª    A,jc  A j/  Aj  d A0k"AÿqA	M@  A:     6 Aá H Aç NrE@  A:     A× k6   A7k6   AÇ H AÀ Jq:  .  ( !  A 6  @  - AF@ Aj Y    ( "("6  @   6   ("6@ (   F@  6   6   6   6@  "( " \r      P" AÈ6   3# Ak"$  Aj   B (( ! Aj$    Aj   Ç# A k"$  Aj    j U  (     , A H! @ (  ü\n   @ ( j  ü\n     j"k"E  FrE@ ( j j  j j ü\n     j j"6 ( jA :    (6  )7   AjE A j$ DA¤( @   ²  ($!  ( !@  " G@  A8j!   CE\r   G   Aj  Aj     Aj  À Aj!@ ("E@ !@ -  " "- "G@  I  Kk (" ("G@  J  Hk (" ("J  HkÀ"A J A Hk"A H@ ! ( "\r E\r Aj! ("\r    6   6 N  (  , " A H"" ( , " A H"F  (     (    [AE<   A 6  B 7    ( 6    (6   (6 A 6 B 7 .   , A H@  (  (    (6   ) 7 É# A k"$   ( !  (!  , ! ( !  ( , " A H"6    6    A H"6     6  )7@ ( ( ("  ("   I["\r A !   F\r AA   K! !  A j$   A J  A HkÐ    (!# A k"$   6  6   6  Aj6  Aj6@  G@  ) 7  Aj Aj  (Aj"6 Aj! A:  Aj" - E@  (   (( !  (( ! @   G@ Ak Ak! A j$  6# A k"$ @ E@A !AÄ !  6  6 A 6  Aj Aj"Aj Aj"" - :  Aj Ajq Aj Ajp A:    (  H!   6   ( H!  (! A 6  - :  A 6   6  6  @  6  @   6 Aj" ( !  A 6  @  Aj I Ajr A j$  )@ @   ( I ( Ajw !)@ @   ( J ( Ajx !# Ak"$    6# Ak"$  Aä6 (! # A k"$  Aj ("    ("( " A A,!   6   6  A 6   Aj (" B 7  B 7 A:   (  ( (!  A 6 (! A 6 @ - AF@ Aj A:    6 A j$  Aj$  ( Aj$ Aj}  (!  ( " (½  Aj6  B 7  (" (z  Aj6  B 7 Aj! ( !@  G@  ("  AjÌ !ò\n}# Að k"$   (!  ( " (Å  Aj6  B 7  (" (Â  Aj6  B 7 A(j! A$j! Aj!  ("(! ( !@  G@  !"(! (!@  F@ Aj!@  Aj"E\r   (" Aj"	< AjG\r  (,!@ E@ (0!@  F\r@@ -  Ak    (A:   Aj!    6h  (0 kAm6l  )h7( A(j 1E\r   !"("6`  (  kAm6d  )`7  A j 1E\r  	(68  	) 70   A0j<"F}C     *! B 7L  8H  ( "6@  ($ kAu6D  )H7 A 6  )@7 AÔ j Aj Aj2 *\\"  *T"  *X" C¬Å\'7^E\r   ( !# Ak"$   6# Ak"$   6 (!# A k"$  Aj ("\n   ("\r( "A A(!  \n6  6 A 6  (!# Ak"$   6 Aj ("A 6 B 7 Aj$  A:  \n ( \r ( (! A 6 (! A 6 @ - AF@ AjÃ A:   6 A j$  Aj$  (! Aj$   60  (\\6<  )T74# A k"$   ( "6 ($!  Aj6  A0j6  Aj6@  I@  )87  )07   Aj6 (! (!# Ak"\n$  \n  ( ( kAuAjb ( ( kAua"("\r )7 \r ) 7   \rAj6  ` (! À \nAj$  ( 6   (6  A j$  - 8AG\r   (!# Ak"$ # Ak"$   6# A k"$  Aj (" 	B  ("\n( "A A!  6 A 6   	(6  	) 7 A:   ( \n  A 6 (!	 A 6 	@ 	A:   6 A j$  Aj$   (60  - : 4 Aj$  A@k!   Að j$      (      A6   Aj Q  F $"A\rj"A 6  6  6  Aj! Aj"@   ü\n     6 *   AÀ=n"At/à;    Aj  AÀ=lkS*   AÎ n"At/à;    Aj  AÎ lkT2   Aä n"At/à;      Aä lkAt/à;   Aj. AxqAj"!   Axr6   6   6 ^# Ak"$  A÷ÿÿÿI@@ A\nM@   :  Aj U   (6   )7   ( !  Aj$   5 ¾\'# Ak"\n$ @@@@@@@@@@@@  AôM@A¬( "A  AjAøq  AI"Av" v"Aq@@ AsAq  j"At"AÔj"  (Ü"("F@A¬ A~ wq6    6   6 Aj!   Ar6  j" (Ar6\r A´( "M\r @@A  t"A  kr   tqh"At"AÔj" (Ü" ("F@A¬ A~ wq"6   6  6   Ar6   j"  k"Ar6   j 6  @ AxqAÔj!AÀ( ! A Avt"qE@A¬  r6   (!  6  6  6  6  Aj! AÀ 6 A´ 6 \rA°( "E\r hAt(Ü"(Axq k! !@@ (" E@ (" E\r  (Axq k"   I"!    !  ! (!	  (" G@ ("  6   6 (" Aj ("E\r Aj!@ ! " Aj!  ("\r   Aj!  ("\r  A 6 A!  A¿K\r   Aj"Axq!A°( "E\r A!A  k!  AôÿÿM@ A& Avg" kvAq  AtkA>j!@@@ At(Ü"E@A ! A !  A AvkA  AGt!@@ (Axq k" O\r  ! "\r A ! !    ("   AvAqj("F   !  At! \r    rE@A !A t" A   kr q" E\r  hAt(Ü!   E\r@  (Axq k" I!   !    !  ("   (" \r  E\r  A´(  kO\r  (!  (" G@ ("  6   6\n (" Aj ("E\r Aj!@ ! " Aj!  ("\r   Aj!  ("\r  A 6 	 A´( "M@AÀ( ! @  k"AO@   j" Ar6   j 6    Ar6   Ar6   j" (Ar6A !A !A´ 6 AÀ 6   Aj!  A¸( "I@A¸  k"6 AÄAÄ( "  j"6   Ar6   Ar6  Aj! A !  A/j"A( @A( AB7 AB 7 A \nAjApqAØªÕªs6 AA 6 AèA 6 A "j"A  k"q" M\r\nAä( "@AÜ( " j"	 M  	Ir\rAè-  Aq\r@@AÄ( "@Aì! @  ( " M@    (jI\r  (" \r A )"AF\r !A( " Ak" q@  k  jA   kqj!  M\rAä( " @AÜ( " j" M   Ir\r )"  G\r  k q")"  (   (jF\r !   AF  A0jOrE@A( "  kjA  kq")AF\r  j!  !  "AG\rA ! A !  AG\rAèAè( Ar6  )"AFA )" AFr   Mr\r   k" A(jM\rAÜAÜ(  j" 6 Aà(   I@Aà  6 @@@AÄ( "@Aì! @   ( "  ("jF\r  (" \r A¼( " A    ME@A¼ 6 A ! Að 6 Aì 6 AÌA6 AÐA( 6 AøA 6 @  At" AÔj"6Ü  6à  Aj" A G\r A¸ A(k" A  kAq"k"6 AÄ  j"6   Ar6   jA(6AÈA( 6   M  Kr\r   (Aq\r     j6AÄ A  kAq" j"6 A¸A¸(  j"  k" 6    Ar6  jA(6AÈA( 6 A¼(  K@A¼ 6   j!Aì! @@   ( "G@  (" \r  - AqE\rAì! @@  ( " M@    (j"I\r  (! A¸ A(k" A  kAq"k"6 AÄ  j"6   Ar6   jA(6AÈA( 6   A\' kAqjA/k"    AjI"A6 Aô) 7 Aì) 7Að 6 Aô Aj6 Aì 6 AøA 6  Aj! @  A6  Aj  Aj!  I\r   F\r   (A~q6   k"Ar6  6  AÿM@ AøqAÔj! A¬( "A Avt"qE@A¬  r6     (!   6  6A!AA!  AÿÿÿM@ A& Avg" kvAq  AtrA>s!    6 B 7  AtAÜj!@@A°( "A  t"qE@A°  r6   6  A  AvkA   AGt!  ( !@ "(Axq F\r  Av!  At!   Aqj"("\r   6  6A! "! A ("  6  6   6A ! A!A j 6   j  6 A¸( "  M\r A¸   k"6 AÄAÄ( "  j"6   Ar6   Ar6  Aj! A¨A06 A !    6     ( j6 A  kAqj" Ar6 A  kAqj"  j"k!@AÄ(  F@AÄ 6 A¸A¸(  j" 6    Ar6AÀ(  F@AÀ 6 A´A´(  j" 6    Ar6   j  6  (" AqAF@  Axq!	 (!@  AÿM@ (" F@A¬A¬( A~  Avwq6   6  6 (!@  G@ ("  6   6@ ("  Aj (" E\r Aj!@ !  "Aj!  (" \r  Aj! (" \r  A 6 A ! E\r @ (" At"(Ü F@ AÜj 6  \rA°A°( A~  wq6 @  (F@  6  6 E\r  6 (" @   6   6 (" E\r    6   6  	j!  	j"(!    A~q6  Ar6  j 6  AÿM@ AøqAÔj! A¬( "A Avt"qE@A¬  r6     (!   6  6   6  6A! AÿÿÿM@ A& Avg" kvAq  AtrA>s!  6 B 7 AtAÜj! @@A°( "A t"qE@A°  r6    6  A AvkA  AGt!  ( !@ " (Axq F\r Av! At!   Aqj"("\r   6   6  6  6  (" 6   6 A 6   6  6 Aj! @ E\r @ ("At"(Ü F@ AÜj  6   \rA° A~ wq"6 @  (F@   6   6  E\r   6 ("@   6   6 ("E\r    6   6@ AM@   j" Ar6   j"   (Ar6  Ar6  j" Ar6  j 6  AÿM@ AøqAÔj! A¬( "A Avt"qE@A¬  r6     (!   6  6   6  6A!  AÿÿÿM@ A& Avg" kvAq  AtrA>s!    6 B 7  AtAÜj!@@ A  t"qE@A°  r6   6   6 A  AvkA   AGt!  ( !@ "(Axq F\r  Av!  At!   Aqj"("\r   6  6  6  6 ("  6  6 A 6  6   6 Aj! @ 	E\r @ ("At"(Ü F@ AÜj  6   \rA° A~ wq6 @  	(F@ 	  6 	  6  E\r   	6 ("@   6   6 ("E\r    6   6@ AM@   j" Ar6   j"   (Ar6  Ar6  j" Ar6  j 6  @ AxqAÔj! AÀ( !A Avt" qE@A¬  r6     (!   6  6   6  6AÀ 6 A´ 6  Aj!  \nAj$   D# Ak"$      B ) !   )7   7  Aj$ ©|D      ð?!@  AN@D      à!  AÿI@  Aÿk! D      ð!Aý    AýOAþk!   AxJ\r D      `!  A¸pK@  AÉj! D        !Aðh    AðhMAj!    Aÿj­B4¿¢(  B 7p    (,  ("k¬7x    (6hC@ E\r @  -  " -  "F@ Aj!  Aj!  Ak"\r  k! 3  (   ( $"  $"E@    ( j6 E# AÐ k"$   (" ( "( , " A H"I@ (    j-  ! A : ( A 6$ A,j"A A$ü @@@ A"G@ AÛ F\r Aû G\r# A@j"	$  	A<j ­!  (Aj6  A :   AjA A$ü   A6  @@@@@@ (" ( "( , " A H"O\r  (    j-  Aý G\r   Aj6  A j!\r@  (" ( "( , " A H"O\r (    j-  A"G\r 	A0j" °  (" ( "( , " A H"O\r (    j-  A:G\r  Aj6 	Aj"\n ]# A0k"$    ($"6  ((!  \r6  \n6  6  \r6,  \n6(  6$  Aj"6  6 @  I@ (" ( ( (¬A8j6 (" ( A8j6  (,! ($! ((!# Ak"$  ( ( kA8mAj"A¥É$O@ A¤É$ ( ( kA8m"At"   I AÉ¤O! ( ( kA8m!A ! B 7 B 7  @ A¥É$O@   A8l"6    A8lj6   A8lj"6  6  (  ¬A8j6 ( "! ("! (  kAHmA8lj"!# A k"$   6  6  6  Aj6  Aj6@  G@  (6  ) 7  B 7  A 6 Aj Aj  (A8j"6 A8j! A: @  G@ AA8j! Aj"- E@ (  (( ! (( !@  G@ A8kA! A j$   6  ( 6    (6  (! (! (!@  G@ A8kA!  6 ( "@ (  Aj$  (  6    (6$ A0j$  \n  (" ( "( , " A H"O\r@@ (    j"-  A,F@A!  Aj6  (" ( "( , " A H"O\r (    j-  Aý F\r -  Aý G\rA!  Aj6A ! 	A0j \r  \r    ( "   (Ak6 	A@k$   	AjA	   	AjAª	   	AjA	  A6$ Aj" °  .    A$j Aô\n\\@ A: ( A6$   A$j A\\@ A : ( A6$   A$j A\n\\@   A$j À"A-G A0kAÿqA	KqE@ ( ! ("!@@  Aj"6  ( , " A H"O\r  (    j",  A0N@ ,  A:H\r -  A.F\r -  Aå F\r -  AÅ F\r -  A+F\r -  A-F\r A6$# Ak"$   ( , " A H""	K@5  Aj" (    j 	 k"  k"  I Aj$   .    A$j A·	"   Aj"  (6   ) 7   B 7   A 6 Aj"  AÌ&    # A0k"	$  	A,j ­  (Aj6  A :   AjA A$ü   A6  @ (" ( "( , " A H"I@ (    j-  AÝ F\r  Aj!@@ 	 ]# A0k"$    ("6  (!  6  	6  6(  	6$  Aj"6  6 @  I@ (" ( (A,j6 (" ( A,j6  ((! ($!# Ak"$  ( ( kA,mAj"AÞèÅ.O@ AÝèÅ. ( ( kA,m"At"\n   \nI A®ô¢O! ( ( kA,m!\nA ! B 7 B 7  @ AÞèÅ.O@   A,l"6    A,lj6   \nA,lj"6  6  ( A,j6 ("!\r (  ( "kATmA,lj"!\n# A k"$   \n6  \n6  6  Aj6  Aj6 !@  \rG@ \n   (A,j"\n6 A,j! A: @  \rG@ A,j! Aj"- E@ (  (( ! (( !@  G@ A,k! A j$   6  ( 6    (6  (! (! (!@  G@ A,k!  6 ( "@ (  Aj$  (  6    (6 A0j$  	  (" ( "( , " A H"O\r ( "   j-  A,F@  Aj6  (" ( "( , " A H"O\r (    j-  AÝ G\r   A H j-  AÝ F\r  	A	   Aj6( "   (Ak6 	A0j$  A$j AÐ j$   A$jA¹	 ë# A k"$ @ E@A !A !  6  6 A 6  Aj Aj" - :  A:    (  ^!   6   ( ^!  (! A 6  - :  A 6   6  6  @  6  @   6 Aj" ( !  A 6  @  Aj _ Aj8 A j$  *@ @   ( _ ( Aj !K (  (  ( "k"k! @   ü\n    6    ( 6     (6 N  B 7  B 7 @ E@   É"6     Atj6    Atj"6   6  = AO@ Aÿÿÿÿ   (  ( k" Au"   I  AðÿÿÿO## Ak"$    6 Aj¢ Aj$ ¶# Ak"$     @  E\r   (6  ) 7   (6  ) 7   (6  ) 7  (!  (6  6  E\r   (6  ) 7   (6  ) 7   (6  ) 7  (!  (6  6   E\r    (6   ) 7    (6   ) 7   (6  ) 7   (!   (6  6 Aj$ +# Ak"$    Aj6 AjÓ Aj$   ? AÊ¤É O@ AÉ¤É   (  ( kAm" At"   I  A¤É$OÊ  (!# A k"$   6  6   6  Aj6  Aj6@  G@  ) 7  Aj Aj  (6  )7 A j A jq A,j A,jp  - 8: 8  (A@k"6 A@k! A:  AjÜ A j$    6ð# A k"$ @ E@A !A4!  6  6 A 6  Aj Aj"Aj AjÑ A:    (  h!   6   ( h!  (! A 6  - :  A 6   6  6  @  6  @   6 Aj" ( !  A 6  @  Aj J AjÛ A j$  f    ) 7    (6   )7 B 7 A 6   (6   )7  A j A jD  A,j A,jD   - 8: 8  Ç !   ( F@   6     (Ak6  (!@ "( " @ (E\r "( " \r (" \r  (!A ! A   ("6A !@ ( " F@   6   F@A !  ! (!   6 - !  G@  ("6@ (  F@  6   6  ( "6   6  ("6 @  6  - :     F! E AqErE@@ @@ - ! @ ("(  G@  AqE@ A:  A :  -    ( " F!  (!@@@@ ( " @  - AG\r ("@ - AG\r A :   ("G@ - \r A:  ("E\r - AG\r  A:  A :  9 ("(!  (" - :   A:  A:   -  AqE@ A:  A :  9    (" F!  ( !@ ( "@ - AG\r@ (" @  - AG\r A :  ("- AF  Gq\r A:   - AG\r (  A:  A :  - ("( !  (" - :   A:  A:   9 (" AA    ( Fj( !    A:  /  (!@  FE@ Ak Ak!   6     ( k4 AÍ³æ O@    Al""6   6     j64 AÀ O@    At""6   6     j6$  ( " ( "@   6  ( +   A 6  B 7    ( "  ("   kAm¥  A 6  B 7  ( ! ("!# Ak"$    6  kAu"@   n  (!  k"@   ü\n      j6 A:  Aj" - E@  o Aj$ -  ( !  A 6  @  - AF@ Ajw h# Ak"$   (  á!  (! ( !@  FE@@@ -  Ak   Aj   Aj Aj! Aj$ @@@  (  ( Ak   (  A6   ( á"Aj! ( !@  G@  ( Aj"@   tE\r !  (  A6 A! ò   G@ ( ! ("!# Ak"$ @  kAm"  (  ( "kAmM@   ( kAm"K@ Aj   Alj ã  (  (    ( G Aj   ã   (k  â AÍ³æ O@   AÌ³æ   (  ( kAm"At"   I AæÌ3Om    G Aj$    G@@ ( ! ("!  kAu"  (  ( "kAuM@   ( k"AuK@ @   ü\n    (!   j"k"@   ü\n      j6  k"@   ü\n      j6  ä AÀ O@   Aÿÿÿ?  (  ( k"Au"   I AàÿÿÿOn  (!  k"@   ü\n      j6   AjÚ     Aje  *@ @   ( y ( Aj !$# Ak"$    6 Aj y Aj$ "@ @   ( { ( !*@ @   ( | ( Aj !*@ @   ( } ( Aj !*@ @   ( ~ ( Aj !*@ @   (  ( Aj !$# Ak"$    6 Aj  Aj$ )  (!@  FE@ Ak!   6ë}# Ak"$ @ ( AF@  6 Aj"AC   ?C    ,! AC    C    ,! AæCffæ>C>,! AC    C  ¿,! AC  ?C  ¿,"  AÂ\nC  ?C    ,C®Gá>    "C  ? C  ?^"!  !  !  ( " (!	  (!@  	F\r  C  ? *  "  * "  "C     C    ^"  *8     *8 Aj!  AA;AÔA   Aj$ Ï|# A0k"$   (  A$j" 	"?! @ @  (   	"%!    ±!  ( AG  br D       @c D      H@drr ½BBÿÿÿÿÿÿÿoVr\r ü! A0j$  A Aj" AjAÝ	 & A$j" Aî& ·AÔA  	# A k"$   6  6  6 Aj!A !@ AF@ A j$ A( !   ( ( Aj j( Atj"*  *8  * *8  * 8  *8# Ak"$ @  Aj"kAu"A L\r A ( A( "kAu N@  k"\nAu" H@  \nj!A( !	@  G@ 	 * 8  	Aj!	 Aj!A 	6  A L\r    Atj´ \nE\r   \nü\n      At"j´ E\r   ü\n   A( kAu j"AO@ AÿÿÿÿA ( A( k"Au"	   	I AüÿÿÿO! A( kAu!	A ! B 7 B 7  @ AO@   At"6    Atj6   	Atj"6  6 (" Atj!@  G@  * 8  Aj! Aj!  6 (A(  k"@ (  ü\n    (A(  kj6A 6  ( A( "k"k! @   ü\n    6AA( 6 A   (6   ("  (kA|qk6 ( "@ (  Aj$  Aj!ç# Ak"$   6# Ak"$    6 (!# A k" $   Aj (" B   ("( "A A !   6 A 6   ("(6  ) 7 A :   A:    (    A 6  (!  A 6 @ A:   6  A j$  Aj$  ( Aj$ AjÉ~# Ak"$    6# Ak"$  AÌ6 (!# A k"$  ("" Aj!@  ("E@ ! @  " AjF"Aÿq  )"  ) "	V  	TkÀ"A J A Hk"A H@  "( "\r E\r  Aj!  ("\r   6   6  ("( "A AÀ !   6   6  A 6    ("(6   ) 7 A 6 B 7  )!  B 70  B 7(  A 68   7   AÈÐË64 A:   (  ( (! A 6 (!  A 6  @ - AF@  Aj  A:   6 A j$  Aj$  ( Aj$ A(j    "  ) 7  ó# Ak"$ # Ak"$   6# A k"$  Aj ("   ("( "A A!  6  6 A 6  Aj  A:   (  ( (! A 6 (! A 6 @ - AF@ Aj A:   6 A j$  Aj$    (6    - :  Aj$ }} *" E\r   -  Aq\r  A 6 A :  A 6C    !@ E@  *C    "C $tI C $tI]8  C    "8C      !  ( "\n  (" Alj!   A Gr! \n!    F@ AqE\r  \n! @   F\r@@@@  -  Ak  A:   *8 A;  Aj!    @ - As! @ \n F@ A 6 A :    Aq:  \n-  AF@  \n*"C     C    ^^E  q!  \nAj!\n  :   E@ A :  A 6 AqA !	@@@@@@@@@@@  -  \n 	\n !		 !	 !	 E\r - \r *  *"C     C    ^`!	 E\r E@ -  AqE\r   *"C     C    ^_!	   Aj"\rE\r  \r!-  !	A!	   Aj"\rE\r  \r!-  As!	 E\r - AG\r *  *"C     C    ^_!	 E\r E@ -  AqE\r   *"C     C    ^`!	 E\r  * *  *"C\n×#< C\n×#<^`!	  Aj!  	 q!f# Ak"$ # Ak"$   Aj6@@   F\r @@  -  "Ak  \r  Aj!    G Aj$  Aj$ Eº}@@@@@   *! * ! *!  B 7  C  ?C          C¬Å\'7^8  * !  B 7   8    * 8  *!  A 6   8   (6   ) 7   A 6  B 7 # Ak"$    6# Ak"$  AØ6 Aj"( !# A k" $   Aj ("    ("( "A A0!  Aj" 6  6  A 6  ( !# Ak"$   6 Aj ("A 6 B 7 BÈÐË7 Aj$  A:    (   (  (!  A 6 8A:   6  A j$  Aj$  ( Aj$ Aj     (zy  ( (F  ( ! ( !# Ak"$   Aj!@@  F" \r  Aj AjC -  - FA E\r  ! ! Aj$   A %}~# A k"$ AüNA-  E@ANAA :  A´( ! Aj"A 6 B 7 !@ A¸G@ Aj! !# Ak"$   6 @ AO@   É"6  6   Atj6 (!# A k"$   6  6  6  Aj6  Aj6@ A¸G@  Aj (6 !  (Aj"6 A:  - E@ ( (( ! (( !@  G@ Ak! A j$   6 A:  Aj"- E@ Ê Aj$  (! (!# Ak"$   G@   AjA>  kAugAtkAÈ Aj$   Aj6 B 7  Aj6ü B 7 A : ûA( !@ A F@ A6ð  6ì  Aûj6ô  Aüj6è  Aj"6ä AäjA M  AÜj6Ø B 7Ü  AÐj6Ì B 7Ð A6¼  6È  AØj"6Ä  AÌj"6À A6´  A¼j6¸  6°  6¬ A¬jL - û@  Aj 3"6¤ A6¨  )¤7p Aø j"A 6 B 7x (p"!  (t"Alj!# Ak"$   6 @ AÖªÕªO@   ¼"6|  6x   Alj6 (|!\n# A k"$   \n6  \n6  6  Aj6  Aj6@  G@ \n 3  (Aj"\n6 Aj! A:  Ajº A j$   \n6| A:  Aj"- E@ Ë Aj$  "AA¤( Aj" AO!A !@  G@ Aäj Aj AØj"3"M A¬jLA !@  @A! (x! (|!# Ak"$  AØj!@@  F\r   \r  Aj! Aj$  (| G\r # A0k"$   (|"6 (!  6  6  6(  6$  Aj"6  6 @  I@ (" ( (3Aj6 (" ( Aj6  ((! ($!# Ak"$  ( ( kAmAj"\nAÖªÕªO@ AÕªÕª ( ( kAm"At" \n  \nK AªÕªÕ O! ( ( kAm!A !\n B 7 B 7  @  ¼"\n6   \n Alj6  \n Alj"6  6  ( 3Aj6 ( " ("!	 (  kAtmAlj"!# A k"$   6  6  6  Aj6  Aj6@  	G@  ( 6   ("\n6  ("6 Aj!\r@ E@  \r6  \n \r6 B 7  Aj6   (Aj"6 Aj! A: !@  	G@ "Aj! Ajº A j$   6  ( 6    (6  (! (! (!@  G@ Ak"!  6 ( "@ (  Aj$  (  6   (6| A0j$ A! " Aj! \r AqE@ AäjA M A¬jL# Ak"$   6 AjË Aj$  B 7  Aj6  Aj6 B 7  Aj6 B 7 (!\n (!@ \n F@A( !@@@ A F@AÀ( !@ AÄF\r A ;  - "AF@ A : " A 6 !    Aj Aj"	\'"(6¸  ) 7° - !\n - \r! - ! - ! - ! 	!  (,"6¨  (0 kAu6¬  )°70  (¸68  )¨7( A¼j A0j A(j2 - (!  (Ä6   )¼7 AÐj Aj   (8"6   (< kAm6¤  ) 7 *Ø"  *Ð"  *Ô" C¬Å\'7^!A ! Aj AØj1"E - "Aqr\r @ -  As r -  !  \nAsq  Aü( "6   A(  kAm6 Aj (! # Ak"$   Aj6 Aj  ¹ Aj$  (! # Ak"$   Aj6 Aj  ¸ Aj$  AÌj AØj" Aüj (Â Aj (Å# Ak" $    6  AjÊ  Aj$  A j$ A !  q!\r@@@ E@A ! A 6 A :  A ;  BºÉ 7  :     \nAsrq! Aq@ A 6 A :  A ;  BºÉ 7  :    (8 (< qq! (8"\n (<"G@  \n6   \nkAm6  )7 Aj   Aq" Aq  q AØj q!  :   \r A :  A 6 \r A :  \rAs" q q! 	K"- \r!\n - ! E@ A 6Ø B 7Ð \r Asq rAq@ Aø j 	! A :   (Ø6  )Ð7Aü 4 @ Aq@ Aø j 	! A:   (Ø6  )Ð7Aü 4  \rE\r  Aø j 	! A:   (Ø6  )Ð7Aü 4   q rAq@A !@ As rAq\r Að 	\r  Aj 	! Aø j 	! A 6 B 7 AA  \nrAqA : Aü 4  )Ð! *Ø! 	K" 8  7   \r:    \n \rqrAq: \r !  A¨ !"(! (!@  F@ Aj!@A Aj"\r "A F\r  Aø j" Aj \r   "!	   (6  )7x}AÀ <"AÄF@A !C     ( ! *! B 7ø  8ô  ( "6ì  ($ kAu6ð  )ô7` A 6h  )ì7X Aø j Aà j AØ j2 *! *x! *|! Aj Aj"-  !  (,"6ä  (0 kAm6è  )ä7P      C¬Å\'7^!@@@ AÐ j AØj1E@A !  (8"6Ü  (< kAm6à  )Ü7H AÈ j AØj1"E\r  AqE\r A 6Ø B 7Ð @ Aj \r\'A:  	Aj!A ! 	A 6 	A :  	A ;  	BºÉ 7 	 :  A !A !A !  )x7Ð  ("6Ø 	Aj! ¾"  *Ð"  *Ô" "C¬Å\'7^! 	- E@  Aq\r   E\r  	-  As! AvAq" rE@ 	-  !  (,"6È  (0 kAm6Ì  )È7@ A@k 	 C¬Å\'7^" Aq" Aq  q AØj!@ (, (0F@A!  r rAq\rA !A ! \r A !A!A! Aj \r\'A: A ! 	A 6 	A :  	A ;  	BºÉ 7 	 :   (, (0 C¬Å\'7^q!A!A ! E@ A :    qAF@ Aj \r\'"A:  *Ð!  *Ô *8   * 8   *Ø *8  qAF@ Aj \r\'A:  @ Aj \r\'A: \r   rrAqE  - 8qAGr\r  Aj A:   A@k!    (<! (8!@  F@ !@@ -  Ak   A: û Aj!   Ê}# Ak"$    6# Ak"$  AÀ6 (!# A k" $   Aj (" B   ("( "A A$!   6 A 6   ("(6  ) 7 B 7  A:    (    A 6  (!  A 6 @ A:   6  A j$  Aj$  (!  Aj$   A : "  *!   C     ¼AtAxI"8    -   C¬Å\'7^" C¬Å\'7^"Asqr:      - !  Asqr: ! AðAô( AðAô6 AôB 7      (A( !A( !# Ak"$ @  kAm"A( Aü( " kAmM@ A(   kAm"K@ Aj   Alj  ÍA( Aü(  ( Î Aj    ÍAü (Aü( @AüNA( Aü( AA 6 AüB 7 Aü f" AÊ¤É O@ A  Ð"6 Aü 6 A   Alj6   Î Aj$      A: 5@   (G\r   A: 4@  ("E@  A6$   6   6 AG\r  (0AF\r  F@  ("AF@   6 !  (0AG\r AF\r    ($Aj6$  A: 6ä}# A@j"$ @A¨   "A¬F\r  (,! ((!@  F\r  (60  )7(@AÀ A(j<"AÄF}C     ( Aq\r *! A(j"   "!  B 7   8  ( "6  ($ kAu6  )7 A 6  )7   Aj 2  *0"  *("  *," C¬Å\'7^":    :  E\r  Aj"K- \r  "A 6 A:  A6  BÈÐË7 A@k!   A@k$ v  ($"E@   6   6  A6$    (86@@  (  (8G\r   ( G\r   (AG\r   6  A: 6  A6   Aj6$    µ    k"A	L@A= A  ArgkAÑ	lAv"  At(°IkAjH\r A¿=M@ AÎ M@ Aã M@ A	M@  A0r:   Aj  At/à;   Aj AçM@  AÿÿqAä n"A0r:     Aä lkAÿÿqAt/à;  Aj  T AM@  AÎ n"A0j:   Aj  AÎ lkT  S AÿÁ×/M@ Aÿ¬âM@  AÀ=n"A0j:   Aj  AÀ=lkS  R AÿëÜM@  AÂ×/n"A0j:   Aj  AÂ×/lkR  AÂ×/n"At/à;   Aj  AÂ×/lkR!A 6   6 Y# A k"$ # Ak"$  Aj Aj" A j"   (6  (6 Aj$     (¡ $ ñ# Ak"$   6# Ak"$    6 Aj"( !# A k" $   Aj ("    ("( "A A4!  Aj" 6  6  A 6  Aj ( "B 7 B 7 B 7 A:    (   (  (!  A 6 ÛA:   6  A j$  Aj$  ( Aj$ Ajg@ AG@  (  , " A H" O\r5   (    A H j    k"     I"    K"["    Ik ­   (AÿÿÿÿqAkA\n  , "A H""  (  "kK@     j k  A   >   @  (    A H! @  j  ü\n    j!@  , A H@   6   Aÿ q:   jA :    #    V!  @    ü\n     jA :  L A÷ÿÿÿO@5 Aöÿÿÿ A\n  (AÿÿÿÿqAk  , A N" At"  K  AóÿÿÿK(     k"V!  @    ü\n     jA :  \'  ( "( @ l  ( " (   (~# AÐk"$  Bÿÿÿÿÿÿ?! Bÿÿÿÿÿÿ?!\n  B! B0§Aÿÿq!@@ B0§Aÿÿq"AÿÿkA~O@ AÿÿkA~K\r P Bÿÿÿÿÿÿÿÿÿ "BÀÿÿ T BÀÿÿ QE@ B ! P Bÿÿÿÿÿÿÿÿÿ "BÀÿÿ T BÀÿÿ QE@ B ! !  BÀÿÿ P@  BÀÿÿ P@B !Bàÿÿ ! BÀÿÿ !B !  BÀÿÿ P@B !  P@Bàÿÿ    P!B !  P@ BÀÿÿ !B ! Bÿÿÿÿÿÿ?X@ AÀj  \n  \n \nP"yBÀ B  |§"Ak\rA k! )È!\n )À! Bÿÿÿÿÿÿ?V\r  A°j     P"	yBÀ B  	|§"	Ak\r  	jAk! )¸! )°! A j BÀ "B B1"B B°æ¼õ  }"B  AjB  )¨}B  B  Aj )B )B?"B  B  AðjB  )}B  B  Aàj )øB )ðB?"B  B  AÐjB  )è}B  B  AÀj )ØB )ÐB?"B  B  A°jB  )È}B  B  A j B  )¸B )°B?B}"B  Aj BB  B  Að j B B  )¨ ) " )|" T­| BV­|}B  AjB }B  B    kj"Aÿÿ j!~ )p"B"\r )"B )B?|"Bçì }"B " \nBÀ "B"B "~" B"B "  V­ \r V­ )xB B? B?|||B}"B "~|"\r T­ \r \r Bÿÿÿÿ" B?" \nBBÿÿÿÿ"\n~|"\rV­|  ~|  ~" \n ~|" T­B  B | \r B |" \rT­|   Bÿÿÿÿ" \n~"\r  ~|" \rT­    Bþÿÿÿ"\r~|"V­||"V­|   ~" \r ~|"  \n~|"\n  ~|"B  \n V­  T­  \nV­||B |" T­|     \r~"\n  ~|"B   \nT­B |"\n T­ \n \n B |"\nV­||"V­|   \n B " \r ~| T­B"V  \nRq­|"V­|"Bÿÿÿÿÿÿÿ X@  ! AÐ j  BÀ T"­""\n   B A?s­"   Aþÿ j  Ak! B1 )X} )P"B R­}!B  } Aà j B? B"\n B"   B0 )h} )`"B R­}! !B  }! AÿÿN@ BÀÿÿ !B !~ A J@ B B?! Bÿÿÿÿÿÿ? ­B0! B AL@B ! A@k \n A k* A0j   Að j\r A j   )@"\n )H" )8 )(B ) "B?} )0" B"T­}!  }! Aj  BB    BB   \n  \nB" |"T   T­|" V  Q­|" \nT­|"   BÀÿÿ T  )V  )"V  Qq­|"V­|"  BÀÿÿ T  ) V  )"V  Qq­|" T­| !   7    7 AÐj$ À~A!@  B R Bÿÿÿÿÿÿÿÿÿ "BÀÿÿ V BÀÿÿ Q\r  Bÿÿÿÿÿÿÿÿÿ "BÀÿÿ V BÀÿÿ Rq\r     P@A   B Y@  R  Sq\r    B R  B R  U  Q\r     B R! H# Ak"$    6 @   m    G A:  Aj" - E@  ¢ Aj$ ý~@@@@  ("  (hG@   Aj6 -    \n"A+k   A-F  ("  (hG@   Aj6 -    \n"A:k"AuK\r  )pB S\r    (Ak6 A:k!A ! AvI\r @ A0kA\nO\r A !@  A\nljA0k"AÌ³æ H  ("  (hG@   Aj6 -    \n"A0k"A	Mq\r  ¬! A\nO\r @ ­ B\n~|!  ("  (hG@   Aj6 -    \n"A0k"A	M B0}"B®×ÇÂë£Sq\r  A\nO\r @  ("  (hG@   Aj6 -    \nA0kA\nI\r   )pB Y@    (Ak6B  }  !B!  )pB S\r     (Ak6B Á~# Ak"$ @@@  B B #E\r  Bÿÿÿÿÿÿ?!\n B0§Aÿÿq"AÿÿG@A \rAA  \nP  \nPE\r  B0§"Aÿÿq"AÿÿG\r Aj      )" )"  £ )! ) !  Bÿÿÿÿÿÿÿÿÿ "\n  Bÿÿÿÿÿÿÿÿÿ "	#A L@ Að j  B B   )x  \n  	#"!  )p ! B0§Aÿÿq! ~  Aà j  \nB BÀ»À  )h"\nB0§Aø k! )`! E@ AÐ j  	B BÀ»À  )X"	B0§Aø k! )P! 	Bÿÿÿÿÿÿ?BÀ ! \nBÿÿÿÿÿÿ?BÀ !\n  H@@~ \n }  V­}"	B Y@ 	  }"P@ A j  B B  )(! ) ! 	B B? \nB B?!\n B! Ak" J\r  !@ \n }  V­}"	B S@ \n!	 	  }"B R\r  A0j  B B  )8! )0! 	Bÿÿÿÿÿÿ?X@@ B? Ak! B! 	B"	BÀ T\r  Aq! A L@ A@k  	Bÿÿÿÿÿÿ? Aø j r­B0B BÀÃ? )H! )@! 	Bÿÿÿÿÿÿ?  r­B0!   7    7 Aj$ ¿# AÐ k"$ @ AN@ A j  B Bÿÿ  )(! ) ! AÿÿI@ Aÿÿ k! Aj  B Bÿÿ Aýÿ  AýÿOAþÿk! )! )! AJ\r  A@k  B B9 )H! )@! Aô~K@ Aÿ j! A0j  B B9Aè}  Aè}MAþj! )8! )0!   B  Aÿÿ j­B0   )7   ) 7  AÐ j$ +    Bÿÿÿÿÿÿÿÿÿ  B7   7       ( 6   Aj   0    (6   ) 7  B 7  A 6  Aj   ´# A0k"$    6  ("AN@# A k" $ # Ak"$  Aj  Aj"  A j"A   (6   (6 Aj$  Aj"   (¡ $  Aj" A\r ¯ A$j"  Aµ	&     Aj6 A0j$   I    (   , "A H" (  "(6   ) 7  B 7  A 6   $! ( , " A H"!  (AÿÿÿÿqAkA\n " kK@    j k A A   >  @ (   A H! @ @  j  ü\n    A    jIA   Oj! @   ü\n    j!@ , A H@  6  Aÿ q:   jA :   "(6   ) 7  B 7  A 6²\n}~# A k"$   (Aj"6  A 6  B 7 @@@@ ( "( , " A H" K@ (    j-    Aj"6A"F\r@ (   , A H j,  "AÜ F@  ( , " A HO\r  Aj"6@@@@@@@@ (   , A H j-  "Aî k  Aâ k  A\n  A	  A\r  A  A Aj ( , " A H"K\r A 6 (    j! Aj!# Ak"\n$ @ Aj"@@ ! Aj!@@  G -  A0F\r   Aj!  " G@ \nAj ,  7 \n- \r  G\rA# Ak"$  Aj ",  7C   BAØ* C  ¿! (!A!	@@ Aj" F\r  Aj ,  7 - AG\r   	³^@ 	Aj!	 ( Atj! !  Aj ­B"\rB §! \r§! ( A !@@  G@ Aj ,  7AÄ !	 - \r  AsM\rAÄ !	  AsK\r   j6 A !	  	6  6  Aj$  (AÄ G\r ( " F\r@ \nAj ,  7 \n- AG\r  ( Aj"6   G\r  A 6  !A 6  6  \nAj$  (\r ( G\r  (Aj6@ ("Aÿ M\r  AÿM@   AvA@r - A?qAr!   AvA`r   (AvA?qAr - A?qAr!   À   À    (!  AjAà\n	  A j$   AjA	   AjA	 ä5~|  ( AF|  (  Aj  , A H! # Ak"$ # A k"\r$  \r  6< \r  6 \rA6 \rAj" Z# A0k"$ A¨( !A¡-  !@  ("  (hG@   Aj6 -    \n""A F A	kAIr\r A!@@ A+k  AA A-F!  ("  (hG@   Aj6 -  !  \n!@@@ A_qAÉ F@@ AF\r  ("  (hG@   Aj6 -    \n! ,  Aj! A rF\r  AG@ AF\r AI\r  )pB S\r     (Ak6 AI\r     ( kAj6# Ak"$  ²C  ¼"Aÿÿÿq! Av"Aÿq" @  AÿG@ ­B! AÿqAÿ j ­B!AÿÿA  E\r   ­B  g" AÑ j\r )BÀ ! ) !Aÿ   k!   7    ­B0 Av­B? 7 Aj$  )! ) !@@@@@ \r A ! A_qAÎ G\r @ AF\r  ("  (hG@   Aj6 -    \n! , \n Aj! A rF\r   @  ("  (hG@   Aj6 -    \nA(F@A!A!Bàÿÿ !  )pB S\r    (Ak6@  ("  (hG@   Aj6 -    \n"A0kA\nI AÁ kAIr Aß FrE Aá kAOqE@ Ak! Aj!Bàÿÿ ! A)F\r  )p"B Y@    (Ak6 E B Sr\r    ( j6  )pB Y@    (Ak6A¨A6   Z@ A0G\r   ("  (hG@   Aj6 -    \nA_qAØ F@ !# A°k"$   ("  (hG@   Aj6 -    \n!@@ A0G@@ A.G\r  ("  (hF\r    Aj6 -    ("  (hGA!   Aj6 -  A!  \n!  \n"A0G@A!@ B}!  ("  (hG@   Aj6 -    \n"A0F\r A!A!BÀÿ?!@@@@ "A0k"A\nI\r  A.G" A r"Aá kAKq\r \r  \rA! ! A× k  A9J!@ BW@  Atj! BX@ A0j  A j  B BÀý? Aj )0 )8 ) " )("  ) )   )! ) ! E r\r  AÐ j  B Bÿ? A@k )P )X  A! )H! )@! B|!A!  ("  (hG   Aj6 -    \n!~ E@  )pB Y@@    ("Ak6   Ak6 E\r    Ak6 Aà jD         ·¦ )`! )h BW@ !@ At! B|"BR\r @@@ A_qAÐ F@  ¦"BR\r  )pB Y\rB !  )pB S\r    (Ak6B ! E@ Að jD         ·¦ )p! )x   B |B }"A  k­U@A¨AÄ 6  A j  Aj )  )¨BBÿÿÿÿÿÿ¿ÿÿ  Aj ) )BBÿÿÿÿÿÿ¿ÿÿ  )! ) Aâk¬ W@ A N@@ A j  B BÀÿ¿  Bÿ?¤!  Aj   )    A N" )¨    At" r! B}! )! )!  A N\r ~ A  k­|"§" A   A J   ­S" Añ O@ Aj  )! )!B  AàjA  kY AÐj  )Ð! Aðj )à )è )Ø"© )ø! )ð! AÀj  AqE  B B #A G  A Iqq" r+ A°j   )À )È Aj )° )¸   A j  B    B     Aj )  )¨ ) ) Aðj ) )  X )ð" )ø"B B #E@A¨AÄ 6  Aàj   §¨ )à! )èA¨AÄ 6  AÐj  AÀj )Ð )ØB BÀ  A°j )À )ÈB BÀ  )°! )¸!  7  7 A°j$  )! )!  )pB S\r     (Ak6  ! !A !A !# AÆ k"$ A  k" "k!@@ A0G@@ A.G\r ("  (hF\r    Aj6  -   ("  (hGA!\n   Aj6  -  A!\n \n! \n"A0F@@ B}! ("  (hG@   Aj6  -   \n"A0F\r A!\nA! A 6 ~@@@ A.F" A0k" A	Mr@@@ Aq@ E@ !A! \nE! B|! AüL@  § A0F! Aj Atj" 	  ( A\nljA0k  6 A!\nA  	Aj"   A	F" !	   j! A0F\r   (FAr6FAÜ! ("  (hG@   Aj6  -   \n"A.F" A0k" A\nIr\r    ! \nE A_qAÅ GrE@@ ¦"BR\r B ! )pB S\r   (Ak6  |! \nE! A H\r )pB S\r   (Ak6 E\r A¨A6 B ! ZB  (" E@ D         ·¦ ) ! )  R B	Ur AMA    vrE@ A0j  A j  + Aj )0 )8 )  )( )! ) Av­ S@A¨AÄ 6  Aà j  AÐ j )` )hBBÿÿÿÿÿÿ¿ÿÿ  A@k )P )XBBÿÿÿÿÿÿ¿ÿÿ  )@! )H Aâk¬ U@A¨AÄ 6  Aj  Aj ) )B BÀ  Að j ) )B BÀ  )p! )x 	@ 	AL@ Aj Atj" ( !@ A\nl! 	Aj"	A	G\r    6  Aj!@ A	N BUr  §"	Jr\r  B	Q@ AÀj  A°j (+ A j )À )È )° )¸ ) ! )¨ BW@ Aj  Aj (+ Aðj ) ) ) ) AàjA 	kAt( AÐj )ð )ø )à )è£ )Ð! )Ø  	A}ljAj"ALA  ("  v\r  Aàj  AÐj  + AÀj )à )è )Ð )Ø A°j 	AtAØj(  A j )À )È )° )¸ ) ! )¨@ " Ak! Aj  Atj"Ak( E\r A !@ 	A	o"E@A ! A	j  B S!@  E@A !A ! AëÜA  kAtA j( "m!A !A !\nA !@ Aj Atj" \n ( " n"j"6  	A	k 	 E  Fq"!	 AjAÿq  !    lkl!\n Aj"  G\r  \nE\r   \n6   Aj!  	 kA	j!	@ Aj Atj! 	A$H!@@ E@ 	A$G\r ( AÑéùO\r  Aÿj!A !\n@  ! \n­ Aj Aÿq"Atj" 5 B|"BëÜTA   BëÜ"BëÜ~}! §!\n   >      B R  AkAÿq"G  F!  Ak!  G\r  Ak! !  \nE\r  AkAÿq"  F@ Aj"  AþjAÿqAtj"   (  At j( r6  !  	A	j!	 Aj Atj \n6 @@  AjAÿq! Aj  AkAÿqAtj!\n@A	A 	A-J!@@A !@@@  jAÿq"  F\r  Aj Atj( " At(ð"I\r   K\r Aj"AG\r 	A$G\r B !A !B !@    jAÿq"F@  AjAÿq" At jA 6 Aj Aj Atj( + Aðj  B Bå·À  Aàj )ð )ø ) ) )è! )à! Aj"AG\r  AÐj  AÀj   )Ð )ØB ! )È! )À! Añ j" k"A  A J   H""Að M\rB !  j!   F\r AëÜ v!A tAs!A ! !@ Aj" Atj"  ( " vj"6  	A	k 	 E  Fq"!	 AjAÿq  !  q l! AjAÿq"  G\r  E\r  G@  At j 6  !  \n \n( Ar6  AjAá kY A°j ) ) © )¸! )°! AjAñ  kY A j   ) )§ Aðj   ) " )¨"X Aàj   )ð )ø )è! )à!@ AjAÿq"  F\r @ Aj Atj( "AÿÉµîM@ E AjAÿq  Fq\r Aðj ·D      Ð?¢ Aàj   )ð )ø )è! )à! AÊµîG@ AÐj ·D      è?¢ AÀj   )Ð )Ø )È! )À! ·!   AjAÿqF@ Aj D      à?¢ Aj   ) ) )! )! A°j D      è?¢ A j   )° )¸ )¨! ) ! Aï K\r  AÐj  B BÀÿ?§ AÀj  B BÀÿ?  )È )Ð )ØB B #" !  )À  ! A°j     A j )° )¸  X )¨! ) !@ Ak AÿÿÿÿqN\r   Bÿÿÿÿÿÿÿÿÿ 7  7 Aj  B Bÿ? ) )B¸À ¤! )  A N" ! )   !   G A Hrq  B B #A GqE    j"Aî jNq\r A¨AÄ 6  Aðj   ¨ )ð! )ø7(  7  AÆ j$  )(! ) ! \r 7  \r 7 A0j$  \r) !  \r)7  7  \rA j$  ) ! )!# A k"$  Bÿÿÿÿÿÿ?!~ B0Bÿÿ"§"\rAø kAýM@ B B<! \rAø k­@ Bÿÿÿÿÿÿÿÿ"BZ@ B|! BR\r  B |!B   BÿÿÿÿÿÿÿV" !  ­|  P BÿÿRrE@ B B<B!Bÿ \rAþK@B !BÿAø Aø  P""  \rk"Að J@B !B   BÀ  !A !   \rG@ Aj  A k\r ) )B R!    * )B ) "B<!@ ­ Bÿÿÿÿÿÿÿÿ"BZ@ B|! BR\r  B |! B  BÿÿÿÿÿÿÿV" !  ­! A j$  Aj$  B B4 ¿D      ø# Ak"$   ( AF@A¤( !   6# A0k"$   (" 6 (!  6  6  Aj"6  6,  6(  6$  Aj"6  6 @   I@ ("   ( ( («Aj6 ("   ( Aj6  (,! ($! ((!# Ak"$    ( ( kAuAjb ( ( kAua"   (  «Aj6   ` (!  (!  (!@  G@ Ak Ak!   6  ( "@  (  Aj$  (  6   (6 A0j$  Aj$ Ç# A0k"$  B 7(  A(j"6$  Aj!  A$j6   ( !    F Aj! ( !@@  F@ B 7  Aj6  A$j6  Aj6 ($! @   F"\r Aj"   AjtE\r  !    (,! ((! @   F@ ! A j  Aj  A,js  A@k!    Aj ((!# Ak" $    A$j6  Aj ß  Aj$  A0j$   A j  Aj  A8js  ! Z  A( " k"j! !@  M@A 6  @  k   ü\n    * 8  Aj! Aj!_}  ( ("  Atj"*   Atj" *"  *  *"  *   * "  *  *" ^}# Ak"$    ( 6  (! Aj"  µ!   µ!  (  " * "  ^8  Aj$ +   A6   Aj (   , A HQ  AÈ6   #@ @   ( ¸ ( !+@ @   ( ¹ ( Aj !=  - E@  (   (( !  (( ! @   G@ Ak"!æ# Ak"$   6# Ak"$    6 Aj"( !# A k" $   Aj ("    ("( "A AÄ !  Aj" 6  6  A 6  Aj ( AjA A(ü  A:    (   (  (!  A 6 rA:   6  A j$  Aj$  ( Aj$ Aj   AÖªÕªO@   Al$# Ak"$    6 Aj _ Aj$ h ( " (Alj!@@  F"\r @@ -  Ak    ( "  AjÌ! -  A	A F\r Aj! à# Ak"$   6# Ak"$    6 Aj"( !# A k" $   Aj ("    ("( "A A !  Aj" 6  6  A 6  Aj ( A :  A:    (   (  (!  A 6 8A:   6  A j$  Aj$  ( Aj$ Aj0    ("   (kApqk6  ( "@  ( #@ @   ( Á ( !%# Ak"$    6 Aj Á Aj$    Aj/  +@ @   ( Ä ( AjÃ !%# Ak"$    6 Aj Ä Aj$ # Ak"$ A!@@@@@@   kAu  Ak"  E\r   (6   ) 7    (6   ) 7   (6  ) 7   (!   Ak" ( 6   6     Aj Ak    Aj  A j Akd    Aj  A j  A0j AkÇ    Aj  A j"  A0j!@ " F\r@  @  (6  ) 7  B 7  A 6  (6@@  "   F@  !  Ak"\r    Aj"AF\r Aj! ! Aj F! Aj$  # Ak"$      d@  E\r   (6  ) 7   (6  ) 7   (6  ) 7  (!  (6  6  E\r   (6  ) 7   (6  ) 7   (6  ) 7  (!  (6  6  E\r   (6  ) 7   (6  ) 7   (6  ) 7  (!  (6  6   E\r    (6   ) 7    (6   ) 7   (6  ) 7   (!   (6  6 Aj$ õ# Ak"$ @ A0k! A k!	 Ak!\n@@@@@@@   kAu"  Ak"  E\r   (6   ) 7    (6   ) 7   (6  ) 7   (!   Ak" ( 6   6     Aj Ak    Aj  A j Akd    Aj  A j  A0j AkÇ AL@ Aq@# Ak"$ @  " "F\r @  "Aj"  F\r   E\r    (6   ) 7   B 7   A 6  (6  !@@  "  F@ !  Ak"\r      Aj$ # Ak"$ @ "  F\r @  "Aj"  F\r   E\r    (6   ) 7   B 7   A 6  (6  !@  "  Ak"\r       Aj$  E@   G"@# Ak"$  @@   kAu"AH\r  AkAv!@ A H\r !# Ak"$ @ AkAv"	 H\r  At"Ar!  Aj"J@     Atj   Atj!   Atj   Atj"\r   (6  ) 7  B 7  A 6  (6@@   Atj   Atj"  	J\r  At"Ar!  Aj"J@     Atj   Atj! !   "Atj E\r    Aj$  Ak!     kAu!@ AJ@ !A !# Ak"$    (6   ) 7   B 7   A 6   (6  ! AkAm!	@ At"Ar!  Atj"Aj!  Aj"L  A j"   "!   !   !  	L\r @ Ak" F@       Aj"!# Ak"	$ @   "kAu"AH\r    AkAv"Atj" Ak"E\r  	 (6 	 ) 7  B 7  A 6 	 Ak( 6@@  " E\r   AkAv"Atj" 	\r  	 	 	Aj$   Aj$  Ak! Ak! Aj$    AtApqj!@ AO@    \n  Aj Ak" 	  A j Aj"       (6   ) 7    (6   ) 7   (6  ) 7   (!   (6  6    \n Ak!@ Aq"\r   Ak  \r A !# A k"$    (6   ) 7   B 7   A 6   (6@  "Ak@  !@  Aj"E\r   !@ Aj" O\r  E\r   I@@  Ak"\r @  I@  (6  ) 7  (6  ) 7   (6  )7  (!  (6  6@  Aj"E\r @  Ak"\r  Ak"  G@       A j$  !  !# A k"\n$  \n  (6 \n  ) 7   B 7   A 6 \n  (6  !@ "Aj" \n\r @   F@@  O\r Ak" \nE\r  @ Ak" \nE\r  !	 !@  	K@ \n 	(6 \n 	) 7 	 (6 	 ) 7   \n(6  \n)7  	(! 	 (6  6@ 	Aj"	 \n\r @ Ak" \nE\r  	Ak"  G@     \n   O:   6  \n \nA j$  ( !@ - AG\r    Æ! Aj" Æ@ ! E\r E\r  !       È Aj! A ! Aj$    AO@   AtN  ( "( @ ( ! (!@  G@ Ak!  6  ( " (   (N  ( "( @ ( ! (!@  G@ Ak"!  6  ( " (   ( }# Ak"$ @  ( "  " AjF\r   ( ( AF@  ( ¿-  !  ( ( AF\r   ( A6   6|@  (  "  (AjF@ ( ! (!@  F\r  ( "(,"6t  (0 kAm6x  )t78 Aü j A8j¾@ \n *!\n 	 *!	  *! Aj!    	8P  8X  \n8T  (,"6H  (0 kAu6L  )P7(  80  )H7  AÜ j A(j A j2 - (!  (d6  )\\7 Aè j Aj A ! *p"  *h"  *l" C¬Å\'7^@  (8"6@  (< kAm6D  )@7 Aü j Aj¾!  ( ¿ :    ( A6  Aj$  Aqa# Ak"$ @  G@  0  )7  )7 Aj! Aj!  6  6   )7  Aj$ A( !# A k"$   6  6 Aü6  Aj6  Aj6@   G@   "  )7   )7  (Aj"6  Aj!  A:  AjÏ A j$ A 6 =  - E@  (   (( !  (( ! @   G@ Ak!   AÊ¤É O@   Alz   "Aj" A 6  B 7  (! (!# Ak"$    6  kAu"@   Ö    g A:  Aj" - E@  Ó Aj$  N  B 7  B 7 @ E@   Ð"6     Alj6    Alj"6   6  (  ( "( @ Õ  ( " (   (#@ @   ( Ô ( !     ( Ø2 A O@    Ý"6   6     Atj6*   ( @  Õ  (  (   A 6  B 7 )  (!@  FE@ A@j6!   6# Ak"$ @  G@  ) 7  Aj Aj0  (6  )7 A j A jv A,j A,ju  - 8: 8 A@k! A@k!  6  6   )7  Aj$    Ajc  Aj/  -  ( !  A 6  @  - AF@ Ajx =  - E@  (   (( !  (( ! @   G@ A@j6!   A O@   At; A O@ Aÿÿÿ  (  ( k" Au"   I  AÀÿÿÿO+@ @   ( ß ( Ajà !   Aj  ¦# Ak"$   6# Ak"$    6 (!# A k" $   Aj ("    ("( "A A(!   6   6 A 6  (!# Ak"$   6 Aj ("B 7  Aj6 Aj$   A:    (   (  (!  A 6  (!  A 6 @  - AF@ Ajà A:   6  A j$  Aj$  ( Aj$ Aj)   ( @  l  (  (   A 6  B 7 ]# Ak"$ @  G@  ) 7  Aj Aj0 Aj! Aj!  6  6   )7  Aj$ -  ( "@   6  (   A 6  B 7 %# Ak"$  AÀ6 Aj  { Aj$   %# Ak"$  AÌ6 Aj  | Aj$ %# Ak"$  AØ6 Aj  } Aj$ %# Ak"$  Aä6 Aj  ~ Aj$ +  (!# Ak"$    6 Aj I Aj$ ¼}# AÐ k"	$  	  	"!# Ak" $   B 7   6# Ak"$  	Aj"  Aj"]  ( ( "( , " A HG@  AjA		  Aj$   Aj$  	A8j!# A0k"$ @@ ( AF@@  A$jA¹\n	" ?@  AjA¹\n	"%(    AF\rAA¨\n;AÔA     A 6 B 7 A$jA¹\n	!# Ak"$ A¤( @ AjAÿ	!# A k"$  ( AF@A¤( !\r  6 Aj   (6  ) 7 B 7  A 6# A0k"$   \r(" 6 \r( !  \rAj"6  Aj""6  6(  6$  Aj"6  6 @   I@ ("(" (" ( 6    (6   )7  A 6  B 7   (6   )7  B 7  A 6  Aj6 ("   ( Aj6  ((! ($! # Ak"$    ( ( kAmAjf ( ( kAmÒ"("  ( 6    (6   )7  B 7  A 6   (6   )7  B 7  A 6  Aj6 ( " ! ("! (   kAdmAlj"!\n# A k"$   \n6  \n6  6  Aj6  Aj6@   G@ \n  ( 6  \n  (6 \n  )7  A 6  B 7 \n  (6 \n  )7  B 7  A 6  \nAj"\n6  Aj!  A: @  G@ @Aj! - E@ ( (( ! (( ! @   G@ Ak@! A j$   6  ( 6    (6  (! (! (! @   G@  Ak@!    6 ( " @ (   Aj$  (  6  \r (6 A0j$  @ A j$    %" ( !  - !  Aj$    A  AFAq:    6  Aj" A­	A"6    AáA" 6# Ak"$ @ Aj  Ajl" Aj" (  ( "kAu"K@  ( kAu O@  ("  kAtj!@  F@   6 B 7 B 7  Aj!    b a"("  kAtj!@  G@ B 7 B 7  Aj!  6   ` À  O\r     Atj6 Aj$  ("   AurAj! ( " AurAj!  ²! ²!A ! @  G@ ³ ! (!A !@  F@ Aj!   Atj" 8  ³ 8  Aj!  Aj!     6  A$jA		" ?  \r Aj AA¾;AÔA  @  A$j"A		"%( AF@A !@@@  AjA		"%" ( Ak   (  (kA,m  ($  ( kA8m!   E\r  A		"%!    (!  (!@  F\r Aj  A,j!   AAí;AÔA    6 A 6$  A$j6  )7 A ! @@A !   (N\r @ ( " L@  Aj!   Aj  l j" Aj  j"Aj"¶    Aj¶ Aj!  @ *$"C=\ng?^E\r C33s? ! (!  (!@   F\r   *8   *8 Aj!   A0j$   A !AA( 6  	 6@@A !   	(<N\r @ 	(8"  L@ Aj! 	Aj" Aj l  j" Aj  j"Aj"    Aj  Aj!   A(  	A@k/ 	AÐ j$ +  (!# Ak"$    6 Aj J Aj$ ì# A0k"$   AM@   Al" (È\r6    )À\r7 AjC  ? A(j  AÀ\rj! (("  (,Alj!   F  ) 7  (6 AjC     A(j AqAù\n$"  (  , " A HF  A AAù\n AE@  - AF r!  Aj! ! A0j$  à# A k" $ Aä( !@ AèG@ - (AF@  Aj Aj!  A 6  B 7  A: A 4  !AA :  AÄ( åAÀAÄ6 AÄB 7 AÐ( çAÌAÐ6 AÐB 7 AÜ( èAØAÜ6 AÜB 7 Aè( éAäAè6 AèB 7   A j$             ( (@    8    ( (@      ("        ( (\n ¤ @   ( (@  (G\r (AF\r  6   (  (E\r @ ( G@  (G\r AG\r A6   6  6   ((Aj6(@ ($AG\r  (AG\r  A: 6 A6, @   ( (@  (G\r (AF\r  6   (  (@@ ( G@  (G\r AG\r A6   6 @ (,AF\r  A ;4  ("    A   ( (\n  - 5AF@ A6, - 4E\r A6,  6  ((Aj6( ($AG\r (AG\r A: 6  ("       ( (	 5   ( ((F@     ("      ( (    ( ((F@   Ï# AÐ k"$ @A  ( (F\r # A@j"$   ( "Ak( "j!@ Ak( "(AÜ( F@A   !  N@ B 7 A 6 AØ6  6  6 B 7 B 7$ B 7, A 6< B74  Aj  AA  ( (\n  (\r B 7 A 6 A¨6  6 AØ6 B 7 B 7$ B 7, B 7 3 A 6< A: ;  Aj AA  ( (	 A !@@ ((  (A  ($AFA  ( AFA  (,AF! (AG@ (,\r ( AG\r ($AG\r (! A@k$ A  E\r  ( "E\r AjA A8ü  A: K A6    6  6 A6D  Aj A ( (  (," AF@  ($6   AF AÐ j$  AÈ6 Aç6 AÎ	6 ª   ·~# A°k"$  AjA\n	"\rA 6 \rB 7 Að jAù\n	" B 7  A :   B 7  B 7 # A k"$   (  , " A H@ Aj"B 7  Aj"6 A¤( @  A (  H"6  6  :6  A¤( 6   »"  0   - :  Aj  Ajv Aj  Aju A¨³"	@A Aj  "»"  .   - :  Ajä   (6   (6   (6  A 6  B 7 Ajâ   (6   ( 6    ($6$  A 6$  B 7AØ  "AÜG@AØ j Aj Aä  "AèG@Aä j Aj   ê A j$   Ú 	@ A8j!A !	@ 	A0F@A ! Aj \rÑ!A !	# A0k"$  ( , "   A H@ B 7(  A(j6$ (! (!B!@@  G@ ( , "   A HE\rA AjE\r~ ) PE@# Ak"$ # Ak"\n$  \n A$j6# A k"$  \n("" Aj!@  ("E@ !  ) !@ " )" V@  !  ( "\r  Q\r  Aj!  ("\r   6   6  ("( "A A!   6   6  A 6    ) 7 A:   (  ( (! A 6 (!  A 6  @  A:   6 A j$  \nAj$   (6  - :  Aj$  - AG\r ) B " Z@ B|"P\r A@k! (!  (!@   G@ ) P@ BQ\r  7  B|! A@k! Aj"B 7  Aj"6 A°( @  A¬(  h" 6   6   :6  A°( 6  "  0  Aj"  AjG@ (! (!# Ak"$ @  kAu"  (  ( "	kAuM@   ( 	kAu"\nK@ Aj   \nAtj 	Ù  (  (    ( g Aj   	Ù   (Ø  ×     ÞÖ    g Aj$ A ³"	@A¨ Aj ""  .  Aj×   (6   (6   (6 A 6 B 7AÌ( ! @  AÐG@  Aj" CAÌ  j     ! A´ @   ì ((!# Ak" $    A$j6  Aj Ô  Aj$  A0j$  	@@A¨ A0jA\n	" "E\r A´  A´  A 6 \r      e Aä jAù\n	!\n A 6` B 7X A: 0 B 7< B 74 A6H  A0j6D  )D7 AÌ j"A 6 B 7   ("    ("Alj ¥  	(È\r6  	)À\r7 # A@j"$  B 7   \n(6  \n) 7 \nB 7  \nA 6  (6  ) 7  AØ j"( 6   (6$  (6( A 6 B 7   ( 6,  (60  (64 A 6 B 7  A: 8# A0k"$   \r(" 6 \r(!  \rAj"6  6  6(  6$  Aj"6  6 @   I@ ("   ( (iA@k6 ("   ( A@k6  ((! ($!A ! # Ak"$   ( ( kAuAjÞ! ( ( kAu! B 7 B 7  @  Ý" 6     Atj6    Atj" 6   6  ( iA@k6 ("! ( ( "  kj"!# A k"$   6  6  6  Aj6  Aj6  !@  G@  i  (A@k"6 A@k! A: @   G@  6A@k!  AjÜ A j$   6  ( 6    (6  (! (! (! @   G@  A@j6!    6 ( " @ (   Aj$  (  6  \r (6 A0j$  6 A@k$  c  / \n 	Aj!	 \re A°j$    ª A¬B 7 A B 7 A¸B 7 AÄB 7 AÐB 7 AÜB 7 AèB 7 AôB 7 AüB 7 AB 7 AB 7 AA :  AA 6 A¨A¬6 A´A¸6 AÀAÄ6 AÌAÐ6 AØAÜ6 AäAè6 AðAô6 Õ	 Aµinfinity expected key dy dx Expected sprite deformation point Expected sprite deformation object rows radius Expected nonempty sprite deformation points trailing characters columns  levels %s:%d: %s vector /emsdk/emscripten/system/lib/libcxxabi/src/private_typeinfo.cpp nan null SpriteGrid.Panel Expected boolean byHealth strength bad_array_new_length unterminated string true Activate false bad \\u escape bad escape map::at:  key not found unexpected end catching a class without an object? :  from 2 to 48 b1 b0 expected \',\' or \'}\' expected \',\' or \']\' expected \':\' unexpected character \' JSON error at  Expected integer sprite deformation  Invalid sprite deformation  nesting deeper than  :  AÀ\r AÌ\r AÜ\r& Aè\r+ Aô\r ¸	     `  N7aiverse9JsonErrorE A¢?\ràÊ?   @x@p%@´«3@  @@\ràJ@xT@Tg]@pe@Ôl@´«s@\nz@  @Ì@p@ï@<M@Ý@ª³@Á@¸@x@j@\n(@ÚÕ@t@?@Ç@   @­k¡@Ì¢@#¤@p¥@    ô         Að¤Ñt W½*pRÿÿ>\'\n   d   è  \'    @B   áõ5q kÿÿÿÎûÿÿ¿ÿÿ    \n   d   è  \'    @B   áõ Ê;        00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899¸	  4	    N10__cxxabiv116__shim_type_infoE    ¸	  d	  (	  N10__cxxabiv117__class_type_infoE       X	     	   \n         \r             Ø	        \n                  ¸	  ä	  X	  N10__cxxabiv120__si_class_type_infoE        T\n           	  (\n  St9exception    ¸	  D\n   \n  St9bad_alloc    ¸	  `\n  8\n  St20bad_array_new_length        ¤\n               `           ¸	  °\n   \n  St11logic_error     Ô\n           ¸	  à\n  ¤\n  St16invalid_argument                   ¸	    ¤\n  St12length_error        @           ¸	  L  ¤\n  St12out_of_range    ¸	  l   \n  St13runtime_error   	    St9type_info A0')}function getBinarySync(file){return file}async function getWasmBinary(binaryFile){return getBinarySync(binaryFile)}async function instantiateArrayBuffer(binaryFile,imports){try{var binary=await getWasmBinary(binaryFile);var instance=await WebAssembly.instantiate(binary,imports);return instance}catch(reason){err(`failed to asynchronously prepare wasm: ${reason}`);abort(reason)}}async function instantiateAsync(binary,binaryFile,imports){return instantiateArrayBuffer(binaryFile,imports)}function getWasmImports(){var imports={a:wasmImports};return imports}var HEAP8;var callRuntimeCallbacks=callbacks=>{while(callbacks.length>0)callbacks.shift()(Module)};var onPostRuns=[];var onPreRuns=[];var HEAPU32;class ExceptionInfo{constructor(excPtr){this.excPtr=excPtr;this.ptr=excPtr-24}set_type(type){HEAPU32[this.ptr+4>>2]=type}get_type(){return HEAPU32[this.ptr+4>>2]}set_destructor(destructor){HEAPU32[this.ptr+8>>2]=destructor}get_destructor(){return HEAPU32[this.ptr+8>>2]}set_caught(caught){caught=caught?1:0;HEAP8[this.ptr+12]=caught}get_caught(){return HEAP8[this.ptr+12]!=0}set_rethrown(rethrown){rethrown=rethrown?1:0;HEAP8[this.ptr+13]=rethrown}get_rethrown(){return HEAP8[this.ptr+13]!=0}init(type,destructor){this.set_adjusted_ptr(0);this.set_type(type);this.set_destructor(destructor)}set_adjusted_ptr(adjustedPtr){HEAPU32[this.ptr+16>>2]=adjustedPtr}get_adjusted_ptr(){return HEAPU32[this.ptr+16>>2]}}var uncaughtExceptionCount=0;var __Unwind_RaiseException=()=>{abort()};var getHeapMax=()=>2147483648;var alignMemory=(size,alignment)=>Math.ceil(size/alignment)*alignment;var growMemory=size=>{var oldHeapSize=wasmMemory.buffer.byteLength;var pages=(size-oldHeapSize+65535)/65536|0;try{wasmMemory.grow(pages);updateMemoryViews();return 1}catch(e){}};var HEAPU8;var lengthBytesUTF8=str=>{var len=0;for(var i=0;i<str.length;++i){var c=str.charCodeAt(i);if(c<=127)len++;else if(c<=2047)len+=2;else if(c>=55296&&c<=57343){len+=4;++i}else len+=3}return len};var stringToUTF8Array=(str,heap,outIdx,maxBytesToWrite)=>{if(!(maxBytesToWrite>0))return 0;var startIdx=outIdx;var endIdx=outIdx+maxBytesToWrite-1;for(var i=0;i<str.length;++i){var u=str.codePointAt(i);if(u<=127){if(outIdx>=endIdx)break;heap[outIdx++]=u}else if(u<=2047){if(outIdx+1>=endIdx)break;heap[outIdx++]=192|u>>6;heap[outIdx++]=128|u&63}else if(u<=65535){if(outIdx+2>=endIdx)break;heap[outIdx++]=224|u>>12;heap[outIdx++]=128|u>>6&63;heap[outIdx++]=128|u&63}else{if(outIdx+3>=endIdx)break;heap[outIdx++]=240|u>>18;heap[outIdx++]=128|u>>12&63;heap[outIdx++]=128|u>>6&63;heap[outIdx++]=128|u&63;i++}}heap[outIdx]=0;return outIdx-startIdx};var stringToUTF8=(str,outPtr,maxBytesToWrite)=>stringToUTF8Array(str,HEAPU8,outPtr,maxBytesToWrite);if(Module["noExitRuntime"])Module["noExitRuntime"];if(Module["print"])Module["print"];if(Module["printErr"])err=Module["printErr"];if(Module["arguments"])Module["arguments"];if(Module["thisProgram"])Module["thisProgram"];var preInit=Module["preInit"];if(preInit){if(typeof preInit==="function")Module["preInit"]=preInit=[preInit];while(preInit.length>0)preInit.shift()()}Module["stringToNewUTF8"]=str=>{var size=lengthBytesUTF8(str)+1;var ret=_malloc(size);if(ret)stringToUTF8(str,ret,size);return ret};var _malloc,wasmMemory;function assignWasmExports(wasmExports){Module["_initialize"]=wasmExports["f"];Module["_cancelInput"]=wasmExports["g"];Module["_activate"]=wasmExports["h"];Module["_bake"]=wasmExports["i"];_malloc=wasmExports["j"];Module["_free"]=wasmExports["k"];wasmMemory=wasmExports["d"];wasmExports["__indirect_function_table"]}var wasmImports={a:(ptr,type,destructor)=>{var info=new ExceptionInfo(ptr);info.init(type,destructor);uncaughtExceptionCount++;__Unwind_RaiseException()},c:()=>abort(""),b:requestedSize=>{var oldSize=HEAPU8.length;requestedSize>>>=0;var maxHeapSize=getHeapMax();if(requestedSize>maxHeapSize)return false;for(var cutDown=1;cutDown<=4;cutDown*=2){var overGrownHeapSize=oldSize*(1+.2/cutDown);overGrownHeapSize=Math.min(overGrownHeapSize,requestedSize+100663296);var newSize=Math.min(maxHeapSize,alignMemory(Math.max(requestedSize,overGrownHeapSize),65536));var replacement=growMemory(newSize);if(replacement)return true}return false}};async function run(){preRun();var setStatus=Module["setStatus"];if(setStatus){setStatus("Running...");await new Promise(resolve=>setTimeout(resolve,1));setTimeout(setStatus,1,"")}if(ABORT)return;initRuntime();Module["onRuntimeInitialized"]?.();postRun()}var wasmExports;(async function(){function receiveInstance(instance){wasmExports=instance.exports;assignWasmExports(wasmExports);updateMemoryViews();return wasmExports}var info=getWasmImports();var instantiateWasm=Module["instantiateWasm"];if(instantiateWasm)return new Promise(resolve=>{instantiateWasm(info,inst=>resolve(receiveInstance(inst)))});wasmBinaryFile??=findWasmBinary();var result=await instantiateAsync(0,wasmBinaryFile,info);var exports=function(result){return receiveInstance(result["instance"])}(result);return exports})().then(()=>run());
+</script></html>
