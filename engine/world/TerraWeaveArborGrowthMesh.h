@@ -26,15 +26,15 @@ struct GrownTierSettings {
     float sprigCm = 43;       // size of a card at scale 1
     uint32_t cells = 2;       // cells x cells pictures in the atlas
     uint32_t bends = 1;       // card segments along the stem
-    float grow = .80f;        // how much of the lost area enlarged cards give back
+    float grow = .88f;        // how much of the lost area enlarged cards give back
 };
 
 inline GrownTierSettings grownTier(TreeLOD tier, float sprigCm) {
     GrownTierSettings s;
     s.sprigCm = sprigCm;
-    if (tier == TreeLOD::High) { s.thinnestCm = 1.1f; s.sides = 11; s.stride = 2; s.sprigs = 13000; }
-    if (tier == TreeLOD::Medium) { s.thinnestCm = 2.2f; s.sides = 7; s.stride = 3; s.sprigs = 1300; }
-    if (tier == TreeLOD::Low || tier == TreeLOD::Impostor) { s.thinnestCm = 7.f; s.sides = 4; s.stride = 8; s.sprigs = 150; }
+    if (tier == TreeLOD::High) { s.thinnestCm = 2.4f; s.sides = 9; s.stride = 3; s.sprigs = 5600; }
+    if (tier == TreeLOD::Medium) { s.thinnestCm = 3.6f; s.sides = 5; s.stride = 5; s.sprigs = 1500; }
+    if (tier == TreeLOD::Low || tier == TreeLOD::Impostor) { s.thinnestCm = 8.f; s.sides = 3; s.stride = 9; s.sprigs = 180; }
     return s;
 }
 
@@ -134,8 +134,10 @@ inline std::vector<ArborSprigPlace> growthSprigs(const ArborGrowth& g, const std
     return out;
 }
 
-// An even selection that keeps the light and the owner of every kept sprig.
-inline std::vector<ArborSprigPlace> thinSprigs(const std::vector<ArborSprigPlace>& all, uint32_t count, float grow) {
+// An even selection. Of every run the best lit sprig stays: it is the one that was seen. It grows towards its
+// stem, not outwards, so the crown keeps its outline;
+// a cone (height and foot radius given) has less room for a card the nearer it is to the top.
+inline std::vector<ArborSprigPlace> thinSprigs(const std::vector<ArborSprigPlace>& all, uint32_t count, float grow, float sprigCm, float coneCm = 0, float coneRadiusCm = 0) {
     if (!count || all.size() <= count) return all;
     // Order along a space-filling curve, then every n-th.
     std::vector<std::pair<uint64_t, uint32_t>> order;
@@ -147,7 +149,19 @@ inline std::vector<ArborSprigPlace> thinSprigs(const std::vector<ArborSprigPlace
     std::sort(order.begin(), order.end());
     std::vector<ArborSprigPlace> out; out.reserve(count);
     const float scale = 1 + (std::sqrt(float(all.size()) / float(count)) - 1) * grow;
-    for (uint32_t k = 0; k < count; ++k) { out.push_back(all[order[size_t((uint64_t(k) * 2 + 1) * all.size() / (2ull * count))].second]); out.back().scale *= scale; }
+    for (uint32_t k = 0; k < count; ++k) {
+        const size_t first = size_t(uint64_t(k) * all.size() / count), last = size_t(uint64_t(k + 1) * all.size() / count);
+        uint32_t best = order[first].second;
+        float light = 0;
+        for (size_t i = first; i < last; ++i) { light += all[order[i].second].open; if (all[order[i].second].open > all[best].open) best = order[i].second; }
+        auto q = all[best];
+        q.open = q.open * .22f + light / float(last - first) * .78f; // one card stands in for the shaded ones too
+        const float room = (1.45f * coneRadiusCm * std::max(0.f, 1 - q.at.y / coneCm) + 130) / (sprigCm * q.scale);
+        const float own = coneCm > 0 ? std::clamp(room, 1.f, std::max(1.f, scale)) : scale;
+        q.at = q.at - q.along * (sprigCm * q.scale * (own - 1));
+        q.scale *= own;
+        out.push_back(q);
+    }
     return out;
 }
 
@@ -259,7 +273,7 @@ inline void appendSprigCards(ArborMesh& out, const std::vector<ArborSprigPlace>&
 inline ArborMesh buildGrownMesh(const ArborGrowth& g, const std::vector<int32_t>& chainOwner, const std::vector<ArborSprigPlace>& sprigs, const GrownTierSettings& s) {
     ArborMesh out;
     appendGrownWood(out, g, chainOwner, s);
-    appendSprigCards(out, thinSprigs(sprigs, s.sprigs, s.grow), s);
+    appendSprigCards(out, thinSprigs(sprigs, s.sprigs, s.grow, s.sprigCm, g.form.crown == ArborCrown::Whorled ? float(g.form.heightCm) : 0.f, float(g.form.crownRadiusCm)), s);
     return out;
 }
 
