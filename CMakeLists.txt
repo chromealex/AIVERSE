@@ -7888,6 +7888,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_android_input_watchdog tests/android_input_watchdog.cpp)
     target_include_directories(aiverse_android_input_watchdog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME android_input_watchdog COMMAND aiverse_android_input_watchdog)
+    add_executable(aiverse_gl_program_build_pool tests/gl_program_build_pool.cpp)
+    target_include_directories(aiverse_gl_program_build_pool PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    find_package(Threads REQUIRED)
+    target_link_libraries(aiverse_gl_program_build_pool PRIVATE Threads::Threads)
+    add_test(NAME gl_program_build_pool COMMAND aiverse_gl_program_build_pool)
 endif()
 
 # Versioned VFX graph assets, CPU fallback, exposed parameters and live reload.

@@ -9363,6 +9363,16 @@
           "textEn": "android-bench.sh used python3, which on Windows is often missing or the Microsoft Store stub, so the skirmish template was never fetched. It now uses the first interpreter that runs among $PYTHON, python3, python and py -3, and stops with a clear message if none runs."
         },
         {
+          "id": "gles-background-program-builds",
+          "status": "done",
+          "date": "2026-12-22",
+          "target": "5.1.0",
+          "title": "Android: шейдеры первого запуска собираются в фоне",
+          "titleEn": "Android: first-launch shaders build in the background",
+          "text": "На телефонах без KHR_parallel_shader_compile программы GLES теперь собираются в отдельном потоке со своим контекстом EGL, а кадры идут, пока они готовятся. На Galaxy A05s после установки сцена genesis_wild medium становится играбельной через 21 с вместо 70 с, mobile через 12,5 с вместо 38 с.",
+          "textEn": "On phones without KHR_parallel_shader_compile, GLES programs now build on a separate thread with its own EGL context while frames keep coming. On a Galaxy A05s a freshly installed genesis_wild medium scene is playable after 21 s instead of 70 s, mobile after 12.5 s instead of 38 s."
+        },
+        {
           "id": "android-long-frame-input",
           "status": "done",
           "date": "2026-12-22",
