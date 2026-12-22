@@ -262,7 +262,7 @@ bool Renderer3D::setSunVsmSourceBounds(float3 lo,float3 hi){
 }
 
 bool Renderer3D::requestSunVsmCasterPages(uint64_t epoch,uint64_t alphaEpoch,bool split,int pageJobs) {
-    if(!epoch||!dev_||!dev_->supportsPersistentDepthAtlas()||
+    if(!epoch||!dev_||!vsmBackend(*dev_)||!dev_->supportsPersistentDepthAtlas()||
        sunVsmBorrowRequested_||!sunVsmAudience_.unrestricted()||sunVsmAudienceChanged_||sunVsmAudience_.layers!=visibilityMask_||
        !geometryMainView_||auxiliaryModelPass_||(!hasShadowBounds_&&!sunVsmSourceBounds_.set)||
        quality_!=ShadowQuality::High||modelDrawInvocation_||!modelItems_.empty()||
