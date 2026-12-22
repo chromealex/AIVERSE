@@ -4,7 +4,7 @@ Branch claude/virtual-shadows-webgl2, on top of PR #662 (e35a54f1). Tested code:
 
 - engine/render/SunVirtualShadows.h (new): the class, its regions, copy and merge passes, `glsl()`, `msl()`
 - engine/render/SunShadowReceiverFeedback.h, SunShadowFeedbackShaders.h: own size, depth-to-point snippet, age limit
-- engine/gfx/VirtualTextureFeedback.h: `packed` is a reserved word of GLSL ES, renamed
+- engine/gfx/VirtualTextureFeedback.h: `packed` is a reserved word of GLSL ES, renamed; .github/workflows/web-terrain-shader-storage.yml carries this one rename into its old tree (270 variants equal again)
 - engine/gfx/gl/GfxGL.cpp, Gfx.h, VirtualTexturePageTable.h: persistent depth atlas, checked draws, `depthAlwaysWrite`,
   WebGL2 asynchronous readback, kept framebuffers without a completeness query per pass, page uploads without getError
 - engine/render/Renderer3D.cpp, Renderer3DShadows.cpp: Renderer3D's own VSM stays off on GL

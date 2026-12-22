@@ -3,6 +3,7 @@
   "id": "virtual-sun-shadows-own-scenes",
   "owner": "lighting",
   "changed_paths": [
+    ".github/workflows/web-terrain-shader-storage.yml",
     "CMakeLists.txt",
     "docs/agents/feature-policy.json",
     "docs/agents/lighting.md",
