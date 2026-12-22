@@ -133,10 +133,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Five CTest suites, 28 Studio regression tests, packaged Studio and game checks, registry audit.",
+      "note": "World persistence, actor transport, world MCP and Studio Session passed. One authority handoff timed out after takeover. Three isolated reruns passed unchanged. Rechecked Studio resources, registry and 29 Node tests.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-thirteen.md",
-        "docs/evidence/multiplayer-wave-thirteen-282070db4c.json"
+        "docs/evidence/network-tail-66098cc11b.json",
+        "docs/evidence/network-handoff-66098cc11b.json"
       ]
     },
     "handoff": {
@@ -179,6 +180,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/multiplayer-wave-thirteen-282070db4c.json"
+    "docs/evidence/network-tail-66098cc11b.json",
+    "docs/evidence/network-handoff-66098cc11b.json"
   ]
 }

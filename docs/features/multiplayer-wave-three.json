@@ -109,10 +109,11 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "macOS Metal and Studio web component verified. Other hosts untested.",
+      "note": "Mac headless and Studio web repeat. Graphical Place and replica MCP passed on Linux arm64, Linux x64 and Windows MSVC in the staged player profile.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-three.md",
-        "docs/evidence/multiplayer-wave-three-6d13cbc018.json"
+        "docs/evidence/multiplayer-wave-three-6d13cbc018.json",
+        "docs/evidence/network-platform-a738060947.json"
       ]
     },
     "dependencies": {
@@ -141,10 +142,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Four network suites and twelve Studio tests passed, including re-entry, rate limits and direct channel protection.",
+      "note": "Mac Fast Debug Place, secure, group and Replica tests plus Studio Session, 29 Node checks, 16-client 4G scenario and MCP save and launch. Staged graphical checks from a738060947.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-three.md",
-        "docs/evidence/multiplayer-wave-three-6d13cbc018.json"
+        "docs/evidence/network-tail-66098cc11b.json",
+        "docs/evidence/network-platform-a738060947.json"
       ]
     },
     "handoff": {
@@ -186,6 +188,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/multiplayer-wave-three-6d13cbc018.json"
+    "docs/evidence/network-tail-66098cc11b.json",
+    "docs/evidence/network-platform-a738060947.json"
   ]
 }

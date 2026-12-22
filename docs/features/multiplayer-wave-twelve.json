@@ -136,10 +136,11 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Five CTest suites, 28 web regression tests, packaged Studio checks and registry audit. Crash fixture waits for checkpoint publication and WAL progress before killing the primary. Directory metadata lets Windows replace the live manifest without a competing reader.",
+      "note": "World persistence, actor transport, world MCP and Studio Session passed. One authority handoff timed out after takeover. Three isolated reruns passed unchanged. Rechecked Studio resources, registry and 29 Node tests.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-twelve.md",
-        "docs/evidence/multiplayer-wave-twelve-7538875b71.json"
+        "docs/evidence/network-tail-66098cc11b.json",
+        "docs/evidence/network-handoff-66098cc11b.json"
       ]
     },
     "handoff": {
@@ -182,6 +183,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/multiplayer-wave-twelve-7538875b71.json"
+    "docs/evidence/network-tail-66098cc11b.json",
+    "docs/evidence/network-handoff-66098cc11b.json"
   ]
 }

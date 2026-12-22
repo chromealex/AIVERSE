@@ -62,3 +62,37 @@ No graphical timing claim. An exploratory invocation of recovery_deadline.py
 without a build argument exited before any trial. Use the Workshop owner's
 separate graphical run for the deadline. Mac quick NOT RUN on this branch.
 Next recheck the combined candidate before release.
+
+## Third acceptance pass
+
+Stage e078c79ac733248e860d6d052805b82012c01f02 on
+66098cc11b5ed69143f7f23f7314ecb31dd6314d updated docs/features
+for replica-visuals and multiplayer waves 2, 3, 7, 9, 10 and 12 through 18.
+The [Mac run](../evidence/network-tail-66098cc11b.json) reused the
+quick binaries (Q, checkout e0776f72f0), Studio (D, e2cb62dfcb) and
+Fast Debug physics binaries (N, 967ea1b8ca). The isolated CTest metadata
+in scratch storage redirected Python tests, examples and engine arguments
+to the tested checkout. In particular tests/place/studio_group.py and
+tools/online/server.py came from the candidate. Shared build configurations
+were unchanged.
+
+The first exploratory run passed 11 of 12. authority_server_handoff reached
+takeover at tick 14 but timed out waiting 15 seconds for exit. The other
+11 suites passed again as a group. Three [isolated handoff trials](../evidence/network-handoff-66098cc11b.json)
+used the same deadlines, reached identical durable state at tick 150 and
+recovered from disk at ticks 49, 25 and 61. Monitor for recurrence under
+load. This does not establish a cause or a fix for the initial timeout.
+
+The 16-client 4G run with 523 bodies, prediction radius 8 m and 120 ms
+push compensation averaged 1.027 ms per tick, worst 3.220 ms. Late join
+had zero missing or extra bodies. Node passed all 29 policy tests. Nine
+registry audits, worker binary comparison, packaged Studio markers and
+MCP save, conflict, reopen and launch passed. Graphical Place coverage
+for the four relevant manifests comes from the matching staged Linux
+and Windows [profile](../evidence/network-platform-a738060947.json).
+No fresh macOS graphical Place or Chromium session was claimed.
+
+Strict --ready over the 24 network manifests found 21 publication items
+only. No stale report or unrun platform item remained. Next verify the
+combined candidate, run Mac quick before integration and handle publication
+separately. No product or test changes in this stage.

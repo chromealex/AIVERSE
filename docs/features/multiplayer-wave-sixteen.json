@@ -132,10 +132,10 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Three CTest suites, 29 web tests, packaged Studio checks and live registry audit.",
+      "note": "Online backend and MCP, Battle, Studio Session, 29 Node tests, packaged Studio checks and live registry audit passed.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-sixteen.md",
-        "docs/evidence/multiplayer-wave-sixteen-2eefe34bf2.json"
+        "docs/evidence/network-tail-66098cc11b.json"
       ]
     },
     "handoff": {
@@ -177,6 +177,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/multiplayer-wave-sixteen-2eefe34bf2.json"
+    "docs/evidence/network-tail-66098cc11b.json"
   ]
 }
