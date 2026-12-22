@@ -4,7 +4,7 @@
 // Vertex colour: r,g,b how open the place is to the sky (1 outside, dark inside the crown), a how freely it
 // moves in the wind (0 at the trunk, 1 at the tips). Presentation only, centimetres.
 #pragma once
-#include "engine/world/TerraWeaveArborGrowth.h"
+#include "engine/world/TerraWeaveArborGrownTree.h"
 #include "engine/world/TerraWeaveArborMesh.h"
 #include <cmath>
 
@@ -20,6 +20,7 @@ struct ArborSprigPlace {
 
 struct GrownTierSettings {
     float thinnestCm = .35f;  // wood below this radius is left to the sprigs' own stems
+    float drawnCm = 0;        // no wood is drawn thinner than this radius
     uint32_t sides = 12;      // around the trunk
     uint32_t stride = 1;      // every n-th ring
     uint32_t sprigs = 0;      // 0: all of them
@@ -29,12 +30,21 @@ struct GrownTierSettings {
     float grow = .88f;        // how much of the lost area enlarged cards give back
 };
 
-inline GrownTierSettings grownTier(TreeLOD tier, float sprigCm) {
+// shoots: how many the plant has, 0 unknown; far levels of a small bush thin out in step with those of a tree.
+inline GrownTierSettings grownTier(TreeLOD tier, float sprigCm, size_t shoots = 0) {
     GrownTierSettings s;
     s.sprigCm = sprigCm;
     if (tier == TreeLOD::High) { s.thinnestCm = 2.4f; s.sides = 9; s.stride = 3; s.sprigs = 5600; }
     if (tier == TreeLOD::Medium) { s.thinnestCm = 3.6f; s.sides = 5; s.stride = 5; s.sprigs = 1500; }
     if (tier == TreeLOD::Low || tier == TreeLOD::Impostor) { s.thinnestCm = 8.f; s.sides = 3; s.stride = 9; s.sprigs = 180; }
+    if (shoots && tier != TreeLOD::High) s.sprigs = std::max(24u, std::min(s.sprigs, uint32_t(shoots * (tier == TreeLOD::Medium ? 40 : 15) / 100)));
+    return s;
+}
+// Wood alone, for a tree that has shed its leaves.
+inline GrownTierSettings bareTier(TreeLOD tier, float trunkCm) {
+    GrownTierSettings s = grownTier(tier, 0);
+    s.thinnestCm = trunkCm * (tier == TreeLOD::High ? .022f : tier == TreeLOD::Medium ? .045f : .10f);
+    s.drawnCm = trunkCm * (tier == TreeLOD::High ? .028f : tier == TreeLOD::Medium ? .06f : .14f);
     return s;
 }
 
@@ -51,31 +61,6 @@ inline uint32_t rgba(float open, float sway) {
     return b(open) * 0x010101u | b(sway) << 24;
 }
 } // namespace grown_detail
-
-// The thick branches as a TreeSkeleton: colliders, wind rigs and harvest keep working on grown trees.
-inline TreeSkeleton growthSkeleton(const ArborGrowth& g, uint32_t speciesId, std::vector<int32_t>* chainOwner = nullptr, size_t maximum = 220) {
-    TreeSkeleton out;
-    out.speciesId = speciesId; out.seed = g.seed; out.heightCm = g.form.heightCm; out.crownRadiusCm = g.form.crownRadiusCm;
-    std::vector<int64_t> loads;
-    for (const auto& c : g.chains) loads.push_back(g.nodes[size_t(c[c.size() > 1 ? 1 : 0])].load);
-    auto sorted = loads; std::sort(sorted.rbegin(), sorted.rend());
-    const int64_t least = sorted.size() > maximum ? sorted[maximum] + 1 : 0;
-    std::vector<int32_t> owner(g.chains.size(), 0);
-    const auto cm = [](int32_t mm) { return mm >= 0 ? (mm + 5) / 10 : (mm - 5) / 10; };
-    for (size_t i = 0; i < g.chains.size(); ++i) {
-        const int32_t parent = g.chainParent[i] < 0 ? -1 : owner[size_t(g.chainParent[i])];
-        if (i && loads[i] < least) { owner[i] = parent; continue; }
-        const auto& a = g.nodes[size_t(g.chains[i].front())]; const auto& b = g.nodes[size_t(g.chains[i].back())];
-        const auto& r = g.nodes[size_t(g.chains[i][g.chains[i].size() > 1 ? 1 : 0])];
-        owner[i] = int32_t(out.branches.size());
-        out.branches.push_back({cm(a.x), i ? cm(a.y) : 0, cm(a.z), cm(b.x), cm(b.y), cm(b.z),
-            std::max(1, (r.radiusUm + 5000) / 10000), std::max(1, (b.radiusUm + 5000) / 10000), parent});
-        const auto h = detail::mix64(g.seed ^ uint64_t(i + 1) * 104729u);
-        out.leaves.push_back({cm(b.x), cm(b.y), cm(b.z), 60u, uint32_t(h >> 32), owner[i]});
-    }
-    if (chainOwner) *chainOwner = std::move(owner);
-    return out;
-}
 
 // Where leaves sit: along the thin outer wood, one sprig at every tip.
 inline std::vector<ArborSprigPlace> growthSprigs(const ArborGrowth& g, const std::vector<int32_t>& chainOwner, uint32_t variants = 4) {
@@ -178,7 +163,7 @@ inline void appendGrownWood(ArborMesh& out, const ArborGrowth& g, const std::vec
             const float own = radius(g, chain[k]);
             if (k > 1 && own < s.thinnestCm) break;
             if (k <= 1 && radius(g, chain[std::min<size_t>(1, chain.size() - 1)]) < s.thinnestCm) break;
-            p.push_back(at(g, chain[k])); r.push_back(own);
+            p.push_back(at(g, chain[k])); r.push_back(std::max(own, s.drawnCm));
         }
         if (p.size() < 2) continue;
         if (ci) r[0] = std::min(r[0] * .92f, r[1] * 1.25f); // the collar where a branch leaves its parent
