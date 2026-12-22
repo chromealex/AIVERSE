@@ -4886,6 +4886,9 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME ecs_nereid_ocean_lod_test
         COMMAND aiverse_ecs_nereid_ocean_lod_test
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/nereid/ocean-large-world.json)
+    add_executable(aiverse_ecs_nereid_spectral_sea_test tests/ecs_nereid_spectral_sea_test.cpp)
+    target_link_libraries(aiverse_ecs_nereid_spectral_sea_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec AIVERSE::lib_nereid_water)
+    add_test(NAME ecs_nereid_spectral_sea_test COMMAND aiverse_ecs_nereid_spectral_sea_test)
     # NEREID stages 41-44: JSON links, reference/indexed/scene flow parity
     # and shader-only water mesh upload identity (CPU-only).
     add_executable(aiverse_ecs_nereid_confluence_contract_test
