@@ -15,7 +15,8 @@ using SprigVec = arbor_detail::V3;
 struct SprigBlade {
     SprigVec base{}, along{0, 1, 0}, up{0, 0, 1};
     float scale = 1;
-    uint64_t seed = 0;
+    uint64_t seed = 0;  // shape
+    uint8_t skin = 0;   // 0..3, which of the species' leaf surfaces it wears
 };
 struct SprigStem {
     std::vector<SprigVec> path;
@@ -26,8 +27,16 @@ struct LeafSprig {
     LeafForm form;
     std::vector<SprigStem> stems;
     std::vector<SprigBlade> blades;
+    uint64_t skins = 0; // surfaces of the species, the same for every sprig
     float sizeCm = 40; // square that holds the sprig, stem at the middle of its bottom edge
 };
+
+inline uint64_t sprigSkinSeed(const LeafSprig& s, uint32_t skin) { return detail::mix64(s.skins + (skin & 3)); }
+// The blade that a skin shows: of a feathered leaf one leaflet.
+inline LeafForm sprigSkinForm(LeafForm f) {
+    if (f.kind == LeafKind::Bipinnate) { f.kind = LeafKind::Broad; f.lengthCm = .32f; f.widthCm = .10f; f.petioleCm = 0; f.veins = 3; f.shoulder = .55f; f.widest = .5f; }
+    return f;
+}
 
 // One triangle soup for every use. t,x: coordinates of leafSurface; kind 0 wood, 1 blade, 2 thorn.
 struct SprigVertex {
@@ -160,10 +169,11 @@ inline LeafSprig makeSprig(std::string_view species, uint64_t seed) {
     using namespace sprig_detail;
     LeafSprig out;
     out.form = leafForm(species);
+    for (char c : species) out.skins = detail::mix64(out.skins * 257 + uint64_t(uint8_t(c)));
     Rng g{detail::mix64(seed ^ 0x51d7a3c9b2e8f064ULL)};
     const auto& f = out.form;
     uint32_t count = 0;
-    const auto blade = [&](V3 at, V3 dir, V3 up, float scale) { out.blades.push_back({at, normalize(dir), normalize(up), scale, detail::mix64(seed * 131 + ++count)}); };
+    const auto blade = [&](V3 at, V3 dir, V3 up, float scale) { out.blades.push_back({at, normalize(dir), normalize(up), scale, detail::mix64(seed * 131 + ++count), uint8_t(detail::mix64(seed + count * 7) & 3)}); };
     const auto faceUp = [&](float loose) { return V3{g.bell(loose), g.bell(loose) + .1f, 1}; };
     if (species == "spruce") {
         out.sizeCm = 40;

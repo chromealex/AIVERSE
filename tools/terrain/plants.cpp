@@ -1,14 +1,17 @@
 // Terra plants -> GLB: grown trees and bushes with sprig atlases, three levels of detail.
 //   aiverse_terra_plants --out DIR --species oak[,spruce...] [--variants 3] [--seed 1] [--materials VEGETATION_TEXTURES]
-//                        [--atlas 2048] [--levels game|film] [--height CM --crown CM] [--pack NAME] [--far 1024]
+//                        [--atlas 2048] [--levels game|film|macro] [--height CM --crown CM] [--pack NAME] [--far 1024]
 //   aiverse_terra_plants --out DIR --tufts fescue[,sedge...] [--variants 3] [--seed 1] [--atlas 1024] [--levels game|film|macro] [--pack NAME]
 // Without --pack every species gets its own file and atlas, with it all share one of each.
+// --levels macro with --species writes the close-up: <species>.macro.glb (the four sprigs of the atlas with real leaves),
+// <species>.<variant>.places.bin (where every sprig of the tree sits) and the repeating micro.*.png.
 // --far 1024 adds an impostor of every tree: <species>.<variant>.{colour,normal,surface}.png and <file>.far.json.
 // Meshes are named <species>.<variant>.<level>. See docs/terrain/terra-plants.md.
 #include "engine/world/TerraWeaveArborForms.h"
 #include "engine/world/TerraWeaveArborGrowthMesh.h"
 #include "engine/world/TerraWeaveGrassTuft.h"
 #include "engine/world/TerraWeavePlantImpostor.h"
+#include "engine/world/TerraWeavePlantMacro.h"
 #include "engine/world/TerraWeaveSprigAtlas.h"
 #include "tools/terrain/PlantGlb.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -85,6 +88,41 @@ static void writeTufts(const std::vector<const GrassTuftForm*>& group, const std
     std::cout << path.filename().string() << ": " << fs::file_size(path) / 1024 << " KB\n";
 }
 
+static void writeImage(const fs::path& path, const std::vector<uint8_t>& image, int size) { std::ofstream(path, std::ios::binary) << encode(image, size, true); }
+
+// The close-up of a species. Sprig k is atlas cell k of the same seed, in the frame of its card.
+static void writeMacro(const ArborSpecies& s, const fs::path& out, uint64_t seed, int sheetSize) {
+    PlantGlb glb; SprigAtlas sheet(sheetSize);
+    const auto first = makeSprig(s.leaf, seed * 97 + 1);
+    std::vector<std::thread> work;
+    for (int k = 0; k < 8; ++k) work.emplace_back([&, k] { paintLeafSheet(sheet, first, sheetSize * k / 8, sheetSize * (k + 1) / 8); });
+    for (auto& t : work) t.join();
+    for (size_t i = 3; i < sheet.colour.size(); i += 4) sheet.colour[i] = 255; // the outline is geometry
+    glb.images = {{"image/jpeg", encode(sheet.colour, sheetSize, false), "skin_colour"}, {"image/jpeg", encode(sheet.normal, sheetSize, false), "skin_normal"}, {"image/jpeg", encode(sheet.surface, sheetSize, false), "skin_surface"}};
+    glb.materials = "{\"name\":\"twig\",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":0.85,\"baseColorFactor\":[0.2,0.15,0.1,1]}},{\"name\":\"leaf\",\"doubleSided\":true,\"normalTexture\":{\"index\":1},\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":1,"
+        "\"baseColorTexture\":{\"index\":0},\"metallicRoughnessTexture\":{\"index\":2}},\"extras\":{\"surface\":\"r transmission, g roughness\",\"albedo\":\"brightness only, multiply by the leaf colour\",\"skinCm\":[" + std::to_string(first.form.widthCm / .96f) + "," + std::to_string(first.form.lengthCm / .96f) + "]}}";
+    glb.extras = "{\"units\":\"metres\",\"card\":" + std::to_string(first.sizeCm * .01f) + ",\"attributes\":{\"_SWAY\":\"freedom in the wind, 0..1\"}}";
+    for (int k = 0; k < 4; ++k) {
+        const auto mesh = sprigMacroMesh(makeSprig(s.leaf, seed * 97 + uint64_t(k) + 1));
+        const std::string name = std::string(s.name) + ".sprig." + std::to_string(k);
+        glb.meshes.push_back(plantMesh(name, mesh, 0, 1));
+        std::cout << name << ": " << mesh.indices.size() / 3 << " triangles\n";
+    }
+    glb.write((out / (std::string(s.name) + ".macro.glb")).string());
+}
+// 16 bytes a sprig, little endian: int16 x,y,z cm; uint8 cell, light; int8 along x,y,z; int8 face x,y,z; uint16 size mm.
+static void writePlaces(const std::vector<ArborSprigPlace>& all, float sprigCm, const fs::path& path) {
+    std::string bin;
+    const auto word = [&](long v) { bin.push_back(char(v)); bin.push_back(char(v >> 8)); };
+    const auto dir = [&](const auto& d) { for (float f : {d.x, d.y, d.z}) bin.push_back(char(std::lround(std::clamp(f, -1.f, 1.f) * 127))); };
+    for (const auto& q : all) {
+        word(std::lround(q.at.x)); word(std::lround(q.at.y)); word(std::lround(q.at.z));
+        bin.push_back(char(q.variant & 3)); bin.push_back(char(std::lround(std::clamp(q.open, 0.f, 1.f) * 255)));
+        dir(q.along); dir(q.face); word(std::lround(sprigCm * q.scale * 10));
+    }
+    std::ofstream(path, std::ios::binary) << bin;
+}
+
 int main(int argc, char** argv) try {
     std::map<std::string, std::string> opt;
     for (int i = 1; i + 1 < argc; i += 2) opt[argv[i]] = argv[i + 1];
@@ -93,7 +131,7 @@ int main(int argc, char** argv) try {
     if (out.empty() || argc % 2 == 0) throw std::runtime_error("usage: aiverse_terra_plants --out DIR --species oak,spruce [--variants N] [--seed N] [--materials DIR] [--atlas PX] [--levels game|film] [--height CM] [--crown CM] [--pack NAME]");
     const int variants = std::clamp(std::stoi(get("--variants", "3")), 1, 16), atlasSize = std::clamp(std::stoi(get("--atlas", "2048")), 256, 8192);
     const uint64_t seed = std::stoull(get("--seed", "1"));
-    const bool film = get("--levels", "game") == "film";
+    const bool film = get("--levels", "game") == "film", macro = get("--levels", "game") == "macro";
     const std::string pack = get("--pack", "");
     const int farSize = opt.count("--far") ? std::clamp(std::stoi(opt["--far"]), 256, 4096) / 8 * 8 : 0;
     if (opt.count("--tufts")) {
@@ -110,15 +148,20 @@ int main(int argc, char** argv) try {
     std::stringstream names(get("--species", "oak"));
     for (std::string n; std::getline(names, n, ',');) { const auto* s = findArborSpecies(n); if (!s) throw std::runtime_error("unknown species " + n); list.push_back(s); }
     fs::create_directories(out);
+    if (macro) {
+        for (const auto* s : list) writeMacro(*s, out, seed, atlasSize);
+        for (const char* kind : {"leaf", "blade"}) { SprigAtlas t(512); paintLeafMicro(t, kind[0] == 'b'); writeImage(out / ("micro." + std::string(kind) + ".colour.png"), t.colour, 512); writeImage(out / ("micro." + std::string(kind) + ".normal.png"), t.normal, 512); }
+        for (const char* kind : {"rough", "smooth"}) { SprigAtlas t(1024); paintBarkMicro(t, kind[0] == 'r' ? 1.f : .1f); writeImage(out / ("micro.bark-" + std::string(kind) + ".colour.png"), t.colour, 1024); writeImage(out / ("micro.bark-" + std::string(kind) + ".normal.png"), t.normal, 1024); }
+    }
     const size_t groups = pack.empty() ? list.size() : 1;
     for (size_t gi = 0; gi < groups; ++gi) {
         const auto group = pack.empty() ? std::vector<const ArborSpecies*>{list[gi]} : list;
         std::vector<std::string> leaves; // species sharing a leaf share its pictures
         for (const auto* s : group) if (std::find(leaves.begin(), leaves.end(), s->leaf) == leaves.end()) leaves.emplace_back(s->leaf);
         uint32_t cells = 2; while (cells * cells < leaves.size() * 4) cells *= 2;
-        SprigAtlas atlas(atlasSize);
+        SprigAtlas atlas(macro ? 256 : atlasSize);
         std::vector<float> sprigCm(leaves.size());
-        const int px = atlasSize / int(cells);
+        const int px = atlas.size / int(cells);
         std::vector<std::thread> work;
         for (size_t l = 0; l < leaves.size(); ++l) {
             sprigCm[l] = makeSprig(leaves[l], 1).sizeCm;
@@ -162,7 +205,8 @@ int main(int argc, char** argv) try {
                 std::vector<int32_t> owner;
                 (void)growthSkeleton(growth, 1, &owner);
                 auto sprigs = growthSprigs(growth, owner);
-                for (auto& q : sprigs) q.variant += uint32_t(leaf) * 4;
+                if (!macro) for (auto& q : sprigs) q.variant += uint32_t(leaf) * 4;
+                if (macro) { writePlaces(sprigs, sprigCm[leaf] * float(s->sprigPermille) * .001f, out / (std::string(s->name) + "." + std::to_string(v) + ".places.bin")); continue; }
                 for (int level = 0; level < (film ? 1 : 3); ++level) {
                     auto tier = grownTier(TreeLOD(level), sprigCm[leaf] * float(s->sprigPermille) * .001f);
                     tier.cells = cells;
@@ -175,6 +219,7 @@ int main(int argc, char** argv) try {
                 }
             }
         }
+        if (macro) continue;
         const auto path = out / ((pack.empty() ? std::string(group[0]->name) : pack) + ".glb");
         glb.write(path.string());
         if (farSize) std::ofstream(out / (path.stem().string() + ".far.json")) << "{\"frames\":8,\"units\":\"metres\",\"plants\":{\n" << farJson << "\n}}\n";
