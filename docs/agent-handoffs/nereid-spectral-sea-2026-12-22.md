@@ -28,8 +28,11 @@ this sea. No lakes or rivers.
 **Checks.** See `docs/features/nereid-spectral-sea.json` and the numbers below.
 - Metal, M3 Ultra, arm64 Release at 3fe7edcb9d: `nereid_sea_renderer` and `ecs_nereid_spectral_sea_test` passed; stills from the
   beach, from above and from under water looked at; best frame 4.0 to 4.8 ms (the machine was shared) against 1.3 to 1.6 ms with the wave mesh.
-- Linux: GLES 3.2 and Vulkan on software rasterisers, with the earlier NEREID tests: `docs/evidence/nereid-spectral-sea-linux-20261222-3.json`.
+- Linux: GLES 3.2 and Vulkan on software rasterisers, with the earlier NEREID tests: `docs/evidence/nereid-spectral-sea-linux-20261222-4.json`.
 - Linux, whole CTest at 3fe7edcb9d (gcc 13, Release): see the pull request; `aiverse_net_tests` needs IPv6, which that machine lacks.
 
 **After PR 663.** ceac801f8d: where the heights the host gives show no water up to the horizon of a kilometre, the sea neither moves its
 waves nor draws. `nereid_sea_renderer` checks it. Settling and the bed survey now go before the waves, the pictures are the same.
+
+**From orbit, 6cec4c62c9.** Where a pixel holds many sheets of waves, their mean is taken: the coarsest level has a pattern and wove a
+cloth over a far sea. The haze is counted to the round sea, not to the chord of a coarse mesh. A plane is as it was.
