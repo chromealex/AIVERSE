@@ -73,7 +73,6 @@ public:
     bool init(gfx::Device& dev,SeaHost host,bool phone=false) {
         host_=std::move(host);phone_=phone;
         if (!waves_.init(dev,phone_ ? 128 : 256)) { error_=waves_.error(); return false; }
-        sectors_=phone_ ? 256 : 512; blocks_=sectors_/kBlock;
         gfx::TextureDesc d; d.width=kCells*kLevels; d.height=kCells; d.format=gfx::PixelFormat::R32F; d.filter=gfx::Filter::Nearest; d.label="sea bed"; bed_=dev.createTexture(d);
         d={}; d.width=64; d.height=32; d.mipLevels=5; d.format=gfx::PixelFormat::RGBA16F; d.renderTarget=true; d.label="sea sky"; sky_=dev.createTexture(d);
         d={}; d.width=d.height=512; d.mipLevels=9; d.format=gfx::PixelFormat::RGBA8; d.renderTarget=true; d.repeat=true; d.label="sea foam"; foam_=dev.createTexture(d);
@@ -106,7 +105,11 @@ public:
     bool shown() const { return shown_&&foamy_; }
     bool ready() const { return foamy_; }
     /// Water over the eye, m; daylight lost per metre of depth and light lost per metre of a ray, at 620, 545 and 465 nm.
-    double depth() const { return u_.kd.w; }
+    double depth() const { return over_; }
+    /// 0 the sea as it is, 1 water made thin and lit from above, to see a whole wreck in it. A drawing: say so beside the picture.
+    void thin(double k) { thin_=std::clamp(k,0.,1.); }
+    /// The depth whose light is drawn: depth(), less where the water is thin.
+    double litDepth() const { return u_.kd.w; }
     Vec lossDown() const { return {u_.kd.x,u_.kd.y,u_.kd.z}; }
     Vec lossAlong() const { return {u_.lost.x,u_.lost.y,u_.lost.z}; }
     const SeaModel& model() const { return model_; }
@@ -214,13 +217,15 @@ private:
         u_.up=pack(up,high); u_.a=pack(a,R); u_.b=pack(b,pixel); u_.sun=pack(f.sun,dot(up,f.sun));
         // Rings: each wider than the last by as much as a sector is wide. They end behind the horizon.
         // The flat ring in the middle stays small, or from orbit it cuts through the planet under its own sea.
+        // From orbit the waves are in the shader alone: wide rings and wide sectors keep the horizon round to a tenth of a pixel.
+        sectors_=(phone_ ? 256 : 512)>>(gap>3e5 ? 2 : gap>5e4 ? 1 : 0); blocks_=sectors_/kBlock;
         const double ratio=2*kPi/sectors_, first=std::floor(std::log(std::clamp(gap*.12,.03,2e4))/ratio), top=std::max(std::fabs(high),0.0)+12;
         const double last=f.reach>0 ? f.reach : R*std::acos(R/(R+top))+R*std::acos(R/(R+12))*.5; rings_=std::clamp(int(std::ceil(std::log(last)/ratio-first))+1,8,kRings);
-        // Sectors the view can see.
+        // Sectors the view can see. Close by, a wave carries the water sideways out of its sector, hence the wider margin.
         const Vec look=f.z*-1.0; const double wide=std::atan(std::hypot(f.wide[0]+std::fabs(f.wide[2]),f.wide[1]+std::fabs(f.wide[3])))+.04, tilt=std::asin(std::clamp(dot(look,up),-1.0,1.0));
         int from=0; drawn_=blocks_;
         if (std::fabs(tilt)+wide<kPi/2-.02) {
-            const double half=std::asin(std::min(1.0,std::sin(wide)/std::cos(tilt)))+.02, at=std::atan2(dot(look,b),dot(look,a)), one=2*kPi/blocks_;
+            const double half=std::asin(std::min(1.0,std::sin(wide)/std::cos(tilt)))+.02+std::atan(1.5/gap), at=std::atan2(dot(look,b),dot(look,a)), one=2*kPi/blocks_;
             from=int(std::floor((at-half)/one)); drawn_=std::min(blocks_,int(std::floor((at+half)/one))-from+1); from=((from%blocks_)+blocks_)%blocks_;
         }
         u_.grid={float(ratio),float(first),float(last),float(from)}; u_.size={float(f.width),float(f.height),float(sectors_),float(rings_)};
@@ -237,6 +242,12 @@ private:
         // Deep down only light of 475 nm is left. An eye sees azure there and not the blue lamp of a screen, so some of the green stays.
         const double over=std::max(wave-high,0.0); const float blue=mix(0,2), way=float(std::max(over,1.0));
         u_.kd={std::min(mix(0,0),blue+3.f/way),std::min(mix(0,1),blue+.55f/way),blue,float(over)}; u_.lost={mix(1,0),mix(1,1),mix(1,2),under_ ? 1.f : 0.f};
+        over_=over;
+        if (thin_>0) {
+            const double k=thin_; const auto to=[&](float a, double b) { return float(std::exp(std::lerp(std::log(std::max(double(a),1e-9)),std::log(b),k))); };
+            u_.kd={float(u_.kd.x*(1-k)+1e-5),float(u_.kd.y*(1-k)+1e-5),float(u_.kd.z*(1-k)+1e-5),over>61 ? to(u_.kd.w,61) : u_.kd.w};      // below 60 m no waves play on the bed
+            u_.lost={to(u_.lost.x,.0135),to(u_.lost.y,.0068),to(u_.lost.z,.0054),u_.lost.w};
+        }
         u_.more={0,0,float(high<2e5 ? 1 : 0),waves_.windy() ? 1.f : 0.f};
         sunHigh_=dot(up,f.sun);
     }
@@ -261,7 +272,7 @@ private:
     struct { float clip[16]; float lens[4]; float4 x, y, z, depth, up, a, b, sun, grid, size, bed[kLevels], kd, lost, more, rows; } u_{};
     static constexpr int kOwn=8;
     SeaHost host_; bool phone_=false, instant_=false, shown_=false, foamy_=false, under_=false, set_=false;
-    int sectors_=512, blocks_=16, rings_=8, drawn_=0; double skyFor_=-9, sunHigh_=0;
+    int sectors_=512, blocks_=16, rings_=8, drawn_=0; double skyFor_=-9, sunHigh_=0, thin_=0, over_=0;
     SeaModel model_; SeaWaves waves_; Vec origin_{}; std::array<Level,kLevels> level_;
     gfx::TextureHandle bed_, sky_, foam_, none_; gfx::BufferHandle grid_; gfx::ShaderHandle shader_; gfx::PipelineHandle pipeline_;
     Program drawSky_, drawFoam_, dim_, haze_; std::string error_;

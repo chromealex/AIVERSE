@@ -47,6 +47,8 @@ height. `GameView` (games with a height map) uses the map's ground.
 A host with its own renderer and depth, or a planet seen from orbit, uses `NereidSea` directly: `SeaModel` takes a radius, and
 without `ownWind` trade winds, westerlies and polar winds follow the latitude. A sheet of the ground (colour, height over the
 sea) instead of the picture works at any distance. Things that swim in it take `NereidSea::optics()` for the same light.
+`NereidSea::thin(1)` makes the water thin and lit from above, to show a whole wreck: a drawing, not the sea as it is, so say so
+beside the picture. `litDepth()` is then the depth whose light is drawn, `depth()` stays the true one.
 
 `NereidSeaScene::heightAt(x, z)` is for cameras, spray and sound. **Buoyancy still rides the ECS waves** (`WaterWaveComponent`),
 floats of the GPU never enter the simulation.
