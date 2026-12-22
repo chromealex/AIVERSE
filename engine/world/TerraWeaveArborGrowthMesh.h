@@ -28,6 +28,7 @@ struct GrownTierSettings {
     uint32_t cells = 2;       // cells x cells pictures in the atlas
     uint32_t bends = 1;       // card segments along the stem
     float grow = .88f;        // how much of the lost area enlarged cards give back
+    float thinnestShare = 1;  // the same limit as a share of the trunk's radius; the smaller one holds
 };
 
 // shoots: how many the plant has, 0 unknown; far levels of a small bush thin out in step with those of a tree.
@@ -36,7 +37,7 @@ inline GrownTierSettings grownTier(TreeLOD tier, float sprigCm, size_t shoots = 
     s.sprigCm = sprigCm;
     if (tier == TreeLOD::High) { s.thinnestCm = 2.4f; s.sides = 9; s.stride = 3; s.sprigs = 5600; }
     if (tier == TreeLOD::Medium) { s.thinnestCm = 3.6f; s.sides = 5; s.stride = 5; s.sprigs = 1500; }
-    if (tier == TreeLOD::Low || tier == TreeLOD::Impostor) { s.thinnestCm = 8.f; s.sides = 3; s.stride = 9; s.sprigs = 180; }
+    if (tier == TreeLOD::Low || tier == TreeLOD::Impostor) { s.thinnestCm = 8.f; s.sides = 3; s.stride = 9; s.sprigs = 180; s.thinnestShare = .2f; }
     if (shoots && tier != TreeLOD::High) s.sprigs = std::max(24u, std::min(s.sprigs, uint32_t(shoots * (tier == TreeLOD::Medium ? 40 : 15) / 100)));
     return s;
 }
@@ -255,8 +256,10 @@ inline void appendSprigCards(ArborMesh& out, const std::vector<ArborSprigPlace>&
     }
 }
 
-inline ArborMesh buildGrownMesh(const ArborGrowth& g, const std::vector<int32_t>& chainOwner, const std::vector<ArborSprigPlace>& sprigs, const GrownTierSettings& s) {
+inline ArborMesh buildGrownMesh(const ArborGrowth& g, const std::vector<int32_t>& chainOwner, const std::vector<ArborSprigPlace>& sprigs, GrownTierSettings s) {
     ArborMesh out;
+    // The limbs of a small tree are thin too: without them its crown stands on nothing.
+    s.thinnestCm = std::min(s.thinnestCm, float(g.form.trunkRadiusCm) * s.thinnestShare);
     appendGrownWood(out, g, chainOwner, s);
     appendSprigCards(out, thinSprigs(sprigs, s.sprigs, s.grow, s.sprigCm, g.form.crown == ArborCrown::Whorled ? float(g.form.heightCm) : 0.f, float(g.form.crownRadiusCm)), s);
     return out;

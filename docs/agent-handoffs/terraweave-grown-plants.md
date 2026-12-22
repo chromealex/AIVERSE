@@ -57,4 +57,31 @@ sources are those of d1f93e9277. Added there:
 - Main run 51147739180 (0dd4c0dcb5): all 1086 Windows tests passed, then the Studio Lua inspector acceptance stopped at
   "MCP rejected reviewer_controls". The harness now prints the reason.
 
-Next: Metal frames, frame timing and quick on the Mac. The roadmap item stays in progress and `performance` not run until then.
+### Mac, c05a45ced1, arm64 Release, M3 Ultra, macOS 15.6
+
+19 focused tests passed (Terra, wind rig, NEREID sea, vegetation MCP, `terraweave_metal_forest` with real Metal frames).
+
+GPU time at 2560x1440, 576 oaks in 4 variants, 600 frames a case after warm-up, modes in turn; medians of run 1 / run 2 in ms:
+
+| Camera, shadows | Recipe, branches (default) | Recipe, one mesh | Grown |
+| --- | --- | --- | --- |
+| 7 m, High | 57.4 / 41.0 | 41.0 / 23.7 | 37.7 / 24.3 |
+| 60 m, High | 42.4 / 28.4 | 22.7 / 13.6 | 17.5 / 14.0 |
+| 140 m, High | 0.60 / 0.63 | 0.60 / 0.64 | 0.43 / 0.46 |
+| 7 m, none | 12.3 / 14.8 | 6.2 / 7.5 | 6.1 / 7.2 |
+| 60 m, none | 10.2 / 12.0 | 3.8 / 4.7 | 3.5 / 4.3 |
+| 140 m, none | 0.52 / 1.09 | 0.52 / 1.09 | 0.36 / 0.82 |
+
+Other programs kept the GPU 91-100 percent busy. Use the table to compare modes, not as frame times.
+
+Seen in the frames:
+
+- Without a phenology the leaves are grey, by design. The guide now sets the colour in its example and says why.
+- One oak of four shows a tuft of leaves apart from the crown at the lowest level (115 m). Small trees drew too little wood there: the
+  limit was 8 cm for every size. It is now at most a fifth of the trunk's radius, so an umbrella acacia keeps its limbs (616 triangles
+  against 456). Single tufts of a few pixels remain on some oaks, birches and fever trees in CPU pictures of 16 seeds a species.
+- Level changes show at 29, 86-90 and 130 m, smaller than those of the one-mesh recipe tree. The far card is darker at the top.
+
+The limb change is newer than c05a45ced1: tested on Linux, not yet drawn on Metal.
+
+Next: quick on the Mac. The roadmap item stays in progress until then.

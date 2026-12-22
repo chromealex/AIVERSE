@@ -21,8 +21,13 @@ TreeProfile p;                  // heights, trunk radius and habit as for any Ar
 p.speciesId = 7; p.minHeightCm = 1600; p.maxHeightCm = 2200; p.trunkRadiusCm = 44;
 p.crownRadiusCm = 860;          // 0: the species' own proportion
 setGrownForm(p, "oak");         // oak, umbrella-acacia, fever-tree, spruce, pine, birch, thorn-bush, shrub
+adapter.setPhenology({1000, 1000, 520, 700, 260}); // full leaves, summer green: without it the leaves stay grey
 adapter.addPrototype(p, seed);  // ArborForestAdapter, ForestScene and streaming as before
 ```
+
+**Always set the leaf colour.** The leaf pictures are near grey so that one set serves every season. The neutral
+`CanopyPhenology{}` shows them as they are, and `seasonalCanopy(preset, CanopySeason::Summer)` is neutral, because it
+is meant for trees with coloured leaf textures. One forest has one phenology, so its species share the colour.
 
 - `grownForm` 0 (default) keeps the recipe tree bit for bit.
 - `generateTree()` returns the thick branches of the same tree, so colliders, wind rigs, felling and harvest follow
