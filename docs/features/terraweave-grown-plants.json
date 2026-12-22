@@ -20,8 +20,8 @@
     "docs/devlog/media/2026-12-22-terraweave-grown-trees/demo.jpg",
     "docs/devlog/media/2026-12-22-terraweave-grown-trees/seasons.jpg",
     "docs/devlog/systems.json",
-    "docs/evidence/terraweave-grown-plants-linux.json",
-    "docs/evidence/terraweave-grown-plants-linux.log.txt",
+    "docs/evidence/terraweave-grown-plants-linux-6864b5c77a.json",
+    "docs/evidence/terraweave-grown-plants-linux-6864b5c77a.log.txt",
     "docs/evidence/terraweave-grown-plants/before-after.jpg",
     "docs/evidence/terraweave-grown-plants/seasons.jpg",
     "docs/features/terraweave-grown-plants.json",
@@ -154,7 +154,7 @@
       "note": "Terra and wind rig tests on Linux x64, with the forest on lavapipe Vulkan and Mesa GLES; the vegetation MCP tests and the CPU tests passed in CI on macOS arm64. 19 focused tests with the Metal forest passed on a Mac. Mac quick is pending.",
       "evidence": [
         "tests/terraweave_grown_plants_test.cpp",
-        "docs/evidence/terraweave-grown-plants-linux.json"
+        "docs/evidence/terraweave-grown-plants-linux-6864b5c77a.json"
       ]
     },
     "handoff": {
@@ -190,6 +190,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/terraweave-grown-plants-linux.json"
+    "docs/evidence/terraweave-grown-plants-linux-6864b5c77a.json"
   ]
 }
