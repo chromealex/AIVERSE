@@ -39,6 +39,11 @@ inline uint32_t grownFormIndex(std::string_view name) {
     for (size_t i = 0; i < arborSpecies().size(); ++i) if (arborSpecies()[i].name == name) return uint32_t(i + 1);
     return 0;
 }
+inline void setGrownForm(TreeProfile& p, std::string_view name) {
+    const uint32_t form = grownFormIndex(name);
+    if (!form) throw std::invalid_argument("TerraWeave grown form name");
+    p.grownForm = form;
+}
 
 // The species at the size of the profile. Detail follows the size, so a sapling is no miniature of an old tree:
 // distances between buds stay close to life and the number of shoots falls.
