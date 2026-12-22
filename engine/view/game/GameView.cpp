@@ -80,6 +80,7 @@ void GameView::setTerrainTopologyPreparationBudgetBytes(size_t bytes) { terrain_
 size_t GameView::terrainTopologyPreparationBytes() const noexcept { return terrain_->topologyPreparationBytes(); }
 void GameView::drawCanvas(const std::vector<ViewDrawBatch>& batches, float ox, float oy, void* drawList) { overlays_->drawCanvas(batches, ox, oy, drawList); }
 void GameView::setTiles(const Json& tiles) { if (twoD_) twoD_->setTiles(tiles); }
+void GameView::forgetSprites() { if (twoD_) twoD_->forgetObjects(); }
 bool GameView::hasTiles() const { return twoD_ && twoD_->hasTiles(); }
 bool GameView::isSprite(uint16_t type) const { return twoD_ && twoD_->hasSprite(type); }
 const FogLook& GameView::fogLook() const { return fog_->look(); }

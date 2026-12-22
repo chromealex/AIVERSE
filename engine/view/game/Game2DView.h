@@ -123,6 +123,9 @@ public:
     // fx: view.entity_fx (sprite width / height scale, opacity); null = none
     void addObject(const SceneObject& o, float groundY, const EntityFxValues* fx = nullptr, const std::shared_ptr<const render::SpriteDeformation>* overrideMesh = nullptr);
     void endFrame(const MapGrid& grid);          // death animations of objects that disappeared
+    // A new match on this view: the objects of the last one are gone, but they did not die. Without this their death
+    // clips and corpses would play in the first seconds of the new match.
+    void forgetObjects() { seen_.clear(); corpses_.clear(); }
     // queues tiles + sprites into the renderer's main pass (`grid` must outlive the frame)
     void submit(render::Renderer3D& r, const MapGrid& grid, float levelHeight);
     // Secondary camera: resubmit the already evaluated sprite queue and

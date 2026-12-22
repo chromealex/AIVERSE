@@ -260,7 +260,8 @@ Device ids name their backend: `avfoundation:<id>`, `camera2:<id>`, `v4l2:/dev/v
 `{"enabled": true, "cameraReason": "..."}`) makes aiversebuild add `android.permission.CAMERA` to the manifest
 and `NSCameraUsageDescription` to Info.plist (macOS also `NSCameraUseContinuityCameraDeviceType`, without which an
 iPhone as Continuity Camera is not listed; Studio and `aiverse_video_camera_test` carry both keys); desktops report Granted; browsers ask on the first `getUserMedia`
-(https or localhost only), and a refusal shows as `cam.error()`.
+(https or localhost only), and a refusal shows as `cam.error()`. A `camera` block that only frames the view (`pitch`,
+`distance`, `chase` and so on, without `enabled` or `cameraReason`) adds no permission.
 
 MCP: `camera_list`, `camera_grab` (a picture as base64 PNG, optional `out` PNG). Studio: the **Video** window has
 a Camera part (pick a camera or the selected video, Take picture, Save).

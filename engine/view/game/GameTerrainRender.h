@@ -378,6 +378,7 @@ private:
     void updateHeightField(gfx::Device& dev, const MapGrid& g);
     gfx::PipelineHandle pipeline(gfx::Device& dev, int variant, bool dynamicGi=false, bool compactGi=false); // GI slots 6..11, GLES low slot12
     int tierFor(const render::Renderer3D& r) const;
+    bool detailSharesUnits() const;             // GL backends: the detail maps share units 4 and 14 (16 units bound)
     void drawInternal(render::Renderer3D& r,const MapGrid& g,
                       const std::vector<uint8_t>* vision,bool preparedOnly);
     int tierFor0() const;                       // device / env tier without a renderer (detail sample count)
