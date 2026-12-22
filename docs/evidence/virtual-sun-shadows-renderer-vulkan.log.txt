@@ -1,0 +1,58 @@
+[gfx] Vulkan ray tracing: VK_KHR_ray_query on llvmpipe (LLVM 20.1.2, 256 bits) (software), max instances 16777215, max triangles/BLAS 536870911
+[gfx] Vulkan gpuTiming=0
+[render] slow frame: 2973.2 ms CPU in render/resolve: scene.prepare 17.4 | shadow.sun 9.0 | main.opaqueMeshes 1061.2 | main.gbufferModels 1868.2 | shadow.vsmReceiverFeedback 6.4 | post 10.3
+[render] slow frame: 4031.0 ms CPU in render/resolve: main.opaqueMeshes 1934.4 | main.gbufferModels 2096.2
+[render] slow frame: 1790.2 ms CPU in render/resolve: shadow.sun 7.5 | main.gbufferModels 1782.5
+[render] slow frame: 4021.6 ms CPU in render/resolve: main.opaqueMeshes 1888.9 | main.gbufferModels 2132.1
+[render] slow frame: 373.5 ms CPU in render/resolve: main.captureReplay 5.2 | main.transparentMeshes 368.1
+[render] slow frame: 420.7 ms CPU in render/resolve: main.transparentMeshes 420.3
+[render] slow frame: 414.2 ms CPU in render/resolve: main.transparentMeshes 413.7
+[render] slow frame: 1871.0 ms CPU in render/resolve: scene.prepare 8.2 | shadow.vsmPages 4.1 | main.opaqueMeshes 621.6 | main.gbufferModels 1236.9
+[render] slow frame: 2218.2 ms CPU in render/resolve: scene.prepare 7.1 | shadow.vsmPages 3.3 | main.opaqueMeshes 774.8 | main.gbufferModels 1432.8
+[render] slow frame: 2204.2 ms CPU in render/resolve: scene.prepare 6.6 | shadow.vsmPages 3.1 | main.opaqueMeshes 794.5 | main.gbufferModels 1399.7
+[render] slow frame: 1976.7 ms CPU in render/resolve: scene.prepare 7.3 | shadow.vsmPages 2.8 | main.gbufferModels 1966.3
+[render] slow frame: 1460.7 ms CPU in render/resolve: scene.prepare 7.4 | shadow.vsmPages 3.3 | main.gbufferModels 1449.7
+[render] slow frame: 2041.8 ms CPU in render/resolve: scene.prepare 7.3 | shadow.vsmPages 3.3 | main.gbufferModels 2031.0
+[render] slow frame: 1820.7 ms CPU in render/resolve: shadow.sun 1.5 | main.gbufferModels 1818.8
+[render] slow frame: 1371.4 ms CPU in render/resolve: scene.prepare 5.1 | shadow.vsmPages 1.4 | main.gbufferModels 1364.8
+[render] slow frame: 2058.6 ms CPU in render/resolve: scene.prepare 5.1 | shadow.sun 3.9 | shadow.vsmPages 1.9 | main.gbufferModels 2047.4
+[render] slow frame: 1175.4 ms CPU in render/resolve: shadow.vsmPages 1.1 | main.gbufferModels 1173.9
+[render] slow frame: 2097.0 ms CPU in render/resolve: scene.prepare 4.9 | shadow.vsmPages 1.4 | main.gbufferModels 2090.5
+[render] slow frame: 1960.4 ms CPU in render/resolve: scene.prepare 4.9 | shadow.sun 3.3 | shadow.vsmPages 1.3 | main.gbufferModels 1950.7
+[render] slow frame: 1469.6 ms CPU in render/resolve: scene.prepare 5.5 | shadow.vsmPages 1.5 | main.gbufferModels 1462.3
+[render] slow frame: 2140.2 ms CPU in render/resolve: scene.prepare 5.1 | shadow.vsmPages 1.5 | main.gbufferModels 2133.4
+[render] slow frame: 1882.5 ms CPU in render/resolve: scene.prepare 5.1 | shadow.sun 3.4 | shadow.vsmPages 1.2 | main.gbufferModels 1872.6
+[render] slow frame: 1417.8 ms CPU in render/resolve: scene.prepare 5.0 | shadow.vsmPages 1.4 | main.gbufferModels 1411.2
+[render] slow frame: 2126.9 ms CPU in render/resolve: scene.prepare 5.3 | shadow.vsmPages 1.9 | main.gbufferModels 2119.5
+[render] slow frame: 1884.5 ms CPU in render/resolve: scene.prepare 4.9 | shadow.sun 3.4 | shadow.vsmPages 1.2 | main.gbufferModels 1874.8
+[render] slow frame: 1403.5 ms CPU in render/resolve: scene.prepare 5.9 | shadow.vsmPages 1.6 | main.gbufferModels 1395.8
+[render] slow frame: 2210.9 ms CPU in render/resolve: scene.prepare 5.0 | shadow.vsmPages 1.4 | main.gbufferModels 2204.1
+[render] slow frame: 1977.7 ms CPU in render/resolve: scene.prepare 5.0 | shadow.sun 2.1 | shadow.vsmPages 3.1 | main.gbufferModels 1967.2
+[render] slow frame: 1478.4 ms CPU in render/resolve: scene.prepare 5.3 | shadow.vsmPages 1.6 | main.gbufferModels 1471.2
+[render] slow frame: 2237.1 ms CPU in render/resolve: scene.prepare 4.9 | shadow.vsmPages 1.8 | main.gbufferModels 2230.2
+[render] slow frame: 2872.1 ms CPU in render/resolve: scene.prepare 5.2 | shadow.sun 2.2 | shadow.vsmPages 1.6 | main.gbufferModels 2862.9
+[render] slow frame: 1417.8 ms CPU in render/resolve: scene.prepare 5.5 | shadow.vsmPages 3.8 | main.gbufferModels 1408.3
+[render] slow frame: 1239.0 ms CPU in render/resolve: scene.prepare 5.0 | shadow.vsmPages 1.5 | main.gbufferModels 1232.2
+[render] slow frame: 2015.1 ms CPU in render/resolve: shadow.sun 3.1 | main.gbufferModels 2011.4
+[render] slow frame: 1508.8 ms CPU in render/resolve: scene.prepare 5.4 | shadow.vsmPages 1.4 | main.gbufferModels 1501.8
+[render] slow frame: 2222.7 ms CPU in render/resolve: scene.prepare 5.3 | shadow.vsmPages 1.6 | main.gbufferModels 2215.5
+[render] slow frame: 2023.1 ms CPU in render/resolve: scene.prepare 5.3 | shadow.sun 3.0 | shadow.vsmPages 1.3 | main.gbufferModels 2013.3
+[render] slow frame: 1461.7 ms CPU in render/resolve: scene.prepare 5.6 | shadow.vsmPages 1.6 | main.gbufferModels 1454.3
+[render] slow frame: 2124.7 ms CPU in render/resolve: scene.prepare 5.5 | shadow.vsmPages 1.5 | main.gbufferModels 2117.4
+[render] slow frame: 2034.0 ms CPU in render/resolve: scene.prepare 5.0 | shadow.sun 2.8 | shadow.vsmPages 1.2 | main.gbufferModels 2024.8
+[render] slow frame: 1485.5 ms CPU in render/resolve: scene.prepare 5.1 | shadow.vsmPages 1.6 | main.gbufferModels 1478.5
+[render] slow frame: 2160.2 ms CPU in render/resolve: scene.prepare 5.3 | shadow.vsmPages 1.8 | main.gbufferModels 2152.8
+[render] slow frame: 2911.6 ms CPU in render/resolve: scene.prepare 5.0 | shadow.sun 2.9 | shadow.vsmPages 1.5 | main.gbufferModels 2902.0
+[render] slow frame: 1496.1 ms CPU in render/resolve: scene.prepare 5.3 | shadow.vsmPages 1.8 | main.gbufferModels 1488.7
+[render] slow frame: 1222.0 ms CPU in render/resolve: scene.prepare 5.6 | shadow.vsmPages 1.5 | main.gbufferModels 1214.6
+[render] slow frame: 465.5 ms CPU in render/resolve: shadow.sun 3.0 | main.gbufferModels 461.8
+[render] slow frame: 340.8 ms CPU in render/resolve: scene.prepare 4.2 | shadow.vsmPages 1.4 | main.gbufferModels 334.9
+[render] slow frame: 513.9 ms CPU in render/resolve: scene.prepare 4.2 | shadow.vsmPages 1.4 | main.gbufferModels 508.0
+[render] slow frame: 3621.1 ms CPU in render/resolve: scene.prepare 4.3 | shadow.sun 1.2 | shadow.vsmPages 1.5 | main.gbufferModels 3613.8
+[render] slow frame: 1221.1 ms CPU in render/resolve: scene.prepare 4.7 | main.gbufferModels 1215.7
+PASS split VSM: static cache reuse, dynamic move/remove, refusal, mode switch and RGBA8 parity
+PASS VSM page cap: combined zero-budget invalidation, 8-job cap and recovery
+PASS VSM page cap: split zero-budget invalidation, 8-job cap and recovery
+[vsm-coarse] auxiliary culling=1 reflection changed=546 spot depth bytes=1048576 far depth bytes=1048576
+[vsm-coarse] auxiliary culling=0 reflection changed=546 spot depth bytes=1048576 far depth bytes=1048576
+PASS Renderer3D VSM caster pages Vulkan llvmpipe (LLVM 20.1.2, 256 bits) / 1.4.318: static=1, moved=2, removed=1, resident=32

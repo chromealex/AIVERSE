@@ -117,7 +117,8 @@
       "status": "pass",
       "note": "sun_virtual_shadows_gles, sun_virtual_shadows_vulkan and the CPU checks of the sun VSM. Metal and Mac quick are NOT RUN.",
       "evidence": [
-        "docs/evidence/virtual-sun-shadows-linux.json"
+        "docs/evidence/virtual-sun-shadows-linux.json",
+        "docs/evidence/virtual-sun-shadows-renderer-vulkan.json"
       ]
     },
     "handoff": {
@@ -149,6 +150,7 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/virtual-sun-shadows-linux.json"
+    "docs/evidence/virtual-sun-shadows-linux.json",
+    "docs/evidence/virtual-sun-shadows-renderer-vulkan.json"
   ]
 }
