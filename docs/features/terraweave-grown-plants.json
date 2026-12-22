@@ -6,6 +6,7 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/terraweave-grown-plants.md",
     "docs/agents/feature-policy.json",
+    "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/evidence/terraweave-grown-plants-linux.json",
     "docs/evidence/terraweave-grown-plants-linux.log.txt",
