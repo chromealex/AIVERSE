@@ -26,6 +26,7 @@ before. The viewer keeps a thin layer over `NereidSea`, so there is one sea to r
 this sea. No lakes or rivers.
 
 **Checks.** See `docs/features/nereid-spectral-sea.json` and the numbers below.
-- Metal, M3 Ultra, arm64 Release at d7dc609716: `nereid_sea_renderer` and `ecs_nereid_spectral_sea_test` passed; stills from the
-  beach, from above and from under water looked at; best frame 4.0 to 4.5 ms against 1.3 to 1.6 ms with the wave mesh.
-- Linux: GLES 3.2 and Vulkan on software rasterisers, with the earlier NEREID tests: `docs/evidence/nereid-spectral-sea-linux-20261222.json`.
+- Metal, M3 Ultra, arm64 Release at 3fe7edcb9d: `nereid_sea_renderer` and `ecs_nereid_spectral_sea_test` passed; stills from the
+  beach, from above and from under water looked at; best frame 4.0 to 4.8 ms (the machine was shared) against 1.3 to 1.6 ms with the wave mesh.
+- Linux: GLES 3.2 and Vulkan on software rasterisers, with the earlier NEREID tests: `docs/evidence/nereid-spectral-sea-linux-20261222-2.json`.
+- Linux, whole CTest at 3fe7edcb9d (gcc 13, Release): see the pull request; `aiverse_net_tests` needs IPv6, which that machine lacks.

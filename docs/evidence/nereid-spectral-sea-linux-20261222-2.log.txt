@@ -15,28 +15,28 @@ Test project BUILD
       Start 409: ecs_nereid_review_fixes_test
  7/14 Test #409: ecs_nereid_review_fixes_test ..........   Passed    0.02 sec
       Start 529: nereid_sea_renderer
- 8/14 Test #529: nereid_sea_renderer ...................   Passed   26.23 sec
+ 8/14 Test #529: nereid_sea_renderer ...................   Passed   27.72 sec
       Start 843: nereid_gles_refraction_reuse
- 9/14 Test #843: nereid_gles_refraction_reuse ..........   Passed    1.23 sec
+ 9/14 Test #843: nereid_gles_refraction_reuse ..........   Passed    1.36 sec
       Start 844: nereid_gles_mobile_lite_image
-10/14 Test #844: nereid_gles_mobile_lite_image .........   Passed    5.31 sec
+10/14 Test #844: nereid_gles_mobile_lite_image .........   Passed    6.64 sec
       Start 845: nereid_gles_wake_budget_image
-11/14 Test #845: nereid_gles_wake_budget_image .........   Passed    1.53 sec
+11/14 Test #845: nereid_gles_wake_budget_image .........   Passed    1.67 sec
       Start 847: nereid_gles_foam_lod_image
-12/14 Test #847: nereid_gles_foam_lod_image ............   Passed    2.21 sec
+12/14 Test #847: nereid_gles_foam_lod_image ............   Passed    2.39 sec
       Start 853: nereid_sea_gles
-13/14 Test #853: nereid_sea_gles .......................   Passed   19.13 sec
+13/14 Test #853: nereid_sea_gles .......................   Passed   18.45 sec
       Start 854: gles_capture_lens_prisma
-14/14 Test #854: gles_capture_lens_prisma ..............   Passed    1.09 sec
+14/14 Test #854: gles_capture_lens_prisma ..............   Passed    1.10 sec
 
 100% tests passed, 0 tests failed out of 14
 
 Label Time Summary:
-GLES      =  30.49 sec*proc (6 tests)
-GPU       =  56.73 sec*proc (7 tests)
-LENS      =   1.09 sec*proc (1 test)
-NEREID    =  56.73 sec*proc (7 tests)
-PRISMA    =  46.45 sec*proc (3 tests)
-Render    =  26.23 sec*proc (1 test)
+GLES      =  31.62 sec*proc (6 tests)
+GPU       =  59.33 sec*proc (7 tests)
+LENS      =   1.10 sec*proc (1 test)
+NEREID    =  59.33 sec*proc (7 tests)
+PRISMA    =  47.26 sec*proc (3 tests)
+Render    =  27.72 sec*proc (1 test)
 
-Total Test time (real) =  56.96 sec
+Total Test time (real) =  59.57 sec
