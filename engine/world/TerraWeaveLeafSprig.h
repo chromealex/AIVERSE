@@ -106,7 +106,7 @@ inline SprigVec leafPoint(const LeafForm& f, float t, float side, uint64_t seed)
     const float half = leafHalfWidth(f, t), x = side * half; // widths
     const float bend = f.curl * (.35f + 1.3f * hash(1, 1, seed)), twist = (hash(2, 1, seed) - .5f) * .8f;
     const float L = f.lengthCm, W = f.widthCm;
-    const float forward = f.lobes ? .05f * std::abs(side) * half * 2 * W : 0.f; // lobes point to the tip
+    const float forward = f.hand ? .07f * side * side * W * half : f.lobes ? .05f * std::abs(side) * half * 2 * W : 0.f; // lobes point to the tip
     const float wave = .035f * W * std::sin(t * 9 + 6.28f * hash(4, 1, seed)) * side * side;
     const float a = bend * t * 1.9f; // the midrib is an arc
     const float y = bend > 1e-3f ? L * std::sin(a) / (bend * 1.9f) : L * t, z = bend > 1e-3f ? -L * (1 - std::cos(a)) / (bend * 1.9f) : 0.f;
@@ -270,10 +270,26 @@ inline LeafSprig makeSprig(std::string_view species, uint64_t seed) {
             out.stems.push_back({s, .15f, .07f});
             dress(s, len);
         }
+    } else if (f.fingers) {
+        // Horse chestnut: opposite pairs of hands, each on a long stalk, held level like plates.
+        out.sizeCm = 58;
+        auto main = shoot(g, {}, {g.bell(.15f), 1, 0}, 30, 7, .07f);
+        out.stems.push_back({main, .55f, .32f});
+        const auto hand = [&](V3 at, V3 dir, float size) {
+            dir = normalize(dir); const float stalk = 11 * size;
+            auto s = shoot(g, at, dir, stalk, 4, .05f, {0, 0, .1f}); out.stems.push_back({s, .16f, .11f});
+            const V3 end = s.back(), up = normalize(V3{g.bell(.3f), g.bell(.3f), 1}), y = flat(dir, up), x = cross(y, up);
+            for (int i = 0; i < f.fingers; ++i) {
+                const float k = float(i) - .5f * float(f.fingers - 1), a = k * .62f + g.bell(.06f);
+                blade(end, y * std::cos(a) + x * std::sin(a) + up * -.14f, up + (y * std::cos(a) + x * std::sin(a)) * .15f, size * (1.02f - .13f * std::abs(k)) * g.range(.92f, 1.06f));
+            }
+        };
+        for (int i = 0; i < 3; ++i) for (float side : {-1.f, 1.f}) { V3 d; const V3 at = onPath(main, .25f + .34f * float(i), &d); hand(at, V3{side, .30f + .28f * float(i), g.bell(.5f)}, g.range(.72f, .95f) * (1 - .10f * float(i))); }
+        hand(main.back(), {g.bell(.3f), 1, .1f}, .85f);
     } else {
         // Broad leaves: alternate shoots, alternate leaves, one at every tip.
         const float L = f.lengthCm + f.petioleCm;
-        out.sizeCm = std::clamp(L * 3.9f, 16.f, 44.f);
+        out.sizeCm = f.hand ? L * 3.f : std::clamp(L * 3.9f, 16.f, 44.f);
         const float reach = out.sizeCm - L * .95f;
         auto main = shoot(g, {}, {g.bell(.18f), 1, 0}, reach, 9, .10f);
         out.stems.push_back({main, .010f * out.sizeCm, .0035f * out.sizeCm});
@@ -288,7 +304,7 @@ inline LeafSprig makeSprig(std::string_view species, uint64_t seed) {
             blade(tip, d + V3{g.bell(.3f), 0, g.bell(.3f)}, faceUp(.5f), size * g.range(.85f, 1.05f));
         };
         dress(main, reach, .30f, 1.f);
-        const int sides = species == "birch" || species == "shrub" || species == "apple" || species == "salvadora" ? 5 : 3;
+        const int sides = species == "birch" || species == "linden" || species == "poplar" || species == "shrub" || species == "apple" || species == "salvadora" ? 5 : 3;
         for (int i = 0; i < sides; ++i) {
             const float t = .10f + .62f * float(i) / float(sides), side = i % 2 ? 1.f : -1.f; const V3 at = onPath(main, t);
             const float len = reach * (.42f - .20f * t) * g.range(.8f, 1.15f);
@@ -297,6 +313,37 @@ inline LeafSprig makeSprig(std::string_view species, uint64_t seed) {
             dress(s, len, .35f, .9f);
         }
     }
+    return out;
+}
+
+// A bough: sprigs along one stem, a picture for a card about a metre long. A level that has room for few cards shows leaves
+// of their true size with it, where an enlarged sprig would show leaves as large as plates.
+inline LeafSprig makeBough(std::string_view species, uint64_t seed, int sides, float length) {
+    using namespace sprig_detail;
+    LeafSprig out = makeSprig(species, seed);
+    const float own = out.sizeCm; out.stems.clear(); out.blades.clear();
+    Rng g{detail::mix64(seed ^ 0xB0467ULL)};
+    out.sizeCm = own * length;
+    const float reach = out.sizeCm - own * .80f;
+    auto main = shoot(g, {}, {g.bell(.12f), 1, 0}, reach, 12, .07f);
+    out.stems.push_back({main, .0085f * out.sizeCm, .003f * out.sizeCm});
+    const auto put = [&](V3 at, V3 dir, V3 up, float scale, uint64_t k) {
+        const LeafSprig s = makeSprig(species, seed * 31 + k);
+        const V3 y = normalize(dir), z = flat(up, y), x = cross(y, z);
+        const auto turn = [&](V3 p) { return x * p.x + y * p.y + z * p.z; };
+        for (auto t : s.stems) { for (auto& p : t.path) p = at + turn(p) * scale; t.r0 *= scale; t.r1 *= scale; out.stems.push_back(std::move(t)); }
+        for (auto b : s.blades) { b.base = at + turn(b.base) * scale; b.along = turn(b.along); b.up = turn(b.up); b.scale *= scale; b.seed = detail::mix64(b.seed + k * 977); if (b.base.y + std::min(0.f, normalize(b.along).y) * (s.form.lengthCm + s.form.petioleCm) * b.scale > s.form.widthCm * .5f) out.blades.push_back(b); }
+    };
+    for (int i = 0; i < sides; ++i) {
+        const float t = .20f + .72f * float(i) / float(sides), side = i % 2 ? 1.f : -1.f; const V3 at = onPath(main, t);
+        const float open = .62f + .30f * t; // side sprigs reach out below, forward above
+        put(at, V3{side * (1.15f - .45f * t), open, g.bell(.35f)}, {g.bell(.3f), g.bell(.3f), 1}, (1.05f - .28f * t) * g.range(.9f, 1.08f), uint64_t(i) + 1);
+    }
+    put(main.back(), {g.bell(.2f), 1, 0}, {g.bell(.2f), 0, 1}, .8f, 77);
+    // Nothing may leave the square.
+    float wide = out.sizeCm * .49f, over = 1;
+    for (const auto& b : out.blades) { const V3 tip = b.base + normalize(b.along) * ((out.form.lengthCm + out.form.petioleCm) * b.scale); over = std::max({over, std::abs(tip.x) / wide, tip.y / (out.sizeCm * .98f)}); }
+    out.sizeCm *= over;
     return out;
 }
 

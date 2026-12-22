@@ -60,7 +60,7 @@ inline ArborMesh sprigMacroMesh(const LeafSprig& s) {
         const V3 tip = stem.path.back(), d = normalize(tip - stem.path[stem.path.size() - 2]); const float r = stem.r1;
         tube(m, {tip - d * r, tip + d * (r * 1.2f), tip + d * (r * 3), tip + d * (r * 5)}, r * 1.05f, r * 1.7f, needle ? 6 : 8, 0, 1.f);
     }
-    const int rows = needle ? 2 : s.form.kind == LeafKind::Bipinnate ? kPinnaCards : s.form.lobes ? 64 : s.form.toothCount ? 40 : 20;
+    const int rows = needle ? 2 : s.form.kind == LeafKind::Bipinnate ? kPinnaCards : s.form.lobes || s.form.hand ? 64 : s.form.toothCount ? 40 : 20;
     for (size_t i = 0; i < s.blades.size(); ++i) appendBlade(m, s.form, s.blades[i], uint32_t(i), rows, 1);
     ArborMesh out; out.vertices.reserve(m.vertices.size()); out.indices = m.indices;
     for (const auto& v : m.vertices) {

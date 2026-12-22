@@ -81,12 +81,12 @@ void levels(const char* form, int height, int trunk, int crown) {
     const auto p = sized(form, height, trunk, crown); const auto& species = grownSpecies(p);
     const auto g = growArbor(grownForm(p, 3), 3); std::vector<int32_t> owner; (void)growthSkeleton(g, p.speciesId, &owner);
     const auto places = growthSprigs(g, owner, 4);
-    SprigAtlas atlas(512); const auto first = makeSprig(species.leaf, 98); const float cm = first.sizeCm;
-    for (int k = 0; k < 4; ++k) paintSprig(atlas, makeSprig(species.leaf, 98 + uint64_t(k)), {k * 128, 0, 128, 128}, cm, 2);
+    SprigAtlas atlas(512); const float cm = cardSprigCm(species, 98);
+    for (int k = 0; k < 4; ++k) paintSprig(atlas, cardSprig(species, 98 + uint64_t(k)), {k * 128, 0, 128, 128}, cm, 2);
     bleedSprigAtlas(atlas);
     double cover[3] = {}, light[3] = {}; size_t triangles[3] = {};
     for (int l = 0; l < 3; ++l) {
-        auto tier = grownTier(TreeLOD(l), cm * float(species.sprigPermille) * .001f, places.size()); tier.cells = 4;
+        auto tier = speciesTier(species, TreeLOD(l), cm, places.size()); tier.cells = 4;
         const auto mesh = buildGrownMesh(g, owner, places, tier); triangles[l] = mesh.indices.size() / 3;
         const auto view = bakePlantImpostor(mesh, atlas, 256, 2);
         size_t n = 0; double sum = 0;
@@ -94,7 +94,7 @@ void levels(const char* form, int height, int trunk, int crown) {
         cover[l] = double(n) * view.radius * view.radius; light[l] = sum / double(n);
     }
     std::printf("%s: triangles %zu %zu %zu, outline %.2f %.2f, light %.2f %.2f\n", form, triangles[0], triangles[1], triangles[2], cover[1] / cover[0], cover[2] / cover[0], light[1] / light[0], light[2] / light[0]);
-    assert(triangles[0] < 24000 && triangles[1] < triangles[0] / 2 && triangles[2] < triangles[1] / 2);
+    assert(triangles[0] < 30000 && triangles[1] < triangles[0] / 2 && triangles[2] < triangles[1] / 2);
     for (int l = 1; l < 3; ++l) { assert(std::abs(cover[l] / cover[0] - 1) < .18); assert(std::abs(light[l] / light[0] - 1) < .10); }
 }
 
@@ -134,7 +134,9 @@ int main() {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     growth(); limbs(); palm();
     std::future<void> work[] = {std::async(std::launch::async, [] { levels("oak", 1900, 44, 860); }), std::async(std::launch::async, [] { levels("shrub", 160, 3, 100); }),
-        std::async(std::launch::async, [] { levels("umbrella-acacia", 760, 19, 540); levels("pine", 2100, 25, 360); levels("birch", 1700, 15, 330); levels("palm", 1300, 15, 470); }), std::async(std::launch::async, model), std::async(std::launch::async, grass)};
+        std::async(std::launch::async, [] { levels("umbrella-acacia", 760, 19, 540); levels("pine", 2100, 25, 360); levels("birch", 1700, 15, 330); levels("palm", 1300, 15, 470); }),
+        std::async(std::launch::async, [] { levels("linden", 1400, 19, 400); levels("maple", 1300, 19, 480); levels("plane", 1800, 31, 620); levels("chestnut", 1400, 24, 520); }),
+        std::async(std::launch::async, [] { levels("poplar", 2200, 27, 210); levels("blue-spruce", 1200, 16, 300); levels("silver-birch", 1500, 14, 330); }), std::async(std::launch::async, model), std::async(std::launch::async, grass)};
     for (auto& w : work) w.get();
     std::puts("terraweave grown plants: ok");
 }

@@ -20,7 +20,8 @@ Presentation only: nothing here is authoritative. Growth is deterministic, meshe
 TreeProfile p;                  // heights, trunk radius and habit as for any Arbor tree
 p.speciesId = 7; p.minHeightCm = 1600; p.maxHeightCm = 2200; p.trunkRadiusCm = 44;
 p.crownRadiusCm = 860;          // 0: the species' own proportion
-setGrownForm(p, "oak");         // oak, umbrella-acacia, fever-tree, spruce, pine, birch, palm, thorn-bush, shrub
+setGrownForm(p, "oak");         // oak, umbrella-acacia, fever-tree, spruce, pine, birch, palm, thorn-bush, shrub,
+                                // linden, maple, plane, chestnut, poplar, blue-spruce, silver-birch
 adapter.addPrototype(p, seed);  // ArborForestAdapter, ForestScene and streaming as before
 ```
 
@@ -32,6 +33,9 @@ adapter.addPrototype(p, seed);  // ArborForestAdapter, ForestScene and streaming
   `applyBotanicalTexture` puts a project's own bark in its place.
 - `makeBareGrownTreeModel` is the tree in winter: wood only, with the fine branches that leaves hide. The adapter
   draws it for bare trees up to the impostor distance.
+- Trees of streets show a bough on every card (`ArborSpecies::boughSides`, `makeBough`): leaves keep nearly their true
+  size where an enlarged sprig would show plates. `cardSprig` and `speciesTier` (`TerraWeaveCardSprig.h`) are the one
+  place that decides this, for the game, the export and the close-up.
 - A palm (`ArborCrown::Palm`) is one stem with fronds by the golden angle: `limbs` fronds, `droopPermille` their sag,
   `twigCm` the length of one leaf piece. The pieces overlap along the stalk and are folded, so the leaflets hang.
   Stalks and nuts are leaf tissue: they take the leaf colour. No level drops a frond.

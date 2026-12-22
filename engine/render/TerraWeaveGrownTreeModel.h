@@ -7,6 +7,7 @@
 #include "engine/render/Model.h"
 #include "engine/render/Subsurface.h"
 #include "engine/world/TerraWeaveArborGrownTree.h"
+#include "engine/world/TerraWeaveCardSprig.h"
 #include "engine/world/TerraWeaveArborGrowthMesh.h"
 #include "engine/world/TerraWeavePlantMacro.h"
 #include "engine/world/TerraWeaveSprigAtlas.h"
@@ -19,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 
 namespace aiverse::terraweave {
 
@@ -42,16 +44,16 @@ inline render::Image halved(const render::Image& in, std::string name) {
 }
 struct LeafPictures { std::vector<render::Image> images; float sprigCm = 0; };
 // Painted once per kind of leaf and size, every prototype copies them.
-inline std::shared_ptr<const LeafPictures> leafPictures(std::string_view leaf, int cell) {
-    static std::mutex lock; static std::map<std::pair<std::string, int>, std::shared_ptr<const LeafPictures>> made;
+inline std::shared_ptr<const LeafPictures> leafPictures(const ArborSpecies& species, int cell) {
+    static std::mutex lock; static std::map<std::tuple<std::string, uint32_t, uint32_t, int>, std::shared_ptr<const LeafPictures>> made;
     const std::lock_guard guard(lock);
-    auto& slot = made[{std::string(leaf), cell}];
+    auto& slot = made[{std::string(species.leaf), species.boughSides, species.boughPermille, cell}];
     if (slot) return slot;
     auto out = std::make_shared<LeafPictures>();
     // The shoots stand in the top row; the other rows repeat them with less light.
     const int n = cell * int(kSprigs); SprigAtlas atlas(n);
-    std::vector<LeafSprig> sprigs; for (uint32_t k = 0; k < kSprigs; ++k) sprigs.push_back(makeSprig(leaf, 97 + k + 1));
-    out->sprigCm = sprigs[0].sizeCm;
+    std::vector<LeafSprig> sprigs; for (uint32_t k = 0; k < kSprigs; ++k) sprigs.push_back(cardSprig(species, 98 + k));
+    for (const auto& s : sprigs) out->sprigCm = std::max(out->sprigCm, s.sizeCm);
     {
         std::vector<std::jthread> work;
         for (int k = 0; k < int(kSprigs); ++k) work.emplace_back([&, k] { paintSprig(atlas, sprigs[size_t(k)], {k * cell, 0, cell, cell}, out->sprigCm, 2); });
@@ -148,7 +150,7 @@ inline std::unique_ptr<render::Model> makeGrownTreeModel(const TreeProfile& prof
     model->batching.independentShadowLod = true;
     model->batching.autoLod = false;
 
-    const auto pictures = leafPictures(species.leaf, settings.sprigPixels);
+    const auto pictures = leafPictures(species, settings.sprigPixels);
     model->images = pictures->images;
 
     const auto bark = barkMaterial(*model, species);
@@ -159,7 +161,7 @@ inline std::unique_ptr<render::Model> makeGrownTreeModel(const TreeProfile& prof
     model->materials = {bark, foliage};
 
     for (const TreeLOD level : {TreeLOD::High, TreeLOD::Medium, TreeLOD::Low}) {
-        auto tier = grownTier(level, pictures->sprigCm * float(species.sprigPermille) * .001f, sprigs.size());
+        auto tier = speciesTier(species, level, pictures->sprigCm, sprigs.size());
         tier.cells = kSprigs;
         // Pick the row by light after thinning, when a card has the light of its group.
         ArborMesh mesh = buildGrownMesh(growth, owner, sprigs, tier);
