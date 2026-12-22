@@ -78,7 +78,15 @@
     "third_party/box3d/src/solver.c",
     "third_party/box3d/src/solver.h",
     "tools/aiversebuild/main.cpp",
-    "tools/mcp/audit_registry.py"
+    "tools/mcp/audit_registry.py",
+    "tools/site/render.py",
+    "site/manifest.json",
+    "demos/sprite-grid/.gitattributes",
+    "demos/sprite-grid/README.md",
+    "demos/sprite-grid/build.sh",
+    "demos/sprite-grid/check.cjs",
+    "demos/sprite-grid/main.cpp",
+    "demos/sprite-grid/template.html"
   ],
   "traits": {
     "editable": true,
