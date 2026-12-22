@@ -61,9 +61,15 @@ floats of the GPU never enter the simulation.
 - Phones (`isWeakMobileGpu`): 128 points a band instead of 256, half the sectors, the transform every second frame. Not measured
   on a device yet.
 
+## Speed
+
+M3 Ultra, Metal, Release, 2560x1440, HDR, `--bench 2560 1440 200` twice, whole frame with the wait for the GPU, best frame (the
+machine was shared, means are not usable): no sea 0.9 ms, wave mesh 1.3 to 1.6 ms, spectral sea 4.0 to 4.5 ms, under water 3.9 to
+4.8 ms; with the waves held still 2.5 to 2.8 ms, so the transform takes about 1.6 ms. CPU share 0.4 to 0.5 ms.
+
 ## Checks
 
 - `ecs_nereid_spectral_sea_test`: shader rewriter, SIMD bits, manifest, one owner of the water before the eye.
 - `nereid_sea_renderer` (Vulkan on Linux, Metal on macOS), `nereid_sea_gles` (`AIVERSE_GLES_CAPTURE_GPU_TESTS`): whole
   `Renderer3D` frames in LDR and HDR over a beach, from above and under water, CPU heights against the sheets of the GPU
-  (tolerance 0.15 m, measured 0.095 m), the wave mesh still drawn when not asked. `--still` writes a frame, `--bench` times it.
+  (tolerance 0.15 m, measured 0.096 m), the wave mesh still drawn when not asked. `--still` writes a frame, `--bench` times it.
