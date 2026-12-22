@@ -123,7 +123,7 @@
       "note": "python3 tools/release/test_release.py (CTest release_tools without the aiversemcp argument): index.json, Mach-O slice check (universal/arm64/x86_64-only refused, Java class not Mach-O), tag/version match, release notes from releases.json, local path scan. aiversebuild --portable-paths checked with a cmake shim at 66b55e79 (flag ON, default OFF, env ON). Re-run at 12acb96e: exit 0.",
       "evidence": [
         "tools/release/test_release.py",
-        "docs/evidence/release-packages-test-release-0a41edbfa0.json"
+        "docs/evidence/release-packages-test-release-15de3a3d21.json"
       ]
     },
     "handoff": {
@@ -155,6 +155,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/release-packages-test-release-0a41edbfa0.json"
+    "docs/evidence/release-packages-test-release-15de3a3d21.json"
   ]
 }
