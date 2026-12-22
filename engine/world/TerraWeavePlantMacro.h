@@ -5,6 +5,8 @@
 //   paintLeafSheet   the skins of a species, four leaves in a square, a tenth of a millimetre a pixel
 //   paintLeafMicro   repeating skin of 8 mm: cells, stomata, feet of hairs
 //   paintBarkMicro   repeating bark of 20 cm: plates, cracks, moss and lichen
+//   paintPalmBark    repeating stem of a palm: scars of fallen leaves, cracks along the stem
+//   colourBark       either of them as base colour and occlusion with roughness
 // Presentation only.
 #pragma once
 #include "engine/world/TerraWeaveArborForms.h"
@@ -155,6 +157,45 @@ inline void paintBarkMicro(SprigAtlas& out, float rough, uint64_t seed = 1) {
         h[size_t(y) * n + x] = mm; put(out.colour, (size_t(y) * n + x) * 4, shade, moss, lichen);
     }
     macro_detail::relief(out.normal, h, n, 200, .8f);
+}
+
+// Same channels as paintBarkMicro. sizeCm: side of the square, rings: leaf scars in it.
+inline void paintPalmBark(SprigAtlas& out, float sizeCm, int rings, uint64_t seed = 1) {
+    using namespace macro_detail; using leaf_detail::smooth;
+    const int n = out.size; std::vector<float> h(size_t(n) * n); const int64_t k = std::max<int64_t>(1, std::lround(sizeCm / 20));
+    for (int y = 0; y < n; ++y) for (int x = 0; x < n; ++x) {
+        const float u = (float(x) + .5f) / float(n), v = (float(y) + .5f) / float(n);
+        // Scars are uneven: the distance between them follows the good and the bad years.
+        const float bend = .55f * (noise(u * 3, v * float(rings) / 2, {3, std::max(1, rings / 2)}, seed ^ 1) - .5f) + .16f * (noise(u * 24 * float(k), v * float(rings) * 4, {24 * k, rings * 4}, seed ^ 2) - .5f);
+        const float at = v * float(rings) + bend + .30f * std::sin(6.2831853f * v * 2), ring = at - std::floor(at);
+        const int64_t which = int64_t(std::floor(at)); const float id = hashWrap(which, 5, rings, seed ^ 3);
+        const float lip = std::exp(-std::pow((ring - .16f) / .075f, 2.f)), groove = std::exp(-std::pow((ring - .035f) / .035f, 2.f)) + std::exp(-std::pow((ring - 1.035f) / .035f, 2.f));
+        const float fibre = noise(u * 90 * float(k), v * 10 * float(k), {90 * k, 10 * k}, seed ^ 4) - .5f, grain = noise(u * 220 * float(k), v * 220 * float(k), 220 * k, seed ^ 5) - .5f;
+        const auto crackCell = cell(u * 7 * float(k) + .8f * (noise(u * 20 * float(k), v * 20 * float(k), 20 * k, seed ^ 6) - .5f), v * 1.f * float(k), {7 * k, k}, seed ^ 7);
+        const float crack = (1 - smooth(.0f, .075f, crackCell.wall)) * smooth(.35f, .65f, noise(u * 5 * float(k), v * 3 * float(k), {5 * k, 3 * k}, seed ^ 8)) * (1 - lip * .6f);
+        const float cloud = noise(u * 4, v * 6, {4, 6}, seed ^ 9), stain = noise(u * 11 * float(k), v * 4 * float(k), {11 * k, 4 * k}, seed ^ 10);
+        const auto rosette = cell(u * 5 * float(k), v * 5 * float(k), 5 * k, seed ^ 11); const float disc = .34f * rosette.id + .2f * (noise(u * 50 * float(k), v * 50 * float(k), 50 * k, seed ^ 12) - .5f);
+        const float lichen = rosette.id > .5f ? (1 - smooth(disc - .07f, disc, rosette.centre)) * .8f * (1 - crack) * smooth(.35f, .6f, cloud) : 0.f;
+        const float mm = 2.4f * lip - 2.2f * groove - 3.f * crack + .7f * fibre + .25f * grain + .12f * lichen;
+        const float shade = .53f + .07f * lip - .20f * groove - .30f * crack + .20f * fibre + .10f * grain + .16f * (cloud - .5f) + .12f * (stain - .5f) + .08f * (id - .5f);
+        h[size_t(y) * n + x] = mm; put(out.colour, (size_t(y) * n + x) * 4, shade, 0, lichen);
+    }
+    macro_detail::relief(out.normal, h, n, sizeCm * 10, 1.f);
+}
+
+inline constexpr std::array<float, 3> kPalmWood{.20f, .178f, .148f}; // grey stem of a coconut palm, linear
+// wood: linear colour of the bare bark. Display colours out, r occlusion, g roughness.
+inline void colourBark(const SprigAtlas& tile, std::array<float, 3> wood, std::vector<uint8_t>& colour, std::vector<uint8_t>& surface) {
+    constexpr std::array<float, 3> moss{.060f, .085f, .022f}, lichen{.19f, .21f, .16f};
+    colour.assign(tile.colour.size(), 255); surface.assign(tile.colour.size(), 255);
+    for (size_t i = 0; i < tile.colour.size(); i += 4) {
+        const float shade = float(tile.colour[i]) / 255.f / .54f, m = .7f * float(tile.colour[i + 1]) / 255.f, l = .8f * float(tile.colour[i + 2]) / 255.f;
+        for (size_t k = 0; k < 3; ++k) {
+            const float c = ((wood[k] * (1 - m) + moss[k] * m) * (1 - l) + lichen[k] * l) * shade * shade; // shade is a display value
+            colour[i + k] = uint8_t(std::clamp(std::pow(c, 1 / 2.2f), 0.f, 1.f) * 255.f + .5f);
+        }
+        surface[i] = uint8_t(std::clamp(.35f + .65f * shade, 0.f, 1.f) * 255); surface[i + 1] = 235; surface[i + 2] = 0;
+    }
 }
 
 } // namespace aiverse::terraweave

@@ -185,7 +185,12 @@ int main(int argc, char** argv) try {
                 barks.push_back(std::string(s->bark) + "-" + std::string(s->name));
                 const std::string tint = "\"baseColorFactor\":[" + std::to_string(s->barkTint[0]) + "," + std::to_string(s->barkTint[1]) + "," + std::to_string(s->barkTint[2]) + ",1],";
                 std::string m = ",{\"name\":\"" + std::string(s->bark) + "\"";
-                if (!materials.empty()) {
+                if (s->bark == "palm_bark") { // painted: 120 cm around and along
+                    const int n = std::min(1024, atlasSize), first = int(glb.images.size()); SprigAtlas tile(n); paintPalmBark(tile, 120, 16, 11);
+                    std::vector<uint8_t> colour, surface; colourBark(tile, kPalmWood, colour, surface);
+                    glb.images.push_back({"image/png", encode(colour, n, true), "palm_bark_basecolor"}); glb.images.push_back({"image/png", encode(tile.normal, n, true), "palm_bark_normal"}); glb.images.push_back({"image/png", encode(surface, n, true), "palm_bark_orm"});
+                    m += ",\"normalTexture\":{\"index\":" + std::to_string(first + 1) + "},\"pbrMetallicRoughness\":{\"metallicFactor\":0," + tint + "\"baseColorTexture\":{\"index\":" + std::to_string(first) + "},\"metallicRoughnessTexture\":{\"index\":" + std::to_string(first + 2) + "}}}";
+                } else if (!materials.empty()) {
                     const auto same = std::find_if(glb.images.begin(), glb.images.end(), [&](const PlantImage& i) { return i.name == std::string(s->bark) + "_basecolor"; });
                     const int first = int(same - glb.images.begin()); // species may share a bark
                     if (same == glb.images.end()) for (const char* suffix : {"_basecolor", "_normal", "_orm"}) { const std::string name = std::string(s->bark) + suffix; glb.images.push_back({"image/png", file(materials / (name + ".png")), name}); }

@@ -28,6 +28,7 @@ struct LeafSprig {
     std::vector<SprigStem> stems;
     std::vector<SprigBlade> blades;
     uint64_t skins = 0; // surfaces of the species, the same for every sprig
+    bool greenStems = false; // leaf stalks, not wood
     float sizeCm = 40; // square that holds the sprig, stem at the middle of its bottom edge
 };
 
@@ -220,6 +221,19 @@ inline LeafSprig makeSprig(std::string_view species, uint64_t seed) {
             out.stems.push_back({s, .26f, .17f});
             brush(s, len, .25f);
         }
+    } else if (species == "palm") {
+        // A piece of a coconut frond: two rows of long leaflets that hang from a ridged stalk. Pieces overlap along the frond.
+        out.sizeCm = 110; out.greenStems = true;
+        auto main = shoot(g, {}, {0, 1, 0}, 74, 6, .012f);
+        out.stems.push_back({main, 1.1f, .45f});
+        const int n = 19;
+        for (int i = 0; i < n; ++i) for (float side : {-1.f, 1.f}) {
+            const float t = std::clamp((float(i) + .5f + .25f * side + g.bell(.25f)) / float(n), 0.f, 1.f);
+            V3 d; const V3 at = onPath(main, t, &d);
+            // Neighbours leave the stalk at slightly different angles, wind has turned some of them.
+            blade(at + V3{side * .5f, 0, .2f}, V3{side * g.range(.72f, .92f), .52f + .34f * t + g.bell(.14f), .02f + g.bell(.26f)}, V3{-side * (.15f + g.bell(.5f)), g.bell(.3f), 1}, g.range(.82f, 1.04f) * (1 - .22f * t * t));
+        }
+        for (float side : {-1.f, 0.f, 1.f}) blade(main.back(), V3{side * .28f + g.bell(.1f), 1, g.bell(.15f)}, faceUp(.3f), g.range(.5f, .58f));
     } else if (species == "acacia") {
         out.sizeCm = 34;
         const auto dress = [&](const std::vector<V3>& path, float length) {

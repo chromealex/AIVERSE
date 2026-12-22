@@ -54,6 +54,7 @@ inline LeafForm leafForm(std::string_view species) {
     else if (species == "daisy") { f.lengthCm = 7.f; f.widthCm = 1.9f; f.petioleCm = 0; f.widest = .72f; f.shoulder = .8f; f.teeth = .10f; f.toothCount = 9; f.veins = 4; f.veinRise = 1.4f; f.hair = .5f; }
     else if (species == "spruce") { f.kind = LeafKind::Needle; f.lengthCm = 1.9f; f.widthCm = .17f; f.petioleCm = .05f; f.gloss = .5f; f.shoulder = .35f; f.curl = .12f; }
     else if (species == "pine") { f.kind = LeafKind::Needle; f.lengthCm = 6.f; f.widthCm = .16f; f.petioleCm = .1f; f.gloss = .5f; f.shoulder = .3f; f.curl = .2f; }
+    else if (species == "palm") { f.kind = LeafKind::Blade; f.lengthCm = 60.f; f.widthCm = 3.9f; f.petioleCm = 0; f.widest = .34f; f.shoulder = .5f; f.veins = 13; f.fold = .45f; f.curl = .55f; f.hair = 0; f.gloss = .8f; }
     else if (species == "grass") { f.kind = LeafKind::Blade; f.lengthCm = 42.f; f.widthCm = .55f; f.petioleCm = 0; f.widest = .32f; f.shoulder = .55f; f.veins = 9; f.fold = .5f; f.curl = .7f; f.hair = .35f; f.gloss = .4f; }
     return f;
 }

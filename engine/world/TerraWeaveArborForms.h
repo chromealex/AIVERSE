@@ -15,9 +15,9 @@ struct ArborSpecies {
     std::array<float, 3> barkTint{1, 1, 1};
 };
 
-inline const std::array<ArborSpecies, 8>& arborSpecies() {
+inline const std::array<ArborSpecies, 9>& arborSpecies() {
     static const auto all = [] {
-        std::array<ArborSpecies, 8> out;
+        std::array<ArborSpecies, 9> out;
         ArborGrowthForm f; // oak, Quercus robur
         f.heightCm = 1900; f.crownRadiusCm = 860; f.trunkRadiusCm = 44; f.crownBasePermille = 170; f.bolePermille = 200; f.lights = 6500; f.masses = 26; f.massPermille = 300; f.stepCm = 30; f.limbs = 6; f.limbRisePermille = 420; f.limbLengthPermille = 260; f.wanderPermille = 200;
         out[0] = {"oak", "oak", "oak_bark", f};
@@ -50,6 +50,10 @@ inline const std::array<ArborSpecies, 8>& arborSpecies() {
         f.lights = 3800; f.hollowPermille = 300; f.limbs = 4; f.limbLengthPermille = 90; f.limbRisePermille = 1800; f.stepCm = 26; f.wanderPermille = 120;
         f.droopPermille = 60; f.leanPermille = 40; f.twigs = 2; f.twigCm = 60; f.twigRisePermille = 0;
         out[7] = {"birch", "birch", "birch_bark", f, 900};
+        f = {}; // coconut palm
+        f.crown = ArborCrown::Palm; f.heightCm = 1300; f.crownRadiusCm = 470; f.trunkRadiusCm = 15; f.crownBasePermille = 620; f.bolePermille = 830; f.limbs = 34;
+        f.stepCm = 14; f.wanderPermille = 60; f.droopPermille = 1000; f.leanPermille = 420; f.twigCm = 110;
+        out[8] = {"palm", "palm", "palm_bark", f};
         return out;
     }();
     return all;

@@ -77,25 +77,19 @@ inline std::shared_ptr<const LeafPictures> leafPictures(std::string_view leaf, i
     return slot = std::move(out);
 }
 // A tile of 60 cm: colour, relief, and occlusion with roughness.
-inline std::shared_ptr<const std::vector<render::Image>> barkPictures(bool smooth) {
-    static std::mutex lock; static std::array<std::shared_ptr<const std::vector<render::Image>>, 2> made;
+inline std::shared_ptr<const std::vector<render::Image>> barkPictures(std::string_view bark) {
+    static std::mutex lock; static std::array<std::shared_ptr<const std::vector<render::Image>>, 3> made;
     const std::lock_guard guard(lock);
-    auto& slot = made[smooth ? 1 : 0];
+    const size_t kind = bark == "palm_bark" ? 2 : bark == "birch_bark" ? 1 : 0;
+    auto& slot = made[kind];
     if (slot) return slot;
-    const int n = 512; SprigAtlas tile(n); paintBarkMicro(tile, smooth ? .1f : .8f, 11);
+    const int n = 512; SprigAtlas tile(n);
+    if (kind == 2) paintPalmBark(tile, 60, 8, 11); else paintBarkMicro(tile, kind ? .1f : .8f, 11);
+    static constexpr std::array<std::array<float, 3>, 3> wood{{{.135f, .106f, .078f}, {.30f, .27f, .21f}, kPalmWood}};
     auto out = std::make_shared<std::vector<render::Image>>(3);
     const std::array<const char*, 3> names{"TerraWeave bark", "TerraWeave bark relief", "TerraWeave bark surface"};
-    for (size_t k = 0; k < 3; ++k) { auto& i = (*out)[k]; i.name = names[k]; i.width = i.height = n; i.rgba.assign(size_t(n) * size_t(n) * 4, 255); }
-    (*out)[1].rgba = tile.normal;
-    const std::array<float, 3> wood = smooth ? std::array<float, 3>{.30f, .27f, .21f} : std::array<float, 3>{.135f, .106f, .078f}, moss{.060f, .085f, .022f}, lichen{.19f, .21f, .16f};
-    for (size_t i = 0; i < tile.colour.size(); i += 4) {
-        const float shade = float(tile.colour[i]) / 255.f / .54f, m = .7f * float(tile.colour[i + 1]) / 255.f, l = .8f * float(tile.colour[i + 2]) / 255.f;
-        for (size_t k = 0; k < 3; ++k) {
-            const float c = ((wood[k] * (1 - m) + moss[k] * m) * (1 - l) + lichen[k] * l) * shade * shade; // shade is a display value
-            (*out)[0].rgba[i + k] = uint8_t(std::clamp(std::pow(c, 1 / 2.2f), 0.f, 1.f) * 255.f + .5f);
-        }
-        (*out)[2].rgba[i] = uint8_t(std::clamp(.35f + .65f * shade, 0.f, 1.f) * 255); (*out)[2].rgba[i + 1] = 235; (*out)[2].rgba[i + 2] = 0;
-    }
+    for (size_t k = 0; k < 3; ++k) { auto& i = (*out)[k]; i.name = names[k]; i.width = i.height = n; }
+    colourBark(tile, wood[kind], (*out)[0].rgba, (*out)[2].rgba); (*out)[1].rgba = tile.normal;
     return slot = std::move(out);
 }
 inline void appendMesh(render::Model& model, const ArborMesh& mesh, TreeLOD level, std::vector<int32_t>* vertexOwners) {
@@ -122,7 +116,7 @@ inline void appendMesh(render::Model& model, const ArborMesh& mesh, TreeLOD leve
 }
 // Adds the pictures of the bark and returns its material.
 inline render::Material barkMaterial(render::Model& model, const ArborSpecies& species) {
-    const auto tile = barkPictures(species.bark == "birch_bark"); const int first = int(model.images.size());
+    const auto tile = barkPictures(species.bark); const int first = int(model.images.size());
     model.images.insert(model.images.end(), tile->begin(), tile->end());
     render::Material m; m.name = "TerraWeave Branch Bark"; m.roughness = 1; m.vertexColors = false;
     m.baseColor = {species.barkTint[0], species.barkTint[1], species.barkTint[2], 1};
@@ -169,10 +163,13 @@ inline std::unique_ptr<render::Model> makeGrownTreeModel(const TreeProfile& prof
         tier.cells = kSprigs;
         // Pick the row by light after thinning, when a card has the light of its group.
         ArborMesh mesh = buildGrownMesh(growth, owner, sprigs, tier);
+        const size_t card = size_t(tier.bends + 1) * sprigCardColumns(tier, growth.form.crown);
+        size_t cards = growth.form.crown == ArborCrown::Palm ? sprigs.size() : SIZE_MAX;
         for (size_t i = 0; i < mesh.vertices.size(); ++i) {
             auto& v = mesh.vertices[i];
             if (v.material != 1) continue;
-            const size_t first = i; float open = 0; const size_t card = size_t(tier.bends + 1) * 2;
+            if (!cards) { v.v = (v.v * float(kSprigs) + 1) / float(kLight); continue; } // stalks of a palm
+            --cards; const size_t first = i; float open = 0;
             for (size_t k = 0; k < card; ++k) open += float(mesh.vertices[first + k].color & 255) / 255.f;
             open /= float(card);
             uint32_t row = 0; for (uint32_t r = 1; r < kLight; ++r) if (std::abs(lightOf(r) - open) < std::abs(lightOf(row) - open)) row = r;
