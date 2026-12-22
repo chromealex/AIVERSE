@@ -166,9 +166,16 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Targets 5.1.0. Native Place requires a local server. Public feature release pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "Two Metal client visibility ranges and the Studio call limit. Local RU/EN devlog package with reviewed captures. The desktop Studio session uses native Place processes and UDP. No web demo under the release-site exception. This checks material readiness only. External publication and release are separate.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-22-network-mill.json",
+        "docs/evidence/multiplayer-wave-three-wide.png",
+        "docs/evidence/multiplayer-wave-three-near.png",
+        "docs/evidence/multiplayer-wave-two-inspector.png",
+        "docs/evidence/multiplayer-wave-three-rpc.png",
+        "docs/agents/contracts/release-site.md"
+      ]
     }
   },
   "integrations": {

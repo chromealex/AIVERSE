@@ -3202,7 +3202,8 @@
         },
         {
           "id": "multiplayer-wave-eighteen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Восстановление матча в резервном регионе",
           "titleEn": "Regional lockstep failover",
@@ -3211,7 +3212,8 @@
         },
         {
           "id": "multiplayer-wave-seventeen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Региональный подбор серверов",
           "titleEn": "Regional server selection",
@@ -3220,7 +3222,8 @@
         },
         {
           "id": "multiplayer-wave-sixteen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Серверы по запросу",
           "titleEn": "On-demand battle workers",
@@ -3229,7 +3232,8 @@
         },
         {
           "id": "multiplayer-wave-fifteen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Распределение матчей между серверами",
           "titleEn": "Load-aware battle server placement",
@@ -3238,7 +3242,8 @@
         },
         {
           "id": "multiplayer-wave-fourteen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Управление резервными серверами",
           "titleEn": "Authority process supervision",
@@ -3247,7 +3252,8 @@
         },
         {
           "id": "multiplayer-wave-thirteen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Автоматическое переподключение к резервному серверу",
           "titleEn": "Automatic authority failover",
@@ -3256,7 +3262,8 @@
         },
         {
           "id": "multiplayer-wave-twelve",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Передача авторитетной симуляции",
           "titleEn": "Authoritative server handoff",
@@ -3275,7 +3282,8 @@
         },
         {
           "id": "multiplayer-wave-ten",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Управление выделенными серверами",
           "titleEn": "Managed battle servers",
@@ -3284,7 +3292,8 @@
         },
         {
           "id": "multiplayer-wave-nine",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Открытые и закрытые комнаты",
           "titleEn": "Public and private lobbies",
@@ -3293,7 +3302,8 @@
         },
         {
           "id": "multiplayer-wave-eight",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Репликация состояния мира",
           "titleEn": "World state replication",
@@ -3302,7 +3312,8 @@
         },
         {
           "id": "multiplayer-wave-seven",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевая физика Place",
           "titleEn": "Place network physics",
@@ -3311,7 +3322,8 @@
         },
         {
           "id": "multiplayer-wave-six",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Предсказание ECS в Studio",
           "titleEn": "ECS prediction in Studio",
@@ -3320,7 +3332,8 @@
         },
         {
           "id": "multiplayer-wave-five",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Имитация мобильной сети в Studio",
           "titleEn": "Mobile network simulation in Studio",
@@ -3329,7 +3342,8 @@
         },
         {
           "id": "multiplayer-wave-four",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевой бюджет и статистика клиентов",
           "titleEn": "Network budget and client statistics",
@@ -3338,7 +3352,8 @@
         },
         {
           "id": "multiplayer-wave-three",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Дальность репликации и лимиты RPC",
           "titleEn": "Replication range and RPC limits",
@@ -3467,7 +3482,8 @@
         },
         {
           "id": "multiplayer-wave-one",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевые роли ECS и два клиента из Studio",
           "titleEn": "ECS network roles and two clients from Studio",
@@ -3476,7 +3492,8 @@
         },
         {
           "id": "project-place",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевые сцены проекта в Studio",
           "titleEn": "Project multiplayer scenes in Studio",
@@ -3485,7 +3502,8 @@
         },
         {
           "id": "replica-fields",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Поля ECS в сетевых сценах Place",
           "titleEn": "ECS fields in Place multiplayer",
@@ -3494,7 +3512,8 @@
         },
         {
           "id": "multiplayer-wave-two",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевые префабы, анимация и события",
           "titleEn": "Network prefabs, animation and events",
@@ -3503,7 +3522,8 @@
         },
         {
           "id": "replica-visuals",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевые объекты в Place",
           "titleEn": "Replicated Place visuals",
@@ -3521,7 +3541,8 @@
         },
         {
           "id": "typed-ecs-replication",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Репликация сущностей ECS и привязка компонентов",
           "titleEn": "ECS entity replication and component bindings",
@@ -3689,17 +3710,25 @@
           "text": "Сервер считает мир сам, клиенты получают дельты только того, что рядом, в пределах бюджета трафика.",
           "nameEn": "Replica",
           "textEn": "The server simulates the world, clients get deltas of what is near them within a bandwidth budget."
+        },
+        {
+          "name": "Place",
+          "nameEn": "Place",
+          "text": "Studio запускает сцену проекта на сервере и двух клиентах. В инспекторе можно задать права на поля ECS и дальность репликации.",
+          "textEn": "Studio starts a project scene on a server and two clients. The inspector controls ECS field permissions and replication range."
         }
       ],
       "enables": [
         "Сделать сетевую игру, не написав ни строчки сетевого кода.",
         "Запустить сервер в Docker: ему не нужен контент игры.",
-        "Решать исход матча на сервере, даже если все вышли."
+        "Решать исход матча на сервере, даже если все вышли.",
+        "Сравнить двух игроков при разной задержке сети и проверить повторный вход в матч."
       ],
       "enablesEn": [
         "Make a networked game without writing networking code.",
         "Run the server in Docker: it does not need the game content.",
-        "Let the server decide the outcome even when everyone left."
+        "Let the server decide the outcome even when everyone left.",
+        "Compare two players under different network delays and check how they rejoin a match."
       ],
       "group": "network"
     },
