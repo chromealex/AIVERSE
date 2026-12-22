@@ -183,11 +183,13 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Prepare bilingual local publication materials and verify captures. External publication remains pending.",
+      "status": "pass",
+      "note": "RU and EN Studio tool entry with real MCP preview/import results and native placement and wind views. Studio import has no browser target. Local materials only. Deployment pending integration.",
       "evidence": [
         "docs/devlog/systems.json",
-        "docs/agent-handoffs/terraweave-photo-studio-510.md"
+        "docs/agent-handoffs/terraweave-photo-studio-510.md",
+        "docs/devlog/entries/2026-12-22-terraweave-photo-foliage.json",
+        "docs/agent-handoffs/ecology-demo-510.md"
       ]
     }
   },

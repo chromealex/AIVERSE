@@ -8,6 +8,11 @@
     "apps/studio-native/tests/StudioSessionTests.cpp",
     "apps/studio-web/src/panels/PlanetForestPanel.tsx",
     "apps/studio-web/src/types.ts",
+    "demos/ecology/Field.cpp",
+    "demos/ecology/README.md",
+    "demos/ecology/build.sh",
+    "demos/ecology/check.cjs",
+    "demos/ecology/index.html",
     "docs/agents/contracts/workflow-parallel.md",
     "docs/agents/feature-policy.json",
     "docs/agents/terraweave.md",
@@ -17,6 +22,7 @@
     "docs/terrain/forest-inheritance.md",
     "engine/world/TerraWeaveForestEcology.h",
     "libraries/include/aiverselib/world/WorldProcessesPlanetForestPipeline.h",
+    "site/manifest.json",
     "skills/world/aiverse-evolve/SKILL.md",
     "tests/editor/planet_forest_mcp.py",
     "tests/planet_ecology_bench.cpp",
@@ -162,9 +168,15 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Prepare bilingual local publication materials and verify captures. External publication remains pending.",
-      "evidence": []
+      "status": "pass",
+      "note": "RU and EN entry with ECS WebAssembly demo and frames. Cold/repeat, touch and desktop controls verified on the assembled local site. Local materials only. Deployment pending integration.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-22-terraweave-ecology.json",
+        "docs/agent-handoffs/ecology-demo-510.md",
+        "demos/ecology/Field.cpp",
+        "demos/ecology/check.cjs",
+        "site/manifest.json"
+      ]
     }
   },
   "integrations": {
