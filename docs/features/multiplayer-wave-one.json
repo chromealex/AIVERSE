@@ -155,12 +155,13 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Prior native macOS coverage. Focused Linux x64 and arm64 plus Windows MSVC passed with staged Place, graphical and headless scenes, Studio session and replica MCP. Windows additionally passed ten repeats each of the bundled and project arena headless profiles after the status observer fix.",
+      "note": "Prior native macOS coverage. Focused Linux x64 and arm64 plus Windows MSVC passed with staged Place, graphical and headless scenes, Studio session and replica MCP. Windows additionally passed ten repeats each of the bundled and project arena headless profiles after the status observer fix. The feed recheck verifies the original four CI logs against unchanged scoped sources and validates the combined publication feed locally. No new platform jobs ran.",
       "evidence": [
         "docs/agent-handoffs/multiplayer-wave-one-initial.md",
         "docs/evidence/network-platform-3a6805c993.json",
         "docs/agent-handoffs/replica-platform-510.md",
-        "docs/evidence/network-platform-a738060947.json"
+        "docs/evidence/network-platform-a738060947.json",
+        "docs/evidence/network-feed-99e6ca9dee.json"
       ]
     },
     "dependencies": {
@@ -214,7 +215,8 @@
         "docs/evidence/replica-visuals-arena.png",
         "docs/evidence/replica-visuals-inspector.png",
         "docs/evidence/multiplayer-wave-four-monitor.png",
-        "docs/agents/contracts/release-site.md"
+        "docs/agents/contracts/release-site.md",
+        "docs/evidence/network-feed-99e6ca9dee.json"
       ]
     }
   },
@@ -232,6 +234,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/network-platform-a738060947.json"
+    "docs/evidence/network-feed-99e6ca9dee.json"
   ]
 }
