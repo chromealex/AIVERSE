@@ -49,3 +49,38 @@ rechecked prior CI logs and do not claim new hosted builds.
 Next verify the Workshop and TRANSMUTE reports on this candidate. Confirm
 remaining release scope and physical camera separately. No merged-tree Mac
 quick run for this branch. Run it before integration.
+
+## Final verification
+
+0602c5a44118a607e38d9fea0dfa3e80f50fc38d integrates the Workshop and
+TRANSMUTE repeats, with [handoff](workshop-publication-510.md) at
+dbf6bb66d0db2da7d499a0a558fba1493e41e926. The 25 shared and 82
+Workshop cases passed. Standard recovery with losses took 15.861 s.
+This sample does not test the separate fast recovery setting.
+
+On 0602c5a44118a607e38d9fea0dfa3e80f50fc38d the full inventory was checked
+in four partitions with tools/agents/check_feature.py --ready. Only
+video-mocap platforms remained open. The broader compliance audit also
+found stale Motion Director and LightBake references outside this list.
+
+1b549c21e82cc1032a84b423c12364aa57de5134 refreshes those two references.
+[Motion Director](../evidence/pub4-motion-0602c5a441.json) reused the
+previous flag-off helper after checking the relevant registration sources.
+Five interop tests skipped without the collaboration host. With the host
+set the full Studio web suite passed 580/580. [LightBake](../evidence/pub4-bake-dbf6bb66d0.json)
+repeated 178 bake checks, 48 Metal shader variants, Studio terrain and
+lighting, MCP and site brand checks. The first combined shell command
+did not propagate a failed Python import through an AND list. Discarded
+that attempt. Installed fonttools, brotli and skia-pathops under the
+isolated dependency directory, then ran independent fail-fast commands.
+All six font archives and 120 font files passed. Both updated manifests
+passed the strict check. Neither stage changed engine or site sources.
+
+ENDcat >>docs/agent-handoffs/qa-wave-four-510.md <<'END'
+Final tools/agents/audit_compliance.py --base 773b14710f --head HEAD
+on 1b549c21e82cc1032a84b423c12364aa57de5134 covered 54 changed manifests.
+It remained red with three diagnostics for the same unrun video-mocap
+platform dimension and dependency readiness. No stale evidence remained.
+The changed-file audit and roadmap inventory are separate selections.
+Keep the physical camera for manual acceptance. No merged-tree Mac quick,
+main integration, deployment or release in this wave.
