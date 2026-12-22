@@ -150,6 +150,7 @@ public:
         if (!shown()||!f.depth.valid()) return;
         u_.more.x=f.sheet.valid()||host_.sees ? 1.f : 0.f; u_.more.y=f.marks.valid() ? 1.f : 0.f;
         if (under_) for (const Program* p:{&dim_,&haze_}) { p->use(dev); bind(dev,f); dev.draw(3); }
+        if (under_ && thin_<=0 && over_>1200) return;      // no light of the surface comes down here
         dev.setPipeline(pipeline_); bind(dev,f); dev.setIndexBuffer(grid_);
         dev.drawIndexed(std::uint32_t(rings_*kBlock*6),0,0,std::uint32_t(drawn_));
     }
@@ -342,7 +343,8 @@ float seaCaustic(vec2 q,float dw,float foot){ vec2 c0=q, cq=q; float bend=.25*mi
 vec3 sunUnder(vec3 up){ float mu=dot(up,uSun.xyz); vec3 s=(uSun.xyz-up*mu)*.75; return normalize(s+up*sqrt(max(1.-dot(s,s),.05))); }
 vec3 daylight(float r,float mu){ return airSun(r,mu)*max(mu,0.)*.95+airSky(mu); }
 // Light the water throws to an eye in it, along a ray: closed form, for daylight that fades with depth. depth: of the water over the eye.
-vec3 waterGlow(vec3 d,float t,float depth,vec3 up,vec3 E0){ vec3 E=E0*exp(-uKd.rgb*depth), e=max(uLost.rgb-uKd.rgb*dot(d,up),uLost.rgb*.12), b=uLost.rgb*vec3(.224,.56,.924); float g=.86, c=dot(d,sunUnder(up)), k=1.+g*g-2.*g*c, beam=.78*exp(-depth*.018)*smoothstep(.02,.3,dot(up,uSun.xyz));
+// Up it is far brighter than down, as light under water is: a third more or less for every ten degrees near the horizon.
+vec3 waterGlow(vec3 d,float t,float depth,vec3 up,vec3 E0){ vec3 E=E0*exp(-uKd.rgb*depth), e=max(uLost.rgb-uKd.rgb*dot(d,up),uLost.rgb*.12), b=uLost.rgb*vec3(.05,.50,.924)*exp(1.25*dot(d,up)/(1.+max(dot(d,up),0.))); float g=.86, c=dot(d,sunUnder(up)), k=1.+g*g-2.*g*c, beam=.78*exp(-depth*.018)*smoothstep(.02,.3,dot(up,uSun.xyz));
   return E*b*(1.+beam*(1.-g*g)/(k*sqrt(k))*.24)*(1.-exp(-e*t))/e*.0796; }
 )";
     static constexpr const char* kSurface=R"(
