@@ -98,7 +98,7 @@ inline std::string parameters(std::string head) {
     }
     return head;
 }
-inline Stage parse(std::string_view source,bool vertex) {
+inline Stage parse(std::string_view source) {
     const std::string s=withoutComments(source);Stage out;
     size_t i=0;
     while(i<s.size()) {
@@ -212,7 +212,7 @@ inline std::string portableGlsl(std::string s) {
 inline std::string portableMsl(const std::string& vertex,const std::string& fragment,bool intoTexture=false) {
 #if AIVERSE_MSL_SOURCE_KEPT
     using namespace portable_detail;
-    const Stage v=parse(vertex,true),f=parse(fragment,false);
+    const Stage v=parse(vertex),f=parse(fragment);
     std::string out=std::string("#include <metal_stdlib>\nusing namespace metal;\n")+kPrelude;
     // Structures first: afterwards every field is a macro that reads through the stage's pointer.
     std::vector<std::string> named;std::string macros;

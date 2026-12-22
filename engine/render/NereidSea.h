@@ -38,6 +38,9 @@ struct SeaHost {
     /// true: SeaFrame::sheet is the picture of the scene without the sea, in its own light. false: a sheet of the ground, colour and
     /// height over the sea (6e4: nothing there), which works at any distance.
     bool sees=false;
+    /// true: `air` also has `vec3 seaLamp(vec3 p,vec3 n)`, what a lamp of the host casts on a surface at p, metres from the eye, and
+    /// `vec3 seaLampShine(vec3 p,vec3 n,float k)`, its reflection in water, k the sharpness.
+    bool lamp=false;
 };
 
 struct SeaFrame {
@@ -112,7 +115,7 @@ public:
     // For whoever is drawn in the water of this sea after it: the same light, the same loss of it.
     /// Head of a fragment shader: seaCaustic, sunUnder, daylight, waterGlow, lensRay, groundFar, sheetAt, the block U0; output `o`.
     /// It takes the blocks U0, U1, U2 and the texture slots before textures().
-    std::string optics() const { return "#define SEA_FRAGMENT\n"+host_.place+kLook+SeaWaves::glsl(0)+kBed+kSheets+host_.air(kOwn)+(host_.sees ? kSeen : kGiven)+kLight; }
+    std::string optics() const { return "#define SEA_FRAGMENT\n"+host_.place+kLook+SeaWaves::glsl(0)+kBed+kSheets+host_.air(kOwn)+(host_.lamp ? "" : kNoLamp)+(host_.sees ? kSeen : kGiven)+kLight; }
     int textures() const { return kOwn+host_.airTextures; }
     /// Between prepare() and the end of the frame, while shown().
     void bind(gfx::Device& dev,const SeaFrame& f) const {
@@ -306,6 +309,7 @@ float groundFar(vec2 uv,vec3 d){ vec2 z=vec2(textureSize(tex5,0)), q=uv*z-.5, f=
 float shoreAt(vec2 uv){ vec2 z=vec2(textureSize(tex6,0)), q=uv*z-.5, f=floor(q); q-=f; vec4 h; for(int i=0;i<4;i++) h[i]=clamp(texelFetch(tex6,clamp(ivec2(f)+ivec2(i&1,i>>1),ivec2(0),ivec2(z)-1),0).a,-60.,60.); return mix(mix(h.x,h.y,q.x),mix(h.z,h.w,q.x),q.y); }
 vec3 seaBed(vec3 rgb,vec3 Ed){ return rgb/3.14159*Ed; }
 )";
+    static constexpr const char* kNoLamp="vec3 seaLamp(vec3 p,vec3 n){ return vec3(0.); }\nvec3 seaLampShine(vec3 p,vec3 n,float k){ return vec3(0.); }\n";
     static constexpr const char* kSeen=R"(
 // No sheet of the ground: its height comes from the depth of the picture, its light from the picture, as the air has lit it.
 float seenHeight(ivec2 i,ivec2 z){ i=clamp(i,ivec2(0),z-1); vec3 d=lensRay(seaRows((vec2(i)+.5)/vec2(z))); float back=1.-texelFetch(tex5,i,0).r; if(back<=1e-7) return 6e4; float t=lensFar(back,lensAlong(d)), c=dot(d,uUp.xyz)*t; return uUp.w+c+(t*t-c*c)/(2.*uA.w); }
@@ -351,7 +355,7 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   // The sheet may have half the points of the picture: from orbit the water reaches one of them over the shore, for the ground leaves it a gap there.
   float cov=1.; if(uMore.x>0.){ float w=clamp(fwidth(shore)*.6,.02,30.); float edge=shore; if(dist>3e4){ vec2 z=1.2/vec2(textureSize(tex6,0)); edge=min(shore,min(min(shoreAt(uv+z),shoreAt(uv-z)),min(shoreAt(uv+vec2(z.x,-z.y)),shoreAt(uv+vec2(-z.x,z.y))))); w=clamp(w,.02,8.); }
     cov=mix(1.,smoothstep(w,-w,edge),smoothstep(500.,2600.,dist)); if(cov<=0.) discard; }
-  float var=sl.z+sl.w+1e-5, sg=sqrt(var*.5), nv=dot(M,V); vec3 E=airSun(r,mu), skyE=airSky(mu); float sh=smoothstep(-.02,.02,mu);
+  float var=sl.z+sl.w+1e-5, sg=sqrt(var*.5), nv=dot(M,V); vec3 E=airSun(r,mu), skyE=airSky(mu)+seaLamp(vP,up); float sh=smoothstep(-.02,.02,mu);
   // Seen edge-on, the slopes that lean to the eye fill the view: the mirror looks higher into the sky than flat water would.
   vec3 Vh=V-up*dot(V,up); Vh/=max(length(Vh),1e-4); float lean=var*.5/(max(nv,0.)+sg*.8+1e-4); vec3 W=normalize(M+Vh*(lean+max(.01-nv,0.)*1.1)); nv=clamp(dot(W,V),.004,1.);
   float fr=.02+.98*pow(1.-nv,5.*exp(-2.69*sg))/(1.+22.7*pow(sg,1.5)); vec3 R=reflect(-V,W); R=normalize(R+up*max(0.,.01-dot(R,up))*1.4); vec3 mir=skyAt(R,up,clamp(log2(1.+sg*28.),0.,4.));
@@ -379,7 +383,7 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   float fo=min(max(foam,0.),mix(.86,1.,smoothstep(.01,.2,pix))); if(fo>.004){ vec2 p=q+wAt[6].xy*12.; float t1=texture(tex4,p/3.+sl.xy*.03).r, t2=texture(tex4,p.yx/12.+.3).r, t3=texture(tex4,p/.75).g, near=smoothstep(.02,.004,pix), w=mix(t1*.62+t2*.38,(t1*.5+t2*.3)+t3*.28,near), c=smoothstep(.95-fo,1.25-fo*.85,w+.10)*smoothstep(0.,.12,fo); c=mix(c,fo*fo*.8*(.45+t2),smoothstep(.6,3.,pix));
     // Light goes through foam and comes out on its far side.
     vec3 Nf=normalize(mix(up,M,1.3)); float thick=mix(.85,.22+1.05*w*w+.30*t2*t3+.12*t1,smoothstep(.15,.03,pix)); L=mix(L,vec3(.50,.52,.53)*thick*(E*max(dot(Nf,uSun.xyz)*.72+.28,0.)*sh+skyE)/3.14159,c*.94); }
-  L=mix(L,vec3(.62,.68,.72)*Ed/3.14159,ice*smoothstep(.5,4.,pix)); vec3 hL,hT; airHaze(-V,dist,hL,hT); L=L*hT+hL;
+  L=mix(L,vec3(.62,.68,.72)*Ed/3.14159,ice*smoothstep(.5,4.,pix)); L+=seaLampShine(vP,M,clamp(1./var,12.,400.)); vec3 hL,hT; airHaze(-V,dist,hL,hT); L=L*hT+hL;
   o=vec4(seaOut(L)*cov,cov); }
 )";
     // The eye under water: what it sees loses its light on the way down to it and on the way to the eye, then the water's own glow.
