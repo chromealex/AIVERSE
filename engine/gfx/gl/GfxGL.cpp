@@ -22,6 +22,8 @@
 #include <cstdlib>
 #include <cstdio>
 #include <deque>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <vector>
@@ -178,6 +180,8 @@ struct GLShader {
     GLShaderState state = GLShaderState::Source;
     std::chrono::steady_clock::time_point buildStart; // set by startBuild
     uint32_t skippedBinds = 0;                        // binds refused while the build was pending
+    uint64_t cacheKey = 0;                            // program binary cache (Android): 0 when off
+    bool fromCache = false;                           // linked from a cached binary, not compiled
 };
 // The program is looked up through desc.shader when the pipeline is bound: with deferred builds it may not exist yet.
 struct GLPipeline { PipelineDesc desc; PipelineHandle hdr; ShaderHandle hdrShader; bool hdrFailed = false; };
@@ -214,6 +218,9 @@ public:
         info_.clipDepthZeroToOne = false;
         glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &fragmentSamplerLimit_);
         const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
+#if defined(__ANDROID__)
+        initProgramCache(r);
+#endif
 #if defined(__EMSCRIPTEN__)
         // Browsers mask GL_RENDERER ("WebKit WebGL"). The name GpuTier.h matches needs this extension;
         // without it the masked name stays.
@@ -1421,6 +1428,89 @@ public:
         glCompileShader(sh);
         return sh;
     }
+#if defined(__ANDROID__)
+    // Program binary cache (GLES 3 core, OES_get_program_binary): a linked program is stored under
+    // AIVERSE_GL_PROGRAM_CACHE (the platform points it at the app's files; "0" turns it off) by a hash of
+    // its full source and the driver, and later launches link it from that binary instead of compiling
+    // GLSL. On an Adreno 610 the first frame of genesis_wild medium compiled model programs for 32-46 s.
+    // A binary the driver rejects (driver update) is deleted and the program compiles from source.
+    struct ProgramCache {
+        std::string dir, driver;
+        uint32_t fromSource = 0, fromCache = 0, stored = 0, missing = 0, rejected = 0;
+        double sourceMs = 0, cacheMs = 0;
+        uint32_t loggedSource = 0, loggedCache = 0;
+    } programCache_;
+    static uint64_t fnv1a(uint64_t h, const std::string& s) {
+        for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
+        return h ^ 0xff;   // separates consecutive strings
+    }
+    void initProgramCache(const char* renderer) {
+        const char* d = std::getenv("AIVERSE_GL_PROGRAM_CACHE");
+        if (!d || !*d || std::strcmp(d, "0") == 0) return;
+        GLint formats = 0;
+        glGetIntegerv(GL_NUM_PROGRAM_BINARY_FORMATS, &formats);
+        if (formats <= 0) return;
+        const char* v = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+        programCache_.dir = d;
+        programCache_.driver = std::string(renderer ? renderer : "") + "|" + (v ? v : "");
+    }
+    std::string programCachePath(uint64_t key) const {
+        char name[32];
+        std::snprintf(name, sizeof name, "%016llx.glp", static_cast<unsigned long long>(key));
+        return programCache_.dir + "/" + name;
+    }
+    bool loadCachedProgram(GLShader& s) {
+        std::ifstream f(programCachePath(s.cacheKey), std::ios::binary);
+        if (!f) { ++programCache_.missing; return false; }
+        uint32_t format = 0;
+        f.read(reinterpret_cast<char*>(&format), sizeof format);
+        std::vector<char> bin((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        if (bin.empty()) return false;
+        GLuint p = glCreateProgram();
+        if (!p) return false;
+        glProgramBinary(p, GLenum(format), bin.data(), GLsizei(bin.size()));
+        GLint ok = 0;
+        glGetProgramiv(p, GL_LINK_STATUS, &ok);
+        if (!ok) {
+            ++programCache_.rejected;
+            glDeleteProgram(p);
+            std::remove(programCachePath(s.cacheKey).c_str());
+            return false;
+        }
+        s.program = p;
+        s.fromCache = true;
+        s.state = GLShaderState::Linking;   // finishBuild binds its blocks and samplers as for a fresh link
+        return true;
+    }
+    void storeCachedProgram(const GLShader& s) {
+        GLint len = 0;
+        glGetProgramiv(s.program, GL_PROGRAM_BINARY_LENGTH, &len);
+        if (len <= 0) return;
+        std::vector<char> bin(static_cast<size_t>(len));
+        GLsizei got = 0;
+        GLenum format = 0;
+        glGetProgramBinary(s.program, len, &got, &format, bin.data());
+        if (got <= 0) return;
+        const std::string path = programCachePath(s.cacheKey), tmp = path + ".tmp";
+        {
+            std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+            if (!f) return;   // no cache directory: stay silent, compile next time too
+            const uint32_t fmt = format;
+            f.write(reinterpret_cast<const char*>(&fmt), sizeof fmt);
+            f.write(bin.data(), got);
+            if (!f) { f.close(); std::remove(tmp.c_str()); return; }
+        }
+        if (std::rename(tmp.c_str(), path.c_str()) == 0) ++programCache_.stored;
+    }
+    // One line per frame that built programs: how many came from source and from the cache, and how long.
+    void logProgramBuilds() {
+        auto& c = programCache_;
+        if (c.fromSource == c.loggedSource && c.fromCache == c.loggedCache) return;
+        std::printf("[gfx] programs built: %u from source (%.0f ms), %u from the binary cache (%.0f ms), %u stored, %u not cached, %u rejected\n",
+                    c.fromSource, c.sourceMs, c.fromCache, c.cacheMs, c.stored, c.missing, c.rejected);
+        c.loggedSource = c.fromSource; c.loggedCache = c.fromCache;
+    }
+#endif
     void startBuild(GLShader& s) {
         auto fail = [&]() {
             releaseShaderObjects(s);
@@ -1430,6 +1520,15 @@ public:
         };
         const std::string hdr = colorShaderPrefix(false, s.linear);
         s.buildStart = std::chrono::steady_clock::now();
+#if defined(__ANDROID__)
+        if (!programCache_.dir.empty() && shaderContextAvailable()) {
+            uint64_t k = 1469598103934665603ull;
+            for (const std::string* part : std::initializer_list<const std::string*>{&programCache_.driver, &s.prelude, &hdr, &s.vs, &s.fs}) k = fnv1a(k, *part);
+            k = fnv1a(k, info_.backend == Backend::GL33 ? kGlCoreShaderPrelude : kGlesShaderPrelude);
+            s.cacheKey = k ? k : 1;
+            if (loadCachedProgram(s)) return;
+        }
+#endif
         s.vsObj = compileStart(GL_VERTEX_SHADER, s.prelude, hdr + s.vs);
         if (!s.vsObj) { fail(); return; }
         s.fsObj = compileStart(GL_FRAGMENT_SHADER, s.prelude, hdr + s.fs);
@@ -1441,6 +1540,9 @@ public:
         s.program = glCreateProgram();
         if (!s.program) { error_ = "GL: program allocation failed"; fail(); return; }
         glAttachShader(s.program, s.vsObj); glAttachShader(s.program, s.fsObj);
+#if defined(__ANDROID__)
+        if (s.cacheKey) glProgramParameteri(s.program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+#endif
         glLinkProgram(s.program);
         s.state = GLShaderState::Linking;
     }
@@ -1512,6 +1614,13 @@ public:
         }
         currentProgram_ = p;
         s.state = GLShaderState::Ready;
+#if defined(__ANDROID__)
+        if (s.cacheKey) {
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s.buildStart).count();
+            if (s.fromCache) { ++programCache_.fromCache; programCache_.cacheMs += ms; }
+            else { ++programCache_.fromSource; programCache_.sourceMs += ms; storeCachedProgram(s); }
+        }
+#endif
         // One line per program that was slow or had its draws skipped: on the web these builds are the wait
         // before a level looks complete. Eager hosts stay silent.
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - s.buildStart).count();
@@ -1899,6 +2008,9 @@ public:
     void endFrame() override {
         activateWindow();
         completeFrame();
+#if defined(__ANDROID__)
+        logProgramBuilds();
+#endif
 #if defined(_WIN32)
         if(window_ && !window_->present())gpuTimelineFailed_=true;
 #endif

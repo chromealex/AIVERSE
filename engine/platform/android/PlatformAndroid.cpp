@@ -19,6 +19,7 @@
 #include <GLES3/gl3.h>
 #include <android/asset_manager.h>
 #include <sys/mman.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <android/input.h>
 #include <android/keycodes.h>
@@ -289,6 +290,13 @@ void onCmd(android_app* app, int32_t cmd) {
 #endif
         if (app->window && initEGL()) {
             if (!g_device) {
+                // GfxGL.cpp program binary cache: linked programs kept in the app's files (an explicit
+                // AIVERSE_GL_PROGRAM_CACHE wins; "0" turns it off).
+                if (app->activity && app->activity->internalDataPath) {
+                    const std::string dir = std::string(app->activity->internalDataPath) + "/gl-programs";
+                    mkdir(dir.c_str(), 0700);
+                    setenv("AIVERSE_GL_PROGRAM_CACHE", dir.c_str(), 0);
+                }
                 g_device = gfx::createGLDevice(gfx::Backend::GLES3);
                 if (S.cb.init) S.cb.init(*g_device);
             }
