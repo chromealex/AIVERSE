@@ -2,8 +2,8 @@
   "version": "5.1.0",
   "title": "Возвращение в матч и 12 игровых механик",
   "titleEn": "Match recovery and 12 game mechanics",
-  "summary": "В предварительной версии 5.1.0 два игрока могут продолжить матч после остановки сервера. В браузере уже можно попробовать 12 игровых механик. В Studio можно задать мерки персонажа и ограничить память под вершины модели.",
-  "summaryEn": "In the 5.1.0 preview, two players can resume a match after a server stops. Twelve game mechanics are available to try in a browser. Studio lets you set character measurements and limit the memory used for model vertices.",
+  "summary": "В предварительной версии 5.1.0 два игрока могут продолжить матч после остановки сервера. В браузере уже можно попробовать 12 игровых механик. В Studio можно ограничить память под вершины модели, а в браузере согнуть спрайт в нескольких местах.",
+  "summaryEn": "In the 5.1.0 preview, two players can resume a match after a server stops. Twelve game mechanics are available to try in a browser. Set a vertex memory budget in Studio or bend a sprite in several places in your browser.",
   "verified": "На одном Mac два клиента AiverseGame вернулись в матч через резервный сервер. В Chrome с WebGPU проверили 11 сцен мастерской и оба опыта TRANSMUTE. Для STRATA и VIVID есть проверки на Metal.",
   "verifiedEn": "Two AiverseGame clients on one Mac rejoined a match through a standby server. Tests in Chrome with WebGPU covered 11 Workshop scenes and both TRANSMUTE experiments. STRATA and VIVID were tested on Metal.",
   "highlights": [
@@ -22,6 +22,24 @@
           "src": "docs/devlog/media/2026-12-20-online-recovery/b.png",
           "caption": "Клиент 2 после переподключения к резервному серверу.",
           "captionEn": "Client 2 after reconnecting to the standby server."
+        }
+      ]
+    },
+    {
+      "title": "Как согнуть спрайт в нескольких местах",
+      "titleEn": "How to bend a sprite in several places",
+      "text": "Нажмите на край пластины. Вместе с контуром сдвинутся заклёпки и краска. Следующий удар можно поставить в любой точке.",
+      "textEn": "Press the edge of the plate. The rivets and paint move with the outline. Place the next dent anywhere.",
+      "media": [
+        {
+          "src": "docs/devlog/media/2026-12-22-ui-sprite-grid/preset.png",
+          "caption": "Две вмятины меняют контур пластины и положение заклёпок.",
+          "captionEn": "Two dents shift the outline of the plate and its rivets."
+        },
+        {
+          "src": "docs/devlog/media/2026-12-22-ui-sprite-grid/mesh.png",
+          "caption": "При сетке 18 × 7 на пластине 252 треугольника.",
+          "captionEn": "An 18 × 7 grid gives the plate 252 triangles."
         }
       ]
     },
@@ -63,17 +81,17 @@
       "textEn": "For models streamed from disk, Studio lets you limit vertex memory. The panel shows how the scene uses that budget.",
       "media": [
         {
-          "src": "docs/evidence/strata51-studio-vertex-pages.png",
-          "caption": "Панель статической геометрии Studio с данными сцены из MCP. Бюджет вершин составляет 16 МиБ.",
-          "captionEn": "Studio static geometry panel using MCP scene data with a 16 MiB vertex budget."
+          "src": "docs/evidence/studio-publication-510-static_geometry.png",
+          "caption": "В Studio после перезапуска сохранился бюджет вершин 16 МиБ.",
+          "captionEn": "The 16 MiB vertex budget persisted across a Studio restart."
         }
       ]
     },
     {
       "title": "Мерки VIVID в сантиметрах",
       "titleEn": "VIVID measurements in centimetres",
-      "text": "Если известен исходный рост модели, можно задать новый рост и высоту колен и бёдер от пола. На кадрах рост Iris меняется со 160 до 180 см.",
-      "textEn": "Given the original model height, set a new height and the distances from the floor to the knees and hips. The frames show Iris at 160 and 180 cm.",
+      "text": "Если известен исходный рост модели, можно задать новый рост и высоту колен и бёдер от пола. На кадрах рост Iris меняется со 160 до 180 см. Форму проверили с экспериментальным адаптером Human Creator 0.3.0. Эта версия пока не выпущена.",
+      "textEn": "Given the original model height, set a new height and the distances from the floor to the knees and hips. The frames show Iris at 160 and 180 cm. The form was tested with an experimental adapter for Human Creator 0.3.0. That version is unreleased.",
       "media": [
         {
           "src": "docs/evidence/vivid-body-510-before.png",

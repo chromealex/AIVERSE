@@ -15,3 +15,10 @@ not package it. After adding it and moving recipe strings off the stack,
 both visit types and both layouts passed. Tests compare rendered pixels,
 check 3 points, undo, reset, keyboard controls and 8 to 1824 triangles.
 Only the 2D recipe is displayed. Next pin the page and check the site.
+
+92570c2027a777c3a115b868599ab5f93818578f pins the HTML and adds four browser
+frames under docs/devlog/media/2026-12-22-ui-sprite-grid and a RU/EN entry.
+Site source check passed with 327 entries after feed regeneration.
+Studio content was integrated at 6e38fb08823cd468deb6f122f035a7157ff4796f
+and network content at 2e062fb5ca859cc6298202694854b7ade94a994a.
+Next combine ecology and rerun publication checks.
