@@ -184,7 +184,7 @@ void checks(gfx::Device& d) {
 }
 } // namespace
 
-int main(int argc,char** argv) try {
+int aiverseMain(int argc,char** argv) try {
 #if defined(NEREID_SEA_GLES)
     Context context;
     if(!context.init()){std::fprintf(stderr,"no GLES 3 context\n");return 77;}
