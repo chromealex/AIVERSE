@@ -1,0 +1,22 @@
+# Release web sample verification
+
+The [previous run](https://github.com/chromealex/AIVERSE/actions/runs/50490771753)
+reported zero shader pairs and an empty corpus. Commit
+c4d89bb169cef0d80c9d5862de9f942c8fba9299 aligns the web job in
+.github/workflows/release.yml with the CI browser and SwiftShader settings.
+The WebGPU verification still requires a real pack and fallback without it.
+The separate WebGL2 smoke now requires a match at 640x380.
+
+Local checks passed on macOS with Playwright 1.59.1 and Chromium 147.
+The first reload check lacked Playwright. After installing it, the two
+callbacks survived reload and the device banner did not stop recording.
+
+- node tests/web/webgpu_chrome_flags_test.mjs
+- node tests/web/webgpu_miss_reload_test.mjs
+- python3.12 -B tools/release/test_release.py
+- YAML comparison of the adapter setting, browser steps and smoke options
+- git diff --check
+
+Next verify the [dry run](https://github.com/chromealex/AIVERSE/actions/runs/51034391016)
+with publish=false. The version is still 5.0.0. This run does not publish
+a tag, replace the previous release or qualify versioned 5.1.0 artifacts.
