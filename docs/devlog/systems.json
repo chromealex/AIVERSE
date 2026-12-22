@@ -132,6 +132,7 @@
           "id": "terraweave-grown-plants",
           "status": "in-progress",
           "target": "5.1.0",
+          "webDemo": "grown-trees",
           "title": "Деревья, выросшие к свету, и трава из геометрии",
           "titleEn": "Trees grown towards light and grass from geometry",
           "text": "Кроны растут к свету, листья имеют жилки и строятся из геометрии, дальние уровни сохраняют очертания и яркость, зимой видны мелкие ветви. Есть выгрузка в GLB и крупный план до двух сантиметров.",
