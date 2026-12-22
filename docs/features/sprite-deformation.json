@@ -296,8 +296,10 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/qa3-sprite-66098cc11b.json",
-    "docs/evidence/desktop-components-8be861b634.json",
-    "docs/evidence/desktop-mac-7205462b16.json"
+    "docs/evidence/pub4-sprite-99e6ca9dee.json",
+    "docs/evidence/pub4-desktop-99e6ca9dee.json",
+    "docs/evidence/pub4-mac-99e6ca9dee.json",
+    "docs/evidence/pub4-web-99e6ca9dee.json",
+    "docs/evidence/pub4-portal-99e6ca9dee.json"
   ]
 }

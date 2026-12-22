@@ -212,8 +212,10 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/qa3-eco-66098cc11b.json",
-    "docs/evidence/qa3-platform-66098cc11b.json",
-    "docs/evidence/photo-metal-617a39e1e5.json"
+    "docs/evidence/pub4-eco-99e6ca9dee.json",
+    "docs/evidence/pub4-platform-99e6ca9dee.json",
+    "docs/evidence/pub4-bench-99e6ca9dee.json",
+    "docs/evidence/pub4-web-99e6ca9dee.json",
+    "docs/evidence/pub4-portal-99e6ca9dee.json"
   ]
 }

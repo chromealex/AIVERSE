@@ -198,8 +198,10 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/qa3-eco-66098cc11b.json",
-    "docs/evidence/eco-510-ed1ad46763.json",
-    "docs/evidence/qa3-platform-66098cc11b.json"
+    "docs/evidence/pub4-eco-99e6ca9dee.json",
+    "docs/evidence/pub4-bench-99e6ca9dee.json",
+    "docs/evidence/pub4-platform-99e6ca9dee.json",
+    "docs/evidence/pub4-web-99e6ca9dee.json",
+    "docs/evidence/pub4-portal-99e6ca9dee.json"
   ]
 }
