@@ -41,7 +41,17 @@
     "tests/editor/planet_forest_mcp.py",
     "tests/planet_ecology_bench.cpp",
     "tests/planet_forest_visual_test.cpp",
-    "tests/world_processes_gamecore_native_test.cpp"
+    "tests/world_processes_gamecore_native_test.cpp",
+    "docs/evidence/pub4-eco-38fe19dd48.json",
+    "docs/evidence/pub4-eco-38fe19dd48.log.txt",
+    "docs/evidence/pub4-bench-38fe19dd48.json",
+    "docs/evidence/pub4-bench-38fe19dd48.log.txt",
+    "docs/evidence/pub4-platform-38fe19dd48.json",
+    "docs/evidence/pub4-platform-38fe19dd48.log.txt",
+    "docs/evidence/pub4-web-38fe19dd48.json",
+    "docs/evidence/pub4-web-38fe19dd48.log.txt",
+    "docs/evidence/pub4-portal-38fe19dd48.json",
+    "docs/evidence/pub4-portal-38fe19dd48.log.txt"
   ],
   "traits": {
     "editable": true,
@@ -209,10 +219,10 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/pub4-eco-99e6ca9dee.json",
-    "docs/evidence/pub4-bench-99e6ca9dee.json",
-    "docs/evidence/pub4-platform-99e6ca9dee.json",
-    "docs/evidence/pub4-web-99e6ca9dee.json",
-    "docs/evidence/pub4-portal-99e6ca9dee.json"
+    "docs/evidence/pub4-eco-38fe19dd48.json",
+    "docs/evidence/pub4-bench-38fe19dd48.json",
+    "docs/evidence/pub4-platform-38fe19dd48.json",
+    "docs/evidence/pub4-web-38fe19dd48.json",
+    "docs/evidence/pub4-portal-38fe19dd48.json"
   ]
 }

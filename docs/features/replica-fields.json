@@ -25,7 +25,9 @@
     "skills/network/aiverse-place-server/SKILL.md",
     "skills/network/aiverse-replica/SKILL.md",
     "tests/editor/replica_fields_mcp.py",
-    "tests/place/place_tests.cpp"
+    "tests/place/place_tests.cpp",
+    "docs/evidence/network-feed-38fe19dd48.json",
+    "docs/evidence/network-feed-38fe19dd48.log.txt"
   ],
   "traits": {
     "editable": true,
@@ -120,7 +122,7 @@
         "docs/evidence/network-platform-3a6805c993.json",
         "docs/agent-handoffs/replica-platform-510.md",
         "docs/evidence/network-platform-a738060947.json",
-        "docs/evidence/network-feed-99e6ca9dee.json"
+        "docs/evidence/network-feed-38fe19dd48.json"
       ]
     },
     "dependencies": {
@@ -175,7 +177,7 @@
         "docs/evidence/replica-visuals-inspector.png",
         "docs/evidence/multiplayer-wave-four-monitor.png",
         "docs/agents/contracts/release-site.md",
-        "docs/evidence/network-feed-99e6ca9dee.json"
+        "docs/evidence/network-feed-38fe19dd48.json"
       ]
     }
   },
@@ -196,6 +198,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/network-feed-99e6ca9dee.json"
+    "docs/evidence/network-feed-38fe19dd48.json"
   ]
 }

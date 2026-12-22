@@ -70,7 +70,9 @@
     "tests/place/place_secure_tests.cpp",
     "tests/place/place_tests.cpp",
     "tests/place/studio_group.py",
-    "tests/replica/replica_ecs_tests.cpp"
+    "tests/replica/replica_ecs_tests.cpp",
+    "docs/evidence/network-feed-38fe19dd48.json",
+    "docs/evidence/network-feed-38fe19dd48.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -161,7 +163,7 @@
         "docs/evidence/network-platform-3a6805c993.json",
         "docs/agent-handoffs/replica-platform-510.md",
         "docs/evidence/network-platform-a738060947.json",
-        "docs/evidence/network-feed-99e6ca9dee.json"
+        "docs/evidence/network-feed-38fe19dd48.json"
       ]
     },
     "dependencies": {
@@ -216,7 +218,7 @@
         "docs/evidence/replica-visuals-inspector.png",
         "docs/evidence/multiplayer-wave-four-monitor.png",
         "docs/agents/contracts/release-site.md",
-        "docs/evidence/network-feed-99e6ca9dee.json"
+        "docs/evidence/network-feed-38fe19dd48.json"
       ]
     }
   },
@@ -234,6 +236,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/network-feed-99e6ca9dee.json"
+    "docs/evidence/network-feed-38fe19dd48.json"
   ]
 }

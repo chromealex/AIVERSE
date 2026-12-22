@@ -126,7 +126,9 @@
     "docs/evidence/mimic-files-218a45b1.json",
     "docs/evidence/mimic-files-218a45b1.log.txt",
     "docs/evidence/live-media-218a45b1.json",
-    "docs/evidence/live-media-218a45b1.log.txt"
+    "docs/evidence/live-media-218a45b1.log.txt",
+    "docs/evidence/pub4-mimic-38fe19dd48.json",
+    "docs/evidence/pub4-mimic-38fe19dd48.log.txt"
   ],
   "traits": {
     "editable": true,
@@ -392,6 +394,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/pub4-mimic-99e6ca9dee.json"
+    "docs/evidence/pub4-mimic-38fe19dd48.json"
   ]
 }
