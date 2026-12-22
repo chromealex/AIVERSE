@@ -1,8 +1,8 @@
 # 5.1.0 acceptance inventory
 
-Local QA candidate `1b549c21e82cc1032a84b423c12364aa57de5134` based on main `773b14710f9c5ed8d7ec6a7343a35e13c756c2af`. No release authorization.
-The site lists 65 roadmap rows targeting 5.1.0, including 42 done,
-15 in progress and 8 planned. STRATA, VIVID and external import have
+[Main integration](main-510-publication.md) tested at `38fe19dd481878a118cd6de266c2e65181fb8da3` based on main `773b14710f9c5ed8d7ec6a7343a35e13c756c2af`. No release authorization.
+The site lists 65 roadmap rows targeting 5.1.0, including 56 done,
+one in progress and 8 planned. STRATA, VIVID and external import have
 separate delivery and acceptance rows. Count each feature once.
 
 Scope comes from docs/devlog/systems.json (target 5.1.0), mapped through
@@ -77,7 +77,7 @@ and all [30 local publication packages](release-510-publication.md).
 Fifteen bilingual articles include 42 distinct media files. Two new browser
 demos were exercised through their system pages. Publication readiness
 does not imply deployment. The eight planned roadmap items below still
-need a release scope decision. Run merged-tree Mac quick before main.
+need a release scope decision. Merged-tree Mac quick passed. See the integration record above.
 
 ## Third QA wave
 

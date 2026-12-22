@@ -39,6 +39,24 @@ or site content changed between the quick candidate and these reports.
   reported three diagnostics, all tied to the same MIMIC platform check
   and its dependency status. No unverified camera result was marked passed.
 
-Next record the serial Mac quick outcome and compare the staged squash
-against the verified tree. Follow the [demo staging procedure](release-510-publication.md)
-for initial publication, then compare the deployed pages and demo hashes.
+## Main gate
+
+Full Mac quick passed on 38fe19dd481878a118cd6de266c2e65181fb8da3.
+Configure, build and CTest passed. 1,075 passed, zero failed, seven skipped
+out of 1,082. CTest took 5,743.41 seconds. The command was
+
+```sh
+./run-tests.sh --quick --build-dir "$Q" --jobs 7 --ctest-jobs 1 --debug-info none
+```
+
+Q is the external Debug test build directory. The skipped tests were
+museum_range_assets, video_clip_ops, material_technique_frame,
+model_triplanar_frame, prisma_compositor_metal, quake3_bsp_frame and
+lens_metal_frame. These were also skipped in wave two. The previously
+intermittent tool_playtest and authority_server_handoff passed in 3.95 s
+and 15.40 s respectively. No fix is inferred from this run.
+
+The post-test commits only update feature records, evidence and handoffs.
+6f5fafb5eb5a642a8eb1fd4c62b16e4789e2f392 records the publication rechecks.
+After the squash, verify Site, use the staged demo root on the first
+deployment and confirm the published content. Do not tag 5.1.0.
