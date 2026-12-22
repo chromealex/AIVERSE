@@ -1,9 +1,27 @@
-# virtual-sun-shadows-own-scenes — initial handoff
+# Virtual sun shadows for a host's own shaders, WebGL2 included — for 5.1.0
 
-Owner: lighting
-Branch/SHA: pending
-Architecture/API: pending
-Changed paths: pending
-Tests: NOT RUN
-Risks: pending
-Next: confirm owner, update roadmap and implement.
+Branch claude/virtual-shadows-webgl2, on top of PR #662 (e35a54f1). Tested code: 565af05ff5.
+
+- engine/render/SunVirtualShadows.h (new): the class, its regions, copy and merge passes, `glsl()`, `msl()`
+- engine/render/SunShadowReceiverFeedback.h, SunShadowFeedbackShaders.h: own size, depth-to-point snippet, age limit
+- engine/gfx/VirtualTextureFeedback.h: `packed` is a reserved word of GLSL ES, renamed
+- engine/gfx/gl/GfxGL.cpp, Gfx.h, VirtualTexturePageTable.h: persistent depth atlas, checked draws, `depthAlwaysWrite`,
+  WebGL2 asynchronous readback, kept framebuffers without a completeness query per pass, page uploads without getError
+- engine/render/Renderer3D.cpp, Renderer3DShadows.cpp: Renderer3D's own VSM stays off on GL
+- tests/render/sun_virtual_shadows_fixture.h, sun_virtual_shadows_gpu.cpp, CMakeLists.txt
+- docs/virtual-sun-shadows.md, docs/agents/lighting.md, skill aiverse-lighting, roadmap, manifest
+
+Results, all in software rasterisers on Linux:
+
+| Check | Result |
+|---|---|
+| sun_virtual_shadows_gles (llvmpipe) | PASS, pools of 1024, 256 and 96 pages |
+| sun_virtual_shadows_vulkan (lavapipe) | PASS |
+| the same source as WebAssembly, WebGL2 in Chromium (SwiftShader) | PASS |
+| sun_vsm_clipmap, receiver_feedback, caster_roster, sampling, depth_atlas, depth_atlas_vulkan | PASS |
+| sun_vsm_renderer_casters_vulkan | PASS in 228 s run directly; CTest stops it at 180 s on lavapipe |
+| a planet scene with ground, forest, grass, stones in WebGL2, 960 x 540 | works; 200-320 pages asked for, 145 MB |
+
+NOT RUN: Metal, the Mac quick gate, Windows, phones, time on a real GPU.
+
+Next: Metal and Mac quick, GPU time in the browser on a real card, then the MAIN integration gate after the owner's yes.
