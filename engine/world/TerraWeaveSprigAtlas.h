@@ -44,8 +44,7 @@ inline void paintSprig(SprigAtlas& atlas, const LeafSprig& sprig, SprigCell cell
         }
     }
     const bool compound = sprig.form.kind == LeafKind::Bipinnate;
-    LeafForm surface = sprig.form;
-    if (compound) { surface.lengthCm = .32f; surface.widthCm = .10f; surface.kind = LeafKind::Broad; surface.veins = 3; }
+    const LeafForm surface = sprigSkinForm(sprig.form);
     const auto put = [](std::vector<uint8_t>& to, size_t at, float a, float b, float c, float d) {
         for (float v : {a, b, c, d}) to[at++] = uint8_t(std::clamp(v * 255.f + .5f, 0.f, 255.f)); };
     for (int cy = 0; cy < cell.height; ++cy) for (int cx = 0; cx < cell.width; ++cx) {
@@ -62,7 +61,7 @@ inline void paintSprig(SprigAtlas& atlas, const LeafSprig& sprig, SprigCell cell
                 const float grain = leaf_detail::noise(x * 9, t * 60, 3) - .5f;
                 shade += a.kind == 2 ? .86f : .46f + .16f * grain; rough += .8f; wood += 1;
             } else {
-                const uint64_t seed = compound ? detail::mix64(sprig.blades[a.blade].seed ^ (s.tri / 24)) : sprig.blades[a.blade].seed;
+                const uint64_t seed = sprigSkinSeed(sprig, compound ? uint32_t(detail::mix64(sprig.blades[a.blade].seed ^ (s.tri / 24))) : sprig.blades[a.blade].skin);
                 const LeafSample l = leafSurface(surface, t, x, seed);
                 const float dt = .06f / (surface.lengthCm), dx = .06f / surface.widthCm; // .6 mm: what a card can show
                 const float ht = (leafSurface(surface, std::min(1.f, t + dt), x, seed).heightMm - l.heightMm) / .6f, hx = (leafSurface(surface, t, x + dx, seed).heightMm - l.heightMm) / .6f;

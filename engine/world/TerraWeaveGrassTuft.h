@@ -43,7 +43,7 @@ struct GrassTuftTier {
 // -2 close-up with hairs, -1 offline film, 0..2 the levels of a game.
 inline GrassTuftTier grassTuftTier(int level) {
     switch (level) {
-    case -2: return {22, 2, 1, 1, 8, 16, 1, 8, 6, true};
+    case -2: return {18, 1, 1, 1, 6, 14, .6f, 4, 3, true};
     case -1: return {11, 1, 1, 1, 5, 10, .7f, 4, 3, false};
     case 0: return {6, 1, .55f, 1.25f, 3, 6, .34f, 0, 0, false};
     case 1: return {3, 0, .22f, 1.9f, 2, 3, .10f, 0, 0, false};
@@ -231,7 +231,7 @@ inline ArborMesh buildGrassTuft(const GrassTuftForm& f, uint64_t seedValue, cons
         const int strip = int(drySeed * 7.99f);
         sheet(b, r, tier.columns, width, f.fold * (dead ? 1.5f : 1.f), strip, 1, taper, dry, shade);
         if (tier.hairs && !dead) // margin hairs, a third of a millimetre
-            for (int k = 0, n = int(length * 5); k < n; ++k) {
+            for (int k = 0, n = int(length * 1.4f); k < n; ++k) {
                 const float t = .04f + .9f * g.unit(), s = float(r.at.size() - 1) * t; const size_t q = std::min(r.at.size() - 2, size_t(s)); const float m = s - float(q);
                 const float hand = g.unit() < .5f ? -1.f : 1.f, len = g.range(.02f, .05f);
                 const V3 d = r.along[q], up = r.up[q], ac = cross(d, up) * hand;
