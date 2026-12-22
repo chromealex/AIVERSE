@@ -75,7 +75,7 @@ struct Image {int w=0,h=0;std::vector<uint8_t> p;
         for(double& v:s)v/=double(std::max<size_t>(n,1));
         return s;
     }};
-struct Shot {float3 eye;float pitch=0,yaw=0;int w=320,h=180;double seconds=20;float wind=7;bool hdr=false,sea=true,spectral=true;int bench=0;};
+struct Shot {float3 eye;float pitch=0,yaw=0;int w=320,h=180;double seconds=20;float wind=7;bool hdr=false,sea=true,spectral=true,still=false;int bench=0;};
 
 world::NereidManifest water(float wind,bool spectral) {
     std::string s=R"({"nereidWater":{"surfaces":[{"id":1,"kind":"ocean","shape":"infinite","surfaceY":0,"bottomY":-60)";
@@ -98,9 +98,9 @@ Image take(gfx::Device& d,const Shot& s) {
     const auto colour=[&](gfx::PixelFormat f){gfx::TextureDesc t;t.width=s.w;t.height=s.h;t.format=f;t.renderTarget=true;return d.createTexture(t);};
     const auto target=colour(gfx::PixelFormat::RGBA8),depth=colour(gfx::PixelFormat::Depth);
     Image out;
-    double best=1e9,total=0;const int frames=3+s.bench;
+    double best=1e9,total=0,work=1e9;const int frames=3+s.bench;
     for(int frame=0;frame<frames;++frame) {
-        if(s.bench)sea.setTime(s.seconds+frame/60.0);
+        if(s.bench&&!s.still)sea.setTime(s.seconds+frame/60.0);
         const auto began=std::chrono::steady_clock::now();
         if(frame)d.beginFrame(s.w,s.h);
         Camera cam;cam.zNear=.1f;cam.zFar=600;cam.fovY=.95f;cam.setPose(s.eye,quat::axisAngle({0,1,0},s.yaw)*quat::axisAngle({1,0,0},s.pitch));
@@ -119,6 +119,7 @@ Image take(gfx::Device& d,const Shot& s) {
         if(frame==frames-1)require(d.captureTexture(target,[&](int w,int h,std::vector<uint8_t> p){out.w=w;out.h=h;out.p=std::move(p);}),"capture");
         d.endFrame();
         if(s.bench&&frame>2&&frame<frames-1) {
+            work=std::min(work,std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count());
             d.waitIdle();const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count();
             best=std::min(best,ms);total+=ms;
         }
@@ -130,7 +131,7 @@ Image take(gfx::Device& d,const Shot& s) {
     require(d.lastError().empty(),"device: "+d.lastError());
     for(int i=0;i<4&&!out.w;++i){d.waitIdle();d.beginFrame(s.w,s.h);d.endFrame();}      // the picture may arrive a frame later
     require(out.w==s.w&&out.h==s.h,"no picture");
-    if(s.bench>1)std::printf("%dx%d %s: mean %.2f ms, best %.2f ms\n",s.w,s.h,!s.sea?"no sea":s.spectral?"spectral sea":"wave mesh",total/(s.bench-1),best);
+    if(s.bench>1)std::printf("%dx%d %s: mean %.2f ms, best %.2f ms, best without the wait for the GPU %.2f ms\n",s.w,s.h,!s.sea?"no sea":!s.spectral?"wave mesh":s.still?"spectral sea, waves held":s.eye.y<0?"spectral sea, under water":"spectral sea",total/(s.bench-1),best,work);
     d.waitIdle();sea.shutdown(d);mesh.shutdown(d);if(s.hdr)post.shutdown();r.shutdown();d.destroyBuffer(floor.vb);d.destroyBuffer(floor.ib);d.destroyTexture(target);d.destroyTexture(depth);
     return out;
 }
@@ -199,7 +200,7 @@ int aiverseMain(int argc,char** argv) try {
     if(argc>1&&!std::strcmp(argv[1],"--bench")) {
         Shot s;s.eye={0,4,-20};s.yaw=3.14159f;s.pitch=-.12f;s.hdr=true;s.w=argc>2?std::atoi(argv[2]):2560;s.h=argc>3?std::atoi(argv[3]):1440;s.bench=argc>4?std::atoi(argv[4]):120;
         std::printf("%s\n",d->info().name.c_str());
-        s.sea=false;take(*d,s);s.sea=true;s.spectral=false;take(*d,s);s.spectral=true;take(*d,s);
+        s.sea=false;take(*d,s);s.sea=true;s.spectral=false;take(*d,s);s.spectral=true;s.still=true;take(*d,s);s.still=false;take(*d,s);
         s.eye={-60,-2,60};s.yaw=0;s.pitch=.2f;take(*d,s);
         return 0;
     }

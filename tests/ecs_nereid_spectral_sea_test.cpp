@@ -27,6 +27,7 @@ static void shaders() {
     const std::string m=render::portableMsl(vertex,fragment),t=render::portableMsl(vertex,fragment,true);
 #if AIVERSE_MSL_SOURCE_KEPT
     check(has(m,"[[buffer(1)]]")&&has(m,"[[buffer(3)]]")&&has(m,"depth2d<float> t1 [[texture(1)]]")&&has(m,"texture2d_array<float> t2")&&has(m,"[[color(1)]]"),"MSL: slots");
+    check(has(m,"s.vP=in.vP"),"MSL: what the vertex hands over reaches the fragment");
     check(has(m,"thread float3& a")&&has(m,"thread float& b")&&has(m,"discard_fragment()")&&has(m,"nsAtan(u.y,u.x)")&&!has(m,"vec3 ")&&!has(m,"texelFetch"),"MSL: names");
     check(!has(m,"o.pos.y=-o.pos.y")&&has(t,"o.pos.y=-o.pos.y"),"MSL: rows of a texture");
 #endif

@@ -15,6 +15,7 @@
 #include "NereidSeaGpu.h"
 #include "NereidSeaHeight.h"
 #include <array>
+#include <bit>
 #include <cstdint>
 
 namespace aiverse::render::nereidsea {
@@ -57,11 +58,12 @@ public:
     /// side: points of a band, a power of two. 256; 128 for a phone.
     bool init(gfx::Device& dev,int side) {
         n_=side;levels_=0;for(int k=n_;k>1;k>>=1)++levels_;
-        const auto wide=[&](const char* label,bool smooth) {
-            gfx::TextureDesc d;d.width=n_*kBands;d.height=n_;d.format=gfx::PixelFormat::RGBA16F;d.renderTarget=true;d.label=label;
+        const auto wide=[&](const char* label,bool smooth,int less=1) {
+            gfx::TextureDesc d;d.width=n_/less*kBands;d.height=n_/less;d.format=gfx::PixelFormat::RGBA16F;d.renderTarget=true;d.label=label;
             d.filter=smooth?gfx::Filter::Linear:gfx::Filter::Nearest;return dev.createTexture(d);};
         for(auto& t:step_)t=wide("sea transform",false);
         for(auto& t:flat_)t=wide("sea bands",true);
+        for(auto& t:small_)t=wide("sea bands, an eighth",true,kSmall);
         for(auto& t:sheet_) {
             gfx::TextureDesc d;d.dimension=gfx::TextureDimension::Texture2DArray;d.width=d.height=n_;d.arrayLayers=kBands;d.mipLevels=levels_;
             d.format=gfx::PixelFormat::RGBA16F;d.renderTarget=true;d.repeat=true;d.label="sea sheet";t=dev.createTexture(d);
@@ -73,9 +75,10 @@ public:
         gfx::SamplerDesc s;s.addressU=s.addressV=gfx::SamplerAddressMode::Repeat;s.maxAnisotropy=n_>128?8.f:4.f;sampler_=dev.createSampler(s);
         const std::vector<gfx::PixelFormat> two(2,gfx::PixelFormat::RGBA16F),four(4,gfx::PixelFormat::RGBA16F);
         const std::string n="#define SIDE "+std::to_string(n_)+"\n";
-        return step_[3].valid()&&flat_[3].valid()&&sheet_[1].valid()&&moment_.init(dev,"sea moment",{n+kMoment,1,1,two})&&
+        return step_[3].valid()&&flat_[3].valid()&&small_[1].valid()&&sheet_[1].valid()&&moment_.init(dev,"sea moment",{n+kMoment,1,1,two})&&
                turn_.init(dev,"sea transform",{n+kStep,2,1,two})&&band_.init(dev,"sea band",{n+kBand,3,1,two})&&
-               level_.init(dev,"sea levels",{n+kLevel+kLevelTwo,2,1,four})&&last_level_.init(dev,"sea level",{n+kLevel+kLevelOne,2,1,two});
+               level_.init(dev,"sea levels",{n+kLevel+kLevelTwo,2,1,four})&&last_level_.init(dev,"sea level",{n+kLevel+kLevelOne,2,1,two})&&
+               shrink_.init(dev,"sea bands, an eighth",{n+kLevel+kShrink,2,1,two});
     }
     void set(const SeaModel& m) {if(key_>=0&&m==model_)return;model_=m;key_=-1;at_={};}
     const SeaModel& model()const{return model_;}
@@ -118,15 +121,16 @@ public:
     Vec origin()const{return at_;}                      // unit; east() and north() are the level axes there
     Vec east()const{return east_;}
     Vec north()const{return north_;}
-    std::string error()const{return moment_.error()+turn_.error()+band_.error()+level_.error()+last_level_.error();}
+    std::string error()const{return moment_.error()+turn_.error()+band_.error()+level_.error()+last_level_.error()+shrink_.error();}
     void shutdown(gfx::Device& dev) {
         for(auto& v:view_){if(v.valid())dev.destroyTextureView(v);v={};}
         if(sampler_.valid())dev.destroySampler(sampler_);
         sampler_={};
         for(auto* set:{&step_,&flat_})for(auto& t:*set)drop(dev,t);
         for(auto& t:sheet_)drop(dev,t);
+        for(auto& t:small_)drop(dev,t);
         drop(dev,start_);
-        for(Program* p:{&moment_,&turn_,&band_,&level_,&last_level_})p->shutdown(dev);
+        for(Program* p:{&moment_,&turn_,&band_,&level_,&last_level_,&shrink_})p->shutdown(dev);
         key_=-1;at_={};fresh_=true;
     }
     static std::string glsl(int first) {
@@ -216,9 +220,10 @@ private:
         if(!openTargets(dev,{step_[0],step_[1]}))return;
         moment_.use(dev);dev.setTexture(0,start_);dev.setUniforms(0,&m,sizeof(m));dev.draw(3);dev.endPass();
         size_t a=0;
-        for(int down=0;down<2;++down)for(int half=1;half<n_;half*=2) {
+        for(int down=0;down<2;++down)for(int done=1,by=0;done<n_;done*=by) {
+            by=n_/done%4==0&&std::countr_zero(unsigned(n_/done))%2==0?4:2;        // four at a time: half the passes
             if(!openTargets(dev,{step_[2-2*a],step_[3-2*a]}))return;
-            const int32_t at[4]={half,down,0,0};
+            const int32_t at[4]={done,down,by,0};
             turn_.use(dev);dev.setTexture(0,step_[2*a]);dev.setTexture(1,step_[2*a+1]);dev.setUniforms(0,at,sizeof(at));dev.draw(3);dev.endPass();
             a=1-a;
         }
@@ -226,14 +231,19 @@ private:
         if(!openTargets(dev,{flat_[now],flat_[now+1]}))return;
         band_.use(dev);dev.setTexture(0,step_[2*a]);dev.setTexture(1,step_[2*a+1]);dev.setTexture(2,flat_[old]);
         dev.setUniforms(0,&m,sizeof(m));dev.draw(3);dev.endPass();
-        // Two bands at once into the sheets, every level from the finest.
+        const auto from=[&](const std::array<gfx::TextureHandle,2>& two){dev.setTexture(0,two[0]);dev.setTexture(1,two[1]);};
+        const std::array<gfx::TextureHandle,2> full{flat_[now],flat_[now+1]};
+        if(!openTargets(dev,{small_[0],small_[1]}))return;
+        const int32_t eighth[4]={0,0,kSmallLevel,0};
+        shrink_.use(dev);from(full);dev.setUniforms(0,eighth,sizeof(eighth));dev.draw(3);dev.endPass();
+        // Two bands at once into the sheets, every level from the finest; the small ones from the eighth.
         for(int l=0;l<levels_;++l)for(int b=0;b<kBands;b+=2) {
             const int c=std::min(b+1,kBands-1);
             gfx::RenderTargetPassDesc d;d.colorCount=b==c?2:4;d.requireLinkedPrograms=true;
             for(int i=0;i<d.colorCount;++i){auto& x=d.colors[size_t(i)];x.texture=sheet_[size_t(i&1)];x.mipLevel=l;x.arrayLayer=i<2?b:c;x.clear=false;}
-            const int32_t at[4]={b,c,l,0};
+            const bool little=l>=kSmallLevel;const int32_t at[4]={b,c,little?l-kSmallLevel:l,little?kSmallLevel:0};
             if(!dev.beginRenderTargets(d))return;
-            (d.colorCount==4?level_:last_level_).use(dev);dev.setTexture(0,flat_[now]);dev.setTexture(1,flat_[now+1]);dev.setUniforms(0,at,sizeof(at));dev.draw(3);dev.endPass();
+            (d.colorCount==4?level_:last_level_).use(dev);from(little?small_:full);dev.setUniforms(0,at,sizeof(at));dev.draw(3);dev.endPass();
         }
     }
 
@@ -252,12 +262,13 @@ private:
         }
     }
 
+    static constexpr int kSmallLevel=3,kSmall=1<<kSmallLevel;
     int n_=256,levels_=8,key_=-1,interval_=1,waited_=0;size_t flip_=0;bool fresh_=true;
     double blow_=0,last_=0,km_=370,rest_=0;float scale_[kBands]{},steep_[kBands]{};
     SeaModel model_;Vec at_{},east_{1,0,0},north_{0,1,0};std::array<WaveList,3> big_;
-    std::array<gfx::TextureHandle,4> step_{},flat_{};std::array<gfx::TextureHandle,2> sheet_{};gfx::TextureHandle start_;
+    std::array<gfx::TextureHandle,4> step_{},flat_{};std::array<gfx::TextureHandle,2> sheet_{},small_{};gfx::TextureHandle start_;
     std::array<gfx::TextureViewHandle,2> view_{};gfx::SamplerHandle sampler_;
-    Program moment_,turn_,band_,level_,last_level_;
+    Program moment_,turn_,band_,level_,last_level_,shrink_;
     struct {float4 east,north,state,turn[kBands],from[kBands],at[8];int32_t cell[8][4];} u_{};
 
     static constexpr const char* kSurface=R"(
@@ -297,14 +308,13 @@ void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int i=p.x/SIDE; ivec2 c=ivec2(p.x%S
   vec2 z=vec2(h.x*cs+h.y*sn,h.y*cs-h.x*sn)+vec2(h.z*cs-h.w*sn,h.w*cs+h.z*sn), iz=im(z);
   a=vec4(z+im(iz*k.x/l),iz*k.y/l+im(iz*k.x*f)); b=vec4(iz*k.y+im(-z*k.x*k.x/l),-z*k.y*k.y/l+im(-z*k.x*k.y/l))*f; }
 )";
-    // One step of the transform (Stockham), all bands side by side.
+    // One step of the transform (Stockham) by two or by four, all bands side by side.
     static constexpr const char* kStep=R"(
-layout(std140) uniform U0 { ivec4 uAt; };   // half, down
+layout(std140) uniform U0 { ivec4 uAt; };   // points done, down, by
 uniform highp sampler2D tex0,tex1; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
 vec4 turn(vec4 v,vec2 w){ return vec4(v.x*w.x-v.y*w.y,v.x*w.y+v.y*w.x,v.z*w.x-v.w*w.y,v.z*w.y+v.w*w.x); }
-void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int h=uAt.x, x=uAt.y>0?p.y:p.x%SIDE, base=p.x-p.x%SIDE, j=(x/(2*h))*h+x%h; float g=6.2831853*float(x%(2*h))/float(2*h); vec2 w=vec2(cos(g),sin(g));
-  ivec2 s=uAt.y>0?ivec2(p.x,j):ivec2(base+j,p.y), t=uAt.y>0?ivec2(p.x,j+SIDE/2):ivec2(base+j+SIDE/2,p.y);
-  a=texelFetch(tex0,s,0)+turn(texelFetch(tex0,t,0),w); b=texelFetch(tex1,s,0)+turn(texelFetch(tex1,t,0),w); }
+void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int h=uAt.x, n=uAt.z*h, x=uAt.y>0?p.y:p.x%SIDE, base=p.x-p.x%SIDE, j=(x/n)*h+x%h; float g=6.2831853*float(x%n)/float(n); a=b=vec4(0.);
+  for(int r=0;r<uAt.z;r++){ int i=j+r*(SIDE/uAt.z); ivec2 s=uAt.y>0?ivec2(p.x,i):ivec2(base+i,p.y); vec2 w=vec2(cos(g*float(r)),sin(g*float(r))); a+=turn(texelFetch(tex0,s,0),w); b+=turn(texelFetch(tex1,s,0),w); } }
 )";
     // A band by itself: the way of the water and foam; slopes and their squares, whose mean over a pixel says how rough it is.
     static constexpr const char* kBand=R"(
@@ -316,12 +326,13 @@ void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int i=p.x/SIDE; float k=1./uBand[i]
 )";
     // A level of the sheets: the mean of what lies under its point. Two bands in a pass, the last one alone.
     static constexpr const char* kLevel=R"(
-layout(std140) uniform U0 { ivec4 uAt; };   // two bands, level
+layout(std140) uniform U0 { ivec4 uAt; };   // two bands, level, how much smaller the source is
 uniform highp sampler2D tex0,tex1; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
-void mean(int band,out vec4 x,out vec4 y){ ivec2 p=ivec2(gl_FragCoord.xy), o=ivec2(band*SIDE,0); if(uAt.z==0){ x=texelFetch(tex0,p+o,0); y=texelFetch(tex1,p+o,0); return; }
-  int k=1<<uAt.z>>1; x=y=vec4(0.); vec2 z=1./vec2(float(SIDE)*5.,float(SIDE)); for(int j=0;j<k;j++) for(int i=0;i<k;i++){ vec2 u=(vec2((p<<uAt.z)+o+ivec2(i,j)*2)+1.)*z; x+=textureLod(tex0,u,0.); y+=textureLod(tex1,u,0.); } x/=float(k*k); y/=float(k*k); }
+void mean(int band,out vec4 x,out vec4 y){ ivec2 p=ivec2(gl_FragCoord.xy), o=ivec2(band*(SIDE>>uAt.w),0); if(uAt.z==0){ x=texelFetch(tex0,p+o,0); y=texelFetch(tex1,p+o,0); return; }
+  int k=1<<uAt.z>>1; x=y=vec4(0.); vec2 z=1./vec2(float(SIDE>>uAt.w)*5.,float(SIDE>>uAt.w)); for(int j=0;j<k;j++) for(int i=0;i<k;i++){ vec2 u=(vec2((p<<uAt.z)+o+ivec2(i,j)*2)+1.)*z; x+=textureLod(tex0,u,0.); y+=textureLod(tex1,u,0.); } x/=float(k*k); y/=float(k*k); }
 )";
     static constexpr const char* kLevelTwo="layout(location=2) out vec4 c; layout(location=3) out vec4 d;\nvoid main(){ mean(uAt.x,a,b); mean(uAt.y,c,d); }\n";
+    static constexpr const char* kShrink="void main(){ mean(0,a,b); }\n";
     static constexpr const char* kLevelOne="void main(){ mean(uAt.x,a,b); }\n";
 };
 

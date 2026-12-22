@@ -133,7 +133,7 @@ inline Stage parse(std::string_view source,bool vertex) {
             out.colors.push_back({w[2],w.back()});
         }else if(w[0]=="in"||w[0]=="out"||w[0]=="flat") {
             const bool flat=w[0]=="flat";
-            auto& list=(has("out")==vertex)?out.out:out.in;
+            auto& list=(has("out"))?out.out:out.in;
             list.push_back({renamed(w[w.size()-2])+(flat?" [[flat]]":""),w.back()});
         }else if(w[0]=="const") {
             out.constants+="constant "+renamed(head.substr(5))+";\n";
