@@ -52,6 +52,8 @@ sources are those of d1f93e9277. Added there:
 - CI run 51162550721 at c05a45ced1: the grown plants test and its six wood digests passed on Linux x64 clang, Linux arm64 gcc and macOS
   arm64; both forest renders passed on Linux x64 clang and arm64. Linux x64 gcc failed the outline limit (0.815 against 0.820 with clang,
   limit 0.82), so the limit in the test is now 0.80. MinGW built the test and did not run it.
+  Windows MSVC passed 1072 of 1073 tests; this one aborted at its first line, `setvbuf` with line buffering and size 0, which the
+  Microsoft runtime refuses. Fixed in the test; the Windows step for terrain contracts runs it now.
 - The same run failed on macOS in `telemetry_server` and `aiverse_net_tests` (sockets; the first with errno 49, no free local address)
   and in the iOS plugin build, which the runner's shutdown cut off. Neither is explained by these changes; both must be run again.
 - Main run 51147739180 (0dd4c0dcb5): all 1086 Windows tests passed, then the Studio Lua inspector acceptance stopped at

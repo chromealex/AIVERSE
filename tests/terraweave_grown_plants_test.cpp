@@ -115,7 +115,7 @@ void grass() {
 } // namespace
 
 int main() {
-    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    std::setvbuf(stdout, nullptr, _IONBF, 0); // line buffering without a size aborts on Windows
     growth(); limbs();
     std::future<void> work[] = {std::async(std::launch::async, [] { levels("oak", 1900, 44, 860); }), std::async(std::launch::async, [] { levels("shrub", 160, 3, 100); }),
         std::async(std::launch::async, [] { levels("umbrella-acacia", 760, 19, 540); levels("pine", 2100, 25, 360); levels("birch", 1700, 15, 330); }), std::async(std::launch::async, model), std::async(std::launch::async, grass)};
