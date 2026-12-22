@@ -36,9 +36,10 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "release.yml builds engine zips (Windows MSVC, macOS universal on the own Mac, Linux tools) and the skirmish sample for Android, iOS Simulator and web, then creates the release and republishes builds; package_engine.py checks Mach-O slices; aiversebuild --portable-paths.",
+      "note": "The web job uses Playwright 1.59.1 and SwiftShader for pack recording and verification, then requires a WebGL2 match. release.yml builds engine zips (Windows MSVC, macOS universal on the own Mac, Linux tools) and the skirmish sample for Android, iOS Simulator and web, then creates the release and republishes builds; package_engine.py checks Mach-O slices; aiversebuild --portable-paths.",
       "evidence": [
         ".github/workflows/release.yml",
+        "docs/agent-handoffs/release-webgpu-510.md",
         "tools/release/package_engine.py",
         "tools/release/build_engine_mac.sh",
         "tools/release/release_assets.py"
