@@ -348,7 +348,9 @@ inline void paintGrassAtlas(SprigAtlas& atlas, std::string_view broadLeaf, uint6
     using namespace leaf_detail;
     const int n = atlas.size;
     const auto put = [](std::vector<uint8_t>& to, size_t at, float a, float b, float c) {
-        for (float v : {a, b, c}) to[at++] = uint8_t(std::clamp(v * 255.f + .5f, 0.f, 255.f)); to[at] = 255; };
+        for (float v : {a, b, c}) to[at++] = uint8_t(std::clamp(v * 255.f + .5f, 0.f, 255.f));
+        to[at] = 255;
+    };
     LeafForm blade = leafForm("grass"); blade.lengthCm = 30; blade.widthCm = .5f;
     const LeafForm wide = leafForm(broadLeaf.empty() ? "plantain" : broadLeaf);
     const auto look = [&](int strip, float t, float s) { // s -1..1 inside the strip
