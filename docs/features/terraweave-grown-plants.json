@@ -13,98 +13,125 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Growth, leaves, shoots, levels, winter wood and far cards behind TreeProfile::grownForm; geometric grass and close-ups for GLB export.",
+      "evidence": [
+        "engine/world/TerraWeaveArborGrownTree.h",
+        "engine/render/TerraWeaveGrownTreeModel.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "One owner: generateTree hands grown profiles to the grower, so colliders, rigs, felling and drawing read one tree. Skeleton in integers, meshes are presentation.",
+      "evidence": [
+        "engine/world/TerraWeaveArbor.h",
+        "engine/render/TerraWeaveForestAdapter.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "setGrownForm on an ordinary TreeProfile, then ArborForestAdapter or ForestScene.",
+      "evidence": [
+        "engine/world/TerraWeaveArborGrownTree.h",
+        "docs/terrain/terra-plants.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Routing in the vegetation skill.",
+      "evidence": [
+        "skills/world/aiverse-terra-vegetation/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "A native profile field with no editor document or stored state in this step; no tree preset, project file or graph names it yet.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "A native profile field with no editor document or stored state in this step; no tree preset, project file or graph names it yet.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "A native profile field with no editor document or stored state in this step; no tree preset, project file or graph names it yet.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "A native profile field with no editor document or stored state in this step; no tree preset, project file or graph names it yet.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "A native profile field with no editor document or stored state in this step; no tree preset, project file or graph names it yet.",
       "evidence": []
     },
     "performance": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Triangles a level are tested (oak 16490 / 4580 / 594). GPU time on real hardware was not measured. A prototype takes about 5 s of one core to make.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Linux x64 only: CPU tests and forest renders on lavapipe Vulkan and Mesa GLES. Metal, Windows and mobile not run; digests of the growth compared on one compiler.",
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing TerraWeave, Model, WindRig and subsurface owners; no new library. The export tool needs no engine library.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The whole test runs without a graphics device.",
+      "evidence": [
+        "tests/terraweave_grown_plants_test.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse_terraweave_plants exports every species; the guide has a native example.",
+      "evidence": [
+        "tools/terrain/plants.cpp",
+        "docs/terrain/terra-plants.md"
+      ]
     },
     "tests": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "note": "Pending evidence report.",
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Scope, tested parts, checks not run, limits.",
+      "evidence": [
+        "docs/agent-handoffs/terraweave-grown-plants.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Guide for native use, export, levels and close-ups.",
+      "evidence": [
+        "docs/terrain/terra-plants.md"
+      ]
     },
     "publishing": {
       "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "note": "Frames of a host before and after are in docs/evidence/terraweave-grown-plants. No web demo or devlog entry yet.",
+      "evidence": [
+        "docs/evidence/terraweave-grown-plants/before-after.jpg",
+        "docs/evidence/terraweave-grown-plants/seasons.jpg"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-terra-vegetation"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
