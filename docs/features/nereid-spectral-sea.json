@@ -6,8 +6,22 @@
     "CMakeLists.txt",
     "docs/agent-handoffs/nereid-spectral-sea-2026-12-22.md",
     "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-22-nereid-spectral-sea.json",
+    "docs/devlog/live/entries/2026-12-22.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/media/2026-12-22-nereid-spectral-sea/above.jpg",
+    "docs/devlog/media/2026-12-22-nereid-spectral-sea/before.jpg",
+    "docs/devlog/media/2026-12-22-nereid-spectral-sea/shore.jpg",
+    "docs/devlog/media/2026-12-22-nereid-spectral-sea/under.jpg",
     "docs/devlog/systems.json",
+    "docs/features/nereid-ocean-acceptance.json",
     "docs/features/nereid-spectral-sea.json",
+    "docs/features/particle-display-blending.json",
+    "docs/features/rt-accel.json",
+    "docs/features/rt-dynamic-geometry.json",
+    "docs/features/rt-reflections.json",
+    "docs/features/sky-dome-snow-coat.json",
+    "docs/features/structure-upgrade-appearance.json",
     "docs/nereid/HANDOFF.md",
     "docs/nereid/spectral-sea.md",
     "engine/render/NereidSea.h",
@@ -105,7 +119,7 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Metal on M3 Ultra, Vulkan and GLES 3.2 on Linux software rasterisers. WebGL2 runs the same shaders in the GENESIS viewer. Windows and phones by CI builds only, not run on a device.",
+      "note": "Metal on M3 Ultra, Vulkan and GLES 3.2 on Linux software rasterisers. Phones and Windows not run on a device.",
       "evidence": [
         "tests/render/nereid_sea_renderer.cpp",
         "docs/agent-handoffs/nereid-spectral-sea-2026-12-22.md"
@@ -158,9 +172,11 @@
       ]
     },
     "publishing": {
-      "status": "not_applicable",
-      "note": "No export format change. A WebGPU game records its WGSL pack again after the switch, as after any shader change.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bilingual devlog entry with four engine frames prepared; MAIN publishes the site. The GENESIS world viewer runs the layer this sea was ported from in the browser (WebGL2). A WebGPU game records its WGSL pack again after the switch.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-22-nereid-spectral-sea.json"
+      ]
     }
   },
   "integrations": {
