@@ -31,6 +31,8 @@ struct SunVsmReceiverFeedbackStats {
 inline constexpr size_t kSunVsmFeedbackKeyCount=
     size_t(kSunVsmLevels)*kSunVsmPagesPerLevel*kSunVsmPagesPerLevel;
 inline constexpr uint64_t kSunVsmMaxFeedbackAgeFences=8;
+// A browser may answer later than that. What an old picture asked for is still the best guess there is.
+inline constexpr uint64_t kSunVsmOwnFeedbackAgeFences=60;
 inline bool sunVsmFeedbackFresh(uint64_t captured,uint64_t current){
     return captured&&current>=captured&&current-captured<=kSunVsmMaxFeedbackAgeFences;
 }
@@ -229,6 +231,7 @@ public:
         if(!d.supportsPersistentDepthAtlas()||!d.gpuHealthy()||
            width<1||height<1||width>maxWidth||height>maxHeight)return false;
         width_=width;height_=height;own_=point!=nullptr;
+        if(own_)maxAge_=kSunVsmOwnFeedbackAgeFences;
         auto budget=d.acquireGpuAllocationBudget();
         const size_t bytes=ownTargetBytes()+6*sizeof(float)+3*sizeof(uint16_t);
         if(!budget||!budget->reserve(bytes))return false;
@@ -298,7 +301,7 @@ private:
         const auto fence=gpu_->gpuSubmissionFence();
         stats_.feedbackAgeFences=fence>=stats_.consumedFence&&stats_.consumedFence?
             fence-stats_.consumedFence:0;
-        const bool expire=stats_.consumedFence&&!stats_.expired&&!sunVsmFeedbackFresh(stats_.consumedFence,fence);
+        const bool expire=stats_.consumedFence&&!stats_.expired&&(fence<stats_.consumedFence||fence-stats_.consumedFence>maxAge_);
         if(expire){
             regions_.clear();consumedFrame_={};stats_.expired=true;++stats_.expiredCaptures;
         }
@@ -406,6 +409,7 @@ private:
     unsigned nextPhase_=0;
     int width_=maxWidth,height_=maxHeight;
     bool own_=false;
+    uint64_t maxAge_=kSunVsmMaxFeedbackAgeFences;
     bool attempted_=false,ready_=false;
 };
 } // namespace aiverse::render

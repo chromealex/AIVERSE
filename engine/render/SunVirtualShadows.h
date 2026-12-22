@@ -301,8 +301,10 @@ public:
     }
 
     /// A place where still casters came, went or changed: loaded ground, a felled tree, a door. Between begin() and render().
-    void changed(const SunVirtualShadowPoint& centre, double radius) { changes_.push_back({centre, radius}); }
-    void changedAll() { changes_.push_back({frame_.eye, 1e9}); }
+    void changed(const SunVirtualShadowPoint& centre, double radius) {
+        if (changes_.size() >= 1024) changedAll(); else changes_.push_back({centre, radius});
+    }
+    void changedAll() { changes_.assign(1, {frame_.eye, 1e9}); }
 
     /// Outside passes, once after begin(). `movers` are balls around everything drawMoving can draw; whatever moves
     /// must be inside one of them, now. False: nothing to read this frame.
@@ -525,7 +527,7 @@ private:
     void fit(uint64_t fence) {
         const View& v = views_[size_t(shown_)];
         if (!v.active || !v.direct || v.feedback.stats().consumedFence < coarserSince_) return;
-        const double room = double(config_.pages) / kViews(), wanted = double(v.direct) * 1.25;   // with those two levels up
+        const double room = double(config_.pages) / kViews(), wanted = double(v.direct) * 1.25;  // with those two levels up
         if (wanted <= room && (coarser_ <= 0 || wanted > room * .45)) return;
         coarser_ = std::clamp(coarser_ + float(.5 * std::log2(wanted / (room * .8))), 0.f, float(kSunVsmLevels));
         coarserSince_ = fence;
