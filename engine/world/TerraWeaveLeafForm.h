@@ -50,6 +50,8 @@ inline LeafForm leafForm(std::string_view species) {
     else if (species == "willow") { f.lengthCm = 9.f; f.widthCm = 1.5f; f.petioleCm = .6f; f.widest = .4f; f.shoulder = 1.15f; f.veins = 14; f.veinRise = 1.1f; f.curl = .3f; }
     else if (species == "acacia") { f.kind = LeafKind::Bipinnate; f.lengthCm = 4.2f; f.widthCm = 2.6f; f.petioleCm = .5f; f.pinnae = 6; f.leaflets = 13; f.veins = 3; f.gloss = .3f; f.shoulder = .6f; }
     else if (species == "salvadora") { f.lengthCm = 5.f; f.widthCm = 2.3f; f.petioleCm = .7f; f.widest = .5f; f.shoulder = .7f; f.veins = 5; f.gloss = .35f; f.fold = .12f; }
+    else if (species == "plantain") { f.lengthCm = 14.f; f.widthCm = 4.2f; f.petioleCm = 0; f.widest = .58f; f.shoulder = .9f; f.veins = 4; f.veinRise = 3.2f; f.hair = .3f; f.gloss = .4f; }
+    else if (species == "daisy") { f.lengthCm = 7.f; f.widthCm = 1.9f; f.petioleCm = 0; f.widest = .72f; f.shoulder = .8f; f.teeth = .10f; f.toothCount = 9; f.veins = 4; f.veinRise = 1.4f; f.hair = .5f; }
     else if (species == "spruce") { f.kind = LeafKind::Needle; f.lengthCm = 1.9f; f.widthCm = .17f; f.petioleCm = .05f; f.gloss = .5f; f.shoulder = .35f; f.curl = .12f; }
     else if (species == "pine") { f.kind = LeafKind::Needle; f.lengthCm = 6.f; f.widthCm = .16f; f.petioleCm = .1f; f.gloss = .5f; f.shoulder = .3f; f.curl = .2f; }
     else if (species == "grass") { f.kind = LeafKind::Blade; f.lengthCm = 42.f; f.widthCm = .55f; f.petioleCm = 0; f.widest = .32f; f.shoulder = .55f; f.veins = 9; f.fold = .5f; f.curl = .7f; f.hair = .35f; f.gloss = .4f; }

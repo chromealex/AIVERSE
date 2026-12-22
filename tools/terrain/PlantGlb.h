@@ -10,11 +10,11 @@
 
 namespace aiverse::terrain_export {
 
-struct PlantPrimitive { std::vector<float> position, normal, uv, open, sway; std::vector<uint32_t> index; int material = 0; };
+struct PlantPrimitive { std::vector<float> position, normal, uv, open, sway, dry; std::vector<uint32_t> index; int material = 0; };
 struct PlantMesh { std::string name; std::vector<PlantPrimitive> parts; };
 
 // Metres, y up. One primitive per material of an Arbor mesh.
-inline PlantMesh plantMesh(std::string name, const terraweave::ArborMesh& mesh, int barkMaterial, int leafMaterial) {
+inline PlantMesh plantMesh(std::string name, const terraweave::ArborMesh& mesh, int barkMaterial, int leafMaterial, bool dry = false) {
     PlantMesh out{std::move(name), {}};
     for (int kind = 0; kind < 2; ++kind) {
         PlantPrimitive p; p.material = kind ? leafMaterial : barkMaterial;
@@ -28,6 +28,7 @@ inline PlantMesh plantMesh(std::string name, const terraweave::ArborMesh& mesh, 
                 for (float f : {v.nx, v.ny, v.nz}) p.normal.push_back(f);
                 p.uv.push_back(v.u); p.uv.push_back(v.v);
                 p.open.push_back(float(v.color & 255) / 255.f); p.sway.push_back(float(v.color >> 24) / 255.f);
+                if (dry) p.dry.push_back(float(v.color >> 8 & 255) / 255.f);
             }
             p.index.push_back(remap[i]);
         }
@@ -36,9 +37,11 @@ inline PlantMesh plantMesh(std::string name, const terraweave::ArborMesh& mesh, 
     return out;
 }
 
+struct PlantImage { std::string mime, bytes, name; };
+
 struct PlantGlb {
     std::vector<PlantMesh> meshes;
-    std::vector<std::pair<std::string, std::string>> images; // mime, bytes
+    std::vector<PlantImage> images;
     std::string materials;                                   // JSON array body
     std::string extras = "{}";
 
@@ -70,6 +73,7 @@ struct PlantGlb {
                 a += ",\"TEXCOORD_0\":" + std::to_string(accessor(p.uv.data(), n, 2, 5126, 34962));
                 a += ",\"_OPEN\":" + std::to_string(accessor(p.open.data(), n, 1, 5126, 34962));
                 a += ",\"_SWAY\":" + std::to_string(accessor(p.sway.data(), n, 1, 5126, 34962));
+                if (!p.dry.empty()) a += ",\"_DRY\":" + std::to_string(accessor(p.dry.data(), n, 1, 5126, 34962));
                 const int index = accessor(p.index.data(), p.index.size(), 1, 5125, 34963);
                 parts += (parts.empty() ? "" : ",") + std::string("{\"attributes\":{") + a + "},\"indices\":" + std::to_string(index) + ",\"material\":" + std::to_string(p.material) + "}";
             }
@@ -78,8 +82,8 @@ struct PlantGlb {
             roots += (m ? "," : "") + std::to_string(m);
         }
         for (size_t i = 0; i < images.size(); ++i) {
-            const int v = view(images[i].second.data(), images[i].second.size(), 0);
-            imageJson += (i ? "," : "") + std::string("{\"mimeType\":\"") + images[i].first + "\",\"bufferView\":" + std::to_string(v) + "}";
+            const int v = view(images[i].bytes.data(), images[i].bytes.size(), 0);
+            imageJson += (i ? "," : "") + std::string("{\"mimeType\":\"") + images[i].mime + "\",\"name\":\"" + images[i].name + "\",\"bufferView\":" + std::to_string(v) + "}";
             textureJson += (i ? "," : "") + std::string("{\"source\":") + std::to_string(i) + ",\"sampler\":0}";
         }
         while (bin.size() % 4) bin.push_back('\0');
