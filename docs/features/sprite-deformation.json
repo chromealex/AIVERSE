@@ -254,7 +254,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Public demo and release site pending main integration.",
+      "note": "Preparing the sprite grid WebAssembly demo and browser captures for site integration.",
       "evidence": []
     }
   },
