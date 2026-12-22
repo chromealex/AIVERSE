@@ -184,7 +184,7 @@
     },
     "publishing": {
       "status": "not_run",
-      "note": "Desktop editor tool. Verified local Metal captures after fixing bloom coverage. Public devlog frames and publication pending before main.",
+      "note": "Prepare bilingual local publication materials and verify captures. External publication remains pending.",
       "evidence": [
         "docs/devlog/systems.json",
         "docs/agent-handoffs/terraweave-photo-studio-510.md"

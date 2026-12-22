@@ -44,6 +44,24 @@
       ]
     },
     {
+      "title": "Что наследует росток?",
+      "titleEn": "What does a seedling inherit?",
+      "text": "У дерева выросли два потомка. Один созреет за 52 тика, второй за 61. В опыте можно проследить их родословную, отключить полив и сравнить деревья с травой.",
+      "textEn": "One tree produced two offspring. One will mature in 52 ticks and the other in 61. Trace the family, turn off the water and compare trees with grass.",
+      "media": [
+        {
+          "src": "docs/devlog/media/2026-12-22-terraweave-ecology/cold-trees.png",
+          "caption": "На тике 196 видны четыре поколения деревьев.",
+          "captionEn": "Four generations of trees at tick 196."
+        },
+        {
+          "src": "docs/devlog/media/2026-12-22-terraweave-ecology/forest.png",
+          "caption": "Live forest inspector на тике 100. У родителя и двух потомков разные сроки созревания.",
+          "captionEn": "Live forest inspector at tick 100. The founder and its two offspring have different maturity ages."
+        }
+      ]
+    },
+    {
       "title": "Два рычага и один игрок",
       "titleEn": "Two levers, one player",
       "text": "Запишите путь к левому рычагу, вызовите временного двойника и возьмитесь за правый. Это один из 11 опытов мастерской для браузера с WebGPU.",
