@@ -73,7 +73,7 @@ public:
     bool init(gfx::Device& dev,SeaHost host,bool phone=false) {
         host_=std::move(host);phone_=phone;
         if (!waves_.init(dev,phone_ ? 128 : 256)) { error_=waves_.error(); return false; }
-        gfx::TextureDesc d; d.width=kCells*kLevels; d.height=kCells; d.format=gfx::PixelFormat::R32F; d.filter=gfx::Filter::Nearest; d.label="sea bed"; bed_=dev.createTexture(d);
+        gfx::TextureDesc d; d.width=kCells*kLevels; d.height=kCells; d.format=gfx::PixelFormat::RGBA32F; d.filter=gfx::Filter::Nearest; d.label="sea bed"; bed_=dev.createTexture(d);
         d={}; d.width=64; d.height=32; d.mipLevels=5; d.format=gfx::PixelFormat::RGBA16F; d.renderTarget=true; d.label="sea sky"; sky_=dev.createTexture(d);
         d={}; d.width=d.height=512; d.mipLevels=9; d.format=gfx::PixelFormat::RGBA8; d.renderTarget=true; d.repeat=true; d.label="sea foam"; foam_=dev.createTexture(d);
         const std::uint8_t none[4]={0,0,0,255}; d={}; d.width=d.height=1; d.data=none; none_=dev.createTexture(d);
@@ -98,7 +98,9 @@ public:
     void setWaveInterval(int frames){waves_.setInterval(frames);}
 
     /// Metres the surface stands over the still sea at a place (from the body's centre); for the eye and for what floats.
-    double heightAt(Vec place) const { return waves_.height(place,-bedAt(place)); }
+    double heightAt(Vec place) const { return waves_.height(place,-bedAt(place),openAt(place)); }
+    /// 1 where the waves of an open sea come, near 0 in a pond: how far the wind has run over water to get here.
+    double open(Vec place) const { return openAt(place); }
     /// Height of the bed over the still sea at a place, as far as the shoal knows it.
     double bed(Vec place) const { return bedAt(place); }
     bool under() const { return under_; }
@@ -164,6 +166,7 @@ public:
     }
 
 private:
+    struct Open { float share=1, east=0, north=0; };                          // of the waves of an open sea; the way to it
     static constexpr int kCells=128, kLevels=6, kBlock=32, kRings=1200;       // the bed around the eye: levels of cells 2 m to 2 km; the grid by blocks of sectors
     static constexpr double kFine=2, kHalf=52;                                // metres of the finest cell; cells to the side that are always there
     static double cell(int l) { return kFine*double(1<<2*l); }
@@ -180,12 +183,13 @@ private:
             if (high>c*600 && k<kLevels-1) continue;                        // cells too small to be seen from here
             const std::int64_t x=std::int64_t(std::floor(e/c))-kCells/2, y=std::int64_t(std::floor(n/c))-kCells/2;
             const bool first=l.height.empty();
-            if (first) { l.height.assign(kCells*kCells,0); l.of.assign(kCells*kCells,{INT64_MIN,0}); }
+            if (first) { l.height.assign(kCells*kCells,0); l.open.assign(kCells*kCells,{1,0,0}); l.of.assign(kCells*kCells,{INT64_MIN,0}); }
             bool fresh=false;
             const auto ask=[&](std::int64_t i, std::int64_t j, bool exact) {
                 const std::size_t at=std::size_t(wrap(j)*kCells+wrap(i));
                 const float h=exact || k==kLevels-1 ? sound(double(i)*c,double(j)*c,c) : coarse(k+1,double(i)*c,double(j)*c);
-                if (h!=l.height[at]) { l.height[at]=h; fresh=true; } l.of[at]={i,j}; };
+                if (h!=l.height[at]) { l.height[at]=h; fresh=true; }
+                if (const auto was=std::exchange(l.of[at],std::pair{i,j}); was!=l.of[at]) l.open[at]=k==kLevels-1 ? Open{} : openOf(k+1,double(i)*c,double(j)*c); };
             if (l.x!=x || l.y!=y || first) {
                 l.x=x; l.y=y;
                 for (int j=0;j<kCells;++j) for (int i=0;i<kCells;++i) if (l.of[std::size_t(wrap(y+j)*kCells+wrap(x+i))]!=std::pair{x+i,y+j}) {
@@ -195,8 +199,38 @@ private:
             }
             const int turn=instant_ ? 0 : 256;                                 // tiles of the ground arrive: ask again, a little at a time
             for (int i=0;i<turn;++i) { l.next=(l.next+1)%(kCells*kCells); ask(x+l.next%kCells,y+l.next/kCells,true); }
-            if (fresh) { gfx::TextureUploadDesc u; u.x=k*kCells; u.width=u.height=kCells; u.rowPitchBytes=kCells*4; u.slicePitchBytes=kCells*kCells*4; u.data=l.height.data(); dev.updateTextureRegion(bed_,u); }
+            const int winds=!host_.heights ? 0 : instant_ ? fresh ? kCells*kCells : 0 : 64;
+            for (int i=0;i<winds;++i) {
+                l.blown=(l.blown+1)%(kCells*kCells); const std::int64_t a=x+l.blown%kCells, b=y+l.blown/kCells; const std::size_t at=std::size_t(wrap(b)*kCells+wrap(a));
+                if (l.height[at]>1) continue;
+                const Open o=fetch(k,double(a)*c,double(b)*c); if (std::fabs(o.share-l.open[at].share)+std::fabs(o.east-l.open[at].east)+std::fabs(o.north-l.open[at].north)>.01f) { l.open[at]=o; fresh=true; }
+            }
+            if (fresh) {
+                sent_.resize(kCells*kCells*4); for (std::size_t i=0;i<l.height.size();++i) { const Open& o=l.open[i]; const float v[4]={l.height[i],o.share,o.east,o.north}; std::copy(v,v+4,&sent_[i*4]); }
+                gfx::TextureUploadDesc u; u.x=k*kCells; u.width=u.height=kCells; u.rowPitchBytes=kCells*16; u.slicePitchBytes=kCells*kCells*16; u.data=sent_.data(); dev.updateTextureRegion(bed_,u); }
         }
+    }
+    // The share of an open sea's waves at a place and the way they come from. Waves grow as the root of the way the wind has over
+    // water, up to 40 km here; half of the horizon open is an open beach. Twelve ways, in steps that grow.
+    Open fetch(int k, double e, double n) const {
+        double sum=0, east=0, north=0;
+        for (int a=0;a<12;++a) {
+            const double x=std::cos((a+.5)*kPi/6), y=std::sin((a+.5)*kPi/6); double way=0;
+            for (double d=cell(k)*1.5;d<4e4;d*=1.4) { if (heightNear(k,e+x*d,n+y*d,d)>-.05f) break; way=d; }
+            const double w=std::sqrt(std::min(way/28500,1.0)); sum+=w; east+=x*w; north+=y*w;
+        }
+        const double l=std::max(std::hypot(east,north),.3);
+        return {float(std::min(sum/12*2.2,1.0)),float(east/l),float(north/l)};
+    }
+    // The nearest height known, from the level whose cells suit a look from `d` metres away.
+    float heightNear(int k, double e, double n, double d) const {
+        for (;k<kLevels;++k) {
+            const double c=cell(k); if (c*4<d*.5 && k<kLevels-1) continue;
+            const auto& l=level_[std::size_t(k)]; if (l.height.empty()) continue;
+            const std::int64_t i=std::int64_t(std::lround(e/c)), j=std::int64_t(std::lround(n/c)); const std::size_t at=std::size_t(wrap(j)*kCells+wrap(i));
+            if (l.of[at]==std::pair{i,j}) return l.height[at];
+        }
+        return -4000;
     }
     static int wrap(std::int64_t i) { return int(((i%kCells)+kCells)%kCells); }
     float sound(double e, double n, double step) const {
@@ -210,6 +244,13 @@ private:
         const auto h=[&](int a, int b) { return double(l.height[std::size_t(wrap(j+b)*kCells+wrap(i+a))]); };
         return float((h(0,0)*(1-fx)+h(1,0)*fx)*(1-fy)+(h(0,1)*(1-fx)+h(1,1)*fx)*fy);
     }
+    Open openOf(int k, double e, double n) const {
+        const auto& l=level_[std::size_t(k)]; if (l.height.empty()) return {};
+        const double c=cell(k), x=e/c, y=n/c, fx=x-std::floor(x), fy=y-std::floor(y); const std::int64_t i=std::int64_t(std::floor(x)), j=std::int64_t(std::floor(y)); Open o{0,0,0};
+        for (int q=0;q<4;++q) { const auto& p=l.open[std::size_t(wrap(j+(q>>1))*kCells+wrap(i+(q&1)))]; const float w=float((q&1 ? fx : 1-fx)*(q>>1 ? fy : 1-fy)); o.share+=p.share*w; o.east+=p.east*w; o.north+=p.north*w; }
+        return o;
+    }
+    double openAt(Vec place) const { return openOf(0,dot(place,waves_.east()),dot(place,waves_.north())).share; }
     double bedAt(Vec place) const { return coarse(0,dot(place,waves_.east()),dot(place,waves_.north())); }
 
     void look(const SeaFrame& f, double high, double wave) {
@@ -273,7 +314,8 @@ private:
 
     void bindAir(gfx::Device& dev,int first) const { if (host_.bindAir) host_.bindAir(dev,first); }
 
-    struct Level { std::vector<float> height; std::vector<std::pair<std::int64_t,std::int64_t>> of; std::int64_t x=0, y=0; int next=0; };
+    struct Level { std::vector<float> height; std::vector<std::pair<std::int64_t,std::int64_t>> of; std::vector<Open> open; std::int64_t x=0, y=0; int next=0, blown=0; };
+    std::vector<float> sent_;
     struct { float clip[16]; float lens[4]; float4 x, y, z, depth, up, a, b, sun, grid, size, bed[kLevels], kd, lost, more, rows; } u_{};
     static constexpr int kOwn=8;
     SeaHost host_; bool phone_=false, instant_=false, shown_=false, foamy_=false, under_=false, set_=false;
@@ -299,6 +341,11 @@ float bedLevel(vec2 q,int l){ float c=2.*exp2(float(2*l)); vec2 u=q/c+uBed[l].xy
 // Which level holds a place; its fraction leads over to the next.
 float bedOf(vec2 q,float step){ float d=max(abs(q.x),abs(q.y)), a=log2(max(d,1.)/104.)*.5+1., b=log2(max(step,2.)/2.)*.5; return clamp(max(a,b),0.,5.); }
 float bedAt(vec2 q,float level){ int l=int(floor(level)); float t=smoothstep(.65,1.,level-float(l)); float h=bedLevel(q,l); return t>0.&&l<5?mix(h,bedLevel(q,l+1),t):h; }
+// x: the share of an open sea's waves, y: of its surf. That breaks only where the bed rises away from the open sea: one front after another, no rings round a hole.
+vec4 openLevel(vec2 q,int l){ float c=2.*exp2(float(2*l)); vec2 u=q/c+uBed[l].xy, f=floor(u); ivec2 i=ivec2(f)+ivec2(uBed[l].zw)+128, o=ivec2(l*128,0); u-=f;
+  return mix(mix(texelFetch(tex2,(i&127)+o,0),texelFetch(tex2,((i+ivec2(1,0))&127)+o,0),u.x),mix(texelFetch(tex2,((i+ivec2(0,1))&127)+o,0),texelFetch(tex2,((i+ivec2(1,1))&127)+o,0),u.x),u.y); }
+vec2 seaOpen(vec2 q,float level,vec2 rise){ int l=int(floor(level)); float t=smoothstep(.65,1.,level-float(l)); vec4 o=openLevel(q,l); if(t>0.&&l<5) o=mix(o,openLevel(q,l+1),t);
+  return vec2(o.y,smoothstep(.35,.8,o.y)*smoothstep(-.35,.25,-dot(rise,o.zw)/(length(rise)+.004))); }
 // The bed without its small forms and without the corners of the cells: height, slope east and north.
 vec3 bedSoft(vec2 q,float level){ float e=exp2(2.*floor(level)); float a=bedAt(q+vec2(-e,-e),level), b=bedAt(q+vec2(e,-e),level), c=bedAt(q+vec2(-e,e),level), d=bedAt(q+vec2(e,e),level); return vec3((a+b+c+d)*.25,(b+d-a-c)/(4.*e),(c+d-a-b)/(4.*e)); }
 )";
@@ -307,7 +354,7 @@ out vec3 vStill; out vec3 vPos;
 void main(){ int r=gl_VertexID/33, s=gl_VertexID%33+(int(uGrid.w)+gl_InstanceID)*32; float arc=r==0?0.:min(exp((uGrid.y+float(r))*uGrid.x),uGrid.z), az=6.28318531*float(s)/uSize.z;
   float R=uA.w, t=arc/R, h=sin(t*.5); vec3 side=uA.xyz*cos(az)+uB.xyz*sin(az), p=side*(R*sin(t))-uUp.xyz*(uUp.w+2.*R*h*h), up=normalize(uUp.xyz*cos(t)+side*sin(t));
   float l=length(p), space=max(arc*uGrid.x,.02); vec3 m=vec3(0.);
-  if(l<2e4&&uMore.z>0.){ vec2 q=seaQ(p); float lv=bedOf(q,space), d=-bedAt(q,lv), dc=d<20.&&space<8.?-bedSoft(q,min(lv+1.,5.)).x:20.; m=seaMove(q,d,dc,space)*smoothstep(2e4,8e3,l); }
+  if(l<2e4&&uMore.z>0.){ vec2 q=seaQ(p); float lv=bedOf(q,space), d=-bedAt(q,lv), dc=20.; vec2 rise=vec2(0.); if(d<20.&&space<8.){ vec3 b=bedSoft(q,min(lv+1.,5.)); dc=-b.x; rise=b.yz; } m=seaMove(q,d,dc,space,seaOpen(q,lv,rise))*smoothstep(2e4,8e3,l); }
   vStill=p; vPos=p+wEast.xyz*m.x+wNorth.xyz*m.y+up*m.z; vec3 g=place(vPos/uClip.w); gl_Position=uClipOf*vec4(g,1.);
   gl_Position.z-=gl_Position.w*8e-7*smoothstep(800.,3000.,l);
   gl_Position.z=min(gl_Position.z,gl_Position.w*.9999995); }     // far away the depth can not tell the sea from its shore, the sheet of the ground does
@@ -361,11 +408,12 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   // Near and flat to the water the depth comes from the bed around the eye, from above from the ground's sheet: it is finer there.
   // Where the picture shows no ground (a small island on an endless sea), the bed is the one the host told.
   vec4 sheet=uMore.x>0.?sheetAt(uv):vec4(0.); bool none=sheet.a>5e4; if(none) sheet=vec4(0.,0.,0.,-4e3);
-  float far=uMore.x>0.?max(max(smoothstep(4e3,8e3,dist),1.-uMore.z),none?0.:smoothstep(.12,.35,dot(up,V))*smoothstep(80.,300.,dist)):0., dep=4e3, dc=4e3; if(uRows.y>0.5) far=1.; vec2 rise=vec2(0.);
+  float far=uMore.x>0.?max(max(smoothstep(4e3,8e3,dist),1.-uMore.z),none?0.:smoothstep(.12,.35,dot(up,V))*smoothstep(80.,300.,dist)):0., dep=4e3, dc=4e3; if(uRows.y>0.5) far=1.; vec2 rise=vec2(0.), open=vec2(1.);
   if(far<1.){ float lv=bedOf(q,pix); dep=-bedAt(q,lv); if(dep<20.&&dist<4e3){ vec3 b=bedSoft(q,min(max(lv,.5)+1.,5.)); dc=-b.x; rise=b.yz; } }
+  if(uRows.y<=0.5&&uMore.z>0.&&dist<2e4){ float lv=bedOf(q,pix); open=mix(seaOpen(q,lv,dist<4e3?bedSoft(q,min(max(lv,.5)+1.,5.)).yz:vec2(0.)),vec2(1.),smoothstep(1e4,2e4,dist)); }
   float nu=max(dot(up,V),.002), shore=uMore.x>0.?shoreAt(uv):-60.; if(uMore.x<=0.) sheet=vec4(.32,.27,.19,-dep); if(far>0.){ dep=mix(dep,-sheet.a,far); vec2 z=3.5/vec2(textureSize(tex6,0)); dc=mix(dc,-.25*(shoreAt(uv+z)+shoreAt(uv-z)+shoreAt(uv+vec2(z.x,-z.y))+shoreAt(uv+vec2(-z.x,z.y))),far); }
   // Shallows calm the waves close by; a pixel of a hundred metres holds open water too, or the sun's path breaks off at every shelf.
-  float ice=uMore.y>0.?textureLod(tex7,uv,0.).r:0., still=1.-smoothstep(0.,.35,ice), foam; vec4 sl=seaSlope(q,max(dep,60.*smoothstep(20.,200.,pix)+.02),pix,foam), sf=seaSurf(q,dc,dep); { float near=smoothstep(3.,.6,pix)*(1.-far); sl.xy-=clamp(rise*sf.w,-.7,.7)*near; 
+  float ice=uMore.y>0.?textureLod(tex7,uv,0.).r:0., still=1.-smoothstep(0.,.35,ice), foam; vec4 sl=seaSlope(q,max(dep,60.*smoothstep(20.,200.,pix)+.02),pix,open.x,foam), sf=seaSurf(q,dc,dep)*open.y; { float near=smoothstep(3.,.6,pix)*(1.-far); sl.xy-=clamp(rise*sf.w,-.7,.7)*near; 
     float face=.12*8.98*sqrt(wNorth.w*max(dc,.02))*max(nu,.05)/pix; foam+=mix(.10*sf.z,sf.y,smoothstep(.5,2.,face))*smoothstep(6.,1.5,pix); }          // fronts thinner than a pixel: their mean sl*=still; foam*=still;
   vec3 M=normalize(up-wEast.xyz*sl.x-wNorth.xyz*sl.y), L;
   if(below){ o=vec4(seaOut(fromBelow(up,V,M,dist,sqrt((sl.z+sl.w)*.5)+.01)),1.); return; }

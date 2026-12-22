@@ -4,10 +4,11 @@
 // than a pixel, until then the light sees it as roughness. So coming closer only adds, on a plane and on a planet.
 //
 // A shader that needs the surface takes SeaWaves::glsl(first): two array sheets in slots `first` and `first`+1, the block U1.
-//   vec3 seaMove(vec2 q,float d,float dc,float spacing)     the way a point of the still sea goes: east, north, up, metres
-//   vec4 seaSlope(vec2 q,float d,float pix,out float foam)  slopes that can be seen, variance of those that can not
+//   vec3 seaMove(vec2 q,float d,float dc,float spacing,vec2 open)     the way a point of the still sea goes: east, north, up, metres
+//   vec4 seaSlope(vec2 q,float d,float pix,float open,out float foam)  slopes that can be seen, variance of those that can not
 //   vec4 seaSurf(vec2 q,float dc,float d)                   surf: height, foam, share, growth towards deeper water
-// q: metres east and north of the eye (seaQ); d: depth, dc: depth without the small forms of the bed; pix: size of a pixel.
+// q: metres east and north of the eye (seaQ); d: depth, dc: depth without the small forms of the bed; pix: size of a pixel;
+// open: the share of an open sea's waves that comes here, y: of its surf.
 //
 // The RHI draws into RGBA16F only, so every band is scaled to a few units before the transform and back after it: a half
 // float then keeps slopes to a thousandth. The levels of the sheets are drawn, the RHI makes none for RGBA16F.
@@ -116,14 +117,14 @@ public:
         dev.setUniforms(1,&u_,sizeof(u_));
     }
     /// Height of the surface over a place, metres above the still sea: the largest waves, summed here. depth: of the water there.
-    double height(Vec place,double depth)const {
+    double height(Vec place,double depth,double open=1)const {
         if(!windy()||depth<=0)return 0;
         const double e=dot(place,east_),n=dot(place,north_),t=std::fmod(last_,kLoop);
         double qe=e,qn=n,up=0;
         for(int pass=0;pass<3;++pass) {                 // the point of the still sea that has come to stand here
             double de=0,dn=0;up=0;
             for(size_t b=0;b<big_.size();++b) {
-                const double shoal=1-std::exp(-depth/kShoal[b]);
+                const double shoal=(1-std::exp(-depth/kShoal[b]))*open;
                 const WaveSum s=sumWaves(big_[b],pass<2?big_[b].near:big_[b].size(),qe,qn,t);
                 de+=s.east*shoal;dn+=s.north*shoal;up+=s.up*shoal;
             }
@@ -276,7 +277,7 @@ layout(std140) uniform U1 { vec4 wEast,wNorth,wState,wTurn[5],wFrom[5],wAt[8]; i
 vec2 seaQ(vec3 p){ return vec2(dot(p,wEast.xyz),dot(p,wNorth.xyz)); }
 vec2 seaUv(vec2 q,int i){ vec4 r=wTurn[i]; return wFrom[i].xy+vec2(r.x*q.x+r.y*q.y,r.x*q.y-r.y*q.x); }
 float seaNoise(vec2 q,int i,float wx,float wy,float t,uint s){ return noisy(ivec3(wCell[i].xy,0),vec3(wAt[i].xy+q/vec2(wx,wy),t),s); }     // fixed to the planet
-float seaShoal(int i,float d){ return 1.-exp(-max(d,0.)/wTurn[i].w); }
+float seaShoal(int i,float d,float open){ return (1.-exp(-max(d,0.)/wTurn[i].w))*(i>2?mix(.4,1.,open):open); }     // ripples need no run
 // A wind is never even.
 float seaGust(vec2 q,float pix){ float a=smoothstep(400.,130.,pix), b=smoothstep(90.,30.,pix), g=0.; if(a>0.) g+=.30*a*seaNoise(q,0,1900.,900.,wEast.w*.004,401u); if(b>0.) g+=.35*b*seaNoise(q,1,430.,270.,wEast.w*.012,402u); return clamp(1.+g,.5,1.5); }
 vec4 seaSurf(vec2 q,float dc,float d){
@@ -288,12 +289,12 @@ vec4 seaSurf(vec2 q,float dc,float d){
   float e=clamp((u-.88)/.12,0.,1.), grow=dc>.02?H*(6.*e*(1.-e)/.12-4.6*back)/(sqrt(wNorth.w*dc)*wState.z*8.98246):0.;
   return vec4(H*(face+back-.22),br*in1*min(set*1.25,1.2)*(max(face*face,exp(-u*6.5))+.05),br*in1,grow); }
 // spacing: of the points that are moved.
-vec3 seaMove(vec2 q,float d,float dc,float spacing){ vec3 m=vec3(0.); float g=seaGust(q,spacing);
-  for(int i=0;i<5;i++){ float lod=log2(max(spacing*wTurn[i].z,1e-3))+1.5; if(lod>7.) continue; m+=textureLod(SEA_MOVE,vec3(seaUv(q,i),float(i)),max(lod,0.)).xyz*seaShoal(i,d)*(i>2?g:1.); }
-  m*=wState.x; if(spacing<8.) m.z+=seaSurf(q,dc,d).x*smoothstep(8.,2.5,spacing); return m; }
+vec3 seaMove(vec2 q,float d,float dc,float spacing,vec2 open){ vec3 m=vec3(0.); float g=seaGust(q,spacing);
+  for(int i=0;i<5;i++){ float lod=log2(max(spacing*wTurn[i].z,1e-3))+1.5; if(lod>7.) continue; m+=textureLod(SEA_MOVE,vec3(seaUv(q,i),float(i)),max(lod,0.)).xyz*seaShoal(i,d,open.x)*(i>2?g:1.); }
+  m*=wState.x; if(spacing<8.) m.z+=seaSurf(q,dc,d).x*open.y*smoothstep(8.,2.5,spacing); return m; }
 #ifdef SEA_FRAGMENT
-vec4 seaSlope(vec2 q,float d,float pix,out float foam){ vec2 s=vec2(0.), v=vec2(wState.y); foam=0.; float g=seaGust(q,pix);
-  for(int i=0;i<5;i++){ float a=seaShoal(i,d)*(i>2?g:1.); vec2 u=seaUv(q,i); vec4 t=texture(SEA_SLOPE,vec3(u,float(i)));
+vec4 seaSlope(vec2 q,float d,float pix,float open,out float foam){ vec2 s=vec2(0.), v=vec2(wState.y); foam=0.; float g=seaGust(q,pix);
+  for(int i=0;i<5;i++){ float a=seaShoal(i,d,open)*(i>2?g:1.); vec2 u=seaUv(q,i); vec4 t=texture(SEA_SLOPE,vec3(u,float(i)));
     // The coarsest level still has a pattern: repeated a thousand times in a pixel it weaves a cloth over a far sea. Its middle is the mean.
     float mean=smoothstep(24.,64.,pix*wTurn[i].z); t=mix(t,vec4(0.,0.,textureLod(SEA_SLOPE,vec3(.5,.5,float(i)),16.).zw),mean);
     s+=t.xy*a; v+=max(t.zw-t.xy*t.xy,0.)*a*a; if(i<3) foam+=mix(texture(SEA_MOVE,vec3(u,float(i))).w,textureLod(SEA_MOVE,vec3(.5,.5,float(i)),16.).w,mean)*a*a*g; }

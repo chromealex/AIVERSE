@@ -54,6 +54,11 @@ Where land reaches past the horizon the sea neither moves its waves nor draws, p
 `NereidSeaScene::heightAt(x, z)` is for cameras, spray and sound. **Buoyancy still rides the ECS waves** (`WaterWaveComponent`),
 floats of the GPU never enter the simulation.
 
+Waves need water to run over. `NereidSea` looks from every cell of the bed around the eye twelve ways, up to 40 km, until land
+stops it: waves grow as the root of that way. A pond and a lagoon behind a narrow mouth have ripples only, and surf breaks where
+the waves of an open sea arrive and the bed rises away from it, not in rings round every hole. `open(place)` tells the share.
+It needs `SeaHost::heights`. Swell bent round a headland is not computed.
+
 ## Limits
 
 - One sea per world, `infinite` only. Lakes and rivers keep the mesh.
