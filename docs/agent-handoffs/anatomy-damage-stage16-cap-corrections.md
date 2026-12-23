@@ -40,4 +40,10 @@ one cut with many touching holes 4.9 and 2.6 ms.
 open, depending on how the compiler contracts multiplications, and no body loses volume. The whole test also passed under
 AddressSanitizer and UBSan. The hash of the glass sample changes; it is printed, not compared.
 
-**NOT RUN.** Mac quick, Windows, Linux.
+**Mac quick** (arm64, Debug, tree of 1db1acb37f on base 2d2cccc4b1): the full build has no errors. Of 1,087 CTest tests 1,080 passed and
+7 were skipped by the tests themselves (museum_range_assets, video_clip_ops, material_technique_frame, model_triplanar_frame,
+prisma_compositor_metal, quake3_bsp_frame, lens_metal_frame). The run was made in two parts in one build tree: it was cut off
+after test 1,064 for an outside reason, and tests 1,065 to 1,087 were run afterwards. In the first part three tests hit a time limit on
+a loaded machine (asset_license_import, tool_playtest, sun_vsm_renderer_casters_metal); each passed when repeated on its own.
+
+**NOT RUN.** Windows, Linux, the extra suites of run-tests.sh, and any run on a main later than 2d2cccc4b1.
