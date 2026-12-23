@@ -1,11 +1,11 @@
 {
-  "sha": "9728a1c2c60de3959867139f4994d8b13a7bf72c",
+  "sha": "aa26b4d9eef615d2bba70dcd5f54bd3ca844ebaf",
   "argv": [
     "bash",
     "-ec",
     "set -o pipefail; ctest --test-dir \"$Q\" --no-tests=error --output-on-failure -R \"nereid_(spectral|ocean_lod|renderer_contract|review|confluence_contract|surface_mesh)|game_water_nereid|nereid_gles_(refraction|mobile_lite|foam_lod_image|wake_budget_image)|gles_capture_lens_prisma|nereid_sea\" | sed \"s#$Q#BUILD#g\""
   ],
   "exit_code": 0,
-  "log": "docs/evidence/nereid-spectral-sea-linux-20261223-16.log.txt",
-  "sha256": "bf0cb70f3976658d14f59ca5e86085245312773db0b476e2877efc1b343a760d"
+  "log": "docs/evidence/nereid-spectral-sea-linux-20261223-17.log.txt",
+  "sha256": "6f801fa965c01e1d6962f92286bf04e32ebaa4740e399138e05f9ec3a729bc73"
 }

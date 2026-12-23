@@ -7,36 +7,36 @@ Test project BUILD
       Start 423: game_water_nereid_test
  3/14 Test #423: game_water_nereid_test ................   Passed    0.00 sec
       Start 424: ecs_nereid_ocean_lod_test
- 4/14 Test #424: ecs_nereid_ocean_lod_test .............   Passed    0.24 sec
+ 4/14 Test #424: ecs_nereid_ocean_lod_test .............   Passed    0.23 sec
       Start 425: ecs_nereid_spectral_sea_test
  5/14 Test #425: ecs_nereid_spectral_sea_test ..........   Passed    0.01 sec
       Start 426: ecs_nereid_confluence_contract_test
  6/14 Test #426: ecs_nereid_confluence_contract_test ...   Passed    0.00 sec
       Start 427: ecs_nereid_review_fixes_test
- 7/14 Test #427: ecs_nereid_review_fixes_test ..........   Passed    0.03 sec
+ 7/14 Test #427: ecs_nereid_review_fixes_test ..........   Passed    0.04 sec
       Start 547: nereid_sea_renderer
- 8/14 Test #547: nereid_sea_renderer ...................   Passed   52.98 sec
+ 8/14 Test #547: nereid_sea_renderer ...................   Passed   54.61 sec
       Start 866: nereid_gles_refraction_reuse
- 9/14 Test #866: nereid_gles_refraction_reuse ..........   Passed    1.56 sec
+ 9/14 Test #866: nereid_gles_refraction_reuse ..........   Passed    1.52 sec
       Start 867: nereid_gles_mobile_lite_image
-10/14 Test #867: nereid_gles_mobile_lite_image .........   Passed    6.76 sec
+10/14 Test #867: nereid_gles_mobile_lite_image .........   Passed    6.48 sec
       Start 868: nereid_gles_wake_budget_image
-11/14 Test #868: nereid_gles_wake_budget_image .........   Passed    1.88 sec
+11/14 Test #868: nereid_gles_wake_budget_image .........   Passed    1.90 sec
       Start 870: nereid_gles_foam_lod_image
-12/14 Test #870: nereid_gles_foam_lod_image ............   Passed    2.80 sec
+12/14 Test #870: nereid_gles_foam_lod_image ............   Passed    2.84 sec
       Start 876: nereid_sea_gles
-13/14 Test #876: nereid_sea_gles .......................   Passed   40.19 sec
+13/14 Test #876: nereid_sea_gles .......................   Passed   43.45 sec
       Start 877: gles_capture_lens_prisma
-14/14 Test #877: gles_capture_lens_prisma ..............   Passed    1.15 sec
+14/14 Test #877: gles_capture_lens_prisma ..............   Passed    1.13 sec
 
 100% tests passed, 0 tests failed out of 14
 
 Label Time Summary:
-GLES      =  54.34 sec*proc (6 tests)
-GPU       = 107.32 sec*proc (7 tests)
-LENS      =   1.15 sec*proc (1 test)
-NEREID    = 107.32 sec*proc (7 tests)
-PRISMA    =  94.32 sec*proc (3 tests)
-Render    =  52.98 sec*proc (1 test)
+GLES      =  57.31 sec*proc (6 tests)
+GPU       = 111.92 sec*proc (7 tests)
+LENS      =   1.13 sec*proc (1 test)
+NEREID    = 111.92 sec*proc (7 tests)
+PRISMA    =  99.19 sec*proc (3 tests)
+Render    =  54.61 sec*proc (1 test)
 
-Total Test time (real) = 107.67 sec
+Total Test time (real) = 112.25 sec
