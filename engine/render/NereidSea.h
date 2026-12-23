@@ -391,7 +391,7 @@ void main(){ int r=gl_VertexID/33, s=gl_VertexID%33+(int(uGrid.w)+gl_InstanceID)
   float l=length(p), space=max(arc*uGrid.x,.02), nearer=0.; vec3 m=vec3(0.); vSand=0.;
   if(l<2e4&&uMore.z>0.){ vec2 q=seaQ(p); float lv=bedOf(q,space), d=-bedAt(q,lv), dc=20.; vec2 rise=vec2(0.); if(d<20.&&space<8.){ vec3 b=bedSoft(q,min(lv+1.,5.)); dc=-b.x; rise=b.yz; } vec2 open=d<.3?beachOpen(q,lv,rise,-d):seaOpen(q,lv,rise); m=seaMove(q,d,dc,space,open,length(rise))*smoothstep(2e4,8e3,l);
     // Up the sand, as far as a wave runs, the mesh lies close over the ground: what the water does there is worked out for the ground itself.
-    if(d<.4&&space<8.&&uMore.x>0.){ float b=length(rise), top=2.6*seaReach(b,open.y)*smoothstep(9.,5.,l*l*uB.w/max(uUp.w,.3)), z=-d; if(top>.01&&z<top){ float on=smoothstep(.4,.1,d); vSand=on; m.xy*=1.-on; m.z=max(m.z,z+(.08+space*(.03+.6*min(b,.3)))*on); nearer=on*min(.3+.02*l,.3*l); } } }
+    if(d<.9&&space<8.&&uMore.x>0.){ float b=length(rise), top=2.6*seaReach(b,open.y)*smoothstep(16.,9.,l*l*uB.w/max(uUp.w,.3)), z=-d; if(top>.01&&z<top){ float on=smoothstep(.4,.1,d); vSand=smoothstep(.7,.4,d); m.xy*=1.-on; m.z=max(m.z,z+(.08+space*(.03+.6*min(b,.3)))*on); nearer=mix(.5*smoothstep(.9,.5,d),1.,on)*min(.3+.02*l,.3*l); } } }
   vStill=p; vPos=p+wEast.xyz*m.x+wNorth.xyz*m.y+up*m.z; vec3 g=place(vPos*(1.-nearer/max(length(vPos),1e-3))/uClip.w);       // nearer along its own ray: the drawn sand has small forms the bed around the eye does not know
   gl_Position=uClipOf*vec4(g,1.);
   gl_Position.z-=gl_Position.w*8e-7*smoothstep(800.,3000.,l);
@@ -475,7 +475,7 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   // The last way of a wave, on the sand itself: a film of water with its foam, going up and back, and the wet sand it leaves.
   float sand=0.; vec4 run=vec4(0.); if(!below&&uMore.x>0.&&uMore.z>0.&&!none&&vSand>0.&&shore>-.17){ float t=groundFar(uv,-V); vec2 g=seaQ(-V*t), slip, slope; float gp=t*uB.w, lv=bedOf(g,gp); slope=bedSoft(g,min(max(lv,.5)+1.,5.)).yz;
     float h=mix(shore,bedAt(g,lv),.8); vec4 w=seaSwash(g,h,slope,beachOpen(g,lv,slope,h).y,gp,slip);      // mostly the bed: every ripple of the sand would cut a tooth into the edge
-     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand); if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
+     sand=smoothstep(-.17,.03,shore)*smoothstep(0.,.3,vSand); if(sand>0.) run=beach(g-slip,slope+sl.xy*.12*min(w.x*12.,1.),w,gp,V,up,mu,dist); run*=smoothstep(8.5,5.,dist*dist*uB.w/max(uUp.w,.3)); if(sand>=1.){ if(run.a<=.002) discard; o=run; return; } }
   if(below){ o=vec4(seaOut(fromBelow(up,V,M,dist,sqrt((sl.z+sl.w)*.5)+.01)),1.); return; }
   // The sheet may have half the points of the picture: from orbit the water reaches one of them over the shore, for the ground leaves it a gap there.
   float cov=1.; if(uMore.x>0.){ float w=clamp(fwidth(shore)*.6,.02,30.); float edge=shore; if(dist>3e4){ vec2 z=1.2/vec2(textureSize(tex6,0)); for(int i=0;i<4;i++){ float e=shoreAt(uv+z*vec2(i<2?1.:-1.,(i&1)==0?1.:-1.)); if(e>-60.5) edge=min(edge,e); } w=clamp(w,.02,8.); }
