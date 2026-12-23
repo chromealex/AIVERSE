@@ -173,6 +173,7 @@ private:
     static constexpr int kCells=128, kLevels=6, kBlock=32, kRings=1200;       // the bed around the eye: levels of cells 2 m to 2 km; the grid by blocks of sectors
     static constexpr double kFine=2, kHalf=52;                                // metres of the finest cell; cells to the side that are always there
     static constexpr int kIcy=4; static constexpr double kCalm=300;            // the finest level that knows the ice; metres of whole ice that leave a third of the waves
+    static constexpr float kLand=1.2f;                                         // higher land is the same to the water: a cliff must not end the surf off its foot
     static double cell(int l) { return kFine*double(1<<2*l); }
 
     // The bed around the eye. Sheets that repeat, so a step of the eye only asks for what is new; all of it is asked again in turn.
@@ -221,7 +222,7 @@ private:
         if (!instant_) for (int i=0, turn=turn_++%kLevels;i<kLevels;++i) if (const int k=(turn+i)%kLevels; seen(k) && (i==0 || level_[std::size_t(k)].due>0)) { if (i>0 && spent()>.002) { turn_=k; break; } again(k); }
         for (int k=0;k<kLevels;++k) if (fresh[std::size_t(k)]) {
             const auto& l=level_[std::size_t(k)];
-            sent_.resize(kCells*kCells*4); for (std::size_t i=0;i<l.height.size();++i) { const Open& o=l.open[i]; const float v[4]={l.height[i],o.share,o.east,o.north}; std::copy(v,v+4,&sent_[i*4]); }
+            sent_.resize(kCells*kCells*4); for (std::size_t i=0;i<l.height.size();++i) { const Open& o=l.open[i]; const float v[4]={std::min(l.height[i],kLand),o.share,o.east,o.north}; std::copy(v,v+4,&sent_[i*4]); }
             gfx::TextureUploadDesc u; u.x=k*kCells; u.width=u.height=kCells; u.rowPitchBytes=kCells*16; u.slicePitchBytes=kCells*kCells*16; u.data=sent_.data(); dev.updateTextureRegion(bed_,u);
         }
     }
@@ -386,7 +387,7 @@ out vec3 vStill; out vec3 vPos;
 void main(){ int r=gl_VertexID/33, s=gl_VertexID%33+(int(uGrid.w)+gl_InstanceID)*32; float arc=r==0?0.:min(exp((uGrid.y+float(r))*uGrid.x),uGrid.z), az=6.28318531*float(s)/uSize.z;
   float R=uA.w, t=arc/R, h=sin(t*.5); vec3 side=uA.xyz*cos(az)+uB.xyz*sin(az), p=side*(R*sin(t))-uUp.xyz*(uUp.w+2.*R*h*h), up=normalize(uUp.xyz*cos(t)+side*sin(t));
   float l=length(p), space=max(arc*uGrid.x,.02); vec3 m=vec3(0.);
-  if(l<2e4&&uMore.z>0.){ vec2 q=seaQ(p); float lv=bedOf(q,space), d=-bedAt(q,lv), dc=20.; vec2 rise=vec2(0.); if(d<20.&&space<8.){ vec3 b=bedSoft(q,min(lv+1.,5.)); dc=-b.x; rise=b.yz; } m=seaMove(q,d,dc,space,seaOpen(q,lv,rise))*smoothstep(2e4,8e3,l); }
+  if(l<2e4&&uMore.z>0.){ vec2 q=seaQ(p); float lv=bedOf(q,space), d=-bedAt(q,lv), dc=20.; vec2 rise=vec2(0.); if(d<20.&&space<8.){ vec3 b=bedSoft(q,min(lv+1.,5.)); dc=-b.x; rise=b.yz; } m=seaMove(q,d,dc,space,seaOpen(q,lv,rise),length(rise))*smoothstep(2e4,8e3,l); }
   vStill=p; vPos=p+wEast.xyz*m.x+wNorth.xyz*m.y+up*m.z; vec3 g=place(vPos/uClip.w); gl_Position=uClipOf*vec4(g,1.);
   gl_Position.z-=gl_Position.w*8e-7*smoothstep(800.,3000.,l);
   gl_Position.z=min(gl_Position.z,gl_Position.w*.9999995); }     // far away the depth can not tell the sea from its shore, the sheet of the ground does
@@ -485,13 +486,13 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
     float nearB=smoothstep(2600.,1200.,dist)*uMore.x; if(nearB>0.){ vec3 Rr=refract(-V,M,.75); float ct=max(-dot(Rr,up),.25); vec3 B=vP+Rr*min(max(d1+swell,0.)/ct,60.); vec3 b=vec3(dot(B,uX.xyz),dot(B,uY.xyz),dot(B,uZ.xyz)); vec2 u1=(b.xy/max(-b.z,1e-3)/uLens.xy+uLens.zw)*.5+.5;
       vec2 in1=min(u1,1.-u1); u1=mix(uv,clamp(seaRows(u1),.002,.998),smoothstep(.002,.05,min(in1.x,in1.y)));                     // what lies outside the picture gives way to the bed straight behind
       vec4 s=sheetAt(u1); if(s.a>swell) s=sheet;                      // land before the water, or the sky
-      float dv=max(swell-s.a,0.), way=dv/ct; if(s.a<-3e3) nearB=0.; nearB*=smoothstep(3.,1.6,dv/(max(d1+swell,0.)+.4));      // a crest against the sky, or against the far deep, has no bed of its own behind it
+      float dv=max(swell-s.a,0.), way=dv/ct; if(s.a<-3e3) nearB=0.; float dm=max(d1+swell,0.); nearB*=smoothstep(3.,1.6,dv/(dm+.4))*max(smoothstep(.02,.2,dv/(dm+.05)),smoothstep(.6,.2,dm));      // a crest against the sky, the beach, or the far deep, has no bed of its own behind it
       vec2 at=seaQ(vP+Rr*way); vec2 step2=fwidth(at); float foot=clamp(max(step2.x,step2.y)*.7,(dist+way)*uB.w*.5/max(nu,.08),1.), cau=dv>.02&&foot<.35?mix(1.,seaCaustic(at+seaQ(uSun.xyz)*dv*.75,dv,foot),smoothstep(.35,.06,foot)*smoothstep(0.,.25,dv)*exp(-dv*.06)*smoothstep(.02,.2,mu)):1.;
       film=mix(1.,smoothstep(0.,.03+pix*.5,dv),nearB); foam+=smoothstep(.10,.015,dv)*sf.z*.55*nearB; Lw=mix(Lw,seaBed(s.rgb,Ed)*cau*mix(1.,.62,smoothstep(0.,.05,dv))*exp(-k*dv*1.1-(k+.02)*way)+body*(1.-exp(-(k*2.+.03)*dv)),nearB); } }
   L=Lw*(1.-fr)+(mir*fr+glit)*mix(.35,1.,film);
   float fo=min(max(foam,0.),mix(.86,1.,smoothstep(.01,.2,pix))); if(fo>.004){ vec2 p=q+wAt[6].xy*12.; float t1=texture(tex4,p/3.+sl.xy*.03).r, t2=texture(tex4,p.yx/12.+.3).r, t3=texture(tex4,p/.75).g, near=smoothstep(.02,.004,pix), w=mix(t1*.62+t2*.38,(t1*.5+t2*.3)+t3*.28,near), c=smoothstep(.95-fo,1.25-fo*.85,w+.10)*smoothstep(0.,.12,fo); c=mix(c,fo*fo*.8*(.45+t2),smoothstep(.6,3.,pix));
     // Light goes through foam and comes out on its far side.
-    vec3 Nf=normalize(mix(up,M,1.3)); float thick=mix(.85,.22+1.05*w*w+.30*t2*t3+.12*t1,smoothstep(.15,.03,pix)); L=mix(L,vec3(.50,.52,.53)*thick*(E*max(dot(Nf,uSun.xyz)*.72+.28,0.)*sh+skyE)/3.14159,c*.94); }
+    vec3 Nf=normalize(mix(up,M,1.3)); float thick=mix(.85,.58+.45*w*w+.20*t2*t3+.12*t1,smoothstep(.15,.03,pix)); L=mix(L,vec3(.62,.64,.65)*thick*(E*max(dot(Nf,uSun.xyz)*.72+.28,0.)*sh+skyE)/3.14159,c*.94); }
   L=mix(L,vec3(.62,.68,.72)*Ed/3.14159,ice*smoothstep(.5,4.,pix)); L+=seaLampShine(vP,M,clamp(1./var,12.,400.)); vec3 hL,hT;
   // Between the points of a coarse mesh the surface sags by a hundred metres and the air over it grows thicker: from orbit that is a net over the sea.
   float sag=r<5e8?(r-length(uUp.xyz*(uUp.w+r)+vStill))/max(dot(up,V),.12)*smoothstep(2e4,1e5,dist):0.;     // a plane does not sag

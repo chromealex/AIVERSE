@@ -46,7 +46,7 @@ public:
             const auto light = [&](int shift) { return std::pow(float(p.paint.rgb >> shift & 255) / 255, 1.55f); };
             const float grey = .3f * light(16) + .55f * light(8) + .15f * light(0);
             const auto c = [&](int shift) { return light(shift) * .78f + grey * .22f; };
-            r.drawMesh(mesh(p), p.world, {c(16), c(8), c(0), p.paint.alpha}, glass ? render::kDrawNoCastShadow : 0, p.paint.gloss, p.paint.glow);
+            r.drawMesh(mesh(p), p.world, {c(16), c(8), c(0), p.paint.alpha}, glass ? uint32_t(render::kDrawNoCastShadow) : 0, p.paint.gloss, p.paint.glow);
         }
     }
 

@@ -1808,6 +1808,8 @@
         "engine/world/TerraWeaveGrassSpeciesJson.h"
       ]
     },
+    "client-relief-and-gl-fixes": {"requires": [], "roadmap": {"system": "render", "id": "client-relief-and-gl-fixes"}, "api_paths": []},
+    "webgl-fewer-gpu-waits": {"requires": [], "roadmap": {"system": "render", "id": "webgl-fewer-gpu-waits"}, "api_paths": []},
     "nereid-spectral-sea": {
       "requires": [],
       "roadmap": {

@@ -375,6 +375,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
     }
     selection_.clear();
     for (auto& g : groups_) g.clear();
+    view_->forgetSprites();
     view_->setTiles(map["tiles"]);
     {   // generated maps (map / world body "generate"): the view reads the map the simulation was built from
         const Json& vm = mod().generatedMap() ? *mod().generatedMap() : map;

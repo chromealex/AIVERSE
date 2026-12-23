@@ -1,0 +1,129 @@
+{
+  "schema": 1,
+  "id": "webgl-fewer-gpu-waits",
+  "owner": "render",
+  "changed_paths": [
+    ".github/workflows/gamecore-progression-module.yml",
+    ".github/workflows/mechanics520-portable.yml",
+    "docs/agent-handoffs/open-prs-into-520-2026-12-23.md",
+    "docs/features/webgl-fewer-gpu-waits.json",
+    "engine/gfx/gl/GfxGL.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "In a browser a kind of framebuffer is checked once, the error flag is read once in 600 frames, allocations of 4 MB and more and render targets still ask. AIVERSE_GL_CHECKS restores every query.",
+      "evidence": [
+        "engine/gfx/gl/GfxGL.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Inside the existing GL device; other platforms compile the same queries as before.",
+      "evidence": [
+        "engine/gfx/gl/GfxGL.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "The public API is unchanged. A failed small allocation in a browser is reported by the next sweep, not by the call.",
+      "evidence": [
+        "engine/gfx/gl/GfxGL.cpp"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Backend change in the browser only: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Backend change in the browser only: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Backend change in the browser only: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Backend change in the browser only: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Backend change in the browser only: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Backend change in the browser only: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Queries per frame counted in headless Chromium before the last change; frame time of the patch on a real GPU not measured.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "See the handoff. Web and native GLES builds; Metal, Vulkan and D3D do not compile this file in the browser branch.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No library or build target added.",
+      "evidence": [
+        "engine/gfx/gl/GfxGL.cpp"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Backend change in the browser only: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Backend change in the browser only: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "gl_state_cache_gpu, gl_program_build_pool and the web smoke of CI; results in the handoff.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "What changed, what was run and what was not.",
+      "evidence": [
+        "docs/agent-handoffs/open-prs-into-520-2026-12-23.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The rule and the switch are described beside the code.",
+      "evidence": [
+        "engine/gfx/gl/GfxGL.cpp"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "The Mac quick gate on the merged tree is the integrator's.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

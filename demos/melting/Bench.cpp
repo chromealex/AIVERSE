@@ -53,7 +53,7 @@ void Bench::lava() {
     field_.box({kMidX + 25, 1, kMidZ - 13}, {1, 3, 26}, "stone", 293);
     for (int i = 0; i < 16; ++i) field_.box({kMidX - 26 + i, 1, kMidZ - 13}, {1, 16 - i, 26}, "stone", 293);     // a slope
     field_.box({kMidX - 9, 1, kMidZ - 13}, {18, 8, 26}, "ice", 263);
-    field_.box({kMidX - 25, 17, kMidZ - 9}, {9, 13, 18}, "basalt", 2300);
+    field_.box({kMidX - 25, 17, kMidZ - 9}, {9, 13, 18}, "basalt", 1900);
     tool_ = Tool::Off;
     steam_ = 0; left_ = 0; melted_ = frozen_ = 0;
     count();

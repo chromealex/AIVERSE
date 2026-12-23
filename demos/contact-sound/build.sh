@@ -3,4 +3,4 @@
 set -euo pipefail
 ninja -C "$1" aiverse_contact_sound
 export DEMO_LIBS="libaiverse_contact_sound.a engine/physics/libaiverse_physics.a engine/physics/box3d/src/libbox3d.a"
-exec "$(dirname "$0")/../shared/build.sh" contact-sound "$@"
+exec bash "$(dirname "$0")/../shared/build.sh" contact-sound "$@"

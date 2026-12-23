@@ -30,6 +30,9 @@ namespace aiverse::editor { void registerOnlineOps(Workspace& ws); }      // onl
 namespace aiverse::editor { void registerModsOps(Workspace& ws); }        // player-mods
 namespace aiverse::editor { void registerTimeTravelOps(Workspace& ws); }  // time-travel debugger
 namespace aiverse::editor { void registerGroundOps(Workspace& ws); }      // soft ground and soft bodies (engine/world/ground)
+namespace aiverse::editor { void registerMechanicComposerOps(Workspace& ws); }    // mechanics from a description (engine/playtest/MechanicComposer.h)
+namespace aiverse::editor { void registerNeuralMaterialOps(Workspace& ws); }   // maps compressed by a network (docs/neural-materials.md)
+namespace aiverse::editor { void registerWorldShardOps(Workspace& ws); }   // one world on several servers (engine/net/shard)
 namespace aiverse::editor { void registerHeatOps(Workspace& ws); }        // heat in matter (engine/world/heat)
 namespace aiverse::editor { void registerLiquaOps(Workspace& ws); }       // liqua-fluids (engine/fluid)
 #endif
@@ -482,6 +485,9 @@ Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); reg
     registerLiquaOps(*this);
     registerHeatOps(*this);
     registerGroundOps(*this);
+    registerMechanicComposerOps(*this);
+    registerNeuralMaterialOps(*this);
+    registerWorldShardOps(*this);
     // Discoverable, genre-independent SpectraFX native Studio tools.
     // Headless MCP hosts retain the schemas but receive an explicit
     // no-native-viewport error from spectraPreview().
