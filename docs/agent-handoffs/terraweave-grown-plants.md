@@ -46,3 +46,12 @@ Integrator: Mac quick on the merged tree, frame timing on a real GPU, then the o
 - The far level gives back more of the area lost by thinning (`grow` .95): its outline is now .84 to 1.04 of the near one, it was .82 to .85 for birch, pine and acacia. After merging 5.1.0 birch had failed the 18 % limit by a hair.
 - Run on Linux: `terraweave_grown_plants` passed. Not run: Mac quick, Metal forest, real GPU timing.
 - Next: Mac quick on the merged tree, then the owner's explicit yes to merge.
+
+## Dark tops of far crowns (branch `claude/terra-far-crowns`, after #669)
+
+- Seen on Metal: the far cards of oak, linden and birch were darker at the top than the near trees. Four causes, all fixed: `uploadModel()` took the card's tangent for a missing one and turned its relief upside down; the bake turned over normals that point away from the viewer, up became down; the far card lost the light through the leaves; near levels turned the crown's normal over on every card seen from behind. The relief of near leaves and bark was upside down as well.
+- Light of the top quarter of an oak (level 0, 1, 2, far card; mean of squared display values, no shadows): 8743, 9008, 8543, 4171 before; 14969, 15401, 15392, 14287 after. Linden, birch and pine agree the same way. Frames: `docs/evidence/terraweave-grown-plants/far-crowns.jpg`, rows oak before, oak after, linden before, linden after.
+- Run on Linux x64 gcc, Mesa GLES: 9 of 9 Terra and wind rig tests; `terraweave_grown_plants` has a new check of the far relief, which fails when the relief is turned over.
+- Cost: leaf triangles in the index buffer double, half are culled; frame time was not measured. Not run: Mac quick, Metal, shadows of far cards, Vulkan, web.
+- Found, not changed: `generateTangents()` gives every model without tangents a relief that follows the rows down, the opposite of the +Y maps that glTF asks for.
+- Next: Mac quick and a look on Metal, then the owner's explicit yes to merge.

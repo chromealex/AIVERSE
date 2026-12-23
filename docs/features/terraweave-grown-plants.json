@@ -11,6 +11,7 @@
     "docs/evidence/terraweave-grown-plants-linux.json",
     "docs/evidence/terraweave-grown-plants-linux.log.txt",
     "docs/evidence/terraweave-grown-plants/before-after.jpg",
+    "docs/evidence/terraweave-grown-plants/far-crowns.jpg",
     "docs/evidence/terraweave-grown-plants/seasons.jpg",
     "docs/features/terraweave-grown-plants.json",
     "docs/terrain/AGENT_HANDOFF.md",
@@ -157,7 +158,8 @@
       "note": "Frames of a host before and after are in docs/evidence/terraweave-grown-plants. No web demo or devlog entry yet.",
       "evidence": [
         "docs/evidence/terraweave-grown-plants/before-after.jpg",
-        "docs/evidence/terraweave-grown-plants/seasons.jpg"
+        "docs/evidence/terraweave-grown-plants/seasons.jpg",
+        "docs/evidence/terraweave-grown-plants/far-crowns.jpg"
       ]
     }
   },
