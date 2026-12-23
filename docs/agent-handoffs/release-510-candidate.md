@@ -16,11 +16,14 @@
   (`docs/evidence/fxbisect-mac-quick-969dc7ec.json`). The packages were built without that fix: a header function nothing calls.
 - Main CI 51205196761 at 27eb30dddd: 14 of 15 jobs passed. Windows: 1088 tests, none failed (17 skipped), then the packaged Studio
   acceptance timed out in its first case: no plugin state arrived from the page in 70 s (usually under half a second).
-- Main CI 51237294425 at 2d2cccc4b, not finished: Linux arm64 failed `world_persistence_mcp_stdio` once. After the primary was
+- Main CI 51237294425 at 2d2cccc4b, cancelled later: Linux arm64 failed `world_persistence_mcp_stdio` once. After the primary was
   killed the standby exited too, and the failover did not finish in 15 s. The test passed on every platform at 27eb30dddd.
-- Main 27acedc39 repairs the Studio acceptance harness (hosted Windows machines have no GPU and answer late). Its CI is 51313926704.
+- Main 27acedc39 repairs the Studio acceptance harness (hosted Windows machines have no GPU and answer late). CI 51313926704:
+  14 of 14 jobs passed. Windows ran every CTest case and the packaged Studio acceptance.
 - Main 7af60402c: the five web demos of this version are 3D scenes drawn by the engine (`engine-3d-demos.md`). Published on gh-pages 118446991.
-- The owner approved the release on 2026-12-23 on the condition that the Windows check passes. **No tag before that.**
+- The owner approved the release on 2026-12-23 on the condition that the Windows check passes. It passed at 27acedc39.
 - This branch holds the release commit: `releases.json` entry, README badges, release contract, next version 5.2.0.
   The tag goes on the commit that lands it.
 - `video-mocap` (MIMIC) moved to 5.2.0 by the owner's choice: the camera check is their own and has not been done.
+- Difference between the tested 27acedc39 and the tag: the demos, their tests, one header of the grown trees (20 Terra tests passed on
+  Linux) and release texts. Main CI 51325671417 covers it after the tag, and the Release workflow builds every package again.
