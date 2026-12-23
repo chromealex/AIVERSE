@@ -1,6 +1,6 @@
 # Mesh fracture: cut caps stay closed (2026-12-22)
 
-Branch `feature/fix_mesh_cut_lids`, base `9ab57827cf`. Approved by the owner on 22 December as a branch of its own; not
+Branch `feature/fix_mesh_cut_lids_rebased`, base `2d2cccc4b1` (first made as `feature/fix_mesh_cut_lids` on `9ab57827cf`). Approved by the owner on 22 December as a branch of its own; not
 merged. Only the two cap headers and their test change.
 
 **Problem.** `sliceMeshByPlane` and `clipMeshToPositiveHalfSpace` left some pieces open. Repeated cuts, as in a Voronoi
