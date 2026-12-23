@@ -210,6 +210,7 @@ public:
                 upload.height = count;
                 upload.rowPitchBytes = int(bytesPerRow);
                 upload.slicePitchBytes = int(bytesPerRow * size_t(count));
+                upload.checkErrors = false;
                 upload.data = pixels_.data() +
                     (size_t(layer) * size_t(height_) + size_t(begin)) * bytesPerRow;
                 if (!gpu.updateTextureRegion(texture, upload)) {
