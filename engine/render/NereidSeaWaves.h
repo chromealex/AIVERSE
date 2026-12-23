@@ -54,7 +54,7 @@ public:
     static constexpr int kBands=5,kTextures=2;
     static constexpr double kLong[kBands]={2311,367,58.7,9.31,1.483},kTurn[kBands]={0,.42,-.31,.83,-.67},kShoal[kBands]={3.2,1.3,.35,.10,.03};
     static constexpr double kLoop=1024;                 // seconds until the sea repeats
-    static constexpr double kBeach=.017;                // slope of a beach, for the pace of the surf
+    static constexpr double kBeach=.035;                // slope of a beach, for the pace of the surf: a gentler one packs the fronts too close on the usual sand
 
     /// side: points of a band, a power of two. 256; 128 for a phone.
     bool init(gfx::Device& dev,int side) {
@@ -286,14 +286,28 @@ float seaGust(vec2 q,float pix){ float a=smoothstep(400.,130.,pix), b=smoothstep
 // All of it follows the smooth bed: the cells of the sharp one are metres wide, and an aslant shore would cut the fronts into teeth.
 // wide: the part of a wave its front takes. A mesh gives it three of its points at least; what is thinner stands up in single triangles.
 vec4 seaFront(vec2 q,float dc,float wide){
-  float in1=smoothstep(8.,3.,dc)*smoothstep(-1.2,-.3,dc)*wState.x; if(in1<=0.) return vec4(0.);
+  float in1=smoothstep(8.,3.,dc)*smoothstep(-.35,.05,dc)*wState.x; if(in1<=0.) return vec4(0.);
   float n=seaNoise(q,2,137.,137.,.5,411u)+.4*seaNoise(q,3,41.,41.,.5,413u);
   float ph=(wEast.w+2.*sqrt(max(dc,0.)/wNorth.w)/wState.z)/8.98246+n*.55, u=fract(ph), low=max(dc,0.);
   float set=clamp(.80+1.15*seaNoise(q,4,71.,71.,ph*.61,412u)+.6*seaNoise(q,5,19.,19.,ph*.83,414u),.06,1.4);     // no two waves alike, none the same along the beach
   float H=min(.42*low+.10,.80)*set*in1, face=smoothstep(1.-wide,1.,u), back=exp(-u*4.6), br=smoothstep(2.3,1.,low)*smoothstep(.2,.6,set);
   float e=clamp((u-1.+wide)/wide,0.,1.), grow=dc>.02?H*(6.*e*(1.-e)/wide-4.6*back)/(sqrt(wNorth.w*dc)*wState.z*8.98246):0.;
-  float wash=smoothstep(.55,.12,dc)*(.6+.4*exp(-u*2.2));     // the strip of white water a wave leaves along the sand
+  float wash=smoothstep(.55,.12,dc)*(.30+.62*exp(-u*2.6));     // the strip of white water a wave leaves along the sand
   return vec4(H*(face+back-.22),in1*max(br*min(set*1.25,1.2)*(max(face*face,exp(-u*6.5))+.05),wash*1.1),in1*max(br,wash*8.),grow); }
+// How high a beach is washed over the still sea, on average, metres. b: slope of the sand. Some five metres of the way on any beach, none up a wall.
+float seaReach(float b,float surf){ return surf*wState.x*clamp(4.5*b,.08,.42)*smoothstep(.6,.3,b); }
+// The wave's last way, up the sand and back. Where a front comes to the edge of the still sea, the water goes on as a stone thrown uphill does:
+// fast up, slower back, and it ends as the next one comes. z: height of the sand over the still sea, rise: slope of the smooth bed.
+// Gives metres of water on the sand, foam, wet sand, its gloss; slip: metres the water has gone, for what floats on it.
+vec4 seaSwash(vec2 q,float z,vec2 rise,float surf,float pix,out vec2 slip){ slip=vec2(0.); float b=length(rise), reach=seaReach(b,surf); if(reach<.004||z>reach*2.2) return vec4(0.);
+  float n=seaNoise(q,2,137.,137.,.5,411u)+.4*seaNoise(q,3,41.,41.,.5,413u), ph=wEast.w/8.98246+n*.55, near=smoothstep(2.,.5,pix);
+  float set=clamp(.85+.55*seaNoise(q,4,71.,71.,ph*.61,412u)+.3*seaNoise(q,5,19.,19.,ph*.83,414u),.35,1.45);                     // the wave that was in the surf
+  if(near>0.){ ph+=.05*near*seaNoise(q,6,12.,12.,ph*.3,415u); set*=1.+near*(.20*seaNoise(q,6,12.,12.,ph*.4,416u)+.13*seaNoise(q,7,6.,6.,ph*.6,417u)); }       // tongues
+  float u=fract(ph), x=pow(min(u/.93,1.),.65), P=4.*x*(1.-x), up=smoothstep(0.,.05,u)*(1.-smoothstep(.22,.42,u)), Z=reach*set*(P*1.06-.06), s=(Z-z)/max(b,.02);
+  float wall=max(pix*.7,.03), in1=smoothstep(-wall,wall,s), film=max(Z-z,0.)*mix(.22,.5,up);
+  float foam=in1*(mix(.42,1.05,up)*exp(-max(s,0.)/mix(.22,1.1,up))+mix(.16,.62,up)*(1.-.45*u)*exp(-max(s,0.)/7.));
+  float edge=reach*(1.28+.18*seaNoise(q,5,19.,19.,.5,418u)), wet=smoothstep(edge*1.12,edge*.9,z);                                 // what the last waves reached stays wet
+  slip=rise/max(b,1e-3)*(reach/max(b,.05)*P); return vec4(film,foam,max(wet,in1),max(in1,wet*mix(.8,.3,up)*exp(-2.5*max(z-max(Z,0.),0.)/reach))); }
 vec4 seaSurf(vec2 q,float dc,float d){ return seaFront(q,dc,.12); }
 // spacing: of the points that are moved. rise: slope of the smooth bed.
 vec3 seaMove(vec2 q,float d,float dc,float spacing,vec2 open,float rise){ vec3 m=vec3(0.); float g=seaGust(q,spacing);

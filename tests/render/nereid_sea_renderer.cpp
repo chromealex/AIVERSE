@@ -286,8 +286,26 @@ void surf(gfx::Device& d) {
     std::printf("surf on an aslant shore: %ld short pieces, %ld pixels raised\n",teeth,raised);
     require(raised>15000&&teeth<300,"the surf breaks in lines, not in teeth");
 }
+// The last way of a wave: up the sand over the still sea and back, foam at its edge, wet sand after it. Seen from right above, so that each pixel is a known place.
+void runUp(gfx::Device& d) {
+    Shot s;s.eye={0,24,-44};s.pitch=-1.5707f;s.sea=false;const Image dry=take(d,s);s.sea=true;
+    const float half=std::tan(.95f/2)*s.eye.y;std::array<double,8> washed{},moved{};double high=0;Image last=dry;
+    for(size_t k=0;k<washed.size();++k) {
+        s.seconds=20+double(k)*1.12;const Image now=take(d,s);long sand=0,above=0;
+        for(int y=0;y<s.h;++y)for(int x=0;x<s.w;++x) {
+            const float wx=s.eye.x+((float(x)+.5f)/float(s.w)*2-1)*half*float(s.w)/float(s.h),wz=s.eye.z+((float(y)+.5f)/float(s.h)*2-1)*half,h=ground(wx,wz);
+            if(h<.01f||(h>.07f&&h<1.f)) continue;
+            const auto at=(size_t(y)*size_t(s.w)+size_t(x))*4;double off=0,way=0;for(size_t c=0;c<3;++c){off+=std::fabs(double(now.p[at+c])-double(dry.p[at+c]));way+=std::fabs(double(now.p[at+c])-double(last.p[at+c]));}
+            if(h>1){++above;high+=off;}else{++sand;washed[k]+=off>30;moved[k]+=way>30;}
+        }
+        require(sand>400&&above>400,"sand in the picture");washed[k]/=double(sand);moved[k]/=double(sand);high/=double(above);last=now;
+    }
+    const double wet=*std::min_element(washed.begin(),washed.end()),most=*std::max_element(moved.begin()+1,moved.end());
+    std::printf("up the sand: wet at least %.2f of it, up to %.2f of it changed in a second, dry sand off by %.2f\n",wet,most,high);
+    require(wet>.5,"sand stays wet between the waves");require(most>.15,"water runs up the sand and back");require(high<1,"dry sand stays as it was");
+}
 void checks(gfx::Device& d) {
-    heights(d);shelter(d);horizon(d,60000,1e6,true);horizon(d,80,1e5,true);horizon(d,80,3e3,false);beneath(d);surf(d);
+    heights(d);shelter(d);horizon(d,60000,1e6,true);horizon(d,80,1e5,true);horizon(d,80,3e3,false);beneath(d);surf(d);runUp(d);
     for(const bool hdr:{false,true}) {
         const std::string mode=hdr?" (HDR)":" (LDR)";
         // Over the open sea, from the beach: water under the horizon, the land above it as it was.

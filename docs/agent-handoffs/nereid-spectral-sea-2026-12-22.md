@@ -62,3 +62,9 @@ up in single triangles; the height of the surf also followed the cells of the sh
 after a photograph of the shore of Paphos: heights chosen by eye, not measured. `nereid_sea_renderer` counts short pieces of raised water: 141, was 543.
 A host that calls `seaMove` itself passes one more argument.
 Metal, arm64 Release at 61c19024 with the same sea sources: `nereid_sea_renderer` and `ecs_nereid_spectral_sea_test` passed, 4 short pieces, stills looked at.
+
+**Run-up.** The owner asked that waves roll out on the shore. The surf ended at the line of the still sea, over sand with a constant strip of foam. Now
+`seaSwash()` carries each wave on up the sand and back (guide, "Run-up"). The sea's mesh is only the carrier there: the pixel is worked out for the ground
+seen behind it, because the bed around the eye has cells of 2 m and a film of centimetres would sink into the drawn sand in patches. Heights, times and
+the share of wetness are chosen after look and common measure, not measured. Fronts stood too close on usual sand, `kBeach` .017 became .035.
+`nereid_sea_renderer`, "up the sand", checks that sand under the reach is wet, that water moves on it and that dry sand keeps its picture.
