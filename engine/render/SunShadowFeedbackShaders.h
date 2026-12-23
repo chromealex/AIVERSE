@@ -15,6 +15,22 @@ struct alignas(16) SunVsmFeedbackUniforms {
 };
 static_assert(sizeof(SunVsmFeedbackUniforms)==(4+7+kSunVsmLevels)*16);
 
+// A scene of the host's own: points are metres from the eye in axes that
+// turn with it, the shadow lattice stands in the world. world = origin + axes*p.
+struct SunVsmReceiverSpace {
+    float3 x{1,0,0},y{0,1,0},z{0,0,1}; // the scene's axes in the world, unit length
+    float3 origin{};                    // the eye in the world, metres
+    float pixel=0;                      // metres that one pixel covers one metre away
+    bool valid()const{
+        return sunVsmFinitePoint(x)&&sunVsmFinitePoint(y)&&sunVsmFinitePoint(z)&&sunVsmFinitePoint(origin)&&
+            std::isfinite(pixel)&&pixel>0;
+    }
+};
+// Shader source of `vec3 sunVsmReceiverPoint(vec3 p)` (float3 in MSL): from the point the
+// inverse matrix gives, in units of the scene, to the true one in the same units.
+// Empty: the depth is an ordinary one and the point is already true.
+struct SunVsmReceiverPoint {std::string glsl,msl;};
+
 // Rotate four deterministic sub-cell samples only on decimated axes.
 // An undecimated axis always addresses the exact original pixel centre.
 inline float2 sunVsmFeedbackPhase(int width,int height,int w,int h,unsigned phase){
@@ -49,6 +65,18 @@ inline bool sunVsmMakeFeedbackUniforms(const SunVsmProjection& p,const SunVsmFra
     }
     return true;
 }
+// The light's axes in the scene's own: xyz per metre of the scene, w the eye's place on them.
+// The lattice is the world's, so a page keeps its address however the eye moves and turns.
+inline bool sunVsmPackReceiverSpace(const SunVsmReceiverSpace& s,float unit,SunVsmFeedbackUniforms& out){
+    if(!s.valid()||!std::isfinite(unit)||unit<=0)return false;
+    const auto turn=[&](float4& a){
+        const float3 w{a.x,a.y,a.z};
+        a={dot(w,s.x),dot(w,s.y),dot(w,s.z),dot(w,s.origin)};
+    };
+    turn(out.right);turn(out.up);turn(out.towardsSun);
+    out.eye={unit,s.pixel,0,0};
+    return true;
+}
 namespace sun_vsm_feedback_shader {
 inline constexpr char vs[]=R"(
 layout(location=0) in vec2 a_pos;
@@ -81,7 +109,25 @@ inline constexpr char body[]=R"(
     ivec2 wrapped=(best%128+128)%128;
     VSM_RETURN(VSM_ENCODE(ivec4(wrapped,0,bestLevel)));
 )";
-inline std::string glsl(){
+// The same choice of a page for a scene of the host's own. The footprint is what a pixel covers
+// across the view at that distance, exactly as sunVirtualShadow() of SunVirtualShadows.h takes it.
+inline constexpr char ownBody[]=R"(
+    vec2 sampleScreen=screen+grid.zw/grid.xy;
+    vec2 uv=(clamp(floor(sampleScreen*source.xy),vec2(0.0),source.xy-1.0)+.5)/source.xy;
+    float z=VSM_DEPTH(uv);
+    if(!(z>=0.0&&z<1.0))VSM_RETURN(vec4(0.0));
+    vec4 h=vsmWorld(inverseViewProj,uv,z,source.z);
+    if(!vsmWorldValid(h))VSM_RETURN(vec4(0.0));
+    vec3 p=sunVsmReceiverPoint(h.xyz/h.w)*eye.x;
+    vec3 q=vsmLight(p,right.xyz,up.xyz,towardsSun.xyz)+vec3(right.w,up.w,towardsSun.w);
+    if(!VSM_FINITE(q)||q.z<depthRange.x||q.z>depthRange.y)VSM_RETURN(vec4(0.0));
+    int bestLevel=vsmChooseLevel(q.xy,1.e9,length(p)*eye.y,windows);
+    if(bestLevel<0)VSM_RETURN(vec4(0.0));
+    ivec2 best=ivec2(floor(q.xy/windows[bestLevel].z));
+    ivec2 wrapped=(best%128+128)%128;
+    VSM_RETURN(VSM_ENCODE(ivec4(wrapped,0,bestLevel)));
+)";
+inline std::string glsl(const SunVsmReceiverPoint* point=nullptr){
     std::string s=R"(
 layout(std140) uniform U0 {
     mat4 inverseViewProj;
@@ -102,9 +148,10 @@ layout(location=0) out vec4 outFeedback;
 #define VSM_ENCODE(v) aiverseEncodeFeedback(v)
 )";
     s+=gfx::kVirtualTextureFeedbackGLSL;s+=shared;
-    s+="\nvoid main(){vec2 screen=v_screen;\n";s+=body;s+="}\n";return s;
+    if(point)s+=point->glsl.empty()?"\nvec3 sunVsmReceiverPoint(vec3 p){return p;}\n":"\n"+point->glsl+"\n";
+    s+="\nvoid main(){vec2 screen=v_screen;\n";s+=point?ownBody:body;s+="}\n";return s;
 }
-inline std::string metal(){
+inline std::string metal(const SunVsmReceiverPoint* point=nullptr){
     std::string s=R"(
 #include <metal_stdlib>
 using namespace metal;
@@ -134,6 +181,7 @@ vertex Out vs_main(In v [[stage_in]]){
 }
 )";
     s+=gfx::kVirtualTextureFeedbackMSL;s+=shared;
+    if(point)s+=point->msl.empty()?"\ninline float3 sunVsmReceiverPoint(float3 p){return p;}\n":"\n"+point->msl+"\n";
     s+=R"(
 fragment float4 fs_main(Out in [[stage_in]],constant U0& u [[buffer(1)]],
                        depth2d<float> tex0 [[texture(0)]]) {
@@ -144,7 +192,7 @@ fragment float4 fs_main(Out in [[stage_in]],constant U0& u [[buffer(1)]],
                  depthRange=u.depthRange,source=u.source,grid=u.grid;
 #define windows u.windows
 )";
-    s+=body;s+="\n#undef windows\n}\n";return s;
+    s+=point?ownBody:body;s+="\n#undef windows\n}\n";return s;
 }
 }
 } // namespace aiverse::render
