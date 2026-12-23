@@ -86,7 +86,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Size 2.6 MB with the engine inside. The grove in an iPhone-sized page: 49 MB of textures and buffers and 101 MB of wasm memory (were 154 and 167), 0.6 million triangles a frame. First screen about 30 s on a 4-core software GPU, mostly shader compilation. No real GPU was measured; the first version died on an owner's iPhone, the lighter one waits for a new try.",
+      "note": "Size 2.6 MB with the engine inside. The grove in an iPhone-sized page: 49 MB of textures and buffers and 101 MB of wasm memory (were 154 and 167), 0.6 million triangles a frame. First screen of the grove 26 s on a 4-core software GPU, 5.8 s of it work of the processor. No real GPU was measured; the first version died on an owner's iPhone, the lighter one waits for a new try.",
       "evidence": [
         "docs/agent-handoffs/artifact-player-initial.md"
       ]

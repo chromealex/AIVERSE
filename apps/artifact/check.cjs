@@ -9,6 +9,14 @@ const need = (ok, what) => { if (!ok) throw Error(what); console.log("ok", what)
   async function open(name, options = {}) {
     const page = await browser.newPage({ viewport: { width: 960, height: 600 }, ...options }), errors = [];
     page.setDefaultTimeout(240000);
+    // The software GPU builds shaders at once. A real browser says "not yet" for a while: pretend that, so the first screen has to wait for the picture.
+    await page.addInitScript(() => {
+      const P = WebGL2RenderingContext.prototype, NAME = "KHR_parallel_shader_compile", DONE = 0x91B1, linked = new WeakMap(), { linkProgram, getSupportedExtensions, getExtension, getProgramParameter } = P;
+      P.linkProgram = function (p) { linked.set(p, performance.now()); return linkProgram.call(this, p); };
+      P.getSupportedExtensions = function () { return [...new Set([...getSupportedExtensions.call(this) ?? [], NAME])]; };
+      P.getExtension = function (n) { return n === NAME ? { COMPLETION_STATUS_KHR: DONE } : getExtension.call(this, n); };
+      P.getProgramParameter = function (p, what) { return what === DONE ? performance.now() - linked.get(p) > 600 : getProgramParameter.call(this, p, what); };
+    });
     page.on("pageerror", e => errors.push(e.message)); page.on("console", m => { if (["error", "warning"].includes(m.type())) console.log("  ", m.text().slice(0, 300)); });
     page.on("pageerror", e => console.log("  ", e.message)); const t = Date.now(); await page.goto(url + name); await page.waitForFunction(() => document.body?.dataset.ready || globalThis.AIVERSE?.errors.length);
     if (await page.evaluate(() => AIVERSE.errors.length)) throw Error(name + ": " + await page.evaluate(() => AIVERSE.errors.join("; ")));

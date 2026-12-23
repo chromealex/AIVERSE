@@ -11,6 +11,11 @@ Branch `claude/project-thread-0erha0` for `5.2.0`. Ask: a person asks Claude for
   thinner grass, 96 MB of memory at the start and 512 MB at most, a trace of the start in localStorage (a broken start is named and the next one is lighter).
   Not confirmed on the phone yet.
 - First screen of the first version on a 4-core software GPU: 38 to 74 s.
+- The owner then said the first load on a Mac is still long. Measured on that Mac with the shaders of another demo: eight big programs one after another
+  2.4 s, side by side 1.3 s. Now the shaders of the player are built in the background side by side, the sounds and the second shape of a tree are made
+  behind the first screen, slow loading frames no longer change the picture quality (that built every shader again), and a software GPU starts with the
+  light picture. In the cloud the grove went from about 70 s to 26 s; its work without any drawing from 8.2 s to 5.8 s, most of it leaves and trees.
+  The new start is not measured on a real GPU yet.
 
 Next: the owner chose an npm package: `apps/artifact/package.sh` makes it, the owner publishes it, then the skill gets its address first;
 a site demo; roadmap item done after acceptance.
