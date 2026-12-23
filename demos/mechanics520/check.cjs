@@ -15,7 +15,7 @@ main(["cold","mobile"],async({page,visit,press,shot})=>{
     await choose(id);await page.waitForFunction(id=>new URL(location.href).searchParams.get("scene")===id&&document.getElementById("result").textContent,id);
     assert.equal(await page.getAttribute(`[data-scene="${id}"]`,"aria-current"),"true");
     assert(!/[а-яё]/i.test(await page.innerText("aside")));
-    const before=await page.innerText("#result");
+    const before=await page.evaluate(()=>document.getElementById("result").textContent);
     await press("#primary");await status(outcomes[id][0]);
     if(id==="glyph"){await press("#primary");await status("second sign")}
     if(id==="chronos")await status("Path recorded");

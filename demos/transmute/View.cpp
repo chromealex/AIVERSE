@@ -81,7 +81,6 @@ void init(gfx::Device& dev) {
     ground.init(dev, 14, "", .12f);
     view.init(dev, 9.5f);
     stage.setSun(42);
-    stage.shift = .2f;
     stage.shadowsAround(11, 7);
     stage.orbit = {{-.3f, 1.7f, 0}, 19, .16f, .24f, 6, 45, .04f, 1.35f};
 }

@@ -45,7 +45,6 @@ public:
     render::Renderer3D renderer;
     render::Camera camera;
     Orbit orbit;
-    float shift = .3f; // free space beside the panel of a wide page; a narrow page has the panel below
     double time = 0;
     std::function<void(float3 from, float3 direction)> tap; // a click or a touch on the picture that did not turn the view
 
@@ -144,10 +143,16 @@ public:
         orbit.pitch = std::clamp(orbit.pitch + value("Tilt") * .005f, orbit.lowest, orbit.highest);
         orbit.distance = std::clamp(orbit.distance * std::exp(-value("Zoom") * .11f - value("Pinch") - value("ZoomKeys") * float(dt) * 1.2f), orbit.nearest, orbit.farthest);
         const int w = std::max(1, platform::framebufferWidth()), h = std::max(1, platform::framebufferHeight());
-        const bool wide = platform::windowWidth() > 700;
         camera.target = orbit.target; camera.yaw = orbit.yaw; camera.pitch = orbit.pitch;
-        camera.distance = orbit.distance * std::max(1.f, 1.15f * float(h) / float(w)); // a portrait picture keeps the width
-        camera.lensShift = wide ? render::float2{shift, 0} : render::float2{0, .34f};
+        // The page covers the left side with its panel, a narrow page the lower half. The scene stands in the free part
+        // and moves away until its width fits there.
+#ifdef __EMSCRIPTEN__
+        const float window = std::max(1.f, float(platform::windowWidth())), covered = window > 700 ? std::min(350 / window, .5f) : 0;
+        camera.lensShift = window > 700 ? render::float2{covered, 0} : render::float2{0, .34f};
+#else
+        const float covered = 0;
+#endif
+        camera.distance = orbit.distance * std::max(1.f, 1.28f * float(h) / (float(w) * (1 - covered)));
         renderer.setPresentationTime(float(time));
         renderer.beginScene(camera, w, h);
     }
@@ -283,7 +288,7 @@ inline int run(Stage& stage, const char* title, Hooks hooks, int argc, char** ar
     static std::vector<std::string> script; static size_t at = 0; static int wait = 0; static bool busy = false;
     platform::AppConfig cfg; cfg.title = title; cfg.width = 1280; cfg.height = 720;
 #ifndef __EMSCRIPTEN__
-    cfg.highDpi = false; cfg.width = 960; cfg.height = 540;
+    cfg.highDpi = false; cfg.width = 1280; cfg.height = 720;
     if (argc < 2) { std::fprintf(stderr, "Usage: %s PREFIX [widget=value | shot:name | wait:frames]...\n", argv[0]); return 2; }
     for (int i = 1; i < argc; ++i) script.push_back(argv[i]);
     at = 1; wait = 2;

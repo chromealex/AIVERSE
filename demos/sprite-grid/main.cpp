@@ -166,7 +166,6 @@ void init(gfx::Device& dev) {
     ground.init(dev, 14, "", .12f);
     view.init(dev, 7.5f);
     stage.setSun(40);
-    stage.shift = .22f;
     stage.shadowsAround(8, 5);
     stage.orbit = {{0, 2.1f, 0}, 12.5f, .28f, .12f, 4, 40, .02f, 1.3f};
     stage.tap = [](float3 from, float3 direction) {

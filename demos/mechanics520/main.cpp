@@ -43,7 +43,6 @@ void init(gfx::Device& dev) {
     ground.init(dev, 14, "", .12f);
     view.init(dev, 9.5f);
     stage.setSun(42);
-    stage.shift = .2f;
     stage.shadowsAround(11, 7);
     describe();
 }

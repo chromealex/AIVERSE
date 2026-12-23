@@ -116,8 +116,8 @@
         {
           "title": "Два рычага и один игрок",
           "titleEn": "Two levers, one player",
-          "text": "Запишите путь к левому рычагу, вызовите временного двойника и возьмитесь за правый. Это один из 11 опытов мастерской для браузера с WebGPU.",
-          "textEn": "Record a route to the left lever, summon a time double and pull the right lever. This is one of 11 Workshop experiments for browsers with WebGPU.",
+          "text": "Запишите путь к левому рычагу, вызовите временного двойника и возьмитесь за правый. Это один из 11 опытов мастерской в браузере.",
+          "textEn": "Record a route to the left lever, summon a time double and pull the right lever. This is one of 11 Workshop experiments in the browser.",
           "media": [
             {
               "src": "docs/devlog/media/2026-12-20-gameplay-workshop-preview/chronos.jpg",
