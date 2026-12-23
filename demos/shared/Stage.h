@@ -7,6 +7,7 @@
 #include "engine/render/Renderer3D.h"
 #include "engine/render/TerraWeaveGrassRender.h"
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -46,7 +47,25 @@ public:
     Orbit orbit;
     float shift = .3f; // free space beside the panel of a wide page; a narrow page has the panel below
     double time = 0;
+    std::function<void(float3 from, float3 direction)> tap; // a click or a touch on the picture that did not turn the view
 
+    int economy = 0; // 0 full picture .. 3 for a weak or software GPU; a demo thins its grass by it
+
+    // A slow device gets a cheaper picture. It never goes back, so the picture does not flicker.
+    void adapt() {
+        const auto now = std::chrono::steady_clock::now(); // the frame clock of the platform is clamped
+        const double seconds = std::chrono::duration<double>(now - last_).count();
+        last_ = now;
+        if (++frames_ < 3 || economy == 3) return; // the first frames compile shaders
+        slow_ = seconds > .045 ? slow_ + 1 : std::max(0, slow_ - 1);
+        if (seconds > (frames_ < 9 ? 1.5 : .4)) economy = 3;
+        else if (slow_ > 24) ++economy;
+        else return;
+        slow_ = 0;
+        renderer.setShadowQuality(economy > 1 ? render::ShadowQuality::Low : render::ShadowQuality::Medium);
+        renderer.setMaterialQuality(render::MaterialQuality::Medium);
+        prisma_.setQuality(economy > 2 ? render::PrismaQuality::Off : render::PrismaQuality::Low);
+    }
     void init(gfx::Device& dev) {
         device_ = &dev;
         require(renderer.init(dev), "Renderer unavailable");
@@ -95,21 +114,22 @@ public:
             input_.addDelta({flow::Device::MouseAxis, 0}, dx); input_.addDelta({flow::Device::MouseAxis, 1}, dy);
         };
         switch (e.type) {
-        case EventType::MouseDown: if (e.button == 0) { held_ = 1; x_ = e.x; y_ = e.y; } break;
-        case EventType::MouseUp: held_ = 0; break;
-        case EventType::MouseMove: if (held_) { drag(e.x - x_, e.y - y_); x_ = e.x; y_ = e.y; } break;
+        case EventType::MouseDown: if (e.button == 0) { held_ = 1; x_ = e.x; y_ = e.y; moved_ = 0; } break;
+        case EventType::MouseUp: if (held_ && e.button == 0) point(0, e.x, e.y); held_ = 0; break;
+        case EventType::MouseMove: if (held_) { moved_ += std::hypot(e.x - x_, e.y - y_); drag(e.x - x_, e.y - y_); x_ = e.x; y_ = e.y; } break;
         case EventType::MouseWheel: input_.addDelta({flow::Device::MouseWheel, 1}, e.wheelY); break;
-        case EventType::TouchBegin: touches_.push_back({e.touchId, e.x, e.y}); break;
+        case EventType::TouchBegin: moved_ = touches_.empty() ? 0 : 1e3f; touches_.push_back({e.touchId, e.x, e.y}); break;
         case EventType::TouchMove: {
             const float before = spread();
             for (auto& t : touches_) if (t.id == e.touchId) {
-                if (touches_.size() == 1) drag(e.x - t.x, e.y - t.y);
+                if (touches_.size() == 1) moved_ += std::hypot(e.x - t.x, e.y - t.y), drag(e.x - t.x, e.y - t.y);
                 t.x = e.x; t.y = e.y;
             }
             if (before > 1 && spread() > 1) input_.addDelta({flow::Device::Touch, 1}, std::log(spread() / before));
             break;
         }
-        case EventType::TouchEnd: case EventType::TouchCancel: std::erase_if(touches_, [&](auto& t) { return t.id == e.touchId; }); break;
+        case EventType::TouchEnd: if (touches_.size() == 1) point(1, touches_[0].x, touches_[0].y); [[fallthrough]];
+        case EventType::TouchCancel: std::erase_if(touches_, [&](auto& t) { return t.id == e.touchId; }); break;
         case EventType::KeyDown: if (!e.repeat) input_.setControl({flow::Device::Keyboard, int(e.key)}, 1); break;
         case EventType::KeyUp: input_.setControl({flow::Device::Keyboard, int(e.key)}, 0); break;
         case EventType::FocusLost: cancelInput(); break;
@@ -143,6 +163,15 @@ public:
     void shadowsAround(float radius, float height) { renderer.setShadowBounds({-radius, -.5f, -radius}, {radius, height, radius}); }
 
 private:
+    void point(int device, float x, float y) {
+        if (!tap || moved_ > 8 || !press(device)) return;
+        const float w = std::max(1.f, float(platform::windowWidth())), h = std::max(1.f, float(platform::windowHeight()));
+        const render::mat4 p = camera.proj(w / h, false), view = camera.view();
+        const float vx = (2 * x / w - 1 + p.at(0, 2)) / p.at(0, 0), vy = (1 - 2 * y / h + p.at(1, 2)) / p.at(1, 1);
+        float3 d;
+        for (int i = 0; i < 3; ++i) (&d.x)[i] = view.at(0, i) * vx + view.at(1, i) * vy - view.at(2, i);
+        tap(camera.eye(), render::normalize(d));
+    }
     struct Touch { int64_t id; float x, y; };
     static constexpr flow::Control kPress[]{{flow::Device::MouseButton, 0}, {flow::Device::Touch, 0},
         {flow::Device::Keyboard, int(platform::Key::Enter)}, {flow::Device::Keyboard, int(platform::Key::Space)}};
@@ -162,14 +191,17 @@ private:
     gfx::Device* device_ = nullptr;
     render::Prisma prisma_;
     flow::InputFlow input_;
-    int held_ = 0; float x_ = 0, y_ = 0;
+    int frames_ = 0, slow_ = 0;
+    std::chrono::steady_clock::time_point last_{};
+    int held_ = 0; float x_ = 0, y_ = 0, moved_ = 0;
     std::vector<Touch> touches_;
 };
 
 // Soil with grass on it. One grass patch is generated and drawn many times.
 class Meadow {
 public:
-    // `radius` in metres; `dirt` 0..1 is the share of bare soil in the colour of the ground.
+    float hills = 1, sink = 0; // height of the hills, and how far below zero the ground is drawn (a paved place lies on it)
+    // `radius` in metres; an empty `preset` leaves the ground without grass; `dirt` 0..1 is the share of bare soil in the colour of the ground.
     void init(gfx::Device& dev, float radius, std::string_view preset, float dirt, int grassHeightCm = 0) {
         using namespace terraweave;
         radius_ = radius;
@@ -191,6 +223,7 @@ public:
             soil.addTriangle(b, d, c);
         }
         soil_ = soil.upload(dev);
+        if (preset.empty()) return; // open ground, no blades
         GrassPatch patch; patch.key = 1; patch.seed = 0x6d656164; patch.bounds = {0, 0, 400, 400};
         auto meadow = *grassMeadowPreset(preset);
         if (grassHeightCm) for (auto& s : meadow.species) s.heightCm = std::max<uint32_t>(3, s.heightCm * uint32_t(grassHeightCm) / 40);
@@ -204,21 +237,24 @@ public:
             const float cx = float(x) * 4 + 2, cz = float(z) * 4 + 2;
             if (std::hypot(cx, cz) > radius) continue;
             const auto h = terraweave::detail::mix64(uint64_t(x + 64) * 131 + uint64_t(z + 64));
-            // The grass gets lower towards the edge, so the patch has no border.
-            const float low = std::clamp((radius - std::hypot(cx, cz)) / (radius * .6f), .05f, 1.f);
-            places_.push_back(render::mat4::translate({cx, 0, cz}) * render::mat4::scale({1, low, 1}) * render::mat4::rotateY(float(h % 4) * std::numbers::pi_v<float> / 2) * render::mat4::translate({-2, 0, -2}));
+            reach_.push_back(std::hypot(cx, cz));
+            places_.push_back(render::mat4::translate({cx, 0, cz}) * render::mat4::rotateY(float(h % 4) * std::numbers::pi_v<float> / 2) * render::mat4::translate({-2, 0, -2}));
         }
     }
     float height(float x, float z) const { // a flat plot with hills behind it
         const float far = std::clamp((std::hypot(x, z) - radius_ * 1.1f) / 90, 0.f, 1.f);
-        return far * far * (3 - 2 * far) * (4 + 26 * noise(x, z, 7800, 9) + 5 * noise(x, z, 2600, 10));
+        return hills * far * far * (3 - 2 * far) * (4 + 26 * noise(x, z, 7800, 9) + 5 * noise(x, z, 2600, 10));
     }
     // Alpha 0 of the blades: bare soil.
-    void draw(render::Renderer3D& renderer, float4 soil, float4 blades, float4 wind, float height = 1) const {
-        renderer.drawMesh(soil_, {}, soil, render::kDrawNoCastShadow, .02f);
+    void draw(Stage& stage, float4 soil, float4 blades, float4 wind, float height = 1) const {
+        auto& renderer = stage.renderer;
+        const float reach = radius_ * (stage.economy > 2 ? .3f : 1 - .2f * float(stage.economy));
+        renderer.drawMesh(soil_, render::mat4::translate({0, -sink, 0}), soil, render::kDrawNoCastShadow, .02f);
         if (blades.w <= 0) return;
         for (size_t i = 0; i < places_.size(); ++i) {
-            render::ModelDraw d; d.model = grass_.get(); d.world = places_[i] * render::mat4::scale({1, height, 1}); d.tint = blades;
+            if (reach_[i] > reach) continue;
+            const float low = std::clamp((reach - reach_[i]) / (reach * .6f), .05f, 1.f); // no border: the grass gets lower towards it
+            render::ModelDraw d; d.model = grass_.get(); d.world = places_[i] * render::mat4::scale({1, height * low, 1}); d.tint = blades;
             d.flags = render::kDrawNoCastShadow; d.useVertexParameters = true; d.vertexParameters = wind; d.maxVertexOffsetMetres = .25f;
             renderer.drawModel(d);
         }
@@ -232,6 +268,7 @@ private:
     render::Mesh soil_;
     std::unique_ptr<render::Model> grass_;
     std::vector<render::mat4> places_;
+    std::vector<float> reach_;
 };
 
 struct Hooks {
@@ -278,6 +315,7 @@ inline int run(Stage& stage, const char* title, Hooks hooks, int argc, char** ar
         h.frame(dev, std::min(dt, .1));
         stage.finish();
 #ifdef __EMSCRIPTEN__
+        stage.adapt();
         static int frames = 0;
         if (++frames == 2) EM_ASM({ window.stageReady && window.stageReady(); });
 #endif

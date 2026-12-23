@@ -112,12 +112,12 @@ void frame(gfx::Device&, double) {
     const float4 soil[]{{.95f, 1.12f, .80f, 1}, {.86f, .98f, .80f, 1}, {1.30f, 1.02f, .85f, 1}, {1.20f, 1.05f, 1.15f, 1}};
     const float4 blades[]{{.95f, 1.12f, .85f, 1}, {.86f, .95f, .80f, 1}, {1.60f, .95f, .75f, 1}, {1.75f, 1.02f, 1.30f, 1}};
     const float wind = state.wind / 100;
-    meadow.draw(stage.renderer, soil[state.season], blades[state.season], stage.wind(wind, .12f));
+    meadow.draw(stage, soil[state.season], blades[state.season], stage.wind(wind, .12f));
     render::ModelDraw d; d.model = &model; d.persistentId = 1;
     if (!leafless()) { d.materials = &materials; d.useVertexParameters = true; d.vertexParameters = stage.wind(wind, .5f); d.maxVertexOffsetMetres = 1; }
     stage.renderer.drawModel(d);
     // The same tree far away: the size on the screen selects its cheap levels.
-    for (int i = 0; i < 46; ++i) {
+    for (int i = 0; i < (stage.economy > 2 ? 0 : 46); ++i) {
         const auto h = terraweave::detail::mix64(uint64_t(i) + 77);
         const float a = (float(i) + float(h % 100) * .01f) * 2.3999f, r = 62 + 70 * float(i) / 46 + float(h >> 20 & 15);
         d.persistentId = uint64_t(i) + 2; d.flags = render::kDrawNoCastShadow;

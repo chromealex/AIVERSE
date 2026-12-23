@@ -164,7 +164,7 @@ void frame(gfx::Device&, double dt) {
     const auto between = [](float4 dry, float4 fresh) { const float k = moisture; return float4{dry.x + (fresh.x - dry.x) * k, dry.y + (fresh.y - dry.y) * k, dry.z + (fresh.z - dry.z) * k, 1}; };
     const float4 wind = stage.wind(.35f, .10f);
     const auto blades = between({1.9f, 1.15f, .9f, 1}, {.95f, 1.05f, .85f, 1});
-    meadow.draw(r, between({1.55f, 1.05f, .85f, 1}, grass ? float4{.95f, .92f, .85f, 1} : float4{.9f, 1.f, .85f, 1}), blades, wind, grass ? .3f : 1.f); // tussocks stand on a mown lawn
+    meadow.draw(stage, between({1.55f, 1.05f, .85f, 1}, grass ? float4{.95f, .92f, .85f, 1} : float4{.9f, 1.f, .85f, 1}), blades, wind, grass ? .3f : 1.f); // tussocks stand on a mown lawn
 
     const auto axes = lib::worldprocess::surfaceFrame(&surface, center);
     const auto& records = world->resourceConst<ForestEcologyResource>()->plants;

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# build.sh DEMO EMSCRIPTEN_CMAKE_BUILD OUT: links demos/DEMO/main.cpp with the engine libraries of the web client
+# build.sh DEMO EMSCRIPTEN_CMAKE_BUILD OUT: links demos/DEMO/*.cpp with the engine libraries of the web client
 # (aiversebuild --target web, or ninja aiverse_client) and puts the page next to it.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -19,7 +19,7 @@ print("\n".join(re.findall(r"\S*lib\S+\.a(?=\s|$)|(?<=\s)-lm(?=\s)", lines[-1]))
 ' "$rsp/includes_CXX.rsp" "$rsp/linkLibs.rsp"
 fi
 em++ -std=c++20 -O2 -flto -DNDEBUG -DRMLUI_STATIC_LIB -ffile-prefix-map="$root"=. -I"$root" -I"$root/libraries/include" @"$rsp/includes_CXX.rsp" \
-    "$demo/main.cpp" @"$rsp/linkLibs.rsp" -o "$out/index.js" \
+    "$demo"/*.cpp @"$rsp/linkLibs.rsp" -o "$out/index.js" \
     -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2097152 \
     -sEXPORTED_RUNTIME_METHODS=UTF8ToString -lidbfs.js -sFETCH=1 -lwebsocket.js
 python3 - "$demo/index.html" "$root/demos/shared" "$out/index.html" <<'PAGE' # one page: the publisher pins only index.*
