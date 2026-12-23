@@ -105,6 +105,13 @@ TEST(aiversebuild_camera_permission_continuity) {
     CHECK(ios.find("NSCameraUseContinuityCameraDeviceType") == std::string::npos);
     const std::string none = readText(build::writePluginsCMake(build::loadPlugins(engine, out / "project", "{}", "macos", ""), out / "n"));
     CHECK(none.find("NSCamera") == std::string::npos);
+    // The same block frames the view: a look without "enabled" or "cameraReason" asks for nothing.
+    for (const char* view : {R"({"camera": {"pitch": 50, "distance": 30}})", R"({"camera": {"enabled": false, "cameraReason": "Mocap"}})"}) {
+        CHECK(!build::loadPlugins(engine, out / "project", view, "ios", "").camera);
+        const auto android = build::androidPlaceholders(build::loadPlugins(engine, out / "project", view, "android", ""));
+        CHECK(android.at("@PLUGIN_MANIFEST_ROOT@").find("android.permission.CAMERA") == std::string::npos);
+    }
+    CHECK(build::loadPlugins(engine, out / "project", R"({"camera": {"enabled": true, "pitch": 50}})", "android", "").camera);
     fs::remove_all(out);
 }
 

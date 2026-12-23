@@ -28,7 +28,7 @@ this sea. No lakes or rivers.
 **Checks.** See `docs/features/nereid-spectral-sea.json` and the numbers below.
 - Metal, M3 Ultra, arm64 Release at 3fe7edcb9d: `nereid_sea_renderer` and `ecs_nereid_spectral_sea_test` passed; stills from the
   beach, from above and from under water looked at; best frame 4.0 to 4.8 ms (the machine was shared) against 1.3 to 1.6 ms with the wave mesh.
-- Linux: GLES 3.2 and Vulkan on software rasterisers, with the earlier NEREID tests: `docs/evidence/nereid-spectral-sea-linux-20261223-12.json`.
+- Linux: GLES 3.2 and Vulkan on software rasterisers, with the earlier NEREID tests: `docs/evidence/nereid-spectral-sea-linux-20261223-17.json`.
 - Linux, whole CTest at 3fe7edcb9d (gcc 13, Release): see the pull request; `aiverse_net_tests` needs IPv6, which that machine lacks.
 
 **After PR 663.** ceac801f8d: where the heights the host gives show no water up to the horizon of a kilometre, the sea neither moves its
@@ -55,3 +55,10 @@ from 0.9 m beneath a sea with 17 m/s of wind 8 views of 24 had holes, now none. 
 **The bed costs nothing once known.** On a Galaxy A05s the survey of the bed took 12 ms of every frame, needed or not. Now the levels take
 turns: one a frame when nothing is new, more while something is, up to two milliseconds. With the test's
 ground on the Linux machine 1.0 ms became 0.02 ms, and the same waves are known after as many frames. NOT yet measured on the phone.
+
+**Teeth in the surf.** On a shore aslant to the mesh the front of a breaker, an eighth of a wave, fell between the points of the mesh and stood
+up in single triangles; the height of the surf also followed the cells of the sharp bed, and land of some metres beside the line cut it off.
+`seaMove` now takes the slope of the bed and widens the front (`seaFront`). Breakers are lower (0.8 m at most, was 1.15) and foam is white, not grey,
+after a photograph of the shore of Paphos: heights chosen by eye, not measured. `nereid_sea_renderer` counts short pieces of raised water: 141, was 543.
+A host that calls `seaMove` itself passes one more argument.
+Metal, arm64 Release at 61c19024 with the same sea sources: `nereid_sea_renderer` and `ecs_nereid_spectral_sea_test` passed, 4 short pieces, stills looked at.

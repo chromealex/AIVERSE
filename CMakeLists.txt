@@ -2443,6 +2443,10 @@ if(AIVERSE_BUILD_TESTS)
     aiverse_keep_test_asserts(aiverse_view_camera_lod_tests)
     target_link_libraries(aiverse_view_camera_lod_tests PRIVATE AIVERSE::view aiverse_zstd_dec)
     add_test(NAME view_camera_lod COMMAND aiverse_view_camera_lod_tests)
+    add_executable(aiverse_view_ground_pick_tests tests/view/ground_pick.cpp)
+    aiverse_keep_test_asserts(aiverse_view_ground_pick_tests)
+    target_link_libraries(aiverse_view_ground_pick_tests PRIVATE AIVERSE::view aiverse_zstd_dec)
+    add_test(NAME view_ground_pick COMMAND aiverse_view_ground_pick_tests)
 endif()
 
 # Enforce that engine-level View never includes genre-specific game modules.
@@ -8491,6 +8495,12 @@ if(AIVERSE_BUILD_TESTS)
         target_link_libraries(aiverse_physis_firestorm_test PRIVATE aiverse_engine)
         add_test(NAME physis_firestorm COMMAND aiverse_physis_firestorm_test)
         set_tests_properties(physis_firestorm PROPERTIES LABELS "PHYSIS;PERSISTENCE")
+        # Rain, snow, fog, dust, thunderstorms, lightning and thunder on the air of
+        # any body, measured hurricane (PhysisWeather.h, PhysisLightning.h).
+        add_executable(aiverse_physis_weather_test tests/physis_weather_test.cpp)
+        target_link_libraries(aiverse_physis_weather_test PRIVATE aiverse_engine)
+        add_test(NAME physis_weather COMMAND aiverse_physis_weather_test)
+        set_tests_properties(physis_weather PROPERTIES LABELS "PHYSIS;PERSISTENCE")
     endif()
     if(TARGET aiverse_fx AND TARGET aiverse_audio AND TARGET aiverse_models)
         # PHYSIS -> SpectraFX / audio planners and TerraWeave grass overlay

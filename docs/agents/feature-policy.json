@@ -390,6 +390,18 @@
         "engine/fx/SpectraFxGpuEvolution.h"
       ]
     },
+    "physis-weather": {
+      "requires": [],
+      "roadmap": {
+        "system": "physis",
+        "id": "physis-weather"
+      },
+      "api_paths": [
+        "engine/physis/PhysisLightning.h",
+        "engine/physis/PhysisWeather.h",
+        "engine/physis/PhysisWeatherAssets.h"
+      ]
+    },
     "physis-fire-detail": {
       "requires": [],
       "roadmap": {
@@ -1796,6 +1808,8 @@
         "engine/world/TerraWeaveGrassSpeciesJson.h"
       ]
     },
+    "client-relief-and-gl-fixes": {"requires": [], "roadmap": {"system": "render", "id": "client-relief-and-gl-fixes"}, "api_paths": []},
+    "webgl-fewer-gpu-waits": {"requires": [], "roadmap": {"system": "render", "id": "webgl-fewer-gpu-waits"}, "api_paths": []},
     "nereid-spectral-sea": {
       "requires": [],
       "roadmap": {

@@ -10,6 +10,7 @@
 #include "ScriptCommandInput.h"
 #include "NoticeEvents.h"
 #include "engine/view/game/GameView.h"
+#include "engine/view/game/GroundPick.h"
 #include "engine/view/game/RegionSwipe.h"
 #include "engine/view/game/EntityActionControls.h"
 #include "engine/game/Localize.h"
@@ -67,7 +68,25 @@ bool GameClient::groundAt(float sx, float sy, float3& out) const {
         out = GameView::bodyToSim(body, local);
         return true;
     }
-    return cam_.screenToGround(sx, sy, platform::windowWidth(), platform::windowHeight(), out);
+    // Flat maps with relief (cliff levels, ramps, heightfields): the point is where the ray meets the drawn ground,
+    // not the plane y = 0, otherwise a tap on a plateau lands behind what was tapped.
+    const float w = float(platform::windowWidth()), h = float(platform::windowHeight());
+    if (!cam_.screenToGround(sx, sy, w, h, out)) return false;
+    if (!sim_) return true;
+    const auto* gs = sim_->world().resource<GameState>();
+    if (!gs) return true;
+    float3 o, d;
+    if (cam_.screenRay(sx, sy, w, h, o, d))
+        out = pickGround(o, d, out, [&](float x, float z) { return view_->heightAt(gs->grid, x, z); });
+    return true;
+}
+
+// Camera drags anchor on the plane at the height of the camera target, not on the drawn ground: a drag over a cliff
+// or a ramp would otherwise move the target up and down with the relief, and the view bobs as the player scrolls.
+// Planets keep surface picking.
+bool GameClient::panPointAt(float sx, float sy, float3& out) const {
+    if (planet()) return groundAt(sx, sy, out);
+    return cam_.screenToGround(sx, sy, float(platform::windowWidth()), float(platform::windowHeight()), out, cam_.target.y);
 }
 
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)   // declared only in Debug builds (GameClient.h), like the other MARKUP hooks
@@ -90,7 +109,7 @@ bool GameClient::markupCameraNavigate(float panX,float panY,float zoom,float foc
     // Same ground-anchored drag and distance zoom as ordinary camera input.
     if (panX != 0 || panY != 0) {
         float3 a, b;
-        if (groundAt(focusX - panX, focusY - panY, a) && groundAt(focusX, focusY, b)) cam_.target += a - b;
+        if (panPointAt(focusX - panX, focusY - panY, a) && panPointAt(focusX, focusY, b)) cam_.target += a - b;
     }
     if (zoom != 1.0f) cam_.distance = std::clamp(cam_.distance / zoom, cam_.minDistance, cam_.maxDistance);
     return true;
@@ -472,7 +491,7 @@ void GameClient::event(const Event& incoming) {
         }
         if (panning_) {
             float3 a, b;
-            if (groundAt(downX_, downY_, a) && groundAt(e.x, e.y, b)) cam_.target += a - b;
+            if (panPointAt(downX_, downY_, a) && panPointAt(e.x, e.y, b)) cam_.target += a - b;
             downX_ = e.x; downY_ = e.y;
         }
         if (sendDrag_) {
@@ -556,7 +575,7 @@ void GameClient::event(const Event& incoming) {
                 const auto* drag=inputShortcuts_.system().state("CameraTouchDrag");
                 const float dx=drag?drag->value.x:0.0f;
                 const float dy=drag?drag->value.y:0.0f;
-                if(drag && groundAt(e.x-dx,e.y-dy,a)&&groundAt(e.x,e.y,b))
+                if(drag && panPointAt(e.x-dx,e.y-dy,a)&&panPointAt(e.x,e.y,b))
                     cam_.target+=a-b;
                 downX_=e.x;downY_=e.y;
             }
@@ -577,7 +596,7 @@ void GameClient::event(const Event& incoming) {
             const float px=pan?pan->value.x:0.0f;
             const float py=pan?pan->value.y:0.0f;
             float3 p0,p1;
-            if(pan && groundAt(cx-px,cy-py,p0)&&groundAt(cx,cy,p1))
+            if(pan && panPointAt(cx-px,cy-py,p0)&&panPointAt(cx,cy,p1))
                 cam_.target+=p0-p1;
             downX_=cx;downY_=cy;
             touchMoved_=true;

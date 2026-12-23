@@ -163,7 +163,7 @@ public:
             const Mesh& m = meshes_[size_t(part)];
             if (!m.indexCount) continue;
             const bool clear = P::transparent(part);
-            r.drawMesh(m, mat4::translate(corner), {1, 1, 1, part == P::Water ? .62f : part == P::Clear ? .86f : 1.f}, clear ? kDrawFadeDepth : 0, part == P::Solid ? 1 - roughness : clear ? 1.f : .3f, P::glow(part));
+            r.drawMesh(m, mat4::translate(corner), {1, 1, 1, part == P::Water ? .62f : part == P::Clear ? .86f : 1.f}, clear ? uint32_t(kDrawFadeDepth) : 0, part == P::Solid ? 1 - roughness : clear ? 1.f : .3f, P::glow(part));
         }
     }
     void destroy(gfx::Device& device) { for (auto& m : meshes_) dropMesh(device, m); }

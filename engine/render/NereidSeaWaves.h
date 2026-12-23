@@ -4,7 +4,7 @@
 // than a pixel, until then the light sees it as roughness. So coming closer only adds, on a plane and on a planet.
 //
 // A shader that needs the surface takes SeaWaves::glsl(first): two array sheets in slots `first` and `first`+1, the block U1.
-//   vec3 seaMove(vec2 q,float d,float dc,float spacing,vec2 open)     the way a point of the still sea goes: east, north, up, metres
+//   vec3 seaMove(vec2 q,float d,float dc,float spacing,vec2 open,float rise)   the way a point of the still sea goes: east, north, up, metres
 //   vec4 seaSlope(vec2 q,float d,float pix,float open,out float foam)  slopes that can be seen, variance of those that can not
 //   vec4 seaSurf(vec2 q,float dc,float d)                   surf: height, foam, share, growth towards deeper water
 // q: metres east and north of the eye (seaQ); d: depth, dc: depth without the small forms of the bed; pix: size of a pixel;
@@ -283,18 +283,23 @@ float seaNoise(vec2 q,int i,float wx,float wy,float t,uint s){ return noisy(ivec
 float seaShoal(int i,float d,float open){ return (1.-exp(-max(d,0.)/wTurn[i].w))*(i>2?mix(.4,1.,open):open); }     // ripples need no run
 // A wind is never even.
 float seaGust(vec2 q,float pix){ float a=smoothstep(400.,130.,pix), b=smoothstep(90.,30.,pix), g=0.; if(a>0.) g+=.30*a*seaNoise(q,0,1900.,900.,wEast.w*.004,401u); if(b>0.) g+=.35*b*seaNoise(q,1,430.,270.,wEast.w*.012,402u); return clamp(1.+g,.5,1.5); }
-vec4 seaSurf(vec2 q,float dc,float d){
-  float in1=smoothstep(8.,3.,d)*smoothstep(-2.5,-.4,d)*wState.x; if(in1<=0.||dc>14.) return vec4(0.);
+// All of it follows the smooth bed: the cells of the sharp one are metres wide, and an aslant shore would cut the fronts into teeth.
+// wide: the part of a wave its front takes. A mesh gives it three of its points at least; what is thinner stands up in single triangles.
+vec4 seaFront(vec2 q,float dc,float wide){
+  float in1=smoothstep(8.,3.,dc)*smoothstep(-1.2,-.3,dc)*wState.x; if(in1<=0.) return vec4(0.);
   float n=seaNoise(q,2,137.,137.,.5,411u)+.4*seaNoise(q,3,41.,41.,.5,413u);
-  float ph=(wEast.w+2.*sqrt(max(dc,0.)/wNorth.w)/wState.z)/8.98246+n*.55, u=fract(ph), low=max(d,0.);
+  float ph=(wEast.w+2.*sqrt(max(dc,0.)/wNorth.w)/wState.z)/8.98246+n*.55, u=fract(ph), low=max(dc,0.);
   float set=clamp(.80+1.15*seaNoise(q,4,71.,71.,ph*.61,412u)+.6*seaNoise(q,5,19.,19.,ph*.83,414u),.06,1.4);     // no two waves alike, none the same along the beach
-  float H=min(.62*low+.13,1.15)*set*in1, face=smoothstep(.88,1.,u), back=exp(-u*4.6), br=smoothstep(2.3,1.,low)*smoothstep(.2,.6,set);
-  float e=clamp((u-.88)/.12,0.,1.), grow=dc>.02?H*(6.*e*(1.-e)/.12-4.6*back)/(sqrt(wNorth.w*dc)*wState.z*8.98246):0.;
-  return vec4(H*(face+back-.22),br*in1*min(set*1.25,1.2)*(max(face*face,exp(-u*6.5))+.05),br*in1,grow); }
-// spacing: of the points that are moved.
-vec3 seaMove(vec2 q,float d,float dc,float spacing,vec2 open){ vec3 m=vec3(0.); float g=seaGust(q,spacing);
+  float H=min(.42*low+.10,.80)*set*in1, face=smoothstep(1.-wide,1.,u), back=exp(-u*4.6), br=smoothstep(2.3,1.,low)*smoothstep(.2,.6,set);
+  float e=clamp((u-1.+wide)/wide,0.,1.), grow=dc>.02?H*(6.*e*(1.-e)/wide-4.6*back)/(sqrt(wNorth.w*dc)*wState.z*8.98246):0.;
+  float wash=smoothstep(.55,.12,dc)*(.6+.4*exp(-u*2.2));     // the strip of white water a wave leaves along the sand
+  return vec4(H*(face+back-.22),in1*max(br*min(set*1.25,1.2)*(max(face*face,exp(-u*6.5))+.05),wash*1.1),in1*max(br,wash*8.),grow); }
+vec4 seaSurf(vec2 q,float dc,float d){ return seaFront(q,dc,.12); }
+// spacing: of the points that are moved. rise: slope of the smooth bed.
+vec3 seaMove(vec2 q,float d,float dc,float spacing,vec2 open,float rise){ vec3 m=vec3(0.); float g=seaGust(q,spacing);
   for(int i=0;i<5;i++){ float lod=log2(max(spacing*wTurn[i].z,1e-3))+1.5; if(lod>7.) continue; m+=textureLod(SEA_MOVE,vec3(seaUv(q,i),float(i)),max(lod,0.)).xyz*seaShoal(i,d,open.x)*(i>2?g:1.); }
-  m*=wState.x; if(spacing<8.) m.z+=seaSurf(q,dc,d).x*open.y*smoothstep(8.,2.5,spacing); return m; }
+  m*=wState.x; if(spacing<8.&&dc<14.){ float wide=max(.12,3.*spacing*rise/(sqrt(wNorth.w*max(dc,.05))*wState.z*8.98246)); m.z+=seaFront(q,dc,min(wide,.6)).x*open.y*smoothstep(8.,2.5,spacing)*smoothstep(.9,.4,wide); }
+  m.z=max(m.z,-.6*max(d,0.)); return m; }                // a trough does not lay the bed bare
 #ifdef SEA_FRAGMENT
 vec4 seaSlope(vec2 q,float d,float pix,float open,out float foam){ vec2 s=vec2(0.), v=vec2(wState.y); foam=0.; float g=seaGust(q,pix);
   for(int i=0;i<5;i++){ float a=seaShoal(i,d,open)*(i>2?g:1.); vec2 u=seaUv(q,i); vec4 t=texture(SEA_SLOPE,vec3(u,float(i)));

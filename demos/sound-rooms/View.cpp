@@ -15,8 +15,6 @@ enum Widget { Material, DoorToggle, Straight, WalkTo };
 constexpr float kCut = 1.15f;                            // the walls are drawn low so that the rooms can be seen
 const uint32_t kTint[]{0xffb35c, 0x7fd0ff, 0x65efc3};    // radio, anvil, water
 
-demo::float3 to(const SoundPoint& p) { return {p[0], p[1], p[2]}; }
-
 void rooms(demo::Shapes& s) {
     s.box({0, -.06f, 0}, {12.4f, .14f, 9.6f}, {0x8a6a4c, 0, 1, .35f}, 0, .02f);
     s.box({0, .012f, 0}, {11.7f, .02f, 1.5f}, {0x77544a, 0, 1, .1f}, 0, .005f);
