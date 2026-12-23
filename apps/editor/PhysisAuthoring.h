@@ -5,6 +5,7 @@
 #include "core/MapDoc.h"
 #include "engine/physis/PhysisFieldAssets.h"
 #include "engine/physis/PhysisTornadoAssets.h"
+#include "engine/physis/PhysisWeatherAssets.h"
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -112,6 +113,7 @@ inline bool validate(const Json& v, std::string* error = nullptr) {
         (void)aiverse::physis::parseFieldAssets(v, options);
         // Tornadoes: same parser as the runtime (tick rate only scales rates).
         (void)aiverse::physis::parseTornadoes(v, 20);
+        (void)aiverse::physis::parseWeather(v, 20);
     } catch (const std::exception& e) {
         if (error) *error = e.what();
         return false;

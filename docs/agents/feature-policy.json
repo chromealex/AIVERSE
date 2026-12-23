@@ -390,6 +390,18 @@
         "engine/fx/SpectraFxGpuEvolution.h"
       ]
     },
+    "physis-weather": {
+      "requires": [],
+      "roadmap": {
+        "system": "physis",
+        "id": "physis-weather"
+      },
+      "api_paths": [
+        "engine/physis/PhysisLightning.h",
+        "engine/physis/PhysisWeather.h",
+        "engine/physis/PhysisWeatherAssets.h"
+      ]
+    },
     "physis-fire-detail": {
       "requires": [],
       "roadmap": {

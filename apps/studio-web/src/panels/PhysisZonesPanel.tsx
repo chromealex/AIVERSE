@@ -23,7 +23,7 @@ function ZoneForm({zone,kind,save}:{zone:Zone;kind:Kind;save:(patch:Patch)=>void
   if(kind==='wind')vectors.velocity='Wind velocity (m/s)';
   if(kind==='storm')vectors.driftPerTick='Drift per tick (m)';
   if(kind==='gravity')vectors.acceleration='Acceleration (m/s²)';
-  const options=kind==='storm'?{key:'kind',values:['Tornado','Hurricane']}:kind==='gravity'?{key:'mode',values:['Uniform','Attract','Repel']}:undefined;
+  const options=kind==='storm'?{key:'kind',values:['Tornado','Hurricane','MeasuredHurricane']}:kind==='gravity'?{key:'mode',values:['Uniform','Attract','Repel']}:undefined;
   const flags=kind==='gravity'?['enabled','overrideBaseline']:kind==='storm'?['enabled','clockwise']:[];
   return <form className="physis-zone-form" onChange={()=>setDirty(true)} onSubmit={e=>{
     e.preventDefault();const data=new FormData(e.currentTarget),patch:Patch={};

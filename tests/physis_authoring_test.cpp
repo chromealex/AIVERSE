@@ -33,6 +33,14 @@ void mcpAuthoring() {
         CHECK(w.call("physis_set",p).has("error"));
         CHECK(w.map.revision==rev); CHECK(read(w.map)==valid);
     }
+    {   // weather: the runtime's own parser answers, and refuses a misspelt field
+        Json cfg=valid; p.set("expectedRevision",Json::number(int64_t(w.map.revision)));
+        cfg.set("weather",Json::parse(R"({"air":"water","banks":[{"id":"a","kind":"Thunderstorm","center":[0,0]}]})"));
+        p.set("config",cfg); CHECK(w.call("physis_validate",p).getBool("ok"));
+        cfg.set("weather",Json::parse(R"({"air":"water","bank":[]})"));
+        p.set("config",cfg); CHECK(w.call("physis_validate",p).has("error"));
+        CHECK(read(w.map)==valid);
+    }
     w.map.undo(); CHECK(read(w.map).isNull());
     w.map.redo(); CHECK(read(w.map)==valid);
     p.set("config",Json{}); p.set("expectedRevision",Json::number(int64_t(w.map.revision)));
