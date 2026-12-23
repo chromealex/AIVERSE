@@ -100,7 +100,7 @@ public:
     void update(gfx::Device& device, const heat::HeatField& field) {
         heatSurface(field, surface_);
         for (size_t i = 0; i < meshes_.size(); ++i) {
-            meshes_[i].destroy(device);
+            drop(device, meshes_[i]);
             meshes_[i] = surface_.parts[i].empty() ? Mesh{} : surface_.parts[i].upload(device);
         }
     }
@@ -114,9 +114,14 @@ public:
             r.drawMesh(m, mat4::translate(corner), {1, 1, 1, part == P::Water ? .62f : part == P::Clear ? .86f : 1.f}, clear ? kDrawFadeDepth : 0, part == P::Solid ? 1 - roughness : clear ? 1.f : .3f, P::glow(part));
         }
     }
-    void destroy(gfx::Device& device) { for (auto& m : meshes_) { m.destroy(device); m = {}; } }
+    void destroy(gfx::Device& device) { for (auto& m : meshes_) drop(device, m); }
 
 private:
+    static void drop(gfx::Device& device, Mesh& m) {
+        if (m.vb.valid()) device.destroyBuffer(m.vb);
+        if (m.ib.valid()) device.destroyBuffer(m.ib);
+        m = {};
+    }
     HeatSurface surface_;
     std::array<Mesh, HeatSurface::Count> meshes_;
 };
