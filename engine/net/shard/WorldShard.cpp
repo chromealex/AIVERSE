@@ -11,7 +11,6 @@ constexpr uint32_t kMagic = 0x48535641; // "AVSH"
 constexpr uint8_t kPart = 1, kAck = 2;
 constexpr uint64_t kResendMs = 200;
 constexpr size_t kAudits = 64;
-constexpr uint16_t kNobody = 0xffff;
 
 int32_t floorDiv(int64_t a, int64_t b) { return int32_t(a >= 0 ? a / b : -((-a + b - 1) / b)); }
 uint64_t gridKey(int32_t x, int32_t z) { return uint64_t(uint32_t(x)) << 32 | uint32_t(z); }

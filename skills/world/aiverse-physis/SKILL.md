@@ -56,6 +56,15 @@ ground"; sample `~/.aiverse/packages/templates/skirmish/maps/firestorm_valley.js
 that hook; never special-case water in PHYSIS. Ground change: `groundScourAt` / `GroundScourField`
 (not applied to terrain meshes yet). Tests: `ctest -R '^physis_(firestorm|tornado)'`.
 
+## Weather and lightning (2026-12-23) — data, not code
+
+Add `"weather": {"air": "water", "banks": [...]}` to the map `physis` block (schema: docs/physis.md
+"Weather and lightning"). `air` is `water`, `methane`, `acid`, `dust` or `none`; bank kinds are `Fog`,
+`Dust`, `Thunderstorm`. Ask one point with `weatherAt(world, position)`; never derive a second rain rate,
+visibility or fall speed in a game. For a stroke read new `LightningField` records by `id`, draw
+`lightningBolt(strike)` and play thunder at `thunderAt(...).arrivesTick`. For a real hurricane's wind use
+the storm kind `MeasuredHurricane`. Rendering of these is a host's work. Tests: `ctest -R '^physis_weather$'`.
+
 ## Ownership
 
 - **PHYSIS:** atmospheric/weather climate, wind/gust/shelter, storms (hurricanes/tornadoes), snow/wetness/ice, fire/quakes, configurable gravity and environmental force **policy**.
@@ -75,6 +84,8 @@ that hook; never special-case water in PHYSIS. Ground change: `groundScourAt` / 
 | Spatial 3D wind and gusts | `PhysisWind.h` | `WindZone`, `WindShelter`, `windAt` |
 | Uniform/point gravity fields | `PhysisGravity.h` | `GravitySettings`, `GravityField`, `gravityAt` |
 | Hurricane/tornado vortex fields | `PhysisStorm.h` | `StormEvent`, `StormKind`, `windWithStormsAt`, `stormsAt` |
+| Rain, snow, fog, dust, visibility on the air of any body | `PhysisWeather.h`, `PhysisWeatherAssets.h` | `WeatherAir`, `weatherAirPreset`, `WeatherBank`, `addWeatherBank`, `weatherAt`, `parseWeather`; map `physis.weather` |
+| Lightning and thunder | `PhysisLightning.h` | `LightningField`, `LightningStrike`, `thunderAt`, `lightningBolt` |
 | Moving tornadoes (path, life, fire, debris, carried objects, host damage) | `PhysisTornado.h`, `PhysisTornadoAssets.h` | `TornadoTrack`, `spawnTornado`, `advanceTornadoes`, `NatureCarriable`, `TornadoDebrisField`, `parseTornadoes`; map `physis.tornadoes` |
 | Tornado fire whirl / water / ground scour | `PhysisTornadoNature.h` | `TornadoNature`, `defaultTornadoNature`, `TornadoEmberField`, `GroundScourField`, `groundScourAt`, `GameModule::environmentWaterDepth`; map tornado `fire`/`surface`/`erosion`, `physis.ignitions` |
 | Tornado funnel/debris/fire/spray/ember/scar FX + roar + flame roar (host) | `engine/world/PhysisTornadoCues.h` | `TornadoFxPlanner`, `TornadoAudioPlanner`, `addPhysisTornadoSounds` |

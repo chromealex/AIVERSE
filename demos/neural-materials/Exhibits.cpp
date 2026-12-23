@@ -63,6 +63,7 @@ Exhibits build(const std::string& folder) {
     e.model = std::make_unique<render::Model>();
     auto& m = *e.model;
     vase(m);
+    m.materials.clear();                               // finalize() gave it a default one
     const auto load = [&](const std::string& name) {
         render::Image image;
         if (!render::decodeImage(read(folder + name), image)) throw std::runtime_error("not an image: " + name);
@@ -74,6 +75,7 @@ Exhibits build(const std::string& folder) {
     for (int s = 0; s < kSurfaces; ++s) for (int v = 0; v < kVariants; ++v) {
         const std::string name = names[s];
         Json look = Json::object();
+        if (s == 1) look.set("color", Json::parse("[0.5,0.48,0.45]"));   // concrete is too bright in this sun
         if (v) {
             const Json block = Json::parse(read(folder + name + (v == 1 ? "_detail.json" : "_small.json")));
             e.comparisons[s][v - 1] = block["comparison"];
@@ -92,6 +94,7 @@ Exhibits build(const std::string& folder) {
         if (!problem.empty()) throw std::runtime_error(problem);
         m.materials.push_back(std::move(material));
     }
+    if (m.materials.size() != size_t(kSurfaces * kVariants)) throw std::runtime_error("a surface is missing");
     return e;
 }
 std::vector<render::Material> dressed(const Exhibits& e, int surface, int variant) {

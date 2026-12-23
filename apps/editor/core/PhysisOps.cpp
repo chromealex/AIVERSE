@@ -88,6 +88,10 @@ Json readFrame(const World& world, const DiagnosticRequest& req, DebugPalette pa
     world.eachExistingConst<StormEvent>([&](Entity,const StormEvent& s){
         if (stormActive(s,state->tick)) ring(s.kind==StormKind::Tornado?"Tornado":"Hurricane",s.center,s.outerRadiusMeters);
     });
+    world.eachExistingConst<WeatherBank>([&](Entity,const WeatherBank& b){
+        if (weatherBankLife(b,state->tick) > Real{})
+            ring(b.kind==WeatherBankKind::Fog?"Fog":b.kind==WeatherBankKind::Dust?"Dust":"Thunderstorm",b.center,b.radiusMeters);
+    });
     world.eachExistingConst<GravityField>([&](Entity,const GravityField& f){if(f.enabled) ring("Gravity",f.center,f.radiusMeters);});
     result.set("colors",std::move(colors));
     result.set("values",std::move(values));

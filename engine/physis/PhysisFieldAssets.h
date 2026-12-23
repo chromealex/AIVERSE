@@ -130,10 +130,11 @@ inline std::vector<AuthoredField> parseFieldAssets(
                 StormEvent storm;
                 storm.center = at;
                 const Json& type = object["kind"];
-                if (!type.isString()) fail(asset.id,"kind required (Hurricane or Tornado)");
+                if (!type.isString()) fail(asset.id,"kind required (Hurricane, MeasuredHurricane or Tornado)");
                 const std::string name = type.str();
                 if (name == "Tornado") storm.kind = StormKind::Tornado;
                 else if (name == "Hurricane") storm.kind = StormKind::Hurricane;
+                else if (name == "MeasuredHurricane") storm.kind = StormKind::MeasuredHurricane;
                 else fail(asset.id,"invalid storm kind");
                 storm.eyeRadiusMeters = number(object,"eyeRadiusMeters",storm.eyeRadiusMeters,
                                                one,radiusCap,asset.id);

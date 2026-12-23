@@ -1,7 +1,7 @@
 const assert=require("node:assert/strict"),{main}=require("../shared/check.cjs");
 main(["cold","repeat","mobile"],async({page,visit,press,shot})=>{
   const is=(k,v)=>page.waitForFunction(([k,v])=>document.body.dataset[k]===v,[k,v]);
-  await is("surface","0");await press("#turn");await is("still","true");await shot("wood");
+  await is("surface","0");await press("#turn");await is("still","1");await shot("wood");
   await press("#surfaces button:nth-child(2)");await is("surface","1");await shot("tiles");
   assert.ok(+await page.evaluate(()=>document.body.dataset.small)>30);assert.equal(await page.locator("#rows tr").count(),5);
   if(visit!=="cold")return;

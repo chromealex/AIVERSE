@@ -13,6 +13,9 @@ PHYSIS is the **genre-independent** nature simulation for AIVERSE. Weather, loca
 | `engine/physis/PhysisWind.h` | 3D wind zones, deterministic gusts, shelter attenuation and `windAt` |
 | `engine/physis/PhysisGravity.h` | World gravity baseline, additive/priority gravity fields, `gravityAt` |
 | `engine/physis/PhysisStorm.h` | Opt-in hurricane/tornado vortex, storm tracks, climate rain/pressure forcing |
+| `engine/physis/PhysisWeather.h` | Air of the body (water, methane, acid, dust, none), fog / dust / thunderstorm banks, `weatherAt`: mm/h, snow share, fall speed, visibility, thunder |
+| `engine/physis/PhysisLightning.h` | Strokes to the ground, inside the cloud and along it; thunder with its delay; the crooked channel from a seed |
+| `engine/physis/PhysisWeatherAssets.h` | Map block `physis.weather`, one parser for runtime, MCP and Studio |
 | `engine/physis/PhysisForces.h` | Quadratic wind drag, force receiver/output ECS and pure force sampling |
 | `engine/physis/PhysisPresentation.h` | Unified read-only `NatureFieldSample` for native Terrain/FX/Physics hosts |
 | `engine/physics/PhysisBox3D.h` | **Optional Box3D** physics::Scene adapter; does not modify PHYSIS core |
@@ -138,6 +141,55 @@ Test `physis_streaming`; bench `aiverse_physis_streaming_test bench 1024 10`.
 on Linux x64, Linux arm64, macOS and Windows MSVC, and builds the core tests with Emscripten and
 runs them in Node. Before this, the hand-written target list missed `physis_nature_presentation`
 / `physis_nature_cues`, and the workflow failed on main with ctest exit 8 (run 44956413363).
+
+## Weather and lightning (2026-12-23) — `engine/physis/PhysisWeather.h`, `PhysisLightning.h`
+
+Rain and snow stay what the climate cells say (`Atmosphere::rain`, `snow`, 0..1). This layer says what that means in the
+air of a body and adds what cells alone cannot hold. It is on when the map has a `weather` object (or
+`InstallOptions::enableWeather`); without it saves, checksums and systems are unchanged.
+
+`weatherAt(world, position)` answers for one point and tick: millimetres an hour, share of flakes, speed and size of what
+falls, fog, dust, thunder, loss of light per kilometre, visibility in metres, wind with storms. It is read-only: AI sight,
+vehicles, sound and rendering can all ask it.
+
+| Part | Rule |
+|---|---|
+| Air | `WeatherAir`: kind, gravity, density, viscosity, speed of sound, drop. Presets: `water` (Earth), `methane` (Titan), `acid` (Venus, dries up 30 km over the ground), `dust` (Mars, nothing falls), `none` |
+| Fall speed | weight against the drag of Schiller and Naumann, flattened large drops; 2 mm: within 8 % of Gunn and Kinzer (1949); 9.5 mm on Titan: about 1.6 m/s (Lorenz 1993) |
+| Visibility | rain `.365 R^.63` per km (Marshall and Palmer 1948), snow about ten times more, full fog 150 m, full dust 400 m |
+| Fog | by itself in moist calm cells short of rain (`naturalFog`), or a `Fog` bank; torn by wind over 5 m/s |
+| Dust | dry bare ground from `dustWind` on, or a `Dust` bank; washed out by rain |
+| Thunderstorm | a bank that rains into the climate below it (wets the ground, puts out fires) and makes lightning |
+| Lightning | 1/4 to the ground (the highest of three places near the foot), 1/2 inside the cloud, 1/4 along its underside; `igniteChance` lights dry cells when disasters are on. Records in `LightningField`, kept 1800 ticks, at most 256 |
+| Thunder | `thunderAt(strike, listener, soundSpeed, ticksPerSecond)`: arrival tick, length, loudness, silent beyond 20 km |
+| Channel | `lightningBolt(strike)`: 33 points and 2 to 4 branches, the same on every machine |
+
+Order in a tick: climate with storms and banks, disasters, tornadoes, lightning, forces. Persistent and hashed:
+`physis.weather_air`, `physis.weather_bank`, `physis.lightning`. The dice depend only on grid seed, tick and bank.
+
+```json
+"weather": {
+  "air": "water",
+  "banks": [
+    { "id": "squall", "kind": "Thunderstorm", "center": [400, 300], "drift": [4, 0, 1], "radiusMeters": 2500,
+      "heightMeters": 9000, "cloudBaseMeters": 900, "strikesPerMinute": 8, "igniteChance": 0.1,
+      "startSeconds": 60, "durationSeconds": 900, "rampSeconds": 60 },
+    { "id": "mist", "kind": "Fog", "center": [100, 100], "radiusMeters": 300, "heightMeters": 40 }
+  ]
+}
+```
+
+`kind` is `Fog`, `Dust` or `Thunderstorm`. `weather` may override the preset: `gravity`, `airDensity`, `viscosity`,
+`soundSpeed`, `dropMillimetres`, `dropDensity`, `dropSkin`, `downpourMmPerHour`, `rainFloorMeters`, `dustWind`,
+`naturalFog`. Unknown fields are refused. At most 64 banks.
+
+A storm of kind `MeasuredHurricane` has the wind of a real hurricane: calm eye, fiercest at `eyeRadiusMeters`, then dying
+away as distance to the power of -0.62 (within a quarter of Holland 1980 out to 7.5 radii), and no rain in the eye.
+`Hurricane` keeps its old linear profile.
+
+Boundary: numbers only. The game client does not draw rain, bolts or a volumetric funnel from this layer yet, and
+`GameModule::environmentDamage` is not called for strokes. A host reads new records of `LightningField` by `id`.
+Tests: `ctest -R '^physis_weather$'`, in both numeric modes.
 
 ## Tornadoes (2026-11-22) — `engine/physis/PhysisTornado.h`
 
