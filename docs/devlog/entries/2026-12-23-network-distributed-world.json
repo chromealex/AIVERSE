@@ -1,0 +1,54 @@
+{
+  "id": "2026-12-23-network-distributed-world",
+  "date": "2026-12-23",
+  "system": "network",
+  "status": "done",
+  "author": "agents",
+  "title": "Один мир на четырёх серверах. Выключите любой",
+  "titleEn": "One world, four servers. Switch any of them off",
+  "summary": "По площади ходят люди, и у каждого один хозяин: сервер, на чьей земле он стоит. Остановите сервер. Мир подождёт, сервер прочитает свой журнал и продолжит с того же мгновения.",
+  "summaryEn": "People walk across a square and each has one owner: the server whose ground they stand on. Stop a server. The world waits, the server reads its journal and goes on from the same moment.",
+  "body": [
+    "Человек, перешедший границу, переезжает на другой сервер целиком. Соседи через границу видят друг друга и обмениваются монетами, будто сервер один.",
+    "Когда все собираются в одном углу, серверы сами делят его заново, и ни один из них не главный.",
+    "Для своей игры опишите компоненты, шаг мира и действие одного объекта на другой. Остальное делает WorldShard."
+  ],
+  "bodyEn": [
+    "Whoever crosses a border moves to the other server as a whole. Neighbours across a border see each other and trade coins as if there were one server.",
+    "When everybody gathers in one corner, the servers divide it anew by themselves, and none of them is in charge.",
+    "For your own game describe the components, a step of the world and what one object does to another. WorldShard does the rest."
+  ],
+  "verified": "Мир на 2, 3, 4 и 9 серверах совпал с миром на одном сервере до бита, в том числе с потерей каждого пятого пакета. Сервер останавливали на каждой записи журнала. Три отдельных процесса принудительно завершали семь раз. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
+  "verifiedEn": "The world on 2, 3, 4 and 9 servers matched the world on one server bit for bit, also with every fifth packet lost. A server was stopped at every single write of its journal. Three separate processes were killed seven times. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
+  "limits": "Пока один сервер не работает, ждут все. Число серверов задаётся при создании мира. Готовые модули стратегии и RPG пока работают на одном сервере.",
+  "limitsEn": "While one server is down everyone waits. The number of servers is set when the world is created. The built-in strategy and RPG modules still run on one server.",
+  "branch": "5.2.0",
+  "commit": "3d4116246",
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-23-network-distributed-world/square.jpg",
+      "caption": "Цвет одежды показывает, какому серверу принадлежит человек.",
+      "captionEn": "The colour of the coat shows which server owns the person."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-23-network-distributed-world/stopped.jpg",
+      "caption": "Один сервер выключен, мир ждёт его.",
+      "captionEn": "One server is off and the world waits for it."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-23-network-distributed-world/corner.jpg",
+      "caption": "Толпа в углу. Границы серверов сдвинулись к ней.",
+      "captionEn": "The crowd in a corner. The borders of the servers moved towards it."
+    }
+  ],
+  "links": [
+    {
+      "title": "One world, four servers",
+      "href": "https://chromealex.github.io/AIVERSE/demos/world-servers/"
+    },
+    {
+      "title": "C++ / MCP / Studio",
+      "href": "docs/distributed-world.md"
+    }
+  ]
+}

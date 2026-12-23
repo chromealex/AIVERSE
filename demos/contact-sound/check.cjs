@@ -8,5 +8,5 @@ main(["cold","repeat","mobile"],async({page,visit,press,shot})=>{
   const blows=await read("blows");
   await press("#play");await more("blows",blows+8);await shot("scale");
   await page.focus("#drop");await page.keyboard.press("Enter");await more("objects",9);
-  assert.match(await page.textContent("#last"),/\d dB/);
+  assert.match(await page.textContent("#last"),/loudness \d+ %/);
 },"six materials fall, the glass bars play the scale, keyboard, touch, no page errors");

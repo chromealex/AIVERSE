@@ -20,6 +20,7 @@ def main(binary, engine):
                 "sources": [{"at": [10.5, 0.8, 6], "radius": 2.5, "temperature": 1200, "wind": 10}]}
         cold = json.loads(json.dumps(wall))
         cold["volumes"][0]["matter"][0].update({"is": "water", "temperature": 3})
+        cold["volumes"][0].update({"ambient": -40, "speed": 30000})
         del cold["sources"]
         broken = json.loads(json.dumps(wall))
         broken["volumes"][0]["matter"][0]["is"] = "cheese"

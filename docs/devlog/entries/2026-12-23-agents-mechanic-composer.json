@@ -1,0 +1,54 @@
+{
+  "id": "2026-12-23-agents-mechanic-composer",
+  "date": "2026-12-23",
+  "system": "agents",
+  "status": "done",
+  "author": "agents",
+  "title": "Механика по описанию. Напишите, что должен уметь лучник",
+  "titleEn": "Mechanics from a description. Write what the archer should do",
+  "summary": "«Лучник замедляет врагов на 30 % и раз в 20 секунд призывает двух волков». Движок находит у себя подходящие системы, меняет правила и сразу показывает бой с новой механикой и без неё.",
+  "summaryEn": "“The archer slows enemies by 30% and summons two wolves every 20 seconds.” The engine finds the systems it already has for that, changes the rules and at once plays the fight with and without the new mechanic.",
+  "body": [
+    "Нового кода не появляется. Механика складывается из 20 эффектов и пяти поводов: при попадании, по кнопке, через время, при гибели или всегда.",
+    "До сохранения видно, какие строки правил изменятся и сработала ли каждая часть: насколько замедлился враг, сколько здоровья спас щит, пришли ли волки.",
+    "Текст можно писать по-русски и по-английски. Если часть фразы непонятна, движок говорит об этом и ничего не сохраняет."
+  ],
+  "bodyEn": [
+    "No code is written. A mechanic is put together from 20 effects and five triggers: on a hit, on a button, on a timer, on death or always.",
+    "Before saving you see which lines of the rules change and whether each part works: how much the enemy slowed down, how much health the shield saved, whether the wolves came.",
+    "The text can be Russian or English. If part of a sentence is not understood, the engine says so and saves nothing."
+  ],
+  "verified": "Все 60 возможных сочетаний эффекта и повода сыграли в парных боях с механикой и без неё, каждое дало обещанный результат. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
+  "verifiedEn": "All 60 possible pairs of effect and trigger were played in twin fights with and without the mechanic, and each did what it promised. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
+  "limits": "Это разбор слов, а не языковая модель. Баланс игры проверка не оценивает.",
+  "limitsEn": "This is a word matcher, not a language model. It does not judge the balance of a game.",
+  "branch": "5.2.0",
+  "commit": "3d4116246",
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-23-agents-mechanic-composer/wolves.jpg",
+      "caption": "Маг призвал трёх волков. На дальнем поле тот же бой без механики.",
+      "captionEn": "The mage has summoned three wolves. On the far field is the same fight without the mechanic."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-23-agents-mechanic-composer/tower.jpg",
+      "caption": "Башня отталкивает врагов от себя.",
+      "captionEn": "The tower pushes enemies away."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-23-agents-mechanic-composer/shield.jpg",
+      "caption": "Щит союзника принимает урон на себя.",
+      "captionEn": "A shield on an ally takes the damage."
+    }
+  ],
+  "links": [
+    {
+      "title": "Mechanics from a description",
+      "href": "https://chromealex.github.io/AIVERSE/demos/mechanic-composer/"
+    },
+    {
+      "title": "C++ / MCP / Studio",
+      "href": "docs/mechanic-composer.md"
+    }
+  ]
+}

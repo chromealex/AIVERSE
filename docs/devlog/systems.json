@@ -736,12 +736,13 @@
         },
         {
           "id": "heat-phase-change",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.2.0",
           "title": "Перенос тепла и фазовые переходы",
           "titleEn": "Heat transfer and phase changes",
           "text": "Связать нагрев и охлаждение материалов с плавлением и замерзанием в мире.",
-          "textEn": "Connect heating and cooling to melting and freezing in the world."
+          "textEn": "Connect heating and cooling to melting and freezing in the world.",
+          "date": "2026-12-23"
         },
         {
           "id": "accept-physis-fire-detail",
@@ -3606,12 +3607,13 @@
         },
         {
           "id": "distributed-world-sim",
-          "status": "planned",
+          "status": "done",
           "target": "5.2.0",
           "title": "Распределённая симуляция одного мира",
           "titleEn": "Distributed world simulation",
           "text": "Передавать регионы между серверами с единственным владельцем каждой сущности и проверкой восстановления после сбоя.",
-          "textEn": "Transfer regions between servers with one authority per entity and verify recovery after interruptions."
+          "textEn": "Transfer regions between servers with one authority per entity and verify recovery after interruptions.",
+          "date": "2026-12-23"
         },
         {
           "id": "accept-battle-load-bot-member-order",
@@ -4064,12 +4066,13 @@
         },
         {
           "id": "deformable-matter",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.2.0",
           "title": "Остаточная деформация материалов",
           "titleEn": "Permanent material deformation",
           "text": "Моделировать следы и изменение формы снега, грязи, песка и мягких тел под нагрузкой.",
-          "textEn": "Model tracks and lasting shape changes in snow, mud, sand and soft bodies under load."
+          "textEn": "Model tracks and lasting shape changes in snow, mud, sand and soft bodies under load.",
+          "date": "2026-12-23"
         },
         {
           "id": "accept-shatter-destruction",
@@ -6205,21 +6208,23 @@
         },
         {
           "id": "material-contact-sound",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.2.0",
           "title": "Звук контакта из свойств предметов",
           "titleEn": "Sound from physical contact",
           "text": "Синтезировать звук удара и трения с учётом материала, формы и скорости контакта.",
-          "textEn": "Synthesize impact and friction sounds from material, shape and contact speed."
+          "textEn": "Synthesize impact and friction sounds from material, shape and contact speed.",
+          "date": "2026-12-23"
         },
         {
           "id": "spatial-sound-propagation",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.2.0",
           "title": "Распространение звука в пространстве",
           "titleEn": "Spatial sound propagation",
           "text": "Учитывать путь звука через помещения, проёмы и открытые пространства при изменении геометрии.",
-          "textEn": "Track acoustic paths through rooms, openings and outdoor areas as geometry changes."
+          "textEn": "Track acoustic paths through rooms, openings and outdoor areas as geometry changes.",
+          "date": "2026-12-23"
         },
         {
           "id": "accept-speech-test-portable-sleep",
@@ -7924,12 +7929,13 @@
         },
         {
           "id": "description-to-mechanics",
-          "status": "planned",
+          "status": "done",
           "target": "5.2.0",
           "title": "Сборка механик по описанию",
           "titleEn": "Compose mechanics from a description",
           "text": "Подбирать существующие компоненты и системы ECS, показывать изменения правил и проверять поведение в сценарии.",
-          "textEn": "Select existing ECS systems and components, preview rule changes and verify behavior in a scenario."
+          "textEn": "Select existing ECS systems and components, preview rule changes and verify behavior in a scenario.",
+          "date": "2026-12-23"
         },
         {
           "id": "pulse-autotune",
@@ -11061,12 +11067,13 @@
         },
         {
           "id": "neural-materials",
-          "status": "planned",
+          "status": "done",
           "target": "5.2.0",
           "title": "Нейросетевые материалы",
           "titleEn": "Neural materials",
           "text": "Сжимать данные сложных поверхностей и сравнивать детали, расход памяти и время кадра с исходными материалами.",
-          "textEn": "Compress surface data and compare detail, memory and frame times against reference materials."
+          "textEn": "Compress surface data and compare detail, memory and frame times against reference materials.",
+          "date": "2026-12-23"
         },
         {
           "id": "accept-gl-nonblocking-first-use-builds",
@@ -13512,12 +13519,13 @@
       "roadmap": [
         {
           "id": "map-softlock-check",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.2.0",
           "title": "Проверка «нельзя застрять» для карт любого жанра",
           "titleEn": "A \"cannot get stuck\" check for maps of any genre",
           "text": "Автоматически проверять карту и правила: из любой достижимой точки игрок может дойти до цели или вернуться, ключи и способности не запирают проход, головоломки решаются. Работает на общих данных навигации и правил, без привязки к жанру, и запускается из автотестирования и MCP.",
-          "textEn": "Check a map and its rules automatically: from any reachable point the player can reach the goal or return, keys and abilities never lock the way, and puzzles are solvable. It runs on shared navigation and rules data with no genre tie, and is available from automated playtesting and MCP."
+          "textEn": "Check a map and its rules automatically: from any reachable point the player can reach the goal or return, keys and abilities never lock the way, and puzzles are solvable. It runs on shared navigation and rules data with no genre tie, and is available from automated playtesting and MCP.",
+          "date": "2026-12-23"
         }
       ]
     },

@@ -1,0 +1,14 @@
+    Start  96: game_acoustics
+1/5 Test  #96: game_acoustics ...................   Passed    0.03 sec
+    Start 146: sound_propagation
+2/5 Test #146: sound_propagation ................   Passed    0.19 sec
+    Start 147: sound_rooms_demo
+3/5 Test #147: sound_rooms_demo .................   Passed    2.13 sec
+    Start 348: audio_sound_space_mcp
+4/5 Test #348: audio_sound_space_mcp ............   Passed    0.15 sec
+    Start 350: audio_sound_gen_mcp
+5/5 Test #350: audio_sound_gen_mcp ..............   Passed    1.77 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =   4.29 sec

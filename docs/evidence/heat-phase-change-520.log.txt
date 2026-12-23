@@ -1,0 +1,12 @@
+    Start  90: heat_field
+1/4 Test  #90: heat_field .......................   Passed    1.04 sec
+    Start  91: heat_map
+2/4 Test  #91: heat_map .........................   Passed    0.16 sec
+    Start  93: melting_demo
+3/4 Test  #93: melting_demo .....................   Passed    3.93 sec
+    Start 347: heat_mcp
+4/4 Test #347: heat_mcp .........................   Passed    0.14 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Total Test time (real) =   5.29 sec

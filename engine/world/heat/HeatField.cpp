@@ -213,6 +213,14 @@ void HeatField::conduct(SimdBackend backend) {
     const size_t wx = size_t(n[0]) + 2, wy = size_t(n[1]) + 2, wide = wx * wy * (size_t(n[2]) + 2);
     std::vector<int32_t> t(wide, outsideTemperature()), g(wide, stillFlow_);
     if (!config_.warmGround) for (size_t z = 0; z < size_t(n[2]) + 2; ++z) std::fill_n(g.begin() + ptrdiff_t(z * wx * wy), wx, 0);
+    // behind the other sides is the air next to them, so a source also warms matter that fills its volume to the edge
+    const auto side = [&](int x, int y, int z, int ox, int oy, int oz) {
+        const size_t i = index(x, y, z), o = size_t(x + 1 + ox) + wx * (size_t(y + 1 + oy) + wy * size_t(z + 1 + oz));
+        t[o] = airT_[i]; g[o] = airG_[i];
+    };
+    for (int z = 0; z < n[2]; ++z) for (int y = 0; y < n[1]; ++y) { side(0, y, z, -1, 0, 0); side(n[0] - 1, y, z, 1, 0, 0); }
+    for (int z = 0; z < n[2]; ++z) for (int x = 0; x < n[0]; ++x) side(x, n[1] - 1, z, 0, 1, 0);
+    for (int y = 0; y < n[1]; ++y) for (int x = 0; x < n[0]; ++x) { side(x, y, 0, 0, 0, -1); side(x, y, n[2] - 1, 0, 0, 1); }
     for (int i = 0; i < passes_; ++i) {
         heatTemperatures(matter_, energy_, laws_, n, airT_, airG_, t, g, backend);
         heatExchange(matter_, n, t, g, energy_, backend);
@@ -245,7 +253,7 @@ void HeatField::fall(HeatReport& r) {
         if (matter_[i] && !held[i] && !liquid(i) && !matter_[i - size_t(n[0])]) { swap(i, i - size_t(n[0])); ++r.fell; }
     }
 }
-// Liquid cells fall, else step towards the nearest edge within reach, else spread when more liquid stands on them.
+// Liquid cells fall, else step towards the nearest edge within reach (an open side is one), else spread when more liquid stands on them.
 void HeatField::run(HeatReport& r) {
     constexpr int kReach = 16, dx[]{1, 0, -1, 0}, dz[]{0, 1, 0, -1};
     const auto& n = config_.size;
@@ -255,18 +263,24 @@ void HeatField::run(HeatReport& r) {
         const size_t i = index(x, y, z);
         if (!matter_[i] || done[i] || !liquid(i) || tick_ % uint32_t(kMaterials[matter_[i] - 1].stiff)) continue;
         size_t to = i;
+        bool away = false;                                     // over the side of an open volume
         if (free(x, y - 1, z)) to = index(x, y - 1, z);
         else {
             const uint32_t turn = (uint32_t(i) * 2654435761u >> 13) + tick_;
             int best = kReach + 1;
             for (uint32_t k = 0; k < 4; ++k) {
                 const uint32_t d = (turn + k) & 3;
-                for (int s = 1; s < best && free(x + dx[d] * s, y, z + dz[d] * s); ++s)
-                    if (free(x + dx[d] * s, y - 1, z + dz[d] * s)) { best = s; to = index(x + dx[d], y, z + dz[d]); }
+                for (int s = 1; s < best; ++s) {
+                    const int px = x + dx[d] * s, pz = z + dz[d] * s;
+                    const bool out = config_.drains && !inside(px, y, pz);
+                    if (!out && !free(px, y, pz)) break;
+                    if (out || free(px, y - 1, pz)) { best = s; away = out && s == 1; if (!away) to = index(x + dx[d], y, z + dz[d]); }
+                }
             }
-            if (to == i && y + 1 < n[1] && matter_[i + size_t(n[0])] && liquid(i + size_t(n[0])))
+            if (to == i && !away && y + 1 < n[1] && matter_[i + size_t(n[0])] && liquid(i + size_t(n[0])))
                 for (uint32_t k = 0; k < 4 && to == i; ++k) if (const uint32_t d = (turn + k) & 3; free(x + dx[d], y, z + dz[d])) to = index(x + dx[d], y, z + dz[d]);
         }
+        if (away) { matter_[i] = 0; energy_[i] = 0; was_[i] = 0; ++r.drained; continue; }
         if (to == i) continue;
         swap(i, to); done[to] = 1; ++r.moved;
     }

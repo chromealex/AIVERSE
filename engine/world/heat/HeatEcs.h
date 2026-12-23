@@ -40,7 +40,7 @@ using HeatClimate = std::function<bool(const World&, Vec3, float&)>;
 void stepHeat(World& world, const HeatClimate& climate = {});
 void installHeat(Simulation& sim, HeatClimate climate = {});
 
-// {"volumes": [{"at": [x, y, z], "size": [w, h, d], "cell": 0.25, "ambient": 20, "speed": 60, "climate": false, "walls": true, "ground": false,
+// {"volumes": [{"at": [x, y, z], "size": [w, h, d], "cell": 0.25, "ambient": 20, "speed": 60, "climate": false, "walls": true, "ground": false, "drains": false,
 //   "matter": [{"is": "ice", "at": [x, y, z], "size": [w, h, d], "temperature": -10}]}],
 //  "sources": [{"at": [x, y, z], "radius": 2, "temperature": 900, "wind": 6, "enabled": true}]}   metres and degrees Celsius
 // Throws std::runtime_error with the path of a bad value.

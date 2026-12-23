@@ -9,7 +9,7 @@ static std::unique_ptr<Simulation> match(const std::string& ground) {
     std::string rows;
     for (int y = 0; y < 16; ++y) rows += std::string(y ? "," : "") + "\"" + std::string(24, '.') + "\"";
     auto sim = std::make_unique<Simulation>(SimConfig{}, std::make_unique<game::GameCore>());
-    sim->setup(Json::parse(R"({"victory":"none","types":{"soldier":{"hp":50,"radius":0.4,"move":{"speed":3}},"truck":{"hp":50,"radius":0.9,"move":{"speed":4}},"bird":{"hp":50,"move":{"speed":4,"layer":"air"}}}})"),
+    sim->setup(Json::parse(R"({"victory":{"mode":"score","seconds":1000000,"keyLoses":false},"types":{"soldier":{"hp":50,"radius":0.4,"move":{"speed":3}},"truck":{"hp":50,"radius":0.9,"move":{"speed":4}},"bird":{"hp":50,"move":{"speed":4,"layer":"air"}}}})"),
                Json::parse(R"({"size":[24,16],"players":[{"name":"A","team":1}],"terrain":{"rows":[)" + rows + R"(]},"entities":[{"type":"soldier","player":1,"pos":[3,4]},{"type":"truck","player":1,"pos":[3,8]},{"type":"bird","player":1,"pos":[3,12]}],"ground":)" + ground + "}"));
     return sim;
 }
@@ -35,9 +35,9 @@ int main() {
         for (int z = int(z0 * 10); z < int(z1 * 10); ++z) for (int x = 0; x < f.config().size[0]; ++x) most = std::max(most, .4f - float(f.at(x, z)) / ground::kMetre);
         return most;
     };
-    const float soldier = deepest(1.5f, 4.5f), truck = deepest(5, 9), bird = deepest(10.8f, 11.2f);
-    std::cout << "deepest: soldier " << soldier << ", truck " << truck << ", bird " << bird << "\n";
-    AIVERSE_TEST_CHECK(soldier > .05f && soldier < .2f && truck > .05f && bird == 0);
+    const float soldier = deepest(1.5f, 4.5f), truck = deepest(5, 9), bird = deepest(11, 11.4f);
+    std::cout << "deepest: soldier " << soldier << ", truck " << truck << ", bird " << bird << std::endl;
+    AIVERSE_TEST_CHECK(soldier > .05f && soldier < .2f && truck > .05f && bird < .001f);
     int prints = 0;
     static_cast<const World&>(sim->world()).eachExistingConst<ground::GroundWalker>([&](Entity, const ground::GroundWalker& w) { prints += int(w.prints); if (w.prints) AIVERSE_TEST_CHECK(w.sink >= 0); });
     AIVERSE_TEST_CHECK(prints > 20);

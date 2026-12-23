@@ -16,7 +16,7 @@ int main() {
     for (int y = 0; y < 20; ++y) rows += std::string(y ? "," : "") + "\"" + std::string(24, '.') + "\"";
     for (int y = 4; y < 16; y += 2) walls += std::string(walls.empty() ? "" : ",") + "{\"type\":\"wall\",\"owner\":1,\"pos\":[11," + std::to_string(y) + "]}";
     const Json map = Json::parse(R"({"size":[24,20],"players":[{"name":"A","team":1}],"terrain":{"rows":[)" + rows + R"(]},"entities":[)" + walls + "]}");
-    const Json rules = Json::parse(R"({"victory":"none","types":{"wall":{"health":{"max":50},"structure":{"footprint":[2,2]}},"unit":{}}})");
+    const Json rules = Json::parse(R"({"victory":{"mode":"score","seconds":1000000,"keyLoses":false},"types":{"wall":{"health":{"max":50},"structure":{"footprint":[2,2]}},"unit":{}}})");
     const auto start = [&] {
         auto sim = std::make_unique<Simulation>(SimConfig{}, std::make_unique<game::GameCore>());
         sim->setup(rules, map);

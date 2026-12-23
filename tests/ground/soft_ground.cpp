@@ -35,6 +35,15 @@ static void people() {
     std::printf("a person of 80 kg sinks: powder %.0f cm, snow %.0f, mud %.0f, sand %.1f, soil %.1f\n", powder * 100, snow * 100, mud * 100, sand * 100, soil * 100);
     CHECK(powder > .35 && powder < .7 && snow > .08 && snow < .2 && mud > .1 && mud < .2 && sand > .02 && sand < .06 && soil < .02, "as in life");
 }
+// Cells as large as a foot is wide: wherever it is set down, it leaves a print.
+static void coarse() {
+    for (int i = 0; i < 100; ++i) {
+        GroundField f({.size = {30, 30}, .cell = .1f, .material = "snow", .depth = .4f});
+        const float x = 1.5f + .01f * float(i % 10), z = 1.5f + .01f * float(i / 10);
+        const auto t = f.press({.shape = GroundTool::Foot, .at = {x, z}, .along = {1, float(i % 3)}, .width = .1f, .length = .28f, .load = 785});
+        CHECK(t.cells > 0 && t.sink > .02f && t.sink < .4f, "a foot at %.2f %.2f: %d cells, %.3f m", x, z, t.cells, t.sink);
+    }
+}
 static void slopes() {
     for (const char* name : {"sand", "mud", "snow"}) {
         GroundField f({.size = {160, 160}, .cell = .05f, .material = name, .depth = .2f});
@@ -126,7 +135,7 @@ static void bench() {
     }
 }
 int main(int argc, char** argv) {
-    carries(); people(); slopes(); tracks(); backends(); saves();
+    carries(); people(); coarse(); slopes(); tracks(); backends(); saves();
     if (argc > 1 && !std::strcmp(argv[1], "bench")) bench();
     std::puts(failed ? "soft ground: FAILED" : "soft ground: OK");
     return failed != 0;

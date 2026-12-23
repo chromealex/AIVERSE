@@ -1,0 +1,11 @@
+{
+  "sha": "4f1377c85b66a04361804cc0005f73273e5806d2",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; cd \"$BUILD\" && ctest --output-on-failure -R '^(softlock_check_test|softlock_map_test|softlock_demo|softlock_mcp|playtest_test|playtest_mcp)$' 2>&1 | grep -vE 'Could not find|Looked in|^/|^root/|^Unable|Test project'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/map-softlock-check-520.log.txt",
+  "sha256": "940703e55df7c59d086435f3f9cbaf26eeaec3adfc7774a20c95193bd159ecd2"
+}

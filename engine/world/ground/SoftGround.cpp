@@ -154,7 +154,8 @@ GroundTrack GroundField::press(const GroundTool& tool, SimdBackend backend) {
     double ax = double(tool.along[0]), az = double(tool.along[1]);
     const double len = std::sqrt(ax * ax + az * az);
     if (len > 1e-6) { ax /= len; az /= len; } else { ax = 0; az = 1; }
-    const double reach = std::sqrt(halfW * halfW + halfL * halfL);
+    const double least = cell * .7072;                        // a circle of this radius always holds the middle of a cell: a narrow foot is never lost
+    const double reach = std::sqrt(halfW * halfW + halfL * halfL) + least;
     const auto [w, d] = config_.size;
     const int x0 = std::max(0, int(std::floor((double(tool.at[0]) - reach) / cell))), x1 = std::min(w, int(std::ceil((double(tool.at[0]) + reach) / cell)) + 1);
     const int z0 = std::max(0, int(std::floor((double(tool.at[1]) - reach) / cell))), z1 = std::min(d, int(std::ceil((double(tool.at[1]) + reach) / cell)) + 1);
@@ -164,7 +165,7 @@ GroundTrack GroundField::press(const GroundTool& tool, SimdBackend backend) {
     const int n = x1 - x0;
     const size_t area = size_t(n) * size_t(z1 - z0);
     std::vector<int32_t> shape(area, kPad), bottom(area);
-    const int64_t radius = fixed(double(tool.radius)), w1 = std::max(1, fixed(std::max(halfW, cell / 2))), l1 = std::max(1, fixed(std::max(halfL, cell / 2)));
+    const int64_t radius = fixed(double(tool.radius)), w1 = std::max(1, fixed(std::max(halfW, least))), l1 = std::max(1, fixed(std::max(halfL, least)));
     int32_t highest = 0;
     bool any = false;
     for (int z = z0; z < z1; ++z) for (int x = x0; x < x1; ++x) {
