@@ -43,8 +43,8 @@ namespace weather_detail {
 struct Dice {                           // counter-based: no state survives the tick
     std::uint64_t state;
     std::uint64_t next() { return state = mix64(state + 0x9E3779B97F4A7C15ull); }
-    Real share() { return fromQ16(std::int64_t(next() >> 48)); }          // [0, 1)
-    Real signedShare() { return fromQ16(std::int64_t(next() >> 47) - 65536); }
+    Real share() { return Real::fromRatio(std::int64_t(next() >> 48), 65536); }          // [0, 1)
+    Real signedShare() { return Real::fromRatio(std::int64_t(next() >> 47) - 65536, 65536); }
 };
 inline Real groundHeight(const World& world, Vec3 p, Real fallback) {
     const auto* cell = world.tryGetConst<Cell>(cellAtPosition(world, p));
