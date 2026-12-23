@@ -22,7 +22,15 @@ em++ -std=c++20 -O2 -flto -DNDEBUG -DRMLUI_STATIC_LIB -ffile-prefix-map="$root"=
     "$demo/main.cpp" @"$rsp/linkLibs.rsp" -o "$out/index.js" \
     -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2097152 \
     -sEXPORTED_RUNTIME_METHODS=UTF8ToString -lidbfs.js -sFETCH=1 -lwebsocket.js
-cp "$demo/index.html" "$root/demos/shared/stage.css" "$root/demos/shared/stage.js" "$out/"
+python3 - "$demo/index.html" "$root/demos/shared" "$out/index.html" <<'PAGE' # one page: the publisher pins only index.*
+import pathlib, sys
+page, shared, out = map(pathlib.Path, sys.argv[1:])
+text = page.read_text(encoding='utf-8')
+for mark, name, tag in [('<link rel="stylesheet" href="stage.css">', 'stage.css', 'style'), ('<script src="stage.js"></script>', 'stage.js', 'script')]:
+    assert text.count(mark) == 1, mark
+    text = text.replace(mark, f'<{tag}>\n{(shared / name).read_text(encoding="utf-8")}</{tag}>')
+out.write_text(text, encoding='utf-8', newline='\n')
+PAGE
 sdk=$(dirname "$(command -v em++)")
 cat "$build/notices/THIRD_PARTY_NOTICES.txt" "$root/LICENSE" "$sdk/LICENSE" \
     "$sdk/system/lib/libcxx/LICENSE.TXT" "$sdk/system/lib/libc/musl/COPYRIGHT" | tr -d '\r' > "$out/THIRD_PARTY_NOTICES.txt"
