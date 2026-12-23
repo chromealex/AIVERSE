@@ -4,7 +4,7 @@ Branch `claude/project-thread-0erha0` for `5.2.0`. Ask: a person asks Claude for
 
 - Player `apps/artifact/`, skill `skills/workflow/aiverse-artifact/SKILL.md`, shared demo link step moved to `demos/shared/link.sh`
   (soft-ground demo rebuilt with it: links).
-- `node apps/artifact/check.cjs URL FRAMES`: grove, tower, night, phone; report in `docs/evidence/artifact-player-check-open.json`.
+- `node apps/artifact/check.cjs URL FRAMES`: grove, tower, night, phone; report in `docs/evidence/artifact-player-check-npm.json`.
 - The grove also started and was played in a local copy of the artifact frame with its content rules, no errors.
 - Not checked: a real GPU, Safari, Firefox, real phones, the sound by ear, the Codex browser.
 - The first version loaded long and died on an iPhone in the Claude app. Then: one variant of a plant, no closest detail and small pictures on a phone,
