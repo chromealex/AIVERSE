@@ -7,7 +7,10 @@
 
 namespace aiverse::physis {
 
-enum class StormKind : std::uint8_t { Hurricane = 0, Tornado = 1 };
+// MeasuredHurricane: the ring wind falls off as real hurricanes do (Holland 1980)
+// instead of linearly to the rim, and the eye is dry. eyeRadiusMeters is the
+// radius of the fiercest wind for every kind.
+enum class StormKind : std::uint8_t { Hurricane = 0, Tornado = 1, MeasuredHurricane = 2 };
 
 struct StormEvent {
     StormKind kind = StormKind::Hurricane;
@@ -38,6 +41,30 @@ inline bool stormActive(const StormEvent& event, std::uint64_t tick) {
                                        event.durationTicks);
 }
 
+// Share of the peak wind of a measured hurricane at `rings` radii of the peak:
+// calm in the eye, then the wind dies away as rings^-0.62. x^-0.62 between the
+// points of a table (error under 1 %); the outer fifth fades to still air.
+inline Real measuredHurricaneRing(Real rings, Real rimRings) {
+    const Real one = Real::fromInt(1);
+    if (rings <= one) return rings * rings * rings;
+    static constexpr struct { std::int32_t at16, value4096; } points[] = {
+        {16, 4096}, {18, 3807}, {20, 3567}, {24, 3186}, {28, 2895}, {32, 2665}, {40, 2321}, {48, 2073},
+        {64, 1734}, {80, 1510}, {96, 1349}, {128, 1128}, {160, 983}, {192, 877}, {256, 734}, {320, 639},
+        {384, 571}, {512, 478}, {640, 416}, {768, 371}, {1024, 311}, {1600, 236}};
+    constexpr std::size_t count = sizeof(points) / sizeof(points[0]);
+    const Real x = rings * 16;
+    Real value = Real::fromRatio(points[count - 1].value4096, 4096);
+    for (std::size_t i = 1; i < count; ++i)
+        if (x <= Real::fromInt(points[i].at16)) {
+            const Real k = (x - Real::fromInt(points[i - 1].at16)) / std::int64_t(points[i].at16 - points[i - 1].at16);
+            const Real a = Real::fromRatio(points[i - 1].value4096, 4096), b = Real::fromRatio(points[i].value4096, 4096);
+            value = a + (b - a) * k;
+            break;
+        }
+    const Real left = (one - rings / rimRings) * 5;
+    return left >= one ? value : value * fxMax(left, Real{});
+}
+
 inline StormInfluence stormContribution(const StormEvent& event,
                                          Vec3 position,
                                          std::uint64_t tick) {
@@ -61,13 +88,19 @@ inline StormInfluence stormContribution(const StormEvent& event,
     const Real edgeWeight = fxClamp((event.outerRadiusMeters - distance) /
                                       (event.outerRadiusMeters - event.eyeRadiusMeters),
                                       Real{}, Real::fromInt(1));
-    const Real ringWeight = distance < event.eyeRadiusMeters ?
-        distance / event.eyeRadiusMeters : edgeWeight;
+    const bool measured = event.kind == StormKind::MeasuredHurricane;
+    const Real ringWeight = measured ?
+        measuredHurricaneRing(distance / event.eyeRadiusMeters,
+                              event.outerRadiusMeters / event.eyeRadiusMeters) :
+        distance < event.eyeRadiusMeters ? distance / event.eyeRadiusMeters : edgeWeight;
     const Real weatherWeight = fxClamp(Real::fromInt(1) -
                                       distance / event.outerRadiusMeters,
                                       Real{}, Real::fromInt(1)) * vertical;
+    // No rain inside half the radius of the fiercest wind: that is the eye.
+    const Real wall = measured ? fxClamp(distance * 2 / event.eyeRadiusMeters - Real::fromInt(1),
+                                         Real{}, Real::fromInt(1)) : Real::fromInt(1);
     out.precipitationBoost = fxClamp(event.precipitationBoost, Real{},
-                                     Real::fromInt(1)) * weatherWeight;
+                                     Real::fromInt(1)) * weatherWeight * wall;
     out.pressureOffset = -fxClamp(event.pressureDrop, Real{},
                                   Real::fromInt(150)) * weatherWeight;
     if (distance == Real{}) {

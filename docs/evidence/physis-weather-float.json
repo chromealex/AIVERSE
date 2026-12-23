@@ -1,0 +1,11 @@
+{
+  "sha": "5052a540f3a850e4cfcfca556c45d0a1f58b7722",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; ctest --test-dir \"$BUILD_ROOT/ef\" -R '^physis_(weather|storm|tornado|firestorm|integration|project_config|field_assets|field_runtime|spatial_index|forces|nature_presentation|nature_runtime|environment|climate|live_edit|remote_edit|streaming|parallel|snowpack)$' | sed \"s#$BUILD_ROOT#\\$BUILD_ROOT#g\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/physis-weather-float.log.txt",
+  "sha256": "640812beb2acc26f9adaabc873821a73dcf0506b6e92eff7e76d544968e90c07"
+}

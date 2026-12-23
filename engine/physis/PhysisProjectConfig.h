@@ -6,6 +6,7 @@
 #include "PhysisFieldInstallMode.h"
 #include "PhysisFieldRuntimeState.h"
 #include "PhysisTornadoAssets.h"
+#include "PhysisWeatherAssets.h"
 #include "engine/data/Json.h"
 #include <optional>
 #include <stdexcept>
@@ -106,6 +107,10 @@ inline std::optional<InstallOptions> optionsFromMap(const Json& map) {
         if (!tornadoes.isArray())
             throw std::invalid_argument("PHYSIS tornadoes must be an array");
         if (tornadoes.size() > 0) options.enableTornadoes = options.enableStorms = true;
+    }
+    if (const auto weather = parseWeather(config)) {
+        options.enableWeather = true;
+        options.weatherAir = weather->air;
     }
     // Optional fire / flood coefficients (DisasterConfig, per tick).
     if (const Json& dc = config["disasterConfig"]; !dc.isNull()) {
@@ -221,11 +226,13 @@ inline bool installFromMap(Simulation& sim, const Json& map) {
     const auto fields = parseFieldAssets(map["physis"], *options);
     const auto tornadoes = parseTornadoes(map["physis"], sim.tickRate());
     const auto ignitions = parseIgnitions(map["physis"], sim.tickRate());
+    const auto weather = parseWeather(map["physis"], sim.tickRate());
     if (!ignitions.empty() && !options->enableDisasters)
         throw std::invalid_argument("PHYSIS ignitions require enableDisasters");
     install(sim, *options);
     spawnFieldAssets(sim.world(), fields);
     spawnTornadoes(sim.world(), tornadoes);   // after fields: stable entity order
+    if (weather) for (const auto& bank : weather->banks) (void)addWeatherBank(sim.world(), bank.second);
     clearFuelOnWater(sim, map["physis"]);
     addIgnitionSystem(sim, ignitions);
     sim.world().setResource<AuthoredFieldInstallMode>(AuthoredFieldInstallMode{AuthoredFieldMode::Static});
@@ -246,6 +253,7 @@ inline bool installTrackedFromMap(Simulation& sim, const Json& map) {
     const auto fields = parseFieldAssets(map["physis"], *options);
     const auto tornadoes = parseTornadoes(map["physis"], sim.tickRate());
     const auto ignitions = parseIgnitions(map["physis"], sim.tickRate());
+    const auto weather = parseWeather(map["physis"], sim.tickRate());
     if (!ignitions.empty() && !options->enableDisasters)
         throw std::invalid_argument("PHYSIS ignitions require enableDisasters");
     install(sim, *options);
@@ -253,6 +261,7 @@ inline bool installTrackedFromMap(Simulation& sim, const Json& map) {
         "physis.authored_field_registry", 1);
     reconcileTrackedRuntimeFields(sim.world(), fields);
     spawnTornadoes(sim.world(), tornadoes);
+    if (weather) for (const auto& bank : weather->banks) (void)addWeatherBank(sim.world(), bank.second);
     clearFuelOnWater(sim, map["physis"]);
     addIgnitionSystem(sim, ignitions);
     sim.world().setResource<AuthoredFieldInstallMode>(AuthoredFieldInstallMode{AuthoredFieldMode::Tracked});

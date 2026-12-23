@@ -726,6 +726,15 @@
           "date": "2026-12-06"
         },
         {
+          "id": "physis-weather",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Погода и молнии на любой планете",
+          "titleEn": "Weather and lightning on any planet",
+          "text": "Дождь, снег, туман, пыль, грозы и видимость в воздухе Земли, Титана, Венеры и Марса, гром с задержкой, ураган с настоящей формой ветра. Рисовать их игра пока должна сама.",
+          "textEn": "Rain, snow, fog, dust, thunderstorms and visibility in the air of the Earth, Titan, Venus and Mars, thunder with its delay, a hurricane with a real wind profile. Drawing them is still up to the game."
+        },
+        {
           "id": "heat-phase-change",
           "status": "in-progress",
           "target": "5.2.0",
