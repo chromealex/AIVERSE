@@ -16,6 +16,7 @@ struct ArborSprigPlace {
     float scale = 1;
     uint32_t variant = 0;
     int32_t owner = 0;   // structural branch of growthSkeleton()
+    float fold = 0;      // Palm: how far the edges of the card hang below its middle, against its half width
 };
 
 struct GrownTierSettings {
@@ -27,8 +28,8 @@ struct GrownTierSettings {
     float sprigCm = 43;       // size of a card at scale 1
     uint32_t cells = 2;       // cells x cells pictures in the atlas
     uint32_t bends = 1;       // card segments along the stem
+    uint32_t columns = 3;     // vertices across a folded card (Palm), 2 = flat
     float grow = .88f;        // how much of the lost area enlarged cards give back
-    float thinnestShare = 1;  // the same limit as a share of the trunk's radius; the smaller one holds
 };
 
 // shoots: how many the plant has, 0 unknown; far levels of a small bush thin out in step with those of a tree.
@@ -37,10 +38,12 @@ inline GrownTierSettings grownTier(TreeLOD tier, float sprigCm, size_t shoots = 
     s.sprigCm = sprigCm;
     if (tier == TreeLOD::High) { s.thinnestCm = 2.4f; s.sides = 9; s.stride = 3; s.sprigs = 5600; }
     if (tier == TreeLOD::Medium) { s.thinnestCm = 3.6f; s.sides = 5; s.stride = 5; s.sprigs = 1500; }
-    if (tier == TreeLOD::Low || tier == TreeLOD::Impostor) { s.thinnestCm = 8.f; s.sides = 3; s.stride = 9; s.sprigs = 180; s.thinnestShare = .2f; }
+    if (tier == TreeLOD::Low || tier == TreeLOD::Impostor) { s.thinnestCm = 8.f; s.sides = 3; s.stride = 9; s.sprigs = 180; s.columns = 2; s.grow = .95f; }
     if (shoots && tier != TreeLOD::High) s.sprigs = std::max(24u, std::min(s.sprigs, uint32_t(shoots * (tier == TreeLOD::Medium ? 40 : 15) / 100)));
     return s;
 }
+// Vertices of one card: every card of a mesh has as many.
+inline uint32_t sprigCardColumns(const GrownTierSettings& s, ArborCrown crown) { return crown == ArborCrown::Palm ? s.columns : 2; }
 // Wood alone, for a tree that has shed its leaves.
 inline GrownTierSettings bareTier(TreeLOD tier, float trunkCm) {
     GrownTierSettings s = grownTier(tier, 0);
@@ -63,6 +66,39 @@ inline uint32_t rgba(float open, float sway) {
 }
 } // namespace grown_detail
 
+namespace grown_detail {
+inline constexpr float kFrondPieceCm = 110; // LeafSprig "palm" at scale 1
+// Leaves of a palm: overlapping pieces along every frond, narrow at the bare stalk and at the tip.
+inline std::vector<ArborSprigPlace> frondSprigs(const ArborGrowth& g, const std::vector<int32_t>& chainOwner, uint32_t variants) {
+    std::vector<ArborSprigPlace> out;
+    for (size_t c = 1; c < g.chains.size(); ++c) {
+        const auto& chain = g.chains[c];
+        std::vector<V3> path; std::vector<float> run{0};
+        for (size_t k = 1; k < chain.size(); ++k) { path.push_back(at(g, chain[k])); if (k > 1) run.push_back(run.back() + length(path.back() - path[path.size() - 2])); }
+        if (path.size() < 3) continue;
+        const float total = run.back(), bare = .17f * total;
+        const auto on = [&](float s) { size_t i = 0; while (i + 2 < path.size() && run[i + 1] < s) ++i; return path[i] + (path[i + 1] - path[i]) * ((s - run[i]) / (run[i + 1] - run[i])); };
+        const uint64_t h = detail::mix64(g.seed ^ uint64_t(c) * 0x9e3779b97f4a7c15ULL);
+        const float roll = (unit(h, 1) - .5f) * .7f, twist = (unit(h, 2) - .5f) * 1.1f, hang = .22f + .38f * unit(h, 3);
+        const V3 start = normalize(V3{path.back().x - path[0].x, 0, path.back().z - path[0].z}), across = normalize(cross(start, V3{0, 1, 0}));
+        uint32_t piece = 0;
+        for (float s = bare; s < total - .04f * total; ++piece) {
+            const float t = (s - bare) / (total - bare), wide = std::min({1.f, .62f + 1.6f * t, .40f + 1.15f * (1 - t)});
+            const float size = float(g.form.twigCm) * wide * (.94f + .12f * unit(h, 9 + piece));
+            ArborSprigPlace q; q.at = on(s); q.along = normalize(on(std::min(total, s + size * .62f)) - q.at);
+            const float turn = roll + twist * t;
+            q.face = flat(normalize(cross(across, q.along)) * std::cos(turn) + across * std::sin(turn), q.along);
+            if (dot(q.face, cross(across, q.along)) < 0 && std::abs(turn) < 1.5f) q.face = q.face * -1.f;
+            q.scale = size / kFrondPieceCm; q.fold = hang; q.variant = uint32_t(detail::mix64(h + piece) % std::max(1u, variants)); q.owner = chainOwner.empty() ? 0 : chainOwner[c];
+            q.soft = q.face;
+            out.push_back(q);
+            s += size * .60f;
+        }
+    }
+    return out;
+}
+} // namespace grown_detail
+
 // Where leaves sit: along the thin outer wood, one sprig at every tip.
 inline std::vector<ArborSprigPlace> growthSprigs(const ArborGrowth& g, const std::vector<int32_t>& chainOwner, uint32_t variants = 4) {
     using namespace grown_detail;
@@ -71,7 +107,8 @@ inline std::vector<ArborSprigPlace> growthSprigs(const ArborGrowth& g, const std
     const float base = H * float(g.form.crownBasePermille) * .001f;
     const V3 centre{0, (H + base) * .5f, 0};
     const bool flatCrown = g.form.crown == ArborCrown::Umbrella, whorled = g.form.crown == ArborCrown::Whorled;
-    for (size_t i = 1; i < g.nodes.size(); ++i) {
+    if (g.form.crown == ArborCrown::Palm) out = frondSprigs(g, chainOwner, variants);
+    else for (size_t i = 1; i < g.nodes.size(); ++i) {
         const auto& n = g.nodes[i];
         if (n.load > (whorled ? 14 : 2) || n.parent < 0 || n.y < 0) continue;
         const uint64_t h = detail::mix64(g.seed ^ uint64_t(i) * 0x9e3779b97f4a7c15ULL);
@@ -154,10 +191,10 @@ inline std::vector<ArborSprigPlace> thinSprigs(const std::vector<ArborSprigPlace
 inline void appendGrownWood(ArborMesh& out, const ArborGrowth& g, const std::vector<int32_t>& chainOwner, const GrownTierSettings& s) {
     using namespace grown_detail;
     const float H = float(g.form.heightCm), R = float(g.form.crownRadiusCm), trunk = float(g.form.trunkRadiusCm);
-    const bool stems = g.form.crown == ArborCrown::Bush;
+    const bool stems = g.form.crown == ArborCrown::Bush, palm = g.form.crown == ArborCrown::Palm;
     const uint32_t roots = 5 + uint32_t(detail::mix64(g.seed) % 3);
     const float phase = 6.2831853f * unit(g.seed, 11);
-    for (size_t ci = 0; ci < g.chains.size(); ++ci) {
+    for (size_t ci = 0; ci < (palm ? 1 : g.chains.size()); ++ci) {
         const auto& chain = g.chains[ci];
         std::vector<V3> p; std::vector<float> r;
         for (size_t k = 0; k < chain.size(); ++k) {
@@ -198,10 +235,10 @@ inline void appendGrownWood(ArborMesh& out, const ArborGrowth& g, const std::vec
             for (uint32_t a = 0; a <= sides; ++a) {
                 const float t = 6.2831853f * float(a % sides) / float(sides);
                 float lobes = 0;
-                if (foot > .02f) for (uint32_t j = 0; j < roots; ++j)
+                if (foot > .02f && !palm) for (uint32_t j = 0; j < roots; ++j)
                     lobes += (.6f + .8f * unit(g.seed, 20 + j)) * std::pow(std::max(0.f, std::cos((t - phase - 6.2831853f * (float(j) + .4f * unit(g.seed, 30 + j)) / float(roots)) * .5f)), 40.f);
                 const float ridge = r[k] > 6 ? .035f * std::sin(3 * t + phase + p[k].y * .010f) + .025f * std::sin(5 * t + 1.7f * phase - p[k].y * .017f) : 0.f;
-                const float rr = r[k] * (1 + ridge + .22f * foot + 1.15f * foot * foot * lobes);
+                const float rr = r[k] * (1 + ridge + (palm ? .55f : .22f) * foot + 1.15f * foot * foot * lobes);
                 const V3 n = x * std::cos(t) + y * std::sin(t);
                 ArborVertex v; const V3 pos = p[k] + n * rr - V3{0, foot * trunk * .12f * lobes, 0};
                 v.x = pos.x; v.y = pos.y; v.z = pos.z;
@@ -226,8 +263,52 @@ inline void appendGrownWood(ArborMesh& out, const ArborGrowth& g, const std::vec
     }
 }
 
+// Leaf stalks and fruit of a palm. They are leaf tissue: their pictures are the stalk in the middle of the sprig.
+inline void appendFrondStalks(ArborMesh& out, const ArborGrowth& g, const std::vector<int32_t>& chainOwner, const GrownTierSettings& s) {
+    using namespace grown_detail;
+    const float H = float(g.form.heightCm), step = 1.f / float(std::max(1u, s.cells));
+    const float half = .30f / kFrondPieceCm * step; // of the stalk's own picture
+    const auto put = [&](V3 p, V3 n, float u, float v, float open, float sway, int32_t owner) {
+        ArborVertex q; q.x = p.x; q.y = p.y; q.z = p.z; q.nx = n.x; q.ny = n.y; q.nz = n.z;
+        q.u = step * .5f + half * u; q.v = step * (.93f - .30f * v); q.material = 1; q.owner = owner; q.color = rgba(open, sway); out.vertices.push_back(q); };
+    const uint32_t sides = std::max(3u, s.sides * 2 / 3);
+    for (size_t c = 1; c < g.chains.size(); ++c) {
+        const auto& chain = g.chains[c];
+        std::vector<uint32_t> keep; for (uint32_t k = 1; k < chain.size(); ++k) if ((k - 1) % std::max(1u, s.stride / 2) == 0 || k + 1 == chain.size()) keep.push_back(k);
+        if (s.stride > 5 && keep.size() > 2) keep.resize(2); // far away only the bare foot, the sprigs show the rest
+        if (keep.size() < 2) continue;
+        const uint32_t base = uint32_t(out.vertices.size()); V3 x{};
+        for (size_t i = 0; i < keep.size(); ++i) {
+            const V3 p = at(g, chain[keep[i]]), d = normalize(at(g, chain[keep[std::min(i + 1, keep.size() - 1)]]) - at(g, chain[keep[i ? i - 1 : 0]]));
+            x = i ? flat(x, d) : normalize(cross(d, V3{0, 1, 0}));
+            const V3 y = cross(x, d); const float t = float(keep[i] - 1) / float(chain.size() - 2), r = std::max(s.drawnCm, radius(g, chain[keep[i]]));
+            for (uint32_t a = 0; a <= sides; ++a) {
+                const float w = 6.2831853f * float(a % sides) / float(sides); const V3 n = normalize(x * std::cos(w) + y * std::sin(w));
+                // Wide and hollow above where it clasps the trunk.
+                put(p + x * (std::cos(w) * r * (1 + .5f * std::max(0.f, 1 - t * 6))) + y * (std::sin(w) * r * .8f), n, std::cos(w), t, .42f + .5f * t, .35f * std::clamp(p.y / H, 0.f, 1.f) + .6f * t, chainOwner[c]);
+            }
+        }
+        for (uint32_t i = 0; i + 1 < keep.size(); ++i) for (uint32_t a = 0; a < sides; ++a) { const uint32_t q = base + i * (sides + 1) + a; addTriangle(out, q, q + sides + 1, q + 1); addTriangle(out, q + 1, q + sides + 1, q + sides + 2); }
+    }
+    if (s.sprigCm <= 0 || s.stride > 5) return;
+    // Nuts hang in the axils of the older fronds.
+    const uint32_t count = 5 + uint32_t(unit(g.seed, 71) * 8), rings = s.stride > 3 ? 3 : 6, around = s.stride > 3 ? 5 : 9;
+    const V3 heart = at(g, g.chains[0][g.chains[0].size() - std::min<size_t>(9, g.chains[0].size())]); const float trunk = float(g.form.trunkRadiusCm);
+    for (uint32_t i = 0; i < count; ++i) {
+        const float turn = 6.2831853f * (float(i / 4) * .37f + .055f * float(i % 4) + unit(g.seed, 72)), r = trunk * (.62f + .12f * unit(g.seed, 80 + i));
+        const V3 away{std::cos(turn), 0, std::sin(turn)}, centre = heart + away * (trunk * .75f + r * (.75f + .5f * float(i % 2))) - V3{0, trunk * (.5f + .55f * float(i % 4) * .8f + .4f * unit(g.seed, 100 + i)), 0};
+        const uint32_t base = uint32_t(out.vertices.size());
+        for (uint32_t a = 0; a <= rings; ++a) for (uint32_t b = 0; b <= around; ++b) {
+            const float th = 3.14159265f * float(a) / float(rings), ph = 6.2831853f * float(b % around) / float(around);
+            const V3 n{std::sin(th) * std::cos(ph), std::cos(th), std::sin(th) * std::sin(ph)};
+            put(centre + V3{n.x * r, n.y * r * (1.12f + (n.y > 0 ? .12f : 0.f)), n.z * r}, n, std::cos(ph), float(a) / float(rings), .45f + .2f * n.y, .12f, 0);
+        }
+        for (uint32_t a = 0; a < rings; ++a) for (uint32_t b = 0; b < around; ++b) { const uint32_t q = base + a * (around + 1) + b; addTriangle(out, q, q + 1, q + around + 1); addTriangle(out, q + 1, q + around + 2, q + around + 1); }
+    }
+}
+
 // Cards: atlas picture `variant` in a cells x cells grid, stem at the bottom edge of the cell.
-inline void appendSprigCards(ArborMesh& out, const std::vector<ArborSprigPlace>& sprigs, const GrownTierSettings& s) {
+inline void appendSprigCards(ArborMesh& out, const std::vector<ArborSprigPlace>& sprigs, const GrownTierSettings& s, uint32_t columns = 2) {
     using namespace grown_detail;
     const float inset = .004f, step = 1.f / float(std::max(1u, s.cells));
     for (size_t i = 0; i < sprigs.size(); ++i) {
@@ -238,29 +319,35 @@ inline void appendSprigCards(ArborMesh& out, const std::vector<ArborSprigPlace>&
         const bool mirror = detail::mix64(uint64_t(i) * 31 + variant) & 1;
         const V3 across = normalize(cross(q.along, q.face));
         const uint32_t base = uint32_t(out.vertices.size());
-        const float sag = .16f;
+        const float sag = q.fold > 0 ? .05f : .16f;
         for (uint32_t k = 0; k <= s.bends; ++k) {
             const float t = float(k) / float(s.bends);
             const V3 mid = q.at + q.along * (size * (t - .02f)) + V3{0, -sag * size * t * t * (s.bends > 1 ? 1.f : .3f), 0};
-            for (int side : {-1, 1}) {
-                const V3 p = mid + across * (float(side) * size * .5f);
-                const V3 n = normalize(q.soft + across * (float(side) * .28f) + q.along * (.3f * (t - .5f)));
+            for (uint32_t c = 0; c < columns; ++c) {
+                const float side = 2 * float(c) / float(columns - 1) - 1;
+                const V3 p = mid + across * (side * size * .5f) - q.face * (q.fold * size * .5f * (columns > 2 ? std::abs(side) : .5f));
+                const V3 n = normalize(q.soft + across * (side * (q.fold > 0 ? q.fold : .28f)) + q.along * (.3f * (t - .5f)));
                 ArborVertex v; v.x = p.x; v.y = p.y; v.z = p.z; v.nx = n.x; v.ny = n.y; v.nz = n.z;
-                const float su = (side > 0) != mirror ? step - inset : inset;
-                v.u = u0 + su; v.v = v0 + step - inset - (step - 2 * inset) * t;
+                const float su = .5f + (mirror ? -.5f : .5f) * side;
+                v.u = u0 + inset + (step - 2 * inset) * su; v.v = v0 + step - inset - (step - 2 * inset) * t;
                 v.material = 1; v.owner = q.owner; v.color = rgba(q.open * (.93f + .07f * t), .55f + .45f * t);
                 out.vertices.push_back(v);
             }
         }
-        for (uint32_t k = 0; k < s.bends; ++k) { const uint32_t a = base + 2 * k; addTriangle(out, a, a + 1, a + 3); addTriangle(out, a, a + 3, a + 2); }
+        for (uint32_t k = 0; k < s.bends; ++k) for (uint32_t c = 0; c + 1 < columns; ++c) { const uint32_t a = base + columns * k + c; addTriangle(out, a, a + 1, a + columns + 1); addTriangle(out, a, a + columns + 1, a + columns); }
     }
 }
 
+// Cards first among the leaf vertices, the stalks of a palm after them.
 inline ArborMesh buildGrownMesh(const ArborGrowth& g, const std::vector<int32_t>& chainOwner, const std::vector<ArborSprigPlace>& sprigs, GrownTierSettings s) {
     ArborMesh out;
-    // The limbs of a small tree are thin too: without them its crown stands on nothing.
-    s.thinnestCm = std::min(s.thinnestCm, float(g.form.trunkRadiusCm) * s.thinnestShare);
+    s.thinnestCm = std::min(s.thinnestCm, float(g.form.trunkRadiusCm) * .2f); // limbs of a slender tree must reach its crown
     appendGrownWood(out, g, chainOwner, s);
+    if (g.form.crown == ArborCrown::Palm) { // every piece of every frond at all distances: they are few
+        appendSprigCards(out, sprigs, s, sprigCardColumns(s, g.form.crown));
+        appendFrondStalks(out, g, chainOwner, s);
+        return out;
+    }
     appendSprigCards(out, thinSprigs(sprigs, s.sprigs, s.grow, s.sprigCm, g.form.crown == ArborCrown::Whorled ? float(g.form.heightCm) : 0.f, float(g.form.crownRadiusCm)), s);
     return out;
 }

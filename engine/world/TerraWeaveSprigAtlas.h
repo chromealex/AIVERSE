@@ -59,7 +59,8 @@ inline void paintSprig(SprigAtlas& atlas, const LeafSprig& sprig, SprigCell cell
             n += 1;
             if (a.kind != 1) {
                 const float grain = leaf_detail::noise(x * 9, t * 60, 3) - .5f;
-                shade += a.kind == 2 ? .86f : .46f + .16f * grain; rough += .8f; wood += 1;
+                if (sprig.greenStems) { shade += .74f + .08f * grain; rough += .45f; trans += .05f; }
+                else { shade += a.kind == 2 ? .86f : .46f + .16f * grain; rough += .8f; wood += 1; }
             } else {
                 const uint64_t seed = sprigSkinSeed(sprig, compound ? uint32_t(detail::mix64(sprig.blades[a.blade].seed ^ (s.tri / 24))) : sprig.blades[a.blade].skin);
                 const LeafSample l = leafSurface(surface, t, x, seed);
