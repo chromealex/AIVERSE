@@ -8,7 +8,7 @@ mkdir -p "${2:?Pass the output directory}"
 out=$(cd "$2" && pwd)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 "$root/demos/shared/link.sh" "$build" "$work/engine.js" "$here/main.cpp" \
-    -sMODULARIZE=1 -sEXPORT_NAME=AiverseEngine -sENVIRONMENT=web -sINCOMING_MODULE_JS_API=canvas,wasmBinary,print,printErr,onAbort -sEXPORTED_RUNTIME_METHODS=UTF8ToString,stringToNewUTF8,HEAPF32 -sEXPORTED_FUNCTIONS=_main,_malloc,_free
+    -sINITIAL_MEMORY=100663296 -sMAXIMUM_MEMORY=536870912 -sMODULARIZE=1 -sEXPORT_NAME=AiverseEngine -sENVIRONMENT=web -sINCOMING_MODULE_JS_API=canvas,wasmBinary,print,printErr,onAbort -sEXPORTED_RUNTIME_METHODS=UTF8ToString,stringToNewUTF8,HEAPF32 -sEXPORTED_FUNCTIONS=_main,_malloc,_free
 python3 -I - "$here/player.js" "$work" "$out" "$root/CMakeLists.txt" <<'PACK'
 import base64, gzip, pathlib, re, sys
 player, work, out, cmake = map(pathlib.Path, sys.argv[1:])

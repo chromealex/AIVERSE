@@ -6,6 +6,7 @@
 <script>
 AIVERSE.play({
   title: "Ночной страж", help: "Берегите костёр от призраков, пока не настанет рассвет.\n\nМышь: смотреть. WASD: идти, Shift: бежать. Клик: выстрел.",
+  touchHelp: "Берегите костёр от призраков, пока не настанет рассвет.\n\nСтик слева: идти. Ведите пальцем по экрану, чтобы смотреть.",
   actions: { fire: { keys: ["Mouse0", "KeyF"], touch: "Огонь" }, run: { keys: ["ShiftLeft"], touch: false }, jump: { keys: ["Space"], touch: "Прыжок" } },
   ground: { type: "dirt", size: 40, hills: 1.5 }, sky: { night: true, fog: .5 },
   sounds: { shot: "short laser zap", pop: "magic teleport", hurt: "deep heavy hit", win: "victory success", step: "soft footstep" }, music: "dark mysterious exploration, 80 bpm, 8 bars",

@@ -3,11 +3,11 @@
 "use strict";
 const AIVERSE = (() => {
   const ru = (document.documentElement.lang || navigator.language || "en").startsWith("ru");
-  const words = ru ? { load: "Загрузка движка", play: "Играть", again: "Ещё раз", go: "Дальше", pause: "Пауза", mute: "Звук", error: "Ошибка в игре", gl: "Браузеру недоступен WebGL 2." }
-                   : { load: "Loading the engine", play: "Play", again: "Play again", go: "Continue", pause: "Paused", mute: "Sound", error: "Error in the game", gl: "This browser has no WebGL 2." };
+  const words = ru ? { load: "Загрузка движка", play: "Играть", again: "Ещё раз", go: "Дальше", pause: "Пауза", mute: "Звук", error: "Ошибка в игре", gl: "Браузеру недоступен WebGL 2.", lost: "Видеокарта сбросила картинку. Откройте страницу заново.", broke: "Прошлый запуск оборвался на шаге «%». Теперь картинка легче." }
+                   : { load: "Loading the engine", play: "Play", again: "Play again", go: "Continue", pause: "Paused", mute: "Sound", error: "Error in the game", gl: "This browser has no WebGL 2.", lost: "The graphics chip dropped the picture. Open the page again.", broke: "The last start broke off at \"%\". The picture is lighter now." };
   const SPAWN = "at rot shape parts size edge color glow alpha gloss scale plant rock seed height spin bob light body bodySize fit mass friction bounce gravity drag spinDrag fast velocity speed runSpeed jump airControl acceleration strength tall wide owner life tag data onTouch onLeave onHit onFade".split(" ");
   const PART = "shape size at rot color glow alpha gloss edge swing phase hinge".split(" ");
-  const GAME = "title help lang actions sky ground camera gravity shadows sounds music musicVolume stick start tick texts autostart".split(" ");
+  const GAME = "title help touchHelp lang actions sky ground camera gravity shadows sounds music musicVolume stick start tick texts autostart".split(" ");
   const CAMERA = "follow at distance yaw pitch height lag fov min max turn behind first snap".split(" ");
   const SHAPES = "box cube ball cylinder cone ring crystal wedge capsule robot none".split(" "), BODIES = "none static dynamic kinematic sensor walker shot".split(" ");
   const ROCKS = ["rounded", "boulder", "slab", "shard"];
@@ -15,6 +15,8 @@ const AIVERSE = (() => {
   let M, spec, ui, things = [], tags = new Map(), timers = [], names = [], sounds = {}, effects = {}, plants = [], running = false, playing = false, muted = false;
   let state = 0, info = 0, time = 0, ticks = 0, random = 1, broken = false, tapped = [];
 
+  // A phone may kill a page without a word. The step it was at stays here, and the next start is lighter and names it.
+  const trace = { key: "aiverse.trace", get() { try { return localStorage.getItem(this.key); } catch { return null; } }, set(v) { try { v ? localStorage.setItem(this.key, v) : localStorage.removeItem(this.key); } catch { /* the page keeps nothing here */ } } };
   const fail = text => { throw Error(text); };
   function check(object, known, where) { // a typo must not pass silently
     for (const k of Object.keys(object)) if (!known.includes(k)) fail(`${where}: unknown key "${k}". Known keys: ${known.join(", ")}`);
@@ -104,7 +106,7 @@ const AIVERSE = (() => {
 #aiv .panel{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;text-align:center;padding:24px;background:#0b0e1280;pointer-events:auto}#aiv [hidden]{display:none}
 #aiv .panel h1{font-size:clamp(30px,6vw,52px);line-height:1.05;margin:0;text-wrap:balance}#aiv .panel p{margin:0;max-width:46ch;white-space:pre-line;font-weight:500}
 #aiv progress{width:220px;height:8px;accent-color:var(--accent)}
-#aiv .mute{position:absolute;right:12px;top:max(10px,env(safe-area-inset-top));width:44px;min-height:44px;padding:0;background:#0b0e1266;color:#fff;border-radius:12px}
+#aiv .small{font-size:14px;opacity:.8}#aiv .mute{position:absolute;right:12px;top:max(10px,env(safe-area-inset-top));width:44px;min-height:44px;padding:0;background:#0b0e1266;color:#fff;border-radius:12px}
 #aiv .stick{position:absolute;left:22px;bottom:max(26px,env(safe-area-inset-bottom));width:124px;height:124px;border-radius:50%;background:#ffffff24;border:2px solid #ffffff55;pointer-events:auto;touch-action:none}
 #aiv .stick i{position:absolute;left:37px;top:37px;width:46px;height:46px;border-radius:50%;background:#ffffffb0}
 #aiv .keys{position:absolute;right:20px;bottom:max(30px,env(safe-area-inset-bottom));display:flex;flex-direction:row-reverse;flex-wrap:wrap-reverse;gap:12px;max-width:190px}
@@ -114,6 +116,7 @@ const AIVERSE = (() => {
   }
   const make = (tag, cls, parent = ui, content = "") => { const e = document.createElement(tag); if (cls) e.className = cls; e.textContent = content; parent.append(e); return e; };
   function report(e) {
+    trace.set(null);
     console.error(e); broken = true; running = false; M?._aiv_pause?.(1);
     AIVERSE.errors.push(String(e?.message ?? e));
     if (!ui) return;
@@ -302,15 +305,17 @@ const AIVERSE = (() => {
     canvas.tabIndex = 0; canvas.oncontextmenu = e => e.preventDefault();
     ui = make("div", "", document.body); ui.id = "aiv"; ui.lines = new Map();
     // A key pressed on a button of the page belongs to that button.
+    canvas.addEventListener("webglcontextlost", () => report(Error(words.lost)));
+    const broke = trace.get(); trace.set("engine"); addEventListener("pagehide", () => trace.set(null));
     for (const type of ["keydown", "keyup"]) window.addEventListener(type, e => { if (e.target.closest?.("button,input,textarea,select,a")) e.stopImmediatePropagation(); }, true);
-    const wait = ui.panel = make("div", "panel"); if (game.title) make("h1", "", wait, game.title); make("p", "", wait, words.load); const bar = make("progress", "", wait); bar.max = 1; bar.value = 0;
+    const wait = ui.panel = make("div", "panel"); if (game.title) make("h1", "", wait, game.title); make("p", "", wait, words.load); if (broke) make("p", "small", wait, words.broke.replace("%", broke)); const bar = make("progress", "", wait); bar.max = 1; bar.value = 0;
     try {
       for (const [k, v] of Object.entries(game)) if (typeof v !== "function") check({ [k]: v }, GAME, "play"); // functions of the game itself may have any name
       if (!document.createElement("canvas").getContext("webgl2")) fail(words.gl);
       const wasmBinary = await engine(v => bar.value = v); bar.value = .75;
       let ready; const up = new Promise(r => ready = r);
       M = { canvas, wasmBinary, ...hooks, engineReady: ready, print: console.log, printErr: console.warn, onAbort: e => report(Error("the engine stopped: " + e)) };
-      M = await AiverseEngine(M); await up; bar.value = .9;
+      M = await AiverseEngine(M); await up; bar.value = .9; if (broke) M._aiv_spare(); trace.set("sound");
       plants = M.UTF8ToString(M._aiv_plants()).split(",");
       sounds = game.sounds ?? {};
       if (game.music || game.sounds) {
@@ -323,11 +328,12 @@ const AIVERSE = (() => {
     if (game.sounds || game.music) { const b = make("button", "mute", ui, "♪"); b.title = b.ariaLabel = words.mute; b.onclick = () => { muted = !muted; b.style.opacity = muted ? .4 : 1; M._aiv_mute(muted ? 1 : 0); canvas.focus(); }; }
     // The scene stands behind the first screen, so the player sees the game at once.
     const first = window.stageReady; window.stageReady = () => first?.();
-    begin(); if (broken) { wait.remove(); return; }
+    trace.set("scene"); begin(); if (broken) { wait.remove(); trace.set(null); return; }
     g.pause(); ui.panel = null; // plants grow behind the loading text
-    let drawn = 0, most = 1; await new Promise(done => { M.frame = dt => { const left = M._aiv_waiting(); most = Math.max(most, left); bar.value = .9 + .1 * (1 - left / most); if (++drawn > 3 && !left) { M.frame = shown; done(); } }; });
+    let drawn = 0, most = 1; await new Promise(done => { M.frame = dt => { const left = M._aiv_waiting(); trace.set(left ? "plants " + left : "first frames"); most = Math.max(most, left); bar.value = .9 + .1 * (1 - left / most); if (++drawn > 3 && !left) { M.frame = shown; done(); } }; });
+    trace.set("game"); setTimeout(() => trace.set(null), 20000); // it stands: later the page may go away as it likes
     touchControls(); wait.remove();
-    if (game.autostart) g.pause(false); else { panel({ title: game.title, text: game.help, button: game.texts?.play ?? words.play, onButton: () => { g.pause(false); if (spec.camera?.first || g._view.first) lock(); } }); }
+    if (game.autostart) g.pause(false); else { panel({ title: game.title, text: (g.touch && game.touchHelp || game.help || "") + (broke ? "\n\n" + words.broke.replace("%", broke) : ""), button: game.texts?.play ?? words.play, onButton: () => { g.pause(false); if (spec.camera?.first || g._view.first) lock(); } }); }
     canvas.addEventListener("click", () => { if (g._view.first && running) lock(); });
     document.addEventListener("visibilitychange", () => { if (document.hidden && running && !broken) { g.screen({ title: words.pause }); } });
     document.body.dataset.ready = "true";

@@ -45,6 +45,14 @@ const need = (ok, what) => { if (!ok) throw Error(what); console.log("ok", what)
       need(await page.evaluate(() => document.querySelector("#aiv").textContent.includes("Balls 9")), "a click throws a ball");
       await page.done();
     },
+    async night() {
+      const page = await open("night.html"); await page.click("#aiv .panel button"); await page.ticks(125); await page.mouse.move(520, 300); await page.mouse.move(500, 300); await page.ticks(2);
+      need(await page.evaluate(() => Math.abs(AIVERSE.game.look.y) < .5 && Math.abs(AIVERSE.game.look.x) < .5), "a caught mouse does not throw the view aside"); await page.shot("night");
+      await page.evaluate(() => { const g = AIVERSE.game, l = g.look, m = g.all("me")[0]; g.all("ghost")[0].teleport(m.x + l.x * 2, 0, m.z + l.z * 2); });
+      await page.keyboard.down("KeyF"); await page.ticks(20); await page.keyboard.up("KeyF");
+      need(await page.evaluate(() => document.querySelector("#aiv").textContent.includes("Развеяно 1")), "a shot from the eyes hits a ghost");
+      await page.done();
+    },
     async phone() {
       const page = await open("grove.html", { viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true }); await page.shot("phone-start");
       await page.tap("#aiv .panel button"); await page.ticks(30); need(await page.isVisible(".stick"), "a phone gets a stick"); await page.shot("phone-play");

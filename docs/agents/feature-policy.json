@@ -3290,6 +3290,14 @@
         "id": "accept-studio-collab"
       },
       "api_paths": []
+    },
+    "artifact-player": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "artifact-player"
+      },
+      "api_paths": []
     }
   },
   "claims": []

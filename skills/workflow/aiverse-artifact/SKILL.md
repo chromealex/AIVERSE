@@ -70,7 +70,7 @@ A misspelt key stops the game with a message that lists the right ones: read it,
 
 | key | meaning |
 |---|---|
-| `title`, `help`, `lang`, `texts: {play, again}` | first screen; write in the language of the person, `<html lang>` too (`ru` and `en` have their own buttons) |
+| `title`, `help`, `touchHelp` (for phones: no keys in it), `lang`, `texts: {play, again}` | first screen; write in the language of the person, `<html lang>` too (`ru` and `en` have their own buttons) |
 | `actions` | `{name: ["KeyF"]}` or `{name: {keys: ["KeyF", "Mouse0"], touch: "Fire"}}`; `touch: false` hides the phone button |
 | `ground` | `{type: "grass"\|"sand"\|"snow"\|"dirt"\|"stone"\|"floor"\|"none", size: 40, hills: 1, color, preset: "lawn"\|"pasture"\|"meadow"\|"steppe"\|"wetland", tall: metres of grass, wind}`; `"none"` has no floor at all: spawn your own |
 | `sky` | `{sun: height in degrees, side: degrees, night: true, horizon, top, sunColor, power, ambient, fog: 0..1}`; later `g.sky({...})` |
@@ -130,7 +130,7 @@ Do `at(x, y, z)` (moves smoothly, carries riders), `teleport`, `velocity`, `push
 
 - Something to do within three seconds, a clear end, and a sound, an effect or `flash()` for every hit and pickup.
 - Growing difficulty through `g.time`. Foes: `for (const f of g.all("foe")) f.walkTo(this.hero)`.
-- Phones: every action has a `touch` label of one short word.
+- Phones: every action has a `touch` label of one short word, `touchHelp` tells about the stick and the finger.
 - Real depth: put things on several heights, plants and rocks around the edge, `fog` a little, one light that glows.
 - Remove what flew away: `if (t.y < -10) t.remove()`. At most 300 moving bodies.
 - `hud`, `help` and titles in plain words, in the language of the person.

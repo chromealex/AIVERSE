@@ -25,6 +25,8 @@ gfx::Device* device = nullptr;
 struct Ground { std::string kind = "grass"; float4 soil{1, 1, 1, 1}, blades{1, 1, 1, 1}; bool stone = false; float wind = .3f; } ground;
 struct Shown { std::unique_ptr<render::Model> model; std::vector<render::Material> materials; float height = 1; };
 std::map<std::tuple<bool, int, int>, Shown> plants;
+bool light = false; // a phone: fewer kinds of plants, smaller pictures, thinner grass
+bool spare = false; // the last start on this device broke off: no grass and few plants
 int waiting = 0; bool grew = false; // plants still to grow: one kind for each frame, so the page stays alive
 
 struct View { // the camera of the game, moved by the page
@@ -144,11 +146,11 @@ void setGround(const Json& g) {
     ground.kind = g.getStr("type", "grass"); ground.wind = number(g, "wind", .3f);
     if (ground.kind == "none") return;
     const float size = std::clamp(number(g, "size", 40), 8.f, 120.f);
-    const bool grass = ground.kind == "grass";
+    const bool grass = ground.kind == "grass" && !spare;
     ground.stone = ground.kind == "stone";
     meadow = std::make_unique<demo::Meadow>();
     meadow->hills = number(g, "hills", 1);
-    meadow->plain = !grass;
+    meadow->plain = ground.kind != "grass";
     if (ground.stone) meadow->sink = .14f;
     const std::string preset = g.getStr("preset", "lawn");
     meadow->init(*device, size, grass && terraweave::grassMeadowPreset(preset) ? preset : grass ? "lawn" : "", grass ? .15f : 1.f, int(number(g, "tall", 0) * 100));
@@ -162,7 +164,7 @@ void setGround(const Json& g) {
 }
 const Shown* plant(const Plant& p) {
     // A few grown shapes are drawn many times: growing one takes a while.
-    const std::tuple key{p.rock, p.kind, p.seed % (p.rock ? 6 : 2)};
+    const std::tuple key{p.rock, p.kind, p.seed % (p.rock ? light ? 2 : 6 : light ? 1 : 2)};
     const auto found = plants.find(key);
     if (found != plants.end()) return &found->second;
     if (grew) { ++waiting; return nullptr; }
@@ -175,7 +177,7 @@ const Shown* plant(const Plant& p) {
     } else {
         const auto& all = terraweave::arborSpecies(); const auto kind = size_t(std::clamp(p.kind, 0, int(all.size()) - 1)); const auto& f = all[kind].form;
         terraweave::TreeProfile t; t.speciesId = t.grownForm = uint32_t(kind + 1); t.minHeightCm = t.maxHeightCm = f.heightCm; t.crownRadiusCm = f.crownRadiusCm; t.trunkRadiusCm = f.trunkRadiusCm;
-        terraweave::GrownTreeModelSettings quality; quality.sprigPixels = 256;
+        terraweave::GrownTreeModelSettings quality; quality.sprigPixels = light ? 128 : 192; quality.smallBark = true; if (light) quality.finest = terraweave::TreeLOD::Medium;
         s.model = terraweave::makeGrownTreeModel(t, seed, quality); s.height = float(f.heightCm) * .01f;
         s.materials = s.model->materials;
         static const std::map<std::string_view, float4> leaves{{"oak", {.24f, .46f, .085f, 1}}, {"birch", {.36f, .61f, .11f, 1}}, {"shrub", {.28f, .50f, .10f, 1}}, {"spruce", {.11f, .27f, .10f, 1}},
@@ -217,7 +219,7 @@ void draw(float t) {
     shapes.draw(stage.renderer, list, ground.stone);
     uint64_t n = 0; waiting = 0; grew = false;
     arena.world.each<Plant, Pose>([&](Entity e, Plant& p, Pose& pose) {
-        if (!p.visible || arena.world.has<Gone>(e)) return;
+        if (!p.visible || arena.world.has<Gone>(e) || (spare && !p.rock && n > 14)) return;
         const auto* grown = plant(p); if (!grown) return;
         const auto& s = *grown;
         render::ModelDraw d; d.model = s.model.get(); d.persistentId = ++n + (uint64_t(e.gen) << 32);
@@ -311,7 +313,8 @@ void frame(gfx::Device&, double dt) {
     sound.update(dt);
 }
 void init(gfx::Device& dev) {
-    device = &dev;
+    device = &dev; light = platform::isTouchDevice();
+    if (light) stage.economy = 2;
     shapes.init(dev, 22);
     demo::require(effects.init(&dev), "Particles unavailable");
     effects.setQuality(platform::isTouchDevice() ? fx::FxQuality::Medium : fx::FxQuality::High);
@@ -347,6 +350,7 @@ API const char* aiv_plants() { // the species by their number
     if (all.empty()) for (const auto& s : terraweave::arborSpecies()) all += (all.empty() ? "" : ",") + std::string(s.name);
     return all.c_str();
 }
+API void aiv_spare() { spare = light = true; stage.economy = 3; }
 API int aiv_waiting() { return waiting; }
 API float* aiv_state() { return arena.state.data(); }
 API float* aiv_frame() { return frameInfo.data(); }

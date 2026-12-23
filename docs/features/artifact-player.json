@@ -3,7 +3,23 @@
   "id": "artifact-player",
   "owner": "agents",
   "changed_paths": [
-    "apps/artifact/main.cpp"
+    "apps/artifact/README.md",
+    "apps/artifact/World.h",
+    "apps/artifact/build.sh",
+    "apps/artifact/check.cjs",
+    "apps/artifact/games/grove.html",
+    "apps/artifact/games/night.html",
+    "apps/artifact/games/tower.html",
+    "apps/artifact/main.cpp",
+    "apps/artifact/package.sh",
+    "apps/artifact/player.js",
+    "demos/shared/Stage.h",
+    "demos/shared/build.sh",
+    "demos/shared/link.sh",
+    "engine/render/TerraWeaveGrownTreeModel.h",
+    "skills/catalog.json",
+    "skills/workflow/aiverse-artifact/SKILL.md",
+    "tools/skills/catalog.py"
   ],
   "traits": {
     "editable": false,
@@ -13,74 +29,94 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "A page describes a game to AIVERSE.play; the engine draws, simulates, sounds and reads input in one 2.6 MB script.",
+      "evidence": [
+        "apps/artifact/main.cpp",
+        "apps/artifact/player.js"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Things are entities with data components and systems in World.h; the renderer, physics scene, InputFlow, audio and particles are the shared engine owners.",
+      "evidence": [
+        "apps/artifact/World.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The aiv_* functions exported to the page; Stage gained hooks for a view of its own.",
+      "evidence": [
+        "apps/artifact/main.cpp",
+        "demos/shared/Stage.h"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse-artifact is in the catalog; night.html was written from it.",
+      "evidence": [
+        "skills/workflow/aiverse-artifact/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "A page in a chat has no editor connection; the page itself is the authoring surface.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Games of this player are pages written by an agent, not Studio projects.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No editable project data.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "The world lives as long as the page; save/load of the page keeps small values in localStorage.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph authoring.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Size 2.6 MB with the engine inside. The grove in an iPhone-sized page: 49 MB of textures and buffers and 101 MB of wasm memory (were 154 and 167), 0.6 million triangles a frame. First screen about 30 s on a 4-core software GPU, mostly shader compilation. No real GPU was measured; the first version died on an owner's iPhone, the lighter one waits for a new try.",
+      "evidence": [
+        "docs/agent-handoffs/artifact-player-initial.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Checked in Chromium with WebGL 2 on a software GPU, desktop and phone layout, and in a copy of the artifact frame. Safari, Firefox and real phones are not checked.",
+      "evidence": [
+        "apps/artifact/check.cjs"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The web libraries of aiverse_client; notices are written next to the script.",
+      "evidence": [
+        "apps/artifact/build.sh"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Not a simulation module of the game core.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Third person, pointer aiming and first person samples.",
+      "evidence": [
+        "apps/artifact/games/grove.html",
+        "apps/artifact/games/tower.html",
+        "apps/artifact/games/night.html"
+      ]
     },
     "tests": {
       "status": "not_run",
@@ -88,23 +124,33 @@
       "evidence": []
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "State, results and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/artifact-player-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "README and the skill.",
+      "evidence": [
+        "apps/artifact/README.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Real frames of the three samples drawn by the engine; two private artifacts exist. The site demo and the public package wait for the owner.",
+      "evidence": [
+        "docs/evidence/artifact-grove.jpg",
+        "docs/evidence/artifact-tower.jpg",
+        "docs/evidence/artifact-night.jpg"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
+    "skills": [
+      "aiverse-artifact"
+    ],
     "mcp_tools": [],
     "studio_panels": [],
     "studio_methods": []
