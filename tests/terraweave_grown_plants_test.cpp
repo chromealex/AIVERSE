@@ -120,6 +120,24 @@ void model() {
     ArborImpostorAtlasSettings far; far.relief = true;
     auto picture = makeArborImpostorAtlas(p, 4, far); bakeArborImpostorFromModel(picture, *m, far);
     assert(picture.model->images.size() == 2 && picture.model->materials[0].normalTex == 1);
+    assert(picture.model->materials[1].subsurface.thinTransmission > 0); // light through the leaves, as near by
+    // uploadModel() replaces tangents that look missing by generated ones: here both must be the same.
+    auto card = picture.model->vertices; render::generateTangents(card, picture.model->indices, 0, uint32_t(picture.model->indices.size()));
+    for (size_t i = 0; i < card.size(); ++i) assert(card[i].tangent.w == picture.model->vertices[i].tangent.w && card[i].tangent.x > .99f);
+    // The upper half of the far crown faces the sky, whatever way its leaves are turned.
+    const auto& colour = picture.model->images[0]; const auto& relief = picture.model->images[1]; const int tile = colour.width / int(picture.views * 2);
+    for (uint32_t view = 0; view < picture.views; ++view) {
+        size_t n = 0, down = 0; double up = 0; int top = colour.height;
+        for (int y = 0; y < colour.height * 4 / 10; ++y) for (int x = 0; x < tile; ++x) {
+            const size_t k = (size_t(y) * size_t(colour.width) + size_t(tile * int(picture.views + view) + x)) * 4; if (!colour.rgba[k + 3]) continue;
+            top = std::min(top, y); if (y > top + colour.height / 5) continue;
+            const double v = (relief.rgba[k + 1] / 127.5 - 1) * card[4].tangent.w; ++n; up += v; down += v < -.1;
+        }
+        assert(n > 100 && up / double(n) > .35 && down * 20 < n);
+    }
+    // Every leaf card has both windings and one normal.
+    const auto& leaves = m->meshes[0].primitives[1]; assert(!m->materials[1].doubleSided && leaves.indexCount % 6 == 0);
+    for (uint32_t i = 0; i < leaves.indexCount / 2; i += 3) { const uint32_t* q = &m->indices[leaves.firstIndex + i]; const uint32_t* r = q + leaves.indexCount / 2; assert(q[0] == r[0] && q[1] == r[2] && q[2] == r[1]); }
 }
 
 void grass() {
@@ -132,7 +150,7 @@ void grass() {
 } // namespace
 
 int main() {
-    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     growth(); limbs(); palm();
     std::future<void> work[] = {std::async(std::launch::async, [] { levels("oak", 1900, 44, 860); }), std::async(std::launch::async, [] { levels("shrub", 160, 3, 100); }),
         std::async(std::launch::async, [] { levels("umbrella-acacia", 760, 19, 540); levels("pine", 2100, 25, 360); levels("birch", 1700, 15, 330); levels("palm", 1300, 15, 470); }),
