@@ -1,0 +1,13 @@
+COMPUTE GPU grid fields parity PASS
+COMPUTE GPU BC encoder parity PASS
+COMPUTE GPU flat vision PASS
+COMPUTE GPU modeling volume mesh PASS
+COMPUTE GPU modeling mesh ops PASS
+COMPUTE GPU modeling generators PASS
+COMPUTE GPU modeling texture bake PASS
+COMPUTE GPU modeling image/text PASS
+  heat: conduction of 4 fields at 2 speeds, 3 steps each, bit-identical
+  soft ground: slopes of 21 fields, 7 moves each, bit-identical
+COMPUTE GPU liqua PASS
+COMPUTE GPU modeling sculpt PASS
+COMPUTE GPU twins PASS

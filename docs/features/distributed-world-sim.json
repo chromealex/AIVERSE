@@ -3,117 +3,215 @@
   "id": "distributed-world-sim",
   "owner": "agents",
   "changed_paths": [
+    "CMakeLists.txt",
+    "README.md",
+    "apps/editor/core/Workspace.cpp",
     "apps/editor/core/WorldShardOps.cpp",
-    "demos/world-servers",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/panels/toolPanels.ts",
+    "apps/studio-web/tests/toolSchema.test.mjs",
+    "demos/ecology/build.sh",
+    "demos/grown-trees/build.sh",
+    "demos/mechanics520/build.sh",
+    "demos/shared/build.sh",
+    "demos/sprite-grid/build.sh",
+    "demos/transmute/build.sh",
+    "demos/world-servers/README.md",
+    "demos/world-servers/Town.cpp",
+    "demos/world-servers/Town.h",
+    "demos/world-servers/View.cpp",
+    "demos/world-servers/build.sh",
+    "demos/world-servers/check.cjs",
+    "demos/world-servers/index.html",
+    "docs/agent-handoffs/distributed-world-sim.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-23-network-distributed-world.json",
+    "docs/devlog/live/entries/2026-12-23.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/media/2026-12-23-network-distributed-world/corner.jpg",
+    "docs/devlog/media/2026-12-23-network-distributed-world/square.jpg",
+    "docs/devlog/media/2026-12-23-network-distributed-world/stopped.jpg",
+    "docs/devlog/systems.json",
     "docs/distributed-world.md",
-    "engine/net/shard",
-    "skills/network/aiverse-distributed-world",
-    "tests/shard",
-    "tools/shard"
+    "docs/features/distributed-world-sim.json",
+    "docs/game-format.md",
+    "docs/simd.md",
+    "engine/compute/ComputeTwinCatalog.h",
+    "engine/net/shard/ShardJournal.cpp",
+    "engine/net/shard/ShardJournal.h",
+    "engine/net/shard/ShardTrial.cpp",
+    "engine/net/shard/ShardTrial.h",
+    "engine/net/shard/WorldShard.cpp",
+    "engine/net/shard/WorldShard.h",
+    "site/manifest.json",
+    "skills/catalog.json",
+    "skills/network/aiverse-distributed-world/SKILL.md",
+    "tests/shard/processes.py",
+    "tests/shard/world_servers_demo.cpp",
+    "tests/shard/world_shard.cpp",
+    "tests/shard/world_shard_mcp.py",
+    "tools/shard/world_shard_node.cpp",
+    "tools/skills/catalog.py"
   ],
   "traits": {
     "editable": true,
-    "simulation": false,
+    "simulation": true,
     "visible": true,
     "runtime": true
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Regions of one world on several servers in lockstep, entities that move with all their components, effects across borders, regions that change servers, a journal and recovery after a crash.",
+      "evidence": [
+        "engine/net/shard/WorldShard.h",
+        "engine/net/shard/ShardJournal.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The owner of an entity follows from its position and one region map on every server, so there is one at every tick. Uses the ECS, Archive codecs, cells and the WAL of the region world.",
+      "evidence": [
+        "docs/distributed-world.md",
+        "engine/net/shard/WorldShard.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Example in the document.",
+      "evidence": [
+        "engine/net/shard/WorldShard.h",
+        "docs/distributed-world.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Routing, steps and traps.",
+      "evidence": [
+        "skills/network/aiverse-distributed-world/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Operations world_shard_trial, with a test over MCP.",
+      "evidence": [
+        "apps/editor/core/WorldShardOps.cpp",
+        "tests/shard/world_shard_mcp.py"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The operations are in the panel `lockstep`; the Studio tests check that a panel shows them.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Edited through typed fields of the panel, built from the schema of the operation.",
+      "evidence": [
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Snapshot and WAL per server; only one process can hold a journal; a damaged one is refused.",
+      "evidence": [
+        "docs/distributed-world.md"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph uses it.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "All servers wait for the slowest link and exchange a message per pair and tick. Not measured between machines.",
+      "evidence": [
+        "docs/distributed-world.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Run on Linux x64 with gcc, three processes over UDP, the page in Chrome. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
+      "evidence": [
+        "tests/shard/processes.py",
+        "docs/evidence/distributed-world-sim-520.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing engine modules, no new third-party code.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Servers have no device at all.",
+      "evidence": [
+        "tests/shard/processes.py"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "demos/world-servers and tools/shard/world_shard_node.cpp.",
+      "evidence": [
+        "demos/world-servers/README.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CTest world_shard and the operations over MCP; Studio web tests and typecheck.",
+      "evidence": [
+        "tests/shard/processes.py",
+        "tests/shard/world_servers_demo.cpp",
+        "tests/shard/world_shard.cpp",
+        "docs/evidence/distributed-world-sim-520.json",
+        "docs/evidence/systems-520-studio.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "State, checks, limits.",
+      "evidence": [
+        "docs/agent-handoffs/distributed-world-sim.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Guide for the format, native use, checks and limits.",
+      "evidence": [
+        "docs/distributed-world.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bilingual devlog entry with frames of the engine's renderer; page checked in Chrome cold, warm and with touch.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-23-network-distributed-world.json",
+        "docs/devlog/media/2026-12-23-network-distributed-world/corner.jpg"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-distributed-world"
+    ],
+    "mcp_tools": [
+      "world_shard_trial"
+    ],
+    "studio_panels": [
+      "lockstep"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/distributed-world-sim-520.json",
+    "docs/evidence/systems-520-studio.json"
+  ]
 }

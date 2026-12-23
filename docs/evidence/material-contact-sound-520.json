@@ -1,0 +1,11 @@
+{
+  "sha": "4f1377c85b66a04361804cc0005f73273e5806d2",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; cd \"$BUILD\" && ctest --output-on-failure -R '^(contact_sound|contact_sound_demo|audio_contact_sound_mcp)$' 2>&1 | grep -vE 'Could not find|Looked in|^/|^root/|^Unable|Test project'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/material-contact-sound-520.log.txt",
+  "sha256": "861d949681dca1aff9ff79edfa9bbce7db3522950c3c501d45a5d8e619c9919f"
+}

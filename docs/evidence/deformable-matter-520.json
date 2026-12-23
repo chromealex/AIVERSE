@@ -1,0 +1,11 @@
+{
+  "sha": "4f1377c85b66a04361804cc0005f73273e5806d2",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; cd \"$BUILD\" && ctest --output-on-failure -R '^(soft_ground|soft_body|ground_map|soft_ground_demo|ground_mcp)$' 2>&1 | grep -vE 'Could not find|Looked in|^/|^root/|^Unable|Test project'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/deformable-matter-520.log.txt",
+  "sha256": "8a8c2c11c69fe5ba30f43385566018496d93479b0e8f9942628289f7e694cd67"
+}

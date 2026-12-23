@@ -3,7 +3,43 @@
   "id": "spatial-sound-propagation",
   "owner": "agents",
   "changed_paths": [
-    "engine/audio/propagation/SoundSpace.h"
+    "apps/editor/core/SoundGenOps.cpp",
+    "apps/editor/core/SoundGenOps.h",
+    "apps/editor/core/SoundSpaceOps.cpp",
+    "demos/sound-rooms/.gitattributes",
+    "demos/sound-rooms/House.cpp",
+    "demos/sound-rooms/House.h",
+    "demos/sound-rooms/README.md",
+    "demos/sound-rooms/View.cpp",
+    "demos/sound-rooms/build.sh",
+    "demos/sound-rooms/check.cjs",
+    "demos/sound-rooms/index.html",
+    "docs/agent-handoffs/spatial-sound-propagation.md",
+    "docs/devlog/entries/2026-12-23-audio-sound-propagation.json",
+    "docs/devlog/media/2026-12-23-audio-sound-propagation/corridor.jpg",
+    "docs/devlog/media/2026-12-23-audio-sound-propagation/shut.jpg",
+    "docs/devlog/media/2026-12-23-audio-sound-propagation/start.jpg",
+    "docs/features/spatial-sound-propagation.json",
+    "docs/sound-propagation.md",
+    "engine/audio/Audio.h",
+    "engine/audio/AudioEngine.cpp",
+    "engine/audio/AudioMixer.cpp",
+    "engine/audio/AudioMixer.h",
+    "engine/audio/AudioReverb.cpp",
+    "engine/audio/AudioReverb.h",
+    "engine/audio/GameAudio.h",
+    "engine/audio/propagation/SoundPropagation.cpp",
+    "engine/audio/propagation/SoundPropagation.h",
+    "engine/audio/propagation/SoundSpace.cpp",
+    "engine/audio/propagation/SoundSpace.h",
+    "engine/view/game/GameAcoustics.cpp",
+    "engine/view/game/GameAcoustics.h",
+    "engine/view/game/GameAudio.cpp",
+    "skills/world/aiverse-sound-propagation/SKILL.md",
+    "tests/audio/game_acoustics.cpp",
+    "tests/audio/sound_propagation.cpp",
+    "tests/audio/sound_rooms_demo.cpp",
+    "tests/audio/sound_space_mcp.py"
   ],
   "traits": {
     "editable": true,
@@ -13,101 +49,158 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Shortest free ways of sound around walls and through openings, loss and dullness behind walls, room echo, geometry that changes at runtime.",
+      "evidence": [
+        "engine/audio/propagation/SoundSpace.h",
+        "engine/audio/propagation/SoundPropagation.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "One field per audio engine; the game adapter reads structures and never writes the world.",
+      "evidence": [
+        "docs/sound-propagation.md",
+        "engine/audio/propagation/SoundSpace.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Example in the document.",
+      "evidence": [
+        "engine/audio/propagation/SoundSpace.h",
+        "docs/sound-propagation.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Routing, steps and traps.",
+      "evidence": [
+        "skills/world/aiverse-sound-propagation/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Operations audio_sound_paths, audio_sound_walls, with a test over MCP.",
+      "evidence": [
+        "apps/editor/core/SoundGenOps.cpp",
+        "tests/audio/sound_space_mcp.py"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The operations are in the panel `sound_generator`; the Studio tests check that a panel shows them.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Edited through typed fields of the panel, built from the schema of the operation.",
+      "evidence": [
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The block `propagation` of audio.json with per-map walls and openings.",
+      "evidence": [
+        "docs/sound-propagation.md"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph uses it.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The search is spread over frames; large maps get larger cells by themselves.",
+      "evidence": [
+        "docs/sound-propagation.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Run on Linux x64 with gcc and in Chrome. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
+      "evidence": [
+        "tests/audio/game_acoustics.cpp",
+        "docs/evidence/spatial-sound-propagation-520.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing engine modules, no new third-party code.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The field is computed without an audio device.",
+      "evidence": [
+        "tests/audio/game_acoustics.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "demos/sound-rooms and the block in the document.",
+      "evidence": [
+        "demos/sound-rooms/README.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CTest sound_propagation and the operations over MCP; Studio web tests and typecheck.",
+      "evidence": [
+        "tests/audio/game_acoustics.cpp",
+        "tests/audio/sound_propagation.cpp",
+        "tests/audio/sound_rooms_demo.cpp",
+        "docs/evidence/spatial-sound-propagation-520.json",
+        "docs/evidence/systems-520-studio.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "State, checks, limits.",
+      "evidence": [
+        "docs/agent-handoffs/spatial-sound-propagation.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Guide for the format, native use, checks and limits.",
+      "evidence": [
+        "docs/sound-propagation.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bilingual devlog entry with frames of the engine's renderer; page checked in Chrome cold, warm and with touch.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-23-audio-sound-propagation.json",
+        "docs/devlog/media/2026-12-23-audio-sound-propagation/corridor.jpg"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-sound-propagation"
+    ],
+    "mcp_tools": [
+      "audio_sound_paths",
+      "audio_sound_walls"
+    ],
+    "studio_panels": [
+      "sound_generator"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/spatial-sound-propagation-520.json",
+    "docs/evidence/systems-520-studio.json"
+  ]
 }

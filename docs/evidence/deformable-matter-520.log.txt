@@ -1,0 +1,14 @@
+    Start  87: soft_ground
+1/5 Test  #87: soft_ground ......................   Passed    0.33 sec
+    Start  88: soft_body
+2/5 Test  #88: soft_body ........................   Passed    7.89 sec
+    Start  89: ground_map
+3/5 Test  #89: ground_map .......................   Passed    0.14 sec
+    Start  92: soft_ground_demo
+4/5 Test  #92: soft_ground_demo .................   Passed    2.72 sec
+    Start 346: ground_mcp
+5/5 Test #346: ground_mcp .......................   Passed    0.07 sec
+
+100% tests passed, 0 tests failed out of 5
+
+Total Test time (real) =  11.17 sec

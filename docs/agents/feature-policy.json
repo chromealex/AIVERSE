@@ -3302,7 +3302,15 @@
         "id": "accept-studio-collab"
       },
       "api_paths": []
-    }
+    },
+    "map-softlock-check": {"requires": [], "roadmap": {"system": "playtest", "id": "map-softlock-check"}, "api_paths": ["engine/playtest/SoftlockCheck.h", "engine/game/SoftlockMap.h"]},
+    "material-contact-sound": {"requires": [], "roadmap": {"system": "audio", "id": "material-contact-sound"}, "api_paths": ["engine/audio/contact/ContactSound.h", "engine/audio/contact/ModalShape.h", "engine/audio/contact/PhysicsSound.h"]},
+    "spatial-sound-propagation": {"requires": [], "roadmap": {"system": "audio", "id": "spatial-sound-propagation"}, "api_paths": ["engine/audio/propagation/SoundSpace.h", "engine/audio/propagation/SoundPropagation.h", "engine/view/game/GameAcoustics.h"]},
+    "heat-phase-change": {"requires": [], "roadmap": {"system": "physis", "id": "heat-phase-change"}, "api_paths": ["engine/world/heat/HeatField.h", "engine/world/heat/HeatEcs.h", "engine/world/heat/GpuHeat.h", "engine/render/HeatSurface.h"]},
+    "deformable-matter": {"requires": [], "roadmap": {"system": "physics", "id": "deformable-matter"}, "api_paths": ["engine/world/ground/SoftGround.h", "engine/world/ground/SoftBody.h", "engine/world/ground/GroundEcs.h", "engine/world/ground/GpuGround.h", "engine/render/GroundSurface.h"]},
+    "description-to-mechanics": {"requires": [], "roadmap": {"system": "agents", "id": "description-to-mechanics"}, "api_paths": ["engine/playtest/MechanicComposer.h", "engine/game/MechanicTrial.h"]},
+    "neural-materials": {"requires": [], "roadmap": {"system": "render", "id": "neural-materials"}, "api_paths": ["engine/render/neural/NeuralSurface.h"]},
+    "distributed-world-sim": {"requires": [], "roadmap": {"system": "network", "id": "distributed-world-sim"}, "api_paths": ["engine/net/shard/WorldShard.h", "engine/net/shard/ShardJournal.h"]}
   },
   "claims": []
 }
