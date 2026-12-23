@@ -75,7 +75,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "setGrownForm on an ordinary TreeProfile, then ArborForestAdapter or ForestScene.",
+      "note": "setGrownForm on an ordinary TreeProfile, then ArborForestAdapter or ForestScene. GrownTreeModelSettings also takes finest (leaves out the closest detail) and smallBark; the defaults build the same models.",
       "evidence": [
         "engine/world/TerraWeaveArborGrownTree.h",
         "docs/terrain/terra-plants.md"

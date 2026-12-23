@@ -16,9 +16,11 @@
     "demos/shared/Stage.h",
     "demos/shared/build.sh",
     "demos/shared/link.sh",
+    "docs/agents/feature-policy.json",
     "engine/render/TerraWeaveGrownTreeModel.h",
     "skills/catalog.json",
     "skills/workflow/aiverse-artifact/SKILL.md",
+    "tests/terraweave_grown_plants_test.cpp",
     "tools/skills/catalog.py"
   ],
   "traits": {

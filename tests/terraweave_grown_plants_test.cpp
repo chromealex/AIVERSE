@@ -111,6 +111,11 @@ void model() {
             if (part.material == 1) assert(v.uv.x >= 0 && v.uv.x <= 1 && v.uv.y >= 0 && v.uv.y <= 1);
         } }
     for (const auto& image : m->images) assert(image.rgba.size() == size_t(image.width) * size_t(image.height) * 4);
+    // A small page leaves out the closest detail; what remains is the same tree.
+    GrownTreeModelSettings small; small.sprigPixels = 128; small.finest = TreeLOD::Medium; small.smallBark = true;
+    const auto light = makeGrownTreeModel(p, 4, small);
+    assert(light->meshes.size() == 2 && light->meshes[0].lods.size() == 1 && light->meshes[0].primitives[1].indexCount == m->meshes[1].primitives[1].indexCount);
+    assert(light->vertices.size() < m->vertices.size() && light->images[3].width * 2 == m->images[3].width && light->images[3].repeat == m->images[3].repeat);
     // Without leaves the tree shows finer wood than in summer.
     const auto bare = makeBareGrownTreeModel(p, 4, {}, &owners);
     assert(owners.size() == bare->vertices.size() && bare->materials.size() == 1 && bare->meshes.size() == 3);
