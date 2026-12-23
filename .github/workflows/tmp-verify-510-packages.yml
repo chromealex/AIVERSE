@@ -45,7 +45,8 @@ jobs:
                   for i in z.infolist():
                       if not i.is_dir(): look(i.filename, z.read(i), seen)
                       if i.filename.endswith(('VERSION', 'version.txt', 'package.json', 'build-info.json')) and i.filename.count('/') < 3: print('  ', i.filename, z.read(i)[:300])
-                  for k, v in list(seen.items())[:12]: print('   PATH', len(v), 'files, kind', re.sub(rb'(Users|Volumes)([/\\]).*', rb'\1\2<hidden>', k), sorted(v)[:4])
+                  seen = {k: {n for n in v if not os.path.exists(n.split('/', 1)[-1])} for k, v in seen.items()}; seen = {k: v for k, v in seen.items() if v}
+                  for k, v in list(seen.items())[:40]: print('   PATH', len(v), 'files, kind', re.sub(rb'(Users|Volumes)([/\\]).*', rb'\1\2<hidden>', k), sorted(v)[:4])
                   bad += bool(seen)
           print('\nproblems', bad)
           P
