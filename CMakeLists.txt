@@ -2391,6 +2391,10 @@ if(AIVERSE_BUILD_TESTS)
     aiverse_keep_test_asserts(aiverse_view_camera_lod_tests)
     target_link_libraries(aiverse_view_camera_lod_tests PRIVATE AIVERSE::view aiverse_zstd_dec)
     add_test(NAME view_camera_lod COMMAND aiverse_view_camera_lod_tests)
+    add_executable(aiverse_view_ground_pick_tests tests/view/ground_pick.cpp)
+    aiverse_keep_test_asserts(aiverse_view_ground_pick_tests)
+    target_link_libraries(aiverse_view_ground_pick_tests PRIVATE AIVERSE::view aiverse_zstd_dec)
+    add_test(NAME view_ground_pick COMMAND aiverse_view_ground_pick_tests)
 endif()
 
 # Enforce that engine-level View never includes genre-specific game modules.
