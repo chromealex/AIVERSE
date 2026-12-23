@@ -506,6 +506,12 @@ values fail loading with `map players[i].ai...`. Only decisions change, never st
 }
 ```
 
+### Heat (map `heat`)
+
+Matter that melts, freezes, runs and boils, and what warms it: `"heat": {"volumes": [{"at": [10, 0, 14], "size": [6, 3, 1], "walls": true,
+"matter": [{"is": "ice", "size": [6, 3, 1], "temperature": -10}]}], "sources": [{"at": [13, 1, 15.5], "temperature": 900}]}`. A wall of
+ice stops walkers until it has melted ([heat.md](heat.md)).
+
 ### Per-map rules overrides (map `rules`)
 
 A map may override tuning blocks of the rules for its matches: `"rules": {"<block>": {...}}` is merged over rules.json

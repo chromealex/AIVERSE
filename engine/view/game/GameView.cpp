@@ -4,7 +4,9 @@
 #include "engine/physis/Physis.h"
 #include "engine/world/nereid/NereidMapWaterLevel.h"
 #include "engine/view/MaterialLibraryFiles.h"
+#include "engine/view/game/GameHeat.h"
 #include "engine/view/game/GameLiquids.h"
+#include "engine/world/heat/HeatEcs.h"
 #include "engine/fluid/LiquaEcs.h"
 #include "GameViewParts.h"
 #include "ScenePoseLift.h"
@@ -334,7 +336,7 @@ struct GameView::PreparedSurfaceLease final {
 };
 
 GameView::GameView() : roads_(std::make_unique<roads::RoadView>()), shores_(std::make_unique<GameShoreView>()),groundCover_(std::make_unique<GameGroundCover>()),
-    liquids_(std::make_unique<GameLiquidsView>()) {deformationCache_=std::make_unique<ObjectDeformationCache>();}
+    heat_(std::make_unique<GameHeatView>()), liquids_(std::make_unique<GameLiquidsView>()) {deformationCache_=std::make_unique<ObjectDeformationCache>();}
 GameView::~GameView() { pendingSurfaceLease_.reset(); }
 void GameView::discardPendingSurfaceLease() noexcept {
     pendingSurfaceLease_.reset();
@@ -801,6 +803,7 @@ void GameView::shutdown(gfx::Device& dev) {
     nereidLegacy_->shutdown(dev);
     nereidSea_->shutdown(dev);
     nereidLegacySignature_.clear();
+    heat_->shutdown();
     liquids_->shutdown();
     if(liquidZones_)liquidZones_->clear();
     liquidZoneWater_.reset();
@@ -1868,6 +1871,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     layers.append("surface paint",LayerPhase::Effects,[&] {
         paintLayers_->draw(r,*dev_,s.paintLayers,grid,*this,vision,time,s.viewer);
     });
+    if(s.heat)layers.append("heat",LayerPhase::Effects,[&] { heat_->draw(r,*dev_,*s.heat); });
     // LIQUA particle liquids (GameLiquids.h): offscreen surface passes now, composite in the main pass. Camera
     // zones (view-only particles around the camera's ground point) join the simulation's volumes here.
     const LiquidSceneFrame* liquidFrame=s.liquids.get();
@@ -2629,6 +2633,10 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         if (!out.liquids) out.liquids = std::make_shared<LiquidSceneFrame>();
         liquidsFromWorld(w, alpha, sim.tickRate(), *out.liquids);
     } else out.liquids.reset();
+    if (w.countExisting<heat::HeatVolume>() != 0) {
+        if (!out.heat) out.heat = std::make_shared<HeatSceneFrame>();
+        heatFromWorld(w, sim.tick(), *out.heat);
+    } else out.heat.reset();
     if (const Surface* surf = gs.grid.surf.get()) { sceneFromSphere(sim, *m, *surf, out, alpha, viewer); return; }   // GamePlanetView.cpp
     out.planetForestMotion.clear();
     const DrivingData* drivingCars = drivingData(sim.world());

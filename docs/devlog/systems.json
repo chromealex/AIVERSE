@@ -727,7 +727,7 @@
         },
         {
           "id": "heat-phase-change",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Перенос тепла и фазовые переходы",
           "titleEn": "Heat transfer and phase changes",
