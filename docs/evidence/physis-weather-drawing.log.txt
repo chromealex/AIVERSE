@@ -1,0 +1,30 @@
+Internal ctest changing into directory: ./ew
+Test project ./ew
+    Start 747: physis_nature_runtime
+1/7 Test #747: physis_nature_runtime ............   Passed    0.01 sec
+    Start 751: physis_weather_presentation
+2/7 Test #751: physis_weather_presentation ......   Passed    0.01 sec
+    Start 753: physis_tornado_cues
+3/7 Test #753: physis_tornado_cues ..............   Passed    0.07 sec
+    Start 806: local_fog
+4/7 Test #806: local_fog ........................   Passed    0.01 sec
+    Start 807: weather_volumes
+5/7 Test #807: weather_volumes ..................   Passed    0.01 sec
+    Start 808: weather_frame_gles3
+6/7 Test #808: weather_frame_gles3 ..............   Passed    2.48 sec
+    Start 809: weather_frame_vulkan
+7/7 Test #809: weather_frame_vulkan .............   Passed   11.46 sec
+
+100% tests passed, 0 tests failed out of 7
+
+Label Time Summary:
+AUDIO         =   0.07 sec*proc (1 test)
+GPU           =  13.95 sec*proc (2 tests)
+LinuxGPU      =  13.95 sec*proc (2 tests)
+NEREID        =   0.01 sec*proc (1 test)
+PHYSIS        =  14.04 sec*proc (5 tests)
+Render        =  13.96 sec*proc (3 tests)
+TERRAWEAVE    =   0.01 sec*proc (1 test)
+VFX           =   0.07 sec*proc (1 test)
+
+Total Test time (real) =  14.10 sec

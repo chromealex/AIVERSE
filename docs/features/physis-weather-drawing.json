@@ -1,0 +1,179 @@
+{
+  "schema": 1,
+  "id": "physis-weather-drawing",
+  "owner": "PRISMA",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/GameClient.cpp",
+    "docs/agent-handoffs/physis-weather-drawing.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/features/physis-weather-drawing.json",
+    "docs/physis.md",
+    "engine/render/Prisma.cpp",
+    "engine/render/Prisma.h",
+    "engine/render/WeatherVolumeShaders.h",
+    "engine/render/WeatherVolumes.cpp",
+    "engine/render/WeatherVolumes.h",
+    "engine/world/PhysisNatureFxHost.h",
+    "engine/world/PhysisNatureRuntime.h",
+    "engine/world/PhysisNatureRuntimeConfig.h",
+    "engine/world/PhysisWeatherPresentation.h",
+    "skills/visuals/aiverse-prisma/references/atmosphere.md",
+    "skills/world/aiverse-physis/SKILL.md",
+    "tests/physis_weather_presentation_test.cpp",
+    "tests/render/weather_frame.cpp",
+    "tests/render/weather_volumes.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Pass of PRISMA after the local fog, bridge from a PHYSIS world, map flag presentation.weather, off by default.",
+      "evidence": [
+        "engine/render/WeatherVolumes.h",
+        "engine/render/WeatherVolumes.cpp",
+        "engine/world/PhysisWeatherPresentation.h",
+        "engine/render/Prisma.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The renderer knows nothing of PHYSIS; the bridge in engine/world only reads the committed tick. No second owner of any weather number.",
+      "evidence": [
+        "engine/world/PhysisWeatherPresentation.h",
+        "engine/render/WeatherVolumes.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "Prisma::setWeather, clearWeather, WeatherView, PhysisWeatherPresentation::update.",
+      "evidence": [
+        "engine/render/WeatherVolumes.h",
+        "engine/world/PhysisWeatherPresentation.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-physis and the atmosphere reference of aiverse-prisma name it; catalog check passes.",
+      "evidence": [
+        "skills/world/aiverse-physis/SKILL.md",
+        "skills/visuals/aiverse-prisma/references/atmosphere.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "The flag is a field of the map physis block that physis_set writes; not tried through the MCP binary.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "No control for the flag in Studio; JSON of the map.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "No inspector field.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Presentation only; nothing is saved.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No authored graph is involved.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Bounded: 72 or 40 steps a ray, four funnels, one hurricane, at most 6000 drops, one RGBA16F target. Never timed on a real GPU; only software rasterizers were available.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux GCC; OpenGL ES 3 on llvmpipe and Vulkan on lavapipe run and are checked by pictures. Metal text is generated but was not compiled or run; Mac, Windows, web and phones not run.",
+      "evidence": [
+        "tests/render/weather_frame.cpp",
+        "docs/evidence/physis-weather-drawing.json"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new library.",
+      "evidence": [
+        "engine/render/WeatherVolumes.cpp"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "weather_volumes and physis_weather_presentation need no device.",
+      "evidence": [
+        "tests/render/weather_volumes.cpp",
+        "tests/physis_weather_presentation_test.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Map line and table in the documentation, a full host in the frame test.",
+      "evidence": [
+        "docs/physis.md",
+        "tests/render/weather_frame.cpp"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "7 of 7: weather_volumes, weather_frame on GLES3 and Vulkan, physis_weather_presentation and three neighbours.",
+      "evidence": [
+        "tests/render/weather_volumes.cpp",
+        "tests/render/weather_frame.cpp",
+        "tests/physis_weather_presentation_test.cpp",
+        "docs/evidence/physis-weather-drawing.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "What is done, checked and open.",
+      "evidence": [
+        "docs/agent-handoffs/physis-weather-drawing.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Section Drawing the weather.",
+      "evidence": [
+        "docs/physis.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Frames for a devlog entry exist; the entry is not written.",
+      "evidence": [
+        "docs/evidence/physis-weather-drawing/tornado.jpg",
+        "docs/evidence/physis-weather-drawing/hurricane.jpg"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-physis",
+      "aiverse-prisma"
+    ],
+    "mcp_tools": [
+      "physis_get",
+      "physis_set",
+      "physis_validate"
+    ],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/physis-weather-drawing.json"
+  ]
+}
