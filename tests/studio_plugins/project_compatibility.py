@@ -296,13 +296,20 @@ def run(args, work, stack):
         assert result.get('id') == seq and 'result' in result, method
         return result['result']
 
+    def reads_only(arguments):
+        action, command = arguments.get('action'), arguments.get('command')
+        if action in ('inspect', 'device', 'game', 'physical'):
+            return command is None
+        if action in ('two', 'three', 'camera', 'inspectLua'):
+            return command in ('read', '')
+        return action in ('one', 'rules') and not set(arguments) - {'action', 'view'}
+
     def call(name, **arguments):
         reply = request('tools/call', name=name, arguments=arguments)
         # Software rendering can occupy the UI thread during the first Scene frame or a device resize.
         # Only repeat an idempotent snapshot whose plugin ticket expired.
         # Never resend button presses, simulation steps or arbitrary RPCs.
-        if (reply.get('isError') and args.studio and name == 'reviewer_controls'
-                and arguments.get('action') in ('inspect', 'device', 'game') and arguments.get('command') is None):
+        if reply.get('isError') and args.studio and name == 'reviewer_controls' and reads_only(arguments):
             text = reply['content'][0]['text']
             if ('reviewer_controls: the reviewer plugin did not answer in time' in text or
                     'reviewer_controls did not finish in time' in text):
