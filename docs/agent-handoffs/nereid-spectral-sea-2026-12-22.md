@@ -55,3 +55,9 @@ from 0.9 m beneath a sea with 17 m/s of wind 8 views of 24 had holes, now none. 
 **The bed costs nothing once known.** On a Galaxy A05s the survey of the bed took 12 ms of every frame, needed or not. Now the levels take
 turns: one a frame when nothing is new, more while something is, up to two milliseconds. With the test's
 ground on the Linux machine 1.0 ms became 0.02 ms, and the same waves are known after as many frames. NOT yet measured on the phone.
+
+**Teeth in the surf.** On a shore aslant to the mesh the front of a breaker, an eighth of a wave, fell between the points of the mesh and stood
+up in single triangles; the height of the surf also followed the cells of the sharp bed, and land of some metres beside the line cut it off.
+`seaMove` now takes the slope of the bed and widens the front (`seaFront`). Breakers are lower (0.8 m at most, was 1.15) and foam is white, not grey,
+after a photograph of the shore of Paphos: heights chosen by eye, not measured. `nereid_sea_renderer` counts short pieces of raised water: 141, was 543.
+A host that calls `seaMove` itself passes one more argument.
