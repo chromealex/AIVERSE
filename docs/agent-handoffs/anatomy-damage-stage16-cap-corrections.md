@@ -46,4 +46,8 @@ prisma_compositor_metal, quake3_bsp_frame, lens_metal_frame). The run was made i
 after test 1,064 for an outside reason, and tests 1,065 to 1,087 were run afterwards. In the first part three tests hit a time limit on
 a loaded machine (asset_license_import, tool_playtest, sun_vsm_renderer_casters_metal); each passed when repeated on its own.
 
-**NOT RUN.** Windows, Linux, the extra suites of run-tests.sh, and any run on a main later than 2d2cccc4b1.
+**Mac quick on the merged tree** 4a56bba52c, which has main 2634f4c30a: 1,080 passed, 0 failed, the same 7 skipped, in one run and
+without time limits. Record: `docs/evidence/anatomy-damage-cap-corrections-mac-quick-4a56bba5.json`.
+
+**NOT RUN.** Windows, Linux and the extra suites of run-tests.sh. `check_feature.py --ready` does not pass for this manifest: platforms
+and publishing are still not run. The owner allowed this change into main without it on 23 Dec 2026, provided Mac quick passed.
