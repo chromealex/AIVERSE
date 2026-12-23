@@ -20,5 +20,7 @@ Branch `claude/project-thread-0erha0` for `5.2.0`. Ask: a person asks Claude for
   screen opens when there is a picture and the other plants grow behind it (an early press waits for them), and leaves are painted at 128 pixels
   everywhere. Without drawing: first screen 2.6 s and all loaded 4.3 s (was 5.8 s for both); on the software GPU 15 s and 27 s.
 
-Next: the owner chose an npm package: `apps/artifact/package.sh` makes it, the owner publishes it, then the skill gets its address first;
-a site demo; roadmap item done after acceptance.
+The owner accepted the start ("good now" on a Mac, "will do" when asked about the iPhone). The engine file is on npm since 2026-12-23: `aiverse-play` 5.1.0, the same bytes as the build of
+28f992303 (made by `apps/artifact/package.sh`, published by the owner). The skill loads it from the jsDelivr address; its template was played with the package file.
+
+Next: a site demo; with 5.2.0 a new package version and its number in the skill; roadmap item done.

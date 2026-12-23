@@ -5,23 +5,25 @@ description: Write a 3D game on the AIVERSE engine that plays right in the chat 
 
 # A game on AIVERSE in one page
 
-Two files make a game: `index.html` with the rules you write, and `aiverse.js`, the whole engine (2.6 MB, nothing else is loaded).
+Two files make a game: `index.html` with the rules you write, and `aiverse.js`, the whole engine (2.6 MB in one script, from npm).
 The engine draws the 3D scene, simulates bodies, makes the sounds and the music from your words and reads the keys, the mouse and the fingers.
 **Never draw the game yourself**: no canvas code, no three.js, no WebGL. Never edit `aiverse.js`, never read it into the chat.
 
 ## Steps
 
 1. Decide in one line: who the player is, what they do every second, how they win and lose. Ask nothing that you can choose yourself.
-2. Take `aiverse.js` (next section) and write `index.html` from the template.
+2. Write `index.html` from the template. It loads the engine from npm (next section says what to do where that is not possible).
 3. Check it: open the page in a browser if you have one and look at `AIVERSE.errors` and a screenshot. In a headless browser on a
    software GPU the first screen takes up to a minute (`document.body.dataset.open` becomes `"true"`; `dataset.ready` when all plants have grown).
-4. Publish `index.html` and `aiverse.js` together as an artifact and give the link with one line on how to play.
-   For a change publish only `index.html`; `aiverse.js` stays.
+4. Publish `index.html` as an artifact (with `aiverse.js` next to it if you serve the file yourself) and give the link with one line on how to play.
 
 ## Where aiverse.js comes from
 
-Take the first that works. Always serve it next to the page and load it by `<script src="aiverse.js"></script>`.
+The npm package `aiverse-play`: `<script src="https://cdn.jsdelivr.net/npm/aiverse-play@5.1.0/aiverse.js"></script>`. Keep the version in the address.
 
+A page that may not load from a CDN takes the file itself: serve it next to the page and load it by `<script src="aiverse.js"></script>`. The first that works:
+
+- `npm pack aiverse-play@5.1.0` and take `package/aiverse.js` from the archive.
 - The project folder or the repository already holds it: `/mnt/project-files/aiverse-artifact/aiverse.js`.
 - Another AIVERSE game artifact that you can open: publish your page first, then copy `aiverse.js` from it with the artifact tool
   `copy_file` (list the artifacts and look for `aiverse.js` in the files of one).
@@ -36,7 +38,7 @@ None works: say that the engine file is missing and ask for it. Do not replace t
 <html lang="en"><head><meta charset="utf-8"><title>Coin run</title>
 <meta name="claude:search" content="One or two sentences: what the game is and what the player does.">
 <meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
-<script src="aiverse.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/aiverse-play@5.1.0/aiverse.js"></script>
 <script>
 AIVERSE.play({
   title: "Coin run", help: "Collect ten coins.\n\nWASD: run. Space: jump.",
@@ -139,5 +141,5 @@ Full samples in github.com/chromealex/aiverse: `apps/artifact/games/grove.html` 
 
 ## Codex and other agents
 
-There is no artifact there, but the same two files are an ordinary page. Put them in one folder, serve it (`python3 -m http.server 8000`) and open
+There is no artifact there, but the same page works anywhere. Put it in a folder, serve it (`python3 -m http.server 8000`) and open
 `http://localhost:8000/` in the browser of the app; for others, publish the folder on any static host. Copy this file to the skills folder of the agent or point `AGENTS.md` at it.

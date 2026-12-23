@@ -2,7 +2,7 @@
 
 `aiverse.js` is the engine for a page that has no server and no build: 2.6 MB with the WebAssembly inside, because a page in a chat may load a
 script but not fetch a binary. The page describes a game to `AIVERSE.play({...})`; the engine draws it in 3D, simulates it, plays the sounds and
-reads the controls. The guide for writing games is [the skill](../../skills/workflow/aiverse-artifact/SKILL.md).
+reads the controls. It is on npm as `aiverse-play` (`package.sh` makes the package). The guide for writing games is [the skill](../../skills/workflow/aiverse-artifact/SKILL.md).
 
 - `World.h`: the arena. Things are entities with components (Pose, Part, Look, Plant, Body, Walker, Shot, Lamp), bodies live in the physics scene.
 - `main.cpp`: picture on the shared demo stage, camera, InputFlow controls, plants, particles, sound, and the `aiv_*` functions for the page.

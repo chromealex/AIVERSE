@@ -86,7 +86,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Size 2.6 MB with the engine inside. The grove in an iPhone-sized page: 49 MB of textures and buffers and 101 MB of wasm memory (were 154 and 167), 0.6 million triangles a frame. The grove on a 4-core software GPU: first screen 15 s, all loaded 27 s, 4.3 s of it work of the processor. No real GPU was measured; the first version died on an owner's iPhone, the lighter one waits for a new try.",
+      "note": "Size 2.6 MB with the engine inside. The grove in an iPhone-sized page: 49 MB of textures and buffers and 101 MB of wasm memory (were 154 and 167), 0.6 million triangles a frame. The grove on a 4-core software GPU: first screen 15 s, all loaded 27 s, 4.3 s of it work of the processor. No real GPU was measured; the first version died on the owner's iPhone; the owner accepted the start of the lighter one.",
       "evidence": [
         "docs/agent-handoffs/artifact-player-initial.md"
       ]
@@ -142,7 +142,7 @@
     },
     "publishing": {
       "status": "pass",
-      "note": "Real frames of the three samples drawn by the engine; two private artifacts exist. The site demo and the public package wait for the owner.",
+      "note": "Real frames of the three samples drawn by the engine; two private artifacts exist. The engine file is the npm package aiverse-play 5.1.0. The site demo is not made yet.",
       "evidence": [
         "docs/evidence/artifact-grove.jpg",
         "docs/evidence/artifact-tower.jpg",
