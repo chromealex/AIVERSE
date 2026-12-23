@@ -62,7 +62,7 @@ void stepGround(World& world, uint32_t tickRate) {
     std::sort(walkers.begin(), walkers.end(), first);
     std::vector<std::vector<SoftPress>> kicks(fields.size());
     for (auto& [e, w, pos] : walkers) {
-        Place at;
+        Place at{};
         size_t i = 0;
         while (i < fields.size() && !over(*fields[i].second, pos, at)) ++i;
         if (i == fields.size()) { w->known = false; w->sink = 0; continue; }
