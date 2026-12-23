@@ -51,3 +51,7 @@ the fade of surf round islands was widened.
 `exp(-metres*share/300)` in ice. The figure is chosen, not measured. It is known in cells of 512 m and 2 km and asked again in turn, 128
 places a frame. Sectors behind the eye are dropped only where the view meets the surface farther away than the waves carry the water:
 from 0.9 m beneath a sea with 17 m/s of wind 8 views of 24 had holes, now none. Such views draw up to all sectors.
+
+**The bed costs nothing once known.** On a Galaxy A05s the survey of the bed took 12 ms of every frame, needed or not. Now the levels take
+turns: one a frame when nothing is new, more while something is, up to two milliseconds. With the test's
+ground on the Linux machine 1.0 ms became 0.02 ms, and the same waves are known after as many frames. NOT yet measured on the phone.

@@ -162,8 +162,8 @@ void shelter(gfx::Device& d) {
     sea::SeaHost h;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
     h.air=[](int){return std::string("vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"
         "vec3 seaOut(vec3 c){ return c; } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n");};
-    h.heights=[](sea::Vec at,double) {
-        const double R=1e9,x=at.x*R,z=at.z*R,beach=z>0?-std::min(z*.03,40.0):std::min(-z*.05,6.0);
+    long asked=0;h.heights=[&asked](sea::Vec at,double) {
+        ++asked;const double R=1e9,x=at.x*R,z=at.z*R,beach=z>0?-std::min(z*.03,40.0):std::min(-z*.05,6.0);
         const double pond=std::hypot(x,z+200)-40,bay=std::max(std::hypot(x-900,z+320)-250,-1e9),mouth=std::max(std::fabs(x-900)-12,-z-400);
         return std::min({beach,std::clamp(pond*.05,-2.0,6.0),std::clamp(bay*.05,-4.0,6.0),std::clamp(mouth*.5,-3.0,6.0)});};
     bool winter=false;h.ice=[&winter](sea::Vec at){return winter&&at.x*1e9<-3000?.9:0.0;};
@@ -171,8 +171,17 @@ void shelter(gfx::Device& d) {
     if(!s.init(d,std::move(h))){d.endFrame();throw std::runtime_error("the sea alone: "+s.error());}
     s.set(sea::SeaModel::plane());s.instant(true);
     const auto open=[&](double x,double z){sea::SeaFrame f;f.eye={x,1e9+20,z};f.x={1,0,0};f.y={0,1,0};f.z={0,0,1};s.prepare(d,f);return s.open({x,1e9,z});};
-    const double beach=open(0,30),pond=open(0,-200),bay=open(900,-320);
-    winter=true;const double pack=open(-9000,30),edge=open(-3300,3000),lee=open(9000,3000);winter=false;const double thaw=open(-9000,30);d.endFrame();d.waitIdle();s.shutdown(d);
+    const double beach=open(0,30),pond=open(0,-200),bay=open(900,-320),far=s.open({0,1e9,-200});
+    winter=true;const double pack=open(-9000,30),edge=open(-3300,3000),lee=open(9000,3000);winter=false;const double thaw=open(-9000,30);d.endFrame();
+    // The same without waiting: a little in every frame, and next to nothing once all is known.
+    s.instant(false);int frames=0;double slow=1,still=1;
+    const auto frame=[&](double x,double z){d.beginFrame(16,16);const double v=open(x,z);d.endFrame();return v;};
+    frame(5e6,30);for(;frames<4000&&(std::fabs(slow-bay)>.02||std::fabs(still-far)>.02);++frames){slow=frame(900,-320);still=s.open({0,1e9,-200});}
+    for(int i=0;i<1600;++i)frame(900,-320);
+    asked=0;for(int i=0;i<60;++i)frame(900,-320);
+    std::printf("a little in every frame: the bay %.2f and the pond %.2f after %d frames, then %ld questions about the ground in a frame\n",slow,still,frames,asked/60);
+    require(frames<4000&&asked<=60*256,"the bed is learnt a little at a time and then left in peace");
+    d.waitIdle();s.shutdown(d);
     std::printf("waves of the open sea: beach %.2f, pond %.2f, bay with a mouth %.2f\n",beach,pond,bay);
     std::printf("waves in winter: deep in the ice %.3f, behind its edge %.2f, open water %.2f, after the thaw %.2f\n",pack,edge,lee,thaw);
     require(pack<.08&&edge>pack+.1&&edge<.8&&lee>.9&&thaw>.9,"no waves under ice, they die out behind its edge");
