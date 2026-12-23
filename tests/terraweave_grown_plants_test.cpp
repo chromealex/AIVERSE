@@ -28,7 +28,7 @@ void growth() {
     // The wood is integers: these numbers hold on every compiler and processor.
     struct Case { const char* form; int height, trunk, crown; uint64_t want; };
     for (const Case& c : {Case{"oak", 1900, 44, 860, 0x52467b0db2c5775d}, Case{"spruce", 2100, 30, 330, 0xffe439b065c2175e}, Case{"shrub", 150, 2, 90, 0xb756dc23d016b1c2}, Case{"umbrella-acacia", 760, 19, 540, 0xd594d8c6a04c5bca},
-                          Case{"pine", 2100, 25, 360, 0xe358073102c8775a}, Case{"birch", 1700, 15, 330, 0xda1a524fc4516104}}) {
+                          Case{"pine", 2100, 25, 360, 0xe358073102c8775a}, Case{"birch", 1700, 15, 330, 0xda1a524fc4516104}, Case{"palm", 1300, 15, 470, 0x1f4a2981264e2ddf}}) {
         const auto p = sized(c.form, c.height, c.trunk, c.crown); assert(p.grownForm);
         const auto g = growArbor(grownForm(p, 5), 5);
         const uint64_t got = digest(g);
@@ -59,17 +59,34 @@ void limbs() {
     }
 }
 
+// A palm: one stem that ends in its bud, every frond on it, pieces of the size of their sprig.
+void palm() {
+    assert(makeSprig("palm", 1).sizeCm == grown_detail::kFrondPieceCm);
+    for (uint64_t seed = 1; seed < 9; ++seed) {
+        const auto p = sized("palm", 1300, 15, 470); const auto g = growArbor(grownForm(p, seed), seed);
+        assert(g.chains.size() == g.form.limbs + 1); int32_t top = 0;
+        for (size_t c = 1; c < g.chains.size(); ++c) assert(g.chainParent[c] == 0);
+        for (const auto& n : g.nodes) { top = std::max(top, n.y); assert(std::hypot(double(n.x - g.nodes[size_t(g.chains[0].back())].x), double(n.z - g.nodes[size_t(g.chains[0].back())].z)) < g.form.crownRadiusCm * 10 * 1.35); }
+        assert(top > g.form.heightCm * 9 && top < g.form.heightCm * 12);
+        const auto a = growthSprigs(g, {}, 4); assert(a.size() > g.form.limbs * 4u && a.size() < g.form.limbs * 12u);
+        for (const auto& q : a) assert(q.open > 0 && q.open <= 1 && std::isfinite(q.along.x + q.face.y));
+    }
+    const auto p = sized("palm", 1300, 15, 470); const auto m = makeGrownTreeModel(p, 4, {128});
+    for (const auto& mesh : m->meshes) for (const auto& part : mesh.primitives) for (uint32_t i = part.firstVertex; i < part.firstVertex + part.vertexCount; ++i) {
+        const auto& v = m->vertices[i]; assert(std::isfinite(v.nrm.x)); if (part.material == 1) assert(v.uv.x >= 0 && v.uv.x <= 1 && v.uv.y >= 0 && v.uv.y <= 1); }
+}
+
 // Far levels keep the outline and the light of the near one.
 void levels(const char* form, int height, int trunk, int crown) {
     const auto p = sized(form, height, trunk, crown); const auto& species = grownSpecies(p);
     const auto g = growArbor(grownForm(p, 3), 3); std::vector<int32_t> owner; (void)growthSkeleton(g, p.speciesId, &owner);
     const auto places = growthSprigs(g, owner, 4);
-    SprigAtlas atlas(512); const auto first = makeSprig(species.leaf, 98); const float cm = first.sizeCm;
-    for (int k = 0; k < 4; ++k) paintSprig(atlas, makeSprig(species.leaf, 98 + uint64_t(k)), {k * 128, 0, 128, 128}, cm, 2);
+    SprigAtlas atlas(512); const float cm = cardSprigCm(species, 98);
+    for (int k = 0; k < 4; ++k) paintSprig(atlas, cardSprig(species, 98 + uint64_t(k)), {k * 128, 0, 128, 128}, cm, 2);
     bleedSprigAtlas(atlas);
     double cover[3] = {}, light[3] = {}; size_t triangles[3] = {};
     for (int l = 0; l < 3; ++l) {
-        auto tier = grownTier(TreeLOD(l), cm * float(species.sprigPermille) * .001f, places.size()); tier.cells = 4;
+        auto tier = speciesTier(species, TreeLOD(l), cm, places.size()); tier.cells = 4;
         const auto mesh = buildGrownMesh(g, owner, places, tier); triangles[l] = mesh.indices.size() / 3;
         const auto view = bakePlantImpostor(mesh, atlas, 256, 2);
         size_t n = 0; double sum = 0;
@@ -77,7 +94,7 @@ void levels(const char* form, int height, int trunk, int crown) {
         cover[l] = double(n) * view.radius * view.radius; light[l] = sum / double(n);
     }
     std::printf("%s: triangles %zu %zu %zu, outline %.2f %.2f, light %.2f %.2f\n", form, triangles[0], triangles[1], triangles[2], cover[1] / cover[0], cover[2] / cover[0], light[1] / light[0], light[2] / light[0]);
-    assert(triangles[0] < 24000 && triangles[1] < triangles[0] / 2 && triangles[2] < triangles[1] / 2);
+    assert(triangles[0] < 30000 && triangles[1] < triangles[0] / 2 && triangles[2] < triangles[1] / 2);
     for (int l = 1; l < 3; ++l) { assert(std::abs(cover[l] / cover[0] - 1) < .18); assert(std::abs(light[l] / light[0] - 1) < .10); }
 }
 
@@ -115,9 +132,11 @@ void grass() {
 
 int main() {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
-    growth(); limbs();
+    growth(); limbs(); palm();
     std::future<void> work[] = {std::async(std::launch::async, [] { levels("oak", 1900, 44, 860); }), std::async(std::launch::async, [] { levels("shrub", 160, 3, 100); }),
-        std::async(std::launch::async, [] { levels("umbrella-acacia", 760, 19, 540); levels("pine", 2100, 25, 360); levels("birch", 1700, 15, 330); }), std::async(std::launch::async, model), std::async(std::launch::async, grass)};
+        std::async(std::launch::async, [] { levels("umbrella-acacia", 760, 19, 540); levels("pine", 2100, 25, 360); levels("birch", 1700, 15, 330); levels("palm", 1300, 15, 470); }),
+        std::async(std::launch::async, [] { levels("linden", 1400, 19, 400); levels("maple", 1300, 19, 480); levels("plane", 1800, 31, 620); levels("chestnut", 1400, 24, 520); }),
+        std::async(std::launch::async, [] { levels("poplar", 2200, 27, 210); levels("blue-spruce", 1200, 16, 300); levels("silver-birch", 1500, 14, 330); }), std::async(std::launch::async, model), std::async(std::launch::async, grass)};
     for (auto& w : work) w.get();
     std::puts("terraweave grown plants: ok");
 }

@@ -9,6 +9,7 @@
 // Meshes are named <species>.<variant>.<level>. See docs/terrain/terra-plants.md.
 #include "engine/world/TerraWeaveArborForms.h"
 #include "engine/world/TerraWeaveArborGrowthMesh.h"
+#include "engine/world/TerraWeaveCardSprig.h"
 #include "engine/world/TerraWeaveGrassTuft.h"
 #include "engine/world/TerraWeavePlantImpostor.h"
 #include "engine/world/TerraWeavePlantMacro.h"
@@ -97,13 +98,14 @@ static void writeMacro(const ArborSpecies& s, const fs::path& out, uint64_t seed
     std::vector<std::thread> work;
     for (int k = 0; k < 8; ++k) work.emplace_back([&, k] { paintLeafSheet(sheet, first, sheetSize * k / 8, sheetSize * (k + 1) / 8); });
     for (auto& t : work) t.join();
-    for (size_t i = 3; i < sheet.colour.size(); i += 4) sheet.colour[i] = 255; // the outline is geometry
-    glb.images = {{"image/jpeg", encode(sheet.colour, sheetSize, false), "skin_colour"}, {"image/jpeg", encode(sheet.normal, sheetSize, false), "skin_normal"}, {"image/jpeg", encode(sheet.surface, sheetSize, false), "skin_surface"}};
-    glb.materials = "{\"name\":\"twig\",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":0.85,\"baseColorFactor\":[0.2,0.15,0.1,1]}},{\"name\":\"leaf\",\"doubleSided\":true,\"normalTexture\":{\"index\":1},\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":1,"
+    const bool compound = first.form.kind == LeafKind::Bipinnate;
+    if (!compound) for (size_t i = 3; i < sheet.colour.size(); i += 4) sheet.colour[i] = 255; // the outline is geometry
+    glb.images = {{compound ? "image/png" : "image/jpeg", encode(sheet.colour, sheetSize, compound), "skin_colour"}, {"image/jpeg", encode(sheet.normal, sheetSize, false), "skin_normal"}, {"image/jpeg", encode(sheet.surface, sheetSize, false), "skin_surface"}};
+    glb.materials = "{\"name\":\"twig\",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":0.85,\"baseColorFactor\":[0.2,0.15,0.1,1]}},{\"name\":\"leaf\",\"doubleSided\":true," + std::string(compound ? "\"alphaMode\":\"MASK\",\"alphaCutoff\":0.4," : "") + "\"normalTexture\":{\"index\":1},\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":1,"
         "\"baseColorTexture\":{\"index\":0},\"metallicRoughnessTexture\":{\"index\":2}},\"extras\":{\"surface\":\"r transmission, g roughness\",\"albedo\":\"brightness only, multiply by the leaf colour\",\"skinCm\":[" + std::to_string(first.form.widthCm / .96f) + "," + std::to_string(first.form.lengthCm / .96f) + "]}}";
-    glb.extras = "{\"units\":\"metres\",\"card\":" + std::to_string(first.sizeCm * .01f) + ",\"attributes\":{\"_SWAY\":\"freedom in the wind, 0..1\"}}";
+    glb.extras = "{\"units\":\"metres\",\"card\":" + std::to_string(cardSprigCm(s, seed * 97 + 1) * .01f) + ",\"attributes\":{\"_SWAY\":\"freedom in the wind, 0..1\"}}";
     for (int k = 0; k < 4; ++k) {
-        const auto mesh = sprigMacroMesh(makeSprig(s.leaf, seed * 97 + uint64_t(k) + 1));
+        const auto mesh = sprigMacroMesh(cardSprig(s, seed * 97 + uint64_t(k) + 1));
         const std::string name = std::string(s.name) + ".sprig." + std::to_string(k);
         glb.meshes.push_back(plantMesh(name, mesh, 0, 1));
         std::cout << name << ": " << mesh.indices.size() / 3 << " triangles\n";
@@ -156,18 +158,19 @@ int main(int argc, char** argv) try {
     const size_t groups = pack.empty() ? list.size() : 1;
     for (size_t gi = 0; gi < groups; ++gi) {
         const auto group = pack.empty() ? std::vector<const ArborSpecies*>{list[gi]} : list;
-        std::vector<std::string> leaves; // species sharing a leaf share its pictures
-        for (const auto* s : group) if (std::find(leaves.begin(), leaves.end(), s->leaf) == leaves.end()) leaves.emplace_back(s->leaf);
+        std::vector<const ArborSpecies*> leaves; // species with the same cards share their pictures
+        const auto cardsOf = [&](const ArborSpecies* s) { return size_t(std::find_if(leaves.begin(), leaves.end(), [&](const ArborSpecies* o) { return sameCards(*o, *s); }) - leaves.begin()); };
+        for (const auto* s : group) if (cardsOf(s) == leaves.size()) leaves.push_back(s);
         uint32_t cells = 2; while (cells * cells < leaves.size() * 4) cells *= 2;
         SprigAtlas atlas(macro ? 256 : atlasSize);
         std::vector<float> sprigCm(leaves.size());
         const int px = atlas.size / int(cells);
         std::vector<std::thread> work;
         for (size_t l = 0; l < leaves.size(); ++l) {
-            sprigCm[l] = makeSprig(leaves[l], 1).sizeCm;
+            sprigCm[l] = cardSprigCm(*leaves[l], seed * 97 + 1);
             for (int k = 0; k < 4; ++k) work.emplace_back([&, l, k] {
                 const int c = int(l) * 4 + k;
-                paintSprig(atlas, makeSprig(leaves[l], seed * 97 + uint64_t(k) + 1), {c % int(cells) * px, c / int(cells) * px, px, px}, sprigCm[l]);
+                paintSprig(atlas, cardSprig(*leaves[l], seed * 97 + uint64_t(k) + 1), {c % int(cells) * px, c / int(cells) * px, px, px}, sprigCm[l]);
             });
             for (auto& t : work) t.join();
             work.clear();
@@ -185,7 +188,12 @@ int main(int argc, char** argv) try {
                 barks.push_back(std::string(s->bark) + "-" + std::string(s->name));
                 const std::string tint = "\"baseColorFactor\":[" + std::to_string(s->barkTint[0]) + "," + std::to_string(s->barkTint[1]) + "," + std::to_string(s->barkTint[2]) + ",1],";
                 std::string m = ",{\"name\":\"" + std::string(s->bark) + "\"";
-                if (!materials.empty()) {
+                if (s->bark == "palm_bark") { // painted: 120 cm around and along
+                    const int n = std::min(1024, atlasSize), first = int(glb.images.size()); SprigAtlas tile(n); paintPalmBark(tile, 120, 16, 11);
+                    std::vector<uint8_t> colour, surface; colourBark(tile, kPalmWood, colour, surface);
+                    glb.images.push_back({"image/png", encode(colour, n, true), "palm_bark_basecolor"}); glb.images.push_back({"image/png", encode(tile.normal, n, true), "palm_bark_normal"}); glb.images.push_back({"image/png", encode(surface, n, true), "palm_bark_orm"});
+                    m += ",\"normalTexture\":{\"index\":" + std::to_string(first + 1) + "},\"pbrMetallicRoughness\":{\"metallicFactor\":0," + tint + "\"baseColorTexture\":{\"index\":" + std::to_string(first) + "},\"metallicRoughnessTexture\":{\"index\":" + std::to_string(first + 2) + "}}}";
+                } else if (!materials.empty()) {
                     const auto same = std::find_if(glb.images.begin(), glb.images.end(), [&](const PlantImage& i) { return i.name == std::string(s->bark) + "_basecolor"; });
                     const int first = int(same - glb.images.begin()); // species may share a bark
                     if (same == glb.images.end()) for (const char* suffix : {"_basecolor", "_normal", "_orm"}) { const std::string name = std::string(s->bark) + suffix; glb.images.push_back({"image/png", file(materials / (name + ".png")), name}); }
@@ -193,7 +201,7 @@ int main(int argc, char** argv) try {
                 } else m += ",\"pbrMetallicRoughness\":{\"metallicFactor\":0,\"roughnessFactor\":0.9,\"baseColorFactor\":[0.28,0.23,0.18,1]}}";
                 glb.materials += m;
             }
-            const size_t leaf = size_t(std::find(leaves.begin(), leaves.end(), s->leaf) - leaves.begin());
+            const size_t leaf = cardsOf(s);
             for (int v = 0; v < variants; ++v) {
                 ArborGrowthForm form = s->form;
                 const uint64_t h = detail::mix64(seed * 1000003 + uint64_t(v) * 7919 + s->name.size() * 104729);
@@ -208,7 +216,7 @@ int main(int argc, char** argv) try {
                 if (!macro) for (auto& q : sprigs) q.variant += uint32_t(leaf) * 4;
                 if (macro) { writePlaces(sprigs, sprigCm[leaf] * float(s->sprigPermille) * .001f, out / (std::string(s->name) + "." + std::to_string(v) + ".places.bin")); continue; }
                 for (int level = 0; level < (film ? 1 : 3); ++level) {
-                    auto tier = grownTier(TreeLOD(level), sprigCm[leaf] * float(s->sprigPermille) * .001f);
+                    auto tier = speciesTier(*s, TreeLOD(level), sprigCm[leaf]);
                     tier.cells = cells;
                     if (film) { tier.sides = 28; tier.bends = 3; tier.thinnestCm = 0; }
                     const auto mesh = buildGrownMesh(growth, owner, sprigs, tier);
