@@ -24,6 +24,7 @@
 #include "engine/render/CameraExr.h"
 #include "engine/render/EnvironmentIbl.h"
 #include "engine/render/graph/TriplanarMaterial.h"
+#include "engine/render/neural/NeuralSurface.h"
 #include "engine/render/TextureGen.h"
 #include "engine/render/graph/TextureGraph.h"
 #include "engine/render/graph/TextureGraphContainerSource.h"
@@ -175,7 +176,7 @@ const char* kMaterialDoc =
 } // namespace
 
 const std::vector<std::string>& materialKeys() {
-    static const std::vector<std::string> keys = {"shaderGraph", "color", "metallic", "roughness", "thinTransmission", "shadowDiffusion", "sssStrength", "sssScale", "sssThickness", "sssColor", "emissive", "emissiveStrength", "alpha", "cutoff",
+    static const std::vector<std::string> keys = {"shaderGraph", "neural", "color", "metallic", "roughness", "thinTransmission", "shadowDiffusion", "sssStrength", "sssScale", "sssThickness", "sssColor", "emissive", "emissiveStrength", "alpha", "cutoff",
                                                   "doubleSided", "unlit", "castShadow", "receiveShadow", "vertexColors", "team", "teamStrength",
                                                   "teamMask", "texture", "normalMap", "emissiveMap", "uvScale", "base", "use", "replace", "description",
                                                   "metallicRoughnessMap", "occlusionMap", "occlusionStrength", "normalScale", "uvOffset", "subsurface", "aiverseMacro"};
@@ -189,6 +190,7 @@ std::vector<std::string> checkMaterial(const Json& m) {
     for (const auto& [k, v] : m.members()) {
         if (std::find(keys.begin(), keys.end(), k) == keys.end()) { out.push_back("unknown key '" + k + "'"); continue; }
         if (k == "shaderGraph") { try { render::graph::compile(v, "material"); } catch (const std::exception& e) { out.push_back(e.what()); } }
+        if (k == "neural") { try { render::neural::fromJson(v); } catch (const std::exception& e) { out.push_back(e.what()); } }
         if ((k == "color" || k == "emissive" || k == "sssColor") && (!v.isArray() || v.size() < 3)) out.push_back(k + " must be [r, g, b]");
         if (k == "sssColor" && v.isArray() && v.size() >= 3) {
             for (size_t channel=0; channel<3; ++channel)

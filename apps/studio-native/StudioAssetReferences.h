@@ -77,6 +77,8 @@ inline std::vector<StudioAssetReference> studioCollectAssetReferences(
         // dependencies when a material is temporarily disabled.
         append("materials.json",name,"aiverseMacro.heightTexture",
                material["aiverseMacro"]["heightTexture"],true);
+        for (const auto& file : material["neural"]["features"].items())
+            append("materials.json", name, "neural.features", file, false);
     }
     // Actual rules schema: types.<type>.view.model may be string,
     // string-array, or entries with a "file" string. The runtime uses

@@ -53,7 +53,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"shader_graph", {"shader_graph_create","shader_graph_apply"}},
         {"ai_graph", {"ai_graph_list","ai_graph_get","ai_graph_validate","ai_graph_catalog","ai_graph_set","ai_graph_history_status","ai_graph_history_step","ai_policy_train","ai_model_list","ai_model_get","ai_model_validate","ai_model_set","strategic_campaign_state","strategic_campaign_apply"}},
         {"static_geometry", {"geometry_instances_list","geometry_strata_set"}},
-        {"models", {"asset_list", "model_info", "material_techniques_get", "material_techniques_set", "geometry_catalog", "geometry_analyze", "strata_capabilities", "strata_model_analyze", "geometry_proxy_analyze", "geometry_proxy_bake", "geometry_proxy_lod"}},
+        {"models", {"asset_list", "model_info", "neural_material_compress", "neural_material_check", "neural_material_restore", "material_techniques_get", "material_techniques_set", "geometry_catalog", "geometry_analyze", "strata_capabilities", "strata_model_analyze", "geometry_proxy_analyze", "geometry_proxy_bake", "geometry_proxy_lod"}},
         {"scripts", {"script_api", "script_list", "script_read", "script_write", "script_check"}},
         {"overlays", {"overlay_plan_preview", "overlay_placement_preview", "overlay_templates", "overlay_list", "overlay_get", "overlay_set", "overlay_delete", "overlay_preview"}},
         {"branding", {"branding_get", "branding_set", "splash_preview", "icons_preview", "object_deformation_preview", "sprite_deformation_preview", "ui_sprites_preview", "ui_sprites_create"}},
@@ -64,6 +64,8 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"haptics", {"haptics_get", "haptics_validate", "haptics_preview", "haptics_set"}},
         {"xr", {"xr_bindings", "xr_ar_recording_info", "xr_ar_recording_hit"}},
         {"heat", {"heat_materials", "heat_preview", "heat_set"}},
+        {"world servers", {"world_shard_trial"}},
+        {"mechanics", {"mechanic_blocks", "mechanic_compose", "mechanic_apply"}},
         {"soft ground", {"ground_materials", "ground_preview", "ground_set"}},
         {"liqua", {"liqua_presets", "liqua_list", "liqua_get", "liqua_set", "liqua_delete", "liqua_preview"}},
         {"lockstep", {"lockstep_project_get", "lockstep_project_set", "lockstep_replay_verify", "lockstep_desync_report", "lockstep_desync_diff"}},
@@ -137,6 +139,8 @@ inline bool studioToolReadOnly(const std::string& op) {
     if(op=="i18n_pending"||op=="i18n_fonts")return true; // localization reads (i18n_status/_estimate/_check match the suffixes)
     if(op=="building_graph_diagnostics" || op=="view_postfx")return true;
     if(op=="building_module_simulate")return true; // headless sandbox, writes nothing
+    if(op=="world_shard_trial"||op=="neural_material_check")return true; // a trial in memory / a comparison, no project change
+    if(op=="mechanic_compose"||op=="mechanic_blocks")return true; // mechanics: plan and headless trial, no rules change
     if(op=="ground_preview"||op=="ground_materials")return true; // soft ground: headless run / material table, no map change
     if(op=="heat_preview"||op=="heat_materials")return true; // heat: headless run / material table, no map change
     if(op=="liqua_preview"||op=="liqua_presets")return true; // liqua: headless preview / preset table, no map change

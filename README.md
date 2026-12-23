@@ -340,7 +340,7 @@ Reference documents are in English. The overview, the game wizard, Unity migrati
 | [Terrain](docs/terrain.md) · [Planets](docs/planets.md) · [Pathfinding](docs/nav.md) | world and movement |
 | [Particles](docs/particles.md) · [Models](docs/models.md) · [Shader Graph](docs/shader-graph.md) | visuals |
 | [Meta game](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [Plugins](docs/plugins.md) | monetization and stores |
-| [FPS](docs/fps.md) · [Large worlds](docs/large-worlds.md) | FPS module |
+| [FPS](docs/fps.md) · [Large worlds](docs/large-worlds.md) · [One world on several servers](docs/distributed-world.md) | FPS module |
 | [Top-down heroes](docs/direct-control.md) · [Driving](docs/driving.md) · [City traffic](docs/traffic.md) | city games: cars, traffic lights, pedestrians, services, citizens with jobs |
 | [AGENTS.md](AGENTS.md) | rules for agents that change the engine itself |
 | [Using AIVERSE](docs/agents/using-aiverse.md) | using the engine from another project: first steps, rules, intent search |

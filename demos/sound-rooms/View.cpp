@@ -134,7 +134,7 @@ void init(gfx::Device& dev) {
     view.init(dev, 12);
     stage.setSun(48);
     stage.shadowsAround(12, 4);
-    stage.orbit = {{1.6f, .2f, .2f}, 17.5f, .32f, .92f, 6, 40, .3f, 1.45f};
+    stage.orbit = {{.9f, .2f, .2f}, 18.6f, .32f, .92f, 6, 40, .3f, 1.45f};
     stage.tap = tap;
 }
 void command(int device, int widget, float value) {

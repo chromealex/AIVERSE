@@ -74,7 +74,7 @@ void init(gfx::Device& dev) {
     view.init(dev, 7);
     stage.setSun(24);                                          // low light shows the tracks
     stage.shadowsAround(6, 3);
-    stage.orbit = {{0, .3f, .2f}, 8.6f, .32f, .62f, 3, 20, .12f, 1.45f};
+    stage.orbit = {{.35f, .2f, .2f}, 10.4f, .32f, .62f, 3, 20, .12f, 1.45f};
     stage.tap = tap;
 }
 void command(int press, int widget, float value) {

@@ -20,6 +20,52 @@ inline float3 heatColour(uint32_t rgb) {
     const auto c = [&](int s) { return std::pow(float(rgb >> s & 255) / 255, 2.2f); };
     return {c(16), c(8), c(0)};
 }
+// A film of melt is one or two cells thick: without this it shows the cells as shards. `made` tells which vertices of the
+// parts stand at the same grid point; they move together, so parts of different heat stay closed.
+inline void smoothMelt(HeatSurface& out, const std::array<std::unordered_map<int64_t, uint32_t>, HeatSurface::Count>& made) {
+    std::unordered_map<int64_t, uint32_t> joint;
+    std::vector<float3> at, sum;
+    std::array<std::vector<uint32_t>, HeatSurface::Count> to;          // vertex of a part -> joint point; ~0: not melt
+    for (size_t k = 0; k < made.size(); ++k) {
+        to[k].assign(out.parts[k].vertexCount(), ~0u);
+        for (const auto& [key, v] : made[k]) {
+            const auto [it, fresh] = joint.try_emplace(key, uint32_t(at.size()));
+            if (fresh) at.push_back(out.parts[k].vertices()[v].pos);
+            to[k][v] = it->second;
+        }
+    }
+    std::vector<float> weight(at.size());
+    const auto edges = [&](const auto& use) {
+        for (size_t k = 0; k < made.size(); ++k) {
+            const auto& t = out.parts[k].indices();
+            for (size_t i = 0; i + 2 < t.size(); i += 3) if (to[k][t[i]] != ~0u) use(to[k][t[i]], to[k][t[i + 1]], to[k][t[i + 2]]);
+        }
+    };
+    for (int pass = 0; pass < 3; ++pass) {
+        sum.assign(at.size(), {}); std::fill(weight.begin(), weight.end(), 0.f);
+        edges([&](uint32_t a, uint32_t b, uint32_t c) {
+            for (const auto& [p, q] : {std::pair{a, b}, {b, c}, {c, a}}) { sum[p] = sum[p] + at[q]; sum[q] = sum[q] + at[p]; ++weight[p]; ++weight[q]; }
+        });
+        for (size_t i = 0; i < at.size(); ++i) if (weight[i] > 0) {
+            const bool ground = at[i].y <= 0;
+            at[i] = at[i] * .4f + sum[i] * (.6f / weight[i]);
+            if (ground) at[i].y = 0;
+        }
+    }
+    sum.assign(at.size(), {});
+    edges([&](uint32_t a, uint32_t b, uint32_t c) { const float3 face = cross(at[b] - at[a], at[c] - at[a]); for (uint32_t p : {a, b, c}) sum[p] = sum[p] + face; });
+    for (size_t k = 0; k < made.size(); ++k) if (!made[k].empty()) {
+        const auto points = out.parts[k].vertices();
+        const auto triangles = out.parts[k].indices();
+        out.parts[k].clear();
+        for (size_t i = 0; i < points.size(); ++i) {
+            const uint32_t p = to[k][i];
+            const float len = p == ~0u ? 0 : std::sqrt(dot(sum[p], sum[p]));
+            out.parts[k].addVertex(p == ~0u ? points[i].pos : at[p], len > 1e-12f ? sum[p] * (1 / len) : points[i].nrm, points[i].rgba);
+        }
+        for (size_t i = 0; i + 2 < triangles.size(); i += 3) out.parts[k].addTriangle(triangles[i], triangles[i + 1], triangles[i + 2]);
+    }
+}
 // Metres from the corner of the field.
 inline void heatSurface(const heat::HeatField& f, HeatSurface& out) {
     using P = HeatSurface;
@@ -44,7 +90,7 @@ inline void heatSurface(const heat::HeatField& f, HeatSurface& out) {
                 in[k] = filled(cx, cy, cz);
                 if (!in[k]) { normal = normal + float3{(k & 1) ? 1.f : -1.f, (k >> 1 & 1) ? 1.f : -1.f, (k >> 2) ? 1.f : -1.f}; continue; }
                 const auto& m = heat::materials()[size_t(f.at(cx, cy, cz) - 1)];
-                const float t = f.kelvin(cx, cy, cz), light = std::clamp((t - 750) / 700, 0.f, 1.f), melted = f.melted(f.index(cx, cy, cz));
+                const float t = f.kelvin(cx, cy, cz), light = std::clamp((t - 850) / 1500, 0.f, 1.f), melted = f.melted(f.index(cx, cy, cz));
                 const float3 cold = heatColour(m.colour), wet = heatColour(m.liquidColour), ember{1.f, .10f + .55f * light * light, .02f + .22f * light * light * light};
                 const float3 own = cold + (wet - cold) * melted;
                 colour = colour + own + (ember - own) * light;
@@ -73,7 +119,7 @@ inline void heatSurface(const heat::HeatField& f, HeatSurface& out) {
             const float t = f.kelvin(x, y, z);
             const int m = f.at(x, y, z);
             const bool glassy = m == clear[0] || m == clear[1];
-            const int part = t > 1500 ? P::White : t > 1150 ? P::Hot : t > 820 ? P::Warm : !glassy ? P::Solid : layer == 2 ? P::Water : P::Clear;
+            const int part = t > 2050 ? P::White : t > 1350 ? P::Hot : t > 850 ? P::Warm : !glassy ? P::Solid : layer == 2 ? P::Water : P::Clear;
             const int faces[6][3]{{-1, 0, 0}, {1, 0, 0}, {0, -1, 0}, {0, 1, 0}, {0, 0, -1}, {0, 0, 1}};
             for (int d = 0; d < 6; ++d) {
                 if (filled(x + faces[d][0], y + faces[d][1], z + faces[d][2])) continue;
@@ -91,6 +137,7 @@ inline void heatSurface(const heat::HeatField& f, HeatSurface& out) {
                 else { b.addTriangle(v[0], v[2], v[1]); b.addTriangle(v[0], v[3], v[2]); }
             }
         }
+        if (layer == 2) smoothMelt(out, made);
     }
 }
 
