@@ -28,6 +28,7 @@ struct LeafSprig {
     std::vector<SprigStem> stems;
     std::vector<SprigBlade> blades;
     uint64_t skins = 0; // surfaces of the species, the same for every sprig
+    bool greenStems = false; // leaf stalks, not wood
     float sizeCm = 40; // square that holds the sprig, stem at the middle of its bottom edge
 };
 
@@ -105,7 +106,7 @@ inline SprigVec leafPoint(const LeafForm& f, float t, float side, uint64_t seed)
     const float half = leafHalfWidth(f, t), x = side * half; // widths
     const float bend = f.curl * (.35f + 1.3f * hash(1, 1, seed)), twist = (hash(2, 1, seed) - .5f) * .8f;
     const float L = f.lengthCm, W = f.widthCm;
-    const float forward = f.lobes ? .05f * std::abs(side) * half * 2 * W : 0.f; // lobes point to the tip
+    const float forward = f.hand ? .07f * side * side * W * half : f.lobes ? .05f * std::abs(side) * half * 2 * W : 0.f; // lobes point to the tip
     const float wave = .035f * W * std::sin(t * 9 + 6.28f * hash(4, 1, seed)) * side * side;
     const float a = bend * t * 1.9f; // the midrib is an arc
     const float y = bend > 1e-3f ? L * std::sin(a) / (bend * 1.9f) : L * t, z = bend > 1e-3f ? -L * (1 - std::cos(a)) / (bend * 1.9f) : 0.f;
@@ -113,18 +114,22 @@ inline SprigVec leafPoint(const LeafForm& f, float t, float side, uint64_t seed)
     return {x * W * (1 - .12f * f.fold), y + forward + lift * std::sin(a), z + lift * std::cos(a)};
 }
 
+// A feathered leaf close up: one strip a pinna, its leaflets are a picture. Sizes against the length of the pinna.
+inline constexpr int kPinnaCards = -1;
+namespace pinna_card { inline constexpr float kLength = 1.10f, kHalf = .21f; }
+
 // rows x (2*half columns) quads; (1,1) is a folded card, (28,6) follows every lobe.
 inline void appendBlade(SprigMesh& m, const LeafForm& f, const SprigBlade& b, uint32_t id, int rows, int columns) {
     using namespace sprig_detail;
     const V3 y = normalize(b.along), z = flat(b.up, y), x = cross(y, z);
     const auto place = [&](V3 p) { return b.base + (x * p.x + y * (p.y + f.petioleCm) + z * p.z) * b.scale; };
     if (f.petioleCm > .1f && rows > 2) tube(m, {b.base, place({0, -f.petioleCm * .4f, -.02f}), place({0, .02f, 0})}, f.lengthCm * .009f * b.scale, f.lengthCm * .007f * b.scale, 4, 0);
-    const auto grid = [&](auto point, int r, int c, float t0, float t1) {
+    const auto grid = [&](auto point, int r, int c, float t0, float t1, bool square = false) {
         const uint32_t base = uint32_t(m.vertices.size());
         for (int i = 0; i <= r; ++i) for (int k = 0; k <= 2 * c; ++k) {
             const float t = t0 + (t1 - t0) * float(i) / float(r), s = float(k - c) / float(c), e = .004f;
             const V3 p = point(t, s), dt = point(std::min(1.f, t + e), s * .98f) - point(std::max(0.f, t - e), s * .98f), ds = point(t * .98f + .01f, std::min(1.f, s + e)) - point(t * .98f + .01f, std::max(-1.f, s - e));
-            m.vertices.push_back({p, normalize(cross(ds, dt)), t, s * leafHalfWidth(f, t), id, 1});
+            m.vertices.push_back({p, normalize(cross(ds, dt)), t, square ? s * .5f : s * leafHalfWidth(f, t), id, 1});
         }
         const uint32_t w = uint32_t(2 * c + 1);
         for (uint32_t i = 0; i < uint32_t(r); ++i) for (uint32_t k = 0; k + 1 < w; ++k) {
@@ -149,6 +154,11 @@ inline void appendBlade(SprigMesh& m, const LeafForm& f, const SprigBlade& b, ui
         const float reach = f.widthCm * .5f * (.62f + .38f * std::sin(3.14f * std::min(1.f, .25f + .7f * t))) * g.range(.9f, 1.1f);
         const V3 at = rachis(t), dir = normalize(V3{float(hand), .42f + .35f * t, .28f});
         const V3 tip = at + dir * reach + V3{0, 0, -reach * .25f};
+        if (rows == kPinnaCards) { // t, x: the picture of paintLeafSheet
+            const V3 out = normalize(cross(dir, V3{0, 0, 1}));
+            grid([&](float t, float w) { const float u = t * pinna_card::kLength; return place(at + (tip - at) * u + V3{0, 0, reach * (.4f * u * (1 - u) + std::abs(w) * pinna_card::kHalf * .25f)} + out * (w * reach * pinna_card::kHalf)); }, 2, 1, 0, 1, true);
+            continue;
+        }
         tube(m, {place(at), place((at + tip) * .5f + V3{0, 0, reach * .05f}), place(tip)}, .014f * b.scale, .008f * b.scale, 3, 0);
         const float gap = reach / float(f.leaflets);
         for (int j = 0; j < f.leaflets; ++j) for (int s : {-1, 1}) {
@@ -220,6 +230,19 @@ inline LeafSprig makeSprig(std::string_view species, uint64_t seed) {
             out.stems.push_back({s, .26f, .17f});
             brush(s, len, .25f);
         }
+    } else if (species == "palm") {
+        // A piece of a coconut frond: two rows of long leaflets that hang from a ridged stalk. Pieces overlap along the frond.
+        out.sizeCm = 110; out.greenStems = true;
+        auto main = shoot(g, {}, {0, 1, 0}, 74, 6, .012f);
+        out.stems.push_back({main, 1.1f, .45f});
+        const int n = 19;
+        for (int i = 0; i < n; ++i) for (float side : {-1.f, 1.f}) {
+            const float t = std::clamp((float(i) + .5f + .25f * side + g.bell(.25f)) / float(n), 0.f, 1.f);
+            V3 d; const V3 at = onPath(main, t, &d);
+            // Neighbours leave the stalk at slightly different angles, wind has turned some of them.
+            blade(at + V3{side * .5f, 0, .2f}, V3{side * g.range(.72f, .92f), .52f + .34f * t + g.bell(.14f), .02f + g.bell(.26f)}, V3{-side * (.15f + g.bell(.5f)), g.bell(.3f), 1}, g.range(.82f, 1.04f) * (1 - .22f * t * t));
+        }
+        for (float side : {-1.f, 0.f, 1.f}) blade(main.back(), V3{side * .28f + g.bell(.1f), 1, g.bell(.15f)}, faceUp(.3f), g.range(.5f, .58f));
     } else if (species == "acacia") {
         out.sizeCm = 34;
         const auto dress = [&](const std::vector<V3>& path, float length) {
@@ -247,10 +270,26 @@ inline LeafSprig makeSprig(std::string_view species, uint64_t seed) {
             out.stems.push_back({s, .15f, .07f});
             dress(s, len);
         }
+    } else if (f.fingers) {
+        // Horse chestnut: opposite pairs of hands, each on a long stalk, held level like plates.
+        out.sizeCm = 58;
+        auto main = shoot(g, {}, {g.bell(.15f), 1, 0}, 30, 7, .07f);
+        out.stems.push_back({main, .55f, .32f});
+        const auto hand = [&](V3 at, V3 dir, float size) {
+            dir = normalize(dir); const float stalk = 11 * size;
+            auto s = shoot(g, at, dir, stalk, 4, .05f, {0, 0, .1f}); out.stems.push_back({s, .16f, .11f});
+            const V3 end = s.back(), up = normalize(V3{g.bell(.3f), g.bell(.3f), 1}), y = flat(dir, up), x = cross(y, up);
+            for (int i = 0; i < f.fingers; ++i) {
+                const float k = float(i) - .5f * float(f.fingers - 1), a = k * .62f + g.bell(.06f);
+                blade(end, y * std::cos(a) + x * std::sin(a) + up * -.14f, up + (y * std::cos(a) + x * std::sin(a)) * .15f, size * (1.02f - .13f * std::abs(k)) * g.range(.92f, 1.06f));
+            }
+        };
+        for (int i = 0; i < 3; ++i) for (float side : {-1.f, 1.f}) { V3 d; const V3 at = onPath(main, .25f + .34f * float(i), &d); hand(at, V3{side, .30f + .28f * float(i), g.bell(.5f)}, g.range(.72f, .95f) * (1 - .10f * float(i))); }
+        hand(main.back(), {g.bell(.3f), 1, .1f}, .85f);
     } else {
         // Broad leaves: alternate shoots, alternate leaves, one at every tip.
         const float L = f.lengthCm + f.petioleCm;
-        out.sizeCm = std::clamp(L * 3.9f, 16.f, 44.f);
+        out.sizeCm = f.hand ? L * 3.f : std::clamp(L * 3.9f, 16.f, 44.f);
         const float reach = out.sizeCm - L * .95f;
         auto main = shoot(g, {}, {g.bell(.18f), 1, 0}, reach, 9, .10f);
         out.stems.push_back({main, .010f * out.sizeCm, .0035f * out.sizeCm});
@@ -265,7 +304,7 @@ inline LeafSprig makeSprig(std::string_view species, uint64_t seed) {
             blade(tip, d + V3{g.bell(.3f), 0, g.bell(.3f)}, faceUp(.5f), size * g.range(.85f, 1.05f));
         };
         dress(main, reach, .30f, 1.f);
-        const int sides = species == "birch" || species == "shrub" || species == "apple" || species == "salvadora" ? 5 : 3;
+        const int sides = species == "birch" || species == "linden" || species == "poplar" || species == "shrub" || species == "apple" || species == "salvadora" ? 5 : 3;
         for (int i = 0; i < sides; ++i) {
             const float t = .10f + .62f * float(i) / float(sides), side = i % 2 ? 1.f : -1.f; const V3 at = onPath(main, t);
             const float len = reach * (.42f - .20f * t) * g.range(.8f, 1.15f);
@@ -274,6 +313,37 @@ inline LeafSprig makeSprig(std::string_view species, uint64_t seed) {
             dress(s, len, .35f, .9f);
         }
     }
+    return out;
+}
+
+// A bough: sprigs along one stem, a picture for a card about a metre long. A level that has room for few cards shows leaves
+// of their true size with it, where an enlarged sprig would show leaves as large as plates.
+inline LeafSprig makeBough(std::string_view species, uint64_t seed, int sides, float length) {
+    using namespace sprig_detail;
+    LeafSprig out = makeSprig(species, seed);
+    const float own = out.sizeCm; out.stems.clear(); out.blades.clear();
+    Rng g{detail::mix64(seed ^ 0xB0467ULL)};
+    out.sizeCm = own * length;
+    const float reach = out.sizeCm - own * .80f;
+    auto main = shoot(g, {}, {g.bell(.12f), 1, 0}, reach, 12, .07f);
+    out.stems.push_back({main, .0085f * out.sizeCm, .003f * out.sizeCm});
+    const auto put = [&](V3 at, V3 dir, V3 up, float scale, uint64_t k) {
+        const LeafSprig s = makeSprig(species, seed * 31 + k);
+        const V3 y = normalize(dir), z = flat(up, y), x = cross(y, z);
+        const auto turn = [&](V3 p) { return x * p.x + y * p.y + z * p.z; };
+        for (auto t : s.stems) { for (auto& p : t.path) p = at + turn(p) * scale; t.r0 *= scale; t.r1 *= scale; out.stems.push_back(std::move(t)); }
+        for (auto b : s.blades) { b.base = at + turn(b.base) * scale; b.along = turn(b.along); b.up = turn(b.up); b.scale *= scale; b.seed = detail::mix64(b.seed + k * 977); if (b.base.y + std::min(0.f, normalize(b.along).y) * (s.form.lengthCm + s.form.petioleCm) * b.scale > s.form.widthCm * .5f) out.blades.push_back(b); }
+    };
+    for (int i = 0; i < sides; ++i) {
+        const float t = .20f + .72f * float(i) / float(sides), side = i % 2 ? 1.f : -1.f; const V3 at = onPath(main, t);
+        const float open = .62f + .30f * t; // side sprigs reach out below, forward above
+        put(at, V3{side * (1.15f - .45f * t), open, g.bell(.35f)}, {g.bell(.3f), g.bell(.3f), 1}, (1.05f - .28f * t) * g.range(.9f, 1.08f), uint64_t(i) + 1);
+    }
+    put(main.back(), {g.bell(.2f), 1, 0}, {g.bell(.2f), 0, 1}, .8f, 77);
+    // Nothing may leave the square.
+    float wide = out.sizeCm * .49f, over = 1;
+    for (const auto& b : out.blades) { const V3 tip = b.base + normalize(b.along) * ((out.form.lengthCm + out.form.petioleCm) * b.scale); over = std::max({over, std::abs(tip.x) / wide, tip.y / (out.sizeCm * .98f)}); }
+    out.sizeCm *= over;
     return out;
 }
 

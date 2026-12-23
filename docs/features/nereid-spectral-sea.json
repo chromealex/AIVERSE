@@ -39,8 +39,12 @@
     "engine/world/NereidWaterScene.h",
     "engine/world/WorldScene.cpp",
     "engine/world/WorldScene.h",
+    "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h",
+    "libraries/include/aiverselib/mechanics/project/RulesActions.h",
     "skills/gameplay/aiverse-nereid-water/SKILL.md",
     "tests/ecs_nereid_spectral_sea_test.cpp",
+    "tests/libraries/mechanics520_bench.cpp",
+    "tests/net_mobile/battle_tests.cpp",
     "tests/render/nereid_sea_renderer.cpp"
   ],
   "traits": {
@@ -188,6 +192,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/nereid-spectral-sea-linux-20261222-3.json"
+    "docs/evidence/nereid-spectral-sea-linux-20261223-9.json"
   ]
 }

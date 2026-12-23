@@ -7,8 +7,10 @@
 #pragma once
 #include "engine/world/TerraWeave.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <string_view>
 #include <vector>
 
@@ -32,6 +34,8 @@ struct LeafForm {
     float gloss = .5f;       // 0 dull, 1 waxy
     float hair = .15f;       // felt on the surface
     int pinnae = 0, leaflets = 0; // Bipinnate: pairs of each
+    int hand = 0;            // a leaf cut like a hand: 1 maple, 2 plane; the outline is a table
+    int fingers = 0;         // leaflets that fan from the end of one stalk (horse chestnut)
 };
 
 struct LeafSample {
@@ -47,6 +51,11 @@ inline LeafForm leafForm(std::string_view species) {
     if (species == "oak") { f.lengthCm = 10.5f; f.widthCm = 6.4f; f.petioleCm = .6f; f.widest = .62f; f.shoulder = .72f; f.lobes = 5; f.lobeDepth = .46f; f.veins = 5; f.veinRise = .72f; f.gloss = .45f; }
     else if (species == "birch") { f.lengthCm = 5.5f; f.widthCm = 4.2f; f.petioleCm = 1.8f; f.widest = .30f; f.shoulder = 1.05f; f.teeth = .07f; f.toothCount = 22; f.veins = 7; f.gloss = .55f; }
     else if (species == "apple" || species == "shrub") { f.lengthCm = 6.5f; f.widthCm = 3.8f; f.petioleCm = 1.6f; f.widest = .45f; f.shoulder = .85f; f.teeth = .035f; f.toothCount = 30; f.veins = 7; f.hair = .3f; }
+    else if (species == "linden") { f.lengthCm = 7.f; f.widthCm = 6.2f; f.petioleCm = 3.2f; f.widest = .32f; f.shoulder = .82f; f.teeth = .05f; f.toothCount = 26; f.veins = 7; f.gloss = .4f; }
+    else if (species == "poplar") { f.lengthCm = 6.f; f.widthCm = 5.6f; f.petioleCm = 3.2f; f.widest = .26f; f.shoulder = 1.1f; f.teeth = .04f; f.toothCount = 24; f.veins = 6; f.gloss = .75f; }
+    else if (species == "maple") { f.lengthCm = 11.f; f.widthCm = 13.f; f.petioleCm = 7.f; f.hand = 1; f.veins = 4; f.veinRise = .8f; f.gloss = .5f; f.fold = .16f; }
+    else if (species == "plane") { f.lengthCm = 13.f; f.widthCm = 16.f; f.petioleCm = 5.f; f.hand = 2; f.veins = 4; f.veinRise = .75f; f.gloss = .45f; f.fold = .18f; }
+    else if (species == "chestnut") { f.lengthCm = 14.f; f.widthCm = 5.f; f.petioleCm = 0; f.widest = .66f; f.shoulder = .8f; f.teeth = .03f; f.toothCount = 30; f.veins = 16; f.veinRise = .6f; f.gloss = .4f; f.curl = .4f; f.fingers = 7; }
     else if (species == "willow") { f.lengthCm = 9.f; f.widthCm = 1.5f; f.petioleCm = .6f; f.widest = .4f; f.shoulder = 1.15f; f.veins = 14; f.veinRise = 1.1f; f.curl = .3f; }
     else if (species == "acacia") { f.kind = LeafKind::Bipinnate; f.lengthCm = 4.2f; f.widthCm = 2.6f; f.petioleCm = .5f; f.pinnae = 6; f.leaflets = 13; f.veins = 3; f.gloss = .3f; f.shoulder = .6f; }
     else if (species == "salvadora") { f.lengthCm = 5.f; f.widthCm = 2.3f; f.petioleCm = .7f; f.widest = .5f; f.shoulder = .7f; f.veins = 5; f.gloss = .35f; f.fold = .12f; }
@@ -54,6 +63,7 @@ inline LeafForm leafForm(std::string_view species) {
     else if (species == "daisy") { f.lengthCm = 7.f; f.widthCm = 1.9f; f.petioleCm = 0; f.widest = .72f; f.shoulder = .8f; f.teeth = .10f; f.toothCount = 9; f.veins = 4; f.veinRise = 1.4f; f.hair = .5f; }
     else if (species == "spruce") { f.kind = LeafKind::Needle; f.lengthCm = 1.9f; f.widthCm = .17f; f.petioleCm = .05f; f.gloss = .5f; f.shoulder = .35f; f.curl = .12f; }
     else if (species == "pine") { f.kind = LeafKind::Needle; f.lengthCm = 6.f; f.widthCm = .16f; f.petioleCm = .1f; f.gloss = .5f; f.shoulder = .3f; f.curl = .2f; }
+    else if (species == "palm") { f.kind = LeafKind::Blade; f.lengthCm = 60.f; f.widthCm = 3.9f; f.petioleCm = 0; f.widest = .34f; f.shoulder = .5f; f.veins = 13; f.fold = .45f; f.curl = .55f; f.hair = 0; f.gloss = .8f; }
     else if (species == "grass") { f.kind = LeafKind::Blade; f.lengthCm = 42.f; f.widthCm = .55f; f.petioleCm = 0; f.widest = .32f; f.shoulder = .55f; f.veins = 9; f.fold = .5f; f.curl = .7f; f.hair = .35f; f.gloss = .4f; }
     return f;
 }
@@ -85,6 +95,13 @@ inline float cellWall(float x, float y, uint64_t seed, float* id = nullptr) {
 // Half of the blade's width against its full width at t (0 base .. 1 tip).
 inline float leafHalfWidth(const LeafForm& f, float t) {
     t = std::clamp(t, 0.f, 1.f);
+    if (f.hand) { // tips of the side fingers, the bays between them, the middle finger with its shoulders
+        static constexpr float maple[][2] = {{0, .03f}, {.03f, .15f}, {.10f, .27f}, {.15f, .20f}, {.24f, .29f}, {.40f, .43f}, {.47f, .50f}, {.51f, .38f}, {.545f, .20f}, {.60f, .15f}, {.70f, .19f}, {.755f, .24f}, {.785f, .13f}, {.85f, .09f}, {.875f, .11f}, {.92f, .04f}, {1, 0}};
+        static constexpr float plane[][2] = {{0, .03f}, {.03f, .18f}, {.12f, .37f}, {.17f, .33f}, {.28f, .37f}, {.42f, .47f}, {.47f, .50f}, {.52f, .39f}, {.57f, .25f}, {.63f, .21f}, {.72f, .24f}, {.76f, .26f}, {.80f, .16f}, {.89f, .09f}, {1, 0}};
+        const auto* table = f.hand == 1 ? maple : plane; const int n = f.hand == 1 ? int(std::size(maple)) : int(std::size(plane));
+        int i = 0; while (i + 2 < n && t > table[i + 1][0]) ++i;
+        return table[i][1] + (table[i + 1][1] - table[i][1]) * (t - table[i][0]) / (table[i + 1][0] - table[i][0]);
+    }
     const float power = std::log(.5f) / std::log(std::clamp(f.widest, .1f, .9f));
     float w = .5f * std::pow(std::max(0.f, std::sin(3.14159265f * std::pow(t, power))), f.shoulder);
     if (f.lobes > 0) {
@@ -126,16 +143,21 @@ inline LeafSample leafSurface(const LeafForm& f, float t, float x, uint64_t seed
         out.dry = std::max(die, scar);
     } else {
         // Secondary veins leave the midrib in turn on both sides and bend forward.
+        float reach = ymm, off = side; // along the vein and away from it
+        if (f.hand) for (const auto& tip : {std::array<float, 2>{.50f, .49f}, std::array<float, 2>{.27f, .12f}}) { // a hand has a main vein in every finger
+            const float vx = tip[0] * W, vy = tip[1] * L, size = std::sqrt(vx * vx + vy * vy), a = (side * vx + ymm * vy) / size, d = std::abs(side * vy - ymm * vx) / size;
+            if (a > 0 && d < off) { reach = a; off = d; }
+        }
         const float n = float(std::max(1, f.veins));
         const float hand = xmm < 0 ? .5f : 0.f;
-        const float run = side * f.veinRise * (1.f + .35f * edge * edge);
-        const float wobble = .9f * (noise(side * .16f, ymm * .05f, seed ^ 11) - .5f) * 2;
-        const float g = (ymm - run + wobble) / L * (n + .6f) - .35f + hand * .5f;
+        const float run = off * f.veinRise * (1.f + .35f * edge * edge);
+        const float wobble = .9f * (noise(off * .16f, reach * .05f, seed ^ 11) - .5f) * 2;
+        const float g = (reach - run + wobble) / L * (n + .6f) - .35f + hand * .5f;
         const float k = std::floor(g + .5f), gap = L / (n + .6f) / std::sqrt(1 + f.veinRise * f.veinRise);
         const float d2 = std::abs(g - k) * gap;
-        const float w1 = L * .0052f * (1.05f - .85f * t), w2 = L * .0024f * (1.f - .65f * edge);
+        const float w1 = L * .0052f * (1.05f - .85f * (f.hand ? reach / L : t)), w2 = L * .0024f * (1.f - .65f * edge);
         const bool real = k >= 0 && k < n + .5f;
-        const float v1 = std::exp(-side * side / (w1 * w1)), v2 = real ? std::exp(-d2 * d2 / (w2 * w2)) : 0.f;
+        const float v1 = std::exp(-off * off / (w1 * w1)), v2 = real ? std::exp(-d2 * d2 / (w2 * w2)) : 0.f;
         // Rungs between the secondaries, then two nets of areoles.
         const float along = side * 1.25f + .55f * (noise(xmm * .3f, ymm * .3f, seed ^ 12) - .5f) * 6 + k * 1.7f;
         const float rungGap = L * .034f, rung = std::abs(fract(along / rungGap) - .5f) * rungGap;
