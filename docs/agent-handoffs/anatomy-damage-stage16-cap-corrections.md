@@ -50,4 +50,4 @@ a loaded machine (asset_license_import, tool_playtest, sun_vsm_renderer_casters_
 without time limits. Record: `docs/evidence/anatomy-damage-cap-corrections-mac-quick-4a56bba5.json`.
 
 **NOT RUN.** Windows, Linux and the extra suites of run-tests.sh. `check_feature.py --ready` does not pass for this manifest: platforms
-and publishing are still not run. The owner allowed this change into main without it on 23 Dec 2026, provided Mac quick passed.
+and publishing are still not run, and its older record site-tooling-14bc1acc no longer matches the tree. The owner allowed this change into main without it on 23 Dec 2026, provided Mac quick passed.
