@@ -534,6 +534,31 @@ void testDegenerateGrazingRecursiveAndOpenMesh() {
     for (const auto& h : hulls) {
         AIVERSE_TEST_CHECK(h.valid());
     }
+
+    // 7) The convex parts lie where the mesh is: exact along the longest side, half a voxel at most along the others
+    const std::array<SplitMesh, 3> placed{makeSubdividedBox({0.5f, 1.f, 1.5f}, {1.f, 2.f, 3.f}, 1, 1, 1),
+                                          makeSubdividedBox({-7.f, 3.f, 20.f}, {4.f, 0.75f, 1.f}, 2, 2, 2), lMesh};
+    for (const SplitMesh& m : placed) {
+        Vec3f lo{}, hi{};
+        shard_detail::computeMeshBounds(m, lo, hi);
+        const float longest = std::max({hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]});
+        for (const uint32_t res : {8u, 12u, 16u, 32u}) {
+            const auto parts = computeShardConvexDecomposition(m, res, 8u);
+            AIVERSE_TEST_CHECK(!parts.empty());
+            Vec3f partLo{1e30f, 1e30f, 1e30f}, partHi{-1e30f, -1e30f, -1e30f};
+            for (const auto& h : parts)
+                for (const auto& v : h.vertices)
+                    for (int a = 0; a < 3; ++a) {
+                        partLo[a] = std::min(partLo[a], v[a]);
+                        partHi[a] = std::max(partHi[a], v[a]);
+                    }
+            for (int a = 0; a < 3; ++a) {
+                const float room = longest * 1e-4f + (hi[a] - lo[a] == longest ? 0.f : 0.5f * longest / float(res));
+                AIVERSE_TEST_CHECK(std::fabs(partLo[a] - lo[a]) <= longest * 1e-4f);
+                AIVERSE_TEST_CHECK(std::fabs(partHi[a] - hi[a]) <= room);
+            }
+        }
+    }
 }
 
 void testLatencyBenchmarks() {

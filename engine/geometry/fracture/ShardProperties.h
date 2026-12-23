@@ -307,10 +307,12 @@ inline std::vector<ShardConvexHull> computeShardConvexDecomposition(
     const float voxelSize = maxExtent / float(res);
     spatial::VoxelGrid grid{};
     grid.voxel = voxelSize;
-    grid.origin = {mn[0] - voxelSize * 0.5f, mn[1] - voxelSize * 0.5f, mn[2] - voxelSize * 0.5f};
-    grid.nx = std::max(2u, static_cast<uint32_t>(std::ceil((mx[0] - mn[0]) / voxelSize)) + 1u);
-    grid.ny = std::max(2u, static_cast<uint32_t>(std::ceil((mx[1] - mn[1]) / voxelSize)) + 1u);
-    grid.nz = std::max(2u, static_cast<uint32_t>(std::ceil((mx[2] - mn[2]) / voxelSize)) + 1u);
+    // Vertices snap to grid corners, so the grid starts at the lower corner of the mesh: half a voxel off would round
+    // up and move every hull.
+    grid.origin = mn;
+    grid.nx = std::max(1u, static_cast<uint32_t>(std::ceil((mx[0] - mn[0]) / voxelSize)));
+    grid.ny = std::max(1u, static_cast<uint32_t>(std::ceil((mx[1] - mn[1]) / voxelSize)));
+    grid.nz = std::max(1u, static_cast<uint32_t>(std::ceil((mx[2] - mn[2]) / voxelSize)));
 
     std::vector<std::array<float, 3>> positions;
     positions.reserve(mesh.vertices.size());
