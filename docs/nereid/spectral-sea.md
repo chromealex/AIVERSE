@@ -66,6 +66,8 @@ whole ice, sooner or later with its share, and open water between floes only rip
 
 The front of a breaker is as wide as three points of the mesh or wider, so far fronts are rounder and then flat; the shader of the pixel keeps the
 thin line of light and foam. Surf follows the smooth bed, land over 1.2 m counts as 1.2 m, and a strip of white water lies along the sand.
+A crest in front of the beach has no bed of its own behind it: the bent ray meets dry land there, so the bed comes from the depth the host
+gives, or the water of the crest would vanish and grey sand show through.
 
 ## Limits
 
