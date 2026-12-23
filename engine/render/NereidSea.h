@@ -380,7 +380,9 @@ vec4 openLevel(vec2 q,int l){ float c=2.*exp2(float(2*l)); vec2 u=q/c+uBed[l].xy
 vec2 seaOpen(vec2 q,float level,vec2 rise){ int l=int(floor(level)); float t=smoothstep(.65,1.,level-float(l)); vec4 o=openLevel(q,l); if(t>0.&&l<5) o=mix(o,openLevel(q,l+1),t);
   return vec2(o.y,smoothstep(.35,.8,o.y)*smoothstep(-.7,.5,-dot(rise,o.zw)/(length(rise)+.004))); }
 // Land has no run of the wind of its own: a beach of height h takes that of the water before it.
-vec2 beachOpen(vec2 q,float level,vec2 rise,float h){ float b=max(length(rise),.03); return seaOpen(q-rise/b*(clamp(h,0.,2.)/b+6.),level,rise); }
+// A mean of five places in a fan: from one place alone a beach that bends had wet sand end as if cut with a knife.
+vec2 beachOpen(vec2 q,float level,vec2 rise,float h){ float b=max(length(rise),.03), far=clamp(h,0.,2.)/b+6.; vec2 o=vec2(0.), a=-rise/b, s=vec2(-a.y,a.x);
+  for(int i=0;i<5;i++){ float k=float(i)-2.; o+=seaOpen(q+(a*(1.-.09*k*k)+s*k*.45)*far*(1.+.2*abs(k)),level,rise); } return o*.2; }
 // The bed without its small forms and without the corners of the cells: height, slope east and north.
 vec3 bedSoft(vec2 q,float level){ float e=exp2(2.*floor(level)); float a=bedAt(q+vec2(-e,-e),level), b=bedAt(q+vec2(e,-e),level), c=bedAt(q+vec2(-e,e),level), d=bedAt(q+vec2(e,e),level); return vec3((a+b+c+d)*.25,(b+d-a-c)/(4.*e),(c+d-a-b)/(4.*e)); }
 )";
