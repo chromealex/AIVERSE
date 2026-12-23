@@ -373,6 +373,9 @@ struct TextureUploadDesc {
     int width = 0, height = 1, depth = 1;
     int rowPitchBytes = 0, slicePitchBytes = 0;
     const void* data = nullptr;
+    // false: a small update of every frame, its arguments are checked but WebGL is not asked for errors
+    // afterwards (each question waits for the GPU process). Other backends ignore it.
+    bool checkErrors = true;
 };
 
 // Request a single 2D mip/face/layer from an existing sampled or render-target
