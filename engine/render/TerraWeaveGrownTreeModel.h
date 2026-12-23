@@ -116,6 +116,12 @@ inline void appendMesh(render::Model& model, const ArborMesh& mesh, TreeLOD leve
             }
             model.indices.push_back(remap[index]);
         }
+        // Leaves carry the normal of the crown, which is the same from either side. A two-sided material would turn it
+        // over behind and darken half the cards, so each has both windings on the same vertices; one of them is culled.
+        if (material) for (size_t i = p.firstIndex, end = model.indices.size(); i < end; i += 3) {
+            const uint32_t a = model.indices[i], b = model.indices[i + 1], c = model.indices[i + 2];
+            model.indices.insert(model.indices.end(), {a, c, b});
+        }
         p.vertexCount = uint32_t(model.vertices.size()) - p.firstVertex; p.indexCount = uint32_t(model.indices.size()) - p.firstIndex;
         if (p.indexCount) def.primitives.push_back(p);
     }
@@ -134,6 +140,7 @@ inline void finish(render::Model& model, const GrownTreeModelSettings& settings)
     model.meshes[0].lods = {{1, settings.reducedPixels}, {2, settings.minimalPixels}};
     render::Node node; node.name = "Grown tree"; node.mesh = 0; model.nodes.push_back(std::move(node));
     render::generateTangents(model.vertices, model.indices, 0, uint32_t(model.indices.size()));
+    for (auto& v : model.vertices) v.tangent.w = -v.tangent.w; // it follows the rows of a picture down, the relief of leaves and bark is +y up
     model.finalize();
 }
 } // namespace grown_model_detail
@@ -160,7 +167,7 @@ inline std::unique_ptr<render::Model> makeGrownTreeModel(const TreeProfile& prof
 
     const auto bark = barkMaterial(*model, species);
 
-    render::Material foliage; foliage.name = "TerraWeave Branch Foliage"; foliage.roughness = 1; foliage.doubleSided = true; foliage.vertexColors = false;
+    render::Material foliage; foliage.name = "TerraWeave Branch Foliage"; foliage.roughness = 1; foliage.doubleSided = false; foliage.vertexColors = false;
     foliage.alpha = render::AlphaMode::Mask; foliage.alphaCutoff = .4f; foliage.baseTex = 0; foliage.normalTex = 1; foliage.mrTex = 2; foliage.occlusionTex = 2;
     foliage.subsurface = render::subsurfacePreset("foliage");
     model->materials = {bark, foliage};
