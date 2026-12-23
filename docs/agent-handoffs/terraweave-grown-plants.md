@@ -53,5 +53,6 @@ Integrator: Mac quick on the merged tree, frame timing on a real GPU, then the o
 - Light of the top quarter of an oak (level 0, 1, 2, far card; mean of squared display values, no shadows): 8743, 9008, 8543, 4171 before; 14969, 15401, 15392, 14287 after. Linden, birch and pine agree the same way. Frames: `docs/evidence/terraweave-grown-plants/far-crowns.jpg`, rows oak before, oak after, linden before, linden after.
 - Run on Linux x64 gcc, Mesa GLES: 9 of 9 Terra and wind rig tests; `terraweave_grown_plants` has a new check of the far relief, which fails when the relief is turned over.
 - Cost: leaf triangles in the index buffer double, half are culled; frame time was not measured. Not run: Mac quick, Metal, shadows of far cards, Vulkan, web.
+- Looked at on Metal at 02cc1bf8 (M3 Ultra): no dark tops in 16 species, outlines the same to a pixel, GPU time of 400 near and 2000 far trees within noise. With shadows High the far card was lighter than the near tree; it is now drawn at .84 when shadows are on (GLES figures in the guide, Metal not repeated).
 - Found, not changed: `generateTangents()` gives every model without tangents a relief that follows the rows down, the opposite of the +Y maps that glTF asks for.
 - Next: Mac quick and a look on Metal, then the owner's explicit yes to merge.

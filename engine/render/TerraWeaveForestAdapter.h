@@ -465,7 +465,8 @@ public:
     template<class Emit>
     void forEachDraw(const std::vector<FloraBatch>& batches,
                      ForestRenderOriginCm origin, Emit&& emit,
-                     std::optional<ForestCameraCm> camera = std::nullopt) const {
+                     std::optional<ForestCameraCm> camera = std::nullopt,
+                     bool shadows = false) const {
         // Renderer3D::drawModel consumes nodeWorld synchronously and copies
         // node transforms into render items. For callbacks collecting draws,
         // pointers stay valid until the next forEachDraw() invocation.
@@ -556,6 +557,12 @@ public:
                             static_cast<uint32_t>(variants.size()))
                         : 0u;
                     draw.materials = &variants[azimuth]; // stable per-species override
+                    // A crown darkens itself in the shadow map, a flat card cannot. Mean of oak, linden, birch and
+                    // pine against their last mesh level (docs/terrain/terra-plants.md).
+                    if(shadows && variants[azimuth].front().normalTex>=0) {
+                        constexpr float kCardSelfShadow=0.84f;
+                        draw.tint={brightness*kCardSelfShadow,brightness*kCardSelfShadow,brightness*kCardSelfShadow,1.0f};
+                    }
                 } else if(!woodOnly && (phenology_!=CanopyPhenology{} ||
                           gpuCrownWindActive())) {
                     draw.materials=&seasonalNearMaterials_.at(batch.speciesId);
@@ -928,10 +935,11 @@ public:
                 ForestRenderOriginCm origin = {}) const {
         if(renderer.wantsSunVsmCasterSources())renderer.rejectSunVsmCasterSource();
         const auto cameraCm=drawCameraCm(renderer,origin);
+        const bool shadows=renderer.shadowQuality()!=render::ShadowQuality::Off;
         if (renderer.windRigDebugView() != render::wind::WindDebugView::Skeleton) {
             forEachDraw(batches, origin, [&](const render::ModelDraw& draw) {
                 renderer.drawModel(draw);
-            }, cameraCm);
+            }, cameraCm, shadows);
             return;
         }
         std::map<const render::Model*, std::optional<render::wind::ModelWindRigView>> rigs;
