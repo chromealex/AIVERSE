@@ -33,12 +33,17 @@ jobs:
           curl -fsSL --retry 3 -o "$mesa/mesa.7z" https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-msvc.7z
           (cd "$mesa" && echo '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  mesa.7z' | sha256sum -c - && 7z e mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll x64/lvp_icd.x86_64.json x64/vulkan_lvp.dll > /dev/null)
           curl -fsSL --retry 3 -o "$mesa/runtime.zip" https://sdk.lunarg.com/sdk/download/1.4.309.0/windows/VulkanRT-1.4.309.0-Components.zip
-          launch=$RUNNER_TEMP/launch; vk=$RUNNER_TEMP/vk; cp -r "$bin" "$launch"; test -d "$launch/tools" || cp -r eng/*/tools "$launch/tools"
+          root=$RUNNER_TEMP/unpacked; mv eng "$root"; launch=$(dirname "$(find "$root" -name AiverseStudio.exe | head -1)"); vk="$RUNNER_TEMP/Studio isolated Vulkan"
           python -B tools/studio/validate_staged_vulkan.py "$launch" "$mesa" "$vk"
           cp "$mesa/opengl32.dll" "$mesa/libgallium_wgl.dll" "$launch/"
           export GALLIUM_DRIVER=llvmpipe PYTHONUTF8=1 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility
           bad=0
           go() { dir=$1; t=$2; shift 2; echo "== $*"; date -u +%T; python -B -u tests/studio_plugins/project_compatibility.py --packaged --studio "$dir/AiverseStudio.exe" --mcp "$dir/aiversemcp.exe" --template "$AIVERSE_TEMPLATES_DIR/$t" "$@" || { echo "CASE FAILED $*"; bad=1; }; }
+          if [ "${{ matrix.try }}" -gt 2 ]; then
+            for n in 1 2 3; do go "$launch" road_race --hierarchy --windows-physical; done
+            for n in 1 2; do go "$vk" topdown_arena --play --require-lavapipe --windows-physical; done
+            exit $bad
+          fi
           go "$launch" road_race --window-inventory --windows-physical
           go "$launch" road_race --hierarchy --windows-physical
           go "$launch" road_race --rules
