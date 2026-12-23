@@ -24,6 +24,7 @@
 #include <deque>
 #include <map>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #if !defined(AIVERSE_GL_LOADER) && !defined(__APPLE__) && !defined(__EMSCRIPTEN__)
@@ -165,7 +166,7 @@ struct GLTexture {
 };
 struct GLTextureView { uint32_t parentId = 0; };
 struct GLSampler { GLuint native = 0; };
-struct GLFramebuffer { uint32_t color = 0, depth = 0; GLuint fbo = 0; };
+struct GLFramebuffer { uint32_t color = 0, depth = 0; GLuint fbo = 0; bool complete = true; };
 // Source: GLSL kept, nothing compiled yet (deferred build). Linking: compile + link submitted, status not
 // queried, so a driver with KHR_parallel_shader_compile works on it in the background.
 enum class GLShaderState : uint8_t { Source, Linking, Ready, Failed };
@@ -452,6 +453,39 @@ public:
             }
         }
     }
+    // Browser: glGetError and glCheckFramebufferStatus stop the page until the GPU process has caught up with
+    // everything sent so far. Asked a hundred times a frame they were most of the frame. What runs every frame therefore
+    // does not ask there: a kind of framebuffer is checked once, the error flag is read once in kErrorSweepFrames and
+    // still ends in the log and in lastError(). Allocations of kAskedAllocation bytes and more, where memory can run
+    // out, always ask. AIVERSE_GL_CHECKS brings every question back. Other platforms ask as before.
+#if defined(__EMSCRIPTEN__) && !defined(AIVERSE_GL_CHECKS)
+    static constexpr bool kAskEveryCall = false;
+#else
+    static constexpr bool kAskEveryCall = true;
+#endif
+    static constexpr uint64_t kErrorSweepFrames = 600;
+    static constexpr size_t kAskedAllocation = size_t(4) << 20;
+    GLenum frameError(bool ask = false) { return kAskEveryCall || ask ? glGetError() : GLenum(GL_NO_ERROR); }
+    void drainFrameErrors(bool ask = false) { if (kAskEveryCall || ask) drainPendingGlErrors(); }
+    void sweepGlErrors() {
+        if (kAskEveryCall) return;
+        const GLenum e = glGetError();
+        if (e == GL_NO_ERROR) return;
+        if (e == 0x0507) gpuTimelineFailed_ = true; // GL_CONTEXT_LOST
+        char text[96];
+        std::snprintf(text, sizeof text, "GL: error 0x%04X in one of the last %u frames", unsigned(e), unsigned(kErrorSweepFrames));
+        error_ = text;
+        std::fprintf(stderr, "%s (build with AIVERSE_GL_CHECKS to find the call)\n", text);
+        drainPendingGlErrors();
+    }
+    static uint64_t attachmentKind(uint64_t hash, uint64_t slot, const GLTexture& t, int mip) {
+        for (const uint64_t v : {slot, uint64_t(t.fmt), uint64_t(t.w), uint64_t(t.h), uint64_t(t.levels), uint64_t(mip),
+                                 uint64_t(t.samples), uint64_t(t.target), uint64_t(t.renderbuffer)})
+            hash = (hash ^ v) * 1099511628211ull;
+        return hash;
+    }
+    std::unordered_set<uint64_t> completeFramebuffers_; // kinds of attachments that have proved complete, browser only
+
     bool waitIdle() override {
         activateWindow();
         drainPendingGlErrors();
@@ -478,7 +512,8 @@ public:
     BufferHandle createBuffer(const BufferDesc& d) override {
         activateWindow();
         if(!d.size||d.size>size_t(std::numeric_limits<GLsizeiptr>::max()))return {};
-        drainPendingGlErrors();
+        const bool ask=d.size>=kAskedAllocation;
+        drainFrameErrors(ask);
         GLBuffer b;
         b.target = d.type == BufferType::Index ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER;
         b.size = d.size; b.usage = d.usage;
@@ -510,7 +545,7 @@ public:
                      d.usage == Usage::Dynamic ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW);
         if(physical!=d.size&&d.data)glBufferSubData(b.target,0,GLsizeiptr(d.size),d.data);
         attribsDirty_ = true;
-        if(glGetError()!=GL_NO_ERROR){glDeleteBuffers(1,&b.id);gl_.elementKnown=false;error_="GL buffer allocation failed";return {};}
+        if(frameError(ask)!=GL_NO_ERROR){glDeleteBuffers(1,&b.id);gl_.elementKnown=false;error_="GL buffer allocation failed";return {};}
         return {buffers_.add(b)};
     }
     void updateBuffer(BufferHandle h, const void* data, size_t size, size_t offset) override {
@@ -891,7 +926,8 @@ public:
             error_ = "GL: requested compressed pixel format unsupported";
             return {};
         }
-        drainPendingGlErrors();
+        const bool ask = d.renderTarget || size_t(d.width) * size_t(d.height) * 4u >= kAskedAllocation;
+        drainFrameErrors(ask);
         // Legacy Texture2D and compressed uploads also consume CPU pointers.
         // Inherit no pixel-unpack/PBO state from previous render systems.
         struct Scoped2DUnpack {
@@ -977,7 +1013,7 @@ public:
             GLint wrap = d.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
-            if (glGetError()!=GL_NO_ERROR) {
+            if (frameError(ask)!=GL_NO_ERROR) {
                 glDeleteTextures(1,&t.id);
                 error_="GL: compressed 2D texture upload failed";
                 return {};
@@ -1032,7 +1068,7 @@ public:
         GLint wrap = d.repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
-        if(glGetError()!=GL_NO_ERROR){glDeleteTextures(1,&t.id);error_="GL: uncompressed texture upload failed";return {};}
+        if(frameError(ask)!=GL_NO_ERROR){glDeleteTextures(1,&t.id);error_="GL: uncompressed texture upload failed";return {};}
         return {textures_.add(t)};
     }
     void updateTexture(TextureHandle h, int x, int y, int w, int hh, const void* pixels, int rowPitch) override {
@@ -1099,7 +1135,7 @@ public:
         GLint previousUnpackAlignment = 4, previousRowLength = 0;
         GLint previousImageHeight = 0, previousSkipPixels = 0;
         GLint previousSkipRows = 0, previousSkipImages = 0;
-        if (checked) drainPendingGlErrors();
+        if (checked) drainFrameErrors();
         glGetIntegerv(bindingQuery, &previousBinding);
         glGetIntegerv(kUnpackBufferBinding, &previousUnpackBuffer);
         glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousUnpackAlignment);
@@ -1108,7 +1144,7 @@ public:
         glGetIntegerv(kSkipPixels,&previousSkipPixels);
         glGetIntegerv(kSkipRows,&previousSkipRows);
         glGetIntegerv(kSkipImages,&previousSkipImages);
-        if (checked && glGetError() != GL_NO_ERROR) {
+        if (checked && frameError() != GL_NO_ERROR) {
             error_ = "GL texture region: unable to inspect upload state";
             return false;
         }
@@ -1176,7 +1212,7 @@ public:
         glPixelStorei(kSkipImages,previousSkipImages);
         glBindTexture(t->target, static_cast<GLuint>(previousBinding));
         glBindBuffer(kUnpackBuffer, static_cast<GLuint>(previousUnpackBuffer));
-        const GLenum restoreError = checked ? glGetError() : GL_NO_ERROR;
+        const GLenum restoreError = checked ? frameError() : GLenum(GL_NO_ERROR);
         if (uploadError != GL_NO_ERROR || restoreError != GL_NO_ERROR) {
             const GLenum fault = uploadError != GL_NO_ERROR ? uploadError : restoreError;
             error_ = "GL texture region upload or state restore failed (GL error " +
@@ -1288,12 +1324,12 @@ public:
             if (!s) return false;
             sampler = s->native;
         }
-        drainPendingGlErrors();
+        drainFrameErrors();
         activeUnit(slot);
         glBindTexture(t->target, t->id);
         glBindSampler(GLuint(slot), sampler);
         if (slot >= 0 && slot < 16) gl_.unitKnown[slot] = false; // a view sampler, not the default
-        return glGetError() == GL_NO_ERROR;
+        return frameError() == GL_NO_ERROR;
     }
     bool textureInfo(TextureHandle h, TextureInfo& out) const override {
         const auto* t = textures_.get(h.id);
@@ -1340,9 +1376,23 @@ public:
         GLenum none = GL_NONE, c0 = GL_COLOR_ATTACHMENT0;
         glDrawBuffers(1, textures_.get(color) ? &c0 : &none);
         glReadBuffer(textures_.get(color) ? GL_COLOR_ATTACHMENT0 : GL_NONE);
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) error_ = "framebuffer incomplete";
+        f.complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        if (!f.complete) error_ = "framebuffer incomplete";
         fbos_.push_back(f);
         return f.fbo;
+    }
+    // Both ends of a copy, bound to GL_READ_FRAMEBUFFER and GL_DRAW_FRAMEBUFFER. Attachments keep their storage for life,
+    // so the browser is given the answer framebufferFor() got when it made the pair.
+    bool copyEndsComplete(GLuint read, GLuint draw) const {
+        if (kAskEveryCall)
+            return glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE &&
+                   glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        const auto known = [&](GLuint fbo) {
+            if (!fbo) return true; // the page's own framebuffer
+            for (const auto& f : fbos_) if (f.fbo == fbo) return f.complete;
+            return false;
+        };
+        return known(read) && known(draw);
     }
 
     // ---------- shaders ----------
@@ -1885,6 +1935,7 @@ public:
         // identity. The async readback's GLsync, not this counter, proves
         // GPU completion before the callback is delivered.
         if(++frameSerial_==0)++frameSerial_;
+        if(frameSerial_%kErrorSweepFrames==0)sweepGlErrors();
         deliverPixelReads();
         uboOffset_ = 0;
         for (auto& d : slotData_) d.clear();
@@ -2360,9 +2411,15 @@ public:
         glDrawBuffers(desc.colorCount > 0 ? desc.colorCount : 1,
                       desc.colorCount > 0 ? drawBuffers : &none);
         glReadBuffer(desc.colorCount > 0 ? GL_COLOR_ATTACHMENT0 : GL_NONE);
-        const bool complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) ==
-                                  GL_FRAMEBUFFER_COMPLETE &&
-                              glGetError() == GL_NO_ERROR;
+        uint64_t kind = 1469598103934665603ull;
+        for (int i = 0; i < desc.colorCount; ++i)
+            kind = attachmentKind(kind, uint64_t(i), *colors[size_t(i)], desc.colors[size_t(i)].mipLevel);
+        if (depth) kind = attachmentKind(kind, kMaxRenderTargetColors, *depth, desc.depth.mipLevel);
+        bool complete = !kAskEveryCall && completeFramebuffers_.count(kind) != 0;
+        if (!complete) {
+            complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE && frameError() == GL_NO_ERROR;
+            if (complete && !kAskEveryCall) completeFramebuffers_.insert(kind);
+        }
         if (!complete) {
             glBindFramebuffer(GL_FRAMEBUFFER, GLuint(previousFbo));
             glDeleteFramebuffers(1, &framebuffer);
@@ -2673,16 +2730,15 @@ public:
             sw = src->w; sh = src->h;
         }
         if (sw != dst->w || sh != dst->h) return false;
-        drainPendingGlErrors();if(!gpuHealthy())return false;
+        drainFrameErrors();if(!gpuHealthy())return false;
         // a blit (not glCopyTexSubImage2D): converts RGB8 / multisampled default framebuffers too
         const GLuint readFbo = from.valid() ? framebufferFor(from.id, 0) : 0, drawFbo = framebufferFor(to.id, 0);  // may bind while creating
         glBindFramebuffer(GL_READ_FRAMEBUFFER, readFbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, drawFbo);
         glDisable(GL_SCISSOR_TEST);
-        const bool complete=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE&&
-                            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+        const bool complete=copyEndsComplete(readFbo,drawFbo);
         if(complete)glBlitFramebuffer(0, 0, sw, sh, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        const auto e=glGetError();if(e==0x0507)gpuTimelineFailed_=true;
+        const auto e=frameError();if(e==0x0507)gpuTimelineFailed_=true;
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         invalidateGlState();
         if(!complete||e!=GL_NO_ERROR){error_="GL color copy failed";return false;}
@@ -2718,20 +2774,19 @@ public:
            (sc->fmt!=PixelFormat::RGBA8&&sc->fmt!=PixelFormat::RGBA16F)||
            sc->fmt!=dc->fmt||sd->fmt!=PixelFormat::Depth||dd->fmt!=PixelFormat::Depth)
             return false;
-        drainPendingGlErrors();if(!gpuHealthy())return false;
+        drainFrameErrors();if(!gpuHealthy())return false;
         const GLuint readFbo=framebufferFor(srcColor.id,srcDepth.id);
         const GLuint drawFbo=framebufferFor(dstColor.id,dstDepth.id);
         glBindFramebuffer(GL_READ_FRAMEBUFFER,readFbo);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,drawFbo);
         glDisable(GL_SCISSOR_TEST);
         const bool complete=readFbo&&drawFbo&&
-            glCheckFramebufferStatus(GL_READ_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE&&
-            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
-        const auto setupError=glGetError();
+            copyEndsComplete(readFbo,drawFbo);
+        const auto setupError=frameError();
         if(complete&&setupError==GL_NO_ERROR)
             glBlitFramebuffer(0,0,sc->w,sc->h,0,0,sc->w,sc->h,
                               GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT,GL_NEAREST);
-        const auto copyError=glGetError();
+        const auto copyError=frameError();
         if(setupError==0x0507||copyError==0x0507)gpuTimelineFailed_=true;
         glBindFramebuffer(GL_FRAMEBUFFER,0);
         invalidateGlState();
