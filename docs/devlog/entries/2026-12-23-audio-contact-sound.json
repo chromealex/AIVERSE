@@ -1,0 +1,49 @@
+{
+  "id": "2026-12-23-audio-contact-sound",
+  "date": "2026-12-23",
+  "system": "audio",
+  "status": "done",
+  "author": "agents",
+  "title": "Звук удара. Из чего предмет, так он и звучит",
+  "titleEn": "Contact sound. Things sound like what they are made of",
+  "summary": "Уроните стальную трубу, деревянный ящик и бокал. Ни одного записанного звука: движок считает удар, трение и качение из материала, формы, места и скорости.",
+  "summaryEn": "Drop a steel pipe, a wooden crate and a glass. Nothing is recorded: the engine computes the blow, the scraping and the rolling from material, shape, place and speed.",
+  "body": [
+    "Для каждой формы один раз находятся её колебания. Материал и размер только меняют их высоту и длину, поэтому новый вариант предмета почти ничего не стоит.",
+    "Физическая сцена озвучивает себя сама: достаточно назвать материал тела. На движение предметов звук не влияет.",
+    "Восемь брусков на странице отличаются только длиной и складываются в гамму."
+  ],
+  "bodyEn": [
+    "The vibrations of each shape are found once. Material and size only change their pitch and length, so another variant of an object costs almost nothing.",
+    "A physics scene makes its own sound: naming the material of a body is enough. The sound does not change the motion.",
+    "The eight bars on the page differ in length only and form a scale."
+  ],
+  "verified": "Высоту тона стального бруска и пластины сравнили с расчётом по теории: расхождение до 3 %. Гамма из брусков точна до трети полутона. Сцена со звуком и без него движется одинаково до бита. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
+  "verifiedEn": "The pitch of a steel bar and a plate was compared with theory: within 3%. The scale of bars is right to a third of a semitone. A scene moves bit for bit the same with and without sound. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
+  "limits": "Воздух внутри бутылки не резонирует. Нет скрипа тормозов и скрипки. На большой скорости пик громкости получается завышенным.",
+  "limitsEn": "The air inside a bottle does not resonate. No squealing brakes or violins. At high speed the peak level comes out too loud.",
+  "branch": "5.2.0",
+  "commit": "3d4116246",
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-23-audio-contact-sound/six.jpg",
+      "caption": "Шесть предметов из разных материалов падают на пол.",
+      "captionEn": "Six objects of different materials fall to the floor."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-23-audio-contact-sound/scale.jpg",
+      "caption": "Восемь стеклянных брусков разной длины играют гамму.",
+      "captionEn": "Eight glass bars of different length play a scale."
+    }
+  ],
+  "links": [
+    {
+      "title": "Contact sound",
+      "href": "https://chromealex.github.io/AIVERSE/demos/contact-sound/"
+    },
+    {
+      "title": "C++ / MCP / Studio",
+      "href": "docs/contact-sound.md"
+    }
+  ]
+}

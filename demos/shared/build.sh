@@ -23,6 +23,11 @@ em++ -std=c++20 -O2 -flto -DNDEBUG -DRMLUI_STATIC_LIB -ffile-prefix-map="$root"=
     "$demo"/*.cpp ${DEMO_LIBS:-} @"$rsp/linkLibs.rsp" -o "$out/index.js" \
     -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2097152 \
     ${DEMO_FILES:+--preload-file "$DEMO_FILES@/content"} -sEXPORTED_RUNTIME_METHODS=UTF8ToString -lidbfs.js -sFETCH=1 -lwebsocket.js
+python3 - "$out" <<'NAMES' # the loader of index.data keeps the folder of the build as a name: leave the file name only
+import pathlib, sys
+loader = pathlib.Path(sys.argv[1], 'index.js')
+loader.write_bytes(loader.read_bytes().replace(f'{sys.argv[1]}/index.data'.encode(), b'index.data'))
+NAMES
 python3 - "$demo/index.html" "$root/demos/shared" "$out/index.html" <<'PAGE' # one page: the publisher pins only index.*
 import pathlib, sys
 page, shared, out = map(pathlib.Path, sys.argv[1:])
