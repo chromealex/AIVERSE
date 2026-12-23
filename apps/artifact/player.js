@@ -210,10 +210,11 @@ const AIVERSE = (() => {
     defineEffect(name, def) { fx[name] = def; delete effects[name]; },
     sound(name, { at, volume = 1, pitch = 1, loop } = {}) {
       if (!(name in sounds)) fail(`sound: "${name}" is not in "sounds" of the game`);
-      const p = at ? point(at) : [0, 0, 0], id = text(name, n => M._aiv_sound(n, volume, pitch, at ? 1 : 0, ...p, loop === undefined ? -1 : loop ? 1 : 0));
-      return { set(v, k = 1) { M._aiv_sound_set(id, v, k); }, stop() { M._aiv_sound_stop(id); } };
+      const p = at ? point(at) : [0, 0, 0]; let id = 0;
+      heard(() => id = text(name, n => M._aiv_sound(n, volume, pitch, at ? 1 : 0, ...p, loop === undefined ? -1 : loop ? 1 : 0)));
+      return { set(v, k = 1) { heard(() => M._aiv_sound_set(id, v, k)); }, stop() { heard(() => M._aiv_sound_stop(id)); } };
     },
-    music(name = "main", volume = .6) { text(name || "", n => M._aiv_music(n, volume)); },
+    music(name = "main", volume = .6) { heard(() => text(name || "", n => M._aiv_music(n, volume))); },
     hud(id, content, place = "top left") {
       let box = [...ui.querySelectorAll(".hud")].find(b => b.dataset.place === place);
       if (!box) { box = make("div", "hud " + (place === "center" ? "cross" : place.replace("center", "middle"))); box.dataset.place = place; }
@@ -244,7 +245,7 @@ const AIVERSE = (() => {
   function begin() {
     broken = false; ui.querySelector("pre")?.remove();
     guard(() => {
-      things = []; tags = new Map(); timers = []; time = 0; ticks = 0; random = 20261; g._view = {};
+      if (later) later = []; things = []; tags = new Map(); timers = []; time = 0; ticks = 0; random = 20261; g._view = {};
       ui.lines.forEach(e => e.remove()); ui.lines.clear(); if (ui.note) ui.note.style.opacity = 0;
       const actions = {}; names = Object.keys(spec.actions ?? {});
       names.forEach((n, i) => { const a = spec.actions[n]; actions[n] = [...(Array.isArray(a) ? a : a.keys ?? []), "Touch" + i]; });
@@ -296,6 +297,10 @@ const AIVERSE = (() => {
     return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
   }
 
+  const helpText = game => g.touch && game.touchHelp || game.help || "";
+  let later = null, tune; // the calls for sounds that are not composed yet
+  const heard = f => { if (later) later.push(f); else f(); };
+
   async function play(game) {
     if (spec) fail("AIVERSE.play is called once. Use game.restart() to begin again");
     spec = game;
@@ -308,21 +313,25 @@ const AIVERSE = (() => {
     canvas.addEventListener("webglcontextlost", () => report(Error(words.lost)));
     const broke = trace.get(); trace.set("engine"); addEventListener("pagehide", () => trace.set(null));
     for (const type of ["keydown", "keyup"]) window.addEventListener(type, e => { if (e.target.closest?.("button,input,textarea,select,a")) e.stopImmediatePropagation(); }, true);
-    const wait = ui.panel = make("div", "panel"); if (game.title) make("h1", "", wait, game.title); make("p", "", wait, words.load); if (broke) make("p", "small", wait, words.broke.replace("%", broke)); const bar = make("progress", "", wait); bar.max = 1; bar.value = 0;
+    const wait = ui.panel = make("div", "panel"); if (game.title) make("h1", "", wait, game.title); if (game.help && !game.autostart) make("p", "", wait, helpText(game)); make("p", "small", wait, words.load); if (broke) make("p", "small", wait, words.broke.replace("%", broke)); const bar = make("progress", "", wait); bar.max = 1; bar.value = 0;
     try {
       for (const [k, v] of Object.entries(game)) if (typeof v !== "function") check({ [k]: v }, GAME, "play"); // functions of the game itself may have any name
       if (!document.createElement("canvas").getContext("webgl2")) fail(words.gl);
       const wasmBinary = await engine(v => bar.value = v); bar.value = .75;
       let ready; const up = new Promise(r => ready = r);
       M = { canvas, wasmBinary, ...hooks, engineReady: ready, print: console.log, printErr: console.warn, onAbort: e => report(Error("the engine stopped: " + e)) };
-      M = await AiverseEngine(M); await up; bar.value = .9; if (broke) M._aiv_spare(); trace.set("sound");
+      M = await AiverseEngine(M); await up; bar.value = .8; if (broke) M._aiv_spare(); 
+      const gl = canvas.getContext("webgl2"), chip = gl.getExtension("WEBGL_debug_renderer_info");
+      if (chip && /swiftshader|llvmpipe|software/i.test(gl.getParameter(chip.UNMASKED_RENDERER_WEBGL))) M._aiv_software();
       plants = M.UTF8ToString(M._aiv_plants()).split(",");
       sounds = game.sounds ?? {};
       if (game.music || game.sounds) {
         const wrap = v => typeof v === "string" ? { generate: v } : v, bank = { sounds: {}, music: {} };
         for (const [k, v] of Object.entries(sounds)) bank.sounds[k] = wrap(v);
         for (const [k, v] of Object.entries(typeof game.music === "string" ? { main: game.music } : game.music ?? {})) bank.music[k] = wrap(v);
-        await new Promise(r => setTimeout(r)); json(bank, p => M._aiv_sounds(p));
+        // The engine composes the sounds: it does so behind the first screen, and what the game asks for before that waits.
+        later = []; tune = () => { trace.set("sound"); json(bank, p => M._aiv_sounds(p)); const all = later; later = null; for (const f of all) f(); trace.set("game"); };
+        if (game.autostart) { await new Promise(r => setTimeout(r)); tune(); }
       }
     } catch (e) { wait.remove(); report(e); return; }
     if (game.sounds || game.music) { const b = make("button", "mute", ui, "♪"); b.title = b.ariaLabel = words.mute; b.onclick = () => { muted = !muted; b.style.opacity = muted ? .4 : 1; M._aiv_mute(muted ? 1 : 0); canvas.focus(); }; }
@@ -330,10 +339,18 @@ const AIVERSE = (() => {
     const first = window.stageReady; window.stageReady = () => first?.();
     trace.set("scene"); begin(); if (broken) { wait.remove(); trace.set(null); return; }
     g.pause(); ui.panel = null; // plants grow behind the loading text
-    let drawn = 0, most = 1; await new Promise(done => { M.frame = dt => { const left = M._aiv_waiting(); trace.set(left ? "plants " + left : "first frames"); most = Math.max(most, left); bar.value = .9 + .1 * (1 - left / most); if (++drawn > 3 && !left) { M.frame = shown; done(); } }; });
-    trace.set("game"); setTimeout(() => trace.set(null), 20000); // it stands: later the page may go away as it likes
+    // The shaders compile side by side in the background; the driver answers "not yet" for each one that a frame wants.
+    const gl = canvas.getContext("webgl2"), ask = gl.getProgramParameter; let building = 0, calm = 0, most = 1;
+    gl.getProgramParameter = (p, what) => { const v = ask.call(gl, p, what); if (what === 0x91B1 && !v) ++building; return v; };
+    await new Promise(done => { M.frame = () => {
+      const left = M._aiv_waiting() + building; trace.set(left ? "plants and shaders " + left : "first frames"); building = 0;
+      most = Math.max(most, left); bar.value = Math.max(bar.value, .8 + .2 * (1 - left / most));
+      calm = left ? 0 : calm + 1; if (calm > 1) { M.frame = shown; done(); }
+    }; });
+    delete gl.getProgramParameter; M._aiv_ready();
+    trace.set("game"); if (later) setTimeout(tune, 100); setTimeout(() => trace.set(null), 20000); // it stands: later the page may go away as it likes
     touchControls(); wait.remove();
-    if (game.autostart) g.pause(false); else { panel({ title: game.title, text: (g.touch && game.touchHelp || game.help || "") + (broke ? "\n\n" + words.broke.replace("%", broke) : ""), button: game.texts?.play ?? words.play, onButton: () => { g.pause(false); if (spec.camera?.first || g._view.first) lock(); } }); }
+    if (game.autostart) g.pause(false); else { panel({ title: game.title, text: helpText(game) + (broke ? "\n\n" + words.broke.replace("%", broke) : ""), button: game.texts?.play ?? words.play, onButton: () => { g.pause(false); if (spec.camera?.first || g._view.first) lock(); } }); }
     canvas.addEventListener("click", () => { if (g._view.first && running) lock(); });
     document.addEventListener("visibilitychange", () => { if (document.hidden && running && !broken) { g.screen({ title: words.pause }); } });
     document.body.dataset.ready = "true";

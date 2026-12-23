@@ -164,9 +164,14 @@ void setGround(const Json& g) {
 }
 const Shown* plant(const Plant& p) {
     // A few grown shapes are drawn many times: growing one takes a while.
-    const std::tuple key{p.rock, p.kind, p.seed % (p.rock ? light ? 2 : 6 : light ? 1 : 2)};
-    const auto found = plants.find(key);
+    std::tuple key{p.rock, p.kind, p.seed % (p.rock ? light ? 2 : 6 : light ? 1 : 2)};
+    auto found = plants.find(key);
     if (found != plants.end()) return &found->second;
+    if (!p.rock && std::get<2>(key)) { // a second shape of a kind waits for the first screen or a pause: the player waits for one only
+        const auto one = plants.find({false, p.kind, 0});
+        if (one == plants.end()) std::get<2>(key) = 0;
+        else if (grew || !paused || !stage.settled) return &one->second;
+    }
     if (grew) { ++waiting; return nullptr; }
     grew = !p.rock;
     Shown s;
@@ -313,7 +318,7 @@ void frame(gfx::Device&, double dt) {
     sound.update(dt);
 }
 void init(gfx::Device& dev) {
-    device = &dev; light = platform::isTouchDevice();
+    device = &dev; light = platform::isTouchDevice(); stage.settled = false;
     if (light) stage.economy = 2;
     shapes.init(dev, 22);
     demo::require(effects.init(&dev), "Particles unavailable");
@@ -352,6 +357,8 @@ API const char* aiv_plants() { // the species by their number
 }
 API void aiv_spare() { spare = light = true; stage.economy = 3; }
 API int aiv_waiting() { return waiting; }
+API void aiv_ready() { stage.settled = true; }
+API void aiv_software() { stage.economy = 3; stage.cheapen(); } // no graphics chip: do not start with a picture that is given up at once
 API float* aiv_state() { return arena.state.data(); }
 API float* aiv_frame() { return frameInfo.data(); }
 API float* aiv_ray(float x, float y, float z, float dx, float dy, float dz, uint32_t ignore) { rayResult = arena.ray({x, y, z}, {dx, dy, dz}, ignore); return rayResult.data(); }

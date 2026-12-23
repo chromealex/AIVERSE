@@ -52,6 +52,7 @@ public:
     std::function<void(double dt)> prepare; // with ownView: runs the game and moves the camera, before the frame begins
     std::function<void()> effects; // drawn over the lit scene, before the last picture effects
 
+    bool settled = true; // false while a host loads: its slow frames say nothing about the device
     int economy = 0; // 0 full picture .. 3 for a weak or software GPU; a demo thins its grass by it
 
     // A slow device gets a cheaper picture. It never goes back, so the picture does not flicker.
@@ -59,12 +60,17 @@ public:
         const auto now = std::chrono::steady_clock::now(); // the frame clock of the platform is clamped
         const double seconds = std::chrono::duration<double>(now - last_).count();
         last_ = now;
-        if (++frames_ < 3 || economy == 3) return; // the first frames compile shaders
+        if (!settled || ++frames_ < 3 || economy == 3) return; // the first frames compile shaders
         slow_ = seconds > .045 ? slow_ + 1 : std::max(0, slow_ - 1);
-        if (seconds > (frames_ < 9 ? 1.5 : .4)) economy = 3;
+        stalls_ = seconds > .4 ? stalls_ + 1 : 0;
+        // With ownView one stall is a page that was hidden, not a weak device.
+        if (ownView ? stalls_ > 2 : seconds > (frames_ < 9 ? 1.5 : .4)) economy = 3;
         else if (slow_ > 24) ++economy;
         else return;
         slow_ = 0;
+        if (!ownView || economy == 3) cheapen(); // other qualities are other shaders: a hitch in a running game
+    }
+    void cheapen() { // the picture of this economy
         renderer.setShadowQuality(economy > 1 ? render::ShadowQuality::Low : render::ShadowQuality::Medium);
         renderer.setMaterialQuality(render::MaterialQuality::Medium);
         prisma_.setQuality(economy > 2 ? render::PrismaQuality::Off : render::PrismaQuality::Low);
@@ -203,7 +209,7 @@ private:
     gfx::Device* device_ = nullptr;
     render::Prisma prisma_;
     flow::InputFlow input_;
-    int frames_ = 0, slow_ = 0;
+    int frames_ = 0, stalls_ = 0, slow_ = 0;
     std::chrono::steady_clock::time_point last_{};
     int held_ = 0; float x_ = 0, y_ = 0, moved_ = 0;
     std::vector<Touch> touches_;
@@ -313,7 +319,10 @@ inline int run(Stage& stage, const char* title, Hooks hooks, int argc, char** ar
     (void)argc; (void)argv;
 #endif
     platform::AppCallbacks cb;
-    cb.init = [&stage](gfx::Device& dev) { stage.init(dev); h.init(dev); };
+    cb.init = [&stage](gfx::Device& dev) {
+        if (stage.ownView) dev.setDeferredShaderBuild(true); // the driver builds the shaders of a frame side by side, in the background
+        stage.init(dev); h.init(dev);
+    };
     cb.event = [&stage](const platform::Event& e) { h.event ? h.event(e) : stage.event(e); };
     cb.frame = [&stage](gfx::Device& dev, double dt) {
         if (!script.empty()) {
