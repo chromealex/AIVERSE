@@ -22,10 +22,15 @@ Results, all in software rasterisers on Linux:
 | sun_vsm_renderer_casters_vulkan | PASS in 228 s run directly; CTest stops it at 180 s on lavapipe |
 | a planet scene with ground, forest, grass, stones in WebGL2, 960 x 540 | works; 200-320 pages asked for, 145 MB |
 
-NOT RUN: Metal, the Mac quick gate, Windows, phones, time on a real GPU.
+NOT RUN: the Mac quick gate, Windows, phones, time on a real GPU.
 
-Next: Metal and Mac quick, GPU time in the browser on a real card, then the MAIN integration gate after the owner's yes.
+Next: Mac quick, GPU time in the browser on a real card, then the MAIN integration gate after the owner's yes.
 
 Dec 23: `5.1.0` 89c1eb64 (#661, #662, #663, #664) merged in without conflicts; sun_virtual_shadows_gles, _vulkan, receiver_feedback and sampling PASS
 again. Five files with fixes that `main` 41ca957b already has are taken over unchanged (glyph_tests.cpp, mechanics520_bench.cpp, battle_tests.cpp, Palimpsest.h,
 RulesActions.h), so that CI of this PR can build; library_palimpsest, mechanics520_project and the battle tests PASS.
+
+Dec 23, Metal on an M3 Ultra, b724fee2, Debug arm64, load average 41-95 from other builds: sun_vsm_clipmap, receiver_feedback, caster_roster, sampling,
+depth_atlas, depth_atlas_metal PASS; sun_vsm_renderer_casters_metal PASS in 176 s. sun_virtual_shadows_metal hit CTest's limit of 300 s twice and PASSED in
+374 s run directly (251 s of CPU). The time went into the reference, 49 ways to the sun a pixel past every box; it now asks only the boxes the bundle can meet.
+The counts of the still pictures are the same, the GLES check takes 17 s. The renderer casters check gets 300 s instead of 180. Both on Metal again: NOT RUN.

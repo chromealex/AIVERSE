@@ -98,7 +98,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "GLES on llvmpipe, Vulkan on lavapipe and WebGL2 in Chromium on SwiftShader passed. Metal, Windows, phones and real cards are NOT RUN.",
+      "note": "GLES on llvmpipe, Vulkan on lavapipe and WebGL2 in Chromium on SwiftShader passed. Metal on an M3 Ultra passed (b724fee2). Windows, phones and GPU time on real cards are NOT RUN.",
       "evidence": []
     },
     "dependencies": {
@@ -122,7 +122,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "sun_virtual_shadows_gles, sun_virtual_shadows_vulkan and the CPU checks of the sun VSM. Metal and Mac quick are NOT RUN.",
+      "note": "sun_virtual_shadows_gles, sun_virtual_shadows_vulkan and the CPU checks of the sun VSM; sun_virtual_shadows_metal run directly on b724fee2. Mac quick is NOT RUN.",
       "evidence": [
         "docs/evidence/virtual-sun-shadows-linux.json",
         "docs/evidence/virtual-sun-shadows-renderer-vulkan.json"

@@ -191,6 +191,7 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         }
         const Vec r = unit(crossd({0, 1, 0}, s.sun)), u = crossd(s.sun, r);
         int seen = 0, holes = 0, tested = 0, wrong = 0, dark = 0;
+        std::vector<Box> near;
         for (int y = 1; y < H - 1; ++y) for (int x = 1; x < W - 1; ++x) {
             const size_t i = size_t(y) * W + size_t(x);
             if (id[i] < 0 || far[i] > 1500) continue;
@@ -203,12 +204,18 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
             if (px[i * 4 + 1] < 128) { ++holes; continue; }
             // The filter reaches two and a half texels of the level, at most two levels coarser than wanted.
             const double texel = std::max(pixel * far[i] * std::exp2(1 + s.coarser), 15.0 / 2048);
+            // All 49 ways to the sun run side by side: only a box that this bundle can meet is asked.
+            near.clear();
+            for (const auto& b : s.boxes) {
+                const Vec o = add(b.c, mul(hit[i], -1));
+                if (std::hypot(dotd(o, r), dotd(o, u)) < std::sqrt(dotd(b.h, b.h)) + texel * 5 + .01) near.push_back(b);
+            }
             int lit = 0, all = 0;
             for (int b = -3; b <= 3; ++b) for (int a = -3; a <= 3; ++a) {
                 const Vec from = add(add(hit[i], mul(nor[i], 1e-3)), add(mul(r, a * texel), mul(u, b * texel)));
                 // back onto the surface along the light
                 const double lift = dotd(add(hit[i], mul(from, -1)), nor[i]) / facing;
-                lit += trace(s.boxes, add(from, mul(s.sun, lift + 1e-3)), s.sun, nullptr, nullptr) > 1e29; ++all;
+                lit += trace(near, add(from, mul(s.sun, lift + 1e-3)), s.sun, nullptr, nullptr) > 1e29; ++all;
             }
             if (lit != 0 && lit != all) continue;
             ++tested; dark += lit == 0;
