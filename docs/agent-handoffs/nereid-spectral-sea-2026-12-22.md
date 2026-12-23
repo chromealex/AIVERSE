@@ -46,3 +46,8 @@ The net of light lies only on what is turned to the light.
 **Waves and the run of the wind, 5d7e5e69bc.** `NereidSea` keeps beside the bed how far the wind runs over water (`open(place)`): a pond and a
 lagoon only ripple, surf breaks where the open sea arrives. The bed texture is RGBA32F. Metal at 569572e7d0: both looks right; after it only
 the fade of surf round islands was widened.
+
+**Ice, and the surface from right beneath it (after PR 668).** `SeaHost::ice` joins the run of the wind: every way over water loses
+`exp(-metres*share/300)` in ice. The figure is chosen, not measured. It is known in cells of 512 m and 2 km and asked again in turn, 128
+places a frame. Sectors behind the eye are dropped only where the view meets the surface farther away than the waves carry the water:
+from 0.9 m beneath a sea with 17 m/s of wind 8 views of 24 had holes, now none. Such views draw up to all sectors.
