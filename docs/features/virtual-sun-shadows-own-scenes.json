@@ -10,6 +10,7 @@
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/virtual-sun-shadows.md",
+    "engine/compute/ComputeTwinCatalog.h",
     "engine/gfx/Gfx.h",
     "engine/gfx/VirtualTextureFeedback.h",
     "engine/gfx/VirtualTexturePageTable.h",
