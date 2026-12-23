@@ -40,6 +40,14 @@ adapter.addPrototype(p, seed);  // ArborForestAdapter, ForestScene and streaming
   `twigCm` the length of one leaf piece. The pieces overlap along the stalk and are folded, so the leaflets hang.
   Stalks and nuts are leaf tissue: they take the leaf colour. No level drops a frond.
 - Far cards carry colour and relief of the near tree and are lit in the frame.
+- Leaves carry the normal of the crown, not of their card. A two-sided material turns it over behind and blackens half
+  the cards, so every card has both windings on the same vertices and the foliage is one-sided. The level table counts
+  a card once; the index buffer holds twice as many leaf triangles and half of them are culled.
+- With sun shadows on, a crown darkens itself and a flat card cannot: `ArborForestAdapter::submit` draws cards of grown
+  trees at .84. Against the last mesh level (mean of squared display values, shadows High) oak was 1.29, linden 1.37,
+  birch 1.11, pine 1.20; now 1.06, 1.12, .91, .99.
+- Pictures are +y up and `generateTangents()` follows their rows down: `makeGrownTreeModel` turns the sign of the
+  tangents, the relief of a far card is baked with green down. `uploadModel()` replaces the tangent (1, 0, 0, 1).
 - Use several seeds a species: one prototype is one tree. A prototype takes about 5 s of one core to make (growth,
   three levels, winter wood, far pictures); leaf and bark pictures are painted once a species.
 
