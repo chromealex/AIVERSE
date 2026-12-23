@@ -4,7 +4,7 @@ Branch `claude/project-thread-0erha0` for `5.2.0`. Ask: a person asks Claude for
 
 - Player `apps/artifact/`, skill `skills/workflow/aiverse-artifact/SKILL.md`, shared demo link step moved to `demos/shared/link.sh`
   (soft-ground demo rebuilt with it: links).
-- `node apps/artifact/check.cjs URL FRAMES`: grove, tower, night, phone; report in `docs/evidence/artifact-player-check-fast.json`.
+- `node apps/artifact/check.cjs URL FRAMES`: grove, tower, night, phone; report in `docs/evidence/artifact-player-check-open.json`.
 - The grove also started and was played in a local copy of the artifact frame with its content rules, no errors.
 - Not checked: a real GPU, Safari, Firefox, real phones, the sound by ear, the Codex browser.
 - The first version loaded long and died on an iPhone in the Claude app. Then: one variant of a plant, no closest detail and small pictures on a phone,
@@ -16,6 +16,9 @@ Branch `claude/project-thread-0erha0` for `5.2.0`. Ask: a person asks Claude for
   behind the first screen, slow loading frames no longer change the picture quality (that built every shader again), and a software GPU starts with the
   light picture. In the cloud the grove went from about 70 s to 26 s; its work without any drawing from 8.2 s to 5.8 s, most of it leaves and trees.
   The new start is not measured on a real GPU yet.
+- The owner: better, but it hangs at 100%. The bar was full from the first frame, before any plant or shader was counted. Now it shows real work, the first
+  screen opens when there is a picture and the other plants grow behind it (an early press waits for them), and leaves are painted at 128 pixels
+  everywhere. Without drawing: first screen 2.6 s and all loaded 4.3 s (was 5.8 s for both); on the software GPU 15 s and 27 s.
 
 Next: the owner chose an npm package: `apps/artifact/package.sh` makes it, the owner publishes it, then the skill gets its address first;
 a site demo; roadmap item done after acceptance.

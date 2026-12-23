@@ -14,7 +14,7 @@ The engine draws the 3D scene, simulates bodies, makes the sounds and the music 
 1. Decide in one line: who the player is, what they do every second, how they win and lose. Ask nothing that you can choose yourself.
 2. Take `aiverse.js` (next section) and write `index.html` from the template.
 3. Check it: open the page in a browser if you have one and look at `AIVERSE.errors` and a screenshot. In a headless browser on a
-   software GPU the first screen takes up to a minute (`document.body.dataset.ready` becomes `"true"`).
+   software GPU the first screen takes up to a minute (`document.body.dataset.open` becomes `"true"`; `dataset.ready` when all plants have grown).
 4. Publish `index.html` and `aiverse.js` together as an artifact and give the link with one line on how to play.
    For a change publish only `index.html`; `aiverse.js` stays.
 

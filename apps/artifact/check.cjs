@@ -6,7 +6,7 @@ const [, , url, frames, only] = process.argv;
 const need = (ok, what) => { if (!ok) throw Error(what); console.log("ok", what); };
 (async () => {
   const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
-  async function open(name, options = {}) {
+  async function open(name, options = {}, state = "ready") { // "open": the first screen stands, "ready": and all is loaded
     const page = await browser.newPage({ viewport: { width: 960, height: 600 }, ...options }), errors = [];
     page.setDefaultTimeout(240000);
     // The software GPU builds shaders at once. A real browser says "not yet" for a while: pretend that, so the first screen has to wait for the picture.
@@ -18,9 +18,9 @@ const need = (ok, what) => { if (!ok) throw Error(what); console.log("ok", what)
       P.getProgramParameter = function (p, what) { return what === DONE ? performance.now() - linked.get(p) > 600 : getProgramParameter.call(this, p, what); };
     });
     page.on("pageerror", e => errors.push(e.message)); page.on("console", m => { if (["error", "warning"].includes(m.type())) console.log("  ", m.text().slice(0, 300)); });
-    page.on("pageerror", e => console.log("  ", e.message)); const t = Date.now(); await page.goto(url + name); await page.waitForFunction(() => document.body?.dataset.ready || globalThis.AIVERSE?.errors.length);
+    page.on("pageerror", e => console.log("  ", e.message)); const t = Date.now(); await page.goto(url + name); await page.waitForFunction(s => document.body?.dataset[s] || globalThis.AIVERSE?.errors.length, state);
     if (await page.evaluate(() => AIVERSE.errors.length)) throw Error(name + ": " + await page.evaluate(() => AIVERSE.errors.join("; ")));
-    console.log(name, Date.now() - t, "ms to the first screen");
+    const opened = await page.evaluate(() => AIVERSE.opened | 0); console.log(name, opened, "ms to the first screen,", Date.now() - t, "ms to", state);
     // Ticks of the world, whatever the frame rate is.
     page.ticks = n => page.evaluate(n => new Promise(r => { const end = AIVERSE.game.ticks + n, f = () => AIVERSE.game.ticks >= end || !AIVERSE.game.running ? r() : requestAnimationFrame(f); f(); }), n);
     page.shot = s => page.screenshot({ path: `${frames}/${s}.png` });
@@ -47,7 +47,8 @@ const need = (ok, what) => { if (!ok) throw Error(what); console.log("ok", what)
       await page.done();
     },
     async tower() {
-      const page = await open("tower.html"); await page.click("#aiv .panel button"); await page.ticks(60);
+      const page = await open("tower.html", {}, "open"); await page.click("#aiv .panel button"); // before all the trees are there
+      await page.waitForFunction(() => AIVERSE.game.running); need(await page.evaluate(() => !document.querySelector("#aiv .panel")), "an early press starts the game when it is whole"); await page.ticks(60);
       need(await page.evaluate(() => AIVERSE.game.all().length === 0 && document.querySelector("#aiv").textContent.includes("Gold left 3")), "the towers stand");
       await page.shot("tower-start"); await page.mouse.click(480, 330); await page.ticks(45); await page.shot("tower-hit"); await page.ticks(120); await page.shot("tower-after");
       need(await page.evaluate(() => document.querySelector("#aiv").textContent.includes("Balls 9")), "a click throws a ball");

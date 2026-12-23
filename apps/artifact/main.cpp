@@ -27,7 +27,7 @@ struct Shown { std::unique_ptr<render::Model> model; std::vector<render::Materia
 std::map<std::tuple<bool, int, int>, Shown> plants;
 bool light = false; // a phone: fewer kinds of plants, smaller pictures, thinner grass
 bool spare = false; // the last start on this device broke off: no grass and few plants
-int waiting = 0; bool grew = false; // plants still to grow: one kind for each frame, so the page stays alive
+int waiting = 0; bool grew = false, fresh = true; // plants still to grow: one kind for each frame, so the page stays alive
 
 struct View { // the camera of the game, moved by the page
     uint32_t target = kNothing; float3 at{0, 1, 0};
@@ -182,7 +182,7 @@ const Shown* plant(const Plant& p) {
     } else {
         const auto& all = terraweave::arborSpecies(); const auto kind = size_t(std::clamp(p.kind, 0, int(all.size()) - 1)); const auto& f = all[kind].form;
         terraweave::TreeProfile t; t.speciesId = t.grownForm = uint32_t(kind + 1); t.minHeightCm = t.maxHeightCm = f.heightCm; t.crownRadiusCm = f.crownRadiusCm; t.trunkRadiusCm = f.trunkRadiusCm;
-        terraweave::GrownTreeModelSettings quality; quality.sprigPixels = light ? 128 : 192; quality.smallBark = true; if (light) quality.finest = terraweave::TreeLOD::Medium;
+        terraweave::GrownTreeModelSettings quality; quality.sprigPixels = 128; quality.smallBark = true; if (light) quality.finest = terraweave::TreeLOD::Medium;
         s.model = terraweave::makeGrownTreeModel(t, seed, quality); s.height = float(f.heightCm) * .01f;
         s.materials = s.model->materials;
         static const std::map<std::string_view, float4> leaves{{"oak", {.24f, .46f, .085f, 1}}, {"birch", {.36f, .61f, .11f, 1}}, {"shrub", {.28f, .50f, .10f, 1}}, {"spruce", {.11f, .27f, .10f, 1}},
@@ -222,7 +222,7 @@ void draw(float t) {
         if (look.flash != 0) for (size_t i = first; i < list.pieces.size(); ++i) list.pieces[i].paint.glow = std::min(4.f, list.pieces[i].paint.glow + look.flash);
     });
     shapes.draw(stage.renderer, list, ground.stone);
-    uint64_t n = 0; waiting = 0; grew = false;
+    uint64_t n = 0; waiting = 0; grew = std::exchange(fresh, false); // the first frame only orders its shaders: they are built while plants grow
     arena.world.each<Plant, Pose>([&](Entity e, Plant& p, Pose& pose) {
         if (!p.visible || arena.world.has<Gone>(e) || (spare && !p.rock && n > 14)) return;
         const auto* grown = plant(p); if (!grown) return;

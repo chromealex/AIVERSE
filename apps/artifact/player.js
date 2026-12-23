@@ -338,19 +338,31 @@ const AIVERSE = (() => {
     // The scene stands behind the first screen, so the player sees the game at once.
     const first = window.stageReady; window.stageReady = () => first?.();
     trace.set("scene"); begin(); if (broken) { wait.remove(); trace.set(null); return; }
-    g.pause(); ui.panel = null; // plants grow behind the loading text
+    g.pause(); ui.panel = null;
     // The shaders compile side by side in the background; the driver answers "not yet" for each one that a frame wants.
-    const gl = canvas.getContext("webgl2"), ask = gl.getProgramParameter; let building = 0, calm = 0, most = 1;
+    const gl = canvas.getContext("webgl2"), ask = gl.getProgramParameter; let building = 0;
     gl.getProgramParameter = (p, what) => { const v = ask.call(gl, p, what); if (what === 0x91B1 && !v) ++building; return v; };
-    await new Promise(done => { M.frame = () => {
-      const left = M._aiv_waiting() + building; trace.set(left ? "plants and shaders " + left : "first frames"); building = 0;
-      most = Math.max(most, left); bar.value = Math.max(bar.value, .8 + .2 * (1 - left / most));
-      calm = left ? 0 : calm + 1; if (calm > 1) { M.frame = shown; done(); }
-    }; });
-    delete gl.getProgramParameter; M._aiv_ready();
-    trace.set("game"); if (later) setTimeout(tune, 100); setTimeout(() => trace.set(null), 20000); // it stands: later the page may go away as it likes
-    touchControls(); wait.remove();
-    if (game.autostart) g.pause(false); else { panel({ title: game.title, text: helpText(game) + (broke ? "\n\n" + words.broke.replace("%", broke) : ""), button: game.texts?.play ?? words.play, onButton: () => { g.pause(false); if (spec.camera?.first || g._view.first) lock(); } }); }
+    // The first screen comes as soon as there is a picture. The other plants grow behind it, and a player who is faster than they are waits for them.
+    let whole = false, start = null; // start: the player has pressed the button already
+    const go = () => { g.pause(false); if (spec.camera?.first || g._view.first) lock(); };
+    const loading = share => { const p = make("div", "panel"), b = make("progress", "", p); if (game.title) make("h1", "", p, game.title).after(b); make("p", "small", p, words.load); b.max = 1; b.value = share; return ui.panel = p; };
+    const firstScreen = () => { wait.remove(); panel({ title: game.title, text: helpText(game) + (broke ? "\n\n" + words.broke.replace("%", broke) : ""), button: game.texts?.play ?? words.play, onButton: () => { if (whole) go(); else { start = go; loading(0); } } }); };
+    const fill = (bar, share) => { if (bar) bar.value = Math.max(bar.value, Math.min(share, .97)); };
+    await new Promise(done => {
+      let frames = 0, calm = 0, still = 0, shaders = 1, most = 1, open = game.autostart;
+      M.frame = () => { // comes before the drawing of its frame: the counts are of the frame before
+        if (!frames++) return;
+        const plants = M._aiv_waiting(), busy = building; building = 0; shaders = Math.max(shaders, busy); most = Math.max(most, plants);
+        trace.set(`plants ${plants}, shaders ${busy}`);
+        if (open) fill(ui.querySelector(".panel progress"), 1 - (plants + busy) / (most + shaders)); else fill(bar, .8 + .2 * (1 - busy / shaders));
+        still = busy ? 0 : still + 1; calm = plants + busy ? 0 : calm + 1;
+        if (!open && still) { open = true; firstScreen(); AIVERSE.opened = performance.now(); document.body.dataset.open = "true"; }
+        if (calm > 1) { M.frame = shown; done(); }
+      };
+    });
+    delete gl.getProgramParameter; M._aiv_ready(); whole = true; touchControls();
+    trace.set("game"); if (later) { if (start) tune(); else setTimeout(() => { if (later) tune(); }, 100); } setTimeout(() => trace.set(null), 20000); // it stands: later the page may go away as it likes
+    if (game.autostart) { wait.remove(); g.pause(false); } else if (start) { ui.panel?.remove(); ui.panel = null; canvas.focus(); start(); }
     canvas.addEventListener("click", () => { if (g._view.first && running) lock(); });
     document.addEventListener("visibilitychange", () => { if (document.hidden && running && !broken) { g.screen({ title: words.pause }); } });
     document.body.dataset.ready = "true";
