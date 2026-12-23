@@ -23,6 +23,7 @@
     "libraries/include/aiverselib/mechanics/portals-rewind/Palimpsest.h",
     "libraries/include/aiverselib/mechanics/project/RulesActions.h",
     "skills/visuals/aiverse-lighting/SKILL.md",
+    "tests/libraries/glyph_tests.cpp",
     "tests/libraries/mechanics520_bench.cpp",
     "tests/net_mobile/battle_tests.cpp",
     "tests/render/sun_virtual_shadows_fixture.h",

@@ -27,5 +27,5 @@ NOT RUN: Metal, the Mac quick gate, Windows, phones, time on a real GPU.
 Next: Metal and Mac quick, GPU time in the browser on a real card, then the MAIN integration gate after the owner's yes.
 
 Dec 23: `5.1.0` 89c1eb64 (#661, #662, #663, #664) merged in without conflicts; sun_virtual_shadows_gles, _vulkan, receiver_feedback and sampling PASS
-again. Four files with fixes that `main` 41ca957b already has are taken over unchanged (mechanics520_bench.cpp, battle_tests.cpp, Palimpsest.h,
+again. Five files with fixes that `main` 41ca957b already has are taken over unchanged (glyph_tests.cpp, mechanics520_bench.cpp, battle_tests.cpp, Palimpsest.h,
 RulesActions.h), so that CI of this PR can build; library_palimpsest, mechanics520_project and the battle tests PASS.
