@@ -49,6 +49,8 @@ without `ownWind` trade winds, westerlies and polar winds follow the latitude. A
 sea) instead of the picture works at any distance. Things that swim in it take `NereidSea::optics()` for the same light.
 `NereidSea::thin(1)` makes the water thin and lit from above, to show a whole wreck: a drawing, not the sea as it is, so say so
 beside the picture. `litDepth()` is then the depth whose light is drawn, `depth()` stays the true one.
+A sheet holds 60000 where no ground is seen. Close under the horizon that is common over the deep, and an island under the horizon shows
+through there too: neither tells of a shore, the water reaches its horizon.
 Where land reaches past the horizon the sea neither moves its waves nor draws, provided the host gives heights of the ground.
 
 `NereidSeaScene::heightAt(x, z)` is for cameras, spray and sound. **Buoyancy still rides the ECS waves** (`WaterWaveComponent`),

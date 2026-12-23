@@ -174,8 +174,36 @@ void shelter(gfx::Device& d) {
     std::printf("waves of the open sea: beach %.2f, pond %.2f, bay with a mouth %.2f\n",beach,pond,bay);
     require(beach>.9&&pond<.15&&bay<.35,"waves are as large as the water they run over");
 }
+// Over the deep a ray that meets the sea close under the horizon sees no ground behind it, or land that lies under the horizon: the sea
+// still reaches its horizon. Land nearer than the water stays dry. height: of the ground in sight, m; away: how far it is.
+void horizon(gfx::Device& d,float height,double away,bool wet) {
+    namespace sea=nereidsea;constexpr int n=64;constexpr double R=6371000,high=40;constexpr float fov=.02f;
+    sea::SeaHost h;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
+    h.air=[](int){return std::string("vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"
+        "vec3 seaOut(vec3 c){ return vec3(1.,0.,0.); } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n");};
+    h.heights=[](sea::Vec,double){return -4000.0;};
+    d.beginFrame(n,n);sea::NereidSea s;
+    if(!s.init(d,std::move(h))){d.endFrame();throw std::runtime_error("the sea alone: "+s.error());}
+    sea::SeaModel m;m.radius=R;m.windMS=0;s.set(m);s.instant(true);
+    const auto picture=[&](gfx::PixelFormat f){gfx::TextureDesc t;t.width=t.height=n;t.format=f;t.renderTarget=true;return d.createTexture(t);};
+    const auto out=picture(gfx::PixelFormat::RGBA8),depth=picture(gfx::PixelFormat::Depth),sheet=picture(gfx::PixelFormat::RGBA16F),behind=picture(gfx::PixelFormat::Depth);
+    constexpr double zNear=1,zFar=1e6;
+    {gfx::PassDesc p;p.colorTarget=sheet;p.clearColor[3]=height;p.depthTarget=behind;p.clearDepth=float(std::min(1.0,1-(zNear*zFar/away-zNear)/(zFar-zNear)));d.beginPass(p);d.endPass();}
+    Camera cam;cam.zNear=float(zNear);cam.zFar=float(zFar);cam.fovY=fov;cam.setPose({0,0,0},quat{});
+    sea::SeaFrame f;f.eye={0,R+high,0};f.x={1,0,0};f.y={0,1,0};f.z={0,0,1};f.wide[0]=f.wide[1]=std::tan(fov/2);f.clip=cam.proj(1,false)*cam.view();f.zNear=cam.zNear;f.zFar=cam.zFar;f.width=f.height=n;f.depth=behind;f.sheet=sheet;
+    s.prepare(d,f);
+    {gfx::PassDesc p;p.colorTarget=out;p.depthTarget=depth;for(int i=0;i<4;++i)p.clearColor[i]=0;d.beginPass(p);s.draw(d,f);d.endPass();}
+    std::vector<uint8_t> got;d.captureTexture(out,[&](int,int,std::vector<uint8_t> p){got=std::move(p);});d.endFrame();
+    for(int i=0;i<4&&got.empty();++i){d.waitIdle();d.beginFrame(n,n);d.endFrame();}
+    d.waitIdle();s.shutdown(d);for(const auto t:{out,depth,sheet,behind})d.destroyTexture(t);
+    require(got.size()==size_t(n*n*4),"picture of the horizon");
+    const double want=wet?n*(.5-std::sqrt(2*high/R)/fov):0;double least=n,most=0;
+    for(int x=0;x<n;++x){double rows=0;for(int y=0;y<n;++y)rows+=got[size_t(y*n+x)*4]/255.0;least=std::min(least,rows);most=std::max(most,rows);}
+    std::printf("ground of %.0f m at %.0f km: rows of sea under the horizon %.1f to %.1f, %.1f expected\n",double(height),away/1e3,least,most,want);
+    require(std::fabs(least-want)<1.5&&std::fabs(most-want)<1.5,"the sea reaches its horizon, and no further");
+}
 void checks(gfx::Device& d) {
-    heights(d);shelter(d);
+    heights(d);shelter(d);horizon(d,60000,1e6,true);horizon(d,80,1e5,true);horizon(d,80,3e3,false);
     for(const bool hdr:{false,true}) {
         const std::string mode=hdr?" (HDR)":" (LDR)";
         // Over the open sea, from the beach: water under the horizon, the land above it as it was.

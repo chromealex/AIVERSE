@@ -366,10 +366,19 @@ vec3 skyAt(vec3 R,vec3 up,float lod){ float z=dot(R,up); vec3 h=R-up*z, s=uSun.x
 // How far the ground is that a pixel sees. The depth of a plane is even across the picture, so it is mixed unless an edge runs there.
 float groundFar(vec2 uv,vec3 d){ vec2 z=vec2(textureSize(tex5,0)), q=uv*z-.5, f=floor(q); q-=f; vec4 h; for(int i=0;i<4;i++) h[i]=1.-texelFetch(tex5,clamp(ivec2(f)+ivec2(i&1,i>>1),ivec2(0),ivec2(z)-1),0).r;
   float lo=min(min(h.x,h.y),min(h.z,h.w)), hi=max(max(h.x,h.y),max(h.z,h.w)), b=mix(mix(h.x,h.y,q.x),mix(h.z,h.w,q.x),q.y); if(hi>lo*1.15) b=q.y<.5?(q.x<.5?h.x:h.y):(q.x<.5?h.z:h.w); return lensFar(b,lensAlong(d)); }
+// Height of the ground among four points of its sheet. A ray that meets the sea close under the horizon passes over the deep bed and sees no
+// ground at all: such points say nothing of a shore. -61 where all four are so: open sea.
+float shoreMix(vec4 h,vec2 q){ vec4 w=vec4((1.-q.x)*(1.-q.y),q.x*(1.-q.y),(1.-q.x)*q.y,q.x*q.y)*(1.-step(vec4(5e4),h)); float n=w.x+w.y+w.z+w.w; return n<1e-3?-61.:dot(clamp(h,-60.,60.),w)/n; }
+// Does a point of the picture with ground of height h say anything of the water at `dist`? Not where no ground is seen, and not where land lies
+// far behind: the ray passes over the deep and meets an island, or its shallows, under the horizon.
+bool farPoint(vec2 uv,float h,vec3 d,float dist){ if(h>5e4) return false; if(h<-90.||dist>2e5) return true; ivec2 z=textureSize(tex5,0); float steep=max(-dot(d,normalize(uUp.xyz*(uUp.w+uA.w)+d*dist)),.002);
+  return lensFar(1.-texelFetch(tex5,clamp(ivec2(uv*vec2(z)),ivec2(0),z-1),0).r,lensAlong(d))<dist*1.05+max(-h,0.)*1.3/steep; }
 )";
     // The ground as a sheet of its own: colour, height over the sea.
     static constexpr const char* kGiven=R"(vec4 sheetAt(vec2 uv){ return textureLod(tex6,uv,0.); }
-float shoreAt(vec2 uv){ vec2 z=vec2(textureSize(tex6,0)), q=uv*z-.5, f=floor(q); q-=f; vec4 h; for(int i=0;i<4;i++) h[i]=clamp(texelFetch(tex6,clamp(ivec2(f)+ivec2(i&1,i>>1),ivec2(0),ivec2(z)-1),0).a,-60.,60.); return mix(mix(h.x,h.y,q.x),mix(h.z,h.w,q.x),q.y); }
+// The same far away, at metres `dist` along d: mixed only from points that say something of the shore there, see farPoint().
+vec4 sheetFar(vec2 uv,vec3 d,float dist,out float shore){ vec2 z=vec2(textureSize(tex6,0)), q=uv*z-.5, f=floor(q); q-=f; vec4 s=vec4(0.), h=vec4(6e4); float n=0.; for(int i=0;i<4;i++){ ivec2 c=clamp(ivec2(f)+ivec2(i&1,i>>1),ivec2(0),ivec2(z)-1); vec4 t=texelFetch(tex6,c,0); if(farPoint((vec2(c)+.5)/z,t.a,d,dist)){ float w=((i&1)==1?q.x:1.-q.x)*(i>1?q.y:1.-q.y); s+=t*w; n+=w; h[i]=t.a; } } shore=shoreMix(h,q); return n<1e-3?vec4(0.,0.,0.,6e4):s/n; }
+float shoreAt(vec2 uv){ vec2 z=vec2(textureSize(tex6,0)), q=uv*z-.5, f=floor(q); q-=f; vec4 h; for(int i=0;i<4;i++) h[i]=texelFetch(tex6,clamp(ivec2(f)+ivec2(i&1,i>>1),ivec2(0),ivec2(z)-1),0).a; return shoreMix(h,q); }
 vec3 seaBed(vec3 rgb,vec3 Ed){ return rgb/3.14159*Ed; }
 )";
     static constexpr const char* kNoLamp="vec3 seaLamp(vec3 p,vec3 n){ return vec3(0.); }\nvec3 seaLampShine(vec3 p,vec3 n,float k){ return vec3(0.); }\n";
@@ -377,7 +386,8 @@ vec3 seaBed(vec3 rgb,vec3 Ed){ return rgb/3.14159*Ed; }
 // No sheet of the ground: its height comes from the depth of the picture, its light from the picture, as the air has lit it.
 float seenHeight(ivec2 i,ivec2 z){ i=clamp(i,ivec2(0),z-1); vec3 d=lensRay(seaRows((vec2(i)+.5)/vec2(z))); float back=1.-texelFetch(tex5,i,0).r; if(back<=1e-7) return 6e4; float t=lensFar(back,lensAlong(d)), c=dot(d,uUp.xyz)*t; return uUp.w+c+(t*t-c*c)/(2.*uA.w); }
 vec4 sheetAt(vec2 uv){ ivec2 z=textureSize(tex5,0); return vec4(textureLod(tex6,uv,0.).rgb,seenHeight(ivec2(uv*vec2(z)),z)); }
-float shoreAt(vec2 uv){ ivec2 z=textureSize(tex5,0); vec2 q=uv*vec2(z)-.5, f=floor(q); q-=f; vec4 h; for(int i=0;i<4;i++) h[i]=clamp(seenHeight(ivec2(f)+ivec2(i&1,i>>1),z),-60.,60.); return mix(mix(h.x,h.y,q.x),mix(h.z,h.w,q.x),q.y); }
+float shoreAt(vec2 uv){ ivec2 z=textureSize(tex5,0); vec2 q=uv*vec2(z)-.5, f=floor(q); q-=f; vec4 h; for(int i=0;i<4;i++) h[i]=seenHeight(ivec2(f)+ivec2(i&1,i>>1),z); return shoreMix(h,q); }
+vec4 sheetFar(vec2 uv,vec3 d,float dist,out float shore){ vec4 s=sheetAt(uv); bool on=farPoint(uv,s.a,d,dist); shore=on?shoreAt(uv):-61.; return on?s:vec4(0.,0.,0.,6e4); }
 vec3 seaBed(vec3 rgb,vec3 Ed){ return seaScene(rgb); }
 )";
     static constexpr const char* kLight=R"(
@@ -407,18 +417,18 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   bool below=uLost.w>.5; float mu=dot(up,uSun.xyz), r=uA.w;
   // Near and flat to the water the depth comes from the bed around the eye, from above from the ground's sheet: it is finer there.
   // Where the picture shows no ground (a small island on an endless sea), the bed is the one the host told.
-  vec4 sheet=uMore.x>0.?sheetAt(uv):vec4(0.); bool none=sheet.a>5e4; if(none) sheet=vec4(0.,0.,0.,-4e3);
+  float shore=-60.; vec4 sheet=vec4(0.); if(uMore.x>0.){ if(dist>2600.) sheet=sheetFar(uv,-V,dist,shore); else { sheet=sheetAt(uv); shore=shoreAt(uv); } } bool none=sheet.a>5e4; if(none) sheet=vec4(0.,0.,0.,-4e3);
   float far=uMore.x>0.?max(max(smoothstep(4e3,8e3,dist),1.-uMore.z),none?0.:smoothstep(.12,.35,dot(up,V))*smoothstep(80.,300.,dist)):0., dep=4e3, dc=4e3; if(uRows.y>0.5) far=1.; vec2 rise=vec2(0.), open=vec2(1.);
   if(far<1.){ float lv=bedOf(q,pix); dep=-bedAt(q,lv); if(dep<20.&&dist<4e3){ vec3 b=bedSoft(q,min(max(lv,.5)+1.,5.)); dc=-b.x; rise=b.yz; } }
   if(uRows.y<=0.5&&uMore.z>0.&&dist<2e4){ float lv=bedOf(q,pix); open=mix(seaOpen(q,lv,dist<4e3?bedSoft(q,min(max(lv,.5)+1.,5.)).yz:vec2(0.)),vec2(1.),smoothstep(1e4,2e4,dist)); }
-  float nu=max(dot(up,V),.002), shore=uMore.x>0.?shoreAt(uv):-60.; if(uMore.x<=0.) sheet=vec4(.32,.27,.19,-dep); if(far>0.){ dep=mix(dep,-sheet.a,far); vec2 z=3.5/vec2(textureSize(tex6,0)); dc=mix(dc,-.25*(shoreAt(uv+z)+shoreAt(uv-z)+shoreAt(uv+vec2(z.x,-z.y))+shoreAt(uv+vec2(-z.x,z.y))),far); }
+  float nu=max(dot(up,V),.002); if(uMore.x<=0.) sheet=vec4(.32,.27,.19,-dep); if(far>0.){ dep=mix(dep,-sheet.a,far); vec2 z=3.5/vec2(textureSize(tex6,0)); dc=mix(dc,-.25*(shoreAt(uv+z)+shoreAt(uv-z)+shoreAt(uv+vec2(z.x,-z.y))+shoreAt(uv+vec2(-z.x,z.y))),far); }
   // Shallows calm the waves close by; a pixel of a hundred metres holds open water too, or the sun's path breaks off at every shelf.
   float ice=uMore.y>0.?textureLod(tex7,uv,0.).r:0., still=1.-smoothstep(0.,.35,ice), foam; vec4 sl=seaSlope(q,max(dep,60.*smoothstep(20.,200.,pix)+.02),pix,open.x,foam), sf=seaSurf(q,dc,dep)*open.y; { float near=smoothstep(3.,.6,pix)*(1.-far); sl.xy-=clamp(rise*sf.w,-.7,.7)*near; 
     float face=.12*8.98*sqrt(wNorth.w*max(dc,.02))*max(nu,.05)/pix; foam+=mix(.10*sf.z,sf.y,smoothstep(.5,2.,face))*smoothstep(6.,1.5,pix); }          // fronts thinner than a pixel: their mean sl*=still; foam*=still;
   vec3 M=normalize(up-wEast.xyz*sl.x-wNorth.xyz*sl.y), L;
   if(below){ o=vec4(seaOut(fromBelow(up,V,M,dist,sqrt((sl.z+sl.w)*.5)+.01)),1.); return; }
   // The sheet may have half the points of the picture: from orbit the water reaches one of them over the shore, for the ground leaves it a gap there.
-  float cov=1.; if(uMore.x>0.){ float w=clamp(fwidth(shore)*.6,.02,30.); float edge=shore; if(dist>3e4){ vec2 z=1.2/vec2(textureSize(tex6,0)); edge=min(shore,min(min(shoreAt(uv+z),shoreAt(uv-z)),min(shoreAt(uv+vec2(z.x,-z.y)),shoreAt(uv+vec2(-z.x,z.y))))); w=clamp(w,.02,8.); }
+  float cov=1.; if(uMore.x>0.){ float w=clamp(fwidth(shore)*.6,.02,30.); float edge=shore; if(dist>3e4){ vec2 z=1.2/vec2(textureSize(tex6,0)); for(int i=0;i<4;i++){ float e=shoreAt(uv+z*vec2(i<2?1.:-1.,(i&1)==0?1.:-1.)); if(e>-60.5) edge=min(edge,e); } w=clamp(w,.02,8.); }
     cov=mix(1.,smoothstep(w,-w,edge),smoothstep(500.,2600.,dist)); if(cov<=0.) discard; }
   float var=sl.z+sl.w+1e-5, sg=sqrt(var*.5), nv=dot(M,V); vec3 E=airSun(r,mu), skyE=airSky(mu)+seaLamp(vP,up); float sh=smoothstep(-.02,.02,mu);
   // Seen edge-on, the slopes that lean to the eye fill the view: the mirror looks higher into the sky than flat water would.
