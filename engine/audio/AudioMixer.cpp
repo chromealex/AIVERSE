@@ -347,6 +347,14 @@ void Mixer::apply(MixCmd& c) {
         break;
     }
     case MixCmd::SetIntensity: intensityTarget_ = std::clamp(c.intensity, 0.0f, 1.0f); break;
+    case MixCmd::SetField:
+        field_ = std::move(c.field);
+        for (auto& v : voices_) v.wayAt[0] = NAN;                         // ask again
+        roomSend_ = field_ ? .6f * field_->room().enclosed : 0;
+        if (!reverbAllowed_) break;
+        if (roomSend_ > 0) reverb_.tune(field_->room().seconds, env_.reverbDamping);
+        else reverb_.setSize(env_.reverbSize, env_.reverbDamping);
+        break;
     case MixCmd::SetGroups: groupDefs_ = std::move(c.groupDefs); break;
     case MixCmd::StopMusic: {
         pendingMusic_.reset();
@@ -357,9 +365,30 @@ void Mixer::apply(MixCmd& c) {
     }
 }
 
+// The way of a voice through the level, moved towards its target within a few blocks: a corner that comes into sight or a new
+// field never clicks. Null without a field.
+const SoundPath* Mixer::travel(Voice& v, int n) {
+    if (!field_) { v.wayKnown = false; return nullptr; }
+    const float at[6]{v.x, v.y, v.z, listener_.pos[0], listener_.pos[1], listener_.pos[2]};
+    const bool first = !v.wayKnown;
+    if (!std::equal(at, at + 6, v.wayAt)) {
+        v.wayTo = field_->path({v.x, v.y, v.z}, {at[3], at[4], at[5]});
+        v.wayKnown = true;
+        std::copy(at, at + 6, v.wayAt);
+    }
+    const float open = 20000, to = v.wayTo.cutoff > 0 ? v.wayTo.cutoff : open;
+    if (first) { v.way = v.wayTo; v.way.cutoff = to; return &v.way; }
+    const float k = 1 - std::exp(-float(n) / (.06f * float(rate_)));
+    for (size_t i = 0; i < 3; ++i) v.way.from[i] += (v.wayTo.from[i] - v.way.from[i]) * k;
+    v.way.gain += (v.wayTo.gain - v.way.gain) * k;
+    v.way.hidden += (v.wayTo.hidden - v.way.hidden) * k;
+    v.way.cutoff *= std::pow(to / v.way.cutoff, k);
+    return &v.way;
+}
+
 void Mixer::mixVoices(float* buf, float* send, int n) {
     const float inv = 1.0f / 32768.0f;
-    const bool reverbOn = reverbAllowed_ && env_.reverb;
+    const bool reverbOn = reverbAllowed_ && (env_.reverb || roomSend_ > 0);
     // ducking: music goes down quickly under announcements and comes back slowly
     float duckTarget = 0;
     for (auto& v : voices_) if (v.active && !v.stopping && v.delay == 0) duckTarget = std::max(duckTarget, v.duck);
@@ -370,7 +399,13 @@ void Mixer::mixVoices(float* buf, float* send, int n) {
         const float base = v.volume * gains_[size_t(v.bus)] * masterCur_;
         float g = base, pan = 0, lpT = 1, lpTR = 1, sendT = 0, itdT = 0;
         if (v.spatial) {
-            const Spatial sp = spatialize(listener_, env_, v.distance, v.x, v.y, v.z);
+            const SoundPath* way = travel(v, n);
+            Spatial sp = way ? spatialize(listener_, env_, v.distance, way->from[0], way->from[1], way->from[2]) : spatialize(listener_, env_, v.distance, v.x, v.y, v.z);
+            if (way) {
+                sp.gain *= way->gain;
+                if (way->cutoff > 0) sp.cutoff = sp.cutoff > 0 ? std::min(sp.cutoff, way->cutoff) : way->cutoff;
+                sp.send = roomSend_ > 0 ? std::max(sp.send, roomSend_ * (.4f + .6f * std::max(sp.t, way->hidden)) * v.distance.reverb) : sp.send;
+            }
             float pair = 1;
             if (v.role != MixCmd::Single) { // crossfade by the near sound's distance range
                 const float t = v.role == MixCmd::Near ? sp.t : spatialize(listener_, env_, v.pairDistance, v.x, v.y, v.z).t;
@@ -700,7 +735,7 @@ void Mixer::render(float* out, int frames) {
         }
         intensity_ += (intensityTarget_ - intensity_) * (1.0f - std::exp(-float(n) / (1.5f * float(rate_))));
         mixVoices(buf, send_.data(), n);
-        if (reverbAllowed_ && env_.reverb) reverb_.process(send_.data(), buf, n, env_.reverbWet * masterCur_);
+        if (reverbAllowed_ && (env_.reverb || field_)) reverb_.process(send_.data(), buf, n, (env_.reverb ? env_.reverbWet : .5f) * masterCur_);
         for (auto& m : music_) mixStream(*m, buf, n);
         limit(buf, n);
         written += n;

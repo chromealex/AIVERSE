@@ -347,6 +347,9 @@ const char* kGenProps =
 
 } // namespace
 
+Json readAudioBank(const Workspace& ws) { std::string before; bool existed; return readBank(ws, before, existed); }
+void saveAudioBank(Workspace& ws, const Json& bank, const std::string& what) { saveBank(ws, bank, what); }
+
 void registerSoundGenOps(Workspace& ws) {
     Workspace* w = &ws;
     auto add = [&ws](const char* name, const char* desc, const std::string& schema, Workspace::OpFn fn) {

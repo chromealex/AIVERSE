@@ -647,6 +647,11 @@ a variation (like `files`). A looping sound or one on the `ambient` bus is gener
 ([contact-sound.md](contact-sound.md)): `"contact": {"material": "glass", "shape": {"cylinder": [0.035, 0.1], "wall": 0.002},
 "speed": [0.5, 4], "variations": 4}`.
 
+### propagation
+
+Which objects are walls for sound: `"propagation": {"cell": 0.5, "structures": "stone", "types": {"fence": false}}`. Sounds then
+bend around corners, come through doors and get dull behind walls ([sound-propagation.md](sound-propagation.md)).
+
 ### groups
 
 Limits shared by several sounds, so a big battle stays readable: six swords hitting at once

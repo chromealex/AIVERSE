@@ -160,6 +160,14 @@ struct AudioEngine::Impl {
         if (headphones >= 0) c.env.binaural = headphones == 1;
         mixer.push(std::move(c));
     }
+    std::shared_ptr<const SoundField> field, fieldBefore;   // the old one is freed here, not on the audio thread
+    void sendField() {
+        if (!mixing()) return;
+        MixCmd c;
+        c.kind = MixCmd::SetField;
+        c.field = field;
+        mixer.push(std::move(c));
+    }
     void sendListener() {
         if (!mixing()) return;
         MixCmd c;
@@ -392,9 +400,9 @@ bool AudioEngine::loadBank(const Json& bank, const FileReader& read, std::string
     }
 
     // GameAudio reads the gameplay mapping sections; anything else is most likely a typo
-    static const std::set<std::string> kTopKeys = {"volume", "spatial", "groups", "sounds", "music", "events", "types", "weapons", "abilities", "build", "scripted", "speech"};
+    static const std::set<std::string> kTopKeys = {"volume", "spatial", "groups", "sounds", "music", "events", "types", "weapons", "abilities", "build", "scripted", "speech", "propagation"};
     for (auto& [k, unused] : bank.members())
-        if (!kTopKeys.count(k)) warnings.push_back("unknown section '" + k + "' (volume, spatial, groups, sounds, music, events, types, weapons, abilities, build, scripted, speech)");
+        if (!kTopKeys.count(k)) warnings.push_back("unknown section '" + k + "' (volume, spatial, groups, sounds, music, events, types, weapons, abilities, build, scripted, speech, propagation)");
     const bool scripted = bank.getBool("scripted");
 
     Environment env;
@@ -692,7 +700,8 @@ VoiceId AudioEngine::play(SoundId id, const PlayParams& p) {
     uint32_t delay = 0;   // speed of sound: far explosions arrive late
     if (spatial && m.env.speedOfSound > 0) {
         const float dx = p.x - m.listener.pos[0], dy = p.y - m.listener.pos[1], dz = p.z - m.listener.pos[2];
-        const float seconds = std::min(3.0f, std::sqrt(dx * dx + dy * dy + dz * dz) / m.env.speedOfSound);
+        const float way = m.field ? m.field->path({p.x, p.y, p.z}, {m.listener.pos[0], m.listener.pos[1], m.listener.pos[2]}).distance : std::sqrt(dx * dx + dy * dy + dz * dz);
+        const float seconds = std::min(3.0f, way / m.env.speedOfSound);
         delay = uint32_t(seconds * float(m.mixer.sampleRate()));
     }
     const VoiceId vid = m.nextId++;
@@ -861,6 +870,15 @@ void AudioEngine::setListener(float x, float z, float yaw, float radius) {
     setListener(pose);
 }
 
+void AudioEngine::setSoundField(std::shared_ptr<const SoundField> field) {
+    Impl& m = *impl_;
+    if (field == m.field) return;
+    m.fieldBefore = std::move(m.field);
+    m.field = std::move(field);
+    m.sendField();
+}
+const std::shared_ptr<const SoundField>& AudioEngine::soundField() const { return impl_->field; }
+
 const ListenerPose& AudioEngine::listener() const { return impl_->listener; }
 const Environment& AudioEngine::environment() const { return impl_->env; }
 
@@ -868,7 +886,11 @@ float AudioEngine::audibility(SoundId id, float x, float y, float z) const {
     const Impl& m = *impl_;
     const SoundDef* d = sound(id);
     const DistanceDef& dist = d ? d->distance : m.env.defaults;
-    float g = distanceGain(dist, spatialize(m.listener, m.env, dist, x, y, z).distance, m.listener.hearing);
+    float g;
+    if (m.field) {
+        const SoundPath way = m.field->path({x, y, z}, {m.listener.pos[0], m.listener.pos[1], m.listener.pos[2]});
+        g = way.gain * distanceGain(dist, way.distance, m.listener.hearing);
+    } else g = distanceGain(dist, spatialize(m.listener, m.env, dist, x, y, z).distance, m.listener.hearing);
     if (d && d->far != kNoSound) g = std::max(g, audibility(d->far, x, y, z));
     return g;
 }

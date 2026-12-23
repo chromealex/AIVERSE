@@ -6196,7 +6196,7 @@
         },
         {
           "id": "spatial-sound-propagation",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Распространение звука в пространстве",
           "titleEn": "Spatial sound propagation",
