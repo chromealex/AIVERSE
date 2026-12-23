@@ -2586,7 +2586,7 @@ set(AIVERSE_RUNTIME_SRC
     engine/render/RtDenoise.cpp
     engine/render/ImGuiLayer.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
-list(APPEND AIVERSE_RUNTIME_SRC engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/PrismaScreenLighting.cpp)
+list(APPEND AIVERSE_RUNTIME_SRC engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/PrismaScreenLighting.cpp)
 # baked lighting on the GPU (agent-lightbake): lightmaps / probes in the model shaders
 list(APPEND AIVERSE_RUNTIME_SRC engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp)
 add_library(aiverse_shader_graph STATIC engine/render/graph/ShaderGraph.cpp)
@@ -3865,7 +3865,7 @@ if(AIVERSE_BUILD_TESTS)
     # view.entity_fx draw tests: the 3D renderer against a recording gfx::Device (no GPU; platform stubs in tests.cpp)
     target_sources(aiverse_tests PRIVATE ${AIVERSE_RENDERER3D_PASSES}
         ${AIVERSE_RENDERER3D_MODEL_PASSES} engine/render/RtMaterials.cpp engine/render/Lights.cpp
-        engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/GeometryScene.cpp
+        engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/GeometryScene.cpp
         engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp)
     target_sources(aiverse_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(aiverse_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp)   # agent-lightbake
@@ -8501,6 +8501,11 @@ if(AIVERSE_BUILD_TESTS)
         target_link_libraries(aiverse_physis_weather_test PRIVATE aiverse_engine)
         add_test(NAME physis_weather COMMAND aiverse_physis_weather_test)
         set_tests_properties(physis_weather PROPERTIES LABELS "PHYSIS;PERSISTENCE")
+        # What the eye gets of it: PhysisWeatherPresentation.h (no device).
+        add_executable(aiverse_physis_weather_presentation_test tests/physis_weather_presentation_test.cpp)
+        target_link_libraries(aiverse_physis_weather_presentation_test PRIVATE aiverse_engine)
+        add_test(NAME physis_weather_presentation COMMAND aiverse_physis_weather_presentation_test)
+        set_tests_properties(physis_weather_presentation PROPERTIES LABELS "PHYSIS;Render")
     endif()
     if(TARGET aiverse_fx AND TARGET aiverse_audio AND TARGET aiverse_models)
         # PHYSIS -> SpectraFX / audio planners and TerraWeave grass overlay
@@ -8917,6 +8922,21 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_local_fog_tests tests/render/local_fog.cpp engine/render/LocalFog.cpp)
     target_link_libraries(aiverse_local_fog_tests PRIVATE aiverse_engine)
     add_test(NAME local_fog COMMAND aiverse_local_fog_tests)
+endif()
+
+if(AIVERSE_BUILD_TESTS)
+    add_executable(aiverse_weather_volumes_tests tests/render/weather_volumes.cpp engine/render/WeatherVolumes.cpp)
+    target_link_libraries(aiverse_weather_volumes_tests PRIVATE aiverse_engine)
+    add_test(NAME weather_volumes COMMAND aiverse_weather_volumes_tests)
+endif()
+if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_VULKAN)
+    add_executable(aiverse_weather_frame tests/render/weather_frame.cpp $<TARGET_OBJECTS:aiverse_runtime>)
+    target_include_directories(aiverse_weather_frame PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(aiverse_weather_frame PRIVATE aiverse_runtime EGL GLESv2)
+    add_test(NAME weather_frame_gles3 COMMAND aiverse_weather_frame gles3)
+    add_test(NAME weather_frame_vulkan COMMAND aiverse_weather_frame vulkan)
+    set_tests_properties(weather_frame_gles3 weather_frame_vulkan PROPERTIES
+        LABELS "Render;PHYSIS;GPU;LinuxGPU" SKIP_RETURN_CODE 77 TIMEOUT 300 RUN_SERIAL TRUE)
 endif()
 
 if(AIVERSE_BUILD_TESTS)

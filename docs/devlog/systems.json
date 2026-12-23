@@ -731,8 +731,17 @@
           "target": "5.2.0",
           "title": "Погода и молнии на любой планете",
           "titleEn": "Weather and lightning on any planet",
-          "text": "Дождь, снег, туман, пыль, грозы и видимость в воздухе Земли, Титана, Венеры и Марса, гром с задержкой, ураган с настоящей формой ветра. Рисовать их игра пока должна сама.",
-          "textEn": "Rain, snow, fog, dust, thunderstorms and visibility in the air of the Earth, Titan, Venus and Mars, thunder with its delay, a hurricane with a real wind profile. Drawing them is still up to the game."
+          "text": "Дождь, снег, туман, пыль, грозы и видимость в воздухе Земли, Титана, Венеры и Марса, гром с задержкой, ураган с настоящей формой ветра.",
+          "textEn": "Rain, snow, fog, dust, thunderstorms and visibility in the air of the Earth, Titan, Venus and Mars, thunder with its delay, a hurricane with a real wind profile."
+        },
+        {
+          "id": "physis-weather-drawing",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Объёмные смерчи, ураганы, ливни и молнии в кадре",
+          "titleEn": "Volumetric tornadoes, hurricanes, downpours and lightning on screen",
+          "text": "Погода из симуляции видна в игре: воронка с пылью или брызгами, ураган с глазом и стеной облаков, завеса дождя и снега, падающие капли и ветвистые молнии. Включается одной строкой карты.",
+          "textEn": "The simulated weather shows in the game: a funnel with dust or spray, a hurricane with an eye and a wall of cloud, a veil of rain and snow, falling drops and branching lightning. One line of the map turns it on."
         },
         {
           "id": "heat-phase-change",

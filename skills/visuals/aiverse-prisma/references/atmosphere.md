@@ -12,6 +12,9 @@ These belong to PRISMA presentation, not authoritative PHYSIS weather or TerraWe
   is the inner postfx block. Game scope is overlaid by map scope.
 - `engine/render/Prisma.h`: configure, setPhysicalSky, setPhysicalSkyTime,
   setPhysicalSkyAdvection, setLocalFog and localFog. Freeze time for reproducible captures.
+- `engine/render/WeatherVolumes.h`: `Prisma::setWeather(WeatherView)` draws funnels, a hurricane, the veil and drops
+  of rain, snow or dust, and lightning over the HDR scene. PHYSIS maps fill it by `"presentation": {"weather": true}`;
+  another host fills it itself and sums up `turned`, `fallen` and `carried` over frame time.
 - `engine/render/LocalFog.h`: LocalFogScene::upsert accepts FogVolume or FogReveal;
   FogRegion uses Sphere or Obb, center, radius/halfExtents, quaternion orientation and feather.
   Stable nonzero IDs identify edits; volume and reveal IDs have separate namespaces.

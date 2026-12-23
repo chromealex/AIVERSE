@@ -63,7 +63,7 @@ Add `"weather": {"air": "water", "banks": [...]}` to the map `physis` block (sch
 `Dust`, `Thunderstorm`. Ask one point with `weatherAt(world, position)`; never derive a second rain rate,
 visibility or fall speed in a game. For a stroke read new `LightningField` records by `id`, draw
 `lightningBolt(strike)` and play thunder at `thunderAt(...).arrivesTick`. For a real hurricane's wind use
-the storm kind `MeasuredHurricane`. Rendering of these is a host's work. Tests: `ctest -R '^physis_weather$'`.
+the storm kind `MeasuredHurricane`. To draw it, set `"presentation": {"weather": true}` (docs/physis.md, "Drawing the weather"): PRISMA then shows rain, snow, fog, dust, bolts, volumetric funnels and a hurricane. Tests: `ctest -R '^physis_weather$'`.
 
 ## Ownership
 
