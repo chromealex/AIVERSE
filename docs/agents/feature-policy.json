@@ -41,6 +41,7 @@
     "legacy-removal-5": {"requires": ["project-migrate-5"], "roadmap": {"system": "build", "id": "accept-legacy-removal-5"}, "api_paths": ["tools/migrate/ProjectMigrate.h"]},
     "gpu-twins-webgpu": {"requires": ["compute-gpu-twins", "webgpu-web"], "roadmap": {"system": "render", "id": "gpu-twins-webgpu"}, "api_paths": []},
     "webgpu-note-phase": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "audio", "id": "webgpu-note-phase"}, "api_paths": []},
+    "archon-bridge-skill-long-spans": {"requires": [], "roadmap": {"system": "agents", "id": "archon-bridge-skill-long-spans"}, "api_paths": []},
     "genesis-sdk-reference": {"requires": [], "roadmap": {"system": "agents", "id": "genesis-sdk-reference"}, "api_paths": []},
     "liqua-flip-apic": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "liqua-flip-apic"}, "api_paths": ["engine/fluid/LiquaFlip.h", "engine/fluid/GpuLiquaFlip.h"]},
     "liqua-mesh-surface": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "liqua-mesh-surface"}, "api_paths": ["engine/fluid/LiquaMesh.h", "engine/fluid/GpuLiquaMesh.h"]},

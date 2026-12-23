@@ -1,0 +1,11 @@
+{
+  "sha": "6fdcc43d33165b1061ad2a740dcb7dfcbc210a66",
+  "argv": [
+    "python3",
+    "tools/skills/audit.py",
+    "--strict"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/archon-bridge-skill-long-spans.log.txt",
+  "sha256": "d7208f9f009f437d4af48bfdc29c67bbc0cf9663f9cea8c5ad46655a054e44e8"
+}
