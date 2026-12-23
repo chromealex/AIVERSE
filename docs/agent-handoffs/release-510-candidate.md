@@ -14,7 +14,11 @@
   - sample aab d4a74277f7225322262a5309081438fddb9a3ff835bba222abf02ee1bba2ac80
 - Mac quick passed at 969dc7ec02 (27eb30dddd with the fxBisect fix of main 2d2cccc4b): 1080 passed, 0 failed, 7 skipped
   (`docs/evidence/fxbisect-mac-quick-969dc7ec.json`). The packages were built without that fix: a header function nothing calls.
-- Main CI 51205196761 at 27eb30dddd: 12 jobs passed, Windows with the Studio acceptance and the iOS plugins still running.
+- Main CI 51205196761 at 27eb30dddd: 14 of 15 jobs passed. Windows: 1088 tests, none failed (17 skipped), then the packaged Studio
+  acceptance timed out in its first case: no plugin state arrived from the page in 70 s (usually under half a second).
+- Main CI 51237294425 at 2d2cccc4b, not finished: Linux arm64 failed `world_persistence_mcp_stdio` once. After the primary was
+  killed the standby exited too, and the failover did not finish in 15 s. The test passed on every platform at 27eb30dddd.
+- The owner approved the release on 2026-12-23 on the condition that the Windows check passes. **No tag before that.**
 - This branch holds the release commit: `releases.json` entry, README badges, release contract, next version 5.2.0.
-  **Do not land it before the owner approves the release.** The tag goes on the commit that lands it.
-- `video-mocap` (MIMIC) is still in progress for 5.1.0: the camera check is the owner's own.
+  The tag goes on the commit that lands it.
+- `video-mocap` (MIMIC) moved to 5.2.0 by the owner's choice: the camera check is their own and has not been done.

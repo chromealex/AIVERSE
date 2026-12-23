@@ -2800,7 +2800,7 @@
         {
           "id": "video-mocap",
           "status": "in-progress",
-          "target": "5.1.0",
+          "target": "5.2.0",
           "date": "2026-12-19",
           "title": "Движения пальцев в анимации по видео",
           "titleEn": "Finger animation from video",
@@ -10034,6 +10034,16 @@
           "target": null,
           "title": "Приёмка — Версия 4.2.0 в системе сборки",
           "titleEn": "Verification — Version 4.2.0 in the build system",
+          "text": "Сверить результаты CI и полного набора быстрых тестов на Mac для кода, из которого собран релиз.",
+          "textEn": "Check CI and the full Mac quick suite for the exact release revision."
+        },
+        {
+          "id": "accept-engine-release-510",
+          "acceptanceOf": "engine-release-510",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Версия 5.1.0 в системе сборки",
+          "titleEn": "Verification — Version 5.1.0 in the build system",
           "text": "Сверить результаты CI и полного набора быстрых тестов на Mac для кода, из которого собран релиз.",
           "textEn": "Check CI and the full Mac quick suite for the exact release revision."
         },
