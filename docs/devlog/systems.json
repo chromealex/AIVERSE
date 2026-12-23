@@ -2107,16 +2107,6 @@
           "titleEn": "Virtual sun shadows for a host's own shaders, WebGL2 included",
           "text": "Сцены со своими шейдерами рисуют свои объекты в страницы виртуальной карты теней и читают её одной функцией: в браузере, на планете и с движущимися объектами.",
           "textEn": "Scenes with shaders of their own draw their objects into the pages of the virtual shadow map and read it with one function: in a browser, on a planet and with moving things."
-        },
-        {
-          "id": "accept-sun-vsm-zero-weight-tap",
-          "acceptanceOf": "sun-vsm-zero-weight-tap",
-          "status": "planned",
-          "target": null,
-          "title": "Приёмка — Тень солнца не пропадает на границе страницы из-за округления на NVIDIA",
-          "titleEn": "Verification — Sun shadows no longer drop out at a page edge because of NVIDIA rounding",
-          "text": "Показать тени на границе страниц в интерактивной сцене.",
-          "textEn": "Show shadows at page boundaries in an interactive scene."
         }
       ],
       "taglineEn": "Lighting and global illumination",
