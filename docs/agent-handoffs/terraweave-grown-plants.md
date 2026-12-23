@@ -32,7 +32,7 @@ vegetation for GENESIS. Reader's guide: `docs/terrain/terra-plants.md`.
 ## Known limits
 
 - Far cards of bare trees show the thick branches only.
-- No grown larch, willow or palm: their recipes stay.
+- No grown larch or willow: their recipes stay.
 - The meadow renderer does not use the geometric tufts yet; they are for GLB export.
 - A prototype costs about 5 s of one core. Hosts with many species should make them on a worker or keep files.
 
