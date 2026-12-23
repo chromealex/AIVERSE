@@ -86,4 +86,4 @@ Seen in the frames:
 
 The limb change is newer than c05a45ced1: tested on Linux, not yet drawn on Metal.
 
-Next: quick on the Mac. The roadmap item stays in progress until then.
+Windows MSVC passed the test in run 51199106380 at 61ca9c3d92. Next: quick on the Mac, after landing.
