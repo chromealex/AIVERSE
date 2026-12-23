@@ -117,7 +117,9 @@ public:
         dev.setUniforms(1,&u_,sizeof(u_));
     }
     /// Height of the surface over a place, metres above the still sea: the largest waves, summed here. depth: of the water there.
-    double height(Vec place,double depth,double open=1)const {
+    /// aside: how far, metres, the waves have carried the water that stands here from its place on the still sea.
+    double height(Vec place,double depth,double open=1,double* aside=nullptr)const {
+        if(aside)*aside=0;
         if(!windy()||depth<=0)return 0;
         const double e=dot(place,east_),n=dot(place,north_),t=std::fmod(last_,kLoop);
         double qe=e,qn=n,up=0;
@@ -129,6 +131,7 @@ public:
                 de+=s.east*shoal;dn+=s.north*shoal;up+=s.up*shoal;
             }
             if(pass<2){qe=e-de;qn=n-dn;}
+            else if(aside)*aside=std::hypot(de,dn);
         }
         return up;
     }
