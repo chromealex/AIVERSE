@@ -140,7 +140,7 @@ void heights(gfx::Device& d) {
     namespace sea=nereidsea;
     sea::SeaWaves w;sea::Program probe;sea::SeaModel m=sea::SeaModel::plane();m.windMS=8;m.heading=.7;
     d.beginFrame(16,16);
-    require(w.init(d,256)&&probe.init(d,"probe",{sea::SeaWaves::glsl(0)+"in vec2 vUv; layout(location=0) out vec4 o; void main(){ vec2 q=vec2(0.); vec3 m=vec3(0.); for(int i=0;i<5;i++){ m=seaMove(q,900.,900.,.02,vec2(1.)); q=-m.xy; } float z=clamp((m.z+8.)/16.,0.,1.)*255.; o=vec4(floor(z)/255.,fract(z),0.,1.); }\n",2,2,{gfx::PixelFormat::RGBA8}}),"waves "+w.error()+probe.error());
+    require(w.init(d,256)&&probe.init(d,"probe",{sea::SeaWaves::glsl(0)+"in vec2 vUv; layout(location=0) out vec4 o; void main(){ vec2 q=vec2(0.); vec3 m=vec3(0.); for(int i=0;i<5;i++){ m=seaMove(q,900.,900.,.02,vec2(1.),0.); q=-m.xy; } float z=clamp((m.z+8.)/16.,0.,1.)*255.; o=vec4(floor(z)/255.,fract(z),0.,1.); }\n",2,2,{gfx::PixelFormat::RGBA8}}),"waves "+w.error()+probe.error());
     gfx::TextureDesc t;t.width=t.height=4;t.format=gfx::PixelFormat::RGBA8;t.renderTarget=true;const auto one=d.createTexture(t);d.endFrame();
     w.set(m);double worst=0,rms=0;int n=0;
     for(const double time:{3.0,44.0,333.0,1400.0})for(const double x:{0.0,731.5,-52000.0}) {
@@ -249,8 +249,45 @@ void beneath(gfx::Device& d) {
     std::printf("beneath a rough sea: %d of 24 views under water, %d with holes, the largest %d of %d pixels\n",shots,views,holes,n*n);
     require(shots==24&&!views,"the surface has no holes from right beneath it");
 }
+// A front of the surf on a shore that runs aslant to the mesh and to the cells of the bed is a line, not a saw. Seen: what stands over
+// the still sea by a hand, white. A saw falls into short pieces along a row.
+void surf(gfx::Device& d) {
+    namespace sea=nereidsea;constexpr int w=640,n=360;constexpr double R=1e9,high=6;constexpr float fov=.7f,zNear=.05f,zFar=6000;
+    Camera cam;cam.zNear=zNear;cam.zFar=zFar;cam.fovY=fov;cam.setPose({0,0,0},quat::axisAngle({0,1,0},3.f)*quat::axisAngle({1,0,0},-.2f));
+    const mat4 v=cam.view();sea::SeaFrame f;f.eye={0,R+high,0};
+    f.x={v.at(0,0),v.at(0,1),v.at(0,2)};f.y={v.at(1,0),v.at(1,1),v.at(1,2)};f.z={v.at(2,0),v.at(2,1),v.at(2,2)};
+    f.wide[1]=std::tan(fov/2);f.wide[0]=f.wide[1]*w/n;f.clip=cam.proj(float(w)/n,false)*v;f.zNear=zNear;f.zFar=zFar;f.width=w;f.height=n;
+    char glue[700];std::snprintf(glue,sizeof glue,
+        "vec3 seaOut(vec3 c){ vec2 a=vec2(gl_FragCoord.x/%d.*2.-1.,gl_FragCoord.y/%d.*2.-1.)*vec2(%f,%f); float t=gl_FragCoord.z*2.-1., far=2.*%f*%f/(%f+%f-t*(%f-%f));\n"
+        "float y=%f+far*dot(vec3(%f,%f,%f),vec3(a,-1.)); return vec3(y>.12?1.:0.); } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n",
+        w,n,f.wide[0],f.wide[1],zNear,zFar,zFar,zNear,zFar,zNear,high,f.x.y,f.y.y,f.z.y);
+    const std::string own=glue;
+    sea::SeaHost h;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
+    h.air=[own](int){return "vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"+own;};
+    // Land of three metres, the line of the shore, then a bed that sinks by 4.5 cm a metre.
+    h.heights=[](sea::Vec at,double){const double s=at.x*R*.848+at.z*R*.530-14;return s>0?-.25-.045*std::min(s,60.):std::min(.35-s*.35,3.);};
+    d.beginFrame(w,n);sea::NereidSea s;if(!s.init(d,std::move(h))){d.endFrame();throw std::runtime_error("the sea alone: "+s.error());}d.endFrame();
+    sea::SeaModel m=sea::SeaModel::plane();m.windMS=7;s.set(m);s.instant(true);
+    const auto picture=[&](gfx::PixelFormat p){gfx::TextureDesc t;t.width=w;t.height=n;t.format=p;t.renderTarget=true;return d.createTexture(t);};
+    const auto out=picture(gfx::PixelFormat::RGBA8),depth=picture(gfx::PixelFormat::Depth),behind=picture(gfx::PixelFormat::Depth);f.depth=behind;
+    long teeth=0,raised=0;
+    for(int k=0;k<4;++k) {
+        f.seconds=20+k*2.3;d.beginFrame(w,n);s.prepare(d,f);
+        {gfx::PassDesc p;p.colorTarget=out;p.depthTarget=behind;p.clearDepth=1;d.beginPass(p);d.endPass();}
+        {gfx::PassDesc p;p.colorTarget=out;p.depthTarget=depth;for(int i=0;i<4;++i)p.clearColor[i]=0;d.beginPass(p);s.draw(d,f);d.endPass();}
+        std::vector<uint8_t> got;d.captureTexture(out,[&](int,int,std::vector<uint8_t> p){got=std::move(p);});d.endFrame();
+        for(int i=0;i<4&&got.empty();++i){d.waitIdle();d.beginFrame(w,n);d.endFrame();}
+        require(got.size()==size_t(w*n*4),"picture of the surf");
+        // Close enough for a front to be many pixels thick: pieces shorter than eight of them are teeth.
+        for(int y=n*3/10;y<n;++y)for(int x=0,run=0;x<=w;++x)if(x<w&&got[size_t(y*w+x)*4]>127){++run;++raised;}else{teeth+=run>0&&run<8;run=0;}
+        if(std::getenv("SURF_OUT")){FILE* o=std::fopen((std::string(std::getenv("SURF_OUT"))+std::to_string(k)+".ppm").c_str(),"wb");std::fprintf(o,"P6 %d %d 255\n",w,n);for(size_t i=0;i<got.size();i+=4)std::fwrite(&got[i],1,3,o);std::fclose(o);}
+    }
+    d.waitIdle();s.shutdown(d);for(const auto t:{out,depth,behind})d.destroyTexture(t);
+    std::printf("surf on an aslant shore: %ld short pieces, %ld pixels raised\n",teeth,raised);
+    require(raised>15000&&teeth<300,"the surf breaks in lines, not in teeth");
+}
 void checks(gfx::Device& d) {
-    heights(d);shelter(d);horizon(d,60000,1e6,true);horizon(d,80,1e5,true);horizon(d,80,3e3,false);beneath(d);
+    heights(d);shelter(d);horizon(d,60000,1e6,true);horizon(d,80,1e5,true);horizon(d,80,3e3,false);beneath(d);surf(d);
     for(const bool hdr:{false,true}) {
         const std::string mode=hdr?" (HDR)":" (LDR)";
         // Over the open sea, from the beach: water under the horizon, the land above it as it was.

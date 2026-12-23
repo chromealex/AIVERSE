@@ -152,7 +152,10 @@ PluginSet loadPlugins(const fs::path& engine, const fs::path& project, const std
     else if (v.isObject()) { set.voice = v["enabled"].boolean(true); set.microphoneReason = v["microphoneReason"].str(); }
     if (set.voice && set.microphoneReason.empty()) set.microphoneReason = kDefaultMicrophoneReason;
     if (const json::Value& v = game["camera"]; v.type == json::Value::Type::Bool) set.camera = v.b;
-    else if (v.isObject()) { set.camera = v["enabled"].boolean(true); set.cameraReason = v["cameraReason"].str(); }
+    else if (v.isObject()) {   // the same block frames the view (pitch, distance, chase ...): that alone asks for no permission
+        set.cameraReason = v["cameraReason"].str();
+        set.camera = v["enabled"].boolean(!set.cameraReason.empty());
+    }
     if (set.camera && set.cameraReason.empty()) set.cameraReason = kDefaultCameraReason;
     std::vector<std::string> names;
     if (!override.empty()) {

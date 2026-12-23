@@ -50,7 +50,7 @@ void soft() {
         render::dropMesh(*device, skins[i]);
         skins[i] = m.upload(*device);
         const bool jelly = b.body.config().material == "jelly";
-        stage.renderer.drawMesh(skins[i], render::mat4::translate({c[0], c[1], c[2]}), {1, 1, 1, jelly ? .82f : 1.f}, jelly ? render::kDrawFadeDepth : 0, jelly ? .9f : .2f);
+        stage.renderer.drawMesh(skins[i], render::mat4::translate({c[0], c[1], c[2]}), {1, 1, 1, jelly ? .82f : 1.f}, jelly ? uint32_t(render::kDrawFadeDepth) : 0, jelly ? .9f : .2f);
     }
 }
 void report() {
@@ -74,14 +74,14 @@ void init(gfx::Device& dev) {
     view.init(dev, 7);
     stage.setSun(24);                                          // low light shows the tracks
     stage.shadowsAround(6, 3);
-    stage.orbit = {{0, .3f, .2f}, 8.6f, .32f, .62f, 3, 20, .12f, 1.45f};
+    stage.orbit = {{.35f, .2f, .2f}, 10.4f, .32f, .62f, 3, 20, .12f, 1.45f};
     stage.tap = tap;
 }
 void command(int press, int widget, float value) {
     if (!stage.press(press)) return;
     if (widget == Walk) { beds->lane(value); beds->walk(); }
     else if (widget == Roll) { beds->lane(value); beds->wheel(); }
-    else if (widget == What) { what = std::clamp(int(value), 0, int(Drop::Count) - 1); beds->drop(Drop(what), Beds::corner(beds->blocks().size() + beds->stones().size() & 3)[0] + 1, .1f); }
+    else if (widget == What) { what = std::clamp(int(value), 0, int(Drop::Count) - 1); beds->drop(Drop(what), Beds::corner((beds->blocks().size() + beds->stones().size()) & 3)[0] + 1, .1f); }
     else if (widget == Smooth) beds->smooth();
 }
 void frame(gfx::Device&, double dt) {

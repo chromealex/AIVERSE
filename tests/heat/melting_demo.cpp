@@ -33,10 +33,10 @@ int main() {
     b.lava();
     float steam = 0;
     const int ice = heat::findMaterial("ice") + 1;
-    const auto left = [&] { int n = 0; for (uint8_t m : b.field().matter()) n += m == ice; return n; };
+    const auto left = [&] { int n = 0; for (uint8_t m : b.field().matter()) n += m == ice; return n; };              // as ice or as water: only steam takes it away
     const int before = left();
     for (int t = 0; t < 1200; ++t) { b.update(1 / 30.); steam = std::max(steam, b.steam()); }
-    CHECK(steam > .05f && left() < before - 50, "steam %.2f, ice %d of %d", steam, left(), before);
+    CHECK(steam > .05f && left() < before - 10 && b.melted() > 150, "steam %.2f, ice %d of %d, %d cells melted", steam, left(), before, b.melted());
     if (!failed) std::puts("melting demo: OK");
     return failed != 0;
 }

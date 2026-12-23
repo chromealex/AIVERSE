@@ -1,0 +1,48 @@
+{
+ "size": [1024, 1024],
+ "tier": "detail",
+ "maps": ["color", "normal", "orm"],
+ "features": ["wood_detail_a.png", "wood_detail_b.png"],
+ "average": [0.1897, 0.0982, 0.0508],
+ "source": "678f7bf806ff2376",
+ "weights": "HwGO8zgA/wT3/p8FPwG3/p3/8QDq/wAARP8uAFQBMQmv/MMEgf2tADMC9v8AAO3/0//qAMH8MwDgAIYDXQEF/24AuwErAAUAMQDW/xYAgwF1AKQAjv8xAdn6Pv1/AmkCGQAcADcA4QDQAe4BPv07Aqv89/tXAQ/8CAD6/7n5AgFV/1P+6P4+B+H63f6L/Vj96v///woAHgCY/5T/F/6S/XP/Zf0BASz8QP7rAEj9DABbAA8AewDD/sn/xQX6AjEBCwO8/Rv/zv8gAKz/qv+nAKkCiQA//qH7mv7b/G38lf+D/8//1P85AJkAuQFyBKD/q/NRAmwBcgMN/C4Azf/O/cj+L/9YA4z83P7N/8r8nwfgAEX9SQL1/3AB0/7h/SwCdAAeBPsFvP9UCp8E3P7+/wYA4QABAtL+E/3FATv+8gGdBNECIAJk/A8AAQDpA0IADf/rAGP7UADOA7D/EQJTBCgB5QT7/0cASAD0/ZwCoAoN/4oI5ABtBlwEVgH3/wgA2v/h/yD/mABOADL/nf0MAvkFJv/yAab//f85/3n/lQAl/boARP58+98A2PwTAjUDUP14+9IAlQKK/WP+b/cQ//H/RvwL/jkCaAL+Acb/UAHgAmcA3AFDA6gCXABr/Y8C1f8wAGECTABuA3b9SQId/ikAtv1zAAwAvf9gAa0DG/4eAXcAWf6wAbQAtAD3/AAAkf2T/in+//tG/u8ByABQ/igBU/9g/SkAnPveAvUAevzG/p7/Sv56/RcAbQDc/S3/2v0LBi8B2AGo/0X+rvqKAIH9Wv5L/2L8WAJg/i4B4ADs/+b9zv/TAgT/dP8AAHb8GP5n/CwBagHW/tcDK/6iA9gCaALF/3cCt/+C/eT+iwI4/8kAogKu/YEAVf+MAqACT/3u+3QBMf0TBP32ZQGRAIIBI/+vAVoArP/+/noAmwCrAQ3+hwLpAUgALP+o/xgCiwD4/Ef7k/9sAQIBLwPW///9jfxOA6oDMASu/hQC3fz4/Jf/gQKm/2YCFwF6AHD+AwG9/n8Bg//p/0r96gJFAfD8AgIlAHn6vf4tAcQC/gIfAAMBYgL2/3b9EADo/LIBr/0gA8T/SwCK+jL79ABsAC4HYfsTAYACgv2dABkBD/9cCPUBMvz7Ao7/5/93/9H8jALn/2z/aQCE/6v/uv2V/sb+jwJz/hL/6AL0/wH/uABCAfEAjwCZ/V76YQEH/3L+IAPaAw8B0fyb/vP/Lv8N/mf/RANn/vUBaP/3/QAAbv0+/mEBcvy8/R8AkwC0+4P/pf3C/hj+YP0xAL0AqP5z/7QBOAMf/bn+//46A8L9p/wbBD7+w/u5AJgBHwJr/ycDuf+CAq4CJ/2YAb3+GgOX/i/+XAPN/lMC5f0ZAMcC/v7HAFz/s/6YAFH/efxY/4MC2v6XAD8Dhf+M/2cAvv0Q/U/+xPwl/R4BMgPE/OcCm/9CAg4D/P0/BCkJNf9c/QoAzAJh/5n7kQEWAw/+ZvuIAG32jv1gCKn+qANYBBj+HgHZA4z/lATVALwAPwPS/xX/TAJzAkf8uATnAxMFJAAh/68Bhv43/0MAbAPb/wD/V/9CAFwAuP90AEUAfgLCALD/ZQCt/cP/dQHP+4b+AgB8AnsAT//T/z4AVQCW/0YE+QY=",
+ "comparison": {
+  "sourceBytes": 16777212,
+  "neural": {
+   "bytes": 1747624,
+   "timesSmaller": 9.6,
+   "db": {
+    "color": 45.8,
+    "normal": 37.8,
+    "roughness": 41.5,
+    "metalness": 64.7,
+    "occlusion": 62.3
+   },
+   "normalDegrees": 1.52
+  },
+  "neuralFar": {
+   "bytes": 1747624,
+   "timesSmaller": 9.6,
+   "db": {
+    "color": 50.4,
+    "normal": 39.9,
+    "roughness": 47.5,
+    "metalness": 65,
+    "occlusion": 62
+   },
+   "normalDegrees": 0.5
+  },
+  "blocks": {
+   "bytes": 2796256,
+   "timesSmaller": 6,
+   "db": {
+    "color": 43.5,
+    "normal": 47.9,
+    "roughness": 43.8,
+    "metalness": 99,
+    "occlusion": 99
+   },
+   "normalDegrees": 0.28
+  }
+ }
+}
