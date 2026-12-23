@@ -150,14 +150,14 @@ inline Thunder thunderAt(const LightningStrike& s, Vec3 listener, Real soundSpee
         const Vec3 d{along.x / size, along.y / size, along.z / size}, r = listener - s.from;
         share = fxClamp((r.x * d.x + r.y * d.y + r.z * d.z) / size, Real{}, Real::fromInt(1));
     }
-    const Vec3 near{s.from.x + along.x * share, s.from.y + along.y * share, s.from.z + along.z * share};
-    out.distanceMeters = length(listener - near);
-    const Real far = fxMax(length(listener - s.from), length(listener - s.to));
+    const Vec3 closest{s.from.x + along.x * share, s.from.y + along.y * share, s.from.z + along.z * share};
+    out.distanceMeters = length(listener - closest);
+    const Real farthest = fxMax(length(listener - s.from), length(listener - s.to));
     const Real limit = Real::fromInt(kThunderMeters);
     if (out.distanceMeters >= limit) return out;
     out.audible = true;
     out.arrivesTick = s.tick + std::uint64_t((out.distanceMeters / soundSpeed * std::int64_t(ticksPerSecond)).floorInt());
-    out.lastsTicks = std::uint32_t(((far - out.distanceMeters) / soundSpeed * std::int64_t(ticksPerSecond)).floorInt()) + ticksPerSecond / 2 + 1;
+    out.lastsTicks = std::uint32_t(((farthest - out.distanceMeters) / soundSpeed * std::int64_t(ticksPerSecond)).floorInt()) + ticksPerSecond / 2 + 1;
     const Real close = Real::fromInt(100) / fxMax(out.distanceMeters, Real::fromInt(100));
     out.loudness = fxClamp(fxSqrt(close) * (Real::fromInt(1) - out.distanceMeters / limit) * s.power, Real{}, Real::fromInt(1));
     return out;
