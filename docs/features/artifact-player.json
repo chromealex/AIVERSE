@@ -119,9 +119,11 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The four browser checks (grove, tower, night, phone) pass on a software GPU.",
+      "evidence": [
+        "docs/evidence/artifact-player-check.json"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -155,5 +157,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/artifact-player-check.json"
+  ]
 }
