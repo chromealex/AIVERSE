@@ -3,6 +3,8 @@
 #include <aiverselib/mechanics/PortalsRewind.h>
 #include "engine/core/ECS.h"
 #include "engine/mechanics/StructureDestruction.h"
+#include <type_traits>
+#include <utility>
 
 namespace aiverse::lib::mechanics {
 
@@ -195,8 +197,10 @@ template<class Collision, class Authorize>
     if (!staged.debris.erase(check.debris) || !addPiece(staged, original))
         return {R::StaleRequest};
     if (!spatial.applyBoxBatch({{collider, 0, original.box}})) return {R::PublishFailed};
-    static_assert(std::is_nothrow_swappable_v<StructureState>);
-    std::swap(state, staged);
+    // After publishing the collider, the remaining commit must not throw.
+    // MSVC map move construction can allocate a sentinel. Assignment reuses it.
+    static_assert(std::is_nothrow_move_assignable_v<StructureState>);
+    state = std::move(staged);
     link.enabled = true;
     return check;
 }
