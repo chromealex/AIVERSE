@@ -18,6 +18,8 @@
   acceptance timed out in its first case: no plugin state arrived from the page in 70 s (usually under half a second).
 - Main CI 51237294425 at 2d2cccc4b, not finished: Linux arm64 failed `world_persistence_mcp_stdio` once. After the primary was
   killed the standby exited too, and the failover did not finish in 15 s. The test passed on every platform at 27eb30dddd.
+- Main 27acedc39 repairs the Studio acceptance harness (hosted Windows machines have no GPU and answer late). Its CI is 51313926704.
+- Main 7af60402c: the five web demos of this version are 3D scenes drawn by the engine (`engine-3d-demos.md`). Published on gh-pages 118446991.
 - The owner approved the release on 2026-12-23 on the condition that the Windows check passes. **No tag before that.**
 - This branch holds the release commit: `releases.json` entry, README badges, release contract, next version 5.2.0.
   The tag goes on the commit that lands it.
