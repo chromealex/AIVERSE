@@ -38,6 +38,7 @@
     "engine/world/TerraWeaveArborGrownTree.h",
     "engine/world/TerraWeaveArborGrowth.h",
     "engine/world/TerraWeaveArborGrowthMesh.h",
+    "engine/world/TerraWeaveCardSprig.h",
     "engine/world/TerraWeaveGrassTuft.h",
     "engine/world/TerraWeaveLeafForm.h",
     "engine/world/TerraWeaveLeafSprig.h",
