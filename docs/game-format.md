@@ -497,6 +497,7 @@ values fail loading with `map players[i].ai...`. Only decisions change, never st
   "roads": [["base_a", "village_1"]],                                 // by entity id (Mushroom Wars)
   "roadsOnly": false,
   "areas": {"relic": [26, 4, 4, 4]},                                  // named rectangles [x, z, w, h] for triggers
+  "softlock": {"goals": ["relic"]},                                   // for the softlock check only: doors, keys, links and goals that live in scripts (docs/softlock-check.md)
   "waves": [{"time": 60, "player": 2, "at": [60, 24], "spread": 3, "spawn": [{"type": "zombie", "count": 10}],
              "every": 45, "growth": 1.3, "repeats": 10}],
   "victory": {"mode": "survive", "seconds": 900},                     // overrides rules.victory

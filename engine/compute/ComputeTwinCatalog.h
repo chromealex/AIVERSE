@@ -233,6 +233,8 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("net.replica_prefab", "net", "engine/net/replica/ReplicaPrefab.h", "", Exempt) \
     X("net.world_replica", "net", "engine/net/replica/WorldReplica.h", "", Exempt) \
     X("playtest.observer", "playtest", "engine/playtest/Playtest.cpp", "", Exempt) \
+    X("playtest.softlock", "playtest", "engine/playtest/SoftlockCheck.cpp", "", Exempt) \
+    X("playtest.softlock_map", "playtest", "engine/game/SoftlockMap.cpp", "", Exempt) \
     X("i18n.text_direction", "i18n", "engine/i18n/TextDirection.h", "", Exempt) \
     X("i18n.font_set", "i18n", "engine/i18n/FontSet.h", "", Exempt) \
     X("i18n.project_tables", "i18n", "engine/i18n/ProjectLocalization.h", "", Exempt) \

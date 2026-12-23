@@ -651,7 +651,9 @@ add_library(aiverse_game STATIC
     engine/game/PlaytestIntent.cpp     # agent playtest (docs/playtest.md): intent source, match driver, observer, report
     engine/game/PlaytestHost.cpp
     engine/playtest/Playtest.cpp
-    engine/playtest/PlaytestReport.cpp)
+    engine/playtest/PlaytestReport.cpp
+    engine/playtest/SoftlockCheck.cpp  # "cannot get stuck" proof for maps (docs/softlock-check.md)
+    engine/game/SoftlockMap.cpp)
 # World-space actor host is optional in packaged clients; shared world
 # geometry, streaming and collision remain available independently.
 option(AIVERSE_GAME_WITH_ACTOR_SYSTEMS "Include world-space actor simulation systems" ON)
@@ -716,6 +718,17 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_playtest_test tests/playtest_test.cpp)
     target_link_libraries(aiverse_playtest_test PRIVATE aiverse_game)
     add_test(NAME playtest_test COMMAND aiverse_playtest_test)
+    add_executable(aiverse_softlock_check_test tests/softlock_check_test.cpp)
+    target_link_libraries(aiverse_softlock_check_test PRIVATE aiverse_game)
+    add_test(NAME softlock_check_test COMMAND aiverse_softlock_check_test)
+    add_executable(aiverse_softlock_map_test tests/softlock_map_test.cpp)
+    target_link_libraries(aiverse_softlock_map_test PRIVATE aiverse_game)
+    add_test(NAME softlock_map_test COMMAND aiverse_softlock_map_test)
+    if(EXISTS "${PROJECT_SOURCE_DIR}/demos/softlock/Vault.cpp")   # exported game sources omit the demos
+        add_executable(aiverse_softlock_demo_test tests/softlock_demo_test.cpp demos/softlock/Vault.cpp)
+        target_link_libraries(aiverse_softlock_demo_test PRIVATE aiverse_game)
+        add_test(NAME softlock_demo COMMAND aiverse_softlock_demo_test)
+    endif()
     if(AIVERSE_BUILD_HEADLESS)
         add_test(NAME playtest_headless COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/playtest_headless.py
             $<TARGET_FILE:aiverse_headless> ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3341,6 +3354,8 @@ if(AIVERSE_BUILD_TOOLS OR AIVERSE_BUILD_STUDIO_HTML5)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_audio)
     target_link_libraries(aiverse_editor_core PRIVATE aiverse_neural)   # neural_* ops (SYNAPSE)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/PlaytestOps.cpp)       # playtest_* (engine/playtest, docs/playtest.md)
+    target_sources(aiverse_editor_core PRIVATE apps/editor/core/SoftlockOps.cpp)       # map_softlock_check (docs/softlock-check.md)
+    target_link_libraries(aiverse_editor_core PRIVATE AIVERSE::lib_puzzle_solvers)
     target_sources(aiverse_editor_core PRIVATE apps/editor/core/MapCollab.cpp apps/editor/core/MapCollabSession.cpp apps/editor/core/MapCollabPresence.cpp apps/editor/core/MapCollabFiles.cpp apps/editor/core/MapCollabJournal.cpp)   # map as a COLLAB document (docs/collab.md)
     target_link_libraries(aiverse_editor_core PUBLIC aiverse_collab)
     if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -3571,6 +3586,10 @@ if(AIVERSE_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/transmute/View.cpp")
     target_link_libraries(aiverse_transmute_native PRIVATE
         aiverse_runtime aiverse_world AIVERSE::InputFlow AIVERSE::lib_transmute)
 endif()
+if(AIVERSE_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/softlock/View.cpp")
+    add_executable(aiverse_softlock_demo_native EXCLUDE_FROM_ALL demos/softlock/View.cpp demos/softlock/Vault.cpp)
+    target_link_libraries(aiverse_softlock_demo_native PRIVATE aiverse_runtime aiverse_game AIVERSE::InputFlow)
+endif()
 
 # Model viewer (models agent): models, materials, clips and quality tiers as the game renders them.
 if(AIVERSE_BUILD_TOOLS AND AIVERSE_DESKTOP)
@@ -3620,6 +3639,7 @@ endif()
 if(AIVERSE_BUILD_HEADLESS)
     add_executable(aiverse_headless apps/headless/main.cpp)
     target_link_libraries(aiverse_headless PRIVATE aiverse_game aiverse_net)   # aiverse_net: lockstep desync reports
+    target_link_libraries(aiverse_headless PRIVATE AIVERSE::lib_puzzle_solvers)   # --softlock: puzzles of the map
     if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
         add_executable(aiverse_community_llm_host
             apps/headless/CommunityLlmHost.cpp
@@ -8865,6 +8885,10 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
     add_test(NAME playtest_mcp COMMAND ${Python3_EXECUTABLE}   # agent playtest: playtest_run / playtest_report_get (docs/playtest.md)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/playtest_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(playtest_mcp PROPERTIES LABELS "MCP" TIMEOUT 600 ENVIRONMENT "AIVERSE_TEMPLATES_DIR=${AIVERSE_TEMPLATES_DIR}")
+    add_test(NAME softlock_mcp COMMAND ${Python3_EXECUTABLE}   # map_softlock_check and aiverse_headless --softlock (docs/softlock-check.md)
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/softlock_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR}
+        "$<$<TARGET_EXISTS:aiverse_headless>:$<TARGET_FILE:aiverse_headless>>")
+    set_tests_properties(softlock_mcp PROPERTIES LABELS "MCP" TIMEOUT 300)
     add_test(NAME liqua_mcp COMMAND ${Python3_EXECUTABLE}   # liqua-fluids: map liqua section ops and preview
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/liqua_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(liqua_mcp PROPERTIES LABELS "MCP;LIQUA" TIMEOUT 300 SKIP_RETURN_CODE 77

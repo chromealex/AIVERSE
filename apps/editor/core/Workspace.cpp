@@ -32,6 +32,7 @@ namespace aiverse::editor { void registerTimeTravelOps(Workspace& ws); }  // tim
 namespace aiverse::editor { void registerLiquaOps(Workspace& ws); }       // liqua-fluids (engine/fluid)
 #endif
 namespace aiverse::editor { void registerPlaytestOps(Workspace& ws); }    // agent playtest (docs/playtest.md)
+namespace aiverse::editor { void registerSoftlockOps(Workspace& ws); }    // "cannot get stuck" map proof (docs/softlock-check.md)
 namespace aiverse::editor { void registerCampaignOps(Workspace& ws); }   // CampaignOps.cpp
 namespace aiverse::editor { void registerStrategicOps(Workspace& ws); }   // StrategicOps.cpp
 namespace aiverse::editor { void registerUiOps(Workspace& ws); }
@@ -474,6 +475,7 @@ Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); reg
     registerOnlineOps(*this);
     registerModsOps(*this);
     registerPlaytestOps(*this);
+    registerSoftlockOps(*this);
     registerTimeTravelOps(*this);
     registerLiquaOps(*this);
     // Discoverable, genre-independent SpectraFX native Studio tools.

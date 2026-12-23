@@ -13457,7 +13457,7 @@
       "roadmap": [
         {
           "id": "map-softlock-check",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Проверка «нельзя застрять» для карт любого жанра",
           "titleEn": "A \"cannot get stuck\" check for maps of any genre",

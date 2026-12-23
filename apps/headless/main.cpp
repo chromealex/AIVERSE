@@ -29,6 +29,8 @@
 #include "engine/game/Progression.h"
 #include "engine/game/gen/MapGen.h"
 #include "engine/game/PlaytestHost.h"
+#include "engine/game/SoftlockMap.h"
+#include "aiverselib/mechanics/PuzzleVerdict.h"
 
 using namespace aiverse;
 namespace fs = std::filesystem;
@@ -108,6 +110,7 @@ struct Args {
     int difficulty = 1;
     double stuckSeconds = -1, deadEndSeconds = -1, idleSeconds = -1, frozenSeconds = -1;
     bool playtestFrames = true, playtestTwin = true;
+    std::string softlock;   // --softlock DIR: prove that the player of the map cannot get stuck (docs/softlock-check.md)
 };
 
 static void dumpTypes(Simulation& sim) {
@@ -540,6 +543,26 @@ static int runPlaytest(Simulation& sim, const Args& a, const SimConfig& cfg, con
     return failed ? 1 : 0;
 }
 
+// Exit code 0: no way to get stuck found, 1: stuck or no way to win, 2: not decided (budget, no start).
+static int runSoftlock(Simulation& sim, const Args& a, const Json& mapJson) {
+    game::SoftlockMapOptions o;
+    o.puzzle = [](const Json& puzzle, std::string& why) { return lib::mechanics::puzzleVerdict(puzzle, why); };
+    auto run = game::runSoftlockCheck(sim, mapJson, o, {}, a.playtestFrames);
+    const fs::path dir(a.softlock);
+    fs::create_directories(dir / "frames");
+    auto& found = run.report.find("findings")->itemsMut();
+    for (size_t i = 0; i < run.frames.size() && i < found.size(); ++i) {
+        const std::string name = "frames/softlock-" + std::to_string(i + 1) + ".png";
+        if (!run.frames[i].empty() && writeBytes(dir / name, run.frames[i])) found[i].set("frame", Json::string(name));
+    }
+    std::ofstream(dir / "softlock.json") << run.report.dump();
+    const std::string status = run.report.getStr("status");
+    std::printf("Softlock: %s proof=%d findings=%zu report=%s\n%s\n", status.c_str(), int(run.report.getBool("proof")), found.size(),
+                (dir / "softlock.json").generic_string().c_str(), run.report.getStr("summary").c_str());
+    for (auto& n : run.report["notModelled"].items()) std::printf("  not modelled: %s\n", n.str().c_str());
+    return status == "safe" ? 0 : status == "stuck" || status == "no-goal" ? 1 : 2;
+}
+
 static int playtestReport(const Args& a) {
     const fs::path dir(a.playtestReport);
     std::vector<fs::path> files;
@@ -612,6 +635,7 @@ static int play(const Args& a) {
         }
         if (!a.genOut.empty()) { std::ofstream(a.genOut) << gm.dump(); if (!a.quiet) std::printf("Generated map written: %s\n", a.genOut.c_str()); }
     }
+    if (!a.softlock.empty()) return runSoftlock(sim, a, mapJson);
     if (a.maxSeconds == 0) return 0;   // --max-seconds 0: set up (and generate) only
 
     if (a.profile) sim.setProfileClock([] { return int64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); });
@@ -918,6 +942,7 @@ int main(int argc, char** argv) {
         else if (k == "--gen-params") a.genParams = next();
         else if (k == "--gen-out") a.genOut = next();
         else if (k == "--playtest") a.playtest = next();
+        else if (k == "--softlock") a.softlock = next();
         else if (k == "--playtest-report") a.playtestReport = next();
         else if (k == "--difficulty") a.difficulty = std::stoi(next());
         else if (k == "--stuck-seconds") a.stuckSeconds = std::stod(next());
@@ -926,7 +951,7 @@ int main(int argc, char** argv) {
         else if (k == "--frozen-seconds") a.frozenSeconds = std::stod(next());
         else if (k == "--no-frames") a.playtestFrames = false;
         else if (k == "--no-twin") a.playtestTwin = false;
-        else { std::printf("usage: aiverse_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] [--lua-twin-parity [--twin-ticks N] [--require-twins]] [--playtest DIR [--difficulty 0|1|2] [--stuck-seconds S] [--dead-end-seconds S] [--idle-seconds S] [--frozen-seconds S] [--no-frames] [--no-twin]] | --playtest-report DIR | --replay F [--desync-report OUT [--at TICK] [--detail 1|2] [--with-state]] | --desync-diff A B\n"); return 2; }
+        else { std::printf("usage: aiverse_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] [--lua-twin-parity [--twin-ticks N] [--require-twins]] [--playtest DIR [--difficulty 0|1|2] [--stuck-seconds S] [--dead-end-seconds S] [--idle-seconds S] [--frozen-seconds S] [--no-frames] [--no-twin]] [--softlock DIR [--no-frames]] | --playtest-report DIR | --replay F [--desync-report OUT [--at TICK] [--detail 1|2] [--with-state]] | --desync-diff A B\n"); return 2; }
     }
     if (a.verifyRestore && (!a.replay.empty() || a.benchPaths>0 || a.benchNav>0 || a.benchGroup>0 || a.maxSeconds==0)) { std::fprintf(stderr,"restore verification requires a normal match\n");return 2; }
     if (!a.desyncDiffA.empty()) return desyncDiff(a);
