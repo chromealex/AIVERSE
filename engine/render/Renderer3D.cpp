@@ -47,7 +47,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(sunVsmFeedbackEpoch_ && !sunVsmBorrowRequested_&&!sunVsmAudienceChanged_&&sunVsmAudience_.unrestricted()&&
        sunVsmAudience_.layers==visibilityMask_&&geometryMainView_ && (hasShadowBounds_||sunVsmSourceBounds_.set) &&
        quality_==ShadowQuality::High && post && post->active() &&
-       dev_->supportsPersistentDepthAtlas()) {
+       vsmBackend(*dev_)&&dev_->supportsPersistentDepthAtlas()) {
         if(!sunVsmReceiverFeedback_) {
             sunVsmReceiverFeedback_=std::make_shared<SunShadowReceiverFeedback>();
             sunVsmReceiverFeedback_->initialize(*dev_);
@@ -71,7 +71,7 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
     if(localOwnerAllowed&&localVsmFeedbackEpoch_&&geometryMainView_&&!auxiliaryModelPass_&&
        (localVsmLumaSources_||lights.quality()==LightQuality::High)&&(legacyGround||(post&&post->active()))&&
        (!localVsmSurfaceRequested_||(lights.count()<=kLocalVsmSurfaceLights&&!lights.staticPointLightsActive()))&&
-       dev_->supportsPersistentDepthAtlas()){
+       vsmBackend(*dev_)&&dev_->supportsPersistentDepthAtlas()){
         if(!localVsmRegistry_)localVsmRegistry_=std::make_shared<VirtualShadowLightRegistry>();
         const bool registered=localVsmLumaSources_?
             localVsmRegistry_->prepare(*localVsmLumaSources_,cam_.target,localVsmFeedbackEpoch_,localVsmFaceBudget_):

@@ -174,7 +174,7 @@ struct GLTexture {
 };
 struct GLTextureView { uint32_t parentId = 0; };
 struct GLSampler { GLuint native = 0; };
-struct GLFramebuffer { uint32_t color = 0, depth = 0; GLuint fbo = 0; };
+struct GLFramebuffer { uint32_t color = 0, depth = 0; GLuint fbo = 0; bool complete = true; };
 // Source: GLSL kept, nothing compiled yet (deferred build). Linking: compile + link submitted, status not
 // queried, so a driver with KHR_parallel_shader_compile works on it in the background.
 enum class GLShaderState : uint8_t { Source, Linking, Ready, Failed };
@@ -1076,7 +1076,7 @@ public:
     }
     bool updateTextureRegion(TextureHandle h, const TextureUploadDesc& u) override {
         activateWindow();
-        return uploadRegion(h,u,true);
+        return uploadRegion(h,u,kCheckFrameUploadErrors||u.checkErrors);
     }
     bool uploadRegion(TextureHandle h, const TextureUploadDesc& u, bool checked) {
         invalidateTextureUnits(); // binds through the active unit
@@ -1350,8 +1350,9 @@ public:
             else ++i;
         }
     }
-    GLuint framebufferFor(uint32_t color, uint32_t depth) {
-        for (auto& f : fbos_) if (f.color == color && f.depth == depth) return f.fbo;
+    GLuint framebufferFor(uint32_t color, uint32_t depth) { return framebufferEntry(color, depth).fbo; }
+    const GLFramebuffer& framebufferEntry(uint32_t color, uint32_t depth) {
+        for (auto& f : fbos_) if (f.color == color && f.depth == depth) return f;
         GLFramebuffer f; f.color = color; f.depth = depth;
         glGenFramebuffers(1, &f.fbo);
         glBindFramebuffer(GL_FRAMEBUFFER, f.fbo);
@@ -1368,9 +1369,10 @@ public:
         GLenum none = GL_NONE, c0 = GL_COLOR_ATTACHMENT0;
         glDrawBuffers(1, textures_.get(color) ? &c0 : &none);
         glReadBuffer(textures_.get(color) ? GL_COLOR_ATTACHMENT0 : GL_NONE);
-        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) error_ = "framebuffer incomplete";
+        f.complete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        if (!f.complete) error_ = "framebuffer incomplete";
         fbos_.push_back(f);
-        return f.fbo;
+        return fbos_.back();
     }
 
     // ---------- shaders ----------
@@ -1845,7 +1847,10 @@ public:
     }
 
     PipelineHandle createPipeline(const PipelineDesc& d) override {
-        if (d.depthAlwaysWrite) { error_ = "GL: depth atlas overwrite unsupported"; return {}; }
+        if (d.depthAlwaysWrite && (!d.depthOnly || !d.depthTest || !d.depthWrite || d.depthEqualOnly)) {
+            error_ = "GL: depthAlwaysWrite requires depth-only test/write and excludes equal replay";
+            return {};
+        }
         activateWindow();
         if (d.colorAttachmentCount < 1 || d.colorAttachmentCount > kMaxRenderTargetColors) {
             error_ = "GL: pipeline color output count must be 1..4";
@@ -2369,9 +2374,35 @@ public:
         error_.clear();
         return true;
 #elif defined(__EMSCRIPTEN__)
-        (void)h; (void)request; (void)callback;
-        error_="WebGL2: native asynchronous texture readback is unsupported";
-        return false;
+        // The copy goes to a pixel pack buffer and is read after its fence (deliverTextureReads), so nothing waits.
+        // State is set, not asked, and errors are not queried: both would be round trips to the GPU process.
+        const GLTexture* t = textures_.get(h.id);
+        if (!callback || inPass_ || !t || !t->id || t->renderbuffer || t->compressed || t->samples != 1 ||
+            t->dimension != TextureDimension::Texture2D || !t->renderTarget ||
+            (t->fmt != PixelFormat::RGBA8 && t->fmt != PixelFormat::RGBA8_sRGB) ||
+            request.mipLevel != 0 || request.arrayLayer != 0 || !gpuHealthy() || textureReads_.size() >= 32) {
+            error_ = "WebGL2: asynchronous readback takes the first level of an RGBA8 2D render target";
+            return false;
+        }
+        const size_t bytes = size_t(t->w) * size_t(t->h) * 4u;
+        const GLFramebuffer source = framebufferEntry(h.id, 0);
+        if (bytes > (size_t(64) << 20) || !source.complete) { glBindFramebuffer(GL_FRAMEBUFFER, 0); return false; }
+        GLuint pbo = 0;
+        glGenBuffers(1, &pbo);
+        if (!pbo) return false;
+        glBindFramebuffer(GL_FRAMEBUFFER, source.fbo);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, pbo);
+        glBufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr(bytes), nullptr, GL_STREAM_READ);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, t->w, t->h, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        const GLsync fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        if (!fence) { glDeleteBuffers(1, &pbo); error_ = "WebGL2: readback fence failed"; return false; }
+        glFlush();
+        textureReads_.push_back({pbo, fence, t->w, t->h, t->fmt, std::move(callback), true});
+        return true;
 #else
         const GLTexture* t = textures_.get(h.id);
         if (!callback || inPass_ || !t || !t->id || t->compressed ||
@@ -2471,11 +2502,11 @@ public:
 #if defined(__EMSCRIPTEN__)
                 // WebGL2 has no buffer mapping; getBufferSubData copies the PBO
                 // after the fence, which is the browser's non-blocking path.
+                // No error query (a round trip): a copy that fails leaves zeros, and a lost context stops the fences.
                 std::vector<uint8_t> staging(bytes);
-                for (int i = 0; i < 8 && glGetError() != GL_NO_ERROR; ++i) {}   // clear stale flags: only this copy decides
                 glGetBufferSubData(GL_PIXEL_PACK_BUFFER, 0, GLsizeiptr(bytes), staging.data());
-                const uint8_t* p = glGetError() == GL_NO_ERROR ? staging.data() : nullptr;
-                if (p) {
+                const uint8_t* p = staging.data();
+                {
                     result.width = read.width;
                     result.height = read.height;
                     result.pixels.resize(bytes);
@@ -2518,10 +2549,13 @@ public:
             error_ = "GL: invalid or nested render target pass";
             return false;
         }
-        GLint maxColors = 0, maxDraws = 0;
-        glGetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &maxColors);
-        glGetIntegerv(GL_MAX_DRAW_BUFFERS, &maxDraws);
-        if (desc.colorCount > maxColors || desc.colorCount > maxDraws) {
+        if (!maxColorOutputs_) {
+            GLint maxColors = 0, maxDraws = 0;
+            glGetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &maxColors);
+            glGetIntegerv(GL_MAX_DRAW_BUFFERS, &maxDraws);
+            maxColorOutputs_ = std::min(maxColors, maxDraws);
+        }
+        if (desc.colorCount > maxColorOutputs_) {
             error_ = "GL: MRT attachment count exceeds device limits";
             return false;
         }
@@ -2632,6 +2666,18 @@ public:
                                           a.mipLevel, a.arrayLayer);
             }
         };
+        // The first level of at most one colour and one depth texture: the framebuffer is kept, and its
+        // completeness was asked once. Asking every pass is a round trip to the GPU process on the web.
+        const auto plain = [](const GLTexture* t, const RenderTargetAttachment& a) {
+            return !t || (!t->renderbuffer && t->dimension == TextureDimension::Texture2D && !a.mipLevel && !a.arrayLayer);
+        };
+        const bool kept = desc.colorCount <= 1 && sampleCount == 1 && plain(colors[0], desc.colors[0]) &&
+                          plain(depth, desc.depth) && !resolves[0].dst;
+        if (kept) {
+            const GLFramebuffer entry = framebufferEntry(desc.colorCount ? desc.colors[0].texture.id : 0, desc.depth.texture.id);
+            if (!entry.complete) { glBindFramebuffer(GL_FRAMEBUFFER, 0); error_ = "GL: framebuffer incomplete"; return false; }
+            glBindFramebuffer(GL_FRAMEBUFFER, entry.fbo);
+        } else {
         GLint previousFbo = 0;
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFbo);
         GLuint framebuffer = 0;
@@ -2662,6 +2708,7 @@ public:
             return false;
         }
         scopedFbo_ = framebuffer;
+        }
         scopedResolves_ = resolves;
         inPass_ = true;
         passRequiresLinked_ = desc.requireLinkedPrograms;
@@ -3091,9 +3138,9 @@ public:
             else { glEnable(GL_CULL_FACE); glCullFace(cull == 1 ? GL_BACK : GL_FRONT); glFrontFace(GL_CCW); }
             gl_.cull = cull;
         }
-        const int depthTest = d.depthTest ? 1 : 0;
+        const int depthTest = !d.depthTest ? 0 : d.depthAlwaysWrite ? 2 : 1;
         if (!known || gl_.depthTest != depthTest) {
-            if (depthTest) { glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); } else glDisable(GL_DEPTH_TEST);
+            if (depthTest) { glEnable(GL_DEPTH_TEST); glDepthFunc(depthTest == 2 ? GL_ALWAYS : GL_LEQUAL); } else glDisable(GL_DEPTH_TEST);
             gl_.depthTest = depthTest;
         }
         const int depthWrite = d.depthWrite ? 1 : 0;
@@ -3143,6 +3190,11 @@ public:
         }
         gl_.raster = true;
         // The vertex layout is compared in applyAttribs(); no unconditional re-point.
+    }
+    bool setPipelineChecked(PipelineHandle h) override {
+        if (!inPass_ || !gpuHealthy()) return false;
+        setPipeline(h);
+        return pipelineId_ != 0;   // zero: a refused format or a program still building
     }
     void setVertexBuffer(BufferHandle b, size_t offset) override { vbId_ = b.id; vbOffset_ = offset; }
     void setIndexBuffer(BufferHandle b, size_t offset) override {
@@ -3336,6 +3388,20 @@ public:
         if (instances > 1) glDrawElementsInstanced(prim(), GLsizei(count), indexType, indices, GLsizei(instances));
         else glDrawElements(prim(), GLsizei(count), indexType, indices);
     }
+    // Persistent depth atlas (virtual shadow pages): depth textures keep their contents between passes. Both modes
+    // of the last argument draw the same: GL adds baseVertex to the fetched index. The queue itself is not asked
+    // for errors, on the web that is a round trip to the GPU process.
+    bool supportsPersistentDepthAtlas() const override { return gpuHealthy(); }
+    bool drawIndexedChecked(uint32_t count, uint32_t firstIndex, int32_t baseVertex, uint32_t instances, bool) override {
+        const auto* pl = pipelines_.get(pipelineId_);
+        const auto* ib = buffers_.get(ibId_);
+        if (!count || !instances || !inPass_ || !gpuHealthy() || !pl || !ib || !buffers_.get(vbId_) ||
+            pl->desc.indexType == IndexType::None) return false;
+        const size_t stride = pl->desc.indexType == IndexType::UInt32 ? 4u : 2u;
+        if (ibOffset_ > ib->size || (uint64_t(firstIndex) + count) * stride > ib->size - ibOffset_) return false;
+        drawIndexed(count, firstIndex, baseVertex, instances);
+        return true;
+    }
 
 private:
 #if defined(_WIN32)
@@ -3388,7 +3454,8 @@ private:
     std::vector<WebTextureRead> webTextureReads_;
 #endif
     struct GLResolve { uint32_t dst = 0; int mip = 0, layer = 0; };
-    GLuint scopedFbo_ = 0;
+    GLuint scopedFbo_ = 0;   // of a pass whose framebuffer is not kept
+    GLint maxColorOutputs_ = 0;
     std::array<GLResolve, kMaxRenderTargetColors> scopedResolves_{};
     bool inPass_ = false;
     int explicitPassSamples_ = 0;
