@@ -1,0 +1,11 @@
+{
+  "sha": "47b8339cdcebc554e974146a6fe69026b47831dd",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; ctest --test-dir ../build/gles -R \"sun_vsm_|sun_virtual_shadows_\" -E renderer_casters -j2 2>&1 | sed \"/directory:/d;/^Test project/d\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/virtual-sun-shadows-linux.log.txt",
+  "sha256": "bfc6cb4f6d166fbc0416bc9e22dfd93953cca3bff84ceeb90121eec0f3550fd3"
+}

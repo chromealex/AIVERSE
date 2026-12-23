@@ -1,0 +1,28 @@
+    Start 647: sun_virtual_shadows_vulkan
+    Start 942: sun_virtual_shadows_gles
+1/8 Test #647: sun_virtual_shadows_vulkan .......   Passed   24.68 sec
+    Start 646: sun_vsm_depth_atlas_vulkan
+2/8 Test #646: sun_vsm_depth_atlas_vulkan .......   Passed    0.44 sec
+    Start 643: sun_vsm_caster_roster
+3/8 Test #643: sun_vsm_caster_roster ............   Passed    0.01 sec
+    Start 641: sun_vsm_clipmap
+4/8 Test #641: sun_vsm_clipmap ..................   Passed    0.01 sec
+    Start 642: sun_vsm_receiver_feedback
+5/8 Test #642: sun_vsm_receiver_feedback ........   Passed    0.03 sec
+    Start 644: sun_vsm_sampling
+6/8 Test #644: sun_vsm_sampling .................   Passed    0.07 sec
+    Start 645: sun_vsm_depth_atlas
+7/8 Test #645: sun_vsm_depth_atlas ..............   Passed    0.01 sec
+8/8 Test #942: sun_virtual_shadows_gles .........   Passed   26.80 sec
+
+100% tests passed, 0 tests failed out of 8
+
+Label Time Summary:
+GLES        =  26.80 sec*proc (1 test)
+GPU         =  51.93 sec*proc (3 tests)
+Lighting    =  52.05 sec*proc (8 tests)
+Render      =  52.05 sec*proc (8 tests)
+VSM         =  52.05 sec*proc (8 tests)
+Vulkan      =  25.13 sec*proc (2 tests)
+
+Total Test time (real) =  26.82 sec

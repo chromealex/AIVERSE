@@ -435,6 +435,7 @@
       ]
     },
     "sun-vsm-zero-weight-tap": {"requires": [], "roadmap": {"system": "lighting", "id": "accept-sun-vsm-zero-weight-tap"}, "api_paths": []},
+    "virtual-sun-shadows-own-scenes": {"requires": [], "roadmap": {"system": "lighting", "id": "virtual-sun-shadows-own-scenes"}, "api_paths": ["engine/render/SunVirtualShadows.h"]},
     "vivid-creator-finish": {
       "requires": [
         "vivid-skin-detail"
