@@ -34,6 +34,8 @@ jobs:
           (cd "$mesa" && echo '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  mesa.7z' | sha256sum -c - && 7z e mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll x64/lvp_icd.x86_64.json x64/vulkan_lvp.dll > /dev/null)
           curl -fsSL --retry 3 -o "$mesa/runtime.zip" https://sdk.lunarg.com/sdk/download/1.4.309.0/windows/VulkanRT-1.4.309.0-Components.zip
           root=$RUNNER_TEMP/unpacked; mv eng "$root"; launch=$(dirname "$(find "$root" -name AiverseStudio.exe | head -1)"); vk="$RUNNER_TEMP/Studio isolated Vulkan"
+          # As the CI stage does: the Plugin Manager tools stand next to the executables.
+          mkdir -p "$launch/tools"; cp -r tools/pkg tools/studio-plugins "$launch/tools/"
           python -B tools/studio/validate_staged_vulkan.py "$launch" "$mesa" "$vk"
           cp "$mesa/opengl32.dll" "$mesa/libgallium_wgl.dll" "$launch/"
           export GALLIUM_DRIVER=llvmpipe PYTHONUTF8=1 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility
