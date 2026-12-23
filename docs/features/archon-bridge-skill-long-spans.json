@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "id": "archon-bridge-skill-long-spans",
+  "owner": "world",
+  "changed_paths": [
+    "skills/world/aiverse-bridge-engineering/SKILL.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/devlog/live/site.json"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending implementation and verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Additions to an existing skill only. No engine behavior, tooling surface, project data or user-facing feature changes.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-bridge-engineering"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

@@ -7907,6 +7907,16 @@
           "titleEn": "GENESIS source links",
           "text": "Инструкция для агента теперь ведёт к шаблону игры, исходникам плагина и заголовку Kit.h в репозитории GENESIS SDK.",
           "textEn": "The agent guide now links to the game template, plugin sources and Kit.h in the GENESIS SDK repository."
+        },
+        {
+          "id": "archon-bridge-skill-long-spans",
+          "status": "done",
+          "date": "2026-12-23",
+          "target": "5.1.0",
+          "title": "Как выбрать и построить большой мост",
+          "titleEn": "How to choose and build a large bridge",
+          "text": "Инструкция по мостам ARCHON помогает выбрать схему по пролёту, построить мост длиннее 320 метров, оставить место под дорогу и суда и оценить число треугольников.",
+          "textEn": "The ARCHON bridge guide helps choose a scheme for a span, build a bridge longer than 320 metres, leave room for roads and boats, and estimate triangle counts."
         }
       ],
       "group": "studio"
