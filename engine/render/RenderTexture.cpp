@@ -137,6 +137,7 @@ bool RenderTexture::flushChecked(){
   }
  }
  gfx::PassDesc pass;pass.colorTarget=texture_;pass.clearColorEnabled=clear_;pass.clearDepthEnabled=false;
+ pass.requireLinkedPrograms=true; // strokes are drawn once, then dropped: a bind skipped for a building program loses them
  std::copy(clearColor_.begin(),clearColor_.end(),pass.clearColor);
  // Even when an RHI throws, do not directly free a buffer that may have
  // entered a command encoder: leave it with the GPU completion owner.
@@ -174,6 +175,7 @@ bool RenderTexture::blit(gfx::TextureHandle source,float x,float y,float w,float
  }
  try{
   gfx::PassDesc pass;pass.colorTarget=texture_;pass.clearColorEnabled=false;pass.clearDepthEnabled=false;
+  pass.requireLinkedPrograms=true; // drawn once into a kept canvas, as the brush strokes above
   dev_->beginPass(pass);dev_->setViewport({0,0,width_,height_});dev_->setScissor({});dev_->setPipeline(blitPipe_);
   struct {float ends[4],color[4],params[4];}u{{x,y,w,h},{0,0,0,0},{0,0,dev_->info().renderTargetFlipY?-1.f:1.f,0}};
   dev_->setUniforms(0,&u,sizeof(u));dev_->setTexture(0,source);dev_->setVertexBuffer(vertices);

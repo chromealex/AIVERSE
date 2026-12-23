@@ -1091,6 +1091,7 @@ public:
     // The map's "tiles" block (null = none); takes effect at the next buildTerrain().
     void setTiles(const Json& tiles);
     bool hasTiles() const;
+    void forgetSprites();   // a new match: no death clips or corpses of the last one
     // Screen-space hit test for sprite objects (they are drawn above their ground point).
     // drawn as a 2D sprite (grounded by Rts2DView's own projected blobs / sun-shadow casters)
     bool isSprite(uint16_t type) const;

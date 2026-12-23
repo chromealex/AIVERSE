@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "id": "client-relief-and-gl-fixes",
+  "owner": "client",
+  "changed_paths": [
+    "apps/client/GameClient.h",
+    "apps/client/GameClientInput.cpp",
+    "apps/client/GameClientMatch.cpp",
+    "apps/client/Lobby.cpp",
+    "docs/agent-handoffs/client-relief-and-gl-fixes-2026-12-22.md",
+    "docs/features/client-relief-and-gl-fixes.json",
+    "docs/video.md",
+    "engine/render/RenderTexture.cpp",
+    "engine/view/game/Game2DView.h",
+    "engine/view/game/GameTerrainRender.cpp",
+    "engine/view/game/GameTerrainRender.h",
+    "engine/view/game/GameTerrainShaders.h",
+    "engine/view/game/GameView.cpp",
+    "engine/view/game/GameView.h",
+    "tests/tests_services_build.inc",
+    "tools/aiversebuild/Plugins.cpp",
+    "tools/aiversebuild/Plugins.h"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Six fixes: detail terrain within 16 GL texture units, relief picking, drag anchor, brush strokes lost while the program links, death clips of the last match, camera permission asked by a view block.",
+      "evidence": [
+        "apps/client/GameClient.h",
+        "apps/client/GameClientInput.cpp",
+        "apps/client/GameClientMatch.cpp",
+        "apps/client/Lobby.cpp",
+        "engine/render/RenderTexture.cpp",
+        "engine/view/game/Game2DView.h",
+        "engine/view/game/GameTerrainRender.cpp",
+        "engine/view/game/GameTerrainRender.h",
+        "engine/view/game/GameTerrainShaders.h",
+        "engine/view/game/GameView.cpp",
+        "engine/view/game/GameView.h",
+        "tools/aiversebuild/Plugins.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Presentation and input only; no simulation state, existing owners.",
+      "evidence": [
+        "engine/view/game/GameTerrainRender.cpp",
+        "apps/client/GameClientInput.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "The public API is unchanged; the fixes are behind the existing view and input paths.",
+      "evidence": [
+        "apps/client/GameClient.h",
+        "engine/view/game/GameTerrainRender.h"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "Bug fixes in existing code: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Bug fixes in existing code: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Bug fixes in existing code: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Bug fixes in existing code: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Bug fixes in existing code: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Bug fixes in existing code: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Picking: 64 height samples and at most about 2,050 march steps a pointer event on maps with relief, flat maps return early. Not profiled.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux GLES3 (llvmpipe) only, see the handoff. Metal, D3D, Vulkan, Android, iOS not run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No library, include across layers or build target added.",
+      "evidence": [
+        "engine/view/game/GameTerrainRender.cpp"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Bug fixes in existing code: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Bug fixes in existing code: no new API, data, tool or interface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "The permission has a regression test in aiverse_tests; the other five have no automated test, their runs are in the handoff.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Causes, evidence and what was not run.",
+      "evidence": [
+        "docs/agent-handoffs/client-relief-and-gl-fixes-2026-12-22.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Behaviour now matches what is documented; the causes are in the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/client-relief-and-gl-fixes-2026-12-22.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "The Mac quick gate on the merged tree is the integrator's.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
