@@ -1,0 +1,105 @@
+Internal ctest changing into directory: BUILD
+Test project BUILD
+      Start 778: terraweave_grown_plants
+      Start 340: terraweave_photo_mcp
+ 1/20 Test #340: terraweave_photo_mcp .............***Failed    0.07 sec
+Traceback (most recent call last):
+  File "/home/user/AIVERSE/tests/terraweave_photo_mcp.py", line 132, in <module>
+    run(sys.argv[1], sys.argv[2], project)
+    ~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/AIVERSE/tests/terraweave_photo_mcp.py", line 32, in run
+    proc = subprocess.Popen([binary, '--engine', engine, '--no-editor', '--port', '0'],
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+  File "/usr/local/lib/python3.13/subprocess.py", line 1040, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        pass_fds, cwd, env,
+                        ^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+                        gid, gids, uid, umask,
+                        ^^^^^^^^^^^^^^^^^^^^^^
+                        start_new_session, process_group)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/subprocess.py", line 1992, in _execute_child
+    raise child_exception_type(errno_num, err_msg, err_filename)
+FileNotFoundError: [Errno 2] No such file or directory: 'BUILD/aiversemcp'
+
+      Start 341: terraweave_meadow_mcp
+ 2/20 Test #341: terraweave_meadow_mcp ............***Failed    0.06 sec
+Traceback (most recent call last):
+  File "/home/user/AIVERSE/tests/terraweave_meadow_mcp.py", line 53, in <module>
+    verify(sys.argv[1], sys.argv[2], project)
+    ~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/user/AIVERSE/tests/terraweave_meadow_mcp.py", line 29, in verify
+    result = subprocess.run([binary, "--engine", engine, "--no-editor", "--port", "0"],
+                            input="".join(json.dumps(r) + "\n" for r in requests),
+                            capture_output=True, text=True, check=True, timeout=60)
+  File "/usr/local/lib/python3.13/subprocess.py", line 555, in run
+    with Popen(*popenargs, **kwargs) as process:
+         ~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/subprocess.py", line 1040, in __init__
+    self._execute_child(args, executable, preexec_fn, close_fds,
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                        pass_fds, cwd, env,
+                        ^^^^^^^^^^^^^^^^^^^
+    ...<5 lines>...
+                        gid, gids, uid, umask,
+                        ^^^^^^^^^^^^^^^^^^^^^^
+                        start_new_session, process_group)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.13/subprocess.py", line 1992, in _execute_child
+    raise child_exception_type(errno_num, err_msg, err_filename)
+FileNotFoundError: [Errno 2] No such file or directory: 'BUILD/aiversemcp'
+
+      Start 438: terraweave_review_fixes
+ 3/20 Test #438: terraweave_review_fixes ..........   Passed    0.02 sec
+      Start 701: terraweave_vulkan_forest
+ 4/20 Test #778: terraweave_grown_plants ..........   Passed    8.53 sec
+      Start 702: terraweave_gles3_forest
+ 5/20 Test #702: terraweave_gles3_forest ..........   Passed   10.81 sec
+      Start 772: terraweave
+ 6/20 Test #772: terraweave .......................   Passed    0.01 sec
+      Start 776: terraweave_arbor
+ 7/20 Test #776: terraweave_arbor .................   Passed    0.15 sec
+      Start 777: terraweave_flora
+ 8/20 Test #777: terraweave_flora .................   Passed    0.00 sec
+      Start 779: wind_rig
+ 9/20 Test #779: wind_rig .........................   Passed    1.13 sec
+      Start 786: terraweave_model
+10/20 Test #786: terraweave_model .................   Passed    3.82 sec
+      Start 787: terraweave_grass_meadow
+11/20 Test #787: terraweave_grass_meadow ..........   Passed    0.15 sec
+      Start 790: terraweave_ops
+12/20 Test #790: terraweave_ops ...................   Passed    0.00 sec
+      Start 791: terraweave_preview
+13/20 Test #791: terraweave_preview ...............   Passed    0.00 sec
+      Start 793: terraweave_forest_scene
+14/20 Test #793: terraweave_forest_scene ..........   Passed    2.02 sec
+      Start 794: terraweave_streaming
+15/20 Test #794: terraweave_streaming .............   Passed    0.22 sec
+      Start 795: terraweave_tree_lifecycle
+16/20 Test #795: terraweave_tree_lifecycle ........   Passed    0.04 sec
+      Start 796: terraweave_tree_life
+17/20 Test #701: terraweave_vulkan_forest .........   Passed   29.52 sec
+      Start 797: terraweave_horizon
+18/20 Test #797: terraweave_horizon ...............   Passed    0.01 sec
+      Start 805: terraweave_photo_foliage
+19/20 Test #805: terraweave_photo_foliage .........   Passed    0.08 sec
+20/20 Test #796: terraweave_tree_life .............   Passed    3.16 sec
+
+90% tests passed, 2 tests failed out of 20
+
+Label Time Summary:
+LinuxGPU      =  40.34 sec*proc (2 tests)
+RENDER        =   1.13 sec*proc (1 test)
+RHI           =  40.34 sec*proc (2 tests)
+Renderer3D    =  40.34 sec*proc (2 tests)
+TERRAWEAVE    =  41.47 sec*proc (3 tests)
+WIND          =   1.13 sec*proc (1 test)
+
+Total Test time (real) =  30.11 sec
+
+The following tests FAILED:
+	340 - terraweave_photo_mcp (Failed)
+	341 - terraweave_meadow_mcp (Failed)
+Errors while running CTest

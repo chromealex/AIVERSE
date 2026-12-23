@@ -1,0 +1,11 @@
+{
+  "sha": "3c24944f685d97db537fd94118fd7bfb0d3363d2",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; xvfb-run -a ctest --test-dir \"$Q\" --no-tests=error --output-on-failure -R \"^(terraweave|wind_rig|physis_terraweave)\" -E \"caverns|snow|sparse|micro|glsl|editor|landscape|rocks|heightmap|erosion|stage70|mixed\" -j2 --timeout 400 | sed \"s#$Q#BUILD#g\""
+  ],
+  "exit_code": 8,
+  "log": "docs/evidence/terraweave-grown-plants-linux-light.log.txt",
+  "sha256": "40aa845948b4a27c2ff26a382714d2a259849b63d2ecf7a2be85528cd80f171e"
+}
