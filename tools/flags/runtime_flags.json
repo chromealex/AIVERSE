@@ -381,9 +381,21 @@
    "area": "engine/gfx",
    "summary": ""
   },
+  "AIVERSE_GL_BUILD_THREADS": {
+   "area": "engine/gfx",
+   "summary": "GLES threads that compile programs of deferred builds in the background (default 1, 0 = off)"
+  },
   "AIVERSE_GL_NATIVE_BASE_VERTEX": {
    "area": "engine/gfx",
    "summary": ""
+  },
+  "AIVERSE_GL_PROGRAM_CACHE": {
+   "area": "engine/gfx",
+   "summary": "directory of the GLES program binary cache (0 or empty = off)"
+  },
+  "AIVERSE_GL_PROGRAM_LOG": {
+   "area": "engine/gfx",
+   "summary": "1 = log every program of the binary cache"
   },
   "AIVERSE_GL_UBO": {
    "area": "engine/gfx",
