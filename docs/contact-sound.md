@@ -92,5 +92,6 @@ within 0.35 semitone. `tests/audio/contact_sound_mcp.py`: the three operations.
 - Hollow bodies are approximated: the walls vibrate, the air inside does not resonate. A bottle has no "note" of its volume.
 - A dynamic triangle mesh sounds like the box around it unless `bind` gets a shape.
 - No squeal of brakes or a violin string (stick and slip), no breaking: pieces of a broken object sound as separate bodies.
+- Very fast blows (tens of metres per second) come out louder than a real one: the material neither yields nor breaks in Hertz' theory. Loudness is limited by the mixer.
 - Rooms and walls between the source and the ear: [sound-propagation.md](sound-propagation.md).
 - Presentation only: nothing is saved in a replay or a save game.

@@ -63,6 +63,7 @@ Exhibits build(const std::string& folder) {
     e.model = std::make_unique<render::Model>();
     auto& m = *e.model;
     vase(m);
+    m.materials.clear();                               // finalize() gave it a default one
     const auto load = [&](const std::string& name) {
         render::Image image;
         if (!render::decodeImage(read(folder + name), image)) throw std::runtime_error("not an image: " + name);
@@ -92,6 +93,7 @@ Exhibits build(const std::string& folder) {
         if (!problem.empty()) throw std::runtime_error(problem);
         m.materials.push_back(std::move(material));
     }
+    if (m.materials.size() != size_t(kSurfaces * kVariants)) throw std::runtime_error("a surface is missing");
     return e;
 }
 std::vector<render::Material> dressed(const Exhibits& e, int surface, int variant) {

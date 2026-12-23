@@ -25,11 +25,11 @@ texts({page:["Один мир на четырёх серверах","One world, 
   hint:["Нажмите на площадь, чтобы позвать туда людей. Нажмите на башню, чтобы остановить её сервер.","Click the square to call the people there. Click a tower to stop its server."]});
 const colours=["#3d8fe0","#e8862e","#35b36b","#c45ad0"];let corner=0;
 const servers=colours.map((c,i)=>{const b=Object.assign(document.createElement("button"),{disabled:true}),m=document.createElement("i"),n=document.createElement("b"),s=document.createElement("span");
-  m.style.background=c;n.textContent=t(`Остановить сервер ${i+1}`,`Stop server ${i+1}`);b.append(m,n,s);$("servers").append(b);return{b,m,s}});
+  m.style.background=c;b.append(m,n,s);$("servers").append(b);return{b,m,n,s}});
 const facts=[["Людей в мире","People in the world"],["Монет в мире","Coins in the world"],["Переходов между серверами","Moves between servers"],["Совпадает с одним сервером","Equal to one server"]].map(x=>{const a=document.createElement("dt"),b=document.createElement("dd");a.textContent=t(...x);$("facts").append(a,b);return b});
 window.townStatus=(tick,same,moves,coins,people,starts,up,all)=>{
   Object.assign(document.body.dataset,{tick,same,moves,coins,up,all,starts:starts.join(),most:Math.max(...people)});
-  servers.forEach(({b,m,s},i)=>{const on=up>>i&1;b.setAttribute("aria-pressed",!on);m.style.background=on?colours[i]:"#6b7076";s.textContent=on?`${people[i]} ${t("чел.","people")}`:t("стоит","stopped")});
+  servers.forEach(({b,m,n,s},i)=>{const on=up>>i&1;n.textContent=on?t(`Остановить сервер ${i+1}`,`Stop server ${i+1}`):t(`Запустить сервер ${i+1}`,`Start server ${i+1}`);b.setAttribute("aria-pressed",!on);m.style.background=on?colours[i]:"#6b7076";s.textContent=on?`${people[i]} ${t("чел.","people")}`:t("стоит","stopped")});
   [all,coins,moves,same?t("до бита","bit for bit"):t("нет","no")].forEach((v,i)=>facts[i].textContent=v);
 };
 engine(()=>{servers.forEach(({b},i)=>widget(b,0,()=>i));widget($("call"),1,()=>corner++)});
