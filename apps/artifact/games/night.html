@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Ночной страж</title>
+<meta name="claude:search" content="A first-person night shooter on the AIVERSE engine: the player guards a campfire among standing stones and shoots glowing ghosts that come from the dark in growing waves.">
+<meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<script src="aiverse.js"></script>
+<script>
+AIVERSE.play({
+  title: "Ночной страж", help: "Берегите костёр от призраков, пока не настанет рассвет.\n\nМышь: смотреть. WASD: идти, Shift: бежать. Клик: выстрел.",
+  actions: { fire: { keys: ["Mouse0", "KeyF"], touch: "Огонь" }, run: { keys: ["ShiftLeft"], touch: false }, jump: { keys: ["Space"], touch: "Прыжок" } },
+  ground: { type: "dirt", size: 40, hills: 1.5 }, sky: { night: true, fog: .5 },
+  sounds: { shot: "short laser zap", pop: "magic teleport", hurt: "deep heavy hit", win: "victory success", step: "soft footstep" }, music: "dark mysterious exploration, 80 bpm, 8 bars",
+  start(g) {
+    this.fire = 5; this.kills = 0; this.wait = 0; this.next = 2;
+    this.me = g.spawn({ shape: "none", at: [0, 0, 5], body: "walker", speed: 5, tall: 1.8, wide: .7, tag: "me" });
+    g.camera({ follow: this.me, first: true, height: 1.6, yaw: 0, pitch: 0, fov: 70, snap: true });
+    for (let i = 0; i < 5; ++i) g.spawn({ shape: "cylinder", size: [.22, 1.3, .22], at: [Math.cos(i * 1.26) * .35, .3, Math.sin(i * 1.26) * .35], rot: [60, i * 72, 0], color: "#5b3a22" });
+    g.spawn({ shape: "none", at: [0, 1.1, 0], light: { color: "#ff9a40", radius: 14, power: 2.2 } }); g.effect("fire", [0, .3, 0], { scale: 1.4 });
+    for (let i = 0; i < 9; ++i) { const a = i / 9 * 6.283; g.spawn({ rock: g.choose(["slab", "shard"]), seed: i, height: g.random(2, 3.4), at: [Math.cos(a) * 10, 0, Math.sin(a) * 10], rot: [0, i * 50, 0], body: "static" }); }
+    for (let i = 0; i < 24; ++i) { const a = i * 2.4, r = 20 + g.random(12); g.spawn({ plant: g.choose(["pine", "spruce"]), seed: i, height: g.random(8, 13), at: [Math.cos(a) * r, 0, Math.sin(a) * r] }); }
+  },
+  ghost(g) {
+    const a = g.random(6.283);
+    g.spawn({ tag: "ghost", at: [Math.cos(a) * 19, 0, Math.sin(a) * 19], body: "walker", speed: g.random(1.6, 2.4) + g.time / 60, tall: 1.7, wide: .9, light: { color: "#7fd8ff", radius: 4, power: .9 },
+      parts: [{ shape: "ball", size: [1, 1.7, 1], at: [0, .95, 0], color: "#bfefff", glow: .8, alpha: .75 }, { shape: "ball", size: .2, at: [-.2, 1.3, .42], color: "#102030" }, { shape: "ball", size: .2, at: [.2, 1.3, .42], color: "#102030" }] });
+  },
+  tick(g) {
+    const { me } = this, i = g.input;
+    me.walk(i.x, i.z, { run: i.held("run"), jump: i.held("jump") });
+    if (g.time > this.next && g.playing) { this.next = g.time + Math.max(.7, 2.6 - g.time / 35); this.ghost(g); }
+    this.wait -= g.dt;
+    if (i.held("fire") && this.wait <= 0) {
+      this.wait = .25; const e = g.eye, l = g.look;
+      g.sound("shot", { volume: .5, pitch: g.random(.95, 1.05) });
+      g.spawn({ shape: "ball", size: .16, color: "#ffe08a", glow: 2, light: { color: "#ffd060", radius: 5, power: 1 }, body: "shot", owner: me, life: 1.5, at: [e.x + l.x * .5, e.y + l.y * .5 - .12, e.z + l.z * .5], velocity: [l.x * 32, l.y * 32, l.z * 32],
+        onHit: (o, hit) => { g.effect("spark", hit, { color: "#ffe08a" }); if (o?.tag !== "ghost") return; o.remove(); this.kills++; g.sound("pop", { at: hit }); g.effect("puff", hit, { color: "#9fe8ff", scale: 1.6 }); } });
+    }
+    for (const s of g.all("ghost")) { s.walkTo([0, 0, 0]); if (s.distance([0, 0, 0]) < 1.4) { s.remove(); g.effect("explosion", s, { color: "#7fd8ff" }); g.sound("hurt"); g.shake(.5); if (!--this.fire) g.over({ title: "Костёр погас", text: `Призраков развеяно: ${this.kills}.`, delay: 1 }); } }
+    if (g.playing && g.time > 90) { g.sound("win"); g.over({ title: "Рассвет!", text: `Призраков развеяно: ${this.kills}.` }); }
+    g.hud("fire", "Костёр " + "●".repeat(Math.max(0, this.fire))); g.hud("kills", `Развеяно ${this.kills}`); g.hud("cross", "+", "center"); g.hud("time", `До рассвета ${Math.max(0, Math.ceil(90 - g.time))}`, "top right");
+  },
+});
+</script></body></html>
