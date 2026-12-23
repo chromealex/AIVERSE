@@ -22,7 +22,7 @@ Results, all in software rasterisers on Linux:
 | sun_vsm_renderer_casters_vulkan | PASS in 228 s run directly; CTest stops it at 180 s on lavapipe |
 | a planet scene with ground, forest, grass, stones in WebGL2, 960 x 540 | works; 200-320 pages asked for, 145 MB |
 
-NOT RUN: the Mac quick gate, Windows, phones, time on a real GPU.
+NOT RUN: Windows and phones by hand, time of an idle GPU.
 
 Next: Mac quick, GPU time in the browser on a real card, then the MAIN integration gate after the owner's yes.
 
@@ -33,11 +33,15 @@ RulesActions.h), so that CI of this PR can build; library_palimpsest, mechanics5
 Dec 23, Metal on an M3 Ultra, b724fee2, Debug arm64, load average 41-95 from other builds: sun_vsm_clipmap, receiver_feedback, caster_roster, sampling,
 depth_atlas, depth_atlas_metal PASS; sun_vsm_renderer_casters_metal PASS in 176 s. sun_virtual_shadows_metal hit CTest's limit of 300 s twice and PASSED in
 374 s run directly (251 s of CPU). The time went into the reference, 49 ways to the sun a pixel past every box; it now asks only the boxes the bundle can meet.
-The counts of the still pictures are the same, the GLES check takes 17 s. The renderer casters check gets 300 s instead of 180. Both on Metal again: NOT RUN.
+The counts of the still pictures are the same, the GLES check takes 17 s. The renderer casters check gets 300 s instead of 180. Both on Metal again: PASS.
 
 Dec 23: `5.1.0` d8f2725f (#668, #669) merged in without conflicts; sun_virtual_shadows_gles, _vulkan, receiver_feedback, sampling and terraweave_grown_plants
 PASS on Linux. Next: Mac quick of this tree.
 
 Dec 23, on the Mac: sun_virtual_shadows_metal PASS through CTest in 69 s (2ce45742). Frame times of the planet scene: docs/virtual-sun-shadows.md. The same run
 showed shadows 8 levels too coarse with a view to the horizon: pages of the coarsest level counted for the pool, though coarser reading cannot make them fewer.
-The new view from a hill in the check gave 8.0 levels before (pool of 256) and 0.0 now; GLES and Vulkan PASS on Linux. Metal with this change: NOT RUN.
+The new view from a hill in the check gave 8.0 levels before (pool of 256) and 0.0 now; GLES and Vulkan PASS on Linux. Metal with this change (c8949879): sun_virtual_shadows_metal PASS, 94 s.
+
+Mac quick (`./run-tests.sh --quick`) on 5db30934: 1079 of 1086 passed, 0 failed, 7 skipped, the same seven as for #669: museum_range_assets, video_clip_ops,
+material_technique_frame, model_triplanar_frame, prisma_compositor_metal, quake3_bsp_frame, lens_metal_frame. The later code commit changes only
+SunVirtualShadows.h and its own check. Next step: the owner said yes on Dec 23, so squash into 5.1.0; #665 then moves onto 5.1.0.

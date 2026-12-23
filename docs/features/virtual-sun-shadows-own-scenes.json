@@ -89,12 +89,12 @@
     },
     "performance": {
       "status": "not_run",
-      "note": "CPU time and GPU memory are measured in the check (docs/virtual-sun-shadows.md). GPU time on a real card is NOT RUN.",
+      "note": "CPU time and GPU memory are measured in the check (docs/virtual-sun-shadows.md). Frame time of a planet scene on an M3 Ultra under other load is there too. Time of an idle GPU is NOT RUN.",
       "evidence": []
     },
     "platforms": {
       "status": "not_run",
-      "note": "GLES on llvmpipe, Vulkan on lavapipe and WebGL2 in Chromium on SwiftShader passed. Metal on an M3 Ultra passed (b724fee2). Windows, phones and GPU time on real cards are NOT RUN.",
+      "note": "GLES on llvmpipe, Vulkan on lavapipe and WebGL2 in Chromium on SwiftShader passed. Metal on an M3 Ultra passed (c8949879). Windows and phones are NOT RUN by hand.",
       "evidence": []
     },
     "dependencies": {
@@ -118,7 +118,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "sun_virtual_shadows_gles, sun_virtual_shadows_vulkan and the CPU checks of the sun VSM; sun_virtual_shadows_metal run directly on b724fee2. Mac quick is NOT RUN.",
+      "note": "sun_virtual_shadows_gles, sun_virtual_shadows_vulkan and the CPU checks of the sun VSM; sun_virtual_shadows_metal through CTest on c8949879. Mac quick on 5db30934: 1079 passed, 0 failed, 7 skipped.",
       "evidence": [
         "docs/evidence/virtual-sun-shadows-linux.json",
         "docs/evidence/virtual-sun-shadows-renderer-vulkan.json"
