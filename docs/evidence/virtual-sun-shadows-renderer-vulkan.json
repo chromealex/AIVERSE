@@ -1,9 +1,0 @@
-{
-  "sha": "565af05ff591f43004be16985ad679a436665bde",
-  "argv": [
-    "../build/gles/aiverse_sun_vsm_renderer_casters_vulkan"
-  ],
-  "exit_code": 0,
-  "log": "docs/evidence/virtual-sun-shadows-renderer-vulkan.log.txt",
-  "sha256": "6dfdab206a527b1add988fe8dfc86ce2a7b8d1b5a9592bd329e037473a7648fe"
-}
