@@ -1,0 +1,41 @@
+{
+  "id": "2026-12-20-vivid-humanoit",
+  "date": "2026-12-20",
+  "system": "vivid",
+  "author": "vivid",
+  "status": "done",
+  "title": "Мерки персонажа VIVID в сантиметрах",
+  "titleEn": "VIVID character measurements in centimetres",
+  "summary": "В экспериментальной форме Human Creator можно указать исходный рост модели, задать новый рост и высоту колен и бёдер от пола. Значения доступны и через MCP.",
+  "summaryEn": "In the experimental Human Creator form, enter the original model height and set the new height and the distances from the floor to the knees and hips. MCP exposes the same measurements.",
+  "body": [
+    "В образе сохраняются восемь дополнительных параметров тела. При повторном открытии мерки можно получить по исходному росту модели."
+  ],
+  "bodyEn": [
+    "A saved look now carries eight more body controls. Supply the original height when reopening a look to read its measurements."
+  ],
+  "verified": "В тестовой версии Studio на Mac с Metal изменили рост одетой Iris со 160 до 180 см. После сохранения и повторного открытия образа проверили рост и высоту колен и бёдер, 52 и 98 см соответственно.",
+  "verifiedEn": "In a development build of Studio on Mac with Metal, we resized a clothed Iris from 160 to 180 cm. Reopening the saved look confirmed the new height, knee height of 52 cm and hip height of 98 cm.",
+  "limits": "В каталоге доступен Human Creator 0.2.0. Форму мерок проверили на адаптере версии 0.3.0, которая ещё не выпущена. Посадку одежды на других платформах предстоит проверить.",
+  "limitsEn": "The catalogue lists Human Creator 0.2.0. The measurement form was tested with an adapter for the unreleased 0.3.0 version. Clothing fit on other platforms still needs verification.",
+  "branch": "main",
+  "commit": "5faf79d30013cebe938d167848a010b6483867fb",
+  "links": [
+    {
+      "title": "Мерки персонажа VIVID в сантиметрах",
+      "href": "docs/vivid.md"
+    }
+  ],
+  "media": [
+    {
+      "src": "docs/evidence/vivid-body-510-before.png",
+      "caption": "Iris в окне Studio Metal до изменения роста, 160 см.",
+      "captionEn": "Iris in the Studio Metal viewport at 160 cm."
+    },
+    {
+      "src": "docs/evidence/vivid-body-510-after.png",
+      "caption": "Та же модель после задания роста 180 см.",
+      "captionEn": "The same model after setting height to 180 cm."
+    }
+  ]
+}

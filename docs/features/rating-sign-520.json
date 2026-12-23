@@ -3,7 +3,9 @@
   "id": "rating-sign-520",
   "owner": "ui",
   "changed_paths": [
+    "docs/agent-handoffs/main-510-workshop.md",
     "docs/agent-handoffs/mechanics-520-recovery.md",
+    "docs/agent-handoffs/workshop-510-delivery.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
@@ -13,6 +15,10 @@
     "docs/evidence/rating-sign-520.json",
     "docs/evidence/rating-sign-520.log.txt",
     "docs/evidence/rating-sign-520.png",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
     "engine/assets/lang/de.json",
     "engine/assets/lang/en.json",
     "engine/assets/lang/es.json",
@@ -22,7 +28,16 @@
     "engine/assets/lang/pt-BR.json",
     "engine/assets/lang/ru.json",
     "engine/assets/lang/zh-CN.json",
-    "tests/net_tests.cpp"
+    "tests/net_tests.cpp",
+    "docs/features/rating-sign-520.json",
+    "docs/evidence/main-510-workshop.json",
+    "docs/evidence/main-510-workshop.log.txt",
+    "docs/evidence/pr657-workshop.json",
+    "docs/evidence/pr657-workshop.log.txt",
+    "docs/evidence/pr657-workshop-99e6ca9dee.json",
+    "docs/evidence/pr657-workshop-99e6ca9dee.log.txt",
+    "docs/evidence/pr657-workshop-38fe19dd48.json",
+    "docs/evidence/pr657-workshop-38fe19dd48.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -119,21 +134,31 @@
     },
     "tests": {
       "status": "pass",
-      "note": "18/18 signed messages and 1199 network checks passed with matching libraries. All nine catalogs dropped the unsupported sign. Three non-Latin script font checks still report unrelated missing glyphs. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
+      "note": "Mac 5.1.0 integration on c084059162 passed the Workshop and TRANSMUTE selection. Original coverage follows. Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. 18/18 signed messages and 1199 network checks passed with matching libraries. All nine catalogs dropped the unsupported sign. Three non-Latin script font checks still report unrelated missing glyphs. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
       "evidence": [
         "docs/agent-handoffs/rating-sign-520-initial.md",
         "docs/evidence/rating-sign-520.json",
         "docs/evidence/mechanics-520-recovery-verified.json",
-        "docs/evidence/mechanics-520-recovery/README.md"
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt",
+        "docs/evidence/main-510-workshop.json",
+        "docs/evidence/main-510-workshop.log.txt",
+        "docs/evidence/pr657-workshop-38fe19dd48.json",
+        "docs/evidence/pr657-workshop-38fe19dd48.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "The handoff records the regression, integration library mismatch and corrected run, evidence, and scope limitations. See the combined 5.2.0 Workshop results for the current revision.",
+      "note": "The handoff records the regression, integration library mismatch and corrected run, evidence, and scope limitations. The earlier 5.2.0 results are retained. The combined 5.1.0 checks are recorded in the delivery handoff.",
       "evidence": [
         "docs/agent-handoffs/rating-sign-520-initial.md",
         "docs/evidence/rating-sign-520.json",
-        "docs/agent-handoffs/mechanics-520-recovery.md"
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "docs/agent-handoffs/workshop-510-delivery.md",
+        "docs/agent-handoffs/main-510-workshop.md"
       ]
     },
     "documentation": {
@@ -159,6 +184,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-recovery-verified.json"
+    "docs/evidence/pr657-workshop-38fe19dd48.json"
   ]
 }

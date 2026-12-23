@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trees grown towards light · TerraWeave · AIVERSE</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="stage.css"></head><body>
+<canvas id="canvas" tabindex="0"></canvas>
+<header><b>TERRAWEAVE</b><h1 id="title"></h1><a id="lang"></a></header>
+<aside>
+<div class="seg" id="species"></div>
+<div class="seg" id="season"></div>
+<label><span id="lHeight"></span><output id="oHeight"></output><input type="range" id="height" min="60" max="130" value="100" disabled></label>
+<label><span id="lCrown"></span><output id="oCrown"></output><input type="range" id="crown" min="60" max="140" value="100" disabled></label>
+<label><span id="lWind"></span><output id="oWind"></output><input type="range" id="wind" min="0" max="100" value="30" disabled></label>
+<label><span id="lSun"></span><output id="oSun"></output><input type="range" id="sun" min="8" max="75" value="38" disabled></label>
+<div class="seg" id="level"></div>
+<div class="seg"><button id="next" disabled></button><button id="reset" disabled></button></div>
+<p id="facts" aria-live="polite"></p>
+<a id="license" href="THIRD_PARTY_NOTICES.txt"></a>
+</aside>
+<div id="busy" role="status"></div>
+<script src="stage.js"></script>
+<script>
+"use strict";
+// Buttons and text only. The engine draws the picture.
+const names={oak:["Дуб","Oak"],"umbrella-acacia":["Зонтичная акация","Umbrella acacia"],"fever-tree":["Жёлтая акация","Fever tree"],spruce:["Ель","Spruce"],"thorn-bush":["Колючий куст","Thorn bush"],shrub:["Куст","Shrub"],pine:["Сосна","Pine"],birch:["Берёза","Birch"]};
+const W={species:0,season:1,level:2,height:3,crown:4,wind:5,sun:6,next:7,reset:8};
+texts({title:["Деревья, выросшие к свету","Trees grown towards light"],lHeight:["Высота","Height"],lCrown:["Ширина кроны","Crown width"],lWind:["Ветер","Wind"],lSun:["Высота солнца","Sun height"],next:["Другое дерево","Another tree"],reset:["Сбросить","Reset"],license:["Лицензии","Licences"]});
+function segment(id,items){for(const [value,text] of items){const b=document.createElement("button");b.textContent=text;b.dataset.value=value;$(id).append(b);widget(b,W[id],()=>value,growing)}}
+const growing=["Дерево растёт…","The tree is growing…"];
+let last="";
+window.treeStatus=(grown,species,season,forced,level,triangles,height,width,wind,sun)=>{
+  const id=[grown,species,season,forced,level,triangles,height,width,wind,sun].join();if(id===last)return;last=id;
+  for(const [k,v] of [["species",species],["season",season],["level",forced]])for(const b of $(k).children)b.setAttribute("aria-pressed",String(+b.dataset.value===v));
+  $("oHeight").textContent=height.toFixed(1)+t(" м"," m");$("oCrown").textContent=width.toFixed(1)+t(" м"," m");$("oWind").textContent=wind+"%";$("oSun").textContent=sun+"°";
+  $("facts").textContent=t(`Рисует движок AIVERSE. Уровень ${level}, треугольников в дереве: ${triangles.toLocaleString("ru")}.`,`Drawn by the AIVERSE engine. Level ${level}, ${triangles.toLocaleString("en")} triangles in the tree.`);
+  Object.assign(document.body.dataset,{grown,level,triangles});
+};
+engine(()=>{
+  last="";const list=[];for(let i=0;;i++){const n=Module.UTF8ToString(Module._speciesName(i));if(!n)break;list.push([i,t(...names[n])])}
+  segment("species",list);segment("season",[[0,t("Весна","Spring")],[1,t("Лето","Summer")],[2,t("Осень","Autumn")],[3,t("Зима","Winter")]]);
+  segment("level",[[-1,t("Уровень сам","Auto level")],[0,"0"],[1,"1"],[2,"2"]]);
+  for(const k of ["height","crown"])slider($(k),W[k],growing);for(const k of ["wind","sun"])slider($(k),W[k]);
+  widget($("next"),W.next,()=>0,growing);widget($("reset"),W.reset,()=>{for(const [k,v] of [["height",100],["crown",100],["wind",30],["sun",38]])$(k).value=v;return 0},growing);
+  $("species").addEventListener("click",()=>{$("height").value=$("crown").value=100});
+});
+</script>
+<script src="index.js"></script></body></html>

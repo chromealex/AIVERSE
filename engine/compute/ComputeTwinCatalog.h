@@ -106,12 +106,18 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("game.map_light_import", "game", "engine/view/game/GameLightsData.cpp", "", Exempt) \
     X("game.flash_lifetime", "game", "engine/view/game/GameFlashLights.h", "", Exempt) \
     X("game.native_archive", "game", "engine/game/NativeSystem.h", "", Exempt) \
+    X("render.sun_shadow_fit", "render", "engine/render/SunShadowFit.h", "", Exempt) \
     X("render.motion_frame", "render", "engine/render/MotionFrame.h", "", Exempt) \
     X("render.model_submission", "render", "engine/render/Renderer3DSubmission.cpp", "", Exempt) \
+    X("render.strata_archive_name", "render", "engine/render/StrataDiskPages.cpp", "", Exempt) \
     X("game.attachment_order", "game", "engine/view/game/EntityHierarchy.h", "", Exempt) \
     X("game.sprite_lifetime", "game", "engine/view/game/Game2DView.h", "", Exempt) \
     X("game.script_archive_hash", "game", "engine/game/ScriptEngine.cpp", "", Exempt) \
     X("game.archive_io", "game", "engine/game/Save.cpp", "", Exempt) \
+    X("game.transmute_map", "game", "engine/game/TransmuteMap.cpp", "", Exempt) \
+    X("game.transmute_command", "game", "engine/mechanics/EcsTransmute.h", "", Exempt) \
+    X("game.transmute_lease", "game", "engine/mechanics/EcsTransmuteLease.h", "", Exempt) \
+    X("game.transmute_document", "game", "engine/mechanics/TransmuteDocument.h", "", Exempt) \
     X("game.map_decode", "game", "engine/game/GameCore.cpp", "", Exempt) \
     X("game.fog_memory", "game", "engine/game/FogMemory.cpp", "", Exempt) \
     X("game.deformation_collision", "game", "engine/game/DeformationCollision.h", "", Exempt) \

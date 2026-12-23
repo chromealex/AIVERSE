@@ -45,12 +45,18 @@ void* operator new(std::size_t n, const std::nothrow_t&) noexcept {
     try { return ::operator new(n); } catch (...) { return nullptr; }
 }
 void* operator new[](std::size_t n, const std::nothrow_t& tag) noexcept { return ::operator new(n, tag); }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete[](void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
-void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
-void operator delete[](void* p, const std::nothrow_t&) noexcept { std::free(p); }
+// Keep the malloc/free backend out of callers of the replacement delete.
+// Inlining free there makes GCC diagnose ordinary new/delete pairs as mixed.
+#if defined(__GNUC__) && !defined(__clang__)
+[[gnu::noinline]]
+#endif
+static void releaseRequest(void* p) noexcept { std::free(p); }
+void operator delete(void* p) noexcept { releaseRequest(p); }
+void operator delete[](void* p) noexcept { releaseRequest(p); }
+void operator delete(void* p, std::size_t) noexcept { releaseRequest(p); }
+void operator delete[](void* p, std::size_t) noexcept { releaseRequest(p); }
+void operator delete(void* p, const std::nothrow_t&) noexcept { releaseRequest(p); }
+void operator delete[](void* p, const std::nothrow_t&) noexcept { releaseRequest(p); }
 #endif
 
 namespace {

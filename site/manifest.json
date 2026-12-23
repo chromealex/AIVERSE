@@ -23,6 +23,18 @@
     }
   ],
   "webDemos": {
+    "sprite-grid": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "7b2a7c718972b2f51533cfe1134fd4fea7974e17330d60d9f9830637e1ecb49f",
+      "index.js": "6b0b279485a234963dcfb161acbbf71b50f5376040f9ea13ebeb0178fe976d40",
+      "index.wasm": "8c4b43f657beae6646e65ac22fc6949009c142c265990e6a2d72856f1767ca5c"
+    },
+    "transmute": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "e3869222cdaa51518cf6aa150caccc0dca1c8eab91eb6a31b31d9275fcfde22f",
+      "index.js": "109a0452a63ba8c45d90ab4d13544e15aba78284d4a5d74494e24e1bc5d7d9e6",
+      "index.wasm": "cf1b52b3d7103c6bc874f801e4c3f85e3932da902e651f4a8e9df750ac38b4cf"
+    },
     "ui-sprites": {
       "THIRD_PARTY_NOTICES.txt": "1220475f36f6fc511a4d25a6632fce5d98ed35c0dd270bf627ca1aa736e9af0e",
       "index.html": "1c715e068eceef274ba7299fd453d3959a1e937d0f98463b504452d0c433b90a"
@@ -389,6 +401,24 @@
       "manifest.webmanifest": "07de75ef304afb3d09daaa8a6ce013f990201325df5802a9c874a1fd8b7b2135",
       "size-report.json": "c1013caed72ab61b6882b72e77f9e2e6e38dee4ccf5c5b25f7ec1fdf9f119fa9",
       "size-report.txt": "87b911e0f44239fe1986dc39f591b26ef7a5f8c51a6ce02ee0f1eaf98f8a99cb"
+    },
+    "mechanics520": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "62e92c2957b2a22cacdc41c81a26e1dd5371245fe3672a9a176314e1739a76a4",
+      "index.js": "66d5d4a2ac6c3703e98bc9e6df17f9d139cc24d9190252937852e15f901ca805",
+      "index.wasm": "a90e8b342bff28bf0d83824c7d3325e5f65b302dfcff39cff73dbe9a13572b57"
+    },
+    "ecology": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "d890240d8b053bac42bf386b704a6152bcef4f6a78e5ff8741ba6bb914e8d978",
+      "index.js": "efbc629dfbe78d05f3c513baf1ab27615fa63cfad96af59d7c5af8c42e2712b7",
+      "index.wasm": "85304f74cb252866929cb7150216221f32b22dbce6c40bd68f881ef3a59a4e58"
+    },
+    "grown-trees": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "5828272fa06202221b3574a338ab0ed2ba4f132a7acef1a4b673253d80dd8d16",
+      "index.js": "cc024d90ed92fb4ecc52e2595c094786ab0591c265bccead35a4ae093382ed97",
+      "index.wasm": "16f78de64b6291743faa175fa34ed92b66e1de714c0e726931e5b2d054f66838"
     }
   }
 }

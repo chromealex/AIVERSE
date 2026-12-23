@@ -653,6 +653,18 @@ The first permanent seat anchors match scheduling independent of who issued a co
 
 `AIVERSE::lib_anatomy_damage` (`libraries/include/aiverselib/mechanics/anatomy/Anatomy.h` and optional `AnatomyEcs.h`) exposes deterministic data-driven body-zone hierarchies with layered tissue/armour mitigation, bone fractures, cross-cut severing with cascading subtree detachment, overkill gibbing, bounded active fragment budgets, limb capability loss and repair/reattachment. Register persistent `"anatomy.body"` v1 and `"anatomy.queue"` v1 via `AnatomyEcsSystem::registerPersistence(sim)`, install an immutable `AnatomyProfileRegistry`, and schedule `AnatomyEcsSystem::addSystem`. Existing health (`HitPointsComponent`), bleeding/infection (`WoundsDisease`), status timers, physics and presentation remain separate owners. Verified on Windows MSVC x64 (`library_anatomy_damage`, `library_anatomy_example`, and two-host `ecs_cross_genre_anatomy_test` covering humanoid FLESH + `WoundsDisease` and a repairable combat mech with v10 save/load and COW rollback). GCC/Clang/ASan/UBSan and the merged-tree Mac quick gate remain pending. See `skills/gameplay/aiverse-anatomy-damage/SKILL.md` and `docs/features/anatomy-damage.json`.
 
+## TRANSMUTE · typed property exchange (5.1.0, partial)
+
+Use [the native exchange policy](gameplay/transmute.md) inside the owner's exclusive command phase. Declare read access to the field-specific rule component and write access to the existing owner component. The rule only authorizes the operation. Preview and rejected requests leave the ECS change journal untouched. Command transport, persistence and host physics integration remain pending.
+
+For a conservative partial transfer, also declare write access to `TransferAccess<Property>`. Authorize the source to send and the target to receive. Retain the component when permissions change. Its last accepted sequence is local to the source entity and property. The owning host supplies the ordered sequence. The policy rejects overflow and any inexact float debit or credit before touching either balance.
+
+For reversible changes install one `Lease<Property>` slot per participant. Schedule `advance<Property>` before requests and declare lease reads on permanent operations, writes on timed operations and cleanup. An owner must honor the property lock across all writers. Copying is disabled by default and requires both the property opt-in and endpoint permissions. See [the lease contract](gameplay/transmute.md).
+
+The opt-in [TRANSMUTE body adapter](gameplay/transmute.md) registers seven versioned ECS schemas, a cross-schema validator, the shared command handler and the return stage. Declare authorization reads explicitly. Register contact consumers after the return stage and read `BodyProperties` from the actual entities. The test hosts use the existing pair and surface collision policies. No Box3D state is sampled back into ECS.
+
+`registerActionBudget` adds an optional eighth schema for source-local TRANSMUTE credits. Declare `ActionBudget` writes in custom command handlers. Only a successful action debits its source. A nonzero duration cap at either endpoint rules out permanent operations. See [budget examples](gameplay/transmute.md).
+
 ## CHRONOS time doubles · Q4
 
 Use `ChronosClip` as a data-only component on the source, then copy it onto
@@ -690,7 +702,7 @@ the entire impulse on the dynamic primary. A reciprocal link cannot emit
 a second event. Float tolerance in the mass fixture is 1e-5 m/s.
 GPU-TWIN: exempt — one ordered pre-step dispatch to at most two bodies.
 
-## POLARIS (5.2.0 preview)
+## POLARIS (5.1.0 preview)
 
 [Pair force policy](gameplay/polaris.md) reads two typed Magnet values and one relative displacement. The scalar and RHI paths are stateless. The optional host owns ECS installation, candidate ordering and Box3D impulse submission. No new system writes Transform or velocity.
 
@@ -713,7 +725,7 @@ a breach. See tests/libraries/oath_inventory_tests.cpp for both command
 and bot consumers, ordered effect delivery and rollback.
 GPU-TWIN: exempt — bounded matching of at most 64 ordered receipts per bearer.
 
-## RESONANCE (5.2.0 preview)
+## RESONANCE (5.1.0 preview)
 
 [Receiver envelope](gameplay/resonance.md) consumes a source, receiver parameters and one prior level for a fixed tick. A host should commit the level exactly once. Structural links and durable collapse events stay with FRACTURE, audible events with ECHO and device power with CIRCUIT. This policy registers no systems.
 
@@ -734,6 +746,6 @@ the stream to its session so deliveries from the old session cannot enter
 the new one. The host owns transport and authentication. Never serialize
 ForensicFile to a client. GPU-TWIN: exempt — disclosure and archive I/O.
 
-## UMBRA (5.2.0 preview)
+## UMBRA (5.1.0 preview)
 
 [Projected contours](gameplay/umbra.md) operate on simulation coordinates for an authorized point source, triangle and horizontal receiver. No renderer lookup or shadow-map read. The host supplies one simulation tick and retains generation-safe ownership of the source and caster. No new system writes Transform or collision state.

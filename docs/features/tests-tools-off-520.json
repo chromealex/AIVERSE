@@ -3,7 +3,9 @@
   "id": "tests-tools-off-520",
   "owner": "build",
   "changed_paths": [
+    "docs/agent-handoffs/main-510-workshop.md",
     "docs/agent-handoffs/mechanics-520-recovery.md",
+    "docs/agent-handoffs/workshop-510-delivery.md",
     "docs/agents/feature-policy.json",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
@@ -12,7 +14,23 @@
     "docs/evidence/mechanics-520-recovery/README.md",
     "docs/evidence/tests-tools-off-520.json",
     "docs/evidence/tests-tools-off-520.log.txt",
-    "tests/tests_editor.cpp"
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
+    "tests/tests_editor.cpp",
+    "docs/features/tests-tools-off-520.json",
+    "docs/evidence/main-510-workshop.json",
+    "docs/evidence/main-510-workshop.log.txt",
+    ".github/workflows/mechanics520-portable.yml",
+    "tests/libraries/mechanics520_bench.cpp",
+    "tests/net_mobile/battle_tests.cpp",
+    "docs/evidence/pr657-workshop.json",
+    "docs/evidence/pr657-workshop.log.txt",
+    "docs/evidence/pr657-workshop-99e6ca9dee.json",
+    "docs/evidence/pr657-workshop-99e6ca9dee.log.txt",
+    "docs/evidence/pr657-workshop-38fe19dd48.json",
+    "docs/evidence/pr657-workshop-38fe19dd48.log.txt"
   ],
   "traits": {
     "editable": false,
@@ -23,7 +41,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Guard the one event-name test that calls SimTools.",
+      "note": "Guard the one event-name test that calls SimTools. Also check the optimized allocation probe and explicit restore checkpoint in GCC and Clang.",
       "evidence": [
         "docs/agent-handoffs/tests-tools-off-520-initial.md"
       ]
@@ -102,21 +120,31 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Both objects compiled. All 131 non-editor tests remained registered in both modes. The editor test and its three references occur only when linked to editor core. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
+      "note": "Mac 5.1.0 integration on c084059162 passed the Workshop and TRANSMUTE selection. Original coverage follows. Combined 5.1.0 Mac selection passed 82/82. See the delivery handoff for coverage and earlier results. Both objects compiled. All 131 non-editor tests remained registered in both modes. The editor test and its three references occur only when linked to editor core. Current combined Workshop check passed. The original focused report describes the scope of the earlier targeted run.",
       "evidence": [
         "docs/agent-handoffs/tests-tools-off-520-initial.md",
         "docs/evidence/tests-tools-off-520.json",
         "docs/evidence/mechanics-520-recovery-verified.json",
-        "docs/evidence/mechanics-520-recovery/README.md"
+        "docs/evidence/mechanics-520-recovery/README.md",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt",
+        "docs/evidence/main-510-workshop.json",
+        "docs/evidence/main-510-workshop.log.txt",
+        "docs/evidence/pr657-workshop-38fe19dd48.json",
+        "docs/evidence/pr657-workshop-38fe19dd48.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "The handoff records the build matrix, tested SHA, scope, limitations and next step. See the combined 5.2.0 Workshop results for the current revision.",
+      "note": "The handoff records the build matrix, tested SHA, scope, limitations and next step. The earlier 5.2.0 results are retained. The combined 5.1.0 checks are recorded in the delivery handoff.",
       "evidence": [
         "docs/agent-handoffs/tests-tools-off-520-initial.md",
         "docs/evidence/tests-tools-off-520.json",
-        "docs/agent-handoffs/mechanics-520-recovery.md"
+        "docs/agent-handoffs/mechanics-520-recovery.md",
+        "docs/agent-handoffs/workshop-510-delivery.md",
+        "docs/agent-handoffs/main-510-workshop.md"
       ]
     },
     "documentation": {
@@ -139,6 +167,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-recovery-verified.json"
+    "docs/evidence/pr657-workshop-38fe19dd48.json"
   ]
 }

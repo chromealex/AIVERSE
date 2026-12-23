@@ -28,7 +28,7 @@ if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMEN
         endif()
     endif()
 endif()
-project(AIVERSE VERSION 5.0.0 LANGUAGES C CXX)
+project(AIVERSE VERSION 5.1.0 LANGUAGES C CXX)
 include(platform/cmake/PortablePaths.cmake)
 include(platform/cmake/WebToolchain.cmake)
 include(platform/cmake/WebExceptions.cmake)
@@ -621,6 +621,7 @@ add_library(aiverse_game STATIC
     engine/game/FlowField.cpp
     engine/game/Surface.cpp
     engine/game/GameCore.cpp
+    engine/game/TransmuteMap.cpp
     engine/game/GameCoreAccess.cpp
     engine/game/LiveEdits.cpp
     engine/game/Planets.cpp
@@ -694,6 +695,21 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         aiverse_engine AIVERSE::libraries)
     add_test(NAME ecs_cross_host_mechanics_test
         COMMAND aiverse_ecs_cross_host_mechanics_test)
+
+    add_executable(aiverse_ecs_transmute_test tests/ecs_transmute_test.cpp)
+    target_include_directories(aiverse_ecs_transmute_test PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME ecs_transmute_test COMMAND aiverse_ecs_transmute_test)
+    add_executable(aiverse_transmute_demo_test demos/transmute/main.cpp)
+    target_link_libraries(aiverse_transmute_demo_test PRIVATE aiverse_engine aiverse_world AIVERSE::InputFlow AIVERSE::lib_transmute)
+    add_test(NAME transmute_demo COMMAND aiverse_transmute_demo_test)
+    add_executable(aiverse_transmute_document_test tests/libraries/transmute_document_test.cpp
+        engine/data/Json.cpp engine/core/Fixed.cpp)
+    target_include_directories(aiverse_transmute_document_test PRIVATE "${PROJECT_SOURCE_DIR}")
+    add_test(NAME transmute_document COMMAND aiverse_transmute_document_test)
+
+    add_executable(aiverse_ecs_transmute_host_test tests/ecs_transmute_host_test.cpp)
+    target_link_libraries(aiverse_ecs_transmute_host_test PRIVATE aiverse_engine)
+    add_test(NAME ecs_transmute_host_test COMMAND aiverse_ecs_transmute_host_test)
 endif()
 # Agent playtest observer, report and frames (engine/playtest, docs/playtest.md).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -3547,6 +3563,15 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     endif()
 endif()
 
+# Exported game sources omit the optional desktop examples.
+if(AIVERSE_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/transmute/View.cpp")
+    add_executable(aiverse_transmute_native EXCLUDE_FROM_ALL
+        demos/transmute/View.cpp demos/transmute/main.cpp)
+    target_compile_definitions(aiverse_transmute_native PRIVATE TRANSMUTE_NATIVE_WINDOW=1)
+    target_link_libraries(aiverse_transmute_native PRIVATE
+        aiverse_runtime aiverse_world AIVERSE::InputFlow AIVERSE::lib_transmute)
+endif()
+
 # Model viewer (models agent): models, materials, clips and quality tiers as the game renders them.
 if(AIVERSE_BUILD_TOOLS AND AIVERSE_DESKTOP)
     add_executable(aiverse_modelview
@@ -4214,8 +4239,13 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
     if(NOT CMAKE_CROSSCOMPILING)
         add_executable(aiverse_asset_license_audit tests/asset_license_audit.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
         target_include_directories(aiverse_asset_license_audit PRIVATE ${PROJECT_SOURCE_DIR})
+        set(_asset_import_tools "")
+        if(TARGET splatconv)
+            list(APPEND _asset_import_tools $<TARGET_FILE:splatconv>)
+            add_dependencies(aiverse_asset_license_audit splatconv)
+        endif()
         add_test(NAME asset_license_import COMMAND ${Python3_EXECUTABLE}
-            ${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_license_import.py $<TARGET_FILE:aiverse_asset_license_audit>)
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_license_import.py $<TARGET_FILE:aiverse_asset_license_audit> ${_asset_import_tools})
         set_tests_properties(asset_license_import PROPERTIES TIMEOUT 60 LABELS "Build")
     endif()
     add_test(NAME native_project_build COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/native_project_build.py ${CMAKE_COMMAND})
@@ -4626,6 +4656,10 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_online_tests AND TARGET aiverse_battle
         --client $<TARGET_FILE:aiverse_online_tests> --battle $<TARGET_FILE:aiverse_battle> --server $<TARGET_FILE:aiverse_server>
         --meta $<TARGET_FILE:aiverse_meta_service> --voice $<TARGET_FILE:aiverse_voice_relay_app>)
     set_tests_properties(online_backend PROPERTIES LABELS "NET" TIMEOUT 300)
+    if(WIN32)
+        # Avoid CPU contention during the initial worker startup window on Windows CI.
+        set_tests_properties(online_backend PROPERTIES RUN_SERIAL TRUE)
+    endif()
 endif()
 if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_meta_service_tests tests/meta/service_tests.cpp)
@@ -4861,6 +4895,9 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME ecs_nereid_ocean_lod_test
         COMMAND aiverse_ecs_nereid_ocean_lod_test
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/nereid/ocean-large-world.json)
+    add_executable(aiverse_ecs_nereid_spectral_sea_test tests/ecs_nereid_spectral_sea_test.cpp)
+    target_link_libraries(aiverse_ecs_nereid_spectral_sea_test PRIVATE aiverse_models aiverse_world aiverse_zstd_dec AIVERSE::lib_nereid_water)
+    add_test(NAME ecs_nereid_spectral_sea_test COMMAND aiverse_ecs_nereid_spectral_sea_test)
     # NEREID stages 41-44: JSON links, reference/indexed/scene flow parity
     # and shader-only water mesh upload identity (CPU-only).
     add_executable(aiverse_ecs_nereid_confluence_contract_test
@@ -4932,6 +4969,12 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME ecs_ai_waypoints_gamecore_test COMMAND aiverse_ecs_ai_waypoints_gamecore_test
         ${CMAKE_CURRENT_SOURCE_DIR}/examples/native/universal_ai)
     set_tests_properties(ecs_ai_waypoints_gamecore_test PROPERTIES LABELS "AI;ECS" TIMEOUT 120)
+    add_executable(aiverse_ecs_transmute_gamecore_test tests/ecs_transmute_gamecore_test.cpp)
+    target_link_libraries(aiverse_ecs_transmute_gamecore_test PRIVATE aiverse_game aiverse_net AIVERSE::lib_behavior AIVERSE::lib_transmute)
+    add_test(NAME ecs_transmute_gamecore_test COMMAND aiverse_ecs_transmute_gamecore_test
+        "${PROJECT_SOURCE_DIR}/tests/checksums/games/triggerlab"
+        "${PROJECT_SOURCE_DIR}/examples/native/transmute/ai/transmute.json")
+
     add_executable(aiverse_ecs_ai_gather_gamecore_test tests/ecs_ai_gather_gamecore_test.cpp
         examples/native/universal_ai_gather/native/GatherModule.cpp)
     target_link_libraries(aiverse_ecs_ai_gather_gamecore_test PRIVATE aiverse_game AIVERSE::lib_behavior)
@@ -5226,13 +5269,13 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world)
     add_test(NAME library_chronos_ecs COMMAND aiverse_chronos_ecs_tests)
     if(EXISTS "${PROJECT_SOURCE_DIR}/demos/mechanics520/Runtime.cpp")
         add_executable(aiverse_mechanics520_lab_tests tests/libraries/mechanics520_lab_tests.cpp
-            demos/mechanics520/Runtime.cpp demos/mechanics520/Canvas.cpp
+            demos/mechanics520/Runtime.cpp
             demos/mechanics520/Chronos.cpp demos/mechanics520/Nexus.cpp demos/mechanics520/Polaris.cpp
             demos/mechanics520/Palimpsest.cpp demos/mechanics520/Oath.cpp demos/mechanics520/Resonance.cpp
             demos/mechanics520/Parallax.cpp demos/mechanics520/Forensics.cpp demos/mechanics520/Umbra.cpp
             demos/mechanics520/Fold.cpp demos/mechanics520/Glyph.cpp)
         target_link_libraries(aiverse_mechanics520_lab_tests PRIVATE
-            AIVERSE::gameplay_native AIVERSE::InputFlow aiverse_engine aiverse_world aiverse_imgui aiverse_net)
+            AIVERSE::gameplay_native AIVERSE::InputFlow aiverse_engine aiverse_world aiverse_net)
         add_test(NAME mechanics520_lab COMMAND aiverse_mechanics520_lab_tests)
     endif()
     foreach(_group IN ITEMS Time Rules Physics)
@@ -5485,6 +5528,10 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_mesh_fracture_tests tests/libraries/mesh_fracture_tests.cpp)
     target_link_libraries(aiverse_mesh_fracture_tests PRIVATE AIVERSE::lib_mesh_fracture)
     add_test(NAME library_mesh_fracture COMMAND aiverse_mesh_fracture_tests)
+    if(WIN32)
+        # Measure the Voronoi median without competing CTest processes on Windows.
+        set_tests_properties(library_mesh_fracture PROPERTIES RUN_SERIAL TRUE)
+    endif()
     add_executable(aiverse_library_puzzles_tests tests/libraries/puzzles_tests.cpp)
     add_executable(aiverse_puzzles_example examples/libraries/mechanics/puzzles/PuzzlesExample.cpp)
     add_executable(aiverse_library_cards_turns_tests tests/libraries/cards_turns_tests.cpp)
@@ -5610,6 +5657,19 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_VULKAN AND AIVERSE_PLATFORM STREQUAL "linux")
     set_tests_properties(rt_renderer_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
 endif()
 
+# NEREID spectral sea in the production renderer (docs/nereid/spectral-sea.md): Vulkan on Linux, Metal on macOS; the GLES twin
+# needs AIVERSE_GLES_CAPTURE_GPU_TESTS.
+if(AIVERSE_BUILD_TESTS AND TARGET aiverse_world AND TARGET aiverse_client_runtime AND (APPLE OR (AIVERSE_VULKAN AND AIVERSE_PLATFORM STREQUAL "linux")))
+    add_executable(aiverse_nereid_sea_renderer_test tests/render/nereid_sea_renderer.cpp)
+    target_link_libraries(aiverse_nereid_sea_renderer_test PRIVATE aiverse_client_runtime aiverse_world)
+    if(NOT APPLE)
+        target_compile_definitions(aiverse_nereid_sea_renderer_test PRIVATE NEREID_SEA_VULKAN=1)
+        target_link_libraries(aiverse_nereid_sea_renderer_test PRIVATE aiverse_gfx_vulkan)
+    endif()
+    add_test(NAME nereid_sea_renderer COMMAND aiverse_nereid_sea_renderer_test)
+    set_tests_properties(nereid_sea_renderer PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600 LABELS "NEREID;PRISMA;GPU;Render")
+endif()
+
 # Headless Vulkan host of the same HDR / GI scene (Linux, Android device push).
 if(AIVERSE_BUILD_HDR_TESTS AND AIVERSE_VULKAN AND AIVERSE_PLATFORM MATCHES "^(linux|android)$")
     add_executable(aiverse_hdr_vulkan tests/render/hdr_vulkan.cpp $<TARGET_OBJECTS:aiverse_runtime>)
@@ -5714,6 +5774,10 @@ if(AIVERSE_BUILD_TESTS AND TARGET aiverse_editor_core)
     add_executable(aiverse_inspector_tests tests/modeling/inspector.cpp)
     target_link_libraries(aiverse_inspector_tests PRIVATE aiverse_editor_core aiverse_modeling aiverse_models aiverse_zstd_dec)
     add_test(NAME model_inspector COMMAND aiverse_inspector_tests ${CMAKE_SOURCE_DIR}/apps/studio-web/src/graphs/inspectorDemo.json)
+    if(TARGET aiversemcp AND Python3_EXECUTABLE)
+        add_test(NAME transmute_mcp COMMAND "${Python3_EXECUTABLE}"
+            "${PROJECT_SOURCE_DIR}/tools/mcp/test_transmute_stdio.py" $<TARGET_FILE:aiversemcp>)
+    endif()
     if(TARGET aiversemcp AND Python3_Interpreter_FOUND)
         add_test(NAME studio_plugin_manager COMMAND ${Python3_EXECUTABLE} -B
             ${CMAKE_SOURCE_DIR}/tests/studio_plugin_manager.py)
@@ -6403,6 +6467,12 @@ if(AIVERSE_BUILD_STRATA)
     # runtime. Keep it manual/opt-in: focused CPU/mocked CTests have no window.
     option(AIVERSE_STRATA_METAL_GPU_TESTS "Build actual Strata Metal GPU parity runner" OFF)
     if(AIVERSE_STRATA_METAL_GPU_TESTS AND AIVERSE_PLATFORM STREQUAL "macos")
+        add_executable(aiverse_strata_metal_mesh_pages tests/render/strata_metal_mesh_pages.mm engine/gfx/metal/GfxMetal.mm)
+        target_compile_options(aiverse_strata_metal_mesh_pages PRIVATE -fobjc-arc)
+        target_link_libraries(aiverse_strata_metal_mesh_pages PRIVATE aiverse_strata_portable aiverse_zstd_dec
+            Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+        add_test(NAME strata_metal_mesh_pages COMMAND aiverse_strata_metal_mesh_pages)
+        set_tests_properties(strata_metal_mesh_pages PROPERTIES LABELS "METAL;GPU;STRATA" TIMEOUT 60)
         add_executable(aiverse_metal_lod_fade tests/render/metal_lod_fade.mm)
         target_include_directories(aiverse_metal_lod_fade PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_options(aiverse_metal_lod_fade PRIVATE -fobjc-arc)
@@ -7854,6 +7924,14 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_android_gpu_exit tests/android_gpu_exit.cpp)
     target_include_directories(aiverse_android_gpu_exit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME android_gpu_exit COMMAND aiverse_android_gpu_exit)
+    add_executable(aiverse_android_input_watchdog tests/android_input_watchdog.cpp)
+    target_include_directories(aiverse_android_input_watchdog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_test(NAME android_input_watchdog COMMAND aiverse_android_input_watchdog)
+    add_executable(aiverse_gl_program_build_pool tests/gl_program_build_pool.cpp)
+    target_include_directories(aiverse_gl_program_build_pool PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    find_package(Threads REQUIRED)
+    target_link_libraries(aiverse_gl_program_build_pool PRIVATE Threads::Threads)
+    add_test(NAME gl_program_build_pool COMMAND aiverse_gl_program_build_pool)
 endif()
 
 # Versioned VFX graph assets, CPU fallback, exposed parameters and live reload.
@@ -8487,6 +8565,11 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(aiverse_terraweave_flora_test PRIVATE aiverse_engine Threads::Threads)
     aiverse_keep_test_asserts(aiverse_terraweave_flora_test)
     add_test(NAME terraweave_flora COMMAND aiverse_terraweave_flora_test)
+    # Grown trees, their levels, sprig pictures and grass tufts (CPU, no device).
+    add_executable(aiverse_terraweave_grown_plants_test tests/terraweave_grown_plants_test.cpp)
+    target_link_libraries(aiverse_terraweave_grown_plants_test PRIVATE aiverse_models aiverse_zstd_dec Threads::Threads)
+    aiverse_keep_test_asserts(aiverse_terraweave_grown_plants_test)
+    add_test(NAME terraweave_grown_plants COMMAND aiverse_terraweave_grown_plants_test)
     # Hierarchical wind masks: library reuse, rig packing, reference evaluation,
     # node-tree rigs, sidecars and TerraWeave Arbor rigs (CPU, no device).
     add_executable(aiverse_wind_rig_test tests/wind_rig_test.cpp)
@@ -8686,6 +8769,14 @@ if(TARGET aiverse_modeling)
         add_test(NAME terraweave_photo_foliage COMMAND aiverse_terraweave_photo_foliage_test)
     endif()
 endif()
+if(AIVERSE_BUILD_TOOLS)
+    # Grown trees and grass tufts as GLB (docs/terrain/terra-plants.md).
+    find_package(Threads REQUIRED)
+    add_executable(aiverse_terraweave_plants tools/terrain/plants.cpp)
+    target_include_directories(aiverse_terraweave_plants PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_features(aiverse_terraweave_plants PRIVATE cxx_std_20)
+    target_link_libraries(aiverse_terraweave_plants PRIVATE Threads::Threads)
+endif()
 if(AIVERSE_BUILD_TOOLS AND TARGET aiverse_modeling)
     add_executable(aiverse_terraweave_landscape tools/terrain/landscape.cpp)
     target_link_libraries(aiverse_terraweave_landscape PRIVATE aiverse_modeling aiverse_world aiverse_zstd_dec AIVERSE::lib_nereid_water)
@@ -8708,6 +8799,12 @@ if(TARGET aiverse_editor_core)
 endif()
 
 if(AIVERSE_BUILD_TESTS AND TARGET aiversemcp AND Python3_EXECUTABLE)
+    if(TARGET splatconv AND TARGET aiverse_asset_license_audit)
+        add_test(NAME asset_license_workspace COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/asset_license_import.py
+            $<TARGET_FILE:aiverse_asset_license_audit> $<TARGET_FILE:splatconv> $<TARGET_FILE:aiversemcp>)
+        set_tests_properties(asset_license_workspace PROPERTIES TIMEOUT 120 LABELS "Build")
+    endif()
     add_test(NAME locomotion_map_mcp COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/actor/locomotion_mcp.py $<TARGET_FILE:aiversemcp>)
     set_tests_properties(locomotion_map_mcp PROPERTIES TIMEOUT 120 LABELS "EDITOR")
@@ -9012,6 +9109,16 @@ if(AIVERSE_BUILD_TESTS AND AIVERSE_PLATFORM STREQUAL "linux" AND AIVERSE_GLES_CA
     add_test(NAME nereid_gles_ripple_selection COMMAND aiverse_nereid_gles_ripple_selection_test)
     set_tests_properties(nereid_gles_ripple_selection PROPERTIES
         LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+
+    # NEREID spectral sea in the production renderer (docs/nereid/spectral-sea.md).
+    add_executable(aiverse_nereid_sea_gles_test tests/render/nereid_sea_renderer.cpp)
+    target_include_directories(aiverse_nereid_sea_gles_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(aiverse_nereid_sea_gles_test PRIVATE NEREID_SEA_GLES=1)
+    target_link_libraries(aiverse_nereid_sea_gles_test PRIVATE aiverse_client_runtime aiverse_world EGL GLESv2)
+    target_compile_features(aiverse_nereid_sea_gles_test PRIVATE cxx_std_20)
+    add_test(NAME nereid_sea_gles COMMAND aiverse_nereid_sea_gles_test)
+    set_tests_properties(nereid_sea_gles PROPERTIES
+        LABELS "NEREID;PRISMA;GLES;GPU" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
 
     add_executable(aiverse_gles_capture_lens_prisma_test tests/render/gles_capture_lens_prisma.cpp)
     target_include_directories(aiverse_gles_capture_lens_prisma_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

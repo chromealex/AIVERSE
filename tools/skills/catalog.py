@@ -20,6 +20,7 @@ def load_meta():
 
 # Search vocabulary is routing metadata, not another copy of skill instructions.
 ALIASES = {
+ 'aiverse-transmute':'transmute exchange property mass restitution обмен свойствами передача массы упругость',
  'aiverse-ecs-impact-damage':'nexus damage sharing redirect linked entities разделение урона связь сущностей',
  'aiverse-tag-conditions':'oath vow commitment grant breach клятва клятвы обязательство нарушение',
  'aiverse-geometry-algorithms':'polygon hull intersection',

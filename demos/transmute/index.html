@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TRANSMUTE · AIVERSE</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="stage.css">
+<style>section{display:grid;gap:8px}section+section{border-top:1px solid #4a433b;padding-top:12px}aside h2{font-size:16px;font-weight:560;margin:0}aside p{margin:0;font-size:13px;color:#cfc7ba}
+.facts{display:flex;justify-content:space-between;gap:10px;font-size:14px;font-variant-numeric:tabular-nums}.facts b{color:#65efc3;font-weight:560}#swap,#spring{background:#e9c3a4;color:#141210}
+@media(max-width:700px){aside p{display:none}#license{display:none}}</style></head><body>
+<canvas id="canvas" tabindex="0"></canvas>
+<header><b>TRANSMUTE</b><h1 id="page"></h1><a id="lang"></a></header>
+<aside>
+<section><h2 id="massTitle"></h2><p id="massHint"></p>
+<div class="facts"><span id="load"></span><b id="gate" aria-live="polite"></b></div>
+<div class="seg"><button id="swap" disabled></button></div></section>
+<section><h2 id="floorTitle"></h2><p id="floorHint"></p>
+<div class="facts"><span id="retention"></span><b id="peak"></b></div>
+<div class="seg"><button id="spring" disabled></button><button id="drop" disabled></button></div></section>
+<div class="seg"><button id="reset" disabled></button></div>
+<a id="license" href="THIRD_PARTY_NOTICES.txt"></a>
+</aside>
+<div id="busy" role="status"></div>
+<script src="stage.js"></script>
+<script>
+"use strict";
+// Buttons and numbers only. The simulation, its clock and the picture belong to the engine.
+texts({page:["Обмен свойствами","Swap the properties"],massTitle:["Масса","Mass"],floorTitle:["Упругость","Elasticity"],swap:["Обменять массу","Swap mass"],drop:["Бросить мяч","Drop ball"],reset:["Сбросить","Reset"],license:["Лицензии","Licences"],
+  massHint:["Монета лежит на нажимной плите. Передайте ей массу гири, и ворота откроются. Каждый шарик вокруг предмета означает 1 кг.","The coin rests on a pressure plate. Give it the mass of the weight to open the gate. Each bead around a body is 1 kg."],
+  floorHint:["Дайте полу упругость пружины на 6 секунд и сравните высоту отскока.","Lend the floor the elasticity of the spring for 6 seconds and compare the rebound."]});
+const number=(v,n)=>ru?v.toFixed(n).replace(".",","):v.toFixed(n),show=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text};
+let started=false;
+window.labStatus=(coin,open,floor,peak,left)=>{
+  Object.assign(document.body.dataset,{coin,open,floor,peak,left});
+  show("load",t("На плите ","On the plate ")+coin+t(" кг"," kg"));
+  show("gate",open?t("Ворота открыты","Gate open"):t("Ворота закрыты","Gate closed"));
+  show("retention",t("Пол ","Floor ")+Math.round(floor*100)+"%");
+  show("peak",t("Отскок ","Rebound ")+number(peak,2)+t(" м"," m"));
+  show("spring",left>0?t("Возврат через ","Returns in ")+number(left,1)+t(" с"," s"):t("Обменять на 6 с","Swap for 6 s"));
+  if(started)$("spring").disabled=left>0;
+};
+engine(()=>{["swap","spring","drop","reset"].forEach((id,i)=>widget($(id),i,()=>0));started=true});
+</script>
+<script src="index.js"></script></body></html>

@@ -1,6 +1,6 @@
 # RESONANCE · Mechanical response
 
-5.2.0 preview, [gameplay plan](mechanics-5.2.md#resonance--механический-резонанс--f3). A source drives a receiver once per fixed tick. The normalized envelope represents the level of mechanical excitation. It omits carrier phase and sound synthesis.
+5.1.0 preview, [gameplay plan](mechanics-5.2.md#resonance--механический-резонанс--f3). A source drives a receiver once per fixed tick. The normalized envelope represents the level of mechanical excitation. It omits carrier phase and sound synthesis.
 
 | Policy | Scalar reference | GPU twin |
 |---|---|---|

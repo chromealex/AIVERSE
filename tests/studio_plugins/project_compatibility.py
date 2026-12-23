@@ -25,13 +25,16 @@ WIDGETS = """
   if (args.action === 'fx') {
     const button = [...document.querySelectorAll('.spectra-di__actions button')]
       .find(b => b.textContent.trim() === 'Starter FX');
-    const stage = q('.spectra-native__stage');
+    const stage = q('.spectra-native__stage .spectra-native__surface');
     if (args.command === 'create' && button && !button.disabled) button.click();
-    if (args.command === 'show' && stage) stage.scrollIntoView({block:'center'});
+    if (args.command === 'show' && stage) stage.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
     const load = [...document.querySelectorAll('.spectra-native__toolbar button')]
       .find(b => b.textContent.trim() === 'Load graph');
     if (args.command === 'load' && load && !load.disabled) load.click();
-    return {load: !!load && !load.disabled, starter: !!button && !button.disabled, preview: !!stage};
+    const rect = stage?.getBoundingClientRect();
+    return {visible: document.visibilityState === 'visible', found:!!load,
+      width: Math.round(rect?.width || 0), height: Math.round(rect?.height || 0),
+      load: !!load && !load.disabled, starter: !!button && !button.disabled, preview: !!stage};
   }
   if (args.action === 'device') {
     const choices = [...document.querySelectorAll('.game-device-row')];
@@ -78,7 +81,16 @@ WIDGETS = """
     if (args.command && target && !target.disabled) setTimeout(() => target.click(), 200);
     const text = q('.studio-game .au-panel__footer')?.textContent || '';
     const clock = /(Paused|Running) · tick ([0-9]+)/.exec(text);
+    const surface = q('.studio-game__surface')?.getBoundingClientRect();
+    const alert = q('.error-banner, .studio-game [role=alert]')?.textContent || '';
+    // Only fixed classifications may leave the disposable desktop.
+    const reason = ['vulkan','adapter','device','shader','project','module','map','player','rules','asset',
+      'network','manifest','pack','load','content','renderer','backend','missing','failed','invalid']
+      .filter(word => alert.toLowerCase().includes(word));
     return {accepted: !!target && !target.disabled,
+      visible: !!surface && surface.width > 0 && surface.height > 0,
+      phase: clock?.[1] || /Loading|Stopped|Project menu/.exec(text)?.[0] || 'unknown',
+      issue: alert ? reason.join('-') || 'other' : '',
       toolbar: buttons.filter(b => !b.disabled).map(b => b.getAttribute('aria-label')),
       paused: clock?.[1] === 'Paused', tick: Number(clock?.[2] ?? -1),
       rows: rows.length, inspected: !!q('.live-hier__row.is-selected') && !!q('.live-insp'),
@@ -90,12 +102,14 @@ WIDGETS = """
   const review = [...(dialog?.querySelectorAll('button') ?? [])].find(b =>
     ['Review again','Проверить заново'].includes(b.textContent.trim()));
   if (args.action === 'later') dialog?.querySelector('[data-dialog-autofocus]')?.click();
-  if (args.action === 'reopen') q('[data-project-migration]')?.click();
+  const migration = q('[data-project-migration]');
+  const reopenAccepted = args.action === 'reopen' && !!migration && !migration.disabled;
+  if (reopenAccepted) migration.click();
   if (args.action === 'confirm') check?.click();
   // Let the test operation return its ticket before the native reopen suspends page RPC.
   if (args.action === 'apply') setTimeout(() => apply?.click(), 800);
   if (args.action === 'review') review?.click();
-  return {visible: !!dialog, canReopen: !!q('[data-project-migration]'),
+  return {visible: !!dialog, canReopen: !!migration, reopenAccepted,
     checkbox: !!check, confirmed: !!check?.checked, disabled: !!apply?.disabled,
     conflict: !!dialog?.querySelector('[role=alert]')};
 """
@@ -133,11 +147,20 @@ def stop(process):
 
 
 def until(check, label, timeout=70):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    # The first Scene frame on a software renderer blocks Studio inside a single call for 45-85 s. Such a call answers
+    # with the state from before the frame, so its time does not count, and the condition is read again. A Studio that
+    # stays blocked still fails, after four times the limit at most.
+    start = time.monotonic()
+    deadline = start + timeout
+    while time.monotonic() < min(deadline, start + 4 * timeout):
+        asked = time.monotonic()
         result = check()
         if result:
             return result
+        blocked = time.monotonic() - asked
+        if blocked > 5:
+            print(f'Studio answered after {blocked:.0f} s while waiting for {label}', flush=True)
+            deadline += blocked
         time.sleep(.35)
     raise RuntimeError('Timed out waiting for ' + label)
 
@@ -234,11 +257,12 @@ def run(args, work, stack):
     if args.studio:
         if args.require_lavapipe:
             sys.path.insert(0, str(ROOT / 'tools/studio'))
-            from validate_staged_vulkan import HASHES, ICD, verify
+            from validate_staged_vulkan import HASHES, ICD, hosted_driver, verify
             for name in HASHES:
                 verify(name, (args.studio.parent / name).read_bytes())
             env = {k:v for k,v in env.items() if not k.startswith('VK_') and k != 'AIVERSE_STUDIO_OPENGL'}
             env.update(VK_DRIVER_FILES=str(args.studio.parent / ICD), VK_LOADER_LAYERS_DISABLE='~implicit~')
+            stack.enter_context(hosted_driver(args.studio.parent))
             env['AIVERSE_STUDIO_VERIFY_VULKAN'] = '1'
         presence = [] if args.windows_physical else ['--no-focus']
         host = subprocess.Popen([args.studio, *presence, '--listen', port, '--project', str(project)],
@@ -272,10 +296,28 @@ def run(args, work, stack):
         assert result.get('id') == seq and 'result' in result, method
         return result['result']
 
+    def reads_only(arguments):
+        action, command = arguments.get('action'), arguments.get('command')
+        if action in ('inspect', 'device', 'game', 'physical'):
+            return command is None
+        if action in ('two', 'three', 'camera', 'inspectLua'):
+            return command in ('read', '')
+        return action in ('one', 'rules') and not set(arguments) - {'action', 'view'}
+
     def call(name, **arguments):
         reply = request('tools/call', name=name, arguments=arguments)
+        # Software rendering can occupy the UI thread during the first Scene frame or a device resize.
+        # Only repeat an idempotent snapshot whose plugin ticket expired.
+        # Never resend button presses, simulation steps or arbitrary RPCs.
+        if reply.get('isError') and args.studio and name == 'reviewer_controls' and reads_only(arguments):
+            text = reply['content'][0]['text']
+            if ('reviewer_controls: the reviewer plugin did not answer in time' in text or
+                    'reviewer_controls did not finish in time' in text):
+                print('Expired read-only snapshot, requesting current state once', flush=True)
+                reply = request('tools/call', name=name, arguments=arguments)
         if reply.get('isError'):
-            raise RuntimeError('MCP rejected ' + name)
+            reason = (reply.get('content') or [{}])[0].get('text', '')[:300]
+            raise RuntimeError('MCP rejected ' + name + ': ' + reason)
         return json.loads(reply['content'][0]['text'])
 
     def frame(name):
@@ -348,7 +390,8 @@ def run(args, work, stack):
             mechanics_workshop.check(call, until, frame, project, args.mechanics_workshop)
             return
         if args.windows_physical:
-            desktop = windows_physical.Desktop(host, until)
+            desktop = windows_physical.Desktop(
+                host, until, require_focus=not (args.fx or args.window_inventory))
         if args.panel_batch:
             if args.panel_batch == 'camera':
                 batch.check(call, until, desktop, project)
@@ -365,7 +408,7 @@ def run(args, work, stack):
             print('PASS Studio panel activation, authored project files unchanged', flush=True)
             return
         if args.lua_inspector:
-            lua_inspector_workflow.check(call, until, frame, project)
+            lua_inspector_workflow.check(call, until, frame, project, desktop if args.windows_physical else None)
             return
         if args.hierarchy:
             if args.windows_physical:
@@ -385,7 +428,7 @@ def run(args, work, stack):
             assert abs(scroll['bottom'] - scroll['height']) < 1, scroll
             assert scroll['max'] <= 0 or scroll['offset'] > 0, scroll
             print('PASS Studio document bounds, status bar and Project scroll', scroll, flush=True)
-        controls('reopen')
+        until(lambda: controls('reopen')['reopenAccepted'], 'enabled Project migration control')
         until(lambda: controls()['checkbox'], 'reopen from Project panel')
 
     preview = call('project_migrate')
@@ -472,8 +515,18 @@ def run(args, work, stack):
         until(lambda: fx_widget()['starter'], 'SpectraFX library')
         fx_widget('create')
         until(lambda: fx_widget()['preview'], 'Starter FX')
-        fx_widget('show')
-        until(lambda: fx_widget()['load'], 'graph ready for preview')
+        # The toolbar may be taller than the viewport. Center the actual
+        # drawable again if graph layout changed after the first commit.
+        def drawable_ready():
+            state = fx_widget('show')
+            if state['load'] and state['visible']:
+                return True
+            return False
+        try:
+            until(drawable_ready, 'graph ready for preview')
+        except RuntimeError:
+            print('SpectraFX viewport', fx_widget(), flush=True)
+            raise
         fx_widget('load')
         until(lambda: fx('status')['ready'], 'native SpectraFX preview')
         fx('pause')
@@ -533,10 +586,25 @@ def run(args, work, stack):
             assert game(command)['accepted'], command
 
         def available(command):
-            until(lambda: command in game()['toolbar'], command, 120)
+            previous = None
+            def ready():
+                nonlocal previous
+                state = game()
+                if command in state['toolbar']:
+                    return True
+                current = (state['visible'], state['phase'], state['issue'], 'Stop' in state['toolbar'])
+                if current != previous:
+                    print('Game waiting for', command, 'surface, phase, issue, stop', current, flush=True)
+                    previous = current
+                return False
+            until(ready, command, 120)
 
         call('editor_ui', panel='hierarchy')
         until(lambda: game()['edit'], 'map hierarchy')
+        # Wait for the migrated dock layout and native surface before starting
+        # the map. A queued click on a detached toolbar never reaches the host.
+        call('editor_ui', panel='game')
+        until(lambda: game()['visible'], 'Game surface')
         available('Play')
         click('Play')
         available('Pause')
@@ -660,8 +728,8 @@ if __name__ == '__main__':
         parser.error('--panel-batch requires --studio and road_race as a separate scenario')
     if options.windows_physical:
         import windows_physical
-        if not windows_physical.allowed() or not options.packaged or not (options.play or options.hierarchy or options.panel_batch == 'camera'):
-            parser.error('--windows-physical requires packaged --play, --hierarchy or --panel-batch camera on hosted Windows')
+        if not windows_physical.allowed() or not options.packaged or not (options.play or options.hierarchy or options.lua_inspector or options.fx or options.window_inventory or options.panel_batch == 'camera'):
+            parser.error('--windows-physical requires packaged --play, --hierarchy, --lua-inspector, --window-inventory, --fx or --panel-batch camera on hosted Windows')
     if options.lua_inspector and (not options.studio or not options.template or options.template.name != 'road_race'
                                   or options.hierarchy or options.window_inventory or options.play or options.fx or options.rules):
         parser.error('--lua-inspector requires --studio and road_race as a separate scenario')

@@ -1,6 +1,6 @@
 # POLARIS · Magnetic interactions
 
-5.2.0 preview, [gameplay plan](mechanics-5.2.md#polaris--магнитные-взаимодействия--q3). The pair policy also has an optional Box3D host bridge.
+5.1.0 preview, [gameplay plan](mechanics-5.2.md#polaris--магнитные-взаимодействия--q3). The pair policy also has an optional Box3D host bridge.
 
 | Policy | Scalar reference | GPU twin |
 |---|---|---|
