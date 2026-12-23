@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { buildParams, fieldDraft, fieldLabel, opLabel, resultLine, schemaFields, stateOps } from '../src/panels/toolSchema.ts';
 import { TOOL_PANELS, TOOL_PANEL_IDS } from '../src/panels/toolPanels.ts';
 import { STUDIO_PANELS } from '../src/nestedDock.ts';
@@ -124,4 +125,11 @@ test('Lua window names round-trip through the panel registry', async () => {
   assert.equal(extensionPanelFor('studio_camera_bookmarks'),'scene');
   assert.equal(extensionPanelFor('spectrafx_graph'),'fx_graph');
   assert.equal(extensionPanelFor('toString'),null);
+});
+test('the first tools of a panel are in its native group, and every group of generic tools has a panel', () => {
+  const header = readFileSync(new URL('../../studio-native/StudioTools.h', import.meta.url), 'utf8');
+  const groups = new Map([...header.matchAll(/^ {8}\{"([^"]+)", \{([^}]*)\}\}/gm)].map(m => [m[1], [...m[2].matchAll(/"([a-z0-9_]+)"/g)].map(x => x[1])]));
+  for (const id of TOOL_PANEL_IDS) for (const op of [...TOOL_PANELS[id].state, ...TOOL_PANELS[id].open])
+    assert.ok(groups.get(id)?.includes(op), `${id}: ${op} is not in StudioTools.h`);
+  for (const id of groups.keys()) if (id !== 'xr') assert.ok(STUDIO_PANELS.includes(id), `no panel shows the tools of '${id}'`);   // xr has no panel of its own
 });

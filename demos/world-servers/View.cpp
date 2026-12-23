@@ -25,7 +25,7 @@ void square(demo::Shapes& s) {
         const auto mix = [&](int shift) { return uint32_t(float(c >> shift & 255) * .42f + 150 * .58f) << shift; };
         s.box({cx, 0, cz}, {kRegion - .12f, .1f, kRegion - .12f}, {mix(16) | mix(8) | mix(0), 0, 1, .2f});
         // A light strip where one server ends and the next begins.
-        for (const auto [dx, dz] : {std::pair{1, 0}, std::pair{0, 1}}) {
+        for (const auto &[dx, dz] : {std::pair{1, 0}, std::pair{0, 1}}) {
             if (x + dx >= kReach || z + dz >= kReach || town->ownerOf(x + dx, z + dz) == o) continue;
             const float w = float(kRegion) / 2;
             s.box({cx + float(dx) * w, .06f, cz + float(dz) * w}, {dx ? .22f : kRegion, .08f, dz ? .22f : kRegion}, {0xfff1c8, .8f});

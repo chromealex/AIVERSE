@@ -42,12 +42,12 @@ export default function ContactSound({ projectPath }: { projectPath: string }) {
 
   useEffect(() => {
     invoke('studio.op', { expectedProject: projectPath, op: 'audio_contact_materials', params: {} })
-      .then(r => setMaterials(r.result.materials ?? [])).catch(e => setError(message(e)));
+      .then(r => setMaterials((r.result as { materials?: Material[] }).materials ?? [])).catch(e => setError(message(e)));
   }, [projectPath]);
 
   async function run(id: string, params: Record<string, unknown>, done: (r: Result) => void) {
     setBusy(true); setError(''); setNote('');
-    try { done(await op(id, params)); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+    try { done(await op(id, params) as Result); } catch (e) { setError(message(e)); } finally { setBusy(false); }
   }
   const save = () => name ? run('audio_contact_sound', { name, ...contactParams(form) }, r => setNote(r.summary)) : setError('Enter a name for the sound in audio.json');
   const number = (label: string, value: number, change: (v: number) => void, step = 0.01) =>
