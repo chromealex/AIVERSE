@@ -1232,6 +1232,8 @@ add_library(aiverse_audio STATIC
     engine/audio/AudioReverb.cpp
     engine/audio/AudioDecode.cpp
     engine/audio/Synth.cpp
+    engine/audio/contact/ModalShape.cpp
+    engine/audio/contact/ContactSound.cpp
     engine/audio/gen/NoteRender.cpp
     engine/audio/gen/SoundDescribe.cpp
     engine/audio/gen/DescribeWords.cpp
@@ -1929,6 +1931,26 @@ if(AIVERSE_BUILD_TESTS)
     add_executable(aiverse_root_motion_bake_tests tests/animation/root_motion_bake.cpp)
     target_link_libraries(aiverse_root_motion_bake_tests PRIVATE AIVERSE::animation_ecs aiverse_zstd_dec)
     add_test(NAME animation_root_motion_bake COMMAND aiverse_root_motion_bake_tests)
+endif()
+# Contact sound of a physics scene (docs/contact-sound.md): blows, scraping and rolling of bodies with a material.
+if(TARGET aiverse_physics AND TARGET aiverse_audio)
+    add_library(aiverse_contact_sound STATIC engine/audio/contact/PhysicsSound.cpp)
+    add_library(AIVERSE::contact_sound ALIAS aiverse_contact_sound)
+    target_link_libraries(aiverse_contact_sound PUBLIC aiverse_audio AIVERSE::physics)
+endif()
+if(AIVERSE_BUILD_TESTS AND TARGET aiverse_audio)
+    add_executable(aiverse_contact_sound_tests tests/audio/contact_sound.cpp)
+    target_link_libraries(aiverse_contact_sound_tests PRIVATE aiverse_audio)
+    if(TARGET aiverse_contact_sound)
+        target_link_libraries(aiverse_contact_sound_tests PRIVATE AIVERSE::contact_sound)
+        target_compile_definitions(aiverse_contact_sound_tests PRIVATE AIVERSE_CONTACT_SOUND_SCENE=1)
+    endif()
+    add_test(NAME contact_sound COMMAND aiverse_contact_sound_tests)
+    if(TARGET aiverse_contact_sound AND EXISTS "${PROJECT_SOURCE_DIR}/demos/contact-sound/Workshop.cpp")
+        add_executable(aiverse_contact_sound_demo_tests tests/audio/contact_sound_demo.cpp demos/contact-sound/Workshop.cpp)
+        target_link_libraries(aiverse_contact_sound_demo_tests PRIVATE AIVERSE::contact_sound)
+        add_test(NAME contact_sound_demo COMMAND aiverse_contact_sound_demo_tests)
+    endif()
 endif()
 # Optional Box3D ragdoll readback adapter, no link dependency in the base animation API.
 if(TARGET aiverse_physics)
@@ -3590,6 +3612,10 @@ if(AIVERSE_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/softlock/View.cpp")
     add_executable(aiverse_softlock_demo_native EXCLUDE_FROM_ALL demos/softlock/View.cpp demos/softlock/Vault.cpp)
     target_link_libraries(aiverse_softlock_demo_native PRIVATE aiverse_runtime aiverse_game AIVERSE::InputFlow)
 endif()
+if(AIVERSE_DESKTOP AND TARGET aiverse_contact_sound AND EXISTS "${PROJECT_SOURCE_DIR}/demos/contact-sound/View.cpp")
+    add_executable(aiverse_contact_sound_demo_native EXCLUDE_FROM_ALL demos/contact-sound/View.cpp demos/contact-sound/Workshop.cpp)
+    target_link_libraries(aiverse_contact_sound_demo_native PRIVATE aiverse_runtime AIVERSE::contact_sound AIVERSE::InputFlow)
+endif()
 
 # Model viewer (models agent): models, materials, clips and quality tiers as the game renders them.
 if(AIVERSE_BUILD_TOOLS AND AIVERSE_DESKTOP)
@@ -4291,6 +4317,7 @@ if(AIVERSE_BUILD_TESTS AND Python3_Interpreter_FOUND)
             $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME terraweave_photo_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/terraweave_photo_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME terraweave_meadow_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/terraweave_meadow_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
+        add_test(NAME audio_contact_sound_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/audio/contact_sound_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME audio_sound_gen_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/audio/sound_gen_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME speech_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/speech/speech_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})
         add_test(NAME voice_mcp COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/voice/voice_mcp.py $<TARGET_FILE:aiversemcp> ${CMAKE_CURRENT_SOURCE_DIR})

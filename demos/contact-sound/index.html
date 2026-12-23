@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contact sound · AIVERSE</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="stage.css">
+<style>aside p{margin:0;font-size:13px;color:#cfc7ba}#last{font-size:16px;font-weight:600;margin:0;color:#65efc3;min-height:2.6em}
+.seg{flex-wrap:wrap}.seg button{white-space:normal}#play,#many{background:#e9c3a4;color:#141210}@media(max-width:700px){#hint,#license{display:none}}</style></head><body>
+<canvas id="canvas" tabindex="0"></canvas>
+<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<aside>
+<h2 id="last" aria-live="off"></h2>
+<p id="what"></p>
+<div class="seg" id="materials"></div>
+<div class="seg" id="forms"></div>
+<label><span id="high"></span><input id="height" type="range" min="0.3" max="5" step="0.1" value="2" disabled></label>
+<div class="seg"><button id="drop" disabled></button><button id="many" disabled></button></div>
+<div class="seg"><button id="play" disabled></button><button id="clear" disabled></button></div>
+<p id="hint"></p>
+<a id="license" href="THIRD_PARTY_NOTICES.txt"></a>
+</aside>
+<div id="busy" role="status"></div>
+<script src="stage.js"></script>
+<script>
+"use strict";
+// Buttons and text only. The scene, the physics, the picture and every sound belong to the engine.
+texts({page:["Звук из материала и формы","Sound from material and shape"],what:["Ни одной записи. Звук каждого удара рассчитан из материала, формы, места и скорости.","No recordings. Every blow is computed from the material, the shape, the place and the speed."],
+  high:["Высота падения","Height of the fall"],drop:["Бросить","Drop"],many:["Шесть разных","Six different"],play:["Сыграть гамму","Play the scale"],clear:["Убрать всё","Clear"],license:["Лицензии","Licences"],
+  hint:["Нажмите на пол, чтобы бросить предмет туда, или на предмет, чтобы ударить по нему. Пластины ряда отличаются только длиной.","Click the floor to drop an object there, or an object to strike it. The bars in the row differ in length only."]});
+const names={steel:["Сталь","Steel"],glass:["Стекло","Glass"],wood:["Дерево","Wood"],stone:["Камень","Stone"],plastic:["Пластик","Plastic"],rubber:["Резина","Rubber"]},keys=Object.keys(names);
+const forms=[["Брусок","Bar"],["Лист","Plate"],["Шар","Ball"],["Ящик","Crate"]];
+const button=(box,text)=>{const b=Object.assign(document.createElement("button"),{textContent:t(...text),disabled:true});$(box).append(b);return b};
+const materialButtons=keys.map(k=>button("materials",names[k])),formButtons=forms.map(f=>button("forms",f));
+$("last").textContent=t("Бросьте что-нибудь","Drop something");
+let before="";
+window.soundStatus=(name,speed,decibels,blows,objects,streams,material,form,bars)=>{
+  Object.assign(document.body.dataset,{blows,objects,streams,material,form,bars});
+  materialButtons.forEach((b,i)=>b.setAttribute("aria-pressed",i===material));formButtons.forEach((b,i)=>b.setAttribute("aria-pressed",i===form));
+  const text=name?`${t(...names[name])}: ${speed.toFixed(1)} ${t("м/с","m/s")}, ${decibels.toFixed(0)} ${t("дБ","dB")}`:"";
+  if(text&&text!==before)$("last").textContent=before=text;
+};
+engine(()=>{
+  materialButtons.forEach((b,i)=>widget(b,0,()=>i));formButtons.forEach((b,i)=>widget(b,1,()=>i));
+  slider($("height"),2);widget($("drop"),3,()=>0);widget($("play"),4,()=>0);widget($("clear"),5,()=>0);widget($("many"),6,()=>0);
+});
+</script>
+<script src="index.js"></script></body></html>

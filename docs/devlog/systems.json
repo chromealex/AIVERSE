@@ -6187,7 +6187,7 @@
         },
         {
           "id": "material-contact-sound",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Звук контакта из свойств предметов",
           "titleEn": "Sound from physical contact",

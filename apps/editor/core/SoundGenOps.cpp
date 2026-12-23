@@ -22,6 +22,7 @@
 
 #include "engine/audio/Audio.h"
 #include "engine/audio/Synth.h"
+#include "engine/audio/contact/ContactSound.h"
 #include "engine/audio/gen/ProceduralSound.h"
 
 #include <chrono>
@@ -288,6 +289,57 @@ std::string bakeStem(const Workspace& ws, const std::string& folder, const std::
     return rel;
 }
 
+const char* kContactProps =
+    R"("material":{"description":"name from audio_contact_materials or {base, density, young, poisson, loss, grain, rough, friction}"},)"
+    R"("shape":{"type":"object","description":"{box:[x,y,z]} | {sphere:radius} | {capsule:[radius,height]} | {cylinder:[radius,height]}, metres; wall: thickness of a hollow body"},)"
+    R"("against":{"description":"material of the other body, default concrete"},"againstShape":{"type":"object"},)"
+    R"("speed":{"description":"m/s, or [slow, fast]: one variation per speed"},"variations":{"type":"integer","minimum":1,"maximum":8},)"
+    R"("motion":{"enum":["impact","scrape","roll"]},"force":{"type":"number","description":"N, scrape and roll; default: the weight"},)"
+    R"("at":{"type":"array","description":"point of the blow, -1..1 of the half size; default: the lower side"},)"
+    R"("held":{"type":"number","minimum":0,"maximum":1},"seconds":{"type":"number"},"seed":{"type":"integer","minimum":0})";
+Json contactOf(const Json& p) {
+    Json c = Json::object();
+    for (const char* k : {"material", "shape", "against", "againstShape", "speed", "variations", "motion", "force", "at", "held", "seconds", "seed"}) if (p.has(k)) c.set(k, p[k]);
+    return c;
+}
+// Stems with loudness, plus what vibrates: the strongest tones a person can name.
+Json contactInfo(const Json& c, bool audioData, std::string& summary) {
+    using namespace audio::contact;
+    const Body body = Body::make(materialFromJson(c["material"], "material"), shapeFromJson(c["shape"], "shape"));
+    Json stems = Json::array(), modes = Json::array();
+    char line[200];
+    double loudest = 0, longest = 0;
+    int i = 0;
+    for (const auto& sound : contactFromJson(c, "contact")) {
+        gen::SoundStem st;
+        float volume = 1;
+        st.clip = audio::contact::toClip(sound, &volume);
+        st.name = "variation " + std::to_string(++i);
+        Json o = stemInfo(st, audioData);
+        o.set("decibels", Json::number(double(sound.decibels()), 1));
+        o.set("volume", Json::number(double(volume), 3));
+        loudest = std::max(loudest, double(sound.decibels()));
+        longest = std::max(longest, double(sound.pressure.size()) / sound.sampleRate);
+        stems.push(std::move(o));
+    }
+    for (int k = 0; k < std::min(body.modes(), 12); ++k) {
+        Json o = Json::object();
+        o.set("hz", Json::number(double(body.frequency(k)), 1));
+        o.set("seconds", Json::number(double(body.ring(k)), 3));
+        modes.push(std::move(o));
+    }
+    std::snprintf(line, sizeof line, "%s, %.3g kg: %d audible vibrations%s, %.0f dB at 1 m, %.2f s", body.material().name.c_str(), double(body.mass()), body.modes(),
+                  body.modes() ? (" from " + std::to_string(int(std::lround(body.frequency(0)))) + " Hz").c_str() : "", loudest, longest);
+    summary = line;
+    Json r = Json::object();
+    r.set("summary", Json::string(summary));
+    r.set("mass", Json::number(double(body.mass()), 4));
+    r.set("modes", modes);
+    r.set("stems", stems);
+    r.set("contact", c);
+    return r;
+}
+
 const char* kGenProps =
     R"("text":{"type":"string","description":"what it should sound like, any of the supported languages - English, Russian"},)"
     R"("seed":{"type":"integer","minimum":0},"duration":{"type":"number","minimum":0,"maximum":150},)"
@@ -363,6 +415,64 @@ void registerSoundGenOps(Workspace& ws) {
             if (audioData && bytes > kMaxPreviewBytes) r.set("note", Json::string("audio omitted for stems past 12 MB; bake to listen"));
             return r;
         });
+    add("audio_contact_materials",
+        "Materials of contact sounds (docs/contact-sound.md): density, stiffness, losses and roughness of steel, glass, wood, "
+        "stone and others. A sound or a physics body names one of them, or changes single values with {\"base\": name, ...}.",
+        R"({"properties":{},"additionalProperties":false})", [](const Json&) {
+            Json list = Json::array();
+            for (const auto& m : audio::contact::materials()) {
+                Json o = Json::object();
+                o.set("name", Json::string(m.name));
+                o.set("density", Json::number(double(m.density), 1));
+                o.set("young", Json::number(double(m.young), 0));
+                o.set("poisson", Json::number(double(m.poisson), 3));
+                o.set("loss", Json::number(double(m.loss), 5));
+                o.set("grain", Json::number(double(m.grain), 6));
+                o.set("rough", Json::number(double(m.rough), 3));
+                o.set("friction", Json::number(double(m.friction), 3));
+                list.push(std::move(o));
+            }
+            Json r = Json::object();
+            r.set("summary", Json::string(std::to_string(list.size()) + " materials"));
+            r.set("materials", list);
+            return r;
+        });
+    add("audio_contact_preview",
+        "Compute the sound of an object that hits, scrapes over or rolls on another one from its material, size and speed; saves "
+        "nothing. Returns the mass, the tones and how long they ring, per variation length / loudness in dB at 1 m and a WAV as "
+        "base64 (includeAudio, default true).",
+        std::string(R"({"properties":{)") + kContactProps + R"(,"includeAudio":{"type":"boolean"}},"required":["material","shape"],"additionalProperties":false})",
+        [](const Json& p) { std::string summary; return contactInfo(contactOf(p), p.getBool("includeAudio", true), summary); });
+    add("audio_contact_sound",
+        "Add or replace a sound of the open game's audio.json that is computed from a contact: stores {\"contact\": {...}}, no "
+        "files; the bank computes it when it loads. Scrape and roll become loops. Other keys of an existing entry are kept. The "
+        "engine checks the bank before it is saved.",
+        std::string(R"({"properties":{"name":{"type":"string"},)") + kContactProps + R"(,"bus":{"enum":["sfx","ui","ambient"]},"volume":{"type":"number"}},"required":["name","material","shape"],"additionalProperties":false})",
+        [w](const Json& p) {
+            needProject(*w);
+            const std::string name = p.getStr("name");
+            if (!safeName(name)) throw std::runtime_error("name: letters, digits, _ - . (<= 64)");
+            const Json c = contactOf(p);
+            std::string summary, before;
+            Json r = contactInfo(c, false, summary);
+            bool existed = false;
+            Json bank = readBank(*w, before, existed);
+            Json& sounds = bank.member("sounds");
+            const bool replaced = sounds.has(name);
+            Json entry = replaced && sounds[name].isObject() ? sounds[name] : Json::object();
+            for (const char* k : {"file", "files", "synth", "generate", "contact"}) entry.erase(k);
+            entry.set("contact", c);
+            if (p.has("bus")) entry.set("bus", p["bus"]);
+            if (p.has("volume")) entry.set("volume", p["volume"]);
+            if (p.has("motion")) entry.set("loop", Json::fromBool(p.getStr("motion") != "impact"));
+            sounds.set(name, entry);
+            saveBank(*w, bank, std::string(replaced ? "Звук заменён: " : "Звук создан: ") + name);
+            r.set("ok", Json::fromBool(true));
+            r.set("name", Json::string(name));
+            r.set("entry", entry);
+            r.set("summary", Json::string("audio.json: sound '" + name + "' " + (replaced ? "replaced: " : "added: ") + summary));
+            return r;
+        });
     add("audio_generate_sound",
         "Add or replace a sound of the open game's audio.json from a description. mode 'describe' (default for the built-in "
         "provider) stores {\"generate\": ...}: tiny, deterministic, rendered when the bank loads and editable on pause in MARKUP "
@@ -390,7 +500,7 @@ void registerSoundGenOps(Workspace& ws) {
             Json bank = readBank(*w, before, existed);
             Json& sounds = bank.member("sounds");
             Json entry = sounds.has(name) && sounds[name].isObject() ? sounds[name] : Json::object();
-            for (const char* k : {"file", "files", "synth", "generate"}) entry.erase(k);
+            for (const char* k : {"file", "files", "synth", "generate", "contact"}) entry.erase(k);
             Json files = Json::array();
             if (mode == "describe") {
                 entry.set("generate", gen::soundRequestToJson(q));

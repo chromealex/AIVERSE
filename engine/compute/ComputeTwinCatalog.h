@@ -200,6 +200,9 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("audio.note_render", "audio", "engine/audio/gen/NoteRender.h", "engine/audio/gen/GpuNoteRender.h", Tolerance) \
     X("audio.effect_describe", "audio", "engine/audio/gen/SoundDescribe.h", "", Exempt) \
     X("audio.effect_synth", "audio", "engine/audio/Synth.h", "", Exempt) \
+    X("audio.contact_modes", "audio", "engine/audio/contact/ModalShape.h", "", Exempt) \
+    X("audio.contact_sound", "audio", "engine/audio/contact/ContactSound.h", "", Exempt) \
+    X("audio.contact_scene", "audio", "engine/audio/contact/PhysicsSound.cpp", "", Exempt) \
     X("audio.spatial_mix", "audio", "engine/audio/AudioMixer.h", "", Exempt) \
     X("neural.gemm", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
     X("neural.conv", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \

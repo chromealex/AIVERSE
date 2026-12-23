@@ -12,6 +12,7 @@
 #include "AudioFeed.h"
 #include "AudioMixer.h"
 #include "Synth.h"
+#include "contact/ContactSound.h"
 #include "gen/ProceduralSound.h"
 
 namespace aiverse::audio {
@@ -467,7 +468,7 @@ bool AudioEngine::loadBank(const Json& bank, const FileReader& read, std::string
         return res;
     };
 
-    static const std::set<std::string> kSoundKeys = {"file", "files", "synth", "generate", "volume", "pitch", "bus", "maxInstances", "model",
+    static const std::set<std::string> kSoundKeys = {"file", "files", "synth", "generate", "contact", "volume", "pitch", "bus", "maxInstances", "model",
                                                       "minDistance", "maxDistance", "rolloff", "air", "reverb", "far", "compress", "quality", "duckMusic", "sync", "group", "steal",
                                                       "cooldown", "priority", "loop", "spatial", "chance"};
     for (auto& [name, j] : bank["sounds"].members()) {
@@ -525,14 +526,21 @@ bool AudioEngine::loadBank(const Json& bank, const FileReader& read, std::string
             farNames.push_back({SoundId(sounds.size()), fs.str()});
         }
 
-        int sources = (j.has("file") ? 1 : 0) + (j.has("files") ? 1 : 0) + (j.has("synth") ? 1 : 0) + (j.has("generate") ? 1 : 0);
-        if (sources != 1) return fail(who + ": needs exactly one of \"file\", \"files\", \"synth\", \"generate\"");
+        int sources = (j.has("file") ? 1 : 0) + (j.has("files") ? 1 : 0) + (j.has("synth") ? 1 : 0) + (j.has("generate") ? 1 : 0) + (j.has("contact") ? 1 : 0);
+        if (sources != 1) return fail(who + ": needs exactly one of \"file\", \"files\", \"synth\", \"generate\", \"contact\"");
         if (j.has("generate")) {   // sound generation (gen/ProceduralSound.h): takes are the variations
             std::string why;
             const gen::SoundKind kind = d.bus == Bus::Ambient || d.loop ? gen::SoundKind::Ambient : gen::SoundKind::Effect;
             const gen::SoundResult res = gen::generateForBank(j["generate"], kind, name, why);
             if (!res.ok) return fail(who + ": " + why);
             for (const auto& st : res.stems) d.clips.push_back(st.clip);
+        } else if (j.has("contact")) {   // two bodies that hit or rub (contact/ContactSound.h): one variation per speed
+            try {
+                for (const auto& sound : contact::contactFromJson(j["contact"], "contact", kSynthRate)) {
+                    float loud = 1;
+                    d.clips.push_back(contact::toClip(sound, &loud));
+                }
+            } catch (const std::exception& e) { return fail(who + ": " + e.what()); }
         } else if (j.has("synth")) {
             std::vector<SynthLayer> layers;
             std::string why;

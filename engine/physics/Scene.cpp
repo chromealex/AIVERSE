@@ -66,6 +66,7 @@ Scene::Scene(const SceneConfig& config) {
     auto def = b3DefaultWorldDef();
     def.workerCount = uint32_t(settings.workers);
     def.gravity = settings.gravity;
+    def.hitEventThreshold = 0.1f;      // only for bodies with hitEvents: a light tap is heard too
     ecs_.setResource<Box3DBackend>(Box3DBackend{b3CreateWorld(&def), 0, settings.tickRate, settings.substeps});
 }
 
@@ -122,6 +123,7 @@ void Scene::load(const Json& scene, Load load) {
             d.sleep = j.getBool("sleep", true);
             d.bullet = j.getBool("bullet", false);
             d.sensor = j.getBool("sensor", false);
+            d.hitEvents = j.getBool("hitEvents", j.has("sound"));
             auto axis = vec(j["axis"], {0, 1, 0}, 1, where + "axis");
             float angle = number(j, "angle", 0, -100, 100, where);
             float len = std::sqrt(dot(axis, axis));
@@ -342,6 +344,7 @@ BodyHandle Scene::create(const BodyDesc& d) {
     sd.filter.categoryBits = category;
     sd.filter.maskBits = d.mask;
     sd.enableContactEvents = !d.sensor;
+    sd.enableHitEvents = d.hitEvents && !d.sensor;
     sd.enableSensorEvents = d.sensor || d.motion != Motion::Static;
     b3ShapeId shape = b3_nullShapeId;
     b3MeshData* mesh = nullptr;
@@ -621,6 +624,12 @@ void Scene::step() {
         }
         contactBegins_.push_back(c);
     }
+    hits_.clear();
+    for (int i = 0; i < contacts.hitCount; ++i) {
+        const auto& e = contacts.hitEvents[i];
+        HitEvent h{bodyOfShape(e.shapeIdA), bodyOfShape(e.shapeIdB), e.point, e.normal, e.approachSpeed};
+        if (h.a && h.b) hits_.push_back(h);
+    }
     auto sensors = b3World_GetSensorEvents(world());
     for (int i = 0; i < sensors.beginCount; ++i) {
         SensorEvent e{bodyOfShape(sensors.beginEvents[i].sensorShapeId), bodyOfShape(sensors.beginEvents[i].visitorShapeId), true};
@@ -638,6 +647,35 @@ void Scene::step() {
     }
     finishMeshSweeps(traces,curves,starts,intervals);
     std::sort(moved_.begin(), moved_.end(), [](const MoveEvent& a, const MoveEvent& b) { return a.body < b.body; });
+}
+
+void Scene::touches(BodyHandle h, std::vector<TouchPoint>& out, size_t limit) const {
+    out.clear();
+    const auto id = native(h);
+    if (!b3Body_IsValid(id)) return;
+    b3ContactData data[32];
+    const int count = b3Body_GetContactData(id, data, 32);
+    for (int i = 0; i < count; ++i) {
+        const auto ba = b3Shape_GetBody(data[i].shapeIdA), bb = b3Shape_GetBody(data[i].shapeIdB);
+        const bool first = B3_ID_EQUALS(ba, id);
+        const BodyHandle other = handleOf(first ? bb : ba);
+        for (int m = 0; m < data[i].manifoldCount; ++m) {
+            const auto& manifold = data[i].manifolds[m];
+            for (int k = 0; k < manifold.pointCount && out.size() < limit; ++k) {
+                const auto& p = manifold.points[k];
+                if (p.totalNormalImpulse <= 0) continue;
+                TouchPoint t;
+                t.other = other;
+                t.point = add(b3Body_GetWorldCenter(ba), p.anchorA);
+                t.normal = first ? scale(manifold.normal, -1) : manifold.normal;
+                const auto mine = b3Body_GetWorldPointVelocity(id, t.point), theirs = b3Body_GetWorldPointVelocity(first ? bb : ba, t.point);
+                const auto v = b3Sub(mine, theirs);
+                t.slip = b3Sub(v, scale(t.normal, dot(v, t.normal)));
+                t.force = p.totalNormalImpulse * float(tickRate());
+                out.push_back(t);
+            }
+        }
+    }
 }
 
 bool Scene::acceptShape(b3ShapeId shape, const QueryFilter& filter) const {

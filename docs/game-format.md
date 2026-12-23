@@ -603,7 +603,7 @@ a sound can override them and add `air` / `reverb` multipliers (below).
 
 | key | meaning |
 |---|---|
-| `file` / `files` / `synth` / `generate` | exactly one. Files: WAV, OGG Vorbis, MP3, FLAC, paths relative to the game folder; `files` = variations, a random one per play, never the same twice in a row |
+| `file` / `files` / `synth` / `generate` / `contact` | exactly one. Files: WAV, OGG Vorbis, MP3, FLAC, paths relative to the game folder; `files` = variations, a random one per play, never the same twice in a row |
 | `bus` | `sfx` (default), `ambient`, `voice`, `ui`, `music` |
 | `spatial` | attenuated and panned around the camera when the event has a position; default true for `sfx` / `ambient`, false otherwise (announcements are heard anywhere) |
 | `volume` | 0..4 (1) |
@@ -642,6 +642,10 @@ array of layers that are mixed:
 `generate` — a sound made from a description (see "Sound generation" below): `"generate": "heavy
 explosion, distant"` or an object `{"text", "variations", "seed", "duration", "provider"}`. Each take is
 a variation (like `files`). A looping sound or one on the `ambient` bus is generated as ambience.
+
+`contact` — the sound of an object that hits, scrapes or rolls, computed from its material, shape and speed
+([contact-sound.md](contact-sound.md)): `"contact": {"material": "glass", "shape": {"cylinder": [0.035, 0.1], "wall": 0.002},
+"speed": [0.5, 4], "variations": 4}`.
 
 ### groups
 
