@@ -1,0 +1,52 @@
+# Temporary: opens the dry-run packages of 5.1.0 and checks them. Removed from the branch before landing.
+name: Verify 5.1.0 packages
+on:
+  push:
+    branches: ['claude/project-thread-l28plj']
+    paths: ['.github/workflows/tmp-verify-510-packages.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 51206909426
+          github-token: ${{ github.token }}
+          path: pk
+          pattern: release-*
+      - name: Check
+        run: |
+          df -h . | tail -1
+          python3 -I - <<'P'
+          import hashlib, os, re, sys, tarfile, zipfile
+          bad = 0
+          leak = re.compile(rb'(/Users/[A-Za-z0-9._-]+|/Volumes/[A-Za-z0-9._-]+|/home/runner/[A-Za-z0-9._/-]{0,40}|[A-Za-z]:[\\/]a[\\/]AIVERSE|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+)')
+          def look(name, data, seen):
+              for m in leak.finditer(data): seen.setdefault(m.group(0)[:60], set()).add(name)
+          for root, _, files in os.walk('pk'):
+              for f in sorted(files):
+                  p = os.path.join(root, f); h = hashlib.sha256()
+                  with open(p, 'rb') as s:
+                      while (b := s.read(1 << 22)): h.update(b)
+                  print('\n==', p, os.path.getsize(p), h.hexdigest())
+                  if not zipfile.is_zipfile(p): print('   not a zip'); continue
+                  z = zipfile.ZipFile(p); seen = {}; names = z.namelist()
+                  t = z.testzip(); bad += t is not None
+                  print('   files', len(names), 'damaged', t, 'unpacked MB', sum(i.file_size for i in z.infolist()) >> 20)
+                  tops = {}
+                  for n in names: k = '/'.join(n.split('/')[:2]); tops[k] = tops.get(k, 0) + 1
+                  print('   top', dict(list(tops.items())[:45]))
+                  print('   notices', [n for n in names if re.search(r'(licen[cs]e|notice)', n, re.I) and n.count('/') < 3][:8])
+                  print('   odd', [n for n in names if re.search(r'(\.env$|\.pem$|\.p12$|\.keystore$|\.jks$|credentials|\.git/|\.DS_Store|__MACOSX)', n)][:8])
+                  for i in z.infolist():
+                      if not i.is_dir(): look(i.filename, z.read(i), seen)
+                      if i.filename.endswith(('VERSION', 'version.txt', 'package.json', 'build-info.json')) and i.filename.count('/') < 3: print('  ', i.filename, z.read(i)[:300])
+                  for k, v in list(seen.items())[:12]: print('   PATH', len(v), 'files, kind', re.sub(rb'(Users|Volumes)([/\\]).*', rb'\1\2<hidden>', k), sorted(v)[:4])
+                  bad += bool(seen)
+          print('\nproblems', bad)
+          P
+          python3 tools/release/release_assets.py scan-paths pk && echo scan-paths ok
