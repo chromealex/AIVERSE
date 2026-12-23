@@ -75,6 +75,7 @@ Exhibits build(const std::string& folder) {
     for (int s = 0; s < kSurfaces; ++s) for (int v = 0; v < kVariants; ++v) {
         const std::string name = names[s];
         Json look = Json::object();
+        if (s == 1) look.set("color", Json::parse("[0.5,0.48,0.45]"));   // concrete is too bright in this sun
         if (v) {
             const Json block = Json::parse(read(folder + name + (v == 1 ? "_detail.json" : "_small.json")));
             e.comparisons[s][v - 1] = block["comparison"];
