@@ -1,6 +1,6 @@
 # physis-weather: handoff, 2026-12-23
 
-Owner: PHYSIS. Branch `claude/project-thread-adi59n`, from `origin/5.2.0` at 96587f8a5. Implementation: a7f2741a5.
+Owner: PHYSIS. Branch `claude/project-thread-adi59n`, from `origin/5.2.0` at 96587f8a5, later merged with aba3bbed9. Implementation: a7f2741a5.
 
 ## What and why
 
