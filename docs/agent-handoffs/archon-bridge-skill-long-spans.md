@@ -15,7 +15,8 @@ city bridges of the GENESIS SDK. No engine code and no map data changed or were 
 - The C++ function of the skill compiled unchanged and gave a 1000 m bridge with towers at 220 and 780 m.
 - `tests/libraries/bridge_generator_tests.cpp` built by hand with the engine sources it needs: passed.
 - `aiverse_building_export` command of the skill, with two spans: wrote a GLB of three detail levels.
-- `python3 tools/site/build.py check`: 0 errors.
+- `python3 tools/site/build.py check`: 0 errors. `python3 tests/skills/catalog_test.py` and `audit_test.py`: passed.
+- Recorded: `docs/evidence/archon-bridge-skill-long-spans.json` (strict skill audit).
 
 ## Findings in the engine, not changed
 

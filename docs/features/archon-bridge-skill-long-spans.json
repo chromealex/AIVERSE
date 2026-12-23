@@ -16,14 +16,18 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Scheme choice, limits, a function for bridges over 320 m, clearances, grades, cost and traps.",
+      "evidence": [
+        "skills/world/aiverse-bridge-engineering/SKILL.md"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Documentation only. The generator and its owners are unchanged.",
+      "evidence": [
+        "skills/world/aiverse-bridge-engineering/SKILL.md"
+      ]
     },
     "native_api": {
       "status": "not_applicable",
@@ -31,9 +35,11 @@
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Extends the existing bridge skill instead of adding a second one. The strict path audit passed.",
+      "evidence": [
+        "docs/evidence/archon-bridge-skill-long-spans.json"
+      ]
     },
     "mcp": {
       "status": "not_applicable",
@@ -71,9 +77,11 @@
       "evidence": []
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No dependency added.",
+      "evidence": [
+        "skills/world/aiverse-bridge-engineering/SKILL.md"
+      ]
     },
     "headless": {
       "status": "not_applicable",
@@ -81,24 +89,32 @@
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The C++ function in the skill was compiled and run for a 1000 m bridge. The export command was run with two spans.",
+      "evidence": [
+        "docs/agent-handoffs/archon-bridge-skill-long-spans.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Strict skill audit recorded. The catalog test and the bridge generator test were run by hand, see the handoff.",
+      "evidence": [
+        "docs/evidence/archon-bridge-skill-long-spans.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Checks, method of the numbers and what was not run are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/archon-bridge-skill-long-spans.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Numbers come from the generator at the base commit.",
+      "evidence": [
+        "skills/world/aiverse-bridge-engineering/SKILL.md"
+      ]
     },
     "publishing": {
       "status": "not_applicable",
@@ -114,5 +130,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/archon-bridge-skill-long-spans.json"
+  ]
 }
