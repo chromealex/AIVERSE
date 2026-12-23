@@ -11,7 +11,7 @@ Demo: `demos/melting`.
 
 ```json
 "heat": {
-  "volumes": [{"at": [10, 0, 14], "size": [6, 3, 1], "walls": true,
+  "volumes": [{"at": [10, 0, 14], "size": [6, 3, 1], "walls": true, "drains": true,
                "matter": [{"is": "ice", "at": [0, 0, 0], "size": [6, 3, 1], "temperature": -10}]}],
   "sources": [{"at": [13, 1, 15.5], "radius": 2, "temperature": 900, "enabled": true}]
 }
@@ -27,6 +27,7 @@ Metres and degrees Celsius. `at` and `size` of `matter` count from the corner of
 | `climate` | the air follows the weather of [PHYSIS](physis.md) at the volume |
 | `airExchange` | W/(m² K) of still air (12) |
 | `ground` | the ground below takes heat (false) |
+| `drains` | liquid runs out over the sides (false: they hold it like the shore of a pond). A melting wall needs it, or its water stays in the way |
 | `walls` | solid matter in the way and liquid deeper than 0.45 m stop walkers: a wall of ice opens the road when it has melted, a frozen pond carries |
 | `matter` | list of blocks; `is` names a material, `water` is liquid ice, `air` cuts a hole |
 

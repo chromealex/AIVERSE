@@ -46,7 +46,7 @@ HeatScene parseHeat(const Json& j, uint32_t tickRate, const std::string& path) {
     int i = 0;
     for (const Json& v : j["volumes"].items()) {
         const SectionReader r{path + ".volumes[" + std::to_string(i++) + "]"};
-        r.keys(v, {"at", "size", "cell", "ambient", "speed", "climate", "walls", "ground", "airExchange", "matter"});
+        r.keys(v, {"at", "size", "cell", "ambient", "speed", "climate", "walls", "ground", "drains", "airExchange", "matter"});
         HeatConfig c;
         const Vec3 size = r.point(v, "size", true);
         c.cell = float(r.number(v, "cell", .25, .02, 5));
@@ -55,6 +55,7 @@ HeatScene parseHeat(const Json& j, uint32_t tickRate, const std::string& path) {
         c.speed = float(r.number(v, "speed", 60, .01, 100000));
         c.airExchange = float(r.number(v, "airExchange", 12, 0, 1000));
         c.warmGround = v.getBool("ground");
+        c.drains = v.getBool("drains");
         c.seconds = 1.f / float(std::max(1u, tickRate));
         HeatVolume volume;
         try { volume.field = HeatField(c); } catch (const std::invalid_argument& e) { r.fail(e.what()); }

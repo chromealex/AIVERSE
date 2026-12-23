@@ -31,7 +31,7 @@ inline std::vector<int32_t> heatAirWords(const HeatField& f) {
 }
 struct alignas(16) GpuHeatParams {
     std::array<int32_t, 4> size{};      // cells, first thread
-    std::array<int32_t, 4> outside{};   // temperature, flow, flow of the ground
+    std::array<int32_t, 4> outside{};   // temperature and flow of the ground
 };
 
 namespace gpu_heat_detail {
@@ -60,8 +60,8 @@ inline constexpr char kExchange[] = R"S(
         ivec3 q=ivec3(x,y,z);
         int s=(d&1)*2-1;
         if(d<2)q.x+=s;else if(d<4)q.y+=s;else q.z+=s;
-        ivec2 o=ivec2(p.outside.x,p.outside.y);
-        if(q.y<0)o.y=p.outside.z;
+        ivec2 o=air[c];
+        if(q.y<0)o=ivec2(p.outside.x,p.outside.y);
         else if(q.x>=0&&q.y<ny&&q.z>=0&&q.x<nx&&q.z<nz)o=state[uint(q.x+nx*(q.y+ny*q.z))];
         int f=(o.x-own.x)*min(o.y,own.y);
         sum+=(f+((f>>31)&255))>>8;
@@ -72,7 +72,7 @@ inline std::string state(bool metal) {
     return spatial::gpuKernelSource(metal, {{"uint", "matter"}, {"ivec4", "laws"}, {"ivec2", "air"}, {"int", "energy"}, {"ivec2", "state", false}}, kParams, "", kState);
 }
 inline std::string exchange(bool metal) {
-    return spatial::gpuKernelSource(metal, {{"uint", "matter"}, {"ivec2", "state"}, {"int", "energy", false}}, kParams, "", kExchange);
+    return spatial::gpuKernelSource(metal, {{"uint", "matter"}, {"ivec2", "air"}, {"ivec2", "state"}, {"int", "energy", false}}, kParams, "", kExchange);
 }
 } // namespace gpu_heat_detail
 
@@ -82,7 +82,7 @@ public:
     static bool supported(const gfx::Device& d) { return spatial::gpuKernelSupported(d, 5); }
     bool initialize(gfx::Device& d) {
         using namespace gpu_heat_detail;
-        return supported(d) && set_.initialize(d, {{state(true), state(false), 5}, {exchange(true), exchange(false), 3}}, "Heat in matter");
+        return supported(d) && set_.initialize(d, {{state(true), state(false), 5}, {exchange(true), exchange(false), 4}}, "Heat in matter");
     }
     // All passes of one HeatField::conduct(). False: nothing was changed, use the CPU.
     bool encode(gfx::Device& d, const Buffers& b, const HeatField& f) {
@@ -92,12 +92,12 @@ public:
             !bufferFits(d, b.laws, f.laws().size() * kHeatLawWords * 4) || !bufferFits(d, b.air, n * 8) || !bufferFits(d, b.energy, n * 4) || !bufferFits(d, b.state, n * 8)) return false;
         GpuHeatParams p;
         p.size = {f.config().size[0], f.config().size[1], f.config().size[2], 0};
-        p.outside = {f.outsideTemperature(), f.outsideFlow(), f.config().warmGround ? f.outsideFlow() : 0, 0};
+        p.outside = {f.outsideTemperature(), f.config().warmGround ? f.outsideFlow() : 0, 0, 0};
         for (int pass = 0; pass < f.passes(); ++pass) for (size_t kernel = 0; kernel < 2; ++kernel)
             for (size_t first = 0; first < n; first += spatial::kMaxGpuQueryEntries) {
                 p.size[3] = int32_t(first);
                 const uint32_t threads = uint32_t(std::min<size_t>(spatial::kMaxGpuQueryEntries, n - first));
-                if (!(kernel ? set_.encode(d, 1, {b.matter, b.state, b.energy}, &p, sizeof p, threads) : set_.encode(d, 0, {b.matter, b.laws, b.air, b.energy, b.state}, &p, sizeof p, threads))) return false;
+                if (!(kernel ? set_.encode(d, 1, {b.matter, b.air, b.state, b.energy}, &p, sizeof p, threads) : set_.encode(d, 0, {b.matter, b.laws, b.air, b.energy, b.state}, &p, sizeof p, threads))) return false;
             }
         return true;
     }

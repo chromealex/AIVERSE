@@ -157,9 +157,22 @@ static void saved() {
     for (int i = 0; i < 50; ++i) { f.calm(); g.calm(); CHECK(f.step() == g.step(), "the same future"); }
     CHECK(g.checksum() == f.checksum(), "after 50 steps");
 }
+// A wall that fills its volume to the edge: fire outside its cells reaches it, and an open volume lets the water go.
+static void wall() {
+    for (const bool drains : {false, true}) {
+        HeatConfig c; c.size = {4, 8, 24}; c.cell = .25f; c.ambient = 268; c.speed = 600; c.drains = drains;
+        HeatField f(c);
+        f.box({0, 0, 0}, {4, 8, 24}, "ice", 265);
+        int melted = 0, drained = 0, boiled = 0;
+        for (int i = 0; i < 3000; ++i) { f.calm(); f.air({{2, 3, 12}, 10, 1473, 10}); const auto r = f.step(); melted += r.melted; drained += r.drained; boiled += r.boiled; }
+        const int left = count(f, true) + count(f, false);
+        CHECK(melted > 50 && f.solid(2, 2, 0), "drains %d: the fire melts what it reaches: %d", int(drains), melted);
+        CHECK(drains ? drained > 50 && left == 4 * 8 * 24 - boiled - drained : drained == 0 && left == 4 * 8 * 24 - boiled, "drains %d: %d ran out, %d left", int(drains), drained, left);
+    }
+}
 template <class F> static bool refuses(F f) { try { f(); } catch (const std::invalid_argument&) { return true; } return false; }
 int main() {
-    energy(); slab(); melting(); time(); metal(); torch(); backends(); saved();
+    energy(); slab(); melting(); time(); metal(); torch(); wall(); backends(); saved();
     CHECK(refuses([] { HeatConfig c; c.size = {0, 1, 1}; HeatField f(c); }) && refuses([] { HeatConfig c; c.size = {1024, 1024, 2}; HeatField f(c); }) &&
           refuses([] { HeatConfig c; c.cell = 0; HeatField f(c); }) && refuses([] { HeatConfig c; c.ambient = -5; HeatField f(c); }), "bad sizes");
     if (!failed) std::puts("heat field: OK");

@@ -47,14 +47,15 @@ struct HeatConfig {
     float cell = .1f;                                         // metres
     float seconds = .05f;                                     // of one step
     float speed = 60;                                         // how much faster than nature: a block of ice melts in minutes
-    float ambient = 293;                                      // K, air and what lies outside
+    float ambient = 293;                                      // K, air inside and around
     float airExchange = 12;                                   // W/(m2 K), still air
     bool warmGround = false;                                  // false: the ground below takes no heat
+    bool drains = false;                                      // true: liquid runs out over the sides, false: they hold it like a bowl
 };
 inline constexpr size_t kMaxCells = 1u << 20;
 
 struct HeatAir { std::array<float, 3> at; float radius; float kelvin; float wind = 6; };     // cells; wind: times the exchange of still air
-struct HeatReport { int melted = 0, frozen = 0, boiled = 0, moved = 0, fell = 0; bool operator==(const HeatReport&) const = default; };
+struct HeatReport { int melted = 0, frozen = 0, boiled = 0, moved = 0, fell = 0, drained = 0; bool operator==(const HeatReport&) const = default; };
 
 class HeatField {
 public:
@@ -100,7 +101,7 @@ public:
         const auto real = [&](float& v) { uint32_t bits = std::bit_cast<uint32_t>(v); a(bits); v = std::bit_cast<float>(bits); };
         a(f.config_.size[0], f.config_.size[1], f.config_.size[2]);
         for (float* v : {&f.config_.cell, &f.config_.seconds, &f.config_.speed, &f.config_.ambient, &f.config_.airExchange}) real(*v);
-        a(f.config_.warmGround, f.matter_, f.energy_, f.was_, f.used_, f.tick_, f.version_);
+        a(f.config_.warmGround, f.config_.drains, f.matter_, f.energy_, f.was_, f.used_, f.tick_, f.version_);
         if (!a.writing() && !f.restore()) a.fail();
     }
 

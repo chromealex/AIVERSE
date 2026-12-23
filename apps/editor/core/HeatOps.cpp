@@ -12,7 +12,7 @@ namespace aiverse::editor {
 namespace {
 constexpr uint32_t kRate = 20;
 constexpr float kZero = 273.15f;
-const char* kSection = R"("description":"{volumes: [{at, size: [x, y, z] in metres, cell (0.25), ambient (20), speed (60 times nature), climate: follow the weather, walls: solid matter and deep liquid stop walkers, ground: the ground takes heat, airExchange (12 W/m2K), matter: [{is: material or water or air, at, size: metres from the corner of the volume, temperature}]}], sources: [{at, radius (1), temperature (900), wind (6), enabled}]}, degrees Celsius")";
+const char* kSection = R"("description":"{volumes: [{at, size: [x, y, z] in metres, cell (0.25), ambient (20), speed (60 times nature), climate: follow the weather, walls: solid matter and deep liquid stop walkers, drains: liquid runs out over the sides (a melting wall needs it, a pond does not), ground: the ground takes heat, airExchange (12 W/m2K), matter: [{is: material or water or air, at, size: metres from the corner of the volume, temperature}]}], sources: [{at, radius (1), temperature (900), wind (6), enabled}]}, degrees Celsius")";
 
 Json state(const World& world) {
     std::map<std::string, std::array<int, 2>> cells;
