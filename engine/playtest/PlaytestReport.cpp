@@ -173,6 +173,12 @@ Json summarize(const std::vector<Json>& runs) {
     return s;
 }
 
+static std::string stuckSteps(const Json& finding) {   // "take the lever, enter the pit"
+    std::string o;
+    for (auto& st : finding["steps"].items()) o += (o.empty() ? "" : ", ") + (st.has("what") ? st.getStr("what") : st.getStr("do"));
+    return o;
+}
+
 std::string reportMarkdown(const Json& s, const std::vector<Json>& runs) {
     std::string o = "# Playtest report\n\n" + s.getStr("headline") + "\n\n";
     o += s.getBool("failed") ? "**Result: FAILED** (crash, script error or nondeterminism in at least one run)\n\n" : "**Result: no failures** (findings below are for review)\n\n";
@@ -205,6 +211,14 @@ std::string reportMarkdown(const Json& s, const std::vector<Json>& runs) {
         }
     }
     if (!any) o += "None.\n";
+    if (const Json& lock = s["softlock"]; lock.isObject()) {   // docs/softlock-check.md
+        o += "\n## Can a player get stuck?\n\n**" + mdCell(lock.getStr("status")) + "** · " + mdCell(lock.getStr("summary")) + "\n";
+        for (auto& f : lock["findings"].items()) {
+            o += "\n- " + stuckSteps(f) + "\n";
+            if (f.has("frame")) o += "\n  ![dead end](" + f.getStr("frame") + ")\n";
+        }
+        for (auto& n : lock["notModelled"].items()) o += "- not checked: " + mdCell(n.str()) + "\n";
+    }
     return o;
 }
 
@@ -256,6 +270,17 @@ figure img{display:block;width:100%;image-rendering:pixelated;background:#16191f
                     "</figcaption></figure>";
         }
     o += figs.empty() ? "<p class=\"muted\">None.</p>" : "<div class=\"grid\">" + figs + "</div>";
+    if (const Json& lock = s["softlock"]; lock.isObject()) {
+        const std::string status = lock.getStr("status");
+        o += "<h2>Can a player get stuck?</h2><p><span class=\"pill " + std::string(lock.getBool("ok") ? "ok" : status == "stuck" || status == "no-goal" ? "bad" : "warn") +
+             "\">" + esc(status) + "</span> " + esc(lock.getStr("summary")) + "</p>";
+        std::string pics;
+        for (auto& f : lock["findings"].items())
+            pics += "<figure>" + (f.has("frame") ? "<img loading=\"lazy\" src=\"" + esc(f.getStr("frame")) + "\" alt=\"dead end\">" : std::string()) +
+                    "<figcaption>" + esc(stuckSteps(f)) + "</figcaption></figure>";
+        if (!pics.empty()) o += "<div class=\"grid\">" + pics + "</div>";
+        for (auto& n : lock["notModelled"].items()) o += "<p class=\"muted\">not checked: " + esc(n.str()) + "</p>";
+    }
     o += "<h2>Timeline frames</h2>";
     std::string tl;
     for (auto& r : runs)

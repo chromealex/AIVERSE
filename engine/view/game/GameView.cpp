@@ -4,7 +4,11 @@
 #include "engine/physis/Physis.h"
 #include "engine/world/nereid/NereidMapWaterLevel.h"
 #include "engine/view/MaterialLibraryFiles.h"
+#include "engine/view/game/GameGround.h"
+#include "engine/view/game/GameHeat.h"
 #include "engine/view/game/GameLiquids.h"
+#include "engine/world/ground/GroundEcs.h"
+#include "engine/world/heat/HeatEcs.h"
 #include "engine/fluid/LiquaEcs.h"
 #include "GameViewParts.h"
 #include "ScenePoseLift.h"
@@ -334,7 +338,7 @@ struct GameView::PreparedSurfaceLease final {
 };
 
 GameView::GameView() : roads_(std::make_unique<roads::RoadView>()), shores_(std::make_unique<GameShoreView>()),groundCover_(std::make_unique<GameGroundCover>()),
-    liquids_(std::make_unique<GameLiquidsView>()) {deformationCache_=std::make_unique<ObjectDeformationCache>();}
+    softGround_(std::make_unique<GameGroundView>()), heat_(std::make_unique<GameHeatView>()), liquids_(std::make_unique<GameLiquidsView>()) {deformationCache_=std::make_unique<ObjectDeformationCache>();}
 GameView::~GameView() { pendingSurfaceLease_.reset(); }
 void GameView::discardPendingSurfaceLease() noexcept {
     pendingSurfaceLease_.reset();
@@ -745,7 +749,7 @@ void GameView::applySeasonPresentation(const GameScene& s,const MapGrid& grid) {
     nereidLegacy_->setPresentationLift(terrain_->waterLift());
 }
 
-void GameView::drawNereidLegacyWater(Renderer3D& r,bool terrainReady) {
+void GameView::drawNereidLegacyWater(Renderer3D& r,const MapGrid& grid,double time,bool terrainReady) {
     auto manifest=terrainReady&&terrain_->look().render&&terrain_->mapSurfaceEnabled()
         ?terrain_->nereidWaterManifest():nullptr;
     const std::string signature=manifest?manifest->dump():std::string();
@@ -762,9 +766,18 @@ void GameView::drawNereidLegacyWater(Renderer3D& r,bool terrainReady) {
         const auto eye=r.camera().eye();
         const auto fixed=[](float v){return fromQ16(int64_t(std::llround(double(std::clamp(v,-1e6f,1e6f))*kQ16One)));};
         const Vec3 observer{fixed(eye.x),fixed(eye.y),fixed(eye.z)};
+        if(!nereidSea_->hasBed())nereidSea_->setBed([this](double x,double z,double) {
+            return nereidSeaGrid_?double(heightAt(*nereidSeaGrid_,float(x),float(z))):-1e4;
+        });
+        nereidSeaGrid_=&grid;
+        nereidSea_->setTime(time);
+        nereidLegacy_->setSpectralDrawn(nereidSea_->update(*dev_,*nereidLegacy_,nereidLegacy_->presentationLift()));
         nereidLegacy_->update(*dev_,&observer);
         nereidLegacy_->draw(r,{},1);
+        nereidSea_->draw(r,{},1);
+        nereidSeaGrid_=nullptr;
     } catch(const std::exception& e) {
+        nereidSeaGrid_=nullptr;
         if(r.wantsSunVsmCasterSources())r.rejectSunVsmCasterSource();
         std::fprintf(stderr,"[water] NEREID map water: %s\n",e.what());
     }
@@ -790,7 +803,10 @@ void GameView::shutdown(gfx::Device& dev) {
     framePublication_.invalidate();
     deformationCache_->shutdown(dev);
     nereidLegacy_->shutdown(dev);
+    nereidSea_->shutdown(dev);
     nereidLegacySignature_.clear();
+    softGround_->shutdown();
+    heat_->shutdown();
     liquids_->shutdown();
     if(liquidZones_)liquidZones_->clear();
     liquidZoneWater_.reset();
@@ -1799,7 +1815,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
             else terrain_->draw(r,grid,vision,groundFx_->drawsDig());
         }
         if(hasTerrain_ && tiles)terrain_->drawWater(r);
-        drawNereidLegacyWater(r,hasTerrain_);
+        drawNereidLegacyWater(r,grid,time,hasTerrain_);
         publication.mark(Epoch::Terrain);
     });
     layers.append("surface effects",LayerPhase::Effects,[&] {
@@ -1858,6 +1874,8 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
     layers.append("surface paint",LayerPhase::Effects,[&] {
         paintLayers_->draw(r,*dev_,s.paintLayers,grid,*this,vision,time,s.viewer);
     });
+    if(s.softGround)layers.append("soft ground",LayerPhase::Geometry,[&] { softGround_->draw(r,*dev_,*s.softGround); });
+    if(s.heat)layers.append("heat",LayerPhase::Effects,[&] { heat_->draw(r,*dev_,*s.heat); });
     // LIQUA particle liquids (GameLiquids.h): offscreen surface passes now, composite in the main pass. Camera
     // zones (view-only particles around the camera's ground point) join the simulation's volumes here.
     const LiquidSceneFrame* liquidFrame=s.liquids.get();
@@ -1902,7 +1920,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
         if(geometryTerrainBenchmark_&&hasTerrain_&&!tiles&&!surfaceLease){
             layers.append("benchmark terrain",LayerPhase::Geometry,[&]{
                 terrain_->draw(r,grid,vision,groundFx_->drawsDig());
-                drawNereidLegacyWater(r,hasTerrain_);
+                drawNereidLegacyWater(r,grid,time,hasTerrain_);
             });
         }else if(geometryTerrainBenchmark_&&surfaceLease&&!tiles&&
                   (hasTerrain_||surfaceLease->topology)){
@@ -2296,7 +2314,7 @@ void GameView::draw(Renderer3D& r, const GameScene& input, double time, const st
                 !sunVsmStaticViewEligible(input,vision,allowDeferredLens,production)))
                 r.rejectSunVsmCasterSource();
             terrain_->draw(r,grid,vision,groundFx_->drawsDig());
-            drawNereidLegacyWater(r,hasTerrain_);
+            drawNereidLegacyWater(r,grid,time,hasTerrain_);
         }
     }
     // Explicit benchmark only: all surface owners have committed. Draw
@@ -2619,6 +2637,14 @@ void sceneFromSim(Simulation& sim, GameScene& out, float alpha, uint8_t viewer) 
         if (!out.liquids) out.liquids = std::make_shared<LiquidSceneFrame>();
         liquidsFromWorld(w, alpha, sim.tickRate(), *out.liquids);
     } else out.liquids.reset();
+    if (w.countExisting<heat::HeatVolume>() != 0) {
+        if (!out.heat) out.heat = std::make_shared<HeatSceneFrame>();
+        heatFromWorld(w, sim.tick(), *out.heat);
+    } else out.heat.reset();
+    if (w.countExisting<ground::GroundVolume>() != 0) {
+        if (!out.softGround) out.softGround = std::make_shared<GroundSceneFrame>();
+        groundFromWorld(w, *out.softGround);
+    } else out.softGround.reset();
     if (const Surface* surf = gs.grid.surf.get()) { sceneFromSphere(sim, *m, *surf, out, alpha, viewer); return; }   // GamePlanetView.cpp
     out.planetForestMotion.clear();
     const DrivingData* drivingCars = drivingData(sim.world());

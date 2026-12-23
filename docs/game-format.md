@@ -497,6 +497,7 @@ values fail loading with `map players[i].ai...`. Only decisions change, never st
   "roads": [["base_a", "village_1"]],                                 // by entity id (Mushroom Wars)
   "roadsOnly": false,
   "areas": {"relic": [26, 4, 4, 4]},                                  // named rectangles [x, z, w, h] for triggers
+  "softlock": {"goals": ["relic"]},                                   // for the softlock check only: doors, keys, links and goals that live in scripts (docs/softlock-check.md)
   "waves": [{"time": 60, "player": 2, "at": [60, 24], "spread": 3, "spawn": [{"type": "zombie", "count": 10}],
              "every": 45, "growth": 1.3, "repeats": 10}],
   "victory": {"mode": "survive", "seconds": 900},                     // overrides rules.victory
@@ -504,6 +505,17 @@ values fail loading with `map players[i].ai...`. Only decisions change, never st
   "triggers": []
 }
 ```
+
+### Soft ground (map `ground`)
+
+Fields of snow, mud, sand or clay that keep the tracks of units, and soft bodies: `"ground": {"fields": [{"at": [4, 0, 4], "size": [16, 10], "is": "snow",
+"depth": 0.4}], "loads": {"tank": {"kind": "tracks", "mass": 40000}}}` ([soft-ground.md](soft-ground.md)).
+
+### Heat (map `heat`)
+
+Matter that melts, freezes, runs and boils, and what warms it: `"heat": {"volumes": [{"at": [10, 0, 14], "size": [6, 3, 1], "walls": true,
+"matter": [{"is": "ice", "size": [6, 3, 1], "temperature": -10}]}], "sources": [{"at": [13, 1, 15.5], "temperature": 900}]}`. A wall of
+ice stops walkers until it has melted ([heat.md](heat.md)).
 
 ### Per-map rules overrides (map `rules`)
 
@@ -602,7 +614,7 @@ a sound can override them and add `air` / `reverb` multipliers (below).
 
 | key | meaning |
 |---|---|
-| `file` / `files` / `synth` / `generate` | exactly one. Files: WAV, OGG Vorbis, MP3, FLAC, paths relative to the game folder; `files` = variations, a random one per play, never the same twice in a row |
+| `file` / `files` / `synth` / `generate` / `contact` | exactly one. Files: WAV, OGG Vorbis, MP3, FLAC, paths relative to the game folder; `files` = variations, a random one per play, never the same twice in a row |
 | `bus` | `sfx` (default), `ambient`, `voice`, `ui`, `music` |
 | `spatial` | attenuated and panned around the camera when the event has a position; default true for `sfx` / `ambient`, false otherwise (announcements are heard anywhere) |
 | `volume` | 0..4 (1) |
@@ -641,6 +653,15 @@ array of layers that are mixed:
 `generate` — a sound made from a description (see "Sound generation" below): `"generate": "heavy
 explosion, distant"` or an object `{"text", "variations", "seed", "duration", "provider"}`. Each take is
 a variation (like `files`). A looping sound or one on the `ambient` bus is generated as ambience.
+
+`contact` — the sound of an object that hits, scrapes or rolls, computed from its material, shape and speed
+([contact-sound.md](contact-sound.md)): `"contact": {"material": "glass", "shape": {"cylinder": [0.035, 0.1], "wall": 0.002},
+"speed": [0.5, 4], "variations": 4}`.
+
+### propagation
+
+Which objects are walls for sound: `"propagation": {"cell": 0.5, "structures": "stone", "types": {"fence": false}}`. Sounds then
+bend around corners, come through doors and get dull behind walls ([sound-propagation.md](sound-propagation.md)).
 
 ### groups
 

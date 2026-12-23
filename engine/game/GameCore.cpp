@@ -10,6 +10,7 @@
 #include "PlaytestHost.h"
 #include "engine/gameplay/ConstructionGrid.h"
 #include "MatchChat.h"
+#include "TransmuteMap.h"
 #include "engine/mechanics/WeaponCadence.h"
 #include "../data/JsonCompose.h"
 #include "InitialVars.h"
@@ -21,6 +22,8 @@
 #include "engine/world/TerraWeaveCavernsPlanetRegionSet.h"
 #include "engine/video/VideoSourceDocument.h"
 #include "engine/render/splat/SplatSceneDocument.h"
+#include "engine/game/HeatMap.h"
+#include "engine/game/GroundMap.h"
 #include "engine/fluid/LiquaData.h"
 #include "engine/fluid/LiquaInstall.h"
 #include "engine/fluid/LiquaGpuStep.h"
@@ -175,6 +178,8 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     setupArsenal(sim, *this, rulesJson);   // the hero's weapon slots, ammo, crates and money (rules "arsenal"); nothing without the block
     setupTraffic(sim, *this, rulesJson, mapIn);   // city traffic (rules "traffic"); nothing without the block
     setupLiquids(sim, mapIn);   // map "liqua": volumetric liquids (engine/fluid, docs/liqua.md); nothing without it
+    setupHeat(sim, *this, mapIn);   // map "heat": matter that melts and freezes (engine/world/heat, docs/heat.md); nothing without it
+    setupGround(sim, *this, mapIn); // map "ground": snow, mud and sand that keep tracks, soft bodies (engine/world/ground, docs/soft-ground.md)
     // Lua: the engine's standard library (rule-level mechanics, engine/game/lua) + the game's scripts
     script_ = std::make_unique<ScriptEngine>(*this);
     script_->load(sim, rulesJson, mapIn);
@@ -277,6 +282,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     // ECS-only E4.2b: the command phase is the declared system "commands" (player commands reach every GameCore
     // operation, rules commands and module command filters; GameCoreAccess.cpp)
     sim.setCommandAccess(coreSystemAccess("commands"));
+    setupTransmuteMap(sim, mapIn);
     // Typed modules extend the host declaration with their own command and state writes.
     native_.load(*this, sim, rulesJson, nativeDefinitions_);
     // rules commands handled in C++ ("native": module id) need that module in nativeModules

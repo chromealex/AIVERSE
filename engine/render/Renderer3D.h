@@ -7,6 +7,7 @@
 #pragma once
 #include "Geometry.h"
 #include "SunShadowAudience.h"
+#include "SunShadowFit.h"
 #include "SunVsmResidentRasterPolicy.h"
 #include <algorithm>
 #include <chrono>
@@ -802,6 +803,18 @@ public:
            biasTexels<.1f||biasTexels>4.f||(maxFilterTexels!=0.f&&(maxFilterTexels<1.5f||maxFilterTexels>64.f)))return false;
         shadowLateralPadding_=lateralMetres;shadowNearPadding_=nearMetres;
         shadowFarPadding_=farMetres;shadowNormalBiasTexels_=biasTexels;shadowMaxFilterTexels_=maxFilterTexels;return true;
+    }
+    // Conventional directional map only. Keep the legacy precision setter's
+    // 100-unit guard. A distant caster may need a much longer depth interval
+    // without increasing lateral texel size or rescaling the entire scene.
+    bool setSunShadowFit(const SunShadowFit& fit) {
+        if (!SunShadowFit::validBox(fit.lo,fit.hi) ||
+            !fit.validDepth() ||
+            !setShadowPrecision(fit.padding,std::min(fit.sunward,100.f),fit.behind,
+                                fit.normalBias,fit.filterTexels)) return false;
+        shadowNearPadding_=fit.sunward;
+        setShadowBounds(fit.lo,fit.hi);
+        return true;
     }
     float shadowWorldTexelMetres()const noexcept{return shadowTexelWorld_;}
     // Scoped capture override: one shared light frustum for every face of a
@@ -1665,6 +1678,8 @@ public:
     // the main pass); an invalid handle when the capture could not be taken (draw without refraction then).
     void requestOpaqueCapture() { customCaptureDemand_ = true; }
     gfx::TextureHandle opaqueCaptureColor() const { return customCaptureTaken_ ? sceneColor_ : gfx::TextureHandle{}; }
+    // Depth of the same capture, 0..1 as the main pass keeps it; valid together with the colour.
+    gfx::TextureHandle opaqueCaptureDepth() const { return customCaptureTaken_ ? sceneDepth_ : gfx::TextureHandle{}; }
     // Inside a custom draw: bind what the lit shaders share (U1 frame, U2 + tex1 point lights, tex0
     // shadow map), so custom lit shaders built on AIVERSE_*_SHADOW / AIVERSE_*_LIGHTS get the same lighting.
     void bindLitFrame();
@@ -3208,7 +3223,13 @@ private:
     bool hasShadowBounds_ = false;
     float3 shadowBoundsMin_{}, shadowBoundsMax_{};
     ShadowQuality quality_ = ShadowQuality::Medium;
+    // WebGL and WebGPU pay the same stable-disk cost on desktop browsers.
+    // Keep an explicit host override via setMobileShadowFilter(false).
+#ifdef __EMSCRIPTEN__
+    bool mobileShadowFilter_ = true;
+#else
     bool mobileShadowFilter_ = false;
+#endif
     bool hwShadowCompare_ = false;
     gfx::TextureViewHandle shadowCompareView_{};
     uint32_t shadowCompareViewFor_ = 0;

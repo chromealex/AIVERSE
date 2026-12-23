@@ -1,6 +1,6 @@
 # UMBRA · Simulation contours
 
-5.2.0 preview, [gameplay plan](mechanics-5.2.md#umbra--материальные-тени--q3). The native policy projects one authorized triangle under a point light onto a horizontal receiver. The result is a geometric contour. The second stage adds one-way support. Pinning remains pending.
+5.1.0 preview, [gameplay plan](mechanics-5.2.md#umbra--материальные-тени--q3). The native policy projects one authorized triangle under a point light onto a horizontal receiver. The result is a geometric contour. The second stage adds one-way support. Pinning remains pending.
 
 | Policy | Scalar reference | GPU twin |
 |---|---|---|

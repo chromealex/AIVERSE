@@ -70,7 +70,7 @@ def row_point(state, index, width, height, below=False):
 
 
 class Desktop:
-    def __init__(self, process, until):
+    def __init__(self, process, until, *, require_focus=True):
         if not allowed() or not __debug__:
             raise RuntimeError('Test requires a disposable interactive hosted Windows desktop')
         self.process, self.until = process, until
@@ -95,8 +95,14 @@ class Desktop:
         assert u.SetThreadDpiAwarenessContext(-4)
         self.root = next(h for h in self.windows(None, 'AiverseStudioWindow') if self.ours(h))
         u.ShowWindow(self.root, 3)  # Keep both panels inside the CI desktop.
-        u.SetForegroundWindow(self.root)
-        until(lambda: u.GetForegroundWindow() == self.root, 'Studio foreground')
+        if not require_focus:  # Widget-only scenarios need panel space, never desktop input.
+            return
+        def foreground():
+            if u.GetForegroundWindow() != self.root:
+                u.SetForegroundWindow(self.root)
+            return u.GetForegroundWindow() == self.root
+        # The window activates only after the first software-rendered Scene frame, 45-85 s on a hosted machine.
+        until(foreground, 'Studio foreground', 200)
         self.guard()
 
     def windows(self, parent, kind):
@@ -171,7 +177,7 @@ class Desktop:
         assert code in (0x71, 0x1B, 0x27, 0x26, 0xBB, 0x09)
         self.send(self.keystroke(code, False), self.keystroke(code, True))
 
-    def hierarchy(self, call):
+    def hierarchy(self, call, *, select_only=False):
         call('editor_ui', panel='hierarchy')
 
         def read():
@@ -189,6 +195,8 @@ class Desktop:
         assert before[0] and before[1] and before[0] != before[1]
         self.mouse(self.root, point(state, 0))
         self.until(lambda: (r := read()['rows'][0])['selected'] and r['focused'], 'physical click')
+        if select_only:
+            return
         self.key(0x71)
         self.until(lambda: read()['rename'], 'InputFlow F2 rename')
         self.key(0x1B)

@@ -1,0 +1,20 @@
+const assert=require("node:assert/strict"),{main}=require("../shared/check.cjs");
+main(["cold","mobile"],async({page,visit,press,shot})=>{
+  const data=k=>page.evaluate(k=>+document.body.dataset[k],k);
+  const after=async act=>{const n=await data("grown");await act();await page.waitForFunction(n=>+document.body.dataset.grown>n,n)};
+  const level=async n=>{await press(`#level button[data-value="${n}"]`);await page.waitForFunction(n=>+document.body.dataset.level===n,n);return data("triangles")};
+  await press('#season button[data-value="2"]');await page.waitForSelector('#season button[data-value="2"][aria-pressed=true]');
+  await shot("autumn");
+  const n=[await level(0),await level(1),await level(2)];
+  assert(n[0]>3*n[1]&&n[1]>3*n[2],String(n));
+  await level(0);await after(()=>press('#season button[data-value="3"]'));
+  assert.notEqual(await data("triangles"),n[0],"winter shows bare wood");
+  if(visit==="mobile")return;
+  await shot("winter");
+  await after(()=>press('#species button[data-value="3"]'));
+  assert(await data("triangles")>10000,"a spruce keeps its needles in winter");
+  await after(()=>press("#next"));
+  await after(async()=>{await page.focus("#height");await page.keyboard.press("End");await page.keyboard.press("Tab")});
+  assert.match(await page.innerText("#oHeight"),/29\.9/);
+  await press("#reset");await page.waitForFunction(()=>/19\.0/.test(document.getElementById("oHeight").textContent));
+},"seasons, levels, winter wood, evergreen, new seed, height by keyboard, reset, touch, no page errors");

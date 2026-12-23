@@ -347,6 +347,15 @@ At the committed terrain owner barrier, provide the complete sorted authored fin
 - VSM streamed finite terrain: use the owner-bound generated certificate and stable authored scene envelope via prepareNativeTerrainSunVsm. Missing sources exclude intersecting pages; never infer complete coverage from residency. Stages 20–26 add mutation-region caching and native GPU page-table recovery fixture; native acceptance remains unrun.
 
 
+## Virtual sun shadows in a scene with its own shaders
+
+For ground, forests or crowds drawn past Renderer3D (WebGL2 included) use `render::SunVirtualShadows`
+(`engine/render/SunVirtualShadows.h`): `begin`, `changed`, `render(drawStill, movers, drawMoving)` before the main pass, `bind` and
+`sunVirtualShadow(p, n, -1.0)` in it, `request` with its depth after it. Report every change of still casters, put
+whatever moves into `movers`, keep the choice of casters independent of the view direction, freeze wind in the page draws. Read
+[docs/virtual-sun-shadows.md](../../../docs/virtual-sun-shadows.md) first. Do not add nested shadow maps of your own
+where this one works, and do not bake.
+
 ## Local virtual shadows with LumaWeave (experimental)
 
 See `docs/virtual-shadow-maps-lumaweave-plan.md` and Stage 44 handoff. Author `renderLighting.localShadows` (Renderbench: `luma.localShadows`) with `mode`, `certified`, `faceBudget`, `pageJobs`; `shadowMode` per light overrides the default (`auto` inherits). Default `rayTraced`, certificate false. The host must independently prove matching complete opaque raster and Luma BVH caster domains before `requestLocalShadows`; never enable solely from a JSON certificate. Initial native routes are limited to immutable primary model or single Studio preview model. Unsupported or missing maps retain BVH visibility; Off clears Luma's existing GPU shadow flag. Do not claim native acceptance, performance, legacy LightSystem sampling or full scene coverage from source integration alone.
@@ -354,3 +363,5 @@ See `docs/virtual-shadow-maps-lumaweave-plan.md` and Stage 44 handoff. Author `r
 ## Gradient sky dome (cheap sky on every tier)
 
 `lighting.skyDome` (game.json / map, `lighting_set {"skyDome": ...}`) draws a gradient sky behind all geometry instead of the flat clear colour: fog colour at the horizon, `zenith` above `height`, sun `glow` lobes and a disc; it follows day, dusk, night and storms (GameLights). Renderer: `Renderer3D::drawSkyDome` (engine/render/Renderer3DSkyDome.cpp, SkyDomeShaders.h), GLSL and MSL, every quality tier. Use it where the PRISMA physical sky is too heavy (web, phones, Low post quality); the physical sky still paints over it where it runs. docs/game-format.md (lighting block).
+
+For web inspection cameras see [shadow coverage and temporal stability](../../../docs/web-shadow-fit.md).

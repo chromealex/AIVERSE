@@ -70,7 +70,7 @@ namespace aiverse::render { class CameraModelSnapshot; }
 // talks to GameView does not compile the terrain / planet / overlay / fog renderers (build memory).
 namespace aiverse::render { class GeometryScene; class SunVsmEnvelopeBuilder; }
 namespace aiverse::game::terrain { struct DetailSurface; }
-namespace aiverse::world { class NereidWaterScene; }
+namespace aiverse::world { class NereidWaterScene; class NereidSeaScene; }
 namespace aiverse::view { struct VisibilityLook; class VisibilityField; }
 namespace aiverse::game {
 class TerrainRenderer; class GameLights; class GamePaintLayers; class GameGroundCanvas; class GameGroundFx;
@@ -207,6 +207,10 @@ inline render::mat4 authoredPoseFrame(const SceneObject& o, float facingYaw, ren
 
 struct LiquidSceneFrame;
 class GameLiquidsView;
+class GameHeatView;
+struct HeatSceneFrame;
+class GameGroundView;
+struct GroundSceneFrame;
 class GameLiquidCameraZones;
 
 struct GameScene {
@@ -258,6 +262,8 @@ struct GameScene {
     bool gameplayOverlays=true; // authoring Scene opts out; native game hosts retain module HUD
     // LIQUA particle liquids of this frame (sceneFromSim; null = the world has no LiquaVolume). GameLiquids.h
     std::shared_ptr<LiquidSceneFrame> liquids;
+    std::shared_ptr<GroundSceneFrame> softGround; // map section "ground" (GameGround.h); null = none
+    std::shared_ptr<HeatSceneFrame> heat;     // map section "heat" (GameHeat.h); null = none
 };
 
 // Things the view noticed this frame, for sound and particles: clip events ("step", "hit"),
@@ -1513,8 +1519,10 @@ private:
     render::Mesh projectile_;
     Indirect<TerrainRenderer> terrain_;    // chunked terrain + water (GameTerrainRender.cpp)
     Indirect<world::NereidWaterScene> nereidLegacy_;   // map water cells drawn by NEREID (GameWaterNereid.h)
+    Indirect<world::NereidSeaScene> nereidSea_;       // the body of that water with "waves": {"mode": "spectral"}
     std::string nereidLegacySignature_;
-    void drawNereidLegacyWater(render::Renderer3D& r,bool terrainReady);
+    const MapGrid* nereidSeaGrid_=nullptr;            // while the water draws: ground under the sea
+    void drawNereidLegacyWater(render::Renderer3D& r,const MapGrid& grid,double time,bool terrainReady);
     void applySeasonPresentation(const GameScene& s,const MapGrid& grid);
     bool hasTerrain_ = false;
     std::vector<ViewEvent> events_;
@@ -1600,6 +1608,8 @@ private:
     std::unique_ptr<roads::RoadView> roads_;   // spline roads: map roadNetwork (engine/roads/RoadView.cpp)
     std::unique_ptr<GameShoreView> shores_; // water shores: map waterNetwork (GameShoreView.cpp, docs/water.md)
     std::unique_ptr<GameGroundCover> groundCover_; // terrain.groundCover plants around the camera (GameGroundCover.h)
+    std::unique_ptr<GameGroundView> softGround_; // snow, mud and sand with tracks (GameGround.cpp, docs/soft-ground.md)
+    std::unique_ptr<GameHeatView> heat_;       // melting and freezing matter (GameHeat.cpp, docs/heat.md)
     std::unique_ptr<GameLiquidsView> liquids_; // LIQUA particle liquids (GameLiquids.cpp, docs/liqua.md)
     // LIQUA "zone": {"follow": "camera"} volumes, view-only around the camera (GameLiquids.h); built lazily once the
     // map's water and ground are known (liquidZoneMap_ from setTerrainDetail, rebuilt when the water changes)

@@ -24,6 +24,7 @@
 
 namespace aiverse::game {
 struct Rules;
+class GameAcoustics;   // engine/view/game/GameAcoustics.h
 
 enum class Cue : uint8_t {
     Attack, Hit, Miss, Died, Spawned, TrainStarted, Ready, BuildPlaced, BuildDone, Gathered,
@@ -37,6 +38,8 @@ const char* cueName(Cue c);
 
 class GameAudio {
 public:
+    GameAudio();
+    ~GameAudio();
     // `bank` is the parsed audio.json whose sounds are already loaded into `engine`.
     // Returns false on malformed mapping; unknown sound names are warnings (that cue stays silent).
     bool init(audio::AudioEngine& engine, const Rules& rules, const Json& bank, std::string* error = nullptr);
@@ -67,6 +70,7 @@ public:
     // How many sounds update() started since attach (tests, debug overlay).
     size_t pendingEvents() const;
     int played() const { return played_; }
+    const GameAcoustics* acoustics() const { return acoustics_.get(); }   // null: sounds travel in straight lines
 
 private:
     struct WeaponSounds { audio::SoundId attack = audio::kNoSound, hit = audio::kNoSound, end = audio::kNoSound; };
@@ -101,6 +105,7 @@ private:
     std::vector<audio::SoundId> notEnoughRes_;   // by resource index
     std::vector<std::string> warnings_;
     std::shared_ptr<Collector> collector_;
+    std::unique_ptr<GameAcoustics> acoustics_;
     Entity clickedUnit_ = kNullEntity;
     std::deque<double> selectionClicks_;
     size_t selectionClickCount_ = 0;

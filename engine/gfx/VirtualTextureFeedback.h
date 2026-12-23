@@ -306,13 +306,13 @@ vec4 aiverseEncodeFeedback(ivec4 page) {
     if (any(lessThan(page,ivec4(0))) ||
         page.x >= 2048 || page.y >= 2048 || page.z >= 31 || page.w >= 16)
         return vec4(0.0);
-    highp uint packed = 0x80000000u |
+    highp uint bits = 0x80000000u |
         uint(page.x) | (uint(page.y)<<11) |
         (uint(page.z)<<22) | (uint(page.w)<<27);
-    return vec4(float(packed & 255u),
-                float((packed>>8)&255u),
-                float((packed>>16)&255u),
-                float((packed>>24)&255u)) / 255.0;
+    return vec4(float(bits & 255u),
+                float((bits>>8)&255u),
+                float((bits>>16)&255u),
+                float((bits>>24)&255u)) / 255.0;
 }
 )VTF";
 

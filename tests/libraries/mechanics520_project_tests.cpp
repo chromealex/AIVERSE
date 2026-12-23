@@ -1,3 +1,5 @@
+// Include the independent disease Contact first, as in the public library contract.
+#include "engine/mechanics/WoundsDisease.h"
 #include <aiverselib/mechanics/project/ProjectMechanics.h>
 #include "tests/AlwaysCheck.h"
 #include <iostream>

@@ -750,8 +750,13 @@ offsets are contiguous and a page's stored size is the gap to the next one.
 Owner rules: checksums cover decoded records (the writer decodes before
 hashing); never key a grid per page; staging budgets stay on decoded bytes.
 GPU-TWIN: not applicable, archive encoding is offline I/O.
-Open: `GeometryScene` opt-in and `SceneStaging::writeDiskArchives` mesh mode,
-Mac Metal run, hardware residency-pressure orbit.
+Stage 3 adds `GeometryScene` opt-in and `SceneStaging::writeDiskArchives` mesh mode.
+The CLI and scene share the content key, computed before model upload releases CPU attributes.
+Archive naming is I/O and reuses the shared file hash. Keep the legacy buffers for fallback.
+Stage 4 adds editor cook, Studio budget and Metal readback. Run
+`MTL_DEBUG_LAYER=1 ctest -R '^strata_metal_mesh_pages$'` with
+`AIVERSE_STRATA_METAL_GPU_TESTS=ON`. The test compares decoded compact
+records with actual Metal buffer bytes. Stage 5 exercises repeated compact mesh refinement and eviction under a tight Metal arena cap. A full scene pressure orbit remains open.
 
 ## Diagnostic SPATIUM selection on physical GPUs (2026-12-16, #545)
 
@@ -771,3 +776,9 @@ reuse saved 14.27 µs of GPU time but added 1,573.23 µs of CPU dispatch time.
 Keep the diagnostic opt-in. Repeat with representative cluster trees,
 moving instances and real pass scheduling before selecting a production route.
 [Method and test provenance](../agent-handoffs/strata-spatial-prefilter-initial.md).
+
+## STRATA scene pressure acceptance
+
+Run the optional sculpt orbit with tests/render/strata_metal_orbit.py and
+the Release aiverse_strata_metal_mesh_pages executable. Keep the synchronous
+offscreen readback and memory observations separate from gameplay FPS.

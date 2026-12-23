@@ -35,6 +35,7 @@ class Json;
 
 namespace aiverse::audio {
 
+class SoundField;  // propagation/SoundSpace.h
 struct Playlist;   // AudioMixer.h
 class PcmFeed;   // AudioFeed.h
 
@@ -257,6 +258,10 @@ public:
     // Shortcut for a top-down view: an ear on the ground at (x, z) turned by `yaw`; `radius` is
     // where sounds with the default distances start to fade (hearing = radius / minDistance).
     void setListener(float x, float z, float yaw, float radius);
+    // How sounds travel through the level (propagation/SoundSpace.h): positional voices bend around walls, come through
+    // openings, get duller behind them and ring in the room of the listener. Null: straight lines. Usually SoundPropagation sets it.
+    void setSoundField(std::shared_ptr<const SoundField> field);
+    const std::shared_ptr<const SoundField>& soundField() const;
     const ListenerPose& listener() const;
     const Environment& environment() const;
     // 0..1: how loud a sound would be at that position (`id`: with its own distances, including

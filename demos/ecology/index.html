@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ecology · TerraWeave · AIVERSE</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="stage.css">
+<style>th:nth-child(2){color:#ffb840}th:nth-child(3){color:#59f2f2}#hint{margin:0;font-size:13px;color:#cfc7ba;min-height:4.2em}.pair{display:flex;gap:16px}.pair div{flex:1}.pair small{display:block;color:#cfc7ba}.pair b{font-size:22px;font-weight:520;font-variant-numeric:tabular-nums}#next{background:#e9c3a4;color:#141210}
+@media(max-width:700px){#hint,#lineage{display:none}}</style></head><body>
+<canvas id="canvas" tabindex="0"></canvas>
+<header><b>TERRAWEAVE</b><h1 id="title"></h1><a id="lang"></a></header>
+<aside>
+<div class="seg"><button id="tree" disabled></button><button id="grass" disabled></button></div>
+<div class="pair"><div><small id="ticks"></small><b id="tick">0</b></div><div><small id="population"></small><b id="count">0</b></div><div><small id="metric"></small><b id="value">0</b></div></div>
+<div class="seg"><button id="next" disabled></button><button id="play" disabled aria-pressed="false"></button></div>
+<div class="seg"><button id="water" disabled></button><button id="reset" disabled></button></div>
+<span id="lineage"></span>
+<table><thead><tr><th></th><th>A</th><th>B</th></tr></thead><tbody id="traits"></tbody></table>
+<p id="hint" aria-live="polite"></p>
+<a id="license" href="THIRD_PARTY_NOTICES.txt"></a>
+</aside>
+<div id="busy" role="status"></div>
+<script src="stage.js"></script>
+<script>
+"use strict";
+// Buttons and numbers only. The engine decides who lives and draws the plot.
+const el=$;
+texts({title:["Что наследует росток?","What does a seedling inherit?"],tree:["Деревья","Trees"],grass:["Трава","Grass"],ticks:["Тик","Tick"],population:["Живых","Living"],
+  lineage:["Родитель A и потомок B. Потомок получает 80% отличия родителя.","Parent A and offspring B. A seed inherits 80% of the parent's deviation."],next:["+24 тика","+24 ticks"],play:["Время идёт","Run time"],reset:["Сбросить","Reset"],license:["Лицензии","Licences"]});
+window.ecologyStatus=()=>{
+  const [tick,grass,wet,freed,...roots]=JSON.parse(Module.UTF8ToString(Module._snapshot()));
+  document.body.dataset.snapshot=JSON.stringify([tick,grass,wet,freed,...roots]);
+  const live=roots.filter(p=>!p[9]).sort((a,b)=>BigInt(a[0])<BigInt(b[0])?-1:1);
+  const a=live.find(p=>p[0]==="1")||live.find(p=>live.some(q=>q[1]===p[0]))||live[0],b=a&&live.find(p=>p[1]===a[0]);
+  el("tree").setAttribute("aria-pressed",String(!grass));el("grass").setAttribute("aria-pressed",String(!!grass));
+  el("tick").textContent=tick;el("count").textContent=live.length;
+  el("metric").textContent=grass?t("Свободных мест","Sites released"):t("Поколений","Generations");
+  el("value").textContent=grass?freed:1+Math.max(-1,...live.map(p=>p[2]));
+  el("water").setAttribute("aria-pressed",String(!!wet));
+  el("water").textContent=wet?t("Вода 90% · Отключить","Water 90% · Stop"):t("Вода 10% · Полить","Water 10% · Water");
+  el("traits").replaceChildren();
+  for(const [label,i] of [[t("Поколение","Generation"),2],[t("Возраст, тики","Age in ticks"),5],[t("Зрелость, тики","Mature at tick age"),6],[t("Срок роста","Growth time"),3],[t("Потребность в воде","Water demand"),4]]){
+    const row=el("traits").insertRow(),th=document.createElement("th");th.textContent=label;row.append(th);
+    for(const p of [a,b])row.insertCell().textContent=p?(i===3||i===4?(p[i]/1000).toFixed(3)+"×":p[i]):"—";
+  }
+  el("hint").textContent=!a?t("Погибли все растения. Начните заново.","No plants survived. Reset to start again."):!wet?t("После 96 тиков засухи растения гибнут. Верните полив до этого срока.","Plants die after 96 ticks of drought. Restore water before then."):!b?t("Продвиньте время до появления потомка. Его признаки зависят и от родителя, и от разброса.","Advance until the first offspring appears. Its traits reflect inheritance and variation."):grass?t("На тике 220 первая куртина освобождает место. Сравните оставшиеся поколения.","At tick 220 the first clump frees its site. Compare the surviving generations."):t("Сравните коэффициенты A и B. Срок созревания также зависит от среды при укоренении.","Compare A and B. Conditions at establishment also affect maturity.");
+};
+engine(()=>{
+  ecologyStatus();
+  for(const [id,w] of [["tree",0],["grass",1],["reset",2],["water",3],["next",4]])widget(el(id),w,()=>0);
+  let timer=0;const play=el("play");play.disabled=false;
+  play.onclick=()=>{if(timer){clearInterval(timer);timer=0}else timer=setInterval(()=>Module._control(0,4,0),1200);play.setAttribute("aria-pressed",String(!!timer))};
+});
+</script>
+<script src="index.js"></script></body></html>

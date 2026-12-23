@@ -4,6 +4,18 @@
   "systems": [
     {
       "id": "terraweave",
+      "additionalDemos": [
+        {
+          "webDemo": "ecology",
+          "demoTitle": "Сравнить поколения",
+          "demoTitleEn": "Compare generations"
+        },
+        {
+          "webDemo": "grown-trees",
+          "demoTitle": "Вырастить дерево",
+          "demoTitleEn": "Grow a tree"
+        }
+      ],
       "name": "TerraWeave",
       "nameEn": "TerraWeave",
       "doc": "docs/terrain.md",
@@ -120,6 +132,16 @@
           "text": "Переиспользуемая сетка вокруг камеры, обновление высот на GPU и плавные переходы детализации. На Mac (Metal) попиксельно проверены глубина, альбедо и нормали принимающей поверхности, а пигмент вокруг камеры и подгружаемые высоты прошли проверку выборки. Нативный хост рельефа применяет заданную топологию и режим маршрутизации. Настройки карты сохраняются в Studio и MCP. CPU-тесты сетки, горизонта, леса и теней от деформаций прошли на Mac в полном прогоне тестов main.",
           "textEn": "Reusable camera-centred grids, GPU height updates and seamless detail transitions. On Mac (Metal) per-pixel tests cover receiver depth, albedo and world normals, and camera-local pigment and streamed height have passed sampling. The native terrain host applies authored topology and routing mode. Studio and MCP persist map settings. The clipmap, horizon, forest and deformation-shadow CPU tests passed on Mac in the full main test run.",
           "date": "2026-12-06"
+        },
+        {
+          "id": "terraweave-grown-plants",
+          "status": "done",
+          "target": "5.1.0",
+          "date": "2026-12-22",
+          "title": "Деревья, выросшие к свету, и трава из геометрии",
+          "titleEn": "Trees grown towards light and grass from geometry",
+          "text": "Кроны растут к свету, листья имеют жилки и строятся из геометрии, дальние уровни сохраняют очертания и яркость, зимой видны мелкие ветви. Есть выгрузка в GLB и крупный план до двух сантиметров.",
+          "textEn": "Crowns grow towards light, leaves have veins and are built from geometry, far levels keep outline and brightness, winter shows the fine branches. GLB export and a close-up down to two centimetres are included."
         },
         {
           "id": "terraweave-impostor-contour",
@@ -458,7 +480,8 @@
         },
         {
           "id": "terraweave-photo-foliage",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Растительность по одной фотографии",
           "titleEn": "Foliage from a single photo",
@@ -467,21 +490,23 @@
         },
         {
           "id": "grass-ecosystem-traits",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Рост и наследование травы",
           "titleEn": "Grass growth and inheritance",
-          "text": "Куртины травы созревают, дают семена и передают потомству признаки роста и потребности в воде.",
-          "textEn": "Grass clumps mature, seed new patches and pass on maturity and water traits."
+          "text": "Куртины травы созревают, дают семена и передают потомству признаки роста и потребности в воде. Сравните поколения в веб-демо.",
+          "textEn": "Grass clumps mature, seed new patches and pass on maturity and water traits. Compare generations in the web demo."
         },
         {
           "id": "living-ecosystem-traits",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Рост и наследование в экосистемах",
           "titleEn": "Growth and inheritance in ecosystems",
-          "text": "Связать рост растений и смену поколений с условиями среды и наследуемыми признаками.",
-          "textEn": "Link plant growth and generational changes to environmental conditions and inherited traits."
+          "text": "Связать рост растений и смену поколений с условиями среды и наследуемыми признаками. Сравните поколения в веб-демо.",
+          "textEn": "Link plant growth and generational changes to environmental conditions and inherited traits. Compare generations in the web demo."
         },
         {
           "id": "accept-terraweave-geometry-clipmap",
@@ -702,8 +727,8 @@
         },
         {
           "id": "heat-phase-change",
-          "status": "planned",
-          "target": "5.1.0",
+          "status": "in-progress",
+          "target": "5.2.0",
           "title": "Перенос тепла и фазовые переходы",
           "titleEn": "Heat transfer and phase changes",
           "text": "Связать нагрев и охлаждение материалов с плавлением и замерзанием в мире.",
@@ -886,6 +911,15 @@
           "titleEn": "RTS map water in NEREID",
           "textEn": "The converter keeps water levels intact. Ten templates use NEREID. Existing maps retain the legacy default.",
           "date": "2026-11-22"
+        },
+        {
+          "status": "done",
+          "date": "2026-12-22",
+          "id": "nereid-spectral-sea",
+          "title": "Море из ветровых волн с прибоем и видом из-под воды",
+          "titleEn": "A sea of wind waves with surf and a view from under water",
+          "text": "Ветровые волны и зыбь по спектру, прибой на берегу, дно сквозь воду, окно неба снизу. Включается в сцене одной строкой, старая вода не меняется. На телефонах скорость ещё не мерили.",
+          "textEn": "Wind waves and swell from a spectrum, surf on the beach, the bed through the water, the window of the sky from below. One line in the scene turns it on; existing water is unchanged. Phones are not measured yet."
         },
         {
           "id": "accept-nereid-ocean-acceptance",
@@ -1113,13 +1147,25 @@
           "date": "2026-12-10"
         },
         {
-          "status": "in-progress",
+          "status": "done",
           "target": "5.1.0",
           "id": "strata-vertex-pages",
-          "title": "Стриминг вершин вместе с индексами",
-          "text": "Страницы меша хранят на диске вершины со всеми атрибутами и индексы кластера; на Metal и Vulkan они подгружаются в два пула GPU, и исходный буфер вершин не нужен. Компактный формат с общей сеткой квантования и zstd уменьшает архив примерно вчетверо.",
-          "titleEn": "Vertex streaming together with indices",
-          "textEn": "Mesh pages keep each cluster's full vertex records and indices on disk; Metal and Vulkan stream them into two GPU arenas, so the source vertex buffer is not needed. A compact form with one shared quantisation grid and zstd makes the archive about four times smaller."
+          "title": "Бюджет вершин STRATA в Studio",
+          "text": "Для каждой модели с дисковой подгрузкой можно задать объём памяти под вершины. При экспорте Studio сохраняет вершины и индексы кластера вместе.",
+          "titleEn": "STRATA vertex budget in Studio",
+          "textEn": "Set a vertex memory budget per model for disk streaming. Studio exports each cluster’s vertices and indices together.",
+          "date": "2026-12-20"
+        },
+        {
+          "id": "accept-strata-vertex-pages",
+          "acceptanceOf": "strata-vertex-pages",
+          "status": "done",
+          "date": "2026-12-22",
+          "target": "5.1.0",
+          "title": "Приёмка — Бюджет вершин STRATA в Studio",
+          "titleEn": "Verification — STRATA vertex budget in Studio",
+          "text": "В Studio проверили сохранение бюджета вершин и режима LOD. На Android с Vulkan и на Mac с Metal проверили загрузку геометрии и отрисовку при разных лимитах.",
+          "textEn": "Studio retained the vertex budget and LOD mode. Geometry loading and drawing were checked at different budgets on Android with Vulkan and Mac with Metal."
         }
       ],
       "taglineEn": "Virtualized geometry",
@@ -1782,12 +1828,24 @@
         },
         {
           "id": "vivid-humanoit",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.1.0",
-          "title": "VIVID в Studio — пропорции тела и мерки",
-          "titleEn": "VIVID body proportions and measurements in Studio",
-          "text": "Восемь параметров тела можно менять в Studio. Рост, высоту колена и высоту бёдер можно задать в сантиметрах. Это первый этап переноса инструментов Humanoit.",
-          "textEn": "Studio exposes eight body controls and fits measurements in centimetres. This is the first stage of bringing Humanoit tools to VIVID."
+          "title": "Мерки персонажа VIVID в сантиметрах",
+          "titleEn": "VIVID character measurements in centimetres",
+          "text": "Если известен исходный рост модели, можно задать рост персонажа, высоту колен и бёдер от пола. Studio и MCP используют одни и те же мерки.",
+          "textEn": "Given the model’s original height, set character height and the heights of the knees and hips above the floor. Studio and MCP use the same measurements.",
+          "date": "2026-12-20"
+        },
+        {
+          "id": "accept-vivid-humanoit",
+          "acceptanceOf": "vivid-humanoit",
+          "status": "done",
+          "date": "2026-12-22",
+          "target": "5.1.0",
+          "title": "Приёмка — Мерки персонажа VIVID в сантиметрах",
+          "titleEn": "Verification — VIVID character measurements in centimetres",
+          "text": "Мерки и сохранение персонажа проверили в Studio с экспериментальным адаптером Human Creator 0.3.0. Выпуск плагина и проверка одежды на других платформах остаются отдельными задачами.",
+          "textEn": "Character measurements and persistence were tested in Studio with the experimental Human Creator 0.3.0 adapter. Plugin release and clothing checks on other platforms remain separate tasks."
         },
         {
           "id": "accept-human-creator-plugin",
@@ -2031,6 +2089,25 @@
           "titleEn": "Verification — Planar mirrors on walls and ceilings",
           "text": "Проверить архитектуру, нативный API, навык агента, операции MCP, работу в Studio, инспектор, сохранение и загрузку, графы, быстродействие, работу на целевых платформах, зависимости, работу без графического интерфейса, примеры, результаты тестов, отчёт об изменениях, документацию и материалы для публикации.",
           "textEn": "Verify architecture, native API, agent skill, MCP tools, Studio workflows, inspector, save and load, graphs, performance, target platforms, dependencies, headless execution, examples, test results, change report, documentation and publication materials."
+        },
+        {
+          "id": "virtual-sun-shadows-own-scenes",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Виртуальные тени солнца для своих шейдеров, включая WebGL2",
+          "titleEn": "Virtual sun shadows for a host's own shaders, WebGL2 included",
+          "text": "Сцены со своими шейдерами рисуют свои объекты в страницы виртуальной карты теней и читают её одной функцией: в браузере, на планете и с движущимися объектами.",
+          "textEn": "Scenes with shaders of their own draw their objects into the pages of the virtual shadow map and read it with one function: in a browser, on a planet and with moving things."
+        },
+        {
+          "id": "accept-sun-vsm-zero-weight-tap",
+          "acceptanceOf": "sun-vsm-zero-weight-tap",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Тень солнца не пропадает на границе страницы из-за округления на NVIDIA",
+          "titleEn": "Verification — Sun shadows no longer drop out at a page edge because of NVIDIA rounding",
+          "text": "Показать тени на границе страниц в интерактивной сцене.",
+          "textEn": "Show shadows at page boundaries in an interactive scene."
         }
       ],
       "taglineEn": "Lighting and global illumination",
@@ -2359,6 +2436,16 @@
           "text": "Проверить работу на целевых платформах и результаты тестов.",
           "textEn": "Verify target platforms and test results.",
           "displaySystem": "sky"
+        },
+        {
+          "id": "web-shadow-fit",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "Устойчивые тени и сглаживание при наклоне камеры",
+          "titleEn": "Stable shadow coverage and temporal sampling on tilt",
+          "text": "Общий расчёт охвата теней для близких объектов и дальних склонов с сохранением точности глубины при приближении камеры.",
+          "textEn": "Shared shadow fitting for nearby models and pitch-stable aerial views, with improved depth precision at close range.",
+          "date": "2026-12-21"
         }
       ],
       "taglineEn": "Post-processing and atmosphere",
@@ -2732,7 +2819,7 @@
         {
           "id": "video-mocap",
           "status": "in-progress",
-          "target": "5.1.0",
+          "target": "5.2.0",
           "date": "2026-12-19",
           "title": "Движения пальцев в анимации по видео",
           "titleEn": "Finger animation from video",
@@ -3160,16 +3247,18 @@
       "roadmap": [
         {
           "id": "multiplayer-wave-nineteen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-20",
           "target": "5.1.0",
           "title": "Восстановление матча после перезапуска Online",
           "titleEn": "Match recovery after Online restarts",
-          "text": "Сохранять подтверждённую точку матча и сроки управления узлом в базе Online.",
-          "textEn": "Persist agreed match checkpoints and host lease deadlines in the Online database."
+          "text": "При сбое сервера оба клиента возвращаются к подтверждённому состоянию из истории матча. При задержках и потерях игровых пакетов клиенты подтвердили новое состояние за 3,80–4,59 с.",
+          "textEn": "Both clients resume from a confirmed state in match history after a server failure. With gameplay delay and loss, the peers confirmed the next state in 3.80–4.59 seconds."
         },
         {
           "id": "multiplayer-wave-eighteen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Восстановление матча в резервном регионе",
           "titleEn": "Regional lockstep failover",
@@ -3178,7 +3267,8 @@
         },
         {
           "id": "multiplayer-wave-seventeen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Региональный подбор серверов",
           "titleEn": "Regional server selection",
@@ -3187,7 +3277,8 @@
         },
         {
           "id": "multiplayer-wave-sixteen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Серверы по запросу",
           "titleEn": "On-demand battle workers",
@@ -3196,7 +3287,8 @@
         },
         {
           "id": "multiplayer-wave-fifteen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Распределение матчей между серверами",
           "titleEn": "Load-aware battle server placement",
@@ -3205,7 +3297,8 @@
         },
         {
           "id": "multiplayer-wave-fourteen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Управление резервными серверами",
           "titleEn": "Authority process supervision",
@@ -3214,7 +3307,8 @@
         },
         {
           "id": "multiplayer-wave-thirteen",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Автоматическое переподключение к резервному серверу",
           "titleEn": "Automatic authority failover",
@@ -3223,7 +3317,8 @@
         },
         {
           "id": "multiplayer-wave-twelve",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Передача авторитетной симуляции",
           "titleEn": "Authoritative server handoff",
@@ -3242,7 +3337,8 @@
         },
         {
           "id": "multiplayer-wave-ten",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Управление выделенными серверами",
           "titleEn": "Managed battle servers",
@@ -3251,7 +3347,8 @@
         },
         {
           "id": "multiplayer-wave-nine",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Открытые и закрытые комнаты",
           "titleEn": "Public and private lobbies",
@@ -3260,7 +3357,8 @@
         },
         {
           "id": "multiplayer-wave-eight",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Репликация состояния мира",
           "titleEn": "World state replication",
@@ -3269,7 +3367,8 @@
         },
         {
           "id": "multiplayer-wave-seven",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевая физика Place",
           "titleEn": "Place network physics",
@@ -3278,7 +3377,8 @@
         },
         {
           "id": "multiplayer-wave-six",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Предсказание ECS в Studio",
           "titleEn": "ECS prediction in Studio",
@@ -3287,7 +3387,8 @@
         },
         {
           "id": "multiplayer-wave-five",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Имитация мобильной сети в Studio",
           "titleEn": "Mobile network simulation in Studio",
@@ -3296,7 +3397,8 @@
         },
         {
           "id": "multiplayer-wave-four",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевой бюджет и статистика клиентов",
           "titleEn": "Network budget and client statistics",
@@ -3305,7 +3407,8 @@
         },
         {
           "id": "multiplayer-wave-three",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Дальность репликации и лимиты RPC",
           "titleEn": "Replication range and RPC limits",
@@ -3434,7 +3537,8 @@
         },
         {
           "id": "multiplayer-wave-one",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевые роли ECS и два клиента из Studio",
           "titleEn": "ECS network roles and two clients from Studio",
@@ -3443,7 +3547,8 @@
         },
         {
           "id": "project-place",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевые сцены проекта в Studio",
           "titleEn": "Project multiplayer scenes in Studio",
@@ -3452,7 +3557,8 @@
         },
         {
           "id": "replica-fields",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Поля ECS в сетевых сценах Place",
           "titleEn": "ECS fields in Place multiplayer",
@@ -3461,7 +3567,8 @@
         },
         {
           "id": "multiplayer-wave-two",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевые префабы, анимация и события",
           "titleEn": "Network prefabs, animation and events",
@@ -3470,7 +3577,8 @@
         },
         {
           "id": "replica-visuals",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевые объекты в Place",
           "titleEn": "Replicated Place visuals",
@@ -3479,7 +3587,8 @@
         },
         {
           "id": "replica-mirrors",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сетевые компоненты на клиенте",
           "titleEn": "Client ECS mirrors",
@@ -3488,7 +3597,8 @@
         },
         {
           "id": "typed-ecs-replication",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Репликация сущностей ECS и привязка компонентов",
           "titleEn": "ECS entity replication and component bindings",
@@ -3498,7 +3608,7 @@
         {
           "id": "distributed-world-sim",
           "status": "planned",
-          "target": "5.1.0",
+          "target": "5.2.0",
           "title": "Распределённая симуляция одного мира",
           "titleEn": "Distributed world simulation",
           "text": "Передавать регионы между серверами с единственным владельцем каждой сущности и проверкой восстановления после сбоя.",
@@ -3656,17 +3766,25 @@
           "text": "Сервер считает мир сам, клиенты получают дельты только того, что рядом, в пределах бюджета трафика.",
           "nameEn": "Replica",
           "textEn": "The server simulates the world, clients get deltas of what is near them within a bandwidth budget."
+        },
+        {
+          "name": "Place",
+          "nameEn": "Place",
+          "text": "Studio запускает сцену проекта на сервере и двух клиентах. В инспекторе можно задать права на поля ECS и дальность репликации.",
+          "textEn": "Studio starts a project scene on a server and two clients. The inspector controls ECS field permissions and replication range."
         }
       ],
       "enables": [
         "Сделать сетевую игру, не написав ни строчки сетевого кода.",
         "Запустить сервер в Docker: ему не нужен контент игры.",
-        "Решать исход матча на сервере, даже если все вышли."
+        "Решать исход матча на сервере, даже если все вышли.",
+        "Сравнить двух игроков при разной задержке сети и проверить повторный вход в матч."
       ],
       "enablesEn": [
         "Make a networked game without writing networking code.",
         "Run the server in Docker: it does not need the game content.",
-        "Let the server decide the outcome even when everyone left."
+        "Let the server decide the outcome even when everyone left.",
+        "Compare two players under different network delays and check how they rejoin a match."
       ],
       "group": "network"
     },
@@ -3947,8 +4065,8 @@
         },
         {
           "id": "deformable-matter",
-          "status": "planned",
-          "target": "5.1.0",
+          "status": "in-progress",
+          "target": "5.2.0",
           "title": "Остаточная деформация материалов",
           "titleEn": "Permanent material deformation",
           "text": "Моделировать следы и изменение формы снега, грязи, песка и мягких тел под нагрузкой.",
@@ -4327,7 +4445,8 @@
         },
         {
           "id": "ecs-planet-surface-lights",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Поверхность планет и источники света карты в компонентах ECS",
           "titleEn": "Planet surface and map lights as ECS components",
@@ -5734,6 +5853,13 @@
       "doc": "docs/ui-scripting.md",
       "core": true,
       "article": "docs/ui-scripting.md",
+      "additionalDemos": [
+        {
+          "webDemo": "sprite-grid",
+          "demoTitle": "Согнуть пластину",
+          "demoTitleEn": "Bend the plate"
+        }
+      ],
       "webDemo": "ui-sprites",
       "demoTitle": "Открыть конструктор",
       "demoTitleEn": "Open the sprite builder",
@@ -5799,16 +5925,6 @@
       },
       "roadmap": [
         {
-          "id": "rating-sign-520",
-          "status": "in-progress",
-          "date": "2026-12-20",
-          "target": "5.2.0",
-          "title": "Знак снижения рейтинга",
-          "titleEn": "Rating loss sign",
-          "text": "Исправляем знак минуса в сообщениях об изменении рейтинга. Проверяем, что встроенный шрифт показывает знак перед числом во всех девяти переводах.",
-          "textEn": "Use a minus sign supported by the built-in font. Verify that the sign appears before the rating loss in all nine translations."
-        },
-        {
           "id": "ui-touch-scroll",
           "status": "done",
           "date": "2026-12-13",
@@ -5830,12 +5946,13 @@
         },
         {
           "id": "sprite-deformation",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Деформация спрайтов и 3D-моделей в ECS",
           "titleEn": "ECS sprite and 3D model deformation",
-          "text": "Произвольное число точек деформации на сетке спрайта с настраиваемой детализацией, предпросмотром в Studio, изменением формы объектов и перестройкой треугольных коллизий статических и динамических тел Box3D во время игры, непрерывной проверкой столкновений деформируемых сеток с расчётом импульсов, настраиваемым лимитом ударов за тик и защитой от пролёта сквозь движущиеся выпуклые тела с учётом криволинейного движения, контактных импульсов и времени остановки CCD после исчерпания лимита и локальным раскрытием деталей 3D-моделей.",
-          "textEn": "Free placement of multiple deformation points on adjustable sprite grids with Studio preview, runtime ECS triangle mesh updates for static and dynamic Box3D bodies, continuous mesh-to-mesh detection with impulse response, per-body limits and curved continuation with solver impulses and CCD stop times against moving convex obstacles after the limit and local reveal of interior 3D parts."
+          "text": "Веб-пример с сеткой и управлением силой. Произвольное число точек деформации на сетке спрайта с настраиваемой детализацией, предпросмотром в Studio, изменением формы объектов и перестройкой треугольных коллизий статических и динамических тел Box3D во время игры, непрерывной проверкой столкновений деформируемых сеток с расчётом импульсов, настраиваемым лимитом ударов за тик и защитой от пролёта сквозь движущиеся выпуклые тела с учётом криволинейного движения, контактных импульсов и времени остановки CCD после исчерпания лимита и локальным раскрытием деталей 3D-моделей.",
+          "textEn": "A web example with grid and strength controls. Free placement of multiple deformation points on adjustable sprite grids with Studio preview, runtime ECS triangle mesh updates for static and dynamic Box3D bodies, continuous mesh-to-mesh detection with impulse response, per-body limits and curved continuation with solver impulses and CCD stop times against moving convex obstacles after the limit and local reveal of interior 3D parts."
         },
         {
           "id": "howto-above-focused-menu",
@@ -5977,6 +6094,16 @@
           "text": "Проверить инспектор, быстродействие и работу на целевых платформах.",
           "textEn": "Verify inspector, performance and target platforms.",
           "displaySystem": "localization"
+        },
+        {
+          "id": "rating-sign-520",
+          "status": "done",
+          "date": "2026-12-21",
+          "target": "5.1.0",
+          "title": "Знак снижения рейтинга",
+          "titleEn": "Rating loss sign",
+          "text": "Исправляем знак минуса в сообщениях об изменении рейтинга. Проверяем, что встроенный шрифт показывает знак перед числом во всех девяти переводах.",
+          "textEn": "Use a minus sign supported by the built-in font. Verify that the sign appears before the rating loss in all nine translations."
         }
       ],
       "group": "interaction"
@@ -6079,8 +6206,8 @@
         },
         {
           "id": "material-contact-sound",
-          "status": "planned",
-          "target": "5.1.0",
+          "status": "in-progress",
+          "target": "5.2.0",
           "title": "Звук контакта из свойств предметов",
           "titleEn": "Sound from physical contact",
           "text": "Синтезировать звук удара и трения с учётом материала, формы и скорости контакта.",
@@ -6088,8 +6215,8 @@
         },
         {
           "id": "spatial-sound-propagation",
-          "status": "planned",
-          "target": "5.1.0",
+          "status": "in-progress",
+          "target": "5.2.0",
           "title": "Распространение звука в пространстве",
           "titleEn": "Spatial sound propagation",
           "text": "Учитывать путь звука через помещения, проёмы и открытые пространства при изменении геометрии.",
@@ -7799,7 +7926,7 @@
         {
           "id": "description-to-mechanics",
           "status": "planned",
-          "target": "5.1.0",
+          "target": "5.2.0",
           "title": "Сборка механик по описанию",
           "titleEn": "Compose mechanics from a description",
           "text": "Подбирать существующие компоненты и системы ECS, показывать изменения правил и проверять поведение в сценарии.",
@@ -7884,6 +8011,16 @@
           "titleEn": "GENESIS source links",
           "text": "Инструкция для агента теперь ведёт к шаблону игры, исходникам плагина и заголовку Kit.h в репозитории GENESIS SDK.",
           "textEn": "The agent guide now links to the game template, plugin sources and Kit.h in the GENESIS SDK repository."
+        },
+        {
+          "id": "archon-bridge-skill-long-spans",
+          "status": "done",
+          "date": "2026-12-23",
+          "target": "5.1.0",
+          "title": "Как выбрать и построить большой мост",
+          "titleEn": "How to choose and build a large bridge",
+          "text": "Инструкция по мостам ARCHON помогает выбрать схему по пролёту, построить мост длиннее 320 метров, оставить место под дорогу и суда и оценить число треугольников.",
+          "textEn": "The ARCHON bridge guide helps choose a scheme for a span, build a bridge longer than 320 metres, leave room for roads and boats, and estimate triangle counts."
         }
       ],
       "group": "studio"
@@ -9088,16 +9225,18 @@
         },
         {
           "id": "web-transfer",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Сокращение загрузки веб-плеера",
           "titleEn": "Web player transfer",
-          "text": "Ранний запрос WASM и данных в обычной сборке, поддержка Brotli на статическом хостинге.",
-          "textEn": "Early WASM and data requests for raw builds and optional Brotli for static hosts."
+          "text": "Ранний запрос WASM и данных, поддержка Brotli на статическом хостинге и проверка веб-сборки без эффектов.",
+          "textEn": "Early WASM and data requests, optional Brotli on static hosts and checks for web builds without effects."
         },
         {
           "id": "web-map-ready",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Переход к готовой карте в браузере",
           "titleEn": "Web map readiness",
@@ -9186,7 +9325,8 @@
         },
         {
           "id": "web-parallel-bootstrap",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Параллельная загрузка веб-сборки",
           "titleEn": "Parallel web startup",
@@ -9222,16 +9362,6 @@
           "titleEn": "Parallel branches no longer conflict in site.json because of the roadmap",
           "text": "Каждая задача дорожной карты теперь записана в отдельной строке. Так проще объединять параллельные обновления разных задач.",
           "textEn": "Each roadmap item now occupies a separate line, making edits to different items easier to merge."
-        },
-        {
-          "id": "tests-tools-off-520",
-          "status": "in-progress",
-          "date": "2026-12-20",
-          "target": "5.2.0",
-          "title": "Сборка тестов без инструментов редактора",
-          "titleEn": "Building tests without editor tools",
-          "text": "Проверку имён событий сценария включаем при подключении ядра редактора. Проверяем сборку остальных тестов в обоих режимах.",
-          "textEn": "Run the scenario event name test when the editor core is linked. Check that the remaining tests in the same file compile in both configurations."
         },
         {
           "id": "math3d-alignment-test-msvc",
@@ -9394,6 +9524,26 @@
           "titleEn": "The Android bench finds a working Python on Windows",
           "text": "android-bench.sh брал python3, который на Windows часто отсутствует или оказывается заглушкой Microsoft Store, и загрузка шаблона skirmish не выполнялась. Теперь берётся первый работающий интерпретатор из $PYTHON, python3, python и py -3, а если ни один не запускается, скрипт останавливается с понятным сообщением.",
           "textEn": "android-bench.sh used python3, which on Windows is often missing or the Microsoft Store stub, so the skirmish template was never fetched. It now uses the first interpreter that runs among $PYTHON, python3, python and py -3, and stops with a clear message if none runs."
+        },
+        {
+          "id": "gles-background-program-builds",
+          "status": "done",
+          "date": "2026-12-22",
+          "target": "5.1.0",
+          "title": "Android: шейдеры первого запуска собираются в фоне",
+          "titleEn": "Android: first-launch shaders build in the background",
+          "text": "На телефонах без KHR_parallel_shader_compile программы GLES теперь собираются в отдельном потоке со своим контекстом EGL, а кадры идут, пока они готовятся. На Galaxy A05s после установки сцена genesis_wild medium становится играбельной через 21 с вместо 70 с, mobile через 12,5 с вместо 38 с.",
+          "textEn": "On phones without KHR_parallel_shader_compile, GLES programs now build on a separate thread with its own EGL context while frames keep coming. On a Galaxy A05s a freshly installed genesis_wild medium scene is playable after 21 s instead of 70 s, mobile after 12.5 s instead of 38 s."
+        },
+        {
+          "id": "android-long-frame-input",
+          "status": "done",
+          "date": "2026-12-22",
+          "target": "5.1.0",
+          "title": "Android: долгий первый запуск без «приложение не отвечает»",
+          "titleEn": "Android: a long first launch without \"app not responding\"",
+          "text": "Пока кадр идёт дольше 2 с (сборка мира, компиляция шейдеров), касания и клавиши закрывает отдельный поток, и система не показывает «не отвечает». Собранные программы GLES сохраняются в файлах приложения: на Galaxy A05s первый кадр повторного запуска сцены genesis_wild medium — 0,55 с вместо 32–46 с.",
+          "textEn": "While a frame runs longer than 2 s (a world build, shader compiles), a separate thread finishes touches and keys, so the system shows no \"not responding\" dialog. Linked GLES programs are kept in the app's files: on a Galaxy A05s the first frame of a later genesis_wild medium launch takes 0.55 s instead of 32–46 s."
         },
         {
           "id": "collab-studio-file-tick-test",
@@ -9917,6 +10067,17 @@
           "textEn": "Check CI and the full Mac quick suite for the exact release revision."
         },
         {
+          "id": "accept-engine-release-510",
+          "acceptanceOf": "engine-release-510",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "Приёмка — Версия 5.1.0 в системе сборки",
+          "titleEn": "Verification — Version 5.1.0 in the build system",
+          "text": "CI на всех платформах, пакеты для Windows, macOS, Linux, iOS, Android и веба и полный набор быстрых тестов на Mac прошли.",
+          "textEn": "CI on every platform, the packages for Windows, macOS, Linux, iOS, Android and the web, and the full Mac quick suite passed.",
+          "date": "2026-12-23"
+        },
+        {
           "id": "accept-walk-bodycam-bar",
           "acceptanceOf": "walk-bodycam-bar",
           "status": "planned",
@@ -10124,6 +10285,26 @@
           "titleEn": "Documentation and roadmap checks",
           "text": "Если меняются только тексты и данные сайта, проверяем затронутые документы и сайт без пересборки движка.",
           "textEn": "Changes limited to prose and site metadata use focused document and site checks without rebuilding the engine."
+        },
+        {
+          "id": "tests-tools-off-520",
+          "status": "done",
+          "date": "2026-12-21",
+          "target": "5.1.0",
+          "title": "Переносимость тестов и сборка без инструментов редактора",
+          "titleEn": "Portable tests and builds without editor tools",
+          "text": "Проверку имён событий сценария включаем при подключении ядра редактора. Тесты Workshop проверяем на GCC, Clang и MSVC.",
+          "textEn": "Run the scenario event name test when the editor core is linked. Check the Workshop tests with GCC, Clang and MSVC."
+        },
+        {
+          "id": "studio-acceptance-stalls",
+          "status": "done",
+          "date": "2026-12-23",
+          "target": "5.1.0",
+          "title": "Проверка Studio на Windows ждёт медленный запуск",
+          "titleEn": "Windows Studio checks wait for a slow start",
+          "text": "На машинах без видеокарты Studio первые полторы минуты может не отвечать. Проверка теперь ждёт и повторяет только чтение.",
+          "textEn": "Without a GPU, Studio may not answer for the first minute and a half. The check now waits and repeats reads only."
         }
       ],
       "group": "delivery"
@@ -10686,12 +10867,24 @@
         },
         {
           "id": "flito-image-to-3d",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.1.0",
-          "title": "Проверка внешних 3D-моделей и сканов",
-          "titleEn": "Checking external 3D models and scans",
-          "text": "Studio проверяет заголовки файлов GLB, PLY и SPZ и сведения о правах на ресурс. Встроенной генерации по фотографии через FLiTo в этом этапе нет.",
-          "textEn": "Studio checks GLB, PLY and SPZ file headers and asset rights information. Built-in photo-to-3D generation with FLiTo is outside this stage."
+          "title": "Проверка моделей и сканов перед импортом",
+          "titleEn": "Checking models and scans before import",
+          "text": "Для внешних GLB, PLY и SPZ импортёр проверяет сведения о правах и содержимое файла до записи ресурса в проект.",
+          "textEn": "For external GLB, PLY and SPZ files, the importer checks rights declarations and file contents before adding an asset to the project.",
+          "date": "2026-12-20"
+        },
+        {
+          "id": "accept-flito-image-to-3d",
+          "acceptanceOf": "flito-image-to-3d",
+          "status": "done",
+          "date": "2026-12-22",
+          "target": "5.1.0",
+          "title": "Приёмка — Проверка моделей и сканов перед импортом",
+          "titleEn": "Verification — Checking models and scans before import",
+          "text": "В Studio проверили импорт тестовых файлов GLB, PLY и SPZ и блокировку ресурсов без разрешения. Движок не запускает FLiTo и не включает веса модели. Реальный экспорт FLiTo не проверяли.",
+          "textEn": "Studio imported synthetic GLB, PLY and SPZ files and blocked a denied asset. The engine does not run FLiTo or include its weights. No real FLiTo export was tested."
         },
         {
           "id": "splat-spz-empty-array-memcpy",
@@ -10861,7 +11054,7 @@
         {
           "id": "neural-materials",
           "status": "planned",
-          "target": "5.1.0",
+          "target": "5.2.0",
           "title": "Нейросетевые материалы",
           "titleEn": "Neural materials",
           "text": "Сжимать данные сложных поверхностей и сравнивать детали, расход памяти и время кадра с исходными материалами.",
@@ -11138,6 +11331,16 @@
           "titleEn": "Verification — WebGPU on the web with a WebGL2 fallback",
           "text": "Проверить работу на целевых платформах и материалы для публикации.",
           "textEn": "Verify target platforms and publication materials."
+        },
+        {
+          "id": "engine-3d-demos",
+          "status": "done",
+          "date": "2026-12-23",
+          "target": "5.1.0",
+          "title": "Веб-демо 5.1.0 в 3D на рендере движка",
+          "titleEn": "5.1.0 web demos in 3D on the engine renderer",
+          "text": "Деревья, экология, пластина, TRANSMUTE и мастерская механик рисует рендер AIVERSE. На странице остались кнопки и текст.",
+          "textEn": "The AIVERSE renderer draws trees, ecology, the plate, TRANSMUTE and the Workshop. The page keeps only buttons and text."
         }
       ],
       "core": true,
@@ -11198,6 +11401,12 @@
       "essenceEn": "Deterministic mechanics packages any project plugs in: character movement, combat, weapons, items, vehicles, cards, puzzles, colonies and survival.",
       "includes": [
         {
+          "name": "TRANSMUTE",
+          "text": "Обмен массой и упругостью между двумя предметами, передача части массы и возврат свойств по таймеру.",
+          "nameEn": "TRANSMUTE",
+          "textEn": "Exchange mass and restitution between two objects, transfer part of the mass and restore properties on a timer."
+        },
+        {
           "name": "Движение персонажа",
           "text": "Склоны, уступы, лестницы, плавание, лазание, перелезание; рывок, бег и скольжение по стене, крюк, планирование.",
           "nameEn": "Character movement",
@@ -11253,111 +11462,13 @@
       "roadmap": [
         {
           "id": "transmute",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-20",
           "target": "5.1.0",
           "title": "TRANSMUTE — обмен свойствами предметов",
           "titleEn": "TRANSMUTE — swap object properties",
           "text": "Поменяйте местами массу монеты и гири или на время перенесите упругость пружины на пол. Правила сцены определят, какие свойства совместимы и когда они вернутся к владельцам.",
           "textEn": "Swap the mass of a coin and a weight or temporarily give a floor the bounce of a spring. Scene rules determine which properties are compatible and when they return to their owners."
-        },
-        {
-          "id": "chronos-doubles",
-          "status": "in-progress",
-          "target": "5.2.0",
-          "title": "CHRONOS — временные двойники",
-          "titleEn": "CHRONOS — Time doubles",
-          "text": "Записать до 30 секунд действий и вызвать двойника. Он повторит команды в изменившемся мире, где ему может помешать закрытая дверь.",
-          "textEn": "Record up to 30 seconds of actions and summon a double. It repeats the commands in the current world, where a newly closed door can block its path."
-        },
-        {
-          "id": "nexus",
-          "status": "in-progress",
-          "target": "5.2.0",
-          "title": "NEXUS — связи между объектами",
-          "titleEn": "NEXUS — Links between objects",
-          "text": "Связать две цели и разделить между ними урон. Для других связей можно будет выбрать движение, импульс или тепло.",
-          "textEn": "Link two targets to share damage. Other links can carry movement, impulse or heat."
-        },
-        {
-          "id": "polaris",
-          "status": "in-progress",
-          "target": "5.2.0",
-          "title": "POLARIS — магнитные взаимодействия",
-          "titleEn": "POLARIS — Magnetic interactions",
-          "text": "Менять полярность предметов, притягивать металлические детали, отклонять снаряды и удерживать платформу на весу.",
-          "textEn": "Switch polarity to attract metal parts, deflect projectiles or suspend a platform."
-        },
-        {
-          "id": "palimpsest",
-          "status": "in-progress",
-          "target": "5.2.0",
-          "title": "PALIMPSEST — история отдельного объекта",
-          "titleEn": "PALIMPSEST — Object history",
-          "text": "Вернуть мост в состояние до обрушения, сохранив текущие позиции персонажей и ход времени в остальном мире.",
-          "textEn": "Restore a bridge to its state before collapse while characters keep their positions and the rest of the world moves on."
-        },
-        {
-          "id": "oath",
-          "status": "in-progress",
-          "target": "5.2.0",
-          "title": "OATH — клятвы и обязательства",
-          "titleEn": "OATH — Oaths and obligations",
-          "text": "Выбрать ограничение ради способности. Клятва обходиться без оружия защитит от стрел, пока игрок соблюдает условие.",
-          "textEn": "Accept a restriction to gain an ability. A vow to go unarmed protects against arrows until the player breaks it."
-        },
-        {
-          "id": "resonance",
-          "status": "in-progress",
-          "target": "5.2.0",
-          "title": "RESONANCE — механический резонанс",
-          "titleEn": "RESONANCE — Mechanical resonance",
-          "text": "Подобрать частоту и длительность воздействия, чтобы запустить механизм, найти полость или разрушить опору.",
-          "textEn": "Tune the frequency and duration of a vibration to trigger a mechanism, reveal a cavity or break a support."
-        },
-        {
-          "id": "parallax",
-          "status": "in-progress",
-          "target": "5.2.0",
-          "title": "PARALLAX — перспектива меняет размер",
-          "titleEn": "PARALLAX — Perspective and scale",
-          "text": "Удержать видимый размер предмета, переместить его в глубину сцены и превратить маленькую доску в настоящий мост.",
-          "textEn": "Keep a plank the same size on screen while moving it into the distance to turn it into a full-sized bridge."
-        },
-        {
-          "id": "forensics",
-          "status": "in-progress",
-          "target": "5.2.0",
-          "title": "FORENSICS — расследования и подложные улики",
-          "titleEn": "FORENSICS — Investigations and planted evidence",
-          "text": "Сопоставить время, следы и показания. Подброшенная вещь может обмануть стражника, пока свидетель не опровергнет его версию.",
-          "textEn": "Compare times, traces and witness accounts. A planted item may fool a guard until a witness challenges the story."
-        },
-        {
-          "id": "umbra",
-          "status": "in-progress",
-          "target": "5.2.0",
-          "title": "UMBRA — материальные тени",
-          "titleEn": "UMBRA — Solid shadows",
-          "text": "Повернуть прожектор, проложить мост из тени башни или остановить противника, приколов его тень к земле.",
-          "textEn": "Turn a spotlight to build a bridge from a tower’s shadow, or pin an opponent’s shadow to the ground to stop them."
-        },
-        {
-          "id": "fold",
-          "status": "in-progress",
-          "target": "5.2.0",
-          "title": "FOLD — складки пространства",
-          "titleEn": "FOLD — Folding space",
-          "text": "Соединить удалённые поверхности, изменить маршрут внутри здания или поместить большой зал за дверцей маленького шкафа.",
-          "textEn": "Join distant surfaces, reroute a path through a building or fit a great hall behind a small cupboard door."
-        },
-        {
-          "id": "glyph",
-          "status": "in-progress",
-          "target": "5.2.0",
-          "title": "GLYPH — изучение неизвестного языка",
-          "titleEn": "GLYPH — Learning an unknown language",
-          "text": "Наблюдать за действиями жителей, проверять значения знаков и составить команду для древнего механизма.",
-          "textEn": "Observe what villagers do, test the meanings of symbols and put together a command for an ancient machine."
         },
         {
           "id": "core-ratio-zero-denominator",
@@ -11870,6 +11981,116 @@
           "titleEn": "Verification — Anatomical damage, fractures and dismemberment",
           "text": "Воспроизвести повреждения на целевых платформах и показать их в веб-демо.",
           "textEn": "Check damage on target platforms and demonstrate it on the web."
+        },
+        {
+          "id": "chronos-doubles",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "CHRONOS — временные двойники",
+          "titleEn": "CHRONOS — Time doubles",
+          "text": "Записать до 30 секунд действий и вызвать двойника. Он повторит команды в изменившемся мире, где ему может помешать закрытая дверь.",
+          "textEn": "Record up to 30 seconds of actions and summon a double. It repeats the commands in the current world, where a newly closed door can block its path.",
+          "date": "2026-12-21"
+        },
+        {
+          "id": "nexus",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "NEXUS — связи между объектами",
+          "titleEn": "NEXUS — Links between objects",
+          "text": "Связать две цели и разделить между ними урон. Для других связей можно будет выбрать движение, импульс или тепло.",
+          "textEn": "Link two targets to share damage. Other links can carry movement, impulse or heat.",
+          "date": "2026-12-21"
+        },
+        {
+          "id": "polaris",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "POLARIS — магнитные взаимодействия",
+          "titleEn": "POLARIS — Magnetic interactions",
+          "text": "Менять полярность предметов, притягивать металлические детали, отклонять снаряды и удерживать платформу на весу.",
+          "textEn": "Switch polarity to attract metal parts, deflect projectiles or suspend a platform.",
+          "date": "2026-12-21"
+        },
+        {
+          "id": "palimpsest",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "PALIMPSEST — история отдельного объекта",
+          "titleEn": "PALIMPSEST — Object history",
+          "text": "Вернуть мост в состояние до обрушения, сохранив текущие позиции персонажей и ход времени в остальном мире.",
+          "textEn": "Restore a bridge to its state before collapse while characters keep their positions and the rest of the world moves on.",
+          "date": "2026-12-21"
+        },
+        {
+          "id": "oath",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "OATH — клятвы и обязательства",
+          "titleEn": "OATH — Oaths and obligations",
+          "text": "Выбрать ограничение ради способности. Клятва обходиться без оружия защитит от стрел, пока игрок соблюдает условие.",
+          "textEn": "Accept a restriction to gain an ability. A vow to go unarmed protects against arrows until the player breaks it.",
+          "date": "2026-12-21"
+        },
+        {
+          "id": "resonance",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "RESONANCE — механический резонанс",
+          "titleEn": "RESONANCE — Mechanical resonance",
+          "text": "Подобрать частоту и длительность воздействия, чтобы запустить механизм, найти полость или разрушить опору.",
+          "textEn": "Tune the frequency and duration of a vibration to trigger a mechanism, reveal a cavity or break a support.",
+          "date": "2026-12-21"
+        },
+        {
+          "id": "parallax",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "PARALLAX — перспектива меняет размер",
+          "titleEn": "PARALLAX — Perspective and scale",
+          "text": "Удержать видимый размер предмета, переместить его в глубину сцены и превратить маленькую доску в настоящий мост.",
+          "textEn": "Keep a plank the same size on screen while moving it into the distance to turn it into a full-sized bridge.",
+          "date": "2026-12-21"
+        },
+        {
+          "id": "forensics",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "FORENSICS — расследования и подложные улики",
+          "titleEn": "FORENSICS — Investigations and planted evidence",
+          "text": "Сопоставить время, следы и показания. Подброшенная вещь может обмануть стражника, пока свидетель не опровергнет его версию.",
+          "textEn": "Compare times, traces and witness accounts. A planted item may fool a guard until a witness challenges the story.",
+          "date": "2026-12-21"
+        },
+        {
+          "id": "umbra",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "UMBRA — материальные тени",
+          "titleEn": "UMBRA — Solid shadows",
+          "text": "Повернуть прожектор, проложить мост из тени башни или остановить противника, приколов его тень к земле.",
+          "textEn": "Turn a spotlight to build a bridge from a tower’s shadow, or pin an opponent’s shadow to the ground to stop them.",
+          "date": "2026-12-21"
+        },
+        {
+          "id": "fold",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "FOLD — складки пространства",
+          "titleEn": "FOLD — Folding space",
+          "text": "Соединить удалённые поверхности, изменить маршрут внутри здания или поместить большой зал за дверцей маленького шкафа.",
+          "textEn": "Join distant surfaces, reroute a path through a building or fit a great hall behind a small cupboard door.",
+          "date": "2026-12-21"
+        },
+        {
+          "id": "glyph",
+          "status": "done",
+          "target": "5.1.0",
+          "title": "GLYPH — изучение неизвестного языка",
+          "titleEn": "GLYPH — Learning an unknown language",
+          "text": "Наблюдать за действиями жителей, проверять значения знаков и составить команду для древнего механизма.",
+          "textEn": "Observe what villagers do, test the meanings of symbols and put together a command for an ancient machine.",
+          "date": "2026-12-21"
         }
       ],
       "group": "simulation"
@@ -13265,8 +13486,8 @@
       "roadmap": [
         {
           "id": "map-softlock-check",
-          "status": "planned",
-          "target": "5.1.0",
+          "status": "in-progress",
+          "target": "5.2.0",
           "title": "Проверка «нельзя застрять» для карт любого жанра",
           "titleEn": "A \"cannot get stuck\" check for maps of any genre",
           "text": "Автоматически проверять карту и правила: из любой достижимой точки игрок может дойти до цели или вернуться, ключи и способности не запирают проход, головоломки решаются. Работает на общих данных навигации и правил, без привязки к жанру, и запускается из автотестирования и MCP.",
@@ -13340,7 +13561,8 @@
         },
         {
           "id": "simd-hot-loops",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "SIMD в горячих циклах CPU",
           "titleEn": "SIMD in hot CPU loops",
@@ -13484,7 +13706,8 @@
       "roadmap": [
         {
           "id": "asset-license-ledger",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-22",
           "target": "5.1.0",
           "title": "Проверка лицензий ресурсов перед сборкой",
           "titleEn": "Asset licence checks before a build",

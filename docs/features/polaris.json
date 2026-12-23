@@ -40,6 +40,7 @@
     "demos/transmute/.gitattributes",
     "demos/transmute/shader_pack.py",
     "docs/agent-handoffs/input-client-520.md",
+    "docs/agent-handoffs/main-510-workshop.md",
     "docs/agent-handoffs/mechanics-520-actions.md",
     "docs/agent-handoffs/mechanics-520-authoring.md",
     "docs/agent-handoffs/mechanics-520-client.md",
@@ -61,10 +62,14 @@
     "docs/agent-handoffs/polaris-initial.md",
     "docs/agent-handoffs/polaris.md",
     "docs/agent-handoffs/time-client-520.md",
+    "docs/agent-handoffs/workshop-510-delivery.md",
     "docs/agent-handoffs/workshop-host-acceptance-520.md",
     "docs/agent-handoffs/workshop-locale-520.md",
     "docs/agents/feature-policy.json",
     "docs/compute-gpu.md",
+    "docs/devlog/entries/2026-12-20-gameplay-workshop-preview.json",
+    "docs/devlog/media/2026-12-20-gameplay-workshop-preview/chronos.jpg",
+    "docs/devlog/media/2026-12-20-gameplay-workshop-preview/mobile.jpg",
     "docs/ecs-mechanic-composition.md",
     "docs/enhanced-input-agent-handoff.md",
     "docs/evidence/mechanics-520-actions.json",
@@ -131,6 +136,10 @@
     "docs/evidence/polaris-stage1.log.txt",
     "docs/evidence/polaris-stage2.json",
     "docs/evidence/polaris-stage2.log.txt",
+    "docs/evidence/workshop-510-combined.json",
+    "docs/evidence/workshop-510-combined.log.txt",
+    "docs/evidence/workshop-510-verified.json",
+    "docs/evidence/workshop-510-verified.log.txt",
     "docs/evidence/workshop-host-520.json",
     "docs/evidence/workshop-host-520.log.txt",
     "docs/evidence/workshop-locale-520.json",
@@ -190,6 +199,7 @@
     "libraries/include/aiverselib/mechanics/project/TimeActions.h",
     "libraries/include/aiverselib/mechanics/project/TimeView.h",
     "libraries/include/aiverselib/world/PolarisHost.h",
+    "site/manifest.json",
     "skills/catalog.json",
     "skills/workflow/aiverse-project-mechanics/SKILL.md",
     "tests/ai_graph_mcp_test.py",
@@ -236,7 +246,13 @@
     "tools/mcp/test_mechanics_stdio.py",
     "tools/numeric/numeric_mode_debt.json",
     "tools/skills/catalog.py",
-    "tools/skills/intents.json"
+    "tools/skills/intents.json",
+    "docs/evidence/main-510-workshop.json",
+    "docs/evidence/main-510-workshop.log.txt",
+    "docs/evidence/pr657-workshop.json",
+    "docs/evidence/pr657-workshop.log.txt",
+    "docs/evidence/pr657-workshop-99e6ca9dee.json",
+    "docs/evidence/pr657-workshop-99e6ca9dee.log.txt"
   ],
   "traits": {
     "editable": true,
@@ -446,7 +462,7 @@
     },
     "tests": {
       "status": "pass",
-      "note": "All 74 integrated Mac tests passed. Real Metal clients matched confirmed per-tick HP before and after transfer with loss on both legs. Verified native replay, 149 battle checks and rejection of four invalid view traces. Compiled registry, command cards, HUD mouse and touch, save continuity, scale checks and hosted platform results are recorded separately.",
+      "note": "Mac 5.1.0 integration on c084059162 passed the Workshop and TRANSMUTE selection. Original coverage follows. All 82 tests of the combined Mac selection passed, including Studio session, Workshop and TRANSMUTE MCP, gameplay, saved state and real two-client recovery with packet loss. Additional host and platform evidence is retained.",
       "evidence": [
         "docs/evidence/polaris-stage2.json",
         "docs/evidence/polaris-stage2.log.txt",
@@ -484,12 +500,20 @@
         "docs/evidence/mechanics-520-confirmed.json",
         "docs/evidence/mechanics-520-confirmed.log.txt",
         "docs/evidence/mechanics-520-confirmed/README.md",
-        "docs/evidence/mechanics-520-confirmed/loss.md"
+        "docs/evidence/mechanics-520-confirmed/loss.md",
+        "docs/evidence/workshop-510-combined.json",
+        "docs/evidence/workshop-510-combined.log.txt",
+        "docs/evidence/workshop-510-verified.json",
+        "docs/evidence/workshop-510-verified.log.txt",
+        "docs/evidence/main-510-workshop.json",
+        "docs/evidence/main-510-workshop.log.txt",
+        "docs/evidence/pr657-workshop-99e6ca9dee.json",
+        "docs/evidence/pr657-workshop-99e6ca9dee.log.txt"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "The QA handoff records device, client, server and tool results, scoped to this checkpoint. See the combined 5.2.0 Workshop results for the current revision.",
+      "note": "The QA handoff records device, client, server and tool results, scoped to this checkpoint. The earlier 5.2.0 results are retained. The combined 5.1.0 checks are recorded in the delivery handoff.",
       "evidence": [
         "docs/agent-handoffs/polaris.md",
         "docs/agent-handoffs/mechanics-520-host.md",
@@ -506,7 +530,9 @@
         "docs/agent-handoffs/mechanics-520-recovery.md",
         "docs/agent-handoffs/mechanics-520-persistence.md",
         "docs/agent-handoffs/mechanics-520-confirmed.md",
-        "docs/evidence/mechanics-520-confirmed/README.md"
+        "docs/evidence/mechanics-520-confirmed/README.md",
+        "docs/agent-handoffs/workshop-510-delivery.md",
+        "docs/agent-handoffs/main-510-workshop.md"
       ]
     },
     "documentation": {
@@ -521,7 +547,7 @@
     },
     "publishing": {
       "status": "pass",
-      "note": "Published experimental AIVERSE WebGPU lab at https://chromealex.github.io/AIVERSE/demos/mechanics520/?lang=ru&scene=polaris on main a1055bd6f3. All five payload hashes and the live Chrome run passed, including cold and repeat visits, localization and input.",
+      "note": "Workshop is included in the 5.1.0 integration. The published WebGPU preview and standalone 5.1.0 build were both checked for scene links, localization, input and repeat visits.",
       "evidence": [
         "docs/evidence/mechanics-520-lab/polaris.jpg",
         "docs/evidence/mechanics-520-lab/README.md",
@@ -549,6 +575,6 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/mechanics-520-confirmed.json"
+    "docs/evidence/pr657-workshop-99e6ca9dee.json"
   ]
 }
