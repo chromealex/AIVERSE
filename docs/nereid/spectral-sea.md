@@ -61,6 +61,9 @@ stops it: waves grow as the root of that way. A pond and a lagoon behind a narro
 the waves of an open sea arrive and the bed rises away from it, not in rings round every hole. `open(place)` tells the share.
 It needs `SeaHost::heights`. Swell bent round a headland is not computed.
 
+`SeaHost::ice` may tell the share of the water under ice round a place. Waves and surf die out some hundred metres behind the edge of
+whole ice, sooner or later with its share, and open water between floes only ripples. The sea draws no ice.
+
 ## Limits
 
 - One sea per world, `infinite` only. Lakes and rivers keep the mesh.

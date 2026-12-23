@@ -35,6 +35,9 @@ struct SeaHost {
     /// Height of the ground over the radius at a unit direction, seen in steps of so many metres. May change while tiles
     /// arrive. Without it the depth is taken from the pictures: no shoal in the waves themselves.
     std::function<double(Vec direction,double step)> heights;
+    /// Share of the water under ice, 0..1, round a unit direction, over a kilometre or so; may be missing, may change. Ice takes the waves
+    /// away: they die out some hundred metres behind its edge, and between floes the wind has no water to run over.
+    std::function<double(Vec direction)> ice;
     /// true: SeaFrame::sheet is the picture of the scene without the sea, in its own light. false: a sheet of the ground, colour and
     /// height over the sea (6e4: nothing there), which works at any distance.
     bool sees=false;
@@ -93,7 +96,7 @@ public:
             error_=drawSky_.error()+drawFoam_.error()+dim_.error()+haze_.error()+dev.lastError(); return false; }
         return true;
     }
-    void set(const SeaModel& m){if(m==model_&&set_)return;set_=true;model_=m;waves_.set(m);origin_={};skyFor_=-9;}
+    void set(const SeaModel& m){if(m==model_&&set_)return;set_=true;model_=m;waves_.set(m);origin_={};skyFor_=-9;icy_=false;}
     void instant(bool on){instant_=on;}                 // everything at once, for stills
     void setWaveInterval(int frames){waves_.setInterval(frames);}
 
@@ -141,7 +144,7 @@ public:
         else if (++count_%16==0) { dry_=true; for (const auto& l:level_) for (const float h:l.height) if (h<=2) { dry_=false; break; } }
         if (dry_) { under_=false; over_=0; return; }
         waves_.prepare(dev,f.eye,std::fabs(high),f.seconds,instant_);
-        const double wave=std::fabs(high)<30 ? heightAt(f.eye) : 0;
+        aside_=0; const double wave=std::fabs(high)<30 ? waves_.height(f.eye,-bedAt(f.eye),openAt(f.eye),&aside_) : 0;
         under_=high<wave;
         look(f,high,wave);
         sky(dev,f,high);
@@ -169,6 +172,7 @@ private:
     struct Open { float share=1, east=0, north=0; };                          // of the waves of an open sea; the way to it
     static constexpr int kCells=128, kLevels=6, kBlock=32, kRings=1200;       // the bed around the eye: levels of cells 2 m to 2 km; the grid by blocks of sectors
     static constexpr double kFine=2, kHalf=52;                                // metres of the finest cell; cells to the side that are always there
+    static constexpr int kIcy=4; static constexpr double kCalm=300;            // the finest level that knows the ice; metres of whole ice that leave a third of the waves
     static double cell(int l) { return kFine*double(1<<2*l); }
 
     // The bed around the eye. Sheets that repeat, so a step of the eye only asks for what is new; all of it is asked again in turn.
@@ -177,46 +181,59 @@ private:
         if (moved) { origin_=o; for (auto& l:level_) l={}; }
         if (high>2e5) return;
         const double e=dot(eye,waves_.east()), n=dot(eye,waves_.north());
-        const auto began=std::chrono::steady_clock::now(); bool late=false;
-        for (int k=kLevels-1;k>=0;--k) {
+        const auto began=std::chrono::steady_clock::now(); const auto spent=[&]{ return std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count(); };
+        bool late=false; std::array<bool,kLevels> fresh{};
+        const auto seen=[&](int k) { return high<=cell(k)*600 || k==kLevels-1; };       // or its cells are too small to be seen from here
+        const auto news=[&](int k) { fresh[std::size_t(k)]=true; for (auto& l:level_) l.due=kCells*kCells; };
+        const auto ask=[&](int k, std::int64_t i, std::int64_t j, bool exact) {
+            auto& l=level_[std::size_t(k)]; const double c=cell(k); const std::size_t at=std::size_t(wrap(j)*kCells+wrap(i));
+            const float h=exact || k==kLevels-1 ? sound(double(i)*c,double(j)*c,c) : coarse(k+1,double(i)*c,double(j)*c);
+            const auto was=std::exchange(l.of[at],std::pair{i,j}); const bool step=was!=l.of[at];
+            if (h!=l.height[at]) { l.height[at]=h; if (step) fresh[std::size_t(k)]=true; else news(k); }
+            if (step) { l.due=std::min(l.due+4,kCells*kCells); l.open[at]=k==kLevels-1 ? Open{} : openOf(k+1,double(i)*c,double(j)*c); if (!l.ice.empty()) l.ice[at]=exact ? frozen(double(i)*c,double(j)*c) : iceNear(double(i)*c,double(j)*c,1e9); } };
+        const auto enter=[&](int k) {                                       // what the step of the eye has brought in
             auto& l=level_[std::size_t(k)]; const double c=cell(k);
-            if (high>c*600 && k<kLevels-1) continue;                        // cells too small to be seen from here
             const std::int64_t x=std::int64_t(std::floor(e/c))-kCells/2, y=std::int64_t(std::floor(n/c))-kCells/2;
             const bool first=l.height.empty();
-            if (first) { l.height.assign(kCells*kCells,0); l.open.assign(kCells*kCells,{1,0,0}); l.of.assign(kCells*kCells,{INT64_MIN,0}); }
-            bool fresh=false;
-            const auto ask=[&](std::int64_t i, std::int64_t j, bool exact) {
-                const std::size_t at=std::size_t(wrap(j)*kCells+wrap(i));
-                const float h=exact || k==kLevels-1 ? sound(double(i)*c,double(j)*c,c) : coarse(k+1,double(i)*c,double(j)*c);
-                if (h!=l.height[at]) { l.height[at]=h; fresh=true; }
-                if (const auto was=std::exchange(l.of[at],std::pair{i,j}); was!=l.of[at]) l.open[at]=k==kLevels-1 ? Open{} : openOf(k+1,double(i)*c,double(j)*c); };
-            if (l.x!=x || l.y!=y || first) {
-                l.x=x; l.y=y;
-                for (int j=0;j<kCells;++j) for (int i=0;i<kCells;++i) if (l.of[std::size_t(wrap(y+j)*kCells+wrap(x+i))]!=std::pair{x+i,y+j}) {
-                    if (!late && !instant_) late=std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count()>.004;
-                    ask(x+i,y+j,!late);
-                }
+            if (first) { l.height.assign(kCells*kCells,0); l.open.assign(kCells*kCells,{1,0,0}); l.of.assign(kCells*kCells,{INT64_MIN,0}); if (host_.ice && k>=kIcy) l.ice.assign(kCells*kCells,0); }
+            if (l.x==x && l.y==y && !first) return;
+            l.x=x; l.y=y;
+            for (int j=0;j<kCells;++j) for (int i=0;i<kCells;++i) if (l.of[std::size_t(wrap(y+j)*kCells+wrap(x+i))]!=std::pair{x+i,y+j}) {
+                if (!late && !instant_) late=spent()>.004;
+                ask(k,x+i,y+j,!late);
+            } };
+        const auto again=[&](int k) {                                       // tiles of the ground arrive: ask again, a little at a time
+            auto& l=level_[std::size_t(k)]; const double c=cell(k); const std::int64_t x=l.x, y=l.y; auto& f=fresh[std::size_t(k)];
+            for (int i=0;i<(instant_ ? 0 : 256);++i) { l.next=(l.next+1)%(kCells*kCells); ask(k,x+l.next%kCells,y+l.next/kCells,true); }
+            for (int i=0,m=l.ice.empty() ? 0 : instant_ ? kCells*kCells : 64;i<m;++i) {
+                l.thawed=(l.thawed+1)%(kCells*kCells); const std::int64_t a=x+l.thawed%kCells, b=y+l.thawed/kCells; auto& was=l.ice[std::size_t(wrap(b)*kCells+wrap(a))];
+                if (const float now=frozen(double(a)*c,double(b)*c); now!=was) { was=now; news(k); }
             }
-            const int turn=instant_ ? 0 : 256;                                 // tiles of the ground arrive: ask again, a little at a time
-            for (int i=0;i<turn;++i) { l.next=(l.next+1)%(kCells*kCells); ask(x+l.next%kCells,y+l.next/kCells,true); }
-            const int winds=!host_.heights ? 0 : instant_ ? fresh ? kCells*kCells : 0 : 64;
+            const int winds=!host_.heights ? 0 : instant_ ? f ? kCells*kCells : 0 : l.due>0 ? 64 : 8;
+            l.due=std::max(l.due-winds,0);
             for (int i=0;i<winds;++i) {
                 l.blown=(l.blown+1)%(kCells*kCells); const std::int64_t a=x+l.blown%kCells, b=y+l.blown/kCells; const std::size_t at=std::size_t(wrap(b)*kCells+wrap(a));
                 if (l.height[at]>1) continue;
-                const Open o=fetch(k,double(a)*c,double(b)*c); if (std::fabs(o.share-l.open[at].share)+std::fabs(o.east-l.open[at].east)+std::fabs(o.north-l.open[at].north)>.01f) { l.open[at]=o; fresh=true; }
-            }
-            if (fresh) {
-                sent_.resize(kCells*kCells*4); for (std::size_t i=0;i<l.height.size();++i) { const Open& o=l.open[i]; const float v[4]={l.height[i],o.share,o.east,o.north}; std::copy(v,v+4,&sent_[i*4]); }
-                gfx::TextureUploadDesc u; u.x=k*kCells; u.width=u.height=kCells; u.rowPitchBytes=kCells*16; u.slicePitchBytes=kCells*kCells*16; u.data=sent_.data(); dev.updateTextureRegion(bed_,u); }
+                const Open o=fetch(k,double(a)*c,double(b)*c); if (std::fabs(o.share-l.open[at].share)+std::fabs(o.east-l.open[at].east)+std::fabs(o.north-l.open[at].north)>.01f) { l.open[at]=o; f=true; }
+            } };
+        for (int k=kLevels-1;k>=0;--k) if (seen(k)) { enter(k); if (instant_) again(k); }
+        // The levels take turns: one a frame where all is known, and as many as go into two milliseconds where something is new.
+        if (!instant_) for (int i=0, turn=turn_++%kLevels;i<kLevels;++i) if (const int k=(turn+i)%kLevels; seen(k) && (i==0 || level_[std::size_t(k)].due>0)) { if (i>0 && spent()>.002) { turn_=k; break; } again(k); }
+        for (int k=0;k<kLevels;++k) if (fresh[std::size_t(k)]) {
+            const auto& l=level_[std::size_t(k)];
+            sent_.resize(kCells*kCells*4); for (std::size_t i=0;i<l.height.size();++i) { const Open& o=l.open[i]; const float v[4]={l.height[i],o.share,o.east,o.north}; std::copy(v,v+4,&sent_[i*4]); }
+            gfx::TextureUploadDesc u; u.x=k*kCells; u.width=u.height=kCells; u.rowPitchBytes=kCells*16; u.slicePitchBytes=kCells*kCells*16; u.data=sent_.data(); dev.updateTextureRegion(bed_,u);
         }
     }
     // The share of an open sea's waves at a place and the way they come from. Waves grow as the root of the way the wind has over
-    // water, up to 40 km here; half of the horizon open is an open beach. Twelve ways, in steps that grow.
+    // water, up to 40 km here; half of the horizon open is an open beach. Twelve ways, in steps that grow. Under ice waves
+    // lose themselves within some hundred metres, a swell somewhat later; what has passed the ice and the water left open in it make the rest.
     Open fetch(int k, double e, double n) const {
+        static const auto ways=[] { std::array<std::array<double,2>,12> w; for (int a=0;a<12;++a) w[std::size_t(a)]={std::cos((a+.5)*kPi/6),std::sin((a+.5)*kPi/6)}; return w; }();
         double sum=0, east=0, north=0;
-        for (int a=0;a<12;++a) {
-            const double x=std::cos((a+.5)*kPi/6), y=std::sin((a+.5)*kPi/6); double way=0;
-            for (double d=cell(k)*1.5;d<4e4;d*=1.4) { if (heightNear(k,e+x*d,n+y*d,d)>-.05f) break; way=d; }
+        for (const auto& [x,y]:ways) {
+            double way=0, last=0, pass=1;
+            for (double d=cell(k)*1.5;d<4e4;d*=1.4) { if (heightNear(k,e+x*d,n+y*d,d)>-.05f) break; const double s=icy_ ? double(iceNear(e+x*d,n+y*d,d)) : 0.0; way+=(d-last)*(1-s)*pass; if (s>0) pass*=std::exp(-(d-last)*s/kCalm); last=d; }
             const double w=std::sqrt(std::min(way/28500,1.0)); sum+=w; east+=x*w; north+=y*w;
         }
         const double l=std::max(std::hypot(east,north),.3);
@@ -227,16 +244,29 @@ private:
         for (;k<kLevels;++k) {
             const double c=cell(k); if (c*4<d*.5 && k<kLevels-1) continue;
             const auto& l=level_[std::size_t(k)]; if (l.height.empty()) continue;
-            const std::int64_t i=std::int64_t(std::lround(e/c)), j=std::int64_t(std::lround(n/c)); const std::size_t at=std::size_t(wrap(j)*kCells+wrap(i));
+            const std::int64_t i=std::int64_t(std::floor(e/c+.5)), j=std::int64_t(std::floor(n/c+.5)); const std::size_t at=std::size_t(wrap(j)*kCells+wrap(i));
             if (l.of[at]==std::pair{i,j}) return l.height[at];
         }
         return -4000;
     }
-    static int wrap(std::int64_t i) { return int(((i%kCells)+kCells)%kCells); }
-    float sound(double e, double n, double step) const {
+    float iceNear(double e, double n, double d) const {
+        for (int k=kIcy;k<kLevels;++k) {
+            const double c=cell(k); if (c*4<d*.5 && k<kLevels-1) continue;
+            const auto& l=level_[std::size_t(k)]; if (l.ice.empty()) continue;
+            const std::int64_t i=std::int64_t(std::floor(e/c+.5)), j=std::int64_t(std::floor(n/c+.5)); const std::size_t at=std::size_t(wrap(j)*kCells+wrap(i));
+            if (l.of[at]==std::pair{i,j}) return l.ice[at];
+        }
+        return 0;
+    }
+    float frozen(double e, double n) { const float s=float(std::clamp(host_.ice(there(e,n)),0.0,1.0)); icy_|=s>.004f; return s; }
+    static int wrap(std::int64_t i) { return int(i&(kCells-1)); }      // kCells is a power of two
+    Vec there(double e, double n) const {
         const double R=model_.radius+model_.level, r2=e*e+n*n;
         const Vec p=waves_.east()*e+waves_.north()*n+origin_*(model_.flat ? R : std::sqrt(std::max(R*R-r2,0.0)));
-        return float(std::clamp(host_.heights ? host_.heights(model_.flat ? p*(1/model_.radius) : normalize(p),step)-model_.level : -4000.0,-12000.0,12000.0));
+        return model_.flat ? p*(1/model_.radius) : normalize(p);
+    }
+    float sound(double e, double n, double step) const {
+        return float(std::clamp(host_.heights ? host_.heights(there(e,n),step)-model_.level : -4000.0,-12000.0,12000.0));
     }
     float coarse(int k, double e, double n) const {
         const auto& l=level_[std::size_t(k)]; if (l.height.empty()) return -4000;
@@ -267,11 +297,13 @@ private:
         sectors_=(phone_ ? 256 : 512)>>(gap>3e5 ? 2 : gap>5e4 ? 1 : 0); blocks_=sectors_/kBlock;
         const double ratio=2*kPi/sectors_, first=std::floor(std::log(std::clamp(gap*.12,.03,2e4))/ratio), top=std::max(std::fabs(high),0.0)+12;
         const double last=f.reach>0 ? f.reach : R*std::acos(R/(R+top))+R*std::acos(R/(R+12))*.5; rings_=std::clamp(int(std::ceil(std::log(last)/ratio-first))+1,8,kRings);
-        // Sectors the view can see. Close by, a wave carries the water sideways out of its sector, hence the wider margin.
+        // Sectors the view can see. A wave carries the water sideways, by metres in a gale: where the view meets the surface nearer than
+        // that, the water there may belong to any sector, also to one behind the eye.
         const Vec look=f.z*-1.0; const double wide=std::atan(std::hypot(f.wide[0]+std::fabs(f.wide[2]),f.wide[1]+std::fabs(f.wide[3])))+.04, tilt=std::asin(std::clamp(dot(look,up),-1.0,1.0));
         int from=0; drawn_=blocks_;
-        if (std::fabs(tilt)+wide<kPi/2-.02) {
-            const double half=std::asin(std::min(1.0,std::sin(wide)/std::cos(tilt)))+.02+std::atan(1.5/gap), at=std::atan2(dot(look,b),dot(look,a)), one=2*kPi/blocks_;
+        const double carried=aside_*1.3+1.5, facing=std::max((under_ ? tilt : -tilt)+wide,.05), meets=facing<kPi/2 ? gap/std::tan(facing) : 0;
+        if (std::fabs(tilt)+wide<kPi/2-.02 && carried<meets) {
+            const double half=std::asin(std::min(1.0,std::sin(wide)/std::cos(tilt)))+.02+std::asin(carried/meets), at=std::atan2(dot(look,b),dot(look,a)), one=2*kPi/blocks_;
             from=int(std::floor((at-half)/one)); drawn_=std::min(blocks_,int(std::floor((at+half)/one))-from+1); from=((from%blocks_)+blocks_)%blocks_;
         }
         u_.grid={float(ratio),float(first),float(last),float(from)}; u_.size={float(f.width),float(f.height),float(sectors_),float(rings_)};
@@ -314,12 +346,12 @@ private:
 
     void bindAir(gfx::Device& dev,int first) const { if (host_.bindAir) host_.bindAir(dev,first); }
 
-    struct Level { std::vector<float> height; std::vector<std::pair<std::int64_t,std::int64_t>> of; std::vector<Open> open; std::int64_t x=0, y=0; int next=0, blown=0; };
+    struct Level { std::vector<float> height; std::vector<std::pair<std::int64_t,std::int64_t>> of; std::vector<Open> open; std::vector<float> ice; std::int64_t x=0, y=0; int next=0, blown=0, due=0, thawed=0; };
     std::vector<float> sent_;
     struct { float clip[16]; float lens[4]; float4 x, y, z, depth, up, a, b, sun, grid, size, bed[kLevels], kd, lost, more, rows; } u_{};
     static constexpr int kOwn=8;
-    SeaHost host_; bool phone_=false, instant_=false, shown_=false, foamy_=false, under_=false, set_=false;
-    int sectors_=512, blocks_=16, rings_=8, drawn_=0; double skyFor_=-9, sunHigh_=0, thin_=0, over_=0; bool dry_=false; int count_=0;      // no water up to the horizon
+    SeaHost host_; bool phone_=false, instant_=false, shown_=false, foamy_=false, under_=false, set_=false; double aside_=0;
+    int sectors_=512, blocks_=16, rings_=8, drawn_=0; double skyFor_=-9, sunHigh_=0, thin_=0, over_=0; bool dry_=false, icy_=false; int count_=0, turn_=0;      // no water up to the horizon
     SeaModel model_; SeaWaves waves_; Vec origin_{}; std::array<Level,kLevels> level_;
     gfx::TextureHandle bed_, sky_, foam_, none_; gfx::BufferHandle grid_; gfx::ShaderHandle shader_; gfx::PipelineHandle pipeline_;
     Program drawSky_, drawFoam_, dim_, haze_; std::string error_;
