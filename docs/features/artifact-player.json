@@ -123,7 +123,7 @@
       "status": "pass",
       "note": "The four browser checks (grove, tower, night, phone) pass on a software GPU.",
       "evidence": [
-        "docs/evidence/artifact-player-check.json"
+        "docs/evidence/artifact-player-check-fast.json"
       ]
     },
     "handoff": {
@@ -159,6 +159,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/artifact-player-check.json"
+    "docs/evidence/artifact-player-check-fast.json"
   ]
 }
