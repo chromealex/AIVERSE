@@ -167,6 +167,15 @@ inline void gather(std::span<Cell> cells, std::vector<Block>& blocks) {
     std::erase_if(blocks, [](const Block& b) { return b.x < 0; });
 }
 
+/// Levels by which the whole picture reads coarser pages, so that what it asks for fits `room`. Pages of the coarsest level
+/// cannot become fewer that way: a wide view to the horizon may ask for more of them than there are, and the rest, the
+/// least seen first, does without. They never make the ground at the eye coarse: `finer` pages keep half of the room.
+inline float fit(float coarser, double finer, double coarsest, double room) {
+    room = std::max(room * .5, room - coarsest);
+    if (finer <= room && (coarser <= 0 || finer > room * .45)) return coarser;
+    return std::clamp(coarser + float(.5 * std::log2(std::max(finer, room * .1) / (room * .8))), 0.f, float(kSunVsmLevels));
+}
+
 inline constexpr char copyVs[] = R"(
 layout(location=0) in vec2 a_pos;
 layout(location=1) in vec4 a_texels;
@@ -535,10 +544,11 @@ private:
     void fit(uint64_t fence) {
         const View& v = views_[size_t(shown_)];
         if (!v.active || !v.direct || v.feedback.stats().consumedFence < coarserSince_) return;
-        const double room = double(config_.pages) / kViews(), wanted = double(v.direct) * 1.25;  // with those two levels up
-        if (wanted <= room && (coarser_ <= 0 || wanted > room * .45)) return;
-        coarser_ = std::clamp(coarser_ + float(.5 * std::log2(wanted / (room * .8))), 0.f, float(kSunVsmLevels));
-        coarserSince_ = fence;
+        size_t finer = 0;
+        for (size_t i = 0; i < v.direct; ++i) finer += v.requests[i].page.level < kSunVsmLevels - 1;
+        const float now = sun_virtual_shadows::fit(coarser_, double(finer) * 1.25, double(v.direct - finer), double(config_.pages) / kViews());  // with those two levels up
+        if (now == coarser_) return;
+        coarser_ = now; coarserSince_ = fence;
     }
     static constexpr int kViews() { return sun_virtual_shadows::kViews; }
     float pixel() const { return frame_.pixel * std::exp2(coarser_); }

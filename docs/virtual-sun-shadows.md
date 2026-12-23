@@ -49,7 +49,9 @@ float lit = sunVirtualShadow(p, n, -1.0);  // p from the eye in units of the sce
 ## What it does by itself
 
 - The page of a pixel is as fine as the pixel. When the picture asks for more pages than the pool holds, all of it
-  reads coarser ones and returns to finer ones when there is room.
+  reads coarser ones and returns to finer ones when there is room. Pages of the coarsest level cannot become fewer:
+  when the view to the horizon asks for too many, the least seen of them give the fallback and the ground at the eye
+  stays fine.
 - The sun moves in steps of `sunStepDegrees`. The next step is filled beside the shown one and replaces it when it is
   whole. The same is done when the eye has gone far from the origin of the pages.
 - The coarse levels round the eye always stand, so a quick turn finds shadows there.
@@ -65,7 +67,9 @@ Measured in the check of this feature (three pools, a 480 x 270 picture, softwar
 | 256 | 49 MB | 1.4 ms |
 | 96 | 29 MB | 0.5 ms |
 
-GPU time on a real card is not measured yet. No per-frame `getError`, `getParameter` round trips or
+In a planet scene with forest, grass and a city (Chrome, WebGL2, 1920 x 1080, M3 Ultra shared with other work, 240 frames each, taken in turn with
+nested live maps of the same page) the frame is 1.5-3.9 ms longer at five places and the same at the sixth; the main thread takes 3-4 ms more. The GPU was
+busy, so its own time says nothing yet. No per-frame `getError`, `getParameter` round trips or
 `checkFramebufferStatus` in WebGL2 come from this class.
 
 ## WebGL2 changes of the GL backend
@@ -79,5 +83,5 @@ GPU time on a real card is not measured yet. No per-frame `getError`, `getParame
 
 `sun_virtual_shadows_gles`, `sun_virtual_shadows_vulkan`, `sun_virtual_shadows_metal`: the same scene (a planet far from
 the origin, turning axes, boxes of many sizes) is compared pixel by pixel with rays traced on the CPU while a
-thing moves, appears and goes, the sun is dragged, the eye walks 40 m and jumps 2 km. The same source built with
+thing moves, appears and goes, the sun is dragged, the eye walks 40 m, jumps 2 km and looks from a hill to the horizon. The same source built with
 Emscripten runs in a browser.

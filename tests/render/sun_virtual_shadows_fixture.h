@@ -247,7 +247,7 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         const Box* added = nullptr;
         switch (phase) {
         case 0:                                             // stand: every page comes in, then nothing is drawn
-            if (quiet > 12) { AIVERSE_TEST_CHECK(calls == lastCalls); shot = "stand"; wrong = .002; next(); if (small) { AIVERSE_TEST_CHECK(st.coarser > 0); phase = 7; } }
+            if (quiet > 12) { AIVERSE_TEST_CHECK(calls == lastCalls); shot = "stand"; wrong = .002; next(); if (small) { AIVERSE_TEST_CHECK(st.coarser > 0); phase = 8; } }
             break;
         case 1: {                                           // a thing that moves: its shadow is where it is, every frame
             if (inPhase == 1) boxes.push_back({{-1.5, .8, 8}, {.3, .8, .3}, true});
@@ -274,6 +274,10 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         case 6:                                             // a jump: the anchor follows
             if (inPhase == 1) { for (auto& b : boxes) b.c.x += 2100; eye.x += 2100; shadows_jump = true; }
             else if (quiet > 12) { AIVERSE_TEST_CHECK(shadows.stats().cuts == 1); shot = "jump"; wrong = .002; next(); }
+            break;
+        case 7:                                             // a hill with a view: far pages alone are more than the pool holds
+            if (inPhase == 1) { eye.y = 60; pitch = -.05; horizon = 9000; }
+            else if (inPhase == 200) { std::printf("horizon: %zu requests, %.1f levels coarser\n", st.requests, st.coarser); AIVERSE_TEST_CHECK(st.coarser < 3); shot = "horizon"; wrong = .002; holes = .01; next(); }
             break;
         default: break;
         }
@@ -304,7 +308,7 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         cpuMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); ++cpuFrames;
 
         const float3 fw = turn(a, world(forward)), upv = turn(a, up);
-        const mat4 vp = mat4::perspective(kFov, float(W) / H, .01f, 1500, gpu.info().clipDepthZeroToOne) * mat4::lookAt({0, 0, 0}, fw, upv);
+        const mat4 vp = mat4::perspective(kFov, float(W) / H, .01f, horizon, gpu.info().clipDepthZeroToOne) * mat4::lookAt({0, 0, 0}, fw, upv);
         RenderTargetPassDesc pass; pass.colorCount = 1; pass.colors[0].texture = color; pass.depth.texture = depth; pass.requireLinkedPrograms = true;
         AIVERSE_TEST_CHECK(gpu.beginRenderTargets(pass));
         gpu.setViewport({0, 0, W, H}); gpu.setScissor({});
@@ -323,10 +327,10 @@ fragment float4 fs_main(Out in [[stage_in]], constant SunVirtualShadowsU& s [[bu
         }
         gpu.endFrame();
         AIVERSE_TEST_CHECK(gpu.gpuHealthy());
-        if (phase == 7 && !pending) finished = true;
+        if (phase == 8 && !pending) finished = true;
         return !finished;
     }
-    int lastCalls = 0; bool shadows_jump = false;
+    int lastCalls = 0; bool shadows_jump = false; float horizon = 1500;
 
     void report() const {
         const auto& s = shadows.stats();

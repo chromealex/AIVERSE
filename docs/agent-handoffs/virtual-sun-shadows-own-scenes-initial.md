@@ -37,3 +37,7 @@ The counts of the still pictures are the same, the GLES check takes 17 s. The re
 
 Dec 23: `5.1.0` d8f2725f (#668, #669) merged in without conflicts; sun_virtual_shadows_gles, _vulkan, receiver_feedback, sampling and terraweave_grown_plants
 PASS on Linux. Next: Mac quick of this tree.
+
+Dec 23, on the Mac: sun_virtual_shadows_metal PASS through CTest in 69 s (2ce45742). Frame times of the planet scene: docs/virtual-sun-shadows.md. The same run
+showed shadows 8 levels too coarse with a view to the horizon: pages of the coarsest level counted for the pool, though coarser reading cannot make them fewer.
+The new view from a hill in the check gave 8.0 levels before (pool of 256) and 0.0 now; GLES and Vulkan PASS on Linux. Metal with this change: NOT RUN.
