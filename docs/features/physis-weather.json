@@ -134,8 +134,8 @@
       ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Evidence report pending.",
+      "status": "pass",
+      "note": "physis_weather and 18 neighbouring PHYSIS tests, 19 of 19 in the deterministic and in the float numeric mode, GCC on Linux.",
       "evidence": [
         "tests/physis_weather_test.cpp"
       ]
@@ -172,5 +172,8 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/physis-weather-deterministic.json",
+    "docs/evidence/physis-weather-float.json"
+  ]
 }
