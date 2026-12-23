@@ -32,10 +32,17 @@ vegetation for GENESIS. Reader's guide: `docs/terrain/terra-plants.md`.
 ## Known limits
 
 - Far cards of bare trees show the thick branches only.
-- No grown larch, willow or palm: their recipes stay.
+- No grown larch or willow: their recipes stay.
 - The meadow renderer does not use the geometric tufts yet; they are for GLB export.
 - A prototype costs about 5 s of one core. Hosts with many species should make them on a worker or keep files.
 
 ## Next step
 
 Integrator: Mac quick on the merged tree, frame timing on a real GPU, then the owner's approval.
+
+## Palm, savanna and street trees (branch `claude/terra-palm`, after #661)
+
+- `ArborCrown::Palm`: coconut palm from fronds in overlapping folded cards, stalks and nuts as geometry, leaf scars on the trunk. Street trees linden, maple, plane, chestnut, poplar, blue spruce and silver birch carry boughs of about a metre on their cards (`TerraWeaveCardSprig.h`). Close-up strips of feathered leaves with painted leaflets (`TerraWeavePlantMacro.h`).
+- The far level gives back more of the area lost by thinning (`grow` .95): its outline is now .84 to 1.04 of the near one, it was .82 to .85 for birch, pine and acacia. After merging 5.1.0 birch had failed the 18 % limit by a hair.
+- Run on Linux: `terraweave_grown_plants` passed. Not run: Mac quick, Metal forest, real GPU timing.
+- Next: Mac quick on the merged tree, then the owner's explicit yes to merge.
