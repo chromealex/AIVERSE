@@ -34,3 +34,6 @@ Dec 23, Metal on an M3 Ultra, b724fee2, Debug arm64, load average 41-95 from oth
 depth_atlas, depth_atlas_metal PASS; sun_vsm_renderer_casters_metal PASS in 176 s. sun_virtual_shadows_metal hit CTest's limit of 300 s twice and PASSED in
 374 s run directly (251 s of CPU). The time went into the reference, 49 ways to the sun a pixel past every box; it now asks only the boxes the bundle can meet.
 The counts of the still pictures are the same, the GLES check takes 17 s. The renderer casters check gets 300 s instead of 180. Both on Metal again: NOT RUN.
+
+Dec 23: `5.1.0` d8f2725f (#668, #669) merged in without conflicts; sun_virtual_shadows_gles, _vulkan, receiver_feedback, sampling and terraweave_grown_plants
+PASS on Linux. Next: Mac quick of this tree.
