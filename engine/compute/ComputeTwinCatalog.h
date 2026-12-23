@@ -201,6 +201,10 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("audio.note_render", "audio", "engine/audio/gen/NoteRender.h", "engine/audio/gen/GpuNoteRender.h", Tolerance) \
     X("audio.effect_describe", "audio", "engine/audio/gen/SoundDescribe.h", "", Exempt) \
     X("audio.effect_synth", "audio", "engine/audio/Synth.h", "", Exempt) \
+    X("world.ground_slide", "world", "engine/world/ground/SoftGround.h", "engine/world/ground/GpuGround.h", BitExact) \
+    X("world.soft_body", "world", "engine/world/ground/SoftBody.cpp", "", Exempt) \
+    X("world.ground_prints", "world", "engine/world/ground/GroundEcs.cpp", "", Exempt) \
+    X("render.ground_surface", "render", "engine/render/GroundSurface.h", "", Exempt) \
     X("world.heat_conduct", "world", "engine/world/heat/HeatField.h", "engine/world/heat/GpuHeat.h", BitExact) \
     X("world.heat_sources", "world", "engine/world/heat/HeatEcs.cpp", "", Exempt) \
     X("world.heat_map_walls", "world", "engine/game/HeatMap.cpp", "", Exempt) \

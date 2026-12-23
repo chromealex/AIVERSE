@@ -64,6 +64,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
         {"haptics", {"haptics_get", "haptics_validate", "haptics_preview", "haptics_set"}},
         {"xr", {"xr_bindings", "xr_ar_recording_info", "xr_ar_recording_hit"}},
         {"heat", {"heat_materials", "heat_preview", "heat_set"}},
+        {"soft ground", {"ground_materials", "ground_preview", "ground_set"}},
         {"liqua", {"liqua_presets", "liqua_list", "liqua_get", "liqua_set", "liqua_delete", "liqua_preview"}},
         {"lockstep", {"lockstep_project_get", "lockstep_project_set", "lockstep_replay_verify", "lockstep_desync_report", "lockstep_desync_diff"}},
         {"build", {"asset_license_check"}},
@@ -136,6 +137,7 @@ inline bool studioToolReadOnly(const std::string& op) {
     if(op=="i18n_pending"||op=="i18n_fonts")return true; // localization reads (i18n_status/_estimate/_check match the suffixes)
     if(op=="building_graph_diagnostics" || op=="view_postfx")return true;
     if(op=="building_module_simulate")return true; // headless sandbox, writes nothing
+    if(op=="ground_preview"||op=="ground_materials")return true; // soft ground: headless run / material table, no map change
     if(op=="heat_preview"||op=="heat_materials")return true; // heat: headless run / material table, no map change
     if(op=="liqua_preview"||op=="liqua_presets")return true; // liqua: headless preview / preset table, no map change
     // This report writes the selected file. Override the generic _report read suffix.

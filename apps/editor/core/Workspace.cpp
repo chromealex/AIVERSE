@@ -29,6 +29,7 @@ namespace aiverse::editor { void registerLockstepOps(Workspace& ws); }    // loc
 namespace aiverse::editor { void registerOnlineOps(Workspace& ws); }      // online-backend
 namespace aiverse::editor { void registerModsOps(Workspace& ws); }        // player-mods
 namespace aiverse::editor { void registerTimeTravelOps(Workspace& ws); }  // time-travel debugger
+namespace aiverse::editor { void registerGroundOps(Workspace& ws); }      // soft ground and soft bodies (engine/world/ground)
 namespace aiverse::editor { void registerHeatOps(Workspace& ws); }        // heat in matter (engine/world/heat)
 namespace aiverse::editor { void registerLiquaOps(Workspace& ws); }       // liqua-fluids (engine/fluid)
 #endif
@@ -480,6 +481,7 @@ Workspace::Workspace() { registerLensOps(*this); registerGeometryOps(*this); reg
     registerTimeTravelOps(*this);
     registerLiquaOps(*this);
     registerHeatOps(*this);
+    registerGroundOps(*this);
     // Discoverable, genre-independent SpectraFX native Studio tools.
     // Headless MCP hosts retain the schemas but receive an explicit
     // no-native-viewport error from spectraPreview().

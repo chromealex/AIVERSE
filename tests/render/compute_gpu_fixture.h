@@ -13,6 +13,7 @@
 #include "compute_gpu_fx_fixture.h"
 #include "compute_gpu_video_fixture.h"
 #include "compute_gpu_heat_fixture.h"
+#include "compute_gpu_ground_fixture.h"
 #include "compute_gpu_speech_fixture.h"
 #include "compute_gpu_audio_fixture.h"
 #include "compute_gpu_neural_fixture.h"
@@ -60,6 +61,7 @@ inline int run(gfx::Device& d, int argc, char** argv){
         runFxEvolution(d);
         runVideoColor(d);
         runHeat(d);
+        runGround(d);
         runSpeech(d);
         runAudioNotes(d);
         runNeural(d);

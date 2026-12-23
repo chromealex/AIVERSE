@@ -1,6 +1,6 @@
-// The two loops of HeatField.cpp for one instruction set. The includer defines HEAT_FN, HEAT_NAME(x), V, kLanes and the
-// operations. Mixed groups of cells and row ends run the scalar reference, so every backend gives the same integers.
-HEAT_FN void HEAT_NAME(temperatures)(const uint8_t* m, const int32_t* e, const HeatLaw* laws, const int32_t* airT, const int32_t* airG, int32_t* t, int32_t* g, int n) {
+// The two loops of HeatField.cpp for one instruction set (engine/core/simd/Int32Kernels.inl). Mixed groups of cells and row ends run
+// the scalar reference, so every backend gives the same integers.
+KERNEL void temperatures(const uint8_t* m, const int32_t* e, const HeatLaw* laws, const int32_t* airT, const int32_t* airG, int32_t* t, int32_t* g, int n) {
     int x = 0;
     for (; x + kLanes <= n; x += kLanes) {
         bool same = true;
@@ -17,7 +17,7 @@ HEAT_FN void HEAT_NAME(temperatures)(const uint8_t* m, const int32_t* e, const H
     }
     for (; x < n; ++x) cellState(m[x], e[x], laws, airT[x], airG[x], t[x], g[x]);
 }
-HEAT_FN void HEAT_NAME(exchange)(const uint8_t* m, const int32_t* t, const int32_t* g, const ptrdiff_t* next, int32_t* e, int n) {
+KERNEL void exchange(const uint8_t* m, const int32_t* t, const int32_t* g, const ptrdiff_t* next, int32_t* e, int n) {
     int x = 0;
     for (; x + kLanes <= n; x += kLanes) {
         int32_t wide[kLanes];

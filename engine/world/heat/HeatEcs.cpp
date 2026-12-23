@@ -1,5 +1,6 @@
 // GPU-TWIN: exempt — copies a few sources into the field; the field itself has GpuHeat.h.
 #include "HeatEcs.h"
+#include "engine/data/SectionReader.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -8,26 +9,6 @@ namespace aiverse::heat {
 namespace {
 float real(Real v) { return float(v.toDouble()); }
 
-struct Reader {
-    std::string path;
-    [[noreturn]] void fail(const std::string& what) const { throw std::runtime_error(path + ": " + what); }
-    void keys(const Json& j, std::initializer_list<const char*> known) const {
-        if (!j.isObject()) fail("expected an object");
-        for (const auto& [k, unused] : j.members()) if (std::none_of(known.begin(), known.end(), [&](const char* x) { return k == x; })) fail("unknown key '" + k + "'");
-    }
-    double number(const Json& j, const char* key, double fallback, double low, double high) const {
-        const Json& v = j[key];
-        if (v.isNull()) return fallback;
-        if (!v.isNumber() || !(v.toDouble() >= low && v.toDouble() <= high)) fail(std::string(key) + ": expected a number from " + std::to_string(int64_t(low)) + " to " + std::to_string(int64_t(high)));
-        return v.toDouble();
-    }
-    Vec3 point(const Json& j, const char* key, bool positive) const {
-        const Json& v = j[key];
-        if (!v.isArray() || v.size() != 3) fail(std::string(key) + ": expected [x, y, z] in metres");
-        for (const Json& n : v.items()) if (!n.isNumber() || std::abs(n.toDouble()) > 100000 || (positive && !(n.toDouble() > 0))) fail(std::string(key) + (positive ? ": expected numbers above 0" : ": expected numbers"));
-        return {v[0].fx(), v[1].fx(), v[2].fx()};
-    }
-};
 } // namespace
 
 void stepHeat(World& world, const HeatClimate& climate) {
@@ -59,12 +40,12 @@ void installHeat(Simulation& sim, HeatClimate climate) {
 HeatScene parseHeat(const Json& j, uint32_t tickRate, const std::string& path) {
     HeatScene scene;
     if (j.isNull()) return scene;
-    const Reader root{path};
+    const SectionReader root{path};
     root.keys(j, {"volumes", "sources"});
     constexpr double kZero = 273.15;
     int i = 0;
     for (const Json& v : j["volumes"].items()) {
-        const Reader r{path + ".volumes[" + std::to_string(i++) + "]"};
+        const SectionReader r{path + ".volumes[" + std::to_string(i++) + "]"};
         r.keys(v, {"at", "size", "cell", "ambient", "speed", "climate", "walls", "ground", "airExchange", "matter"});
         HeatConfig c;
         const Vec3 size = r.point(v, "size", true);
@@ -82,7 +63,7 @@ HeatScene parseHeat(const Json& j, uint32_t tickRate, const std::string& path) {
         volume.walls = v.getBool("walls");
         int k = 0;
         for (const Json& m : v["matter"].items()) {
-            const Reader q{r.path + ".matter[" + std::to_string(k++) + "]"};
+            const SectionReader q{r.path + ".matter[" + std::to_string(k++) + "]"};
             q.keys(m, {"is", "at", "size", "temperature"});
             const Vec3 at = q.point(m, "at", false), box = q.point(m, "size", true);
             const auto cells = [&](Real a) { return int(std::lround(real(a) / c.cell)); };
@@ -97,7 +78,7 @@ HeatScene parseHeat(const Json& j, uint32_t tickRate, const std::string& path) {
     }
     i = 0;
     for (const Json& s : j["sources"].items()) {
-        const Reader r{path + ".sources[" + std::to_string(i++) + "]"};
+        const SectionReader r{path + ".sources[" + std::to_string(i++) + "]"};
         r.keys(s, {"at", "radius", "temperature", "wind", "enabled"});
         HeatSource source;
         source.at = r.point(s, "at", false);

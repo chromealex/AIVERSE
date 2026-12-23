@@ -506,6 +506,11 @@ values fail loading with `map players[i].ai...`. Only decisions change, never st
 }
 ```
 
+### Soft ground (map `ground`)
+
+Fields of snow, mud, sand or clay that keep the tracks of units, and soft bodies: `"ground": {"fields": [{"at": [4, 0, 4], "size": [16, 10], "is": "snow",
+"depth": 0.4}], "loads": {"tank": {"kind": "tracks", "mass": 40000}}}` ([soft-ground.md](soft-ground.md)).
+
 ### Heat (map `heat`)
 
 Matter that melts, freezes, runs and boils, and what warms it: `"heat": {"volumes": [{"at": [10, 0, 14], "size": [6, 3, 1], "walls": true,
