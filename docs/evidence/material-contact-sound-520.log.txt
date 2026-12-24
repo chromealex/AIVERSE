@@ -1,0 +1,10 @@
+    Start 145: contact_sound
+1/3 Test #145: contact_sound ....................   Passed    1.53 sec
+    Start 148: contact_sound_demo
+2/3 Test #148: contact_sound_demo ...............   Passed    3.98 sec
+    Start 349: audio_contact_sound_mcp
+3/3 Test #349: audio_contact_sound_mcp ..........   Passed    0.43 sec
+
+100% tests passed, 0 tests failed out of 3
+
+Total Test time (real) =   5.97 sec

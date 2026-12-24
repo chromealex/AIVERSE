@@ -3,7 +3,29 @@
   "id": "description-to-mechanics",
   "owner": "agents",
   "changed_paths": [
-    "engine/playtest/MechanicComposer.h"
+    "apps/editor/core/MechanicComposerOps.cpp",
+    "demos/mechanic-composer/Arena.cpp",
+    "demos/mechanic-composer/Arena.h",
+    "demos/mechanic-composer/README.md",
+    "demos/mechanic-composer/View.cpp",
+    "demos/mechanic-composer/build.sh",
+    "demos/mechanic-composer/check.cjs",
+    "demos/mechanic-composer/index.html",
+    "docs/agent-handoffs/description-to-mechanics.md",
+    "docs/devlog/entries/2026-12-23-agents-mechanic-composer.json",
+    "docs/devlog/media/2026-12-23-agents-mechanic-composer/shield.jpg",
+    "docs/devlog/media/2026-12-23-agents-mechanic-composer/tower.jpg",
+    "docs/devlog/media/2026-12-23-agents-mechanic-composer/wolves.jpg",
+    "docs/features/description-to-mechanics.json",
+    "docs/mechanic-composer.md",
+    "engine/game/MechanicTrial.cpp",
+    "engine/game/MechanicTrial.h",
+    "engine/playtest/MechanicComposer.cpp",
+    "engine/playtest/MechanicComposer.h",
+    "skills/gameplay/aiverse-mechanic-composer/SKILL.md",
+    "tests/mechanics/mechanic_composer.cpp",
+    "tests/mechanics/mechanic_composer_demo.cpp",
+    "tests/mechanics/mechanic_mcp.py"
   ],
   "traits": {
     "editable": true,
@@ -13,101 +35,159 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Reads a description in Russian or English, chooses among 20 effects and five triggers the engine has, writes the rules and plays the match with and without them.",
+      "evidence": [
+        "engine/playtest/MechanicComposer.h",
+        "engine/game/MechanicTrial.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No code is generated. Systems and components named in the answer are compared with the access the engine declares for its systems.",
+      "evidence": [
+        "docs/mechanic-composer.md",
+        "engine/playtest/MechanicComposer.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Example in the document.",
+      "evidence": [
+        "engine/playtest/MechanicComposer.h",
+        "docs/mechanic-composer.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Routing, steps and traps.",
+      "evidence": [
+        "skills/gameplay/aiverse-mechanic-composer/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Operations mechanic_blocks, mechanic_compose, mechanic_apply, with a test over MCP.",
+      "evidence": [
+        "apps/editor/core/MechanicComposerOps.cpp",
+        "tests/mechanics/mechanic_mcp.py"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The operations are in the panel `playtest`; the Studio tests check that a panel shows them.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Edited through typed fields of the panel, built from the schema of the operation.",
+      "evidence": [
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Changes of rules.json with undo; nothing is saved without mechanic_apply.",
+      "evidence": [
+        "docs/mechanic-composer.md"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph uses it.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "A trial is two short headless matches. No work in a running game.",
+      "evidence": [
+        "docs/mechanic-composer.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Run on Linux x64 with gcc and in Chrome. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
+      "evidence": [
+        "tests/mechanics/mechanic_composer.cpp",
+        "docs/evidence/description-to-mechanics-520-utf8.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing engine modules, no new third-party code.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The trial runs without a device.",
+      "evidence": [
+        "tests/mechanics/mechanic_composer.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "demos/mechanic-composer and the calls in the document.",
+      "evidence": [
+        "demos/mechanic-composer/README.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CTest mechanic and the operations over MCP; Studio web tests and typecheck.",
+      "evidence": [
+        "tests/mechanics/mechanic_composer.cpp",
+        "tests/mechanics/mechanic_composer_demo.cpp",
+        "tests/mechanics/mechanic_mcp.py",
+        "docs/evidence/description-to-mechanics-520-utf8.json",
+        "docs/evidence/description-to-mechanics-520-studio.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "State, checks, limits.",
+      "evidence": [
+        "docs/agent-handoffs/description-to-mechanics.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Guide for the format, native use, checks and limits.",
+      "evidence": [
+        "docs/mechanic-composer.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bilingual devlog entry with frames of the engine's renderer; page checked in Chrome cold, warm and with touch.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-23-agents-mechanic-composer.json",
+        "docs/devlog/media/2026-12-23-agents-mechanic-composer/shield.jpg"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-mechanic-composer"
+    ],
+    "mcp_tools": [
+      "mechanic_blocks",
+      "mechanic_compose",
+      "mechanic_apply"
+    ],
+    "studio_panels": [
+      "playtest"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/description-to-mechanics-520-utf8.json",
+    "docs/evidence/description-to-mechanics-520-studio.json"
+  ]
 }

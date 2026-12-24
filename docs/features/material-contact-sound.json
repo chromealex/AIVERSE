@@ -3,7 +3,35 @@
   "id": "material-contact-sound",
   "owner": "agents",
   "changed_paths": [
-    "engine/audio/contact/ContactSound.h"
+    "apps/studio-web/src/panels/ContactSound.tsx",
+    "demos/contact-sound/.gitattributes",
+    "demos/contact-sound/README.md",
+    "demos/contact-sound/View.cpp",
+    "demos/contact-sound/Workshop.cpp",
+    "demos/contact-sound/Workshop.h",
+    "demos/contact-sound/build.sh",
+    "demos/contact-sound/check.cjs",
+    "demos/contact-sound/index.html",
+    "docs/agent-handoffs/material-contact-sound.md",
+    "docs/contact-sound.md",
+    "docs/devlog/entries/2026-12-23-audio-contact-sound.json",
+    "docs/devlog/media/2026-12-23-audio-contact-sound/scale.jpg",
+    "docs/devlog/media/2026-12-23-audio-contact-sound/six.jpg",
+    "docs/features/material-contact-sound.json",
+    "engine/audio/contact/ContactSound.cpp",
+    "engine/audio/contact/ContactSound.h",
+    "engine/audio/contact/ModalShape.cpp",
+    "engine/audio/contact/ModalShape.h",
+    "engine/audio/contact/PhysicsSound.cpp",
+    "engine/audio/contact/PhysicsSound.h",
+    "engine/physics/Scene.cpp",
+    "engine/physics/Scene.h",
+    "skills/world/aiverse-contact-sound/SKILL.md",
+    "tests/audio/contact_sound.cpp",
+    "tests/audio/contact_sound_demo.cpp",
+    "tests/audio/contact_sound_mcp.py",
+    "tests/livepatch/pack_sound_gen_test.py",
+    "tools/agent_bridge/pack_sound_gen.py"
   ],
   "traits": {
     "editable": true,
@@ -13,101 +41,159 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Modes of a shape by finite elements, blow by Hertz' theory, scraping and rolling from the surface profile, and a PHYSIS scene that is heard by itself.",
+      "evidence": [
+        "engine/audio/contact/ContactSound.h",
+        "engine/audio/contact/ModalShape.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Presentation only: the physics is read and moves bit for bit the same. Clips go through the existing bank and mixer.",
+      "evidence": [
+        "docs/contact-sound.md",
+        "engine/audio/contact/ContactSound.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Example in the document.",
+      "evidence": [
+        "engine/audio/contact/ContactSound.h",
+        "docs/contact-sound.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Routing, steps and traps.",
+      "evidence": [
+        "skills/world/aiverse-contact-sound/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Operations audio_contact_materials, audio_contact_preview, audio_contact_sound, with a test over MCP.",
+      "evidence": [
+        "apps/editor/core/SoundGenOps.cpp",
+        "tests/audio/contact_sound_mcp.py"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The operations are in the panel `sound_generator`; the Studio tests check that a panel shows them.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Edited through typed fields of the panel, built from the schema of the operation.",
+      "evidence": [
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The key `contact` of audio.json, checked by the engine before it is written.",
+      "evidence": [
+        "docs/contact-sound.md"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "No graph uses it.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "20 to 280 ms once per shape on one core of a cloud machine; the same blow is kept. Scalar and SIMD give the same bits.",
+      "evidence": [
+        "docs/contact-sound.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Run on Linux x64 with gcc and in Chrome. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
+      "evidence": [
+        "tests/audio/contact_sound.cpp",
+        "docs/evidence/material-contact-sound-520.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing engine modules, no new third-party code.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Sounds are computed without an audio device.",
+      "evidence": [
+        "tests/audio/contact_sound.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "demos/contact-sound and the entries in the document.",
+      "evidence": [
+        "demos/contact-sound/README.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CTest contact_sound and the operations over MCP; Studio web tests and typecheck.",
+      "evidence": [
+        "tests/audio/contact_sound.cpp",
+        "tests/audio/contact_sound_demo.cpp",
+        "tests/audio/contact_sound_mcp.py",
+        "docs/evidence/material-contact-sound-520.json",
+        "docs/evidence/systems-520-studio.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "State, checks, limits.",
+      "evidence": [
+        "docs/agent-handoffs/material-contact-sound.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Guide for the format, native use, checks and limits.",
+      "evidence": [
+        "docs/contact-sound.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bilingual devlog entry with frames of the engine's renderer; page checked in Chrome cold, warm and with touch.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-23-audio-contact-sound.json",
+        "docs/devlog/media/2026-12-23-audio-contact-sound/scale.jpg"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-contact-sound"
+    ],
+    "mcp_tools": [
+      "audio_contact_materials",
+      "audio_contact_preview",
+      "audio_contact_sound"
+    ],
+    "studio_panels": [
+      "sound_generator"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/material-contact-sound-520.json",
+    "docs/evidence/systems-520-studio.json"
+  ]
 }

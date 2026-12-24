@@ -1,0 +1,11 @@
+{
+  "sha": "4f1377c85b66a04361804cc0005f73273e5806d2",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; cd \"$BUILD\" && ctest --output-on-failure -R '^(heat_field|heat_map|melting_demo|heat_mcp)$' 2>&1 | grep -vE 'Could not find|Looked in|^/|^root/|^Unable|Test project'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/heat-phase-change-520.log.txt",
+  "sha256": "06192ac7b2632555313c357154dac6e7be4c9378e5d8303dcd2e4c7f98aa368e"
+}

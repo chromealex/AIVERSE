@@ -3,7 +3,32 @@
   "id": "map-softlock-check",
   "owner": "agents",
   "changed_paths": [
-    "engine/playtest/SoftlockCheck.h"
+    "apps/editor/core/SoftlockOps.cpp",
+    "apps/editor/core/SoftlockOps.h",
+    "demos/softlock/.gitattributes",
+    "demos/softlock/README.md",
+    "demos/softlock/Vault.cpp",
+    "demos/softlock/Vault.h",
+    "demos/softlock/View.cpp",
+    "demos/softlock/build.sh",
+    "demos/softlock/check.cjs",
+    "demos/softlock/index.html",
+    "docs/agent-handoffs/map-softlock-check.md",
+    "docs/devlog/entries/2026-12-23-playtest-softlock.json",
+    "docs/devlog/media/2026-12-23-playtest-softlock/stuck.jpg",
+    "docs/devlog/media/2026-12-23-playtest-softlock/treasure.jpg",
+    "docs/features/map-softlock-check.json",
+    "docs/softlock-check.md",
+    "engine/game/SoftlockMap.cpp",
+    "engine/game/SoftlockMap.h",
+    "engine/playtest/SoftlockCheck.cpp",
+    "engine/playtest/SoftlockCheck.h",
+    "libraries/include/aiverselib/mechanics/PuzzleVerdict.h",
+    "skills/verification/aiverse-softlock-check/SKILL.md",
+    "tests/softlock_check_test.cpp",
+    "tests/softlock_demo_test.cpp",
+    "tests/softlock_map_test.cpp",
+    "tests/softlock_mcp.py"
   ],
   "traits": {
     "editable": true,
@@ -13,101 +38,157 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "A prover over regions, gates, one-way links and actions with needs and effects, an adapter for game maps, frames and a report, and the block `softlock` of a map for doors that live in scripts.",
+      "evidence": [
+        "engine/playtest/SoftlockCheck.h",
+        "engine/game/SoftlockMap.h"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The search knows nothing about games; the adapter reads the movement grid and triggers of the match and changes nothing. Puzzles go to the existing solvers.",
+      "evidence": [
+        "docs/softlock-check.md",
+        "engine/playtest/SoftlockCheck.h"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Example in the document.",
+      "evidence": [
+        "engine/playtest/SoftlockCheck.h",
+        "docs/softlock-check.md"
+      ]
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Routing, steps and traps.",
+      "evidence": [
+        "skills/verification/aiverse-softlock-check/SKILL.md"
+      ]
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Operations map_softlock_check, with a test over MCP.",
+      "evidence": [
+        "apps/editor/core/SoftlockOps.cpp",
+        "tests/softlock_mcp.py"
+      ]
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The operations are in the panel `playtest`; the Studio tests check that a panel shows them.",
+      "evidence": [
+        "apps/studio-native/StudioTools.h",
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Edited through typed fields of the panel, built from the schema of the operation.",
+      "evidence": [
+        "apps/studio-web/src/panels/toolPanels.ts"
+      ]
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The block `softlock` is part of the map file and is checked with its path; the game ignores it. The report is written to playtest/softlock.",
+      "evidence": [
+        "docs/softlock-check.md"
+      ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Triggers are read, no graph of its own.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "The search is cut by `budget`; reduction of harmless actions keeps levels with dozens of keys small. No work in a running game.",
+      "evidence": [
+        "docs/softlock-check.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Integer search without platform code; run on Linux x64 with gcc. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
+      "evidence": [
+        "tests/softlock_check_test.cpp",
+        "docs/evidence/map-softlock-check-520.json"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Existing engine modules, no new third-party code.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "aiverse_headless --softlock answers with an exit code.",
+      "evidence": [
+        "tests/softlock_check_test.cpp"
+      ]
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "demos/softlock and the examples in the document.",
+      "evidence": [
+        "demos/softlock/README.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "CTest softlock and the operations over MCP; Studio web tests and typecheck.",
+      "evidence": [
+        "tests/softlock_check_test.cpp",
+        "tests/softlock_demo_test.cpp",
+        "tests/softlock_map_test.cpp",
+        "docs/evidence/map-softlock-check-520.json",
+        "docs/evidence/systems-520-studio.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "State, checks, limits.",
+      "evidence": [
+        "docs/agent-handoffs/map-softlock-check.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Guide for the format, native use, checks and limits.",
+      "evidence": [
+        "docs/softlock-check.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Bilingual devlog entry with frames of the engine's renderer; page checked in Chrome cold, warm and with touch.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-23-playtest-softlock.json",
+        "docs/devlog/media/2026-12-23-playtest-softlock/stuck.jpg"
+      ]
     }
   },
   "integrations": {
-    "skills": [],
-    "mcp_tools": [],
-    "studio_panels": [],
-    "studio_methods": []
+    "skills": [
+      "aiverse-softlock-check"
+    ],
+    "mcp_tools": [
+      "map_softlock_check"
+    ],
+    "studio_panels": [
+      "playtest"
+    ],
+    "studio_methods": [
+      "studio.op"
+    ]
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/map-softlock-check-520.json",
+    "docs/evidence/systems-520-studio.json"
+  ]
 }
