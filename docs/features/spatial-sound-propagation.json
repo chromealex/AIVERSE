@@ -126,7 +126,7 @@
       "note": "Run on Linux x64 with gcc and in Chrome. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
       "evidence": [
         "tests/audio/game_acoustics.cpp",
-        "docs/evidence/spatial-sound-propagation-520.json"
+        "docs/evidence/spatial-sound-propagation-520-include.json"
       ]
     },
     "dependencies": {
@@ -157,8 +157,8 @@
         "tests/audio/game_acoustics.cpp",
         "tests/audio/sound_propagation.cpp",
         "tests/audio/sound_rooms_demo.cpp",
-        "docs/evidence/spatial-sound-propagation-520.json",
-        "docs/evidence/systems-520-studio.json"
+        "docs/evidence/spatial-sound-propagation-520-include.json",
+        "docs/evidence/systems-520-studio-include.json"
       ]
     },
     "handoff": {
@@ -200,7 +200,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/spatial-sound-propagation-520.json",
-    "docs/evidence/systems-520-studio.json"
+    "docs/evidence/spatial-sound-propagation-520-include.json",
+    "docs/evidence/systems-520-studio-include.json"
   ]
 }
