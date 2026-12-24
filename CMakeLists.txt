@@ -8523,7 +8523,7 @@ if(AIVERSE_BUILD_TESTS)
         add_test(NAME physis_weather COMMAND aiverse_physis_weather_test)
         set_tests_properties(physis_weather PROPERTIES LABELS "PHYSIS;PERSISTENCE")
         # What the eye gets of it: PhysisWeatherPresentation.h (no device).
-        add_executable(aiverse_physis_weather_presentation_test tests/physis_weather_presentation_test.cpp)
+        add_executable(aiverse_physis_weather_presentation_test tests/physis_weather_presentation_test.cpp engine/render/WeatherVolumes.cpp)
         target_link_libraries(aiverse_physis_weather_presentation_test PRIVATE aiverse_engine)
         add_test(NAME physis_weather_presentation COMMAND aiverse_physis_weather_presentation_test)
         set_tests_properties(physis_weather_presentation PROPERTIES LABELS "PHYSIS;Render")
