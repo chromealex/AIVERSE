@@ -1,0 +1,10 @@
+{
+  "sha": "4146d1d94190607c6007d23d90a507336c1a7e1e",
+  "argv": [
+    "python3",
+    "tests/ecs/strict_gate.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/msvc-ninja-ccache-ecs.log.txt",
+  "sha256": "3957373b1b039454274b0c3eb0ca5f657dcf6ea82376a819aea3bd80c2254faf"
+}

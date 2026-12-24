@@ -1,0 +1,10 @@
+Rejected undeclared_system
+Rejected component_object
+Rejected entity_store
+Rejected entity_map
+Rejected virtual_sim
+Rejected captured_host
+Rejected gamestate_list
+Rejected captured hosts and GameState record lists
+Rejected qualified entity maps
+PASS strict ECS gate

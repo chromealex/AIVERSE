@@ -3,7 +3,23 @@
   "id": "msvc-ninja-ccache",
   "owner": "build",
   "changed_paths": [
-    ".github/workflows/ci.yml"
+    ".github/scripts/msvc-env.ps1",
+    ".github/workflows/ci.yml",
+    "CMakePresets.json",
+    "docs/agent-handoffs/msvc-ninja-ccache-initial.md",
+    "docs/agents/build-monitor.md",
+    "docs/agents/contracts/build-testing.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/work-copies.md",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/msvc-ninja-ccache-ecs.json",
+    "docs/evidence/msvc-ninja-ccache-ecs.log.txt",
+    "docs/features/msvc-ninja-ccache.json",
+    "engine/audio/propagation/SoundPropagation.h",
+    "tools/aiversebuild/main.cpp",
+    "tools/ecs/check_ecs.py",
+    "tools/studio/test_preview_workflow.py"
   ],
   "traits": {
     "editable": false,
@@ -13,93 +29,115 @@
   },
   "checks": {
     "implementation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Windows CI on Ninja and ccache, opt-in Ninja in aiversebuild.",
+      "evidence": [
+        ".github/workflows/ci.yml",
+        "tools/aiversebuild/main.cpp",
+        "CMakePresets.json"
+      ]
     },
     "architecture": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Same launcher and shared PCH as before; the Visual Studio preset stays.",
+      "evidence": [
+        "CMakePresets.json",
+        "docs/agents/build-monitor.md"
+      ]
     },
     "native_api": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build configuration only; no native_api surface.",
       "evidence": []
     },
     "skill": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build configuration only; no skill surface.",
       "evidence": []
     },
     "mcp": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build configuration only; no mcp surface.",
       "evidence": []
     },
     "studio": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build configuration only; no studio surface.",
       "evidence": []
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build configuration only; no inspector surface.",
       "evidence": []
     },
     "persistence": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build configuration only; no persistence surface.",
       "evidence": []
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build configuration only; no graphs surface.",
       "evidence": []
     },
     "performance": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Second build 29 s instead of 3070 s; table with runs.",
+      "evidence": [
+        "docs/agents/build-monitor.md"
+      ]
     },
     "platforms": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Windows runs named in the handoff; Mac NOT RUN.",
+      "evidence": [
+        "docs/agent-handoffs/msvc-ninja-ccache-initial.md"
+      ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "No new dependency; ccache stays optional.",
+      "evidence": [
+        "docs/agents/build-monitor.md"
+      ]
     },
     "headless": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build configuration only; no headless surface.",
       "evidence": []
     },
     "examples": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Preset command in the build contract.",
+      "evidence": [
+        "docs/agents/contracts/build-testing.md"
+      ]
     },
     "tests": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Full Windows CTest on the new setup; ECS gate.",
+      "evidence": [
+        "docs/agent-handoffs/msvc-ninja-ccache-initial.md",
+        "docs/evidence/msvc-ninja-ccache-ecs.json"
+      ]
     },
     "handoff": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Handoff written.",
+      "evidence": [
+        "docs/agent-handoffs/msvc-ninja-ccache-initial.md"
+      ]
     },
     "documentation": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Measurements, settings and limits.",
+      "evidence": [
+        "docs/agents/build-monitor.md"
+      ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending implementation and verification.",
+      "status": "not_applicable",
+      "note": "Build configuration only; no publishing surface.",
       "evidence": []
     }
   },
@@ -109,5 +147,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/msvc-ninja-ccache-ecs.json"
+  ]
 }
