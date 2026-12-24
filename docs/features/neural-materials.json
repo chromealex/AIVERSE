@@ -123,7 +123,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Memory is 9.6 and 38 times below the source maps, 1.6 and 6.4 below block compression, measured. Frame time on a real GPU is not measured yet.",
+      "note": "Memory is 9.6 and 38 times below the source maps, 1.6 and 6.4 below block compression, measured. On an Apple M3 Ultra the GPU frame of the page was 5-7 % longer than with the source maps at 1280x720 and 6-8 % at 2560x1440, measured before the normal got a pass of its own; the present shader is not timed yet.",
       "evidence": [
         "docs/neural-materials.md"
       ]

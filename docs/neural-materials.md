@@ -41,10 +41,17 @@ Measured on surfaces of the engine's museum, 9000 steps, PSNR in dB against the 
 Colour comes out closer than BC1 in the detail tier. Fine relief does not: BC5 keeps normals better, always. For a surface where grain in moving shine matters, pass
 `keepNormalMap` (the normal map stays an ordinary texture) or stay with block compression. `neural_material_compress` prints this comparison for your own material before anything is saved.
 
+## What it costs in time
+
+Three vases of the page on an Apple M3 Ultra (Metal, median GPU frame): 0.72 ms with the source maps and 0.76-0.77 ms compressed at 1280 x 720, 3.27 and 3.46-3.52 ms at
+2560 x 1440. This was measured before the normal got a pass of its own (below), so expect somewhat more where texels are smaller than a pixel.
+
 ## How it works
 
 - Features are ordinary textures: mips, wrapping, anisotropic filtering and streaming are those of the renderer. The training sees the mips too, so distant surfaces do not shimmer or shift.
 - The network is 12 → 16 → 16 → 8. Its input is the eight features and four waves that tell where inside a feature texel the pixel lies; they fade with distance.
+- The renderer reads normal maps up to four times wider than other maps once their texels are smaller than a pixel, so that grain does not glitter. The decoder
+  does the same: it runs twice in such pixels, for the normal and for the rest, and once close up.
 - The weights are constants of the shader, so every neural material is a shader of its own. The feature images and the block are the whole asset; there is no runtime
   to load and no compute pass. It is a material graph (`Material::shaderGraph`) and works on WebGL 2, WebGPU, Metal, Vulkan and GLES.
 - Training is Adam on the CPU: SIMD kernels, all cores, the same bytes with any instruction set and any number of threads.
@@ -55,4 +62,4 @@ Colour comes out closer than BC1 in the detail tier. Fine relief does not: BC5 k
 - The maps must have one size, sides multiples of 32 up to 4096.
 - A material has one graph: `neural` and `shaderGraph` exclude each other, and `aiverseMacro` does not work on a material with a graph.
 - A shader per material: right for large unique surfaces, wrong for hundreds of small props.
-- The pixel shader runs 36 matrix products. On phones measure the frame before choosing it.
+- The pixel shader runs 36 matrix products, twice where texels are smaller than a pixel. On phones measure the frame before choosing it.
