@@ -1,7 +1,7 @@
 # Convex parts of a shard lie where the shard is
 
-Branch `fix/convex_parts_half_voxel`, base main 62917c929f. The owner asked for the fix on a branch of its own; landing it needs
-a new decision.
+Branch `fix/convex_parts_half_voxel`, base main 62917c929f. The owner asked for the fix on a branch of its own and
+on 23 Dec 2026 agreed to land it if Mac quick passes.
 
 **Fault.** `computeShardConvexDecomposition` in `engine/geometry/fracture/ShardProperties.h` started its voxel grid half a voxel below
 the lower corner of the mesh. Vertices snap to grid corners with `lround`, which rounds a half up, so every hull moved by half a
@@ -16,5 +16,8 @@ resolutions 8, 12, 16 and 32. It fails with the old header.
 
 **Run** (arm64 Mac, Apple clang, this one test built on its own): passes at `-O2`, and under AddressSanitizer and UBSan.
 
-**NOT RUN.** Mac quick, Windows, Linux. Mac quick on the tree merged with main is needed before landing, and
-`check_feature.py --ready` does not pass for `anatomy-damage` for the reasons given in the stage 16 handoff.
+**Mac quick** on 8cde28d6cb, whose base is main 62917c929f: 1,080 passed, 0 failed, 7 skipped by the tests themselves, in one run.
+Record: `docs/evidence/anatomy-damage-convex-part-origin-mac-quick-8cde28d6.json`.
+
+**NOT RUN.** Windows and Linux. `check_feature.py --ready` does not pass for `anatomy-damage` for the reasons given in the stage 16
+handoff; the owner allowed this landing without it as well.
