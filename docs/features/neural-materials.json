@@ -136,7 +136,7 @@
       "note": "Run on Linux x64 with gcc, the shader on lavapipe Vulkan, the page in Chrome with WebGL 2. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
       "evidence": [
         "tests/neural/neural_material_mcp.py",
-        "docs/evidence/neural-materials-520-normals.json"
+        "docs/evidence/neural-materials-520-r2.json"
       ]
     },
     "dependencies": {
@@ -167,8 +167,8 @@
         "tests/neural/neural_material_mcp.py",
         "tests/neural/neural_surface.cpp",
         "tests/render/neural_surface_vulkan.cpp",
-        "docs/evidence/neural-materials-520-normals.json",
-        "docs/evidence/neural-materials-520-studio.json"
+        "docs/evidence/neural-materials-520-r2.json",
+        "docs/evidence/neural-materials-520-studio-r2.json"
       ]
     },
     "handoff": {
@@ -211,7 +211,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/neural-materials-520-normals.json",
-    "docs/evidence/neural-materials-520-studio.json"
+    "docs/evidence/neural-materials-520-r2.json",
+    "docs/evidence/neural-materials-520-studio-r2.json"
   ]
 }
