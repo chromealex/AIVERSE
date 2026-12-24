@@ -32,12 +32,15 @@
     "demos/neural-materials/content/wood_small_b.png",
     "demos/neural-materials/index.html",
     "docs/agent-handoffs/neural-materials.md",
+    "docs/agent-handoffs/release-520-mac.md",
     "docs/devlog/entries/2026-12-23-render-neural-materials.json",
     "docs/devlog/media/2026-12-23-render-neural-materials/close.jpg",
     "docs/devlog/media/2026-12-23-render-neural-materials/wood.jpg",
     "docs/features/neural-materials.json",
     "docs/neural-materials.md",
     "engine/core/simd/Float32Kernels.inl",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/graph/ShaderGraph.h",
     "engine/render/neural/NeuralSurface.cpp",
     "engine/render/neural/NeuralSurface.h",
     "engine/render/neural/NeuralSurfaceKernels.inl",
@@ -133,7 +136,7 @@
       "note": "Run on Linux x64 with gcc, the shader on lavapipe Vulkan, the page in Chrome with WebGL 2. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
       "evidence": [
         "tests/neural/neural_material_mcp.py",
-        "docs/evidence/neural-materials-520.json"
+        "docs/evidence/neural-materials-520-normals.json"
       ]
     },
     "dependencies": {
@@ -164,7 +167,7 @@
         "tests/neural/neural_material_mcp.py",
         "tests/neural/neural_surface.cpp",
         "tests/render/neural_surface_vulkan.cpp",
-        "docs/evidence/neural-materials-520.json",
+        "docs/evidence/neural-materials-520-normals.json",
         "docs/evidence/systems-520-studio.json"
       ]
     },
@@ -208,7 +211,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/neural-materials-520.json",
+    "docs/evidence/neural-materials-520-normals.json",
     "docs/evidence/systems-520-studio.json"
   ]
 }

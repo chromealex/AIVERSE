@@ -1,12 +1,12 @@
 # neural-materials
 
-Owner: agents. Branch: `5.2.0`. Tested commit: `4f1377c85`.
+Owner: agents. Branch: `5.2.0`. Tested commit: `b80c397d6`.
 
 **Done.** Maps of one surface compressed together into two feature textures and a network of 616 numbers that the material shader decodes, with a comparison against the source and block compression. A material graph of the existing renderer; features are ordinary textures with mips and streaming. Training is offline.
 
 **Files.** `engine/render/neural/NeuralSurface.h`; document `docs/neural-materials.md`, skill `aiverse-neural-materials`, page `demos/neural-materials`.
 
-**Checked.** Tests `neural_surface*` and the operations over MCP: `docs/evidence/neural-materials-520.json`, `docs/evidence/systems-520-studio.json`. Run on Linux x64 with gcc, the shader on lavapipe Vulkan, the page in Chrome with WebGL 2. The page ran cold, warm and as a phone, frames looked at.
+**Checked.** Tests `neural_surface*` and the operations over MCP: `docs/evidence/neural-materials-520-normals.json`, `docs/evidence/systems-520-studio.json`. Run on Linux x64 with gcc, the shader on lavapipe Vulkan, the page in Chrome with WebGL 2. The page ran cold, warm and as a phone, frames looked at.
 
 **After the Mac check.** Seams of the compressed wood were nearly black and its grain glittered. The renderer reads normal maps up to four times wider than other maps
 (`normalFilter` in `ModelShaders.h`) and the decoder did not. Now it decodes the normal in a wide pass of its own where texels are smaller than a pixel. Close view on lavapipe

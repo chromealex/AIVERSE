@@ -1,0 +1,16 @@
+    Start 180: neural_surface
+1/4 Test #180: neural_surface ...................   Passed    7.40 sec
+    Start 344: neural_material_mcp
+2/4 Test #344: neural_material_mcp ..............   Passed    1.22 sec
+    Start 559: shader_graph
+3/4 Test #559: shader_graph .....................   Passed    0.01 sec
+    Start 998: neural_surface_vulkan
+4/4 Test #998: neural_surface_vulkan ............   Passed    2.15 sec
+
+100% tests passed, 0 tests failed out of 4
+
+Label Time Summary:
+GPU       =   2.15 sec*proc (1 test)
+Vulkan    =   2.15 sec*proc (1 test)
+
+Total Test time (real) =  10.81 sec

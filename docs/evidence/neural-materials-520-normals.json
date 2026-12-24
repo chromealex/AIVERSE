@@ -1,0 +1,11 @@
+{
+  "sha": "b80c397d6afae1b89ea1be2715cc79e8a89d4cef",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; cd \"$BUILD\" && ctest --output-on-failure -R '^(neural_surface|neural_surface_vulkan|neural_material_mcp|shader_graph)$' 2>&1 | grep -vE 'Could not find|Looked in|^/|^root/|^Unable|Test project'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/neural-materials-520-normals.log.txt",
+  "sha256": "56ec00cd9ef5e37ca30edc23540d4341119b9c6f7903f900761b26885ee183b3"
+}
