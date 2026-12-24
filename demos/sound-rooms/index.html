@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sound in a house · AIVERSE</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#141210;color:#f3efe8;font:15px/1.4 system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}canvas:active{cursor:grabbing}
+header{position:fixed;left:20px;top:16px;right:20px;display:flex;gap:16px;align-items:baseline;pointer-events:none;text-shadow:0 1px 6px #0009}
+header b{font-size:12px;letter-spacing:2px}h1{font-size:20px;font-weight:560;margin:0}header a{margin-left:auto;color:inherit;pointer-events:auto}
+aside{position:fixed;left:20px;bottom:20px;width:330px;max-height:calc(100% - 80px);overflow:auto;background:#141210d9;border-radius:18px;padding:16px;display:grid;gap:12px}
+label{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:14px}label output{font-variant-numeric:tabular-nums;color:#e9c3a4}
+input[type=range]{grid-column:1/-1;width:100%;margin:4px 0;accent-color:#e9c3a4}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button{flex:1 1 auto}
+button{font:inherit;font-size:14px;color:inherit;background:#3a342e;border:0;border-radius:20px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+button:hover{background:#4a433b}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #e9c3a4;outline-offset:2px}
+button[aria-pressed=true]{background:#e9c3a4;color:#141210}button:disabled{opacity:.5;cursor:default}
+#facts{font-size:13px;color:#cfc7ba;font-variant-numeric:tabular-nums;min-height:2.8em;margin:0}#license{font-size:12px;color:#a79f92}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #4a433b;text-align:right;padding:5px 0;font-weight:500}th:first-child{text-align:left;color:#cfc7ba}
+#busy{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);background:#141210d9;border-radius:20px;padding:10px 18px}#busy[hidden]{display:none}
+@media(max-width:700px){aside{left:8px;right:8px;bottom:8px;width:auto;max-height:46%;padding:12px;gap:9px;border-radius:14px}header{left:12px;right:12px;top:10px}h1{font-size:16px}header b{display:none}}
+</style>
+<style>aside p{margin:0;font-size:13px;color:#cfc7ba}.seg{flex-wrap:wrap}.seg button{white-space:normal}
+#ways{display:grid;gap:5px;margin:0;font-size:13px}#ways div{display:grid;grid-template-columns:74px 1fr;gap:8px}#ways b{font-weight:600}#ways span{color:#cfc7ba}
+#straight[aria-pressed=true]{background:#e9c3a4;color:#141210}@media(max-width:700px){#hint,#what,#license{display:none}}</style></head><body>
+<canvas id="canvas" tabindex="0"></canvas>
+<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<aside>
+<p id="what"></p>
+<div id="ways"></div>
+<p id="echo"></p>
+<p id="doorsName"></p><div class="seg" id="doors"></div>
+<p id="wallsName"></p><div class="seg" id="walls"></div>
+<p id="placesName"></p><div class="seg" id="places"></div>
+<div class="seg"><button id="straight" disabled></button></div>
+<p id="hint"></p>
+<a id="license" href="THIRD_PARTY_NOTICES.txt"></a>
+</aside>
+<div id="busy" role="status"></div>
+<script>
+"use strict";
+// The page side of demos/shared/Stage.h: language, buttons and sliders. No drawing here.
+const $=id=>document.getElementById(id),address=new URL(location.href);
+const ru=(address.searchParams.get("lang")||navigator.language).startsWith("ru"),t=(a,b)=>ru?a:b;
+document.documentElement.lang=t("ru","en");address.searchParams.set("lang",t("en","ru"));$("lang").href=address;$("lang").textContent=t("EN","RU");
+const texts=all=>{for(const [id,pair] of Object.entries(all))$(id).textContent=t(...pair)};
+const say=text=>{$("busy").hidden=!text;$("busy").textContent=text||""};
+say(t("Загрузка…","Loading…"));
+// Long work blocks the page, so its text is shown a frame earlier.
+function command(device,id,value,text){
+  if(!text){Module._control(device,id,value);return}
+  say(t(...text));requestAnimationFrame(()=>setTimeout(()=>{Module._control(device,id,value);say("")}));
+}
+// The engine listens on the window and cancels keys. Keys pressed on a control of the page belong to that control.
+let code="";
+for(const type of ["keydown","keyup"])window.addEventListener(type,e=>{if(e.target.closest?.("button,input,a")){if(type==="keydown")code=e.code;e.stopImmediatePropagation()}},true);
+function widget(b,id,value,text){
+  b.disabled=false;
+  b.onclick=e=>command(e.pointerType==="touch"?1:e.detail?0:code==="Space"?3:2,id,value(),text);
+}
+function slider(s,id,text){s.disabled=false;s[text?"onchange":"oninput"]=()=>command(0,id,+s.value,text)}
+var Module={locateFile:function(p){return p+"?v=c9d5dfdc8b47"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
+Module.canvas.addEventListener("webglcontextlost",()=>say(t("WebGL недоступен.","WebGL is unavailable.")));
+// Calls `ready` after the first picture.
+function engine(ready){window.stageReady=()=>{ready();for(const type of ["blur","visibilitychange"])window.addEventListener(type,()=>Module._cancelInput(),true);say("");document.body.dataset.ready="true"}}
+</script>
+<script>
+"use strict";
+// Buttons and text only. The house, the ways and every sound belong to the engine.
+texts({page:["Звук идёт через двери","Sound finds the door"],what:["Наденьте наушники. Робот слышит то же, что и вы: звук огибает стены, проходит в двери, глохнет за ними.","Put on headphones. You hear what the robot hears: sound bends around walls, comes through doors and gets dull behind them."],
+  doorsName:["Двери","Doors"],wallsName:["Стены","Walls"],placesName:["Где слушать","Where to listen"],straight:["Для сравнения: без стен","To compare: no walls"],license:["Лицензии","Licences"],
+  hint:["Нажмите на пол, чтобы робот пошёл туда, или на дверь. Линия показывает путь звука, точки — звук только сквозь стену.","Click the floor to send the robot there, or a door. A line is the way of a sound, dots mean it only comes through the wall."]});
+const button=(box,text)=>{const b=Object.assign(document.createElement("button"),{textContent:t(...text),disabled:true});$(box).append(b);return b};
+const doors=[["Радио","Radio"],["Мастерская","Workshop"],["Зал","Hall"],["Двор","Yard"]].map(x=>button("doors",x));
+const walls=[["Бетон","Concrete"],["Дерево","Wood"],["Стекло","Glass"],["Ткань","Cloth"]].map(x=>button("walls",x));
+const places=[["Зал","Hall"],["У радио","At the radio"],["Мастерская","Workshop"],["Кладовая","Store room"],["Двор","Yard"],["Коридор","Corridor"]].map(x=>button("places",x));
+const names=[["Радио","Radio","#ffb35c"],["Молот","Hammer","#7fd0ff"],["Фонтан","Fountain","#65efc3"]];
+const rows=names.map(([a,b,c])=>{const row=document.createElement("div"),n=document.createElement("b"),v=document.createElement("span");n.textContent=t(a,b);n.style.color=c;row.append(n,v);$("ways").append(row);return v});
+window.wayStatus=(i,metres,db,hz,hidden)=>{
+  document.body.dataset["db"+i]=db.toFixed(1);
+  rows[i].textContent=`${metres.toFixed(1)} ${t("м","m")}, ${db>-.5?t("слышно прямо","in sight"):`${t("тише на","quieter by")} ${(-db).toFixed(0)} ${t("дБ","dB")}`}${hz&&hz<15000?`, ${t("до","up to")} ${hz<1000?Math.round(hz/10)*10+" "+t("Гц","Hz"):(hz/1000).toFixed(1)+" "+t("кГц","kHz")}`:""}`;
+};
+window.houseStatus=(open,material,straight,seconds,x,z)=>{
+  Object.assign(document.body.dataset,{open,material,straight,x:x.toFixed(2),z:z.toFixed(2)});
+  doors.forEach((b,i)=>b.setAttribute("aria-pressed",Boolean(open>>i&1)));walls.forEach((b,i)=>b.setAttribute("aria-pressed",i===material));
+  $("straight").setAttribute("aria-pressed",Boolean(straight));
+  $("echo").textContent=straight?t("Звук не знает стен","Sound knows no walls"):`${t("Эхо этого места","Echo of this place")}: ${seconds.toFixed(1)} ${t("с","s")}`;
+};
+engine(()=>{
+  walls.forEach((b,i)=>widget(b,0,()=>i));doors.forEach((b,i)=>widget(b,1,()=>i));widget($("straight"),2,()=>0);places.forEach((b,i)=>widget(b,3,()=>i));
+});
+</script>
+<script src="index.js?v=c9d5dfdc8b47"></script></body></html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tracks in soft ground · AIVERSE</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#141210;color:#f3efe8;font:15px/1.4 system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}canvas:active{cursor:grabbing}
+header{position:fixed;left:20px;top:16px;right:20px;display:flex;gap:16px;align-items:baseline;pointer-events:none;text-shadow:0 1px 6px #0009}
+header b{font-size:12px;letter-spacing:2px}h1{font-size:20px;font-weight:560;margin:0}header a{margin-left:auto;color:inherit;pointer-events:auto}
+aside{position:fixed;left:20px;bottom:20px;width:330px;max-height:calc(100% - 80px);overflow:auto;background:#141210d9;border-radius:18px;padding:16px;display:grid;gap:12px}
+label{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:14px}label output{font-variant-numeric:tabular-nums;color:#e9c3a4}
+input[type=range]{grid-column:1/-1;width:100%;margin:4px 0;accent-color:#e9c3a4}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button{flex:1 1 auto}
+button{font:inherit;font-size:14px;color:inherit;background:#3a342e;border:0;border-radius:20px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+button:hover{background:#4a433b}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #e9c3a4;outline-offset:2px}
+button[aria-pressed=true]{background:#e9c3a4;color:#141210}button:disabled{opacity:.5;cursor:default}
+#facts{font-size:13px;color:#cfc7ba;font-variant-numeric:tabular-nums;min-height:2.8em;margin:0}#license{font-size:12px;color:#a79f92}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #4a433b;text-align:right;padding:5px 0;font-weight:500}th:first-child{text-align:left;color:#cfc7ba}
+#busy{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);background:#141210d9;border-radius:20px;padding:10px 18px}#busy[hidden]{display:none}
+@media(max-width:700px){aside{left:8px;right:8px;bottom:8px;width:auto;max-height:46%;padding:12px;gap:9px;border-radius:14px}header{left:12px;right:12px;top:10px}h1{font-size:16px}header b{display:none}}
+</style>
+<style>aside p{margin:0;font-size:13px;color:#cfc7ba}.seg{flex-wrap:wrap}.seg button{white-space:normal}#depths{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:14px;margin:0}#depths dd{margin:0;font-weight:600;color:#ffb35c;font-variant-numeric:tabular-nums}
+@media(max-width:700px){#hint,#what,#license{display:none}#depths{grid-template-columns:auto auto auto auto}}</style></head><body>
+<canvas id="canvas" tabindex="0"></canvas>
+<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<aside>
+<p id="what"></p>
+<div class="seg"><button id="walk" disabled></button><button id="roll" disabled></button><button id="smooth" disabled></button></div>
+<dl id="depths"></dl>
+<div class="seg" id="drops"></div>
+<p id="hint"></p>
+<a id="license" href="THIRD_PARTY_NOTICES.txt"></a>
+</aside>
+<div id="busy" role="status"></div>
+<script>
+"use strict";
+// The page side of demos/shared/Stage.h: language, buttons and sliders. No drawing here.
+const $=id=>document.getElementById(id),address=new URL(location.href);
+const ru=(address.searchParams.get("lang")||navigator.language).startsWith("ru"),t=(a,b)=>ru?a:b;
+document.documentElement.lang=t("ru","en");address.searchParams.set("lang",t("en","ru"));$("lang").href=address;$("lang").textContent=t("EN","RU");
+const texts=all=>{for(const [id,pair] of Object.entries(all))$(id).textContent=t(...pair)};
+const say=text=>{$("busy").hidden=!text;$("busy").textContent=text||""};
+say(t("Загрузка…","Loading…"));
+// Long work blocks the page, so its text is shown a frame earlier.
+function command(device,id,value,text){
+  if(!text){Module._control(device,id,value);return}
+  say(t(...text));requestAnimationFrame(()=>setTimeout(()=>{Module._control(device,id,value);say("")}));
+}
+// The engine listens on the window and cancels keys. Keys pressed on a control of the page belong to that control.
+let code="";
+for(const type of ["keydown","keyup"])window.addEventListener(type,e=>{if(e.target.closest?.("button,input,a")){if(type==="keydown")code=e.code;e.stopImmediatePropagation()}},true);
+function widget(b,id,value,text){
+  b.disabled=false;
+  b.onclick=e=>command(e.pointerType==="touch"?1:e.detail?0:code==="Space"?3:2,id,value(),text);
+}
+function slider(s,id,text){s.disabled=false;s[text?"onchange":"oninput"]=()=>command(0,id,+s.value,text)}
+var Module={locateFile:function(p){return p+"?v=0ac0a8e43b65"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
+Module.canvas.addEventListener("webglcontextlost",()=>say(t("WebGL недоступен.","WebGL is unavailable.")));
+// Calls `ready` after the first picture.
+function engine(ready){window.stageReady=()=>{ready();for(const type of ["blur","visibilitychange"])window.addEventListener(type,()=>Module._cancelInput(),true);say("");document.body.dataset.ready="true"}}
+</script>
+<script>
+"use strict";
+// Buttons and text only. The ground, the soft bodies and the picture belong to the engine.
+texts({page:["Следы на мягкой земле","Tracks in soft ground"],what:["Снег, грязь, песок и глина проседают, пока не выдержат вес. Часть уходит в края следа, остальное уплотняется.","Snow, mud, sand and clay give way until they carry the weight. Part goes to the rim, the rest is packed."],
+  walk:["Пройти","Walk across"],roll:["Прокатить колесо","Roll the wheel"],smooth:["Разровнять","Smooth"],license:["Лицензии","Licences"],
+  hint:["Нажмите на землю, чтобы уронить туда выбранный предмет.","Click the ground to drop the chosen thing there."]});
+const lanes=[-1.2,.9,-.5,1.5,.2];let lane=0;const next=()=>lanes[lane++%lanes.length];
+const beds=[["Снег","Snow"],["Грязь","Mud"],["Песок","Sand"],["Глина","Clay"]].map(x=>{const a=document.createElement("dt"),b=document.createElement("dd");a.textContent=t(...x);$("depths").append(a,b);return b});
+const drops=[["Камень 75 кг","Stone, 75 kg"],["Желе","Jelly"],["Резина","Rubber"],["Тесто","Dough"],["Глина","Clay"]].map(x=>{const b=Object.assign(document.createElement("button"),{textContent:t(...x),disabled:true});$("drops").append(b);return b});
+window.groundStatus=(crossing,what,deep,prints,stones,blocks)=>{
+  Object.assign(document.body.dataset,{crossing,what,prints,stones,blocks,deepest:Math.max(...deep).toFixed(3)});
+  deep.forEach((v,i)=>beds[i].textContent=v>0?`${(v*100).toFixed(0)} ${t("см","cm")}`:"–");
+  drops.forEach((b,i)=>b.setAttribute("aria-pressed",i===what));
+};
+engine(()=>{widget($("walk"),0,next);widget($("roll"),1,next);drops.forEach((b,i)=>widget(b,2,()=>i));widget($("smooth"),3,()=>0)});
+</script>
+<script src="index.js?v=0ac0a8e43b65"></script></body></html>

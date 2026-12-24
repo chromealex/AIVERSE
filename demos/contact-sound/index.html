@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Contact sound · AIVERSE</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#141210;color:#f3efe8;font:15px/1.4 system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}canvas:active{cursor:grabbing}
+header{position:fixed;left:20px;top:16px;right:20px;display:flex;gap:16px;align-items:baseline;pointer-events:none;text-shadow:0 1px 6px #0009}
+header b{font-size:12px;letter-spacing:2px}h1{font-size:20px;font-weight:560;margin:0}header a{margin-left:auto;color:inherit;pointer-events:auto}
+aside{position:fixed;left:20px;bottom:20px;width:330px;max-height:calc(100% - 80px);overflow:auto;background:#141210d9;border-radius:18px;padding:16px;display:grid;gap:12px}
+label{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:14px}label output{font-variant-numeric:tabular-nums;color:#e9c3a4}
+input[type=range]{grid-column:1/-1;width:100%;margin:4px 0;accent-color:#e9c3a4}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button{flex:1 1 auto}
+button{font:inherit;font-size:14px;color:inherit;background:#3a342e;border:0;border-radius:20px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+button:hover{background:#4a433b}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #e9c3a4;outline-offset:2px}
+button[aria-pressed=true]{background:#e9c3a4;color:#141210}button:disabled{opacity:.5;cursor:default}
+#facts{font-size:13px;color:#cfc7ba;font-variant-numeric:tabular-nums;min-height:2.8em;margin:0}#license{font-size:12px;color:#a79f92}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #4a433b;text-align:right;padding:5px 0;font-weight:500}th:first-child{text-align:left;color:#cfc7ba}
+#busy{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);background:#141210d9;border-radius:20px;padding:10px 18px}#busy[hidden]{display:none}
+@media(max-width:700px){aside{left:8px;right:8px;bottom:8px;width:auto;max-height:46%;padding:12px;gap:9px;border-radius:14px}header{left:12px;right:12px;top:10px}h1{font-size:16px}header b{display:none}}
+</style>
+<style>aside p{margin:0;font-size:13px;color:#cfc7ba}#last{font-size:16px;font-weight:600;margin:0;color:#65efc3;min-height:2.6em}
+.seg{flex-wrap:wrap}.seg button{white-space:normal}#play,#many{background:#e9c3a4;color:#141210}@media(max-width:700px){#hint,#license{display:none}}</style></head><body>
+<canvas id="canvas" tabindex="0"></canvas>
+<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<aside>
+<h2 id="last" aria-live="off"></h2>
+<p id="what"></p>
+<div class="seg" id="materials"></div>
+<div class="seg" id="forms"></div>
+<label><span id="high"></span><input id="height" type="range" min="0.3" max="5" step="0.1" value="2" disabled></label>
+<div class="seg"><button id="drop" disabled></button><button id="many" disabled></button></div>
+<div class="seg"><button id="play" disabled></button><button id="clear" disabled></button></div>
+<p id="hint"></p>
+<a id="license" href="THIRD_PARTY_NOTICES.txt"></a>
+</aside>
+<div id="busy" role="status"></div>
+<script>
+"use strict";
+// The page side of demos/shared/Stage.h: language, buttons and sliders. No drawing here.
+const $=id=>document.getElementById(id),address=new URL(location.href);
+const ru=(address.searchParams.get("lang")||navigator.language).startsWith("ru"),t=(a,b)=>ru?a:b;
+document.documentElement.lang=t("ru","en");address.searchParams.set("lang",t("en","ru"));$("lang").href=address;$("lang").textContent=t("EN","RU");
+const texts=all=>{for(const [id,pair] of Object.entries(all))$(id).textContent=t(...pair)};
+const say=text=>{$("busy").hidden=!text;$("busy").textContent=text||""};
+say(t("Загрузка…","Loading…"));
+// Long work blocks the page, so its text is shown a frame earlier.
+function command(device,id,value,text){
+  if(!text){Module._control(device,id,value);return}
+  say(t(...text));requestAnimationFrame(()=>setTimeout(()=>{Module._control(device,id,value);say("")}));
+}
+// The engine listens on the window and cancels keys. Keys pressed on a control of the page belong to that control.
+let code="";
+for(const type of ["keydown","keyup"])window.addEventListener(type,e=>{if(e.target.closest?.("button,input,a")){if(type==="keydown")code=e.code;e.stopImmediatePropagation()}},true);
+function widget(b,id,value,text){
+  b.disabled=false;
+  b.onclick=e=>command(e.pointerType==="touch"?1:e.detail?0:code==="Space"?3:2,id,value(),text);
+}
+function slider(s,id,text){s.disabled=false;s[text?"onchange":"oninput"]=()=>command(0,id,+s.value,text)}
+var Module={locateFile:function(p){return p+"?v=ac35a09e3492"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
+Module.canvas.addEventListener("webglcontextlost",()=>say(t("WebGL недоступен.","WebGL is unavailable.")));
+// Calls `ready` after the first picture.
+function engine(ready){window.stageReady=()=>{ready();for(const type of ["blur","visibilitychange"])window.addEventListener(type,()=>Module._cancelInput(),true);say("");document.body.dataset.ready="true"}}
+</script>
+<script>
+"use strict";
+// Buttons and text only. The scene, the physics, the picture and every sound belong to the engine.
+texts({page:["Звук из материала и формы","Sound from material and shape"],what:["Ни одной записи. Звук каждого удара рассчитан из материала, формы, места и скорости.","No recordings. Every blow is computed from the material, the shape, the place and the speed."],
+  high:["Высота падения","Height of the fall"],drop:["Бросить","Drop"],many:["Шесть разных","Six different"],play:["Сыграть гамму","Play the scale"],clear:["Убрать всё","Clear"],license:["Лицензии","Licences"],
+  hint:["Нажмите на пол, чтобы бросить предмет туда, или на предмет, чтобы ударить по нему. Пластины ряда отличаются только длиной.","Click the floor to drop an object there, or an object to strike it. The bars in the row differ in length only."]});
+const names={steel:["Сталь","Steel"],glass:["Стекло","Glass"],wood:["Дерево","Wood"],stone:["Камень","Stone"],plastic:["Пластик","Plastic"],rubber:["Резина","Rubber"]},keys=Object.keys(names);
+const forms=[["Брусок","Bar"],["Лист","Plate"],["Шар","Ball"],["Ящик","Crate"]];
+const button=(box,text)=>{const b=Object.assign(document.createElement("button"),{textContent:t(...text),disabled:true});$(box).append(b);return b};
+const materialButtons=keys.map(k=>button("materials",names[k])),formButtons=forms.map(f=>button("forms",f));
+$("last").textContent=t("Бросьте что-нибудь","Drop something");
+let before="";
+window.soundStatus=(name,speed,decibels,blows,objects,streams,material,form,bars)=>{
+  Object.assign(document.body.dataset,{blows,objects,streams,material,form,bars});
+  materialButtons.forEach((b,i)=>b.setAttribute("aria-pressed",i===material));formButtons.forEach((b,i)=>b.setAttribute("aria-pressed",i===form));
+  const text=name?`${t(...names[name])}: ${speed.toFixed(1)} ${t("м/с","m/s")}, ${t("громкость","loudness")} ${Math.round(100*Math.min(1,Math.max(0,(decibels-35)/85)))} %`:"";
+  if(text&&text!==before)$("last").textContent=before=text;
+};
+engine(()=>{
+  materialButtons.forEach((b,i)=>widget(b,0,()=>i));formButtons.forEach((b,i)=>widget(b,1,()=>i));
+  slider($("height"),2);widget($("drop"),3,()=>0);widget($("play"),4,()=>0);widget($("clear"),5,()=>0);widget($("many"),6,()=>0);
+});
+</script>
+<script src="index.js?v=ac35a09e3492"></script></body></html>

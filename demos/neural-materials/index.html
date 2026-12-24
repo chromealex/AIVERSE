@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neural materials · AIVERSE</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#141210;color:#f3efe8;font:15px/1.4 system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}canvas:active{cursor:grabbing}
+header{position:fixed;left:20px;top:16px;right:20px;display:flex;gap:16px;align-items:baseline;pointer-events:none;text-shadow:0 1px 6px #0009}
+header b{font-size:12px;letter-spacing:2px}h1{font-size:20px;font-weight:560;margin:0}header a{margin-left:auto;color:inherit;pointer-events:auto}
+aside{position:fixed;left:20px;bottom:20px;width:330px;max-height:calc(100% - 80px);overflow:auto;background:#141210d9;border-radius:18px;padding:16px;display:grid;gap:12px}
+label{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:14px}label output{font-variant-numeric:tabular-nums;color:#e9c3a4}
+input[type=range]{grid-column:1/-1;width:100%;margin:4px 0;accent-color:#e9c3a4}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button{flex:1 1 auto}
+button{font:inherit;font-size:14px;color:inherit;background:#3a342e;border:0;border-radius:20px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+button:hover{background:#4a433b}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #e9c3a4;outline-offset:2px}
+button[aria-pressed=true]{background:#e9c3a4;color:#141210}button:disabled{opacity:.5;cursor:default}
+#facts{font-size:13px;color:#cfc7ba;font-variant-numeric:tabular-nums;min-height:2.8em;margin:0}#license{font-size:12px;color:#a79f92}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #4a433b;text-align:right;padding:5px 0;font-weight:500}th:first-child{text-align:left;color:#cfc7ba}
+#busy{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);background:#141210d9;border-radius:20px;padding:10px 18px}#busy[hidden]{display:none}
+@media(max-width:700px){aside{left:8px;right:8px;bottom:8px;width:auto;max-height:46%;padding:12px;gap:9px;border-radius:14px}header{left:12px;right:12px;top:10px}h1{font-size:16px}header b{display:none}}
+</style>
+<style>aside p{margin:0;font-size:13px;color:#cfc7ba}thead th i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}td{font-weight:600}
+#lightname{display:block;font-size:13px;color:#cfc7ba}#light{width:100%}@media(max-width:700px){#what,#hint,#license{display:none}}</style></head><body>
+<canvas id="canvas" tabindex="0"></canvas>
+<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<aside>
+<p id="what"></p>
+<div class="seg" id="surfaces"></div>
+<table><thead><tr><th></th><th><i style="background:#e8e2d6"></i><span id="source"></span></th><th><i style="background:#6ee7c0"></i><span id="detail"></span></th><th><i style="background:#ffb35c"></i><span id="small"></span></th></tr></thead><tbody id="rows"></tbody></table>
+<div class="seg" id="views"></div>
+<label id="lightname" for="light"></label><input id="light" type="range" min="0" max="1" step="0.01" value="0.35" disabled>
+<div class="seg"><button id="turn" disabled></button></div>
+<p id="hint"></p>
+<a id="license" href="THIRD_PARTY_NOTICES.txt"></a>
+</aside>
+<div id="busy" role="status"></div>
+<script>
+"use strict";
+// The page side of demos/shared/Stage.h: language, buttons and sliders. No drawing here.
+const $=id=>document.getElementById(id),address=new URL(location.href);
+const ru=(address.searchParams.get("lang")||navigator.language).startsWith("ru"),t=(a,b)=>ru?a:b;
+document.documentElement.lang=t("ru","en");address.searchParams.set("lang",t("en","ru"));$("lang").href=address;$("lang").textContent=t("EN","RU");
+const texts=all=>{for(const [id,pair] of Object.entries(all))$(id).textContent=t(...pair)};
+const say=text=>{$("busy").hidden=!text;$("busy").textContent=text||""};
+say(t("Загрузка…","Loading…"));
+// Long work blocks the page, so its text is shown a frame earlier.
+function command(device,id,value,text){
+  if(!text){Module._control(device,id,value);return}
+  say(t(...text));requestAnimationFrame(()=>setTimeout(()=>{Module._control(device,id,value);say("")}));
+}
+// The engine listens on the window and cancels keys. Keys pressed on a control of the page belong to that control.
+let code="";
+for(const type of ["keydown","keyup"])window.addEventListener(type,e=>{if(e.target.closest?.("button,input,a")){if(type==="keydown")code=e.code;e.stopImmediatePropagation()}},true);
+function widget(b,id,value,text){
+  b.disabled=false;
+  b.onclick=e=>command(e.pointerType==="touch"?1:e.detail?0:code==="Space"?3:2,id,value(),text);
+}
+function slider(s,id,text){s.disabled=false;s[text?"onchange":"oninput"]=()=>command(0,id,+s.value,text)}
+var Module={locateFile:function(p){return p+"?v=961e719c899a"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
+Module.canvas.addEventListener("webglcontextlost",()=>say(t("WebGL недоступен.","WebGL is unavailable.")));
+// Calls `ready` after the first picture.
+function engine(ready){window.stageReady=()=>{ready();for(const type of ["blur","visibilitychange"])window.addEventListener(type,()=>Module._cancelInput(),true);say("");document.body.dataset.ready="true"}}
+</script>
+<script>
+"use strict";
+// Buttons and text only. The surfaces are decoded by the material shader of the engine.
+texts({page:["Материалы, сжатые нейросетью","Materials compressed by a network"],
+  what:["Цвет, рельеф, шероховатость, металл и затенение одной поверхности хранятся вместе: две маленькие картинки и сеть из 616 чисел прямо в шейдере.","Colour, relief, roughness, metal and occlusion of one surface are stored together: two small images and a network of 616 numbers inside the shader."],
+  source:["Исходный","Source"],detail:["Точный","Detail"],small:["Малый","Small"],lightname:["Направление света","Direction of the light"],
+  hint:["Точность в децибелах: больше значит ближе к исходным картам. Выше 40 разница почти не видна.","Fidelity in decibels: more is closer to the source maps. Above 40 the difference is hard to see."],license:["Лицензии","Licences"]});
+const button=(box,text)=>{const b=Object.assign(document.createElement("button"),{textContent:t(...text),disabled:true});$(box).append(b);return b};
+const surfaces=[["Дерево","Wood"],["Плиты","Tiles"]].map(x=>button("surfaces",x)),views=[["Все три","All three"],["Исходный","Source"],["Точный","Detail"],["Малый","Small"]].map(x=>button("views",x));
+const mb=n=>(n/1048576).toFixed(n<1048576?2:1)+t(" МБ"," MB");
+window.surfaceStatus=(surface,near,still,a,b)=>{
+  Object.assign(document.body.dataset,{surface,near,still,small:b.neural.timesSmaller,color:b.neural.db.color});
+  surfaces.forEach((x,i)=>x.setAttribute("aria-pressed",i===surface));views.forEach((x,i)=>x.setAttribute("aria-pressed",i===near+1));
+  $("turn").textContent=still?t("Вращать","Turn"):t("Остановить","Hold still");
+  const rows=[[t("Память","Memory"),mb(a.sourceBytes),mb(a.neural.bytes),mb(b.neural.bytes)],[t("Меньше в","Smaller"),"1",a.neural.timesSmaller+"×",b.neural.timesSmaller+"×"],
+    [t("Цвет, дБ","Colour, dB"),"",a.neural.db.color,b.neural.db.color],[t("Рельеф, дБ","Relief, dB"),"",a.neural.db.normal,b.neural.db.normal],[t("Шероховатость, дБ","Roughness, dB"),"",a.neural.db.roughness,b.neural.db.roughness]];
+  $("rows").replaceChildren(...rows.map(r=>{const tr=document.createElement("tr");r.forEach((c,i)=>{const d=document.createElement(i?"td":"th");d.textContent=c;tr.append(d)});return tr}));
+};
+engine(()=>{surfaces.forEach((b,i)=>widget(b,0,()=>i));views.forEach((b,i)=>widget(b,1,()=>i-1));slider($("light"),2);widget($("turn"),3,()=>0)});
+</script>
+<script src="index.js?v=961e719c899a"></script></body></html>

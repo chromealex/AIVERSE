@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Games in one page · AIVERSE</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;display:flex;flex-direction:column;background:#141210;color:#f3efe8;font:15px/1.4 system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:10px 16px}header b{font-size:12px;letter-spacing:2px}h1{font-size:18px;font-weight:560;margin:0}
+nav{display:flex;flex-wrap:wrap;gap:6px}button{font:inherit;font-size:14px;min-height:40px;color:inherit;background:#3a342e;border:0;border-radius:20px;padding:8px 14px;cursor:pointer}
+button:hover{background:#4a433b}button[aria-pressed=true]{background:#e9c3a4;color:#141210}:focus-visible{outline:2px solid #e9c3a4;outline-offset:2px}
+.links{display:flex;gap:14px;margin-left:auto;font-size:14px}a{color:#e9c3a4}iframe{flex:1;width:100%;min-height:0;border:0;display:block}
+@media(max-width:700px){header{gap:6px 10px;padding:8px 10px}header b{display:none}.links{margin-left:0}}
+</style></head><body>
+<header><b>AIVERSE</b><h1 id="page"></h1><nav id="games"></nav><div class="links"><a id="code" target="_blank" rel="noopener"></a><a id="guide" target="_blank" rel="noopener"></a><a id="license" href="THIRD_PARTY_NOTICES.txt"></a><a id="lang"></a></div></header>
+<iframe id="game" title="AIVERSE" allow="autoplay; fullscreen"></iframe>
+<script>
+"use strict";
+// Chooses a game, nothing else. Each game is one page with its rules; the engine in aiverse.js draws and runs it.
+const $=id=>document.getElementById(id),address=new URL(location.href),ru=(address.searchParams.get("lang")||navigator.language).startsWith("ru"),t=(a,b)=>ru?a:b;
+const games={grove:t("Роща кристаллов","Crystal grove"),tower:t("Сбей башни","Tower breaker"),night:t("Ночной страж","Night watch")},source="https://github.com/chromealex/AIVERSE/blob/5.2.0/";
+document.documentElement.lang=t("ru","en");address.searchParams.set("lang",t("en","ru"));$("lang").textContent=t("EN","RU");
+$("page").textContent=t("Игры в одной странице","Games in one page");$("code").textContent=t("Код игры","Code of the game");$("guide").textContent=t("Сделать свою","Make your own");$("license").textContent=t("Лицензии","Licences");
+$("guide").href=source+"skills/workflow/aiverse-artifact/SKILL.md";
+function open(name){
+  for(const b of $("games").children)b.setAttribute("aria-pressed",b.id===name);
+  $("code").href=source+`apps/artifact/games/${name}.html`;address.hash=name;$("lang").href=address;history.replaceState(null,"","#"+name);
+  const old=$("game"),frame=old.cloneNode();frame.src=`${name}.html?lang=${t("ru","en")}`;frame.title=games[name];frame.onload=()=>frame.contentWindow.focus();old.replaceWith(frame); // a new frame: no step in the history
+}
+for(const [id,title] of Object.entries(games))$("games").append(Object.assign(document.createElement("button"),{id,textContent:title,onclick:()=>open(id)}));
+open(location.hash.slice(1) in games?location.hash.slice(1):"grove");
+</script></body></html>

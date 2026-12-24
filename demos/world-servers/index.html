@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>One world, four servers · AIVERSE</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:#141210;color:#f3efe8;font:15px/1.4 system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;outline:0}canvas:active{cursor:grabbing}
+header{position:fixed;left:20px;top:16px;right:20px;display:flex;gap:16px;align-items:baseline;pointer-events:none;text-shadow:0 1px 6px #0009}
+header b{font-size:12px;letter-spacing:2px}h1{font-size:20px;font-weight:560;margin:0}header a{margin-left:auto;color:inherit;pointer-events:auto}
+aside{position:fixed;left:20px;bottom:20px;width:330px;max-height:calc(100% - 80px);overflow:auto;background:#141210d9;border-radius:18px;padding:16px;display:grid;gap:12px}
+label{display:grid;grid-template-columns:1fr auto;gap:2px 10px;font-size:14px}label output{font-variant-numeric:tabular-nums;color:#e9c3a4}
+input[type=range]{grid-column:1/-1;width:100%;margin:4px 0;accent-color:#e9c3a4}
+.seg{display:flex;flex-wrap:wrap;gap:6px}.seg button{flex:1 1 auto}
+button{font:inherit;font-size:14px;color:inherit;background:#3a342e;border:0;border-radius:20px;padding:8px 12px;cursor:pointer;white-space:nowrap}
+button:hover{background:#4a433b}button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #e9c3a4;outline-offset:2px}
+button[aria-pressed=true]{background:#e9c3a4;color:#141210}button:disabled{opacity:.5;cursor:default}
+#facts{font-size:13px;color:#cfc7ba;font-variant-numeric:tabular-nums;min-height:2.8em;margin:0}#license{font-size:12px;color:#a79f92}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #4a433b;text-align:right;padding:5px 0;font-weight:500}th:first-child{text-align:left;color:#cfc7ba}
+#busy{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);background:#141210d9;border-radius:20px;padding:10px 18px}#busy[hidden]{display:none}
+@media(max-width:700px){aside{left:8px;right:8px;bottom:8px;width:auto;max-height:46%;padding:12px;gap:9px;border-radius:14px}header{left:12px;right:12px;top:10px}h1{font-size:16px}header b{display:none}}
+</style>
+<style>aside p{margin:0;font-size:13px;color:#cfc7ba}#servers{display:grid;gap:6px}#servers button{display:grid;grid-template-columns:12px 1fr auto;gap:8px;align-items:center;text-align:left}#servers i{width:12px;height:12px;border-radius:3px}#servers span{font-variant-numeric:tabular-nums}
+#facts{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:14px;margin:0}#facts dd{margin:0;font-weight:600;color:#ffb35c;font-variant-numeric:tabular-nums}
+@media(max-width:700px){#hint,#what,#license{display:none}#servers{grid-template-columns:1fr 1fr}}</style></head><body>
+<canvas id="canvas" tabindex="0"></canvas>
+<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<aside>
+<p id="what"></p>
+<div id="servers"></div>
+<div class="seg"><button id="call" disabled></button></div>
+<dl id="facts"></dl>
+<p id="hint"></p>
+<a id="license" href="THIRD_PARTY_NOTICES.txt"></a>
+</aside>
+<div id="busy" role="status"></div>
+<script>
+"use strict";
+// The page side of demos/shared/Stage.h: language, buttons and sliders. No drawing here.
+const $=id=>document.getElementById(id),address=new URL(location.href);
+const ru=(address.searchParams.get("lang")||navigator.language).startsWith("ru"),t=(a,b)=>ru?a:b;
+document.documentElement.lang=t("ru","en");address.searchParams.set("lang",t("en","ru"));$("lang").href=address;$("lang").textContent=t("EN","RU");
+const texts=all=>{for(const [id,pair] of Object.entries(all))$(id).textContent=t(...pair)};
+const say=text=>{$("busy").hidden=!text;$("busy").textContent=text||""};
+say(t("Загрузка…","Loading…"));
+// Long work blocks the page, so its text is shown a frame earlier.
+function command(device,id,value,text){
+  if(!text){Module._control(device,id,value);return}
+  say(t(...text));requestAnimationFrame(()=>setTimeout(()=>{Module._control(device,id,value);say("")}));
+}
+// The engine listens on the window and cancels keys. Keys pressed on a control of the page belong to that control.
+let code="";
+for(const type of ["keydown","keyup"])window.addEventListener(type,e=>{if(e.target.closest?.("button,input,a")){if(type==="keydown")code=e.code;e.stopImmediatePropagation()}},true);
+function widget(b,id,value,text){
+  b.disabled=false;
+  b.onclick=e=>command(e.pointerType==="touch"?1:e.detail?0:code==="Space"?3:2,id,value(),text);
+}
+function slider(s,id,text){s.disabled=false;s[text?"onchange":"oninput"]=()=>command(0,id,+s.value,text)}
+var Module={locateFile:function(p){return p+"?v=f128e54b0ec2"},canvas:$("canvas"),onAbort(){say(t("Ошибка запуска. Обновите страницу.","Cannot start. Reload the page."))}};
+Module.canvas.addEventListener("webglcontextlost",()=>say(t("WebGL недоступен.","WebGL is unavailable.")));
+// Calls `ready` after the first picture.
+function engine(ready){window.stageReady=()=>{ready();for(const type of ["blur","visibilitychange"])window.addEventListener(type,()=>Module._cancelInput(),true);say("");document.body.dataset.ready="true"}}
+</script>
+<script>
+"use strict";
+// Buttons and text only. The servers, their journals and the picture belong to the engine.
+texts({page:["Один мир на четырёх серверах","One world, four servers"],what:["Каждый человек принадлежит серверу, на чьей земле стоит. Остановите сервер: мир подождёт, сервер прочитает свой журнал и продолжит с того же места.","Everyone belongs to the server whose ground they stand on. Stop a server: the world waits, the server reads its journal and goes on from the same moment."],
+  call:["Позвать всех в угол","Call everyone to a corner"],license:["Лицензии","Licences"],
+  hint:["Нажмите на площадь, чтобы позвать туда людей. Нажмите на башню, чтобы остановить её сервер.","Click the square to call the people there. Click a tower to stop its server."]});
+const colours=["#3d8fe0","#e8862e","#35b36b","#c45ad0"];let corner=0;
+const servers=colours.map((c,i)=>{const b=Object.assign(document.createElement("button"),{disabled:true}),m=document.createElement("i"),n=document.createElement("b"),s=document.createElement("span");
+  m.style.background=c;b.append(m,n,s);$("servers").append(b);return{b,m,n,s}});
+const facts=[["Людей в мире","People in the world"],["Монет в мире","Coins in the world"],["Переходов между серверами","Moves between servers"],["Совпадает с одним сервером","Equal to one server"]].map(x=>{const a=document.createElement("dt"),b=document.createElement("dd");a.textContent=t(...x);$("facts").append(a,b);return b});
+window.townStatus=(tick,same,moves,coins,people,starts,up,all)=>{
+  Object.assign(document.body.dataset,{tick,same,moves,coins,up,all,starts:starts.join(),most:Math.max(...people)});
+  servers.forEach(({b,m,n,s},i)=>{const on=up>>i&1;n.textContent=on?t(`Остановить сервер ${i+1}`,`Stop server ${i+1}`):t(`Запустить сервер ${i+1}`,`Start server ${i+1}`);b.setAttribute("aria-pressed",!on);m.style.background=on?colours[i]:"#6b7076";s.textContent=on?`${people[i]} ${t("чел.","people")}`:t("стоит","stopped")});
+  [all,coins,moves,same?t("до бита","bit for bit"):t("нет","no")].forEach((v,i)=>facts[i].textContent=v);
+};
+engine(()=>{servers.forEach(({b},i)=>widget(b,0,()=>i));widget($("call"),1,()=>corner++)});
+</script>
+<script src="index.js?v=f128e54b0ec2"></script></body></html>
