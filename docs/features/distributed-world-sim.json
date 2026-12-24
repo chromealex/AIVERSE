@@ -138,7 +138,7 @@
       "note": "Run on Linux x64 with gcc, three processes over UDP, the page in Chrome. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
       "evidence": [
         "tests/shard/processes.py",
-        "docs/evidence/distributed-world-sim-520.json"
+        "docs/evidence/distributed-world-sim-520-r2.json"
       ]
     },
     "dependencies": {
@@ -169,8 +169,8 @@
         "tests/shard/processes.py",
         "tests/shard/world_servers_demo.cpp",
         "tests/shard/world_shard.cpp",
-        "docs/evidence/distributed-world-sim-520.json",
-        "docs/evidence/systems-520-studio.json"
+        "docs/evidence/distributed-world-sim-520-r2.json",
+        "docs/evidence/neural-materials-520-studio.json"
       ]
     },
     "handoff": {
@@ -211,7 +211,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/distributed-world-sim-520.json",
-    "docs/evidence/systems-520-studio.json"
+    "docs/evidence/distributed-world-sim-520-r2.json",
+    "docs/evidence/neural-materials-520-studio.json"
   ]
 }
