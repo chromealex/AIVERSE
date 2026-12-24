@@ -44,6 +44,9 @@ struct SeaHost {
     /// true: `air` also has `vec3 seaLamp(vec3 p,vec3 n)`, what a lamp of the host casts on a surface at p, metres from the eye, and
     /// `vec3 seaLampShine(vec3 p,vec3 n,float k)`, its reflection in water, k the sharpness.
     bool lamp=false;
+    /// true: g of SeaFrame::marks is how thick the water stands with silt, 0 clear, 1 the mouth of a great river. Such water has its own colour, that
+    /// of the mud in it, and hides its bed within a few metres. Only for the water seen from above: a diver's view has one clarity, SeaModel's.
+    bool murk=false;
 };
 
 struct SeaFrame {
@@ -58,7 +61,7 @@ struct SeaFrame {
     int width=1,height=1;
     double reach=0;                         // metres the surface goes on; 0: to behind the horizon
     bool rowsDown=false;                    // pictures of the scene stand on their head (DeviceInfo::renderTargetFlipY)
-    gfx::TextureHandle depth,sheet,marks;   // marks, r: small ice, a: 0 where a body floats (it has walls, no bed); may be missing, as the sheet
+    gfx::TextureHandle depth,sheet,marks;   // marks, r: small ice, g: silt, if the host says `murk`, a: 0 where a body floats (it has walls, no bed); may be missing, as the sheet
     static SeaFrame of(const mat4& view,const mat4& proj);
 };
 /// Lens of a scene whose axes are the body's.
@@ -123,7 +126,7 @@ public:
     // For whoever is drawn in the water of this sea after it: the same light, the same loss of it.
     /// Head of a fragment shader: seaCaustic, sunUnder, daylight, waterGlow, lensRay, groundFar, sheetAt, the block U0; output `o`.
     /// It takes the blocks U0, U1, U2 and the texture slots before textures().
-    std::string optics() const { return "#define SEA_FRAGMENT\n"+host_.place+kLook+SeaWaves::glsl(0)+kBed+kSheets+host_.air(kOwn)+(host_.lamp ? "" : kNoLamp)+(host_.sees ? kSeen : kGiven)+kLight; }
+    std::string optics() const { return std::string("#define SEA_FRAGMENT\n")+(host_.murk ? "#define SEA_MURK\n" : "")+host_.place+kLook+SeaWaves::glsl(0)+kBed+kSheets+host_.air(kOwn)+(host_.lamp ? "" : kNoLamp)+(host_.sees ? kSeen : kGiven)+kLight; }
     int textures() const { return kOwn+host_.airTextures; }
     /// Between prepare() and the end of the frame, while shown().
     void bind(gfx::Device& dev,const SeaFrame& f) const {
@@ -490,7 +493,14 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   float gl0=max(nu,sg*.75), gs=max(mu,sg*.75); vec3 glit=E*min(F*D*step(0.,dot(M,uSun.xyz)+sg*2.)/(4.*gl0*gs+.004)*max(ns,sg*.35),24.)*sh;
   // Under the surface: the glow of the water itself, and the bed where light still comes back from it.
   vec3 Ed=E*max(mu,0.)*.95+skyE, k=vec3(.34,.055,.022), deepC=vec3(.0028,.0125,.0245)*mix(vec3(1.),vec3(1.5,1.6,.95),smoothstep(120.,8.,dep));
+#ifdef SEA_MURK
+  // Silt: blue goes first now, and what comes back is the colour of the mud. The losses of clear and of thick water are led over by their logarithms.
+  float murk=uMore.y>0.?textureLod(tex7,uv,0.).g:0.; k*=exp(vec3(.9,2.5,4.1)*murk); deepC=mix(deepC,vec3(.108,.107,.072),murk);
+#endif
   float swell=dot(vP-vStill,up), crest=clamp((swell+.25)*1.1,0.,1.6)*wState.x; vec3 thin=vec3(.004,.034,.026)*crest*(pow(max(dot(-V,normalize(uSun.xyz-up*mu+1e-4)),0.),3.)*1.1+.12)*(1.-.6*nv);
+#ifdef SEA_MURK
+  thin*=1.-murk;
+#endif
   vec3 body=(deepC+vec3(.02,.075,.07)*clamp(foam,0.,1.)*.45)/3.14159*Ed+thin*(E+skyE)/3.14159, Lw=body; float film=1.;
   // Bodies afloat (a of the marks is 0: icebergs, undersides of floes) have walls, no bed: the bent ray walks through the picture until it meets one.
   bool solid=uMore.y>0.&&dist<6e3&&sheet.a>-3e3&&sheet.a<4.&&textureLod(tex7,uv,0.).a<.5;
