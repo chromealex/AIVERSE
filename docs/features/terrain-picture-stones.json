@@ -106,9 +106,12 @@
       ]
     },
     "inspector": {
-      "status": "not_run",
-      "note": "Pending verification.",
-      "evidence": []
+      "status": "pass",
+      "note": "Fields of kinds with stones in the Ground cover form; checked in Chromium at 240 and 1440 px.",
+      "evidence": [
+        "apps/studio-web/tests/terrainGroundCoverForm.mjs",
+        "docs/agent-handoffs/terrain-picture-stones-initial.md"
+      ]
     },
     "persistence": {
       "status": "pass",
@@ -119,8 +122,8 @@
       ]
     },
     "graphs": {
-      "status": "not_run",
-      "note": "Pending verification.",
+      "status": "not_applicable",
+      "note": "No graph nodes are added.",
       "evidence": []
     },
     "performance": {
@@ -138,8 +141,8 @@
       ]
     },
     "dependencies": {
-      "status": "not_run",
-      "note": "Pending verification.",
+      "status": "not_applicable",
+      "note": "No new dependency.",
       "evidence": []
     },
     "headless": {
@@ -182,8 +185,8 @@
       ]
     },
     "publishing": {
-      "status": "not_run",
-      "note": "Pending verification.",
+      "status": "not_applicable",
+      "note": "Nothing is published by this change; the roadmap entry stays in progress until it is delivered.",
       "evidence": []
     }
   },
