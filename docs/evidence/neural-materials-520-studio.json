@@ -1,0 +1,11 @@
+{
+  "sha": "56366381643a44129a3a64b1383dc6a38762b156",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; cd apps/studio-web && { npx tsc --noEmit && npm run -s test:web; } 2>&1 | sed \"s#$STUDIO_HOME#~#g\" | grep -E '^. (tests|pass|fail)|rror|not ok'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/neural-materials-520-studio.log.txt",
+  "sha256": "00d618b6021f0116cea19b3708944004f5b1124d97bfa7a45545922d253e1145"
+}

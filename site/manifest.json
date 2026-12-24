@@ -460,8 +460,8 @@
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
       "index.data": "dbb3580639105d7ba077afd05b36f1409baf0ad751712833e25acf980c62fd68",
       "index.html": "6f861e135152b8288b9156b1c0d7e87b7a38d8f8b1f70db595671381e1d4c2dd",
-      "index.js": "186eb7a9cf6b26f65147dd6118fffbd40b6583aa4cb9cdfa483c2f6c5890fbca",
-      "index.wasm": "c4e323438f5cf1de563494aafc4cf5a95d81fb22b3bf24225234daa44f5c4e48"
+      "index.js": "b67a376ba715d47288a6e205e9950ad0588ca4aae22bb37bd4ef659770644638",
+      "index.wasm": "032f14c4799323e746cbb7a79a01210273cea13e07e65977e8545c70e653b652"
     },
     "world-servers": {
       "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",

@@ -478,18 +478,27 @@ std::shared_ptr<const graph::Program> neuralProgram(const NeuralSurface& s, cons
     const std::string w = number(float(s.width)), h = number(float(s.height)), period = number(float(2 << shift));
     std::string code =
         "%VEC2% ns_px=sg_uv*%VEC2%(" + w + "," + h + ");\n"
-        "%VEC2% ns_dx=%DDX%(ns_px),ns_dy=%DDY%(ns_px);\n"
-        "float ns_lod=0.5*log2(max(max(dot(ns_dx,ns_dx),dot(ns_dy,ns_dy)),1e-8));\n"
+        "%VEC2% ns_dx=%DDX%(sg_uv),ns_dy=%DDY%(sg_uv),ns_size=%VEC2%(" + w + "," + h + "),ns_t=%VEC2%(0.0);\n"
+        "float ns_foot=max(dot(ns_dx*ns_size,ns_dx*ns_size),dot(ns_dy*ns_size,ns_dy*ns_size));\n"
+        "%VEC2% ns_at=fract(ns_px/" + period + ")*6.2831853;\n%VEC4% ns_y0,ns_y1;\n";
+    // The renderer reads normal maps up to four times wider than the other maps once their texels are smaller than a pixel (`normalFilter`
+    // in ModelShaders.h). The decoded normal has to do the same, or seams turn black and grain glitters: a wide pass for it, then the
+    // ordinary one. Close up they are one pass.
+    const bool twice = s.normal && (s.color || s.orm);
+    code += s.normal ? "float ns_wide=1.0+3.0*clamp((ns_foot-1.0)/3.0,0.0,1.0);\n" : "const float ns_wide=1.0;\n";
+    code += twice ? "for(int ns_pass=0;ns_pass<2;++ns_pass){\nfloat ns_scale=ns_pass==0?ns_wide:1.0;\n" : "{\nfloat ns_scale=ns_wide;\n";
+    code += "float ns_lod=0.5*log2(max(ns_foot*ns_scale*ns_scale,1e-8));\n"
         "float ns_near=clamp(1.0-ns_lod*" + number(1.f / float(shift)) + ",0.0,1.0);\n"
-        "%VEC2% ns_at=fract(ns_px/" + period + ")*6.2831853;\n"
-        "%VEC4% ns_x0=SG_TEXTURE0(sg_uv)*2.0-1.0;\n%VEC4% ns_x1=SG_TEXTURE1(sg_uv)*2.0-1.0;\n"
+        "%VEC4% ns_x0=SG_TEXTURE_GRAD0(sg_uv,ns_dx*ns_scale,ns_dy*ns_scale)*2.0-1.0;\n%VEC4% ns_x1=SG_TEXTURE_GRAD1(sg_uv,ns_dx*ns_scale,ns_dy*ns_scale)*2.0-1.0;\n"
         "%VEC4% ns_x2=%VEC4%(sin(ns_at.x),cos(ns_at.x),sin(ns_at.y),cos(ns_at.y))*ns_near;\n";
-    code += layer(kLayer1, kInputs, kHidden, "ns_x", "ns_a", true) + layer(kLayer2, kHidden, kHidden, "ns_a", "ns_b", true) + layer(kLayer3, kHidden, kOutputs, "ns_b", "ns_y", false);
-    code += "ns_y0=clamp(ns_y0,0.0,1.0);ns_y1=clamp(ns_y1,0.0,1.0);\n";
+    code += layer(kLayer1, kInputs, kHidden, "ns_x", "ns_a", true) + layer(kLayer2, kHidden, kHidden, "ns_a", "ns_b", true) + layer(kLayer3, kHidden, kOutputs, "ns_b", "ns_o", false);
+    code += "ns_y0=clamp(ns_o0,0.0,1.0);ns_y1=clamp(ns_o1,0.0,1.0);\n";
+    if (twice) code += "if(ns_pass==0)ns_t=%VEC2%(ns_y0.w,ns_y1.x)*2.0-1.0;\nif(ns_wide<1.01)break;\n}\n";
+    else code += "ns_t=%VEC2%(ns_y0.w,ns_y1.x)*2.0-1.0;\n}\n";
     if (s.color)
         code += "%VEC3% ns_c=ns_y0.rgb;\n%VEC4% ns_color=%VEC4%(mix(ns_c/12.92,pow((ns_c+0.055)/1.055,%VEC3%(2.4)),step(%VEC3%(0.04045),ns_c))*sg_input.rgb*%VEC3%(" + number(1 / s.average[0]) + "," + number(1 / s.average[1]) + "," + number(1 / s.average[2]) + "),sg_input.a);\n";
     if (s.normal)
-        code += "%VEC2% ns_t=%VEC2%(ns_y0.w,ns_y1.x)*2.0-1.0;\n"      // macros: tangents and `n` exist only where the surface is lit
+        code +=                                                   // macros: tangents and `n` exist only where the surface is lit
                 "#define NS_U normalize(%TAN%.xyz-n*dot(n,%TAN%.xyz)+%VEC3%(1e-7,0.0,0.0))\n"
                 "#define NS_NORMAL %VEC4%(normalize(NS_U*ns_t.x+cross(n,NS_U)*(%TAN%.w*ns_t.y)+n*sqrt(max(1.0-dot(ns_t,ns_t),0.0025))),0.0)\n";
     if (s.orm) code += "%VEC4% ns_rough=%VEC4%(ns_y1.y),ns_metal=%VEC4%(ns_y1.z),ns_ao=%VEC4%(ns_y1.w);\n";
@@ -501,7 +510,7 @@ std::shared_ptr<const graph::Program> neuralProgram(const NeuralSurface& s, cons
         return t;
     };
     auto p = std::make_shared<graph::Program>();
-    p->domain = "material"; p->textures = {a, b}; p->samples = 2;
+    p->domain = "material"; p->textures = {a, b}; p->samples = s.normal && (s.color || s.orm) ? 4 : 2;
     p->glsl = translate(false);
 #if !defined(__EMSCRIPTEN__)
     p->msl = translate(true);

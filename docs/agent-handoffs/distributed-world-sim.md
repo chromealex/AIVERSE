@@ -6,7 +6,7 @@ Owner: agents. Branch: `5.2.0`. Tested commit: `4f1377c85`.
 
 **Files.** `engine/net/shard/WorldShard.h`, `engine/net/shard/ShardJournal.h`; document `docs/distributed-world.md`, skill `aiverse-distributed-world`, page `demos/world-servers`.
 
-**Checked.** Tests `world_shard*` and the operations over MCP: `docs/evidence/distributed-world-sim-520.json`, `docs/evidence/systems-520-studio.json`. Run on Linux x64 with gcc, three processes over UDP, the page in Chrome. The page ran cold, warm and as a phone, frames looked at.
+**Checked.** Tests `world_shard*` and the operations over MCP: `docs/evidence/distributed-world-sim-520-r2.json`, `docs/evidence/neural-materials-520-studio.json`. Run on Linux x64 with gcc, three processes over UDP, the page in Chrome. The page ran cold, warm and as a phone, frames looked at.
 
 **Not checked.** Metal, phones, Windows, arm64. All servers wait for the slowest link and exchange a message per pair and tick. Not measured between machines.
 

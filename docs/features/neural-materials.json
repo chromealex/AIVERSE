@@ -32,12 +32,15 @@
     "demos/neural-materials/content/wood_small_b.png",
     "demos/neural-materials/index.html",
     "docs/agent-handoffs/neural-materials.md",
+    "docs/agent-handoffs/release-520-mac.md",
     "docs/devlog/entries/2026-12-23-render-neural-materials.json",
     "docs/devlog/media/2026-12-23-render-neural-materials/close.jpg",
     "docs/devlog/media/2026-12-23-render-neural-materials/wood.jpg",
     "docs/features/neural-materials.json",
     "docs/neural-materials.md",
     "engine/core/simd/Float32Kernels.inl",
+    "engine/render/Renderer3DModels.cpp",
+    "engine/render/graph/ShaderGraph.h",
     "engine/render/neural/NeuralSurface.cpp",
     "engine/render/neural/NeuralSurface.h",
     "engine/render/neural/NeuralSurfaceKernels.inl",
@@ -123,7 +126,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Memory is 9.6 and 38 times below the source maps, 1.6 and 6.4 below block compression, measured. Frame time on a real GPU is not measured yet.",
+      "note": "Memory is 9.6 and 38 times below the source maps, 1.6 and 6.4 below block compression, measured. On an Apple M3 Ultra the GPU frame of the page is 13-16 % longer than with the source maps (0.72 to 0.83 ms at 1280x720, 3.26 to 3.73 ms at 2560x1440).",
       "evidence": [
         "docs/neural-materials.md"
       ]
@@ -133,7 +136,7 @@
       "note": "Run on Linux x64 with gcc, the shader on lavapipe Vulkan, the page in Chrome with WebGL 2. Metal, phones and Windows were not run in this stage; the Mac check follows through the coordinator.",
       "evidence": [
         "tests/neural/neural_material_mcp.py",
-        "docs/evidence/neural-materials-520.json"
+        "docs/evidence/neural-materials-520-r2.json"
       ]
     },
     "dependencies": {
@@ -164,8 +167,8 @@
         "tests/neural/neural_material_mcp.py",
         "tests/neural/neural_surface.cpp",
         "tests/render/neural_surface_vulkan.cpp",
-        "docs/evidence/neural-materials-520.json",
-        "docs/evidence/systems-520-studio.json"
+        "docs/evidence/neural-materials-520-r2.json",
+        "docs/evidence/neural-materials-520-studio-r2.json"
       ]
     },
     "handoff": {
@@ -208,7 +211,7 @@
     ]
   },
   "test_reports": [
-    "docs/evidence/neural-materials-520.json",
-    "docs/evidence/systems-520-studio.json"
+    "docs/evidence/neural-materials-520-r2.json",
+    "docs/evidence/neural-materials-520-studio-r2.json"
   ]
 }
