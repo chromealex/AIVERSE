@@ -4,6 +4,11 @@
 #include "apps/studio-native/StudioGameSurface.h"
 #include "apps/studio-native/StudioMarkupDraft.h"
 #include "tests/TestCheck.h"
+#include "apps/client/HostBoot.h"
+#include "engine/platform/EngineDir.h"
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
 
 namespace {
 class IdleFakeDevice final : public aiverse::gfx::Device {
@@ -94,5 +99,31 @@ int aiverseMain(int, char**) {
     AIVERSE_TEST_CHECK(game.active() && game.retiredClients() == 0);
     game.stop();
     AIVERSE_TEST_CHECK(!game.active() && game.retiredClients() == 0);
+    // An actor project reads the engine texts from the folder Studio passes, which has the package layout
+    // (lang/en.json, no "assets" level). A broken table proves the read: the loader names the file it could not parse.
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "aiverse-studio-actor-assets";
+    fs::remove_all(root);
+    const auto write = [&](const char* file, const char* text) {
+        fs::create_directories((root / file).parent_path());
+        std::ofstream(root / file) << text;
+    };
+    write("game/game.json", R"({"module":"actor","rules":"rules.json","maps":[{"file":"map.json"}]})");
+    write("game/rules.json", R"({"actor":{"weapons":[{}]}})");
+    write("game/map.json", R"({"players":[{"team":1}],"spawns":[[0,0,0]],"colliders":[{"id":1,"min":[-8,-1,-8],"max":[8,0,8]}]})");
+    write("assets/lang/en.json", "{");
+    std::string error;
+    {
+        IdleFakeDevice device;
+        const auto actor = aiverse::client::HostedActorClient::open(device, (root / "game").string(), (root / "assets").string(), 0);
+        try { actor->frame(64, 64, 64, 64, 0.0); } catch (const std::exception& e) { error = e.what(); }
+    }
+    fs::remove_all(root);
+    AIVERSE_TEST_CHECK(error.find("engine/lang/en.json") != std::string::npos);
+    // The standalone player finds the engine files in its own package when there is no engine folder around it.
+    const fs::path player = aiverse::platform::hostExecutablePath(nullptr), packaged = player.parent_path() / "content/engine";
+    fs::create_directories(packaged / "branding");
+    aiverse::client::useEngineAssets("", player);
+    AIVERSE_TEST_CHECK(fs::equivalent(aiverse::platform::engineAssetsDir(), packaged));
     return 0;
 }

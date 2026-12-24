@@ -6349,6 +6349,16 @@
       ],
       "roadmap": [
         {
+          "id": "player-package-engine-files",
+          "status": "in-progress",
+          "date": "2026-12-24",
+          "target": "5.2.0",
+          "title": "Гонки, шутеры и воксельные игры запускаются вне папки движка",
+          "titleEn": "Racing, first person and voxel games run outside the engine folder",
+          "text": "Гонки, шутеры и воксельные игры запускаются вне папки движка.",
+          "textEn": "An exported racing, first person or voxel game opened the strategy menu instead of the game. The player in a Studio package could not start these projects either, and strategy projects had no interface in it. In Studio, these games could show text keys such as race.place. Desktop games now find their own project and the engine files in the package."
+        },
+        {
           "id": "studio-hierarchy-groups-50",
           "status": "done",
           "date": "2026-12-19",

@@ -117,10 +117,8 @@ static void applySizeHints(const AppConfig& c) {
     XFree(h);
 }
 
-int run(const AppConfig& cfgIn, AppCallbacks cb) {
+void resolveContentRoot() {
     auto& S = state();
-    S.cfg = cfgIn; S.cb = std::move(cb);
-    const AppConfig& cfg = S.cfg;   // configure (below) may change it
     if (const char* c = std::getenv("AIVERSE_CONTENT")) S.contentRoot = c;
     else {
         char exe[4096] = {};
@@ -129,6 +127,13 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
         dir = dir.substr(0, dir.find_last_of('/'));
         S.contentRoot = access((dir + "/content").c_str(), F_OK) == 0 ? dir + "/content" : "content";
     }
+}
+
+int run(const AppConfig& cfgIn, AppCallbacks cb) {
+    auto& S = state();
+    S.cfg = cfgIn; S.cb = std::move(cb);
+    const AppConfig& cfg = S.cfg;   // configure (below) may change it
+    resolveContentRoot();
     if (const char* h = std::getenv("HOME")) S.userDir = std::string(h) + "/.local/share/aiverse";
     // AIVERSE_TOUCH_EMULATE=1 (tests): the left button is a finger (TouchBegin / Move / End, no hover) on a touch device,
     // so the mobile input paths can be driven by XTEST on a desktop / Xvfb

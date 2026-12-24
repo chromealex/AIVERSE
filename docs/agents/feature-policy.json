@@ -62,6 +62,7 @@
     "ecs-appearance-history": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-ecs-appearance-history"}, "api_paths": []},
     "renderer3d-selection-pass": {"requires": [], "roadmap": {"system": "render", "id": "renderer3d-split"}, "api_paths": []},
     "windows-ctest-fixtures": {"requires": [], "roadmap": {"system": "build", "id": "windows-ctest-fixtures"}, "api_paths": []},
+    "player-package-engine-files": {"requires": [], "roadmap": {"system": "studio", "id": "player-package-engine-files"}, "api_paths": []},
     "skill-weather-search": {"requires": [], "roadmap": {"system": "agents", "id": "skill-weather-search"}, "api_paths": []},
     "simd-hot-loops": {"requires": [], "roadmap": {"system": "compute", "id": "simd-hot-loops"}, "api_paths": []},
     "howto-above-focused-menu": {"requires": [], "roadmap": {"system": "ui", "id": "accept-howto-above-focused-menu"}, "api_paths": []},
