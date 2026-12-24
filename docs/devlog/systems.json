@@ -11542,6 +11542,16 @@
       ],
       "roadmap": [
         {
+          "id": "driving-race-shared-default",
+          "status": "in-progress",
+          "date": "2026-12-24",
+          "target": "5.2.0",
+          "title": "Подготовка двух матчей в разных потоках не пишет в общие данные вождения",
+          "titleEn": "Setting up two matches on two threads no longer writes shared driving data",
+          "text": "Подготовка двух матчей в разных потоках не пишет в общие данные вождения.",
+          "textEn": "Worlds without driving share one empty rule set. The race setup of every map load cleared the race in that shared object, so two matches prepared on two threads wrote it at the same time. It is now left alone when there is no race to clear."
+        },
+        {
           "id": "transmute",
           "status": "done",
           "date": "2026-12-20",
