@@ -726,8 +726,26 @@
           "date": "2026-12-06"
         },
         {
+          "id": "physis-weather",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Погода и молнии на любой планете",
+          "titleEn": "Weather and lightning on any planet",
+          "text": "Дождь, снег, туман, пыль, грозы и видимость в воздухе Земли, Титана, Венеры и Марса, гром с задержкой, ураган с настоящей формой ветра.",
+          "textEn": "Rain, snow, fog, dust, thunderstorms and visibility in the air of the Earth, Titan, Venus and Mars, thunder with its delay, a hurricane with a real wind profile."
+        },
+        {
+          "id": "physis-weather-drawing",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Объёмные смерчи, ураганы, ливни и молнии в кадре",
+          "titleEn": "Volumetric tornadoes, hurricanes, downpours and lightning on screen",
+          "text": "Погода из симуляции видна в игре: воронка с пылью или брызгами, ураган с глазом и стеной облаков, завеса дождя и снега, падающие капли и ветвистые молнии. Включается одной строкой карты.",
+          "textEn": "The simulated weather shows in the game: a funnel with dust or spray, a hurricane with an eye and a wall of cloud, a veil of rain and snow, falling drops and branching lightning. One line of the map turns it on."
+        },
+        {
           "id": "heat-phase-change",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Перенос тепла и фазовые переходы",
           "titleEn": "Heat transfer and phase changes",
@@ -930,6 +948,15 @@
           "titleEn": "Verification — Ocean detail levels in large worlds",
           "text": "Проверить быстродействие и результаты тестов.",
           "textEn": "Verify performance and test results."
+        },
+        {
+          "id": "nereid-surf-runup",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Волны набегают на песок и откатываются",
+          "titleEn": "Waves run up the sand and back",
+          "text": "Волна поднимается по пляжу тонкой плёнкой воды с пеной и оставляет мокрый блестящий песок. Гребни у берега стали ровнее, пена белее.",
+          "textEn": "A wave goes up the beach as a thin film of water with foam and leaves wet, shining sand. Crests near the shore are smoother and the foam is whiter."
         }
       ],
       "taglineEn": "Water that behaves like water",
@@ -2089,6 +2116,15 @@
           "titleEn": "Verification — Planar mirrors on walls and ceilings",
           "text": "Проверить архитектуру, нативный API, навык агента, операции MCP, работу в Studio, инспектор, сохранение и загрузку, графы, быстродействие, работу на целевых платформах, зависимости, работу без графического интерфейса, примеры, результаты тестов, отчёт об изменениях, документацию и материалы для публикации.",
           "textEn": "Verify architecture, native API, agent skill, MCP tools, Studio workflows, inspector, save and load, graphs, performance, target platforms, dependencies, headless execution, examples, test results, change report, documentation and publication materials."
+        },
+        {
+          "id": "virtual-sun-shadows-own-scenes",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Виртуальные тени солнца для своих шейдеров, включая WebGL2",
+          "titleEn": "Virtual sun shadows for a host's own shaders, WebGL2 included",
+          "text": "Сцены со своими шейдерами рисуют свои объекты в страницы виртуальной карты теней и читают её одной функцией: в браузере, на планете и с движущимися объектами.",
+          "textEn": "Scenes with shaders of their own draw their objects into the pages of the virtual shadow map and read it with one function: in a browser, on a planet and with moving things."
         }
       ],
       "taglineEn": "Lighting and global illumination",
@@ -3588,7 +3624,7 @@
         },
         {
           "id": "distributed-world-sim",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Распределённая симуляция одного мира",
           "titleEn": "Distributed world simulation",
@@ -4046,7 +4082,7 @@
         },
         {
           "id": "deformable-matter",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Остаточная деформация материалов",
           "titleEn": "Permanent material deformation",
@@ -6187,7 +6223,7 @@
         },
         {
           "id": "material-contact-sound",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Звук контакта из свойств предметов",
           "titleEn": "Sound from physical contact",
@@ -6196,7 +6232,7 @@
         },
         {
           "id": "spatial-sound-propagation",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Распространение звука в пространстве",
           "titleEn": "Spatial sound propagation",
@@ -7906,7 +7942,7 @@
         },
         {
           "id": "description-to-mechanics",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Сборка механик по описанию",
           "titleEn": "Compose mechanics from a description",
@@ -7992,6 +8028,24 @@
           "titleEn": "GENESIS source links",
           "text": "Инструкция для агента теперь ведёт к шаблону игры, исходникам плагина и заголовку Kit.h в репозитории GENESIS SDK.",
           "textEn": "The agent guide now links to the game template, plugin sources and Kit.h in the GENESIS SDK repository."
+        },
+        {
+          "id": "archon-bridge-skill-long-spans",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Как выбрать и построить большой мост",
+          "titleEn": "How to choose and build a large bridge",
+          "text": "Инструкция по мостам ARCHON помогает выбрать схему по пролёту, построить мост длиннее 320 метров, оставить место под дорогу и суда и оценить число треугольников.",
+          "textEn": "The ARCHON bridge guide helps choose a scheme for a span, build a bridge longer than 320 metres, leave room for roads and boats, and estimate triangle counts."
+        },
+        {
+          "id": "shared-work-copies",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Несколько агентов без лишних рабочих копий",
+          "titleEn": "Several agents without spare working copies",
+          "text": "Копия исходников для агента занимает 383 МБ вместо 1,1 ГБ, освободившаяся копия переходит к следующей задаче, собранный код берётся из общего кэша, а тяжёлые сборки и устройства занимаются по очереди.",
+          "textEn": "A source copy for an agent takes 383 MB instead of 1.1 GB, a released copy goes to the next task, compiled code comes from a shared cache, and heavy builds and devices are used in turn."
         }
       ],
       "group": "studio"
@@ -10276,6 +10330,33 @@
           "titleEn": "Windows Studio checks wait for a slow start",
           "text": "На машинах без видеокарты Studio первые полторы минуты может не отвечать. Проверка теперь ждёт и повторяет только чтение.",
           "textEn": "Without a GPU, Studio may not answer for the first minute and a half. The check now waits and repeats reads only."
+        },
+        {
+          "id": "artifact-player",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Игра на AIVERSE прямо в чате",
+          "titleEn": "An AIVERSE game right in the chat",
+          "text": "Попросить Claude написать игру и сразу играть в неё в артефакте: движок рисует, считает физику, звучит и слушает ввод внутри одной страницы.",
+          "textEn": "Ask Claude for a game and play it at once in an artifact: the engine draws, simulates, sounds and reads input inside one page."
+        },
+        {
+          "id": "gpu-choice",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Мощная видеокарта по умолчанию на ноутбуках",
+          "titleEn": "The powerful graphics card by default on laptops",
+          "text": "На компьютерах с двумя видеокартами игра просит дискретную. В окне сборки Studio можно выбрать экономную карту или оставить выбор системе, отдельно для Windows, Linux, macOS и веба.",
+          "textEn": "On computers with two graphics cards a game asks for the discrete one. Studio's Build window can pick the power-saving card or leave it to the system, separately for Windows, Linux, macOS and the web."
+        },
+        {
+          "id": "windows-build-cache",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Повторная сборка под Windows без долгого ожидания",
+          "titleEn": "Rebuilding for Windows without the long wait",
+          "text": "Ninja и ccache берут уже собранные файлы из кэша. В замере клиента и сервера повторная сборка заняла меньше минуты вместо 51.",
+          "textEn": "Ninja and ccache take files that are already built from a cache. In a measurement of the client and the server a repeated build took under a minute instead of 51."
         }
       ],
       "group": "delivery"
@@ -11024,7 +11105,7 @@
         },
         {
           "id": "neural-materials",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Нейросетевые материалы",
           "titleEn": "Neural materials",
@@ -11312,6 +11393,24 @@
           "titleEn": "5.1.0 web demos in 3D on the engine renderer",
           "text": "Деревья, экология, пластина, TRANSMUTE и мастерская механик рисует рендер AIVERSE. На странице остались кнопки и текст.",
           "textEn": "The AIVERSE renderer draws trees, ecology, the plate, TRANSMUTE and the Workshop. The page keeps only buttons and text."
+        },
+        {
+          "id": "client-relief-and-gl-fixes",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Точный выбор на рельефе и цветная земля на OpenGL",
+          "titleEn": "Exact picking on relief and coloured ground on OpenGL",
+          "text": "Нажатие на плато попадает в нарисованную землю, камера не качается над обрывами, карты с детальной поверхностью больше не серые на OpenGL и WebGL2, первые мазки кисти не теряются.",
+          "textEn": "A tap on a plateau meets the drawn ground, the camera no longer bobs over cliffs, maps with a detail surface are no longer grey on OpenGL and WebGL2, the first brush strokes are kept."
+        },
+        {
+          "id": "webgl-fewer-gpu-waits",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "WebGL не ждёт видеокарту на каждом кадре",
+          "titleEn": "WebGL no longer waits for the GPU every frame",
+          "text": "Движок в браузере проверяет каждый вид буфера кадра один раз, а ошибки читает раз в 600 кадров, поэтому страница меньше простаивает.",
+          "textEn": "In a browser the engine checks each kind of framebuffer once and reads errors once in 600 frames, so the page idles less."
         }
       ],
       "core": true,
@@ -13457,7 +13556,7 @@
       "roadmap": [
         {
           "id": "map-softlock-check",
-          "status": "planned",
+          "status": "in-progress",
           "target": "5.2.0",
           "title": "Проверка «нельзя застрять» для карт любого жанра",
           "titleEn": "A \"cannot get stuck\" check for maps of any genre",

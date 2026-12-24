@@ -1,0 +1,49 @@
+{
+  "id": "2026-12-23-playtest-softlock",
+  "date": "2026-12-23",
+  "system": "playtest",
+  "status": "in-progress",
+  "author": "agents",
+  "title": "Проверка тупиков. Карта, на которой нельзя застрять",
+  "titleEn": "Softlock check. A map where nobody gets stuck",
+  "summary": "Игрок потратил последний ключ не на ту дверь и заперт навсегда. Новая проверка находит такие места до выхода игры и показывает шаги, которые туда ведут.",
+  "summaryEn": "The player spent the last key on the wrong door and is locked in for good. The new check finds such places before release and shows the steps that lead there.",
+  "body": [
+    "Проверка обходит все положения, до которых игрок может дойти, а не несколько пробных партий. Ответ либо доказательство, что цель всегда достижима, либо тупик с картинкой и списком того, чего не хватает.",
+    "Она понимает землю, закрытые ворота, ключи, цены, ловушки с одним входом и триггеры. Головоломки отдаёт настоящему решателю. Двери и ключи из скриптов описываются небольшим блоком рядом с картой.",
+    "Запускается командой map_softlock_check, из панели Playtest в Studio, из терминала и вместе с автоматической игрой ботов."
+  ],
+  "bodyEn": [
+    "The check visits every situation the player can reach, not a few trial matches. The answer is either a proof that the goal always stays in reach, or a dead end with a picture and a list of what is missing.",
+    "It understands ground, closed gates, keys, prices, one-way traps and triggers. Puzzles go to a real solver. Doors and keys that live in scripts are described in a small block next to the map.",
+    "Run it with map_softlock_check, from the Playtest panel in Studio, from a terminal, or together with the bots’ playtest."
+  ],
+  "verified": "Ответ сравнили с отдельным полным перебором на 20 000 случайных карт. В игре герой прошёл найденные шаги и действительно оказался заперт, затем прошёл найденное решение и победил. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
+  "verifiedEn": "The answer was compared with a separate exhaustive search on 20,000 random maps. In a running game a hero walked the reported steps and really got locked in, then walked the reported solution and won. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
+  "limits": "Проверяется один игрок. Прыжки, время и меткость не оцениваются. Выйдет в версии 5.2.0.",
+  "limitsEn": "One player is checked. Jumps, timing and aim are not judged. Ships in version 5.2.0.",
+  "branch": "5.2.0",
+  "commit": "3d4116246",
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-23-playtest-softlock/treasure.jpg",
+      "caption": "Путь к сокровищу. Проверка нашла самый короткий.",
+      "captionEn": "The way to the treasure. The check found the shortest one."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-23-playtest-softlock/stuck.jpg",
+      "caption": "Ключ потрачен не там. Красным отмечено место, откуда нет выхода.",
+      "captionEn": "The key went to the wrong door. The place with no way out is red."
+    }
+  ],
+  "links": [
+    {
+      "title": "Softlock check",
+      "href": "https://chromealex.github.io/AIVERSE/demos/softlock/"
+    },
+    {
+      "title": "C++ / MCP / Studio",
+      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/softlock-check.md"
+    }
+  ]
+}

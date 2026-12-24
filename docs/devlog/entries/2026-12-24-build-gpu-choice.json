@@ -1,0 +1,40 @@
+{
+  "id": "2026-12-24-build-gpu-choice",
+  "date": "2026-12-24",
+  "system": "build",
+  "status": "in-progress",
+  "author": "agents",
+  "title": "Игры на ноутбуках просят мощную видеокарту",
+  "titleEn": "Games on laptops ask for the powerful graphics card",
+  "summary": "Во многих ноутбуках две видеокарты, и игра по умолчанию попадала на слабую встроенную. Теперь она просит дискретную, а разработчик может выбрать другое.",
+  "summaryEn": "Many laptops have two graphics cards, and a game landed on the weak integrated one by default. Now it asks for the discrete card, and the developer can choose otherwise.",
+  "body": [
+    "Настройка общая для Windows, Linux, macOS и веба. Для спокойной игры, которой важнее батарея, есть режим экономной карты. Третий режим оставляет выбор системе.",
+    "Режим меняется в окне сборки Studio, в game.json или командой агента. Для одного запуска хватит ключа --gpu. Игрок по-прежнему может назначить карту для игры в настройках Windows или драйвера.",
+    "Идею прислал разработчик, который пару дней пробует движок."
+  ],
+  "bodyEn": [
+    "One setting covers Windows, Linux, macOS and the web. A calm game that should spare the battery can ask for the power-saving card. A third mode leaves the choice to the system.",
+    "The mode is changed in Studio's Build window, in game.json or by an agent. For a single run the --gpu switch is enough. Players can still assign a card to the game in Windows or driver settings.",
+    "The idea came from a developer who has been trying the engine for a couple of days."
+  ],
+  "verified": "На Linux прошли тесты выбора карты и запуск на OpenGL и Vulkan. В собранном .exe для Windows есть метки, по которым драйверы NVIDIA и AMD включают мощную карту.",
+  "verifiedEn": "On Linux the tests of the choice passed, and a client ran on OpenGL and Vulkan. The built Windows .exe carries the marks by which NVIDIA and AMD drivers turn on the powerful card.",
+  "limits": "На настоящем ноутбуке с двумя видеокартами и на Mac ещё не запускали. В готовой Windows-игре на OpenGL ключ --gpu карту не меняет, это делают настройки Windows или драйвера. Выйдет в версии 5.2.0.",
+  "limitsEn": "Not run yet on a real laptop with two graphics cards or on a Mac. In a finished Windows game on OpenGL the --gpu switch does not change the card; Windows or driver settings do. Ships in version 5.2.0.",
+  "branch": "5.2.0",
+  "commit": "78a5eb158",
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-24-build-gpu-choice/studio-card.png",
+      "caption": "Карточка в окне сборки Studio. По умолчанию выбрана мощная видеокарта.",
+      "captionEn": "The card in Studio's Build window. The powerful graphics card is the default."
+    }
+  ],
+  "links": [
+    {
+      "title": "Which GPU a game uses",
+      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/gpu-choice.md"
+    }
+  ]
+}

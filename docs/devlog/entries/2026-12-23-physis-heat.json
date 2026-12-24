@@ -1,0 +1,54 @@
+{
+  "id": "2026-12-23-physis-heat",
+  "date": "2026-12-23",
+  "system": "physis",
+  "status": "in-progress",
+  "author": "agents",
+  "title": "Плавление. Лёд тает, лава застывает",
+  "titleEn": "Melting. Ice thaws, lava sets",
+  "summary": "Поднесите пламя к ледяной глыбе. Она держится на нуле градусов, пока не растает до конца, вода стекает и на холоде снова замерзает.",
+  "summaryEn": "Bring a flame to a block of ice. It stays at zero degrees until the last of it has melted, the water runs down and freezes again in the cold.",
+  "body": [
+    "Тринадцать материалов проводят тепло с настоящими числами: лёд, воск, шоколад, золото, стекло, базальт и другие. На плавление уходит энергия, при застывании она возвращается.",
+    "В игре ледяная стена перекрывает дорогу, пока её не растопят, а замёрзший пруд держит пешехода. Факел в руке греет то, мимо чего его проносят.",
+    "Расчёт целочисленный, поэтому сервер, телефон и видеокарта получают одно и то же."
+  ],
+  "bodyEn": [
+    "Thirteen materials conduct heat with real numbers: ice, wax, chocolate, gold, glass, basalt and more. Melting takes energy and setting gives it back.",
+    "In a game a wall of ice blocks the road until it is melted, and a frozen pond carries a walker. A torch in a hand warms whatever it passes.",
+    "The computation uses integers, so a server, a phone and a graphics card get the same result."
+  ],
+  "verified": "Энергия сохраняется точно до последней единицы. Прогрев сравнили с точным решением для толстой стены, расхождение до 2,5 градуса. Расчёт на видеокарте совпал с процессором до бита. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
+  "verifiedEn": "Energy is conserved to the last unit. Warming was compared with the exact solution for a thick wall, within 2.5 degrees. The graphics card matched the processor bit for bit. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
+  "limits": "Дерево не горит. Расплав движется целыми ячейками, без волн и брызг. Выйдет в версии 5.2.0.",
+  "limitsEn": "Wood does not burn. The melt moves by whole cells, without waves or splashes. Ships in version 5.2.0.",
+  "branch": "5.2.0",
+  "commit": "3d4116246",
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-23-physis-heat/ice.jpg",
+      "caption": "Лёд тает под пламенем, вода растекается по чаше.",
+      "captionEn": "Ice melts under the flame and the water spreads in the bowl."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-23-physis-heat/gold.jpg",
+      "caption": "Золотая башня оплывает под пламенем.",
+      "captionEn": "A golden tower melts under the flame."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-23-physis-heat/lava.jpg",
+      "caption": "Лава стекает на ледяную глыбу.",
+      "captionEn": "Lava runs onto a block of ice."
+    }
+  ],
+  "links": [
+    {
+      "title": "Melting",
+      "href": "https://chromealex.github.io/AIVERSE/demos/melting/"
+    },
+    {
+      "title": "C++ / MCP / Studio",
+      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/heat.md"
+    }
+  ]
+}

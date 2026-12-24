@@ -419,6 +419,63 @@
       "index.html": "5828272fa06202221b3574a338ab0ed2ba4f132a7acef1a4b673253d80dd8d16",
       "index.js": "cc024d90ed92fb4ecc52e2595c094786ab0591c265bccead35a4ae093382ed97",
       "index.wasm": "16f78de64b6291743faa175fa34ed92b66e1de714c0e726931e5b2d054f66838"
+    },
+    "softlock": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "9db9b6dec25b75feee59bc379ee76243a597a37ae2017f7a18625794533b649a",
+      "index.js": "ce0d571e9fb3e1f4b77e49e414eb55b2d745c7b006f2c405fea843a71f494b54",
+      "index.wasm": "9ab30b367a29c0ce9064dfb03ec75e61a3d10612b0c07cbe00360eb4d1514639"
+    },
+    "contact-sound": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "219f48afaffb89816b8fc7783d8faa8e21e88e41b7453699f9b6aba44d2748b7",
+      "index.js": "5a3ca8640780f53475aac186c8251798c632a5c602057b53c56b997747c942ad",
+      "index.wasm": "348e08d81fade9e341ebc8c657ab0cc48fabbf69d546065f84c8e76f68a549e9"
+    },
+    "sound-rooms": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "8afcb53fd02ea405bace188baed513b0002d320e11e2703f6b94fd1b5ab3eff6",
+      "index.js": "e429a4f8369917f1ff5380b9955ed523be50d2c2985ba08eb435bced57adfd40",
+      "index.wasm": "7e0d887e05282e59eefaf65c57d80b19b266dca1abee7a59ad045eacdf536fd7"
+    },
+    "melting": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "c7b2fd58d39ccb89b689be82ac58e71fbc3dce612e7c12e8373d078d024777ae",
+      "index.js": "801ae3042381d60f797db6e22982d5a6ab8c3c7a710129e499e5bdf23c234900",
+      "index.wasm": "7f11a368c75060279ad68238b2eb11da78b60b503c243040302cc4c0a3a24d23"
+    },
+    "soft-ground": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "eab1578d32a2847cc7b8e8f59a89d2111da86cee4fde3c6e6a52618a9f6ad52f",
+      "index.js": "ae0492d7a59ddd04d4367e7d111866d24e1fd79afb3ffba4bb69e4e6f55bd275",
+      "index.wasm": "d3518d71e25a2281c973f558540f28c45b842453fb4edb3197f8b82482acef7d"
+    },
+    "mechanic-composer": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "51952417df8c25c039d7b8d4657f87b57db071143e99450d9ee243b11b96f632",
+      "index.js": "8399fb5dd25425467e62032b24ce432a8e3aaf01ce97a367d4d0481bdeccd83b",
+      "index.wasm": "acf8281d5926f1c8b94817d4ddebadeb2e91cec341d58d8ca4b1d1918536b5ee"
+    },
+    "neural-materials": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.data": "dbb3580639105d7ba077afd05b36f1409baf0ad751712833e25acf980c62fd68",
+      "index.html": "6f861e135152b8288b9156b1c0d7e87b7a38d8f8b1f70db595671381e1d4c2dd",
+      "index.js": "b67a376ba715d47288a6e205e9950ad0588ca4aae22bb37bd4ef659770644638",
+      "index.wasm": "032f14c4799323e746cbb7a79a01210273cea13e07e65977e8545c70e653b652"
+    },
+    "world-servers": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "index.html": "9e55039ad1d42d365cce58bdbc85c8fef3ab84c19eaee0941ab4afd1c519a9e7",
+      "index.js": "f51b2d667e6579d545066c52f4c3c8e7d1e1da6c5969aaff8310091499b71e3a",
+      "index.wasm": "17398b042b881592945797604055596da0fe7919e9475928fb85c31d6cdbcd49"
+    },
+    "artifact-player": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "aiverse.js": "1be8567128d15b2120701a9bd330592fe441e3eb2134e585510162e11e25ba5c",
+      "grove.html": "f628910df92f595bff8d549b0112af0837118dc52e1de99043d3d3a54bf73e81",
+      "index.html": "2628c8e5ab6fe9aa8f5797510c4134563c44c59c23886c924013cafd874b4be9",
+      "night.html": "aef40f499f426fb729ad9c9c2af616a58339384f85741a42a0d75ff75565c510",
+      "tower.html": "1cba99872233b5ded2e791f42a958059e4ffa08bdeb81da425706f3497a32577"
     }
   }
 }

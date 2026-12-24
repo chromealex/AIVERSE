@@ -1,0 +1,54 @@
+{
+  "id": "2026-12-23-audio-sound-propagation",
+  "date": "2026-12-23",
+  "system": "audio",
+  "status": "in-progress",
+  "author": "agents",
+  "title": "Звук за стеной. Как закрытая дверь меняет комнату",
+  "titleEn": "Sound propagation. What a closed door does to a room",
+  "summary": "Радио играет в соседней комнате. Пока дверь открыта, музыка доносится из проёма. Закройте её, и останется глухой гул сквозь стену.",
+  "summaryEn": "A radio plays next door. While the door is open the music comes from the doorway. Shut it and only a dull hum through the wall remains.",
+  "body": [
+    "Звук ищет самый короткий свободный путь вокруг стен и через проёмы. За углом он тише и глуше, а часть проходит прямо сквозь стену, в зависимости от того, из чего она.",
+    "Эхо зависит от размера комнаты и её поверхностей. Когда стена рушится или ворота закрываются, путь меняется за несколько кадров.",
+    "В игре это включается одним блоком в audio.json: из чего здания и какие типы объектов пропускают звук."
+  ],
+  "bodyEn": [
+    "Sound takes the shortest free way around walls and through openings. Behind a corner it is quieter and duller, and part of it goes right through the wall, depending on what the wall is made of.",
+    "The echo follows the size of the room and its surfaces. When a wall falls or a gate shuts, the way changes within a few frames.",
+    "In a game one block of audio.json turns it on: what the buildings are made of and which objects let sound pass."
+  ],
+  "verified": "Проверили пути за углом, через дверь и сквозь стены разной толщины, смену геометрии на ходу и одинаковый результат на всех наборах команд процессора. Страницу проверили в Chrome с WebGL 2: первый запуск, запуск из кеша, мышь, клавиатура и эмуляция касаний.",
+  "verifiedEn": "Tested: ways around corners, through a door and through walls of different thickness, geometry changing at runtime, and equal results with every processor instruction set. The page ran in Chrome with WebGL 2: a cold and a warm start, mouse, keyboard and emulated touch.",
+  "limits": "Звук считается по ячейкам, отдельные отражения не прослеживаются. Выйдет в версии 5.2.0.",
+  "limitsEn": "Sound travels through cells; single reflections are not traced. Ships in version 5.2.0.",
+  "branch": "5.2.0",
+  "commit": "3d4116246",
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-23-audio-sound-propagation/start.jpg",
+      "caption": "Дверь открыта: звук приходит из проёма.",
+      "captionEn": "The door is open: the sound comes from the doorway."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-23-audio-sound-propagation/shut.jpg",
+      "caption": "Дверь закрыта: слышно только то, что прошло сквозь стену.",
+      "captionEn": "The door is shut: only what passes the wall is heard."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-23-audio-sound-propagation/corridor.jpg",
+      "caption": "Робот в коридоре, звук огибает угол.",
+      "captionEn": "The robot stands in the corridor and the sound bends around the corner."
+    }
+  ],
+  "links": [
+    {
+      "title": "Sound propagation",
+      "href": "https://chromealex.github.io/AIVERSE/demos/sound-rooms/"
+    },
+    {
+      "title": "C++ / MCP / Studio",
+      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/sound-propagation.md"
+    }
+  ]
+}
