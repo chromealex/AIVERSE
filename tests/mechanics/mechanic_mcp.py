@@ -17,9 +17,9 @@ def main(binary, engine):
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp)
         (project / "maps").mkdir()
-        (project / "game.json").write_text('{"module":"game","rules":"rules.json","maps":[{"file":"maps/map.json"}]}', encoding="utf-8")
+        (project / "game.json").write_text('{"module":"game","rules":"rules.json","maps":[{"file":"maps/map.json"}]}')
         (project / "rules.json").write_text(json.dumps(RULES, ensure_ascii=False), encoding="utf-8")
-        (project / "maps/map.json").write_text('{"size":[24,16],"entities":[]}', encoding="utf-8")
+        (project / "maps/map.json").write_text('{"size":[24,16],"entities":[]}')
         saved = lambda: json.loads((project / "rules.json").read_text(encoding="utf-8"))
         r = call_all(binary, engine, project, [
             ("mechanic_blocks", {}),
