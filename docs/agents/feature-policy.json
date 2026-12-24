@@ -3303,6 +3303,14 @@
       },
       "api_paths": []
     },
+    "artifact-player": {
+      "requires": [],
+      "roadmap": {
+        "system": "build",
+        "id": "artifact-player"
+      },
+      "api_paths": []
+    },
     "map-softlock-check": {"requires": [], "roadmap": {"system": "playtest", "id": "map-softlock-check"}, "api_paths": ["engine/playtest/SoftlockCheck.h", "engine/game/SoftlockMap.h"]},
     "material-contact-sound": {"requires": [], "roadmap": {"system": "audio", "id": "material-contact-sound"}, "api_paths": ["engine/audio/contact/ContactSound.h", "engine/audio/contact/ModalShape.h", "engine/audio/contact/PhysicsSound.h"]},
     "spatial-sound-propagation": {"requires": [], "roadmap": {"system": "audio", "id": "spatial-sound-propagation"}, "api_paths": ["engine/audio/propagation/SoundSpace.h", "engine/audio/propagation/SoundPropagation.h", "engine/view/game/GameAcoustics.h"]},

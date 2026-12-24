@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Роща кристаллов</title>
+<meta name="claude:search" content="A 3D arcade game on the AIVERSE engine. The player runs a small robot through a forest glade, collects blue crystals against the clock, shoots glowing bolts at green slimes and jumps on crates and a moving platform.">
+<meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<script src="aiverse.js"></script>
+<script>
+// Сцену рисует и просчитывает движок AIVERSE. Здесь только правила игры.
+const NEED = 14;
+AIVERSE.play({
+  title: "Роща кристаллов", lang: "ru",
+  help: "Соберите 14 кристаллов за 100 секунд. Слизни отнимают жизни.\n\nWASD или стрелки: бег. Пробел: прыжок. Клик или F: выстрел. Тяните мышью, чтобы повернуть камеру.",
+  touchHelp: "Соберите 14 кристаллов за 100 секунд. Слизни отнимают жизни.\n\nСтик слева: бег. Ведите пальцем по экрану, чтобы повернуть камеру.",
+  actions: { jump: { keys: ["Space"], touch: "Прыжок" }, fire: { keys: ["Mouse0", "KeyF"], touch: "Огонь" } },
+  ground: { type: "grass", preset: "pasture", size: 34, hills: 1.2 },
+  sky: { sun: 24, side: 140, fog: .12 },
+  sounds: { gem: "retro coin pickup", jump: "small jump", shot: "short laser zap", pop: "short splash", hurt: "heavy hit", win: "victory success" },
+  music: "calm mysterious exploration, 96 bpm, 8 bars",
+  start(g) {
+    this.score = 0; this.life = 3; this.left = 100; this.safe = 0; this.wait = 0;
+    const hero = this.hero = g.spawn({ shape: "robot", color: "#ff8a3d", at: [0, 0, 6], rot: [0, 180, 0], body: "walker", speed: 6, jump: 1.9, tag: "hero" });
+    g.camera({ follow: hero, distance: 11, pitch: 24, yaw: 20, height: 1.4, snap: true });
+
+    // Лес вокруг поляны и камни на ней.
+    const kinds = ["oak", "birch", "spruce", "pine", "maple"];
+    for (let i = 0; i < 46; ++i) {
+      const a = i * 2.4 + g.random(-.2, .2), r = 23 + g.random(20);
+      g.spawn({ plant: g.choose(kinds), seed: i, height: g.random(8, 14), at: [Math.cos(a) * r, 0, Math.sin(a) * r], rot: [0, g.random(360), 0] });
+    }
+    for (let i = 0; i < 9; ++i) g.spawn({ plant: "shrub", seed: i, height: g.random(1.2, 1.9), at: [g.random(-19, 19), 0, g.random(-19, 4)] });
+    for (const [x, z, h] of [[-8, -3, 1.6], [7, -8, 2.2], [-13, 9, 1.8], [13, 6, 1.3]]) g.spawn({ rock: "boulder", seed: x + 20, height: h, at: [x, 0, z], rot: [0, x * 40, 0] });
+
+    // Ящики, руины и качающаяся платформа.
+    for (const [x, y, z] of [[4, .5, 0], [5.1, .5, .1], [4.5, 1.5, 0], [-5, .5, 3]]) g.spawn({ size: 1, edge: .08, color: "#b57b45", at: [x, y, z], body: "dynamic", mass: 12 });
+    for (let i = 0; i < 6; ++i) { const a = i / 6 * 6.283, h = 1.4 + (i * 7 % 5) * .7; g.spawn({ shape: "cylinder", size: [1, h, 1], color: "#c9c2b2", at: [Math.cos(a) * 5, h / 2, -13 + Math.sin(a) * 5], body: "static" }); }
+    this.lift = g.spawn({ size: [3, .35, 3], color: "#7a6cff", glow: .15, at: [0, .4, -13], body: "kinematic" });
+
+    // Кристаллы: на поляне, на ящике и высоко над платформой.
+    const places = [[4.5, 2.9, 0], [0, 5.2, -13]];
+    while (places.length < NEED) { const a = places.length * 2.4, r = 5 + g.random(13); places.push([Math.cos(a) * r, .9, Math.sin(a) * r]); }
+    for (const at of places) g.spawn({
+      tag: "gem", at, body: "sensor", bodySize: [1.1, 1.8, 1.1], spin: 90, bob: .12, light: { color: "#4fd0ff", radius: 4, power: .8 },
+      parts: [{ shape: "crystal", size: [.55, .9, .55], at: [0, 0, 0], color: "#48c8ff", glow: .7, gloss: .9 }],
+      onTouch: other => { if (other?.tag === "hero") this.take(g, at); },
+    });
+    for (const [x, z] of [[-10, -8], [11, -3], [0, -8]]) this.slime(g, x, z);
+    g.every(9, () => { if (g.count("slime") < 7) { const a = g.random(6.283); this.slime(g, Math.cos(a) * 20, Math.sin(a) * 20); } });
+  },
+  take(g, at) {
+    const gem = g.near("gem", at, 3); if (!gem) return;
+    gem.remove(); this.score++; g.sound("gem", { at }); g.effect("sparkle", at, { color: "#7fdcff", scale: 1.4 });
+    if (this.score === NEED) { g.sound("win"); g.effect("confetti", [this.hero.x, 2, this.hero.z]); g.over({ delay: 1.6, title: "Роща ваша!", text: `Осталось ${Math.ceil(this.left)} с и жизней: ${this.life}.` }); }
+  },
+  slime(g, x, z) {
+    g.spawn({
+      tag: "slime", at: [x, 0, z], body: "walker", speed: 2.6, tall: 1, wide: 1.1, jump: .7, data: { hp: 2 },
+      parts: [
+        { shape: "ball", size: [1.3, .95, 1.3], at: [0, .42, 0], color: "#63c74d", alpha: .86, gloss: .9 },
+        { shape: "ball", size: .5, at: [0, .4, 0], color: "#2f7d32", glow: .3 },
+        ...[-.22, .22].flatMap(s => [{ shape: "ball", size: .26, at: [s, .62, .5], color: "#fff" }, { shape: "ball", size: .13, at: [s, .62, .61], color: "#111" }]),
+      ],
+    });
+  },
+  tick(g) {
+    const { hero } = this, { input } = g;
+    this.lift.at(0, .4 + 1.6 * (1 - Math.cos(g.time * .9)), -13);
+    if (g.playing) this.left -= g.dt;
+    hero.walk(input.x, input.z, { jump: input.held("jump") });
+    if (input.pressed("jump") && hero.grounded) g.sound("jump", { at: hero, volume: .5 });
+
+    this.wait -= g.dt;
+    if (input.pressed("fire") && this.wait <= 0) {
+      this.wait = .22;
+      // Выстрел летит к ближайшему слизню впереди, иначе прямо по ходу.
+      const foe = g.all("slime").filter(s => hero.distance(s) < 14).sort((a, b) => hero.distance(a) - hero.distance(b))[0];
+      if (foe) hero.lookAt(foe);
+      const a = foe ? { x: (foe.x - hero.x) / hero.distance(foe), z: (foe.z - hero.z) / hero.distance(foe) } : hero.ahead;
+      g.sound("shot", { at: hero, volume: .5, pitch: g.random(.95, 1.1) });
+      g.spawn({
+        shape: "ball", size: .3, color: "#ffe27a", glow: 2, light: { color: "#ffd060", radius: 5, power: 1.2 }, body: "shot", owner: hero, life: 1.4,
+        at: [hero.x + a.x * .7, hero.y + .95, hero.z + a.z * .7], velocity: [a.x * 20, foe ? -.8 : 0, a.z * 20],
+        onHit: (other, hit) => {
+          g.effect("spark", hit, { color: "#ffe27a" });
+          if (other?.tag !== "slime") return;
+          other.flash(1.2); other.push(a.x * 7, 3, a.z * 7);
+          if (--other.data.hp) return;
+          g.sound("pop", { at: hit }); g.effect("splash", hit, { color: "#7fe05a", scale: 1.6 }); g.effect("puff", hit, { color: "#9fe87f", scale: 1.3 }); other.remove();
+        },
+      });
+    }
+    for (const s of g.all("slime")) {
+      s.walkTo(hero, { jump: (g.ticks + s.id * 13) % 50 < 3 });
+      if (g.playing && s.distance(hero) < 1.15 && g.time > this.safe) {
+        this.safe = g.time + 1.2; this.life--; g.shake(.7); g.sound("hurt"); hero.flash(1.5, .3);
+        hero.push((hero.x - s.x) * 8, 5, (hero.z - s.z) * 8);
+        if (!this.life) g.over({ delay: .8, title: "Слизни победили", text: `Кристаллов собрано: ${this.score} из ${NEED}.` });
+      }
+    }
+    if (g.playing && this.left <= 0) g.over({ title: "Время вышло", text: `Кристаллов собрано: ${this.score} из ${NEED}.` });
+    g.hud("gems", `Кристаллы ${this.score} / ${NEED}`);
+    g.hud("life", "Жизни " + "♥".repeat(Math.max(0, this.life)));
+    g.hud("time", Math.max(0, Math.ceil(this.left)), "top center");
+  },
+});
+</script></body></html>

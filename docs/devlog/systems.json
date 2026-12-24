@@ -10310,6 +10310,15 @@
           "titleEn": "Windows Studio checks wait for a slow start",
           "text": "На машинах без видеокарты Studio первые полторы минуты может не отвечать. Проверка теперь ждёт и повторяет только чтение.",
           "textEn": "Without a GPU, Studio may not answer for the first minute and a half. The check now waits and repeats reads only."
+        },
+        {
+          "id": "artifact-player",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Игра на AIVERSE прямо в чате",
+          "titleEn": "An AIVERSE game right in the chat",
+          "text": "Попросить Claude написать игру и сразу играть в неё в артефакте: движок рисует, считает физику, звучит и слушает ввод внутри одной страницы.",
+          "textEn": "Ask Claude for a game and play it at once in an artifact: the engine draws, simulates, sounds and reads input inside one page."
         }
       ],
       "group": "delivery"

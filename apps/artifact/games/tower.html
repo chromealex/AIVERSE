@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Tower breaker</title>
+<meta name="claude:search" content="A 3D physics game on the AIVERSE engine. The player aims with the pointer and throws heavy balls at block towers on a snowy field, with ten balls to knock every golden block to the ground.">
+<meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<script src="aiverse.js"></script>
+<script>
+AIVERSE.play({
+  title: "Tower breaker", help: "Knock every golden block to the ground. You have ten balls.\n\nPoint and click to throw.",
+  actions: { throw: { keys: ["Mouse0"], touch: false } }, stick: false,
+  ground: { type: "snow", hills: 1.4 }, sky: { sun: 16, side: 60, fog: .15 }, camera: { at: [0, 2, 0], distance: 19, pitch: 14, yaw: 0, turn: false },
+  sounds: { throw: "quick whoosh", knock: "wood hit", gold: "retro coin pickup", win: "victory success" },
+  start(g) {
+    this.balls = 10; this.gold = [];
+    const colours = ["#e4572e", "#17bebb", "#76b041", "#2e86ab"];
+    for (const [x, z, n] of [[-5, 0, 5], [0, -3, 7], [5, 0, 5]]) {
+      for (let y = 0; y < n; ++y) for (const s of [-1, 1]) g.spawn({ size: y % 2 ? [2.4, .7, .75] : [.75, .7, 2.4], color: colours[y % 4], at: y % 2 ? [x, .35 + y * .7, z + s * .8] : [x + s * .8, .35 + y * .7, z], body: "dynamic", mass: 6, friction: .7 });
+      this.gold.push(g.spawn({ shape: "cube", size: .9, color: "#ffc928", glow: .25, gloss: .9, at: [x, n * .7 + .45, z], body: "dynamic", mass: 4, light: { color: "#ffc040", radius: 4 } }));
+    }
+    for (let i = 0; i < 26; ++i) { const a = 2.2 + i / 26 * 5, r = 20 + g.random(16); g.spawn({ plant: g.choose(["spruce", "blue-spruce", "pine"]), seed: i, height: g.random(6, 12), at: [Math.sin(a) * r, 0, -Math.abs(Math.cos(a) * r) - 6] }); }
+    g.effect("snow", [0, 0, 4]);
+  },
+  tick(g) {
+    if (g.input.pressed("throw") && this.balls > 0 && g.playing) {
+      this.balls--; const e = g.eye, l = g.look;
+      g.sound("throw");
+      g.spawn({ shape: "ball", size: .9, color: "#30343f", gloss: .9, at: [e.x + l.x * 2, e.y + l.y * 2 - .4, e.z + l.z * 2], velocity: [l.x * 30, l.y * 30 + 3, l.z * 30], body: "dynamic", mass: 25, fast: true, bounce: .2,
+        onTouch: (o, hit) => { if (hit.speed > 3) g.sound("knock", { at: hit, volume: Math.min(1, hit.speed / 20) }); } });
+      if (!this.balls) g.after(5, () => { if (g.playing) g.over({ title: "Out of balls", text: `Golden blocks left: ${this.gold.length}.` }); });
+    }
+    this.gold = this.gold.filter(b => { if (b.y > .7) return true; g.effect("sparkle", b, { color: "#ffd860", scale: 2 }); g.sound("gold"); b.color("#8a7a4a"); return false; });
+    if (g.playing && !this.gold.length) { g.sound("win"); g.effect("confetti", [0, 3, 4]); g.over({ delay: 1.6, title: "All down!", text: `Balls left: ${this.balls}.` }); }
+    g.hud("balls", "Balls " + this.balls); g.hud("gold", "Gold left " + this.gold.length);
+  },
+});
+</script></body></html>

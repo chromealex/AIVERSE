@@ -27,6 +27,8 @@ namespace aiverse::terraweave {
 struct GrownTreeModelSettings {
     int sprigPixels = 384;     // a sprig in the foliage colour; relief and surface take half
     float reducedPixels = 420, minimalPixels = 130; // whole-tree projected size
+    TreeLOD finest = TreeLOD::High; // Medium leaves out the closest detail: less to grow, load and draw
+    bool smallBark = false;         // bark pictures of 256 px
 };
 
 namespace grown_model_detail {
@@ -128,16 +130,17 @@ inline void appendMesh(render::Model& model, const ArborMesh& mesh, TreeLOD leve
     model.meshes.push_back(std::move(def));
 }
 // Adds the pictures of the bark and returns its material.
-inline render::Material barkMaterial(render::Model& model, const ArborSpecies& species) {
+inline render::Material barkMaterial(render::Model& model, const ArborSpecies& species, bool small = false) {
     const auto tile = barkPictures(species.bark); const int first = int(model.images.size());
-    model.images.insert(model.images.end(), tile->begin(), tile->end());
+    for (const auto& i : *tile) { model.images.push_back(small ? halved(i, i.name) : i); model.images.back().repeat = i.repeat; }
     render::Material m; m.name = "TerraWeave Branch Bark"; m.roughness = 1; m.vertexColors = false;
     m.baseColor = {species.barkTint[0], species.barkTint[1], species.barkTint[2], 1};
     m.baseTex = first; m.normalTex = first + 1; m.mrTex = m.occlusionTex = first + 2; m.uvScale = {2, 2}; // the wood repeats every 120 cm
     return m;
 }
 inline void finish(render::Model& model, const GrownTreeModelSettings& settings) {
-    model.meshes[0].lods = {{1, settings.reducedPixels}, {2, settings.minimalPixels}};
+    if (model.meshes.size() == 3) model.meshes[0].lods = {{1, settings.reducedPixels}, {2, settings.minimalPixels}};
+    else model.meshes[0].lods = {{1, settings.minimalPixels}};
     render::Node node; node.name = "Grown tree"; node.mesh = 0; model.nodes.push_back(std::move(node));
     render::generateTangents(model.vertices, model.indices, 0, uint32_t(model.indices.size()));
     for (auto& v : model.vertices) v.tangent.w = -v.tangent.w; // it follows the rows of a picture down, the relief of leaves and bark is +y up
@@ -148,7 +151,7 @@ inline void finish(render::Model& model, const GrownTreeModelSettings& settings)
 inline std::unique_ptr<render::Model> makeGrownTreeModel(const TreeProfile& profile, uint64_t seed,
         const GrownTreeModelSettings& settings = {}, std::vector<int32_t>* vertexOwners = nullptr) {
     using namespace grown_model_detail;
-    if (settings.sprigPixels < 64 || settings.sprigPixels > 1024 || settings.sprigPixels % 8 || !(settings.reducedPixels > settings.minimalPixels) || !(settings.minimalPixels > 0))
+    if (settings.sprigPixels < 64 || settings.sprigPixels > 1024 || settings.sprigPixels % 8 || !(settings.reducedPixels > settings.minimalPixels) || !(settings.minimalPixels > 0) || settings.finest > TreeLOD::Medium)
         throw std::invalid_argument("TerraWeave grown tree model settings");
     if (vertexOwners) vertexOwners->clear();
     const ArborSpecies& species = grownSpecies(profile);
@@ -165,7 +168,7 @@ inline std::unique_ptr<render::Model> makeGrownTreeModel(const TreeProfile& prof
     const auto pictures = leafPictures(species, settings.sprigPixels);
     model->images = pictures->images;
 
-    const auto bark = barkMaterial(*model, species);
+    const auto bark = barkMaterial(*model, species, settings.smallBark);
 
     render::Material foliage; foliage.name = "TerraWeave Branch Foliage"; foliage.roughness = 1; foliage.doubleSided = false; foliage.vertexColors = false;
     foliage.alpha = render::AlphaMode::Mask; foliage.alphaCutoff = .4f; foliage.baseTex = 0; foliage.normalTex = 1; foliage.mrTex = 2; foliage.occlusionTex = 2;
@@ -173,6 +176,7 @@ inline std::unique_ptr<render::Model> makeGrownTreeModel(const TreeProfile& prof
     model->materials = {bark, foliage};
 
     for (const TreeLOD level : {TreeLOD::High, TreeLOD::Medium, TreeLOD::Low}) {
+        if (level < settings.finest) continue;
         auto tier = speciesTier(species, level, pictures->sprigCm, sprigs.size());
         tier.cells = kSprigs;
         // Pick the row by light after thinning, when a card has the light of its group.
