@@ -98,23 +98,6 @@ void GamePictureStones::shutdown(gfx::Device& dev) {
     kinds_.clear();
 }
 
-mat4 GamePictureStones::pose(const render::PictureStone& s, const render::PlacedPictureStone& at, float scale, float y,
-                             float3 n, float bury, float3 lo, float3 hi) {
-    const float size = s.size * scale, tall = s.high * size / (1 - std::clamp(bury, 0.f, .9f));
-    float3 along{std::cos(at.turn), 0, std::sin(at.turn)};
-    along = render::normalize(along - n * render::dot(along, n));
-    const float3 across = render::cross(along, n);
-    const float3 box{std::max(hi.x - lo.x, 1e-6f), std::max(hi.y - lo.y, 1e-6f), std::max(hi.z - lo.z, 1e-6f)};
-    const float kx = size / box.x, ky = tall / box.y, kz = size * s.wide / box.z;
-    const float3 x = along * kx, up = n * ky, z = across * kz;
-    // The middle of the box's foot goes `bury` of the height under the ground.
-    const float3 foot = float3{float(at.x), y, float(at.z)} - n * (tall * bury) - x * ((lo.x + hi.x) / 2) - up * lo.y - z * ((lo.z + hi.z) / 2);
-    mat4 m;
-    const float3 columns[4] = {x, up, z, foot};
-    for (int c = 0; c < 4; ++c) { m.at(0, c) = columns[c].x; m.at(1, c) = columns[c].y; m.at(2, c) = columns[c].z; }
-    return m;
-}
-
 void GamePictureStones::build(const Kind& k, Tile& tile, int ix, int iz, float span, const GroundQuery& ground, const HeightQuery& height) {
     tile.bodies.clear();
     // Large first in the list: what is under the floor is its tail.
@@ -138,6 +121,7 @@ void GamePictureStones::build(const Kind& k, Tile& tile, int ix, int iz, float s
         Body b;
         b.model = index;
         b.size = size;
+        b.rise = s.high * size;
         b.at = {x, height(x, z), z};
         b.world = pose(s, p, k.look.scale, b.at.y, normal, k.cfg.bury, model.boundsMin, model.boundsMax);
         const float own = k.cfg.models.empty() ? 1 / kRockGrey : 1.f;
@@ -157,6 +141,7 @@ void GamePictureStones::draw(render::Renderer3D& r, const GroundQuery& ground, c
     const float3 eye = r.cameraPos();
     const float above = eye.y - height(std::clamp(eye.x, 0.f, float(w_)), std::clamp(eye.z, 0.f, float(h_)));
     int left = kMaxTilesPerFrame;
+    size_t wanted = 0;
     struct Near { float distance; int ix, iz; };
     std::vector<Near> near;
     for (auto& k : kinds_) {
@@ -175,7 +160,7 @@ void GamePictureStones::draw(render::Renderer3D& r, const GroundQuery& ground, c
         std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.distance != b.distance ? a.distance < b.distance : a.iz != b.iz ? a.iz < b.iz : a.ix < b.ix; });
         for (const auto& n : near) {
             // Of a far tile only the large stones are asked for; it is laid again, with finer ones, when it comes nearer.
-            const float needed = n.distance / kReach;
+            const float needed = n.distance / reach_;
             auto it = k.tiles.find(tileKey(n.ix, n.iz));
             if (it == k.tiles.end() || it->second.floor > needed) {
                 if (left > 0) {
@@ -187,13 +172,14 @@ void GamePictureStones::draw(render::Renderer3D& r, const GroundQuery& ground, c
             }
             it->second.lastUsed = frame_;
             for (const auto& b : it->second.bodies) {
-                if (b.size < needed || drawn_ >= most) break;
+                if (b.size < needed) break;
                 const float3 to = b.at - eye;
-                const float reach = std::min(R, b.size * kReach);
-                if (render::dot(to, to) > reach * reach) continue;
+                const float reach = std::min(R, b.size * reach_), distance = std::sqrt(render::dot(to, to));
+                if (distance >= reach || ++wanted > most) continue;
                 render::ModelDraw d;
                 d.model = models_[size_t(b.model)].model.get();
                 d.world = b.world;
+                d.world.at(1, 3) -= b.rise * sunk(distance, reach);
                 d.tint = {b.tint.x, b.tint.y, b.tint.z, 1};
                 d.flags = render::kDrawStatic | (k.cfg.castShadow ? 0u : uint32_t(render::kDrawNoCastShadow));
                 r.drawModel(d);
@@ -202,6 +188,7 @@ void GamePictureStones::draw(render::Renderer3D& r, const GroundQuery& ground, c
         }
         if ((frame_ & 63u) == 0) std::erase_if(k.tiles, [&](const auto& t) { return frame_ - t.second.lastUsed > 120; });
     }
+    reach_ = nextReach(reach_, wanted, most);
 }
 
 } // namespace aiverse::game

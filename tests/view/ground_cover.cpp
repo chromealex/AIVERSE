@@ -76,5 +76,16 @@ int main() {
         AIVERSE_TEST_CHECK(std::fabs(render::dot(y, n) - length(y)) < 1e-5f);
         if (n.y == 1) AIVERSE_TEST_CHECK(std::fabs(std::atan2(x.z, x.x) - 0.7f) < 1e-4f);
     }
+
+    // Far off a stone goes down into the ground instead of vanishing at an edge; too many stones bring every edge nearer.
+    AIVERSE_TEST_CHECK(GamePictureStones::sunk(1, 10) == 0 && GamePictureStones::sunk(7.5f, 10) == 0 && GamePictureStones::sunk(10, 10) == 1);
+    AIVERSE_TEST_CHECK(GamePictureStones::sunk(8, 10) > 0 && GamePictureStones::sunk(8, 10) < GamePictureStones::sunk(9, 10));
+    float reach = GamePictureStones::kReach;
+    for (int i = 0; i < 40; ++i) reach = GamePictureStones::nextReach(reach, size_t(reach * reach * .4f), 6000);     // stones grow with the area
+    const float settled = reach;
+    AIVERSE_TEST_CHECK(size_t(settled * settled * .4f) <= 6000 && settled * settled * .4f > 4000);
+    AIVERSE_TEST_CHECK(GamePictureStones::nextReach(settled, size_t(settled * settled * .4f), 6000) == settled);       // and stays there
+    for (int i = 0; i < 100; ++i) reach = GamePictureStones::nextReach(reach, 100, 6000);
+    AIVERSE_TEST_CHECK(reach == GamePictureStones::kReach);
     return 0;
 }

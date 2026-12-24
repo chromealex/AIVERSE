@@ -4,5 +4,6 @@
   },
   "terrain": {
     "model": "heightfield"
-  }
+  },
+  "victory": "noEntities"
 }

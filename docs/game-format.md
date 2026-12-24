@@ -2333,7 +2333,8 @@ Look at the result: a texture without stones gives a few wrong ones or none, use
 
 How it works: `engine/render/PictureStones.h` (`findPictureStones`, `placePictureStones`) repeats the lookup of the
 terrain shader, for plainly repeating layers and for `stochastic` ones on the High tier, so no shader changes. A stone
-is drawn up to 250 of its own sizes away, about 4 pixels of a 1080p picture, at most 6000 a frame.
+is drawn up to 250 of its own sizes away, about 4 pixels of a 1080p picture, and goes down into the ground over the last
+quarter of that way. At most 6000 are drawn a frame: when more are near, stones of every size end nearer to the camera.
 `engine/view/game/GamePictureStones.h` streams them around the camera and follows edits of the ground. Limits: on the
 High tier a layer without `stochastic` mixes a second, turned copy of the texture at 35 %, whose stones get no body;
 planets and block worlds have no ground cover. Tests `picture_stones`, `view_ground_cover`,
