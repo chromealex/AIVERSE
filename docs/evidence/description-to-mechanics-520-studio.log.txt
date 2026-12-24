@@ -1,0 +1,47 @@
+# Subtest: a slow or failing handler becomes an error
+ok 76 - a slow or failing handler becomes an error
+# tests 121
+# pass 121
+# fail 0
+# Subtest: steps, errors and missing toolchains from the aiversebuild log
+ok 3 - steps, errors and missing toolchains from the aiversebuild log
+# Subtest: key server rule mirrors validKeyServerUrl
+ok 13 - key server rule mirrors validKeyServerUrl
+# tests 112
+# pass 107
+# fail 0
+# tests 45
+# pass 45
+# fail 0
+# tests 10
+# pass 10
+# fail 0
+# tests 15
+# pass 15
+# fail 0
+# tests 139
+# pass 139
+# fail 0
+# tests 15
+# pass 15
+# fail 0
+# Subtest: note validation mirrors the native limit and control-byte rule
+ok 10 - note validation mirrors the native limit and control-byte rule
+# tests 60
+# pass 60
+# fail 0
+# tests 4
+# pass 4
+# fail 0
+# tests 25
+# pass 25
+# fail 0
+# tests 22
+# pass 22
+# fail 0
+# tests 3
+# pass 3
+# fail 0
+# tests 10
+# pass 10
+# fail 0

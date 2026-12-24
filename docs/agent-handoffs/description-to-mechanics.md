@@ -6,7 +6,7 @@ Owner: agents. Branch: `5.2.0`. Tested commit: `4f1377c85`.
 
 **Files.** `engine/playtest/MechanicComposer.h`, `engine/game/MechanicTrial.h`; document `docs/mechanic-composer.md`, skill `aiverse-mechanic-composer`, page `demos/mechanic-composer`.
 
-**Checked.** Tests `mechanic*` and the operations over MCP: `docs/evidence/description-to-mechanics-520-utf8.json`, `docs/evidence/systems-520-studio.json`. Run on Linux x64 with gcc and in Chrome. The page ran cold, warm and as a phone, frames looked at.
+**Checked.** Tests `mechanic*` and the operations over MCP: `docs/evidence/description-to-mechanics-520-utf8.json`, `docs/evidence/description-to-mechanics-520-studio.json`. Run on Linux x64 with gcc and in Chrome. The page ran cold, warm and as a phone, frames looked at.
 
 **Not checked.** Metal, phones, Windows, arm64. 
 

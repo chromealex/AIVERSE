@@ -144,7 +144,7 @@
         "tests/mechanics/mechanic_composer_demo.cpp",
         "tests/mechanics/mechanic_mcp.py",
         "docs/evidence/description-to-mechanics-520-utf8.json",
-        "docs/evidence/systems-520-studio.json"
+        "docs/evidence/description-to-mechanics-520-studio.json"
       ]
     },
     "handoff": {
@@ -188,6 +188,6 @@
   },
   "test_reports": [
     "docs/evidence/description-to-mechanics-520-utf8.json",
-    "docs/evidence/systems-520-studio.json"
+    "docs/evidence/description-to-mechanics-520-studio.json"
   ]
 }
