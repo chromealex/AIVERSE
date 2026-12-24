@@ -50,7 +50,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "weatherAt, addWeatherBank, prepareWeatherAir, advanceLightning, thunderAt, lightningBolt, parseWeather exercised by physis_weather.",
+      "note": "weatherAt, addWeatherBank, prepareWeatherAir, advanceLightning, thunderAt, lightningBolt, parseWeather exercised by physis_weather. Extended by physis-dust-front (a wall of dust).",
       "evidence": [
         "engine/physis/PhysisWeather.h",
         "engine/physis/PhysisLightning.h",
