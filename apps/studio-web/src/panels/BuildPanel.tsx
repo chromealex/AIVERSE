@@ -9,6 +9,7 @@ import BuildGameWindow from './BuildGameWindow';
 import BuildProtection from './BuildProtection';
 import BuildSize from './BuildSize';
 import BuildWebGraphics from './BuildWebGraphics';
+import BuildGpu from './BuildGpu';
 import BuildCloud from './BuildCloud';
 import BuildMarkup from './BuildMarkup';
 import './BuildPanel.css';
@@ -424,6 +425,8 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
           }}>Build Studio with project modules</StudioButton>
         </section>}
         {info?.project===projectPath&&<BuildGameWindow info={info} project={projectPath} target={target} disabled={state.running}
+          failed={setError} saved={async next=>{commitSnapshot(next);await refreshInfo();}}/>}
+        {info?.project===projectPath&&<BuildGpu info={info} project={projectPath} target={target} disabled={state.running}
           failed={setError} saved={async next=>{commitSnapshot(next);await refreshInfo();}}/>}
         <AssetLicences key={projectPath} project={projectPath}/>
         {info?.project===projectPath&&<BuildProtection info={info} project={projectPath} target={target} config={config}

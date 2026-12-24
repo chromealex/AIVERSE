@@ -10339,6 +10339,16 @@
           "titleEn": "An AIVERSE game right in the chat",
           "text": "Попросить Claude написать игру и сразу играть в неё в артефакте: движок рисует, считает физику, звучит и слушает ввод внутри одной страницы.",
           "textEn": "Ask Claude for a game and play it at once in an artifact: the engine draws, simulates, sounds and reads input inside one page."
+        },
+        {
+          "id": "gpu-choice",
+          "status": "done",
+          "date": "2026-12-24",
+          "target": "5.2.0",
+          "title": "Мощная видеокарта по умолчанию на ноутбуках",
+          "titleEn": "The powerful graphics card by default on laptops",
+          "text": "На компьютерах с двумя видеокартами игра просит дискретную. В окне сборки Studio можно выбрать экономную карту или оставить выбор системе, отдельно для Windows, Linux, macOS и веба.",
+          "textEn": "On computers with two graphics cards a game asks for the discrete one. Studio's Build window can pick the power-saving card or leave it to the system, separately for Windows, Linux, macOS and the web."
         }
       ],
       "group": "delivery"

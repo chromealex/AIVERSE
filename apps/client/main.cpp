@@ -282,6 +282,8 @@ int aiverseMain(int argc, char** argv) {
         }
         // --gfx vulkan|gl: RHI backend on Windows, Linux, Android (game.json "graphics", GraphicsSettings.h)
         if (a == "--gfx" && i + 1 < argc) cfg.graphics = argv[++i];
+        // --gpu high-performance|low-power|system: which GPU of a two-GPU machine (game.json "gpu", GpuSettings.h)
+        if (a == "--gpu" && i + 1 < argc) cfg.gpu = argv[++i];
     }
     if (!pulseReplay.empty() && (!cb.afterFrame || autostartMap == size_t(-1) || !previewScreen.empty()))
         return 2;
@@ -308,6 +310,7 @@ int aiverseMain(int argc, char** argv) {
         try {
             const Json game = Json::parse(text);
             platform::applyGraphicsSettings(c, game["graphics"], platform::name());
+            platform::applyGpuSettings(c, game, platform::name());
             const Json& window = game["window"];
             const bool capture = std::getenv("AIVERSE_EXIT_AFTER_FRAMES") != nullptr;
             platform::applyWindowSettings(c, window, platform::name(), sizeFromArgs || capture);

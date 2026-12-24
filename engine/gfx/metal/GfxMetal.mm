@@ -1,6 +1,7 @@
 // Metal backend (macOS, iOS). Compiled as Objective-C++ with ARC (-fobjc-arc).
 #include "../../pulse/PlatformTiming.h"
 #include "../Gfx.h"
+#include "../GpuPreference.h"
 #include "MetalIndirectInstances.h"
 #include "../ColorSpace.h"
 #include "MetalIndirectSlots.h"
@@ -154,10 +155,32 @@ MTLVertexFormat toMTL(VertexFormat f) {
 
 #include "MetalRayTracing.h"   // BLAS/TLAS, compaction, refit (uses Pool above)
 
+// The GPU of a new device (GpuPreference.h). Intel Macs with two GPUs: Metal's default is the discrete one. For
+// low-power MTLCopyAllDevices comes first, because asking for the default already wakes the discrete GPU.
+static id<MTLDevice> preferredMetalDevice() {
+#if TARGET_OS_OSX
+    auto find = [](bool lowPower) -> id<MTLDevice> {
+        id<MTLDevice> best = nil;
+        for (id<MTLDevice> d in MTLCopyAllDevices())
+            if (d.lowPower == lowPower && !d.headless && !d.removable &&
+                (!best || d.recommendedMaxWorkingSetSize > best.recommendedMaxWorkingSetSize)) best = d;
+        return best;
+    };
+    if (gpuPreference() == GpuPreference::LowPower)
+        if (id<MTLDevice> d = find(true)) return d;
+    id<MTLDevice> standard = MTLCreateSystemDefaultDevice();
+    if (gpuPreference() == GpuPreference::HighPerformance && standard.lowPower)
+        if (id<MTLDevice> d = find(false)) return d;
+    return standard;
+#else
+    return MTLCreateSystemDefaultDevice();
+#endif
+}
+
 class MetalDevice final : public Device, public MetalIndirectEncoder, public MetalOrderedRuns {
 public:
     explicit MetalDevice(CAMetalLayer* layer) : layer_(layer) {
-        device_ = layer.device ? layer.device : MTLCreateSystemDefaultDevice();
+        device_ = layer.device ? layer.device : preferredMetalDevice();
         layer_.device = device_;
         layer_.pixelFormat = MTLPixelFormatBGRA8Unorm;
         layer_.framebufferOnly = offlineClip_ ? NO : YES;

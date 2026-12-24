@@ -92,7 +92,7 @@ inline const std::vector<StudioToolGroup>& studioToolGroups() {
                          "mocap_frame", "mocap_estimate_picture", "mocap_record_camera"}},
         {"snapshot_diff", {"game_file_read"}},
         {"project_data", {"game_file_read", "game_file_write"}},
-        {"project", {"game_info", "set_manifest", "web_graphics"}},
+        {"project", {"game_info", "set_manifest", "web_graphics", "gpu_preference"}},
         {"world_persistence", {"world_save_list", "world_save_status", "world_save_page", "world_save_backups",
             "world_save_pool_start", "world_save_pool_status", "world_save_pool_stop", "world_save_pool_restart",
             "world_save_create", "world_save_checkpoint", "world_save_retention_preview", "world_save_retention_apply", "world_save_fork",

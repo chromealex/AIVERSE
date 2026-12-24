@@ -106,6 +106,7 @@ namespace aiverse::editor { void registerPhysisOps(Workspace&); }
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
 #include "tools/aiversebuild/WebGraphics.h"
+#include "engine/platform/GpuSettings.h"
 
 namespace fs = std::filesystem;
 
@@ -1194,6 +1195,44 @@ void Workspace::registerCoreOps() {
             r.set("packPath", str(aiverse::build::kWebGpuPackPath));
             r.set("packBytes", Json::number(int64_t(plan.packBytes)));
             r.set("summary", str(plan.note));
+            r.set("originalManifest", str(project.manifest.dump()));
+            return r;
+        });
+
+    add("gpu_preference", "Which GPU the open game asks for on computers with two of them, such as laptops (docs/gpu-choice.md): "
+        "high-performance (default, the discrete GPU), low-power (the integrated one) or system (the driver and the OS decide). "
+        "Pass mode to change it, with platform for one of windows|linux|macos|web, without platform for all; saved to game.json "
+        "\"gpu\" immediately. Without mode it only reports. Players keep the last word in their driver panel and AIVERSE_GPU.",
+        R"({"properties": {"mode": {"type": "string", "enum": ["high-performance", "low-power", "system"]}, "platform": {"type": "string", "enum": ["windows", "linux", "macos", "web"]}, "expectedManifest": {"type": "string"}}})",
+        [this, needProject](const Json& p) {
+            needProject();
+            const std::string platform = p["platform"].isString() ? p.getStr("platform") : std::string();
+            if (p.has("platform") && !platform::gpuPlatformValid(platform)) throw std::runtime_error("platform must be windows, linux, macos or web");
+            if (p.has("mode")) {
+                gfx::GpuPreference mode{};
+                if (!p["mode"].isString() || !gfx::parseGpuPreference(p.getStr("mode"), mode))
+                    throw std::runtime_error("mode must be high-performance, low-power or system");
+                if (p.has("expectedManifest") && (!p["expectedManifest"].isString() || p.getStr("expectedManifest") != project.manifest.dump()))
+                    throw std::runtime_error("Project settings changed; reload before saving");
+                const Json next = platform::withGpuPreference(project.manifest, platform, mode);
+                if (next.dump() != project.manifest["gpu"].dump()) {
+                    Json backup = project.manifest;
+                    if (next.isNull()) project.manifest.erase("gpu"); else project.manifest.set("gpu", next);
+                    std::string err;
+                    if (!project.saveManifest(&err, "Manifest: gpu")) { project.manifest = std::move(backup); throw std::runtime_error(err); }
+                }
+            }
+            Json r = ok(), modes = Json::object(), problems = Json::array();
+            std::string summary;
+            for (const char* k : platform::kGpuPlatforms) {
+                const std::string mode = gfx::gpuPreferenceName(platform::gpuPreferenceFor(project.manifest, k));
+                modes.set(k, str(mode));
+                summary += (summary.empty() ? "" : ", ") + std::string(k) + ": " + mode;
+            }
+            for (const std::string& problem : platform::gpuSettingsProblems(project.manifest["gpu"])) problems.push(str(problem));
+            r.set("modes", modes);
+            r.set("problems", problems);
+            r.set("summary", str(summary));
             r.set("originalManifest", str(project.manifest.dump()));
             return r;
         });

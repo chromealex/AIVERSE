@@ -1,0 +1,11 @@
+{
+  "sha": "6a5b1b73643968e8a5c02e93f65380d4abe71721",
+  "argv": [
+    "sh",
+    "-c",
+    "set -e; d=$(mktemp -d); g++ -std=c++20 -Wall -Wextra -Werror -I. tests/render/gpu_preference.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o \"$d/t\"; \"$d/t\"; node --experimental-strip-types --test apps/studio-web/tests/buildGpu.test.mjs; rm -r \"$d\""
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/gpu-choice-unit.log.txt",
+  "sha256": "8d926b0f5b3051b751888fe09d6f73bfc41699b0feeae30880d4a81dee08d68c"
+}

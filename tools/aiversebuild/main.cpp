@@ -51,6 +51,7 @@
 #include "Notices.h"
 #include "BridgeNetwork.h"
 #include "engine/platform/EngineDir.h"
+#include "engine/platform/GpuSettings.h"
 #include "engine/core/ApiVersion.h"
 #include "tools/migrate/ProjectMigrate.h"
 #include <algorithm>
@@ -1212,6 +1213,9 @@ std::string cmakeVars(const Game& g, const Options& o, const fs::path& content, 
     s += std::string(" -DAIVERSE_PORTABLE_PATHS=") + (o.portablePaths ? "ON" : "OFF");
     if (!gen.empty()) s += " -DAIVERSE_GEN_DIR=" + quote(gen);
     s += " -DAIVERSE_SPLASH_BACKGROUND=" + aiverse::build::splashBackgroundHex(o.gameJson);   // window colour before the first frame
+    // Always explicit, so a reused CMake cache follows game.json "gpu" (docs/gpu-choice.md).
+    for (const std::string& problem : aiverse::platform::gpuSettingsProblems(o.gameJson["gpu"])) die("game.json " + problem);
+    s += std::string(" -DAIVERSE_GPU_PREFERENCE=") + aiverse::gfx::gpuPreferenceName(aiverse::platform::gpuPreferenceFor(o.gameJson, o.profile));
     return s;
 }
 
