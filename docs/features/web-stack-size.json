@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "id": "web-stack-size",
+  "owner": "build",
+  "changed_paths": [
+    "CMakeLists.txt"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "aiverse_runtime links every web page with -sSTACK_SIZE=4MB; the separate value of the museum is gone.",
+      "evidence": [
+        "docs/agent-handoffs/web-stack-size-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "One value on the runtime target; it comes last on the link line.",
+      "evidence": [
+        "docs/agent-handoffs/web-stack-size-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API change.",
+      "evidence": [
+        "docs/agent-handoffs/web-stack-size-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "About 4 MB more memory a page; not measured.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "The generated link line was read; run with the overflow check NOT RUN here.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/web-stack-size-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Web link option only.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No recorded report; CI of pull request 688 builds and starts the web client.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Cause, change and limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/web-stack-size-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The comment at the option states the reason.",
+      "evidence": [
+        "docs/agent-handoffs/web-stack-size-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No demo for this fix.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

@@ -103,13 +103,20 @@ Roadmap `build/msvc-ninja-ccache`. The Windows job was the longest of CI and the
 | Ninja, shared PCH, ccache | 2972 s | 44 s |
 | Ninja, shared PCH, ccache, depend mode | 1787 s | 29 s |
 
+The whole Windows job, with Studio and Vulkan as on `main` (cache: run 51634781760; before: run 51512270196):
+
+| Step | Visual Studio | Ninja, empty cache | Ninja, saved cache (3544 of 3544 hits) |
+|---|---|---|---|
+| Build | 121 min | 109 min | 6 min |
+| Package (aiversebuild) | 21 min | 20 min | 44 s |
+
 Each row ran once on its own runner, so differences of some 20 % between the first builds may be noise; the
-second builds are not. Runs: 51625506175, 51634781760.
+second builds are not. Runs: 51625506175, 51634781760, 51646754542.
 
 - sccache 0.16 does not cache MSVC units that create or use a precompiled header (`/Yc`, `/Yu`, `/Fp`). On Linux
   (36 objects) it equals ccache: 63 s and 6.2 s against 65 s and 5.1 s. One tool for every platform: ccache.
-- ccache needs `CCACHE_SLOPPINESS=pch_defines,time_macros` for the PCH. `CCACHE_DEPEND=true` takes the headers from
-  `/showIncludes` and saves the separate preprocessor run.
+- ccache needs `CCACHE_SLOPPINESS=pch_defines,time_macros` for the PCH. Depend mode
+  (`CCACHE_DEPEND=true`) is not used: a whole job with it built in 134 min, so its gain in the table is not proven.
 - `.github/scripts/msvc-env.ps1` gives later steps the Visual C++ environment. The preset is `windows-msvc-ninja`
   (Ninja Multi-Config, so the outputs stay in `Release/`); `windows-msvc` still makes a Visual Studio solution.
 - `aiversebuild` on Windows uses Ninja when `CMAKE_GENERATOR` starts with `Ninja`, from a Visual C++ prompt.

@@ -36,7 +36,7 @@ REG_LOOP = re.compile(
     r'\s*\}\s*\)\s*\{?\s*add\s*\(\s*\1\s*,', re.M
 )
 # snake_case words that are CMake targets or test names, not MCP tools
-NOT_TOOLS = {'game_meta', 'game_meta_rpc', 'game_client', 'road_network_geometry_and_decks', 'traffic_drives_spline_roads', 'animation_assets', 'animation_budget_policy', 'animation_ecs_presentation', 'animation_generic_retarget', 'animation_graphs', 'animation_inertialization', 'animation_montage', 'animation_motion_warp', 'animation_physical_pose', 'animation_playback', 'simulation_profiler', 'studio_metal_lighting', 'world_explorer', 'world_persistence', 'world_processes'}
+NOT_TOOLS = {'game_meta', 'game_meta_rpc', 'game_client', 'gpu_command_ms', 'road_network_geometry_and_decks', 'traffic_drives_spline_roads', 'animation_assets', 'animation_budget_policy', 'animation_ecs_presentation', 'animation_generic_retarget', 'animation_graphs', 'animation_inertialization', 'animation_montage', 'animation_motion_warp', 'animation_physical_pose', 'animation_playback', 'simulation_profiler', 'studio_metal_lighting', 'world_explorer', 'world_persistence', 'world_processes'}
 TOOL = re.compile(r'^([a-z][a-z0-9]*(?:_[a-z0-9]+)+)(?:\s*\{.*\})?$')
 
 

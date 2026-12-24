@@ -86,7 +86,7 @@
     },
     "performance": {
       "status": "pass",
-      "note": "Second build 29 s instead of 3070 s; table with runs.",
+      "note": "Second build 44 s instead of 3070 s, whole job build 6 min instead of 121; table with runs.",
       "evidence": [
         "docs/agents/build-monitor.md"
       ]

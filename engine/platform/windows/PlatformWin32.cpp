@@ -273,22 +273,27 @@ bool setClipboardPng(const std::vector<uint8_t>& png) {
 }
 #endif
 
+static std::string getenvW(const wchar_t* n) {
+    wchar_t buf[2048];
+    DWORD len = GetEnvironmentVariableW(n, buf, 2048);
+    return len > 0 && len < 2048 ? narrow(buf) : std::string();
+}
+
+void resolveContentRoot() {
+    auto& S = state();
+    wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::string exeDir = narrow(exe);
+    exeDir = exeDir.substr(0, exeDir.find_last_of("\\/"));
+    if (std::string env = getenvW(L"AIVERSE_CONTENT"); !env.empty()) S.contentRoot = env;
+    else if (GetFileAttributesW(widen(exeDir + "\\content").c_str()) != INVALID_FILE_ATTRIBUTES) S.contentRoot = exeDir + "\\content";
+    else S.contentRoot = "content";
+}
+
 int run(const AppConfig& cfgIn, AppCallbacks cb) {
     auto& S = state();
     S.cfg = cfgIn; S.cb = std::move(cb);
     const AppConfig& cfg = S.cfg;   // configure (below) may change it
-
-    wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    std::string exeDir = narrow(exe);
-    exeDir = exeDir.substr(0, exeDir.find_last_of("\\/"));
-    auto getenvW = [](const wchar_t* n) -> std::string {
-        wchar_t buf[2048];
-        DWORD len = GetEnvironmentVariableW(n, buf, 2048);
-        return len > 0 && len < 2048 ? narrow(buf) : std::string();
-    };
-    if (std::string env = getenvW(L"AIVERSE_CONTENT"); !env.empty()) S.contentRoot = env;
-    else if (GetFileAttributesW(widen(exeDir + "\\content").c_str()) != INVALID_FILE_ATTRIBUTES) S.contentRoot = exeDir + "\\content";
-    else S.contentRoot = "content";
+    resolveContentRoot();
     if (std::string ad = getenvW(L"APPDATA"); !ad.empty()) S.userDir = ad + "\\" + cfg.title;
     if (S.cb.configure) S.cb.configure(S.cfg);   // game data: window size and mode
 

@@ -1341,7 +1341,7 @@ public:
     }
     bool bindTextureView(int slot, TextureViewHandle viewHandle, SamplerHandle samplerHandle = {}) override {
         activateWindow();
-        if (slot < 0 || slot >= 16) return false;
+        if (slot < 0 || slot >= kTextureUnits) return false;
         const GLTextureView* v = views_.get(viewHandle.id);
         if (!v) return false;
         const GLTexture* t = textures_.get(v->parentId);
@@ -1356,7 +1356,7 @@ public:
         activeUnit(slot);
         glBindTexture(t->target, t->id);
         glBindSampler(GLuint(slot), sampler);
-        if (slot >= 0 && slot < 16) gl_.unitKnown[slot] = false; // a view sampler, not the default
+        gl_.unitKnown[slot] = false; // a view sampler, not the default
         return frameError() == GL_NO_ERROR;
     }
     bool textureInfo(TextureHandle h, TextureInfo& out) const override {
@@ -1551,7 +1551,7 @@ public:
         const uint64_t key = programKey(s, hdr);
         if (auto it = jobsBySource_.find(key); it != jobsBySource_.end())
             if (auto j = it->second.lock(); j && j->state.load() != detail::ProgramBuildJob::Claimed) { ++workerStats_.shared; return j; }
-        auto j = buildPool_->submit(s.prelude + hdr + s.vs, s.prelude + hdr + s.fs);
+        auto j = buildPool_->submit(s.prelude + hdr + s.vs, s.prelude + hdr + s.fs, key);
         jobsBySource_[key] = j;
         if (jobsBySource_.size() > 512)
             for (auto it = jobsBySource_.begin(); it != jobsBySource_.end();) it = it->second.expired() ? jobsBySource_.erase(it) : std::next(it);
@@ -1586,7 +1586,7 @@ public:
                 }
                 return true;
             },
-            [prelude](detail::ProgramBuildJob& j) {
+            [prelude, dir = programCache_.dir](detail::ProgramBuildJob& j) {
                 const auto t0 = std::chrono::steady_clock::now();
                 auto compile = [&](GLenum type, const std::string& body) {
                     const std::string src = prelude + body;
@@ -1611,6 +1611,8 @@ public:
                     j.binary.resize(size_t(std::max<GLsizei>(got, 0)));
                     j.format = format;
                     j.ok = got > 0;
+                    // Stored here, not at adoption: this session may never draw with the program.
+                    if (j.ok) j.stored = writeProgramFile(dir, j.key, format, j.binary.data(), j.binary.size());
                 }
                 glDeleteShader(vs); glDeleteShader(fs); glDeleteProgram(prog);
                 glFinish();
@@ -1645,7 +1647,7 @@ public:
             if (j->state.load() == detail::ProgramBuildJob::Claimed) return false;   // another shader of the same source took it
             buildPool_->wait(*j);
         }
-        if (!j->counted) { j->counted = true; ++workerStats_.programs; workerStats_.ms += j->ms; }
+        if (!j->counted) { j->counted = true; ++workerStats_.programs; workerStats_.ms += j->ms; programCache_.stored += j->stored; }
         if (!j->ok) return false;
         GLuint p = glCreateProgram();
         if (!p) return false;
@@ -1655,14 +1657,14 @@ public:
         if (!ok) { glDeleteProgram(p); return false; }
         s.program = p;
         s.fromWorker = true;
-        if (s.cacheKey) writeCachedProgram(s.cacheKey, j->format, j->binary.data(), j->binary.size());
         return true;
     }
-    std::string programCachePath(uint64_t key) const {
+    static std::string programCachePath(const std::string& dir, uint64_t key) {
         char name[32];
         std::snprintf(name, sizeof name, "%016llx.glp", static_cast<unsigned long long>(key));
-        return programCache_.dir + "/" + name;
+        return dir + "/" + name;
     }
+    std::string programCachePath(uint64_t key) const { return programCachePath(programCache_.dir, key); }
     bool loadCachedProgram(GLShader& s) {
         std::ifstream f(programCachePath(s.cacheKey), std::ios::binary);
         if (!f) { ++programCache_.missing; return false; }
@@ -1698,16 +1700,19 @@ public:
         writeCachedProgram(s.cacheKey, format, bin.data(), size_t(got));
     }
     void writeCachedProgram(uint64_t key, uint32_t format, const char* data, size_t size) {
-        if (programCache_.dir.empty() || !size) return;
-        const std::string path = programCachePath(key), tmp = path + ".tmp";
+        programCache_.stored += writeProgramFile(programCache_.dir, key, format, data, size);
+    }
+    static bool writeProgramFile(const std::string& dir, uint64_t key, uint32_t format, const char* data, size_t size) {   // any thread
+        if (dir.empty() || !size) return false;
+        const std::string path = programCachePath(dir, key), tmp = path + ".tmp";
         {
             std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-            if (!f) return;   // no cache directory: stay silent, compile next time too
+            if (!f) return false;   // no cache directory: stay silent, compile next time too
             f.write(reinterpret_cast<const char*>(&format), sizeof format);
             f.write(data, std::streamsize(size));
-            if (!f) { f.close(); std::remove(tmp.c_str()); return; }
+            if (!f) { f.close(); std::remove(tmp.c_str()); return false; }
         }
-        if (std::rename(tmp.c_str(), path.c_str()) == 0) ++programCache_.stored;
+        return std::rename(tmp.c_str(), path.c_str()) == 0;
     }
     // One line per frame that built programs: how many came from source and from the cache, and how long.
     void logProgramBuilds() {
@@ -1735,6 +1740,7 @@ public:
         // On a worker: the program stays 0 until finishBuild adopts the worker's binary.
         if (background && buildPool_ && deferredBuild_ && !s.requireLinked && !passRequiresLinked_) {
             if (!s.job) s.job = submitBuild(s, hdr);
+            buildPool_->want(s.job);
             s.state = GLShaderState::Linking;
             return;
         }
@@ -1842,7 +1848,7 @@ public:
         if (s.cacheKey) {
             const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - s.buildStart).count();
             if (s.fromCache) { ++programCache_.fromCache; programCache_.cacheMs += ms; }
-            else if (s.fromWorker) {}   // adoptWorkerBuild stored the binary; workerStats_ counts it
+            else if (s.fromWorker) {}   // the worker stored the binary; workerStats_ counts it
             else { ++programCache_.fromSource; programCache_.sourceMs += ms; storeCachedProgram(s); }
             if (programCache_.logEach)
                 std::printf("[gfx] program '%s' %s in %.0f ms (vs %zu, fs %zu bytes)\n", s.label.empty() ? "?" : s.label.c_str(),
@@ -2244,6 +2250,7 @@ public:
         activateWindow();
         completeFrame();
 #if defined(__ANDROID__)
+        if (buildPool_) buildPool_->frame();
         logProgramBuilds();
 #endif
 #if defined(_WIN32)
@@ -3261,7 +3268,7 @@ public:
         }
     }
     void setTexture(int slot, TextureHandle h) override {
-        if (slot < 0 || slot >= 16) return;
+        if (slot < 0 || slot >= kTextureUnits) return;
         auto* t = textures_.get(h.id);
         // Known unit with this texture and the default sampler: nothing to issue.
         if (t && !t->renderbuffer && gl_.unitKnown[slot] &&
@@ -3536,6 +3543,9 @@ private:
     bool attribsDirty_ = true;
     int32_t lastBaseVertex_ = 0;
 
+    // Units a slot may name, not samplers one shader may use (that limit can be 16): every
+    // GLES3, WebGL2 and GL 3.3 context has at least 32. The terrain shader reads slots 16..21.
+    static constexpr int kTextureUnits = 32;
     // Redundant-state filter, as in the GL backends of Unity, Unreal and Godot:
     // program, raster state, texture units, index buffer and the vertex layout
     // are issued only when they change. This device is the only GL state owner;
@@ -3547,9 +3557,9 @@ private:
         int cull = -1, depthTest = -1, depthWrite = -1, colorWrite = -1, polygonOffset = -1, blend = -1;
         float biasSlope = 0, biasConstant = 0;
         int activeUnit = -1;
-        bool unitKnown[16] = {};
-        GLenum unitTarget[16] = {};
-        GLuint unitTexture[16] = {};
+        bool unitKnown[kTextureUnits] = {};
+        GLenum unitTarget[kTextureUnits] = {};
+        GLuint unitTexture[kTextureUnits] = {};
         bool elementKnown = false;
         GLuint elementBuffer = 0;
         bool attribsKnown = false;

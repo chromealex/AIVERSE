@@ -160,8 +160,6 @@ jobs:
     env:
       # ccache caches the shared precompiled header and its users only with these (sccache cannot cache them).
       CCACHE_SLOPPINESS: pch_defines,time_macros
-      # The headers come from cl /showIncludes, without a separate preprocessor run: a cold build costs no more.
-      CCACHE_DEPEND: 'true'
     steps:
       - uses: actions/checkout@v4
       - name: Template packages (sample games from the package catalog)

@@ -1,0 +1,55 @@
+{
+  "id": "2026-12-24-physis-weather-drawing",
+  "date": "2026-12-24",
+  "system": "physis",
+  "status": "in-progress",
+  "author": "agents",
+  "title": "Смерчи, ураган и молнии стали объёмными",
+  "titleEn": "Tornadoes, a hurricane and lightning gain volume",
+  "summary": "Погода, которую считает PHYSIS, теперь видна в кадре: воронка смерча с пылью или брызгами, ураган с глазом, завеса дождя и снега, ветвистые молнии.",
+  "summaryEn": "The weather PHYSIS computes now shows on screen: a funnel with dust or spray, a hurricane with an eye, a veil of rain and snow, branching lightning.",
+  "body": [
+    "Смерч, водяной и огненный смерч и ураган рисуются как объём, а не набор частиц. Капли и хлопья падают с той скоростью, которую даёт расчёт, и сносятся ветром.",
+    "Дождь, снег, туман, пыль и грозы рассчитаны для воздуха Земли, Титана, Венеры и Марса. Гром доходит с задержкой, как настоящий.",
+    "Включается одной строкой карты: \"presentation\": { \"weather\": true } в блоке physis. Карты без неё выглядят как раньше."
+  ],
+  "bodyEn": [
+    "A tornado, a waterspout, a fire whirl and a hurricane are drawn as volumes, not as a set of particles. Drops and flakes fall at the computed speed and drift with the wind.",
+    "Rain, snow, fog, dust and thunderstorms are computed for the air of the Earth, Titan, Venus and Mars. Thunder arrives late, as it does in nature.",
+    "One line of a map turns it on: \"presentation\": { \"weather\": true } in the physis block. Maps without it look as before."
+  ],
+  "verified": "На Linux кадры получены на OpenGL ES и Vulkan с программной отрисовкой. Скорость падения капель, видимость и ветер урагана сравнили с опубликованными измерениями.",
+  "verifiedEn": "On Linux the frames were drawn on OpenGL ES and Vulkan with software rendering. Falling speeds, visibility and hurricane wind were compared with published measurements.",
+  "limits": "На Metal, на настоящей видеокарте и на телефоне ещё не проверяли, веб-демо пока нет. Молния не освещает землю, у грома и дождя нет звука. На низком качестве PRISMA остаётся прежняя воронка из частиц. Выйдет в версии 5.2.0.",
+  "limitsEn": "Not checked yet on Metal, a real graphics card or a phone, and there is no web demo so far. Lightning does not light the ground, thunder and rain have no sound. At Low PRISMA quality the old particle funnel stays. Ships in version 5.2.0.",
+  "branch": "5.2.0",
+  "commit": "a29f85cea",
+  "media": [
+    {
+      "src": "docs/devlog/media/2026-12-24-physis-weather-drawing/hurricane.jpg",
+      "caption": "Ураган сверху: глаз, стена облаков и два рукава.",
+      "captionEn": "A hurricane from above: the eye, the wall of cloud and two arms."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-24-physis-weather-drawing/fire-whirl.jpg",
+      "caption": "Огненный смерч.",
+      "captionEn": "A fire whirl."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-24-physis-weather-drawing/waterspout.jpg",
+      "caption": "Водяной смерч поднимает брызги.",
+      "captionEn": "A waterspout throws up spray."
+    },
+    {
+      "src": "docs/devlog/media/2026-12-24-physis-weather-drawing/lightning.jpg",
+      "caption": "Ветвистая молния бьёт в землю.",
+      "captionEn": "Branching lightning strikes the ground."
+    }
+  ],
+  "links": [
+    {
+      "title": "PHYSIS",
+      "href": "https://github.com/chromealex/AIVERSE/blob/5.2.0/docs/physis.md"
+    }
+  ]
+}

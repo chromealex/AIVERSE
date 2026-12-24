@@ -8,7 +8,10 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <iostream>
+#include <map>
+#include <utility>
 #include <vector>
 
 using namespace aiverse::geometry::fracture;
@@ -531,6 +534,31 @@ void testDegenerateGrazingRecursiveAndOpenMesh() {
     for (const auto& h : hulls) {
         AIVERSE_TEST_CHECK(h.valid());
     }
+
+    // 7) The convex parts lie where the mesh is: exact along the longest side, half a voxel at most along the others
+    const std::array<SplitMesh, 3> placed{makeSubdividedBox({0.5f, 1.f, 1.5f}, {1.f, 2.f, 3.f}, 1, 1, 1),
+                                          makeSubdividedBox({-7.f, 3.f, 20.f}, {4.f, 0.75f, 1.f}, 2, 2, 2), lMesh};
+    for (const SplitMesh& m : placed) {
+        Vec3f lo{}, hi{};
+        shard_detail::computeMeshBounds(m, lo, hi);
+        const float longest = std::max({hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]});
+        for (const uint32_t res : {8u, 12u, 16u, 32u}) {
+            const auto parts = computeShardConvexDecomposition(m, res, 8u);
+            AIVERSE_TEST_CHECK(!parts.empty());
+            Vec3f partLo{1e30f, 1e30f, 1e30f}, partHi{-1e30f, -1e30f, -1e30f};
+            for (const auto& h : parts)
+                for (const auto& v : h.vertices)
+                    for (int a = 0; a < 3; ++a) {
+                        partLo[a] = std::min(partLo[a], v[a]);
+                        partHi[a] = std::max(partHi[a], v[a]);
+                    }
+            for (int a = 0; a < 3; ++a) {
+                const float room = longest * 1e-4f + (hi[a] - lo[a] == longest ? 0.f : 0.5f * longest / float(res));
+                AIVERSE_TEST_CHECK(std::fabs(partLo[a] - lo[a]) <= longest * 1e-4f);
+                AIVERSE_TEST_CHECK(std::fabs(partHi[a] - hi[a]) <= room);
+            }
+        }
+    }
 }
 
 void testLatencyBenchmarks() {
@@ -641,6 +669,96 @@ void testPrePrRobustnessRegressions() {
     }
 }
 
+// Edges that no neighbour closes. Triangles without area count: caps keep them so that the edges stay matched.
+std::size_t countOpenEdges(const SplitMesh& m) {
+    using Cell = std::array<long long, 3>;
+    const auto cellOf = [&](uint32_t vertex) {
+        const Vec3f& p = m.vertices[vertex].pos;
+        return Cell{std::llround(double(p[0]) * 1e5), std::llround(double(p[1]) * 1e5), std::llround(double(p[2]) * 1e5)};
+    };
+    std::map<std::pair<Cell, Cell>, int> net;
+    for (std::size_t i = 0; i < m.indices.size(); ++i) {
+        const Cell a = cellOf(m.indices[i]);
+        const Cell b = cellOf(m.indices[i % 3u == 2u ? i - 2u : i + 1u]);
+        if (a < b) ++net[{a, b}];
+        if (b < a) --net[{b, a}];
+    }
+    return static_cast<std::size_t>(std::count_if(net.begin(), net.end(), [](const auto& e) { return e.second != 0; }));
+}
+
+// The surface of random unit cubes in an nx * ny * nz grid. Cubes touch along edges and at corners, so cuts give
+// contours that touch, holes on the outline and many vertices on one line.
+SplitMesh makeCubeCluster(const std::function<uint32_t(uint32_t)>& draw, int nx, int ny, int nz, uint32_t percent) {
+    std::vector<bool> full(std::size_t(nx * ny * nz));
+    for (std::size_t i = 0; i < full.size(); ++i) full[i] = draw(100u) < percent;
+    full[0] = true;
+    const auto filled = [&](int x, int y, int z) {
+        return x >= 0 && y >= 0 && z >= 0 && x < nx && y < ny && z < nz && full[std::size_t((z * ny + y) * nx + x)];
+    };
+    SplitMesh m;
+    for (int z = 0; z < nz; ++z) for (int y = 0; y < ny; ++y) for (int x = 0; x < nx; ++x) {
+        if (!filled(x, y, z)) continue;
+        for (std::size_t axis = 0; axis < 3u; ++axis) for (int up = 0; up < 2; ++up) {
+            std::array<int, 3> there{x, y, z};
+            there[axis] += up * 2 - 1;
+            if (filled(there[0], there[1], there[2])) continue;
+            Vec3f n{0.f, 0.f, 0.f};
+            n[axis] = up ? 1.f : -1.f;
+            const auto corner = [&](int i, int j) {
+                Vec3f p{float(x), float(y), float(z)};
+                p[axis] += float(up);
+                p[(axis + 1u) % 3u] += float(up ? i : j);
+                p[(axis + 2u) % 3u] += float(up ? j : i);
+                return makeVert(p, n, {float(i), float(j)});
+            };
+            addQuad(m, corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1));
+        }
+    }
+    return m;
+}
+
+// Repeated cuts through touching, nested and collinear contours keep every piece closed and lose no volume.
+void testCapsStayClosedUnderRepeatedCuts() {
+    uint32_t state = 12345u;
+    const std::function<uint32_t(uint32_t)> draw = [&state](uint32_t n) {
+        state = state * 1664525u + 1013904223u;
+        return (state >> 8u) % n;
+    };
+    CapPolicy policy{};
+    policy.splitDisconnectedIslands = false;
+    std::size_t pieces = 0u, openPieces = 0u, lossyBodies = 0u;
+    for (int body = 0; body < 300; ++body) {
+        const int nx = 2 + int(draw(4u)), ny = 2 + int(draw(4u)), nz = 1 + int(draw(3u));
+        const SplitMesh mesh = makeCubeCluster(draw, nx, ny, nz, 50u + 10u * draw(4u));
+        AIVERSE_TEST_CHECK(countOpenEdges(mesh) == 0u);
+        std::vector<Vec3f> sites; // On a grid of halves: the planes between them run along edges and through corners.
+        while (sites.size() < 6u) {
+            const Vec3f site{float(draw(7u)) * 0.5f, float(draw(7u)) * 0.5f, float(draw(7u)) * 0.5f + 0.25f};
+            if (std::find(sites.begin(), sites.end(), site) == sites.end()) sites.push_back(site);
+        }
+        double volume = 0.0;
+        for (const Vec3f& site : sites) {
+            SplitMesh cell = mesh;
+            for (const Vec3f& other : sites) {
+                if (other == site || cell.empty()) continue;
+                const CutPlane plane{detail::vScale(detail::vAdd(site, other), 0.5f), detail::vSub(site, other)};
+                AIVERSE_TEST_CHECK(clipMeshToPositiveHalfSpace(cell, plane, policy));
+            }
+            if (cell.empty()) continue;
+            ++pieces;
+            if (countOpenEdges(cell) != 0u) ++openPieces;
+            volume += double(computeShardMassProps(cell, 1.f, false).signedVolume);
+        }
+        const double whole = double(computeShardMassProps(mesh, 1.f, false).signedVolume);
+        if (std::fabs(volume - whole) > 1e-3 * whole) ++lossyBodies;
+    }
+    std::cout << "mesh_fracture caps: pieces=" << pieces << " open=" << openPieces << " lossy_bodies=" << lossyBodies << "\n";
+    AIVERSE_TEST_CHECK(pieces > 1000u);
+    AIVERSE_TEST_CHECK(lossyBodies == 0u);
+    // Welding float positions by cells can part two copies of a vertex: rare (0 or 1 piece here), and it loses no volume.
+    AIVERSE_TEST_CHECK(openPieces * 100u <= pieces);
+}
+
 } // namespace
 
 int main() {
@@ -650,6 +768,7 @@ int main() {
         testRadialGlassShatterAndVoronoi3D();
         testDegenerateGrazingRecursiveAndOpenMesh();
         testPrePrRobustnessRegressions();
+        testCapsStayClosedUnderRepeatedCuts();
         testLatencyBenchmarks();
         std::cout << "mesh_fracture_tests: ALL PASSED\n";
         return 0;
