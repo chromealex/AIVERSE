@@ -3070,7 +3070,9 @@ elseif(AIVERSE_PLATFORM STREQUAL "web")
         target_link_options(aiverse_runtime PUBLIC --use-port=emdawnwebgpu)
     endif()
     # -lidbfs.js: userDataDir() is persisted in IndexedDB (engine/platform/web)
-    target_link_options(aiverse_runtime PUBLIC -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -lidbfs.js)
+    # Stack: a frame with PRISMA needs about 80 KB (issue 681), Emscripten gives 64 KB, and an overflow silently writes over
+    # globals. The size stands here once: a value of the executable itself comes earlier on the link line and loses to this one.
+    target_link_options(aiverse_runtime PUBLIC -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4MB -lidbfs.js)
 elseif(AIVERSE_PLATFORM STREQUAL "windows")
     target_link_libraries(aiverse_runtime PUBLIC opengl32 user32 gdi32 shell32)
     option(AIVERSE_OPENXR "Enable the optional LENS OpenXR host for Windows OpenGL" OFF)
@@ -6855,7 +6857,7 @@ if(AIVERSE_BUILD_RENDERBENCH AND (AIVERSE_DESKTOP OR IOS OR EMSCRIPTEN))
         if(NOT AIVERSE_ENABLE_PHYSICS OR NOT EXISTS "${AIVERSE_CONTENT_DIR}/scene.json")
             message(FATAL_ERROR "The web museum requires physics and a portable museum scene")
         endif()
-        target_link_options(aiverse_renderbench PRIVATE "-sPTHREAD_POOL_SIZE=12" "-sSTACK_SIZE=4MB"
+        target_link_options(aiverse_renderbench PRIVATE "-sPTHREAD_POOL_SIZE=12"
             "-sINITIAL_MEMORY=256MB" "-sMAXIMUM_MEMORY=4GB")
         aiverse_package_app(aiverse_renderbench)
     endif()
