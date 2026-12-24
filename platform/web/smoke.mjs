@@ -6,6 +6,9 @@
 //   node platform/web/smoke.mjs <build dir with index.html> [out dir] [seconds] [query]
 // AIVERSE_SMOKE_REQUIRE_MATCH=1 requires the engine's first-map-frame log.
 // AIVERSE_SMOKE_VIEWPORT=WxH (default 1280x760) sizes the page, e.g. 640x380 for a heavy scene on a software-GL runner.
+// AIVERSE_SMOKE_HOST=actor|voxel requires the page to start that game client, not the main one (apps/client/HostBoot.h).
+// AIVERSE_SMOKE_TOUCH=1 opens the page as a phone held sideways, then moves and looks with two fingers; the frame
+// must change (projects with on-screen controls, engine/ui/TouchControls.h).
 import { chromium } from 'playwright';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -15,6 +18,8 @@ const root = path.resolve(process.argv[2] ?? 'build/web');
 const outDir = path.resolve(process.argv[3] ?? 'web-smoke');
 const seconds = Number(process.argv[4] ?? 20);
 const query = process.argv[5] ?? 'map=0&spectate';
+const host = process.env.AIVERSE_SMOKE_HOST ?? '';
+const touch = process.env.AIVERSE_SMOKE_TOUCH === '1';
 const requireMatch = process.env.AIVERSE_SMOKE_REQUIRE_MATCH === '1';
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -37,7 +42,9 @@ let failed = false;
 try {
   // AIVERSE_SMOKE_VIEWPORT=WxH: a smaller canvas for heavy scenes on software GL runners (SwiftShader is fill-bound).
   const [vw, vh] = (process.env.AIVERSE_SMOKE_VIEWPORT ?? '1280x760').split('x').map(Number);
-  const page = await browser.newPage({ viewport: { width: vw > 0 ? vw : 1280, height: vh > 0 ? vh : 760 } });
+  const page = await browser.newPage(touch
+    ? { viewport: { width: 740, height: 360 }, hasTouch: true, isMobile: true }
+    : { viewport: { width: vw > 0 ? vw : 1280, height: vh > 0 ? vh : 760 } });
   if (process.env.AIVERSE_SMOKE_NO_PARALLEL_SHADER_COMPILE === '1') {
     // Exercise the non-KHR route even when SwiftShader supports it.
     await page.addInitScript(() => {
@@ -97,7 +104,30 @@ try {
       await page.waitForTimeout(250);
     }
   }
+  if (host) {
+    const marker = `[client] project host: ${host}`;
+    const deadline = Date.now() + 60000;
+    while (!log.some((line) => line.includes(marker))) {
+      if (Date.now() >= deadline) throw new Error(`the page did not start the ${host} game client`);
+      await page.waitForTimeout(250);
+    }
+  }
   await page.waitForTimeout(seconds * 1000);
+
+  if (touch) {
+    const before = await page.screenshot({ path: path.join(outDir, 'before-touch.png'), timeout: 120000 });
+    const cdp = await page.context().newCDPSession(page);
+    const fingers = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });
+    await fingers('touchStart', [[0, 100, 260]]);
+    await fingers('touchStart', [[0, 100, 260], [1, 420, 150]]);
+    for (let i = 1; i <= 20; i++) {
+      await fingers('touchMove', [[0, 100, 260 - 4 * i], [1, 420 + 5 * i, 150]]);
+      await page.waitForTimeout(150);
+    }
+    const held = await page.screenshot({ path: path.join(outDir, 'touch-held.png'), timeout: 120000 });
+    await fingers('touchEnd', []);
+    if (Buffer.compare(before, held) === 0) errors.push('touching the screen changed nothing');
+  }
 
   const shot = path.join(outDir, 'web.png');
   // SwiftShader draws a frame of the match in 2-3 s, and the screenshot waits for a new frame.

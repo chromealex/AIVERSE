@@ -2,22 +2,26 @@
 // server over a loopback; --listen also accepts friends (UDP 27200 / WebSocket 27201); --connect joins a server.
 //   AiverseGame [--project DIR] [--listen | --connect udp://host:27200]
 // Controls: mouse look (click to capture), WASD, Space jump / swim, Shift sprint, Ctrl sneak, LMB dig / hit,
-// RMB place, 1-9 or wheel pick a hotbar slot, F3 debug, Esc release the mouse.
+// RMB place, 1-9 or wheel pick a hotbar slot, F3 debug, Esc release the mouse. Gamepad and touch screen (on-screen
+// stick and buttons) work too; the project may replace the bindings in input/actions.json (view/VoxelInput.h).
 #include "games/voxel-sandbox/native/VoxelSession.h"
 #include "games/voxel-sandbox/native/Project.h"
+#include "games/voxel-sandbox/native/view/VoxelInput.h"
 #include "games/voxel-sandbox/native/view/VoxelView.h"
+#include "engine/ui/TouchControls.h"
 #include "engine/net/Udp.h"
 #include "engine/net/WebSocket.h"
 #include "engine/platform/Platform.h"
 #include "apps/client/HostBoot.h"
-#include "engine/platform/EngineDir.h"
 #include "engine/render/Renderer3D.h"
 #include "engine/render/ImGuiLayer.h"
 #include "engine/i18n/Localization.h"
 #include "imgui.h"
 #include <cstdio>
 #include <filesystem>
-#include <set>
+#include <memory>
+#include <string>
+#include <vector>
 
 using namespace aiverse;
 using namespace aiverse::lib::systems;
@@ -31,36 +35,67 @@ struct App{
     net::UdpListener udp;net::WsListener ws;
 #endif
     render::Renderer3D renderer;render::ImGuiLayer gui;render::Mesh cube;voxelgame::view::ChunkRenderer chunks;
-    i18n::Localization lang;std::set<platform::Key> keys;voxelgame::view::Look look;
+    i18n::Localization lang;voxelgame::view::Look look;std::string projectRoot;
+    lib::gameplay::inputflow::InputFlow actions;platform::InputFlowAdapter inputAdapter{actions};ui::TouchControls touch;
     bool breakHeld=false,placeHeld=false,jumpQueued=false,debug=false;int selected=0;double accumulated=0,fpsTime=0;int frames=0,fps=0;
     void init(gfx::Device& device){
         renderer.init(device);renderer.setShadowQuality(render::ShadowQuality::Low);renderer.lighting.tonemap=false;
         gui.init(device,"engine/fonts/ui.ttf",17);
         render::MeshBuilder b;b.color(render::rgba(255,255,255)).box({0,0.5f,0},{1,1,1});cube=b.upload(device);
+        voxelgame::view::installInput(actions,[this](const auto& path,auto& out){return platform::readContentFile(projectRoot+"/"+path,out);});
         lang.load([](const auto& path,auto& out){return platform::readContentFile(path,out);},"en",{"engine/lang"});
     }
-    void releaseInput(){platform::setPointerLock(false);keys.clear();breakHeld=placeHeld=jumpQueued=false;}
-    void event(const platform::Event& e){
-        using E=platform::EventType;using K=platform::Key;
-        if(e.type==E::FocusLost)releaseInput();
-        if(e.type==E::KeyDown){
-            if(e.key==K::Escape){releaseInput();return;}
-            if(e.key==K::F3&&!e.repeat)debug=!debug;
-            if(e.key>=K::Num1&&e.key<=K::Num9)selected=int(e.key)-int(K::Num1);
-            if(platform::pointerLocked()){keys.insert(e.key);if(e.key==K::Space&&!e.repeat)jumpQueued=true;}
+    void releaseInput(){platform::setPointerLock(false);touch.cancel(inputAdapter);inputAdapter.focusLost();breakHeld=placeHeld=jumpQueued=false;}
+    bool playing()const{return platform::pointerLocked()||touch.active();}
+    bool held(const char* action)const{const auto* s=actions.state(action);return s&&s->active;}
+    struct HotbarPlace{float x,y,cell,gap;};
+    HotbarPlace hotbar()const{const float cell=46,gap=4;const auto safe=platform::safeAreaInsets();   // thumbs cover the bottom of a touch screen
+        return {(platform::windowWidth()-(voxelgame::kHotbar*cell+(voxelgame::kHotbar-1)*gap))/2,touch.active()?safe.top+12:platform::windowHeight()-cell-16,cell,gap};}
+    void readInput(float dt){
+        namespace ei=lib::gameplay::inputflow;
+        if(touch.active()){
+            const auto label=[&](const char* key){return lang.tr(std::string("touch.")+key);};
+            std::vector<ui::TouchControlButton> b;
+            b.push_back({.action="Break",.label=label("dig"),.x=-150,.y=-95,.radius=42,.look=true});
+            b.push_back({.action="Place",.label=label("place"),.x=-60,.y=-150,.radius=34,.look=true});
+            b.push_back({.action="Jump",.label=label("jump"),.x=-52,.y=-58,.radius=30});
+            b.push_back({.action="Sneak",.label=label("sneak"),.x=-226,.y=-46,.toggle=true});
+            b.push_back({.action="Sprint",.label=label("sprint"),.anchorX=0,.x=52,.y=-214,.toggle=true});
+            const auto bar=hotbar();const auto safe=platform::safeAreaInsets();const float k=touch.scale();
+            for(int i=0;i<voxelgame::kHotbar;++i)   // a tap on a hotbar cell picks it
+                b.push_back({.action="Slot"+std::to_string(i+1),.label={},.anchorX=0,.anchorY=0,.x=(bar.x+float(i)*(bar.cell+bar.gap)+bar.cell/2-safe.left)/k,
+                    .y=(bar.y+bar.cell/2-safe.top)/k,.radius=bar.cell/2/k,.plain=true});
+            touch.setButtons(std::move(b),false,inputAdapter);
         }
-        if(e.type==E::KeyUp)keys.erase(e.key);
-        if(e.type==E::MouseDown){if(!platform::pointerLocked()){platform::setPointerLock(true);return;}if(e.button==0)breakHeld=true;if(e.button==1)placeHeld=true;}
-        if(e.type==E::MouseUp){if(e.button==0)breakHeld=false;if(e.button==1)placeHeld=false;}
-        if(e.type==E::MouseWheel&&e.wheelY!=0)selected=(selected+(e.wheelY<0?1:voxelgame::kHotbar-1))%voxelgame::kHotbar;
-        if(e.type==E::MouseMove&&platform::pointerLocked())look.motion(e.deltaX,e.deltaY);
+        touch.apply(actions,inputAdapter,dt);
+        inputAdapter.pollGamepads();
+        for(const auto& e:actions.update(dt)){
+            if(e.phase!=ei::Phase::Triggered)continue;
+            if(e.action=="Debug")debug=!debug;
+            if(e.action=="Jump")jumpQueued=playing();
+            else if(e.action=="NextSlot")selected=(selected+1)%voxelgame::kHotbar;
+            else if(e.action=="PreviousSlot")selected=(selected+voxelgame::kHotbar-1)%voxelgame::kHotbar;
+            else if(e.action=="Scroll")selected=(selected+(e.value.x<0?1:voxelgame::kHotbar-1))%voxelgame::kHotbar;
+            else if(e.action.size()==5&&e.action.starts_with("Slot"))selected=e.action[4]-'1';
+        }
+        breakHeld=playing()&&held("Break");placeHeld=playing()&&held("Place");
+        if(!playing())return;
+        if(const auto* m=actions.state("Look");m&&m->active)look.motion(m->value.x,m->value.y);
+        if(const auto* s=actions.state("LookStick");s&&s->active)look.motion(s->value.x*dt*1400,s->value.y*dt*1400);
+    }
+    void event(const platform::Event& e){
+        using E=platform::EventType;
+        if(e.type==E::FocusLost||(e.type==E::KeyDown&&e.key==platform::Key::Escape)){releaseInput();return;}
+        if(touch.event(e))return;
+        if(e.type==E::MouseDown&&!platform::pointerLocked()&&!touch.active()){platform::setPointerLock(true);return;}   // the click only captures the mouse
+        if(playing()||e.type==E::KeyDown||e.type==E::KeyUp||e.type==E::MouseUp)inputAdapter.onEvent(e);
     }
     void tick(uint64_t now){
-        using K=platform::Key;voxelgame::Input in;
-        in.forward=(keys.contains(K::W)?1000:0)-(keys.contains(K::S)?1000:0);in.right=(keys.contains(K::D)?1000:0)-(keys.contains(K::A)?1000:0);
+        voxelgame::Input in;const bool on=playing();
+        if(const auto* move=actions.state("Move");on&&move){in.forward=int32_t(std::clamp(move->value.y,-1.0f,1.0f)*1000);in.right=int32_t(std::clamp(move->value.x,-1.0f,1.0f)*1000);}
         in.yaw=fromQ16(int64_t(look.yaw*65536));in.pitch=fromQ16(int64_t(look.pitch*65536));
-        if(keys.contains(K::Space)||jumpQueued)in.buttons|=voxelgame::Jump;if(keys.contains(K::LeftShift))in.buttons|=voxelgame::Sprint;
-        if(keys.contains(K::LeftCtrl))in.buttons|=voxelgame::Sneak;if(breakHeld)in.buttons|=voxelgame::Break;if(placeHeld)in.buttons|=voxelgame::Place;
+        if((on&&held("Jump"))||jumpQueued)in.buttons|=voxelgame::Jump;if(on&&held("Sprint"))in.buttons|=voxelgame::Sprint;
+        if(on&&held("Sneak"))in.buttons|=voxelgame::Sneak;if(breakHeld)in.buttons|=voxelgame::Break;if(placeHeld)in.buttons|=voxelgame::Place;
         in.slot=uint8_t(selected+1);
         if(client->submit(in))jumpQueued=false;
         if(server){server->poll(now);server->step();}
@@ -72,9 +107,9 @@ struct App{
         if(listen){auto admit=[&](auto conns){for(auto& c:conns){uint8_t slot=0;for(uint8_t i=2;i<=content.config.maxPlayers;++i)if(!server->occupied(i)){slot=i;break;}if(slot)server->attach(slot,std::move(c));else c->close();}};admit(udp.poll(now));admit(ws.poll(now));}
 #endif
         if(server)server->poll(now);client->poll(now);
+        readInput(float(std::min(dt,0.25)));
         accumulated+=std::min(dt,0.25);int budget=4;const double step=1.0/content.config.tickRate;
         while(accumulated>=step&&budget--){tick(now);accumulated-=step;}
-        if(!platform::pointerLocked()){keys.clear();breakHeld=placeHeld=false;}
         fpsTime+=dt;++frames;if(fpsTime>=1){fps=frames;frames=0;fpsTime=0;}
         const auto& me=client->predicted();const auto& snap=client->snapshot();
         float day=voxelgame::daylight(snap.time,content.config.dayTicks);
@@ -104,21 +139,21 @@ struct App{
     void hud(const voxelgame::Snapshot& snap,const voxelgame::Player& me,float day){
         auto* draw=ImGui::GetForegroundDrawList();float w=float(platform::windowWidth()),h=float(platform::windowHeight()),cx=w/2,cy=h/2;
         draw->AddLine({cx-8,cy},{cx+8,cy},IM_COL32_WHITE,2);draw->AddLine({cx,cy-8},{cx,cy+8},IM_COL32_WHITE,2);
-        const float cell=46,gap=4,total=voxelgame::kHotbar*cell+(voxelgame::kHotbar-1)*gap,x0=cx-total/2,y0=h-cell-16;
+        const auto [x0,y0,cell,gap]=hotbar();
         for(int i=0;i<voxelgame::kHotbar;++i){float x=x0+float(i)*(cell+gap);
             draw->AddRectFilled({x,y0},{x+cell,y0+cell},IM_COL32(20,20,24,170),4);
             const auto& st=me.hotbar[static_cast<size_t>(i)];
             if(st.count&&st.block){auto c=content.blocks[st.block].colors[3];draw->AddRectFilled({x+8,y0+8},{x+cell-8,y0+cell-8},IM_COL32((c>>16)&255,(c>>8)&255,c&255,255),3);
                 if(!content.config.creative){char n[8];std::snprintf(n,sizeof n,"%u",st.count);draw->AddText({x+cell-6-ImGui::CalcTextSize(n).x,y0+cell-20},IM_COL32_WHITE,n);}}
             if(i==selected)draw->AddRect(ImVec2(x-2,y0-2),ImVec2(x+cell+2,y0+cell+2),IM_COL32_WHITE,5.0f,0,3.0f);}
-        if(!content.config.creative)for(int i=0;i<int(content.config.playerHealth)/2;++i){float x=x0+float(i)*18,y=y0-22;bool full=me.health>=2*(i+1),half=me.health==2*i+1;
+        if(!content.config.creative)for(int i=0;i<int(content.config.playerHealth)/2;++i){float x=x0+float(i)*18,y=touch.active()?y0+cell+8:y0-22;bool full=me.health>=2*(i+1),half=me.health==2*i+1;
             draw->AddRectFilled({x,y},{x+14,y+12},full?IM_COL32(220,40,40,255):half?IM_COL32(150,40,40,255):IM_COL32(60,20,20,200),3);}
         if(me.hasBreaking&&me.breakProgress){auto need=std::max<uint32_t>(1,content.blocks[client->world().blockOr(me.breaking,kAir)].breakTicks);float f=std::min(1.0f,float(me.breakProgress)/float(need));
             draw->AddRectFilled({cx-30,cy+18},{cx+30,cy+24},IM_COL32(0,0,0,150),2);draw->AddRectFilled({cx-30,cy+18},{cx-30+60*f,cy+24},IM_COL32(255,255,255,220),2);}
-        ImGui::SetNextWindowPos({12,12});ImGui::SetNextWindowBgAlpha(0.5f);
+        ImGui::SetNextWindowPos({12+platform::safeAreaInsets().left,12+platform::safeAreaInsets().top+(touch.active()?86.f:0.f)});ImGui::SetNextWindowBgAlpha(0.5f);
         ImGui::Begin("##voxel",nullptr,ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_AlwaysAutoResize|ImGuiWindowFlags_NoInputs);
         if(!client->ready())ImGui::TextUnformatted(lang.tr("voxel.connecting").c_str());
-        else if(!platform::pointerLocked()){ImGui::PushTextWrapPos(560);ImGui::TextUnformatted(lang.tr("voxel.controls").c_str());ImGui::PopTextWrapPos();}
+        else if(!playing()){ImGui::PushTextWrapPos(560);ImGui::TextUnformatted(lang.tr("voxel.controls").c_str());ImGui::PopTextWrapPos();}
         if(!client->connected())ImGui::TextUnformatted(lang.tr("voxel.disconnected").c_str());
         if(debug){auto st=chunks.stats();
             ImGui::Text("%d fps  pos %.1f %.1f %.1f  chunk %d %d %d",fps,me.pos.x.toDouble(),me.pos.y.toDouble(),me.pos.z.toDouble(),int(me.pos.x.floorInt()>>4),int(me.pos.y.floorInt()>>4),int(me.pos.z.floorInt()>>4));
@@ -126,19 +161,21 @@ struct App{
             ImGui::Text("tick %u  day %.2f  mobs %zu  players %zu",snap.tick,double(day),snap.mobs.size(),snap.players.size()+1);}
         ImGui::End();
         if(me.health<=0&&client->ready()){draw->AddRectFilled({0,0},{w,h},IM_COL32(120,0,0,110));auto t=lang.tr("voxel.dead");auto sz=ImGui::CalcTextSize(t.c_str());draw->AddText({cx-sz.x/2,cy-40},IM_COL32_WHITE,t.c_str());}
+        touch.draw();
     }
-    void shutdown(gfx::Device& device){chunks.shutdown(device);server.reset();client.reset();platform::setPointerLock(false);gui.shutdown();device.destroyBuffer(cube.vb);device.destroyBuffer(cube.ib);renderer.shutdown();}
+    void shutdown(gfx::Device& device){chunks.shutdown(device);platform::setPointerLock(false);gui.shutdown();device.destroyBuffer(cube.vb);device.destroyBuffer(cube.ib);renderer.shutdown();}
 };
 }
 // Voxel projects (game.json "module": "voxel") in the one game client (apps/client/main.cpp dispatches here).
 int voxelClientMain(int argc,char** argv){
     try{
-        App app;auto engineRoot=platform::resolveEngineDir(AIVERSE_SOURCE_DIR,argv[0]);
+        auto owner=std::make_unique<App>();App& app=*owner;
         std::string project=platform::contentRoot(),connect;   // an exported game; --project otherwise
         for(int i=1;i<argc;++i){std::string a=argv[i];if(a=="--project"&&i+1<argc)project=std::filesystem::absolute(argv[++i]).string();else if(a=="--connect"&&i+1<argc)connect=argv[++i];else if(a=="--listen")app.listen=true;
-            else throw std::runtime_error("usage: AiverseGame [--project DIR] [--listen | --connect udp://host:27200]");}
+            else if(client::kStrictArguments)throw std::runtime_error("usage: AiverseGame [--project DIR] [--listen | --connect udp://host:27200]");}
         if(app.listen&&!connect.empty())throw std::runtime_error("choose --listen or --connect");
         auto data=voxelgame::readProject([&](const auto& file,auto& text){return platform::readContentFile(project+"/"+file,text);});
+        app.projectRoot=project;app.touch.configure(data.manifest["touchControls"]);
         app.rules=data.rules;app.map=data.map;app.content=voxelgame::readContent(app.rules);
         if(connect.empty()){
             app.server=std::make_unique<voxelgame::Server>(app.rules,app.map,1);auto pair=net::makeLoopbackPair();app.server->attach(1,std::move(pair.first));
@@ -149,8 +186,6 @@ int voxelClientMain(int argc,char** argv){
         }else{auto conn=net::connectTo(connect);if(!conn)throw std::runtime_error("invalid server address");app.client=std::make_unique<voxelgame::Client>(app.rules,app.map,std::move(conn));}
         platform::AppConfig cfg;cfg.title=data.manifest.getStr("name","AIVERSE Blocks");cfg.width=1280;cfg.height=720;
         // The shared loading screen (game.json "splash"; apps/client/HostBoot.h) shows while the app loads.
-        client::useEngineAssets(engineRoot,platform::hostExecutablePath(argv[0]));
-        platform::AppCallbacks cb;client::HostBoot boot;boot.install(cb,app,data.manifest["splash"],project);
-        return platform::run(cfg,cb);
+        return client::runHost(cfg,std::move(owner),data.manifest,project,argv[0]);
     }catch(const std::exception& e){std::fprintf(stderr,"%s\n",e.what());return 1;}
 }

@@ -321,12 +321,18 @@ bool openUrl(const std::string& url) {
     return true;
 }
 
+void resolveContentRoot() {
+    @autoreleasepool {
+        state().contentRoot = std::string([[NSBundle mainBundle] resourcePath].UTF8String) + "/content";
+    }
+}
+
 int run(const AppConfig& cfg, AppCallbacks cb) {
     auto& S = state();
     S.cfg = cfg; S.cb = std::move(cb);
     S.touch = true;
     @autoreleasepool {
-        S.contentRoot = std::string([[NSBundle mainBundle] resourcePath].UTF8String) + "/content";
+        resolveContentRoot();
         NSArray* docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
         if (docs.count) S.userDir = [docs[0] UTF8String];
         return UIApplicationMain(g_argc, g_argv, nil, NSStringFromClass([AiverseAppDelegate class]));

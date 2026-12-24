@@ -8689,7 +8689,7 @@
         "aiverse_engine"
       ],
       "requiresOwner": null,
-      "source": "libraries/include/aiverselib/gameplay/TouchAccessibility.h",
+      "source": "engine/gameplay/TouchAccessibility.h",
       "keywords": [
         "touch",
         "mobile",

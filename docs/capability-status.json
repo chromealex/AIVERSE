@@ -968,7 +968,7 @@
       ],
       "gameReady": "Есть тач-управление (стики, кнопки, жесты) и настройки доступности: цветовое зрение, масштабы, субтитры, меньше движения, переназначение с конфликтами (touch-accessibility); масштаб окон QTE. Осталось: экранные виджеты, геймпад-UX меню, специализированные редакторы полей, трасс и графов.",
       "code": [
-        "libraries/include/aiverselib/gameplay/TouchAccessibility.h"
+        "engine/gameplay/TouchAccessibility.h"
       ]
     },
     {

@@ -1252,8 +1252,14 @@ aiverse::build::BrandingContext branding(const Game& g, const Options& o) {
 void exportSources(const Options& o, const fs::path& dst) {
     for (const char* d : {"engine", "third_party", "platform", "libraries"}) copyDir(o.engine / d, dst / d);
     copyDir(o.engine / "apps" / "client", dst / "apps" / "client");
-    // Desktop actor projects compile apps/actor/client.cpp into the game client (engine/actor/CMakeLists.txt).
+    // Actor projects compile apps/actor/client.cpp into the game client (engine/actor/CMakeLists.txt), voxel projects
+    // the game code of games/voxel-sandbox (its native/CMakeLists.txt; the root CMakeLists adds it when it is there).
     if (fs::exists(o.engine / "apps" / "actor")) copyDir(o.engine / "apps" / "actor", dst / "apps" / "actor");
+    if (o.gameJson.getStr("module") == "voxel") {
+        const fs::path voxel = fs::path("games") / "voxel-sandbox";
+        if (!fs::exists(o.engine / voxel / "native" / "CMakeLists.txt")) die("проект модуля voxel: в папке движка нет games/voxel-sandbox");
+        copyDir(o.engine / voxel, dst / voxel);
+    }
     if(fs::exists(o.engine / "tools" / "metal")) copyDir(o.engine / "tools" / "metal", dst / "tools" / "metal"); // optional post-link shader compilation
     // The root CMakeLists always adds aiverse_project_migrate (project format migrations, docs/api-versioning.md).
     if (fs::exists(o.engine / "tools" / "migrate")) copyDir(o.engine / "tools" / "migrate", dst / "tools" / "migrate");

@@ -441,6 +441,14 @@ bool overlayRead(const std::string& rel, std::string& out, const ContentBaseRead
     if (pack::isProtectedBuild() && state().packs.state(rel) != pack::PackSet::State::Missing) return false;
     return (*overlay)(rel, base, out);
 }
+bool insideContentRoot(const std::string& path, std::string& inside) {
+    const std::string& root = contentRootFor();
+    if (root.empty() || path.size() <= root.size() + 1 || path.compare(0, root.size(), root) != 0 ||
+        (path[root.size()] != '/' && path[root.size()] != '\\')) return false;
+    inside = path.substr(root.size() + 1);
+    std::replace(inside.begin(), inside.end(), '\\', '/');
+    return true;
+}
 } // namespace detail
 
 void setContentOverlay(ContentOverlay overlay) {
@@ -481,13 +489,7 @@ static bool readOwnContentFile(const std::string& rel, std::string& out) {
         detail::requestChunkFor(rel);
         if (state().packs.read(rel, out)) return true;
         // Actor and voxel hosts name project files by full path: under the content root they are in the pack.
-        const std::string& root = contentRootFor();
-        if (rel.size() > root.size() + 1 && rel.compare(0, root.size(), root) == 0 &&
-            (rel[root.size()] == '/' || rel[root.size()] == '\\')) {
-            std::string inside = rel.substr(root.size() + 1);
-            std::replace(inside.begin(), inside.end(), '\\', '/');
-            if (readOwnContentFile(inside, out)) return true;
-        }
+        if (std::string inside; detail::insideContentRoot(rel, inside) && readOwnContentFile(inside, out)) return true;
     }
     // Protected build: content comes only from its own encrypted pack — no loose files that could replace it.
     if (pack::isProtectedBuild()) return false;

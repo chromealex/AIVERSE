@@ -55,9 +55,7 @@ int aiverseMain(int argc, char** argv) {
     std::string project;
     for (int i = 1; i + 1 < argc; ++i)
         if (std::string(argv[i]) == "--project") project = argv[++i];
-#if defined(AIVERSE_CLIENT_ACTOR) || defined(AIVERSE_CLIENT_VOXEL)
     platform::resolveContentRoot();   // an exported game: its game.json is there, before run() looks for it
-#endif
     const std::string module = projectModule(project);
 #if defined(AIVERSE_CLIENT_ACTOR)
     if (module == "actor") return actorClientMain(argc, argv);

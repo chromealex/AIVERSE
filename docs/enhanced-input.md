@@ -705,6 +705,32 @@ have a `max-height` and `overflow-y: auto`, so they scroll on landscape phones i
 Tests: `aiverse_ui_viewport_tests` (touch scroll section). There is no rubber-band overscroll yet: the content
 stops at its edges.
 
+## On-screen controls (phones, tablets, touch browsers)
+
+`engine/ui/TouchControls.h` gives a client without its own touch interface a floating move stick, buttons, pedals and
+"drag anywhere else to look". It is part of the actor and voxel clients, so an exported project is playable on a
+phone without extra work. The output is InputFlow: a button presses the control the player bound to its action
+(`InputFlowAdapter::pressAction`), the stick joins the left stick of the first gamepad (`setVirtualAxis`), looking adds
+a mouse delta. Game code sees actions only; remapping, triggers and modifiers keep working.
+
+```cpp
+ui::TouchControls touch;                       // touch.configure(manifest["touchControls"]);
+if (touch.event(e)) return;                    // platform events first
+touch.setButtons({{.action = "Fire", .label = "Fire", .x = -150, .y = -95, .radius = 42, .look = true}}, false, adapter);
+touch.apply(actions, adapter, dt);             // each frame before adapter.pollGamepads() and actions.update()
+touch.draw();                                  // with the HUD
+touch.cancel(adapter);                         // focus lost, a menu opened
+```
+
+Buttons are placed from a corner of the safe area in points of a 390-point-wide phone and scale with the screen. A
+button can toggle, look while held, act as a pedal, or be `plain` (the host draws it: the voxel hotbar). Passing
+another set releases everything held. The actor client picks the set from the rules: pedals and handbrake in a vehicle,
+otherwise fire, aim, jump, crouch, sprint, reload, weapons, and the actions of the opt-in blocks the project uses.
+
+`game.json`: `"touchControls": {"show": "auto", "scale": 1, "lookSpeed": 2.5}`; `show` is `auto` (touch devices),
+`always` or `never`. `AIVERSE_TOUCH_CONTROLS=1` shows them on a desktop, where the left mouse button is a finger.
+Labels are the `touch.*` strings of `engine/assets/lang`.
+
 ## RmlUi debugger shortcut
 
 The game client owns the keyboard context `UI.Debugger`. Its action

@@ -411,9 +411,18 @@ jobs:
         env:
           AIVERSE_SMOKE_NO_PARALLEL_SHADER_COMPILE: '1'
         run: node platform/web/smoke.mjs build/web web-smoke-no-khr
+      - name: Projects with their own client (module actor and voxel), desktop and phone
+        run: |
+          for game in racing:actor fps_arena:actor voxel_sandbox:voxel; do
+            name=${game%%:*}
+            cmake -S . -B build/web -DAIVERSE_CLIENT_WITH_FX=ON -DAIVERSE_CONTENT_DIR="$HOME/.aiverse/packages/templates/$name"
+            cmake --build build/web --target aiverse_client
+            AIVERSE_SMOKE_HOST=${game##*:} node platform/web/smoke.mjs build/web "web-smoke-$name" 15
+            AIVERSE_SMOKE_HOST=${game##*:} AIVERSE_SMOKE_TOUCH=1 node platform/web/smoke.mjs build/web "web-smoke-$name-phone" 15
+          done
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: game-web, path: "build/web/index.*\nweb-smoke/\nweb-smoke-no-khr/" }
+        with: { name: game-web, path: "build/web/index.*\nweb-smoke*/" }
 
   # WebGPU distribution (docs/webgpu.md, "Shipping the pack"): Tint from a pinned Dawn tag (cached), the pack of
   # the sample game recorded on headless Chromium (SwiftShader) and shipped by aiversebuild, the shipped page

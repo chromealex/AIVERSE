@@ -7,6 +7,7 @@
 #include <string>
 #include "engine/platform/Platform.h"
 #include "engine/pack/PackWriter.h"
+#include "engine/ui/TouchControls.h"
 #ifdef AIVERSE_TEST_HOSTED_CLIENT
 #include "apps/client/HostedClient.h"
 #include "apps/editor/ClientHost.h"
@@ -57,6 +58,63 @@ using namespace aiverse;
 
 static int g_failed = 0;
 #define CHECK(c) do { if (!(c)) { std::fprintf(stderr, "FAILED %s:%d: %s\n", __FILE__, __LINE__, #c); ++g_failed; } } while (0)
+
+// On-screen controls (engine/ui/TouchControls.h) on the hosted phone: stick, buttons, pedals, dragging to look.
+static void touchControls() {
+    namespace in = lib::gameplay::inputflow;
+    in::InputFlow flow;
+    for (const char* name : {"Fire", "Aim"}) flow.defineAction({name, in::ValueType::Boolean});
+    for (const char* name : {"MoveX", "MoveY", "LookX"}) flow.defineAction({name, in::ValueType::Axis1D});
+    in::MappingContext game{"Game"};
+    game.bind("Fire", {in::Device::MouseButton, 0});
+    game.bind("Aim", {in::Device::MouseButton, 1});
+    game.bind("MoveX", {in::Device::GamepadAxis, int(platform::PadAxis::LX)});
+    game.bind("MoveY", {in::Device::GamepadAxis, int(platform::PadAxis::LY)});
+    game.bind("LookX", {in::Device::MouseAxis, 0});
+    CHECK(flow.registerContext(game) && flow.activateContext("Game"));
+    platform::InputFlowAdapter input(flow);
+    ui::TouchControls touch;
+    touch.configure(Json::parse("{\"show\": \"never\"}"));
+    CHECK(!touch.active());
+    touch.configure(Json::parse("{\"lookSpeed\": 2}"));
+    CHECK(touch.active());   // the hosted view is a touch device
+    const std::vector<ui::TouchControlButton> buttons{{.action = "Fire", .label = "Fire", .x = -60, .y = -60, .radius = 30, .look = true},
+                                                      {.action = "Aim", .label = "Aim", .x = -60, .y = -160, .radius = 30, .toggle = true},
+                                                      {.action = "", .label = "Gas", .x = -60, .y = -260, .radius = 30, .throttle = 1}};
+    touch.setButtons(buttons, false, input);
+    const float w = platform::windowWidth(), h = platform::windowHeight(), k = touch.scale();
+    const auto finger = [&](platform::EventType type, int64_t id, float x, float y) {
+        platform::Event e; e.type = type; e.touchId = id; e.x = x; e.y = y;
+        CHECK(touch.event(e));
+    };
+    const auto step = [&] { touch.apply(flow, input, 0.016f); input.pollGamepads(); flow.update(0.016f); };
+    using E = platform::EventType;
+    // The stick floats to the finger; up is forward (gamepad Y points down).
+    finger(E::TouchBegin, 1, 80, h - 200); step();
+    finger(E::TouchMove, 1, 80, h - 200 - 62 * k); step();
+    CHECK(flow.state("MoveY")->value.x < -0.95f && std::abs(flow.state("MoveX")->value.x) < 0.05f);
+    // Fire with a second finger and look with the same one; the stick keeps its value.
+    finger(E::TouchBegin, 2, w - 60 * k, h - 60 * k); step();
+    CHECK(flow.state("Fire")->active);
+    finger(E::TouchMove, 2, w - 60 * k - 10, h - 60 * k); step();
+    CHECK(flow.state("Fire")->active && std::abs(flow.state("LookX")->value.x + 20) < 0.01f && flow.state("MoveY")->value.x < -0.95f);
+    finger(E::TouchEnd, 2, w - 60 * k - 10, h - 60 * k); step();
+    CHECK(!flow.state("Fire")->active);
+    finger(E::TouchEnd, 1, 80, h - 200); step();
+    CHECK(std::abs(flow.state("MoveY")->value.x) < 0.01f);
+    // A tap that begins and ends between two frames still presses for one frame.
+    finger(E::TouchBegin, 3, w - 60 * k, h - 60 * k); finger(E::TouchEnd, 3, w - 60 * k, h - 60 * k); step();
+    CHECK(flow.state("Fire")->active);
+    step();
+    CHECK(!flow.state("Fire")->active);
+    // A toggle stays on until the next tap, a pedal drives the move axis, another set of buttons releases everything.
+    finger(E::TouchBegin, 4, w - 60 * k, h - 160 * k); step(); finger(E::TouchEnd, 4, w - 60 * k, h - 160 * k); step();
+    CHECK(flow.state("Aim")->active);
+    finger(E::TouchBegin, 5, w - 60 * k, h - 260 * k); step();
+    CHECK(flow.state("MoveY")->value.x < -0.95f);
+    touch.setButtons({}, false, input); step();
+    CHECK(!flow.state("Aim")->active && std::abs(flow.state("MoveY")->value.x) < 0.01f);
+}
 
 int aiverseMain(int, char**) {
 #ifdef AIVERSE_TEST_HOSTED_CLIENT
@@ -150,6 +208,7 @@ int aiverseMain(int, char**) {
     CHECK(platform::readContentFile("engine/ui/x.rml", text) && text == "engine asset");
     platform::requestQuit();
     CHECK(v.quitRequested);
+    touchControls();
     platform::setHostedView(nullptr);
     CHECK(platform::hostedView() == nullptr && platform::windowWidth() == w0 && platform::framebufferWidth() == fb0);
     CHECK(!platform::readContentFile("engine/ui/x.rml", text));

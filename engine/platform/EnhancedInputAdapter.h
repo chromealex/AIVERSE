@@ -4,10 +4,13 @@
 #include "input/InputFlowCore.h"
 #include "Platform.h"
 #include "Gamepad.h"
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <map>
+#include <string>
 
 namespace aiverse::platform {
 
@@ -84,6 +87,40 @@ public:
         }
     }
 
+    // On-screen controls (engine/ui/TouchControls.h): act through the bindings of the player, so remapping and the
+    // consumers of actions stay the same. Presses the first button bound to `action` in an active context
+    // (keyboard and mouse first, then the first gamepad); false when nothing is bound.
+    bool pressAction(const std::string& action, bool down) {
+        using namespace lib::gameplay::inputflow;
+        if (!down) {
+            const auto it = pressed_.find(action);
+            if (it == pressed_.end()) return false;
+            const Control control = it->second;
+            pressed_.erase(it);
+            for (const auto& [name, other] : pressed_) { (void)name; if (other == control) return true; }   // still held by another button
+            drive(control, 0);
+            return true;
+        }
+        if (pressed_.contains(action)) return true;
+        const Mapping* found = nullptr;
+        for (const auto& name : input_.registeredContexts()) {
+            if (!input_.isContextActive(name)) continue;
+            for (const auto& mapping : input_.context(name)->mappings) {
+                if (mapping.action != action) continue;
+                const Device device = mapping.control.device;
+                if (device == Device::Keyboard || device == Device::MouseButton) { found = &mapping; break; }
+                if (device == Device::GamepadButton && mapping.control.deviceIndex == 0 && !found) found = &mapping;
+            }
+            if (found && found->control.device != Device::GamepadButton) break;
+        }
+        if (!found) return false;
+        pressed_[action] = found->control;
+        drive(found->control, 1);
+        return true;
+    }
+    // On-screen stick or pedal: joins the axis of the first gamepad at the next pollGamepads(); the larger one wins.
+    void setVirtualAxis(PadAxis axis, float value) { virtualAxes_[size_t(axis)] = value; }
+
     // Call once per presentation frame. Dead gamepads send zero levels to release held actions.
     // Do not poll a gamepad backend twice in a single frame when another host owns polling.
     void pollGamepads() {
@@ -92,11 +129,13 @@ public:
         for (int pad = 0; pad < kMaxGamepads; ++pad) {
             const auto& state = ::aiverse::platform::gamepad(pad);
             for (int button = 0; button < int(PadButton::Count); ++button) {
-                const float value = state.connected && state.down(PadButton(button)) ? 1.0f : 0.0f;
+                const bool onScreen = pad == 0 && virtualButtons_[size_t(button)];
+                const float value = onScreen || (state.connected && state.down(PadButton(button))) ? 1.0f : 0.0f;
                 input_.setControl({Device::GamepadButton, button, pad}, value);
             }
             for (int axis = 0; axis < int(PadAxis::Count); ++axis) {
-                const float value = state.connected ? state.axis(PadAxis(axis)) : 0.0f;
+                float value = state.connected ? state.axis(PadAxis(axis)) : 0.0f;
+                if (pad == 0 && std::abs(virtualAxes_[size_t(axis)]) > std::abs(value)) value = virtualAxes_[size_t(axis)];
                 input_.setControl({Device::GamepadAxis, axis, pad}, value);
             }
         }
@@ -121,11 +160,20 @@ public:
     }
     void focusLost() {
         input_.cancelAll();
+        pressed_.clear();
+        virtualButtons_.fill(false);
+        virtualAxes_.fill(0);
         touches_.clear();
         gestureActive_=false;
         gestureDistance_=gestureCenterX_=gestureCenterY_=gestureAngle_=0;
     }
 private:
+    void drive(lib::gameplay::inputflow::Control control, float value) {
+        // Gamepad levels are rewritten by every pollGamepads(), so they are merged there.
+        if (control.device == lib::gameplay::inputflow::Device::GamepadButton) {
+            if (control.code >= 0 && control.code < int(PadButton::Count)) virtualButtons_[size_t(control.code)] = value != 0;
+        } else input_.setControl(control, value);
+    }
     struct TouchEntry { int slot=0; float x=0,y=0; };
     void touchMotion(TouchEntry& touch,const Event& event) {
         using namespace lib::gameplay::inputflow;
@@ -166,6 +214,9 @@ private:
     }
     lib::gameplay::inputflow::InputFlow& input_;
     std::map<std::int64_t, TouchEntry> touches_;
+    std::map<std::string, lib::gameplay::inputflow::Control> pressed_;   // on-screen buttons held now
+    std::array<bool, size_t(PadButton::Count)> virtualButtons_{};
+    std::array<float, size_t(PadAxis::Count)> virtualAxes_{};
     bool gestureActive_=false;
     float gestureDistance_=0,gestureCenterX_=0,gestureCenterY_=0,gestureAngle_=0;
 };

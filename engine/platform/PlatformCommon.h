@@ -52,6 +52,8 @@ inline bool readFileStd(const std::string& path, std::string& out) {
 using PackOpener = std::function<std::unique_ptr<pack::Source>(const std::string& path)>;
 void ensurePacks(const PackOpener& open);
 bool mountPackWith(const PackOpener& open, const std::string& path);
+// True when `path` is a full path under the content root (contentRoot()/file); `inside` is the file's content path.
+bool insideContentRoot(const std::string& path, std::string& inside);
 // Queues the download of the pack chunk holding `rel`, if it isn't here yet.
 void requestChunkFor(const std::string& rel);
 // The content overlay's answer for `rel` (player mods); false when there is no overlay, it does not provide the file,

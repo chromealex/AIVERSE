@@ -737,6 +737,8 @@ static bool readOwnContentFile(const std::string& rel, std::string& out) {
         detail::requestChunkFor(rel);
         if (state().packs.read(rel, out)) return true;
     }
+    // Actor and voxel hosts name project files by full path (contentRoot()/file): same file, in the pack or loose.
+    if (std::string inside; detail::insideContentRoot(rel, inside) && readOwnContentFile(inside, out)) return true;
     // Protected build: content comes only from its own encrypted pack — no loose files that could replace it.
     if (pack::isProtectedBuild()) return false;
     AAsset* a = AAssetManager_open(g_app->activity->assetManager, ("content/" + rel).c_str(), AASSET_MODE_BUFFER);
@@ -808,11 +810,13 @@ void releaseDroppedInput() {
 }
 } // namespace
 
+void resolveContentRoot() { state().contentRoot = "content"; }
+
 int run(const AppConfig& cfg, AppCallbacks cb) {
     auto& S = state();
     S.cfg = cfg; S.cb = std::move(cb);
     S.touch = true;
-    S.contentRoot = "content";
+    resolveContentRoot();
     S.userDir = g_app->activity->internalDataPath ? g_app->activity->internalDataPath : ".";
     pack::setAndroidJavaVm(g_app->activity->vm);   // HTTP downloads of pack chunks
     AConfiguration* conf = AConfiguration_new();

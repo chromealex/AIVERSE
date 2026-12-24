@@ -4,9 +4,19 @@
 // CI runs (AIVERSE_EXIT_AFTER_FRAMES) leave as soon as loading is done.
 #pragma once
 #include <cstdlib>
+#include <cstdio>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <utility>
 
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
+#include "engine/platform/EngineDir.h"
+#include "engine/platform/GpuSettings.h"
+#include "engine/platform/GraphicsSettings.h"
 #include "engine/platform/Platform.h"
 #include "engine/splash/SplashBoot.h"
 
@@ -63,8 +73,40 @@ struct HostBoot {
             using E = platform::EventType;
             if (e.type == E::MouseDown || e.type == E::TouchBegin || (e.type == E::KeyDown && !e.repeat)) boot.skip();
         };
-        cb.shutdown = [this, &app] { boot.shutdown(); if (started) app.shutdown(*device); };
+        cb.shutdown = [this, &app] { boot.shutdown(); if (std::exchange(started, false)) app.shutdown(*device); };
     }
 };
+
+// Phones and browsers pass arguments the hosts do not define (Xcode, adb, the page's query): only a desktop
+// command line is checked strictly.
+inline constexpr bool kStrictArguments =
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
+    false;
+#else
+    true;
+#endif
+
+// Runs a host app until it ends. The app may start again on the same object after its GPU device was lost.
+template<class App> int runHost(platform::AppConfig cfg, std::unique_ptr<App> app, const Json& manifest, const std::string& project,
+                                const char* argv0) {
+#if defined(AIVERSE_SOURCE_DIR)
+    useEngineAssets(platform::resolveEngineDir(AIVERSE_SOURCE_DIR, argv0), platform::hostExecutablePath(argv0));
+#else
+    (void)argv0;   // web and Android: the engine files are in the app's own content
+#endif
+    auto boot = std::make_unique<HostBoot>();
+    platform::AppCallbacks cb;
+    boot->install(cb, *app, manifest["splash"], project);
+    platform::applyGraphicsSettings(cfg, manifest["graphics"], platform::name());
+    platform::applyGpuSettings(cfg, manifest, platform::name());
+    std::fprintf(stderr, "[client] project host: %s\n", manifest.getStr("module").c_str());
+    const int result = platform::run(cfg, cb);
+#if defined(__EMSCRIPTEN__)
+    // run() returns at once there and the page keeps calling the callbacks: the app lives as long as the page.
+    (void)app.release();
+    (void)boot.release();
+#endif
+    return result;
+}
 
 } // namespace aiverse::client

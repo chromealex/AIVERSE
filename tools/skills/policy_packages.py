@@ -218,7 +218,7 @@ P = {
    'Presentation only; keep the keys with the dialogue line asset.'],
   'Energy/spectral heuristics, not a phoneme recogniser; Latin text only.',
   'lip sync lipsync viseme mouth talking speech dialogue face animation vivid липсинк виземы рот речь диалог лицо анимация', []),
- 'touch-accessibility': ('libraries/include/aiverselib/gameplay/TouchAccessibility.h', 'ui', 'U1',
+ 'touch-accessibility': ('engine/gameplay/TouchAccessibility.h', 'ui', 'U1',
   'Touch controls (fixed and floating sticks, hold/toggle buttons, tap, double tap, long press, swipe, pinch, rotate, pan) and accessibility settings (colour vision, scales, subtitles, reduced motion, remapping with conflicts)',
   'Touch controls and accessibility',
   ['Touch: define a `Layout`; each frame `updateTouch(layout, state, touches, dt)` gives stick vectors, button states and gestures; map them to InputFlow actions.',
