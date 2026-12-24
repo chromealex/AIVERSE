@@ -65,9 +65,15 @@ It needs `SeaHost::heights`. Swell bent round a headland is not computed.
 whole ice, sooner or later with its share, and open water between floes only ripples. The sea draws no ice.
 
 The front of a breaker is as wide as three points of the mesh or wider, so far fronts are rounder and then flat; the shader of the pixel keeps the
-thin line of light and foam. Surf follows the smooth bed, land over 1.2 m counts as 1.2 m, and a strip of white water lies along the sand.
+thin line of light and foam. Surf follows the smooth bed, land over 1.2 m counts as 1.2 m.
 A crest in front of the beach has no bed of its own behind it: the bent ray meets dry land there, so the bed comes from the depth the host
 gives, or the water of the crest would vanish and grey sand show through.
+
+**Run-up.** Where a front comes to the edge of the still sea its water goes on up the sand and falls back, `seaSwash()`: fast up, slower back, over when
+the next front comes. `seaReach()` is the mean height, some five metres of way on a beach of any slope, none up a wall, less where fewer waves arrive.
+The mesh of the sea lies there close over the ground, and the pixel is worked out for the ground behind it: `beach()` lays a film of water, foam that rides
+on it, wet dark sand and its mirror over the picture, so shadows of the ground stay. It needs heights of the ground and works with a sheet or the depth alone.
+The film does not push things and `heightAt()` does not know it. Fronts are spaced for a beach of 3.5 in a hundred on every shore.
 
 ## Limits
 
