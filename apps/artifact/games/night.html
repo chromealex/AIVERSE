@@ -2,12 +2,19 @@
 <html lang="ru"><head><meta charset="utf-8"><title>Ночной страж</title>
 <meta name="claude:search" content="A first-person night shooter on the AIVERSE engine: the player guards a campfire among standing stones and shoots glowing ghosts that come from the dark in growing waves.">
 <meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<script>
+document.documentElement.lang = new URLSearchParams(location.search).get("lang") ?? document.documentElement.lang; // the page of the site has two languages
+const t = (ru, en) => document.documentElement.lang === "ru" ? ru : en;
+</script>
 <script src="aiverse.js"></script>
 <script>
 AIVERSE.play({
-  title: "Ночной страж", help: "Берегите костёр от призраков, пока не настанет рассвет.\n\nМышь: смотреть. WASD: идти, Shift: бежать. Клик: выстрел.",
-  touchHelp: "Берегите костёр от призраков, пока не настанет рассвет.\n\nСтик слева: идти. Ведите пальцем по экрану, чтобы смотреть.",
-  actions: { fire: { keys: ["Mouse0", "KeyF"], touch: "Огонь" }, run: { keys: ["ShiftLeft"], touch: false }, jump: { keys: ["Space"], touch: "Прыжок" } },
+  title: t("Ночной страж", "Night watch"),
+  help: t("Берегите костёр от призраков, пока не настанет рассвет.\n\nМышь: смотреть. WASD: идти, Shift: бежать. Клик: выстрел.",
+    "Guard the campfire from the ghosts until dawn.\n\nMouse: look. WASD: walk, Shift: run. Click: shoot."),
+  touchHelp: t("Берегите костёр от призраков, пока не настанет рассвет.\n\nСтик слева: идти. Ведите пальцем по экрану, чтобы смотреть.",
+    "Guard the campfire from the ghosts until dawn.\n\nStick on the left: walk. Slide a finger to look."),
+  actions: { fire: { keys: ["Mouse0", "KeyF"], touch: t("Огонь", "Fire") }, run: { keys: ["ShiftLeft"], touch: false }, jump: { keys: ["Space"], touch: t("Прыжок", "Jump") } },
   ground: { type: "dirt", size: 40, hills: 1.5 }, sky: { night: true, fog: .5 },
   sounds: { shot: "short laser zap", pop: "magic teleport", hurt: "deep heavy hit", win: "victory success", step: "soft footstep" }, music: "dark mysterious exploration, 80 bpm, 8 bars",
   start(g) {
@@ -35,9 +42,9 @@ AIVERSE.play({
       g.spawn({ shape: "ball", size: .16, color: "#ffe08a", glow: 2, light: { color: "#ffd060", radius: 5, power: 1 }, body: "shot", owner: me, life: 1.5, at: [e.x + l.x * .5, e.y + l.y * .5 - .12, e.z + l.z * .5], velocity: [l.x * 32, l.y * 32, l.z * 32],
         onHit: (o, hit) => { g.effect("spark", hit, { color: "#ffe08a" }); if (o?.tag !== "ghost") return; o.remove(); this.kills++; g.sound("pop", { at: hit }); g.effect("puff", hit, { color: "#9fe8ff", scale: 1.6 }); } });
     }
-    for (const s of g.all("ghost")) { s.walkTo([0, 0, 0]); if (s.distance([0, 0, 0]) < 1.4) { s.remove(); g.effect("explosion", s, { color: "#7fd8ff" }); g.sound("hurt"); g.shake(.5); if (!--this.fire) g.over({ title: "Костёр погас", text: `Призраков развеяно: ${this.kills}.`, delay: 1 }); } }
-    if (g.playing && g.time > 90) { g.sound("win"); g.over({ title: "Рассвет!", text: `Призраков развеяно: ${this.kills}.` }); }
-    g.hud("fire", "Костёр " + "●".repeat(Math.max(0, this.fire))); g.hud("kills", `Развеяно ${this.kills}`); g.hud("cross", "+", "center"); g.hud("time", `До рассвета ${Math.max(0, Math.ceil(90 - g.time))}`, "top right");
+    for (const s of g.all("ghost")) { s.walkTo([0, 0, 0]); if (s.distance([0, 0, 0]) < 1.4) { s.remove(); g.effect("explosion", s, { color: "#7fd8ff" }); g.sound("hurt"); g.shake(.5); if (!--this.fire) g.over({ title: t("Костёр погас", "The fire is out"), text: t(`Призраков развеяно: ${this.kills}.`, `Ghosts gone: ${this.kills}.`), delay: 1 }); } }
+    if (g.playing && g.time > 90) { g.sound("win"); g.over({ title: t("Рассвет!", "Dawn!"), text: t(`Призраков развеяно: ${this.kills}.`, `Ghosts gone: ${this.kills}.`) }); }
+    g.hud("fire", t("Костёр ", "Fire ") + "●".repeat(Math.max(0, this.fire))); g.hud("kills", t("Развеяно ", "Ghosts gone ") + this.kills); g.hud("cross", "+", "center"); g.hud("time", t("До рассвета ", "Dawn in ") + Math.max(0, Math.ceil(90 - g.time)), "top right");
   },
 });
 </script></body></html>

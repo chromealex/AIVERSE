@@ -468,6 +468,14 @@
       "index.html": "9e55039ad1d42d365cce58bdbc85c8fef3ab84c19eaee0941ab4afd1c519a9e7",
       "index.js": "f51b2d667e6579d545066c52f4c3c8e7d1e1da6c5969aaff8310091499b71e3a",
       "index.wasm": "17398b042b881592945797604055596da0fe7919e9475928fb85c31d6cdbcd49"
+    },
+    "artifact-player": {
+      "THIRD_PARTY_NOTICES.txt": "33c3d16314956c44db08da26f379d438a90edfd524bd8cafef2dfbcec4863670",
+      "aiverse.js": "1be8567128d15b2120701a9bd330592fe441e3eb2134e585510162e11e25ba5c",
+      "grove.html": "f628910df92f595bff8d549b0112af0837118dc52e1de99043d3d3a54bf73e81",
+      "index.html": "65364eef93e119a73f06b6eb4b91244dfce595bdee6ff6a7bade4315abe808e9",
+      "night.html": "aef40f499f426fb729ad9c9c2af616a58339384f85741a42a0d75ff75565c510",
+      "tower.html": "1cba99872233b5ded2e791f42a958059e4ffa08bdeb81da425706f3497a32577"
     }
   }
 }
