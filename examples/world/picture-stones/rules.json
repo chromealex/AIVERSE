@@ -1,0 +1,8 @@
+{
+  "types": {
+    "marker": {}
+  },
+  "terrain": {
+    "model": "heightfield"
+  }
+}

@@ -1,0 +1,161 @@
+{
+  "schema": 1,
+  "id": "terrain-picture-stones",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/editor/core/PictureStoneOps.cpp",
+    "apps/editor/core/PictureStoneOps.h",
+    "apps/editor/core/TerrainDetailOps.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/src/panels/TerrainGroundCoverInspector.tsx",
+    "apps/studio-web/tests/terrainGroundCoverForm.mjs",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/game-format.md",
+    "docs/macro.md",
+    "engine/render/MacroMaterialBlock.h",
+    "engine/render/PictureStones.cpp",
+    "engine/render/PictureStones.h",
+    "engine/view/game/GameGroundCover.cpp",
+    "engine/view/game/GameGroundCover.h",
+    "engine/view/game/GameGroundCoverConfig.h",
+    "engine/view/game/GamePictureStones.cpp",
+    "engine/view/game/GamePictureStones.h",
+    "engine/view/game/GameTerrain.cpp",
+    "engine/view/game/GameTerrainRender.cpp",
+    "engine/view/game/GameTerrainRender.h",
+    "engine/view/game/GameView.cpp",
+    "examples/world/picture-stones/README.md",
+    "examples/world/picture-stones/game.json",
+    "examples/world/picture-stones/maps/bed.json",
+    "examples/world/picture-stones/rules.json",
+    "examples/world/picture-stones/textures/gravel.jpg",
+    "examples/world/picture-stones/textures/gravel_normal.png",
+    "examples/world/picture-stones/textures/soil.jpg",
+    "examples/world/picture-stones/textures/soil_height.png",
+    "examples/world/picture-stones/textures/soil_normal.png",
+    "skills/visuals/aiverse-macro/SKILL.md",
+    "skills/world/aiverse-terrain/SKILL.md",
+    "tests/render/macro_material.cpp",
+    "tests/render/picture_stones.cpp",
+    "tests/terrain_picture_stones_mcp.py",
+    "tests/view/ground_cover.cpp"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Pending verification.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-terrain",
+      "aiverse-macro"
+    ],
+    "mcp_tools": [
+      "terrain_picture_stones",
+      "terrain_ground_cover"
+    ],
+    "studio_panels": [
+      "terrain"
+    ],
+    "studio_methods": [
+      "studio.ops",
+      "studio.op"
+    ]
+  },
+  "test_reports": []
+}

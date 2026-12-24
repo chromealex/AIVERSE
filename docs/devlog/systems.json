@@ -469,6 +469,15 @@
           "textEn": "Compare seasonal transitions across target platforms and publish a web example."
         },
         {
+          "id": "terrain-picture-stones",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Камни и песок по рисунку текстуры земли",
+          "titleEn": "Stones and sand that follow the ground texture",
+          "text": "Камни, которые показывает текстура слоя рельефа, вблизи камеры стоят объёмными: на том же месте, того же размера, направления и цвета. Движок находит их сам по карте высот или нормалей (terrain_picture_stones). Новые материалы MACRO fineSand и soil дают мелкий песок и почву.",
+          "textEn": "Stones shown by the texture of a terrain layer stand as bodies near the camera, in the same place, size, direction and colour. The engine finds them in the height or normal map (terrain_picture_stones). New MACRO presets fineSand and soil give fine sand and loam."
+        },
+        {
           "id": "terrain-ground-cover",
           "status": "done",
           "date": "2026-12-19",
