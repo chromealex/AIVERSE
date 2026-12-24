@@ -10332,7 +10332,8 @@
         },
         {
           "id": "artifact-player",
-          "status": "in-progress",
+          "status": "done",
+          "date": "2026-12-24",
           "target": "5.2.0",
           "title": "Игра на AIVERSE прямо в чате",
           "titleEn": "An AIVERSE game right in the chat",
