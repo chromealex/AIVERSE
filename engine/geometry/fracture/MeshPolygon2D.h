@@ -19,7 +19,6 @@ namespace aiverse::geometry::fracture::cap_detail {
 inline constexpr double kOrientFastFilterEps = 3.3306690738754716e-16;
 inline constexpr double kSegmentLenSqEps = 1e-24;
 inline constexpr double kCoordMatchTol = 1e-11;
-inline constexpr double kRayDyEps = 1e-15;
 inline constexpr double kRayHitMinOffset = 1e-12;
 inline constexpr double kCosTieTol = 1e-12;
 inline constexpr double kEarDiagTol = 1e-6;
@@ -119,11 +118,10 @@ inline bool findPlusXRayBridgeEdge(const std::vector<Pt2>& outer,
     for (std::size_t i = 0u; i < n; ++i) {
         const auto& a = outer[i];
         const auto& b = outer[(i + 1u) % n];
-        if (!((a.y <= origin.y && b.y > origin.y) || (b.y <= origin.y && a.y > origin.y))) {
-            continue;
-        }
+        // The area lies to the left of an edge, so only an upward edge faces the hole. A downward one is the far
+        // side of an earlier bridge.
+        if (!(a.y <= origin.y && b.y > origin.y)) continue;
         const double dy = b.y - a.y;
-        if (std::fabs(dy) <= kRayDyEps) continue;
         const double t = (origin.y - a.y) / dy;
         const double ix = a.x + t * (b.x - a.x);
         if (ix >= origin.x - kRayHitMinOffset && ix < outBestX) {
@@ -149,19 +147,19 @@ inline std::size_t selectVisibleOuterBridgeVertex(const std::vector<Pt2>& outer,
     intersectPt.y = holeVertex.y;
 
     const int triOri = orient2(holeVertex, intersectPt, outer[candidate]);
-    if (triOri == 0) {
-        return candidate;
-    }
-
     double bestCos = -2.0;
     double bestDist2 = std::numeric_limits<double>::infinity();
     for (std::size_t i = 0u; i < n; ++i) {
         if (i == candidate || sameCoord(outer[i], outer[candidate]) || sameCoord(outer[i], holeVertex)) {
             continue;
         }
+        // Also on a ray that runs along an edge, the bridge ends at the first vertex it meets.
+        if (outer[i].x <= holeVertex.x || outer[i].x > std::max(intersectX, outer[candidate].x)) continue;
         const Pt2& prev = outer[(i + n - 1u) % n];
         const Pt2& next = outer[(i + 1u) % n];
         if (orient2(prev, outer[i], next) >= 0) continue; // Only reflex vertices can block.
+        // An earlier bridge lists a vertex twice: take the copy whose corner contains the hole vertex.
+        if (orient2(prev, outer[i], holeVertex) <= 0 && orient2(outer[i], next, holeVertex) <= 0) continue;
 
         const bool inside = (triOri > 0)
             ? pointInTriangleClosed(outer[i], holeVertex, intersectPt, outer[candidate])
@@ -259,7 +257,20 @@ inline bool isPolygonEar(const std::vector<Pt2>& poly,
         if (idx == iPrev || idx == iCurr || idx == iNext) continue;
         const Pt2& q = poly[idx];
         if (q.x < minX || q.x > maxX || q.y < minY || q.y > maxY) continue;
-        if (sameCoord(q, a) || sameCoord(q, b) || sameCoord(q, c)) continue;
+        const bool atA = sameCoord(q, a);
+        const bool atB = !atA && sameCoord(q, b);
+        if (atA || atB || sameCoord(q, c)) {
+            // The outline passes this corner twice: the other strand must not enter the ear there.
+            const Pt2& before = atA ? c : (atB ? a : b);
+            const Pt2& corner = atA ? a : (atB ? b : c);
+            const Pt2& after = atA ? b : (atB ? c : a);
+            for (const std::size_t other : {ring[(k + m - 1u) % m], ring[(k + 1u) % m]}) {
+                if (orient2(before, corner, poly[other]) > 0 && orient2(corner, after, poly[other]) > 0) {
+                    return false;
+                }
+            }
+            continue;
+        }
         if (pointInTriangleClosed(q, a, b, c) || pointNearSegment2(q, c, a, kEarDiagTolSq)) {
             return false;
         }
@@ -293,9 +304,7 @@ inline bool peelCollinearOrFallbackEar(const std::vector<Pt2>& poly,
         const std::size_t ia = ring[(pos + m - 1u) % m];
         const std::size_t ib = ring[pos];
         const std::size_t ic = ring[(pos + 1u) % m];
-        if (orient2(poly[ia], poly[ib], poly[ic]) > 0) {
-            tris.push_back({ia, ib, ic});
-        }
+        tris.push_back({ia, ib, ic}); // Also without area: its edges close the neighbours'.
         ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(pos));
         cursor = ring.empty() ? 0u : (pos % ring.size());
         return true;
@@ -310,7 +319,11 @@ inline bool peelCollinearOrFallbackEar(const std::vector<Pt2>& poly,
         cursor = ring.empty() ? 0u : (pos % ring.size());
         return true;
     }
-    return false;
+    // Only straight or folded corners are left: go on, or the edges of the rest stay open.
+    tris.push_back({ring[m - 1u], ring[0], ring[1]});
+    ring.erase(ring.begin());
+    cursor = 0u;
+    return true;
 }
 
 // Deterministic exact-predicate ear clipping for a CCW simple polygon (allowing bridge
@@ -330,7 +343,7 @@ inline std::vector<std::array<std::size_t, 3>> earClipPolygon(const std::vector<
         if (peelCollinearOrFallbackEar(poly, ring, cursor, tris)) continue;
         break;
     }
-    if (ring.size() == 3u && orient2(poly[ring[0]], poly[ring[1]], poly[ring[2]]) > 0) {
+    if (ring.size() == 3u) {
         tris.push_back({ring[0], ring[1], ring[2]});
     }
     return tris;
