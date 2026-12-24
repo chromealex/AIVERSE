@@ -15,8 +15,12 @@
     "docs/devlog/systems.json",
     "docs/evidence/msvc-ninja-ccache-ecs.json",
     "docs/evidence/msvc-ninja-ccache-ecs.log.txt",
+    "docs/evidence/spatial-sound-propagation-520-include.json",
+    "docs/evidence/spatial-sound-propagation-520-include.log.txt",
+    "docs/evidence/systems-520-studio-include.json",
+    "docs/evidence/systems-520-studio-include.log.txt",
     "docs/features/msvc-ninja-ccache.json",
-    "engine/audio/propagation/SoundPropagation.h",
+    "docs/features/spatial-sound-propagation.json",
     "tools/aiversebuild/main.cpp",
     "tools/ecs/check_ecs.py",
     "tools/studio/test_preview_workflow.py"
