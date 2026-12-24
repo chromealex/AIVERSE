@@ -1,0 +1,11 @@
+{
+  "sha": "85515a29c5e520d278e4c721bf6ac31e87f18e5b",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; cd \"$BUILD\" && ctest --output-on-failure -R '^(sound_propagation|sound_rooms_demo|game_acoustics|audio_sound_space_mcp|audio_sound_gen_mcp)$' 2>&1 | grep -vE 'Could not find|Looked in|^/|^root/|^Unable|Test project'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/spatial-sound-propagation-520-include.log.txt",
+  "sha256": "2ebdb05570e4d18abe76d6a46dee5d35240acc6dc84b90780d795e47d8a43f45"
+}
