@@ -168,7 +168,7 @@
         "tests/neural/neural_surface.cpp",
         "tests/render/neural_surface_vulkan.cpp",
         "docs/evidence/neural-materials-520-normals.json",
-        "docs/evidence/systems-520-studio.json"
+        "docs/evidence/neural-materials-520-studio.json"
       ]
     },
     "handoff": {
@@ -212,6 +212,6 @@
   },
   "test_reports": [
     "docs/evidence/neural-materials-520-normals.json",
-    "docs/evidence/systems-520-studio.json"
+    "docs/evidence/neural-materials-520-studio.json"
   ]
 }
