@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "id": "gl-program-build-order",
+  "owner": "render",
+  "changed_paths": [
+    "engine/gfx/gl/ProgramBuildPool.h",
+    "engine/gfx/gl/GfxGL.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "The pool keeps a second queue for programs that a draw waits for. A program nothing drew with for 30 drawn frames stays unbuilt until its first bind. The worker writes the binary to the program cache.",
+      "evidence": [
+        "docs/agent-handoffs/gl-program-build-order-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The pool still knows nothing of GL. Bind, skip and adopt rules are unchanged.",
+      "evidence": [
+        "docs/agent-handoffs/gl-program-build-order-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API change.",
+      "evidence": [
+        "docs/agent-handoffs/gl-program-build-order-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Measured on three Android devices, see the handoff. No performance report in the repository.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Run: Android arm64 on Galaxy S7 and Lenovo TB-X306X, Android armv7 on Galaxy J5 2017. The pool test: Windows x64 MSVC and Linux x64 clang. Other platforms do not use the pool.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/gl-program-build-order-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "The change does not touch the simulation.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No recorded test report in the repository. gl_program_build_pool has a new block for the order; see the handoff.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/gl-program-build-order-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The code comment at the change states the rule.",
+      "evidence": [
+        "docs/agent-handoffs/gl-program-build-order-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No capture or web demo was made for this fix.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

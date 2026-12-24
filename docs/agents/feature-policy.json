@@ -2459,6 +2459,7 @@
         "engine/xr/XrHaptics.h"
       ]
     },
+    "gl-program-build-order": {"requires": [], "roadmap": {"system": "render", "id": "gl-program-build-order"}, "api_paths": []},
     "xr-inspectors": {
       "requires": [
         "xr-tools"
