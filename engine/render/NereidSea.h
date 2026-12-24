@@ -49,6 +49,9 @@ struct SeaHost {
     bool murk=false;
 };
 
+/// sight: metres until an eye in the water sees nothing any more, above 0; color: of deep water from above, linear reflectance at 620, 545 and 465 nm.
+struct SeaWater { double sight=0; float color[3]{}; };
+
 struct SeaFrame {
     Vec eye;                                // metres from the centre, body axes
     Vec x,y,z;                              // axes of the lens in the body's; z points back
@@ -116,6 +119,9 @@ public:
     double depth() const { return over_; }
     /// 0 the sea as it is, 1 water made thin and lit from above, to see a whole wreck in it. A drawing: say so beside the picture.
     void thin(double k) { thin_=std::clamp(k,0.,1.); }
+    /// What the water round the eye was measured to be: silt, algae and peat take the sight and give it their colour. For the eye in it; seen from above the
+    /// water is what SeaHost::murk says. Without a sight the rule of the latitudes stands.
+    void water(const SeaWater& w) { water_=w; }
     /// The depth whose light is drawn: depth(), less where the water is thin.
     double litDepth() const { return u_.kd.w; }
     Vec lossDown() const { return {u_.kd.x,u_.kd.y,u_.kd.z}; }
@@ -126,7 +132,7 @@ public:
     // For whoever is drawn in the water of this sea after it: the same light, the same loss of it.
     /// Head of a fragment shader: seaCaustic, sunUnder, daylight, waterGlow, lensRay, groundFar, sheetAt, the block U0; output `o`.
     /// It takes the blocks U0, U1, U2 and the texture slots before textures().
-    std::string optics() const { return std::string("#define SEA_FRAGMENT\n")+(host_.murk ? "#define SEA_MURK\n" : "")+host_.place+kLook+SeaWaves::glsl(0)+kBed+kSheets+host_.air(kOwn)+(host_.lamp ? "" : kNoLamp)+(host_.sees ? kSeen : kGiven)+kLight; }
+    std::string optics() const { return std::string("#define SEA_FRAGMENT\n")+(host_.murk ? "#define SEA_MURK\n#define SEA_MURK_SHEET\n" : "")+host_.place+kLook+SeaWaves::glsl(0)+kBed+kSheets+host_.air(kOwn)+(host_.lamp ? "" : kNoLamp)+(host_.sees ? kSeen : kGiven)+kLight; }
     int textures() const { return kOwn+host_.airTextures; }
     /// Between prepare() and the end of the frame, while shown().
     void bind(gfx::Device& dev,const SeaFrame& f) const {
@@ -324,7 +330,17 @@ private:
         // Deep down only light of 475 nm is left. An eye sees azure there and not the blue lamp of a screen, so some of the green stays.
         const double over=std::max(wave-high,0.0); const float blue=mix(0,2), way=float(std::max(over,1.0));
         u_.kd={std::min(mix(0,0),blue+3.f/way),std::min(mix(0,1),blue+.55f/way),blue,float(over)}; u_.lost={mix(1,0),mix(1,1),mix(1,2),under_ ? 1.f : 0.f};
-        over_=over;
+        over_=over; u_.tint={.05f,.50f,.924f,0};
+        // The clear sea is the water of the rule; from some 25 m of sight down it is led over to the measured one. Of the light scattered in it the most
+        // goes on, so by depth the day fades far more slowly than an object along a ray.
+        if (water_.sight>0 && water_.sight<kClearSight) {
+            const double k=rise(0,.35,std::log(kClearSight/water_.sight)/std::log(kClearSight)), loss=3.9/std::max(water_.sight,.2); const float* c=water_.color; const double best=std::max({double(c[0]),double(c[1]),double(c[2]),1e-4});
+            float* lost[3]{&u_.lost.x,&u_.lost.y,&u_.lost.z}; float* down[3]{&u_.kd.x,&u_.kd.y,&u_.kd.z}; float* tint[3]{&u_.tint.x,&u_.tint.y,&u_.tint.z};
+            for (int i=0;i<3;++i) {
+                const double more=loss*std::min(std::pow(best/std::max(double(c[i]),1e-4),.4),2.5); const auto to=[&](float& a, double b) { a=float(std::exp(std::lerp(std::log(std::max(double(a),1e-6)),std::log(b),k))); };
+                to(*lost[i],std::max(more,double(*lost[i]))); to(*down[i],std::max(more*.16,double(*down[i]))); to(*tint[i],std::clamp(c[i]*7.,.004,.95));
+            }
+        }
         if (thin_>0) {
             const double k=thin_; const auto to=[&](float a, double b) { return float(std::exp(std::lerp(std::log(std::max(double(a),1e-9)),std::log(b),k))); };
             u_.kd={float(u_.kd.x*(1-k)+1e-5),float(u_.kd.y*(1-k)+1e-5),float(u_.kd.z*(1-k)+1e-5),over>61 ? to(u_.kd.w,61) : u_.kd.w};      // below 60 m no waves play on the bed
@@ -352,17 +368,17 @@ private:
 
     struct Level { std::vector<float> height; std::vector<std::pair<std::int64_t,std::int64_t>> of; std::vector<Open> open; std::vector<float> ice; std::int64_t x=0, y=0; int next=0, blown=0, due=0, thawed=0; };
     std::vector<float> sent_;
-    struct { float clip[16]; float lens[4]; float4 x, y, z, depth, up, a, b, sun, grid, size, bed[kLevels], kd, lost, more, rows; } u_{};
+    struct { float clip[16]; float lens[4]; float4 x, y, z, depth, up, a, b, sun, grid, size, bed[kLevels], kd, lost, more, rows, tint; } u_{};
     static constexpr int kOwn=8;
     SeaHost host_; bool phone_=false, instant_=false, shown_=false, foamy_=false, under_=false, set_=false; double aside_=0;
-    int sectors_=512, blocks_=16, rings_=8, drawn_=0; double skyFor_=-9, sunHigh_=0, thin_=0, over_=0; bool dry_=false, icy_=false; int count_=0, turn_=0;      // no water up to the horizon
+    int sectors_=512, blocks_=16, rings_=8, drawn_=0; double skyFor_=-9, sunHigh_=0, thin_=0, over_=0; SeaWater water_; static constexpr double kClearSight=45; bool dry_=false, icy_=false; int count_=0, turn_=0;      // no water up to the horizon
     SeaModel model_; SeaWaves waves_; Vec origin_{}; std::array<Level,kLevels> level_;
     gfx::TextureHandle bed_, sky_, foam_, none_; gfx::BufferHandle grid_; gfx::ShaderHandle shader_; gfx::PipelineHandle pipeline_;
     Program drawSky_, drawFoam_, dim_, haze_; std::string error_;
 
     // All places are metres from the eye in the body's axes.
     static constexpr const char* kLook=R"(
-layout(std140) uniform U0 { mat4 uClipOf; vec4 uLens,uX,uY,uZ,uClip,uUp,uA,uB,uSun,uGrid,uSize,uBed[6],uKd,uLost,uMore,uRows; };
+layout(std140) uniform U0 { mat4 uClipOf; vec4 uLens,uX,uY,uZ,uClip,uUp,uA,uB,uSun,uGrid,uSize,uBed[6],uKd,uLost,uMore,uRows,uTint; };
 // up.w: height of the eye over the still sea, a.w: radius of the sea, b.w: a pixel at one metre, sun.w: height of the star, kd.w: water over the eye, lost.w: the eye is under water, rows.x: pictures stand on their head, rows.y: no heights but those of the pictures
 vec2 seaRows(vec2 uv){ return uRows.x>0.5?vec2(uv.x,1.-uv.y):uv; }    // between a place in a picture and the same place in the view, y up
 vec3 lensRay(vec2 uv){ vec2 s=(uv*2.-1.-uLens.zw)*uLens.xy; return normalize(uX.xyz*s.x+uY.xyz*s.y-uZ.xyz); }
@@ -423,6 +439,7 @@ bool farPoint(vec2 uv,float h,vec3 d,float dist){ if(h>5e4) return false; if(h<-
 vec4 sheetFar(vec2 uv,vec3 d,float dist,out float shore){ vec2 z=vec2(textureSize(tex6,0)), q=uv*z-.5, f=floor(q); q-=f; vec4 s=vec4(0.), h=vec4(6e4); float n=0.; for(int i=0;i<4;i++){ ivec2 c=clamp(ivec2(f)+ivec2(i&1,i>>1),ivec2(0),ivec2(z)-1); vec4 t=texelFetch(tex6,c,0); if(farPoint((vec2(c)+.5)/z,t.a,d,dist)){ float w=((i&1)==1?q.x:1.-q.x)*(i>1?q.y:1.-q.y); s+=t*w; n+=w; h[i]=t.a; } } shore=shoreMix(h,q); return n<1e-3?vec4(0.,0.,0.,6e4):s/n; }
 float shoreAt(vec2 uv){ vec2 z=vec2(textureSize(tex6,0)), q=uv*z-.5, f=floor(q); q-=f; vec4 h; for(int i=0;i<4;i++) h[i]=texelFetch(tex6,clamp(ivec2(f)+ivec2(i&1,i>>1),ivec2(0),ivec2(z)-1),0).a; return shoreMix(h,q); }
 vec3 seaBed(vec3 rgb,vec3 Ed){ return rgb/3.14159*Ed; }
+vec3 murkOf(vec4 s){ return s.a>-3e3&&s.a<4.?s.rgb:vec3(.108,.107,.072); }
 )";
     static constexpr const char* kNoLamp="vec3 seaLamp(vec3 p,vec3 n){ return vec3(0.); }\nvec3 seaLampShine(vec3 p,vec3 n,float k){ return vec3(0.); }\n";
     static constexpr const char* kSeen=R"(
@@ -432,6 +449,7 @@ vec4 sheetAt(vec2 uv){ ivec2 z=textureSize(tex5,0); return vec4(textureLod(tex6,
 float shoreAt(vec2 uv){ ivec2 z=textureSize(tex5,0); vec2 q=uv*vec2(z)-.5, f=floor(q); q-=f; vec4 h; for(int i=0;i<4;i++) h[i]=seenHeight(ivec2(f)+ivec2(i&1,i>>1),z); return shoreMix(h,q); }
 vec4 sheetFar(vec2 uv,vec3 d,float dist,out float shore){ vec4 s=sheetAt(uv); bool on=farPoint(uv,s.a,d,dist); shore=on?shoreAt(uv):-61.; return on?s:vec4(0.,0.,0.,6e4); }
 vec3 seaBed(vec3 rgb,vec3 Ed){ return seaScene(rgb); }
+vec3 murkOf(vec4 s){ return vec3(.108,.107,.072); }
 )";
     static constexpr const char* kLight=R"(
 // How the waves gather the light at a depth dw under a place of the surface; foot: size of a pixel there.
@@ -444,7 +462,7 @@ vec3 sunUnder(vec3 up){ float mu=dot(up,uSun.xyz); vec3 s=(uSun.xyz-up*mu)*.75; 
 vec3 daylight(float r,float mu){ return airSun(r,mu)*max(mu,0.)*.95+airSky(mu); }
 // Light the water throws to an eye in it, along a ray: closed form, for daylight that fades with depth. depth: of the water over the eye.
 // Up it is far brighter than down, as light under water is: a third more or less for every ten degrees near the horizon.
-vec3 waterGlow(vec3 d,float t,float depth,vec3 up,vec3 E0){ vec3 E=E0*exp(-uKd.rgb*depth), e=max(uLost.rgb-uKd.rgb*dot(d,up),uLost.rgb*.12), b=uLost.rgb*vec3(.05,.50,.924)*exp(1.25*dot(d,up)/(1.+max(dot(d,up),0.))); float g=.86, c=dot(d,sunUnder(up)), k=1.+g*g-2.*g*c, beam=.78*exp(-depth*.018)*smoothstep(.02,.3,dot(up,uSun.xyz));
+vec3 waterGlow(vec3 d,float t,float depth,vec3 up,vec3 E0){ vec3 E=E0*exp(-uKd.rgb*depth), e=max(uLost.rgb-uKd.rgb*dot(d,up),uLost.rgb*.12), b=uLost.rgb*uTint.rgb*exp(1.25*dot(d,up)/(1.+max(dot(d,up),0.))); float g=.86, c=dot(d,sunUnder(up)), k=1.+g*g-2.*g*c, beam=.78*exp(-depth*.018)*smoothstep(.02,.3,dot(up,uSun.xyz));
   return E*b*(1.+beam*(1.-g*g)/(k*sqrt(k))*.24)*(1.-exp(-e*t))/e*.0796; }
 )";
     static constexpr const char* kSurface=R"(
@@ -495,7 +513,7 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   vec3 Ed=E*max(mu,0.)*.95+skyE, k=vec3(.34,.055,.022), deepC=vec3(.0028,.0125,.0245)*mix(vec3(1.),vec3(1.5,1.6,.95),smoothstep(120.,8.,dep));
 #ifdef SEA_MURK
   // Silt: blue goes first now, and what comes back is the colour of the mud. The losses of clear and of thick water are led over by their logarithms.
-  float murk=uMore.y>0.?textureLod(tex7,uv,0.).g:0.; k*=exp(vec3(.9,2.5,4.1)*murk); deepC=mix(deepC,vec3(.108,.107,.072),murk);
+  float murk=uMore.y>0.?textureLod(tex7,uv,0.).g:0.; k*=exp(vec3(.9,2.5,4.1)*murk); deepC=mix(deepC,murkOf(sheet),murk);
 #endif
   float swell=dot(vP-vStill,up), crest=clamp((swell+.25)*1.1,0.,1.6)*wState.x; vec3 thin=vec3(.004,.034,.026)*crest*(pow(max(dot(-V,normalize(uSun.xyz-up*mu+1e-4)),0.),3.)*1.1+.12)*(1.-.6*nv);
 #ifdef SEA_MURK
