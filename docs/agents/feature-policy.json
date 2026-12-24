@@ -3330,7 +3330,8 @@
     "description-to-mechanics": {"requires": [], "roadmap": {"system": "agents", "id": "description-to-mechanics"}, "api_paths": ["engine/playtest/MechanicComposer.h", "engine/game/MechanicTrial.h"]},
     "neural-materials": {"requires": [], "roadmap": {"system": "render", "id": "neural-materials"}, "api_paths": ["engine/render/neural/NeuralSurface.h"]},
     "distributed-world-sim": {"requires": [], "roadmap": {"system": "network", "id": "distributed-world-sim"}, "api_paths": ["engine/net/shard/WorldShard.h", "engine/net/shard/ShardJournal.h"]},
-    "shared-work-copies": {"requires": [], "roadmap": {"system": "agents", "id": "shared-work-copies"}, "api_paths": []}
+    "shared-work-copies": {"requires": [], "roadmap": {"system": "agents", "id": "shared-work-copies"}, "api_paths": []},
+    "gpu-choice": {"requires": [], "roadmap": {"system": "build", "id": "gpu-choice"}, "api_paths": ["engine/gfx/GpuPreference.h"]}
   },
   "claims": []
 }

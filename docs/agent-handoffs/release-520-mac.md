@@ -8,4 +8,8 @@ Tested commit: `38d0c0e76`, Apple M3 Ultra, Release arm64, only the two targets 
 
 - The fixed neural material on `edcdfd152`: times and fidelity in `docs/neural-materials.md`; seams of the detail tier match the source, those of the small tier stay darker.
 
-**Next.** Nothing on the Mac.
+**Next.** With the next Mac build of 5.2.0 (no separate full build): the choice of the discrete GPU, `b20c3df0f`, whose Metal code was not compiled in the cloud.
+
+- `engine/gfx/metal/GfxMetal.mm`, `engine/platform/macos/PlatformMac.mm` and the native Studio compile.
+- CTest `gpu_preference` passes; the game window starts normally.
+- The Build window of Studio has the "Graphics card" card and keeps a changed value.

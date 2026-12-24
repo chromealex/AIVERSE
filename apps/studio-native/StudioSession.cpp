@@ -3502,6 +3502,15 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
         if (result.has("error")) throw std::runtime_error(result.getStr("error"));
         return snapshot();
     }
+    // GPU of two-GPU computers (game.json gpu, docs/gpu-choice.md) for the selected target, through gpu_preference.
+    if (method == "studio.buildGpu") {
+        if (ws_.building() || params.getStr("project")!=ws_.project.dir || params.getStr("revision")!=manifest["gpu"].dump())
+            throw std::runtime_error("Graphics card settings changed or a build is running. Reload the Build window.");
+        Json q=Json::object();q.set("mode",params["mode"]);q.set("platform",params["platform"]);
+        const Json result=ws_.call("gpu_preference",q);
+        if (result.has("error")) throw std::runtime_error(result.getStr("error"));
+        return snapshot();
+    }
     if (method == "studio.buildAtlasEnabled") {
         if (params.getStr("project") != ws_.project.dir || ws_.building() ||
             params["original"].type()!=Json::Type::Bool || params.getBool("original")!=atlasEnabled)
@@ -3566,6 +3575,13 @@ Json StudioSession::buildRequest(const std::string& method, const Json& params) 
                 for (const char* k:{"mode","webgpu","pack","packPath","packBytes","summary"}) web.set(k,wg[k]);
                 out.set("webGraphics",web);
                 out.set("webGraphicsRevision",str(manifest["graphics"].dump()));
+            }
+        }
+        {   // graphics card of two-GPU computers (studio.buildGpu, docs/gpu-choice.md)
+            const Json gpu=ws_.call("gpu_preference",Json::object());
+            if (!gpu.has("error")) {
+                out.set("gpu",gpu["modes"]);
+                out.set("gpuRevision",str(manifest["gpu"].dump()));
             }
         }
         out.set("markup",manifest["markup"]);
@@ -6214,7 +6230,7 @@ Json StudioSession::dispatchImplCore(const Json& request) {
             reply.set("result",sceneBrushJson());
         } else if (method == "studio.agentInfo" || method == "studio.agentStart" || method == "studio.agentStop" || method == "studio.agentReset") {
             reply.set("result", agentRequest(method, params));
-        } else if (method == "studio.buildGameWindow" || method == "studio.buildProtection" || method == "studio.buildSize" || method == "studio.buildWebGraphics" || method == "studio.buildMarkup" || method == "studio.buildNativeProject" || method == "studio.buildInfo" || method == "studio.buildFileTextureSize" || method == "studio.buildFileExclusion" || method == "studio.buildFileCompression" || method == "studio.buildRemoveFileRule" || method == "studio.buildSplitLimit" || method == "studio.buildSplitMode" || method == "studio.buildCompression" || method == "studio.buildAtlasFixSizes" || method == "studio.buildAtlasPage" || method == "studio.buildAtlasEnabled" || method == "studio.installBuildTools" || method == "studio.buildToolchain" || method == "studio.buildStart" ||
+        } else if (method == "studio.buildGameWindow" || method == "studio.buildProtection" || method == "studio.buildSize" || method == "studio.buildWebGraphics" || method == "studio.buildGpu" || method == "studio.buildMarkup" || method == "studio.buildNativeProject" || method == "studio.buildInfo" || method == "studio.buildFileTextureSize" || method == "studio.buildFileExclusion" || method == "studio.buildFileCompression" || method == "studio.buildRemoveFileRule" || method == "studio.buildSplitLimit" || method == "studio.buildSplitMode" || method == "studio.buildCompression" || method == "studio.buildAtlasFixSizes" || method == "studio.buildAtlasPage" || method == "studio.buildAtlasEnabled" || method == "studio.installBuildTools" || method == "studio.buildToolchain" || method == "studio.buildStart" ||
                    method == "studio.buildLog" || method == "studio.buildEstimate" || method == "studio.buildCancel") {
             reply.set("result", buildRequest(method, params));
         } else if(method=="studio.worldProcessAreaBatchResize"){

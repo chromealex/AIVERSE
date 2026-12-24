@@ -18,7 +18,7 @@ runs on GL. On success the device name is printed: `[gfx] Vulkan <GPU> / <API ve
 
 Other knobs: `AIVERSE_VK_VALIDATION=1` enables `VK_LAYER_KHRONOS_validation` when it is installed and
 prints its warnings and errors; `AIVERSE_VK_DEVICE=<index | part of the name>` picks a GPU (default:
-discrete, then integrated, then the rest).
+discrete, then integrated, then the rest; game.json `"gpu"` changes the order, docs/gpu-choice.md).
 
 CMake: `AIVERSE_VULKAN` (ON for Windows, Linux, Android) builds `aiverse_gfx_vulkan` and links it into
 the runtime. Nothing is linked against a Vulkan loader: `libvulkan.so.1` / `vulkan-1.dll` /

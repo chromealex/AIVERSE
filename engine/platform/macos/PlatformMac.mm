@@ -226,6 +226,7 @@ static void updateSizes(NSView* view) {
     if (backgroundRun()) [g_window setFrameOrigin:offscreenOrigin(g_window.frame.size)];
     else [g_window center];
     updateSizes(self.view);
+    resolveGpuPreference(S.cfg);
     g_device = gfx::createMetalDevice((__bridge void*)self.view.layer);
     if (S.cb.init) S.cb.init(*g_device);   // before the window becomes key: no events reach an uninitialised app
     if (backgroundRun()) {

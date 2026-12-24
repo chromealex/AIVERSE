@@ -405,6 +405,10 @@
    "area": "engine/gfx",
    "summary": ""
   },
+  "AIVERSE_GPU": {
+   "area": "engine/gfx",
+   "summary": "high-performance | low-power | system: which GPU of a two-GPU machine; wins over --gpu and game.json (docs/gpu-choice.md)"
+  },
   "AIVERSE_GPU_AUTHORED_DRAWS": {
    "area": "engine/render",
    "summary": ""

@@ -1,4 +1,5 @@
 #include "Direct3D.h"
+#include "engine/gfx/GpuPreference.h"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -7,6 +8,7 @@
 #endif
 #include <windows.h>
 #include <d3d11.h>
+#include <dxgi1_6.h>
 #include <d3d9.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -30,6 +32,16 @@ bool validClear(const std::array<float,4>& clear,std::string& error) {
     if(std::all_of(clear.begin(),clear.end(),[](float c){return std::isfinite(c) && c>=0 && c<=1;}))return true;
     error="clear color must contain four finite values in [0,1]";return false;
 }
+// The adapter for GpuPreference.h; null = the system's default (Windows before 10 1803 has no such query).
+ComPtr<IDXGIAdapter1> preferredAdapter() {
+    ComPtr<IDXGIAdapter1> adapter;
+    const GpuPreference pref=gpuPreference();
+    ComPtr<IDXGIFactory6> factory;
+    if(pref==GpuPreference::System || FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf()))))return adapter;
+    if(FAILED(factory->EnumAdapterByGpuPreference(0,pref==GpuPreference::LowPower?DXGI_GPU_PREFERENCE_MINIMUM_POWER:
+        DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,IID_PPV_ARGS(adapter.GetAddressOf()))))adapter.Reset();
+    return adapter;
+}
 class Target11 final : public Direct3DTarget {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
@@ -43,6 +55,11 @@ public:
     bool init(bool warp,std::string& error) {
         // Explicit 11_0 feature level to keep the native contract usable by SM5 shaders.
         constexpr D3D_FEATURE_LEVEL level=D3D_FEATURE_LEVEL_11_0;
+        if(!warp)if(const auto adapter=preferredAdapter()) {
+            if(SUCCEEDED(D3D11CreateDevice(adapter.Get(),D3D_DRIVER_TYPE_UNKNOWN,nullptr,0,&level,1,D3D11_SDK_VERSION,
+                device.GetAddressOf(),nullptr,context.GetAddressOf())))return resize(width,height,error);
+            device.Reset();context.Reset();   // too old for 11_0: the default adapter below
+        }
         if(!checked(D3D11CreateDevice(nullptr,warp?D3D_DRIVER_TYPE_WARP:D3D_DRIVER_TYPE_HARDWARE,
             nullptr,0,&level,1,D3D11_SDK_VERSION,device.GetAddressOf(),nullptr,context.GetAddressOf()),
             "D3D11CreateDevice",error))return false;
