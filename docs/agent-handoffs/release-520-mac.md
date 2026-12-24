@@ -6,4 +6,6 @@ Tested commit: `38d0c0e76`, Apple M3 Ultra, Release arm64, only the two targets 
 - `aiverse_neural_materials_demo_native`: no pipeline errors; frame times are in `docs/neural-materials.md`. The frames showed black seams, fixed after this commit
   (`docs/agent-handoffs/neural-materials.md`).
 
-**Next.** Frame time and close frames of the fixed neural material on the Mac.
+- The fixed neural material on `edcdfd152`: times and fidelity in `docs/neural-materials.md`; seams of the detail tier match the source, those of the small tier stay darker.
+
+**Next.** Nothing on the Mac.

@@ -43,8 +43,15 @@ Colour comes out closer than BC1 in the detail tier. Fine relief does not: BC5 k
 
 ## What it costs in time
 
-Three vases of the page on an Apple M3 Ultra (Metal, median GPU frame): 0.72 ms with the source maps and 0.76-0.77 ms compressed at 1280 x 720, 3.27 and 3.46-3.52 ms at
-2560 x 1440. This was measured before the normal got a pass of its own (below), so expect somewhat more where texels are smaller than a pixel.
+Three vases of the page on an Apple M3 Ultra (Metal, median GPU frame of three runs):
+
+| | Source maps | Detail | Small |
+|---|---|---|---|
+| 1280 x 720 | 0.72 ms | 0.83 ms | 0.82-0.83 ms |
+| 2560 x 1440 | 3.24-3.27 ms | 3.68-3.74 ms | 3.65-3.72 ms |
+
+That is 13-16 % of the frame for three large objects. The close frame at 1280 x 720 against the source maps: wood 45.6 dB (detail) and 37.6 (small), tiles 48.4 and 44.0.
+The small tier draws thin steep seams darker than the source: its features are too coarse for their normals. Take `detail` for such surfaces.
 
 ## How it works
 
