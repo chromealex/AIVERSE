@@ -1,0 +1,62 @@
+# Temporary measurement, branch only: which generator and compiler cache make the MSVC build fast.
+name: tmp MSVC cache bench
+on:
+  push:
+    branches: ['claude/project-thread-51qola']
+    paths: ['.github/workflows/tmp-msvc-cache-bench.yml']
+permissions:
+  contents: read
+jobs:
+  bench:
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: vs-pch,        gen: vs,    pch: 'ON',  cache: none }
+          - { name: ninja-pch,     gen: ninja, pch: 'ON',  cache: none }
+          - { name: ninja-sccache, gen: ninja, pch: 'OFF', cache: sccache }
+          - { name: ninja-pch-ccache, gen: ninja, pch: 'ON', cache: ccache }
+    env:
+      AIVERSE_TEMPLATES_DIR: ${{ github.workspace }}/.aiverse-templates
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      TARGETS: aiverse_headless aiverse_client
+      CCACHE_SLOPPINESS: pch_defines,time_macros
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: python tools/pkg/fetch_templates.py
+      - if: matrix.cache != 'none'
+        uses: hendrikmuhs/ccache-action@v1.2
+        with: { key: tmp-bench, variant: '${{ matrix.cache }}', max-size: 4G, save: false, restore: false }
+      - name: Visual C++ environment
+        if: matrix.gen == 'ninja'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $before = @{}; Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            $n, $v = $_ -split '=', 2
+            if ($before[$n] -ne $v) { "$n=$v" >> $env:GITHUB_ENV }
+          }
+      - name: Cold, then warm in a new build tree
+        shell: bash
+        run: |
+          set -e
+          which cl cmake ninja ccache sccache || true
+          for pass in cold warm; do
+            [[ $pass == warm && "${{ matrix.cache }}" == none ]] && break
+            rm -rf build/b
+            if [[ "${{ matrix.gen }}" == vs ]]; then g=(-G "Visual Studio 17 2022" -A x64); else g=(-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl); fi
+            l=(-DAIVERSE_COMPILER_CACHE=OFF)
+            [[ "${{ matrix.cache }}" != none ]] && l+=(-DCMAKE_C_COMPILER_LAUNCHER=${{ matrix.cache }} -DCMAKE_CXX_COMPILER_LAUNCHER=${{ matrix.cache }})
+            s=$SECONDS
+            cmake -S . -B build/b "${g[@]}" "${l[@]}" -DAIVERSE_PCH=${{ matrix.pch }} > cfg.log || { tail -40 cfg.log; exit 1; }
+            c=$SECONDS
+            cmake --build build/b --config Release --target $TARGETS > build.log || { grep -E 'error|FAILED' build.log | head -30; tail -30 build.log; exit 1; }
+            echo "RESULT ${{ matrix.name }} $pass configure=$((c-s))s build=$((SECONDS-c))s"
+            [[ "${{ matrix.cache }}" != none ]] && ${{ matrix.cache }} -s
+          done
+          true
