@@ -435,9 +435,8 @@ bool setClipboardPng(const std::vector<uint8_t>& png) {
 }
 #endif
 
-int run(const AppConfig& cfg, AppCallbacks cb) {
+void resolveContentRoot() {
     auto& S = state();
-    S.cfg = cfg; S.cb = std::move(cb);
     @autoreleasepool {
         // content: env override -> app bundle Resources/content -> ./content
         NSString* res = [[NSBundle mainBundle] resourcePath];
@@ -445,6 +444,14 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
         if (const char* env = getenv("AIVERSE_CONTENT")) S.contentRoot = env;
         else if ([[NSFileManager defaultManager] fileExistsAtPath:bundled]) S.contentRoot = bundled.UTF8String;
         else S.contentRoot = "content";
+    }
+}
+
+int run(const AppConfig& cfg, AppCallbacks cb) {
+    auto& S = state();
+    S.cfg = cfg; S.cb = std::move(cb);
+    @autoreleasepool {
+        resolveContentRoot();
         NSArray* dirs = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
         if (dirs.count) S.userDir = std::string([dirs[0] UTF8String]) + "/" + cfg.title;
 
