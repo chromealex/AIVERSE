@@ -50,7 +50,7 @@
     "tools/mcp/test_gpu_preference_stdio.py"
   ],
   "traits": {
-    "editable": true,
+    "editable": false,
     "simulation": false,
     "visible": false,
     "runtime": true
@@ -106,7 +106,7 @@
     },
     "inspector": {
       "status": "not_applicable",
-      "note": "Project-level build setting, no entity data.",
+      "note": "A project build setting in the Build window, not an editable entity: trait editable is false, as for webgpu-web.",
       "evidence": []
     },
     "persistence": {
