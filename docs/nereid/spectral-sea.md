@@ -64,6 +64,9 @@ It needs `SeaHost::heights`. Swell bent round a headland is not computed.
 `SeaHost::ice` may tell the share of the water under ice round a place. Waves and surf die out some hundred metres behind the edge of
 whole ice, sooner or later with its share, and open water between floes only ripples. The sea draws no ice.
 
+`SeaHost::murk`: g of `SeaFrame::marks` is how thick the water stands with silt at a pixel, 0..1. Such water has the colour of mud and hides its bed within
+a few metres. For the water seen from above; under water the whole view has the one clarity of the model.
+
 The front of a breaker is as wide as three points of the mesh or wider, so far fronts are rounder and then flat; the shader of the pixel keeps the
 thin line of light and foam. Surf follows the smooth bed, land over 1.2 m counts as 1.2 m.
 A crest in front of the beach has no bed of its own behind it: the bent ray meets dry land there, so the bed comes from the depth the host
