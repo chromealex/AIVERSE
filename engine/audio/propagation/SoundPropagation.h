@@ -5,7 +5,6 @@
 //   travel.update();                         // every frame, after setListener(): does a slice of the search when needed
 #pragma once
 #include "SoundSpace.h"
-#include <array>
 #include <string>
 
 namespace aiverse { class Json; }
