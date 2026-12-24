@@ -7,7 +7,9 @@
 //   * TerraWeave — vegetation sway wind, uniform + spatial lattice (WorldScene);
 //   * NEREID     — visual wind on water surfaces (WorldScene);
 //   * PRISMA     — physical sky coverage / haze / cloud drift (PhysisSkyBridge),
-//                  only when the map already enabled the physical sky.
+//                  only when the map already enabled the physical sky; rain, snow, fog, dust,
+//                  lightning, funnels and hurricanes (PhysisWeatherPresentation) when the map
+//                  asks for them with "weather": true.
 // Each target is optional (null pointer = skipped) and each part can be
 // switched off by data ("physis.presentation", PhysisNatureRuntimeConfig.h).
 // Game-independent: no game-module types; coordinates are scene metres == PHYSIS
@@ -17,6 +19,7 @@
 #include "engine/world/PhysisNatureFxHost.h"
 #include "engine/world/PhysisNatureAudioHost.h"
 #include "engine/world/PhysisSkyBridge.h"
+#include "engine/world/PhysisWeatherPresentation.h"
 #include "engine/world/NereidPhysisWindBridge.h"
 #include "engine/world/WorldScene.h"
 #include <cstdio>
@@ -39,6 +42,8 @@ public:
         float dt = 0;                             // seconds since last frame (0 = paused)
         double secondsPerTick = 0.05;             // simulation tick length
         std::uint64_t sourceToken = 1;            // changes on map load / restore
+        bool haveEye = false;                     // eye given: rain and fog are those at the camera itself
+        float eyeX = 0, eyeY = 0, eyeZ = 0;
     };
     struct Stats {
         bool active = false;
@@ -49,6 +54,8 @@ public:
         std::size_t fireFunnels = 0, sprays = 0, embers = 0, scars = 0;
         float maxFireness = 0, maxSpray = 0;     // of tornadoes in the frame
         float meanWindX = 0, meanWindZ = 0;
+        std::size_t bolts = 0;                   // lightning in sight now (weather: true)
+        float rain = 0;                          // share of drops at the eye
     };
 
     // Reads the map's "physis" block. Returns true when the presentation is on.
@@ -106,6 +113,9 @@ public:
         s.meanWindX = frame_->meanWindX;
         s.meanWindZ = frame_->meanWindZ;
 
+        // Volumes need the HDR frame; without it the particle funnel stays.
+        const bool weatherDrawn = config_.weather && t.prisma && t.prisma->hdrRequested();
+        (void)weatherDrawn;
         // A client built without SpectraFX (AIVERSE_CLIENT_WITH_FX=OFF) does not link
         // fx::ParticleSystem; it never sets t.particles, so this part is compiled out.
 #ifndef AIVERSE_CLIENT_NO_FX
@@ -118,7 +128,8 @@ public:
             }
             if (fxReady_) fx_.update(*t.particles, *frame_, config_.fxWindScale);
             if (fxReady_ && config_.tornado)
-                fx_.updateTornadoes(*t.particles, *frame_, sinceTick_, v.secondsPerTick);
+                fx_.updateTornadoes(*t.particles, *frame_, sinceTick_, v.secondsPerTick,
+                                    !weatherDrawn);
         }
 #endif
         if (config_.audio && t.audio)
@@ -128,6 +139,14 @@ public:
                           Real::fromInt(std::int64_t(std::lround(frameZ_)))};
             applyPhysisSkyFrame(*t.prisma,
                 sky_.update(world, at, v.sourceToken, v.secondsPerTick, authoredSky_));
+        }
+        if (config_.weather && t.prisma) {
+            const render::float3 eye = v.haveEye ? render::float3{v.eyeX, v.eyeY, v.eyeZ}
+                                                 : render::float3{v.focusX, v.focusY, v.focusZ};
+            auto view = weather_.update(world, eye, sinceTick_, v.secondsPerTick, v.dt, v.sourceToken);
+            s.bolts = view.bolts.size();
+            s.rain = view.fall.amount;
+            t.prisma->setWeather(std::move(view));
         }
         s.flames = fx_.activeFlames();
         s.smoke = fx_.activeSmoke();
@@ -164,6 +183,8 @@ public:
             t.prisma->setPhysicalSky(authoredSky_);
             t.prisma->clearPhysicalSkyAdvection();
         }
+        if (configured_ && t.prisma && config_.weather) t.prisma->clearWeather();
+        weather_.reset();
         sky_.reset();
         frame_.reset();
         lastField_.reset();
@@ -240,6 +261,7 @@ private:
     bool fxReady_ = false, fxTried_ = false;
     PhysisNatureAudioHost audio_;
     PhysisSkyBinding sky_;
+    PhysisWeatherPresentation weather_;
     render::PhysicalSkySettings authoredSky_{};
     terraweave::ForestWindState lastWind_{}, authoredWind_{};
     bool haveWind_ = false, haveWater_ = false;

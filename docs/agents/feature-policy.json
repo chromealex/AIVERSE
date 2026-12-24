@@ -390,6 +390,17 @@
         "engine/fx/SpectraFxGpuEvolution.h"
       ]
     },
+    "physis-weather-drawing": {
+      "requires": [],
+      "roadmap": {
+        "system": "physis",
+        "id": "physis-weather-drawing"
+      },
+      "api_paths": [
+        "engine/render/WeatherVolumes.h",
+        "engine/world/PhysisWeatherPresentation.h"
+      ]
+    },
     "physis-weather": {
       "requires": [],
       "roadmap": {

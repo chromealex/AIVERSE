@@ -101,10 +101,11 @@ a `physis` block. What each part does:
 | Vegetation wind | TerraWeave through `WorldScene::setVegetationWind` + `setVegetationWindField` | region-mean PHYSIS wind (cm/s, gust by speed) and a bounded spatial lattice (`windFieldNodes`, ≤64², equal spacing) incl. WindZone/WindShelter/storms; only republished when it changes; authored wind restored on stop | `presentation.vegetationWind`, `windFieldNodes` |
 | Water wind | NEREID through `WorldScene::setNereidVisualWind` (`NereidPhysisWindBridge.h`) | PHYSIS wind at the camera focus drives NEREID's visual waves/ripples; authored NEREID wind zones are not touched | `presentation.waterWind` |
 | Sky | PRISMA physical sky via `PhysisSkyBridge.h` | humidity/precipitation → cloud coverage, haze, extinction; cloud drift by wind. Only when the map already enabled the physical sky; authored sky restored on stop | `presentation.sky` |
+| Rain, snow, fog, dust, lightning, funnels, hurricane | PRISMA `WeatherVolumes` via `PhysisWeatherPresentation.h` | see "Drawing the weather" below. Off unless the map asks for it | `presentation.weather` (default `false`) |
 
 ```json
 "physis": { "...": "...", "presentation": { "fx": true, "audio": true, "vegetationWind": true,
-  "waterWind": true, "sky": true, "radiusMeters": 160, "maxRegionCells": 96,
+  "waterWind": true, "sky": true, "weather": false, "radiusMeters": 160, "maxRegionCells": 96,
   "fxWindScale": 0.35, "windFieldNodes": 16 } }
 ```
 `"presentation": false` keeps the simulation and switches all presentation off. Grass burn
@@ -187,9 +188,29 @@ A storm of kind `MeasuredHurricane` has the wind of a real hurricane: calm eye, 
 away as distance to the power of -0.62 (within a quarter of Holland 1980 out to 7.5 radii), and no rain in the eye.
 `Hurricane` keeps its old linear profile.
 
-Boundary: numbers only. The game client does not draw rain, bolts or a volumetric funnel from this layer yet, and
-`GameModule::environmentDamage` is not called for strokes. A host reads new records of `LightningField` by `id`.
-Tests: `ctest -R '^physis_weather$'`, in both numeric modes.
+### Drawing the weather (2026-12-23)
+
+`"presentation": { "weather": true }` in the map `physis` block makes the game client draw this layer. It needs the HDR
+frame of PRISMA. `engine/world/PhysisWeatherPresentation.h` reads the committed tick and fills a `render::WeatherView`
+(`engine/render/WeatherVolumes.h`); `Prisma::setWeather()` takes the same structure from a host without PHYSIS.
+
+| Seen | From | How |
+|---|---|---|
+| Veil of rain, snow, fog, dust | `weatherAt` at the camera, extinction without that of clear air | Beer's law over the depth, one colour of the air; brown by the share of dust |
+| Drops and flakes | the same: rain, snow share, fall speed, wind | lines in a box of 26 m round the eye, fixed in the world; at most 3000 at Medium, 6000 at High |
+| Lightning | `LightningField`, `lightningBolt` | the four nearest strokes that light up now; strokes inside a cloud only lighten the air |
+| Tornado, waterspout, fire whirl | `StormEvent`, `TornadoTrack`, `TornadoNature` | ray march through the four nearest; the SpectraFX funnel, its fire and spray are not started then, debris, embers and scars stay |
+| Hurricane | the nearest `StormEvent` of the kinds `Hurricane` and `MeasuredHurricane` | ray march: eye, wall, two arms; the whole cloud from 33 m/s of wind on |
+
+Everything turns, falls and drifts by speeds summed up over frame time, so a pause stops it and a change of wind makes
+nothing jump. The steps: 72 a ray at PRISMA quality High, 40 at Medium. At Low there is no HDR frame, so nothing of
+this is drawn and the SpectraFX funnel stays. A map without the flag draws nothing new and builds no shader.
+
+Limits: the weather of the camera's cell stands for the whole view, so rain in the distance is not seen as a curtain.
+Volumes cast no shadows and light nothing; lightning does not light the ground. The clouds of the physical sky do not
+join the funnel. `GameModule::environmentDamage` is not called for strokes, thunder and rain have no sound cue yet: read
+new records of `LightningField` by `id`. Tests: `physis_weather_presentation`, `weather_volumes` (no device), `weather_frame_gles3`,
+`weather_frame_vulkan`. Metal has the same body of the shader, not run yet.
 
 ## Tornadoes (2026-11-22) — `engine/physis/PhysisTornado.h`
 

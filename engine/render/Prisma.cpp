@@ -67,7 +67,7 @@ const char* kPfNames[] = {"PF_PIXELATE", "PF_CA", "PF_SHARPEN", "PF_TILT", "PF_B
                           "PF_DISTORT", "PF_HAZE", "PF_SHOCK", "PF_FLARE", "PF_DIRT_TEX", "PF_STREAKS", "PF_HALATION"};
 
 // Target roles inside one Sized set.
-enum Role { kScene = 0, kAa = 1, kBloomDown = 10, kBloomUp = 20, kTilt0 = 30, kTilt1 = 31, kShaft0 = 40, kShaft1 = 41, kDof = 50, kExposureMip = 80, kExposureHistory = 100, kMotionVelocity = 130, kMotionColor = 131, kPhysicalSky = 200, kLocalFog = 201,
+enum Role { kScene = 0, kAa = 1, kBloomDown = 10, kBloomUp = 20, kTilt0 = 30, kTilt1 = 31, kShaft0 = 40, kShaft1 = 41, kDof = 50, kExposureMip = 80, kExposureHistory = 100, kMotionVelocity = 130, kMotionColor = 131, kPhysicalSky = 200, kLocalFog = 201, kWeather = 202,
            // 2026-11-22 effects
            kAoBuffer = 60, kAoOut = 61, kSsrOut = 62, kFlare0 = 63, kFlare1 = 64, kFlare2 = 65,
            kStreak0 = 66, kStreak1 = 67, kHalo0 = 68, kHalo1 = 69, kHalo2 = 70,
@@ -748,7 +748,7 @@ void Prisma::shutdown() {
         throw std::runtime_error("Prisma shutdown: GPU retirement barrier failed");
     // Existing host teardown must synchronize the GPU before shutdown.
     // Unlike per-frame resize, shutdown is a full GPU idle safe point.
-    fog_.shutdown(*dev_);fogSettings_={};fogScene_.clear();fogMask_={};fogTime_=fogEpoch_=-1;
+    fog_.shutdown(*dev_);weatherVolumes_.shutdown(*dev_);weather_={};fogSettings_={};fogScene_.clear();fogMask_={};fogTime_=fogEpoch_=-1;
     sky_.shutdown(*dev_);skySettings_={};skyTime_=skyEpoch_=-1;clearPhysicalSkyAdvection();
     releaseRetiredSizesAfterGpuIdle();
     for (auto& s : sizes_) destroySized(s);
@@ -1172,7 +1172,7 @@ std::vector<Prisma::ViewGpuTiming> Prisma::viewGpuTimings() const {
 bool Prisma::macroRasterCompatible() const {
     if(!dev_||!dev_->gpuHealthy()||!active()||!hdrRequested()||
        quality_!=PrismaQuality::High||settings_.compositor||
-       skySettings_.enabled||fogSettings_.enabled||underwater_.blend>0.f||
+       skySettings_.enabled||fogSettings_.enabled||weather_.enabled||underwater_.blend>0.f||
        canonicalTemporalRequested()||dlssActive()||spatialUpscaleActive())return false;
     const auto backend=dev_->info().backend;
     if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan&&backend!=gfx::Backend::GL33)return false;
@@ -2814,6 +2814,15 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
                      fogTarget.tex,depthFor(set,w,h,true),triangle_,fogTime_>=0?fogTime_:now-fogEpoch_,&fogMask_)) {
             scene=fogTarget;++stats_.passes;++stats_.effects;
         } else if(!fog_.lastError().empty())error_=fog_.lastError();
+    }
+
+    dev.setGpuPassLabel("post.weather");
+    if(weather_.enabled&&hdrFrame_) {
+        const Target weatherTarget=target(set,kWeather,w,h);
+        if(weatherVolumes_.draw(dev,f,weather_,int(quality_),scene.tex,depthFor(set,w,h),
+                                weatherTarget.tex,depthFor(set,w,h,true),triangle_)) {
+            scene=weatherTarget;++stats_.passes;++stats_.effects;stats_.weatherEncoded=true;
+        } else if(!weatherVolumes_.lastError().empty())error_=weatherVolumes_.lastError();
     }
 
     // SpectraFX (or another world-space radiance owner) contributes before
@@ -5653,7 +5662,7 @@ void Prisma::resolve(gfx::Device& dev, const gfx::PassDesc& out, const PostFrame
     const bool hdrSwitchCompatible=liveTuning_.outputApplies(viewId_)&&
         !std::getenv("AIVERSE_HDR")&&!std::getenv("AIVERSE_MACRO_SSAA")&&macroRasterRequested_<=1&&
         dev.supports(gfx::PixelFormat::RGBA16F)&&w==outW&&h==outH&&
-        !skySettings_.enabled&&!fogSettings_.enabled&&underwater_.blend<=0.f&&
+        !skySettings_.enabled&&!fogSettings_.enabled&&!weather_.enabled&&underwater_.blend<=0.f&&
         prismaLiveHdrCompatible(settings_,quality_);
     const bool sceneFormatMatches=scene.tex.valid()&&scene.format==(hdrFrame_?gfx::PixelFormat::RGBA16F:gfx::PixelFormat::RGBA8);
     liveTuning_.completeGraph(viewId_,settings_,graphCompositePrepared,graphKey,mask,effectReport.compositorPasses);
