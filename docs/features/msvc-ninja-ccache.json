@@ -13,8 +13,8 @@
     "docs/agents/work-copies.md",
     "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
-    "docs/evidence/msvc-ninja-ccache-ecs.json",
-    "docs/evidence/msvc-ninja-ccache-ecs.log.txt",
+    "docs/evidence/msvc-ninja-ccache-ecs-merged.json",
+    "docs/evidence/msvc-ninja-ccache-ecs-merged.log.txt",
     "docs/evidence/spatial-sound-propagation-520-include.json",
     "docs/evidence/spatial-sound-propagation-520-include.log.txt",
     "docs/evidence/systems-520-studio-include.json",
@@ -122,7 +122,7 @@
       "note": "Full Windows CTest on the new setup; ECS gate.",
       "evidence": [
         "docs/agent-handoffs/msvc-ninja-ccache-initial.md",
-        "docs/evidence/msvc-ninja-ccache-ecs.json"
+        "docs/evidence/msvc-ninja-ccache-ecs-merged.json"
       ]
     },
     "handoff": {
@@ -152,6 +152,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/msvc-ninja-ccache-ecs.json"
+    "docs/evidence/msvc-ninja-ccache-ecs-merged.json"
   ]
 }

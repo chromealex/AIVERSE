@@ -4,7 +4,7 @@ Owner: build. Branch `claude/project-thread-51qola` for `5.2.0`, code commit c86
 
 What changed: the Windows MSVC job of `ci.yml` builds with Ninja Multi-Config and ccache (shared PCH kept);
 preset `windows-msvc-ninja`; `.github/scripts/msvc-env.ps1`; `aiversebuild` takes Ninja when `CMAKE_GENERATOR` asks for it;
-Android cache 2 GB; `tools/ecs/check_ecs.py` 5 s to 1.3 s; missing `<string>`/`<array>` in `SoundPropagation.h` (broke a build
+Android cache 2 GB; `tools/ecs/check_ecs.py` 5 s to 1.3 s; missing `<string>` in `SoundPropagation.h` (broke a build
 without PCH). Measurements: `docs/agents/build-monitor.md`.
 
 Executed:
