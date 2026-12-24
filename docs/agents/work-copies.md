@@ -51,6 +51,7 @@ agents cannot get the same one. The tool never prunes entries and never touches 
 
 ## Limits
 
-- ccache must be installed and the generator must be Ninja or Makefiles. The Xcode generator gets no shared objects.
+- ccache must be installed and the generator must be Ninja or Makefiles. The Xcode and Visual Studio generators get no
+  shared objects. On Windows use the preset `windows-msvc-ninja` ([settings](build-monitor.md)).
 - Slots use a lock of the operating system: one machine only, and not across a mounted folder of a virtual machine.
 - Cloud containers are separate machines. There only the lean profile saves space.

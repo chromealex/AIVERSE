@@ -8242,6 +8242,16 @@
       ],
       "roadmap": [
         {
+          "id": "msvc-ninja-ccache",
+          "status": "done",
+          "date": "2026-12-24",
+          "target": "5.2.0",
+          "title": "Быстрая повторная сборка под Windows",
+          "titleEn": "Fast repeat builds on Windows",
+          "text": "Движок под Windows собирается через Ninja и хранит готовые файлы в ccache: повторная сборка клиента и headless занимает полминуты вместо 51 минуты.",
+          "textEn": "The engine on Windows builds with Ninja and keeps compiled files in ccache: a repeat build of the client and the headless runner takes half a minute instead of 51 minutes."
+        },
+        {
           "id": "content-pack-skip-wgslpack",
           "status": "done",
           "date": "2026-12-14",

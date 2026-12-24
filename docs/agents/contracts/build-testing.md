@@ -14,6 +14,9 @@ build/linux-release/aiverse_tests                                   # all must p
 build/linux-release/aiverse_headless --project $T/skirmish --seed 3   # must end with a winner
 build/linux-release/aiverse_headless --project $T/mushrooms --seed 3
 
+# Windows: from an x64 Native Tools prompt; ccache is used when installed (docs/agents/build-monitor.md)
+cmake --preset windows-msvc-ninja && cmake --build build/windows-msvc-ninja --config Release
+
 # macOS (Xcode generator) / iOS
 cmake --preset macos && cmake --build build/macos --config Release
 build/linux-release/aiversebuild macos --project $T/skirmish      # packaged .app in dist/
