@@ -479,6 +479,15 @@
           "textEn": "terrain.groundCover scatters authored undergrowth models per terrain layer around the camera: deterministic per cell, in chunks, without shadows; the radius shrinks with the material tier on weak devices."
         },
         {
+          "id": "ground-tread",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Трава и кусты приминаются под идущими телами",
+          "titleEn": "Grass and bushes bend under walking bodies",
+          "text": "Подлесок terrain.groundCover ложится под любым телом, которое идёт по земле, гнётся в стороны и по ходу движения и медленно поднимается. Работает без настройки моделей, в игре любого вида.",
+          "textEn": "terrain.groundCover plants lie down under any body that walks on the ground, give way to the sides and along its way, and rise slowly. Needs nothing from the models and works in any game."
+        },
+        {
           "id": "terraweave-photo-foliage",
           "status": "done",
           "date": "2026-12-22",
