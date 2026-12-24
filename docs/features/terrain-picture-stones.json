@@ -141,9 +141,11 @@
       ]
     },
     "dependencies": {
-      "status": "not_applicable",
+      "status": "pass",
       "note": "No new dependency.",
-      "evidence": []
+      "evidence": [
+        "CMakeLists.txt"
+      ]
     },
     "headless": {
       "status": "pass",
@@ -185,8 +187,8 @@
       ]
     },
     "publishing": {
-      "status": "not_applicable",
-      "note": "Nothing is published by this change; the roadmap entry stays in progress until it is delivered.",
+      "status": "not_run",
+      "note": "Nothing is published yet; the roadmap entry stays in progress until it is delivered.",
       "evidence": []
     }
   },
