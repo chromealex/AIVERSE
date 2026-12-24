@@ -1,6 +1,6 @@
 # msvc-ninja-ccache — handoff
 
-Owner: build. Branch `claude/project-thread-51qola` for `5.2.0`, code commit 4146d1d94190607c6007d23d90a507336c1a7e1e.
+Owner: build. Branch `claude/project-thread-51qola` for `5.2.0`, code commit c86731bfa1e48f72d1d65eff86698ea35b61a251.
 
 What changed: the Windows MSVC job of `ci.yml` builds with Ninja Multi-Config and ccache (shared PCH kept);
 preset `windows-msvc-ninja`; `.github/scripts/msvc-env.ps1`; `aiversebuild` takes Ninja when `CMAKE_GENERATOR` asks for it;
