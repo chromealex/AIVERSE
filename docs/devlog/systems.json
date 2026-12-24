@@ -10426,6 +10426,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "gl-texture-slots-above-16",
+          "status": "in-progress",
+          "date": "2026-12-24",
+          "target": "5.2.0",
+          "title": "Земля со стилем smooth больше не чёрная на OpenGL",
+          "titleEn": "Smooth terrain is no longer black on OpenGL",
+          "text": "Земля со стилем smooth больше не чёрная на OpenGL.",
+          "textEn": "The OpenGL backend ignored every texture bound to slot 16 or above. The terrain shader reads its detail normals, detail materials, height map and baked light from slots 16 to 20, so maps with the smooth terrain style had black ground on OpenGL. Slots up to 31 now work."
+        },
+        {
           "id": "lit-shader-init-order",
           "status": "done",
           "date": "2026-12-19",

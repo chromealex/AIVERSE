@@ -1341,7 +1341,7 @@ public:
     }
     bool bindTextureView(int slot, TextureViewHandle viewHandle, SamplerHandle samplerHandle = {}) override {
         activateWindow();
-        if (slot < 0 || slot >= 16) return false;
+        if (slot < 0 || slot >= kTextureUnits) return false;
         const GLTextureView* v = views_.get(viewHandle.id);
         if (!v) return false;
         const GLTexture* t = textures_.get(v->parentId);
@@ -1356,7 +1356,7 @@ public:
         activeUnit(slot);
         glBindTexture(t->target, t->id);
         glBindSampler(GLuint(slot), sampler);
-        if (slot >= 0 && slot < 16) gl_.unitKnown[slot] = false; // a view sampler, not the default
+        gl_.unitKnown[slot] = false; // a view sampler, not the default
         return frameError() == GL_NO_ERROR;
     }
     bool textureInfo(TextureHandle h, TextureInfo& out) const override {
@@ -3261,7 +3261,7 @@ public:
         }
     }
     void setTexture(int slot, TextureHandle h) override {
-        if (slot < 0 || slot >= 16) return;
+        if (slot < 0 || slot >= kTextureUnits) return;
         auto* t = textures_.get(h.id);
         // Known unit with this texture and the default sampler: nothing to issue.
         if (t && !t->renderbuffer && gl_.unitKnown[slot] &&
@@ -3536,6 +3536,9 @@ private:
     bool attribsDirty_ = true;
     int32_t lastBaseVertex_ = 0;
 
+    // Units a slot may name, not samplers one shader may use (that limit can be 16): every
+    // GLES3, WebGL2 and GL 3.3 context has at least 32. The terrain shader reads slots 16..21.
+    static constexpr int kTextureUnits = 32;
     // Redundant-state filter, as in the GL backends of Unity, Unreal and Godot:
     // program, raster state, texture units, index buffer and the vertex layout
     // are issued only when they change. This device is the only GL state owner;
@@ -3547,9 +3550,9 @@ private:
         int cull = -1, depthTest = -1, depthWrite = -1, colorWrite = -1, polygonOffset = -1, blend = -1;
         float biasSlope = 0, biasConstant = 0;
         int activeUnit = -1;
-        bool unitKnown[16] = {};
-        GLenum unitTarget[16] = {};
-        GLuint unitTexture[16] = {};
+        bool unitKnown[kTextureUnits] = {};
+        GLenum unitTarget[kTextureUnits] = {};
+        GLuint unitTexture[kTextureUnits] = {};
         bool elementKnown = false;
         GLuint elementBuffer = 0;
         bool attribsKnown = false;
