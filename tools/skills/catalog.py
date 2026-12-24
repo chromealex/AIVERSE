@@ -161,6 +161,7 @@ WORKFLOWS=[
  ('aiverse-markup-bridge','MARKUP Send to Agent from a Debug build via the Agent Bridge on the user\'s computer: network limits, start, pairing, feedback, LivePatch proposals, accept/rollback, wake-up, troubleshooting','docs/agent-bridge.md'),
  ('aiverse-port-game','Port Unity or Godot projects: scan, import, resolve report items, verify','docs/engine-import.md'),
  ('aiverse-agent-branch','Agent branch and worktree workflow: merge main, area, builds, commits','AGENTS.md'),
+ ('aiverse-work-copies','Fewer and smaller working copies for parallel agents: lean worktrees, reuse, shared compiler cache, build slots','docs/agents/work-copies.md'),
  ('aiverse-main-merge','MAIN merge of agent branches with full test and checksum gates','AGENTS.md'),
  ('aiverse-game-wizard','Whole game from art and an idea with game_make, then bot, screen and phone checks','docs/game-wizard.md'),
  ('aiverse-tiles-2d','2D tile games: tilesets, tile layers, painting, sprites, atlases','tools/mcp/main.cpp'),
@@ -356,6 +357,7 @@ WORKFLOW_ALIASES={
  'aiverse-markup-bridge':'markup bug report screenshot send agent bridge pairing livepatch proposal debug lan wifi feedback разметк баг отчёт скриншот агент мост сопряжен отладк',
  'aiverse-port-game':'port import unity godot перенос импорт порт',
  'aiverse-agent-branch':'agent branch worktree commit merge агент ветк коммит',
+ 'aiverse-work-copies':'worktree working copy copies disk space sparse checkout share shared resources ccache cache several agents parallel lease slot queue рабоч копи место диск общи ресурс кэш нескольк агент параллельн очеред слот',
  'aiverse-main-merge':'main merge integrate checksums мердж слияни интеграц',
 }
 

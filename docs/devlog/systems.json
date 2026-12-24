@@ -8035,6 +8035,16 @@
           "titleEn": "How to choose and build a large bridge",
           "text": "Инструкция по мостам ARCHON помогает выбрать схему по пролёту, построить мост длиннее 320 метров, оставить место под дорогу и суда и оценить число треугольников.",
           "textEn": "The ARCHON bridge guide helps choose a scheme for a span, build a bridge longer than 320 metres, leave room for roads and boats, and estimate triangle counts."
+        },
+        {
+          "id": "shared-work-copies",
+          "status": "done",
+          "date": "2026-12-24",
+          "target": "5.2.0",
+          "title": "Несколько агентов без лишних рабочих копий",
+          "titleEn": "Several agents without spare working copies",
+          "text": "Копия исходников для агента занимает 383 МБ вместо 1,1 ГБ, освободившаяся копия переходит к следующей задаче, собранный код берётся из общего кэша, а тяжёлые сборки и устройства занимаются по очереди.",
+          "textEn": "A source copy for an agent takes 383 MB instead of 1.1 GB, a released copy goes to the next task, compiled code comes from a shared cache, and heavy builds and devices are used in turn."
         }
       ],
       "group": "studio"
