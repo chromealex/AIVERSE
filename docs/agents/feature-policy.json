@@ -62,7 +62,7 @@
     "ecs-appearance-history": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-ecs-appearance-history"}, "api_paths": []},
     "renderer3d-selection-pass": {"requires": [], "roadmap": {"system": "render", "id": "renderer3d-split"}, "api_paths": []},
     "windows-ctest-fixtures": {"requires": [], "roadmap": {"system": "build", "id": "windows-ctest-fixtures"}, "api_paths": []},
-    "player-package-engine-files": {"requires": [], "roadmap": {"system": "studio", "id": "player-package-engine-files"}, "api_paths": []},
+    "player-package-engine-files": {"requires": [], "roadmap": {"system": "studio", "id": "accept-player-package-engine-files"}, "api_paths": []},
     "skill-weather-search": {"requires": [], "roadmap": {"system": "agents", "id": "skill-weather-search"}, "api_paths": []},
     "simd-hot-loops": {"requires": [], "roadmap": {"system": "compute", "id": "simd-hot-loops"}, "api_paths": []},
     "howto-above-focused-menu": {"requires": [], "roadmap": {"system": "ui", "id": "accept-howto-above-focused-menu"}, "api_paths": []},
@@ -395,7 +395,7 @@
       "requires": [],
       "roadmap": {
         "system": "physis",
-        "id": "physis-weather-drawing"
+        "id": "accept-physis-weather-drawing"
       },
       "api_paths": [
         "engine/render/WeatherVolumes.h",
@@ -406,7 +406,7 @@
       "requires": [],
       "roadmap": {
         "system": "physis",
-        "id": "physis-weather"
+        "id": "accept-physis-weather"
       },
       "api_paths": [
         "engine/physis/PhysisLightning.h",
@@ -460,7 +460,7 @@
       ]
     },
     "sun-vsm-zero-weight-tap": {"requires": [], "roadmap": {"system": "lighting", "id": "accept-sun-vsm-zero-weight-tap"}, "api_paths": []},
-    "virtual-sun-shadows-own-scenes": {"requires": [], "roadmap": {"system": "lighting", "id": "virtual-sun-shadows-own-scenes"}, "api_paths": ["engine/render/SunVirtualShadows.h"]},
+    "virtual-sun-shadows-own-scenes": {"requires": [], "roadmap": {"system": "lighting", "id": "accept-virtual-sun-shadows-own-scenes"}, "api_paths": ["engine/render/SunVirtualShadows.h"]},
     "vivid-creator-finish": {
       "requires": [
         "vivid-skin-detail"
@@ -1463,7 +1463,7 @@
         "tools/modeling/SurfaceProxy.h"
       ]
     },
-    "lease-expiry-dropped-player": {"requires": [], "roadmap": {"system": "network", "id": "lease-expiry-dropped-player"}, "api_paths": []},
+    "lease-expiry-dropped-player": {"requires": [], "roadmap": {"system": "network", "id": "accept-lease-expiry-dropped-player"}, "api_paths": []},
     "museum-oak-moss": {
       "requires": [
         "arbor-bark-specimens"
@@ -1821,8 +1821,8 @@
         "engine/world/TerraWeaveGrassSpeciesJson.h"
       ]
     },
-    "client-relief-and-gl-fixes": {"requires": [], "roadmap": {"system": "render", "id": "client-relief-and-gl-fixes"}, "api_paths": []},
-    "webgl-fewer-gpu-waits": {"requires": [], "roadmap": {"system": "render", "id": "webgl-fewer-gpu-waits"}, "api_paths": []},
+    "client-relief-and-gl-fixes": {"requires": [], "roadmap": {"system": "render", "id": "accept-client-relief-and-gl-fixes"}, "api_paths": []},
+    "webgl-fewer-gpu-waits": {"requires": [], "roadmap": {"system": "render", "id": "accept-webgl-fewer-gpu-waits"}, "api_paths": []},
     "nereid-spectral-sea": {
       "requires": [],
       "roadmap": {
@@ -1997,7 +1997,7 @@
         "apps/studio-native/StudioAssetTransfers.h"
       ]
     },
-    "gl-texture-slots-above-16": {"requires": [], "roadmap": {"system": "render", "id": "gl-texture-slots-above-16"}, "api_paths": []},
+    "gl-texture-slots-above-16": {"requires": [], "roadmap": {"system": "render", "id": "accept-gl-texture-slots-above-16"}, "api_paths": []},
     "studio-effects-modules-50": {
       "requires": [],
       "roadmap": {"system": "studio", "id": "accept-studio-effects-modules-50"},
@@ -2460,7 +2460,8 @@
         "engine/xr/XrHaptics.h"
       ]
     },
-    "gl-program-build-order": {"requires": [], "roadmap": {"system": "render", "id": "gl-program-build-order"}, "api_paths": []},
+    "web-stack-size": {"requires": [], "roadmap": {"system": "build", "id": "accept-web-stack-size"}, "api_paths": []},
+    "gl-program-build-order": {"requires": [], "roadmap": {"system": "render", "id": "accept-gl-program-build-order"}, "api_paths": []},
     "xr-inspectors": {
       "requires": [
         "xr-tools"
@@ -2617,7 +2618,7 @@
       },
       "api_paths": []
     },
-    "driving-race-shared-default": {"requires": [], "roadmap": {"system": "gameplay", "id": "driving-race-shared-default"}, "api_paths": []},
+    "driving-race-shared-default": {"requires": [], "roadmap": {"system": "gameplay", "id": "accept-driving-race-shared-default"}, "api_paths": []},
     "gl-program-delete-during-builds": {
       "requires": [],
       "roadmap": {
