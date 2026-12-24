@@ -10426,6 +10426,16 @@
       "doc": "docs/models.md",
       "roadmap": [
         {
+          "id": "gl-program-build-order",
+          "status": "in-progress",
+          "date": "2026-12-24",
+          "target": "5.2.0",
+          "title": "Первый запуск на Android: сначала шейдеры, которые уже нужны сцене",
+          "titleEn": "First launch on Android: the shaders the scene already needs come first",
+          "text": "Первый запуск на Android: сначала шейдеры, которые уже нужны сцене.",
+          "textEn": "The background thread built shaders in the order in which they were created, also those the scene never draws with. Now it builds the ones the scene waits for first, the smallest first, and leaves the unused ones until something draws with them. On a Galaxy S7 the complete picture appears after 5.5 seconds instead of 11."
+        },
+        {
           "id": "gl-texture-slots-above-16",
           "status": "in-progress",
           "date": "2026-12-24",
