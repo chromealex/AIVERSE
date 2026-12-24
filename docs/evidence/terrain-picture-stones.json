@@ -1,0 +1,11 @@
+{
+  "sha": "766025f91a102019703a7d14e6e9d8b522849612",
+  "argv": [
+    "/bin/sh",
+    "-ec",
+    "for t in picture_stones ground_cover macro_material; do \"$B/aiverse_${t}_tests\"; echo \"$t passed\"; done; \"$B/aiverse_stochastic_tile_tests\" >/dev/null; echo \"stochastic_tile passed\"; python3 -B tests/terrain_picture_stones_mcp.py \"$B/aiversemcp\" . ; python3 -B tests/terrain_ground_cover_mcp.py \"$B/aiversemcp\" ."
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/terrain-picture-stones.log.txt",
+  "sha256": "51891c0a15096422c5059f46f6fc740181c16384e201823a1267a06ff13deb2e"
+}
