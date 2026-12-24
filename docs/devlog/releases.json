@@ -7,8 +7,8 @@
   },
   "next": {
     "version": "5.2.0",
-    "summary": "В план 5.2.0 перенесены перенос тепла и фазовые переходы, остаточная деформация материалов, звук контакта и его распространение в пространстве, распределённая симуляция одного мира, сборка механик по описанию, нейросетевые материалы и проверка карт на тупики, а также движения пальцев в анимации по видео.",
-    "summaryEn": "Moved to 5.2.0: heat transfer and phase changes, lasting deformation of materials, contact sounds and sound travelling through space, one world simulated across several servers, mechanics assembled from a description, neural materials and a check of maps for dead ends, and finger animation from video.",
+    "summary": "Почти всё для 5.2.0 уже работает: тепло и плавление, следы на снегу и грязи, звук удара и звук за стеной, один мир на нескольких серверах, механики по описанию, нейросетевые материалы и проверка карт на тупики. Их можно попробовать в браузере. Ещё игры открываются одной страницей прямо в чате, а на ноутбуках просят мощную видеокарту. Остаются движения пальцев в анимации по видео и последние проверки.",
+    "summaryEn": "Most of 5.2.0 already works: heat and melting, tracks in snow and mud, the sound of an impact and sound behind a wall, one world on several servers, mechanics from a description, neural materials and a check of maps for dead ends. You can try them in the browser. Games also open as a single page right in a chat, and on laptops they ask for the powerful graphics card. Finger animation from video and the last checks remain.",
     "note": "Planned number of the next tag: system cards say a feature in main 'will appear' in it. The integrator updates this when the release is tagged (then the entry moves into releases). Optional summary/summaryEn show on the release page; versions after it go into \"later\"."
   },
   "later": [],

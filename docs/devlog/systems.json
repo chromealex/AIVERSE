@@ -949,6 +949,15 @@
           "titleEn": "Verification — Ocean detail levels in large worlds",
           "text": "Проверить быстродействие и результаты тестов.",
           "textEn": "Verify performance and test results."
+        },
+        {
+          "id": "nereid-surf-runup",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Волны набегают на песок и откатываются",
+          "titleEn": "Waves run up the sand and back",
+          "text": "Волна поднимается по пляжу тонкой плёнкой воды с пеной и оставляет мокрый блестящий песок. Гребни у берега стали ровнее, пена белее.",
+          "textEn": "A wave goes up the beach as a thin film of water with foam and leaves wet, shining sand. Crests near the shore are smoother and the foam is whiter."
         }
       ],
       "taglineEn": "Water that behaves like water",
@@ -10349,6 +10358,15 @@
           "titleEn": "The powerful graphics card by default on laptops",
           "text": "На компьютерах с двумя видеокартами игра просит дискретную. В окне сборки Studio можно выбрать экономную карту или оставить выбор системе, отдельно для Windows, Linux, macOS и веба.",
           "textEn": "On computers with two graphics cards a game asks for the discrete one. Studio's Build window can pick the power-saving card or leave it to the system, separately for Windows, Linux, macOS and the web."
+        },
+        {
+          "id": "windows-build-cache",
+          "status": "in-progress",
+          "target": "5.2.0",
+          "title": "Повторная сборка под Windows без долгого ожидания",
+          "titleEn": "Rebuilding for Windows without the long wait",
+          "text": "Ninja и ccache берут уже собранные файлы из кэша. В замере клиента и сервера повторная сборка заняла меньше минуты вместо 51.",
+          "textEn": "Ninja and ccache take files that are already built from a cache. In a measurement of the client and the server a repeated build took under a minute instead of 51."
         }
       ],
       "group": "delivery"
