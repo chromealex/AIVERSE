@@ -1,0 +1,176 @@
+{
+  "schema": 1,
+  "id": "shared-work-copies",
+  "owner": "agents",
+  "changed_paths": [
+    "AGENTS.md",
+    "CMakeLists.txt",
+    "README.de.md",
+    "README.es.md",
+    "README.fr.md",
+    "README.ja.md",
+    "README.ko.md",
+    "README.md",
+    "README.pt-BR.md",
+    "README.ru.md",
+    "README.zh-CN.md",
+    "docs/agent-handoffs/shared-work-copies-initial.md",
+    "docs/agents/contracts/build-testing.md",
+    "docs/agents/contracts/workflow-parallel.md",
+    "docs/agents/feature-policy.json",
+    "docs/agents/work-copies.md",
+    "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/shared-work-copies-pkg.json",
+    "docs/evidence/shared-work-copies-pkg.log.txt",
+    "docs/evidence/shared-work-copies-tool.json",
+    "docs/evidence/shared-work-copies-tool.log.txt",
+    "docs/features/shared-work-copies.json",
+    "skills/catalog.json",
+    "skills/workflow/aiverse-agent-branch/SKILL.md",
+    "skills/workflow/aiverse-work-copies/SKILL.md",
+    "tests/tools/workcopy_test.py",
+    "tools/agents/workcopy.py",
+    "tools/env/file_lock.py",
+    "tools/pkg/aiverse_pkg.py",
+    "tools/pkg/fetch_templates.py",
+    "tools/skills/audit.py",
+    "tools/skills/catalog.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": false,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Lean worktrees, atomic reuse, refusals, shared caches and slots in one standard-library script.",
+      "evidence": [
+        "tools/agents/workcopy.py",
+        "tests/tools/workcopy_test.py"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Sparse checkout by exclusion; leases in the private Git folder; sources and build trees are never shared.",
+      "evidence": [
+        "tools/agents/workcopy.py",
+        "docs/agents/work-copies.md"
+      ]
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Repository workflow tool for agents; it adds no native api surface to the engine or Studio.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "pass",
+      "note": "aiverse-work-copies, linked from AGENTS.md and aiverse-agent-branch.",
+      "evidence": [
+        "skills/workflow/aiverse-work-copies/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "Repository workflow tool for agents; it adds no mcp surface to the engine or Studio.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Repository workflow tool for agents; it adds no studio surface to the engine or Studio.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Repository workflow tool for agents; it adds no inspector surface to the engine or Studio.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "Repository workflow tool for agents; it adds no persistence surface to the engine or Studio.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "Repository workflow tool for agents; it adds no graphs surface to the engine or Studio.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Copy 1105 to 383 MB; 66 objects 72.5 s to 4.7 s in a second copy, Linux 4 cores.",
+      "evidence": [
+        "docs/agents/work-copies.md",
+        "docs/agent-handoffs/shared-work-copies-initial.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Verified on Linux. Mac and Windows NOT RUN, stated in the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/shared-work-copies-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency; ccache stays optional.",
+      "evidence": [
+        "tools/agents/workcopy.py"
+      ]
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "Repository workflow tool for agents; it adds no headless surface to the engine or Studio.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "pass",
+      "note": "Worked commands in the skill.",
+      "evidence": [
+        "skills/workflow/aiverse-work-copies/SKILL.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "10 cases on a throwaway repository including parallel takes, slots and shared downloads; package client test.",
+      "evidence": [
+        "tests/tools/workcopy_test.py",
+        "docs/agent-handoffs/shared-work-copies-initial.md",
+        "docs/evidence/shared-work-copies-tool.json",
+        "docs/evidence/shared-work-copies-pkg.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff written.",
+      "evidence": [
+        "docs/agent-handoffs/shared-work-copies-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Reference, contract links, README count.",
+      "evidence": [
+        "docs/agents/work-copies.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_applicable",
+      "note": "Repository workflow tool for agents; it adds no publishing surface to the engine or Studio.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-work-copies"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": [
+    "docs/evidence/shared-work-copies-tool.json",
+    "docs/evidence/shared-work-copies-pkg.json"
+  ]
+}

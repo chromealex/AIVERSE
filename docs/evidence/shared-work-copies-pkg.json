@@ -1,0 +1,10 @@
+{
+  "sha": "218c04525dd67715efc59be110b0d59b079ad3b6",
+  "argv": [
+    "python3",
+    "tools/pkg/test_aiverse_pkg.py"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/shared-work-copies-pkg.log.txt",
+  "sha256": "e4b812dc99912aa3ec71cf9277651ad5115c4b23a753e386509f3a512e19876f"
+}

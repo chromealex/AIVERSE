@@ -138,7 +138,7 @@ def read_json(path: Path, default=None):
 
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + '.tmp')
+    tmp = path.with_name(f'{path.name}.{os.getpid()}.tmp')   # the cache is shared: several copies may write at once
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
     os.replace(tmp, path)
 
@@ -164,7 +164,7 @@ def download(url: str, dest: Path, expect_sha: str, expect_size: int | None, log
     if dest.exists() and sha256_file(dest) == expect_sha:
         return
     dest.parent.mkdir(parents=True, exist_ok=True)
-    part = dest.with_name(dest.name + '.part')
+    part = dest.with_name(f'{dest.name}.{os.getpid()}.part')
     if '://' not in url or url.startswith('file://'):
         shutil.copyfile(urllib.parse.urlparse(url).path if url.startswith('file://') else url, part)
     else:
@@ -305,9 +305,14 @@ def fetch(pkg: str, spec: str | None = None, log=lambda s: None) -> Path:
         if not manifest or manifest.get('id') != pkg or manifest.get('version') != version:
             raise PkgError(f'{archive.name}: manifest does not describe {pkg}@{version}')
         target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists():
-            shutil.rmtree(target)
-        os.replace(tmp, target)
+        if not (target / MANIFEST).is_file():   # else another process has just installed the same version
+            if target.exists():
+                shutil.rmtree(target)
+            try:
+                os.replace(tmp, target)
+            except OSError:
+                if not (target / MANIFEST).is_file():
+                    raise
     finally:
         if tmp.exists():
             shutil.rmtree(tmp, ignore_errors=True)
@@ -588,7 +593,7 @@ def cached_preview(pkg: str, version: str, url: str) -> str | None:
     except Exception:
         return None
     dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.with_suffix(dest.suffix + '.part')
+    tmp = dest.with_name(f'{dest.name}.{os.getpid()}.part')
     tmp.write_bytes(data)
     os.replace(tmp, dest)
     return str(dest)

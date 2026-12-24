@@ -3329,7 +3329,8 @@
     "deformable-matter": {"requires": [], "roadmap": {"system": "physics", "id": "deformable-matter"}, "api_paths": ["engine/world/ground/SoftGround.h", "engine/world/ground/SoftBody.h", "engine/world/ground/GroundEcs.h", "engine/world/ground/GpuGround.h", "engine/render/GroundSurface.h"]},
     "description-to-mechanics": {"requires": [], "roadmap": {"system": "agents", "id": "description-to-mechanics"}, "api_paths": ["engine/playtest/MechanicComposer.h", "engine/game/MechanicTrial.h"]},
     "neural-materials": {"requires": [], "roadmap": {"system": "render", "id": "neural-materials"}, "api_paths": ["engine/render/neural/NeuralSurface.h"]},
-    "distributed-world-sim": {"requires": [], "roadmap": {"system": "network", "id": "distributed-world-sim"}, "api_paths": ["engine/net/shard/WorldShard.h", "engine/net/shard/ShardJournal.h"]}
+    "distributed-world-sim": {"requires": [], "roadmap": {"system": "network", "id": "distributed-world-sim"}, "api_paths": ["engine/net/shard/WorldShard.h", "engine/net/shard/ShardJournal.h"]},
+    "shared-work-copies": {"requires": [], "roadmap": {"system": "agents", "id": "shared-work-copies"}, "api_paths": []}
   },
   "claims": []
 }

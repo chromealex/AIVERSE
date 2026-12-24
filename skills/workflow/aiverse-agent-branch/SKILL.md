@@ -5,10 +5,10 @@ description: Work as an AIVERSE agent in your own branch and worktree - create i
 
 # Agent branch workflow
 
-1. Worktree: `git worktree add -b <branch> .worktrees/<branch> main` (names: `agent-<area>`, `agent-mech-<code>`). Never work in the user's main checkout.
+1. Worktree: take one with `skills/workflow/aiverse-work-copies` (lean, reuses released copies, shares the compiler cache); by hand: `git worktree add -b <branch> .worktrees/<branch> <base>` (names: `agent-<area>`, `agent-mech-<code>`). Never work in the user's main checkout.
 2. Before every stage: `git merge main` into your branch; resolve conflicts now, not at hand-off.
 3. Area: AGENTS.md section 5 table. Outside your area keep changes minimal and additive, prefer new files, say so in the commit message.
-4. Builds go inside your worktree (`.worktrees/<branch>/build/...`) or a temp dir - never the shared `build/`. Delete build trees after the merge.
+4. Builds go inside your worktree (`.worktrees/<branch>/build/...`) or a temp dir - never the shared `build/`. After the merge hand the copy back (`tools/agents/workcopy.py release`).
 5. Verify before each commit: build without warnings, `aiverse_tests`, headless matches that must end with a winner, screenshots for visual changes, checksum gates for simulation changes.
 6. Commit small and descriptive. Author is the repository owner from `git config`; no other identity, no `Co-Authored-By` / session trailers. List unverified paths (Metal, Android, web).
 7. Commit to your branch when the stage is done; only MAIN merges into `main` (`skills/workflow/aiverse-main-merge`).
