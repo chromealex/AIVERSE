@@ -55,6 +55,8 @@ CLASS_DEF = re.compile(r"^\s*class\s+(\w+)\s*(?:final\s*)?(?::[^{;]*)?\{", re.M)
 BEHAVIOUR_FIELD = re.compile(r"std::function\s*<|(?:shared|unique)_ptr\s*<\s*(?!const\b)[\w:]+")
 STORE_COMMENT = re.compile(r"(sorted by (?:entity|entityPacked)|ascending entity|by entity index|per entity index|"
                            r"keyed by entity|indexed by entity)", re.I)
+STORE_PHRASES = ("sorted by entity", "ascending entity", "by entity index", "per entity index", "keyed by entity",
+                 "indexed by entity")   # every alternative of STORE_COMMENT, in lower case
 MEMBER_CONTAINER = re.compile(r"std::(?:vector|map|unordered_map|set|unordered_set|deque)\s*<.*>\s*\w+\s*(?:=[^;]*|\{[^}]*\})?;")
 # Any namespace qualification (aiverse::, ecs::, ::), std::pmr containers and multimaps count as well.
 ENTITY_MAP = re.compile(r"std::(?:pmr::)?(?:unordered_)?(?:multi)?map\s*<\s*(?:::)?(?:\w+::)*Entity\b")
@@ -160,9 +162,9 @@ def split_args(text):
 def behaviour_classes(sources):
     """Classes (not structs) declared in engine and libraries: types with their own methods and invariants."""
     names = set()
-    for rel, text in sources:
+    for rel, _, code in sources:
         if rel.startswith(("engine/", "libraries/")) and rel.endswith((".h", ".hpp")):
-            names.update(CLASS_DEF.findall(strip(text)))
+            names.update(CLASS_DEF.findall(code))
     return names - {"World", "Fixed", "Real", "Entity", "Json", "Archive", "Hasher", "Random"}
 
 
@@ -170,15 +172,17 @@ def scan():
     sources = []
     for rel, path in files():
         with open(path, encoding="utf-8", errors="replace") as f:
-            sources.append((rel, f.read()))
+            text = f.read()
+        sources.append((rel, text, strip(text)))
     classes = behaviour_classes(sources)
     class_ref = re.compile(r"(?<![\w:])(?:\w+::)*(" + "|".join(sorted(map(re.escape, classes))) + r")\b(?!\s*[(:])") \
         if classes else None
     found = {}
-    for rel, text in sources:
-        code = strip(text)
+    for rel, text, code in sources:
         counts = {}
-        if rel not in EXEMPT:
+        # Plain substring tests skip the patterns that cannot match: this check runs in every build.
+        registers = rel not in EXEMPT and "System" in code
+        if registers:
             n = 0
             for m in SYSTEM_CALL.finditer(code):
                 if code[m.start() - 1:m.start()] in (":",) or re.match(r"\s*\)", code[m.end():]):
@@ -198,7 +202,7 @@ def scan():
             if n:
                 counts["undeclared_system"] = n
         n = 0
-        for m in COMPONENT.finditer(code):
+        for m in COMPONENT.finditer(code) if "Component" in code else ():
             body = body_at(code, m.end())
             for line in body.split(";"):
                 if "(" in line and ")" in line and "{" in line:
@@ -207,19 +211,24 @@ def scan():
                     n += 1
         if n:
             counts["component_object"] = n
-        n = sum(1 for line in text.split("\n") if STORE_COMMENT.search(line) and MEMBER_CONTAINER.search(line))
+        # The case-insensitive pattern is slow over whole sources: only files with one of its phrases reach it.
+        n = 0
+        lower = text.lower()
+        if any(phrase in lower for phrase in STORE_PHRASES):
+            n = sum(1 for line in text.split("\n") if STORE_COMMENT.search(line) and MEMBER_CONTAINER.search(line))
         if n:
             counts["entity_store"] = n
-        n = len(ENTITY_MAP.findall(code))
-        if rel.startswith(PRESENTATION_DIRS):
+        maps = "map" in code
+        n = len(ENTITY_MAP.findall(code)) if maps else 0
+        if maps and rel.startswith(PRESENTATION_DIRS):
             n += len(U64_MAP.findall(code))
         if n:
             counts["entity_map"] = n
-        if rel.startswith(SIM_DIRS):
+        if "virtual" in code and rel.startswith(SIM_DIRS):
             n = len(VIRTUAL.findall(code))
             if n:
                 counts["virtual_sim"] = n
-        if rel not in EXEMPT:
+        if registers:
             n = host_captures(code)
             if n:
                 counts["captured_host"] = n
