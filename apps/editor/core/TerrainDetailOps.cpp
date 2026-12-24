@@ -285,8 +285,9 @@ void registerTerrainDetailOps(Workspace& ws) {
     add("terrain_ground_cover",
         "Ground cover of the visual terrain (game.json / rules.json terrain.groundCover, docs/game-format.md § Ground cover): small "
         "models (undergrowth, moss, litter) scattered around the camera by terrain layer, presentation only. Omit cover to read the "
-        "block and its parse warnings; cover = the whole block ({radius, chunk, seed, kinds: [{id, model, perCell: {layerId: n}, scale, "
-        "maxSlope, sink, castShadow}]}) or null to remove. Saved immediately; undoable through project history.",
+        "block and its parse warnings; cover = the whole block ({radius, chunk, seed, tread: {enabled, recover}, kinds: [{id, model, perCell: {layerId: n}, scale, "
+        "maxSlope, sink, castShadow, bend}]}) or null to remove. Plants bend under bodies that walk through them and rise "
+        "again after tread.recover seconds; bend 0..1 per kind (0: stones). Saved immediately; undoable through project history.",
         R"({"properties": {"cover": {"type": ["object", "null"]}}})",
         [w, needMap](const Json& p) {
             needMap();
@@ -309,6 +310,7 @@ void registerTerrainDetailOps(Workspace& ws) {
                 Json per = Json::object();
                 for (size_t i = 0; i < k.layerIds.size(); ++i) per.set(k.layerIds[i], Json::number(double(k.perCell[i]), 3));
                 e.set("perCell", per);
+                e.set("bend", Json::number(double(k.bend), 3));
                 kinds.push(e);
             }
             for (auto& m : warnings) warn.push(str(m));
@@ -316,6 +318,10 @@ void registerTerrainDetailOps(Workspace& ws) {
             r.set("source", str(inManifest ? "game.json" : "rules.json"));
             r.set("cover", cover);
             r.set("kinds", kinds);
+            Json tread = Json::object();
+            tread.set("enabled", Json::fromBool(c.tread));
+            tread.set("recover", Json::number(double(c.recover), 3));
+            r.set("tread", tread);
             r.set("warnings", warn);
             return r;
         });

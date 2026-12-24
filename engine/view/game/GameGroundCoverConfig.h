@@ -19,12 +19,15 @@ struct GroundCoverKind {
     float maxSlope = 0.7f;                    // rise per cell unit; steeper cells get none
     float sink = 0;                           // world units below the ground
     bool castShadow = false;
+    float bend = 1;                           // 0..1: how far it gives way to bodies (0: stones, logs)
 };
 
 struct GroundCoverConfig {
     float radius = 32;                        // world units around the camera's ground point
     int chunk = 8;                            // cells per chunk side
     uint32_t seed = 1;
+    bool tread = true;                        // plants give way to whatever walks through them (engine/render/GroundTread.h)
+    float recover = 45;                       // seconds until a trodden plant stands again
     std::vector<GroundCoverKind> kinds;
     bool active() const { return !kinds.empty(); }
 };
@@ -57,10 +60,15 @@ inline GroundCoverConfig parseGroundCover(const Json& j, std::vector<std::string
     if (!j.isObject()) return c;
     auto warn = [&](const std::string& w) { if (warnings) warnings->push_back("terrain.groundCover: " + w); };
     for (const auto& [k, v] : j.members())
-        if (k != "radius" && k != "chunk" && k != "seed" && k != "kinds") warn("unknown key '" + k + "'");
+        if (k != "radius" && k != "chunk" && k != "seed" && k != "kinds" && k != "tread") warn("unknown key '" + k + "'");
     c.radius = number(j["radius"], c.radius, 4, 256);
     c.chunk = int(number(j["chunk"], float(c.chunk), 2, 64));
     c.seed = uint32_t(std::max<int64_t>(0, j["seed"].integer(c.seed)));
+    if (const Json& t = j["tread"]; t.isObject()) {
+        for (const auto& [k, v] : t.members()) if (k != "enabled" && k != "recover") warn("unknown key 'tread." + k + "'");
+        c.tread = t.getBool("enabled", true);
+        c.recover = number(t["recover"], c.recover, 0.5f, 3600);
+    } else c.tread = j.getBool("tread", true);
     for (const auto& kj : j["kinds"].items()) {
         if (!kj.isObject()) { warn("a kind must be an object"); continue; }
         GroundCoverKind k;
@@ -80,6 +88,7 @@ inline GroundCoverConfig parseGroundCover(const Json& j, std::vector<std::string
         k.maxSlope = number(kj["maxSlope"], k.maxSlope, 0, 100);
         k.sink = number(kj["sink"], 0, -10, 10);
         k.castShadow = kj.getBool("castShadow", false);
+        k.bend = number(kj["bend"], k.bend, 0, 1);
         c.kinds.push_back(std::move(k));
     }
     return c;

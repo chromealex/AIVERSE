@@ -26,7 +26,8 @@ Authority: `docs/terrain.md` (contract and branches), `docs/game-format.md` (key
    structured maps (tiles, bricks) and use the control `noDetile` bit where a cell must repeat exactly.
    Undergrowth, moss, litter and pebbles over the whole map without entities: `terrain_ground_cover {cover}` writes
    game.json `terrain.groundCover` (kinds of patch models with `perCell` per terrain layer id, `maxSlope`, `scale`;
-   presentation only, streamed around the camera; `engine/view/game/GameGroundCover.h`, docs/game-format.md § Ground
+   presentation only, streamed around the camera; `engine/view/game/GameGroundCover.h`; plants bend under walking bodies by themselves (`tread.recover` seconds, per kind
+   `bend` 0..1, set 0 for stones and logs; `engine/render/GroundTread.h`), docs/game-format.md § Ground
    cover). Author many small plants as one patch model per square metre or more, `perCell` below 1.
    In Studio open Terrain → Ground cover. Set radius, chunk size and seed. Add a kind, enter project-relative
    model paths (one per line) and layer IDs with densities, then apply. Re-read after a concurrent edit.

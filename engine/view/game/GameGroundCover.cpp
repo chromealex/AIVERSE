@@ -9,6 +9,22 @@ using render::float3;
 using render::mat4;
 using namespace ground_cover_detail;
 namespace {
+// Before the upload: the materials of a plant read the map of trodden ground.
+bool rootInTread(render::Model& m, gfx::TextureHandle map) {
+    if (!map.valid() || m.skinned() || m.materials.empty()) return false;
+    for (const auto& mat : m.materials) if (mat.shaderGraph) return false;
+    render::Image img;
+    img.name = "ground-tread";
+    img.width = render::kTreadSide; img.height = render::kTreadSide + 1;
+    img.nearest = true; img.repeat = false; img.preserveAlphaCoverage = false;
+    img.tex = map; img.borrowedTexture = true;
+    const int slot = int(m.images.size());
+    m.images.push_back(std::move(img));
+    for (auto& mat : m.materials) { mat.shaderGraph = render::treadGraph(); mat.graphTextures[0] = slot; }
+    m.batching.mergeRigid = false;      // the bend is about the root of each plant
+    m.markMaterialChanged();
+    return true;
+}
 int64_t chunkKey(int ix, int iz) { return (int64_t(ix) << 32) ^ int64_t(uint32_t(iz)); }
 } // namespace
 void GameGroundCover::init(gfx::Device& dev, const GroundCoverConfig& cfg, render::FileReader reader) {
@@ -17,6 +33,7 @@ void GameGroundCover::init(gfx::Device& dev, const GroundCoverConfig& cfg, rende
     read_ = std::move(reader);
     chunks_.clear();
     kindModels_.assign(cfg_.kinds.size(), {});
+    if (treads()) { tread_.configure({cfg_.recover, 1.f}, cfg_.radius); tread_.upload(dev); }
     for (size_t k = 0; k < cfg_.kinds.size(); ++k)
         for (const auto& path : cfg_.kinds[k].models) {
             const int m = modelIndex(path, cfg_.kinds[k].castShadow);
@@ -34,6 +51,8 @@ int GameGroundCover::modelIndex(const std::string& path, bool shadow) {
     try {
         lm.model = render::loadModel(path, read_);
         if (!lm.model) throw std::runtime_error("model import returned no data");
+        lm.height = std::max(lm.model->boundsMax.y, 0.f);
+        if (cfg_.tread) lm.rooted = rootInTread(*lm.model, tread_.texture());
         uploadStarted = true;
         if (!render::uploadModel(*dev_, *lm.model)) throw std::runtime_error("GPU model upload returned false");
     } catch (const std::exception& e) {
@@ -63,6 +82,8 @@ void GameGroundCover::shutdown(gfx::Device& dev) {
     for (auto& m : models_) if (m.model) retirement_.retireModel(dev, m.model);
     models_.clear();
     kindModels_.clear();
+    if (auto map = tread_.releaseTexture(); map.valid()) retirement_.retireTexture(dev, map);
+    tread_.clear();
     dev_ = nullptr;
 }
 
@@ -85,6 +106,7 @@ void GameGroundCover::build(Chunk& c, int ix, int iz, const CellQuery& cell, con
                     Instance in;
                     in.model = kindModels_[k][size_t(p.model) % kindModels_[k].size()];
                     in.xf = mat4::translate({x, y, z}) * mat4::rotateY(p.yaw) * mat4::scale({p.scale, p.scale, p.scale});
+                    in.root = y; in.bend = cfg_.kinds[k].bend;
                     c.items.push_back(in);
                 }
             }
@@ -102,6 +124,7 @@ void GameGroundCover::draw(render::Renderer3D& r, float fx, float fz, const Cell
     const float R = cfg_.radius * tierScale, span = float(cfg_.chunk);
     const int ix0 = std::max(0, int(std::floor((fx - R) / span))), ix1 = std::min((w_ - 1) / cfg_.chunk, int(std::floor((fx + R) / span)));
     const int iz0 = std::max(0, int(std::floor((fz - R) / span))), iz1 = std::min((h_ - 1) / cfg_.chunk, int(std::floor((fz + R) / span)));
+    const bool trodden = treads() && tread_.upload(*dev_);
     int built = 0;
     for (int iz = iz0; iz <= iz1; ++iz)
         for (int ix = ix0; ix <= ix1; ++ix) {
@@ -123,6 +146,21 @@ void GameGroundCover::draw(render::Renderer3D& r, float fx, float fz, const Cell
                 render::ModelDraw d;
                 d.model = models_[size_t(in.model)].model.get();
                 d.world = in.xf;
+                const auto& lm = models_[size_t(in.model)];
+                if (lm.rooted) {
+                    d.useVertexParameters = true;
+                    d.vertexParameters = {in.root, trodden ? in.bend : 0.f, 0, 0};
+                    d.maxVertexOffsetMetres = 1.5f * lm.height * in.xf.at(1, 1) + .01f;
+                } else if (trodden && in.bend > 0) {
+                    // Leans as a whole about its root: the axes go where the map would carry their ends.
+                    const float3 root{in.xf.at(0, 3), in.root, in.xf.at(2, 3)};
+                    const float tall = std::max(lm.height * in.xf.at(1, 1), 1e-3f);
+                    const float3 m = tread_.bend({root.x, root.y + tall, root.z}, root.y, in.bend) * (1.f / tall);
+                    for (int col = 0; col < 3; ++col) {
+                        const float up = in.xf.at(1, col);
+                        d.world.at(0, col) += m.x * up; d.world.at(1, col) += m.y * up; d.world.at(2, col) += m.z * up;
+                    }
+                }
                 d.flags = render::kDrawStatic | (models_[size_t(in.model)].shadow ? 0u : uint32_t(render::kDrawNoCastShadow));
                 r.drawModel(d);
                 ++drawn_;
