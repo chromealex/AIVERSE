@@ -69,6 +69,8 @@ struct AppConfig {
     bool allowFullscreen = true;    // F11, Alt+Enter (Windows) and the green button (macOS) switch fullscreen
     // RHI backend on Windows, Linux, Android: "" / "gl" or "vulkan" (GraphicsSettings.h; AIVERSE_GFX wins).
     std::string graphics;
+    // GPU on machines with two: "" / "high-performance", "low-power" or "system" (GpuSettings.h; AIVERSE_GPU wins).
+    std::string gpu;
 };
 
 struct AppCallbacks {

@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <string>
 #include <vector>
+#include "GpuSettings.h"
 #include "Platform.h"
 #include "engine/data/Json.h"
 
@@ -36,6 +37,30 @@ inline void applyGraphicsSettings(AppConfig& cfg, const Json& g, const std::stri
     if (!cfg.graphics.empty()) return;
     const Json& v = g.isObject() ? g[platform] : g;
     if (v.isString() && graphicsNameValid(v.str())) cfg.graphics = v.str();
+}
+
+// game.json "gpu" -> cfg.gpu for `platform`; keeps a value set before (command line).
+inline void applyGpuSettings(AppConfig& cfg, const Json& game, const std::string& platform) {
+    if (!cfg.gpu.empty() || game["gpu"].isNull()) return;
+    cfg.gpu = gfx::gpuPreferenceName(gpuPreferenceFor(game, platform));
+}
+
+// CMake AIVERSE_GPU_PREFERENCE: what aiversebuild read from game.json. The web page needs it (its context exists
+// before the content), and the Windows executable is linked with or without the driver exports.
+#if defined(AIVERSE_GPU_LOW_POWER)
+inline constexpr gfx::GpuPreference kGpuPreferenceOfBuild = gfx::GpuPreference::LowPower;
+#elif defined(AIVERSE_GPU_SYSTEM)
+inline constexpr gfx::GpuPreference kGpuPreferenceOfBuild = gfx::GpuPreference::System;
+#else
+inline constexpr gfx::GpuPreference kGpuPreferenceOfBuild = gfx::GpuPreference::HighPerformance;
+#endif
+// Every platform calls it before the device: AIVERSE_GPU, then cfg.gpu (--gpu, game.json), then the build.
+inline gfx::GpuPreference resolveGpuPreference(const AppConfig& cfg) {
+    gfx::GpuPreference p = kGpuPreferenceOfBuild;
+    gfx::parseGpuPreference(cfg.gpu, p);
+    if (const char* e = std::getenv("AIVERSE_GPU")) gfx::parseGpuPreference(e, p);
+    gfx::setGpuPreference(p);
+    return p;
 }
 
 // The backend to try first: AIVERSE_GFX, then cfg.graphics.

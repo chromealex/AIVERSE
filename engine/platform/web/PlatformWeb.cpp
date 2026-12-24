@@ -581,6 +581,9 @@ bool createWebGLContext() {
     // is drawn offscreen and only the final composite reaches the canvas, so a 4x MSAA canvas smoothed no
     // 3D edge and cost GPU time on GPU-bound devices (PowerVR GE8320, Apple A16 on WebGL2).
     a.depth = EM_TRUE; a.antialias = EM_FALSE; a.alpha = EM_FALSE;
+    a.powerPreference = gfx::gpuPreference() == gfx::GpuPreference::LowPower ? EM_WEBGL_POWER_PREFERENCE_LOW_POWER
+                      : gfx::gpuPreference() == gfx::GpuPreference::System ? EM_WEBGL_POWER_PREFERENCE_DEFAULT
+                                                                           : EM_WEBGL_POWER_PREFERENCE_HIGH_PERFORMANCE;
     g_ctx = emscripten_webgl_create_context(kCanvas, &a);
     if (g_ctx <= 0) { emscripten_log(EM_LOG_ERROR, "WebGL2 is not available"); return false; }
     emscripten_webgl_make_context_current(g_ctx);
@@ -611,6 +614,7 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     aiverse_web_plugins_init();
     plugins::detail::setBackend(&g_pluginBackend);
 
+    resolveGpuPreference(cfg);
     g_wantWebGPU = wantWebGPU(cfg, urlGraphicsOverride());
     g_webGPUExplicit = webGPUAskedExplicitly(cfg, urlGraphicsOverride());
     if (!g_wantWebGPU && !createWebGLContext()) return 1;

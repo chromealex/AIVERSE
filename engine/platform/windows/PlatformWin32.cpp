@@ -314,6 +314,7 @@ int run(const AppConfig& cfgIn, AppCallbacks cb) {
     g_hwnd = CreateWindowExW(exStyle, wc.lpszClassName, widen(cfg.title).c_str(), style, CW_USEDEFAULT, CW_USEDEFAULT,
                              r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
     g_hdc = GetDC(g_hwnd);
+    resolveGpuPreference(cfg);
     std::unique_ptr<gfx::Device> device;
 #if defined(AIVERSE_WITH_VULKAN)
     if (wantVulkan(cfg)) {   // GraphicsSettings.h; GL when the machine has no Vulkan
@@ -429,6 +430,17 @@ bool setPointerLock(bool enabled) {
     g_pointerLocked=enabled; return true;
 }
 } // namespace aiverse::platform
+
+// Laptops with two GPUs: the NVIDIA and AMD drivers look for these exports of the .exe and then run it on the
+// discrete GPU. OpenGL has no other way to ask. The user's own choice for the game in the driver panel or in
+// Windows settings still wins. A build made for another preference has no exports at all: some NVIDIA drivers
+// only check that the symbol exists.
+#if !defined(AIVERSE_GPU_LOW_POWER) && !defined(AIVERSE_GPU_SYSTEM)
+extern "C" {
+__declspec(dllexport) DWORD NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+#endif
 
 int main(int argc, char** argv) { return aiverseMain(argc, argv); }
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) { return aiverseMain(__argc, __argv); }

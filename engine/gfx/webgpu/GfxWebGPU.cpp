@@ -9,6 +9,7 @@
 #include <webgpu/webgpu_cpp.h>
 #include <emscripten/emscripten.h>
 
+#include "engine/gfx/GpuPreference.h"
 #include "engine/gfx/vulkan/VkGlslText.h"
 #include "engine/gfx/webgpu/WgslPack.h"
 
@@ -2203,7 +2204,9 @@ bool requestWebGPUDevice(const char* canvasSelector, WebGPUDeviceReady ready, We
     p->record = EM_ASM_INT({ return new URLSearchParams(location.search).has("wgslrecord") ? 1 : 0; }) != 0;
     startPackFetch(p);
     wgpu::RequestAdapterOptions opts;
-    opts.powerPreference = wgpu::PowerPreference::HighPerformance;
+    opts.powerPreference = gpuPreference() == GpuPreference::LowPower ? wgpu::PowerPreference::LowPower
+                         : gpuPreference() == GpuPreference::System ? wgpu::PowerPreference::Undefined
+                                                                    : wgpu::PowerPreference::HighPerformance;
     p->instance.RequestAdapter(&opts, wgpu::CallbackMode::AllowSpontaneous,
         [p, filter = std::move(adapterFilter)](wgpu::RequestAdapterStatus status, wgpu::Adapter adapter, wgpu::StringView msg) {
             if (status != wgpu::RequestAdapterStatus::Success || !adapter) {

@@ -43,6 +43,10 @@ Optional `"graphics"`: the RHI backend on Windows, Linux and Android — `"gl"` 
 or per platform `{"windows": "vulkan", "android": "gl"}`. Vulkan falls back to GL when the machine has no
 driver; `--gfx` and `AIVERSE_GFX` override it (docs/vulkan.md). macOS / iOS use Metal, the web WebGL2.
 
+Optional `"gpu"`: which GPU the game asks for on computers with two, such as laptops: `"high-performance"` (default),
+`"low-power"` or `"system"`, or per platform `{"macos": "low-power"}` (`windows`, `linux`, `macos`, `web`). `--gpu` and
+`AIVERSE_GPU` override it. See docs/gpu-choice.md.
+
 Optional `"window"` block: how the game window opens on desktops (macOS, Windows, Linux; phones and
 tablets are always fullscreen, the web build fills the page). Editor: **Сборка → Окно игры** (window «Сборка»).
 
