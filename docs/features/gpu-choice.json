@@ -1,0 +1,209 @@
+{
+  "schema": 1,
+  "id": "gpu-choice",
+  "owner": "render",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/main.cpp",
+    "apps/editor/core/Workspace.cpp",
+    "apps/studio-native/StudioAgentHistoryPolicy.h",
+    "apps/studio-native/StudioSession.cpp",
+    "apps/studio-native/StudioTools.h",
+    "apps/studio-web/package.json",
+    "apps/studio-web/src/panels/BuildGpu.tsx",
+    "apps/studio-web/src/panels/BuildPanel.tsx",
+    "apps/studio-web/src/panels/buildGpuLogic.ts",
+    "apps/studio-web/src/types.ts",
+    "apps/studio-web/tests/buildGpu.test.mjs",
+    "docs/agent-handoffs/gpu-choice-initial.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/entries/2026-12-24-build-gpu-choice.json",
+    "docs/devlog/live/entries/2026-12-24.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/media/2026-12-24-build-gpu-choice/studio-card.png",
+    "docs/devlog/systems.json",
+    "docs/evidence/gpu-choice-unit.json",
+    "docs/evidence/gpu-choice-unit.log.txt",
+    "docs/features/gpu-choice.json",
+    "docs/game-format.md",
+    "docs/gpu-choice.md",
+    "docs/runtime-flags.md",
+    "docs/vulkan.md",
+    "engine/gfx/GpuPreference.h",
+    "engine/gfx/d3d/Direct3D.cpp",
+    "engine/gfx/metal/GfxMetal.mm",
+    "engine/gfx/vulkan/GfxVulkan.cpp",
+    "engine/gfx/webgpu/GfxWebGPU.cpp",
+    "engine/platform/GpuSettings.h",
+    "engine/platform/GraphicsSettings.h",
+    "engine/platform/Platform.h",
+    "engine/platform/linux/GpuOffload.h",
+    "engine/platform/linux/PlatformLinux.cpp",
+    "engine/platform/macos/PlatformMac.mm",
+    "engine/platform/web/PlatformWeb.cpp",
+    "engine/platform/windows/PlatformWin32.cpp",
+    "platform/macos/Info.plist.in",
+    "skills/workflow/aiverse-release-build/SKILL.md",
+    "tests/render/gpu_preference.cpp",
+    "tools/aiversebuild/main.cpp",
+    "tools/flags/runtime_flags.json",
+    "tools/mcp/test_gpu_preference_stdio.py"
+  ],
+  "traits": {
+    "editable": true,
+    "simulation": false,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "One preference for Vulkan, Direct3D 11, Metal, WebGL2, WebGPU; driver exports on Windows, offload variables for Linux OpenGL.",
+      "evidence": [
+        "engine/gfx/GpuPreference.h",
+        "engine/platform/linux/GpuOffload.h",
+        "engine/platform/windows/PlatformWin32.cpp"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Backends read one shared preference; the platform layer resolves it once before the device. No simulation state.",
+      "evidence": [
+        "engine/gfx/GpuPreference.h",
+        "engine/platform/GraphicsSettings.h"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "gfx::GpuPreference, setGpuPreference, chooseGpu; AppConfig::gpu.",
+      "evidence": [
+        "engine/gfx/GpuPreference.h",
+        "engine/platform/Platform.h"
+      ]
+    },
+    "skill": {
+      "status": "pass",
+      "note": "Step in aiverse-release-build.",
+      "evidence": [
+        "skills/workflow/aiverse-release-build/SKILL.md"
+      ]
+    },
+    "mcp": {
+      "status": "pass",
+      "note": "Editor op gpu_preference: report, one platform, all, refusals, stale guard; stdio test PASS.",
+      "evidence": [
+        "apps/editor/core/Workspace.cpp",
+        "tools/mcp/test_gpu_preference_stdio.py"
+      ]
+    },
+    "studio": {
+      "status": "pass",
+      "note": "Build window card Graphics card; tsc and node tests pass, card captured from the real component. Native Studio NOT RUN.",
+      "evidence": [
+        "apps/studio-web/src/panels/BuildGpu.tsx",
+        "docs/devlog/media/2026-12-24-build-gpu-choice/studio-card.png"
+      ]
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "Project-level build setting, no entity data.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "game.json gpu, a string or per-platform entries; the default removes the key.",
+      "evidence": [
+        "engine/platform/GpuSettings.h",
+        "tests/render/gpu_preference.cpp"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph authoring.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pass",
+      "note": "Runs once before the device exists; nothing per frame. The gain on a two-GPU machine is not measured.",
+      "evidence": [
+        "docs/agent-handoffs/gpu-choice-initial.md"
+      ]
+    },
+    "platforms": {
+      "status": "pass",
+      "note": "Linux run; Windows .exe linked with MinGW and its export table read; web objects compiled. Mac and real two-GPU hardware NOT RUN, stated in the handoff.",
+      "evidence": [
+        "docs/agent-handoffs/gpu-choice-initial.md"
+      ]
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "dxgi, a Windows system library, for the Direct3D 11 target only.",
+      "evidence": [
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "The choice and the Linux offload are tested without a GPU on fake sysfs trees.",
+      "evidence": [
+        "tests/render/gpu_preference.cpp"
+      ]
+    },
+    "examples": {
+      "status": "pass",
+      "note": "game.json, command line and MCP examples in the guide.",
+      "evidence": [
+        "docs/gpu-choice.md"
+      ]
+    },
+    "tests": {
+      "status": "pass",
+      "note": "CTest gpu_preference with gcc and clang -Werror; Vulkan backend test in all three modes on lavapipe.",
+      "evidence": [
+        "tests/render/gpu_preference.cpp",
+        "docs/evidence/gpu-choice-unit.json"
+      ]
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Stage handoff written.",
+      "evidence": [
+        "docs/agent-handoffs/gpu-choice-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Guide, game.json reference, Vulkan page, runtime flags.",
+      "evidence": [
+        "docs/gpu-choice.md",
+        "docs/game-format.md"
+      ]
+    },
+    "publishing": {
+      "status": "pass",
+      "note": "Roadmap item and devlog entry; no web demo because the picture does not change.",
+      "evidence": [
+        "docs/devlog/entries/2026-12-24-build-gpu-choice.json"
+      ]
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-release-build"
+    ],
+    "mcp_tools": [
+      "gpu_preference"
+    ],
+    "studio_panels": [
+      "build"
+    ],
+    "studio_methods": [
+      "studio.buildGpu",
+      "studio.buildInfo"
+    ]
+  },
+  "test_reports": [
+    "docs/evidence/gpu-choice-unit.json"
+  ]
+}
