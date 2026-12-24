@@ -70,6 +70,16 @@ in vec2 vUv;
 out vec4 fragColor;
 void main() { fragColor = texture(tex0, vUv) * tint; }
 )";
+// Few samplers, high slots: the terrain shader binds its detail and lightmap textures at 16..21.
+const char* kFsHighSlots = R"(
+precision highp float;
+uniform sampler2D tex17;
+uniform sampler2D tex31;
+layout(std140) uniform U0 { vec4 place; vec4 tint; };
+in vec2 vUv;
+out vec4 fragColor;
+void main() { fragColor = texture(tex17, vUv) + texture(tex31, vUv); }
+)";
 const char* kFsColor = R"(
 precision highp float;
 layout(std140) uniform U0 { vec4 place; vec4 tint; };
@@ -202,6 +212,27 @@ int main() {
     }
     check(glGetError() == GL_NO_ERROR, "GL error after frames");
     if (ok) std::printf("pixels: 3 frames x 9 cells PASS\n");
+
+    // Slots from 16 up: setTexture (17) and bindTextureView (31) must reach the shader.
+    ShaderDesc highShader; highShader.glslVertex = kVs; highShader.glslFragment = kFsHighSlots; highShader.textureSlots = 32;
+    PipelineDesc high = base; high.shader = dev->createShader(highShader);
+    const PipelineHandle pHigh = dev->createPipeline(high);
+    const TextureViewHandle greenView = dev->createTextureView(green, {});
+    check(pHigh.valid() && greenView.valid(), "high slots: " + dev->lastError());
+    dev->beginFrame(kSize, kSize);
+    PassDesc highPass; highPass.clearColor[0] = highPass.clearColor[1] = highPass.clearColor[2] = 0;
+    dev->beginPass(highPass);
+    dev->setPipeline(pHigh);
+    dev->setVertexBuffer(hVb, 0); dev->setIndexBuffer(hIb, 0);
+    dev->setTexture(17, red);
+    check(dev->bindTextureView(31, greenView), "bindTextureView rejected slot 31");
+    const Block highCell = cell(1, 1, white);
+    dev->setUniforms(0, &highCell, sizeof highCell);
+    dev->drawIndexed(6, 0, 0, 1);
+    dev->endPass(); dev->endFrame(); glFinish();
+    const auto highPixel = pixelAt(1, 1);
+    check(near(highPixel, {255, 255, 0, 255}), "slots 17 + 31 got " + std::to_string(highPixel[0]) + "," +
+        std::to_string(highPixel[1]) + "," + std::to_string(highPixel[2]) + ", expected 255,255,0");
 
     // Benchmark: N draws alternating two pipelines with equal state, one texture,
     // pooled meshes (alternating baseVertex), repeated per-pass uniform block.

@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "id": "gl-texture-slots-above-16",
+  "owner": "render",
+  "changed_paths": [
+    "engine/gfx/gl/GfxGL.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "setTexture and bindTextureView accept 32 slots, the minimum of combined texture units in GLES3, WebGL2 and GL 3.3. The unit cache has the same size.",
+      "evidence": [
+        "docs/agent-handoffs/gl-texture-slots-above-16-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Only the GL backend changes. maxFragmentTextureSlots stays 16, so shader variants are chosen as before.",
+      "evidence": [
+        "docs/agent-handoffs/gl-texture-slots-above-16-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "No API change.",
+      "evidence": [
+        "docs/agent-handoffs/gl-texture-slots-above-16-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "Android frame time, starfall, before and after: Galaxy S7 (Mali-T880 MP12) 16.8 ms both; Lenovo TB-X306X (PowerVR GE8320) 16.7 to 17.1 ms before, 16.7 to 19.2 ms after, because the ground is now really textured. No performance report in the repository.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Run: Windows x64 MSVC with OpenGL on an NVIDIA GPU, Linux x64 gcc with Mesa GLES, Android arm64 with GLES on a Mali and a PowerVR GPU. Not run: web, macOS, iOS.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/gl-texture-slots-above-16-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "The change does not touch the simulation.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "No recorded test report in the repository. The new check in gl_state_cache_gpu fails before and passes after; see the handoff.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Source revision, changed paths and verification limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/gl-texture-slots-above-16-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The code comment at the change states the rule.",
+      "evidence": [
+        "docs/agent-handoffs/gl-texture-slots-above-16-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No capture or web demo was made for this fix.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

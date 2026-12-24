@@ -1996,6 +1996,7 @@
         "apps/studio-native/StudioAssetTransfers.h"
       ]
     },
+    "gl-texture-slots-above-16": {"requires": [], "roadmap": {"system": "render", "id": "gl-texture-slots-above-16"}, "api_paths": []},
     "studio-effects-modules-50": {
       "requires": [],
       "roadmap": {"system": "studio", "id": "accept-studio-effects-modules-50"},
