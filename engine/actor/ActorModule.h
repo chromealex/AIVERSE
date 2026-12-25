@@ -121,6 +121,9 @@ Config readConfig(const Json& rules);
 Command command(uint8_t slot,const Input& input);
 bool decodeInput(const Command& command,Input& input);
 Vec3 direction(Real yaw,Real pitch);
+// Moves a character that ended its step inside a unit of a shared match out of it, up to the next wall. The server and a
+// predicting client use the same step. True = moved.
+bool separateFromBody(Vec3& pos,const GridBody&,Real height,const MotorConfig&,const world::SpatialWorld&,Real worldLimit);
 struct BotHost;   // ActorBots.cpp: bot settings and regional navmeshes (derived from collision, never saved)
 // Actor systems (characters, weapons, projectiles, vehicles, lastStanding, race, bots) on world-space maps.
 // game::GameCore owns one and runs it when the map is world-space (colliders + spawns).

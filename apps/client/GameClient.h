@@ -101,6 +101,7 @@ namespace aiverse::render::texture_graph { class TextureGraphGpuOwner; class Nat
     struct GraphImageRoots; struct GraphImageReclaimResult; }
 namespace aiverse::world { class WorldScene; class PhysisNatureRuntime; }
 namespace aiverse::view { class FogGroundHeights; }
+namespace aiverse::actor::view { class CharacterSceneView; }
 namespace aiverse::terraweave { class HorizonFrameTimingBridge; }
 namespace aiverse::view { class ModelPreview; }
 namespace aiverse::game { class GameView; struct GameScene; struct SceneObject; class Portrait; class RegionSwipe;
@@ -826,6 +827,7 @@ private:
     float cityFrame(double dt);
     std::vector<ComputerPlayer> bots_;
     Indirect<GameScene> scene_;
+    std::shared_ptr<actor::view::CharacterSceneView> characters_;   // shared match (CharacterScene.h); null otherwise
     uint8_t human_ = 1;
     bool spectator_ = false;
     int difficulty_ = 1;

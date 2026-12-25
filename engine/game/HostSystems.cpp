@@ -26,6 +26,14 @@ std::vector<std::string> hostSystemsNames() {
     return names;
 }
 
+uint32_t GameCore::matchTickRate(const Json& rules, const Json& map) {
+#if !defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+    if (worldSpaceMap(map)) return actor::readConfig(rules).tickRate;
+#endif
+    (void)rules; (void)map;
+    return SimConfig{}.tickRate;
+}
+
 std::shared_ptr<HostSystems> GameCore::makeHostSystems(const Json& rules, const Json& map) {
     if (worldSpaceMap(map)) {
 #if defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)

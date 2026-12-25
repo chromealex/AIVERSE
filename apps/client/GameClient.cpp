@@ -799,6 +799,9 @@ void GameClient::shutdown() {
         } else cavernsVisual_.reset();
     }
     if (worldScene_) { worldScene_->shutdown(*dev_); worldScene_.reset(); }
+#if !defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+    if (characters_) { characters_->shutdown(*dev_); characters_.reset(); }
+#endif
     if(dev_&&!runtimeTextureRequest_.empty()){
         if(!dev_->waitForResourceIdle())throw std::runtime_error("runtime texture graph shutdown: GPU idle barrier failed");
         runtimeTextureGraph_->shutdownAfterIdle(*dev_);
@@ -1476,6 +1479,9 @@ void GameClient::frame(gfx::Device& dev, double dt) {
     if(view_->pendingModelRetirements()!=0 ||
        view_->pendingRolledBackImages()!=0)
         view_->collectRetiredModels();
+#if !defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+    if (characters_) characters_->collectRetired(dev);
+#endif
     if(view_->pendingPaintGpuRetirements()!=0)
         view_->collectRetiredPaintGpuResources();
     if(r3d_->pendingProgramRetirements()!=0)
@@ -2105,6 +2111,10 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         // REEL: decode/upload this frame's pictures and bind entity screens before the view records its draws.
         if(!presentationOnly)videoUpdate(screen_ == Screen::Playing || screen_ == Screen::Over ? float(dt) : 0.0f);
         view_->draw(*r3d_, *scene_, time_, spectator_ ? nullptr : &game::sideOf<game::SideVision>(sim_->world(), human_).cells, gs.grid);
+#if !defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)
+        if (characters_) characters_->draw(*r3d_, *sim_, alpha, spectator_ ? 0 : human_,
+                                           [&](float x, float z) { return view_->heightAt(gs.grid, x, z); });
+#endif
         // 3D fog of war (optional fogOfWar.volume): PRISMA LocalFog layer shaped by the field the view just updated.
         {
             const bool fog3d = !spectator_ && !planet() && view_->fogField().look().volume.enabled;

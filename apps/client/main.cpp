@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "engine/platform/GraphicsSettings.h"
 #include "engine/platform/WindowSettings.h"
@@ -55,7 +56,17 @@ int aiverseMain(int argc, char** argv) {
     std::string project;
     for (int i = 1; i + 1 < argc; ++i)
         if (std::string(argv[i]) == "--project") project = argv[++i];
-    const std::string module = projectModule(project);
+    // --module NAME: which client opens a project whose match has both sides (docs/game-format.md); default game.json.
+    std::string module;
+    std::vector<char*> hostArgs;
+    for (int i = 0; i < argc; ++i) {
+        if (std::string(argv[i]) == "--module" && i + 1 < argc) module = argv[++i];
+        else hostArgs.push_back(argv[i]);
+    }
+    argc = int(hostArgs.size());
+    hostArgs.push_back(nullptr);
+    argv = hostArgs.data();
+    if (module.empty()) module = projectModule(project);
 #if defined(AIVERSE_CLIENT_ACTOR)
     if (module == "actor") return actorClientMain(argc, argv);
 #elif defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)

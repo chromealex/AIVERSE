@@ -15,6 +15,8 @@
 #include "Internal.h"
 #include "Mech.h"
 #include "Script.h"
+#include "SharedMatch.h"
+#include "engine/core/FixedMath.h"
 #include "engine/sim/HostSystems.h"
 #include <algorithm>
 #include <optional>
@@ -163,7 +165,6 @@ void sysSharedCharacters(Simulation& sim) {
             if (c.health <= 0) continue;
             e = core.spawn(sim, type, c.slot, c.pos);
             w.add<CharacterUnit>(e, CharacterUnit{c.slot});
-            if (!t.view.isObject()) w.get<Unit>(e).flags |= kUnitHidden;   // no model: the character view draws it
         }
         Unit& u = w.get<Unit>(e);
         if (healthOf(u.hp, t) != c.health && !(c.health <= 0 && u.hp <= Real{})) {   // the host's own hits and heals
@@ -171,6 +172,7 @@ void sysSharedCharacters(Simulation& sim) {
             if (c.health <= 0) { u.lastAttacker = 0; u.lastHitBy = kNullEntity; }
         }
         if (w.get<Owner>(e).player != c.slot) w.get<Owner>(e).player = c.slot;
+        u.facing = {fxSinTurns(c.yaw), Real{}, fxCosTurns(c.yaw)};
         int cx = 0, cy = 0;
         grid.cellXY(c.pos, cx, cy);
         const bool onMap = grid.inside(cx, cy) && c.pos.x >= Real{} && c.pos.z >= Real{};
@@ -196,5 +198,63 @@ bool characterInSight(Simulation& sim, Vec3 from, Entity target) {
     const HostSystems& host = hostSystems(sim);
     const auto characters = host.characters(sim);
     return host.lineClear(from + up, characters.at(size_t(c->slot - 1)).pos + up);
+}
+
+std::vector<GridObject> gridObjects(Simulation& sim, uint8_t viewer, Vec3 center, Real radius, size_t limit) {
+    std::vector<GridObject> out;
+    const auto* core = sim.module().getIf<GameCore>();
+    const World& w = sim.world();
+    if (!core || !core->hasGrid() || !w.resourceConst<SharedMatch>() || viewer == 0) return out;
+    const Rules& rules = core->rules();
+    const auto& grid = hostOf(sim).state(sim).grid;
+    const auto& vision = sideOf<SideVision>(w, viewer).cells;
+    const auto sight = [&](Vec3 p) -> int {
+        const int x = int(p.x.floorInt()), y = int(p.z.floorInt());
+        return grid.inside(x, y) ? vision[size_t(grid.index(x, y))] : 0;
+    };
+    const auto near = [&](Vec3 p) { return (p - center).xz().lengthSq() <= radius * radius; };
+    w.eachExistingConst<Unit>([&](Entity e, const Unit& u) {
+        const auto* owner = w.tryGetConst<Owner>(e);
+        const auto* tr = w.tryGetConst<Transform>(e);
+        if (!owner || !tr || u.hp <= Real{} || (u.flags & (kUnitInCargo | kUnitHidden)) || w.has<CharacterUnit>(e) || !near(tr->pos)) return;
+        const UnitType& t = rules.types[u.type];
+        if (owner->player != viewer && !sim.allied(owner->player, viewer)) {
+            if (!core->canSee(sim, e, viewer)) return;
+            const int seen = sight(tr->pos);
+            if (seen != 2 && !(t.structure && owner->player == 0 && seen == 1)) return;
+            const uint32_t status = core->statusFlags(sim, e);
+            if (t.trap >= 0 && (status & kStInvisible) && !(status & kStRevealed)) return;
+        }
+        GridObject o;
+        o.entity = e; o.type = u.type; o.owner = owner->player; o.pos = tr->pos; o.facing = u.facing;
+        o.hp = uint8_t(std::clamp<int64_t>(t.maxHp > Real{} ? (u.hp * 255 / t.maxHp).floorInt() : 255, 1, 255));
+        if (const auto* c = w.tryGetConst<Construction>(e)) o.build = uint8_t(std::clamp<int64_t>((c->progress * 255).floorInt(), 0, 254));
+        if (const auto* m = w.tryGetConst<Mobile>(e); m && m->moving) o.flags |= GridObject::kMoving;
+        if (const auto* c = w.tryGetConst<Combat>(e); c && c->target.valid() && w.alive(c->target)) o.flags |= GridObject::kAttacking;
+        if (const auto* b = w.tryGetConst<GridBody>(e)) { o.flags |= GridObject::kSolid; o.body = *b; }
+        out.push_back(std::move(o));
+    });
+    w.eachExistingConst<Projectile>([&](Entity e, const Projectile& p) {
+        const auto* tr = w.tryGetConst<Transform>(e);
+        if (!tr || !near(tr->pos) || sight(tr->pos) != 2) return;
+        GridObject o;
+        o.entity = e; o.owner = p.owner; o.pos = tr->pos; o.weapon = p.weapon;
+        o.type = p.sourceType;
+        if (const auto* source = w.alive(p.source) ? w.tryGetConst<Unit>(p.source) : nullptr; o.type >= rules.types.size() && source) o.type = source->type;
+        o.flags = GridObject::kProjectile;
+        const Vec3 step = tr->pos == tr->prevPos ? p.aim - tr->pos : tr->pos - tr->prevPos;
+        if (const Real length = step.length(); length > Real{}) o.facing = step / length;
+        out.push_back(std::move(o));
+    });
+    if (out.size() > limit) {   // the nearest ones
+        const auto closer = [&](const GridObject& a, const GridObject& b) {
+            const Real da = (a.pos - center).lengthSq(), db = (b.pos - center).lengthSq();
+            return da != db ? da < db : a.entity.index < b.entity.index;
+        };
+        std::nth_element(out.begin(), out.begin() + ptrdiff_t(limit), out.end(), closer);
+        out.resize(limit);
+    }
+    std::sort(out.begin(), out.end(), [](const GridObject& a, const GridObject& b) { return a.entity.index < b.entity.index; });
+    return out;
 }
 } // namespace aiverse::game

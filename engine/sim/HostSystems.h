@@ -20,6 +20,17 @@ struct GridBody {
     Real radius{};
     Vec3 min{}, max{};
     bool hostileTo(uint8_t other) const { return team == 255 || (team && team != other); }
+    // Where a character of `reach` around its axis and `height` stands inside this unit: the way out of it. Zero = apart.
+    Vec3 pushOut(Vec3 feet, Real reach, Real height) const {
+        if (structure) return {};
+        reach += radius;
+        Vec2 away{feet.x - (min.x + max.x) / 2, feet.z - (min.z + max.z) / 2};
+        if (fxAbs(away.x) >= reach || fxAbs(away.y) >= reach || feet.y >= max.y || feet.y + height <= min.y) return {};
+        const Real distance = away.length();
+        if (distance >= reach) return {};
+        away = distance > Real{} ? away / distance : Vec2{Real::fromInt(1), Real{}};
+        return {away.x * (reach - distance), Real{}, away.y * (reach - distance)};
+    }
     bool operator==(const GridBody&) const = default;
     friend void io(Archive& a, GridBody& b) { a(b.team, b.structure, b.radius, b.min, b.max); }
 };
@@ -37,6 +48,7 @@ struct HostCharacter {
     uint8_t slot = 0;
     int32_t health = 0;   // 0..100, 0 = dead
     Vec3 pos{};           // feet
+    Real yaw{};           // turns; 0 looks along +Z
 };
 // Both sides number their SimEvents from 1. In a shared match a host's events are kHostEventBase + its own number,
 // so triggers, statistics and views of the grid never take a character's shot for a unit's death.

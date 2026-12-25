@@ -513,7 +513,8 @@ the voxel world run in the same match: one simulation, one checksum, one save, r
 `types` and only the actor / voxel systems run, as before.
 
 - Coordinates are the same numbers: one grid cell is one metre of the character map (x, z).
-- `actor.tickRate` / `voxelGame.tickRate` must equal the match tick rate (20 in the game client and headless runner).
+- `actor.tickRate` / `voxelGame.tickRate` must equal the match tick rate. A local match in either client takes
+  `actor.tickRate`; for lobby matches, the headless runner and voxel maps it is 20.
 - Every player seat has its character and its side of the grid. Character input and unit orders may come in one tick.
 - The match ends with the first verdict: grid victory rules, else the character round (`mode`, `roundTicks`). With
   the default `noStructures` rule a player without buildings loses at once, so give each side one or set `victory`.
@@ -521,7 +522,16 @@ the voxel world run in the same match: one simulation, one checksum, one save, r
 - Trigger, script and statistics events of the grid keep their ids; the events of characters are offset by
   `kHostEventBase` (0x4000) in such a match.
 - Not supported: planets (map `world.bodies`), and actor together with voxel systems.
-- The clients draw one side, and Studio edits such a map as a character map.
+- Studio edits such a map as a character map.
+- Both clients draw both sides of a match with characters (not voxel worlds). `module` in game.json names the default
+  one: `actor` is the view from the character, `game` the view from above. `AiverseGame --module actor|game` picks the
+  other one for a run. Each client controls its own side: the first one a character, the second one units and buildings.
+- The view from the character draws terrain, tiles, units, buildings and shots by the same `types.*.view` data as the
+  view from above. On a server the player receives units and buildings within the character interest radius that its team
+  sees, the nearest 512 at most, and the prediction of its steps knows them. Not drawn there: fog, decorations and particles of the grid.
+- The view from above draws map `colliders`, `geometryScene`, characters, cars, loot and shots; what stands in the fog is
+  hidden. A character is a box until its unit type (`types.character`) has a model or a shape in `view`.
+- Floor boxes of `colliders` under the terrain are not drawn. Example: `demos/shared-match`.
 
 Characters, units and buildings hurt and block each other (not voxel players):
 

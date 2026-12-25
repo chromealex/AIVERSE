@@ -140,6 +140,8 @@ public:
     // The grid systems (units, economy, orders ...) run in this match: always without HostSystems, and next to them
     // when the data has grid content too (gridContent). Ask this, not systems(), before reading rules() or state().
     bool hasGrid() const { return grid_; }
+    // Ticks per second a local match of this content runs at: the characters' own rate (actor.tickRate), else 20.
+    static uint32_t matchTickRate(const Json& rules, const Json& map);
     static bool gridContent(const Json& rules, const Json& map) {
         return map["size"].isArray() && (rules["types"].isObject() || rules["types"].isArray());
     }

@@ -4,6 +4,8 @@
 #include "engine/data/JsonCompose.h"
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/GameCore.h"
+#include "engine/game/SharedMatch.h"
+#include "engine/net/authority/Session.h"
 #include <cstdint>
 #include <iostream>
 #include <memory>
@@ -520,6 +522,101 @@ void characterTypes() {
 }
 
 // Without grid content the same map runs on the actor systems alone, without characters on the grid systems alone.
+// What a player's screen is given of the grid: own things always, others only in sight, nearest first when there are many.
+void screenObjects() {
+    Content c = arena();
+    c.rules.set("fogOfWar", Json::parse(R"({"enabled":true})"));
+    auto sim = make(c);
+    const Entity own = place(*sim, "porter", 1, {30_fx, {}, 30_fx});
+    const Entity close = place(*sim, "keep", 2, {8_fx, {}, 9_fx});
+    const Entity far = place(*sim, "keep", 2, {28_fx, {}, 28_fx});
+    for (int i = 0; i < 3; ++i) sim->step();
+    const Vec3 eye = actor::host(*sim).character(*sim, 1).pos;
+    const auto find = [](const std::vector<game::GridObject>& all, Entity e) -> const game::GridObject* {
+        for (const auto& o : all) if (o.entity == e) return &o;
+        return nullptr;
+    };
+    const uint64_t before = sim->checksum();
+    const auto all = game::gridObjects(*sim, 1, eye, 200_fx, 2048);
+    CHECK(sim->checksum() == before);
+    CHECK(find(all, own) && find(all, own)->is(game::GridObject::kSolid) && !find(all, own)->body.structure);
+    CHECK(find(all, close) && find(all, close)->body.structure && find(all, close)->owner == 2 && find(all, close)->hp == 255);
+    CHECK(find(all, far));   // beside the own porter
+    CHECK(!find(all, bodyUnit(*sim, 1)) && !find(all, bodyUnit(*sim, 2)));   // characters travel as characters
+    sim->world().get<game::Unit>(own).hp = Real{};
+    for (int i = 0; i < 40; ++i) sim->step();
+    CHECK(!find(game::gridObjects(*sim, 1, eye, 200_fx, 2048), far));   // nobody sees it any more
+    CHECK(find(game::gridObjects(*sim, 2, eye, 200_fx, 2048), far));
+    CHECK(!find(game::gridObjects(*sim, 1, eye + Vec3{100_fx, {}, {}}, 10_fx, 2048), close));
+    const auto one = game::gridObjects(*sim, 1, eye, 200_fx, 1);
+    CHECK(one.size() == 1 && one[0].entity == close);
+    CHECK(game::gridObjects(*sim, 0, eye, 200_fx, 2048).empty());
+}
+
+// A character's player on a server: units and buildings arrive in the snapshots, and the client predicts its steps against them.
+void overTheNetwork() {
+    const Content c = arena();
+    net::authority::Server server(c.rules, c.map, 7);
+    auto pair = net::makeLoopbackPair();
+    net::authority::Client client(c.rules, c.map, std::move(pair.second));
+    CHECK(server.attach(1, std::move(pair.first)));
+    Simulation& sim = server.simulation();
+    const Entity keep = place(sim, "keep", 2, {8_fx, {}, 11_fx});   // cells z 10..12
+    const Entity porter = place(sim, "porter", 2, {Real::fromRatio(35, 4), {}, 7_fx});
+    const auto known = [&](Entity e) {
+        for (const auto& o : client.snapshot().grid) if (o.entity == e) return true;
+        return false;
+    };
+    uint64_t now = 0;
+    size_t compared = 0;
+    const auto turn = [&](int32_t forward, bool compare) {
+        now += 50;
+        client.poll(now);
+        actor::Input in;
+        in.forward = forward;
+        const bool sent = client.ready() && client.submit(in);
+        const Vec3 predicted = client.predicted().pos;
+        server.poll(now);
+        server.step();
+        if (!sent || !compare) return;
+        if (server.module().character(sim, 1).pos != predicted) throw std::runtime_error("prediction differs from the server");
+        ++compared;
+    };
+    for (int i = 0; i < 20; ++i) turn(0, false);
+    CHECK(client.ready() && known(keep) && known(porter));
+    for (int i = 0; i < 60; ++i) turn(1000, true);   // round the porter, then stopped by the wall
+    CHECK(compared == 60);
+    const Vec3 at = client.predicted().pos;
+    CHECK(at.z > 8_fx && at.z < 10_fx);
+    sim.world().get<game::Unit>(keep).hp = Real{};
+    for (int i = 0; i < 10; ++i) turn(0, false);
+    CHECK(!known(keep) && known(porter));
+    for (int i = 0; i < 40; ++i) turn(1000, true);
+    CHECK(client.predicted().pos.z > 12_fx);   // the wall is gone for the client too
+
+    // an army around the character still fits one message of the transport
+    for (int i = 0; i < 900; ++i) place(sim, "porter", 1, {Real::fromInt(2 + i % 28), {}, Real::fromInt(14 + (i / 28) % 16)});
+    server.step();
+    turn(0, false); turn(0, false); turn(0, false);
+    CHECK(client.snapshot().grid.size() > 400 && client.snapshot().grid.size() <= net::authority::kMaxGridObjects);
+    size_t recordBytes = 0;
+    for (const auto& [id, bytes] : net::authority::snapshotRecords(client.snapshot())) recordBytes += bytes.size() + 5;
+    CHECK(recordBytes < net::authority::kMaxSnapshotBytes);
+
+    // damaged objects are refused
+    const net::authority::Snapshot s = client.snapshot();
+    net::authority::Snapshot records;
+    CHECK(net::authority::recordsSnapshot(net::authority::snapshotRecords(s), records) && records.grid == s.grid);
+    const auto refused = [&](auto damage) {
+        net::authority::Snapshot bad = s, out;
+        damage(bad.grid[0]);
+        return !net::authority::recordsSnapshot(net::authority::snapshotRecords(bad), out);
+    };
+    CHECK(refused([](game::GridObject& o) { o.flags = 0x80; }));
+    CHECK(refused([](game::GridObject& o) { o.entity.index = 0x7fffffff; }));
+    CHECK(refused([](game::GridObject& o) { o.pos.x = Real::fromInt(2000000); }));
+}
+
 void eachAlone() {
     Content c = content();
     c.map.set("size", Json());
@@ -549,6 +646,8 @@ int main() {
         CHECK(fightReplays(false) == fightReplays(true));
         characterTypes();
         result();
+        screenObjects();
+        overTheNetwork();
         eachAlone();
         std::cout << "PASS grid and actor systems in one match\n";
     } catch (const std::exception& e) {

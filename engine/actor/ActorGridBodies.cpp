@@ -74,31 +74,20 @@ void ActorHost::syncGridColliders(Simulation& sim) {
 }
 
 // Units do not stop for a character's motor: whoever ends a step inside a unit is moved out of it, never through a wall.
+bool separateFromBody(Vec3& pos,const GridBody& body,Real height,const MotorConfig& motor,const world::SpatialWorld& collision,Real worldLimit) {
+    const Vec3 delta=body.pushOut(pos,motor.radius,height);
+    if(delta==Vec3{})return false;
+    const auto hit=collision.cast(pos+Vec3{Real{},height/2+skin,Real{}},delta,{motor.radius,height/2,motor.radius});
+    const Real length=delta.length();
+    pos+=delta*(hit.hit?fxMax(Real{},hit.fraction-(length>Real{}?skin/length:Real{})):1_fx);
+    pos.x=fxClamp(pos.x,-worldLimit,worldLimit);
+    pos.z=fxClamp(pos.z,-worldLimit,worldLimit);
+    return true;
+}
 void ActorHost::separateFromUnits(const Simulation& sim,CharacterRef a) {
     if(a.health<=0||a.vehicle)return;
     const Real height=stanceHeight(a,config_.motor);
-    const Vec3 half{config_.motor.radius,height/2,config_.motor.radius};
-    bool moved=false;
-    forEachGridBody(sim,[&](Entity,const GridBody& body) {
-        if(body.structure)return;
-        const Real reach=body.radius+config_.motor.radius;
-        const Vec2 centre{(body.min.x+body.max.x)/2,(body.min.z+body.max.z)/2};
-        Vec2 away{a.pos.x-centre.x,a.pos.z-centre.y};
-        if(fxAbs(away.x)>=reach||fxAbs(away.y)>=reach||a.pos.y>=body.max.y||a.pos.y+height<=body.min.y)return;
-        const Real distance=away.length();
-        if(distance>=reach)return;
-        away=distance>Real{}?away/distance:Vec2{1_fx,Real{}};
-        const Vec3 delta{away.x*(reach-distance),Real{},away.y*(reach-distance)};
-        const Vec3 centreOfBody=a.pos+Vec3{Real{},height/2+skin,Real{}};
-        const auto hit=collision_.cast(centreOfBody,delta,half);
-        const Real length=delta.length();
-        const Real part=hit.hit?fxMax(Real{},hit.fraction-(length>Real{}?skin/length:Real{})):1_fx;
-        a.pos+=delta*part;
-        moved=true;
-    });
-    if(!moved)return;
-    a.pos.x=fxClamp(a.pos.x,-config_.worldLimit,config_.worldLimit);
-    a.pos.z=fxClamp(a.pos.z,-config_.worldLimit,config_.worldLimit);
+    forEachGridBody(sim,[&](Entity,const GridBody& body){separateFromBody(a.pos,body,height,config_.motor,collision_,config_.worldLimit);});
 }
 
 bool ActorHost::validMeleeTargets(const std::vector<int64_t>& targets,size_t characters) {
@@ -114,7 +103,7 @@ bool ActorHost::validMeleeTargets(const std::vector<int64_t>& targets,size_t cha
 // ---------------------------------------------------------------- what the grid asks (SystemRegistration)
 std::vector<HostCharacter> ActorHost::gridCharacters(const Simulation& sim) const {
     std::vector<HostCharacter> out;
-    forEachCharacter(sim,[&](ConstCharacterRef a){out.push_back({a.slot,std::max(0,a.health),a.pos});});
+    forEachCharacter(sim,[&](ConstCharacterRef a){out.push_back({a.slot,std::max(0,a.health),a.pos,a.yaw});});
     return out;
 }
 void ActorHost::hurtCharacter(Simulation& sim,uint8_t slot,int32_t amount) {

@@ -2,6 +2,7 @@
 #include "engine/net/Conn.h"
 #include "engine/actor/ActorModule.h"
 #include "engine/core/SnapshotDelta.h"
+#include "engine/game/SharedMatch.h"
 #include <deque>
 #include <functional>
 #include <filesystem>
@@ -26,7 +27,10 @@ struct Snapshot {
     lib::mechanics::RaceView race;        // own race standing (map "race")
     std::array<TraversalPose,201> traversal{}; // indexed by visible character slot
     std::string locomotion;               // own actor::LocomotionBody bytes (rules `locomotion`), empty otherwise
+    std::vector<game::GridObject> grid;   // shared match: units, buildings and their shots this player sees, entity order; in records only
 };
+constexpr size_t kMaxGridObjects=512;       // the nearest ones, fewer when a snapshot would outgrow the transport
+constexpr size_t kMaxSnapshotBytes=131072;   // LatestChannel drops longer messages
 Bytes encodeSnapshot(const Snapshot& snapshot);
 bool decodeSnapshot(const Bytes&,Snapshot& out);
 // Snapshot <-> stable records (0 = globals, kind << 28 | id: characters by slot, projectiles / loot / vehicles by id)
@@ -98,6 +102,8 @@ public:
     bool submit(actor::Input input);
     const Snapshot& snapshot()const{return latest_;}
     const actor::CharacterSnapshot& predicted()const{return predicted_;}
+    // What the prediction collides with: the map and, in a shared match, the buildings this player knows of.
+    const world::SpatialWorld& collision()const{return collision_;}
     // Predicted locomotion mode state (rules `locomotion`); default-constructed without it.
     const actor::LocomotionBody& predictedLocomotion()const{return predictedLocomotion_;}
     bool ready()const{return ready_;}
@@ -123,6 +129,8 @@ private:
     uint64_t content_=0;
     lib::delta::DeltaReceiver delta_;
     std::unique_ptr<world::CollisionStream> streamedCollision_;
+    std::vector<uint32_t> gridColliders_;
     void predict(const actor::Input&);
+    void syncGridColliders();
 };
 }

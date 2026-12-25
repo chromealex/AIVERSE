@@ -2985,10 +2985,13 @@ add_library(aiverse_game_view STATIC engine/view/game/GameView.cpp engine/view/g
     engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/game/GameAnimate.cpp
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
     engine/view/game/GameLights.cpp engine/view/game/GameLightsData.cpp engine/view/game/GameGroundFx.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
-    engine/view/game/GameFieldView.cpp
+    engine/view/game/GameFieldView.cpp engine/view/game/GridSceneView.cpp
     engine/view/game/DirectControls.cpp   # top-down hero sticks / buttons / follow camera (agent-topdown-control)
     engine/view/game/EncounterDecals.cpp   # boss encounters: telegraph decals, status rings (agent-df-encounters-glue)
     engine/view/game/GamePlanetRender.cpp engine/view/game/GamePlanetView.cpp engine/view/game/GamePlanetGroundFx.cpp engine/view/game/GamePlanetFlora.cpp)
+if(AIVERSE_GAME_WITH_ACTOR_SYSTEMS)
+    target_sources(aiverse_game_view PRIVATE engine/view/game/CharacterScene.cpp)   # characters, for the top-down client too
+endif()
 # visual terrain detail surface (agent-terrain): shared by the view and the editor core (sculpt, validate)
 # + the planet surface maths (GamePlanet*: float cube-sphere surface, detail grid synthesis; editor planet detail ops)
 add_library(aiverse_terrain_detail STATIC engine/view/game/GameTerrainLook.cpp engine/view/game/GameTerrainDetail.cpp engine/view/game/GamePlanet.cpp engine/view/game/GamePlanetDetail.cpp)
@@ -4719,7 +4722,7 @@ endif()
 # Grid systems and actor systems in one match (GameCore::hasGrid beside HostSystems).
 if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(aiverse_shared_match_test tests/shared_match_test.cpp)
-    target_link_libraries(aiverse_shared_match_test PRIVATE aiverse_game aiverse_actor)
+    target_link_libraries(aiverse_shared_match_test PRIVATE aiverse_authority aiverse_game aiverse_actor)
     target_compile_definitions(aiverse_shared_match_test PRIVATE
         AIVERSE_SOURCE_DIR="${AIVERSE_BAKED_SOURCE_DIR}")
     add_test(NAME shared_match COMMAND aiverse_shared_match_test)
