@@ -1,6 +1,6 @@
 # shared-match: grid systems and actor / voxel systems in one match
 
-Owner: gameplay. Branch: `feature/aiv530_combined_host_systems`, based on `main` 20c17dff. The number 530 was chosen by
+Owner: gameplay. Branch: `feature/aiv530_combined_host_systems`, based on `main` 20c17dff. Code commit: 6aeb583cf9. The number 530 was chosen by
 the agent; the owner gave no task number.
 
 ## Behaviour

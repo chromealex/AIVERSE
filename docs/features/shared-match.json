@@ -138,9 +138,12 @@
       "evidence": []
     },
     "tests": {
-      "status": "not_run",
-      "note": "Runs are listed in the handoff.",
-      "evidence": []
+      "status": "pass",
+      "note": "shared_match, voxel_game and related host tests on Linux. Other runs are listed in the handoff.",
+      "evidence": [
+        "docs/evidence/shared-match-linux.json",
+        "docs/agent-handoffs/shared-match.md"
+      ]
     },
     "handoff": {
       "status": "pass",
@@ -169,5 +172,7 @@
     "studio_panels": [],
     "studio_methods": []
   },
-  "test_reports": []
+  "test_reports": [
+    "docs/evidence/shared-match-linux.json"
+  ]
 }
