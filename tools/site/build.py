@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""AIVERSE website: devlog entries, flagship systems, showcase frame and the static build (stdlib only).
+"""Nemi Engine website: devlog entries, flagship systems, showcase frame and the static build (stdlib only).
 
   python3 tools/site/build.py check [--site DIR]         validate docs/devlog, the shared footer
   python3 tools/site/build.py add --system render --title "..." [--media a.png ...]
@@ -786,7 +786,7 @@ def cmd_build(args):
         brand_content = brand.replace('{{guideLang}}', guide).replace('{{otherLang}}', other)
         brand_content = brand_content.replace('{{otherTitle}}', 'English' if other == 'EN' else 'Русский')
         (d / 'brand.html').write_text(render_page(
-            layout, ctx, 'brand.html', T['brandTitle'] + ' — AIVERSE', T['brandLead'],
+            layout, ctx, 'brand.html', T['brandTitle'] + ' — Nemi Engine', T['brandLead'],
             fill_tokens(brand_content, ctx, 'brand.html')), encoding='utf-8')
         pages += 1
         # static pages per language: site/<page>.html (English, the root) and site/<lang>/<page>.html
@@ -833,7 +833,7 @@ def cmd_build(args):
         for s in paged:
             body = system_page(s, paged, loc_entries, ctx, manifest['repoBlob'], doc_pages)
             (d / f'system-{s["id"]}.html').write_text(render_page(
-                layout, ctx, f'system-{s["id"]}.html', f'{ctx.loc(s, "name")} — {ctx.loc(s, "tagline")} | AIVERSE',
+                layout, ctx, f'system-{s["id"]}.html', f'{ctx.loc(s, "name")} — {ctx.loc(s, "tagline")} | Nemi Engine',
                 ctx.loc(s, 'essence'), body, nav='systems', script=TRACK_JS), encoding='utf-8')
             pages += 1
             for it in s['includes']:
@@ -867,7 +867,7 @@ def cmd_build(args):
                         body_html = f'<p class="doc-note">{esc(T["incRuOnly"])}</p>' + body_html
                 name = f'system-{s["id"]}-{it["id"]}.html'
                 (d / name).write_text(render_page(
-                    layout, ctx, name, f'{ctx.loc(it, "name")} — {s["name"]} | AIVERSE', ctx.loc(it, 'text'),
+                    layout, ctx, name, f'{ctx.loc(it, "name")} — {s["name"]} | Nemi Engine', ctx.loc(it, 'text'),
                     feature_page(s, it, body_html, ctx), nav='systems', script=FEATURE_JS), encoding='utf-8')
                 pages += 1
         # Keep bookmarked posts and topic filters in the same language.
@@ -883,11 +883,11 @@ def cmd_build(args):
                 continue
             name = f'devblog-{s["id"]}.html'
             (d / name).write_text(render_page(
-                layout, ctx, name, f'{T["blogTitle"]}: {s["name"]} | AIVERSE', T['blogLead'].format(s=ctx.loc(s, 'name')),
+                layout, ctx, name, f'{T["blogTitle"]}: {s["name"]} | Nemi Engine', T['blogLead'].format(s=ctx.loc(s, 'name')),
                 devblog_page(s, mine, ctx, s['id'] in {p['id'] for p in paged}), nav='devlog', script=FEATURE_JS), encoding='utf-8')
             pages += 1
         (d / 'gallery.html').write_text(render_page(
-            layout, ctx, 'gallery.html', f'{T["galTitle"]} | AIVERSE', T['galLead'],
+            layout, ctx, 'gallery.html', f'{T["galTitle"]} | Nemi Engine', T['galLead'],
             gallery_page(loc_entries, systems, ctx), nav='gallery', script=FEATURE_JS + GALLERY_JS), encoding='utf-8')
         pages += 1
         (d / 'roadmap.html').write_text(render_page(layout, ctx, 'roadmap.html', T['rmPageTitle'], T['rmDesc'],
@@ -906,7 +906,7 @@ def cmd_build(args):
                           download=T['catJs']['download'], empty=T['catJs']['none'])
         plugin_js = '<script>' + (SITE / 'plugins.js').read_text(encoding='utf-8') + '</script>'
         (d / 'plugins.html').write_text(render_page(
-            layout, ctx, 'plugins.html', T['catNames']['plugins'] + ' — AIVERSE', T['pluginPage']['lead'],
+            layout, ctx, 'plugins.html', T['catNames']['plugins'] + ' — Nemi Engine', T['pluginPage']['lead'],
             plugins_page(plugins, plugin_cfg, ctx), nav='catalog', script=plugin_js), encoding='utf-8')
         pages += 1
         cat = manifest['catalog']
@@ -927,7 +927,7 @@ def cmd_build(args):
                 art = re.search(r'<article class="doc"[^>]*>(.*)</article>', body, re.S)
                 search_index += doc_sections(pg['id'], title, art.group(1) if art else body)
                 (d / f'docs-{pg["id"]}.html').write_text(render_page(
-                    layout, ctx, f'docs-{pg["id"]}.html', f'{title} — AIVERSE', ctx.loc(pg, 'lead') or title,
+                    layout, ctx, f'docs-{pg["id"]}.html', f'{title} — Nemi Engine', ctx.loc(pg, 'lead') or title,
                     body, nav='docs', main_class=' docs-main', script=ds_script), encoding='utf-8')
                 pages += 1
         (d / 'docs-search.json').write_text(json.dumps(search_index, ensure_ascii=False, separators=(',', ':')),
@@ -956,12 +956,14 @@ def cmd_build(args):
                 sys.exit(f'{page.relative_to(out)}: workstation path or internal instructions in public output')
         pages += 6
     (out / '.nojekyll').write_text('', encoding='utf-8')
+    # GitHub Pages reads its custom domain from this file; chromealex.github.io/AIVERSE/ redirects to it.
+    (out / 'CNAME').write_text(manifest['domain'] + '\n', encoding='utf-8')
     # English moved from en/ to the site root: old en/<page> links redirect to the same page.
     legacy = out / 'en'
     legacy.mkdir(exist_ok=True)
     for page in sorted(out.glob('*.html')):
         (legacy / page.name).write_text(
-            f'<!doctype html><meta charset="utf-8"><title>AIVERSE</title>'
+            f'<!doctype html><meta charset="utf-8"><title>Nemi Engine</title>'
             f'<link rel="canonical" href="../{page.name}">'
             f'<meta http-equiv="refresh" content="0; url=../{page.name}">'
             f'<script>location.replace("../{page.name}"+location.hash)</script>', encoding='utf-8')

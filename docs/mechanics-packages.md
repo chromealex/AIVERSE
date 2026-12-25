@@ -219,7 +219,7 @@ The broader proposed scope is in [genre-mechanics-roadmap.md](genre-mechanics-ro
 
 ## Verified integration snapshot (2026-11-11)
 
-AIVERSE namespace/targets/includes were used for the final integration. All 5771 engine checks,
+Nemi Engine namespace/targets/includes were used for the final integration. All 5771 engine checks,
 9 standalone library suites, native/export consumer builds and all three 200-tick native restore
 modes passed. Separate RTS/FPS controller tests compare 300 ticks after a fresh restore. Real
 library-controlled matches completed: skirmish at tick 8081 (217 commands), FPS arena at tick 264

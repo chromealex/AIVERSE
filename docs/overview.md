@@ -1,4 +1,4 @@
-# AIVERSE — detailed overview
+# Nemi Engine — detailed overview
 
 A reference for every part of the engine: layout, building, formats, subsystems, platforms and verification status.
 The short introduction — why the engine exists and what problems it solves — is in the [README](../README.md).
@@ -38,7 +38,7 @@ platform/    packaging templates (Info.plist, Gradle project, HTML shell)
 
 ## Quick start (macOS)
 
-The editor on macOS is **AIVERSE Studio** (HTML5 UI over the native engine, `apps/studio-native` +
+The editor on macOS is **Nemi Engine Studio** (HTML5 UI over the native engine, `apps/studio-native` +
 `apps/studio-web`): `./studio_mac.command [project]` builds and opens it. Workspaces Scene / World / Look /
 Animate / Character / Logic / Publish hold every former editor window as a panel; the Scene has transform
 tools and brushes (terrain, paint, tiles, fields, objects, roads, rivers), Play runs the game in place, the
@@ -390,7 +390,7 @@ and stores editor information:
   that gets its own).
 - Everywhere the editor accepts a project path, both `.aiverse` and the folder work: `AiverseStudio.exe --project "My Strategy.aiverse"`, `--project`, "Open…" in the hub (shows `.aiverse` and project folders), recent projects,
   MCP `open_game`, `aiversebuild --project x.aiverse`. `.aiverse` does not go into a build.
-- Projects made before the AIVERSE rename keep their `<Name>.rtsproj`: it opens the same way everywhere, is rewritten
+- Legacy projects keep their `<Name>.rtsproj`: it opens the same way everywhere, is rewritten
   in place and is never renamed; when a folder has both, `.aiverse` wins.
 - **HTML5 Studio**
   - **macOS HTML Studio:** Finder can open both project extensions with AiverseStudioHTML5.app.
@@ -780,7 +780,7 @@ The MCP server from the unpacked folder (bot matches and `balance_*` run inside 
 `aiverse_headless`; the editor is optional, without it use `--no-editor`):
 
 ```bash
-# ARCHIVE is the path to the AIVERSE archive downloaded from index.json.
+# ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.
 unzip "$ARCHIVE" -d ~/aiverse      # unzip keeps the executable bit
 ~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
 ```
@@ -792,7 +792,7 @@ may get quarantined: `xattr -dr com.apple.quarantine ~/aiverse/AIVERSE`.
 
 Programs that download the engine themselves read **`index.json`** at the root of the branch
 (`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`), not the README. Below is an example of a
-historical AIVERSE entry; in new builds the paths contain AIVERSE, and the `rtsmcp` key is kept:
+historical Nemi Engine entry; in new builds the paths contain `AIVERSE`, and the `rtsmcp` key is kept:
 
 ```json
 {

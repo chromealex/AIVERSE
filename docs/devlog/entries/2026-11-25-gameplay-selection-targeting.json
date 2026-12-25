@@ -22,7 +22,7 @@
   "limits": "Настройки меняют выбор мышью и автоматическую стрельбу. Демонстрационная карта плоская.",
   "limitsEn": "The controls cover pointer selection and automatic fire. The training range uses a flat map.",
   "links": [
-    {"title": "Play Web", "href": "https://chromealex.github.io/AIVERSE/demos/selection-targeting/?map=0"},
+    {"title": "Play Web", "href": "https://nemi.software/demos/selection-targeting/?map=0"},
     {"title": "Source", "href": "demos/selection-targeting/README.md"}
   ],
   "media": [

@@ -11,7 +11,7 @@ if (ru) {
 }
 var Module = {
   canvas: $("canvas"),
-  onAbort() { $("state").textContent = t("Unable to start AIVERSE", "Не удалось запустить AIVERSE"); }
+  onAbort() { $("state").textContent = t("Unable to start Nemi Engine", "Не удалось запустить Nemi Engine"); }
 };
 $("time").disabled = $("amp").disabled = true;
 $("toggle").onclick = () => Module._control(0, 0);

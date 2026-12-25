@@ -8,8 +8,8 @@
   "author": "render",
   "title": "Уровни Quake III с текстурами и запечённым светом",
   "titleEn": "Quake III levels with textures and baked lighting",
-  "summary": "AIVERSE открыл оригинальный уровень Egyptian Trouble из OpenArena. Материалы используют свою текстуру, а каждая освещённая поверхность получает свою страницу запечённого света.",
-  "summaryEn": "AIVERSE opened the original Egyptian Trouble level from OpenArena. Materials use their diffuse images and each lightmapped surface receives its own baked page.",
+  "summary": "Nemi Engine открыл оригинальный уровень Egyptian Trouble из OpenArena. Материалы используют свою текстуру, а каждая освещённая поверхность получает свою страницу запечённого света.",
+  "summaryEn": "Nemi Engine opened the original Egyptian Trouble level from OpenArena. Materials use their diffuse images and each lightmapped surface receives its own baked page.",
   "body": [
     "Камера расположена в точке наблюдения, указанной авторами карты. Из 3073 поверхностей её кластер допускает 1408. Криволинейные фрагменты сохраняют обе развёртки после тесселяции.",
     "Карту создали Akom74 и Neon_Knight. Египетские текстуры создал Simon «sock» O’Callaghan. Карта и текстуры распространяются по GPL-2.0-or-later.",
@@ -27,13 +27,13 @@
   "media": [
     {
       "src": "docs/devlog/media/2026-11-25-render-quake3-bsp/egyptian-trouble.jpg",
-      "caption": "Egyptian Trouble. Камера авторов карты, кадр AIVERSE Metal.",
-      "captionEn": "Egyptian Trouble. The authors’ intermission camera, captured in AIVERSE Metal."
+      "caption": "Egyptian Trouble. Камера авторов карты, кадр Nemi Engine Metal.",
+      "captionEn": "Egyptian Trouble. The authors’ intermission camera, captured in Nemi Engine Metal."
     },
     {
       "src": "docs/devlog/media/2026-11-25-render-quake3-bsp/webgl.jpg",
       "caption": "Тот же уровень в интерактивном CatalogView на WebGL2.",
-      "captionEn": "The same level in interactive AIVERSE CatalogView using WebGL2."
+      "captionEn": "The same level in interactive Nemi Engine CatalogView using WebGL2."
     }
   ],
   "links": [

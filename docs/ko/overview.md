@@ -1,4 +1,4 @@
-# AIVERSE — 상세 개요
+# Nemi Engine — 상세 개요
 
 엔진의 모든 부분에 대한 참고 문서입니다: 구조, 빌드, 형식, 서브시스템, 플랫폼, 검증 상태.
 짧은 소개(엔진의 목적과 해결하는 문제)는 [README](../../README.ko.md)에 있습니다.
@@ -217,7 +217,7 @@ Unreal의 `.uproject`나 `project.godot`처럼 더블 클릭으로 열 수 있�
 - 에디터가 프로젝트 경로를 받는 곳이면 어디서나 `.aiverse`와 폴더 모두 쓸 수 있습니다: `AiverseStudio.exe --project "My Strategy.aiverse"`,
   `--project`, 허브의 "열기…"(`.aiverse`와 프로젝트 폴더를 표시), 최근 항목, MCP `open_game`, `aiversebuild --project x.aiverse`.
   `.aiverse`는 빌드에 포함되지 않습니다.
-- AIVERSE로 이름이 바뀌기 전에 만든 프로젝트는 `<이름>.rtsproj`를 그대로 유지합니다. 어디서나 똑같이 열리고, 제자리에서
+- 기존 프로젝트는 `<이름>.rtsproj`를 그대로 유지합니다. 어디서나 똑같이 열리고, 제자리에서
   다시 저장되며 이름이 바뀌지 않습니다. 폴더에 둘 다 있으면 `.aiverse`가 우선합니다.
 - **HTML5 Studio**
   - macOS (Finder / Terminal): `open -a AiverseStudioHTML5 "My Game.aiverse"`.
@@ -564,7 +564,7 @@ Release를 게시합니다:
 없으면 `--no-editor`):
 
 ```bash
-# ARCHIVE is the path to the AIVERSE archive downloaded from index.json.
+# ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.
 unzip "$ARCHIVE" -d ~/aiverse      # unzip keeps the executable bit
 ~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
 ```
@@ -574,8 +574,8 @@ aiversemcp가 자기 옆에서 엔진을 찾게 된 커밋(`engine/platform/Engi
 실행하세요. macOS에서는 브라우저로 내려받은 파일이 격리될 수 있습니다: `xattr -dr com.apple.quarantine ~/aiverse/AIVERSE`.
 
 엔진을 직접 내려받는 프로그램은 README가 아니라 브랜치 루트의 **`index.json`**
-(`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`)을 읽습니다. 아래는 과거 AIVERSE 항목의 예입니다. 새 빌드는 경로에
-AIVERSE를 쓰고 키 `rtsmcp`는 유지됩니다:
+(`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`)을 읽습니다. 아래는 과거 Nemi Engine 항목의 예입니다. 새 빌드는 경로에
+`AIVERSE`를 쓰고 키 `rtsmcp`는 유지됩니다:
 
 ```json
 {

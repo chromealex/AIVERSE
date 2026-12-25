@@ -3,19 +3,124 @@
   "id": "site-brandbook",
   "owner": "build",
   "changed_paths": [
-    "AGENTS.md",
-    "docs/agent-handoffs/site-brandbook-plugins.md",
-    "docs/agents/contracts/build-testing.md",
-    "docs/agents/contracts/workflow-parallel.md",
+    "demos/ecology/index.html",
+    "demos/engine-splash/index.html",
+    "demos/grown-trees/index.html",
+    "demos/lift-cabin/index.html",
+    "demos/liqua-optics/index.html",
+    "demos/mechanics520/index.html",
+    "demos/planet-swell/web/index.html",
+    "demos/planet-swell/web/viewer.js",
+    "demos/sprite-grid/index.html",
+    "demos/subsurface-leaf/web/index.html",
+    "demos/transmute/index.html",
+    "demos/ui-model-view/index.html",
+    "demos/xr-room/index.html",
+    "docs/agent-handoffs/site-nemi-brand.md",
+    "docs/camera-behaviors.md",
+    "docs/camera-system.md",
+    "docs/de/overview.md",
+    "docs/devlog/entries/2026-11-16-render-sponza-pbr.json",
+    "docs/devlog/entries/2026-11-22-build-catalog-templates.json",
+    "docs/devlog/entries/2026-11-22-build-catalog-viewer-lod.json",
+    "docs/devlog/entries/2026-11-22-studio-windows.json",
+    "docs/devlog/entries/2026-11-25-render-projectile-impact-height.json",
+    "docs/devlog/entries/2026-11-25-render-quake3-bsp.json",
+    "docs/devlog/entries/2026-11-25-terraweave-meadow-light.json",
+    "docs/devlog/entries/2026-11-29-world-archon-buildings-bridges.json",
+    "docs/devlog/entries/2026-12-03-build-engine-splash.json",
+    "docs/devlog/entries/2026-12-03-terraweave-museum-oak.json",
+    "docs/devlog/entries/2026-12-04-planets-swell.json",
+    "docs/devlog/entries/2026-12-04-studio-forma.json",
+    "docs/devlog/entries/2026-12-12-cloud-build.json",
+    "docs/devlog/entries/2026-12-12-player-mods.json",
+    "docs/devlog/entries/2026-12-12-studio-plugin-manager-runtime.json",
+    "docs/devlog/entries/2026-12-13-nature-scenes.json",
+    "docs/devlog/entries/2026-12-13-studio-collab.json",
+    "docs/devlog/entries/2026-12-15-build-site-theme.json",
+    "docs/devlog/entries/2026-12-16-genesis-sdk-reference.json",
+    "docs/devlog/entries/2026-12-16-lighting-mobile-sky.json",
+    "docs/devlog/entries/2026-12-20-gameplay-transmute.json",
+    "docs/devlog/entries/2026-12-20-gameplay-workshop-preview.json",
+    "docs/devlog/entries/2026-12-22-nereid-spectral-sea.json",
+    "docs/devlog/entries/2026-12-22-terraweave-ecology.json",
+    "docs/devlog/entries/2026-12-22-terraweave-grown-trees.json",
+    "docs/devlog/entries/2026-12-23-render-engine-demos.json",
+    "docs/devlog/entries/2026-12-24-build-artifact-player.json",
+    "docs/devlog/live/entries/2026-11-16.json",
+    "docs/devlog/live/entries/2026-11-22.json",
+    "docs/devlog/live/entries/2026-11-25.json",
+    "docs/devlog/live/entries/2026-11-29.json",
+    "docs/devlog/live/entries/2026-12-03.json",
+    "docs/devlog/live/entries/2026-12-04.json",
+    "docs/devlog/live/entries/2026-12-12.json",
+    "docs/devlog/live/entries/2026-12-13.json",
+    "docs/devlog/live/entries/2026-12-15.json",
+    "docs/devlog/live/entries/2026-12-16.json",
+    "docs/devlog/live/entries/2026-12-20.json",
+    "docs/devlog/live/entries/2026-12-22.json",
+    "docs/devlog/live/entries/2026-12-23.json",
+    "docs/devlog/live/entries/2026-12-24.json",
+    "docs/devlog/live/site.json",
+    "docs/devlog/releases.json",
     "docs/devlog/systems.json",
-    "docs/evidence/site-brandbook-public-20261204.json",
-    "docs/evidence/site-brandbook-public-20261204.log.txt",
+    "docs/editor-windows.md",
+    "docs/en/gameplay/transmute.md",
+    "docs/en/prisma.md",
+    "docs/engine-import.md",
+    "docs/es/overview.md",
+    "docs/evidence/site-nemi-brand-20261225.json",
+    "docs/evidence/site-nemi-brand-20261225.log.txt",
     "docs/features/site-brandbook.json",
+    "docs/fps.md",
+    "docs/fr/overview.md",
+    "docs/game-format.md",
+    "docs/ja/overview.md",
+    "docs/ko/overview.md",
+    "docs/lightbake.md",
+    "docs/mechanics-packages.md",
+    "docs/motionweave.md",
+    "docs/nereid/ARCHITECTURE.md",
+    "docs/overview.md",
     "docs/packages.md",
-    "docs/plugins.md",
-    "site/brand/AIVERSE-EN.pdf",
-    "site/brand/AIVERSE-RU.pdf",
-    "site/brand/AIVERSE.zip",
+    "docs/physis.md",
+    "docs/prisma.md",
+    "docs/pt-BR/overview.md",
+    "docs/ru/camera-behaviors.md",
+    "docs/ru/camera-system.md",
+    "docs/ru/editor-windows.md",
+    "docs/ru/fps.md",
+    "docs/ru/game-format.md",
+    "docs/ru/gameplay/transmute.md",
+    "docs/ru/lightbake.md",
+    "docs/ru/mechanics-packages.md",
+    "docs/ru/motionweave.md",
+    "docs/ru/nereid/ARCHITECTURE.md",
+    "docs/ru/overview.md",
+    "docs/ru/packages.md",
+    "docs/ru/physis.md",
+    "docs/ru/prisma.md",
+    "docs/ru/spectrafx.md",
+    "docs/ru/strata.md",
+    "docs/ru/terrain/TERRAWEAVE.md",
+    "docs/ru/warcraft3-import.md",
+    "docs/spectrafx.md",
+    "docs/strata.md",
+    "docs/terrain/TERRAWEAVE.md",
+    "docs/vivid-creator.md",
+    "docs/warcraft3-import.md",
+    "docs/zh-CN/overview.md",
+    "examples/ui-sprites/generator.html",
+    "site/_brand.html",
+    "site/_layout.html",
+    "site/de/devlog.html",
+    "site/de/index.html",
+    "site/devlog.html",
+    "site/docs.json",
+    "site/es/devlog.html",
+    "site/es/index.html",
+    "site/fr/devlog.html",
+    "site/fr/index.html",
     "site/i18n/de.json",
     "site/i18n/en.json",
     "site/i18n/es.json",
@@ -25,8 +130,23 @@
     "site/i18n/pt-BR.json",
     "site/i18n/ru.json",
     "site/i18n/zh-CN.json",
-    "skills/workflow/aiverse-packages/SKILL.md",
-    "tests/site_brandbook.py"
+    "site/index.html",
+    "site/ja/devlog.html",
+    "site/ja/index.html",
+    "site/ko/devlog.html",
+    "site/ko/index.html",
+    "site/manifest.json",
+    "site/pt-BR/devlog.html",
+    "site/pt-BR/index.html",
+    "site/ru/devlog.html",
+    "site/ru/index.html",
+    "site/style.css",
+    "site/zh-CN/devlog.html",
+    "site/zh-CN/index.html",
+    "tests/site_brandbook.py",
+    "tests/site_web_demos.py",
+    "tools/site/build.py",
+    "tools/site/web_demos.py"
   ],
   "traits": {
     "editable": false,
@@ -37,10 +157,12 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Plugin logo variants in both guides, editable assets and localized download copy.",
+      "note": "Nemi Engine and Nemi Space names across the public templates, nine locales, rendered docs, feeds and verified demo text.",
       "evidence": [
-        "site/brand/AIVERSE.zip",
-        "site/i18n/ru.json"
+        "site/_layout.html",
+        "site/index.html",
+        "tools/site/build.py",
+        "tools/site/web_demos.py"
       ]
     },
     "architecture": {
@@ -97,9 +219,9 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Static downloads tested across nine locales on Mac. PDF pages rendered with Poppler.",
+      "note": "Desktop and narrow viewport checks in Chrome on Mac. All nine locales passed the live parity suite.",
       "evidence": [
-        "docs/agent-handoffs/site-brandbook-plugins.md"
+        "docs/agent-handoffs/site-nemi-brand.md"
       ]
     },
     "dependencies": {
@@ -123,17 +245,18 @@
     },
     "tests": {
       "status": "pass",
-      "note": "Nine locales, archive contents and downloads checked.",
+      "note": "The brandbook, shared header, demo publication and live feed tests passed. The handoff records the pre-existing roadmap failure.",
       "evidence": [
-        "docs/evidence/site-brandbook-public-20261204.json",
-        "tests/site_brandbook.py"
+        "docs/evidence/site-nemi-brand-20261225.json",
+        "tests/site_brandbook.py",
+        "tests/site_web_demos.py"
       ]
     },
     "handoff": {
       "status": "pass",
-      "note": "Implementation SHA, authoring paths and verified tests.",
+      "note": "Site names, tested commit, scope, compatibility, checks and integration notes.",
       "evidence": [
-        "docs/agent-handoffs/site-brandbook-plugins.md"
+        "docs/agent-handoffs/site-nemi-brand.md"
       ]
     },
     "documentation": {
@@ -147,10 +270,10 @@
     },
     "publishing": {
       "status": "pass",
-      "note": "729 pages generated and verified with pinned demos.",
+      "note": "Local static build verified across nine locales and 39 demos. No remote publication was requested.",
       "evidence": [
-        "docs/evidence/site-brandbook-public-20261204.json",
-        "docs/agent-handoffs/site-brandbook-plugins.md"
+        "docs/evidence/site-nemi-brand-20261225.json",
+        "docs/agent-handoffs/site-nemi-brand.md"
       ]
     }
   },
@@ -163,6 +286,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/site-brandbook-public-20261204.json"
+    "docs/evidence/site-nemi-brand-20261225.json"
   ]
 }

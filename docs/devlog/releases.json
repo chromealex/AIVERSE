@@ -784,10 +784,10 @@
       "tag": "v2.0.0",
       "date": "2026-11-16",
       "commit": "ad6025b50",
-      "title": "RTSEngine становится AIVERSE",
-      "titleEn": "RTSEngine becomes AIVERSE",
-      "summary": "Движок, который назывался RTSEngine, теперь AIVERSE: C++20-движок для игр любого жанра, где ИИ-агент собирает игру из данных, а не из кода. Около 990 коммитов с версии 1.0.",
-      "summaryEn": "The engine formerly known as RTSEngine is now AIVERSE: a C++20 engine for games of any genre, where an AI agent builds the game from data, not code. Around 990 commits since 1.0.",
+      "title": "История Nemi Engine — смена имени RTSEngine",
+      "titleEn": "Nemi Engine history — retiring the RTSEngine name",
+      "summary": "Nemi Engine, ранее известный как RTSEngine, — движок на C++20 для игр любого жанра, где ИИ-агент собирает игру из данных, а не из кода. Около 990 коммитов с версии 1.0.",
+      "summaryEn": "Nemi Engine, formerly known as RTSEngine, is a C++20 engine for games of any genre, where an AI agent builds the game from data, not code. Around 990 commits since 1.0.",
       "highlights": [
         {
           "title": "Новое имя везде",
