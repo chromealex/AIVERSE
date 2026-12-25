@@ -1,0 +1,130 @@
+{
+  "schema": 1,
+  "id": "mac-fixes-520",
+  "owner": "render",
+  "changed_paths": [
+    "docs/agents/feature-policy.json",
+    "engine/platform/macos/PlatformMac.mm",
+    "engine/render/DynamicGiHost.h",
+    "engine/render/GiMainGpuBridge.h",
+    "engine/render/PortableShader.h",
+    "tests/render/metal_two_pass_hiz.mm"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "The Mac client compiles, the sea shaders compile with Metal 4.1, a moved caster republishes GI.",
+      "evidence": [
+        "docs/agent-handoffs/mac-fixes-520-initial.md"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "The bridge states when a source can be published; the host asks it. No new owner of state.",
+      "evidence": [
+        "docs/agent-handoffs/mac-fixes-520-initial.md"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "GiMainGpuBridge::sourceBusy is new; nothing is removed.",
+      "evidence": [
+        "docs/agent-handoffs/mac-fixes-520-initial.md"
+      ]
+    },
+    "skill": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new skill surface.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new mcp surface.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new studio surface.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new inspector surface.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No on-disk contract changes.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new graphs surface.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "A source change now also waits for submitted frames; frame times not measured.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Checked on macOS arm64. Other platforms and x86_64 are left to CI of 5.2.0.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency.",
+      "evidence": [
+        "docs/agent-handoffs/mac-fixes-520-initial.md"
+      ]
+    },
+    "headless": {
+      "status": "not_run",
+      "note": "Rendering and platform code only.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "The correction restores existing behavior without introducing a new examples surface.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "See the handoff.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Causes, changes and limits are recorded.",
+      "evidence": [
+        "docs/agent-handoffs/mac-fixes-520-initial.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "The handoff lists cause and change of every failure.",
+      "evidence": [
+        "docs/agent-handoffs/mac-fixes-520-initial.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "No demo for these fixes.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}
