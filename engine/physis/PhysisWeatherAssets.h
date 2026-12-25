@@ -10,7 +10,7 @@
 //     "downpourMmPerHour": 40, "rainFloorMeters": -1000000, "dustWind": 14,
 //     "naturalFog": true,
 //     "banks": [{
-//       "id": "front", "kind": "Thunderstorm",   // Fog, Dust, Thunderstorm
+//       "id": "front", "kind": "Thunderstorm",   // Fog, Dust, Thunderstorm, DustFront
 //       "center": [400, 0, 300],                 // or [x, z]
 //       "drift": [4, 0, 1],                      // m/s
 //       "radiusMeters": 2500, "heightMeters": 9000, "strength": 1,
@@ -84,7 +84,10 @@ inline std::optional<AuthoredWeather> parseWeather(const Json& physisBlock, std:
         else if (kind == "Thunderstorm") {
             b.kind = WeatherBankKind::Thunderstorm;
             b.radiusMeters = Real::fromInt(5000); b.heightMeters = Real::fromInt(10000);
-        } else fail(name, "weather kind must be Fog, Dust or Thunderstorm");
+        } else if (kind == "DustFront") {
+            b.kind = WeatherBankKind::DustFront;
+            b.radiusMeters = Real::fromInt(20000); b.heightMeters = Real::fromInt(1500);
+        } else fail(name, "weather kind must be Fog, Dust, Thunderstorm or DustFront");
         b.center = point(o["center"], name, "center");
         if (const Json& d = o["drift"]; !d.isNull()) {
             const Vec3 v = point(d, name, "drift");
@@ -104,7 +107,9 @@ inline std::optional<AuthoredWeather> parseWeather(const Json& physisBlock, std:
         b.durationTicks = narrow(ticks(o, "durationTicks", "durationSeconds", 0, rate, name));
         b.rampTicks = narrow(ticks(o, "rampTicks", "rampSeconds", rate * 3u, rate, name));
         b.enabled = flag(o, "enabled", true, name);
-        if (!validWeatherBank(b)) fail(name, "cloudBaseMeters must lie under heightMeters");
+        if (!validWeatherBank(b)) fail(name, b.kind == WeatherBankKind::DustFront
+            ? "a DustFront needs a drift along the ground and radiusMeters of at least four heights"
+            : "cloudBaseMeters must lie under heightMeters");
         out.banks.emplace_back(name, b);
     }
     std::sort(out.banks.begin(), out.banks.end(), [](const auto& a, const auto& b) { return a.first < b.first; });

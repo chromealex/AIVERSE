@@ -825,6 +825,7 @@ Stage 20A: material-family authoring defaults and real directional synthetic app
 | polishedMetal / glass | Off | Existing PBR only |
 | concrete / rust | Granular | Isotropic |
 | fabric | Colour only, cap 1 | FibresV |
+| fineSand / soil | Granular, dense overlapping layout 10 | SedimentLight / SedimentDark |
 
 Explicit authored mode, metric scales, grain and appearance parameters override preset defaults. `tileMetres` remains required for enabled profiles. Preset dimensions are artistic starting values, not measured physical material constants. Orientation is along the existing canonical UV axes; arbitrary direction maps, geometry-specific fibres/pores/fractures, layered wetness/coating, and transmission/microfacet refinement are future work. MACRO1/2/3 remain common logical detail tiers, not material family names. No new mesh, persistent element, texture, UBO size or rendering pass.
 

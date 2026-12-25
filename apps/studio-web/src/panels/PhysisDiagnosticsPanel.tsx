@@ -12,7 +12,7 @@ import './PhysisDiagnosticsPanel.css';
 import { physisLayers as layers } from '../physisLayers';
 const initial={layer:0,palette:0,size:32,stride:1,centerX:0,centerZ:0};
 type View=typeof initial;
-const ringColor:Record<string,string>={Wind:'#83efff',Tornado:'#ffcb69',Hurricane:'#ffcb69',Gravity:'#e0aaff',Fog:'#d5dde2',Dust:'#d9a066',Thunderstorm:'#9db4ff'};
+const ringColor:Record<string,string>={Wind:'#83efff',Tornado:'#ffcb69',Hurricane:'#ffcb69',Gravity:'#e0aaff',Fog:'#d5dde2',Dust:'#d9a066',DustFront:'#d9a066',Thunderstorm:'#9db4ff'};
 
 function FieldMap({frame,contours,label,cell,pick}:{frame:Frame;contours:boolean;label:string;cell?:number;pick:(index:number)=>void}){
   const canvas=useRef<HTMLCanvasElement>(null);

@@ -1,7 +1,8 @@
 // PHYSIS weather for the eye: reads a committed PHYSIS World and fills the
 // renderer's WeatherView (engine/render/WeatherVolumes.h): what falls and hangs
 // in the air at the camera (PhysisWeather.h), lightning (PhysisLightning.h),
-// tornado funnels (PhysisTornado.h) and the nearest hurricane (PhysisStorm.h).
+// tornado funnels (PhysisTornado.h), the nearest hurricane (PhysisStorm.h) and the nearest wall of dust
+// (WeatherBankKind::DustFront).
 // Presentation only: floats, never fed back, never writes the World.
 #pragma once
 #include "engine/physis/PhysisLightning.h"
@@ -68,7 +69,8 @@ public:
         clock_ += dt;
         v.enabled = true;
         v.seconds = clock_;
-        fall(world, eye, dt, v);
+        const float dust = front(world, *state, eye, since, secondsPerTick, dt, v);
+        fall(world, eye, dt, dust, v);
         funnels(world, *state, eye, dt, v);
         hurricane(world, *state, eye, dt, v);
         lightning(world, *state, eye, since, secondsPerTick, v);
@@ -82,11 +84,12 @@ private:
 
     // The climate has one value a cell and a tick; the eye gets it over about a second, so nothing jumps
     // where the camera crosses a cell or a storm begins.
-    void fall(const World& world, render::float3 eye, double dt, render::WeatherView& v) {
+    // front: share of the dust of a DustFront at the eye.
+    void fall(const World& world, render::float3 eye, double dt, float front, render::WeatherView& v) {
         using nature_detail::toF;
         const auto w = physis::weatherAt(world, {fx(eye.x), fx(eye.y), fx(eye.z)});
         render::WeatherFall now = fall_;
-        now.amount = now.extinction = 0;
+        now.amount = now.extinction = now.grains = 0;
         float shade = 0;
         if (w.valid) {
             const float rain = nature_detail::clamp01(toF(w.rain));
@@ -97,12 +100,19 @@ private:
             const float dust = toF(physis::dustExtinctionPerKm(w.dust)), all = std::max(toF(w.extinctionPerKm), 1e-4f);
             const float k = nature_detail::clamp01(dust / all);
             now.color = {.80f + (.55f - .80f) * k, .84f + (.40f - .84f) * k, .90f + (.26f - .90f) * k};
+            if (front > 0) {     // the wind that carries the dust; under so much of it the day turns into dusk
+                now.wind = {now.wind.x + front_.way.x * frontSpeed_ * front, now.wind.y, now.wind.z + front_.way.z * frontSpeed_ * front};
+                now.grains = front;
+                const float dim = 1 - .35f * front;
+                now.color = {(now.color.x + (front_.color.x - now.color.x) * front) * dim, (now.color.y + (front_.color.y - now.color.y) * front) * dim,
+                             (now.color.z + (front_.color.z - now.color.z) * front) * dim};
+            }
             shade = std::max(.6f * now.amount, .55f * nature_detail::clamp01(toF(w.thunder)));
         }
         const float k = started_ ? float(1 - std::exp(-dt / .8)) : 1.f;
         started_ = true;
         const auto to = [k](float& a, float b) { a += (b - a) * k; if (std::abs(a) < 1e-6f) a = 0; };
-        to(fall_.amount, now.amount); to(fall_.extinction, now.extinction);
+        to(fall_.amount, now.amount); to(fall_.extinction, now.extinction); to(fall_.grains, now.grains);
         to(fall_.snow, now.snow); to(fall_.speed, now.speed); to(shade_, shade);
         to(fall_.wind.x, now.wind.x); to(fall_.wind.y, now.wind.y); to(fall_.wind.z, now.wind.z);
         to(fall_.color.x, now.color.x); to(fall_.color.y, now.color.y); to(fall_.color.z, now.color.z);
@@ -111,7 +121,43 @@ private:
         fall_.carried[1] += double(fall_.wind.y) * dt;
         fall_.carried[2] += double(fall_.wind.z) * dt;
         v.fall = fall_;
-        v.daylight = 1 - shade_;
+        v.daylight = (1 - shade_) * (1 - .5f * front);
+    }
+
+    // The nearest wall of dust; returns the share of its dust at the eye.
+    float front(const World& world, const physis::State& state, render::float3 eye, double since, double secondsPerTick,
+                double dt, render::WeatherView& v) {
+        using nature_detail::toF;
+        double best = 1e30;
+        std::uint64_t key = 0;
+        float share = 0;
+        const auto* air = world.resourceConst<physis::WeatherAir>();
+        if (!air || air->kind == physis::WeatherAirKind::None) return 0;
+        const Vec3 at{fx(eye.x), fx(eye.y), fx(eye.z)};
+        world.eachExistingConst<physis::WeatherBank>([&](Entity e, const physis::WeatherBank& b) {
+            if (b.kind != physis::WeatherBankKind::DustFront || physis::weatherBankLife(b, state.tick) <= Real{}) return;
+            share = std::max(share, toF(physis::dustFrontAt(b, at, state.tick)));
+            const double away = std::hypot(toF(b.center.x) - eye.x, toF(b.center.z) - eye.z) - toF(b.radiusMeters);
+            if (away > best || (away == best && e.packed() > key)) return;
+            best = away; key = e.packed();
+            const Vec3 way = physis::dustFrontWay(b);
+            const double ticks = secondsPerTick > 0 ? since / secondsPerTick : 0;    // between two ticks it goes on
+            const double dx = b.driftPerTick.x.toDouble(), dy = b.driftPerTick.y.toDouble(), dz = b.driftPerTick.z.toDouble();
+            auto& f = front_;
+            f.enabled = true;
+            f.center = {float(b.center.x.toDouble() + dx * ticks), float(b.center.y.toDouble() + dy * ticks), float(b.center.z.toDouble() + dz * ticks)};
+            f.way = {toF(way.x), 0, toF(way.z)};
+            f.halfWidth = toF(b.radiusMeters); f.height = toF(b.heightMeters);
+            f.grown = nature_detail::clamp01(toF(physis::dustFrontHeight(b, state.tick) / b.heightMeters));
+            f.strength = nature_detail::clamp01(toF(b.strength));
+            f.color = air->kind == physis::WeatherAirKind::Dust ? render::float3{.80f, .43f, .22f} : render::float3{.70f, .49f, .30f};
+            frontSpeed_ = secondsPerTick > 0 ? float(std::hypot(dx, dz) / secondsPerTick) : 0.f;
+        });
+        if (!key) { frontKey_ = 0; front_ = {}; return 0; }
+        if (key != frontKey_) { frontKey_ = key; front_.rolled = 0; }
+        front_.rolled += double(frontSpeed_) * dt;
+        v.front = front_;
+        return share;
     }
 
     void funnels(const World& world, const physis::State& state, render::float3 eye, double dt, render::WeatherView& v) {
@@ -202,7 +248,9 @@ private:
             v.bolts.push_back(weatherBolt(*lit[i].s, lit[i].light));
     }
 
-    std::uint64_t token_ = ~std::uint64_t(0), hurricane_ = 0;
+    std::uint64_t token_ = ~std::uint64_t(0), hurricane_ = 0, frontKey_ = 0;
+    float frontSpeed_ = 0;
+    render::WeatherDustFront front_;
     double clock_ = 0, hurricaneTurned_ = 0;
     bool started_ = false;
     float shade_ = 0;

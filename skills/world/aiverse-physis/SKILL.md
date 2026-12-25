@@ -60,10 +60,10 @@ that hook; never special-case water in PHYSIS. Ground change: `groundScourAt` / 
 
 Add `"weather": {"air": "water", "banks": [...]}` to the map `physis` block (schema: docs/physis.md
 "Weather and lightning"). `air` is `water`, `methane`, `acid`, `dust` or `none`; bank kinds are `Fog`,
-`Dust`, `Thunderstorm`. Ask one point with `weatherAt(world, position)`; never derive a second rain rate,
+`Dust`, `Thunderstorm`, `DustFront` (a wall of dust that comes along its `drift` and swallows the player). Ask one point with `weatherAt(world, position)`; never derive a second rain rate,
 visibility or fall speed in a game. For a stroke read new `LightningField` records by `id`, draw
 `lightningBolt(strike)` and play thunder at `thunderAt(...).arrivesTick`. For a real hurricane's wind use
-the storm kind `MeasuredHurricane`. To draw it, set `"presentation": {"weather": true}` (docs/physis.md, "Drawing the weather"): PRISMA then shows rain, snow, fog, dust, bolts, volumetric funnels and a hurricane. Tests: `ctest -R '^physis_weather$'`.
+the storm kind `MeasuredHurricane`. To draw it, set `"presentation": {"weather": true}` (docs/physis.md, "Drawing the weather"): PRISMA then shows rain, snow, fog, dust, bolts, volumetric funnels, a wall of dust and a hurricane. Tests: `ctest -R '^physis_weather$'`.
 
 ## Ownership
 

@@ -157,6 +157,9 @@ jobs:
   windows-msvc:
     name: Windows MSVC
     runs-on: windows-2022
+    env:
+      # ccache caches the shared precompiled header and its users only with these (sccache cannot cache them).
+      CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - uses: actions/checkout@v4
       - name: Template packages (sample games from the package catalog)
@@ -177,23 +180,33 @@ jobs:
           # The HTML5 Studio replaces the ImGui editor (studio/imgui-editor-removal): its web suite runs on Windows too.
           npm run test:web
           npm run build
+      # Ninja + ccache instead of the Visual Studio generator: measured in docs/agents/build-monitor.md.
+      - name: Compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: windows-msvc
+          max-size: 2G
+          save: ${{ github.ref == 'refs/heads/main' }}
+      - name: Visual C++ environment
+        shell: pwsh
+        run: .github/scripts/msvc-env.ps1
       - name: Configure
         shell: bash
         run: |
           set -e
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
-            cmake --preset windows-msvc -DAIVERSE_VULKAN=ON -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_STUDIO_WEB_BUILD=OFF
+            cmake --preset windows-msvc-ninja -DAIVERSE_VULKAN=ON -DAIVERSE_BUILD_STUDIO_HTML5=ON -DAIVERSE_STUDIO_WEB_BUILD=OFF
           else
-            cmake --preset windows-msvc
+            cmake --preset windows-msvc-ninja
           fi
       - name: Native TerraWeave clipmap and grown tree contracts on Windows
         if: inputs.terrain_receivers
         shell: bash
         run: |
-          cmake --build build/windows-msvc --config Release --parallel 3 --target aiverse_geometry_clipmap_test aiverse_geometry_clipmap_height_test aiverse_geometry_clipmap_coverage_test aiverse_geometry_clipmap_masked_test aiverse_geometry_clipmap_gpu_test aiverse_terraweave_grown_plants_test
-          ctest --test-dir build/windows-msvc -C Release --output-on-failure --no-tests=error -R '^(geometry_clipmap(_(height|coverage|masked|gpu_contract))?|terraweave_grown_plants)$'
+          cmake --build build/windows-msvc-ninja --config Release --parallel 3 --target aiverse_geometry_clipmap_test aiverse_geometry_clipmap_height_test aiverse_geometry_clipmap_coverage_test aiverse_geometry_clipmap_masked_test aiverse_geometry_clipmap_gpu_test aiverse_terraweave_grown_plants_test
+          ctest --test-dir build/windows-msvc-ninja -C Release --output-on-failure --no-tests=error -R '^(geometry_clipmap(_(height|coverage|masked|gpu_contract))?|terraweave_grown_plants)$'
       - name: Build
-        run: cmake --build build/windows-msvc --config Release
+        run: cmake --build build/windows-msvc-ninja --config Release
       - name: Tests (all CTest cases)
         shell: bash
         run: |
@@ -201,35 +214,36 @@ jobs:
           # driver for tests only. Never include these DLLs in the packaged game.
           set -euo pipefail
           mesa=$(mktemp -d)
-          bin=build/windows-msvc/Release
+          bin=build/windows-msvc-ninja/Release
           curl -fsSL --retry 3 -o "$mesa/mesa.7z" https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-msvc.7z
           (cd "$mesa" && echo '64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1  mesa.7z' | sha256sum -c -)
           (cd "$mesa" && 7z e mesa.7z x64/opengl32.dll x64/libgallium_wgl.dll)
           test ! -e "$bin/opengl32.dll" && test ! -e "$bin/libgallium_wgl.dll" || exit 1
           trap 'rm -f "$bin/opengl32.dll" "$bin/libgallium_wgl.dll"' EXIT
           cp "$mesa/opengl32.dll" "$mesa/libgallium_wgl.dll" "$bin/"
-          GALLIUM_DRIVER=llvmpipe ctest --test-dir build/windows-msvc -C Release --output-on-failure --no-tests=error -j4 -LE "$CTEST_GPU_LABELS"
+          GALLIUM_DRIVER=llvmpipe ctest --test-dir build/windows-msvc-ninja -C Release --output-on-failure --no-tests=error -j4 -LE "$CTEST_GPU_LABELS"
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
             # Build definitions and extracted files are checked before any Vulkan test is launched.
-            grep -q 'AIVERSE_WITH_VULKAN=1' build/windows-msvc/apps/studio-native/aiverse_studio.vcxproj
+            grep -Eq 'AIVERSE_WITH_VULKAN=1.*aiverse_studio\.dir' build/windows-msvc-ninja/compile_commands.json
             (cd "$mesa" && 7z e mesa.7z x64/lvp_icd.x86_64.json x64/vulkan_lvp.dll)
             curl -fsSL --retry 3 -o "$mesa/runtime.zip" https://sdk.lunarg.com/sdk/download/1.4.309.0/windows/VulkanRT-1.4.309.0-Components.zip
             # Reuse the test-only GL driver in an isolated launch tree, never the distribution.
             GALLIUM_DRIVER=llvmpipe pwsh -NoProfile -File apps/studio-native/tests/stage_windows_launch.ps1 \
-              -OutputDirectory build/windows-msvc/apps/studio-native/Release -SoftwareGL "$bin" -SoftwareVulkan "$mesa"
+              -OutputDirectory build/windows-msvc-ninja/apps/studio-native/Release -SoftwareGL "$bin" -SoftwareVulkan "$mesa"
           fi
       - name: Repeat selected tests (manual flake hunting)
         if: inputs.repeat_tests != ''
         shell: bash
         env:
           REPEAT_TESTS: ${{ inputs.repeat_tests }}
-        run: ctest --test-dir build/windows-msvc -C Release --output-on-failure --no-tests=error -R "$REPEAT_TESTS" --repeat until-fail:50
+        run: ctest --test-dir build/windows-msvc-ninja -C Release --output-on-failure --no-tests=error -R "$REPEAT_TESTS" --repeat until-fail:50
       - name: Bot matches
         shell: bash
-        run: .github/scripts/headless-checksums.sh build/windows-msvc/Release/aiverse_headless.exe checksums-windows-msvc.txt
+        run: .github/scripts/headless-checksums.sh build/windows-msvc-ninja/Release/aiverse_headless.exe checksums-windows-msvc.txt
       - name: Package (aiversebuild)
         shell: bash
-        run: build/windows-msvc/Release/aiversebuild.exe --project "$AIVERSE_TEMPLATES_DIR/skirmish" --target windows --out dist
+        env: { CMAKE_GENERATOR: Ninja Multi-Config, CC: cl, CXX: cl }
+        run: build/windows-msvc-ninja/Release/aiversebuild.exe --project "$AIVERSE_TEMPLATES_DIR/skirmish" --target windows --out dist
       - uses: actions/upload-artifact@v4
         with: { name: checksums-windows-msvc, path: checksums-*.txt }
       - uses: actions/upload-artifact@v4
@@ -346,7 +360,8 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: android
-          max-size: 1G
+          # Host tools, the NDK library and Gradle's own ABIs: at 1G they evicted each other (7 % hits).
+          max-size: 2G
           save: ${{ github.ref == 'refs/heads/main' }}
       - name: Host tools
         run: |

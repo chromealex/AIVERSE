@@ -6,7 +6,8 @@
 //                            methane (Titan), acid that dries up on the way
 //                            down (Venus), dust only (Mars), none;
 //   WeatherBank  (component) an authored moving volume: fog, dust or a
-//                            thunderstorm (rain now, lightning: PhysisLightning.h);
+//                            thunderstorm (rain now, lightning: PhysisLightning.h),
+//                            or a dust front: a wall of dust that comes nearer;
 //   weatherAt()              one read-only answer for a point: millimetres an
 //                            hour, share of flakes, speed and size of what falls,
 //                            fog, dust, visibility, thunder, wind.
@@ -45,7 +46,10 @@ struct WeatherAir {
     Real flakeSpeed{};
 };
 
-enum class WeatherBankKind : std::uint8_t { Fog = 0, Dust = 1, Thunderstorm = 2 };
+// DustFront (haboob): cold air that runs along the ground and carries a wall of
+// dust before it. It goes the way of its drift; radiusMeters is half its width
+// across that way, half of that its half-depth, heightMeters the wall.
+enum class WeatherBankKind : std::uint8_t { Fog = 0, Dust = 1, Thunderstorm = 2, DustFront = 3 };
 
 struct WeatherBank {
     WeatherBankKind kind = WeatherBankKind::Fog;
@@ -205,7 +209,10 @@ inline Real dustExtinctionPerKm(Real dust) { return Real::fromRatio(3912, 400) *
 
 inline bool validWeatherBank(const WeatherBank& b) {
     const Real zero{}, one = Real::fromInt(1);
-    return b.kind <= WeatherBankKind::Thunderstorm &&
+    // A front has a way to go, along the ground, and is wider than the wall that leans back over it.
+    if (b.kind == WeatherBankKind::DustFront &&
+        ((b.driftPerTick.x == zero && b.driftPerTick.z == zero) || b.radiusMeters < b.heightMeters * 4)) return false;
+    return b.kind <= WeatherBankKind::DustFront &&
         b.radiusMeters >= one && b.radiusMeters <= Real::fromInt(1000000) &&
         b.heightMeters >= one && b.heightMeters <= Real::fromInt(30000) &&
         b.strength >= zero && b.strength <= one &&
@@ -246,6 +253,62 @@ inline Real weatherBankAt(const WeatherBank& b, Vec3 p, std::uint64_t tick) {
     if (up >= Real::fromInt(1)) return Real{};
     return weatherBankCover(b, p, tick) *
         (Real::fromInt(1) - weather_detail::ramp(Real::fromRatio(1, 2), Real::fromInt(1), up));
+}
+
+// ---- the wall of a dust front (from GENESIS, planet/DustFront.h). WeatherVolumeShaders.h and
+// render::dustFrontInside() draw the same outline: change all three together; physis_weather_presentation compares them.
+
+// Unit way of the front along the ground: x and z.
+inline Vec3 dustFrontWay(const WeatherBank& b) {
+    // Scaled up first: a slow drift per tick squared would vanish in Q47.16.
+    const Real most = fxMax(fxAbs(b.driftPerTick.x), fxAbs(b.driftPerTick.z));
+    if (most <= Real{}) return {Real{}, Real{}, Real::fromInt(1)};
+    const Real x = b.driftPerTick.x / most, z = b.driftPerTick.z / most, n = fxSqrt(x * x + z * z);
+    return {x / n, Real{}, z / n};
+}
+
+// Metres behind the edge at the foot of the wall, below zero before it. The edge bulges between narrow
+// clefts, as cold air does that runs under warm (lobes and clefts, Simpson 1972).
+inline Real dustFrontInside(const WeatherBank& b, Vec3 p) {
+    const Real one = Real::fromInt(1), wide = b.radiusMeters, deep = wide / 2;
+    const Vec3 way = dustFrontWay(b);
+    const Real dx = p.x - b.center.x, dz = p.z - b.center.z;
+    const Real u = (dx / wide) * way.z - (dz / wide) * way.x, v = ((dx / wide) * way.x + (dz / wide) * way.z) * 2;
+    if (fxAbs(u) > Real::fromInt(2) || fxAbs(v) > Real::fromInt(2)) return -wide;
+    const Real k = fxSqrt(u * u + v * v), slope = fxSqrt(u * u / 4 + v * v);
+    const Real body = slope > Real::fromRatio(1, 1000) ? deep * k * (one - k) / slope : deep;
+    // Along the rim, in metres of a front 120 km wide; smaller ones have smaller lobes.
+    const Real size = fxMin(b.heightMeters / 2500, wide / 120000), rim = fxAtan2Turns(u, v) * (wide / size) * Real::fromRatio(471239, 100000);
+    const auto wave = [](Real s, std::int64_t length, std::int64_t phase) {       // sine: length and phase in thousandths of a turn
+        return fxSinTurns(s / length + Real::fromRatio(phase, 1000));
+    };
+    const Real lobes = wave(rim, 420973, 64) * 9000 + wave(rim, 144513, 414) * 5000 + wave(rim, 238761, 175) * 2600 +
+        fxAbs(fxSinTurns(rim / 69115 + wave(rim, 169646, 0) * Real::fromRatio(955, 10000))) * 2300 +
+        fxAbs(fxSinTurns(rim / 16965 + wave(rim, 44611, 0) * Real::fromRatio(1432, 10000))) * 800;
+    return body + lobes * size * weather_detail::ramp(-one / 2, Real::fromRatio(3, 10), v);
+}
+
+// How far the wall leans back at a share of its height: steep below, round at the top.
+inline Real dustFrontLean(const WeatherBank& b, Real share) {
+    const Real s = fxMax(share, Real{}), s2 = s * s;
+    return b.heightMeters * (s * Real::fromRatio(16, 100) + s2 * s2 * Real::fromRatio(95, 100));
+}
+
+// Height of the wall now: it rises from the ground and settles again.
+inline Real dustFrontHeight(const WeatherBank& b, std::uint64_t tick) {
+    return b.strength <= Real{} ? Real{} : b.heightMeters * (weatherBankLife(b, tick) / b.strength);
+}
+
+// Share of full dust at a point, 0..1: thick within the first part of its height behind the edge.
+inline Real dustFrontAt(const WeatherBank& b, Vec3 p, std::uint64_t tick) {
+    const Real one = Real::fromInt(1), tall = dustFrontHeight(b, tick);
+    if (tall < one) return Real{};
+    const Real up = fxMax((p.y - b.center.y) / tall, Real{});
+    if (up >= Real::fromInt(2)) return Real{};
+    const Real in = dustFrontInside(b, p) - dustFrontLean(b, up);
+    if (in <= Real{}) return Real{};
+    return b.strength * weather_detail::ramp(Real{}, b.heightMeters * Real::fromRatio(4, 10), in) *
+        (one - weather_detail::ramp(Real::fromRatio(3, 4), Real::fromRatio(105, 100), up));
 }
 
 // The raining banks of a tick, gathered once so that a cell only compares distances.
@@ -349,7 +412,8 @@ inline WeatherSample weatherAt(const World& world, Vec3 position) {
             out.thunder = fxMax(out.thunder, weatherBankCover(b, position, state->tick));
             return;
         }
-        const Real thick = weatherBankAt(b, position, state->tick);
+        const Real thick = b.kind == WeatherBankKind::DustFront ? dustFrontAt(b, position, state->tick)
+            : weatherBankAt(b, position, state->tick);
         // Wind tears fog apart, rain washes it and the dust out.
         if (b.kind == WeatherBankKind::Fog)
             out.fog = fxMax(out.fog, thick * (one - ramp(Real::fromInt(5), Real::fromInt(12), blow)));

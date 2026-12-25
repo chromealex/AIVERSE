@@ -1472,6 +1472,14 @@ int main(){
     AIVERSE_TEST_CHECK(packedSnow.mode==MaterialMode::Normal&&packedSnow.maxDetail==2&&!analyticSurfaceEnabled(packedSnow));
     AIVERSE_TEST_CHECK(ice.mode==MaterialMode::Off&&frost.grain.layoutVersion==8);
     AIVERSE_TEST_CHECK(snow.appearance.dielectricIor==1.31f&&frost.appearance.dielectricIor==1.31f&&packedSnow.appearance.diffuseCoupling>0.f);
+    // Dense grounds: overlapping grains at uneven heights, finer than `sand`.
+    MaterialProfile fineSand,soil;
+    AIVERSE_TEST_CHECK(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"fineSand","tileMetres":[1,1]})"),-1,fineSand));
+    AIVERSE_TEST_CHECK(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"soil","tileMetres":[1,1]})"),-1,soil));
+    AIVERSE_TEST_CHECK(validateLibraryMacroProfile(Json::parse(R"({"version":1,"preset":"soil","tileMetres":[1,1]})"),soil));
+    AIVERSE_TEST_CHECK(analyticSurfaceEnabled(fineSand)&&analyticSurfaceEnabled(soil)&&fineSand.grain.layoutVersion==10&&soil.grain.layoutVersion==10);
+    AIVERSE_TEST_CHECK(soil.grain.maxDiameter<fineSand.grain.maxDiameter&&fineSand.grain.maxDiameter<sand.grain.maxDiameter);
+    AIVERSE_TEST_CHECK(fineSand.grain.maxDiameter>fineSand.grain.cellMetres&&soil.grain.maxDiameter>soil.grain.cellMetres); // neighbours overlap
     MaterialProfile crystals,flakes;
     AIVERSE_TEST_CHECK(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"iceCrystals","tileMetres":[0.1,0.1]})"),-1,crystals));
     AIVERSE_TEST_CHECK(parseMaterialProfile(Json::parse(R"({"version":1,"preset":"snowflakes","tileMetres":[0.1,0.1]})"),-1,flakes));

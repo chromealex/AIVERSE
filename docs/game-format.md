@@ -2292,22 +2292,67 @@ cells steeper than a kind's `maxSlope` get none. Without the block nothing chang
     "radius": 30,                          // world units around the camera at High materials (x0.7 Medium, x0.45 Low as the QualityGovernor steps down)
     "chunk": 8,                            // cells per chunk side (placements of a chunk are built once, <= 6 chunks a frame)
     "seed": 909,
+    "tread": {"enabled": true, "recover": 45},   // plants bend under walking bodies and stand again after so many seconds; false = off
     "kinds": [
       {"id": "fern", "model": ["models/fern_0.glb", "models/fern_1.glb"],   // one picked per placement
        "perCell": {"moss": 0.25, "litter": 0.1},   // expected placements per cell on each terrain.layers id
        "scale": [0.8, 1.2], "maxSlope": 0.7,       // rise per cell unit
        "sink": 0.01,                               // world units below the ground (x scale)
-       "castShadow": false}                        // default: receives shadows, casts none
+       "castShadow": false,                        // default: receives shadows, casts none
+       "bend": 1}                                  // 0..1: how far it gives way to a body (default 1; 0 for stones and logs)
     ]
   }
 }
 ```
+
+Plants give way to bodies: whatever stands on the ground and can move there (a unit, an animal, the player, a vehicle,
+a moving body of a native module) presses the plants under it down and to the sides, along the way it goes, over its
+`radius`. They lie for a while and rise slowly within `tread.recover` seconds; a plant higher than the body is only
+pushed aside. Objects that fly, structures and objects the viewer does not see leave no trail. The trail is a picture:
+it is not part of the simulation, the checksum or a save, and it covers up to 64 world units around the camera. It
+needs nothing from the model: the loader finds the plants of a patch (parts that hang together; a leaf or a flower that
+touches no ground goes with the nearest part that does) and the shader turns each about its own root, so patches bend
+blade by blade. A patch whose texture coordinates go past 4 repeats, or a tilted part, bends vertex by vertex. A material with its own shader graph (a wind rig, an authored graph) keeps it and its plant leans as a whole.
+Code: `engine/render/GroundTread.h` (`TreadField`, `treadGraph`, no game types, any host can use it),
+`engine/view/game/GameTread.h` (which scene objects press); tests `tests/ground_tread_test.cpp`,
+`tests/ground_tread_glsl_test.cpp`. TerraWeave grass meadows (`GrassPatchRenderer`) do not read the field yet.
 
 A kind with many small plants is best authored as a patch model (a square metre or more of plants) with `perCell`
 below 1, so a frame draws hundreds of instances rather than thousands. Code: `engine/view/game/GameGroundCover.h`
 (`parseGroundCover`, `groundCoverCell`), drawn from `GameView` as the "ground cover" surface layer; test
 `tests/view/ground_cover.cpp`. Sample: the Bear demo (`taiga/game.json`, patches baked from its original three.js
 `forest.js`).
+
+#### Stones of the ground texture
+
+Gravel, soil and regolith textures show stones that turn flat when the camera comes down to them. A kind with `stones`
+instead of `perCell` stands a rock on every stone of a layer's texture: same place, size, direction and colour, partly
+underground. The texture stays as it is and carries on where the bodies end.
+
+```jsonc
+{"id": "gravel-stones",
+ "stones": "textures/gravel.stones.json",      // the list of stones, written by terrain_picture_stones
+ "layer": "gravel",                            // the terrain.layers id that shows the texture
+ "radius": 8,                                  // world units around the camera (x0.6 Medium, x0.3 Low), 1..64
+ "minSize": 0,                                 // world units, long axis: smaller stones stay picture
+ "bury": 0.35,                                 // share of a body below the ground, 0..0.9
+ "maxSlope": 0.7, "castShadow": false,
+ "model": ["models/rock.glb"]}                 // optional: own models, scaled to the stone; default built-in rocks
+```
+
+Get the list with the MCP tool `terrain_picture_stones {layer}` (Studio: Terrain). It reads the heights from a height
+map (`height`, `depth` = world units between black and white) or, without one, from the normal map of the layer, green
+up or down; it writes `<texture>.stones.json` and adds the kind. Swells, cracks and long thin shapes are not stones.
+Look at the result: a texture without stones gives a few wrong ones or none, use the tool on stony layers only.
+
+How it works: `engine/render/PictureStones.h` (`findPictureStones`, `placePictureStones`) repeats the lookup of the
+terrain shader, for plainly repeating layers and for `stochastic` ones on the High tier, so no shader changes. A stone
+is drawn up to 250 of its own sizes away, about 4 pixels of a 1080p picture, and goes down into the ground over the last
+quarter of that way. At most 6000 are drawn a frame: when more are near, stones of every size end nearer to the camera.
+`engine/view/game/GamePictureStones.h` streams them around the camera and follows edits of the ground. Limits: on the
+High tier a layer without `stochastic` mixes a second, turned copy of the texture at 35 %, whose stones get no body;
+planets and block worlds have no ground cover. Tests `picture_stones`, `view_ground_cover`,
+`terrain_picture_stones_mcp`; sample `examples/world/picture-stones`.
 
 ### Season cover
 

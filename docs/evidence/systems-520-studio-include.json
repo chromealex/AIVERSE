@@ -1,0 +1,11 @@
+{
+  "sha": "f3ed22a82fd4f08aab19af24b0cfb174ae371653",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; cd apps/studio-web && { npx tsc --noEmit && npm run -s test:web; } 2>&1 | sed \"s#$STUDIO_HOME#~#g\" | grep -E '^. (tests|pass|fail)|rror|not ok'"
+  ],
+  "exit_code": 0,
+  "log": "docs/evidence/systems-520-studio-include.log.txt",
+  "sha256": "1cc8f22afe5286d7bee75e541a1512e8b3cfd05c970eb146b88c4cf45fa1764c"
+}

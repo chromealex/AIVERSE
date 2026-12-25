@@ -52,7 +52,7 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "Prisma::setWeather, clearWeather, WeatherView, PhysisWeatherPresentation::update.",
+      "note": "Prisma::setWeather, clearWeather, WeatherView, PhysisWeatherPresentation::update. Extended by physis-dust-front (a wall of dust).",
       "evidence": [
         "engine/render/WeatherVolumes.h",
         "engine/world/PhysisWeatherPresentation.h"
