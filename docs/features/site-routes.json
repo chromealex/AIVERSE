@@ -4,6 +4,7 @@
   "owner": "build",
   "changed_paths": [
     "docs/agent-handoffs/site-routes.md",
+    "docs/agents/feature-policy.json",
     "docs/devlog/README.md",
     "docs/devlog/entries/2026-11-25-gameplay-order-upgrade.json",
     "docs/devlog/entries/2026-12-03-build-engine-splash.json",
@@ -13,6 +14,7 @@
     "docs/devlog/live/entries/2026-12-03.json",
     "docs/devlog/live/entries/2026-12-15.json",
     "docs/devlog/live/site.json",
+    "docs/devlog/systems.json",
     "site/_layout.html",
     "site/de/devlog.html",
     "site/de/index.html",
