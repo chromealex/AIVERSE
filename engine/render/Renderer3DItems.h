@@ -6,13 +6,13 @@
 #include "NereidFlowBinding.h"
 #include "NereidRangeBounds.h"
 #include "NereidRippleGpuSelection.h"
+#include "Renderer3DFwd.h"
 #include "SunVsmResidentRasterPolicy.h"
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <vector>
 
-namespace aiverse::render::strata { class ResidentViewPacket; }
 namespace aiverse::render::renderer3d_detail {
 
 struct DrawItem {
