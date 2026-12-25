@@ -21,8 +21,8 @@
     "docs/devlog/systems.json",
     "docs/evidence/shared-match-combat-linux.json",
     "docs/evidence/shared-match-combat-linux.log.txt",
-    "docs/evidence/shared-match-drawing-linux.json",
-    "docs/evidence/shared-match-drawing-linux.log.txt",
+    "docs/evidence/shared-match-drawing-final-linux.json",
+    "docs/evidence/shared-match-drawing-final-linux.log.txt",
     "docs/evidence/shared-match-drawing/character-view.png",
     "docs/evidence/shared-match-drawing/remote-player.png",
     "docs/evidence/shared-match-drawing/top-view.png",
@@ -187,7 +187,7 @@
       "status": "pass",
       "note": "shared_match (combat, collision, saves, rollback, replay, what a player sees, snapshots and prediction) and related host tests on Linux. Other runs are listed in the handoff.",
       "evidence": [
-        "docs/evidence/shared-match-drawing-linux.json",
+        "docs/evidence/shared-match-drawing-final-linux.json",
         "docs/agent-handoffs/shared-match.md"
       ]
     },
@@ -220,6 +220,6 @@
     "studio_methods": []
   },
   "test_reports": [
-    "docs/evidence/shared-match-drawing-linux.json"
+    "docs/evidence/shared-match-drawing-final-linux.json"
   ]
 }

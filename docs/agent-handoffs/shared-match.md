@@ -106,7 +106,7 @@ Tests of stage 3 (Linux x64, gcc 13, Release, deterministic mode):
 - `shared_match`, new cases: what a player's screen is given (own, allied, in sight, out of sight, nearest first), and a
   client on a server: 60 predicted steps round a unit and into a wall equal the server exactly, the way is free after the
   building is gone, 900 units around fit the transport, damaged records are refused.
-- 27 related CTests: 0 failed. Recorded run: `docs/evidence/shared-match-drawing-linux.json`.
+- 27 related CTests: 0 failed. Recorded run: `docs/evidence/shared-match-drawing-final-linux.json`.
 - `aiverse_tests`: 280958 checks, 0 failed.
 - A/B against the unmodified base build: 76 of 76 matches (38 projects, seeds 1 and 2) have equal results, checksums and
   saves.
