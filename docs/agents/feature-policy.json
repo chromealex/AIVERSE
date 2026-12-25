@@ -391,6 +391,20 @@
         "engine/fx/SpectraFxGpuEvolution.h"
       ]
     },
+    "physis-dust-front": {
+      "requires": [
+        "physis-weather",
+        "physis-weather-drawing"
+      ],
+      "roadmap": {
+        "system": "physis",
+        "id": "accept-physis-dust-front"
+      },
+      "api_paths": [
+        "engine/physis/PhysisWeather.h",
+        "engine/render/WeatherVolumes.h"
+      ]
+    },
     "physis-weather-drawing": {
       "requires": [],
       "roadmap": {

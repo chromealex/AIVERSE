@@ -766,6 +766,26 @@
           "textEn": "Verify drawing on Metal and phones, frame time on a real GPU, and control from Studio and MCP."
         },
         {
+          "id": "physis-dust-front",
+          "status": "done",
+          "target": "5.2.0",
+          "title": "Пыльная буря стеной, в которую можно войти",
+          "titleEn": "A wall of dust you can walk into",
+          "text": "Стена пыли с клубами видна издалека, движется по карте и накрывает игрока: внутри мгла, песок на ветру и видимость в сотни метров. Задаётся одной зоной погоды.",
+          "textEn": "A wall of billowing dust is seen from afar, moves across the map and swallows the player: gloom, flying sand and a few hundred metres of sight inside. One weather bank sets it up.",
+          "date": "2026-12-25"
+        },
+        {
+          "id": "accept-physis-dust-front",
+          "acceptanceOf": "physis-dust-front",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Пыльная буря стеной, в которую можно войти",
+          "titleEn": "Verification — A wall of dust you can walk into",
+          "text": "Проверить стену пыли на Metal и телефонах, время кадра на настоящей видеокарте, настройку из Studio и MCP.",
+          "textEn": "Verify the wall of dust on Metal and phones, frame time on a real GPU, and setup from Studio and MCP."
+        },
+        {
           "id": "heat-phase-change",
           "status": "done",
           "target": "5.2.0",

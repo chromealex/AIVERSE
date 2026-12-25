@@ -132,6 +132,43 @@ void banks() {
     CHECK(thrown);
 }
 
+void dustFront() {
+    WeatherBank b; b.kind = WeatherBankKind::DustFront; b.center = {1000_fx, 0_fx, 1000_fx}; b.radiusMeters = 2000_fx; b.heightMeters = 400_fx;
+    b.driftPerTick = {0_fx, 0_fx, 1_fx}; b.rampTicks = 20; b.strength = Real::fromRatio(8, 10); b.durationTicks = 400;
+    CHECK(validWeatherBank(b));
+    { WeatherBank x = b; x.driftPerTick = {}; CHECK(!validWeatherBank(x)); x = b; x.heightMeters = 600_fx; CHECK(!validWeatherBank(x)); }
+    // Where its foot is on the line of its way.
+    const auto foot = [&](const WeatherBank& f, Real x) { Real z = f.center.z; while (dustFrontInside(f, {x, 0_fx, z}) > 0_fx) z += 5_fx; return z; };
+    const Real edge = foot(b, 1000_fx);
+    CHECK(edge > 1700_fx && edge < 2400_fx);                                      // half its depth from the middle, give and take its lobes
+    CHECK(dustFrontAt(b, {1000_fx, 2_fx, edge + 20_fx}, 100) == Real{});          // clear right before it
+    CHECK(dustFrontAt(b, {1000_fx, 2_fx, edge - 300_fx}, 100) == b.strength);     // thick behind it
+    CHECK(dustFrontAt(b, {1000_fx, 300_fx, edge - 40_fx}, 100) < dustFrontAt(b, {1000_fx, 2_fx, edge - 40_fx}, 100));   // it leans back
+    CHECK(dustFrontAt(b, {1000_fx, 450_fx, 1000_fx}, 100) == Real{} && dustFrontAt(b, {9000_fx, 2_fx, 1000_fx}, 100) == Real{});
+    CHECK(dustFrontAt(b, {1000_fx, 2_fx, 1000_fx}, 0) == Real{} && dustFrontHeight(b, 10) == 200_fx);                 // it rises
+    Real least = 1000000_fx, most{};
+    for (int x = 0; x <= 2000; x += 50) { const Real z = foot(b, Real::fromInt(x)); least = fxMin(least, z); most = fxMax(most, z); }
+    CHECK(most - least > 60_fx);                                                  // not a straight line
+    // Turned by a quarter it is the same front.
+    WeatherBank east = b; east.driftPerTick = {1_fx, 0_fx, 0_fx};
+    CHECK(near(dustFrontInside(east, {1900_fx, 0_fx, 700_fx}), dustFrontInside(b, {1300_fx, 0_fx, 1900_fx}).toDouble(), .02));
+    // As large as they come: nothing overflows, the middle is deep inside.
+    WeatherBank huge = b; huge.radiusMeters = 1000000_fx; huge.heightMeters = 8000_fx; huge.center = {-3000000_fx, 0_fx, 3000000_fx};
+    CHECK(dustFrontAt(huge, huge.center, 100) == huge.strength && dustFrontInside(huge, huge.center) > 100000_fx);
+    CHECK(dustFrontAt(huge, {9000000_fx, 0_fx, -9000000_fx}, 100) == Real{});
+    // It comes over a point of the world, and what one sees there drops from kilometres to half of one.
+    World w; initialize(w, grid());
+    w.setResource<WeatherAir>(weatherAirPreset(WeatherAirKind::Dust));
+    b.center = {1500_fx, 0_fx, 300_fx}; b.startTick = 0; b.driftPerTick = {0_fx, 0_fx, 5_fx};
+    (void)addWeatherBank(w, b);
+    const Vec3 eye{1500_fx, 2_fx, 1900_fx};
+    for (int i = 0; i < 30; ++i) advanceEnvironmentWithWeather(w);
+    const Real before = weatherAt(w, eye).visibilityMeters;
+    for (int i = 0; i < 200; ++i) advanceEnvironmentWithWeather(w);
+    const auto after = weatherAt(w, eye);
+    CHECK(before > 5000_fx && after.dust >= Real::fromRatio(79, 100) && after.visibilityMeters < 600_fx);
+}
+
 void lightning() {
     World w; initialize(w, grid());
     initializeDisasters(w);
@@ -214,7 +251,8 @@ const char* kMap = R"({"physis":{
   "storms":[{"id":"h","kind":"MeasuredHurricane","center":[1500,0,1500],"eyeRadiusMeters":400,"outerRadiusMeters":9000}],
   "weather":{"air":"water","banks":[
     {"id":"squall","kind":"Thunderstorm","center":[1500,1500],"drift":[3,0,0],"radiusMeters":1200,"strikesPerMinute":120,"rampSeconds":1},
-    {"id":"mist","kind":"Fog","center":[600,600],"radiusMeters":300,"heightMeters":40,"durationSeconds":60}]}}})";
+    {"id":"mist","kind":"Fog","center":[600,600],"radiusMeters":300,"heightMeters":40,"durationSeconds":60},
+    {"id":"haboob","kind":"DustFront","center":[1500,-2000],"drift":[0,20],"radiusMeters":3000,"heightMeters":600,"rampSeconds":1}]}}})";
 
 std::unique_ptr<Simulation> make(const Json& map) {
     SimConfig cfg; cfg.seed = 3;
@@ -227,7 +265,7 @@ std::unique_ptr<Simulation> make(const Json& map) {
 void mapAndSaves() {
     const Json map = Json::parse(kMap);
     auto a = make(map), b = make(map);
-    CHECK(a->world().countExisting<WeatherBank>() == 2 && a->systemCount() == 2);
+    CHECK(a->world().countExisting<WeatherBank>() == 3 && a->systemCount() == 2);
     for (int i = 0; i < 300; ++i) { a->step(); b->step(); }
     CHECK(a->checksum() == b->checksum());
     CHECK(!a->world().resourceConst<LightningField>()->strikes.empty());
@@ -240,6 +278,7 @@ void mapAndSaves() {
     CHECK(c->world().resourceConst<WeatherAir>()->dropSpeed == a->world().resourceConst<WeatherAir>()->dropSpeed);
     for (int i = 0; i < 300; ++i) { a->step(); b->step(); c->step(); }
     CHECK(a->checksum() == b->checksum() && c->checksum() == a->checksum());
+    CHECK(weatherAt(c->world(), {1500_fx, 0_fx, 100_fx}).dust == weatherAt(a->world(), {1500_fx, 0_fx, 100_fx}).dust);
     CHECK(a->accessViolations().empty() && c->accessViolations().empty());
     // Without the block: no resource, no system, the old schema.
     std::string plain = kMap; plain = plain.substr(0, plain.find(",\n  \"weather\"")) + "}}";
@@ -259,6 +298,9 @@ void parseErrors() {
     CHECK(bad(R"({"banks":[{"id":"a","kind":"Fog"}]})"));
     CHECK(bad(R"({"banks":[{"id":"a","kind":"Fog","center":[0,0],"radius":3}]})"));                       // misspelt
     CHECK(bad(R"({"banks":[{"id":"a","kind":"Thunderstorm","center":[0,0],"cloudBaseMeters":10000}]})"));
+    CHECK(bad(R"({"banks":[{"id":"a","kind":"DustFront","center":[0,0]}]})"));                              // it goes nowhere
+    CHECK(bad(R"({"banks":[{"id":"a","kind":"DustFront","center":[0,0],"drift":[9,0],"radiusMeters":3000,"heightMeters":900}]})"));
+    CHECK(!bad(R"({"banks":[{"id":"a","kind":"DustFront","center":[0,0],"drift":[9,0]}]})"));
     CHECK(bad(R"({"banks":[{"id":"a","kind":"Fog","center":[0,0]},{"id":"a","kind":"Fog","center":[0,0]}]})"));
     const auto ok = parseWeather(Json::parse(R"({"weather":{"air":"dust","banks":[
         {"id":"z","kind":"Dust","center":[1,2]},{"id":"b","kind":"Dust","center":[0,0],"durationSeconds":2}]}})"), 20);
@@ -269,7 +311,7 @@ void parseErrors() {
 } // namespace
 
 int main() {
-    powers(); fallingThings(); pointSamples(); banks(); lightning(); measuredHurricane(); mapAndSaves(); parseErrors();
+    powers(); fallingThings(); pointSamples(); banks(); dustFront(); lightning(); measuredHurricane(); mapAndSaves(); parseErrors();
     if (failures) { std::printf("PHYSIS WEATHER: %d failures\n", failures); return 1; }
     std::printf("PHYSIS WEATHER: OK\n");
     return 0;
