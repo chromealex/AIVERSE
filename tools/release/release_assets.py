@@ -20,7 +20,7 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, HERE)
 import package_engine  # noqa: E402
 
-SITE = "https://chromealex.github.io/AIVERSE/en/releases.html"
+SITE = "https://nemi.software/en/releases.html"
 
 # what each release file is, by the end of its name (first match wins)
 ASSET_KINDS = [
