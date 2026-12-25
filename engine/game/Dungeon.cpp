@@ -725,9 +725,9 @@ void GameCore::movePossessed(Simulation& sim) {
     });
 }
 
-bool GameCore::campaignGuardCanTarget(World& world, Entity guard, Entity target) const {
+bool GameCore::campaignGuardCanTarget(const World& world, Entity guard, Entity target) const {
     if (!rules_->possession.firstPerson || !world.has<Possessed>(target) || world.has<Possessed>(guard)) return true;
-    const auto* fight = world.tryGet<CampaignFight>(target);
+    const auto* fight = world.tryGetConst<CampaignFight>(target);
     if (!fight) return true;
     const auto* awareness = lib::mechanics::awarenessRecord(fight->senses, int64_t(guard.packed()) + 1,
                                                             int64_t(target.packed()) + 1);

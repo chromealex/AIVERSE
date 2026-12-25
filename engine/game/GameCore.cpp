@@ -1190,11 +1190,12 @@ bool GameCore::canClaim(Simulation& sim, uint8_t player, int region, std::vector
 }
 
 bool GameCore::isVisible(Simulation& sim, uint8_t player, Vec3 p) const {
-    auto* gs = sim.world().resource<GameState>();
-    if (player == 0 || player >= game::sideCount<game::SideVision>(sim.world())) return true;
+    const World& w = sim.world();   // const reads: also called from worker lanes (sysTargeting)
+    const auto* gs = w.resourceConst<GameState>();
+    if (player == 0 || player >= game::sideCount<game::SideVision>(w)) return true;
     int x, y; gs->grid.cellXY(p, x, y);
     if (!gs->grid.inside(x, y)) return false;
-    return game::sideOf<game::SideVision>(sim.world(), player).cells[size_t(gs->grid.index(x, y))] == 2;
+    return game::sideOf<game::SideVision>(w, player).cells[size_t(gs->grid.index(x, y))] == 2;
 }
 
 bool GameCore::canPlace(Simulation& sim, uint8_t player, uint16_t type, Vec3 centre, Entity ignore, std::string* why) {

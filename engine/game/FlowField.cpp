@@ -92,7 +92,7 @@ bool MapGrid::flowStepInto(int v, int u, uint8_t layer, bool& diag) const {
 }
 
 bool MapGrid::flowLine(int a, int b, uint8_t layer) const {
-    if (surf) return lineWalkableSphere(a, b, layer);
+    if (surf) return lineWalkableSphere(PathSearch{}, a, b, layer);
     return lineWalkable(a % w, a / w, b % w, b / w, layer);
 }
 
@@ -269,8 +269,8 @@ void MapGrid::flowHousekeeping() {
 int64_t MapGrid::astarCellCost(int s, int g, uint8_t layer, std::vector<int>* cellsOut) {
     std::vector<int> cells;
     bool found;
-    if (surf) found = astarSphere(s, g, layer, 1 << 30, cells);
-    else found = astarCells(s % w, s / w, g % w, g / w, layer, 1 << 30, cells);
+    if (surf) found = astarSphere(plainSearch(layer), s, g, layer, 1 << 30, cells);
+    else found = astarCells(plainSearch(layer), s % w, s / w, g % w, g / w, layer, 1 << 30, cells);
     if (!found || cells.empty() || cells.back() != g) return -1;
     int64_t cost = 0;
     for (size_t i = 1; i < cells.size(); ++i) {
