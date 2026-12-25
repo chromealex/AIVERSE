@@ -16,7 +16,14 @@ class Archive;
 class Json;
 struct Command;
 struct SystemAccess;
-struct HostCharacter;
+
+// One character as the grid sees it (HostSystems::characters).
+struct HostCharacter {
+    uint8_t slot = 0;
+    int32_t health = 0;   // 0..100, 0 = dead
+    Vec3 pos{};           // feet
+    Real yaw{};           // turns; 0 looks along +Z
+};
 
 // A move-only registration built once from the project's concrete installer.
 // Callbacks borrow that installer. All authoritative state belongs to Simulation's

@@ -43,13 +43,6 @@ struct GridHit {
     uint16_t damageType = kNoDamageType;
 };
 struct GridHits { std::vector<GridHit> queue; };   // World resource, in the order they happened; empty between ticks
-// One character as the grid sees it (HostSystems::characters).
-struct HostCharacter {
-    uint8_t slot = 0;
-    int32_t health = 0;   // 0..100, 0 = dead
-    Vec3 pos{};           // feet
-    Real yaw{};           // turns; 0 looks along +Z
-};
 // Both sides number their SimEvents from 1. In a shared match a host's events are kHostEventBase + its own number,
 // so triggers, statistics and views of the grid never take a character's shot for a unit's death.
 constexpr uint16_t kHostEventBase = 0x4000;
