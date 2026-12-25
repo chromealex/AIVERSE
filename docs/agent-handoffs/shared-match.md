@@ -117,11 +117,47 @@ Tests of stage 3 (Linux x64, gcc 13, Release, deterministic mode):
 NOT RUN: Mac quick gate, the full CTest suite, Studio build, a real GPU and Metal, Vulkan, float mode, WebAssembly, web
 demo, performance (frame time and traffic of a match with many units were not measured), a loss test of these snapshots.
 
+## Stage 4: orders to units over the network, and a check on a Mac
+
+Code commit: 2e670f50. For users: `docs/fps.md`, "Commanders".
+
+How it works:
+
+- `Server` with rules `actor.commanders` keeps a `CommandFeed`: every command it injects goes through `step()` and is
+  sent to the commanders with its tick. `Commander` loads the saved state, steps the same simulation and compares a
+  checksum once a second. A differing client gets the state again.
+- Why not snapshots as for characters: the client from above needs economy, production, orders and the whole map. Its
+  interface reads a `Simulation`. The price is that the client holds the whole match, so a project must allow it.
+- `GameClient::remote_` (`apps/client/RemoteMatch.h`) is what `city_` was: a match a server runs. The city link and the
+  commander implement it. The city code moved without changes of behaviour; `city_server` tests are in `aiverse_tests`.
+  The city was not started in a window.
+- An order has a sequence number with the top bit set, so it always follows the character input of its seat and tick.
+
+Tests of stage 4 (Linux x64, gcc 13, Release, deterministic mode):
+
+- `shared_match`, new case: refused without the rule and with other content; joining a running match; equal checksums
+  while one seat walks and the other orders; an order for another player's unit, a character input and a system command
+  do nothing; a fight started by an order; a damaged client state is replaced once; a leaving character; silence frees
+  the seat.
+- 27 related CTests: 0 failed (`docs/evidence/shared-match-commanders-linux.json`). `aiverse_tests`: 280958 checks, 0
+  failed. A/B against the unmodified base build: 76 of 76 matches equal.
+- Two real clients over UDP on one Linux machine, software OpenGL: "All army" and a right click by synthetic mouse; the
+  squad walked over and fought, both windows show it (`docs/evidence/shared-match-commanders/`). A commander also
+  joined `aiverse_actor_server`.
+
+Mac check of stage 3 (commit de73e278; Mac Studio M3 Ultra, macOS 27.3.1, Metal, arm64 Release): `shared_match` passes;
+the view from the character and the second player's view match the Linux frames (0.02 and 0.03 % of pixels differ
+visibly); no shader failures, crashes or Metal validation errors. In the view from above the ground under the fog is lighter than on
+Linux; the cause is being looked for. The same check of stage 4 is under way.
+
+NOT RUN: Mac quick gate, the full CTest suite, Studio build, Vulkan, float mode, WebAssembly, packet loss with a
+commander, two different machines or systems in one match, traffic and frame time with many units, a web demo.
+
 ## Limits and next step
 
 1. Voxel players and units do not meet, and the voxel client does not draw the grid: no `gridCharacters` hook there.
-2. Each client controls one side. The authority server takes character input only, so orders to units work in a local
-   match in the top-down client, not over the network. Lobby matches run at 20 ticks per second.
+2. Each connection controls one side of its seat. A commander's client holds the whole match and does not reconnect.
+   Lobby matches run at 20 ticks per second.
 3. The view from the character has no fog, decorations or particles of the grid. In the view from above a character
    without a model is a box without a health bar and a minimap mark.
 4. A building that the player's team has not seen yet stops the character on the server but not in the prediction, so
@@ -133,4 +169,4 @@ demo, performance (frame time and traffic of a match with many units were not me
 
 Overlap: PR 695 splits `Renderer3D`; this stage does not touch it.
 
-Next: orders to units from a player on an authority server (item 2), or item 6.
+Next: item 6.
