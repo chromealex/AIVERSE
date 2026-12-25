@@ -13,15 +13,15 @@
     "The orange band on each range target marks its impact height. Select the launcher and right-click another target to switch."
   ],
   "status": "in-progress",
-  "verified": "Оба кадра сняты клиентом AIVERSE на Mac с одного ракурса.",
-  "verifiedEn": "Both frames were captured with the AIVERSE Mac client from the same camera position.",
+  "verified": "Оба кадра сняты клиентом Nemi Engine на Mac с одного ракурса.",
+  "verifiedEn": "Both frames were captured with the Nemi Engine Mac client from the same camera position.",
   "limits": "Для обычных прямых выстрелов на плоской карте. Высота измеряется от основания цели в мировых единицах.",
   "limitsEn": "Applies to ordinary straight shots on flat maps. Heights are measured from the target base in world units.",
   "links": [
     {
       "title": "Полигон",
       "titleEn": "Open firing range",
-      "href": "https://chromealex.github.io/AIVERSE/demos/projectile-impact-height/?map=0"
+      "href": "https://nemi.software/demos/projectile-impact-height/?map=0"
     },
     {
       "title": "Настройка модели",

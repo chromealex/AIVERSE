@@ -1,11 +1,11 @@
-# TerraWeave — procedural terrain, biomes and vegetation (AIVERSE)
+# TerraWeave — procedural terrain, biomes and vegetation (Nemi Engine)
 
 Status (2026-11-19): **Core + Arbor/Flora, Horizon HLOD, async forest/terrain scene adapters, authored near/far Q16 stitching and Stage 22 diagnostics implemented in source**. <!-- internal:start -->GPU, editor, integration and performance verification remain pending; see the Draft PR and handoff for exact test status.<!-- internal:end -->
 Implementation: `engine/world/TerraWeave.h`. Test: `tests/terraweave_test.cpp`.
 
 ## Relationship to existing terrain
 
-AIVERSE already has chunked RTS heightfield rendering, editor sculpt/paint operations,
+Nemi Engine already has chunked RTS heightfield rendering, editor sculpt/paint operations,
 `MapGrid` heightfield simulation, `modules/rts/gen/GenNoise.*` and water/roads.
 **Do not duplicate or replace these**. TerraWeave supplies genre-independent,
 pure CPU world-generation outputs. Genre adapters consume them without changing
@@ -225,7 +225,7 @@ Do not remove these guards when introducing a streamed world. Large-world
 support additionally needs camera-relative rendering, origin rebasing and
 bounded chunk residency, which are not yet implemented.
 
-## Stage 2d: standard AIVERSE render::Model adapter
+## Stage 2d: standard Nemi Engine render::Model adapter
 
 `engine/render/TerraWeaveModelAdapter.h` is a thin render-only
 adapter into the pre-existing `render::Model` and its
@@ -872,7 +872,7 @@ screenshots remain explicitly **not run**, per user request.<!-- internal:end --
 `engine/world/TerraWeaveHorizon.h` generates a **coarse forest landscape
 snapshot without expanding distant trees to individual objects**.
 `engine/render/TerraWeaveHorizonModel.h` packs the entire snapshot into
-one standard AIVERSE `render::Model` with two materials/primitives:
+one standard Nemi Engine `render::Model` with two materials/primitives:
 (1) a very low resolution far-terrain heightfield, with biome vertex
 colours and slope normals, and (2) hundreds of **cluster-level crossed
 billboards** sharing one RGBA8 silhouette atlas. `Renderer3D` therefore
@@ -3033,7 +3033,7 @@ renderer safety before PR #24 may merge.<!-- internal:end -->
 
 ## Stage 41 — automatic native RTS/FPS frame timing bridge for Horizon adaptive quality
 
-Stage40 exposed an opt-in, **host-fed** adaptive Horizon presentation controller, but it did not connect any real game-frame source. Stage41 connects the two existing native game clients to the AIVERSE graphics measurement APIs while respecting async GPU completion and keeping terrain/PHYSIS/ECS independent.
+Stage40 exposed an opt-in, **host-fed** adaptive Horizon presentation controller, but it did not connect any real game-frame source. Stage41 connects the two existing native game clients to the Nemi Engine graphics measurement APIs while respecting async GPU completion and keeping terrain/PHYSIS/ECS independent.
 
 The new reusable header `engine/world/TerraWeaveHorizonFrameTimingBridge.h` defines `terraweave::HorizonFrameTimingBridge`. Its `begin(gfx::Device&,world::WorldScene*)` and `finish(WorldScene*,Clock::time_point)` are called once around an actual native client frame. `begin` is only active when `worldScene->vegetationHorizonAdaptiveQualityConfig().enabled` is true; otherwise it returns false, drops pending samples, and makes **no GPU timing requests**. It records a monotonically increasing frame ID, requests `gfx::Device::timeGpuFrame(tag)` after the backend has begun a frame, and polls `takeGpuTimings()` on following frame callbacks. The signed GPU completion is associated with its ORIGINAL frame ID using a reserved tag prefix, not misreported as the current frame. The adapter also measures real `std::chrono::steady_clock` CPU callback elapsed time, not simulation `dt`, game tick duration, `gpuUploadMs` or the displayed FPS estimate.
 
@@ -3045,7 +3045,7 @@ The bridge buffers at most a small bounded number of pending frames (eight GPU-l
 - FPS client: `apps/fps/client.cpp` owns the same bridge beside `streamedScene`. It calls `begin` just after its existing `device.beginFrame`, and `finish` after its existing `endPass/endFrame`, measuring its entire native FPS callback from entry. Shutdown discards pending samples. No FPS weapon/network/prediction, server tick, collision, terrain or renderer backend change.
 - These calls are **automatically dormant** for worlds without Horizon or without an explicit `adaptiveQuality.enabled=true` in the manifest (or native API setting). No CLI switches or external memory allocations at startup are necessary for the disabled case.
 
-**Backend timing ownership:** AIVERSE already exposes `gfx::Device::timeGpuFrame(tag)` and `takeGpuTimings()`; Metal records a tagged command buffer and returns its asynchronously completed `GPUStartTime/GPUEndTime` interval, while supported GL may use `GL_TIME_ELAPSED` around its active interval. These report different GPU scope semantics by backend (Metal whole command buffer, GL from query start until end-frame), NOT isolated TerraWeave render time. Unsupported backends return false and the adapter uses CPU-only data. The `takeGpuTimings()` API **destructively drains all ready device timing tags**, so the adapter must be the one timing consumer for these game-client Device instances, or future integrations must introduce a shared device timing router rather than independently polling the API from another benchmark. These game clients currently have no other device-tag timing collector in their runtime paths. The FPS client controls its own `beginFrame/endFrame`; the RTS client is inside the platform's existing outer frame. Do not add a second begin/end call.
+**Backend timing ownership:** Nemi Engine already exposes `gfx::Device::timeGpuFrame(tag)` and `takeGpuTimings()`; Metal records a tagged command buffer and returns its asynchronously completed `GPUStartTime/GPUEndTime` interval, while supported GL may use `GL_TIME_ELAPSED` around its active interval. These report different GPU scope semantics by backend (Metal whole command buffer, GL from query start until end-frame), NOT isolated TerraWeave render time. Unsupported backends return false and the adapter uses CPU-only data. The `takeGpuTimings()` API **destructively drains all ready device timing tags**, so the adapter must be the one timing consumer for these game-client Device instances, or future integrations must introduce a shared device timing router rather than independently polling the API from another benchmark. These game clients currently have no other device-tag timing collector in their runtime paths. The FPS client controls its own `beginFrame/endFrame`; the RTS client is inside the platform's existing outer frame. Do not add a second begin/end call.
 
 **Usage:** Existing Stage40 manifest remains enough; no new field required:
 

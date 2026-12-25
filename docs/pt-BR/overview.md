@@ -1,4 +1,4 @@
-# AIVERSE — visão completa
+# Nemi Engine — visão completa
 
 Uma referência de cada parte da engine: estrutura, build, formatos, subsistemas, plataformas e status de verificação.
 A introdução curta — para que serve a engine e quais problemas ela resolve — está no [README](../../README.pt-BR.md).
@@ -230,7 +230,7 @@ informações do editor:
 - Em todo lugar em que o editor aceita um caminho de projeto, servem tanto o `.aiverse` quanto a pasta:
   `AiverseStudio.exe --project "My Strategy.aiverse"`, `--project`, «Abrir…» no hub (mostra `.aiverse` e pastas de projeto), recentes,
   MCP `open_game`, `aiversebuild --project x.aiverse`. O `.aiverse` não vai para o build.
-- Projetos criados antes da renomeação para AIVERSE mantêm seu `<Nome>.rtsproj`: ele abre do mesmo jeito em todo lugar,
+- Projetos antigos mantêm seu `<Nome>.rtsproj`: ele abre do mesmo jeito em todo lugar,
   é regravado no lugar e nunca renomeado; se a pasta tiver os dois, vale o `.aiverse`.
 - **HTML5 Studio**
   - macOS (Finder / Terminal): `open -a AiverseStudioHTML5 "My Game.aiverse"`.
@@ -609,7 +609,7 @@ O servidor MCP a partir da pasta descompactada (partidas de bots e `balance_*` r
 `aiverse_headless` separado; o editor é opcional, sem ele use `--no-editor`):
 
 ```bash
-# ARCHIVE is the path to the AIVERSE archive downloaded from index.json.
+# ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.
 unzip "$ARCHIVE" -d ~/aiverse      # unzip keeps the executable bit
 ~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
 ```
@@ -621,7 +621,7 @@ pode ficar em quarentena: `xattr -dr com.apple.quarantine ~/aiverse/AIVERSE`.
 
 Programas que baixam a engine sozinhos leem o **`index.json`** na raiz da branch
 (`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`), não o README. Abaixo, um exemplo de entrada histórica
-do AIVERSE; nos builds novos os caminhos contêm AIVERSE e a chave `rtsmcp` é mantida:
+do Nemi Engine; nos builds novos os caminhos contêm `AIVERSE` e a chave `rtsmcp` é mantida:
 
 ```json
 {

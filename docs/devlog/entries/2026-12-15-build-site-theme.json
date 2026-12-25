@@ -6,8 +6,8 @@
   "branch": "feature/aiv20261215_site_dark_theme",
   "commit": "4e55f24a19",
   "status": "done",
-  "title": "Тёмная тема сайта AIVERSE",
-  "titleEn": "Dark theme for the AIVERSE website",
+  "title": "Тёмная тема сайта Nemi Engine",
+  "titleEn": "Dark theme for the Nemi Engine website",
   "summary": "Сайт подстраивается под тему устройства. Чтобы выбрать другую, нажмите на солнце или луну рядом с меню языка.",
   "summaryEn": "The site follows your device’s appearance. To change it, select the sun or moon beside the language menu.",
   "body": [
@@ -38,7 +38,7 @@
     {
       "title": "Документация",
       "titleEn": "Documentation",
-      "href": "https://chromealex.github.io/AIVERSE/docs.html"
+      "href": "https://nemi.software/docs.html"
     }
   ]
 }

@@ -169,6 +169,26 @@ def main():
         assert code == 0, r
         del os.environ['AIVERSE_PACKAGES_OFFLINE']
 
+        # a busy server is asked again, for the index and for archives; other errors are raised at once
+        real, codes, waits = pkg.urllib.request.urlopen, [503, 429], []
+
+        def busy(req, timeout):
+            if codes:
+                raise pkg.urllib.error.HTTPError(req.full_url, codes.pop(0), 'busy', {}, None)
+            return io.BytesIO(b'archive')
+        pkg.urllib.request.urlopen, sleep, pkg.time.sleep = busy, pkg.time.sleep, waits.append
+        try:
+            pkg.download('https://x.example/a.zip', tmp / 'a.zip', hashlib.sha256(b'archive').hexdigest(), 7, print)
+            assert (tmp / 'a.zip').read_bytes() == b'archive' and waits == [2.0, 4.0], waits
+            codes[:] = [404]
+            try:
+                pkg.fetch_bytes('https://x.example/index.json')
+                raise AssertionError('404 was not raised')
+            except pkg.urllib.error.HTTPError as e:
+                assert e.code == 404 and len(waits) == 2, waits
+        finally:
+            pkg.urllib.request.urlopen, pkg.time.sleep = real, sleep
+
         # skills name their packages
         refs = pkg.skill_packages('aiverse-terra-vegetation')
         assert 'vegetation-pbr' in refs and 'terrain-pbr' in refs, refs

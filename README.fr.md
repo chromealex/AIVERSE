@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-chromealex.github.io%2FAIVERSE-2ea44f?style=for-the-badge"></a>
+  <a href="https://nemi.software/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-nemi.software-2ea44f?style=for-the-badge"></a>
 </p>
 
 <h3 align="center">Un moteur de jeu pour tous les genres, où un agent IA construit le jeu à partir de données, pas de code</h3>
@@ -28,7 +28,7 @@
   <img alt="Rendering" src="https://img.shields.io/badge/rendering-Metal%20·%20GLES3%20·%20WebGL2%20·%20Vulkan-6a3de8">
   <img alt="MCP" src="https://img.shields.io/badge/AI%20agents-MCP-d97757">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2ea44f">
-  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Website" src="https://img.shields.io/badge/website-chromealex.github.io%2FAIVERSE-111?logo=googlechrome&logoColor=white"></a>
+  <a href="https://nemi.software/en/"><img alt="Website" src="https://img.shields.io/badge/website-nemi.software-111?logo=googlechrome&logoColor=white"></a>
   <a href="https://t.me/aiverseengine"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-@aiverseengine-26A5E4?logo=telegram&logoColor=white"></a>
 </p>
 
@@ -199,7 +199,7 @@ Le rapport marque chaque élément comme transféré exactement, approximativeme
 
 Chaque modèle est un jeu entièrement jouable avec des bots. Ouvrez-le dans l’éditeur et modifiez-le aussitôt.
 
-Les modèles sont des paquets du [catalogue](https://chromealex.github.io/AIVERSE/catalog.html) : l'écran d'accueil affiche les modèles officiels, **More templates** cherche les autres.
+Les modèles sont des paquets du [catalogue](https://nemi.software/catalog.html) : l'écran d'accueil affiche les modèles officiels, **More templates** cherche les autres.
 
 | Genre | Modèles |
 |---|---|
@@ -343,7 +343,7 @@ Les documents de référence sont en anglais. La vue d’ensemble, l’assistant
 | [Terrain](docs/terrain.md) · [Planètes](docs/planets.md) · [Recherche de chemin](docs/nav.md) | monde et déplacement |
 | [Particules](docs/particles.md) · [Modèles 3D](docs/models.md) · [Shader Graph](docs/shader-graph.md) | visuel |
 | [Méta-jeu](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [Plugins](docs/plugins.md) | monétisation et stores |
-| [FPS](docs/fps.md) · [Grands mondes](docs/large-worlds.md) | module FPS |
+| [FPS](docs/fps.md) · [Grands mondes](docs/large-worlds.md) · [Un monde sur plusieurs serveurs](docs/distributed-world.md) | module FPS |
 | [Héros en vue de dessus](docs/direct-control.md) · [Conduite](docs/driving.md) · [Trafic urbain](docs/traffic.md) | jeux de ville : voitures, feux, piétons, services, habitants avec un emploi |
 | [AGENTS.md](AGENTS.md) | règles pour les agents qui modifient le moteur lui-même |
 | [Using AIVERSE](docs/agents/using-aiverse.md) | utiliser le moteur depuis un autre projet : premiers pas, règles, recherche par intention |

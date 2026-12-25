@@ -5643,8 +5643,8 @@
           "date": "2026-12-04",
           "title": "Одни волны в симуляции и на экране",
           "titleEn": "One wave model for simulation and screen",
-          "text": "Корабль поднимается на гребне и опускается во впадине. В трёхмерном демо планету рисует AIVERSE, а NEREID задаёт высоту океана и положение буя.",
-          "textEn": "Ships rise on crests and fall into troughs. The 3D demo uses the AIVERSE planet renderer and NEREID to move the ocean and buoy together."
+          "text": "Корабль поднимается на гребне и опускается во впадине. В трёхмерном демо планету рисует Nemi Engine, а NEREID задаёт высоту океана и положение буя.",
+          "textEn": "Ships rise on crests and fall into troughs. The 3D demo uses the Nemi Engine planet renderer and NEREID to move the ocean and buoy together."
         }
       ],
       "includes": [
@@ -8203,10 +8203,10 @@
           "status": "done",
           "date": "2026-12-16",
           "target": "5.0.0",
-          "title": "Ссылки на исходники GENESIS",
-          "titleEn": "GENESIS source links",
-          "text": "Инструкция для агента теперь ведёт к шаблону игры, исходникам плагина и заголовку Kit.h в репозитории GENESIS SDK.",
-          "textEn": "The agent guide now links to the game template, plugin sources and Kit.h in the GENESIS SDK repository."
+          "title": "Ссылки на исходники Nemi Space",
+          "titleEn": "Nemi Space source links",
+          "text": "Инструкция для агента теперь ведёт к шаблону игры, исходникам плагина и заголовку Kit.h в репозитории Nemi Space.",
+          "textEn": "The agent guide now links to the game template, plugin sources and Kit.h in the Nemi Space repository."
         },
         {
           "id": "archon-bridge-skill-long-spans",
@@ -8240,8 +8240,8 @@
       "article": "docs/engine-import.md",
       "tagline": "Проекты других движков и карты Warcraft III",
       "taglineEn": "Projects from other engines and Warcraft III maps",
-      "essence": "Импортёр проектов переносит сцены, модели и анимации. Импортёр Warcraft III создаёт карту AIVERSE с рельефом и размещает объекты, для которых нашёл модели.",
-      "essenceEn": "The project importer converts scenes, models and animations. The Warcraft III importer creates an AIVERSE map with terrain and places objects with resolved models.",
+      "essence": "Импортёр проектов переносит сцены, модели и анимации. Импортёр Warcraft III создаёт карту Nemi Engine с рельефом и размещает объекты, для которых нашёл модели.",
+      "essenceEn": "The project importer converts scenes, models and animations. The Warcraft III importer creates a Nemi Engine map with terrain and places objects with resolved models.",
       "roadmap": [
         {
           "id": "forma-modeling",
@@ -9272,8 +9272,8 @@
           "target": "4.1.0",
           "title": "Simulation SDK как плагин Studio",
           "titleEn": "Simulation SDK as a Studio plugin",
-          "text": "Решатель процессов AIVERSE собран в WebAssembly и работает в изолированной панели Studio; операции simulation_sdk_run, simulation_sdk_compare и simulation_sdk_examples доступны агентам. Плагин ставится из каталога как переносимый ZIP.",
-          "textEn": "The AIVERSE process solver is built to WebAssembly and runs in a sandboxed Studio panel; the simulation_sdk_run, simulation_sdk_compare and simulation_sdk_examples ops are available to agents. The plugin installs from the catalog as a portable ZIP."
+          "text": "Решатель процессов Nemi Engine собран в WebAssembly и работает в изолированной панели Studio; операции simulation_sdk_run, simulation_sdk_compare и simulation_sdk_examples доступны агентам. Плагин ставится из каталога как переносимый ZIP.",
+          "textEn": "The Nemi Engine process solver is built to WebAssembly and runs in a sandboxed Studio panel; the simulation_sdk_run, simulation_sdk_compare and simulation_sdk_examples ops are available to agents. The plugin installs from the catalog as a portable ZIP."
         },
         {
           "id": "studio-plugin-manager",
@@ -9311,6 +9311,14 @@
           "target": "4.2.0",
           "title": "Версия 4.2.0 в системе сборки",
           "titleEn": "Version 4.2.0 in the build system"
+        },
+        {
+          "id": "engine-release-510",
+          "status": "done",
+          "date": "2026-12-23",
+          "target": "5.1.0",
+          "title": "Версия 5.1.0 в системе сборки",
+          "titleEn": "Version 5.1.0 in the build system"
         },
         {
           "id": "engine-release-400",
@@ -9358,8 +9366,8 @@
           "id": "engine-brand-splash",
           "status": "done",
           "date": "2026-12-03",
-          "title": "Заставка AIVERSE ENGINE при запуске",
-          "titleEn": "AIVERSE ENGINE startup animation"
+          "title": "Заставка Nemi Engine при запуске",
+          "titleEn": "Nemi Engine startup animation"
         },
         {
           "id": "web-demo-portable",
@@ -9374,10 +9382,10 @@
           "id": "aiverse-display-font",
           "status": "done",
           "date": "2026-12-05",
-          "title": "Шрифт AIVERSE Display",
-          "titleEn": "AIVERSE Display typeface",
-          "text": "Свой шрифт по логотипу: пять насыщенностей с курсивом, латиница и кириллица, знаки и диакритика, кернинг; лицензия только для AIVERSE.",
-          "textEn": "Own typeface from the wordmark: five weights with italics, Latin and Cyrillic, symbols and accents, kerning; licensed for AIVERSE only."
+          "title": "Фирменный шрифт Nemi Engine",
+          "titleEn": "Nemi Engine typeface",
+          "text": "Свой шрифт по логотипу: пять насыщенностей с курсивом, латиница и кириллица, знаки и диакритика, кернинг; лицензия только для Nemi Engine.",
+          "textEn": "Own typeface from the wordmark: five weights with italics, Latin and Cyrillic, symbols and accents, kerning; licensed for Nemi Engine only."
         },
         {
           "id": "site-brandbook",
@@ -9385,8 +9393,8 @@
           "text": "Брендбук и шаблоны логотипов для плагинов.",
           "textEn": "Brand guidelines and plugin logo templates.",
           "date": "2026-12-03",
-          "title": "Брендбук и логотипы AIVERSE",
-          "titleEn": "AIVERSE brand guide and logos"
+          "title": "Брендбук и логотипы Nemi Engine",
+          "titleEn": "Nemi Engine brand guide and logos"
         },
         {
           "id": "site-devlog-roadmap",
@@ -9666,8 +9674,8 @@
           "target": "4.2.0",
           "title": "Облачная сборка из Studio без своего Mac и SDK",
           "titleEn": "Cloud builds from Studio without your own Mac or SDKs",
-          "text": "Кнопка «Собрать в облаке» в Studio собирает игру под iOS, Android, Windows, macOS, Linux и веб на GitHub Actions в репозитории самого разработчика или на его раннере, показывает прогресс по платформам и скачивает готовые .ipa, .apk, .aab, .exe, .app и веб-билд. Движок даёт общий workflow, заготовку для репозитория игры и мастер секретов подписи; своих серверов у AIVERSE нет, минуты идут из аккаунта разработчика.",
-          "textEn": "A Build in the cloud button in Studio builds the game for iOS, Android, Windows, macOS, Linux and web on GitHub Actions in the developer's own repository or on their own runner, shows progress per platform and downloads the finished .ipa, .apk, .aab, .exe, .app and web build. The engine ships a shared workflow, a starter file for the game repository and a signing secrets wizard; AIVERSE runs no servers, the minutes come from the developer's account.",
+          "text": "Кнопка «Собрать в облаке» в Studio собирает игру под iOS, Android, Windows, macOS, Linux и веб на GitHub Actions в репозитории самого разработчика или на его раннере, показывает прогресс по платформам и скачивает готовые .ipa, .apk, .aab, .exe, .app и веб-билд. Движок даёт общий workflow, заготовку для репозитория игры и мастер секретов подписи; своих серверов у Nemi Engine нет, минуты идут из аккаунта разработчика.",
+          "textEn": "A Build in the cloud button in Studio builds the game for iOS, Android, Windows, macOS, Linux and web on GitHub Actions in the developer's own repository or on their own runner, shows progress per platform and downloads the finished .ipa, .apk, .aab, .exe, .app and web build. The engine ships a shared workflow, a starter file for the game repository and a signing secrets wizard; Nemi Engine runs no servers, the minutes come from the developer's account.",
           "displaySystem": "cloud-build"
         },
         {
@@ -10557,8 +10565,8 @@
           "status": "done",
           "date": "2026-12-24",
           "target": "5.2.0",
-          "title": "Игра на AIVERSE прямо в чате",
-          "titleEn": "An AIVERSE game right in the chat",
+          "title": "Игра на Nemi Engine прямо в чате",
+          "titleEn": "A Nemi Engine game right in the chat",
           "text": "Попросить Claude написать игру и сразу играть в неё в артефакте: движок рисует, считает физику, звучит и слушает ввод внутри одной страницы.",
           "textEn": "Ask Claude for a game and play it at once in an artifact: the engine draws, simulates, sounds and reads input inside one page."
         },
@@ -11665,8 +11673,8 @@
           "target": "5.1.0",
           "title": "Веб-демо 5.1.0 в 3D на рендере движка",
           "titleEn": "5.1.0 web demos in 3D on the engine renderer",
-          "text": "Деревья, экология, пластина, TRANSMUTE и мастерская механик рисует рендер AIVERSE. На странице остались кнопки и текст.",
-          "textEn": "The AIVERSE renderer draws trees, ecology, the plate, TRANSMUTE and the Workshop. The page keeps only buttons and text."
+          "text": "Деревья, экология, пластина, TRANSMUTE и мастерская механик рисует рендер Nemi Engine. На странице остались кнопки и текст.",
+          "textEn": "The Nemi Engine renderer draws trees, ecology, the plate, TRANSMUTE and the Workshop. The page keeps only buttons and text."
         },
         {
           "id": "client-relief-and-gl-fixes",
@@ -14086,8 +14094,8 @@
       ],
       "cover": {
         "src": "docs/devlog/media/2026-12-13-nature-scenes/nature-scenes-preview.jpg",
-        "caption": "Сосновый лес вечером: кадр клиента AIVERSE с моделями TerraWeave.",
-        "captionEn": "Pine forest at dusk: an AIVERSE client frame with TerraWeave models.",
+        "caption": "Сосновый лес вечером: кадр клиента Nemi Engine с моделями TerraWeave.",
+        "captionEn": "Pine forest at dusk: a Nemi Engine client frame with TerraWeave models.",
         "approved": false
       },
       "roadmap": [

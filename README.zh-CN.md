@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-chromealex.github.io%2FAIVERSE-2ea44f?style=for-the-badge"></a>
+  <a href="https://nemi.software/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-nemi.software-2ea44f?style=for-the-badge"></a>
 </p>
 
 <h3 align="center">适用于任何类型游戏的引擎：由 AI 智能体用数据而不是代码来构建游戏</h3>
@@ -28,7 +28,7 @@
   <img alt="Rendering" src="https://img.shields.io/badge/rendering-Metal%20·%20GLES3%20·%20WebGL2%20·%20Vulkan-6a3de8">
   <img alt="MCP" src="https://img.shields.io/badge/AI%20agents-MCP-d97757">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2ea44f">
-  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Website" src="https://img.shields.io/badge/website-chromealex.github.io%2FAIVERSE-111?logo=googlechrome&logoColor=white"></a>
+  <a href="https://nemi.software/en/"><img alt="Website" src="https://img.shields.io/badge/website-nemi.software-111?logo=googlechrome&logoColor=white"></a>
   <a href="https://t.me/aiverseengine"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-@aiverseengine-26A5E4?logo=telegram&logoColor=white"></a>
 </p>
 
@@ -191,7 +191,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 每个模板都是带机器人的完整可玩游戏。在编辑器中打开即可开始修改。
 
-模板是[目录](https://chromealex.github.io/AIVERSE/catalog.html)中的包：启动界面列出官方模板，**More templates** 可搜索其余模板。
+模板是[目录](https://nemi.software/catalog.html)中的包：启动界面列出官方模板，**More templates** 可搜索其余模板。
 
 | 类型 | 模板 |
 |---|---|
@@ -334,7 +334,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [地形](docs/terrain.md) · [星球](docs/planets.md) · [寻路](docs/nav.md) | 世界与移动 |
 | [粒子](docs/particles.md) · [模型](docs/models.md) · [Shader Graph](docs/shader-graph.md) | 画面 |
 | [元游戏](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [插件](docs/plugins.md) | 变现与商店 |
-| [FPS](docs/fps.md) · [大世界](docs/large-worlds.md) | FPS 模块 |
+| [FPS](docs/fps.md) · [大世界](docs/large-worlds.md) · [多台服务器上的同一个世界](docs/distributed-world.md) | FPS 模块 |
 | [俯视角英雄](docs/direct-control.md) · [驾驶](docs/driving.md) · [城市交通](docs/traffic.md) | 城市游戏：汽车、红绿灯、行人、公共服务、有工作的居民 |
 | [AGENTS.md](AGENTS.md) | 修改引擎本身的智能体须遵守的规则 |
 | [Using AIVERSE](docs/agents/using-aiverse.md) | 在其他项目中使用引擎：第一步、规则、按意图搜索 |
