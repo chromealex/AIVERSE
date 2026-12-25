@@ -1554,7 +1554,7 @@
       ],
       "roadmap": {
         "system": "terraweave",
-        "id": "terrain-picture-stones"
+        "id": "accept-terrain-picture-stones"
       },
       "api_paths": [
         "engine/render/PictureStones.h",

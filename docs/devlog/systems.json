@@ -470,12 +470,23 @@
         },
         {
           "id": "terrain-picture-stones",
-          "status": "in-progress",
+          "status": "done",
           "target": "5.2.0",
           "title": "Камни и песок по рисунку текстуры земли",
           "titleEn": "Stones and sand that follow the ground texture",
           "text": "Камни, которые показывает текстура слоя рельефа, вблизи камеры стоят объёмными: на том же месте, того же размера, направления и цвета. Движок находит их сам по карте высот или нормалей (terrain_picture_stones). Новые материалы MACRO fineSand и soil дают мелкий песок и почву.",
-          "textEn": "Stones shown by the texture of a terrain layer stand as bodies near the camera, in the same place, size, direction and colour. The engine finds them in the height or normal map (terrain_picture_stones). New MACRO presets fineSand and soil give fine sand and loam."
+          "textEn": "Stones shown by the texture of a terrain layer stand as bodies near the camera, in the same place, size, direction and colour. The engine finds them in the height or normal map (terrain_picture_stones). New MACRO presets fineSand and soil give fine sand and loam.",
+          "date": "2026-12-25"
+        },
+        {
+          "id": "accept-terrain-picture-stones",
+          "acceptanceOf": "terrain-picture-stones",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Камни и песок по рисунку текстуры земли",
+          "titleEn": "Verification — Stones and sand that follow the ground texture",
+          "text": "Проверить камни на Metal, Windows и телефонах, измерить время кадра на настоящей видеокарте.",
+          "textEn": "Check the stones on Metal, Windows and phones, measure frame time on a real GPU."
         },
         {
           "id": "terrain-ground-cover",
@@ -901,6 +912,26 @@
         "Править уклон и течение реки в редакторе и размывать берега вместе с TerraWeave."
       ],
       "roadmap": [
+        {
+          "id": "nereid-water-colour",
+          "status": "done",
+          "target": "5.2.0",
+          "title": "Мутная и цветная вода в открытом море",
+          "titleEn": "Muddy and coloured water in the open sea",
+          "text": "В устьях рек вода жёлтая от ила, в других местах зелёная от водорослей или бурая от торфа и скрывает дно. От мутности зависит, как далеко видит ныряльщик.",
+          "textEn": "Water is yellow with silt at river mouths, green with algae or brown with peat elsewhere, and hides its bed. How far a diver sees depends on how clear it is.",
+          "date": "2026-12-25"
+        },
+        {
+          "id": "accept-nereid-water-colour",
+          "acceptanceOf": "nereid-water-colour",
+          "status": "planned",
+          "target": null,
+          "title": "Приёмка — Мутная и цветная вода в открытом море",
+          "titleEn": "Verification — Muddy and coloured water in the open sea",
+          "text": "Проверить цвет воды на Metal и измерить время кадра на настоящей видеокарте.",
+          "textEn": "Check the water colour on Metal and measure frame time on a real GPU."
+        },
         {
           "status": "done",
           "date": "2026-11-25",
