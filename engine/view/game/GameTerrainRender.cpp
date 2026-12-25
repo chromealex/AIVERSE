@@ -2711,16 +2711,16 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
     } else r.setHeightField({});
     const auto singlePipe=pipe==pipes_[0]?pipes_[singleCompareSlot]:gfx::PipelineHandle{};
     gfx::PipelineHandle vsmPipe{};
-    if(terrainVsm&&r.sunVsmColourRequested_){
+    if(terrainVsm&&r.virtualShadows_.sunVsmColourRequested()){
         for(int i=0;i<6;++i)if(pipes_[i].valid()&&pipes_[i]==pipe){
-            vsmPipe=sunVsmTerrainReceiverPipeline(dev,i,r.sunVsmSplitRequested_);break;
+            vsmPipe=sunVsmTerrainReceiverPipeline(dev,i,r.virtualShadows_.sunVsmSplitRequested());break;
         }
     }
     auto colour=[&r, items, u, pipe, singlePipe, apron, bindings, giPipeline, compactGi, vsmPipe, terrainVsm](gfx::Device& d) {
         bool virtualReceiver=false;
-        if(vsmPipe.valid()&&r.sunVsmColourResourcesCurrent()&&d.setPipelineChecked(vsmPipe)){
+        if(vsmPipe.valid()&&r.virtualShadows_.sunVsmColourResourcesCurrent(r)&&d.setPipelineChecked(vsmPipe)){
             r.bindLitFrame();
-            virtualReceiver=r.bindSunVsmReceiverTextures();
+            virtualReceiver=r.virtualShadows_.bindSunVsmReceiverTextures(r);
         }
         if(!virtualReceiver){
             d.setPipeline(singlePipe.valid() && r.mobileSingleCompare()?singlePipe:pipe);
@@ -2755,16 +2755,16 @@ void TerrainRenderer::drawInternal(Renderer3D& r,const MapGrid& g,
             d.setIndexBuffer(l.ib);
             if(virtualReceiver){
                 if(d.drawIndexedChecked(l.indexCount,0,0,1,true)&&d.gpuHealthy()){
-                    ++r.sunVsmLightingStats_.terrainDraws;return;
+                    r.virtualShadows_.countTerrainDraw(true);return;
                 }
                 // Failed checked encoding is not counted as a VSM draw.
-                ++r.sunVsmLightingStats_.pipelineFallbacks;
+                r.virtualShadows_.countReceiverFallback();
                 virtualReceiver=false;d.setPipeline(pipe);r.bindLitFrame();
                 d.setUniforms(0,&uu,sizeof uu);
                 d.setVertexBuffer(l.vb);d.setIndexBuffer(l.ib);
             }
             d.drawIndexed(l.indexCount);
-            if(terrainVsm)++r.sunVsmLightingStats_.conventionalTerrainDraws;
+            if(terrainVsm)r.virtualShadows_.countTerrainDraw(false);
         };
         if (apron.indexCount) drawLod(apron, 1e9f, 2e9f);
         for (const auto& it : *items) drawLod(it.lod, it.morph.start, it.morph.end);

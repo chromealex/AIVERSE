@@ -95,6 +95,11 @@ public:
     bool bindLocalVsmSurfaceModel(Renderer3D& r, bool combined=false);
     uint64_t sunVsmAlphaEpoch() const { return sunVsmAlphaEpoch_; }
     bool sunVsmSplitRequested() const { return sunVsmSplitRequested_; }
+    bool sunVsmColourRequested() const { return sunVsmColourRequested_; }
+    void countTerrainDraw(bool virtualReceiver) {
+        ++(virtualReceiver?sunVsmLightingStats_.terrainDraws:sunVsmLightingStats_.conventionalTerrainDraws);
+    }
+    void countReceiverFallback() { ++sunVsmLightingStats_.pipelineFallbacks; }
     void resetScene() noexcept;       // requests, demand and statistics of one scene
     void beginScene();
     void discardScene() noexcept;     // the scene was abandoned: caster pages stop collecting

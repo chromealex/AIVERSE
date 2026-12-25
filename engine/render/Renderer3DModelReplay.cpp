@@ -182,7 +182,7 @@ uint32_t MacroSurfacePass::strataRayBound(const Renderer3D& r, const ModelItem& 
         packet.commandCapacity,packet.sourcePrimitive,packet.instanceToken,uint32_t(first),
         packet.sourceIndexCount,packet.sourceBaseVertex);
 #else
-    (void)item;(void)packet;return 0;
+    (void)r;(void)item;(void)packet;return 0;
 #endif
 }
 

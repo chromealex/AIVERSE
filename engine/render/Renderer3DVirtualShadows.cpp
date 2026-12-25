@@ -1046,7 +1046,7 @@ bool VirtualShadowPass::submitCheckedSunVsmResidentPacket(Renderer3D& r, const s
         if(r.modelItems_[i].model==colour.model)r.modelItems_[i].sunVsmResidentPacket=&packet;
     return true;
 #else
-    (void)packet;(void)original;(void)world;(void)layers;return false;
+    (void)r;(void)packet;(void)original;(void)world;(void)layers;return false;
 #endif
 }
 
@@ -1103,7 +1103,7 @@ bool VirtualShadowPass::submitDiagnosticSunVsmCoarseResidentPacket(Renderer3D& r
     }
     return true;
 #else
-    (void)packet;(void)original;(void)world;(void)layers;(void)mode;return false;
+    (void)r;(void)packet;(void)original;(void)world;(void)layers;(void)mode;return false;
 #endif
 }
 

@@ -394,7 +394,7 @@ bool StrataIcbProbePass::queue(Renderer3D& r, strata::StrataMetalIcbProbe& probe
     strataMetalIcbRequests_.push_back(std::move(q));
     return true;
 #else
-    (void)probe;(void)selector;(void)owner;(void)sourceKey;(void)source;(void)asset;
+    (void)r;(void)probe;(void)selector;(void)owner;(void)sourceKey;(void)source;(void)asset;
     (void)instance;(void)pass;(void)selection;(void)selectionVerified;(void)rasterVerified;(void)costVerified;
     return false;
 #endif
@@ -445,7 +445,7 @@ bool StrataIcbProbePass::itemEligible(const Renderer3D& r, uint32_t item,const s
         !std::memcmp(q.view.viewProjection.m,r.viewProj_.m,sizeof(r.viewProj_.m))&&
         !std::memcmp(q.instance.objectToWorld,it.world.m,sizeof(it.world.m));
 #else
-    (void)item;(void)q;return false;
+    (void)r;(void)item;(void)q;return false;
 #endif
 }
 
@@ -466,6 +466,7 @@ bool StrataIcbProbePass::prepare(Renderer3D& r){
     }
     return any;
 #else
+    (void)r;
     return false;
 #endif
 }
@@ -508,7 +509,7 @@ bool StrataIcbProbePass::submit(Renderer3D& r, uint32_t item,int phase){
     ++r.drawCalls_;++r.profile_.draws[size_t(phase)];++r.profile_.instances[size_t(phase)];
     return true;
 #else
-    (void)item;(void)phase;return false;
+    (void)r;(void)item;(void)phase;return false;
 #endif
 }
 
