@@ -163,7 +163,7 @@
     },
     "platforms": {
       "status": "pass",
-      "note": "Metal on macOS arm64 Release was run. Browser and Debug branches passed a syntax check on macOS only. Vulkan, GLES, WebGL and WebGPU: NOT RUN.",
+      "note": "Metal on macOS arm64 was run; OpenGL and Vulkan on Windows were compared by frames. GLES, WebGL and WebGPU frames: NOT RUN.",
       "evidence": [
         "docs/evidence/renderer3d-modules-520-parity-mac.json",
         "docs/agent-handoffs/renderer3d-modules.md"

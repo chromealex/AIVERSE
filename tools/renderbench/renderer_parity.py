@@ -38,16 +38,19 @@ WATER = {"surfaces": [{"id": 1, "kind": "river", "shape": "river", "surfaceY": .
                        "style": {"rapidFoamStrength": .5, "rapidFlowThreshold": .2, "rapidNoiseScale": .7,
                                  "rapidDetail": "high"}}]}
 WET = {"nereidWater": WATER, "look": {"waterReflections": True}}
-# Scene variants: top-level keys replace, "look" merges. Values: (changes, cameras).
+# The virtual sun shadow refuses scenes with these features: the vsm variants go without them, on the hdr profile.
+VSM_REFUSES = ("walk", "streaming", "geometryScene", "dynamicGI", "volumetricLight", "postfx", "museum")
+# Scene variants: top-level keys replace, None removes, "look" merges. Values: (changes, cameras).
 VARIANTS = {
     "mirrors": ({"planarMirrors": MIRRORS}, (3, 5, 0)),
     "probes": ({"reflectionProbes": PROBES}, (3, 0, 5)),
     "water": (WET, (5, 7)),
     "waterfx": ({**WET, "planarMirrors": MIRRORS, "reflectionProbes": PROBES}, (5,)),
     "cascade": ({"look": {"sunShadowCascade": 200, "sunShadowCascadeRefresh": 2, "shadowMapSize": 2048}}, (6, 9)),
-    "vsm-auto": ({"look": {"sunVsmMode": "auto"}}, (6, 5)),
-    "vsm-combined": ({"look": {"sunVsmMode": "combined"}}, (6, 5)),
-    "vsm-split": ({"look": {"sunVsmMode": "split"}}, (6, 5)),
+    "vsm-off": (dict.fromkeys(VSM_REFUSES), (16, 6, 5)),
+    "vsm-auto": ({**dict.fromkeys(VSM_REFUSES), "look": {"sunVsmMode": "auto"}}, (16, 6, 5)),
+    "vsm-combined": ({**dict.fromkeys(VSM_REFUSES), "look": {"sunVsmMode": "combined"}}, (16, 6, 5)),
+    "vsm-split": ({**dict.fromkeys(VSM_REFUSES), "look": {"sunVsmMode": "split"}}, (16, 6, 5)),
     "rt": ({"rayTracing": {"scene": True}}, (3, 5)),
     "rtview": ({"rayTracing": {"scene": True, "debugView": "instance"}}, (3,)),
 }
@@ -73,7 +76,9 @@ def prepare_scene(source, scene_dir):
     for name, (changes, _) in VARIANTS.items():
         scene = copy.deepcopy(base)
         for key, value in changes.items():
-            if key == "look":
+            if value is None:
+                scene.pop(key, None)
+            elif key == "look":
                 scene.setdefault("look", {}).update(value)
             else:
                 scene[key] = value
@@ -85,7 +90,8 @@ def shots():
     out = [(f"demo-{d}", f"demos/{d}", None, "", [], {}) for d in DEMOS]
     out += [(f"museum-{c:02}", "parity-base.json", c, "full", [], {}) for c in range(17)]
     for name, (_, cameras) in VARIANTS.items():
-        out += [(f"v-{name}-{c:02}", f"parity-{name}.json", c, "full", [], {}) for c in cameras]
+        out += [(f"v-{name}-{c:02}", f"parity-{name}.json", c, "hdr" if name.startswith("vsm") else "full", [], {})
+                for c in cameras]
     out += [(f"rtrefl-{m}", "parity-rt.json", 3, "full", ["--rt-reflections", m], {}) for m in ("ssr", "hybrid", "full")]
     out += [("low-06", "parity-water.json", 5, "low", [], {}), ("basic-06", "parity-water.json", 5, "baseline", [], {})]
     for name, env in SWITCHES.items():
@@ -128,13 +134,17 @@ def capture(a):
                 code = subprocess.run(cmd, env=e, stdout=log, stderr=subprocess.STDOUT, timeout=a.timeout, cwd=a.out).returncode
             except subprocess.TimeoutExpired:
                 code = "timeout"
-        return name, code, image.is_file()
+        note = ""
+        if name.startswith("v-vsm") and "off" not in name and code == 0:
+            shadow = json.loads((a.out / f"{name}.json").read_text(encoding="utf-8")).get("sunVsm", {})
+            note = "" if shadow.get("admitted") else f" VIRTUAL SHADOW OFF: {shadow.get('reason')}"
+        return name, code, image.is_file(), note
 
     bad = 0
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as pool:
-        for name, code, saved in pool.map(run, [s for s in shots() if a.filter in s[0]]):
-            bad += not saved or code != 0
-            print(f"{name:32} exit {code} {'saved' if saved else 'NO IMAGE'}", flush=True)
+        for name, code, saved, note in pool.map(run, [s for s in shots() if a.filter in s[0]]):
+            bad += not saved or code != 0 or bool(note)
+            print(f"{name:32} exit {code} {'saved' if saved else 'NO IMAGE'}{note}", flush=True)
     print(f"failed: {bad}")
     return 1 if bad else 0
 

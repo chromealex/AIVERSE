@@ -38,26 +38,28 @@ macOS arm64, Metal, Release, unmodified base in its own worktree.
 
 ## On branch 5.2.0
 
-Branch claude/renderer3d-modules-520: 5.2.0 (6731acc7ec) and its Mac fixes (66fa5fb312) merged with these modules. Two changes
-of 5.2.0 moved by hand: the `vsmBackend` checks (`Renderer3D.cpp`, `Renderer3DVirtualShadows.cpp`) and the `SG_TEXTURE_GRAD`
-macro (`Renderer3DPipelines.cpp`). Compared with a build of 66fa5fb312 on macOS arm64, Metal, Release:
+Branch claude/renderer3d-modules-520. Two changes of 5.2.0 moved by hand: the `vsmBackend` checks (`Renderer3D.cpp`,
+`Renderer3DVirtualShadows.cpp`) and the `SG_TEXTURE_GRAD` macro (`Renderer3DPipelines.cpp`). Compared with a build of 5.2.0
+at c4f8163f80 (Mac fixes and parallel tick) on macOS arm64, Metal, Release:
 
 - The same single target fails to build, `aiverse_demo_anatomy_fps_spas`.
-- `tools/renderbench/renderer_parity.py`: 59 of 61 frames identical. `client-command-controls` and `model-triplanar` differed;
-  in 8 more runs of each build both gave the same images as the base, `model-triplanar` with two variants in each build.
-- 22 fixture frames (`docs/evidence/renderer3d-modules-520-parity-mac.json`) and 11 frames of `verify_nereid_flow.py` identical.
-- CTest, 1219 tests, 7 skipped. `online_backend`, `difficulty_curve_mcp`, `world_persistence_mcp_stdio` and
-  `authority_server_handoff` failed in the parallel run on a loaded machine and passed when repeated, on both builds.
-- Not run on this branch: other GPU APIs, the Debug quick run, performance.
+- `tools/renderbench/renderer_parity.py`: all 61 frames identical. `model-triplanar` differed at first; it has two variants
+  in each build and matched when captured again.
+- The first `vsm` frames of that script never switched the virtual sun shadow on: the full museum is refused. The script now
+  captures scenes that are admitted and fails if one is not. Those 9 frames and 3 without it are identical to the base and
+  the virtual shadow changes the picture in all 9.
+- 22 fixture frames (`docs/evidence/renderer3d-modules-520-parity-mac.json`) identical.
+- 11 frames of `verify_nereid_flow.py` identical.
+- `./run-tests.sh --quick` (Debug): 1126 tests, none failed, 7 skipped. Release CTest: 1220 tests, 7 skipped,
+  `world_shard_processes` failed in the parallel run and passed when repeated, on both builds.
+- Windows, RTX 5080, commits 66fa5fb312 and 21cb1fc5d7, run by another agent: OpenGL frames byte-identical; Vulkan frames
+  vary between runs in the same way in both builds. Without the virtual sun shadow (see above).
 
 ## Not checked
 
-- Vulkan, GLES, WebGL and WebGPU frames. The browser branches (`__EMSCRIPTEN__`) and Debug branches passed a compiler
-  syntax check on macOS only, the former with a stub of the Emscripten header.
+- GLES, WebGL and WebGPU frames, and virtual sun shadows on Vulkan. The browser branches (`__EMSCRIPTEN__`) passed a
+  compiler syntax check on macOS only, with a stub of the Emscripten header.
 - Performance was not measured.
-- The sun virtual shadow modes of the museum scene were refused by the scene certificate, in both builds. Virtual
-  shadows are covered by the `sun_vsm_*` tests, not by those frames.
-- The Mac quick run on the merged tree, required before main.
 
 ## Next
 
