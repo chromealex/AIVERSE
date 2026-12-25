@@ -10,6 +10,7 @@
     "apps/headless/main.cpp",
     "docs/agent-handoffs/ecs-parallel-tick-initial.md",
     "docs/agents/ecs.md",
+    "docs/devlog/live/site.json",
     "docs/devlog/systems.json",
     "docs/features/ecs-parallel-tick.json",
     "engine/core/WorkerPool.h",
@@ -100,7 +101,7 @@
     },
     "platforms": {
       "status": "not_run",
-      "note": "macOS ARM64 only. Windows, Linux, mobile and web builds are not run.",
+      "note": "On 5.2.0: macOS ARM64 only. The same code on main passed CI on Linux x64 and arm64, Windows MinGW, Android and web; MSVC, iOS and phones are open.",
       "evidence": []
     },
     "dependencies": {
@@ -124,7 +125,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "CTest parallel_tick exists; the recorded run follows in the next commit.",
+      "note": "Results are in the handoff; no evidence report is recorded yet. nereid_sea_renderer fails on the base too.",
       "evidence": []
     },
     "handoff": {

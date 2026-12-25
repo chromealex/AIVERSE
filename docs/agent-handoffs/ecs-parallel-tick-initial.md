@@ -31,6 +31,20 @@ Final checksums equal the base in every run. Template games have few units and t
   `perk_arena` crashes in the restore check, and the base does the same.
 - `aiverse_tests`: 280927 checks, 0 failed (base: the same).
 - `ecs_only_engine`: zero findings.
+- `./run-tests.sh --quick` at 5fd4520a92: 1080 of 1088 pass, 7 skipped, 1 failed. `nereid_sea_renderer` fails on the base too:
+  its Metal shader "waves sea levels" does not compile with the installed Metal compiler.
+
+## On 5.2.0
+
+Branch `claude/ecs-parallel-tick-5.2.0`, base 5.2.0 6731acc7ec. One conflict: the usage text of `aiverse_headless`.
+macOS ARM64, Release, against plain 5.2.0:
+
+- Battles of 1000 units (800 ticks) and 3000 units (240 ticks) with 0, 7 and 15 workers: checksum logs equal.
+- 36 template games, 40 game seconds, 0 and 11 workers: equal. Restore check: pass in 35, `perk_arena` crashes on both.
+- `parallel_tick`: pass. `aiverse_tests`: 280932 checks, 0 failed on both.
+- `ecs_only_engine`: pass.
+- Speed was not measured again: the computer was busy with other builds.
+- NOT RUN on this base: the full CTest suite, ThreadSanitizer, other platforms.
 
 ## Whole systems side by side: not done
 
@@ -39,7 +53,7 @@ comparison only `gameplayClock` and `economy` are. 24 of 45 systems change the s
 
 ## NOT RUN
 
-Windows, Linux, Android, iOS and web builds; the full CTest suite; a match in the client window; a lockstep match over the
+Windows, Linux, Android, iOS and web builds; `./run-tests.sh --full`; a match in the client window; a lockstep match over the
 network. Speed on phones is not measured.
 
 ## Left serial
