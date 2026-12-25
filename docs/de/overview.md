@@ -1,4 +1,4 @@
-# AIVERSE — ausführliche Übersicht
+# Nemi Engine — ausführliche Übersicht
 
 Eine Referenz zu allen Teilen der Engine: Aufbau, Build, Formate, Subsysteme, Plattformen und Prüfstatus.
 Die kurze Einführung — wozu die Engine dient und welche Probleme sie löst — steht im [README](../../README.de.md).
@@ -230,7 +230,7 @@ Projekt und speichert Editor-Informationen:
   das bekommt seine eigene).
 - Überall, wo der Editor einen Projektpfad annimmt, funktionieren `.aiverse` und Ordner: `AiverseStudio.exe --project "My Strategy.aiverse"`, `--project`, „Öffnen…“ im Hub (zeigt `.aiverse` und Projektordner), zuletzt verwendete Projekte, MCP
   `open_game`, `aiversebuild --project x.aiverse`. `.aiverse` kommt nicht in den Build.
-- Projekte von vor der Umbenennung in AIVERSE behalten ihre `<Name>.rtsproj`: Sie öffnet sich überall genauso, wird an
+- Ältere Projekte behalten ihre `<Name>.rtsproj`: Sie öffnet sich überall genauso, wird an
   Ort und Stelle überschrieben und nie umbenannt; liegen beide im Ordner, gilt `.aiverse`.
 - **HTML5 Studio**
   - macOS (Finder / Terminal): `open -a AiverseStudioHTML5 "My Game.aiverse"`.
@@ -613,7 +613,7 @@ Der MCP-Server aus dem entpackten Ordner (Bot-Matches und `balance_*` laufen in 
 ist nicht nötig; der Editor ist optional, ohne ihn `--no-editor`):
 
 ```bash
-# ARCHIVE is the path to the AIVERSE archive downloaded from index.json.
+# ARCHIVE is the path to the Nemi Engine archive downloaded from index.json.
 unzip "$ARCHIVE" -d ~/aiverse      # unzip keeps the executable bit
 ~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
 ```
@@ -625,7 +625,7 @@ Browser geladene Datei in Quarantäne landen: `xattr -dr com.apple.quarantine ~/
 
 Programme, die die Engine selbst herunterladen, lesen **`index.json`** im Wurzelverzeichnis des Branches
 (`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`), nicht das README. Unten ein Beispiel eines
-historischen AIVERSE-Eintrags; in neuen Builds enthalten die Pfade AIVERSE, der Schlüssel `rtsmcp` bleibt erhalten:
+historischen Eintrags für Nemi Engine; in neuen Builds enthalten die Pfade `AIVERSE`, der Schlüssel `rtsmcp` bleibt erhalten:
 
 ```json
 {

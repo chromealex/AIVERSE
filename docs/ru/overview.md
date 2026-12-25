@@ -1,4 +1,4 @@
-# AIVERSE — подробный обзор
+# Nemi Engine — подробный обзор
 
 Справочник по всем частям движка: состав, сборка, форматы, подсистемы, платформы и статус проверки.
 Короткое введение — зачем движок и какие задачи он решает — в [README](../../README.ru.md) ([English](../../README.md)).
@@ -251,7 +251,7 @@ python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/AiverseGa
   не копируется: тот получает свой).
 - Везде, где редактор принимает путь проекта, подходит и `.aiverse`, и папка: `AiverseStudio.exe --project "Моя стратегия.aiverse"`, `--project`, «Открыть…» в хабе (показывает `.aiverse` и папки проектов),
   недавние, MCP `open_game`, `aiversebuild --project x.aiverse`. В сборку `.aiverse` не попадает.
-- Проекты, созданные до переименования в AIVERSE, сохраняют свой `<Название>.rtsproj`: он открывается везде так же,
+- Старые проекты сохраняют свой `<Название>.rtsproj`: он открывается везде так же,
   перезаписывается на месте и не переименовывается; если в папке есть оба файла, главный — `.aiverse`.
 - **HTML5 Studio**
   - **HTML Studio на macOS:** в Finder выберите AiverseStudioHTML5.app через «Открыть в приложении»
@@ -646,7 +646,7 @@ MCP-сервер из распакованной папки (матчи бото
 `aiverse_headless` ему не нужен; редактор — по желанию, без него `--no-editor`):
 
 ```bash
-# ARCHIVE — путь к скачанному архиву AIVERSE из index.json.
+# ARCHIVE — путь к скачанному архиву Nemi Engine из index.json.
 unzip "$ARCHIVE" -d ~/aiverse      # unzip сохраняет флаг исполняемого файла
 ~/aiverse/AIVERSE/bin/aiversemcp --no-editor --engine ~/aiverse/AIVERSE
 ```
@@ -657,8 +657,8 @@ unzip "$ARCHIVE" -d ~/aiverse      # unzip сохраняет флаг испо�
 браузером файл может получить карантин: `xattr -dr com.apple.quarantine ~/aiverse/AIVERSE`.
 
 Программы, которые скачивают движок сами, читают **`index.json`** в корне ветки
-(`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`), а не README. Ниже — пример исторической записи AIVERSE;
-в новых сборках пути содержат AIVERSE, ключ `rtsmcp` сохраняется:
+(`https://raw.githubusercontent.com/chromealex/AIVERSE/builds/index.json`), а не README. Ниже — пример исторической записи Nemi Engine;
+в новых сборках пути содержат `AIVERSE`, ключ `rtsmcp` сохраняется:
 
 ```json
 {

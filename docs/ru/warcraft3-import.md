@@ -1,6 +1,6 @@
 # Импорт карт Warcraft III
 
-Команда принимает карту `.w3m`, `.w3x` или каталог с распакованными файлами. Для чтения архивов MPQ установите StormLib. Укажите существующий проект AIVERSE с `game.json` и `rules.json`.
+Команда принимает карту `.w3m`, `.w3x` или каталог с распакованными файлами. Для чтения архивов MPQ установите StormLib. Укажите существующий проект Nemi Engine с `game.json` и `rules.json`.
 
 ```bash
 python3 tools/importers/warcraft3/cli.py --source MyMap.w3x --project /path/to/project --game-data /path/to/extracted-game-data

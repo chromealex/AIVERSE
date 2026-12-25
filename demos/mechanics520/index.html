@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mechanics · AIVERSE</title><link rel="icon" href="data:,">
+<title>Mechanics · Nemi Engine</title><link rel="icon" href="data:,">
 <link rel="stylesheet" href="stage.css">
 <style>aside h2{font-size:19px;font-weight:560;margin:0}#hint{margin:0;font-size:14px;color:#cfc7ba}
 #result{display:block;border-left:3px solid #65efc3;padding:4px 10px;font-weight:550;font-variant-numeric:tabular-nums;min-height:2.2em;overflow-wrap:anywhere}
@@ -9,7 +9,7 @@
 #menu button[aria-current=true]{background:#e9c3a4;color:#141210}
 @media(max-width:700px){#menu{display:flex;overflow-x:auto;padding:3px;scrollbar-width:none}#menu button{flex:none;padding:8px 10px;min-height:40px}#hint{font-size:13px}aside h2{font-size:16px}#license{display:none}}</style></head><body>
 <canvas id="canvas" tabindex="0"></canvas>
-<header><b>AIVERSE</b><h1 id="page"></h1><a id="lang"></a></header>
+<header><b>Nemi Engine</b><h1 id="page"></h1><a id="lang"></a></header>
 <aside>
 <nav id="menu"></nav>
 <h2 id="title"></h2>
@@ -35,7 +35,7 @@ Object.assign(Module,{russian:ru,
     names.forEach((b,i)=>b.setAttribute("aria-current",String(i===index)));
     names[index].scrollIntoView({block:"nearest",inline:"nearest"});
     for(const [key,text] of Object.entries({title,hint,primary,secondary,result:""}))$(key).textContent=text;
-    document.title=id.toUpperCase()+" · AIVERSE";
+    document.title=id.toUpperCase()+" · Nemi Engine";
     const here=new URL(location.href);here.searchParams.set("scene",id);history.replaceState(null,"",here);
     address.searchParams.set("scene",id);$("lang").href=address;
   },

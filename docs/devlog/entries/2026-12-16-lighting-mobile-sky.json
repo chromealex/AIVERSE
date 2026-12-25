@@ -4,8 +4,8 @@
   "system": "lighting",
   "title": "Облака и атмосфера на мобильных GPU",
   "titleEn": "Clouds and atmosphere on mobile GPUs",
-  "summary": "На Galaxy A05s в сцене GENESIS с HDR экран перестал замирать. Облака и атмосфера остались в кадре.",
-  "summaryEn": "The HDR scene in GENESIS stopped freezing on the Galaxy A05s. Clouds and atmosphere remained visible.",
+  "summary": "На Galaxy A05s в сцене Nemi Space с HDR экран перестал замирать. Облака и атмосфера остались в кадре.",
+  "summaryEn": "The HDR scene in Nemi Space stopped freezing on the Galaxy A05s. Clouds and atmosphere remained visible.",
   "body": [
     "Для мобильных GPU движок ограничивает качество неба уровнем Low и отключает объёмные солнечные лучи. Это уменьшает число расчётов для каждого пикселя.",
     "Настройки проекта сохраняются. На компьютере с Metal небо отображается с выбранным качеством и лучами, если они включены. В WebGL 2 и WebGPU с 16 слотами текстур действует мобильный лимит.",

@@ -180,9 +180,9 @@ and
 `docs/agent-handoffs/spectrafx-studio-stage12-mcp-camera-2026-11-23.md`.<!-- internal:end -->
 
 
-# AIVERSE SpectraFX
+# Nemi Engine SpectraFX
 
-**SpectraFX** is the official name of the universal, genre-independent visual-effects system in AIVERSE. Its design is inspired by the authoring and event-driven workflow of Unreal Niagara, but it is **not** a copy of Unreal code, asset formats, or editor. `aiverse::spectra` is the public C++ API namespace.
+**SpectraFX** is the official name of the universal, genre-independent visual-effects system in Nemi Engine. Its design is inspired by the authoring and event-driven workflow of Unreal Niagara, but it is **not** a copy of Unreal code, asset formats, or editor. `aiverse::spectra` is the public C++ API namespace.
 
 > **Current scope (2026-11-18):** Graph v1 frontend, reusable CPU particle backend, graph-asset variants/hot reload and optional read-only ECS presentation adapter have been **committed**. A basic graph-v1 node-canvas editor and in-memory CPU preview are **committed but unverified**; a limited Metal GPU particle prototype is **committed but unverified**; full GPU/CPU integration, Niagara dataflow and automatic RTS/FPS production integration are **not finished**. Tests were added but have **not yet been run** in the authoring environment. <!-- internal:start -->Refer to `docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md` for exact SHA and verification status.<!-- internal:end -->
 
@@ -454,7 +454,7 @@ the test is committed but was **NOT RUN** in the connector-only environment.
 
 ## Visual SpectraFX graph editor (stage 8)
 
-The standard AIVERSE Editor has an optional **SpectraFX** window in the
+The standard Nemi Engine Editor has an optional **SpectraFX** window in the
 **Графика / Look** group, defined in
 `apps/editor/windows/SpectraGraphWindow.cpp`. Its source is automatically
 included by the editor's `apps/editor/windows/*.cpp` CMake GLOB.
@@ -3562,7 +3562,7 @@ tests/vfx_spfx_diagnostics_test.cpp      94884afbc46b7cd41b2aff12f5b8d1cc07356d9
 
 Only the small `render::float4` and checkpoint-data ABI
 declarations were mirrored locally to isolate the
-GPU-independent code without cloning the entire AIVERSE
+GPU-independent code without cloning the entire Nemi Engine
 engine; the actual six test/compiler source files were
 **byte-for-byte identical to GitHub**. Therefore these
 results verify the portable diagnostics subset, **not**
@@ -3593,7 +3593,7 @@ Tests actually run on Linux:
 
 ### Still NOT verified
 
-- Full AIVERSE CMake configuration or linking native editor,
+- Full Nemi Engine CMake configuration or linking native editor,
   client and the full SpectraFX renderer.
 - Apple Clang/Objective-C++/Metal shader compilation,
   actual Metal device compute/draw, GPU recovery,

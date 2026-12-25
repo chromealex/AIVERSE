@@ -20,10 +20,10 @@ for lang in locales:
         assert len(links) == 1 and links[0] in footer.group(), (lang, name, "brand link must be footer-only")
         first_column = footer.group().split('<div class="foot-cols">', 1)[1].split('</div>', 1)[0]
         assert links[0] in first_column and 't.me/' not in first_column, (lang, name, "brand column")
-        assert 'class="wordmark"' in page, (lang, name)
+        assert page.count('class="wordmark" translate="no">Nemi Engine</span>') >= 2, (lang, name)
         assert '<span>AIVERSE</span>' not in page
         if name == 'index':
-            assert re.search(r'<h1 id="engine-title"><img [^>]+wordmark-light.svg', page)
+            assert '<h1 id="engine-title" translate="no">Nemi Engine</h1>' in page, lang
         if name != 'brand':
             continue
         assert '{{' not in page

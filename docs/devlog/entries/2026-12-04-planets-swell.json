@@ -7,8 +7,8 @@
   "author": null,
   "title": "Корабли следуют за волнами океана",
   "titleEn": "Ships follow the ocean swell",
-  "summary": "В трёхмерной сцене AIVERSE буй качается на волнах планетарного океана. Поставьте сцену на паузу и проследите за буем от гребня до впадины.",
-  "summaryEn": "Watch a buoy ride a planetary ocean in AIVERSE. Pause the 3D scene and follow the buoy from crest to trough.",
+  "summary": "В трёхмерной сцене Nemi Engine буй качается на волнах планетарного океана. Поставьте сцену на паузу и проследите за буем от гребня до впадины.",
+  "summaryEn": "Watch a buoy ride a planetary ocean in Nemi Engine. Pause the 3D scene and follow the buoy from crest to trough.",
   "body": [
     "Переместите ползунок времени на 1,5 секунды, затем на 4,5. Слева показана высота буя по расчёту NEREID, справа — высота волны в той же точке по параметрам, которые получает рендерер океана.",
     "Уменьшите амплитуду до нуля. Вода успокоится, и буй останется на среднем уровне моря."
