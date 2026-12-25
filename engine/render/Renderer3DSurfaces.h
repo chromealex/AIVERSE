@@ -59,6 +59,17 @@ public:
     bool specularGBufferPass() const { return specularGBufferPass_; }
     bool surfaceGBufferPass() const { return surfaceGBufferPass_; }
     bool surfaceGBufferRequested() const { return surfaceGBufferRequested_; }
+    bool aoMotionDeformedRasterPass() const { return aoMotionDeformedRasterPass_; }
+    bool aoMotionRasterBroken() const { return aoMotionRasterBroken_; }
+    bool aoMotionRasterPass() const { return aoMotionRasterPass_; }
+    bool indirectDiffuseGBufferBroken() const { return indirectDiffuseGBufferBroken_; }
+    bool indirectDiffuseGBufferPass() const { return indirectDiffuseGBufferPass_; }
+    bool surfaceGBufferBroken() const { return surfaceGBufferBroken_; }
+    void setAoMotionRasterBroken(bool value) { aoMotionRasterBroken_ = value; }
+    void setIndirectDiffuseGBufferBroken(bool value) { indirectDiffuseGBufferBroken_ = value; }
+    void setSpecularGBufferPass(bool value) { specularGBufferPass_ = value; }
+    void setSurfaceGBufferBroken(bool value) { surfaceGBufferBroken_ = value; }
+    void setSurfaceGBufferPass(bool value) { surfaceGBufferPass_ = value; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

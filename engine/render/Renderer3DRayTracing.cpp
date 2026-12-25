@@ -97,7 +97,7 @@ bool OpaqueAoGeometry::captureActive()const {
     return automaticAoCapture_&&automaticAoCapture_->active();
 }
 bool OpaqueAoGeometry::begin(Renderer3D& r, const hybrid::HybridAoAutomaticCaptureSettings& settings){
-    if(!r.dev_||!automaticAoCaptureAllowed_||r.modelDrawInvocation_||!r.items_.empty()||
+    if(!r.dev_||!automaticAoCaptureAllowed_||r.submissions_.modelDrawInvocation()||!r.items_.empty()||
        !r.custom_.empty()||!r.customOpaque_.empty()||opaqueAoGeometryProvider_||opaqueAoGpuGeometryProvider_)return false;
     try{
         if(!automaticAoCapture_)automaticAoCapture_=std::make_shared<hybrid::HybridAoRendererCapture>();

@@ -10,6 +10,7 @@ public:
     bool init(Renderer3D& r);
     void render(Renderer3D& r, const gfx::PassDesc& scenePass, int width, int height);
     bool sceneSelectionOutline() const { return sceneSelectionOutline_; }
+    bool selectionMaskPass() const { return selectionMaskPass_; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

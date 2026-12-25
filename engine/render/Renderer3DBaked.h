@@ -14,6 +14,7 @@ public:
     void bindTerrain(Renderer3D& r, int uniformSlot, int lightmapSlot, int maskSlot);
     void assign(Renderer3D& r, ModelItem& it, const ModelDraw& d, int node);
     void bind(Renderer3D& r, const ModelItem& it);
+    const BakedQuality& bakedQuality() const { return bakedQuality_; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

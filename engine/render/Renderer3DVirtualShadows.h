@@ -93,6 +93,8 @@ public:
     gfx::PipelineHandle localVsmSurfaceLitPipeline(Renderer3D& r);
     bool localVsmSurfaceModelCurrent(const Renderer3D& r)const;
     bool bindLocalVsmSurfaceModel(Renderer3D& r, bool combined=false);
+    uint64_t sunVsmAlphaEpoch() const { return sunVsmAlphaEpoch_; }
+    bool sunVsmSplitRequested() const { return sunVsmSplitRequested_; }
 
 private:
     friend class Renderer3D;   // the frame schedule and the public API

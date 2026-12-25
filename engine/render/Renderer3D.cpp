@@ -85,10 +85,10 @@ void Renderer3D::render(const gfx::PassDesc& screenPass, PostProcess* post) {
             virtualShadows_.localVsmFeedbackPrepared_=virtualShadows_.localVsmFeedback_->prepare(virtualShadows_.localVsmRegistry_->projections());
         }
     }
-    syncPersistentModels();
+    persistent_.sync(*this);
     // GPU command generation must complete encoding before render passes.
     // Metal guarantees command order between compute and render encoders.
-    prepareGpuModelDraws();
+    gpuDraws_.prepare(*this);
     // GPU ICB material resources are now grouped by exact VT atlas,
     // page-table and R8 alpha identity. Ineligible mixed/graph/deformed
     // materials still use the ordinary CPU renderer.

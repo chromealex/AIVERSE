@@ -181,19 +181,19 @@ const SunShadowReceiverFeedback* Renderer3D::sunVsmStreamingFeedback()const {
 
 bool Renderer3D::queueSunVsmRoadOverlay(CustomDraw fn){
     if(!fn||!virtualShadows_.sunVsmCasterCollecting_||!virtualShadows_.sunVsmCasterPages_||
-       sunVsmRoadOverlayCount_||modelSubmissionMainEncoded_||
+       sunVsmRoadOverlayCount_||submissions_.modelSubmissionMainEncoded_||
        virtualShadows_.sunVsmCasterPages_->roster().stats().refusal!=SunVsmCasterRefusal::None)return false;
     custom_.push_back(std::move(fn));++sunVsmRoadOverlayCount_;return true;
 }
 bool Renderer3D::queueSunVsmGroundOverlay(CustomDraw fn){
     if(!fn||!virtualShadows_.sunVsmCasterCollecting_||!virtualShadows_.sunVsmCasterPages_||
-       sunVsmGroundOverlayCount_||modelSubmissionMainEncoded_||
+       sunVsmGroundOverlayCount_||submissions_.modelSubmissionMainEncoded_||
        virtualShadows_.sunVsmCasterPages_->roster().stats().refusal!=SunVsmCasterRefusal::None)return false;
     custom_.push_back(std::move(fn));++sunVsmGroundOverlayCount_;return true;
 }
 void Renderer3D::queueSunVsmGameplayOverlay(CustomDraw fn){
     if(!fn)return;
-    if(virtualShadows_.sunVsmCasterCollecting_&&!modelSubmissionMainEncoded_)++sunVsmGameplayOverlayCount_;
+    if(virtualShadows_.sunVsmCasterCollecting_&&!submissions_.modelSubmissionMainEncoded_)++sunVsmGameplayOverlayCount_;
     custom_.push_back(std::move(fn));
 }
 bool Renderer3D::hasUnqualifiedSunVsmOpaque()const{
@@ -203,7 +203,7 @@ bool Renderer3D::hasUnqualifiedSunVsmOpaque()const{
 }
 bool Renderer3D::queueSunVsmTerrainOpaque(CustomDraw fn){
     if(!fn||!virtualShadows_.sunVsmCasterCollecting_||!virtualShadows_.sunVsmCasterPages_||
-       !customOpaque_.empty()||modelSubmissionMainEncoded_)return false;
+       !customOpaque_.empty()||submissions_.modelSubmissionMainEncoded_)return false;
     const auto& roster=virtualShadows_.sunVsmCasterPages_->roster();
     if(roster.stats().refusal!=SunVsmCasterRefusal::None||
        std::none_of(roster.draws().begin(),roster.draws().end(),[](const auto& d){

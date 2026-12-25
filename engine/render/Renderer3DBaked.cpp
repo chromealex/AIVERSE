@@ -21,9 +21,7 @@ void BakedLightingBinding::setQuality(Renderer3D& r, BakedQuality q) {
     bakedQuality_ = q;
     if (!r.dev_) return;
     // AIVERSE_GIQ is baked into the shader variants
-    for (auto& [k, p] : r.modelPipes_) r.dev_->destroyPipeline(p);
-    for (auto& [k, s] : r.modelShaders_) if (s.shader.valid()) r.dev_->destroyShader(s.shader);
-    r.pendingModelPipes_.clear(); r.modelPipes_.clear(); r.modelShaders_.clear();
+    r.pipelines_.destroyVariants(*r.dev_);
 }
 
 void BakedLightingBinding::assign(Renderer3D& r, ModelItem& it, const ModelDraw& d, int node) {

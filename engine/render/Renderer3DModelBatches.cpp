@@ -123,7 +123,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     // bindings and can skip this check after its ticket prevalidation.
     if (count > 1 && (phase == 1 || phase == 2) &&
         modelVirtualTextureResolver_ &&
-        !(phase == 1 && gpuInstances && gpuIcbPerCommandMaterialSubmit_)) {
+        !(phase == 1 && gpuInstances && gpuDraws_.gpuIcbPerCommandMaterialSubmit_)) {
         ModelVirtualTextureBinding first;
         const bool firstUsesVt = resolveModelVirtualTexture(
             *it.model,*it.mat,first);
@@ -156,7 +156,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if(appliedScreenDetail)*appliedScreenDetail=screenDetail;
     uint8_t macroApplied=0;
     bool slabApplied=false;
-    gfx::PipelineHandle ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch,tilePass,forcedMacroMode,screenDetail,&slabApplied,forcedSurfaceRay,checkedMacro);
+    gfx::PipelineHandle ph=pipelines_.get(*this, it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,analyticBatch,tilePass,forcedMacroMode,screenDetail,&slabApplied,forcedSurfaceRay,checkedMacro);
     macro::TransmissionGpuParams slabParams{};
     const bool slabReady=!slabApplied||macro::packTransmissionGpu(it.mat->macro,cam_.ortho,slabParams);
     // Resolve every depth input before changing the bound pipeline. A
@@ -192,9 +192,9 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(!ph.valid()||!macroDepthReady||macroApplied!=forcedMacroMode)return false;
     }else{
         if(macroApplied>=2&&(!ph.valid()||!macroDepthReady))
-            ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,false,0,-1,screenDetail);
+            ph=pipelines_.get(*this, it,phase,instanced,gpuInstances,instancePalette,true,&macroApplied,false,0,-1,screenDetail);
         if((!ph.valid()&&(macroApplied||slabApplied))||!slabReady)
-            ph=modelPipeline(it,phase,instanced,gpuInstances,instancePalette,false,&macroApplied,false,0,-1,screenDetail,&slabApplied);
+            ph=pipelines_.get(*this, it,phase,instanced,gpuInstances,instancePalette,false,&macroApplied,false,0,-1,screenDetail,&slabApplied);
     }
     // Native analytic route is a bounded specialization of ordinary height
     // resources. Keep the original screen-selected baked/base PSO as a
@@ -223,7 +223,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     if(graphRoute&&
        count&&count<=instanceLimit_&&count<=macro::maxSurfaceRayRasterDraws&&phase==1&&
        (!gpuInstances||icbGraphBind)&&!instancePalette&&
-       macroSurfaceRayMainPass_&&geometryMainView_&&!auxiliaryModelPass_&&!modelSubmissionMainEncoded_&&
+       macroSurfaceRayMainPass_&&geometryMainView_&&!auxiliaryModelPass_&&!submissions_.modelSubmissionMainEncoded_&&
        ph.valid()&&analyticBatch&&macroDepthReady&&
        (macroApplied==3||(macroAutoDetail_&&macroApplied<2&&!(screenDetail&macro::screenDetailHeight)))&&
        it.model&&it.mat&&it.prim&&it.rigid&&graphCandidate){
@@ -277,7 +277,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
                     if(source){
                         uint8_t directMode=0;
                         const uint8_t directScreen=screenDetail|macro::screenDetailHeight;
-                        const auto direct=modelPipeline(it,phase,instanced,gpuInstances,false,true,&directMode,true,0,-1,directScreen,nullptr,source);
+                        const auto direct=pipelines_.get(*this, it,phase,instanced,gpuInstances,false,true,&directMode,true,0,-1,directScreen,nullptr,source);
                         if(direct.valid()&&directMode==3&&dev_->setPipelineChecked(direct)){
                             ph=direct;surfaceRaySource=std::move(source);surfaceRayBound=true;
                             macroApplied=directMode;macroHeightTexture=directHeight;macroDepthParams=directParams;
@@ -296,7 +296,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
     }
     // A missing MRT permutation (e.g. strict precompiled Metal archives) disables the G-buffer
     // from the next frame on instead of dropping models every frame.
-    if (!ph.valid() && surfaces_.surfaceGBufferPass_ && phase == 1 && !warmingPending_) {
+    if (!ph.valid() && surfaces_.surfaceGBufferPass_ && phase == 1 && !pipelines_.warmingPending_) {
         if(surfaces_.aoMotionRasterPass_)surfaces_.aoMotionRasterBroken_=true;
         else if(surfaces_.indirectDiffuseGBufferPass_)surfaces_.indirectDiffuseGBufferBroken_=true;
         else surfaces_.surfaceGBufferBroken_=true;
@@ -388,7 +388,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         // Prefer the combined permutation, but keep the directional
         // receiver if the local permutation or packet cannot be consumed.
         if(!residentReceiver&&!macroApplied&&(!instanced||animatedVsmBatch)&&virtualShadows_.localVsmSurfaceModelCurrent(*this)){
-            const auto both=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
+            const auto both=pipelines_.get(*this, it,phase,instanced,false,false,false,nullptr,false,
                 0,-1,screenDetail,nullptr,{},false,true,true);
             if(both.valid()&&dev_->setPipelineChecked(both)&&virtualShadows_.bindSunVsmReceiverTextures(*this)&&virtualShadows_.bindLocalVsmSurfaceModel(*this, true)){
                 ph=both;virtualReceiver=true;localSurfaceReceiver=true;
@@ -400,7 +400,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
         if(!virtualReceiver){
             // Same MACRO mode as the ordinary pipeline, or no VSM at all.
             uint8_t vsmMacro=0;
-            const auto candidate=modelPipeline(it,phase,instanced,false,false,macroApplied!=0,&vsmMacro,analyticBatch,
+            const auto candidate=pipelines_.get(*this, it,phase,instanced,false,false,macroApplied!=0,&vsmMacro,analyticBatch,
                 0,-1,screenDetail,nullptr,{},false,true);
             if(candidate.valid()&&vsmMacro==macroApplied&&dev_->setPipelineChecked(candidate)&&virtualShadows_.bindSunVsmReceiverTextures(*this)){
                 ph=candidate;virtualReceiver=true;
@@ -419,7 +419,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
        (it.mat->alpha==AlphaMode::Opaque||sunVsmEquivalentCutout(*it.mat))&&it.tint.w>=.99f&&it.dissolve<=0&&
        (!it.mat->shaderGraph||it.sunVsmCertifiedWind)&&!it.paletteMaterials){
         const auto savedError=modelError_;
-        const auto candidate=modelPipeline(it,phase,instanced,false,false,false,nullptr,false,
+        const auto candidate=pipelines_.get(*this, it,phase,instanced,false,false,false,nullptr,false,
             0,-1,screenDetail,nullptr,{},false,false,true);
         modelError_=savedError;
         if(candidate.valid()&&dev_->setPipelineChecked(candidate)&&virtualShadows_.bindLocalVsmSurfaceModel(*this)){
@@ -541,10 +541,10 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             // A grouped GPU LOD submission may be sorted differently from
             // preparation. Each command carries its stable row in firstInstance.
             const bool groupedLod=!submit && instanced && phase==1 && it.gpuLodFadeWidth>0 &&
-                                  gpuModelCommandsReady_ && items[i]<gpuModelSlots_.size() &&
-                                  gpuModelSlots_[items[i]]<gpuModelRecords_.size() &&
+                                  gpuDraws_.gpuModelCommandsReady_ && items[i]<gpuDraws_.gpuModelSlots_.size() &&
+                                  gpuDraws_.gpuModelSlots_[items[i]]<gpuDraws_.gpuModelRecords_.size() &&
                                   !tilePass && !instancePalette && !batchGraph;
-            const uint32_t row=groupedLod ? (gpuModelRecords_[gpuModelSlots_[items[i]]].command.firstInstance-256u)>>6 : i;
+            const uint32_t row=groupedLod ? (gpuDraws_.gpuModelRecords_[gpuDraws_.gpuModelSlots_[items[i]]].command.firstInstance-256u)>>6 : i;
             packModelInstance(part, phase, callColour,
                               instData_.data() + size_t(row) * 36, materialSlot);
         }
@@ -859,7 +859,7 @@ bool Renderer3D::drawModelBatch(const uint32_t* items, uint32_t count,
             recordMacroSelectedModel(items[n],phase,cmd);
         }
         noteMacroTileDemand(submittedItem,phase,macroApplied,false,surfaceRayBound);
-        recordModelSubmission(submittedItem,phase,
+        submissions_.record(*this, submittedItem,phase,
                               count==1u?ModelSubmissionKind::Direct:
                                   ModelSubmissionKind::DirectInstanced,ph);
     }
@@ -962,7 +962,7 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
     // almost every frame; avoid rebuilding the command list each time.
     // Per-view policy was resolved at beginScene. Disable caching without
     // disabling CPU MDI submission or mutating previously cached layouts.
-    const bool layoutCaching = mdiLayoutCacheEnabled_;
+    const bool layoutCaching = cpuBatches_.mdiLayoutCacheEnabled_;
     // A signature hit can use the already retained immutable command vector
     // directly until this synchronous drawIndexedIndirect returns. It does not
     // need a second CPU-to-CPU copy into indirectCommandScratch_.
@@ -970,12 +970,12 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
     bool cacheHit = false;
     IndirectLayoutEntry* cacheEntry = nullptr;
     if (layoutCaching && count <= kMaxMdiCachedItems) {
-        auto& entries = indirectLayoutCache_[size_t(phase)];
-        const size_t cursor = indirectLayoutCursor_[size_t(phase)]++;
+        auto& entries = cpuBatches_.indirectLayoutCache_[size_t(phase)];
+        const size_t cursor = cpuBatches_.indirectLayoutCursor_[size_t(phase)]++;
         if (cursor < kMaxMdiLayoutsPerPhase) {
             if (cursor == entries.size()) entries.emplace_back();
             cacheEntry = &entries[cursor];
-            cacheEntry->lastUsedScene = indirectLayoutSceneEpoch_;
+            cacheEntry->lastUsedScene = cpuBatches_.indirectLayoutSceneEpoch_;
         }
     }
     if (layoutCaching && !cacheEntry)
@@ -1010,7 +1010,7 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
         }
     }
     if (!cacheHit) {
-        auto& scratch = indirectCommandScratch_;
+        auto& scratch = cpuBatches_.indirectCommandScratch_;
         triangles=packModelIndirectCommands(items,count,scratch);
         if (cacheEntry) {
             cacheEntry->signature.clear();
@@ -1030,7 +1030,7 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
     // Cache hits own a stable per-entry command vector; misses build only in
     // reusable scratch. Do not mutate either source during GPU submission.
     const auto& commands = cacheHit
-        ? cacheEntry->commands : indirectCommandScratch_;
+        ? cacheEntry->commands : cpuBatches_.indirectCommandScratch_;
     // Building CPU ICB commands on Metal has a measurable setup cost.
     // Avoid switching to indirect for tiny groups where indexed draws win.
     const size_t minimumCommands = dev_->info().backend == gfx::Backend::Metal ? indirectCommandThreshold() : 4u;
@@ -1079,7 +1079,7 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
         cpuStages->pipelineSetupMs += std::chrono::duration<double, std::milli>(
             afterPipeline - afterGrouping).count();
     }
-    const bool existingIndirectBuffer = indirectCommands_.valid();
+    const bool existingIndirectBuffer = cpuBatches_.indirectCommands_.valid();
     if (!existingIndirectBuffer) {
         gfx::BufferDesc d;
         d.type = gfx::BufferType::Indirect;
@@ -1092,24 +1092,24 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
         d.size = commands.size() * sizeof(commands[0]);
         d.data = commands.data();
         d.label = "model indexed indirect commands";
-        indirectCommands_ = dev_->createBuffer(d);
-    } else dev_->updateBuffer(indirectCommands_, commands.data(), commands.size() * sizeof(commands[0]));
+        cpuBatches_.indirectCommands_ = dev_->createBuffer(d);
+    } else dev_->updateBuffer(cpuBatches_.indirectCommands_, commands.data(), commands.size() * sizeof(commands[0]));
     const auto afterUpload = std::chrono::steady_clock::now();
     if (cpuStages) {
         cpuStages->bufferUploadMs += std::chrono::duration<double, std::milli>(
             afterUpload - afterPipeline).count();
     }
-    bool indirectSubmitted = indirectCommands_.valid() &&
-        dev_->drawIndexedIndirect(indirectCommands_, 0, uint32_t(commands.size()));
+    bool indirectSubmitted = cpuBatches_.indirectCommands_.valid() &&
+        dev_->drawIndexedIndirect(cpuBatches_.indirectCommands_, 0, uint32_t(commands.size()));
     if(!indirectSubmitted&&graphBatch.source&&dev_->gpuHealthy()){
         // The RHI rejected this optional indirect permutation before an
         // encoded submission. Retry the identical ordinary MDI once, not
         // a graph/geometry re-selection or an expanded duplicate draw.
         ++macroSurfaceRayBudget_.stats.indirectFallbacks;graphBatch.clearBound();
         currentPipe_={};lastItem_=nullptr;
-        indirectSubmitted=indirectCommands_.valid()&&
+        indirectSubmitted=cpuBatches_.indirectCommands_.valid()&&
             drawModelBatch(items,count,phase,false,false,instancePalette,&appliedMacro)&&
-            dev_->drawIndexedIndirect(indirectCommands_,0,uint32_t(commands.size()));
+            dev_->drawIndexedIndirect(cpuBatches_.indirectCommands_,0,uint32_t(commands.size()));
     }
     if (!indirectSubmitted) {
         if(graphBatch.source){++macroSurfaceRayBudget_.stats.drawFailures;graphBatch.clearBound();}
@@ -1124,7 +1124,7 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
         return true;
     }
     if(graphBatch.source){++macroSurfaceRayBudget_.stats.cpuMdiDraws;macroSurfaceRayBudget_.stats.batchMembers+=count;}
-    if(macroSelectedCommands_.active()&&phase==1&&geometryMainView_&&!auxiliaryModelPass_&&!modelSubmissionMainEncoded_){
+    if(macroSelectedCommands_.active()&&phase==1&&geometryMainView_&&!auxiliaryModelPass_&&!submissions_.modelSubmissionMainEncoded_){
         // Consume the ACTUAL packed command vector (including a cache hit),
         // not each item's guessed range. Every command preserves firstInstance.
         const auto& bound=modelItems_[items[0]];
@@ -1149,7 +1149,7 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
     for(uint32_t n=0;n<count;++n){
         const auto& submittedItem=modelItems_[items[n]];
         noteMacroTileDemand(submittedItem,phase,appliedMacro,false,bool(graphBatch.source));
-        recordModelSubmission(submittedItem,phase,
+        submissions_.record(*this, submittedItem,phase,
                               ModelSubmissionKind::IndexedIndirect,currentPipe_);
     }
     const auto afterSubmit = std::chrono::steady_clock::now();
@@ -1199,7 +1199,7 @@ bool Renderer3D::drawModelIndirectBatch(const uint32_t* items, uint32_t count, i
     // Count only *successful* mixed-Model CPU MDI submissions. All models
     // must share the same GPU geometry page and retain their per-instance
     // source geometry ranges; a same-model instanced batch is not cross-model.
-    if (staticCrossModelBatchesEnabled_ && phase <= 1 && count > 1) {
+    if (cpuBatches_.staticCrossModelBatchesEnabled_ && phase <= 1 && count > 1) {
         const Model* anchor = modelItems_[items[0]].model;
         bool differentModels = false, compatiblePage = anchor != nullptr;
         for (uint32_t n = 0; n < count && compatiblePage; ++n) {

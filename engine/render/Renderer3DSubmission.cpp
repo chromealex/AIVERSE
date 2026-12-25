@@ -45,12 +45,12 @@ void fillModelMaskProvenance(
 // Both snapshots expire with the submission queue at beginScene.
 // GPU-TWIN: exempt — optional command diagnostics and sparse cache ownership.
 // SIMD: exempt — per-draw metadata and resource lifetime checks.
-Renderer3D::ModelViewProvenance Renderer3D::modelViewProvenance(
+Renderer3D::ModelViewProvenance ModelSubmissionLog::viewProvenance(const Renderer3D& r, 
         const Model& source) const {
     ModelViewProvenance snapshot;
-    snapshot.frameSerial=dev_?dev_->frameSerial():0;
+    snapshot.frameSerial=r.dev_?r.dev_->frameSerial():0;
     snapshot.complete=snapshot.frameSerial!=0;
-    for(const auto& it:modelItems_) {
+    for(const auto& it:r.modelItems_) {
         if(it.model!=&source)continue;
         snapshot.hasModel=true;
         // Provenance is built from Renderer3D's own selected ModelItems,
@@ -98,10 +98,10 @@ Renderer3D::ModelViewProvenance Renderer3D::modelViewProvenance(
     return snapshot;
 }
 
-Renderer3D::ModelSubmissionProvenance Renderer3D::modelSubmissionProvenance(
+Renderer3D::ModelSubmissionProvenance ModelSubmissionLog::provenance(const Renderer3D& r, 
         const Model& source) const {
     ModelSubmissionProvenance result;
-    result.frameSerial=dev_?dev_->frameSerial():0;
+    result.frameSerial=r.dev_?r.dev_->frameSerial():0;
     bool tracked=false;
     for(std::size_t i=0;i<trackedModelCount_;++i)
         tracked |= trackedModels_[i]==&source;
@@ -114,13 +114,13 @@ Renderer3D::ModelSubmissionProvenance Renderer3D::modelSubmissionProvenance(
     return result;
 }
 
-void Renderer3D::recordModelSubmission(
+void ModelSubmissionLog::record(Renderer3D& r, 
         const ModelItem& it,int phase,ModelSubmissionKind kind,
         gfx::PipelineHandle pipeline) {
     bool tracked=false;
     for(std::size_t i=0;i<trackedModelCount_;++i)
         tracked |= trackedModels_[i]==it.model;
-    if(!tracked || !geometryMainView_ ||
+    if(!tracked || !r.geometryMainView_ ||
        (phase!=1 && phase!=2 && phase!=4))return;
     if(modelSubmitted_.size()>=4096u) {
         modelSubmissionTruncated_=true;
@@ -162,7 +162,7 @@ void Renderer3D::recordModelSubmission(
 
 // Cache entries and persistent GPU handles outlive a view. Only their
 // existing revision, invalidation and retirement rules may release them.
-void Renderer3D::recordPersistentModel(const ModelDraw& d) {
+void PersistentSceneStaging::record(const ModelDraw& d) {
     if (!persistentSceneEnabled_ || !d.persistentId || !d.model) return;
     GpuSceneRecord record{};
     std::memcpy(record.world, d.world.m, sizeof(record.world));
@@ -186,8 +186,8 @@ void Renderer3D::recordPersistentModel(const ModelDraw& d) {
     }
 }
 
-void Renderer3D::syncPersistentModels() {
-    if (!persistentSceneEnabled_ || !dev_) return;
+void PersistentSceneStaging::sync(Renderer3D& r) {
+    if (!persistentSceneEnabled_ || !r.dev_) return;
     // Tolerate an entity being absent from an occasional Scene/Game viewport.
     // Stale handles are retired before its GPU slot is synchronized.
     for (auto it = persistentIds_.begin(); it != persistentIds_.end();) {
@@ -200,10 +200,10 @@ void Renderer3D::syncPersistentModels() {
     persistentStats_.ranges = persistentStats_.records = 0;
     persistentStats_.bytes = 0;
     persistentStats_.gpuFrustumDispatched = false;
-    const uint64_t frame = dev_->frameSerial();
+    const uint64_t frame = r.dev_->frameSerial();
     if (!frame) return;
     if (!persistentUpload_)
-        persistentUpload_ = std::make_unique<PersistentGpuSceneUpload>(*dev_);
+        persistentUpload_ = std::make_unique<PersistentGpuSceneUpload>(*r.dev_);
     const auto changed = persistentUpload_->sync(persistentScene_, frame);
     persistentStats_.ranges = changed.ranges;
     persistentStats_.records = changed.records;
@@ -214,11 +214,11 @@ void Renderer3D::syncPersistentModels() {
     }();
     if (gpuCull && persistentScene_.capacity() <= UINT32_MAX)
         persistentStats_.gpuFrustumDispatched = persistentCull_.dispatch(
-            *dev_, persistentUpload_->buffer(frame),
-            uint32_t(persistentScene_.capacity()), frame, viewProj_);
+            *r.dev_, persistentUpload_->buffer(frame),
+            uint32_t(persistentScene_.capacity()), frame, r.viewProj_);
 }
 
-const Renderer3D::SharedMaterialEntry* Renderer3D::cachedSharedMaterialState(
+const Renderer3D::SharedMaterialEntry* StaticModelCaches::sharedMaterialState(
     const Model& model, const ModelDraw& draw,
     const std::vector<Material>& materials) {
     if (!draw.materialOwnerKey || !draw.materialOwnerRevision ||
@@ -281,7 +281,7 @@ const Renderer3D::SharedMaterialEntry* Renderer3D::cachedSharedMaterialState(
     return &state;
 }
 
-Renderer3D::CpuMdiPageEntry* Renderer3D::cpuMdiPageEntry(const Model& model) {
+Renderer3D::CpuMdiPageEntry* CpuModelBatches::pageEntry(const Model& model) {
     const auto page = model.geometryPoolPage;
     if (!page || !model.vb.valid() || !model.ib.valid()) return nullptr;
     const CpuMdiPageKey key{
@@ -313,7 +313,7 @@ Renderer3D::CpuMdiPageEntry* Renderer3D::cpuMdiPageEntry(const Model& model) {
     return &cpuMdiPages_.emplace(key, std::move(entry)).first->second;
 }
 
-ModelStaticEligibility Renderer3D::cachedStaticModelEligibility(const Model& source) {
+ModelStaticEligibility StaticModelCaches::eligibility(const Model& source) {
     // Model* is a lookup key, not proof of identity or unchanged content.
     // Revision, GPU allocation, public cardinalities and geometry attachment
     // are checked on every hit; asset owners must invalidate before destruction.
@@ -358,7 +358,7 @@ ModelStaticEligibility Renderer3D::cachedStaticModelEligibility(const Model& sou
     return result;
 }
 
-void Renderer3D::clearIndirectLayoutCaches() {
+void CpuModelBatches::clearLayouts() {
     // Call between render passes, never while drawModelIndirectBatch borrows
     // entry.commands for its synchronous GPU upload/submission.
     for (size_t phase = 0; phase < 5; ++phase) {
@@ -368,7 +368,7 @@ void Renderer3D::clearIndirectLayoutCaches() {
     }
 }
 
-void Renderer3D::retireIndirectLayoutsFor(const Model* model) {
+void CpuModelBatches::retireLayoutsFor(const Model* model) {
     if (!model) return;
     // Compare borrowed pointer identity only: never inspect an unloaded Model.
     // A mixed-model indirect layout must be retired if ANY source unloads.
@@ -391,11 +391,11 @@ void Renderer3D::retireIndirectLayoutsFor(const Model* model) {
     }
 }
 
-void Renderer3D::maintainIndirectLayoutCaches() {
+void CpuModelBatches::maintainLayouts() {
     // No renderModels call is needed to age out a scene's old layouts:
     // empty scenes and changed viewports also release inactive entries.
     if (++indirectLayoutSceneEpoch_ == 0) {
-        clearIndirectLayoutCaches();
+        clearLayouts();
         indirectLayoutSceneEpoch_ = 1;
     }
     if (indirectLayoutSceneEpoch_ <= kMdiLayoutIdleScenes) return;
@@ -416,7 +416,7 @@ void Renderer3D::maintainIndirectLayoutCaches() {
     }
 }
 
-Renderer3D::IndirectLayoutCacheStats Renderer3D::indirectLayoutCacheStats() const {
+Renderer3D::IndirectLayoutCacheStats CpuModelBatches::layoutCacheStats() const {
     IndirectLayoutCacheStats stats{};
     stats.retired = indirectLayoutsRetired_;
     for (const auto& entries : indirectLayoutCache_) {
@@ -435,7 +435,7 @@ Renderer3D::IndirectLayoutCacheStats Renderer3D::indirectLayoutCacheStats() cons
 // them before the owner unloads an asset or reuses a persistent draw identity.
 // These methods must be called on the renderer's submission thread, between
 // drawModel calls; they do not cancel items already queued this frame.
-void Renderer3D::invalidateStaticModelCache(uint64_t persistentId) {
+void StaticModelCaches::invalidate(uint64_t persistentId) {
     if (!persistentId) return;
     if (staticModelCaches_.erase(persistentId))
         ++staticModelCacheStats_.evicted;
@@ -447,7 +447,7 @@ void Renderer3D::invalidateStaticModelCache(uint64_t persistentId) {
     }
 }
 
-void Renderer3D::invalidateSharedMaterialState(
+void StaticModelCaches::invalidateSharedMaterialState(
     const Model* model, uint64_t materialOwnerKey) {
     if (!model || !materialOwnerKey) return;
     auto it = staticMaterialOwners_.find(MaterialOwnerKey{model, materialOwnerKey});
@@ -466,32 +466,32 @@ void Renderer3D::invalidateModelCachesFor(const Model* model) {
     for(auto it=windDebugMaterials_.begin();it!=windDebugMaterials_.end();){
         if(it->first==model||it->second.model==model)it=windDebugMaterials_.erase(it);else ++it;
     }
-    for (auto it = staticMaterialOwners_.begin(); it != staticMaterialOwners_.end();) {
+    for (auto it = staticModels_.staticMaterialOwners_.begin(); it != staticModels_.staticMaterialOwners_.end();) {
         if (it->first.model == model) {
-            staticMaterialOwnerBytes_ -= it->second.hashes.size() * sizeof(uint64_t);
-            it = staticMaterialOwners_.erase(it);
-            ++sharedMaterialStateStats_.evicted;
+            staticModels_.staticMaterialOwnerBytes_ -= it->second.hashes.size() * sizeof(uint64_t);
+            it = staticModels_.staticMaterialOwners_.erase(it);
+            ++staticModels_.sharedMaterialStateStats_.evicted;
         } else ++it;
     }
-    if (staticModelEligibility_.erase(model))
-        ++staticEligibilityStats_.evicted;
+    if (staticModels_.staticModelEligibility_.erase(model))
+        ++staticModels_.staticEligibilityStats_.evicted;
     // Compare pointer identity only, never dereference a model being released.
-    for (auto it = staticModelCaches_.begin(); it != staticModelCaches_.end();) {
+    for (auto it = staticModels_.staticModelCaches_.begin(); it != staticModels_.staticModelCaches_.end();) {
         if (it->second.cache.model == model) {
-            it = staticModelCaches_.erase(it);
-            ++staticModelCacheStats_.evicted;
+            it = staticModels_.staticModelCaches_.erase(it);
+            ++staticModels_.staticModelCacheStats_.evicted;
         } else ++it;
     }
-    for (auto it = staticRenderPackets_.begin(); it != staticRenderPackets_.end();) {
+    for (auto it = staticModels_.staticRenderPackets_.begin(); it != staticModels_.staticRenderPackets_.end();) {
         if (it->second.draw.model == model) {
-            staticRenderPacketBytes_ -= staticPacketBytes(it->second);
-            it = staticRenderPackets_.erase(it);
-            ++staticRenderPacketStats_.evicted;
+            staticModels_.staticRenderPacketBytes_ -= StaticModelCaches::staticPacketBytes(it->second);
+            it = staticModels_.staticRenderPackets_.erase(it);
+            ++staticModels_.staticRenderPacketStats_.evicted;
         } else ++it;
     }
     // A mixed-model command layout borrows every source Model pointer.
     // Asset unload must not leave any of those pointers in a layout cache.
-    retireIndirectLayoutsFor(model);
+    cpuBatches_.retireLayoutsFor(model);
 }
 
 bool Renderer3D::appendGraphImageRoots(const Model& model,std::vector<std::span<const Material>>& roots)const{
@@ -499,12 +499,12 @@ bool Renderer3D::appendGraphImageRoots(const Model& model,std::vector<std::span<
     // that they are finished merely because there are no current items.
     if(capture_||modelPacketTap_||geometryPacketTap_)return false;
     for(const auto& item:modelItems_)if(item.model==&model)return false;
-    for(const auto& command:modelSubmitted_)if(command.source.model==&model)return false;
+    for(const auto& command:submissions_.modelSubmitted_)if(command.source.model==&model)return false;
     for(const auto& image:model.images){
         if(image.proceduralGraphImage&&!image.proceduralGraphRetired&&image.tex.valid()&&
-           gpuMaterialResources_.referencesTexture(image.tex))return false;
+           gpuDraws_.gpuMaterialResources_.referencesTexture(image.tex))return false;
     }
-    for(const auto& [id,packet]:staticRenderPackets_){(void)id;
+    for(const auto& [id,packet]:staticModels_.staticRenderPackets_){(void)id;
         if(packet.draw.model==&model&&!packet.materialsSnapshot.empty())roots.emplace_back(packet.materialsSnapshot);
     }
     for(const auto& [key,entry]:windDebugMaterials_){(void)key;
@@ -526,7 +526,7 @@ bool Renderer3D::detachCompletedGraphImageReplay()noexcept{
 
 bool Renderer3D::detachCompletedSunVsmViewReplay()noexcept{
     if(!dev_||!dev_->gpuHealthy()||!canDetachCompletedGraphImageReplay()||
-       !modelSubmissionMainEncoded_||post_||virtualShadows_.sunVsmColourPass_||virtualShadows_.sunVsmCasterCollecting_||
+       !submissions_.modelSubmissionMainEncoded_||post_||virtualShadows_.sunVsmColourPass_||virtualShadows_.sunVsmCasterCollecting_||
        !geometryMainView_||auxiliaryModelPass_||probes_.probeBakePass_||rayTracingSceneEnabled())return false;
     // The host certifies all external readers and post encoders are done.
     // Clear the same CPU submission roots as broad detachment without
@@ -539,10 +539,10 @@ bool Renderer3D::detachCompletedSunVsmViewReplay()noexcept{
 
 void Renderer3D::detachSceneCpuReplayReferences()noexcept{
     customMaterialReceiver_.clear();customSurfaceReceiver_.clear();
-    modelSubmitted_.clear();trackedModels_.fill(nullptr);trackedModelCount_=0;
-    modelSubmissionTruncated_=true;modelSubmissionMainEncoded_=false;
-    gpuMaterialResources_.reset();gpuEncodedBatches_.clear();gpuEncodedCovered_.clear();
-    gpuModelCommandsReady_=false;gpuBatchPlan_.signature.clear();gpuBatchPlan_.groups.clear();
+    submissions_.modelSubmitted_.clear();submissions_.trackedModels_.fill(nullptr);submissions_.trackedModelCount_=0;
+    submissions_.modelSubmissionTruncated_=true;submissions_.modelSubmissionMainEncoded_=false;
+    gpuDraws_.gpuMaterialResources_.reset();gpuDraws_.gpuEncodedBatches_.clear();gpuDraws_.gpuEncodedCovered_.clear();
+    gpuDraws_.gpuModelCommandsReady_=false;gpuDraws_.gpuBatchPlan_.signature.clear();gpuDraws_.gpuBatchPlan_.groups.clear();
     lastItem_=nullptr;
 }
 
@@ -583,19 +583,19 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
         const char* value = std::getenv("AIVERSE_PERSISTENT_GPU_SCENE");
         return value && std::strcmp(value, "1") == 0;
     }();
-    persistentSceneEnabled_ = enablePersistentScene;
-    if (persistentSceneEnabled_) ++persistentSceneEpoch_;
+    persistent_.persistentSceneEnabled_ = enablePersistentScene;
+    if (persistent_.persistentSceneEnabled_) ++persistent_.persistentSceneEpoch_;
     static const bool enableCpuStaticCache = [] {
         const char* value = std::getenv("AIVERSE_PERSISTENT_CPU_MODEL_CACHE");
         return value && std::strcmp(value, "1") == 0;
     }();
-    staticModelCacheEnabled_ = enableCpuStaticCache;
-    staticModelCacheStats_ = {};
+    staticModels_.staticModelCacheEnabled_ = enableCpuStaticCache;
+    staticModels_.staticModelCacheStats_ = {};
     static const bool enablePackets = [] {
         const char* value = std::getenv("AIVERSE_PERSISTENT_CPU_PACKETS");
         return value && std::strcmp(value, "1") == 0;
     }();
-    staticRenderPacketsEnabled_ = enablePackets;
+    staticModels_.staticRenderPacketsEnabled_ = enablePackets;
     // A separate opt-in for pooled static geometry sorting. It uses existing
     // CPU MDI submission and honors the global MDI disable/safety flags.
     static const bool enableStaticCrossModelBatches = [] {
@@ -605,9 +605,9 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     // Studio may explicitly opt a single Scene viewport in/out without
     // changing the process env or the Game view. Re-evaluate at each
     // beginScene (the view boundary), not during individual draw calls.
-    staticCrossModelBatchesEnabled_ =
-        staticCrossModelBatchMode_ == StaticCrossModelBatchMode::Enable ||
-        (staticCrossModelBatchMode_ == StaticCrossModelBatchMode::Environment &&
+    cpuBatches_.staticCrossModelBatchesEnabled_ =
+        cpuBatches_.staticCrossModelBatchMode_ == StaticCrossModelBatchMode::Enable ||
+        (cpuBatches_.staticCrossModelBatchMode_ == StaticCrossModelBatchMode::Environment &&
          enableStaticCrossModelBatches);
     // Every policy is resolved at the view/scene boundary, not from the
     // inner draw loop. The defaults exactly preserve the old env semantics.
@@ -620,12 +620,12 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
         const char* flag = std::getenv("AIVERSE_MDI_GEOMETRY_SORT");
         return flag && std::strcmp(flag, "1") == 0;
     }();
-    mdiLayoutCacheEnabled_ =
-        mdiLayoutCacheMode_ == CpuMdiPolicyMode::Enable ||
-        (mdiLayoutCacheMode_ == CpuMdiPolicyMode::Environment && envLayoutCacheEnabled);
-    mdiGeometrySortRequested_ =
-        mdiGeometrySortMode_ == CpuMdiPolicyMode::Enable ||
-        (mdiGeometrySortMode_ == CpuMdiPolicyMode::Environment &&
+    cpuBatches_.mdiLayoutCacheEnabled_ =
+        cpuBatches_.mdiLayoutCacheMode_ == CpuMdiPolicyMode::Enable ||
+        (cpuBatches_.mdiLayoutCacheMode_ == CpuMdiPolicyMode::Environment && envLayoutCacheEnabled);
+    cpuBatches_.mdiGeometrySortRequested_ =
+        cpuBatches_.mdiGeometrySortMode_ == CpuMdiPolicyMode::Enable ||
+        (cpuBatches_.mdiGeometrySortMode_ == CpuMdiPolicyMode::Environment &&
          envGeometrySortEnabled);
     // Adaptive feedback affects only the Stage 17 static pooled sort, not
     // ordinary CPU MDI or the separate GPU-authored ICB path.
@@ -642,81 +642,81 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
             std::isfinite(parsed) && parsed >= 1.0 && parsed <= 1000.0
             ? parsed : 25.0;
     }();
-    cpuMdiAdaptiveEnabled_ = staticCrossModelBatchesEnabled_ &&
-        (cpuMdiAdaptiveMode_ == CpuMdiPolicyMode::Enable ||
-         (cpuMdiAdaptiveMode_ == CpuMdiPolicyMode::Environment &&
+    cpuBatches_.cpuMdiAdaptiveEnabled_ = cpuBatches_.staticCrossModelBatchesEnabled_ &&
+        (cpuBatches_.cpuMdiAdaptiveMode_ == CpuMdiPolicyMode::Enable ||
+         (cpuBatches_.cpuMdiAdaptiveMode_ == CpuMdiPolicyMode::Environment &&
           enableCpuMdiAdaptive));
-    cpuMdiAdaptiveBudgetUs_ = cpuMdiAdaptiveBudgetOverrideUs_ > 0.0
-        ? cpuMdiAdaptiveBudgetOverrideUs_ : cpuMdiMaxUsPerCommand;
-    cpuMdiPageStats_ = {};
-    if (cpuMdiAdaptiveEnabled_) {
-        ++cpuMdiPageEpoch_;
+    cpuBatches_.cpuMdiAdaptiveBudgetUs_ = cpuBatches_.cpuMdiAdaptiveBudgetOverrideUs_ > 0.0
+        ? cpuBatches_.cpuMdiAdaptiveBudgetOverrideUs_ : cpuMdiMaxUsPerCommand;
+    cpuBatches_.cpuMdiPageStats_ = {};
+    if (cpuBatches_.cpuMdiAdaptiveEnabled_) {
+        ++cpuBatches_.cpuMdiPageEpoch_;
         // Track shared pages only while their allocation is live/recent.
         // Weak lifetime prevents address-reuse from inheriting old costs.
-        if (cpuMdiPageEpoch_ % 64u == 0u) {
-            for (auto it = cpuMdiPages_.begin(); it != cpuMdiPages_.end();) {
+        if (cpuBatches_.cpuMdiPageEpoch_ % 64u == 0u) {
+            for (auto it = cpuBatches_.cpuMdiPages_.begin(); it != cpuBatches_.cpuMdiPages_.end();) {
                 if (it->second.lifetime.expired() ||
-                    (cpuMdiPageEpoch_ > it->second.seen &&
-                     cpuMdiPageEpoch_ - it->second.seen > 128u)) {
-                    it = cpuMdiPages_.erase(it);
-                    ++cpuMdiPageStats_.evicted;
+                    (cpuBatches_.cpuMdiPageEpoch_ > it->second.seen &&
+                     cpuBatches_.cpuMdiPageEpoch_ - it->second.seen > 128u)) {
+                    it = cpuBatches_.cpuMdiPages_.erase(it);
+                    ++cpuBatches_.cpuMdiPageStats_.evicted;
                 } else ++it;
             }
         }
     }
-    staticRenderPacketStats_ = {};
-    staticEligibilityStats_ = {};
-    sharedMaterialStateStats_ = {};
-    if (staticRenderPacketsEnabled_) {
-        ++staticMaterialOwnerEpoch_;
-        if ((staticMaterialOwnerEpoch_ % 64u) == 0u) {
-            for (auto it = staticMaterialOwners_.begin();
-                 it != staticMaterialOwners_.end();) {
-                if (staticMaterialOwnerEpoch_ > it->second.seen + 128u) {
-                    staticMaterialOwnerBytes_ -= it->second.hashes.size() * sizeof(uint64_t);
-                    it = staticMaterialOwners_.erase(it);
-                    ++sharedMaterialStateStats_.evicted;
+    staticModels_.staticRenderPacketStats_ = {};
+    staticModels_.staticEligibilityStats_ = {};
+    staticModels_.sharedMaterialStateStats_ = {};
+    if (staticModels_.staticRenderPacketsEnabled_) {
+        ++staticModels_.staticMaterialOwnerEpoch_;
+        if ((staticModels_.staticMaterialOwnerEpoch_ % 64u) == 0u) {
+            for (auto it = staticModels_.staticMaterialOwners_.begin();
+                 it != staticModels_.staticMaterialOwners_.end();) {
+                if (staticModels_.staticMaterialOwnerEpoch_ > it->second.seen + 128u) {
+                    staticModels_.staticMaterialOwnerBytes_ -= it->second.hashes.size() * sizeof(uint64_t);
+                    it = staticModels_.staticMaterialOwners_.erase(it);
+                    ++staticModels_.sharedMaterialStateStats_.evicted;
                 } else ++it;
             }
         }
     }
-    if (staticModelCacheEnabled_ || staticRenderPacketsEnabled_) {
-        ++staticEligibilityEpoch_;
+    if (staticModels_.staticModelCacheEnabled_ || staticModels_.staticRenderPacketsEnabled_) {
+        ++staticModels_.staticEligibilityEpoch_;
         // Memo is model-scoped, not per visible entity; keep entries alive
         // across transient Scene/Game viewports and prune abandoned assets.
-        if ((staticEligibilityEpoch_ % 64u) == 0u) {
-            for (auto it = staticModelEligibility_.begin();
-                 it != staticModelEligibility_.end();) {
-                if (staticEligibilityEpoch_ > it->second.seen + 128u) {
-                    it = staticModelEligibility_.erase(it);
-                    ++staticEligibilityStats_.evicted;
+        if ((staticModels_.staticEligibilityEpoch_ % 64u) == 0u) {
+            for (auto it = staticModels_.staticModelEligibility_.begin();
+                 it != staticModels_.staticModelEligibility_.end();) {
+                if (staticModels_.staticEligibilityEpoch_ > it->second.seen + 128u) {
+                    it = staticModels_.staticModelEligibility_.erase(it);
+                    ++staticModels_.staticEligibilityStats_.evicted;
                 } else ++it;
             }
         }
     }
-    if (staticRenderPacketsEnabled_) {
-        ++staticRenderPacketEpoch_;
+    if (staticModels_.staticRenderPacketsEnabled_) {
+        ++staticModels_.staticRenderPacketEpoch_;
         // Bound packet templates by retiring long-unseen object identities.
         // The grace period protects alternating Scene/Game viewports.
-        if ((staticRenderPacketEpoch_ % 64u) == 0u) {
-            for (auto it = staticRenderPackets_.begin(); it != staticRenderPackets_.end();) {
-                if (it->second.seen + 4 < staticRenderPacketEpoch_) {
-                    staticRenderPacketBytes_ -= staticPacketBytes(it->second);
-                    it = staticRenderPackets_.erase(it);
-                    ++staticRenderPacketStats_.evicted;
+        if ((staticModels_.staticRenderPacketEpoch_ % 64u) == 0u) {
+            for (auto it = staticModels_.staticRenderPackets_.begin(); it != staticModels_.staticRenderPackets_.end();) {
+                if (it->second.seen + 4 < staticModels_.staticRenderPacketEpoch_) {
+                    staticModels_.staticRenderPacketBytes_ -= StaticModelCaches::staticPacketBytes(it->second);
+                    it = staticModels_.staticRenderPackets_.erase(it);
+                    ++staticModels_.staticRenderPacketStats_.evicted;
                 } else ++it;
             }
         }
     }
-    if (staticModelCacheEnabled_) {
-        ++staticModelCacheEpoch_;
+    if (staticModels_.staticModelCacheEnabled_) {
+        ++staticModels_.staticModelCacheEpoch_;
         // Bounded persistent memory. Delayed removal tolerates alternating
         // Scene/Game viewports and temporary invisibility without rebuilding.
-        if ((staticModelCacheEpoch_ % 64u) == 0u) {
-            for (auto it = staticModelCaches_.begin(); it != staticModelCaches_.end();) {
-                if (it->second.seen + 4 < staticModelCacheEpoch_) {
-                    it = staticModelCaches_.erase(it);
-                    ++staticModelCacheStats_.evicted;
+        if ((staticModels_.staticModelCacheEpoch_ % 64u) == 0u) {
+            for (auto it = staticModels_.staticModelCaches_.begin(); it != staticModels_.staticModelCaches_.end();) {
+                if (it->second.seen + 4 < staticModels_.staticModelCacheEpoch_) {
+                    it = staticModels_.staticModelCaches_.erase(it);
+                    ++staticModels_.staticModelCacheStats_.evicted;
                 } else ++it;
             }
         }
@@ -771,25 +771,25 @@ void Renderer3D::beginScene(const Camera& cam, int fbW, int fbH) {
     if (rayTracing_.rtScene_) rayTracing_.beginFrame();   // ray tracing sources + pose jobs of this scene (drawModel, addRayTracingSource)
     strataPreviewStats_ = {}; // diagnostic preflight never persists across scenes
     strataDiagnosticViewFrame_=dev_?dev_->frameSerial():0;
-    maintainIndirectLayoutCaches(); // prune unused layouts even in empty scenes
-    modelDrawInvocation_=0; // frame-scoped Renderer3D source instance IDs
-    trackedModels_.fill(nullptr);
-    trackedModelCount_=0;
-    modelSubmitted_.clear();
-    modelSubmissionTruncated_=false;
-    modelSubmissionMainEncoded_=false;
+    cpuBatches_.maintainLayouts(); // prune unused layouts even in empty scenes
+    submissions_.modelDrawInvocation_=0; // frame-scoped Renderer3D source instance IDs
+    submissions_.trackedModels_.fill(nullptr);
+    submissions_.trackedModelCount_=0;
+    submissions_.modelSubmitted_.clear();
+    submissions_.modelSubmissionTruncated_=false;
+    submissions_.modelSubmissionMainEncoded_=false;
     // Explicit diagnostic/native-size opt-in for existing hosts. No local
     // scene composition is enabled; never change resolution or depth here.
     if(const char* demand=std::getenv("AIVERSE_MACRO_TILE_DEMANDS");demand&&std::strcmp(demand,"1")==0)
         beginMacroTileDemandCollection();
-    lodDebugSample_ = {}; // selected instance is tracked per viewport beginScene
-    modelLodReport_.clear(); // per-draw LOD report is per beginScene too
+    modelLod_.lodDebugSample_ = {}; // selected instance is tracked per viewport beginScene
+    modelLod_.modelLodReport_.clear(); // per-draw LOD report is per beginScene too
     // ModelItem pointers are valid only within this scene; never reuse their
     // material identity across frames, asset reloads or another viewport.
-    materialStateIds_.clear();
-    materialHashCandidates_.clear();
-    materialRepresentatives_.clear();
-    materialItemIds_.clear();
+    materialGroups_.materialStateIds_.clear();
+    materialGroups_.materialHashCandidates_.clear();
+    materialGroups_.materialRepresentatives_.clear();
+    materialGroups_.materialItemIds_.clear();
     geometryStats_ = {}; profile_ = {}; geometryMainView_ = true;
     Camera shadowCamera = cam; shadowCamera.jitter = {};
     sunShadow_.fit(*this, shadowCamera, aspect);
@@ -861,8 +861,8 @@ void Renderer3D::discardSceneCpuSubmission() noexcept {
     macroOpaqueTilePass_={};macroOpaqueTileSampleBudget_=0;macroOpaqueTileMaxJobs_=0;
     macroLocalTilesRequested_=false;macroOpaqueTileOrder_=macro::ScreenTileOrder::Scanline;
     macroOpaqueTileSampleFormat_=gfx::PixelFormat::RGBA16F;
-    materialStateIds_.clear();materialHashCandidates_.clear();
-    materialRepresentatives_.clear();materialItemIds_.clear();
+    materialGroups_.materialStateIds_.clear();materialGroups_.materialHashCandidates_.clear();
+    materialGroups_.materialRepresentatives_.clear();materialGroups_.materialItemIds_.clear();
     modelStats_={};geometryStats_={};
 }
 

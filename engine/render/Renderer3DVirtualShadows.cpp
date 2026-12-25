@@ -47,8 +47,8 @@ using renderer3d_detail::SunVsmExtendedFrameUniforms;
 
 bool VirtualShadowPass::setSunVsmAudience(Renderer3D& r, const SunVsmAudience& scope){
     if(!scope.unrestricted()||scope.layers!=r.visibilityMask_||sunVsmBorrowRequested_||sunVsmCasterRequested_||
-       sunVsmFeedbackEpoch_||localVsmFeedbackEpoch_||r.modelDrawInvocation_||
-       !r.modelItems_.empty()||!r.items_.empty()||r.modelSubmissionMainEncoded_)return false;
+       sunVsmFeedbackEpoch_||localVsmFeedbackEpoch_||r.submissions_.modelDrawInvocation()||
+       !r.modelItems_.empty()||!r.items_.empty()||r.submissions_.modelSubmissionMainEncoded())return false;
     sunVsmAudience_=scope;return true;
 }
 
@@ -66,7 +66,7 @@ bool VirtualShadowPass::requestBorrowedSunVsmLighting(Renderer3D& r, std::weak_p
     if(!r.dev_||!publication||!publication->readable(*r.dev_,audience,ownerPublication,worldEpoch)||
        !r.dev_->gpuHealthy()||!r.geometryMainView_||r.auxiliaryModelPass_||r.sunShadow_.quality()!=ShadowQuality::High||
        sunVsmColourRequested_||sunVsmCasterRequested_||localVsmCasterRequested_||
-       r.sunShadow_.hwShadowCompare()||Renderer3D::mobileGlslBackend(*r.dev_)||r.modelMultiDrawEnabled_||r.gpuAuthoredDrawEnabled_||
+       r.sunShadow_.hwShadowCompare()||Renderer3D::mobileGlslBackend(*r.dev_)||r.cpuBatches_.modelMultiDrawEnabled()||r.gpuDraws_.gpuAuthoredDrawEnabled()||
        r.dev_->maxUniformBytes()<sizeof(SunVsmExtendedFrameUniforms)||
        r.dev_->maxFragmentTextureSlots()<=(publication->binding.split()?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)||
        !Renderer3D::vsmBackend(*r.dev_)||
@@ -82,7 +82,7 @@ bool VirtualShadowPass::requestCheckedBorrowedSunVsmLighting(Renderer3D& r, std:
         const SunVsmAudience& audience,uint64_t ownerPublication,uint64_t worldEpoch,uint64_t alphaEpoch){
     auto publication=source.lock();
     if(!r.dev_||!publication||!publication->cohort.valid()||!sunVsmCasterPages_||
-       !sunVsmCasterPages_->sameFenceOwner(*r.dev_)||!sunVsmCasterPages_->ownsPublication(*publication)||r.modelLodEnabled_)return false;
+       !sunVsmCasterPages_->sameFenceOwner(*r.dev_)||!sunVsmCasterPages_->ownsPublication(*publication)||r.modelLod_.modelLodEnabled())return false;
     const bool fixedTerrain=publication->cohort.hasFixedTerrain();
     if(fixedTerrain&&!sunVsmFixedTerrainEye(r.cam_.eye()))return false;
     if(!requestBorrowedSunVsmLighting(r, source,audience,ownerPublication,worldEpoch))return false;
@@ -107,8 +107,8 @@ std::shared_ptr<const SunVsmPagePublication> VirtualShadowPass::currentBorrowedS
 bool VirtualShadowPass::setSunVsmSecondaryDemand(Renderer3D& r, const SunVsmSecondaryDemand& demand){
     if(!sunVsmCasterRequested_||!sunVsmCasterCollecting_||sunVsmBorrowRequested_||localVsmOnly_||
        sunVsmAudienceChanged_||!sunVsmAudience_.unrestricted()||!sunVsmAudience_.audience||
-       r.modelDrawInvocation_||!r.modelItems_.empty()||!r.items_.empty()||!r.customShadow_.empty()||
-       !r.customOpaque_.empty()||r.modelSubmissionMainEncoded_||!demand.bounded())return false;
+       r.submissions_.modelDrawInvocation()||!r.modelItems_.empty()||!r.items_.empty()||!r.customShadow_.empty()||
+       !r.customOpaque_.empty()||r.submissions_.modelSubmissionMainEncoded()||!demand.bounded())return false;
     for(const auto& view:demand.views)if(view.sourceDevice!=r.dev_)return false;
     if(demand.views.empty()){sunVsmSecondaryDemand_.reset();return true;}
     try{sunVsmSecondaryDemand_=std::make_shared<const SunVsmSecondaryDemand>(demand);}
@@ -122,8 +122,8 @@ bool VirtualShadowPass::requestSecondarySunVsmFeedback(Renderer3D& r, std::share
        producer==sunVsmReceiverFeedback_||!epoch||!bounds.valid()||!audience.audience||
        !audience.unrestricted()||audience.layers!=r.visibilityMask_||!r.geometryMainView_||
        r.auxiliaryModelPass_||sunVsmCasterRequested_||sunVsmFeedbackEpoch_||
-       sunVsmSecondaryFeedback_||r.modelDrawInvocation_||!r.items_.empty()||!r.modelItems_.empty()||
-       !r.customShadow_.empty()||!r.customOpaque_.empty()||r.modelSubmissionMainEncoded_)return false;
+       sunVsmSecondaryFeedback_||r.submissions_.modelDrawInvocation()||!r.items_.empty()||!r.modelItems_.empty()||
+       !r.customShadow_.empty()||!r.customOpaque_.empty()||r.submissions_.modelSubmissionMainEncoded())return false;
     sunVsmSecondaryFeedback_=std::move(producer);sunVsmSecondaryFeedbackBounds_={true,bounds.lo,bounds.hi};
     sunVsmSecondaryFeedbackAudience_=audience;sunVsmSecondaryFeedbackEpoch_=epoch;return true;
 }
@@ -132,8 +132,8 @@ bool VirtualShadowPass::setSunVsmSourceBounds(Renderer3D& r, float3 lo,float3 hi
     if(!SunVsmWorldBounds{lo,hi}.valid())return false;
     if(sunVsmCasterRequested_||sunVsmFeedbackEpoch_)
         return sunVsmCasterRequested_&&sunVsmCasterCollecting_&&sunVsmSourceBounds_.set&&
-            !r.modelDrawInvocation_&&r.modelItems_.empty()&&r.items_.empty()&&
-            r.customShadow_.empty()&&r.customOpaque_.empty()&&!r.modelSubmissionMainEncoded_&&
+            !r.submissions_.modelDrawInvocation()&&r.modelItems_.empty()&&r.items_.empty()&&
+            r.customShadow_.empty()&&r.customOpaque_.empty()&&!r.submissions_.modelSubmissionMainEncoded()&&
             sunVsmSamePoint(lo,sunVsmSourceBounds_.lo)&&sunVsmSamePoint(hi,sunVsmSourceBounds_.hi);
     sunVsmSourceBounds_={true,lo,hi};return true;
 }
@@ -142,8 +142,8 @@ bool VirtualShadowPass::requestSunVsmCasterPages(Renderer3D& r, uint64_t epoch,u
     if(!epoch||!r.dev_||!r.dev_->supportsPersistentDepthAtlas()||
        sunVsmBorrowRequested_||!sunVsmAudience_.unrestricted()||sunVsmAudienceChanged_||sunVsmAudience_.layers!=r.visibilityMask_||
        !r.geometryMainView_||r.auxiliaryModelPass_||(!r.sunShadow_.hasShadowBounds()&&!sunVsmSourceBounds_.set)||
-       r.sunShadow_.quality()!=ShadowQuality::High||r.modelDrawInvocation_||!r.modelItems_.empty()||
-       !r.items_.empty()||!r.customShadow_.empty()||!r.customOpaque_.empty()||r.modelSubmissionMainEncoded_||
+       r.sunShadow_.quality()!=ShadowQuality::High||r.submissions_.modelDrawInvocation()||!r.modelItems_.empty()||
+       !r.items_.empty()||!r.customShadow_.empty()||!r.customOpaque_.empty()||r.submissions_.modelSubmissionMainEncoded()||
        sunVsmCasterRequested_)return false;
     const auto source=sunVsmSourceBounds_.set?sunVsmSourceBounds_:r.shadowBoundsState();
     const SunVsmWorldBounds envelope{source.lo,source.hi};
@@ -167,8 +167,8 @@ bool VirtualShadowPass::configureVirtualShadowPagePools(int totalPages,int direc
 
 bool VirtualShadowPass::requestLocalVsmCasterPages(Renderer3D& r, uint64_t epoch,uint64_t alphaEpoch,
         size_t faceBudget,int totalPageJobs){
-    if(!epoch||!faceBudget||localVsmCasterRequested_||r.modelDrawInvocation_||
-       !r.modelItems_.empty()||!r.items_.empty()||r.modelSubmissionMainEncoded_)return false;
+    if(!epoch||!faceBudget||localVsmCasterRequested_||r.submissions_.modelDrawInvocation()||
+       !r.modelItems_.empty()||!r.items_.empty()||r.submissions_.modelSubmissionMainEncoded())return false;
     const int jobs=clampSunVsmPageJobs(totalPageJobs);
     if(sunVsmCasterRequested_){
         if(!sunVsmCasterCollecting_||sunVsmCasterEpoch_!=epoch||
@@ -227,7 +227,7 @@ void VirtualShadowPass::rejectSunVsmCasterSource() noexcept {
 bool VirtualShadowPass::setSunVsmFixedTerrainBase(Renderer3D& r, bool enabled){
     if(sunVsmCasterRequested_||sunVsmCasterCollecting_||sunVsmBorrowRequested_||
        !r.items_.empty()||!r.modelItems_.empty()||!r.customOpaque_.empty()||!r.customShadow_.empty()||
-       r.modelDrawInvocation_||r.modelSubmissionMainEncoded_)return false;
+       r.submissions_.modelDrawInvocation()||r.submissions_.modelSubmissionMainEncoded())return false;
     if(enabled&&(!r.dev_||!r.geometryMainView_||r.auxiliaryModelPass_||!sunVsmFixedTerrainEye(r.cam_.eye())))return false;
     sunVsmFixedTerrainBase_=enabled;return true;
 }
@@ -254,7 +254,7 @@ bool VirtualShadowPass::excludeSunVsmCasterSource(float3 lo,float3 hi) {
 bool VirtualShadowPass::requestSunVsmLighting(Renderer3D& r, uint64_t epoch,uint64_t alphaEpoch,bool split,int pageJobs) {
     if(!r.dev_||r.dev_->maxFragmentTextureSlots()<=(split?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot)||
        r.dev_->maxUniformBytes()<sizeof(SunVsmExtendedFrameUniforms)||
-       r.sunShadow_.hwShadowCompare()||Renderer3D::mobileGlslBackend(*r.dev_)||r.modelMultiDrawEnabled_||r.gpuAuthoredDrawEnabled_)
+       r.sunShadow_.hwShadowCompare()||Renderer3D::mobileGlslBackend(*r.dev_)||r.cpuBatches_.modelMultiDrawEnabled()||r.gpuDraws_.gpuAuthoredDrawEnabled())
         return false;
     if(!Renderer3D::vsmBackend(*r.dev_))return false;
     if(!requestSunVsmCasterPages(r, epoch,alphaEpoch,split,pageJobs))return false;
@@ -279,8 +279,8 @@ bool VirtualShadowPass::prepareSunVsmColour(Renderer3D& r, const gfx::PassDesc& 
     const auto borrowed=currentBorrowedSunVsm(r);
     if(!sunVsmColourRequested_||(sunVsmBorrowRequested_?!borrowed:(!sunVsmCasterPages_||!sunVsmReceiverFeedback_))||
        !r.dev_||!r.post_||r.sunShadow_.quality()!=ShadowQuality::High||!r.geometryMainView_||r.auxiliaryModelPass_||
-       r.probes_.probeBakePass()||r.sunShadow_.hwShadowCompare()||r.gpuModelCommandsReady_||!r.gpuEncodedBatches_.empty()||
-       r.gpuAuthoredDrawEnabled_||r.modelMultiDrawEnabled_||r.drawCallDebug_||r.studioDebugMode_||
+       r.probes_.probeBakePass()||r.sunShadow_.hwShadowCompare()||r.gpuDraws_.gpuModelCommandsReady()||!r.gpuDraws_.gpuEncodedBatches().empty()||
+       r.gpuDraws_.gpuAuthoredDrawEnabled()||r.cpuBatches_.modelMultiDrawEnabled()||r.drawCallDebug_||r.studioDebugMode_||
        r.selectionOutline_.sceneSelectionOutline()||r.custom_.size()!=r.sunVsmRoadOverlayCount_+r.sunVsmGroundOverlayCount_+r.sunVsmGameplayOverlayCount_||r.hasUnqualifiedSunVsmOpaque()||!r.customShadow_.empty()||
        r.surfaces_.surfaceGBufferRequested()||r.post_->wantsSurfaceGBuffer()||r.post_->wantsSpecularGBuffer()||
        r.post_->opaqueIndirectDiffuseTargetBudget()||
@@ -415,7 +415,7 @@ void VirtualShadowPass::renderSunVsmCasterPages(Renderer3D& r) {
             sunVsmLightingStats_.borrowCohortChecked=true;
             const auto publication=sunVsmBorrowed_.lock();
             if(r.dev_&&publication&&sunVsmCasterPages_&&!sunVsmAudienceChanged_&&
-               !r.modelLodEnabled_&&!r.modelMultiDrawEnabled_&&!r.gpuAuthoredDrawEnabled_&&
+               !r.modelLod_.modelLodEnabled()&&!r.cpuBatches_.modelMultiDrawEnabled()&&!r.gpuDraws_.gpuAuthoredDrawEnabled()&&
                publication->readable(*r.dev_,sunVsmAudience_,sunVsmBorrowOwner_,sunVsmBorrowEpoch_)){
                 auto& roster=sunVsmCasterPages_->roster();
                 collectSunVsmImmediateCasters(r, roster);
@@ -950,13 +950,13 @@ void VirtualShadowPass::captureSunVsmModel(Renderer3D& r, const ModelDraw& d,con
                 item.joints=packet->skin?0:-1;item.morph=packet->morph?0:-1;item.baked=packet->baked;
                 item.world=skin?d.world:world;item.tint=d.tint;
                 const auto savedError=r.modelError_;
-                record.animationPipeline=r.modelPipeline(item,0,false);
+                record.animationPipeline=r.pipelines_.get(r, item,0,false);
                 // Optional direct instanced phase-0 permutation. The
                 // single PSO remains the mandatory correctness route.
                 if(record.animationPipeline.valid()&&r.modelInstancingEnabled_&&r.instanceLimit_>1&&
                    r.instanceLimit_<=SunVsmPageAnimationBatch::capacity&&!packet->skin&&!packet->morph&&
                    (packet->baked||packet->windRig))
-                    record.animationInstancedPipeline=r.modelPipeline(item,0,true);
+                    record.animationInstancedPipeline=r.pipelines_.get(r, item,0,true);
                 r.modelError_=savedError;
                 if(!record.animationPipeline.valid()){roster.refuse(SunVsmCasterRefusal::Pipeline);return;}
                 record.animationRevision=d.sunVsmAnimationRevision;record.animation=std::move(packet);
@@ -993,7 +993,7 @@ void VirtualShadowPass::captureSunVsmModel(Renderer3D& r, const ModelDraw& d,con
                 const auto savedError=r.modelError_;
                 // The animation permutation already contains ALPHAMASK
                 // and optional R8 coverage; never substitute a rigid PSO.
-                record.alphaPipeline=record.animation?record.animationPipeline:r.modelPipeline(item,0,false);
+                record.alphaPipeline=record.animation?record.animationPipeline:r.pipelines_.get(r, item,0,false);
                 r.modelError_=savedError;
                 if(!record.alphaPipeline.valid()){
                     roster.refuse(SunVsmCasterRefusal::Pipeline);return;
@@ -1025,10 +1025,10 @@ bool VirtualShadowPass::submitCheckedSunVsmResidentPacket(Renderer3D& r, const s
         const Model& original,const mat4& world,uint32_t layers){
 #if defined(AIVERSE_STRATA_STAGING_ENABLED)
     if(!r.dev_||!r.sunVsmCheckedBorrowing()||!sunVsmCasterCollecting_||!sunVsmCasterPages_||
-       !r.geometryMainView_||r.auxiliaryModelPass_||r.probes_.probeBakePass()||r.modelSubmissionMainEncoded_||
+       !r.geometryMainView_||r.auxiliaryModelPass_||r.probes_.probeBakePass()||r.submissions_.modelSubmissionMainEncoded()||
        sunVsmAudienceChanged_||sunVsmAudience_.layers!=r.visibilityMask_||
-       !(layers&r.visibilityMask_)||r.modelLodEnabled_||r.modelMultiDrawEnabled_||
-       r.gpuAuthoredDrawEnabled_||r.modelInstancingEnabled_||r.capture_||r.modelPacketTap_||
+       !(layers&r.visibilityMask_)||r.modelLod_.modelLodEnabled()||r.cpuBatches_.modelMultiDrawEnabled()||
+       r.gpuDraws_.gpuAuthoredDrawEnabled()||r.modelInstancingEnabled_||r.capture_||r.modelPacketTap_||
        r.rayTracingSceneEnabled()||r.aoGeometry_.captureActive()||
        !packet.matchesExactReceiver(*r.dev_,original,sunVsmAudience_.view,world,
            r.viewProj_,r.sceneW_,r.sceneH_,r.clipDepthZeroToOne()))return false;
@@ -1059,10 +1059,10 @@ bool VirtualShadowPass::submitDiagnosticSunVsmCoarseResidentPacket(Renderer3D& r
     if((mode!=SunVsmCoarseReceiverMode::Conventional&&
         mode!=SunVsmCoarseReceiverMode::DiagnosticDirectional)||
        !r.dev_||!r.sunVsmCheckedBorrowing()||!sunVsmCasterCollecting_||!sunVsmCasterPages_||
-       !r.geometryMainView_||r.auxiliaryModelPass_||r.probes_.probeBakePass()||r.modelSubmissionMainEncoded_||
+       !r.geometryMainView_||r.auxiliaryModelPass_||r.probes_.probeBakePass()||r.submissions_.modelSubmissionMainEncoded()||
        sunVsmAudienceChanged_||sunVsmAudience_.layers!=r.visibilityMask_||
-       !(layers&r.visibilityMask_)||r.modelLodEnabled_||r.modelMultiDrawEnabled_||
-       r.gpuAuthoredDrawEnabled_||r.modelInstancingEnabled_||r.capture_||r.modelPacketTap_||
+       !(layers&r.visibilityMask_)||r.modelLod_.modelLodEnabled()||r.cpuBatches_.modelMultiDrawEnabled()||
+       r.gpuDraws_.gpuAuthoredDrawEnabled()||r.modelInstancingEnabled_||r.capture_||r.modelPacketTap_||
        r.rayTracingSceneEnabled()||r.aoGeometry_.captureActive()||
        r.macroSurfaceRayEnabled_||r.macroAutoDetail_||r.macroOpaqueTilePass_||
        original.geometry||original.bspVisibility||!original.materialTechniques.bySource.empty()||

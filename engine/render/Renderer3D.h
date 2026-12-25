@@ -77,6 +77,14 @@
 #include "RenderDeviceLifetime.h"
 #include "GpuProgramRetirement.h"
 #include "WindRigShader.h"
+#include "Renderer3DPipelines.h"
+#include "Renderer3DGpuDraws.h"
+#include "Renderer3DCpuBatches.h"
+#include "Renderer3DStaticModels.h"
+#include "Renderer3DPersistentScene.h"
+#include "Renderer3DSubmissionLog.h"
+#include "Renderer3DModelLod.h"
+#include "Renderer3DMaterialGroups.h"
 #include "Renderer3DVirtualShadows.h"
 #include "Renderer3DFeedback.h"
 #include "Renderer3DBaked.h"
@@ -506,49 +514,29 @@ public:
     void triangle(float3 a, float3 b, float3 c, uint32_t color);    // flat, alpha-blended
     void quadXZ(float3 a, float3 b, float width, uint32_t color, float y = 0.02f);
     void circleXZ(float3 c, float radius, uint32_t color, int segments = 40, float y = 0.03f);
-    enum class PipelineWarmStatus : uint8_t { Ready, Pending, Failed };
-    // Strict authoring preflight distinguishes an asynchronous GPU compiler
-    // still working from a rejected shader/pipeline. A rejected appearance
-    // must retain its last-good Model/Material/AnimationGraph publication.
-    // Which draw forms of the model to compile (defaults: every form the renderer can draw it in). A host
-    // that draws a model one way only (a skinned character: not instanced, never LOD-faded or outlined, not
-    // in the LumaWeave receiver passes) cuts its variant count (and first-launch compile time) several-fold.
-    struct PipelineWarmForms {
-        bool instanced = true, fades = true, outline = true, receiverPasses = true;
-    };
+    using PipelineWarmStatus = ModelPipelineCache::PipelineWarmStatus;
+    using PipelineWarmForms = ModelPipelineCache::PipelineWarmForms;
     PipelineWarmStatus warmModelPipelinesChecked(
-        const Model& model,const std::vector<Material>* materials=nullptr);
+        const Model& model,const std::vector<Material>* materials=nullptr) { return pipelines_.warmChecked(*this, model, materials); }
     PipelineWarmStatus warmModelPipelinesChecked(
-        const Model& model,const std::vector<Material>* materials,const PipelineWarmForms& forms);
-    // Pass variants warmModelPipelinesChecked compiles besides the current state: a model shader is a
-    // different program inside the LumaWeave material / surface receiver passes, the surface G-buffer MRT
-    // pass (with or without the specular targets) and with reflection probes bound. Without them those
-    // programs compiled synchronously at first use (seconds of a frame, museum 2026-11-30). Variants seen
-    // in a rendered frame are added automatically; reflectionProbes follows setReflectionProbes. A host
-    // that knows its passes up front (loading screen) sets them before warming.
-    struct PipelineWarmVariants {
-        bool materialCapture = false, surfaceCapture = false, surfaceGBuffer = false, specularGBuffer = false;
-        bool operator==(const PipelineWarmVariants&) const = default;
-    };
-    void setPipelineWarmVariants(const PipelineWarmVariants& v) { warmVariants_ = v; }
-    const PipelineWarmVariants& pipelineWarmVariants() const { return warmVariants_; }
+        const Model& model,const std::vector<Material>* materials,const PipelineWarmForms& forms) { return pipelines_.warmChecked(*this, model, materials, forms); }
+    using PipelineWarmVariants = ModelPipelineCache::PipelineWarmVariants;
+    void setPipelineWarmVariants(const PipelineWarmVariants& v) { pipelines_.warmVariants_ = v; }
+    const PipelineWarmVariants& pipelineWarmVariants() const { return pipelines_.warmVariants_; }
     // Poll only jobs already staged by a previous candidate. This lets
     // editor hot-reload hold the last-good appearance without reimporting
     // scratch Models/textures every time a GPU compiler is still Pending.
-    bool hasPendingModelPipelineJobs() const noexcept;
+    bool hasPendingModelPipelineJobs() const noexcept { return pipelines_.hasPendingJobs(); }
     // Interactive hosts (walk mode, games): a model shader/pipeline first needed while rendering is compiled
     // asynchronously like the warm-up does and its draws are skipped until it is ready, instead of blocking
     // the frame on a source compile (seconds per variant on a cold Metal cache). Off by default: offline
     // captures and benchmarks keep complete frames.
-    void setAsyncPipelineCompiles(bool on) noexcept { asyncPipelineCompiles_ = on; }
-    bool asyncPipelineCompiles() const noexcept { return asyncPipelineCompiles_; }
-    bool pollPendingModelPipelineJobs();
-    struct GpuWarmStats {
-        size_t shaderJobs=0,pipelineJobs=0,colorVariants=0;
-        uint64_t colorPollAttempts=0,colorVariantsReady=0,colorVariantsFailed=0;
-    };
-    GpuWarmStats gpuWarmStats() const noexcept;
-    bool warmModelPipelines(const Model& model, const std::vector<Material>* materials = nullptr);
+    void setAsyncPipelineCompiles(bool on) noexcept { pipelines_.asyncPipelineCompiles_ = on; }
+    bool asyncPipelineCompiles() const noexcept { return pipelines_.asyncPipelineCompiles_; }
+    bool pollPendingModelPipelineJobs() { return pipelines_.pollPendingJobs(*this); }
+    using GpuWarmStats = ModelPipelineCache::GpuWarmStats;
+    GpuWarmStats gpuWarmStats() const noexcept { return pipelines_.gpuWarmStats(); }
+    bool warmModelPipelines(const Model& model, const std::vector<Material>* materials = nullptr) { return pipelines_.warm(*this, model, materials); }
     void drawModel(const ModelDraw& d);
     // Explicit native checked borrower route. Retain the immutable packet
     // and its original/sidecar through all CPU consumers and the GPU fence.
@@ -617,49 +605,38 @@ public:
         }
         return true;
     }
-
-    // Opt-in CPU cache of per-node rigid bind transforms for stationary objects
-    // with stable persistentId. Does NOT cache visibility, LOD, materials or draws.
-    struct StaticModelCacheStats {
-        uint64_t hits = 0, rebuilds = 0, declined = 0, evicted = 0;
-        size_t live = 0;
-    };
+    using StaticModelCacheStats = StaticModelCaches::StaticModelCacheStats;
     StaticModelCacheStats staticModelCacheStats() const {
-        auto stats = staticModelCacheStats_;
-        stats.live = staticModelCaches_.size();
+        auto stats = staticModels_.staticModelCacheStats_;
+        stats.live = staticModels_.staticModelCaches_.size();
         return stats;
     }
-    // Invariant model eligibility is classified once per geometry revision
-    // instead of traversing node and primitive arrays for every instance.
-    struct StaticEligibilityStats {
-        uint64_t hits = 0, misses = 0, evicted = 0;
-        size_t live = 0;
-    };
+    using StaticEligibilityStats = StaticModelCaches::StaticEligibilityStats;
     StaticEligibilityStats staticEligibilityStats() const {
-        auto stats = staticEligibilityStats_;
-        stats.live = staticModelEligibility_.size();
+        auto stats = staticModels_.staticEligibilityStats_;
+        stats.live = staticModels_.staticModelEligibility_.size();
         return stats;
     }
     // Call before/after in-place model geometry or bind-hierarchy edits, or
     // after an asset reload retaining the same model pointer and GPU handles.
     void invalidateStaticModelCaches() {
         clearCpuMdiRollingHistory(); // a full scene reload starts a new comparison window
-        staticModelCaches_.clear();
-        staticRenderPackets_.clear();
-        staticModelEligibility_.clear();
-        staticMaterialOwners_.clear();
-        cpuMdiPages_.clear(); // reset page-specific costs on whole-scene reload
-        cpuMdiAdaptive_ = {};
-        autoCpuBatch_ = {};
-        staticCrossPreflight_.release(); // retire temporary scene identities/capacity
-        clearIndirectLayoutCaches(); // release borrowed primitive/model references
-        staticRenderPacketBytes_ = 0;
-        staticMaterialOwnerBytes_ = 0;
+        staticModels_.staticModelCaches_.clear();
+        staticModels_.staticRenderPackets_.clear();
+        staticModels_.staticModelEligibility_.clear();
+        staticModels_.staticMaterialOwners_.clear();
+        cpuBatches_.cpuMdiPages_.clear(); // reset page-specific costs on whole-scene reload
+        cpuBatches_.cpuMdiAdaptive_ = {};
+        cpuBatches_.autoCpuBatch_ = {};
+        cpuBatches_.staticCrossPreflight_.release(); // retire temporary scene identities/capacity
+        cpuBatches_.clearLayouts(); // release borrowed primitive/model references
+        staticModels_.staticRenderPacketBytes_ = 0;
+        staticModels_.staticMaterialOwnerBytes_ = 0;
     }
     // Targeted cache retirement for native ECS entity destruction/streaming.
     // Invoke on the renderer thread before Model resources are released and
     // before starting another draw submission; no GPU resources are owned here.
-    void invalidateStaticModelCache(uint64_t persistentId);
+    void invalidateStaticModelCache(uint64_t persistentId) { staticModels_.invalidate(persistentId); }
     void invalidateModelCachesFor(const Model* model);
     // Known renderer-owned CPU roots. Never dereference a borrowed
     // previous-scene Material pointer. False means unresolved replay/raw
@@ -690,108 +667,32 @@ public:
     // Drop one shared material-owner signature before its native source is
     // replaced or destroyed. Existing packets automatically rebuild when the
     // owner returns with a new signature serial; other owners are unaffected.
-    void invalidateSharedMaterialState(const Model* model, uint64_t materialOwnerKey);
-    struct StaticRenderPacketStats {
-        uint64_t hits = 0, rebuilds = 0, declined = 0, evicted = 0;
-        size_t live = 0, retainedBytes = 0;
-    };
-    struct SharedMaterialStateStats {
-        uint64_t hits = 0, misses = 0, evicted = 0;
-        size_t live = 0, retainedBytes = 0;
-    };
+    void invalidateSharedMaterialState(const Model* model, uint64_t materialOwnerKey) { staticModels_.invalidateSharedMaterialState(model, materialOwnerKey); }
+    using StaticRenderPacketStats = StaticModelCaches::StaticRenderPacketStats;
+    using SharedMaterialStateStats = StaticModelCaches::SharedMaterialStateStats;
     SharedMaterialStateStats sharedMaterialStateStats() const {
-        auto stats = sharedMaterialStateStats_;
-        stats.live = staticMaterialOwners_.size();
-        stats.retainedBytes = staticMaterialOwnerBytes_;
+        auto stats = staticModels_.sharedMaterialStateStats_;
+        stats.live = staticModels_.staticMaterialOwners_.size();
+        stats.retainedBytes = staticModels_.staticMaterialOwnerBytes_;
         return stats;
     }
     StaticRenderPacketStats staticRenderPacketStats() const {
-        auto s = staticRenderPacketStats_;
-        s.live = staticRenderPackets_.size();
-        s.retainedBytes = staticRenderPacketBytes_;
+        auto s = staticModels_.staticRenderPacketStats_;
+        s.live = staticModels_.staticRenderPackets_.size();
+        s.retainedBytes = staticModels_.staticRenderPacketBytes_;
         return s;
     }
-    // Frame-local provenance of Renderer3D's ACTUAL drawModel geometry/LOD
-    // decisions, taken after a source model was submitted to this scene.
-    // It is pre-render submission data, NOT proof an eventual draw passed
-    // GPU occlusion or pipeline compilation. Never cache pointers across
-    // beginScene, asset republish or Device resource retirement.
-    struct ModelViewPrimitive {
-        const Model* model=nullptr;
-        uint32_t nodeIndex=0,meshIndex=0,primitiveIndex=0;
-        uint64_t drawInvocation=0; // one renderer drawModel() instance
-        uint32_t firstIndex=0,indexCount=0;
-        gfx::BufferHandle vertexOverride{};
-        uint32_t vertexOverrideCount=0;
-        bool visible=false,colourCandidate=false;
-        bool gpuLodConditional=false,lodFade=false,batched=false;
-        bool alternativeMeshLod=false;
-        bool skinning=false,baked=false,shaderVertexOffset=false;
-        bool translucent=false; // real colour-pass tint/material/flag classification
-        bool customGpuStream=false;
-        // Stage 7BA: exact sampled Mask state used by the normal colour
-        // draw. No raw Material* escapes the frame. A later model/material
-        // hot-reload must NOT silently alter VIVID's alpha/depth source.
-        bool maskedMaterial=false,maskVertexColors=true;
-        gfx::TextureHandle maskBaseTexture{};
-        float maskAlpha=1.f,maskCutoff=.5f,maskUvRotation=0.f;
-        float2 maskUvOffset{0,0},maskUvScale{1,1};
-        mat4 world{};
-    };
-    struct ModelViewProvenance {
-        uint64_t frameSerial=0;
-        bool hasModel=false;
-        bool complete=false; // false if renderer source view is unsuitable
-        std::vector<ModelViewPrimitive> primitives;
-    };
+    using ModelViewPrimitive = ModelSubmissionLog::ModelViewPrimitive;
+    using ModelViewProvenance = ModelSubmissionLog::ModelViewProvenance;
     // Source-owned introspection; no cached parallel picking scene database.
     // Does not dereference async data or issue RHI operations.
-    ModelViewProvenance modelViewProvenance(const Model& model) const;
-    // Stage 7AW: opt-in, frame-local record of *encoded main-colour*
-    // indexed commands, not an extrapolation from staged ModelItems.
-    // Only one queried model is tracked, avoiding a per-world audit cost.
-    enum class ModelSubmissionKind : uint8_t {
-        Direct, DirectInstanced, IndexedIndirect, GpuIndirect, GpuIcb
-    };
-    struct ModelSubmittedPrimitive {
-        ModelViewPrimitive source{};
-        ModelSubmissionKind kind=ModelSubmissionKind::Direct;
-        uint8_t phase=0; // 1 opaque main, 2 blended, 4 transparent depth
-        gfx::PipelineHandle pipeline{};
-    };
-    struct ModelSubmissionProvenance {
-        uint64_t frameSerial=0;
-        bool mainPassEncoded=false;
-        bool truncated=false;
-        std::vector<ModelSubmittedPrimitive> commands;
-    };
-    // Stage 7BA: at most 1 selected model + 4 candidate blockers.
-    // Opt-in bounded, frame-local diagnostics; no global scene registry.
-    // The producer supplies candidate model identities before staging
-    // draws. Every unique pointer is borrowed only through this frame.
-    static constexpr std::size_t kMaxTrackedSubmissionModels=5u;
+    ModelViewProvenance modelViewProvenance(const Model& model) const { return submissions_.viewProvenance(*this, model); }
+    using ModelSubmissionKind = ModelSubmissionLog::ModelSubmissionKind;
+    using ModelSubmittedPrimitive = ModelSubmissionLog::ModelSubmittedPrimitive;
+    using ModelSubmissionProvenance = ModelSubmissionLog::ModelSubmissionProvenance;
+    static constexpr auto kMaxTrackedSubmissionModels = ModelSubmissionLog::kMaxTrackedSubmissionModels;
     void trackModelSubmissionsMany(
-        std::span<const Model* const> models) noexcept {
-        trackedModelCount_=0;
-        for(auto& model:trackedModels_)model=nullptr;
-        modelSubmitted_.clear();
-        modelSubmissionTruncated_=
-            modelDrawInvocation_!=0 || modelSubmissionMainEncoded_ ||
-            models.empty() || models.size()>trackedModels_.size();
-        if(modelSubmissionTruncated_)return;
-        for(const auto* model:models) {
-            if(!model) {
-                modelSubmissionTruncated_=true;
-                return;
-            }
-            for(std::size_t i=0;i<trackedModelCount_;++i)
-                if(trackedModels_[i]==model) {
-                    modelSubmissionTruncated_=true;
-                    return;
-                }
-            trackedModels_[trackedModelCount_++]=model;
-        }
-    }
+        std::span<const Model* const> models) noexcept { submissions_.track(models); }
     // Compatible with existing 7AW single and 7AZ paired callers.
     void trackModelSubmissions(const Model* model,
                                const Model* occluder=nullptr) noexcept {
@@ -801,50 +702,11 @@ public:
                                         occluder?2u:1u));
     }
     ModelSubmissionProvenance modelSubmissionProvenance(
-        const Model& model) const;
-    // Diagnostic, opt-in persistent scene upload stats. This staging path is
-    // not yet bound to model shaders or used for GPU culling.
-    struct PersistentSceneStats {
-        uint32_t live = 0, ranges = 0, records = 0;
-        size_t bytes = 0;
-        bool gpuFrustumDispatched = false;
-    };
-    PersistentSceneStats persistentSceneStats() const { return persistentStats_; }
-    struct GpuModelDrawStats {
-        uint32_t eligible = 0, submitted = 0;
-        uint32_t dynamicRigidEligible = 0, gpuLodEligible = 0;
-        uint32_t gpuEncodedSubmissions = 0, gpuEncodedCommands = 0;
-        uint32_t gpuIcbCandidates = 0, gpuIcbPrepared = 0;
-        uint32_t gpuIcbRejected = 0, gpuIcbExecuteFailed = 0;
-        uint32_t uploadedRecords = 0, uploadRanges = 0;
-        size_t uploadBytes = 0;
-        uint32_t preflightGroups = 0, batchCacheHits = 0, batchCacheMisses = 0;
-        bool adaptiveInstancing = false;
-        bool compacted = false, prepared = false;
-        // Counts only successful Metal ICB executions, not GPU staging.
-        uint32_t perCommandVtExecutions = 0, mixedVtExecutions = 0;
-        // Host-accepted ICB submissions; actual GPU completion is async.
-        uint32_t perCommandPbrSubmissions = 0, mixedPbrSubmissions = 0;
-        uint32_t shaderGraphIcbSubmissions = 0, mixedGraphSourceSubmissions = 0;
-    };
-    GpuModelDrawStats gpuModelDrawStats() const {
-        const auto upload = gpuModelCommandsReady_ ?
-            gpuModelCommands_.uploadStats(gpuModelFrame_, gpuModelSubmission_) :
-            GpuSceneDrawCommands::UploadStats{};
-        return {gpuModelEligible_, gpuModelDrawn_,
-                gpuModelDynamicEligible_, gpuModelLodEligible_,
-                gpuEncodedDrawCalls_, gpuEncodedCommands_,
-                gpuIcbCandidates_, gpuIcbPrepared_,
-                gpuIcbRejected_, gpuIcbExecuteFailed_,
-                upload.records, upload.ranges, upload.bytes,
-                gpuPreflightGroups_, gpuBatchCacheHits_, gpuBatchCacheMisses_,
-                gpuAdaptiveInstancingFallback_,
-                gpuModelCommandsReady_ && gpuModelCommands_.compactedReady(gpuModelFrame_, gpuModelSubmission_),
-                gpuModelCommandsReady_,
-                gpuIcbPerCommandVtExecuted_, gpuIcbMixedVtExecuted_,
-                gpuIcbPerCommandPbrSubmitted_, gpuIcbMixedPbrSubmitted_,
-                gpuIcbGraphSubmitted_, gpuIcbMixedGraphSubmitted_};
-    }
+        const Model& model) const { return submissions_.provenance(*this, model); }
+    using PersistentSceneStats = PersistentSceneStaging::PersistentSceneStats;
+    PersistentSceneStats persistentSceneStats() const { return persistent_.persistentStats_; }
+    using GpuModelDrawStats = GpuModelDraws::GpuModelDrawStats;
+    GpuModelDrawStats gpuModelDrawStats() const { return gpuDraws_.stats(); }
     void render(const gfx::PassDesc& screenPass, PostProcess* post = nullptr); // shadow pass + opens the main pass and draws everything
     // With a post hook: ends the scene pass, runs the effects into screenPass (left open). No-op otherwise.
     // Call after everything that belongs to the 3D scene (particles), before UI.
@@ -996,7 +858,7 @@ public:
             std::function<bool(gfx::Device&)> material,
             std::function<bool(gfx::Device&)> surface) {
         if(!post||!plan.valid()||post->planCheckedSurfaceReceivers(plan.geometryRevision)!=plan||
-           !colour||!material||!surface||modelSubmissionMainEncoded_||
+           !colour||!material||!surface||submissions_.modelSubmissionMainEncoded_||
            customOpaque_.size()>=macro::maxSelectedOpaqueCommands||
            !checkedReceiverFrame_.begin(plan))return false;
         checkedReceiverPost_=post;
@@ -1022,7 +884,7 @@ public:
     void drawCustomOpaque(CustomDraw fn) {customOpaque_.push_back({std::move(fn),{}, {}});}
     // Checked ordinary opaque extension. Remains a MACRO replay blocker.
     bool drawCustomOpaqueChecked(std::function<bool(gfx::Device&)> fn) {
-        if(!fn||modelSubmissionMainEncoded_||customOpaque_.size()>=macro::maxSelectedOpaqueCommands)return false;
+        if(!fn||submissions_.modelSubmissionMainEncoded_||customOpaque_.size()>=macro::maxSelectedOpaqueCommands)return false;
         drawCustomOpaque([this,fn=std::move(fn)](gfx::Device& d){
             ++customAuxiliaryStats_.opaqueAttempted;
             if(!fn(d)||!d.gpuHealthy())++customAuxiliaryStats_.opaqueFailed;
@@ -1042,7 +904,7 @@ public:
     // Exact static-surface continuity; not an object velocity overlay.
     bool drawStaticSurfaceOpaque(const PostProcess* post,StaticSurfaceHistoryKey key,
             std::function<bool(gfx::Device&)> fn) {
-        if(!post||!post->supportsStaticSurfaceHistory()||!fn||modelSubmissionMainEncoded_||
+        if(!post||!post->supportsStaticSurfaceHistory()||!fn||submissions_.modelSubmissionMainEncoded_||
            (staticSurfacePost_&&staticSurfacePost_!=post))return false;
         const auto id=staticSurfaceFrame_.add(std::move(key));if(!id)return false;
         staticSurfacePost_=post;
@@ -1056,12 +918,12 @@ public:
     // encoded index ranges. The binder must never draw or reselect LOD.
     // Unknown custom draws still block the complete scene inventory.
     bool drawCustomOpaqueReplayable(ReplayableCustomOpaqueDraw draw,ReplayableCustomOpaqueBind bind) {
-        if(!draw||!bind||modelSubmissionMainEncoded_||
+        if(!draw||!bind||submissions_.modelSubmissionMainEncoded_||
            customOpaque_.size()>=macro::maxSelectedOpaqueCommands)return false;
         customOpaque_.push_back({{},std::move(draw),std::move(bind)});return true;
     }
     bool macroTileReplayRequested() const noexcept {
-        return bool(macroOpaqueTilePass_)&&!modelSubmissionMainEncoded_;
+        return bool(macroOpaqueTilePass_)&&!submissions_.modelSubmissionMainEncoded_;
     }
     gfx::PixelFormat macroTileReplaySampleFormat() const noexcept {
         return macroOpaqueTileSampleFormat_;
@@ -1312,7 +1174,7 @@ public:
     bool beginMacroTileDemandCollection(
             uint32_t demandCap=macro::maxScreenTileDemands,
             uint32_t visitCap=macro::maxScreenDemandVisits) {
-        if(!dev_||modelSubmissionMainEncoded_||sceneW_<=0||sceneH_<=0)return false;
+        if(!dev_||submissions_.modelSubmissionMainEncoded_||sceneW_<=0||sceneH_<=0)return false;
         return macroTileDemandCollector_.begin(uint32_t(sceneW_),uint32_t(sceneH_),demandCap,visitCap);
     }
     // Optional custom opaque native-depth route. Evaluate inside the actual
@@ -1320,7 +1182,7 @@ public:
     // and surface MRT parity is not available for custom analytical depth.
     bool macroCustomNativeDepthAllowed()const noexcept {
         return dev_&&hdrFrame_&&macroSelectedCommands_.active()&&
-            !macroSelectedCommands_.blockers()&&!modelSubmissionMainEncoded_&&
+            !macroSelectedCommands_.blockers()&&!submissions_.modelSubmissionMainEncoded_&&
             !drawCallDebug_&&studioDebugMode_==0&&!surfaces_.surfaceGBufferRequested_&&
             !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rayTracing_.rtReflectionsFrame_&&
             post_&&!post_->wantsSurfaceGBuffer()&&!post_->wantsMaterialReceiverPass()&&
@@ -1340,7 +1202,7 @@ public:
                         macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline,
                         std::span<const macro::ScreenTilePreference> history={},
                         macro::ScreenTileQualityPolicy quality=macro::ScreenTileQualityPolicy::QualityFirst)const {
-        return modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out,order,history,quality);
+        return submissions_.modelSubmissionMainEncoded_&&macroTileDemandCollector_.plan(sampleBudget,maxJobs,out,order,history,quality);
     }
     // Experimental per-view replay hook. Registered after beginScene and
     // before render, consumed once after the final opaque draw (including
@@ -1367,7 +1229,7 @@ public:
                                macro::ScreenTileOrder order=macro::ScreenTileOrder::Scanline,
                                gfx::PixelFormat sampleFormat=gfx::PixelFormat::RGBA16F) {
         if((sampleFormat!=gfx::PixelFormat::RGBA16F&&sampleFormat!=gfx::PixelFormat::RGBA32F)||
-           !dev_||modelSubmissionMainEncoded_||!fn||!tileSampleBudget||
+           !dev_||submissions_.modelSubmissionMainEncoded_||!fn||!tileSampleBudget||
            tileSampleBudget>macro::maxScreenTileSampleBudget||!maxJobs||maxJobs>macro::maxScreenTileJobs)return false;
         if(!macroTileDemandCollector_.active()&&!beginMacroTileDemandCollection())return false;
         macroOpaqueTilePass_=std::move(fn);macroOpaqueTileSampleBudget_=tileSampleBudget;
@@ -1474,80 +1336,58 @@ public:
     int studioDebugMode() const { return studioDebugMode_; }
     void setModelCullingEnabled(bool on) { modelCullingEnabled_ = on; }
     void setModelInstancingEnabled(bool on) { modelInstancingEnabled_ = on; }
-    void setModelMultiDrawEnabled(bool on) { modelMultiDrawEnabled_ = on; }
+    void setModelMultiDrawEnabled(bool on) { cpuBatches_.modelMultiDrawEnabled_ = on; }
     // Diagnostic-only CPU MDI compatible-run cap; 0 means current renderer
     // instance limit. Does not resize shader uniform arrays or change pipes.
     // Never exposed as a production batching quality setting.
     void setDiagnosticCpuMdiGroupCap(uint32_t cap) {
-        diagnosticCpuMdiGroupCap_ = cap == 0 ? 0 : std::clamp(cap, 16u, 256u);
+        cpuBatches_.diagnosticCpuMdiGroupCap_ = cap == 0 ? 0 : std::clamp(cap, 16u, 256u);
     }
     // Diagnostic only: control which *model* phases emit GPU draws while
     // retaining both render encoders, other scene draws and pass clears.
     // Bit 0 = shadow models, bit 1 = main opaque models. Defaults to both.
     // Do not expose this as a quality setting or use it for production frames.
     void setDiagnosticModelPassMask(uint8_t mask) { diagnosticModelPassMask_ = mask & 3u; }
-    // Explicit editor-view override for the opt-in pooled static CPU MDI
-    // feature. Environment preserves the process-level opt-in (OFF by
-    // default), and Forbid/Enable are scoped by the caller to one view.
-    // This affects only eligible static CPU MDI ordering/admission; the
-    // authoritative geometry/material/LOD/backend checks remain.
-    enum class StaticCrossModelBatchMode : uint8_t {
-        Environment = 0, Enable = 1, Forbid = 2
-    };
+    using StaticCrossModelBatchMode = CpuModelBatches::StaticCrossModelBatchMode;
     void setStaticCrossModelBatchMode(StaticCrossModelBatchMode mode) {
-        staticCrossModelBatchMode_ = mode;
+        cpuBatches_.staticCrossModelBatchMode_ = mode;
     }
     StaticCrossModelBatchMode staticCrossModelBatchMode() const {
-        return staticCrossModelBatchMode_;
+        return cpuBatches_.staticCrossModelBatchMode_;
     }
     bool staticCrossModelBatchesEnabled() const {
-        return staticCrossModelBatchesEnabled_;
+        return cpuBatches_.staticCrossModelBatchesEnabled_;
     }
-    // Runtime CPU MDI policies shared by every game/host. Environment
-    // preserves existing defaults and flags; Enabled/Forbid affect the
-    // renderer's next beginScene only, never global process settings.
-    enum class CpuMdiPolicyMode : uint8_t {
-        Environment = 0, Enable = 1, Forbid = 2
-    };
-    void setCpuMdiAdaptiveMode(CpuMdiPolicyMode mode) { cpuMdiAdaptiveMode_ = mode; }
-    void setMdiLayoutCacheMode(CpuMdiPolicyMode mode) { mdiLayoutCacheMode_ = mode; }
-    void setMdiGeometrySortMode(CpuMdiPolicyMode mode) { mdiGeometrySortMode_ = mode; }
-    CpuMdiPolicyMode cpuMdiAdaptiveMode() const { return cpuMdiAdaptiveMode_; }
-    CpuMdiPolicyMode mdiLayoutCacheMode() const { return mdiLayoutCacheMode_; }
-    CpuMdiPolicyMode mdiGeometrySortMode() const { return mdiGeometrySortMode_; }
-    bool mdiLayoutCacheEnabled() const { return mdiLayoutCacheEnabled_; }
-    bool mdiGeometrySortRequested() const { return mdiGeometrySortRequested_; }
+    using CpuMdiPolicyMode = CpuModelBatches::CpuMdiPolicyMode;
+    void setCpuMdiAdaptiveMode(CpuMdiPolicyMode mode) { cpuBatches_.cpuMdiAdaptiveMode_ = mode; }
+    void setMdiLayoutCacheMode(CpuMdiPolicyMode mode) { cpuBatches_.mdiLayoutCacheMode_ = mode; }
+    void setMdiGeometrySortMode(CpuMdiPolicyMode mode) { cpuBatches_.mdiGeometrySortMode_ = mode; }
+    CpuMdiPolicyMode cpuMdiAdaptiveMode() const { return cpuBatches_.cpuMdiAdaptiveMode_; }
+    CpuMdiPolicyMode mdiLayoutCacheMode() const { return cpuBatches_.mdiLayoutCacheMode_; }
+    CpuMdiPolicyMode mdiGeometrySortMode() const { return cpuBatches_.mdiGeometrySortMode_; }
+    bool mdiLayoutCacheEnabled() const { return cpuBatches_.mdiLayoutCacheEnabled_; }
+    bool mdiGeometrySortRequested() const { return cpuBatches_.mdiGeometrySortRequested_; }
     // 0 means follow AIVERSE_CPU_MDI_MAX_US_PER_COMMAND, otherwise accept
     // the same conservative [1,1000] microseconds-per-command range.
     // This is an admission-policy budget, NOT a GPU timing guarantee.
     void setCpuMdiAdaptiveBudgetOverrideUs(double us) {
         if (us == 0.0 || (us >= 1.0 && us <= 1000.0))
-            cpuMdiAdaptiveBudgetOverrideUs_ = us;
+            cpuBatches_.cpuMdiAdaptiveBudgetOverrideUs_ = us;
     }
     double cpuMdiAdaptiveBudgetOverrideUs() const {
-        return cpuMdiAdaptiveBudgetOverrideUs_;
+        return cpuBatches_.cpuMdiAdaptiveBudgetOverrideUs_;
     }
     // Reusable game-independent context namespace: two independent camera
     // hosts may share a GPU geometry page yet have different CPU costs.
     // Zero preserves legacy behavior. Used only in the per-page adaptive
     // feedback key; never in a shader or actual draw command.
-    void setCpuMdiAdaptiveScope(uint64_t scope) { cpuMdiAdaptiveScope_ = scope; }
-    uint64_t cpuMdiAdaptiveScope() const { return cpuMdiAdaptiveScope_; }
-    // Value-type configuration snapshot lets a host preserve its existing
-    // renderer policy while a different viewport temporarily overrides it.
-    // This is CPU-only and does not serialize GPU buffers or dynamic feedback.
-    struct CpuMdiPolicyOverrides {
-        StaticCrossModelBatchMode crossModel = StaticCrossModelBatchMode::Environment;
-        CpuMdiPolicyMode adaptive = CpuMdiPolicyMode::Environment;
-        CpuMdiPolicyMode layoutCache = CpuMdiPolicyMode::Environment;
-        CpuMdiPolicyMode geometrySort = CpuMdiPolicyMode::Environment;
-        double adaptiveBudgetUs = 0.0;
-        uint64_t adaptiveScope = 0;
-    };
+    void setCpuMdiAdaptiveScope(uint64_t scope) { cpuBatches_.cpuMdiAdaptiveScope_ = scope; }
+    uint64_t cpuMdiAdaptiveScope() const { return cpuBatches_.cpuMdiAdaptiveScope_; }
+    using CpuMdiPolicyOverrides = CpuModelBatches::CpuMdiPolicyOverrides;
     CpuMdiPolicyOverrides cpuMdiPolicyOverrides() const {
-        return {staticCrossModelBatchMode_, cpuMdiAdaptiveMode_,
-            mdiLayoutCacheMode_, mdiGeometrySortMode_,
-            cpuMdiAdaptiveBudgetOverrideUs_, cpuMdiAdaptiveScope_};
+        return {cpuBatches_.staticCrossModelBatchMode_, cpuBatches_.cpuMdiAdaptiveMode_,
+            cpuBatches_.mdiLayoutCacheMode_, cpuBatches_.mdiGeometrySortMode_,
+            cpuBatches_.cpuMdiAdaptiveBudgetOverrideUs_, cpuBatches_.cpuMdiAdaptiveScope_};
     }
     void setCpuMdiPolicyOverrides(const CpuMdiPolicyOverrides& value) {
         setStaticCrossModelBatchMode(value.crossModel);
@@ -1582,96 +1422,43 @@ public:
     // Independently control GPU-authored draws for 3-way Scene benchmarking.
     // Native disables and explicit environment opt-outs override Metal auto selection.
     // Requires the Metal GPU-authored static opaque draw path.
-    void setGpuTwoPassOcclusionEnabled(bool on) { gpuHiZEnabled_=on; }
-    uint32_t gpuOcclusionRetestSlots() const { return gpuHiZRetests_; }
-    GpuTwoPassOcclusion::Debug gpuOcclusionDebug() const { return gpuHiZ_.debug(); }
-    void setGpuAuthoredDrawEnabled(bool on) { gpuAuthoredDrawEnabled_ = on; }
+    void setGpuTwoPassOcclusionEnabled(bool on) { gpuDraws_.gpuHiZEnabled_=on; }
+    uint32_t gpuOcclusionRetestSlots() const { return gpuDraws_.gpuHiZRetests_; }
+    GpuTwoPassOcclusion::Debug gpuOcclusionDebug() const { return gpuDraws_.gpuHiZ_.debug(); }
+    void setGpuAuthoredDrawEnabled(bool on) { gpuDraws_.gpuAuthoredDrawEnabled_ = on; }
     bool modelMultiDrawSupported() const { return dev_ && dev_->supportsMultiDrawIndirect(); }
     const ModelRenderStats& modelStats() const { return modelStats_; }
-    const AutoCpuBatchPolicy& autoCpuBatchStats() const { return autoCpuBatch_; }
-    static constexpr size_t kCpuMdiRollingWindow = 120;
-    // Diagnostic heuristic, not a performance target. Require enough
-    // samples and both relative and absolute P95 excursion to avoid
-    // alarming about nanosecond-scale noise on otherwise quiet stages.
-    static constexpr size_t kCpuMdiSpikeMinSamples = 30;
-    static constexpr double kCpuMdiSpikeMinP95Ms = 0.25;
-    static constexpr double kCpuMdiSpikeMinExcessMs = 0.15;
-    static constexpr double kCpuMdiSpikeP95ToMeanRatio = 1.8;
-    // Independent steady-cost heuristic: a high median indicates that
-    // at least half of the sampled invocations spend real CPU time here.
-    // Also require material share of the mean *whole* model pass. These
-    // limits diagnose candidates only and never change batching policy.
-    static constexpr double kCpuMdiSustainedMinMedianMs = 0.35;
-    static constexpr double kCpuMdiSustainedMinMeanShare = 0.15;
-    // The eight independent CPU durations are: total model pass,
-    // visibility selection, material grouping+sort, candidate scanning,
-    // CPU command packing, pipeline setup, indirect buffer update, backend
-    // API submission. P95 is nearest-rank for the last <=120 eligible
-    // model-pass invocations, not frame time or GPU work.
-    struct CpuMdiRollingSummary {
-        size_t samples = 0;
-        std::array<double, 8> meanMs{};
-        std::array<double, 8> p50Ms{}; // nearest-rank median, not an average
-        std::array<double, 8> p95Ms{};
-        // Index 0 is total model-pass wall time; indexes 1..7 are the
-        // specific CPU stages. Total may spike without any tracked stage.
-        std::array<bool, 8> spike{};
-        size_t highlightedStages = 0; // excludes overlapping total
-        int dominantStage = -1;       // 1..7, -1 if none
-        double dominantExcessMs = 0.0;
-        // Independent steady-cost candidates. Index 0 is always false:
-        // the whole model pass is an overlapping total, not an MDI stage.
-        std::array<bool, 8> sustained{};
-        size_t sustainedStages = 0;
-        int dominantSustainedStage = -1; // 1..7, -1 when no expensive stage
-        double dominantSustainedP50Ms = 0.0;
-        double dominantSustainedShare = 0.0; // ratio of means, not GPU occupancy
-        bool hasBaseline = false;     // at least 30 eligible samples
-    };
-    CpuMdiRollingSummary cpuMdiRollingSummary(size_t phase) const;
+    const AutoCpuBatchPolicy& autoCpuBatchStats() const { return cpuBatches_.autoCpuBatch_; }
+    static constexpr auto kCpuMdiRollingWindow = CpuModelBatches::kCpuMdiRollingWindow;
+    static constexpr auto kCpuMdiSpikeMinSamples = CpuModelBatches::kCpuMdiSpikeMinSamples;
+    static constexpr auto kCpuMdiSpikeMinP95Ms = CpuModelBatches::kCpuMdiSpikeMinP95Ms;
+    static constexpr auto kCpuMdiSpikeMinExcessMs = CpuModelBatches::kCpuMdiSpikeMinExcessMs;
+    static constexpr auto kCpuMdiSpikeP95ToMeanRatio = CpuModelBatches::kCpuMdiSpikeP95ToMeanRatio;
+    static constexpr auto kCpuMdiSustainedMinMedianMs = CpuModelBatches::kCpuMdiSustainedMinMedianMs;
+    static constexpr auto kCpuMdiSustainedMinMeanShare = CpuModelBatches::kCpuMdiSustainedMinMeanShare;
+    using CpuMdiRollingSummary = CpuModelBatches::CpuMdiRollingSummary;
+    CpuMdiRollingSummary cpuMdiRollingSummary(size_t phase) const { return cpuBatches_.rollingSummary(phase); }
     // Read-only history reset for a new world/scene. Does not touch any
     // cached geometry, render commands, in-flight resources or profiling.
-    void clearCpuMdiRollingHistory() { cpuMdiRolling_ = {}; }
-    struct IndirectLayoutCacheStats {
-        size_t entries = 0, retainedBytes = 0;
-        uint64_t retired = 0;
-    };
+    void clearCpuMdiRollingHistory() { cpuBatches_.cpuMdiRolling_ = {}; }
+    using IndirectLayoutCacheStats = CpuModelBatches::IndirectLayoutCacheStats;
     // Retained CPU layout storage only; does not include GPU command buffers.
-    IndirectLayoutCacheStats indirectLayoutCacheStats() const;
+    IndirectLayoutCacheStats indirectLayoutCacheStats() const { return cpuBatches_.layoutCacheStats(); }
     // Backend-observed CPU memcpy/memcmp and snapshot/version allocation
     // counts for our own dynamic indirect buffer, cumulative since creation.
     // Unsupported backends or an as-yet-uncreated buffer return unavailable.
     gfx::BufferUpdateStats indirectBufferUpdateStats() const {
-        return dev_ && indirectCommands_.valid()
-            ? dev_->bufferUpdateStats(indirectCommands_) : gfx::BufferUpdateStats{};
+        return dev_ && cpuBatches_.indirectCommands_.valid()
+            ? dev_->bufferUpdateStats(cpuBatches_.indirectCommands_) : gfx::BufferUpdateStats{};
     }
     // 0 = sun shadow, 1 = opaque main view; CPU time only, no GPU timestamps.
     const std::array<CpuMdiAdaptiveFeedback, 2>& cpuMdiAdaptiveFeedback() const {
-        return cpuMdiAdaptive_;
+        return cpuBatches_.cpuMdiAdaptive_;
     }
-    bool cpuMdiAdaptiveEnabled() const { return cpuMdiAdaptiveEnabled_; }
-    double cpuMdiAdaptiveBudgetUs() const { return cpuMdiAdaptiveBudgetUs_; }
-    struct CpuMdiPageStats {
-        uint64_t reused = 0, created = 0, evicted = 0, untracked = 0;
-        size_t live = 0, slowShadow = 0, slowOpaque = 0;
-    };
-    CpuMdiPageStats cpuMdiPageStats() const {
-        auto stats = cpuMdiPageStats_;
-        stats.live = cpuMdiPages_.size();
-        for (const auto& [key, entry] : cpuMdiPages_) {
-            (void)key;
-            if (entry.lifetime.expired()) continue;
-            for (size_t phase = 0; phase < 2; ++phase) {
-                const auto& feedback = entry.byPass[phase];
-                if (feedback.samples >= 8 &&
-                    feedback.avgUsPerCommand > cpuMdiAdaptiveBudgetUs_) {
-                    if (phase == 0) ++stats.slowShadow;
-                    else ++stats.slowOpaque;
-                }
-            }
-        }
-        return stats;
-    }
+    bool cpuMdiAdaptiveEnabled() const { return cpuBatches_.cpuMdiAdaptiveEnabled_; }
+    double cpuMdiAdaptiveBudgetUs() const { return cpuBatches_.cpuMdiAdaptiveBudgetUs_; }
+    using CpuMdiPageStats = CpuModelBatches::CpuMdiPageStats;
+    CpuMdiPageStats cpuMdiPageStats() const { return cpuBatches_.pageStats(); }
     struct RenderProfile {
         double submitMs=0,occlusionMs=0;
         std::array<double,5> selectMs{},sortMs{},drawMs{};
@@ -1690,57 +1477,39 @@ public:
     // Set before rendering; zero chooses the backend limit (28 with 4 KB uniforms / 256 Metal).
     void setInstanceLimit(uint32_t limit);
     uint32_t instanceLimit() const { return instanceLimit_; }
-    // Debug exactly one selected editor model instance, not every entity.
-    // This keeps the runtime default free of per-entity trace allocations.
-    struct LodDebugSample {
-        bool matched = false;
-        uint64_t visibleNodes = 0, withChain = 0, withoutChain = 0;
-        uint64_t shadowLimited = 0;
-        std::array<uint64_t,4> levels{};
-    };
-    void setLodDebugTarget(uint64_t id) { lodDebugTarget_ = id; }
-    // Opt-in per-draw LOD report for every ModelDraw with a nonzero
-    // persistentId (main camera, reset at beginScene): visible nodes per
-    // selected level, nodes in a dithered transition and the triangles the
-    // main camera pass submits for that draw (both meshes while fading).
-    // Disables static render packet replay while on, like LOD diagnostics.
-    struct ModelLodReportEntry {
-        uint64_t persistentId = 0;
-        uint32_t visibleNodes = 0, transitions = 0, withChain = 0;
-        uint32_t maxChainLevels = 0;   // longest MeshDef::lods chain among the draw's nodes
-        std::array<uint32_t,4> levels{};
-        uint64_t cameraTriangles = 0;
-    };
-    void setModelLodReportEnabled(bool enabled) { modelLodReportEnabled_ = enabled; if (!enabled) modelLodReport_.clear(); }
-    bool modelLodReportEnabled() const { return modelLodReportEnabled_; }
-    const std::vector<ModelLodReportEntry>& modelLodReport() const { return modelLodReport_; }
-    void setLodDiagnosticsEnabled(bool enabled) { lodDiagnosticsEnabled_ = enabled; }
-    const LodDebugSample& lodDebugSample() const { return lodDebugSample_; }
-    void setModelLodEnabled(bool enabled) { modelLodEnabled_=enabled; }
+    using LodDebugSample = ModelLodSettings::LodDebugSample;
+    void setLodDebugTarget(uint64_t id) { modelLod_.lodDebugTarget_ = id; }
+    using ModelLodReportEntry = ModelLodSettings::ModelLodReportEntry;
+    void setModelLodReportEnabled(bool enabled) { modelLod_.modelLodReportEnabled_ = enabled; if (!enabled) modelLod_.modelLodReport_.clear(); }
+    bool modelLodReportEnabled() const { return modelLod_.modelLodReportEnabled_; }
+    const std::vector<ModelLodReportEntry>& modelLodReport() const { return modelLod_.modelLodReport_; }
+    void setLodDiagnosticsEnabled(bool enabled) { modelLod_.lodDiagnosticsEnabled_ = enabled; }
+    const LodDebugSample& lodDebugSample() const { return modelLod_.lodDebugSample_; }
+    void setModelLodEnabled(bool enabled) { modelLod_.modelLodEnabled_=enabled; }
     // Per-view LOD0 triangle allowance for ordinary independent-shadow rigid
     // chains. Zero preserves authored selection. Shadows use at most LOD1.
     // Opt-in foliage depth prepass (see depthPrepassEnabled_). Changes no image, only overdraw cost.
     void setFoliageDepthPrepass(bool on) { depthPrepassEnabled_ = on; }
     bool foliageDepthPrepass() const { return depthPrepassEnabled_; }
     void setRigidHeroTriangleBudget(uint64_t triangles, float radiusMetres=0) {
-        rigidHeroTriangleBudget_ = triangles;
-        rigidHeroRadius_ = std::isfinite(radiusMetres) ? std::max(radiusMetres, 0.f) : 0.f;
+        modelLod_.rigidHeroTriangleBudget_ = triangles;
+        modelLod_.rigidHeroRadius_ = std::isfinite(radiusMetres) ? std::max(radiusMetres, 0.f) : 0.f;
     }
-    bool modelLodEnabled() const { return modelLodEnabled_; }
+    bool modelLodEnabled() const { return modelLod_.modelLodEnabled_; }
     // Relative screen-size band around each threshold; 0 restores instant switches.
-    void setModelLodFadeWidth(float width) { modelLodFadeWidth_=std::clamp(width,0.0f,0.49f); }
+    void setModelLodFadeWidth(float width) { modelLod_.modelLodFadeWidth_=std::clamp(width,0.0f,0.49f); }
     // Multiplier on the projected size used for LOD selection: <1 switches to
     // coarser authored/generated levels sooner (all passes). 1 = unchanged.
-    void setModelLodScale(float scale) { if(std::isfinite(scale)) modelLodScale_=std::clamp(scale,0.05f,4.0f); }
-    float modelLodScale() const { return modelLodScale_; }
+    void setModelLodScale(float scale) { if(std::isfinite(scale)) modelLod_.modelLodScale_=std::clamp(scale,0.05f,4.0f); }
+    float modelLodScale() const { return modelLod_.modelLodScale_; }
     // Extra multiplier for the sun shadow pass only (shadows rarely need the
     // camera's detail). 1 = unchanged.
-    void setShadowLodScale(float scale) { if(std::isfinite(scale)) shadowLodScale_=std::clamp(scale,0.05f,4.0f); }
-    float shadowLodScale() const { return shadowLodScale_; }
+    void setShadowLodScale(float scale) { if(std::isfinite(scale)) modelLod_.shadowLodScale_=std::clamp(scale,0.05f,4.0f); }
+    float shadowLodScale() const { return modelLod_.shadowLodScale_; }
     // Planar water reflection: skip rigid model parts smaller than this many
     // projected pixels in the mirrored view. 0 = draw everything.
-    void setReflectionCullPixels(float px) { reflectionCullPixels_=std::isfinite(px)?std::clamp(px,0.f,4096.f):0.f; }
-    float reflectionCullPixels() const { return reflectionCullPixels_; }
+    void setReflectionCullPixels(float px) { modelLod_.reflectionCullPixels_=std::isfinite(px)?std::clamp(px,0.f,4096.f):0.f; }
+    float reflectionCullPixels() const { return modelLod_.reflectionCullPixels_; }
     // Planar mirrors (PlanarMirror.h, Renderer3DMirror.cpp): persistent scene data, any game.
     // Each frame the most visible mirror gets one extra scene pass at its resolutionScale.
     void setPlanarMirrors(std::vector<PlanarMirror> mirrors) { mirrors_.planarMirrors_=std::move(mirrors); }
@@ -1765,7 +1534,7 @@ public:
     // Skinned / morphing models are never captured.
     void setReflectionProbeStaticOnly(bool on) { probes_.probeStaticOnly_ = on; }
     const ReflectionProbeStats& reflectionProbeStats() const { return probes_.probeStats_; }
-    float modelLodFadeWidth() const { return modelLodFadeWidth_; }
+    float modelLodFadeWidth() const { return modelLod_.modelLodFadeWidth_; }
 
     // Native renderer hosts may choose different instancing/indirect/LOD
     // settings per view. Save the configured state, not resolved GPU commands.
@@ -1778,9 +1547,9 @@ public:
         float lodFadeWidth = 0.15f;
     };
     ModelRenderPolicyOverrides modelRenderPolicyOverrides() const {
-        return {modelInstancingEnabled_, modelMultiDrawEnabled_,
-                gpuAuthoredDrawEnabled_, modelCullingEnabled_,
-                modelLodEnabled_, modelLodFadeWidth_};
+        return {modelInstancingEnabled_, cpuBatches_.modelMultiDrawEnabled_,
+                gpuDraws_.gpuAuthoredDrawEnabled_, modelCullingEnabled_,
+                modelLod_.modelLodEnabled_, modelLod_.modelLodFadeWidth_};
     }
     void setModelRenderPolicyOverrides(const ModelRenderPolicyOverrides& value) {
         setModelInstancingEnabled(value.instancing);
@@ -1876,20 +1645,7 @@ private:
     void shutdownModels();
     void retireRenderTargets(gfx::TextureHandle color,
                              gfx::TextureHandle depth={});
-    // Quality/instance-limit changes retire old shaders and pipelines
-    // without freeing GPU-visible handles until their own completion token.
-    void retireModelPrograms();
-    gfx::PipelineHandle modelPipeline(const ModelItem& it, int phase, bool instanced,
-                                      bool gpuInstances = false, bool instancePalette = false,
-                                      bool allowMacroAppearance = false, uint8_t* macroApplied = nullptr,
-                                      bool allowMacroAnalytic = true,uint8_t tilePass=0,int forcedMacroMode=-1,
-                                      uint8_t screenDetailMask=0xff,bool* slabApplied=nullptr,
-                                      std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay={},bool checkedMacro=false,
-                                      bool sunVsmReceiver=false,bool localSurfaceReceiver=false);
     bool macroSlabCandidate(const ModelItem& item)const;
-    void recordModelSubmission(const ModelItem& item,int phase,
-                               ModelSubmissionKind kind,
-                               gfx::PipelineHandle pipeline);
     void noteMacroTileDemand(const ModelItem& item,int phase,uint8_t appliedMacro,bool gpuSelection=false,
                             bool surfaceGraph=false);
     void recordMacroSelectedModel(uint32_t sourceSlot,int phase,
@@ -1924,11 +1680,6 @@ private:
             std::span<const uint32_t> sorted,std::span<const MacroReceiverBatch> batches);
     uint64_t packModelIndirectCommands(const uint32_t* items,uint32_t count,
             std::vector<gfx::DrawIndexedIndirectCommand>& out) const;
-    void prepareOrderedLod(GpuLodRuns&,gfx::BufferHandle args,gfx::BufferHandle source,bool late);
-    bool drawOrderedLod(GpuLodRuns&,uint32_t page,bool late);
-    size_t submitGpuLodRun(std::span<const uint32_t> order,
-                           std::span<const GpuOcclusionSpan> replay,
-                           gfx::BufferHandle partition, gfx::BufferHandle original);
     bool drawModelBatch(const uint32_t* items, uint32_t count, int phase,
                         bool submit = true, bool gpuInstances = false,
                         bool instancePalette = false,uint8_t* appliedMacro=nullptr,
@@ -1947,7 +1698,6 @@ private:
     bool submitStrataMetalIcbProbe(uint32_t item,int phase);
     bool strataMetalIcbItemEligible(uint32_t item,const strata::StrataMetalRendererRequest& request)const;
     strata::StrataMetalRendererRequest* findStrataMetalIcbRequest(uint32_t item)const;
-    void prepareGpuModelDraws();
     void renderModels(int phase);   // 0 shadow, 1 opaque, 2 blended, 3 outlines, 4 depth of transparent objects
     // Stage16.4c: compute for auxiliary cameras ONLY outside the active
     // render pass; no duplicate graphics submission or CPU GPU wait.
@@ -1968,10 +1718,18 @@ private:
 
     void renderReflection();        // water planar reflection (Renderer3DReflect.cpp, lighting agent)
     void renderSpotShadow();        // depth of the casters seen from the main spot light (same file)
-    bool reflectionProbesBound() const { return (probes_.reflectionProbesEnabled_ && probes_.probeAtlas_.valid() && probes_.probeStats_.baked > 0) || warmProbeVariant_; }
+    bool reflectionProbesBound() const { return (probes_.reflectionProbesEnabled_ && probes_.probeAtlas_.valid() && probes_.probeStats_.baked > 0) || pipelines_.warmProbeVariant_; }
     // GeometryScene alone can separate one complete original caster
     // source from its camera-selected portable raster submissions.
     friend class GeometryScene;
+    friend class ModelMaterialGroups;
+    friend class ModelLodSettings;
+    friend class ModelSubmissionLog;
+    friend class PersistentSceneStaging;
+    friend class StaticModelCaches;
+    friend class CpuModelBatches;
+    friend class GpuModelDraws;
+    friend class ModelPipelineCache;
     friend class BakedLightingBinding;
     friend class VirtualTextureFeedback;
     friend class VirtualShadowPass;
@@ -2047,8 +1805,7 @@ private:
     std::vector<ColorVertex> lines_, tris_;
     bool lumaMaterialCapture_=false,lumaSurfaceCapture_=false;
     std::vector<std::pair<float3,float3>> receiverBoxes_;   // PostProcess::receiverBounds this frame
-    PipelineWarmVariants warmVariants_{};
-    bool warmProbeVariant_=false;                  // warm-up only: model programs as if probes were bound
+    ModelPipelineCache pipelines_;   // Renderer3DPipelines.h
     SurfaceOutputPass surfaces_;   // Renderer3DSurfaces.h
     using AoReplayBatch = SurfaceOutputPass::AoReplayBatch;
     using AoMotionDeformedPose = SurfaceOutputPass::AoMotionDeformedPose;
@@ -2115,102 +1872,21 @@ private:
 
     // models
     ModelRenderStats modelStats_;
-    // Fixed storage persists across beginScene() without allocating on the
-    // render hot path; full scene invalidation/shutdown retires this history.
-    struct CpuMdiRollingHistory {
-        std::array<std::array<double, 8>, kCpuMdiRollingWindow> samples{};
-        size_t next = 0;
-        size_t count = 0;
-    };
-    std::array<CpuMdiRollingHistory, 2> cpuMdiRolling_{};
-    void recordCpuMdiStageSample(
-        size_t phase, const ModelRenderStats::CpuMdiStageProfile& before);
-    gfx::BufferHandle indirectCommands_;
-    // Reuse command storage across submissions; only contents/size change.
-    std::vector<gfx::DrawIndexedIndirectCommand> indirectCommandScratch_;
-    // Experimental persistent indirect command layout. Cache entries are
-    // validated against the full per-item geometry signature on every use.
-    struct IndirectLayoutItem {
-        // Borrowed only while the asset is loaded. Model unload explicitly
-        // retires dependent layouts before these pointers can be recycled.
-        const Model* model = nullptr;
-        uint64_t geometryRevision = 0;
-        uint32_t vertexBuffer = 0, indexBuffer = 0;
-        const void* primitive = nullptr;
-        uint32_t indexCount = 0, firstIndex = 0, gpuFirstIndex = 0, gpuBaseVertex = 0;
-        bool operator==(const IndirectLayoutItem&) const = default;
-    };
-    struct IndirectLayoutEntry {
-        std::vector<IndirectLayoutItem> signature;
-        std::vector<gfx::DrawIndexedIndirectCommand> commands;
-        uint64_t triangles = 0;
-        uint64_t lastUsedScene = 0; // ageing across beginScene epochs
-    };
-    // There are five model phases (shadow, opaque, blended, outline, depth).
-    // Limit both positional entries and per-entry signature size: at most
-    // 96 * 5 * 256 retained item signatures/commands across all phases.
-    // Larger scenes still render normally using indirectCommandScratch_.
-    static constexpr size_t kMaxMdiLayoutsPerPhase = 96;
-    static constexpr uint32_t kMaxMdiCachedItems = 256;
-    static constexpr uint64_t kMdiLayoutIdleScenes = 120;
-    std::vector<IndirectLayoutEntry> indirectLayoutCache_[5];
-    size_t indirectLayoutCursor_[5] = {};
-    uint64_t indirectLayoutSceneEpoch_ = 0;
-    uint64_t indirectLayoutsRetired_ = 0;
-    void clearIndirectLayoutCaches();
-    void retireIndirectLayoutsFor(const Model* model);
-    void maintainIndirectLayoutCaches();
-    bool modelMultiDrawEnabled_ = true;
-    uint32_t diagnosticCpuMdiGroupCap_ = 0; // 0: unchanged default grouping
+    using CpuMdiRollingHistory = CpuModelBatches::CpuMdiRollingHistory;
+    CpuModelBatches cpuBatches_;   // Renderer3DCpuBatches.h
+    using IndirectLayoutItem = CpuModelBatches::IndirectLayoutItem;
+    using IndirectLayoutEntry = CpuModelBatches::IndirectLayoutEntry;
+    static constexpr auto kMaxMdiLayoutsPerPhase = CpuModelBatches::kMaxMdiLayoutsPerPhase;
+    static constexpr auto kMaxMdiCachedItems = CpuModelBatches::kMaxMdiCachedItems;
+    static constexpr auto kMdiLayoutIdleScenes = CpuModelBatches::kMdiLayoutIdleScenes;
     uint8_t diagnosticModelPassMask_ = 3u; // full output by default
-    // Optional CPU MDI sorter for static rigid meshes sharing one GPU arena.
-    // Never bypass per-object culling, LOD, material or shader compatibility.
-    bool staticCrossModelBatchesEnabled_ = false;
-    StaticCrossModelBatchMode staticCrossModelBatchMode_ =
-        StaticCrossModelBatchMode::Environment;
-    CpuMdiPolicyMode cpuMdiAdaptiveMode_ = CpuMdiPolicyMode::Environment;
-    CpuMdiPolicyMode mdiLayoutCacheMode_ = CpuMdiPolicyMode::Environment;
-    CpuMdiPolicyMode mdiGeometrySortMode_ = CpuMdiPolicyMode::Environment;
-    double cpuMdiAdaptiveBudgetOverrideUs_ = 0.0; // 0: env (default 25 us)
-    uint64_t cpuMdiAdaptiveScope_ = 0; // default namespace, not an Entity ID
-    bool mdiLayoutCacheEnabled_ = true;
-    bool mdiGeometrySortRequested_ = false;
-    // Per-renderer reusable hash directory, group storage and item mode map.
-    // All records are invalidated at each independent render pass.
-    StaticCrossModelPreflightWorkspace staticCrossPreflight_;
-    bool cpuMdiAdaptiveEnabled_ = false;
-    double cpuMdiAdaptiveBudgetUs_ = 25.0;
-    // Aggregate display-only diagnostics, not used to suppress any page.
-    std::array<CpuMdiAdaptiveFeedback, 2> cpuMdiAdaptive_{};
-    AutoCpuBatchPolicy autoCpuBatch_{}; // reset with world/cache invalidation
-    struct CpuMdiPageEntry {
-        std::weak_ptr<GeometryPoolPage> lifetime;
-        std::array<CpuMdiAdaptiveFeedback, 2> byPass{};
-        uint64_t seen = 0;
-        // A page receives at most one adaptive decision per render-scene
-        // epoch and pass, regardless of how many material groups it contains.
-        std::array<uint64_t, 2> decisionEpoch{};
-        std::array<bool, 2> permitted{true, true};
-    };
-    std::unordered_map<CpuMdiPageKey, CpuMdiPageEntry, CpuMdiPageKeyHash>
-        cpuMdiPages_;
-    uint64_t cpuMdiPageEpoch_ = 0;
-    CpuMdiPageStats cpuMdiPageStats_{};
-    CpuMdiPageEntry* cpuMdiPageEntry(const Model& model);
-    bool gpuAuthoredDrawEnabled_ = true;
+    using CpuMdiPageEntry = CpuModelBatches::CpuMdiPageEntry;
+    GpuModelDraws gpuDraws_;   // Renderer3DGpuDraws.h
     bool modelCullingEnabled_ = true, modelInstancingEnabled_ = true;
     bool auxiliaryModelPass_ = false;
     bool farShadowPass_ = false;   // renderFarSunShadow: skip casters smaller than a few far texels
-    uint64_t rigidHeroTriangleBudget_=0;
-    float rigidHeroRadius_=0;
-    bool profiling_=false,modelLodEnabled_=true;
-    uint64_t lodDebugTarget_ = 0;
-    bool modelLodReportEnabled_ = false;
-    std::vector<ModelLodReportEntry> modelLodReport_;
-    bool lodDiagnosticsEnabled_ = false;
-    LodDebugSample lodDebugSample_;
-    float modelLodFadeWidth_=.15f;
-    float modelLodScale_=1.f, shadowLodScale_=1.f, reflectionCullPixels_=0.f;
+    ModelLodSettings modelLod_;   // Renderer3DModelLod.h
+    bool profiling_=false;
     RenderProfile profile_;
     uint32_t instanceLimit_=32;
     GeometryStats geometryStats_;
@@ -2224,101 +1900,14 @@ private:
     std::vector<ModelItem> modelItems_;
     std::vector<std::shared_ptr<strata::StrataMetalRendererRequest>> strataMetalIcbRequests_;
     StrataPreviewStats strataPreviewStats_{};
-    // Immutable rigid packet templates; views / shadows / depth are replayed
-    // for the current camera. Stored items own no GPU or Model resources.
-    struct StaticPacketEntry {
-        ModelDraw draw;
-        uint64_t geometryRevision = 0;
-        uint64_t materialRevision = 0;
-        // 0: conservative per-packet GPU-state equality. Nonzero: shared
-        // versioned-owner signature, checked via a monotonic renderer serial.
-        uint64_t sharedMaterialSerial = 0;
-        uint32_t vertexBuffer = 0, indexBuffer = 0;
-        uint64_t seen = 0;
-        std::vector<Material> materialsSnapshot;
-        std::vector<uint64_t> materialHashes;
-        std::vector<int> selectedMeshes; // by node index; -1 = node without mesh
-        // Node-level material assignments may be owned by a transient caller.
-        // Compare a value snapshot on replay; never retain vector pointers.
-        bool hasNodeMaterialOverride = false;
-        std::vector<int> nodeMaterialSnapshot;
-        std::vector<ModelItem> items;
-    };
-    static size_t staticPacketBytes(const StaticPacketEntry& packet) {
-        return packet.items.size() * sizeof(ModelItem) +
-            packet.materialsSnapshot.size() * sizeof(Material) +
-            packet.materialHashes.size() * sizeof(uint64_t) +
-            packet.selectedMeshes.size() * sizeof(int) +
-            packet.nodeMaterialSnapshot.size() * sizeof(int);
-    }
-    // Reused per-draw scratch: hot packet replay must not allocate one vector
-    // for every visible entity. Renderer3D submission is non-reentrant.
-    struct StaticPacketNodeState {
-        bool inView = false, inShadow = false;
-        int mesh = -1;
-        size_t level = 0;
-        bool transitioning = false;
-    };
-    std::vector<StaticPacketNodeState> staticPacketNodeScratch_;
-    // Immutable GPU material signatures shared by many static draw packets.
-    // Key is an explicit owner token scoped to a Model, never Material* or a
-    // temporary vector allocation address. Revisions are owner supplied.
-    struct MaterialOwnerKey {
-        const Model* model = nullptr;
-        uint64_t ownerKey = 0;
-        bool operator==(const MaterialOwnerKey&) const = default;
-    };
-    struct MaterialOwnerKeyHash {
-        size_t operator()(const MaterialOwnerKey& p) const {
-            const size_t a = std::hash<const Model*>{}(p.model);
-            const size_t b = std::hash<uint64_t>{}(p.ownerKey);
-            return a ^ (b + size_t(0x9e3779b9) + (a << 6) + (a >> 2));
-        }
-    };
-    struct SharedMaterialEntry {
-        uint64_t ownerRevision = 0, modelMaterialRevision = 0;
-        uint64_t geometryRevision = 0, serial = 0, seen = 0;
-        size_t count = 0;
-        int minVertexOffsetQuality = 2147483647; // INT_MAX = no displacement
-        std::vector<uint64_t> hashes; // resolved GPU state, computed once/revision
-    };
-    std::unordered_map<MaterialOwnerKey, SharedMaterialEntry, MaterialOwnerKeyHash>
-        staticMaterialOwners_;
-    uint64_t staticMaterialOwnerSerial_ = 0;
-    uint64_t staticMaterialOwnerEpoch_ = 0;
-    size_t staticMaterialOwnerBytes_ = 0;
-    SharedMaterialStateStats sharedMaterialStateStats_{};
-    const SharedMaterialEntry* cachedSharedMaterialState(
-        const Model& model, const ModelDraw& draw,
-        const std::vector<Material>& materials);
-    std::unordered_map<uint64_t, StaticPacketEntry> staticRenderPackets_;
-    size_t staticRenderPacketBytes_ = 0;
-    StaticRenderPacketStats staticRenderPacketStats_{};
-    bool staticRenderPacketsEnabled_ = false;
-    uint64_t staticRenderPacketEpoch_ = 0;
-    struct StaticCacheEntry {
-        StaticModelCache cache;
-        uint64_t seen = 0;
-        uint32_t vertexBuffer = 0, indexBuffer = 0;
-        uint64_t geometryRevision = 0;
-    };
-    std::unordered_map<uint64_t, StaticCacheEntry> staticModelCaches_;
-    uint64_t staticModelCacheEpoch_ = 0;
-    bool staticModelCacheEnabled_ = false;
-    StaticModelCacheStats staticModelCacheStats_{};
-    struct StaticEligibilityEntry {
-        ModelStaticEligibility eligibility{};
-        uint64_t geometryRevision = 0;
-        uint64_t seen = 0;
-        uint32_t vb = 0, ib = 0;
-        size_t nodes = 0, meshes = 0, bindNodes = 0;
-        size_t skins = 0, materials = 0;
-        const GeometryData* geometry = nullptr;
-    };
-    std::unordered_map<const Model*, StaticEligibilityEntry> staticModelEligibility_;
-    uint64_t staticEligibilityEpoch_ = 0;
-    StaticEligibilityStats staticEligibilityStats_{};
-    ModelStaticEligibility cachedStaticModelEligibility(const Model& source);
+    using StaticPacketEntry = StaticModelCaches::StaticPacketEntry;
+    using StaticPacketNodeState = StaticModelCaches::StaticPacketNodeState;
+    StaticModelCaches staticModels_;   // Renderer3DStaticModels.h
+    using MaterialOwnerKey = StaticModelCaches::MaterialOwnerKey;
+    using MaterialOwnerKeyHash = StaticModelCaches::MaterialOwnerKeyHash;
+    using SharedMaterialEntry = StaticModelCaches::SharedMaterialEntry;
+    using StaticCacheEntry = StaticModelCaches::StaticCacheEntry;
+    using StaticEligibilityEntry = StaticModelCaches::StaticEligibilityEntry;
     using MotionDeformPose = ObjectMotionPass::MotionDeformPose;
     using MotionRigidPose = ObjectMotionPass::MotionRigidPose;
     using ObjectMotionHistory = ObjectMotionPass::ObjectMotionHistory;
@@ -2327,13 +1916,7 @@ private:
     OpaqueAoGeometry aoGeometry_;   // Renderer3DAoGeometry.h
     RayTracingPass rayTracing_;   // Renderer3DRayTracing.h
     using RtRegisteredObject = RayTracingPass::RtRegisteredObject;
-
-    uint64_t modelDrawInvocation_=0; // reset per scene, no persistent identity
-    std::array<const Model*,kMaxTrackedSubmissionModels> trackedModels_{};
-    std::size_t trackedModelCount_=0;
-    std::vector<ModelSubmittedPrimitive> modelSubmitted_;
-    bool modelSubmissionTruncated_=false;
-    bool modelSubmissionMainEncoded_=false;
+    ModelSubmissionLog submissions_;   // Renderer3DSubmissionLog.h
     macro::ScreenDemandCollector macroTileDemandCollector_;
     macro::SelectedOpaqueCommands macroSelectedCommands_;
 #if !defined(NDEBUG) || defined(AIVERSE_MARKUP_RELEASE)
@@ -2378,113 +1961,14 @@ private:
     const gfx::PassDesc* macroReceiverMrtPass_=nullptr;
     bool macroTemporalTracking_=false;
     bool macroPortableReplaySeen_=false; // always veto canonical fallback after local replay
-    // Material GPU-state equivalence is pass-independent within one scene.
-    // Resolve each distinct (model, material) once for shadows, colour,
-    // reflection and outline. All containers are cleared at beginScene(),
-    // retaining capacity to avoid per-pass allocations. Distinct pointers
-    // still require exact GPU-state equivalence, never pointer-only batching.
-    struct MaterialStatePointer {
-        const Material* material = nullptr;
-        const Model* model = nullptr;
-        bool operator==(const MaterialStatePointer&) const = default;
-    };
-    struct MaterialStatePointerHash {
-        size_t operator()(const MaterialStatePointer& p) const {
-            const size_t a = std::hash<const Material*>{}(p.material);
-            const size_t b = std::hash<const Model*>{}(p.model);
-            return a ^ (b + size_t(0x9e3779b9) + (a << 6) + (a >> 2));
-        }
-    };
-    std::unordered_map<MaterialStatePointer, uint32_t, MaterialStatePointerHash> materialStateIds_;
-    std::unordered_map<uint64_t, std::vector<uint32_t>> materialHashCandidates_;
-    std::vector<uint32_t> materialRepresentatives_;
-    std::vector<uint32_t> materialItemIds_; // UINT32_MAX = unclassified
-    // Opt-in actual GPU-authored draw commands for static opaque primitives.
-    GpuSceneDrawCommands gpuModelCommands_;
-    GpuTwoPassOcclusion gpuHiZ_;
-    gfx::BufferHandle gpuHiZEarly_{};
-    std::vector<GpuOcclusionSpan> gpuHiZReplay_;
-    uint32_t gpuHiZRetests_=0;
-    bool gpuHiZEnabled_=true;
-    std::vector<GpuPrimitiveDrawRecord> gpuModelRecords_;
-    std::vector<uint32_t> gpuModelSlots_;
-    bool gpuModelCommandsReady_ = false;
-    // Adaptive GPU ICB may choose the baseline instancing renderer before
-    // expensive material grouping and GPU command preparation.
-    bool gpuAdaptiveInstancingFallback_ = false;
-    uint32_t gpuPreflightGroups_ = 0;
-    uint32_t gpuBatchCacheHits_ = 0, gpuBatchCacheMisses_ = 0;
-    struct GpuBatchPlanItem {
-        const Model* model = nullptr;
-        const Material* material = nullptr;
-        uint32_t itemIndex = 0, flags = 0, vb = 0, ib = 0;
-        uint32_t bakedTex = 0, morphTex = 0;
-        uint64_t materialHash = 0;
-        bool operator==(const GpuBatchPlanItem&) const = default;
-    };
-    struct GpuBatchPlan {
-        std::vector<GpuBatchPlanItem> signature;
-        std::vector<std::vector<uint32_t>> groups;
-    };
-    GpuBatchPlan gpuBatchPlan_;
-    uint64_t gpuModelFrame_ = 0;
-    size_t gpuModelSubmission_ = 0;
-    struct GpuEncodedBatch {
-        std::vector<uint32_t> items;
-        uint32_t token = 0;
-        uint32_t macroReceiverOwnerMask=0; // exact CPU-authored U0 snapshot
-        bool fusedMacro=false;
-        gfx::TextureHandle macroNormalTexture{},macroHeightTexture{};
-        uint64_t macroGeometryRevision=0,macroMaterialRevision=0;
-        // Capture the exact external resources when GPU commands are
-        // encoded. A Horizon revision switch can change bindings between
-        // prepareGpuModelDraws() and the actual scene render pass.
-        ModelVirtualTextureBinding virtualTexture;
-        gfx::TextureHandle alphaCoverage;
-        bool usesVirtualTexture = false;
-        bool perCommandVt = false; // Metal opt-in per-command fragment ABI
-        bool perCommandPbr = false; // exact per-command U2 and slots 1..6
-        bool mixedVtResources = false; // actual different VT bindings
-        bool mixedPbrResources = false;
-        bool shaderGraph = false;
-        bool mixedGraphSources = false;
-        Material pbrPipelineSnapshot; // pipeline-only for per-command PBR; exact material for fused MACRO
-        std::vector<GpuMaterialResourceTicket> perCommandTickets;
-        // CPU table snapshot validates each command before ICB execution. The Metal GPU ICB
-        // still inherits homogeneous fragment resources per submission.
-        GpuMaterialResourceTicket materialResources;
-    };
-    GpuMaterialResourceTable gpuMaterialResources_{4096};
-    // Set only around an opt-in per-command ICB draw submission.
-    // Non-ICB direct/MDI batches must continue exact VT grouping.
-    bool gpuIcbPerCommandMaterialSubmit_ = false;
-    std::vector<GpuEncodedBatch> gpuEncodedBatches_;
-    // Retained CPU packing scratch, never shared with the in-flight GPU buffers.
-    std::vector<uint32_t> gpuIcbSourceSlotsScratch_;
-    std::vector<float> gpuIcbInstancesScratch_;
-    // Conservative automatic CPU/GPU authoring: previous successful batches
-    // are feedback, not a GPU-duration estimate.
-    uint32_t gpuIcbAutoMinimum_ = 64;
-    uint32_t gpuIcbAutoMisses_ = 0;
-    std::vector<uint8_t> gpuEncodedCovered_;
-    uint32_t gpuEncodedDrawCalls_ = 0, gpuEncodedCommands_ = 0;
-    uint32_t gpuIcbCandidates_ = 0, gpuIcbPrepared_ = 0;
-    uint32_t gpuIcbRejected_ = 0, gpuIcbExecuteFailed_ = 0;
-    uint32_t gpuIcbPerCommandVtExecuted_ = 0, gpuIcbMixedVtExecuted_ = 0;
-    uint32_t gpuIcbPerCommandPbrSubmitted_ = 0, gpuIcbMixedPbrSubmitted_ = 0;
-    uint32_t gpuIcbGraphSubmitted_ = 0, gpuIcbMixedGraphSubmitted_ = 0;
-    uint32_t gpuModelEligible_ = 0, gpuModelDrawn_ = 0;
-    uint32_t gpuModelDynamicEligible_ = 0, gpuModelLodEligible_ = 0;
-    PersistentGpuScene persistentScene_;
-    std::unique_ptr<PersistentGpuSceneUpload> persistentUpload_;
-    GpuSceneCulling persistentCull_;
-    struct PersistentEntry { GpuSceneHandle handle; uint64_t seen = 0; };
-    std::unordered_map<uint64_t, PersistentEntry> persistentIds_;
-    uint64_t persistentSceneEpoch_ = 0;
-    PersistentSceneStats persistentStats_{};
-    bool persistentSceneEnabled_ = false;
-    void recordPersistentModel(const ModelDraw& d);
-    void syncPersistentModels();
+    using MaterialStatePointer = ModelMaterialGroups::MaterialStatePointer;
+    using MaterialStatePointerHash = ModelMaterialGroups::MaterialStatePointerHash;
+    ModelMaterialGroups materialGroups_;   // Renderer3DMaterialGroups.h
+    using GpuBatchPlanItem = GpuModelDraws::GpuBatchPlanItem;
+    using GpuBatchPlan = GpuModelDraws::GpuBatchPlan;
+    using GpuEncodedBatch = GpuModelDraws::GpuEncodedBatch;
+    PersistentSceneStaging persistent_;   // Renderer3DPersistentScene.h
+    using PersistentEntry = PersistentSceneStaging::PersistentEntry;
     std::vector<float> jointData_, morphData_, instData_;
     const ModelItem* lastItem_ = nullptr;   // state already bound (material, model textures, palette)
     std::vector<mat4> palette_;
@@ -2496,56 +1980,8 @@ private:
     gfx::TextureHandle particleOwnerHeight_, particleOwnerNormal_;
     std::vector<uint32_t> order_;
     std::vector<std::pair<uint32_t,uint32_t>> geometryRuns_;
-    struct ModelShaderKey {
-        uint32_t variant;
-        std::shared_ptr<const graph::Program> graph;
-        gfx::BlendMode blend = gfx::BlendMode::Opaque;
-        uint8_t gbuffer = 0;    // MRT permutation 1..5, high bit = read-only depth-equal AO replay
-        uint8_t subsurface = 0; // 1: SUBSURFACE permutation (SubsurfaceShaders.h, material block rows in U2)
-        uint8_t macroAppearance = 0; // U6: 1 procedural albedo, 2 analytic grains, 3 continuous height, 4 combined surface
-        uint8_t macroTilePass = 0; // independent U7 and metadata output ABI
-        bool macroSlab=false; uint8_t particleSide=0,particleOwnerMode=0; // separate phase-2 U6 slab contract, never opaque MACRO mode
-        bool sedimentSampling=false;
-        uint16_t particleLayouts=0; // primary / coverage-owner shape families for mixed programs
-        std::shared_ptr<const macro::SurfaceRayShaderSource> surfaceRay; // canonical cache entry, not material pointer
-        bool mobileSingleCompare=false;
-        bool sunVsmReceiver=false,sunVsmSplit=false,localSurfaceReceiver=false;
-        bool operator==(const ModelShaderKey& other) const {
-            if (mobileSingleCompare != other.mobileSingleCompare || sunVsmReceiver!=other.sunVsmReceiver || sunVsmSplit!=other.sunVsmSplit || localSurfaceReceiver!=other.localSurfaceReceiver) return false;
-            if (variant != other.variant || blend != other.blend || gbuffer != other.gbuffer ||
-                subsurface != other.subsurface || macroAppearance != other.macroAppearance || sedimentSampling!=other.sedimentSampling || particleLayouts!=other.particleLayouts ||
-                macroTilePass != other.macroTilePass || macroSlab != other.macroSlab || particleSide!=other.particleSide || particleOwnerMode!=other.particleOwnerMode || surfaceRay!=other.surfaceRay) return false;
-            if (graph == other.graph) return true;
-            if (!graph || !other.graph) return false;
-            // Material fragment and vertex shader source are backend-specific.
-            // A GL-only comparison may alias two distinct MSL shader programs;
-            // a mere texture count also loses the source binding identity.
-            // Preserve the Virtual Texture permutation flag explicitly,
-            // including graphs with an unused/disconnected VT node.
-            return graph->domain == other.graph->domain &&
-                   graph->glsl == other.graph->glsl &&
-                   graph->msl == other.graph->msl &&
-                   graph->vertexGlsl == other.graph->vertexGlsl &&
-                   graph->vertexMsl == other.graph->vertexMsl &&
-                   graph->textures == other.graph->textures &&
-                   graph->outputs == other.graph->outputs &&
-                   graph->usesVirtualTexture == other.graph->usesVirtualTexture &&
-                   graph->minQuality == other.graph->minQuality;
-        }
-    };
-    struct ShaderEntry { gfx::ShaderHandle shader; bool failed = false; gfx::Device::ShaderJob job; };
-    bool warmingPipelines_ = false, warmingPending_ = false, asyncPipelineCompiles_ = false;
-    bool warmingFailed_ = false;
-    std::vector<std::pair<ModelShaderKey, gfx::Device::PipelineJob>> pendingModelPipes_;
-    // Backend colour-target warmup may be asynchronous even when it returns
-    // no ShaderJob/PipelineJob. Poll these handles without reloading Models.
-    std::vector<gfx::PipelineHandle> pendingColorWarms_;
-    // Do not re-poll or repeatedly count an HDR variant rejected by its backend.
-    // Invalidated alongside its original model pipeline generation.
-    std::vector<gfx::PipelineHandle> failedColorWarms_;
-    uint64_t colorWarmPollAttempts_=0,colorWarmReady_=0,colorWarmFailed_=0;
-    std::vector<std::pair<ModelShaderKey, ShaderEntry>> modelShaders_;
-    std::vector<std::pair<ModelShaderKey, gfx::PipelineHandle>> modelPipes_;
+    using ModelShaderKey = ModelPipelineCache::ModelShaderKey;
+    using ShaderEntry = ModelPipelineCache::ShaderEntry;
     gfx::TextureHandle white_, black_, flatNormal_;
     // One-view borrowed atlas; beginScene drops it before the next view.
     // U6 (nine float4, GiDynamicShaders.h): per cascade origin+1/spacing,

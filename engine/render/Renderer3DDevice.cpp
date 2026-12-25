@@ -323,7 +323,7 @@ bool Renderer3D::requestSunShadowDepthReadback(
 
 bool Renderer3D::requestFarSunShadowDepthReadback(
     gfx::Device::DepthReadFn callback) const {
-    return dev_&&dev_->gpuHealthy()&&modelSubmissionMainEncoded_&&
+    return dev_&&dev_->gpuHealthy()&&submissions_.modelSubmissionMainEncoded_&&
         sunShadow_.farShadowActive_&&sunShadow_.farRenderThisFrame_&&sunShadow_.farSampleValid_&&
         sunShadow_.quality_!=ShadowQuality::Off&&sunShadow_.quality_!=ShadowQuality::Low&&
         sunShadow_.farShadowMap_.valid()&&sunShadow_.farShadowSize_>0&&
@@ -387,35 +387,35 @@ void Renderer3D::shutdown() {
     if(programRetirement_ && !programRetirement_->drain())
         throw std::runtime_error(
             "Renderer3D shutdown: pending GPU shader/pipeline completion");
-    gpuHiZ_.releaseAfterIdle(*dev_);
-    gpuHiZEarly_={};gpuHiZReplay_.clear();gpuHiZRetests_=0;
-    gpuModelCommands_.release(*dev_);
-    persistentCull_.release(*dev_);
+    gpuDraws_.gpuHiZ_.releaseAfterIdle(*dev_);
+    gpuDraws_.gpuHiZEarly_={};gpuDraws_.gpuHiZReplay_.clear();gpuDraws_.gpuHiZRetests_=0;
+    gpuDraws_.gpuModelCommands_.release(*dev_);
+    persistent_.persistentCull_.release(*dev_);
     if (sunShadow_.shadowCompareView_.valid()) dev_->destroyTextureView(sunShadow_.shadowCompareView_);
     if (sunShadow_.shadowCompareSampler_.valid()) dev_->destroySampler(sunShadow_.shadowCompareSampler_);
     sunShadow_.shadowCompareView_ = {}; sunShadow_.shadowCompareSampler_ = {}; sunShadow_.shadowCompareViewFor_ = 0;
-    if (persistentUpload_) {
-        persistentUpload_->release();
-        persistentUpload_.reset();
+    if (persistent_.persistentUpload_) {
+        persistent_.persistentUpload_->release();
+        persistent_.persistentUpload_.reset();
     }
-    persistentIds_.clear();
-    persistentScene_ = {};
-    staticModelCaches_.clear();
-    staticRenderPackets_.clear();
-    staticModelEligibility_.clear();
-    staticMaterialOwners_.clear();
-    staticMaterialOwnerBytes_ = 0;
-    staticMaterialOwnerSerial_ = 0;
-    staticMaterialOwnerEpoch_ = 0;
-    staticRenderPacketBytes_ = 0;
-    staticModelCacheEpoch_ = 0;
-    staticRenderPacketEpoch_ = 0;
-    staticEligibilityEpoch_ = 0;
-    cpuMdiAdaptive_ = {};
-    cpuMdiPages_.clear();
-    cpuMdiPageEpoch_ = 0;
-    cpuMdiPageStats_ = {};
-    staticCrossPreflight_.release();
+    persistent_.persistentIds_.clear();
+    persistent_.persistentScene_ = {};
+    staticModels_.staticModelCaches_.clear();
+    staticModels_.staticRenderPackets_.clear();
+    staticModels_.staticModelEligibility_.clear();
+    staticModels_.staticMaterialOwners_.clear();
+    staticModels_.staticMaterialOwnerBytes_ = 0;
+    staticModels_.staticMaterialOwnerSerial_ = 0;
+    staticModels_.staticMaterialOwnerEpoch_ = 0;
+    staticModels_.staticRenderPacketBytes_ = 0;
+    staticModels_.staticModelCacheEpoch_ = 0;
+    staticModels_.staticRenderPacketEpoch_ = 0;
+    staticModels_.staticEligibilityEpoch_ = 0;
+    cpuBatches_.cpuMdiAdaptive_ = {};
+    cpuBatches_.cpuMdiPages_.clear();
+    cpuBatches_.cpuMdiPageEpoch_ = 0;
+    cpuBatches_.cpuMdiPageStats_ = {};
+    cpuBatches_.staticCrossPreflight_.release();
     for (auto& [id, history] : motion_.objectMotionViews_) {
         if (history.target.valid()) dev_->destroyTexture(history.target);
         if (history.depth.valid()) dev_->destroyTexture(history.depth);
@@ -601,7 +601,7 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
     addBuffer(selectionOutline_.sceneSelectionTriangle_);
     addBuffer(skyDome_.skyDomeTriangle_);
     addBuffer(sceneCapture_.blitVB_);
-    addBuffer(indirectCommands_);
+    addBuffer(cpuBatches_.indirectCommands_);
     macroTileScratch_.enumerate([&](gfx::TextureHandle h){addTexture(h,nullptr);},
                                 [&](gfx::BufferHandle h){addBuffer(h);});
     out.pendingMotionKnownBytes=motionRetirementStats().knownPendingBytes;
@@ -622,14 +622,14 @@ Renderer3D::ResidentMemoryStats Renderer3D::residentMemoryStats() const {
         out.multiVersionBuffers+=owned.multiVersionBuffers;
     };
     addOwner(lights.ownedGpuMemoryStats(),out.lightSystemKnownBytes);
-    if (persistentUpload_)
-        addOwner(persistentUpload_->ownedGpuMemoryStats(),
+    if (persistent_.persistentUpload_)
+        addOwner(persistent_.persistentUpload_->ownedGpuMemoryStats(),
                  out.persistentUploadKnownBytes);
-    addOwner(persistentCull_.ownedGpuMemoryStats(*dev_),
+    addOwner(persistent_.persistentCull_.ownedGpuMemoryStats(*dev_),
              out.persistentCullKnownBytes);
     uint64_t hiZBytes=0;
-    addOwner(gpuHiZ_.memory(*dev_),hiZBytes);
-    addOwner(gpuModelCommands_.ownedGpuMemoryStats(*dev_),
+    addOwner(gpuDraws_.gpuHiZ_.memory(*dev_),hiZBytes);
+    addOwner(gpuDraws_.gpuModelCommands_.ownedGpuMemoryStats(*dev_),
              out.gpuAuthoredKnownBytes);
     out.gpuAuthoredKnownBytes=GpuOwnedMemoryCounter::saturatingAdd(out.gpuAuthoredKnownBytes,hiZBytes);
     // Exclusions: external asset Model meshes/textures, geometry upload

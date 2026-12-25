@@ -91,7 +91,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     // freshly cleared and can only be owned by one stable rigid node.
     // No guessed screen bounds, mixed scene depth, GPU frontier or replay.
     const bool rigidInventory=macroTemporalTracking_&&!macroOpaqueTilePass_&&!capture&&
-        !gpuModelCommandsReady_&&
+        !gpuDraws_.gpuModelCommandsReady_&&
         !drawCallDebug_&&studioDebugMode_==0&&!selectionOutline_.sceneSelectionOutline_&&
         mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
         mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&
@@ -133,8 +133,8 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         // Authored evidence covers only main opaque depth, never that overlay.
         (!selectionOutline_.sceneSelectionOutline_||markupOpaqueRequest_.domain==markup::PixelOwnerDomain::AuthoredScene)&&
         !dynamicGiAtlas_.valid()&&!modelEnvironment_.valid()&&!rayTracing_.rtReflectionsFrame_&&
-        (!gpuModelCommandsReady_||(!gpuHiZEnabled_||!GpuDrawPolicy::current().hiZ))&&
-        (!gpuModelCommandsReady_||std::none_of(modelItems_.begin(),modelItems_.end(),
+        (!gpuDraws_.gpuModelCommandsReady_||(!gpuDraws_.gpuHiZEnabled_||!GpuDrawPolicy::current().hiZ))&&
+        (!gpuDraws_.gpuModelCommandsReady_||std::none_of(modelItems_.begin(),modelItems_.end(),
             [](const ModelItem& item){return item.gpuLodFadeWidth>0;}))&&
         (dev_->info().backend==gfx::Backend::Metal||dev_->info().backend==gfx::Backend::Vulkan);
 #endif
@@ -147,7 +147,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     }
     // Partition GPU-generated commands only on the ordinary offscreen
     // opaque view. Other consumers retain the original immutable commands.
-    gpuHiZReplay_.clear();gpuHiZEarly_={};gpuHiZRetests_=0;
+    gpuDraws_.gpuHiZReplay_.clear();gpuDraws_.gpuHiZEarly_={};gpuDraws_.gpuHiZRetests_=0;
     const auto hiZAttachments=[&] {
         gfx::TextureInfo color{},depth{};
         return dev_->textureInfo(mainPass.colorTarget,color) && dev_->textureInfo(mainPass.depthTarget,depth) &&
@@ -156,40 +156,40 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     };
     const auto hiZInstances=[&]() -> std::span<const float> {
         if(dev_->info().backend!=gfx::Backend::Metal)return {};
-        const uint32_t n=GpuTwoPassOcclusion::packable(gpuModelRecords_.size());
+        const uint32_t n=GpuTwoPassOcclusion::packable(gpuDraws_.gpuModelRecords_.size());
         if(!n)return {};
         // Skip the upload for LOD-only views and unrelated primitives.
         // Final compatibility is checked against the actual sorted order.
         constexpr auto size=GpuOcclusionSpan::batchSize;
         bool possible=false;
-        for(size_t i=0;i+size<=gpuModelSlots_.size();++i){
-            const auto slot=gpuModelSlots_[i];
-            if(slot>=n||slot%size||gpuModelSlots_[i+size-1]!=slot+size-1)continue;
+        for(size_t i=0;i+size<=gpuDraws_.gpuModelSlots_.size();++i){
+            const auto slot=gpuDraws_.gpuModelSlots_[i];
+            if(slot>=n||slot%size||gpuDraws_.gpuModelSlots_[i+size-1]!=slot+size-1)continue;
             const auto& first=modelItems_[i];
             if(!first.gpuLodAvailable && first.prim==modelItems_[i+size-1].prim &&
                (first.flags&kDrawStatic)){possible=true;break;}
         }
         if(!possible)return {};
-        gpuIcbInstancesScratch_.resize(size_t(n)*36);
-        for(uint32_t i=0;i<gpuModelSlots_.size();++i){
-            const uint32_t slot=gpuModelSlots_[i];
+        gpuDraws_.gpuIcbInstancesScratch_.resize(size_t(n)*36);
+        for(uint32_t i=0;i<gpuDraws_.gpuModelSlots_.size();++i){
+            const uint32_t slot=gpuDraws_.gpuModelSlots_[i];
             if(slot<n&&!modelItems_[i].gpuLodAvailable)
-                packModelInstance(modelItems_[i],1,{1,1,1,1},gpuIcbInstancesScratch_.data()+slot*36);
+                packModelInstance(modelItems_[i],1,{1,1,1,1},gpuDraws_.gpuIcbInstancesScratch_.data()+slot*36);
         }
-        return gpuIcbInstancesScratch_;
+        return gpuDraws_.gpuIcbInstancesScratch_;
     };
-    const bool hiZPrepared=gpuHiZEnabled_&&GpuDrawPolicy::current().hiZ&&gpuModelCommandsReady_&&
-        gpuEncodedBatches_.empty()&&!gpuAdaptiveInstancingFallback_&&
+    const bool hiZPrepared=gpuDraws_.gpuHiZEnabled_&&GpuDrawPolicy::current().hiZ&&gpuDraws_.gpuModelCommandsReady_&&
+        gpuDraws_.gpuEncodedBatches_.empty()&&!gpuDraws_.gpuAdaptiveInstancingFallback_&&
         geometryMainView_&&!auxiliaryModelPass_&&
         !capture&&!drawCallDebug_&&!studioDebugMode_&&!selectionOutline_.sceneSelectionOutline_&&
         !macroSelectedCommands_.active()&&!macroOpaqueTilePass_&&!macroSurfaceRayEnabled_&&
         mainPass.colorTarget.valid()&&mainPass.depthTarget.valid()&&
         mainPass.clearDepthEnabled&&mainPass.clearDepth==1.f&&sw>0&&sh>0&&hiZAttachments()&&
-        gpuHiZ_.begin(*dev_,gpuModelCommands_,gpuModelSubmission_,gpuModelRecords_.size(),
+        gpuDraws_.gpuHiZ_.begin(*dev_,gpuDraws_.gpuModelCommands_,gpuDraws_.gpuModelSubmission_,gpuDraws_.gpuModelRecords_.size(),
                       viewProj_,uint32_t(sw),uint32_t(sh),hiZInstances());
-    auto* orderedLod=hiZPrepared ? gpuModelCommands_.lodRuns(gpuModelFrame_,gpuModelSubmission_) : nullptr;
-    const auto lodSource=hiZPrepared ? gpuHiZ_.early() : gfx::BufferHandle{};
-    if(orderedLod && lodSource.valid())prepareOrderedLod(*orderedLod,lodSource,lodSource,false);
+    auto* orderedLod=hiZPrepared ? gpuDraws_.gpuModelCommands_.lodRuns(gpuDraws_.gpuModelFrame_,gpuDraws_.gpuModelSubmission_) : nullptr;
+    const auto lodSource=hiZPrepared ? gpuDraws_.gpuHiZ_.early() : gfx::BufferHandle{};
+    if(orderedLod && lodSource.valid())gpuDraws_.prepareOrderedLod(*this, *orderedLod,lodSource,lodSource,false);
     if(capture) {
         cpuSection("main.captureBegin");
         capture=sceneCapture_.begin(*this, sw,sh);
@@ -288,7 +288,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     // preserve the ordinary colour draw and use exact metadata replay.
     const bool graphTemporalView=macroTemporalTracking_&&macroSurfaceRayEnabled_&&macroSurfaceRayTemporal_&&
         post_->acceptsMacroSurfaceRayTemporal()&&!post_->temporalShadowResolve()&&
-        !gpuModelCommandsReady_&&!macroOpaqueTilePass_&&
+        !gpuDraws_.gpuModelCommandsReady_&&!macroOpaqueTilePass_&&
         std::any_of(modelItems_.begin(),modelItems_.end(),[&](const ModelItem& it){
             return it.inView&&it.model&&it.mat&&it.mat->macroSurfaceRay&&!it.gpuIndexed.valid()&&
                 (!it.model->hasPortableImageAlias()||(receiverInventory&&macroPortableReceiverCandidate(it)));
@@ -330,8 +330,8 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     macroSurfaceRayBudget_.begin(rayCeiling,rayLimits);
     const bool hiZPass=hiZPrepared&&!gbufferPass&&!surfaces_.surfaceGBufferStatus_.requested;
     if(hiZPass){
-        gpuHiZEarly_=gpuHiZ_.early();
-        if(gpuHiZEarly_.valid())gpuHiZReplay_.reserve(gpuModelRecords_.size());
+        gpuDraws_.gpuHiZEarly_=gpuDraws_.gpuHiZ_.early();
+        if(gpuDraws_.gpuHiZEarly_.valid())gpuDraws_.gpuHiZReplay_.reserve(gpuDraws_.gpuModelRecords_.size());
     }
     {
         // Restrict the borrow to this synchronous ordinary colour pass.
@@ -350,36 +350,36 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
         }
         renderModels(1);
     }
-    gpuHiZEarly_={};
+    gpuDraws_.gpuHiZEarly_={};
     if(hiZPass){
         dev_->endPass();
-        const auto deferred=gpuHiZ_.finish(*dev_,opaqueDepth);
+        const auto deferred=gpuDraws_.gpuHiZ_.finish(*dev_,opaqueDepth);
         if(orderedLod && orderedLod->submitted)
-            prepareOrderedLod(*orderedLod,deferred,lodSource,true);
+            gpuDraws_.prepareOrderedLod(*this, *orderedLod,deferred,lodSource,true);
         auto resume=mainPass;resume.clearColorEnabled=false;resume.clearDepthEnabled=false;
         dev_->beginPass(resume);dev_->setViewport({0,0,sw,sh});
         uploadFrameUniforms(false);bindShadowMap(0);
         currentPipe_={};lastItem_=nullptr;
         // Re-bind only items whose early submission actually used the
         // partition. The GPU zeroes non-candidates and still-hidden draws.
-        const auto original=gpuModelCommands_.output(gpuModelFrame_,gpuModelSubmission_);
-        for(size_t i=0;i<gpuHiZReplay_.size();){
-            const auto& span=gpuHiZReplay_[i];
+        const auto original=gpuDraws_.gpuModelCommands_.output(gpuDraws_.gpuModelFrame_,gpuDraws_.gpuModelSubmission_);
+        for(size_t i=0;i<gpuDraws_.gpuHiZReplay_.size();){
+            const auto& span=gpuDraws_.gpuHiZReplay_[i];
             if(span.mask==GpuOcclusionSpan::orderedMask){
                 ++i;
-                if(drawOrderedLod(*orderedLod,span.slot,true))continue;
+                if(gpuDraws_.drawOrderedLod(*this, *orderedLod,span.slot,true))continue;
                 // The late encoder can reject an entire run. Retry only the
                 // previously partitioned slots in the exact same order.
                 const auto& page=orderedLod->pages[span.slot];
                 for(const auto index:std::span(orderedLod->items).subspan(page.begin,page.end-page.begin)){
                     const auto& item=modelItems_[index];
-                    const GpuOcclusionSpan retry{index,gpuModelSlots_[index],item.gpuLodPart ? 1u : 3u};
+                    const GpuOcclusionSpan retry{index,gpuDraws_.gpuModelSlots_[index],item.gpuLodPart ? 1u : 3u};
                     GpuOcclusionSpan::Result sent{};
                     if(drawModelBatch(&index,1,1,false)){
                         sent=retry.submit(deferred,original,[&](auto args,size_t offset){
                             return dev_->drawIndexedGpuIndirect(args,offset);
                         });
-                        gpuHiZRetests_+=GpuOcclusionSpan::count(sent.partitioned);
+                        gpuDraws_.gpuHiZRetests_+=GpuOcclusionSpan::count(sent.partitioned);
                         drawCalls_+=GpuOcclusionSpan::count(sent.issued);
                         profile_.draws[1]+=GpuOcclusionSpan::count(sent.issued);
                         lastItem_=&item;
@@ -392,7 +392,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
                 continue;
             }
             if (modelItems_[span.item].gpuLodFadeWidth>0) {
-                if (const size_t run=submitGpuLodRun({},std::span(gpuHiZReplay_).subspan(i),deferred,original)) {
+                if (const size_t run=gpuDraws_.submitLodRun(*this, {},std::span(gpuDraws_.gpuHiZReplay_).subspan(i),deferred,original)) {
                     i+=run;
                     continue;
                 }
@@ -402,8 +402,8 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
                 uint32_t items[GpuOcclusionSpan::batchSize];
                 for(uint32_t k=0;k<GpuOcclusionSpan::batchSize;++k)items[k]=span.item+k;
                 if(drawModelBatch(items,GpuOcclusionSpan::batchSize,1,false,true) &&
-                   gpuHiZ_.drawPacked(*dev_,deferred,span.slot)){
-                    gpuHiZRetests_+=GpuOcclusionSpan::batchSize;
+                   gpuDraws_.gpuHiZ_.drawPacked(*dev_,deferred,span.slot)){
+                    gpuDraws_.gpuHiZRetests_+=GpuOcclusionSpan::batchSize;
                     ++drawCalls_;++profile_.draws[1];
                     lastItem_=&modelItems_[span.item];
                 }else{
@@ -417,7 +417,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
                 result=span.submit(deferred,original,[&](auto args,size_t offset) {
                     return dev_->drawIndexedGpuIndirect(args,offset);
                 });
-                gpuHiZRetests_+=GpuOcclusionSpan::count(result.partitioned);
+                gpuDraws_.gpuHiZRetests_+=GpuOcclusionSpan::count(result.partitioned);
                 drawCalls_+=GpuOcclusionSpan::count(result.issued);
                 profile_.draws[1]+=GpuOcclusionSpan::count(result.issued);
                 lastItem_=&modelItems_[span.item];
@@ -438,7 +438,7 @@ void Renderer3D::renderMainOpaque(MainViewFrame& frame) {
     if (gbufferPass) surfaces_.endPass(*this, opaqueColor, opaqueDepth, sw, sh);
     // This is the actual main-camera opaque pass; before this point
     // modelViewProvenance describes staging decisions only.
-    modelSubmissionMainEncoded_=true;
+    submissions_.modelSubmissionMainEncoded_=true;
     profile_.cameraModelTriangles += uint32_t(opaqueEnd - opaqueStart);
     if (!selectionOutline_.sceneSelectionOutline_) {
         if(macroSelectedCommands_.active()&&std::any_of(modelItems_.begin(),modelItems_.end(),
