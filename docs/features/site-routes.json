@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "id": "site-routes",
+  "owner": "build",
+  "changed_paths": [
+    "docs/agent-handoffs/site-routes.md",
+    "docs/devlog/README.md",
+    "docs/devlog/entries/2026-11-25-gameplay-order-upgrade.json",
+    "docs/devlog/entries/2026-12-03-build-engine-splash.json",
+    "docs/devlog/entries/2026-12-03-lighting-directional-bake.json",
+    "docs/devlog/entries/2026-12-15-build-site-theme.json",
+    "docs/devlog/live/entries/2026-11-25.json",
+    "docs/devlog/live/entries/2026-12-03.json",
+    "docs/devlog/live/entries/2026-12-15.json",
+    "docs/devlog/live/site.json",
+    "site/_layout.html",
+    "site/de/devlog.html",
+    "site/de/index.html",
+    "site/demo-player.js",
+    "site/devlog.html",
+    "site/devlog.js",
+    "site/es/devlog.html",
+    "site/es/index.html",
+    "site/fr/devlog.html",
+    "site/fr/index.html",
+    "site/index.html",
+    "site/ja/devlog.html",
+    "site/ja/index.html",
+    "site/ko/devlog.html",
+    "site/ko/index.html",
+    "site/live.js",
+    "site/pt-BR/devlog.html",
+    "site/pt-BR/index.html",
+    "site/ru/devlog.html",
+    "site/ru/index.html",
+    "site/style.css",
+    "site/zh-CN/devlog.html",
+    "site/zh-CN/index.html",
+    "tests/site_brandbook.py",
+    "tests/site_live_parity.mjs",
+    "tests/site_routes.py",
+    "tests/site_web_demos.py",
+    "tools/site/build.py",
+    "tools/site/render.py"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": false,
+    "visible": true,
+    "runtime": false
+  },
+  "checks": {
+    "implementation": {
+      "status": "pending",
+      "note": "Verify localized page URLs and article navigation before publication.",
+      "evidence": []
+    },
+    "architecture": {
+      "status": "pending",
+      "note": "Verify localized page URLs and article navigation before publication.",
+      "evidence": []
+    },
+    "native_api": {
+      "status": "not_applicable",
+      "note": "Website tooling, no engine API.",
+      "evidence": []
+    },
+    "skill": {
+      "status": "pending",
+      "note": "Verify localized page URLs and article navigation before publication.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No MCP surface: website tooling.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_applicable",
+      "note": "Public website, not Studio.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No inspector.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "not_applicable",
+      "note": "No saved engine data; the feed is generated from docs/devlog.",
+      "evidence": []
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graphs.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "pending",
+      "note": "Verify localized page URLs and article navigation before publication.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "pending",
+      "note": "Verify localized page URLs and article navigation before publication.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pending",
+      "note": "Verify localized page URLs and article navigation before publication.",
+      "evidence": []
+    },
+    "headless": {
+      "status": "not_applicable",
+      "note": "No engine runtime.",
+      "evidence": []
+    },
+    "examples": {
+      "status": "not_applicable",
+      "note": "Website feature; the site itself is the example.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "pending",
+      "note": "Verify localized page URLs and article navigation before publication.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pending",
+      "note": "Verify localized page URLs and article navigation before publication.",
+      "evidence": []
+    },
+    "documentation": {
+      "status": "pending",
+      "note": "Verify localized page URLs and article navigation before publication.",
+      "evidence": []
+    },
+    "publishing": {
+      "status": "pending",
+      "note": "Verify localized page URLs and article navigation before publication.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [
+      "aiverse-devlog",
+      "aiverse-site-publish"
+    ],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

@@ -11,12 +11,13 @@ locales = sorted(p.stem for p in (site / 'i18n').glob('*.json'))
 FONT_FILES = [f'aiverse_{n}.zip' for n in ('core', 'lat', 'cyr', 'digits', 'full', 'mono')]
 for lang in locales:
     root = out if lang == 'en' else out / lang
+    brand = '/brand' if lang == 'en' else f'/{lang}/brand'
     for name in ('index', 'devlog', 'brand', 'docs', 'roadmap'):
         page = (root / (name + '.html')).read_text(encoding='utf-8')
         footer = re.search(r'<footer\b[^>]*>.*?</footer>', page, re.S)
-        assert footer and 'href="brand.html"' in footer.group(), (lang, name)
+        assert footer and f'href="{brand}"' in footer.group(), (lang, name)
         # The current-language switcher and SEO alternates point to the brand page itself.
-        links = re.findall(r'<a\b(?![^>]*\bhreflang=)[^>]*\bhref="brand\.html"[^>]*>', page)
+        links = re.findall(rf'<a\b(?![^>]*\bhreflang=)[^>]*\bhref="{brand}"[^>]*>', page)
         assert len(links) == 1 and links[0] in footer.group(), (lang, name, "brand link must be footer-only")
         first_column = footer.group().split('<div class="foot-cols">', 1)[1].split('</div>', 1)[0]
         assert links[0] in first_column and 't.me/' not in first_column, (lang, name, "brand column")
@@ -32,13 +33,13 @@ for lang in locales:
         assert sorted(h.split('brand/fonts/')[-1] for h in downloads if 'brand/fonts/' in h) == sorted(FONT_FILES)
         assert 'brand/fonts/LICENSE.txt' in page
         for href in downloads:
-            path = (root / href).resolve()
+            path = (out / href.lstrip('/')).resolve()
             if path.parent.name == 'fonts' and path.suffix == '.zip':
                 assert path.is_file(), path      # built by tools/site/build.py, checked below
                 continue
             assert path.read_bytes() == (site / path.relative_to(out)).read_bytes(), path
         links = re.findall(r'<link rel="alternate" hreflang="[^"]+" href="([^"]+)"', page)
-        assert len(links) == len(locales) and all((root / link).is_file() for link in links)
+        assert len(links) == len(locales) and all((out / (link.lstrip('/') + '.html')).is_file() for link in links)
 def check_member(pack, name, source):
     data = pack.read('AIVERSE/' + name)
     if name.endswith('.svg'):  # Git may normalize SVG line endings on checkout.

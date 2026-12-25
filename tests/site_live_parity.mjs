@@ -5,7 +5,7 @@
 // trailing newline so the page sees "main changed" and re-renders: the re-rendered sections must equal
 // the baked ones. Also checked: an unchanged feed is not re-rendered, a new entry in main shows up in the
 // devlog and the next-release list, and a failed request leaves the baked page. The devlog shows 20
-// entries and loads more by day files ("Show more", scrolling, search, #entry links).
+// entries and loads more by day files ("Show more", scrolling, search, article links).
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -21,12 +21,13 @@ const site = path.resolve(process.argv[2] || path.join(root, 'build/site'));
 const live = path.join(root, 'docs/devlog/live');
 const RAW = 'https://raw.githubusercontent.com/';
 const LANGS = ['en', 'ru', 'zh-CN', 'ja', 'ko', 'es', 'pt-BR', 'de', 'fr'];
-const SECTIONS = { 'index.html': '#roadmap', 'roadmap.html': '.live-roadmap', 'releases.html': '.rel-upcoming' };
+const SECTIONS = { '': '#roadmap', 'roadmap': '.live-roadmap', 'releases': '.rel-upcoming' };
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml' };
 
 const server = http.createServer(async (req, res) => {
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p.endsWith('/')) p += 'index.html';
+  else if (!path.extname(p)) p += '.html'; // GitHub Pages serves extensionless HTML paths.
   try {
     const body = await fs.readFile(path.join(site, path.normalize(p)));
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' });
@@ -84,19 +85,43 @@ async function showAll(p) {
   }
   throw new Error('"Show more" never ended');
 }
+await test('clean URLs from the menu, article cards and nested documentation search', async () => {
+  const { ctx, page: p } = await open({});
+  try {
+    await p.goto(url('en', ''));
+    await p.locator('header a[data-nav="devlog"]').click();
+    assert.equal(p.url(), url('en', 'devlog'));
+    const card = p.locator('article.entry').first();
+    const href = await card.locator('h2 a').getAttribute('href');
+    assert.match(href, /^\/devlog\/[a-z0-9-]+$/);
+    assert.equal(await card.locator('.entry-more').getAttribute('href'), href);
+    await card.locator('.entry-more').click();
+    assert.equal(p.url(), base + href.slice(1));
+    await p.locator('header a[data-nav="docs"]').click();
+    await p.locator('.doc-card').first().click();
+    assert.match(new URL(p.url()).pathname, /^\/docs\/[a-z0-9-]+$/);
+    await p.locator('.ds-input').first().fill('engine');
+    const hit = p.locator('.ds-hit').first();
+    const doc = await hit.getAttribute('href');
+    assert.match(doc, /^\/docs\/[a-z0-9-]+(#.+)?$/);
+    await hit.click();
+    assert.equal(p.url(), new URL(doc, base).href);
+  } finally { await ctx.close(); }
+});
+
 await test('related posts in the directory, diary and live filter', async () => {
   const { ctx, page: p } = await open(changed);
   try {
     const system = changedSite.systems.find((s) => s.id === 'liqua');
     const entries = changedSite.entries.filter((e) => e.system === system.id || system.relatedEntries.includes(e.id));
-    await p.goto(url('ru', 'index.html', '?live=0#systems'));
+    await p.goto(url('ru', '', '?live=0#systems'));
     await p.locator('.catalog-jumps a[href="#group-world"]').click();
     await p.locator('#sys-liqua').click();
     assert.equal(await p.textContent('.sp-title h1'), 'LIQUA');
-    await p.locator('.sp-hero a[href="devblog-liqua.html"]').click();
+    await p.locator('.sp-hero a[href="/ru/devlog/topics/liqua"]').click();
     await p.waitForSelector('li.blog-post');
     assert.equal(await p.locator('li.blog-post').count(), entries.length);
-    await p.goto(url('ru', 'devlog.html', '#system=liqua'));
+    await p.goto(url('ru', 'devlog', '#liqua'));
     await p.waitForSelector('#feed[data-live]');
     assert.equal(await p.locator('article.entry').count(), entries.length);
   } finally { await ctx.close(); }
@@ -115,7 +140,7 @@ for (const lang of LANGS) {
         let i = 0; while (fresh[i] === baked[i]) i++;
         assert.fail(`differs at ${i}:\n baked: ${baked.slice(i - 80, i + 160)}\n live:  ${fresh.slice(i - 80, i + 160)}`);
       }
-      if (page === 'roadmap.html') {
+      if (page === 'roadmap') {
         for (const [column, status] of [['nn-cur', 'in-progress'], ['nn-plan', 'planned']]) {
           const expected = changedSite.systems.map(s => (s.roadmap || []).filter(r => r.status === status).length);
           const cells = p.locator('.nn-col:has(ul.' + column + ')');
@@ -141,13 +166,13 @@ for (const lang of LANGS) {
 for (const lang of LANGS) {
   await test(`devlog from main equals baked devlog: ${lang}`, async () => {
     const { ctx, page: p, seen } = await open(changed);
-    await p.goto(url(lang, 'devlog.html', '?live=0'));
+    await p.goto(url(lang, 'devlog', '?live=0'));
     await p.waitForSelector('#feed[data-ready]');
     assert.equal(await p.locator('article.entry').count(), PAGE);
     const bakedFirst = await p.innerHTML('#feed');
     await showAll(p);
     const baked = await p.innerHTML('#feed');
-    await p.goto(url(lang, 'devlog.html'));
+    await p.goto(url(lang, 'devlog'));
     await p.waitForSelector('#feed[data-live]', { timeout: 10000 });
     assert.equal(await p.innerHTML('#feed'), bakedFirst);
     await showAll(p);
@@ -161,7 +186,7 @@ await test('devlog loads by pages: first page, show more, scroll, search, entry 
   const site = JSON.parse(await read('site.json'));
   const total = site.entries.length, oldest = site.entries[total - 1];
   const { ctx, page: p, seen } = await open({ 'site.json': await read('site.json'), ...dayFiles });
-  await p.goto(url('en', 'devlog.html'));
+  await p.goto(url('en', 'devlog'));
   await p.waitForSelector('#feed[data-ready]');
   await p.waitForTimeout(300);
   assert.equal(await p.locator('article.entry').count(), PAGE);
@@ -177,9 +202,18 @@ await test('devlog loads by pages: first page, show more, scroll, search, entry 
   assert.ok(await p.locator('article.entry').count() >= 3 * PAGE, 'scrolling did not load more');
   await p.fill('#q', (oldest.titleEn || oldest.title).toLowerCase());
   await p.waitForSelector(`[id="${oldest.id}"]`, { timeout: 10000 });
-  await p.fill('#q', '');
-  await p.goto(url('ru', 'devlog.html#' + oldest.id));
-  await p.waitForSelector(`[id="${oldest.id}"]`, { timeout: 10000 });
+  const slug = 'devlog/' + oldest.id.slice(11);
+  await p.locator('[id="' + oldest.id + '"] h2 a').click();
+  assert.equal(p.url(), url('en', slug));
+  assert.equal(await p.textContent('.blog-card h1'), oldest.titleEn || oldest.title);
+  await p.reload();
+  await p.locator('.lang-menu summary').click();
+  await p.locator('.lang-menu a[lang="ru"]').click();
+  assert.equal(p.url(), url('ru', slug));
+  assert.equal(await p.textContent('.blog-card h1'), oldest.title);
+  await p.locator('.post-nav a').first().click();
+  assert.equal(p.url(), url('ru', 'devlog'));
+  await p.waitForSelector('#feed[data-ready]');
   await p.click('.sys >> nth=1');
   await p.waitForFunction(() => document.getElementById('feed').dataset.ready);
   await ctx.close();
@@ -187,7 +221,7 @@ await test('devlog loads by pages: first page, show more, scroll, search, entry 
 
 await test('unchanged feed is not re-rendered', async () => {
   const { ctx, page: p, seen } = await open({ 'site.json': await read('site.json'), ...dayFiles });
-  await p.goto(url('ru', 'roadmap.html'));
+  await p.goto(url('ru', 'roadmap'));
   await p.waitForTimeout(1000);
   assert.ok(seen.includes('site.json'));
   assert.equal(await p.locator('.live-roadmap[data-live]').count(), 0);
@@ -204,10 +238,10 @@ await test('new entry in main appears; failure keeps the baked page', async () =
   s.chunks['2099-01-01'] = 'new';
   const probeDay = JSON.stringify({ version: 1, date: n.date, entries: [n] });
   let { ctx, page: p } = await open({ 'site.json': JSON.stringify(s), ...dayFiles, 'entries/2099-01-01.json': probeDay });
-  await p.goto(url('en', 'releases.html'));
+  await p.goto(url('en', 'releases'));
   await p.waitForSelector('.rel-upcoming[data-live]');
   assert.ok((await p.innerText('.rel-upcoming')).includes('Live probe entry'));
-  await p.goto(url('de', 'devlog.html'));
+  await p.goto(url('de', 'devlog'));
   await p.waitForSelector('[id="2099-01-01-studio-live-probe"]', { timeout: 10000 });
   assert.equal(await p.getAttribute('[id="2099-01-01-studio-live-probe"] img', 'src'),
     RAW + 'chromealex/AIVERSE/main/docs/devlog/media/new/probe.png');
@@ -216,16 +250,16 @@ await test('new entry in main appears; failure keeps the baked page', async () =
   const firstOld = firstDay.entries[0];
   if (firstOld.media.length) {
     const src = await p.getAttribute(`[id="${firstOld.id}"] img, [id="${firstOld.id}"] video`, 'src');
-    assert.ok(src.startsWith('../media/'), src);
+    assert.ok(src.startsWith('/media/'), src);
   }
   await ctx.close();
   ({ ctx, page: p } = await open({}));
-  await p.goto(url('en', 'index.html', '?live=0'));
+  await p.goto(url('en', '', '?live=0'));
   const baked = await p.innerHTML('#roadmap');
-  await p.goto(url('en', 'index.html'));
+  await p.goto(url('en', ''));
   await p.waitForTimeout(1000);
   assert.equal(await p.innerHTML('#roadmap'), baked);
-  await p.goto(url('en', 'devlog.html'));
+  await p.goto(url('en', 'devlog'));
   await p.waitForSelector('article.entry');
   await p.waitForTimeout(500);
   assert.equal(await p.locator('article.entry').count(), PAGE);
@@ -244,17 +278,17 @@ await test('theme follows the system until overridden, including across language
       assert.equal(await target.getAttribute('meta[name=theme-color]', 'content'), color);
     };
     await page.emulateMedia({ colorScheme: 'dark' });
-    await page.goto(url('ru', 'index.html'));
+    await page.goto(url('ru', ''));
     assert.equal(await picker.inputValue(), 'system');
     await expectTheme(page, 'dark');
     await page.emulateMedia({ colorScheme: 'light' });
     await expectTheme(page, 'light');
     await picker.selectOption('dark');
-    await page.goto(url('en', 'docs.html'));
+    await page.goto(url('en', 'docs'));
     await expectTheme(page, 'dark');
     assert.equal(await picker.inputValue(), 'dark');
     const other = await ctx.newPage();
-    await other.goto(url('de', 'devlog.html'));
+    await other.goto(url('de', 'devlog'));
     await expectTheme(other, 'dark');
     await picker.selectOption('light');
     await expectTheme(other, 'light');
@@ -276,7 +310,7 @@ await test('theme works without storage at mobile width', async () => {
     }));
     await page.setViewportSize({ width: 320, height: 640 });
     await page.emulateMedia({ colorScheme: 'light' });
-    await page.goto(url('ru', 'devlog.html'));
+    await page.goto(url('ru', 'devlog'));
     await page.getByLabel('Тема', { exact: true }).selectOption('dark');
     assert.equal(await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(25, 23, 21)');
     const brand = await page.locator('.top .brand').boundingBox();
