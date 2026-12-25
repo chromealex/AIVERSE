@@ -505,6 +505,25 @@ values fail loading with `map players[i].ai...`. Only decisions change, never st
 }
 ```
 
+### Characters or voxels on a grid map (one shared match)
+
+A map with `size` whose rules have `types` runs the grid systems (units, economy, orders, triggers). Add map
+`colliders` + `spawns` and rules `actor` ([fps.md](fps.md)), or rules `voxelGame` and map `spawn`, and the characters or
+the voxel world run in the same match: one simulation, one checksum, one save, rollback and replay. Leave out `size` or
+`types` and only the actor / voxel systems run, as before.
+
+- Coordinates are the same numbers: one grid cell is one metre of the character map (x, z).
+- `actor.tickRate` / `voxelGame.tickRate` must equal the match tick rate (20 in the game client and headless runner).
+- Every player seat has its character and its side of the grid. Character input and unit orders may come in one tick.
+- The match ends with the first verdict: grid victory rules, else the character round (`mode`, `roundTicks`). With
+  the default `noStructures` rule a player without buildings loses at once, so give each side one or set `victory`.
+- One vehicle system per match: rules `driving` or `actor.vehicleTypes`, not both. It also owns map `race`.
+- Trigger, script and statistics events of the grid keep their ids; the events of characters are offset by
+  `kHostEventBase` (0x4000) in such a match.
+- Not supported: planets (map `world.bodies`), and actor together with voxel systems.
+- The two sides do not fight each other yet: a shot does not hit units, units do not target characters, and buildings
+  do not block characters. The clients draw one side, and Studio edits such a map as a character map.
+
 ### Per-map rules overrides (map `rules`)
 
 A map may override tuning blocks of the rules for its matches: `"rules": {"<block>": {...}}` is merged over rules.json

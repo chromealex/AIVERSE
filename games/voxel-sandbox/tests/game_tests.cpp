@@ -129,9 +129,35 @@ void session(){
     auto other=p.rules;other.member("voxelGen").set("seed",Json::number(int64_t(1)));auto pair2=net::makeLoopbackPair();CHECK(server.attach(2,std::move(pair2.first)));
     Client wrong(other,p.map,std::move(pair2.second));for(int i=0;i<5;++i){wrong.poll(now);server.poll(now);now+=50;}CHECK(!wrong.ready());
 }
+// Grid content (map "size", rules "types") next to a voxel world: one match runs both, with one save and one checksum.
+void sharedMatch(){
+    auto p=load();const auto fixture=root+"/tests/checksums/games/triggerlab/";
+    auto rules=Json::parseFile(fixture+"rules.json"),map=Json::parseFile(fixture+"maps/valley.json");
+    for(const auto& [key,value]:p.rules.members())rules.set(key,value);
+    map.set("spawn",p.map["spawn"]);p.rules=rules;p.map=map;
+    auto a=make(p),b=make(p);const auto& core=a->module().as<game::GameCore>();
+    CHECK(core.hasGrid()&&tryHost(*a)&&mod(*a).state(*a).players.size()==2);
+    a->setAccessAudit(true);
+    auto peasant=[&](Simulation& sim){Entity found;sim.world().each<game::Unit,Owner>([&](Entity e,game::Unit& u,Owner& o){
+        if(o.player==1&&core.rules().types[u.type].id=="peasant"&&(!found.valid()||e.index<found.index))found=e;});CHECK(found.valid());return found;};
+    auto step=[&](Simulation& sim){
+        Input in;in.forward=1000;in.yaw=Real::fromRatio(1,8);in.sequence=sim.tick()+1;auto c=command(1,in);c.tick=sim.tick();sim.inject(c);
+        if(sim.tick()==2){Command go;go.type=game::kCmdMove;go.player=1;go.seq=100000;go.tick=2;go.units={peasant(sim)};go.point={14_fx,{},30_fx};sim.inject(go);}
+        sim.step();};
+    const auto unit=peasant(*a);const auto from=a->world().get<Transform>(unit).pos,body=mod(*a).state(*a).players[0].pos;
+    for(int i=0;i<50;++i){step(*a);step(*b);CHECK(a->checksum()==b->checksum());}
+    CHECK((a->world().get<Transform>(unit).pos-from).length()>1_fx&&(mod(*a).state(*a).players[0].pos-body).length()>4_fx);
+    CHECK(a->accessViolations().empty());
+    auto bytes=a->serialize();CHECK(!bytes.empty());auto c=make(p);CHECK(c->deserialize(bytes)&&c->checksum()==a->checksum());
+    SimSnapshot snapshot;a->saveState(snapshot);
+    for(int i=0;i<50;++i){step(*a);step(*c);}
+    const auto end=a->checksum();CHECK(c->checksum()==end);
+    a->loadState(snapshot);for(int i=0;i<50;++i)step(*a);CHECK(a->checksum()==end);
+    std::cout<<"voxel world and grid systems in one match passed\n";
+}
 }
 int main(int argc,char** argv){
     root=argc>1?argv[1]:".";
-    try{worldOwnership();basics();digAndBuild();saves();night();session();}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
+    try{worldOwnership();basics();digAndBuild();saves();night();session();sharedMatch();}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}
     std::cout<<"voxel game tests passed\n";return 0;
 }

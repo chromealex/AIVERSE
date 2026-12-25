@@ -114,7 +114,7 @@ void sysTargeting(Simulation& sim) {
 // Damage from game-independent engine hazards (PHYSIS tornadoes call it through GameModule::environmentDamage).
 // Units off the map (carried, in cargo) are not reached; invulnerable types (trees) are skipped by dealDamage.
 void GameCore::environmentDamage(Simulation& sim, Entity target, Real amount, Entity /*source*/) {
-    if (systems_) return;
+    if (!grid_) return;
     const auto* u = sim.world().tryGetConst<Unit>(target);
     if (!u || u->hp <= Real{} || (u->flags & kUnitOffMap) || amount <= Real{}) return;
     dealDamage(sim, target, amount, kDamagePure, kNullEntity, 0);

@@ -92,7 +92,11 @@ void sysWeaponCadence(Simulation& s) {
 } // namespace
 
 void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
-    if ((systems_ = makeHostSystems(rulesIn, map))) { systems_->setup(sim, rulesIn, map); return; }
+    systems_ = makeHostSystems(rulesIn, map);
+    grid_ = !systems_ || gridContent(rulesIn, map);
+    if (!grid_) { systems_->setup(sim, rulesIn, map); return; }
+    if (systems_ && !systems_->canShareMatch())
+        throw std::runtime_error("this project's host systems cannot share a match with grid content (map \"size\" + rules \"types\")");
     // every block below reads entries with their "extends" applied (engine/data/JsonCompose.h)
     const Json resolvedRules = needsExtends(rulesIn) ? resolveExtends(rulesIn) : Json();
     const Json& baseRules = resolvedRules.isObject() ? resolvedRules : rulesIn;
@@ -132,6 +136,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     // map generation (map "generate" / world body "generate"): deterministic, regenerated identically by every
     // client, the server arbiter and replays ("seed": "match" = the match seed). Maps without it are untouched.
     generated_ = Json();
+    if (systems_ && map["world"]["bodies"].isArray()) throw std::runtime_error("map world: planets cannot share a match with actor or voxel systems");
     if (map["generate"].isObject() || map["world"]["bodies"].isArray()) {
         Json gm = map;
         std::string err;
@@ -172,7 +177,10 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     setupSensors(sim, *this, rulesJson);   // radar, sonar, jammers, stealth, underwater (SensorRules resource); nothing without them
     setupFieldOps(sim, *this, rulesJson, mapIn);   // repair / reclaim / stockpiles / ambient income ... ; nothing without the blocks
     drivingLoadMap(sim, mapIn, rulesJson["roadTypes"]);   // bridges and tunnels as second levels (map "decks", spline roads)
-    drivingLoadRace(sim, rulesJson, mapIn);   // rules "race" + map "race": the map's cars race (docs/races.md)
+    const auto* driving = drivingData(sim.world());
+    const bool gridVehicles = driving && driving->rules.enabled;
+    if (!systems_ || gridVehicles)   // else the race is run by the HostSystems' own vehicles
+        drivingLoadRace(sim, rulesJson, mapIn);   // rules "race" + map "race": the map's cars race (docs/races.md)
     setupArsenal(sim, *this, rulesJson);   // the hero's weapon slots, ammo, crates and money (rules "arsenal"); nothing without the block
     setupTraffic(sim, *this, rulesJson, mapIn);   // city traffic (rules "traffic"); nothing without the block
     setupLiquids(sim, mapIn);   // map "liqua": volumetric liquids (engine/fluid, docs/liqua.md); nothing without it
@@ -185,6 +193,12 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     if (script_->hooks() & ScriptEngine::kHookDamage) damageAccess.include(coreSystemAccess("scripts"));
     sim.world().setResource<physis::TornadoHookAccess>(physis::TornadoHookAccess{std::move(damageAccess)});
 
+    // A shared match: the host's entities join the world of the grid and its systems open the tick, so the grid systems
+    // (and the outcome) see what characters or blocks did this tick. They follow the gameplay clock below as well.
+    if (systems_) {
+        sim.world().setResource<SharedMatch>(SharedMatch{gridVehicles});
+        systems_->setup(sim, rulesJson, mapIn);
+    }
     // System order is part of the rules: changing it changes outcomes (and replays).
     sim.addSystem(coreSystemAccess("economy"), sysEconomy);
     sim.addSystem(coreSystemAccess("fields"), sysFields);
@@ -240,7 +254,9 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     }
     if (trafficData(sim.world())) sim.addSystem(coreSystemAccess("traffic"), [](Simulation& s) { tickTrafficCollect(s); });   // last: keeps the tick's shots / hits / deaths (scripts' too) for its next tick
     sim.world().setResource<MatchOutcome>();
-    sim.addSystem(coreSystemAccess("outcome"), [](Simulation& s) { hostOf(s).freezeOutcome(s); });   // last: the result of the whole tick
+    SystemAccess outcomeAccess = coreSystemAccess("outcome");
+    if (systems_) systems_->declareResult(outcomeAccess);
+    sim.addSystem(std::move(outcomeAccess), [](Simulation& s) { hostOf(s).freezeOutcome(s); });   // last: the result of the whole tick
     // Gameplay time scale (tutorial windows that freeze or slow the battle): with the trigger
     // variable "gameplay_scale" in [0, 1) the gameplay systems run on that share of the ticks; commands, vision,
     // victory, triggers, scripts and the outcome keep running. Without the variable nothing changes.
@@ -277,7 +293,9 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
     registerPlaytestIntent(sim, *this);   // agent playtest: who is trying to move where (read-only, docs/playtest.md)
     // ECS-only E4.2b: the command phase is the declared system "commands" (player commands reach every GameCore
     // operation, rules commands and module command filters; GameCoreAccess.cpp)
-    sim.setCommandAccess(coreSystemAccess("commands"));
+    SystemAccess commandAccess = coreSystemAccess("commands");
+    if (systems_ && sim.commandAccess()) commandAccess.include(*sim.commandAccess());   // the host's own input state
+    sim.setCommandAccess(std::move(commandAccess));
     setupTransmuteMap(sim, mapIn);
     // Typed modules extend the host declaration with their own command and state writes.
     native_.load(*this, sim, rulesJson, nativeDefinitions_);
@@ -381,7 +399,8 @@ void GameCore::setupMap(Simulation& sim, const Json& map) {
     MapGrid& g = gs.grid;
 
     std::vector<MapRegion> authoredRegions;
-    const bool planets = map["world"].isObject();
+    // beside HostSystems "world" may be the host's streamed world; the grid is flat there ("size", gridContent)
+    const bool planets = map["world"].isObject() && !systems_;
     if (planets) setupWorld(sim, map);
     else {
         int mw = int(map["size"][0].integer(64)), mh = int(map["size"][1].integer(64));
@@ -1432,7 +1451,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
         }
         return;
     }
-    if (systems_) { systems_->applyCommand(sim, cmd); return; }
+    if (systems_ && (!grid_ || systems_->ownsCommand(cmd))) { systems_->applyCommand(sim, cmd); return; }
     World& w = sim.world();
     GameState& gs = state(sim);
     auto* pi = sim.player(cmd.player);
@@ -1957,9 +1976,14 @@ bool GameCore::castPlayerAbilityFree(Simulation& sim, uint8_t player, int index,
 }
 
 int GameCore::result(Simulation& sim) {
-    if (systems_) return systems_->result(sim);
+    if (!grid_) return systems_->result(sim);
     if (auto* o = sim.world().resource<MatchOutcome>(); o && o->result) return o->result;   // frozen (freezeOutcome)
-    return liveResult(sim);
+    return currentResult(sim);
+}
+
+int GameCore::currentResult(Simulation& sim) {
+    const int grid = liveResult(sim);
+    return grid || !systems_ ? grid : systems_->result(sim);
 }
 
 const MatchOutcome* GameCore::outcome(Simulation& sim) const {
@@ -1975,7 +1999,7 @@ std::vector<uint8_t> GameCore::outcomeBlob(Simulation& sim) const {
 void GameCore::freezeOutcome(Simulation& sim) {
     auto* o = sim.world().resource<MatchOutcome>();
     if (!o || o->result) return;
-    const int r = liveResult(sim);
+    const int r = currentResult(sim);
     if (!r) return;
     o->result = r;
     o->tick = sim.tick();
@@ -2020,7 +2044,11 @@ void GameCore::hashState(Simulation& sim, Hasher& h) {
 }
 
 void GameCore::hashArchivedState(Simulation& sim, Hasher& h, uint32_t layout) {
-    if (systems_) { h.section("game.hostSystems"); systems_->hashState(sim, h); return; }
+    if (systems_) {
+        h.section("game.hostSystems");
+        systems_->hashState(sim, h);
+        if (!grid_) return;
+    }
     World& w = sim.world();
     GameState& gs = state(sim);
     h.section("game.players");

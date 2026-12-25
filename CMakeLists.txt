@@ -4715,6 +4715,14 @@ if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
         AIVERSE_SOURCE_DIR="${AIVERSE_BAKED_SOURCE_DIR}")
     add_test(NAME ecs_real_host_replay_test COMMAND aiverse_ecs_real_host_replay_test)
 endif()
+# Grid systems and actor systems in one match (GameCore::hasGrid beside HostSystems).
+if(AIVERSE_BUILD_TESTS AND NOT EMSCRIPTEN)
+    add_executable(aiverse_shared_match_test tests/shared_match_test.cpp)
+    target_link_libraries(aiverse_shared_match_test PRIVATE aiverse_game aiverse_actor)
+    target_compile_definitions(aiverse_shared_match_test PRIVATE
+        AIVERSE_SOURCE_DIR="${AIVERSE_BAKED_SOURCE_DIR}")
+    add_test(NAME shared_match COMMAND aiverse_shared_match_test)
+endif()
 # Demonstrate that one ECS projectile/impact mechanic can serve unrelated
 # shooter and strategy hosts. Public libraries + shared collision only;
 # neither aiverse_game nor aiverse_actor is linked to the test.

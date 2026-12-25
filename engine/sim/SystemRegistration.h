@@ -14,6 +14,7 @@ class Hasher;
 class Archive;
 class Json;
 struct Command;
+struct SystemAccess;
 
 // A move-only registration built once from the project's concrete installer.
 // Callbacks borrow that installer. All authoritative state belongs to Simulation's
@@ -36,6 +37,9 @@ class SystemRegistration final {
     double (*speed_)(void*, Simulation&) = nullptr;
     void (*damage_)(void*, Simulation&, Entity, Real, Entity) = nullptr;
     Real (*water_)(void*, Simulation&, Real, Real) = nullptr;
+    bool (*owns_)(const Command&) = nullptr;
+    size_t (*savePools_)(World&) = nullptr;
+    void (*resultAccess_)(SystemAccess&) = nullptr;
 
 public:
     template<class T>
@@ -70,6 +74,11 @@ public:
             };
         if constexpr (requires { &T::environmentWaterDepth; })
             water_ = [](void* p, Simulation& s, Real x, Real z) { return static_cast<T*>(p)->environmentWaterDepth(s, x, z); };
+        // Shared matches (grid systems beside this host): which commands are the host's, the component pools its save
+        // covers (created if missing; returns how many of them no other owner counts) and what result() reads.
+        if constexpr (requires { &T::ownsCommand; }) owns_ = &T::ownsCommand;
+        if constexpr (requires { &T::touchSavePools; }) savePools_ = &T::touchSavePools;
+        if constexpr (requires { &T::declareResult; }) resultAccess_ = &T::declareResult;
         // Optional explicit service, e.g. a local editor permission gateway.
         if constexpr (requires { typename T::SimulationService; }) {
             using Service = typename T::SimulationService;
@@ -124,6 +133,10 @@ public:
     void environmentDamage(Simulation& s, Entity e, Real amount, Entity source) {
         if (damage_) damage_(owner_.get(), s, e, amount, source);
     }
+    bool canShareMatch() const { return owns_ != nullptr; }
+    bool ownsCommand(const Command& c) const { return owns_ && owns_(c); }
+    size_t touchSavePools(World& w) const { return savePools_ ? savePools_(w) : 0; }
+    void declareResult(SystemAccess& access) const { if (resultAccess_) resultAccess_(access); }
     Real environmentWaterDepth(Simulation& s, Real x, Real z) {
         return water_ ? water_(owner_.get(), s, x, z) : Real{};
     }

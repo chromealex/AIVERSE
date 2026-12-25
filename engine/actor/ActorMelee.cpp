@@ -39,7 +39,7 @@ void ActorHost::tickMelee(Simulation& sim,CharacterRef actor,const Input& input)
     int64_t requested=free&&(input.buttons&Melee)?1:0;
     lib::mechanics::stepMelee(meleeAttacks_,actor.melee,now,requested,[&](int64_t){return free;});
     auto phase=lib::mechanics::attackPhase(meleeAttacks_,actor.melee,now);
-    if(actor.melee.attack&&actor.melee.started==now)sim.emit({3,actor.slot,{},{},actor.melee.attack,actor.pos});
+    if(actor.melee.attack&&actor.melee.started==now)sim.emit({hostEventType(sim.world(),3),actor.slot,{},{},actor.melee.attack,actor.pos});
     if(phase!=lib::mechanics::AttackPhase::Active||!alive){actor.meleeHasTip=false;return;}
     // Sweep the blade tip from its previous position so fast turns cannot skip a target.
     auto shoulder=actor.pos+Vec3{{},stanceHeight(actor,config_.motor)*Real::fromRatio(3,4),{}};
@@ -57,7 +57,7 @@ void ActorHost::tickMelee(Simulation& sim,CharacterRef actor,const Input& input)
         auto contact=lib::mechanics::resolveMeleeContact(false,now<target.parryUntil,target.blockHeld,guarded(target,actor,m.guardTurns));
         if(contact==lib::mechanics::MeleeContact::Parried)actor.staggerUntil=now+m.staggerTicks;
         else if(contact==lib::mechanics::MeleeContact::Hit){damage(sim,actor.slot,target,m.damage);target.staggerUntil=now+m.staggerTicks;}
-        sim.emit({4,actor.slot,{},{},int64_t(target.slot)|(int64_t(contact)<<8),start+delta*fraction});
+        sim.emit({hostEventType(sim.world(),4),actor.slot,{},{},int64_t(target.slot)|(int64_t(contact)<<8),start+delta*fraction});
     }
 }
 }

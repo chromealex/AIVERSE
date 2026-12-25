@@ -1,5 +1,5 @@
-// GameCore picks the systems that run the whole match from the project's data (HostSystems.h).
-// One host for every project; grid systems are not set up when one of these runs (docs/no-genre-split.md).
+// GameCore picks the actor or voxel systems from the project's data (HostSystems.h). The grid systems run beside them
+// in the same match when the data has grid content too (GameCore::gridContent, docs/no-genre-split-audit.md).
 #include "GameCore.h"
 #include <stdexcept>
 #if defined(AIVERSE_GAME_NO_ACTOR_SYSTEMS)

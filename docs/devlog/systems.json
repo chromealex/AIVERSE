@@ -12161,6 +12161,15 @@
           "text": "Наблюдать за действиями жителей, проверять значения знаков и составить команду для древнего механизма.",
           "textEn": "Observe what villagers do, test the meanings of symbols and put together a command for an ancient machine.",
           "date": "2026-12-21"
+        },
+        {
+          "id": "shared-match",
+          "status": "in-progress",
+          "target": null,
+          "title": "Персонажи и стратегия в одном матче",
+          "titleEn": "Characters and strategy in one match",
+          "text": "Юниты, экономика и приказы работают в одном матче с персонажами или воксельным миром: общие сохранение, откат и повтор. Дальше: урон между персонажами и юнитами и показ обеих частей в одном клиенте.",
+          "textEn": "Units, economy and orders run in one match with characters or a voxel world, with shared saves, rollback and replays. Next: damage between characters and units, and drawing both parts in one client."
         }
       ],
       "group": "simulation"

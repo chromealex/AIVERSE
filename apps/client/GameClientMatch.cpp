@@ -268,7 +268,7 @@ bool GameClient::startMatch(size_t idx, const Json& initialVars, const MatchFile
         // publishing the new Simulation, including saved bots and spectate.
         if (!playback && !ComputerPlayer::builtinAvailable()) {
             auto* core=candidate->module().getIf<GameCore>();
-            if(core && !core->systems() && !core->rules().scriptedAI && !core->aiKind()){
+            if(core && core->hasGrid() && !core->rules().scriptedAI && !core->aiKind()){
                 if(game::localMatchNeedsBuiltinComputer(candidate->players(), map, human,
                     setup.getBool("spectator"), file!=nullptr, file&&!file->bots.empty(),
                     std::getenv("AIVERSE_FAST_FORWARD")!=nullptr))throw std::runtime_error(

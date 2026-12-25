@@ -1,0 +1,173 @@
+{
+  "schema": 1,
+  "id": "shared-match",
+  "owner": "gameplay",
+  "changed_paths": [
+    "CMakeLists.txt",
+    "apps/client/GameClientMatch.cpp",
+    "apps/editor/core/BalanceOps.cpp",
+    "apps/headless/main.cpp",
+    "docs/agent-handoffs/shared-match.md",
+    "docs/agents/feature-policy.json",
+    "docs/devlog/systems.json",
+    "docs/evidence/shared-match-linux.json",
+    "docs/evidence/shared-match-linux.log.txt",
+    "docs/features/shared-match.json",
+    "docs/game-format.md",
+    "docs/no-genre-split-audit.md",
+    "engine/actor/ActorLastStanding.cpp",
+    "engine/actor/ActorMelee.cpp",
+    "engine/actor/ActorModule.cpp",
+    "engine/actor/ActorModule.h",
+    "engine/actor/ActorProjectiles.cpp",
+    "engine/actor/ActorSystems.cpp",
+    "engine/actor/ActorVehicles.cpp",
+    "engine/game/Combat.cpp",
+    "engine/game/ComputerPlayerHost.cpp",
+    "engine/game/GameCore.cpp",
+    "engine/game/GameCore.h",
+    "engine/game/HostSystems.cpp",
+    "engine/game/HostSystems.h",
+    "engine/game/Modes.cpp",
+    "engine/game/Planets.cpp",
+    "engine/game/Save.cpp",
+    "engine/sim/HostSystems.h",
+    "engine/sim/SystemRegistration.h",
+    "games/voxel-sandbox/native/VoxelGame.h",
+    "games/voxel-sandbox/tests/game_tests.cpp",
+    "libraries/include/aiverselib/BehaviorGameAlliance.h",
+    "libraries/include/aiverselib/BehaviorGameOrders.h",
+    "tests/shared_match_test.cpp"
+  ],
+  "traits": {
+    "editable": false,
+    "simulation": true,
+    "visible": false,
+    "runtime": true
+  },
+  "checks": {
+    "implementation": {
+      "status": "pass",
+      "note": "Grid systems run beside ActorHost or the voxel host when the data has both. Combat and collision between the two sides are not part of this stage.",
+      "evidence": [
+        "engine/game/GameCore.cpp",
+        "engine/game/Save.cpp",
+        "engine/sim/SystemRegistration.h"
+      ]
+    },
+    "architecture": {
+      "status": "pass",
+      "note": "Capabilities come from data blocks, no mode flag. State stays in components and resources; commands, outcome and host systems declare their access.",
+      "evidence": [
+        "engine/game/GameCore.h",
+        "engine/sim/HostSystems.h",
+        "tests/shared_match_test.cpp"
+      ]
+    },
+    "native_api": {
+      "status": "pass",
+      "note": "GameCore::hasGrid() / gridContent(); a host opts in with ownsCommand, touchSavePools and declareResult.",
+      "evidence": [
+        "engine/game/GameCore.h",
+        "engine/sim/SystemRegistration.h"
+      ]
+    },
+    "skill": {
+      "status": "not_run",
+      "note": "No skill text changed yet.",
+      "evidence": []
+    },
+    "mcp": {
+      "status": "not_applicable",
+      "note": "No MCP operation or argument changed.",
+      "evidence": []
+    },
+    "studio": {
+      "status": "not_run",
+      "note": "Studio still opens such a map as a world-space document; grid editing of it is future work.",
+      "evidence": []
+    },
+    "inspector": {
+      "status": "not_applicable",
+      "note": "No component or property for the Inspector.",
+      "evidence": []
+    },
+    "persistence": {
+      "status": "pass",
+      "note": "Save, load, damaged save, rollback and replay of shared matches. Saves of existing projects are byte-identical.",
+      "evidence": [
+        "tests/shared_match_test.cpp",
+        "games/voxel-sandbox/tests/game_tests.cpp",
+        "docs/agent-handoffs/shared-match.md"
+      ]
+    },
+    "graphs": {
+      "status": "not_applicable",
+      "note": "No graph nodes or schema.",
+      "evidence": []
+    },
+    "performance": {
+      "status": "not_run",
+      "note": "No performance measurement was made.",
+      "evidence": []
+    },
+    "platforms": {
+      "status": "not_run",
+      "note": "Linux x64, gcc, Release only. The Mac gate and the other platforms were not run.",
+      "evidence": []
+    },
+    "dependencies": {
+      "status": "pass",
+      "note": "No new dependency; engine layers check has no inversion.",
+      "evidence": [
+        "tools/layers/check_layers.py",
+        "CMakeLists.txt"
+      ]
+    },
+    "headless": {
+      "status": "pass",
+      "note": "aiverse_headless runs all template projects with unchanged results.",
+      "evidence": [
+        "apps/headless/main.cpp",
+        "docs/agent-handoffs/shared-match.md"
+      ]
+    },
+    "examples": {
+      "status": "not_run",
+      "note": "No example project with a shared match yet; the test fixtures build one from existing content.",
+      "evidence": []
+    },
+    "tests": {
+      "status": "not_run",
+      "note": "Runs are listed in the handoff.",
+      "evidence": []
+    },
+    "handoff": {
+      "status": "pass",
+      "note": "Limits, tests and next steps.",
+      "evidence": [
+        "docs/agent-handoffs/shared-match.md"
+      ]
+    },
+    "documentation": {
+      "status": "pass",
+      "note": "Map format, limits and audit state.",
+      "evidence": [
+        "docs/game-format.md",
+        "docs/no-genre-split-audit.md"
+      ]
+    },
+    "publishing": {
+      "status": "not_run",
+      "note": "Not merged or published.",
+      "evidence": []
+    }
+  },
+  "integrations": {
+    "skills": [],
+    "mcp_tools": [],
+    "studio_panels": [],
+    "studio_methods": []
+  },
+  "test_reports": []
+}

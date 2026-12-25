@@ -126,7 +126,7 @@ bool ActorHost::stepProgrammedProjectile(Simulation& sim,Projectile& p,
                     }
                     damage(sim,p.owner,actor,amount,head);
                 }else damageVehicle(sim,p.owner,victim->id.index-201u,amount);
-                sim.emit({1,p.owner,{}, {},int32_t(victim->id.index),p.pos});
+                sim.emit({hostEventType(sim.world(),1),p.owner,{}, {},int32_t(victim->id.index),p.pos});
                 alive=!branch&&projectile::pass(s,f);
             }
             alive=alive&&s.distanceLeft>Real{}&&s.lifetimeLeft>Real{}&&

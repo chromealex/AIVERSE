@@ -428,6 +428,10 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
         if(!lib::mechanics::valid(meleeAttacks_))throw JsonError("actor.melee: invalid attack timing");
     }
     Hasher hash;hash.str(rules.dump(-1));hash.str(map.dump(-1));if(streamManifest_.getBool("async"))hash.str("world-stream-v1");contentHash_=hash.value();
+    sim.setCommandAccess(SystemAccess::named("commands")
+        .write<CharacterId, CharacterBody, CharacterHealth, CharacterWeapons,
+               CharacterInventory, CharacterControl, CharacterAction, CharacterMelee>()
+        .readResource<CharacterIndex>());
     // Destination admission has already completed in readyToStep. Commit
     // authorized region moves ahead of every movement/projectile system.
     if(sim.world().resourceConst<world::RegionMoveRequests>())
@@ -467,6 +471,17 @@ void ActorHost::setup(Simulation& sim,const Json& rules,const Json& map) {
         sim.addSystem(regionOwnershipAccess(),[](Simulation& s){
             host(s).synchronizeRegionOwnership(s);
         });
+}
+// Beside grid systems id 1 is also their move order (game::kCmdMove). An input has its eight arguments and names no
+// units and no target; a move order without units does nothing, so the two never compete for one command.
+bool ActorHost::ownsCommand(const Command& c) {
+    return c.type==kInputCommand&&c.args.size()==8&&c.units.empty()&&!c.target.valid();
+}
+size_t ActorHost::touchSavePools(World& w) {
+    const auto touch=[&]<class... T>(){((void)w.pool<T>(),...);return sizeof...(T);};
+    // VehicleDrive and VehicleOccupant are not counted: the shared vehicle system's pools are in the grid's save list.
+    return touch.operator()<CharacterId,CharacterBody,CharacterHealth,CharacterWeapons,CharacterInventory,CharacterControl,
+        CharacterAction,CharacterMelee,lib::systems::GearLoadout,BotMemory,Projectile,Loot,Vehicle,LocomotionBody>();
 }
 void ActorHost::applyCommand(Simulation& sim,const Command& c) {
     Input input;
@@ -857,7 +872,8 @@ bool ActorHost::serializeState(Simulation& sim,Archive& archive) {
     world.pool<CharacterWeapons>().clear();world.pool<CharacterInventory>().clear();world.pool<CharacterControl>().clear();
     world.pool<CharacterAction>().clear();world.pool<CharacterMelee>().clear();world.pool<lib::systems::GearLoadout>().clear();
     world.pool<BotMemory>().clear();world.pool<Projectile>().clear();world.pool<Loot>().clear();world.pool<Vehicle>().clear();
-    world.pool<vehicles::VehicleDrive>().clear();world.pool<LocomotionBody>().clear();
+    world.pool<LocomotionBody>().clear();
+    if(config_.vehicleTypes)world.pool<vehicles::VehicleDrive>().clear();   // else the grid's cars of a shared match
     CharacterIndex index;
     for(size_t i=0;i<characters.size();++i){
         const Entity e=characters[i].entity;addCharacterComponents(world,e,characters[i].value);index.bySlot.push_back(e);

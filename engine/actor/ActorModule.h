@@ -126,10 +126,13 @@ public:
     static constexpr size_t kMaxProjectiles=256,kMaxLoot=256,kMaxVehicles=32;
     void setup(Simulation&,const Json&,const Json&);
     void applyCommand(Simulation&,const Command&);
+    static bool ownsCommand(const Command&);       // a character input, in a match shared with the grid systems
+    static size_t touchSavePools(World&);          // creates and counts the component pools serializeState covers
     void hashState(Simulation&,Hasher&);
     bool serializeState(Simulation&,Archive&);
     uint32_t minimumSaveVersion(const Simulation&) const;
-    int result(Simulation& sim) { return state(sim).winner; }
+    int result(Simulation& sim) { return state(static_cast<const Simulation&>(sim)).winner; }
+    static void declareResult(SystemAccess& access) { access.readResource<State>(); }
     const Config& config() const { return config_; }
     // Runtime-only storage audit and content-specific portable validation.
     static std::vector<uint32_t> portableDerivedResourceTypes();

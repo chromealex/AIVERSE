@@ -74,7 +74,7 @@ void ActorHost::damage(Simulation& sim,uint8_t source,CharacterRef target,int32_
     if(attacker&&source!=target.slot&&!config_.friendlyFire&&attacker->team==target.team)return;
     if(!config_.gear.empty()){   // gear-tiers: helmets cover zone 1 (head shots), everything else hits zone 2
         if(auto hit=lib::systems::absorbHit(config_.gear,*gear(sim,target.slot),head?1u:2u,amount)){
-            amount=int32_t(hit->damage);for(auto slot:hit->broken)sim.emit({9,target.slot,{},{},int64_t(slot),target.pos});
+            amount=int32_t(hit->damage);for(auto slot:hit->broken)sim.emit({hostEventType(sim.world(),9),target.slot,{},{},int64_t(slot),target.pos});
         }
     }else if(config_.systems.enabled&&!head){auto absorbed=std::min(target.armor,amount/2);target.armor-=absorbed;amount-=absorbed;}
     target.lastDamage=sim.tick();target.activeAction=Action::None;target.actionUntil=0;
@@ -103,7 +103,7 @@ void ActorHost::damage(Simulation& sim,uint8_t source,CharacterRef target,int32_
         w.notifyComponentChange<CharacterBody>(target.entity);
         target.vehicle=0;
     }
-    sim.emit({2,source,{}, {},target.slot,target.pos});
+    sim.emit({hostEventType(sim.world(),2),source,{}, {},target.slot,target.pos});
 }
 // Hit on a vehicle: a destroyed vehicle kills the driver of an untyped vehicle (typed ones eject via VehicleDrive seats).
 void ActorHost::damageVehicle(Simulation& sim,uint8_t source,uint32_t vehicleId,int32_t amount) {
@@ -166,7 +166,7 @@ bool ActorHost::traceShot(Simulation& sim,uint8_t source,Vec3 eye,Vec3 delta,int
         else {best=entry;victim=0;vehicleId=0;blocked=true;}
     }
     if(projectile){projectile->penetration=penetration;projectile->damage=amount;}
-    auto point=eye+delta*best;sim.emit({1,source,{}, {},victim,point});
+    auto point=eye+delta*best;sim.emit({hostEventType(sim.world(),1),source,{}, {},victim,point});
     if(vehicleId){damageVehicle(sim,source,vehicleId,amount);return true;}
     if(!victim)return blocked;
     bool head=false;

@@ -112,7 +112,7 @@ struct Args {
 
 static void dumpTypes(Simulation& sim) {
     auto* m = sim.module().getIf<game::GameCore>();
-    if (m->systems()) { std::printf("  --dump: no unit list, voxel projects run without the grid state\n"); return; }
+    if (!m->hasGrid()) { std::printf("  --dump: no unit list, voxel projects run without the grid state\n"); return; }
     for (auto& p : sim.players()) {
         std::map<std::string, int> n;
         sim.world().each<game::Unit, Owner>([&](Entity, game::Unit& u, Owner& o) { if (o.player == p.slot) n[m->rules().types[u.type].id]++; });
@@ -141,7 +141,7 @@ static void dumpTypes(Simulation& sim) {
 
 static void status(Simulation& sim) {
     auto* m = sim.module().getIf<game::GameCore>();
-    if (m->systems()) return;   // host systems (voxel) run without the grid state
+    if (!m->hasGrid()) return;   // voxel projects without grid content run without the grid state
     std::printf("  t=%4us", sim.tick() / sim.tickRate());
     for (auto& p : sim.players()) {
         int units = 0, structs = 0;
@@ -615,7 +615,7 @@ static int play(const Args& a) {
     if (a.maxSeconds == 0) return 0;   // --max-seconds 0: set up (and generate) only
 
     if (a.profile) sim.setProfileClock([] { return int64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); });
-    if ((a.benchPaths > 0 || a.benchNav > 0 || a.benchGroup > 0) && sim.module().as<game::GameCore>().systems()) {
+    if ((a.benchPaths > 0 || a.benchNav > 0 || a.benchGroup > 0) && !sim.module().as<game::GameCore>().hasGrid()) {
         std::fprintf(stderr, "--bench-paths/--bench-nav/--bench-group: not supported on voxel projects (no grid state)\n");
         return 2;
     }

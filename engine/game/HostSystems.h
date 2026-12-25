@@ -8,7 +8,7 @@
 namespace aiverse::game {
 
 // Systems a game's native module adds. The engine core never names one: a kind says from the project's data
-// whether it runs the match (wants) and creates the systems. Kinds are asked in registration order, after the
+// whether its systems run in the match (wants) and creates them. Kinds are asked in registration order, after the
 // actor systems of world-space maps; registering a name again replaces that kind.
 struct HostSystemsKind {
     std::string name;
