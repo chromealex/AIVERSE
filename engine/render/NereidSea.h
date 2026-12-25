@@ -431,7 +431,7 @@ float shoreMix(vec4 h,vec2 q){ vec4 w=vec4((1.-q.x)*(1.-q.y),q.x*(1.-q.y),(1.-q.
 // Does a point of the picture with ground of height h say anything of the water at `dist`? Not where no ground is seen, and not where land lies
 // far behind: the ray passes over the deep and meets an island, or its shallows, under the horizon.
 bool farPoint(vec2 uv,float h,vec3 d,float dist){ if(h>5e4) return false; if(h<-90.||dist>2e5) return true; ivec2 z=textureSize(tex5,0); float steep=max(-dot(d,normalize(uUp.xyz*(uUp.w+uA.w)+d*dist)),.002);
-  return lensFar(1.-texelFetch(tex5,clamp(ivec2(uv*vec2(z)),ivec2(0),z-1),0).r,lensAlong(d))<dist*1.05+max(-h,0.)*1.3/steep; }
+  return lensFar(1.-texelFetch(tex5,clamp(ivec2(uv*vec2(z)),ivec2(0),z-1),0).r,lensAlong(d))<(dist>2600.?dist*1.05:dist*1.5+200.)+max(-h,0.)*1.3/steep; }
 )";
     // The ground as a sheet of its own: colour, height over the sea.
     static constexpr const char* kGiven=R"(vec4 sheetAt(vec2 uv){ return textureLod(tex6,uv,0.); }
@@ -486,7 +486,8 @@ void main(){ vec3 vP=vPos, V=-normalize(vPos), up=normalize(uUp.xyz*(uUp.w+uA.w)
   bool below=uLost.w>.5; float mu=dot(up,uSun.xyz), r=uA.w;
   // Near and flat to the water the depth comes from the bed around the eye, from above from the ground's sheet: it is finer there.
   // Where the picture shows no ground (a small island on an endless sea), the bed is the one the host told.
-  float shore=-60.; vec4 sheet=vec4(0.); if(uMore.x>0.){ if(dist>2600.) sheet=sheetFar(uv,-V,dist,shore); else { sheet=sheetAt(uv); shore=shoreAt(uv); } } bool none=sheet.a>5e4; if(none) sheet=vec4(0.,0.,0.,-4e3);
+  // For an eye close to the water that is so at any distance: hills far under the horizon are no beach, the sea let the sky through there.
+  float shore=-60.; vec4 sheet=vec4(0.); if(uMore.x>0.){ if(dist>2600.) sheet=sheetFar(uv,-V,dist,shore); else { sheet=sheetAt(uv); shore=shoreAt(uv); if(shore>-1.&&groundFar(uv,-V)>dist*1.5+200.) sheet=sheetFar(uv,-V,dist,shore); } } bool none=sheet.a>5e4; if(none) sheet=vec4(0.,0.,0.,-4e3);
   float far=uMore.x>0.?max(max(smoothstep(4e3,8e3,dist),1.-uMore.z),none?0.:smoothstep(.12,.35,dot(up,V))*smoothstep(80.,300.,dist)):0., dep=4e3, dc=4e3; if(uRows.y>0.5) far=1.; vec2 rise=vec2(0.), open=vec2(1.);
   if(far<1.){ float lv=bedOf(q,pix); dep=-bedAt(q,lv); if(dep<20.&&dist<4e3){ vec3 b=bedSoft(q,min(max(lv,.5)+1.,5.)); dc=-b.x; rise=b.yz; } }
   if(uRows.y<=0.5&&uMore.z>0.&&dist<2e4){ float lv=bedOf(q,pix); open=mix(seaOpen(q,lv,dist<4e3?bedSoft(q,min(max(lv,.5)+1.,5.)).yz:vec2(0.)),vec2(1.),smoothstep(1e4,2e4,dist)); }

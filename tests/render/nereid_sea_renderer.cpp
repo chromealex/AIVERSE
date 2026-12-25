@@ -188,9 +188,9 @@ void shelter(gfx::Device& d) {
     require(beach>.9&&pond<.15&&bay<.35,"waves are as large as the water they run over");
 }
 // Over the deep a ray that meets the sea close under the horizon sees no ground behind it, or land that lies under the horizon: the sea
-// still reaches its horizon. Land nearer than the water stays dry. height: of the ground in sight, m; away: how far it is.
-void horizon(gfx::Device& d,float height,double away,bool wet) {
-    namespace sea=nereidsea;constexpr int n=64;constexpr double R=6371000,high=40;constexpr float fov=.02f;
+// still reaches its horizon. Land nearer than the water stays dry. height: of the ground in sight, m; away: how far it is; high: the eye over the sea.
+void horizon(gfx::Device& d,float height,double away,bool wet,double high=40) {
+    namespace sea=nereidsea;constexpr int n=64;constexpr double R=6371000;constexpr float fov=.02f;
     sea::SeaHost h;h.place="vec3 place(vec3 p){ return p; } float unplace(float t){ return t; }\n";
     h.air=[](int){return std::string("vec3 airSun(float r,float mu){ return vec3(3.); } vec3 airSky(float mu){ return vec3(1.); } void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ L=vec3(0.); T=vec3(1.); }\n"
         "vec3 seaOut(vec3 c){ return vec3(1.,0.,0.); } vec3 seaSky(vec3 d,vec3 s,float at){ return vec3(.5); }\n");};
@@ -212,7 +212,7 @@ void horizon(gfx::Device& d,float height,double away,bool wet) {
     require(got.size()==size_t(n*n*4),"picture of the horizon");
     const double want=wet?n*(.5-std::sqrt(2*high/R)/fov):0;double least=n,most=0;
     for(int x=0;x<n;++x){double rows=0;for(int y=0;y<n;++y)rows+=got[size_t(y*n+x)*4]/255.0;least=std::min(least,rows);most=std::max(most,rows);}
-    std::printf("ground of %.0f m at %.0f km: rows of sea under the horizon %.1f to %.1f, %.1f expected\n",double(height),away/1e3,least,most,want);
+    std::printf("eye at %.0f m, ground of %.0f m at %.1f km: rows of sea under the horizon %.1f to %.1f, %.1f expected\n",high,double(height),away/1e3,least,most,want);
     require(std::fabs(least-want)<1.5&&std::fabs(most-want)<1.5,"the sea reaches its horizon, and no further");
 }
 // Right under a rough surface the water above the eye may have been carried there by metres: it must be drawn whichever way one looks.
@@ -342,7 +342,7 @@ void runUp(gfx::Device& d) {
     require(wet>.5,"sand stays wet between the waves");require(most>.15,"water runs up the sand and back");require(high<1,"dry sand stays as it was");
 }
 void checks(gfx::Device& d) {
-    heights(d);shelter(d);horizon(d,60000,1e6,true);horizon(d,80,1e5,true);horizon(d,80,3e3,false);beneath(d);surf(d);murk(d);runUp(d);
+    heights(d);shelter(d);horizon(d,60000,1e6,true);horizon(d,80,1e5,true);horizon(d,80,3e3,false);horizon(d,80,1e5,true,2);horizon(d,60000,1e6,true,2);beneath(d);surf(d);murk(d);runUp(d);
     for(const bool hdr:{false,true}) {
         const std::string mode=hdr?" (HDR)":" (LDR)";
         // Over the open sea, from the beach: water under the horizon, the land above it as it was.
