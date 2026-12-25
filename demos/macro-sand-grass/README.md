@@ -21,7 +21,7 @@ Cook a conifer gallery with `tools/renderbench/macro_sand_grass.py OUT --tree sp
 
 ## Browser material microscope
 
-[Open the material microscope](https://chromealex.github.io/AIVERSE/demos/macro-materials/).
+[Open the material microscope](https://nemi.software/demos/macro-materials/).
 The WebGL 2 view draws the engine's procedural sand, snowflake and porous stone
 presets. The width control spans 2 to 40 mm. Toggle analytic relief or turn the
 light to compare the same patch. The outdoor walk below runs on the native host.

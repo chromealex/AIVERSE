@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://chromealex.github.io/AIVERSE/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-chromealex.github.io%2FAIVERSE-2ea44f?style=for-the-badge"></a>
+  <a href="https://nemi.software/en/"><img alt="Open the website" src="https://img.shields.io/badge/%F0%9F%8C%90%20Open%20the%20website-nemi.software-2ea44f?style=for-the-badge"></a>
 </p>
 
 <h3 align="center">Игровой движок для любого жанра, в котором игру собирает AI-агент — из данных, а не из кода</h3>
@@ -28,7 +28,7 @@
   <img alt="Rendering" src="https://img.shields.io/badge/рендер-Metal%20·%20GLES3%20·%20WebGL2%20·%20Vulkan-6a3de8">
   <img alt="MCP" src="https://img.shields.io/badge/AI--агенты-MCP-d97757">
   <img alt="MIT" src="https://img.shields.io/badge/лицензия-MIT-2ea44f">
-  <a href="https://chromealex.github.io/AIVERSE/"><img alt="Website" src="https://img.shields.io/badge/website-chromealex.github.io%2FAIVERSE-111?logo=googlechrome&logoColor=white"></a>
+  <a href="https://nemi.software/"><img alt="Website" src="https://img.shields.io/badge/website-nemi.software-111?logo=googlechrome&logoColor=white"></a>
   <a href="https://t.me/aiverseengine"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-@aiverseengine-26A5E4?logo=telegram&logoColor=white"></a>
 </p>
 
@@ -196,7 +196,7 @@ python3 tools/importers/port/aiverse_port.py /path/to/UnityProject --out /path/t
 
 Каждый шаблон — полностью играбельная игра с ботами. Её можно открыть в редакторе и сразу менять.
 
-Шаблоны — пакеты [каталога](https://chromealex.github.io/AIVERSE/catalog.html): стартовый экран показывает официальные, **More templates** ищет остальные.
+Шаблоны — пакеты [каталога](https://nemi.software/catalog.html): стартовый экран показывает официальные, **More templates** ищет остальные.
 
 | Жанр | Шаблоны |
 |---|---|

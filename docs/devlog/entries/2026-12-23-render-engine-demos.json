@@ -59,23 +59,23 @@
   "links": [
     {
       "title": "Workshop · Demo",
-      "href": "https://chromealex.github.io/AIVERSE/demos/mechanics520/"
+      "href": "https://nemi.software/demos/mechanics520/"
     },
     {
       "title": "Ecology · Demo",
-      "href": "https://chromealex.github.io/AIVERSE/demos/ecology/"
+      "href": "https://nemi.software/demos/ecology/"
     },
     {
       "title": "Trees · Demo",
-      "href": "https://chromealex.github.io/AIVERSE/demos/grown-trees/"
+      "href": "https://nemi.software/demos/grown-trees/"
     },
     {
       "title": "TRANSMUTE · Demo",
-      "href": "https://chromealex.github.io/AIVERSE/demos/transmute/"
+      "href": "https://nemi.software/demos/transmute/"
     },
     {
       "title": "AX-07 · Demo",
-      "href": "https://chromealex.github.io/AIVERSE/demos/sprite-grid/"
+      "href": "https://nemi.software/demos/sprite-grid/"
     }
   ]
 }
