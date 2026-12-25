@@ -147,8 +147,15 @@ Tests of stage 4 (Linux x64, gcc 13, Release, deterministic mode):
 
 Mac check of stage 3 (commit de73e278; Mac Studio M3 Ultra, macOS 27.3.1, Metal, arm64 Release): `shared_match` passes;
 the view from the character and the second player's view match the Linux frames (0.02 and 0.03 % of pixels differ
-visibly); no shader failures, crashes or Metal validation errors. In the view from above the ground under the fog is lighter than on
-Linux; the cause is being looked for. The same check of stage 4 is under way.
+visibly); no shader failures, crashes or Metal validation errors.
+
+Mac check of stage 4 (commit 2e670f50, same machine): `shared_match` passes; a commander joined a listening character
+client over UDP on that Mac and drew its base; no validation errors. No order was given by mouse there.
+
+Ground under the fog is lighter on Metal than in the Linux frames. Not caused by this branch: `skirmish` looks the same
+in builds of the branch and of 20c17dff. With `AIVERSE_HDR=0` the view from above matches Linux (0.16 % of pixels differ
+visibly instead of 60 %); the software OpenGL run picks a low quality tier without HDR. Not changed here, because it
+would change every project with fog and HDR.
 
 NOT RUN: Mac quick gate, the full CTest suite, Studio build, Vulkan, float mode, WebAssembly, packet loss with a
 commander, two different machines or systems in one match, traffic and frame time with many units, a web demo.
