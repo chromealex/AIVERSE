@@ -24,4 +24,12 @@ Machine: Apple M3 Ultra, macOS 27.3.1, Xcode 27.3 (27C47).
 
 x86_64, Studio, iOS with the real SDK pods, other platforms: CI of 5.2.0. Frame times.
 
-Next: integrate into `5.2.0` before the parallel tick and the Renderer3D modules, which are then checked again on top.
+## Release checks repaired on 2026-12-26
+
+- main is merged: its manifest holds the checksum of `demos/sprite-grid/index.html` that gh-pages serves (check "site").
+- `readme-translations`: eight translations link `docs/distributed-world.md`.
+- `site-web-demos`: the roadmap has the item of 5.1.0; the two water items have manifests, with their open checks as not_run.
+- `aiverse_pkg.py` asks again for an archive when the server answers 429, 502, 503 or 504, as it did for the index.
+- Pass on this Mac: both suites, `test_aiverse_pkg.py`, `build.py check`, `build.py build`.
+
+Next: the Renderer3D modules, then the whole CI and the Mac gate of 5.2.0.

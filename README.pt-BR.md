@@ -342,7 +342,7 @@ Os documentos de referência estão em inglês. A visão completa, o assistente 
 | [Terreno](docs/terrain.md) · [Planetas](docs/planets.md) · [Pathfinding](docs/nav.md) | mundo e movimento |
 | [Partículas](docs/particles.md) · [Modelos](docs/models.md) · [Shader Graph](docs/shader-graph.md) | visual |
 | [Meta](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [Plugins](docs/plugins.md) | monetização e lojas |
-| [FPS](docs/fps.md) · [Mundos grandes](docs/large-worlds.md) | módulo FPS |
+| [FPS](docs/fps.md) · [Mundos grandes](docs/large-worlds.md) · [Um mundo em vários servidores](docs/distributed-world.md) | módulo FPS |
 | [Heróis em visão de cima](docs/direct-control.md) · [Direção](docs/driving.md) · [Trânsito urbano](docs/traffic.md) | jogos de cidade: carros, semáforos, pedestres, serviços, moradores com emprego |
 | [AGENTS.md](AGENTS.md) | regras para agentes que alteram a própria engine |
 | [Using AIVERSE](docs/agents/using-aiverse.md) | usar a engine a partir de outro projeto: primeiros passos, regras, busca por intenção |

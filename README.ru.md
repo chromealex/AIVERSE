@@ -338,7 +338,7 @@ claude mcp add aiverse -- /path/to/aiversemcp --engine /path/to/AIVERSE
 | [Ландшафт](docs/terrain.md) · [Планеты](docs/planets.md) · [Поиск пути](docs/nav.md) | мир и движение |
 | [Частицы](docs/particles.md) · [Модели](docs/models.md) · [Shader Graph](docs/shader-graph.md) | картинка |
 | [Мета-игра](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [Плагины](docs/plugins.md) | монетизация и сторы |
-| [FPS](docs/fps.md) · [Большие миры](docs/large-worlds.md) | FPS-модуль |
+| [FPS](docs/fps.md) · [Большие миры](docs/large-worlds.md) · [Один мир на нескольких серверах](docs/distributed-world.md) | FPS-модуль |
 | [Герои с видом сверху](docs/direct-control.md) · [Вождение](docs/driving.md) · [Городской трафик](docs/traffic.md) | городские игры: машины, светофоры, пешеходы, службы, жители с работой |
 | [AGENTS.md](AGENTS.md) | правила для агентов, которые меняют сам движок |
 | [Using AIVERSE](docs/agents/using-aiverse.md) | движок из другого проекта: первые шаги, правила, поиск по задаче |

@@ -342,7 +342,7 @@ Die Referenzdokumente sind auf Englisch. Die Übersicht, der Spiel-Assistent, de
 | [Terrain](docs/terrain.md) · [Planeten](docs/planets.md) · [Wegfindung](docs/nav.md) | Welt und Bewegung |
 | [Partikel](docs/particles.md) · [Modelle](docs/models.md) · [Shader Graph](docs/shader-graph.md) | Grafik |
 | [Meta-Spiel](docs/meta-game.md) · [LiveOps](docs/meta-liveops.md) · [Plugins](docs/plugins.md) | Monetarisierung und Stores |
-| [FPS](docs/fps.md) · [Große Welten](docs/large-worlds.md) | FPS-Modul |
+| [FPS](docs/fps.md) · [Große Welten](docs/large-worlds.md) · [Eine Welt auf mehreren Servern](docs/distributed-world.md) | FPS-Modul |
 | [Top-down-Helden](docs/direct-control.md) · [Fahren](docs/driving.md) · [Stadtverkehr](docs/traffic.md) | Stadtspiele: Autos, Ampeln, Fußgänger, Dienste, Einwohner mit Arbeit |
 | [AGENTS.md](AGENTS.md) | Regeln für Agenten, die die Engine selbst ändern |
 | [Using AIVERSE](docs/agents/using-aiverse.md) | die Engine aus einem anderen Projekt nutzen: erste Schritte, Regeln, Suche nach Absicht |

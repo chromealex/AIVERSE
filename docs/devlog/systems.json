@@ -9313,6 +9313,14 @@
           "titleEn": "Version 4.2.0 in the build system"
         },
         {
+          "id": "engine-release-510",
+          "status": "done",
+          "date": "2026-12-23",
+          "target": "5.1.0",
+          "title": "Версия 5.1.0 в системе сборки",
+          "titleEn": "Version 5.1.0 in the build system"
+        },
+        {
           "id": "engine-release-400",
           "status": "done",
           "date": "2026-12-12",
