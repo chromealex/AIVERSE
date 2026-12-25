@@ -8,7 +8,9 @@
     "engine/render/DynamicGiHost.h",
     "engine/render/GiMainGpuBridge.h",
     "engine/render/PortableShader.h",
-    "tests/render/metal_two_pass_hiz.mm"
+    "tests/render/metal_two_pass_hiz.mm",
+    "tests/tests_services_build.inc",
+    "tools/aiversebuild/Plugins.cpp"
   ],
   "traits": {
     "editable": false,
@@ -97,7 +99,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "See the handoff.",
+      "note": "Results and the three explained failures are in the handoff; no recorded report yet.",
       "evidence": []
     },
     "handoff": {
